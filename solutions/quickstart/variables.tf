@@ -22,8 +22,8 @@ variable "region" {
   default     = "us-south"
 
   validation {
-    condition     = contains(["us-south", "eu-de", "eu-gb", "jp-tok", "ca-tor", "au-syd"], var.region)
-    error_message = "region must be one of: us-south, eu-de, eu-gb, jp-tok, ca-tor, au-syd."
+    condition     = contains(["us-south", "eu-de", "eu-gb", "jp-tok", "au-syd"], var.region)
+    error_message = "region must be one of: us-south, eu-de, eu-gb, jp-tok, au-syd."
   }
 }
 
@@ -107,7 +107,7 @@ variable "existing_cos_instance_crn" {
 
 variable "existing_appid_instance_crn" {
   type        = string
-  description = "Optional CRN of an existing App ID instance (useful if the account already uses its 1 Lite App ID instance)."
+  description = "Optional CRN of an existing App ID instance."
   default     = null
 }
 

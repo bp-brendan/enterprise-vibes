@@ -59,13 +59,13 @@ module "watsonx_ai" {
 }
 
 # =============================================================================
-# IBM Cloud App ID (Lite - 1,000 events/month free, Single-User Lockdown)
+# IBM Cloud App ID (Graduated Tier - 1,000 events & 1,000 users/month free)
 # =============================================================================
 resource "ibm_resource_instance" "appid" {
   count             = local.create_appid_instance ? 1 : 0
   name              = "${local.name_prefix}-appid"
   service           = "appid"
-  plan              = "lite"
+  plan              = "graduated-tier"
   location          = var.region
   resource_group_id = local.resource_group_id
   tags              = local.effective_tags

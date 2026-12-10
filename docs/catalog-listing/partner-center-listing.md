@@ -47,7 +47,7 @@ Deploy in minutes via **IBM Cloud Projects** using prefilled smart defaults—wi
 ## Key Highlights (Catalog Feature Bullets)
 
 - **One-Click IBM Cloud Projects Management Plane:** Automatic Trusted Profile `ibmcloud_api_key` binding, `random_string` prefix generation, syntax-highlighted `initial_html` `code_editor`, `API_DATA_IS_SENSITIVE` Schematics hardening, 16 hidden advanced inputs with native `resource_group`/`platform_resource` pickers, and optional composable IBM Cloud Catalog add-ons.
-- **Zero-Cost Monthly Footprint:** Runs inside Code Engine Always-Free, COS Lite (25 GB), App ID Lite (1,000 events), watsonx.ai Lite (300k tokens), IAM Trusted Profiles, and CBR.
+- **Zero-Cost Monthly Footprint:** Runs inside Code Engine Always-Free, COS Lite (25 GB), App ID Graduated Tier (first 1,000 events/users free), watsonx.ai Lite (300k tokens), IAM Trusted Profiles, and CBR.
 - **Instant Shareable Hosting + Export:** Serve your site at `/site/` (public or owner-only) and download standalone `.html` or `.zip` bundles with one click.
 
 ---
@@ -55,4 +55,4 @@ Deploy in minutes via **IBM Cloud Projects** using prefilled smart defaults—wi
 ## Support & Privacy Statement (Partner Center Checklist)
 
 - **Support Experience:** Community / ISV GitHub Issues & email support (`support@enterprise-vibes.example` — update with your ISV support URL/email and SLA hours).
-- **Data Privacy & Residency:** All uploaded files, version snapshots, and usage metadata remain inside the customer's own IBM Cloud account and selected deployment region (`us-south`, `eu-de`, `eu-gb`, `jp-tok`, `ca-tor`, or `au-syd`). No telemetry or user code is transmitted outside the customer's IBM Cloud account.
+- **Data Privacy & Residency:** All uploaded files, version snapshots, and usage metadata remain inside the customer's own IBM Cloud account and selected deployment region (`us-south`, `eu-de`, `eu-gb`, `jp-tok`, or `au-syd`). No telemetry or user code is transmitted outside the customer's IBM Cloud account.

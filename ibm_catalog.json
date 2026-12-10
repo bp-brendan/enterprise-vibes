@@ -50,7 +50,7 @@
           "name": "quickstart",
           "label": "Quickstart ($0 Free-Tier Stack)",
           "index": 1,
-          "description": "One-click single-user Vibe Studio on Code Engine (Always-Free), COS Lite, App ID Lite, watsonx.ai Lite, Trusted Profiles, and CBR.",
+          "description": "One-click single-user Vibe Studio on Code Engine (Always-Free), COS Lite, App ID Graduated Tier (1,000 free events/mo), watsonx.ai Lite, Trusted Profiles, and CBR.",
           "install_type": "fullstack",
           "dependency_version_2": true,
           "ignore_readme": true,
@@ -147,7 +147,7 @@
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-architecture.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "IBM Cloud Projects management plane, single-user vibe coding studio, static host, App ID Lite, IAM Trusted Profile, CBR, COS Lite, and watsonx.ai Granite integration."
+                "description": "IBM Cloud Projects management plane, single-user vibe coding studio, static host, App ID (1,000 free events/mo), IAM Trusted Profile, CBR, COS Lite, and watsonx.ai Granite integration."
               }
             ]
           },
@@ -168,7 +168,6 @@
                 { "displayname": "Frankfurt (eu-de)", "value": "eu-de" },
                 { "displayname": "London (eu-gb)", "value": "eu-gb" },
                 { "displayname": "Tokyo (jp-tok)", "value": "jp-tok" },
-                { "displayname": "Toronto (ca-tor)", "value": "ca-tor" },
                 { "displayname": "Sydney (au-syd)", "value": "au-syd" }
               ]
             },

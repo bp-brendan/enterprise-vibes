@@ -14,7 +14,7 @@ Enterprise Vibes is designed to run at **\$0.00/month** for single-user workload
 | **IBM Cloud Object Storage** | `lite` | **25 GB/month** storage; 1 Lite instance per account | Capped at Lite limits (or reuse an existing Standard COS instance via `existing_cos_instance_crn`) |
 | **IBM watsonx.ai Runtime (`pm-20`)** | `lite` | **300,000 tokens/month**, **20 CUH/month**, **2 req/sec** (resets 1st of month) | Requests rejected once monthly Lite cap is reached; Studio enforces a built-in token meter guard |
 | **IBM watsonx.ai Studio (`data-science-experience`)** | `free-v1` | Free single-user project workspace | Capped at free-tier limits |
-| **IBM Cloud App ID** | `lite` | **1,000 monthly auth events** | Capped at Lite monthly event limit (single-user usage is typically < 30 events/month) |
+| **IBM Cloud App ID** | `graduated-tier` | **1,000 monthly auth events & 1,000 users** free | \$0 within free threshold; single-user usage is typically < 30 events/month |
 | **IAM & Trusted Profiles** | Core Platform | Unlimited, always **\$0** | \$0 |
 | **Context-Based Restrictions (CBR)** | Core Platform | Unlimited zones & rules, always **\$0** | \$0 |
 | **Container Registry + Vulnerability Advisor** *(Optional)* | `lite` | **500 MB** image storage, **5 GB** pull traffic/month + automatic CVE scans | Push blocked above 500 MB unless upgraded or old images deleted |
@@ -25,7 +25,7 @@ Enterprise Vibes is designed to run at **\$0.00/month** for single-user workload
 
 - **IBM Key Protect** eliminated free key versions and bills per active key version (~`\$1.00–\$1.26`/key-version/month).
 - **IBM Cloud Security & Compliance Center** operates on paid consumption tiers.
-- To preserve a strict **\$0/month** Quickstart variation, Enterprise Vibes relies on platform-free **IAM Trusted Profiles**, **Context-Based Restrictions**, **App ID Lite**, and optional **ICR Lite Vulnerability Advisor**. (You can add a `standard` flavor later with Key Protect envelope encryption if targeting paid enterprise accounts.)
+- To preserve a strict **\$0/month** Quickstart variation, Enterprise Vibes relies on platform-free **IAM Trusted Profiles**, **Context-Based Restrictions**, **App ID Graduated Tier** (free first 1,000 events/users/mo), and optional **ICR Lite Vulnerability Advisor**. (You can add a `standard` flavor later with Key Protect envelope encryption if targeting paid enterprise accounts.)
 
 ---
 

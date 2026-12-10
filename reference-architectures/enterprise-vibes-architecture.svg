@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 980" width="1440" height="980" role="img" aria-labelledby="diagram-title diagram-desc">
   <title id="diagram-title">Enterprise Vibes — IBM Cloud Projects Management Plane &amp; Deployable Architecture</title>
-  <desc id="diagram-desc">IBM Carbon Design System architecture diagram showing IBM Cloud Projects as the management plane governing App ID Lite, IAM Trusted Profiles, Context-Based Restrictions, Code Engine, Cloud Object Storage Lite, Container Registry Lite, and IBM watsonx.ai Lite.</desc>
+  <desc id="diagram-desc">IBM Carbon Design System architecture diagram showing IBM Cloud Projects as the management plane governing App ID Graduated Tier (free up to 1,000 events/mo), IAM Trusted Profiles, Context-Based Restrictions, Code Engine, Cloud Object Storage Lite, Container Registry Lite, and IBM watsonx.ai Lite.</desc>
 
   <defs>
     <style>
@@ -106,7 +106,7 @@
   <rect x="340" y="96" width="1064" height="760" fill="#f4f4f4" stroke="#8d8d8d" stroke-width="1.5"/>
   <rect x="340" y="96" width="1064" height="4" fill="#0f62fe"/>
   <text x="360" y="122" class="font zone-title">IBM Cloud Account (Pay-As-You-Go · Governed by IBM Cloud Projects)</text>
-  <text x="360" y="138" class="font zone-sub">Regions: us-south / eu-de / eu-gb / jp-tok / ca-tor / au-syd · Resource Group + Project Tagging (env, ibm-project)</text>
+  <text x="360" y="138" class="font zone-sub">Regions: us-south / eu-de / eu-gb / jp-tok / au-syd · Resource Group + Project Tagging (env, ibm-project)</text>
 
   <!-- ===================================================================== -->
   <!-- TIER 1: IBM CLOUD PROJECTS MANAGEMENT PLANE                           -->
@@ -150,7 +150,7 @@
 
   <rect x="376" y="352" width="236" height="94" fill="#f4f4f4" stroke="#c6c6c6" stroke-width="1"/>
   <rect x="376" y="352" width="4" height="94" fill="#da1e28"/>
-  <text x="392" y="372" class="font card-title">IBM Cloud App ID (Lite)</text>
+  <text x="392" y="372" class="font card-title">IBM Cloud App ID (Free Tier)</text>
   <text x="392" y="388" class="font card-body">• OIDC + PKCE single-user login</text>
   <text x="392" y="403" class="font card-body">• Cloud Directory: signup=false</text>
   <text x="392" y="418" class="font card-body">• Auto-provisioned deployer user</text>
