@@ -26,7 +26,7 @@
         "mcp",
         "ai-agent"
       ],
-      "short_description": "$0/mo personal vibe coding studio and static web host on IBM Cloud—drop HTML or a ZIP and go live in minutes.",
+      "short_description": "$0/mo personal vibe coding studio & static host on IBM Cloud—drop HTML/ZIP, code with watsonx.ai, or publish directly from IBM Bob.",
       "long_description": "Enterprise Vibes Clubhouse gives solo developers and vibe coders a free, private studio and live static website host inside your own IBM Cloud account—no new vendor contract, purchase order, or separate SaaS account required. Launch in one click through IBM Cloud Projects with prefilled smart defaults and $0/month cost estimation. Open your one-click studio link (or pre-themed dark-mode App ID login UI), drag and drop any .html file or .zip bundle (or paste starter HTML/CSS right at deploy time), preview safely, vibe code edits with free IBM watsonx.ai Granite models (300,000 tokens/month) or connect IBM Bob (.bob/mcp.json + .bob/skills), Antigravity, Cursor, Claude Code, Gemini CLI, or Codex over Streamable HTTP MCP, roll back anytime across 15 snapshots, and export your HTML or ZIP whenever you want. Everything runs inside your own IBM Cloud account with Financial Services–aligned guardrails (keyless IAM Trusted Profiles, CBR bucket fence, single-user App ID lock, zero third-party npm dependencies) and falls under your existing IBM Cloud platform terms.",
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/README.md",
       "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/enterprise-vibes-icon.svg",
@@ -66,7 +66,7 @@
           "terraform_version": "1.12.2",
           "working_directory": "solutions/quickstart",
           "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases",
-          "short_description": "$0/mo Pay-As-You-Go personal studio with smart defaults—add to a Project and deploy in minutes.",
+          "short_description": "$0/mo personal studio with smart defaults, pre-themed App ID login, watsonx.ai Granite, and native IBM Bob MCP support.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
           },

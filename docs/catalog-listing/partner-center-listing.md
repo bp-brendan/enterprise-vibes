@@ -22,7 +22,7 @@ Catalog listing text tailored directly for individual developers, makers, and vi
 
 ## Short Description (Catalog Card)
 
-> \$0/mo personal vibe coding studio and static web host on IBM Cloud—drop HTML or a ZIP and go live in minutes.
+> \$0/mo personal vibe coding studio & static host on IBM Cloud—drop HTML/ZIP, code with watsonx.ai, or publish directly from IBM Bob.
 
 ---
 
@@ -45,6 +45,7 @@ Click **Add to project**, keep the smart defaults (or paste starter HTML/CSS rig
 ## Key Highlights
 
 - **Built for One-Click IBM Cloud Projects Launch:** 16 advanced knobs are tucked out of the way, a unique prefix auto-generates for you, a native HTML editor lets you seed your page at deploy time, and your Project estimates **\$0/month** before provisioning.
+- **IBM Bob Native Ready:** Ships a repo skill (`.bob/skills/enterprise-vibes-clubhouse/SKILL.md`), `.bob/mcp.json.example`, and one-click Streamable HTTP MCP downloads inside Studio → **Agent Connect**.
 - **Stay at \$0/Month:** Runs on Code Engine Always-Free (scales to `0` when idle), Cloud Object Storage Lite (25 GB), App ID Graduated Tier (first 1,000 auth events & users free), watsonx.ai Lite (300k tokens/mo), IAM Trusted Profiles, and CBR.
 - **Keep Everything You Build:** One-click HTML and ZIP export anytime, plus public or private `/site/` hosting.
 
@@ -62,5 +63,6 @@ Click **Add to project**, keep the smart defaults (or paste starter HTML/CSS rig
 > Hey [Manager/Team] — I want to spin up **Enterprise Vibes Clubhouse** in our IBM Cloud sandbox using IBM Cloud Projects. Quick TL;DR:
 > - **\$0 cost & no procurement:** Runs strictly on Always-Free / Lite tiers inside our existing IBM Cloud account (`$0/mo` cost estimate, scales to zero when idle) — no PO, no new vendor, no SaaS signup.
 > - **Bank-grade guardrails, nothing leaves our account:** Uses keyless IAM Trusted Profiles (no static API keys stored), a CBR network fence around the bucket, single-user App ID lock tied to my company email, zero third-party npm packages, and optional hashed MCP tokens (disabled by default) — aligned with IBM Cloud Financial Services security controls.
+> - **IBM Bob & agent-ready:** Works with **IBM Bob** (`.bob/mcp.json` + `.bob/skills`), Antigravity, Cursor, Claude Code, and watsonx.ai Lite (300k free tokens/mo), with optional hashed MCP tokens disabled by default until enabled in the Studio.
 > - **Clear SLA & support boundary:** Underlying infra (Code Engine, COS, App ID, watsonx.ai) stays under our existing IBM Cloud platform terms/SLAs; the thin Studio UI is open-source / GitHub-supported.
 > - **1-click teardown:** Managed via IBM Cloud Projects so we can check drift or tear down cleanly anytime.
