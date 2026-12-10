@@ -9,6 +9,7 @@ Catalog listing text tailored directly for individual developers, makers, and vi
 - **Display Name (`label`):** `Enterprise Vibes`
 - **Programmatic Name (`name`):** `enterprise-vibes`
 - **Product Kind:** Deployable Architecture (`solution`)
+- **Product Icon (`offering_icon_url`):** [`assets/enterprise-vibes-icon.svg`](../../assets/enterprise-vibes-icon.svg) (`32×32` square SVG, `viewBox="0 0 32 32"`, 2px Carbon grid padding, expanded integer paths, transparent background)
 - **Pricing:** Free (uses Always-Free & Lite plans on a Pay-As-You-Go IBM Cloud account)
 - **Categories:**
   - Developer Tools

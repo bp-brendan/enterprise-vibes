@@ -35,6 +35,7 @@ jobs:
           import json, re, xml.etree.ElementTree as ET
 
           ET.parse("reference-architectures/enterprise-vibes-architecture.svg")
+          ET.parse("assets/enterprise-vibes-icon.svg")
           with open("ibm_catalog.json") as f:
               catalog = json.load(f)
 
