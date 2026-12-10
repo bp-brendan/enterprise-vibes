@@ -201,6 +201,7 @@ resource "ibm_code_engine_app" "studio" {
   scale_cpu_limit                    = "0.25"
   scale_memory_limit                 = "0.5G"
   scale_concurrency                  = 50
+  scale_concurrency_target           = 50
   scale_request_timeout              = 120
 
   run_env_variables {
