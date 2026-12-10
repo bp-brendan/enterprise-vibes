@@ -11,8 +11,8 @@ variable "prefix" {
   default     = "evibes"
 
   validation {
-    condition     = can(regex("^[a-z][a-z0-9-]{1,15}$", var.prefix))
-    error_message = "prefix must start with a lowercase letter, contain only lowercase letters, numbers, or hyphens, and be 2-16 characters long."
+    condition     = can(regex("^[a-z][a-z0-9-]{0,14}[a-z0-9]$", var.prefix)) && !can(regex("--", var.prefix))
+    error_message = "prefix must begin with a lowercase letter, contain only lowercase letters, digits, or single hyphens '-', and be 2-16 characters long."
   }
 }
 

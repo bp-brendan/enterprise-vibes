@@ -43,6 +43,6 @@ Follow these steps to take **Enterprise Vibes** from this repository to a publis
 
 After publishing to your Private or Public Catalog:
 1. Click **Add to project** on the **Enterprise Vibes** catalog tile.
-2. Verify that only 8 clean inputs appear (all optional / prefilled with smart defaults: `ibmcloud_api_key`, `region`, `prefix`, `admin_email`, `public_hosted_site`, `enable_watsonx_ai`, `initial_html`, and `project_environment`).
-3. Click **Validate** (Schematics plan + `\$0/mo` cost estimate) → **Deploy** without typing any required configuration (or paste custom HTML/CSS into `initial_html` to see it live on first load).
-4. Once deployment finishes, click the sensitive `studio_launch_url` output to open Enterprise Vibes immediately, and use `project_console_url` for Day-2 updates and drift checks.
+2. In Project **Authentication**, attach an IAM **Trusted Profile** (reserved `{ "key": "ibmcloud_api_key" }` injects temporary credentials automatically — no manual API key entry).
+3. Verify the clean **Configuration** form (`Deployment Region`, auto-generated `Deployment Prefix`, `Environment`, `Public Shareable Site`, `Enable watsonx.ai Granite`, `Owner Email`, and the syntax-highlighted `Starter HTML / CSS` `code_editor`) while 16 advanced fields remain hidden and optional composable dependencies (`COS`, `Cloud Logs`, `Workload Protection`) are toggled off by default.
+4. Click **Validate** (Schematics plan + `\$0/mo` cost estimate) → **Deploy**, then open `studio_launch_url` and `project_console_url`.

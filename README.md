@@ -77,7 +77,11 @@ Open `http://localhost:8080/studio` to drag-and-drop an `.html` or `.zip` file, 
 
 Enterprise Vibes uses **IBM Cloud Projects** as its management plane for Day-0 deployment, Schematics plan validation, **\$0/month** cost estimation, keyless Trusted Profile deployment auth, and daily drift detection:
 
-- **Prefilled & clean form:** `ibm_catalog.json` pre-populates `region` (`us-south`), `prefix` (`evibes` + auto 4-char suffix), `project_environment` (`production`), `public_hosted_site` (`true`), `enable_watsonx_ai` (`true`), optional `admin_email` (auto-detected from deployer IAM JWT), optional `ibmcloud_api_key`, and an optional **`initial_html` text box** to seed your own HTML/CSS immediately on first load — while hiding **16 advanced variables (`"hidden": true`)**.
+- **Prefilled & smooth IBM Cloud Projects UX:**
+  - `ibmcloud_api_key` uses IBM's reserved Project authentication binding (connect a **Trusted Profile** or Project Environment once — no manual API key pasting).
+  - `prefix` uses `random_string` auto-generation (`evibes` + random suffix) and `initial_html` renders a native **HTML `code_editor`** right inside the deploy form.
+  - Only **7 user-facing config fields** appear (plus `API_DATA_IS_SENSITIVE` protection in Schematics), while **16 advanced variables** (`provider_visibility`, `resource_group`, `platform_resource` CRN pickers, `cbr_enforcement_mode`) stay hidden with smart defaults.
+  - Includes optional, off-by-default **composable stack dependencies** (`deploy-arch-ibm-cos`, `deploy-arch-ibm-cloud-logs`, `deploy-arch-ibm-scc-workload-protection`) for teams expanding beyond the \$0 Quickstart.
 - **Day-2 visibility:** Every resource is tagged with `env:<project_environment>` (and `ibm-project:<project_id>` when supplied), and the Studio's **Security & Management Posture** modal displays your active IBM Cloud Project environment and console link.
 - **Deploy via Terraform CLI (`>= 1.9.0`):**
 
