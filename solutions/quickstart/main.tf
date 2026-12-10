@@ -15,7 +15,7 @@ data "ibm_resource_group" "existing" {
 resource "ibm_resource_group" "new" {
   count = var.existing_resource_group_name == null || trimspace(var.existing_resource_group_name) == "" ? 1 : 0
   name  = "${local.name_prefix}-rg"
-  tags  = var.resource_tags
+  tags  = local.effective_tags
 }
 
 # =============================================================================
@@ -91,7 +91,7 @@ resource "ibm_appid_idp_cloud_directory" "single_user" {
 resource "random_password" "admin_password" {
   length           = 20
   special          = true
-  override_special = "!@#%&*"
+  override_special = "!@#&*"
   min_lower        = 2
   min_upper        = 2
   min_numeric      = 2
@@ -134,7 +134,7 @@ resource "ibm_iam_trusted_profile_policy" "cos_access" {
 }
 
 resource "ibm_iam_trusted_profile_policy" "watsonx_access" {
-  count       = var.enable_watsonx_ai && local.watsonx_runtime_guid != "" ? 1 : 0
+  count       = var.enable_watsonx_ai && (local.create_watsonx_ai || (var.existing_watsonx_ai_runtime_crn != null && trimspace(var.existing_watsonx_ai_runtime_crn) != "")) ? 1 : 0
   profile_id  = ibm_iam_trusted_profile.studio.id
   description = "Allow Enterprise Vibes Code Engine app to invoke watsonx.ai Runtime."
   roles       = ["Viewer", "Editor"]

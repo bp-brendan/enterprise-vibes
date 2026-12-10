@@ -8,7 +8,7 @@ locals {
   jwt_payload_b64 = length(local.jwt_parts) > 1 ? local.jwt_parts[1] : ""
   jwt_pad_len     = (4 - length(local.jwt_payload_b64) % 4) % 4
   jwt_b64_std     = replace(replace("${local.jwt_payload_b64}${substr("===", 0, local.jwt_pad_len)}", "-", "+"), "_", "/")
-  jwt_claims      = local.jwt_payload_b64 != "" ? jsondecode(base64decode(local.jwt_b64_std)) : {}
+  jwt_claims      = jsondecode(local.jwt_payload_b64 != "" ? base64decode(local.jwt_b64_std) : "{}")
 
   deployer_email      = try(local.jwt_claims["email"], null)
   deployer_account_id = try(local.jwt_claims["account"]["bss"], "")
