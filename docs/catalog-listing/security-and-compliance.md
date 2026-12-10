@@ -1,6 +1,6 @@
-# Security Design & Guardrails — Enterprise Vibes
+# Security Design & Guardrails — Enterprise Vibes Clubhouse
 
-How **Enterprise Vibes** locks your personal vibe-coding studio to you alone and demonstrates real-world, zero-secret IBM Cloud security patterns at **\$0/month**.
+How **Enterprise Vibes Clubhouse** locks your personal vibe-coding studio to you alone and demonstrates real-world, zero-secret IBM Cloud security patterns at **\$0/month**.
 
 ---
 
@@ -16,10 +16,11 @@ How **Enterprise Vibes** locks your personal vibe-coding studio to you alone and
 
 ---
 
-## 2. Automatic Single-User Authentication (App ID Lite + One-Time Magic Launch)
+## 2. Automatic Single-User Authentication (Pre-Themed App ID + One-Time Magic Launch)
 
 - Terraform decodes the deploying caller's IAM token (`data.ibm_iam_auth_token.deployer`) to extract their email address (overridable via `admin_email`).
 - `ibm_appid_idp_cloud_directory` sets `signup_enabled = false` so arbitrary internet users **cannot** register accounts.
+- `ibm_appid_theme_color` (`header_color = "#161616"`), `ibm_appid_theme_text`, and `terraform_data.appid_theme_logo` (`320×320` PNG uploaded via `/management/v4/{tenantId}/config/ui/media?mediaType=logo`) pre-theme the App ID login UI to match Enterprise Vibes Clubhouse automatically.
 - Terraform creates only **one** `CONFIRMED` App ID user (`ibm_appid_cloud_directory_user`) and registers `${endpoint}/auth/callback` for **OIDC Authorization Code + PKCE**.
 - For frictionless first launch, Terraform creates a high-entropy 40-character `BOOTSTRAP_TOKEN` stored inside a Code Engine Secret (`ibm_code_engine_secret`) and outputs a sensitive `studio_launch_url`.
 - Visiting `/auth/bootstrap?token=...`:

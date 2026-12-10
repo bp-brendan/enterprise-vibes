@@ -468,7 +468,13 @@ test('Tier 1-3 AI Agent Guidance (/llms.txt, /api/agent-guide), opt-in Bearer to
         })
       ).json();
       assert.equal(mcpInit.result.serverInfo.name, 'enterprise-vibes');
-      assert.equal(mcpInit.result.serverInfo.version, '1.3.0');
+      assert.equal(mcpInit.result.serverInfo.version, '1.4.0');
+
+      // Also verify /icon.svg serves Clubhouse branding SVG
+      const iconRes = await fetch(`${srv.baseUrl}/icon.svg`);
+      assert.equal(iconRes.status, 200);
+      assert.match(iconRes.headers.get('content-type'), /image\/svg\+xml/);
+      assert.match(await iconRes.text(), /Enterprise Vibes Clubhouse/);
 
       // MCP tools/list -> 9 tools
       const mcpList = await (

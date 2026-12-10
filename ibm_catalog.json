@@ -2,7 +2,7 @@
   "products": [
     {
       "name": "enterprise-vibes",
-      "label": "Enterprise Vibes",
+      "label": "Enterprise Vibes Clubhouse",
       "product_kind": "solution",
       "tags": [
         "ai",
@@ -22,11 +22,11 @@
         "trusted profile"
       ],
       "short_description": "$0/mo personal vibe coding studio and static web host on IBM Cloud—drop HTML or a ZIP and go live in minutes.",
-      "long_description": "Enterprise Vibes gives solo developers and vibe coders a free, private studio and live static website host inside your own IBM Cloud account—no new vendor contract, purchase order, or separate SaaS account required. Launch in one click through IBM Cloud Projects with prefilled smart defaults and $0/month cost estimation. Open your one-click studio link, drag and drop any .html file or .zip bundle (or paste starter HTML/CSS right at deploy time), preview safely, vibe code edits with free IBM watsonx.ai Granite models (300,000 tokens/month) or connect Cursor, Claude Code, Antigravity, Gemini CLI, or Codex over HTTP MCP, roll back anytime across 15 snapshots, and export your HTML or ZIP whenever you want. Everything runs inside your own IBM Cloud account with Financial Services–aligned guardrails (keyless IAM Trusted Profiles, CBR bucket fence, single-user App ID, zero third-party npm dependencies) and falls under your existing IBM Cloud platform terms.",
+      "long_description": "Enterprise Vibes Clubhouse gives solo developers and vibe coders a free, private studio and live static website host inside your own IBM Cloud account—no new vendor contract, purchase order, or separate SaaS account required. Launch in one click through IBM Cloud Projects with prefilled smart defaults and $0/month cost estimation. Open your one-click studio link (or pre-themed dark-mode App ID login UI), drag and drop any .html file or .zip bundle (or paste starter HTML/CSS right at deploy time), preview safely, vibe code edits with free IBM watsonx.ai Granite models (300,000 tokens/month) or connect Cursor, Claude Code, Antigravity, Gemini CLI, or Codex over HTTP MCP, roll back anytime across 15 snapshots, and export your HTML or ZIP whenever you want. Everything runs inside your own IBM Cloud account with Financial Services–aligned guardrails (keyless IAM Trusted Profiles, CBR bucket fence, single-user App ID lock, zero third-party npm dependencies) and falls under your existing IBM Cloud platform terms.",
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/README.md",
       "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/enterprise-vibes-icon.svg",
-      "provider_name": "Enterprise Vibes",
-      "support_details": "Underlying IBM Cloud infrastructure services (Code Engine, Cloud Object Storage, App ID, watsonx.ai) run under your existing IBM Cloud account terms and SLAs. The open-source Enterprise Vibes Studio UI is community-supported via [GitHub Issues](https://github.com/bp-brendan/enterprise-vibes/issues) with no separate support contract or fee.",
+      "provider_name": "Enterprise Vibes Clubhouse",
+      "support_details": "Underlying IBM Cloud infrastructure services (Code Engine, Cloud Object Storage, App ID, watsonx.ai) run under your existing IBM Cloud account terms and SLAs. The open-source Enterprise Vibes Clubhouse Studio UI is community-supported via [GitHub Issues](https://github.com/bp-brendan/enterprise-vibes/issues) with no separate support contract or fee.",
       "features": [
         {
           "title": "One-click launch with IBM Cloud Projects",
@@ -42,7 +42,7 @@
         },
         {
           "title": "Private to you, zero static secrets",
-          "description": "Locked exclusively to your email via App ID plus a one-time magic launch link, IAM Trusted Profiles (no API keys stored), CBR rules, and a zero-dep Node 22 container."
+          "description": "Locked exclusively to your email via a pre-themed dark-mode App ID login UI plus a one-time magic launch link, IAM Trusted Profiles (no API keys stored), CBR rules, and a zero-dep Node 22 container."
         },
         {
           "title": "Works seamlessly with your favorite AI coding agent",
@@ -147,11 +147,11 @@
             "diagrams": [
               {
                 "diagram": {
-                  "caption": "Enterprise Vibes — Architecture Overview",
+                  "caption": "Enterprise Vibes Clubhouse — Architecture Overview",
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-architecture.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "One-click personal vibe coding studio and static web host powered by Code Engine, COS Lite, App ID, IAM Trusted Profiles, CBR, and watsonx.ai Granite."
+                "description": "One-click personal vibe coding studio and static web host powered by Code Engine, COS Lite, pre-themed App ID, IAM Trusted Profiles, CBR, and watsonx.ai Granite."
               }
             ]
           },

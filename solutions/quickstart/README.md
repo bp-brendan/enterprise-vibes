@@ -1,4 +1,4 @@
-# Enterprise Vibes — Quickstart Deployable Architecture
+# Enterprise Vibes Clubhouse — Quickstart Deployable Architecture
 
 Launch your own **\$0/month** personal vibe-coding studio and static website host on IBM Cloud in one click—using Always-Free and Lite tiers only.
 

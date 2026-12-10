@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="none">
+  <title>Enterprise Vibes Clubhouse</title>
+  <defs>
+    <linearGradient id="ev-frame-grad" x1="2" y1="30" x2="30" y2="4" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f62fe" />
+      <stop offset="100%" stop-color="#33b1ff" />
+    </linearGradient>
+    <linearGradient id="ev-code-grad" x1="7" y1="22" x2="25" y2="12" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f62fe" />
+      <stop offset="100%" stop-color="#4589ff" />
+    </linearGradient>
+    <linearGradient id="ev-vibe-grad" x1="14" y1="20" x2="30" y2="2" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8a3ffc" />
+      <stop offset="100%" stop-color="#be95ff" />
+    </linearGradient>
+  </defs>
+  <!-- Open-corner studio frame (2px Carbon grid padding, expanded paths) -->
+  <path d="M2 4H18V6H4V28H28V15H30V30H2Z" fill="url(#ev-frame-grad)" />
+  <!-- Code brackets (< >) -->
+  <path d="M12 12H14L9 17L14 22H12L7 17Z" fill="url(#ev-code-grad)" />
+  <path d="M20 12H18L23 17L18 22H20L25 17Z" fill="url(#ev-code-grad)" />
+  <!-- Centered vibe diamond + watsonx 4-point spark -->
+  <path d="M16 14L18 17L16 20L14 17Z" fill="url(#ev-vibe-grad)" />
+  <path d="M24 2C24 6 26 8 30 8C26 8 24 10 24 14C24 10 22 8 18 8C22 8 24 6 24 2Z" fill="url(#ev-vibe-grad)" />
+</svg>

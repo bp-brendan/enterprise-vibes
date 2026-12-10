@@ -172,6 +172,11 @@ html, body {
 .brand-sep {
   color: var(--cds-text-helper);
 }
+.brand-icon {
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+}
 .brand-app {
   font-weight: 500;
   color: #78a9ff;
@@ -766,6 +771,7 @@ html, body {
 }
 .login-brand {
   display: flex;
+  align-items: center;
   gap: 8px;
   font-size: 13px;
   margin-bottom: 12px;

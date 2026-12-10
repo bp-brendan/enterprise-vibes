@@ -1,8 +1,8 @@
-# Enterprise Vibes — AI Agent Guidance (`AGENTS.md`)
+# Enterprise Vibes Clubhouse — AI Agent Guidance (`AGENTS.md`)
 
 > Compatible with Antigravity, Cursor, Claude Code, Codex CLI, Gemini CLI, and watsonx Code Assistant.
 
-Enterprise Vibes is a **\$0/month**, single-user vibe-coding studio and static web host deployed on IBM Cloud and managed through **IBM Cloud Projects**.
+Enterprise Vibes Clubhouse is a **\$0/month**, single-user vibe-coding studio and static web host deployed on IBM Cloud and managed through **IBM Cloud Projects**.
 
 ---
 

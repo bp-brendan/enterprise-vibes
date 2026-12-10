@@ -1,6 +1,6 @@
-# Enterprise Vibes — Reference Architecture
+# Enterprise Vibes Clubhouse — Reference Architecture
 
-![Enterprise Vibes IBM Cloud Architecture](enterprise-vibes-architecture.svg)
+![Enterprise Vibes Clubhouse IBM Cloud Architecture](enterprise-vibes-architecture.svg)
 
 ## Carbon Design System Alignment
 

@@ -335,6 +335,34 @@ resource "ibm_appid_redirect_urls" "studio" {
   ]
 }
 
+# Pre-theme App ID Login Widget to match Enterprise Vibes Clubhouse Carbon dark UI
+resource "ibm_appid_theme_color" "clubhouse" {
+  tenant_id    = local.appid_guid
+  header_color = "#161616"
+}
+
+resource "ibm_appid_theme_text" "clubhouse" {
+  tenant_id = local.appid_guid
+  tab_title = "Enterprise Vibes Clubhouse — Sign In"
+  footnote  = "Private single-user studio · Powered by IBM Cloud App ID"
+}
+
+resource "terraform_data" "appid_theme_logo" {
+  triggers_replace = {
+    tenant_id = local.appid_guid
+    logo_sha  = filesha256("${path.module}/logo.png")
+  }
+
+  provisioner "local-exec" {
+    command = "curl -fsS -X POST \"https://${var.region}.appid.cloud.ibm.com/management/v4/${local.appid_guid}/config/ui/media?mediaType=logo\" -H \"Authorization: $IAM_TOKEN\" -F \"file=@${path.module}/logo.png;type=image/png\" >/dev/null"
+    environment = {
+      IAM_TOKEN = data.ibm_iam_auth_token.deployer.iam_access_token
+    }
+  }
+
+  depends_on = [ibm_appid_theme_color.clubhouse]
+}
+
 # =============================================================================
 # Context-Based Restrictions (CBR - Free Platform Guardrails)
 # =============================================================================

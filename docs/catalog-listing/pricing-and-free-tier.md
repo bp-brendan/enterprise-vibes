@@ -1,6 +1,6 @@
-# Pricing & Free-Tier Breakdown — Enterprise Vibes
+# Pricing & Free-Tier Breakdown — Enterprise Vibes Clubhouse
 
-Enterprise Vibes is built so solo developers and vibe coders can run it at **\$0.00/month** while exploring real IBM Cloud security and AI integrations.
+Enterprise Vibes Clubhouse is built so solo developers and vibe coders can run it at **\$0.00/month** while exploring real IBM Cloud security and AI integrations.
 
 > **Account Requirement:** IBM Cloud **Code Engine** and **IBM Cloud Projects** require a **Pay-As-You-Go** (or Subscription) IBM Cloud account—Lite-only accounts cannot launch Code Engine. As long as your personal usage stays inside the monthly Always-Free / Lite allowances below, your monthly cost stays **\$0.00**.
 

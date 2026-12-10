@@ -1,4 +1,4 @@
-# Enterprise Vibes
+# Enterprise Vibes Clubhouse
 
 **A \$0/month personal vibe-coding studio and static web host on IBM Cloud — deploy in one click, drop in your HTML or ZIP, and go live.**
 

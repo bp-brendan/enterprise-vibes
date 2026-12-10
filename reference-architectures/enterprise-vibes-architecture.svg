@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 980" width="1440" height="980" role="img" aria-labelledby="diagram-title diagram-desc">
-  <title id="diagram-title">Enterprise Vibes — IBM Cloud Projects Management Plane &amp; Deployable Architecture</title>
+  <title id="diagram-title">Enterprise Vibes Clubhouse — IBM Cloud Projects Management Plane &amp; Deployable Architecture</title>
   <desc id="diagram-desc">IBM Carbon Design System architecture diagram showing IBM Cloud Projects as the management plane governing App ID Graduated Tier (free up to 1,000 events/mo), IAM Trusted Profiles, Context-Based Restrictions, Code Engine, Cloud Object Storage Lite, Container Registry Lite, and IBM watsonx.ai Lite.</desc>
 
   <defs>
@@ -41,7 +41,7 @@
   <rect x="0" y="0" width="1440" height="72" fill="#ffffff"/>
   <line x1="0" y1="72" x2="1440" y2="72" stroke="#e0e0e0" stroke-width="1"/>
   <rect x="36" y="18" width="4" height="36" fill="#0f62fe"/>
-  <text x="52" y="34" class="font h1">Enterprise Vibes — IBM Cloud Deployable Architecture</text>
+  <text x="52" y="34" class="font h1">Enterprise Vibes Clubhouse — IBM Cloud Deployable Architecture</text>
   <text x="52" y="53" class="font sub">Managed via IBM Cloud Projects · Single-user drag-and-drop vibe coding studio, static host &amp; watsonx.ai Granite</text>
 
   <rect x="976" y="21" width="194" height="28" fill="#defbe6" stroke="#42be65" stroke-width="1"/>

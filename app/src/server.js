@@ -98,7 +98,7 @@ export function createApp(overrides = {}, deps = {}) {
     const usage = await storage.getTokenUsage();
     const agentTokensActiveCount = await auth.countActiveAgentTokens();
     return {
-      product: 'Enterprise Vibes',
+      product: 'Enterprise Vibes Clubhouse',
       region: config.region,
       managementPlane: {
         provider: 'IBM Cloud Projects',
@@ -299,6 +299,9 @@ export function createApp(overrides = {}, deps = {}) {
       }
       if (pathname === '/studio.js' && method === 'GET') {
         return await serveStaticPublic(res, 'studio.js', 'application/javascript; charset=utf-8');
+      }
+      if (pathname === '/icon.svg' && method === 'GET') {
+        return await serveStaticPublic(res, 'icon.svg', 'image/svg+xml; charset=utf-8');
       }
 
       // 6. Studio UI gate

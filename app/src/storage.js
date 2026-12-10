@@ -18,7 +18,7 @@ export function resolveInitialHtml(rawSnippet) {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Enterprise Vibes — Hosted Page</title>
+  <title>Enterprise Vibes Clubhouse — Hosted Page</title>
 </head>
 <body>
 ${trimmed}
@@ -32,7 +32,7 @@ export const STARTER_HTML = `<!doctype html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Enterprise Vibes — Starter Site</title>
+  <title>Enterprise Vibes Clubhouse — Starter Site</title>
   <style>
     :root {
       --bg: #161616;
@@ -122,9 +122,9 @@ export const STARTER_HTML = `<!doctype html>
 <body>
   <main class="card">
     <div class="eyebrow">IBM Cloud · Code Engine + COS Lite + watsonx.ai</div>
-    <h1>Welcome to Enterprise Vibes</h1>
+    <h1>Welcome to Enterprise Vibes Clubhouse</h1>
     <p>
-      This live page is hosted from your Enterprise Vibes workspace. Drag and drop any
+      This live page is hosted from your Enterprise Vibes Clubhouse workspace. Drag and drop any
       <code>.html</code> file or <code>.zip</code> bundle into the Studio, edit code directly,
       or ask IBM watsonx.ai Granite to restyle and extend this page in seconds.
     </p>

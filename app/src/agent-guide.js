@@ -14,7 +14,7 @@ export function buildMcpClientConfig(baseUrl, tokenPlaceholder = '<YOUR_AGENT_TO
 
 export function buildLlmsTxt(config, baseUrl) {
   const origin = String(baseUrl || '').replace(/\/+$/, '');
-  return `# Enterprise Vibes
+  return `# Enterprise Vibes Clubhouse
 
 > Deployed single-user vibe coding studio and static web host on IBM Cloud Code Engine, managed by IBM Cloud Projects.
 
@@ -64,9 +64,9 @@ export function buildAgentGuideMarkdown(config, baseUrl, posture = null) {
   const cbrMode = config.cbrEnforcementMode || 'report';
   const wxModel = config.watsonxModelId || 'ibm/granite-3-3-8b-instruct';
 
-  return `# AGENTS.md — Enterprise Vibes Live Workspace Guide
+  return `# AGENTS.md — Enterprise Vibes Clubhouse Live Workspace Guide
 
-This guide was generated dynamically for your deployed **Enterprise Vibes** instance (zero secrets included).
+This guide was generated dynamically for your deployed **Enterprise Vibes Clubhouse** instance (zero secrets included).
 
 ## Live Deployment Coordinates
 - **Studio URL:** ${origin}/studio
