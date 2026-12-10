@@ -10,7 +10,7 @@ This document summarizes the security controls built into **Enterprise Vibes** f
 - Code Engine automatically mounts a short-lived signed JWT at `/var/run/secrets/codeengine.cloud.ibm.com/compute-resource-token/token`.
 - `app/src/iam.js` exchanges that token with `https://iam.cloud.ibm.com/identity/token` using `grant_type=urn:ibm:params:oauth:grant-type:cr-token` and `profile_id = TRUSTED_PROFILE_ID`.
 - The linked Trusted Profile (`ibm_iam_trusted_profile_link` with `cr_type = "CE"` and `component_type = "application"`) holds least-privilege policies scoped strictly to:
-  - `cloud-object-storage`: `Object Reader`, `Object Writer` on the single provisioned COS instance.
+  - `cloud-object-storage`: `Content Reader`, `Object Writer` on the single provisioned COS instance (least-privilege bucket object listing, reading, writing, and deletion — no bucket create/delete).
   - `pm-20` (watsonx.ai Runtime): `Viewer`, `Editor` on the single provisioned runtime instance.
 - **Result:** Zero static IBM Cloud API keys are stored in Code Engine secrets or environment variables.
 

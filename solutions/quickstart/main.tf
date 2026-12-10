@@ -124,8 +124,8 @@ resource "ibm_iam_trusted_profile" "studio" {
 
 resource "ibm_iam_trusted_profile_policy" "cos_access" {
   profile_id  = ibm_iam_trusted_profile.studio.id
-  description = "Allow Enterprise Vibes Code Engine app to read/write site files in COS."
-  roles       = ["Object Reader", "Object Writer"]
+  description = "Allow Enterprise Vibes Code Engine app to list/read/write site files in COS."
+  roles       = ["Content Reader", "Object Writer"]
 
   resources {
     service              = "cloud-object-storage"
