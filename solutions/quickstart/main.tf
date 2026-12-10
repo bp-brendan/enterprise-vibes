@@ -290,25 +290,25 @@ resource "ibm_code_engine_app" "studio" {
     value = var.project_environment
   }
   run_env_variables {
-    type      = "secret_key_ref"
+    type      = "secret_key_reference"
     name      = "APPID_CLIENT_SECRET"
     reference = ibm_code_engine_secret.app_secrets.name
     key       = "APPID_CLIENT_SECRET"
   }
   run_env_variables {
-    type      = "secret_key_ref"
+    type      = "secret_key_reference"
     name      = "BOOTSTRAP_TOKEN"
     reference = ibm_code_engine_secret.app_secrets.name
     key       = "BOOTSTRAP_TOKEN"
   }
   run_env_variables {
-    type      = "secret_key_ref"
+    type      = "secret_key_reference"
     name      = "SESSION_SECRET"
     reference = ibm_code_engine_secret.app_secrets.name
     key       = "SESSION_SECRET"
   }
   run_env_variables {
-    type      = "secret_key_ref"
+    type      = "secret_key_reference"
     name      = "INITIAL_HTML_B64"
     reference = ibm_code_engine_secret.app_secrets.name
     key       = "INITIAL_HTML_B64"
