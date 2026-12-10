@@ -205,7 +205,8 @@
 
     const sec = posture.security;
     const wx = posture.watsonx;
-    els.envBadge.textContent = `${posture.storage.mode.toUpperCase()} · CBR:${sec.cbrEnforcementMode}`;
+    const mp = posture.managementPlane || { provider: 'IBM Cloud Projects', environment: 'production' };
+    els.envBadge.textContent = `${mp.environment} · ${posture.storage.mode.toUpperCase()} · CBR:${sec.cbrEnforcementMode}`;
     els.wxModeTag.textContent = wx.mockMode ? 'Mock Mode' : 'watsonx.ai Live';
 
     if (els.wxModelSelect.options.length === 0) {
@@ -220,6 +221,8 @@
     updateTokenMeter(wx);
 
     const cards = [
+      ['Management Plane', `${mp.provider} (${mp.environment})`],
+      ['IBM Cloud Project', mp.projectId ? `${mp.projectId}` : 'Managed via Projects Console'],
       ['Signed-In Owner', `${posture.user.email} (${posture.user.authMethod})`],
       ['App ID Single-User Lock', sec.appIdOidcEnabled ? 'OIDC Active (Signup Disabled)' : 'Local Dev Mode'],
       ['IAM Trusted Profile', sec.trustedProfileId || 'Not configured (Local)'],

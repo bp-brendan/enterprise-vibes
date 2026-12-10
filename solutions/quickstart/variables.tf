@@ -139,3 +139,31 @@ variable "allowed_admin_ips" {
   description = "Optional list of IPv4 addresses or CIDR/ranges (e.g. '203.0.113.10' or '203.0.113.0-203.0.113.255') allowed in the CBR zone alongside Code Engine."
   default     = []
 }
+
+variable "project_environment" {
+  type        = string
+  description = "IBM Cloud Projects target environment label applied to resource tags and the Studio management posture view."
+  default     = "production"
+
+  validation {
+    condition     = contains(["development", "staging", "production"], var.project_environment)
+    error_message = "project_environment must be one of: development, staging, production."
+  }
+}
+
+variable "project_id" {
+  type        = string
+  description = "Optional IBM Cloud Project ID managing this deployment (enables project resource tagging and direct Project console link in the Studio UI)."
+  default     = null
+}
+
+variable "provider_visibility" {
+  type        = string
+  description = "IBM Cloud provider API endpoint visibility used by IBM Cloud Projects / Schematics."
+  default     = "public"
+
+  validation {
+    condition     = contains(["public", "private"], var.provider_visibility)
+    error_message = "provider_visibility must be one of: public, private."
+  }
+}

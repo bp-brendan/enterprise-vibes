@@ -73,11 +73,12 @@ Open `http://localhost:8080/studio` to drag-and-drop an `.html` or `.zip` file, 
 
 ---
 
-## One-Click Deploy via IBM Cloud Projects
+## IBM Cloud Projects Management Plane (One-Click Deploy)
 
-`ibm_catalog.json` pre-populates smart defaults and marks **14 advanced variables as `"hidden": true`** so deploying via **IBM Cloud Projects** requires **zero mandatory configuration**:
+Enterprise Vibes uses **IBM Cloud Projects** as its management plane for Day-0 deployment, Schematics plan validation, **\$0/month** cost estimation, keyless Trusted Profile deployment auth, and daily drift detection:
 
-- **Visible & prefilled:** `region` (`us-south`), `prefix` (`evibes` + auto 4-char suffix), `public_hosted_site` (`true`), `enable_watsonx_ai` (`true`), optional `admin_email` (auto-detected from deployer IAM JWT), optional `ibmcloud_api_key`, and an optional **`initial_html` text box** where you can paste raw HTML or HTML+CSS to see your own page live on first load.
+- **Prefilled & clean form:** `ibm_catalog.json` pre-populates `region` (`us-south`), `prefix` (`evibes` + auto 4-char suffix), `project_environment` (`production`), `public_hosted_site` (`true`), `enable_watsonx_ai` (`true`), optional `admin_email` (auto-detected from deployer IAM JWT), optional `ibmcloud_api_key`, and an optional **`initial_html` text box** to seed your own HTML/CSS immediately on first load — while hiding **16 advanced variables (`"hidden": true`)**.
+- **Day-2 visibility:** Every resource is tagged with `env:<project_environment>` (and `ibm-project:<project_id>` when supplied), and the Studio's **Security & Management Posture** modal displays your active IBM Cloud Project environment and console link.
 - **Deploy via Terraform CLI (`>= 1.9.0`):**
 
 1. Review variables in [`solutions/quickstart/terraform.tfvars.example`](solutions/quickstart/terraform.tfvars.example) and [`solutions/quickstart/README.md`](solutions/quickstart/README.md).

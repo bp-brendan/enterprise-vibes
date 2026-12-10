@@ -21,15 +21,15 @@
         "app id",
         "trusted profile"
       ],
-      "short_description": "$0/mo single-user vibe coding studio and static web host on Code Engine, COS Lite, App ID, and watsonx.ai.",
-      "long_description": "Enterprise Vibes deploys a complete, single-user vibe-coding studio and static web host on IBM Cloud using Always-Free and Lite service tiers. Drag and drop an HTML file or ZIP bundle, preview it safely inside a sandboxed iframe, iterate with an in-browser code editor or IBM watsonx.ai Granite foundation models (300,000 free tokens/month), roll back versions stored in Cloud Object Storage, and export HTML or ZIP anytime. Includes automatic deploying-user access via App ID Lite and a one-time magic launch URL, zero-secret IAM Trusted Profiles, and Context-Based Restrictions.",
+      "short_description": "$0/mo single-user vibe coding studio and static web host managed by IBM Cloud Projects.",
+      "long_description": "Enterprise Vibes is a complete, single-user vibe-coding studio and static web host designed to use IBM Cloud Projects as its management plane. Deploy in one click with prefilled smart defaults, Schematics pre-deploy validation, $0/month cost estimation, Trusted Profile deployment auth, and daily drift detection. Inside the Carbon Studio UI, drag and drop an HTML file or ZIP bundle (or pre-seed your own HTML/CSS at deploy time), preview safely in a sandboxed iframe, iterate with IBM watsonx.ai Granite (300,000 free tokens/month), roll back COS Lite snapshots, and export HTML or ZIP anytime.",
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/README.md",
       "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-architecture.svg",
       "provider_name": "Enterprise Vibes",
       "features": [
         {
-          "title": "One-click IBM Cloud Projects deploy",
-          "description": "Smart defaults prefill region, prefix, COS Lite, App ID Lite, and watsonx.ai Lite while hiding 14 advanced inputs."
+          "title": "IBM Cloud Projects management plane",
+          "description": "Designed for 1-click IBM Cloud Projects deploy with Schematics validation, $0 cost estimate, drift detection, and 16 hidden advanced inputs."
         },
         {
           "title": "Drag-and-drop hosting & live preview",
@@ -50,6 +50,7 @@
           "label": "Quickstart ($0 Free-Tier Stack)",
           "description": "One-click single-user Vibe Studio on Code Engine (Always-Free), COS Lite, App ID Lite, watsonx.ai Lite, Trusted Profiles, and CBR.",
           "install_type": "fullstack",
+          "dependency_version_2": true,
           "working_directory": "solutions/quickstart",
           "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases",
           "short_description": "$0/month Pay-As-You-Go free-tier deployment with smart defaults for instant IBM Cloud Projects launch.",
@@ -112,6 +113,10 @@
           "architecture": {
             "features": [
               {
+                "title": "IBM Cloud Projects Control Plane",
+                "description": "Supports keyless Trusted Profile deployment auth, Schematics pre-deploy checks, $0 cost estimation, and daily drift detection."
+              },
+              {
                 "title": "Always-Free Code Engine App",
                 "description": "Scales to zero (0 min instances) inside the 100k vCPU-s / 200k GB-s / 100k requests monthly free tier."
               },
@@ -135,7 +140,7 @@
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-architecture.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "Single-user vibe coding studio, static host, App ID Lite, IAM Trusted Profile, CBR, COS Lite, and watsonx.ai Granite integration."
+                "description": "IBM Cloud Projects management plane, single-user vibe coding studio, static host, App ID Lite, IAM Trusted Profile, CBR, COS Lite, and watsonx.ai Granite integration."
               }
             ]
           },
@@ -203,6 +208,33 @@
               "hidden": false,
               "default_value": null,
               "description": "Optional HTML or HTML+CSS snippet to seed and host immediately on first load. Leave blank for the Enterprise Vibes starter page."
+            },
+            {
+              "key": "project_environment",
+              "type": "string",
+              "required": false,
+              "hidden": false,
+              "default_value": "production",
+              "description": "IBM Cloud Projects target environment label applied to resource tags and the Studio posture view.",
+              "options": [
+                { "displayname": "production", "value": "production" },
+                { "displayname": "staging", "value": "staging" },
+                { "displayname": "development", "value": "development" }
+              ]
+            },
+            {
+              "key": "project_id",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null
+            },
+            {
+              "key": "provider_visibility",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "public"
             },
             {
               "key": "existing_resource_group_name",
@@ -346,6 +378,10 @@
             {
               "key": "watsonx_ai_project_id",
               "description": "watsonx.ai project ID for Granite inference."
+            },
+            {
+              "key": "project_console_url",
+              "description": "IBM Cloud Projects management plane console URL for Day-2 updates, cost estimates, and drift detection."
             }
           ],
           "compliance": {

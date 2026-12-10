@@ -312,7 +312,9 @@ test('watsonx.ai /api/vibe proxy extracts Granite code and tracks 300k monthly t
         watsonxMock: false,
         watsonxUrl: 'https://us-south.ml.cloud.ibm.com',
         watsonxProjectId: 'wx-proj-123',
-        watsonxMonthlyTokenLimit: 300
+        watsonxMonthlyTokenLimit: 300,
+        projectId: 'proj-abc-999',
+        projectEnvironment: 'staging'
       },
       { fetchImpl: mockFetch }
     );
@@ -353,6 +355,10 @@ test('watsonx.ai /api/vibe proxy extracts Granite code and tracks 300k monthly t
       const posture = await (await fetch(`${srv.baseUrl}/api/posture`)).json();
       assert.equal(posture.security.trustedProfileTokenMounted, true);
       assert.equal(posture.watsonx.usage.totalTokens, 400);
+      assert.equal(posture.managementPlane.provider, 'IBM Cloud Projects');
+      assert.equal(posture.managementPlane.projectId, 'proj-abc-999');
+      assert.equal(posture.managementPlane.environment, 'staging');
+      assert.equal(posture.managementPlane.consoleUrl, 'https://cloud.ibm.com/projects/proj-abc-999');
     } finally {
       await srv.close();
     }

@@ -370,6 +370,14 @@ export function createApp(overrides = {}, deps = {}) {
           return sendJson(res, 200, {
             product: 'Enterprise Vibes',
             region: config.region,
+            managementPlane: {
+              provider: 'IBM Cloud Projects',
+              projectId: config.projectId || null,
+              environment: config.projectEnvironment,
+              consoleUrl: config.projectId
+                ? `https://cloud.ibm.com/projects/${config.projectId}`
+                : 'https://cloud.ibm.com/projects'
+            },
             user: {
               email: session.email,
               authMethod: session.method

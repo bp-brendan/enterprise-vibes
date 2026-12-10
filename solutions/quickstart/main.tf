@@ -28,7 +28,7 @@ resource "ibm_resource_instance" "cos" {
   plan              = "lite"
   location          = "global"
   resource_group_id = local.resource_group_id
-  tags              = var.resource_tags
+  tags              = local.effective_tags
 }
 
 resource "ibm_cos_bucket" "site" {
@@ -49,7 +49,7 @@ module "watsonx_ai" {
 
   region                               = var.region
   resource_group_id                    = local.resource_group_id
-  resource_tags                        = var.resource_tags
+  resource_tags                        = local.effective_tags
   watsonx_ai_studio_plan               = "free-v1"
   watsonx_ai_runtime_plan              = "lite"
   watsonx_ai_runtime_service_endpoints = "public"
@@ -68,7 +68,7 @@ resource "ibm_resource_instance" "appid" {
   plan              = "lite"
   location          = var.region
   resource_group_id = local.resource_group_id
-  tags              = var.resource_tags
+  tags              = local.effective_tags
 }
 
 resource "ibm_appid_application" "studio" {
@@ -277,6 +277,16 @@ resource "ibm_code_engine_app" "studio" {
     type  = "literal"
     name  = "CBR_ENFORCEMENT_MODE"
     value = var.cbr_enforcement_mode
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "IBM_PROJECT_ID"
+    value = var.project_id != null ? trimspace(var.project_id) : ""
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "IBM_PROJECT_ENVIRONMENT"
+    value = var.project_environment
   }
   run_env_variables {
     type      = "secret_key_ref"

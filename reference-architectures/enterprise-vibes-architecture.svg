@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 920" width="1440" height="920" role="img" aria-labelledby="diagram-title diagram-desc">
-  <title id="diagram-title">Enterprise Vibes — IBM Cloud Deployable Architecture</title>
-  <desc id="diagram-desc">IBM Carbon Design System architecture diagram showing single-user browser, public visitors, IBM Cloud Code Engine, App ID Lite, IAM Trusted Profiles, Context-Based Restrictions, Cloud Object Storage Lite, Container Registry Lite, and IBM watsonx.ai Lite.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 980" width="1440" height="980" role="img" aria-labelledby="diagram-title diagram-desc">
+  <title id="diagram-title">Enterprise Vibes — IBM Cloud Projects Management Plane &amp; Deployable Architecture</title>
+  <desc id="diagram-desc">IBM Carbon Design System architecture diagram showing IBM Cloud Projects as the management plane governing App ID Lite, IAM Trusted Profiles, Context-Based Restrictions, Code Engine, Cloud Object Storage Lite, Container Registry Lite, and IBM watsonx.ai Lite.</desc>
 
   <defs>
     <style>
@@ -10,15 +10,13 @@
       .sub { font-size: 12px; font-weight: 400; fill: #525252; }
       .zone-title { font-size: 13px; font-weight: 600; fill: #161616; letter-spacing: 0.16px; }
       .zone-sub { font-size: 11px; font-weight: 400; fill: #525252; }
-      .card-title { font-size: 12.5px; font-weight: 600; fill: #161616; }
-      .card-body { font-size: 11px; font-weight: 400; fill: #525252; }
-      .pill-text { font-size: 10px; font-weight: 600; letter-spacing: 0.3px; }
+      .card-title { font-size: 12px; font-weight: 600; fill: #161616; }
+      .card-body { font-size: 10.5px; font-weight: 400; fill: #525252; }
+      .pill-text { font-size: 9.5px; font-weight: 600; letter-spacing: 0.3px; }
       .badge-num { font-size: 11px; font-weight: 600; fill: #ffffff; }
-      .flow-label { font-size: 10.5px; font-weight: 500; fill: #161616; }
       .legend-text { font-size: 11px; font-weight: 400; fill: #393939; }
     </style>
 
-    <!-- Arrow markers -->
     <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#0f62fe"/>
     </marker>
@@ -37,295 +35,319 @@
   </defs>
 
   <!-- Outer White Canvas -->
-  <rect x="0" y="0" width="1440" height="920" fill="#ffffff"/>
+  <rect x="0" y="0" width="1440" height="980" fill="#ffffff"/>
 
   <!-- Carbon Top Header -->
   <rect x="0" y="0" width="1440" height="72" fill="#ffffff"/>
   <line x1="0" y1="72" x2="1440" y2="72" stroke="#e0e0e0" stroke-width="1"/>
   <rect x="36" y="18" width="4" height="36" fill="#0f62fe"/>
   <text x="52" y="34" class="font h1">Enterprise Vibes — IBM Cloud Deployable Architecture</text>
-  <text x="52" y="53" class="font sub">Single-user drag-and-drop vibe coding studio, static site host, and watsonx.ai Granite integration</text>
+  <text x="52" y="53" class="font sub">Managed via IBM Cloud Projects · Single-user drag-and-drop vibe coding studio, static host &amp; watsonx.ai Granite</text>
 
-  <!-- Header Cost & Security Pills -->
-  <rect x="1036" y="21" width="176" height="28" fill="#defbe6" stroke="#42be65" stroke-width="1"/>
-  <text x="1124" y="39" text-anchor="middle" class="font pill-text" fill="#0e6027">$0 / MONTH · ALWAYS-FREE &amp; LITE</text>
+  <rect x="976" y="21" width="194" height="28" fill="#defbe6" stroke="#42be65" stroke-width="1"/>
+  <text x="1073" y="39" text-anchor="middle" class="font pill-text" fill="#0e6027">$0 / MONTH · ALWAYS-FREE &amp; LITE</text>
 
-  <rect x="1224" y="21" width="180" height="28" fill="#edf5ff" stroke="#0f62fe" stroke-width="1"/>
-  <text x="1314" y="39" text-anchor="middle" class="font pill-text" fill="#0043ce">CARBON ARCHITECTURE · ISV DA</text>
+  <rect x="1182" y="21" width="222" height="28" fill="#edf5ff" stroke="#0f62fe" stroke-width="1"/>
+  <text x="1293" y="39" text-anchor="middle" class="font pill-text" fill="#0043ce">IBM CLOUD PROJECTS · MANAGEMENT PLANE</text>
 
   <!-- ===================================================================== -->
-  <!-- LEFT COLUMN: PUBLIC EDGE & DEPLOYER                                   -->
+  <!-- LEFT COLUMN: PUBLIC EDGE & UPSTREAM SOURCE                            -->
   <!-- ===================================================================== -->
-  <rect x="36" y="96" width="256" height="694" fill="#f4f4f4" stroke="#c6c6c6" stroke-width="1"/>
+  <rect x="36" y="96" width="256" height="760" fill="#f4f4f4" stroke="#c6c6c6" stroke-width="1"/>
   <rect x="36" y="96" width="256" height="3" fill="#393939"/>
-  <text x="52" y="121" class="font zone-title">Public Edge &amp; Operator</text>
-  <text x="52" y="137" class="font zone-sub">HTTPS TLS 1.2+ · Browser &amp; Catalog</text>
+  <text x="52" y="121" class="font zone-title">Public Edge &amp; Source</text>
+  <text x="52" y="137" class="font zone-sub">TLS 1.2+ Browser &amp; GitHub Catalog</text>
 
   <!-- Actor 1: Deploying User -->
-  <rect x="52" y="158" width="224" height="202" fill="#ffffff" stroke="#0f62fe" stroke-width="1.5"/>
-  <rect x="52" y="158" width="4" height="202" fill="#0f62fe"/>
-  <text x="68" y="182" class="font card-title">Single Deploying User</text>
-  <text x="68" y="198" class="font card-body">Browser · Carbon Studio UI</text>
-  <line x1="68" y1="208" x2="260" y2="208" stroke="#e0e0e0" stroke-width="1"/>
-  <text x="68" y="226" class="font card-body">• One-time magic launch URL</text>
-  <text x="68" y="244" class="font card-body">• App ID OIDC + PKCE login</text>
-  <text x="68" y="262" class="font card-body">• Drag &amp; drop .html or .zip</text>
-  <text x="68" y="280" class="font card-body">• Edit code + watsonx.ai prompt</text>
-  <text x="68" y="298" class="font card-body">• Sandboxed live preview + export</text>
-  <rect x="68" y="318" width="192" height="26" fill="#edf5ff"/>
-  <text x="164" y="335" text-anchor="middle" class="mono pill-text" fill="#0043ce">HTTPS /studio &amp; /api/*</text>
+  <rect x="52" y="154" width="224" height="236" fill="#ffffff" stroke="#0f62fe" stroke-width="1.5"/>
+  <rect x="52" y="154" width="4" height="236" fill="#0f62fe"/>
+  <text x="68" y="178" class="font card-title">Single Deploying User</text>
+  <text x="68" y="194" class="font card-body">IBM Cloud Console + Carbon Studio</text>
+  <line x1="68" y1="204" x2="260" y2="204" stroke="#e0e0e0" stroke-width="1"/>
+  <text x="68" y="222" class="font card-body">• 1-click deploy in Cloud Projects</text>
+  <text x="68" y="240" class="font card-body">• Optional initial_html seed box</text>
+  <text x="68" y="258" class="font card-body">• One-time studio_launch_url</text>
+  <text x="68" y="276" class="font card-body">• App ID OIDC + PKCE sign-in</text>
+  <text x="68" y="294" class="font card-body">• Drag &amp; drop .html/.zip + edit</text>
+  <text x="68" y="312" class="font card-body">• watsonx.ai Granite + HTML/ZIP export</text>
+  <rect x="68" y="336" width="192" height="36" fill="#edf5ff"/>
+  <text x="164" y="352" text-anchor="middle" class="mono pill-text" fill="#0043ce">HTTPS /studio &amp; /api/*</text>
+  <text x="164" y="365" text-anchor="middle" class="font pill-text" fill="#0043ce">PROJECTS CONSOLE → LAUNCH</text>
 
   <!-- Actor 2: Public Visitors -->
-  <rect x="52" y="388" width="224" height="162" fill="#ffffff" stroke="#8d8d8d" stroke-width="1"/>
-  <rect x="52" y="388" width="4" height="162" fill="#007d79"/>
-  <text x="68" y="412" class="font card-title">Public Site Visitors</text>
-  <text x="68" y="428" class="font card-body">Shareable Hosted Web App</text>
-  <line x1="68" y1="438" x2="260" y2="438" stroke="#e0e0e0" stroke-width="1"/>
-  <text x="68" y="456" class="font card-body">• Public URL when enabled</text>
-  <text x="68" y="474" class="font card-body">• Isolated CSP &amp; MIME headers</text>
-  <text x="68" y="492" class="font card-body">• Optional App ID private mode</text>
-  <rect x="68" y="510" width="192" height="26" fill="#e5f6ff"/>
-  <text x="164" y="527" text-anchor="middle" class="mono pill-text" fill="#005d5d">HTTPS /site/*</text>
+  <rect x="52" y="416" width="224" height="176" fill="#ffffff" stroke="#8d8d8d" stroke-width="1"/>
+  <rect x="52" y="416" width="4" height="176" fill="#007d79"/>
+  <text x="68" y="440" class="font card-title">Public Site Visitors</text>
+  <text x="68" y="456" class="font card-body">Shareable Hosted Web App</text>
+  <line x1="68" y1="466" x2="260" y2="466" stroke="#e0e0e0" stroke-width="1"/>
+  <text x="68" y="484" class="font card-body">• Serves initial_html on day 0</text>
+  <text x="68" y="502" class="font card-body">• Isolated CSP &amp; MIME headers</text>
+  <text x="68" y="520" class="font card-body">• Optional App ID private mode</text>
+  <rect x="68" y="544" width="192" height="30" fill="#e5f6ff"/>
+  <text x="164" y="563" text-anchor="middle" class="mono pill-text" fill="#005d5d">HTTPS /site/*</text>
 
-  <!-- Actor 3: IBM Cloud Projects / Schematics -->
-  <rect x="52" y="578" width="224" height="192" fill="#ffffff" stroke="#8d8d8d" stroke-width="1"/>
-  <rect x="52" y="578" width="4" height="192" fill="#525252"/>
-  <text x="68" y="602" class="font card-title">IBM Cloud Projects /</text>
-  <text x="68" y="618" class="font card-title">Schematics Automation</text>
-  <line x1="68" y1="628" x2="260" y2="628" stroke="#e0e0e0" stroke-width="1"/>
-  <text x="68" y="646" class="font card-body">• Deploys Terraform Quickstart DA</text>
-  <text x="68" y="664" class="font card-body">• Decodes deployer IAM JWT</text>
-  <text x="68" y="682" class="font card-body">• Creates single App ID user</text>
-  <text x="68" y="700" class="font card-body">• Emits sensitive launch URL</text>
-  <rect x="68" y="722" width="192" height="32" fill="#f4f4f4" stroke="#e0e0e0" stroke-width="1"/>
-  <text x="164" y="742" text-anchor="middle" class="mono pill-text" fill="#393939">solutions/quickstart</text>
+  <!-- Actor 3: GitHub & GHCR -->
+  <rect x="52" y="618" width="224" height="220" fill="#ffffff" stroke="#8d8d8d" stroke-width="1"/>
+  <rect x="52" y="618" width="4" height="220" fill="#525252"/>
+  <text x="68" y="642" class="font card-title">Public Catalog Source</text>
+  <text x="68" y="658" class="font card-body">GitHub + GHCR Release</text>
+  <line x1="68" y1="668" x2="260" y2="668" stroke="#e0e0e0" stroke-width="1"/>
+  <text x="68" y="686" class="font card-body">• bp-brendan/enterprise-vibes</text>
+  <text x="68" y="704" class="font card-body">• ibm_catalog.json manifest</text>
+  <text x="68" y="722" class="font card-body">• solutions/quickstart Terraform</text>
+  <text x="68" y="740" class="font card-body">• node:22-alpine UID 1000 image</text>
+  <rect x="68" y="766" width="192" height="52" fill="#f4f4f4" stroke="#e0e0e0" stroke-width="1"/>
+  <text x="164" y="786" text-anchor="middle" class="mono pill-text" fill="#393939">ghcr.io/bp-brendan/</text>
+  <text x="164" y="803" text-anchor="middle" class="mono pill-text" fill="#393939">enterprise-vibes:latest</text>
 
   <!-- ===================================================================== -->
   <!-- MAIN ZONE: IBM CLOUD ACCOUNT                                          -->
   <!-- ===================================================================== -->
-  <rect x="340" y="96" width="1064" height="694" fill="#f4f4f4" stroke="#8d8d8d" stroke-width="1.5"/>
+  <rect x="340" y="96" width="1064" height="760" fill="#f4f4f4" stroke="#8d8d8d" stroke-width="1.5"/>
   <rect x="340" y="96" width="1064" height="4" fill="#0f62fe"/>
-  <text x="360" y="122" class="font zone-title">IBM Cloud Account (Pay-As-You-Go · Deployed via Catalog Tile)</text>
-  <text x="360" y="138" class="font zone-sub">Region: us-south / eu-de / eu-gb / jp-tok / ca-tor / au-syd · Resource Group Isolation</text>
+  <text x="360" y="122" class="font zone-title">IBM Cloud Account (Pay-As-You-Go · Governed by IBM Cloud Projects)</text>
+  <text x="360" y="138" class="font zone-sub">Regions: us-south / eu-de / eu-gb / jp-tok / ca-tor / au-syd · Resource Group + Project Tagging (env, ibm-project)</text>
 
   <!-- ===================================================================== -->
-  <!-- SECURITY & GOVERNANCE PLANE                                           -->
+  <!-- TIER 1: IBM CLOUD PROJECTS MANAGEMENT PLANE                           -->
   <!-- ===================================================================== -->
-  <rect x="360" y="154" width="1024" height="162" fill="#ffffff" stroke="#da1e28" stroke-width="1"/>
-  <rect x="360" y="154" width="1024" height="3" fill="#da1e28"/>
-  <text x="376" y="177" class="font zone-title">Security, Identity &amp; Governance Plane</text>
-  <text x="646" y="177" class="font zone-sub">Zero-secret workload identity · Single-user lock · Network guardrails</text>
+  <rect x="360" y="154" width="1024" height="142" fill="#ffffff" stroke="#0f62fe" stroke-width="1.5"/>
+  <rect x="360" y="154" width="1024" height="4" fill="#0f62fe"/>
+  <text x="376" y="179" class="font zone-title" fill="#0043ce">IBM Cloud Projects — Management &amp; Control Plane</text>
+  <text x="730" y="179" class="font zone-sub">Single control plane for Day-0 1-click deploy, pre-deploy validation, cost &amp; Day-2 drift</text>
 
-  <!-- Card 1: App ID Lite -->
-  <rect x="376" y="192" width="236" height="108" fill="#f4f4f4" stroke="#c6c6c6" stroke-width="1"/>
-  <rect x="376" y="192" width="4" height="108" fill="#da1e28"/>
-  <text x="392" y="213" class="font card-title">IBM Cloud App ID (Lite)</text>
-  <text x="392" y="229" class="font card-body">• OIDC + PKCE single-user login</text>
-  <text x="392" y="245" class="font card-body">• Cloud Directory: signup=false</text>
-  <text x="392" y="261" class="font card-body">• Auto-created deployer user</text>
-  <rect x="392" y="272" width="204" height="18" fill="#fff1f1"/>
-  <text x="494" y="284" text-anchor="middle" class="font pill-text" fill="#a2191f">1,000 EVENTS / MO FREE</text>
+  <rect x="376" y="194" width="236" height="88" fill="#edf5ff" stroke="#78a9ff" stroke-width="1"/>
+  <text x="390" y="214" class="font card-title">Catalog &amp; Smart Configs</text>
+  <text x="390" y="231" class="font card-body">• 8 prefilled visible inputs</text>
+  <text x="390" y="246" class="font card-body">• 16 hidden defaults + initial_html</text>
+  <text x="390" y="261" class="font card-body">• project_environment tagger</text>
 
-  <!-- Card 2: IAM Trusted Profile -->
-  <rect x="628" y="192" width="236" height="108" fill="#f4f4f4" stroke="#c6c6c6" stroke-width="1"/>
-  <rect x="628" y="192" width="4" height="108" fill="#da1e28"/>
-  <text x="644" y="213" class="font card-title">IAM Trusted Profile (Free)</text>
-  <text x="644" y="229" class="font card-body">• Compute Resource Identity</text>
-  <text x="644" y="245" class="font card-body">• Linked via cr_type = "CE"</text>
-  <text x="644" y="261" class="font card-body">• Least-privilege COS + watsonx</text>
-  <rect x="644" y="272" width="204" height="18" fill="#fff1f1"/>
-  <text x="746" y="284" text-anchor="middle" class="font pill-text" fill="#a2191f">ZERO STATIC API KEYS</text>
+  <rect x="628" y="194" width="236" height="88" fill="#edf5ff" stroke="#78a9ff" stroke-width="1"/>
+  <text x="642" y="214" class="font card-title">Schematics &amp; Cost Gate</text>
+  <text x="642" y="231" class="font card-body">• Terraform plan validation</text>
+  <text x="642" y="246" class="font card-body">• Pre-deploy $0/mo cost check</text>
+  <text x="642" y="261" class="font card-body">• Emits studio_launch_url output</text>
 
-  <!-- Card 3: Context-Based Restrictions -->
-  <rect x="880" y="192" width="236" height="108" fill="#f4f4f4" stroke="#c6c6c6" stroke-width="1"/>
-  <rect x="880" y="192" width="4" height="108" fill="#da1e28"/>
-  <text x="896" y="213" class="font card-title">Context-Based Restrictions</text>
-  <text x="896" y="229" class="font card-body">• Zone: serviceRef = codeengine</text>
-  <text x="896" y="245" class="font card-body">• Optional admin IP allowlist</text>
-  <text x="896" y="261" class="font card-body">• COS Rule: report or enabled</text>
-  <rect x="896" y="272" width="204" height="18" fill="#fff1f1"/>
-  <text x="998" y="284" text-anchor="middle" class="font pill-text" fill="#a2191f">CORE PLATFORM · FREE</text>
+  <rect x="880" y="194" width="236" height="88" fill="#edf5ff" stroke="#78a9ff" stroke-width="1"/>
+  <text x="894" y="214" class="font card-title">Project Auth (Trusted Profile)</text>
+  <text x="894" y="231" class="font card-body">• Keyless deployment auth</text>
+  <text x="894" y="246" class="font card-body">• Cross-account spoke support</text>
+  <text x="894" y="261" class="font card-body">• provider_visibility control</text>
 
-  <!-- Card 4: ICR Lite + Vulnerability Advisor -->
-  <rect x="1132" y="192" width="236" height="108" fill="#f4f4f4" stroke="#c6c6c6" stroke-width="1" stroke-dasharray="4 3"/>
-  <rect x="1132" y="192" width="4" height="108" fill="#6f6f6f"/>
-  <text x="1148" y="213" class="font card-title">Container Registry (Lite)</text>
-  <text x="1148" y="229" class="font card-body">• Optional build-from-source</text>
-  <text x="1148" y="245" class="font card-body">• Automatic Vulnerability Advisor</text>
-  <text x="1148" y="261" class="font card-body">• Zero external npm dependencies</text>
-  <rect x="1148" y="272" width="204" height="18" fill="#e0e0e0"/>
-  <text x="1250" y="284" text-anchor="middle" class="font pill-text" fill="#393939">500 MB + VA SCAN FREE</text>
+  <rect x="1132" y="194" width="236" height="88" fill="#edf5ff" stroke="#78a9ff" stroke-width="1"/>
+  <text x="1146" y="214" class="font card-title">Drift &amp; Day-2 Lifecycle</text>
+  <text x="1146" y="231" class="font card-body">• Daily configuration drift checks</text>
+  <text x="1146" y="246" class="font card-body">• Zero-downtime config updates</text>
+  <text x="1146" y="261" class="font card-body">• Deep project_console_url link</text>
 
   <!-- ===================================================================== -->
-  <!-- SERVERLESS COMPUTE ZONE: CODE ENGINE                                  -->
+  <!-- TIER 2: SECURITY & GOVERNANCE PLANE                                   -->
   <!-- ===================================================================== -->
-  <rect x="360" y="340" width="564" height="430" fill="#ffffff" stroke="#0f62fe" stroke-width="1"/>
-  <rect x="360" y="340" width="564" height="3" fill="#0f62fe"/>
-  <text x="376" y="365" class="font zone-title">Serverless Compute Zone — IBM Cloud Code Engine</text>
-  <text x="376" y="381" class="font zone-sub">Always-Free Tier: 100,000 vCPU-s · 200,000 GB-s · 100,000 HTTP req/mo · Scale-to-Zero</text>
+  <rect x="360" y="314" width="1024" height="146" fill="#ffffff" stroke="#da1e28" stroke-width="1"/>
+  <rect x="360" y="314" width="1024" height="3" fill="#da1e28"/>
+  <text x="376" y="337" class="font zone-title">Security, Identity &amp; Guardrails Plane</text>
+  <text x="636" y="337" class="font zone-sub">Zero-secret workload identity · Single-user lock · Network boundaries</text>
 
-  <!-- Project Dashed Container -->
-  <rect x="376" y="396" width="532" height="358" fill="#f4f4f4" stroke="#0f62fe" stroke-width="1" stroke-dasharray="5 3"/>
-  <text x="392" y="416" class="font card-title">Code Engine Project (`{prefix}-ce-project`)</text>
-  <text x="692" y="416" class="mono zone-sub">non-root UID 1000 · min=0</text>
+  <rect x="376" y="352" width="236" height="94" fill="#f4f4f4" stroke="#c6c6c6" stroke-width="1"/>
+  <rect x="376" y="352" width="4" height="94" fill="#da1e28"/>
+  <text x="392" y="372" class="font card-title">IBM Cloud App ID (Lite)</text>
+  <text x="392" y="388" class="font card-body">• OIDC + PKCE single-user login</text>
+  <text x="392" y="403" class="font card-body">• Cloud Directory: signup=false</text>
+  <text x="392" y="418" class="font card-body">• Auto-provisioned deployer user</text>
+  <text x="392" y="435" class="font pill-text" fill="#a2191f">1,000 EVENTS / MO FREE</text>
+
+  <rect x="628" y="352" width="236" height="94" fill="#f4f4f4" stroke="#c6c6c6" stroke-width="1"/>
+  <rect x="628" y="352" width="4" height="94" fill="#da1e28"/>
+  <text x="644" y="372" class="font card-title">IAM Trusted Profile (Free)</text>
+  <text x="644" y="388" class="font card-body">• Compute Resource Identity</text>
+  <text x="644" y="403" class="font card-body">• Linked via cr_type = "CE"</text>
+  <text x="644" y="418" class="font card-body">• Scoped to COS &amp; watsonx.ai</text>
+  <text x="644" y="435" class="font pill-text" fill="#a2191f">ZERO STATIC API KEYS</text>
+
+  <rect x="880" y="352" width="236" height="94" fill="#f4f4f4" stroke="#c6c6c6" stroke-width="1"/>
+  <rect x="880" y="352" width="4" height="94" fill="#da1e28"/>
+  <text x="896" y="372" class="font card-title">Context-Based Restrictions</text>
+  <text x="896" y="388" class="font card-body">• Zone: serviceRef = codeengine</text>
+  <text x="896" y="403" class="font card-body">• Optional admin IP allowlist</text>
+  <text x="896" y="418" class="font card-body">• COS Rule: report or enabled</text>
+  <text x="896" y="435" class="font pill-text" fill="#a2191f">CORE PLATFORM · FREE</text>
+
+  <rect x="1132" y="352" width="236" height="94" fill="#f4f4f4" stroke="#c6c6c6" stroke-width="1" stroke-dasharray="4 3"/>
+  <rect x="1132" y="352" width="4" height="94" fill="#6f6f6f"/>
+  <text x="1148" y="372" class="font card-title">Container Registry (Lite)</text>
+  <text x="1148" y="388" class="font card-body">• Optional build-from-source</text>
+  <text x="1148" y="403" class="font card-body">• Vulnerability Advisor CVE scan</text>
+  <text x="1148" y="418" class="font card-body">• Zero external npm deps</text>
+  <text x="1148" y="435" class="font pill-text" fill="#393939">500 MB + VA SCAN FREE</text>
+
+  <!-- ===================================================================== -->
+  <!-- TIER 3 LEFT: SERVERLESS COMPUTE ZONE (CODE ENGINE)                    -->
+  <!-- ===================================================================== -->
+  <rect x="360" y="478" width="564" height="362" fill="#ffffff" stroke="#0f62fe" stroke-width="1"/>
+  <rect x="360" y="478" width="564" height="3" fill="#0f62fe"/>
+  <text x="376" y="501" class="font zone-title">Serverless Compute — IBM Cloud Code Engine</text>
+  <text x="376" y="517" class="font zone-sub">Always-Free: 100k vCPU-s · 200k GB-s · 100k req/mo · Scale-to-Zero · UID 1000</text>
 
   <!-- App Container -->
-  <rect x="392" y="430" width="500" height="232" fill="#ffffff" stroke="#0f62fe" stroke-width="1.5"/>
-  <rect x="392" y="430" width="500" height="28" fill="#edf5ff"/>
-  <text x="406" y="449" class="font card-title" fill="#0043ce">Code Engine App: enterprise-vibes (Node.js 22 · Port 8080)</text>
+  <rect x="376" y="530" width="532" height="224" fill="#f4f4f4" stroke="#0f62fe" stroke-width="1.5"/>
+  <rect x="376" y="530" width="532" height="28" fill="#edf5ff"/>
+  <text x="390" y="549" class="font card-title" fill="#0043ce">Code Engine App: {prefix}-studio (Node.js 22 · Port 8080)</text>
 
-  <!-- 6 Module Tiles inside App -->
-  <!-- Row 1 -->
-  <rect x="406" y="472" width="148" height="78" fill="#f4f4f4" stroke="#c6c6c6" stroke-width="1"/>
-  <text x="416" y="492" class="font card-title">Studio UI &amp; Editor</text>
-  <text x="416" y="509" class="font card-body">Carbon 11 workspace,</text>
-  <text x="416" y="524" class="font card-body">drag/drop, file tree,</text>
-  <text x="416" y="539" class="font card-body">version history</text>
+  <!-- 6 Module Tiles -->
+  <rect x="390" y="570" width="158" height="78" fill="#ffffff" stroke="#c6c6c6" stroke-width="1"/>
+  <text x="400" y="589" class="font card-title">Studio UI &amp; Posture</text>
+  <text x="400" y="606" class="font card-body">Carbon 11 workspace,</text>
+  <text x="400" y="621" class="font card-body">drag/drop, Project link,</text>
+  <text x="400" y="636" class="font card-body">version history</text>
 
-  <rect x="568" y="472" width="148" height="78" fill="#f4f4f4" stroke="#c6c6c6" stroke-width="1"/>
-  <text x="578" y="492" class="font card-title">Sandboxed Preview</text>
-  <text x="578" y="509" class="font card-body">iframe sandbox +</text>
-  <text x="578" y="524" class="font card-body">strict CSP isolation</text>
-  <text x="578" y="539" class="font card-body">blocks studio XSS</text>
+  <rect x="562" y="570" width="158" height="78" fill="#ffffff" stroke="#c6c6c6" stroke-width="1"/>
+  <text x="572" y="589" class="font card-title">Sandboxed Preview</text>
+  <text x="572" y="606" class="font card-body">iframe sandbox +</text>
+  <text x="572" y="621" class="font card-body">strict CSP isolation</text>
+  <text x="572" y="636" class="font card-body">blocks studio XSS</text>
 
-  <rect x="730" y="472" width="148" height="78" fill="#f4f4f4" stroke="#c6c6c6" stroke-width="1"/>
-  <text x="740" y="492" class="font card-title">Static Site Host</text>
-  <text x="740" y="509" class="font card-body">Serves /site/* with</text>
-  <text x="740" y="524" class="font card-body">safe MIME types &amp;</text>
-  <text x="740" y="539" class="font card-body">HTML/ZIP export</text>
+  <rect x="734" y="570" width="160" height="78" fill="#ffffff" stroke="#c6c6c6" stroke-width="1"/>
+  <text x="744" y="589" class="font card-title">Static Site Host</text>
+  <text x="744" y="606" class="font card-body">Seeds initial_html,</text>
+  <text x="744" y="621" class="font card-body">serves /site/* &amp;</text>
+  <text x="744" y="636" class="font card-body">HTML/ZIP export</text>
 
-  <!-- Row 2 -->
-  <rect x="406" y="566" width="148" height="80" fill="#f4f4f4" stroke="#c6c6c6" stroke-width="1"/>
-  <text x="416" y="586" class="font card-title">Auth &amp; Bootstrap</text>
-  <text x="416" y="603" class="font card-body">App ID OIDC PKCE +</text>
-  <text x="416" y="618" class="font card-body">1-time launch token,</text>
-  <text x="416" y="633" class="font card-body">HMAC HttpOnly cookie</text>
+  <rect x="390" y="662" width="158" height="78" fill="#ffffff" stroke="#c6c6c6" stroke-width="1"/>
+  <text x="400" y="681" class="font card-title">Auth &amp; Bootstrap</text>
+  <text x="400" y="698" class="font card-body">App ID OIDC PKCE +</text>
+  <text x="400" y="713" class="font card-body">1-time launch token,</text>
+  <text x="400" y="728" class="font card-body">HMAC HttpOnly cookie</text>
 
-  <rect x="568" y="566" width="148" height="80" fill="#f4f4f4" stroke="#c6c6c6" stroke-width="1"/>
-  <text x="578" y="586" class="font card-title">watsonx.ai Proxy</text>
-  <text x="578" y="603" class="font card-body">Server-side Granite</text>
-  <text x="578" y="618" class="font card-body">chat proxy + 300k</text>
-  <text x="578" y="633" class="font card-body">token budget guard</text>
+  <rect x="562" y="662" width="158" height="78" fill="#ffffff" stroke="#c6c6c6" stroke-width="1"/>
+  <text x="572" y="681" class="font card-title">watsonx.ai Proxy</text>
+  <text x="572" y="698" class="font card-body">Server-side Granite</text>
+  <text x="572" y="713" class="font card-body">chat proxy + 300k</text>
+  <text x="572" y="728" class="font card-body">token budget guard</text>
 
-  <rect x="730" y="566" width="148" height="80" fill="#f4f4f4" stroke="#c6c6c6" stroke-width="1"/>
-  <text x="740" y="586" class="font card-title">COS &amp; ZIP Engine</text>
-  <text x="740" y="603" class="font card-body">S3 REST client +</text>
-  <text x="740" y="618" class="font card-body">pure-Node ZIP with</text>
-  <text x="740" y="633" class="font card-body">zip-slip validation</text>
+  <rect x="734" y="662" width="160" height="78" fill="#ffffff" stroke="#c6c6c6" stroke-width="1"/>
+  <text x="744" y="681" class="font card-title">COS &amp; ZIP Engine</text>
+  <text x="744" y="698" class="font card-body">S3 REST client +</text>
+  <text x="744" y="713" class="font card-body">pure-Node ZIP with</text>
+  <text x="744" y="728" class="font card-body">zip-slip validation</text>
 
-  <!-- Runtime Secrets & CR Token Row -->
-  <rect x="392" y="676" width="242" height="62" fill="#ffffff" stroke="#da1e28" stroke-width="1"/>
-  <rect x="392" y="676" width="4" height="62" fill="#da1e28"/>
-  <text x="406" y="697" class="font card-title">Mounted CR Token</text>
-  <text x="406" y="713" class="mono card-body">/var/run/secrets/codeengine...</text>
-  <text x="406" y="728" class="font card-body">Short-lived workload JWT</text>
+  <!-- Secrets & CR Token Row -->
+  <rect x="376" y="766" width="256" height="58" fill="#f4f4f4" stroke="#da1e28" stroke-width="1"/>
+  <rect x="376" y="766" width="4" height="58" fill="#da1e28"/>
+  <text x="390" y="786" class="font card-title">Mounted CR Token</text>
+  <text x="390" y="802" class="mono card-body">/var/run/secrets/codeengine...</text>
+  <text x="390" y="816" class="font card-body">Short-lived workload JWT</text>
 
-  <rect x="650" y="676" width="242" height="62" fill="#ffffff" stroke="#8d8d8d" stroke-width="1"/>
-  <rect x="650" y="676" width="4" height="62" fill="#525252"/>
-  <text x="664" y="697" class="font card-title">Code Engine Secret</text>
-  <text x="664" y="713" class="font card-body">App ID client secret, session</text>
-  <text x="664" y="728" class="font card-body">signing key &amp; bootstrap token</text>
+  <rect x="652" y="766" width="256" height="58" fill="#f4f4f4" stroke="#8d8d8d" stroke-width="1"/>
+  <rect x="652" y="766" width="4" height="58" fill="#525252"/>
+  <text x="666" y="786" class="font card-title">Code Engine Secret</text>
+  <text x="666" y="802" class="font card-body">INITIAL_HTML_B64, App ID secret,</text>
+  <text x="666" y="816" class="font card-body">session key &amp; bootstrap token</text>
 
   <!-- ===================================================================== -->
-  <!-- DATA & AI SERVICES ZONE                                               -->
+  <!-- TIER 3 RIGHT: STORAGE & WATSONX.AI SERVICES                           -->
   <!-- ===================================================================== -->
-  <rect x="948" y="340" width="436" height="430" fill="#ffffff" stroke="#8d8d8d" stroke-width="1"/>
-  <rect x="948" y="340" width="436" height="3" fill="#007d79"/>
-  <text x="964" y="365" class="font zone-title">Storage &amp; Foundation AI Services</text>
-  <text x="964" y="381" class="font zone-sub">IAM-authenticated over IBM Cloud service endpoints</text>
+  <rect x="948" y="478" width="436" height="362" fill="#ffffff" stroke="#8d8d8d" stroke-width="1"/>
+  <rect x="948" y="478" width="436" height="3" fill="#007d79"/>
+  <text x="964" y="501" class="font zone-title">Storage &amp; Foundation AI Services</text>
+  <text x="964" y="517" class="font zone-sub">IAM-authenticated over IBM Cloud service endpoints</text>
 
-  <!-- Cloud Object Storage Card -->
-  <rect x="964" y="396" width="404" height="170" fill="#f4f4f4" stroke="#007d79" stroke-width="1.5"/>
-  <rect x="964" y="396" width="4" height="170" fill="#007d79"/>
-  <text x="980" y="420" class="font card-title">IBM Cloud Object Storage (Lite)</text>
-  <text x="980" y="436" class="font card-body">Regional Smart Tier Bucket · 25 GB / month free</text>
-  <line x1="980" y1="446" x2="1352" y2="446" stroke="#c6c6c6" stroke-width="1"/>
-  <text x="980" y="466" class="mono card-body">live/*        → Active HTML, CSS, JS, assets</text>
-  <text x="980" y="484" class="mono card-body">versions/*    → Latest 15 rollback snapshots</text>
-  <text x="980" y="502" class="mono card-body">_meta/*       → Bootstrap state &amp; token ledger</text>
-  <rect x="980" y="520" width="372" height="30" fill="#d9fbfb"/>
-  <text x="1166" y="539" text-anchor="middle" class="font pill-text" fill="#004144">PROTECTED BY TRUSTED PROFILE + CBR RULE</text>
+  <rect x="964" y="530" width="404" height="142" fill="#f4f4f4" stroke="#007d79" stroke-width="1.5"/>
+  <rect x="964" y="530" width="4" height="142" fill="#007d79"/>
+  <text x="980" y="552" class="font card-title">IBM Cloud Object Storage (Lite)</text>
+  <text x="980" y="568" class="font card-body">Regional Smart Tier Bucket · 25 GB / month free</text>
+  <line x1="980" y1="578" x2="1352" y2="578" stroke="#c6c6c6" stroke-width="1"/>
+  <text x="980" y="596" class="mono card-body">live/*     → Active HTML, CSS, JS, assets</text>
+  <text x="980" y="613" class="mono card-body">versions/* → Latest 15 rollback snapshots</text>
+  <text x="980" y="630" class="mono card-body">_meta/*    → Bootstrap state &amp; token ledger</text>
+  <rect x="980" y="642" width="372" height="20" fill="#d9fbfb"/>
+  <text x="1166" y="655" text-anchor="middle" class="font pill-text" fill="#004144">TRUSTED PROFILE + CBR RULE</text>
 
-  <!-- watsonx.ai Card -->
-  <rect x="964" y="586" width="404" height="168" fill="#f4f4f4" stroke="#8a3ffc" stroke-width="1.5"/>
-  <rect x="964" y="586" width="4" height="168" fill="#8a3ffc"/>
-  <text x="980" y="610" class="font card-title">IBM watsonx.ai (Runtime Lite + Studio Free)</text>
-  <text x="980" y="626" class="font card-body">pm-20 (lite) + data-science-experience (free-v1)</text>
-  <line x1="980" y1="636" x2="1352" y2="636" stroke="#c6c6c6" stroke-width="1"/>
-  <text x="980" y="656" class="mono card-body">POST /ml/v1/text/chat?version=2025-02-11</text>
-  <text x="980" y="674" class="font card-body">• Models: ibm/granite-3-3-8b-instruct, granite-4-h-small</text>
-  <text x="980" y="692" class="font card-body">• Allowance: 300,000 tokens/mo · 20 CUH/mo · 2 req/s</text>
-  <rect x="980" y="708" width="372" height="30" fill="#f6f2ff"/>
-  <text x="1166" y="727" text-anchor="middle" class="font pill-text" fill="#491d8b">OPTIONAL TOGGLE · SERVER-SIDE PROXY ONLY</text>
+  <rect x="964" y="686" width="404" height="140" fill="#f4f4f4" stroke="#8a3ffc" stroke-width="1.5"/>
+  <rect x="964" y="686" width="4" height="140" fill="#8a3ffc"/>
+  <text x="980" y="708" class="font card-title">IBM watsonx.ai (Runtime Lite + Studio Free)</text>
+  <text x="980" y="724" class="font card-body">pm-20 (lite) + data-science-experience (free-v1)</text>
+  <line x1="980" y1="734" x2="1352" y2="734" stroke="#c6c6c6" stroke-width="1"/>
+  <text x="980" y="752" class="mono card-body">POST /ml/v1/text/chat?version=2025-02-11</text>
+  <text x="980" y="769" class="font card-body">• Models: granite-3-3-8b-instruct, granite-4-h-small</text>
+  <text x="980" y="786" class="font card-body">• Allowance: 300,000 tokens/mo · 20 CUH/mo · 2 req/s</text>
+  <rect x="980" y="798" width="372" height="20" fill="#f6f2ff"/>
+  <text x="1166" y="811" text-anchor="middle" class="font pill-text" fill="#491d8b">OPTIONAL TOGGLE · SERVER-SIDE PROXY</text>
 
   <!-- ===================================================================== -->
-  <!-- FLOW CONNECTORS & NUMBERED BADGES (1-6)                               -->
+  <!-- FLOW CONNECTORS & NUMBERED BADGES (1-7)                               -->
   <!-- ===================================================================== -->
 
-  <!-- Flow 1: Deployer Browser -> Code Engine App -->
-  <path d="M 276 260 L 320 260 L 320 490 L 392 490" fill="none" stroke="#0f62fe" stroke-width="2" marker-end="url(#arrow-blue)"/>
-  <circle cx="320" cy="368" r="11" fill="#0f62fe"/>
-  <text x="320" y="372" text-anchor="middle" class="font badge-num">1</text>
+  <!-- Flow 1: User <-> IBM Cloud Projects (1-click deploy + launch URL) -->
+  <path d="M 276 225 L 360 225" fill="none" stroke="#0f62fe" stroke-width="2" marker-end="url(#arrow-blue)"/>
+  <circle cx="318" cy="225" r="11" fill="#0f62fe"/>
+  <text x="318" y="229" text-anchor="middle" class="font badge-num">1</text>
 
-  <!-- Flow 2: Public Visitors -> Code Engine Static Site Host -->
-  <path d="M 276 470 L 306 470 L 306 520 L 392 520" fill="none" stroke="#007d79" stroke-width="2" marker-end="url(#arrow-teal)"/>
-  <circle cx="306" cy="495" r="11" fill="#007d79"/>
-  <text x="306" y="499" text-anchor="middle" class="font badge-num">2</text>
+  <!-- Flow 2: Projects Provisions Security & Runtime -->
+  <path d="M 746 296 L 746 314" fill="none" stroke="#0f62fe" stroke-width="2" stroke-dasharray="4 3" marker-end="url(#arrow-blue)"/>
+  <circle cx="746" cy="305" r="10" fill="#0f62fe"/>
+  <text x="746" y="309" text-anchor="middle" class="font badge-num">2</text>
 
-  <!-- Flow 3: Code Engine Auth <-> App ID Lite (OIDC + PKCE) -->
-  <path d="M 480 430 L 480 300" fill="none" stroke="#da1e28" stroke-width="1.75" stroke-dasharray="5 3" marker-end="url(#arrow-red)"/>
-  <circle cx="480" cy="332" r="11" fill="#da1e28"/>
-  <text x="480" y="336" text-anchor="middle" class="font badge-num">3</text>
+  <!-- Flow 3: Deployer Browser -> Code Engine Studio -->
+  <path d="M 276 318 L 320 318 L 320 595 L 376 595" fill="none" stroke="#0f62fe" stroke-width="2" marker-end="url(#arrow-blue)"/>
+  <circle cx="320" cy="452" r="11" fill="#0f62fe"/>
+  <text x="320" y="456" text-anchor="middle" class="font badge-num">3</text>
 
-  <!-- Flow 4: Mounted CR Token -> IAM Trusted Profile -->
-  <path d="M 556 676 L 556 656 L 746 656 L 746 300" fill="none" stroke="#da1e28" stroke-width="1.75" stroke-dasharray="5 3" marker-end="url(#arrow-red)"/>
-  <circle cx="746" cy="332" r="11" fill="#da1e28"/>
-  <text x="746" y="336" text-anchor="middle" class="font badge-num">4</text>
+  <!-- Flow 4: Public Visitors -> Code Engine Static Site Host -->
+  <path d="M 276 504 L 304 504 L 304 622 L 376 622" fill="none" stroke="#007d79" stroke-width="2" marker-end="url(#arrow-teal)"/>
+  <circle cx="304" cy="564" r="11" fill="#007d79"/>
+  <text x="304" y="568" text-anchor="middle" class="font badge-num">4</text>
 
-  <!-- Flow 5: Code Engine COS Client -> Cloud Object Storage -->
-  <path d="M 892 505 L 964 505" fill="none" stroke="#007d79" stroke-width="2" marker-end="url(#arrow-teal)"/>
-  <circle cx="928" cy="505" r="11" fill="#007d79"/>
-  <text x="928" y="509" text-anchor="middle" class="font badge-num">5</text>
+  <!-- Flow 5: Code Engine Auth <-> App ID & CR Token <-> Trusted Profile -->
+  <path d="M 480 530 L 480 446" fill="none" stroke="#da1e28" stroke-width="1.75" stroke-dasharray="5 3" marker-end="url(#arrow-red)"/>
+  <circle cx="480" cy="488" r="11" fill="#da1e28"/>
+  <text x="480" y="492" text-anchor="middle" class="font badge-num">5</text>
 
-  <!-- Flow 6: Code Engine watsonx Proxy -> watsonx.ai -->
-  <path d="M 892 618 L 928 618 L 928 666 L 964 666" fill="none" stroke="#8a3ffc" stroke-width="2" marker-end="url(#arrow-purple)"/>
-  <circle cx="928" cy="642" r="11" fill="#8a3ffc"/>
-  <text x="928" y="646" text-anchor="middle" class="font badge-num">6</text>
+  <!-- Flow 6: Code Engine COS Client -> COS Lite (guarded by CBR) -->
+  <path d="M 908 604 L 964 604" fill="none" stroke="#007d79" stroke-width="2" marker-end="url(#arrow-teal)"/>
+  <circle cx="936" cy="604" r="11" fill="#007d79"/>
+  <text x="936" y="608" text-anchor="middle" class="font badge-num">6</text>
 
-  <!-- Guardrail: CBR Rule -> COS -->
-  <path d="M 998 300 L 998 396" fill="none" stroke="#da1e28" stroke-width="1.5" stroke-dasharray="3 3" marker-end="url(#arrow-red)"/>
-  <rect x="936" y="318" width="124" height="18" fill="#fff1f1" stroke="#da1e28" stroke-width="0.75"/>
-  <text x="998" y="330" text-anchor="middle" class="font pill-text" fill="#a2191f">CBR NETWORK GUARD</text>
+  <!-- Flow 7: Code Engine watsonx Proxy -> watsonx.ai -->
+  <path d="M 908 712 L 936 712 L 936 756 L 964 756" fill="none" stroke="#8a3ffc" stroke-width="2" marker-end="url(#arrow-purple)"/>
+  <circle cx="936" cy="734" r="11" fill="#8a3ffc"/>
+  <text x="936" y="738" text-anchor="middle" class="font badge-num">7</text>
+
+  <!-- CBR Guardrail line to COS -->
+  <path d="M 998 446 L 998 530" fill="none" stroke="#da1e28" stroke-width="1.5" stroke-dasharray="3 3" marker-end="url(#arrow-red)"/>
+  <rect x="942" y="460" width="112" height="16" fill="#fff1f1" stroke="#da1e28" stroke-width="0.75"/>
+  <text x="998" y="471" text-anchor="middle" class="font pill-text" fill="#a2191f">CBR GUARD</text>
 
   <!-- ===================================================================== -->
   <!-- FOOTER LEGEND                                                         -->
   <!-- ===================================================================== -->
-  <rect x="36" y="808" width="1368" height="92" fill="#f4f4f4" stroke="#e0e0e0" stroke-width="1"/>
-  <text x="52" y="830" class="font zone-title">Architecture Flow &amp; Carbon Legend</text>
+  <rect x="36" y="874" width="1368" height="90" fill="#f4f4f4" stroke="#e0e0e0" stroke-width="1"/>
+  <text x="52" y="896" class="font zone-title">Architecture Flows &amp; IBM Cloud Projects Legend</text>
 
-  <!-- Flow items row 1 -->
-  <circle cx="62" cy="852" r="9" fill="#0f62fe"/>
-  <text x="62" y="856" text-anchor="middle" class="font badge-num">1</text>
-  <text x="78" y="856" class="font legend-text">Deployer opens Studio (/studio) via magic launch URL or OIDC; drags/drops .html or .zip, edits, previews, and exports.</text>
+  <circle cx="62" cy="918" r="9" fill="#0f62fe"/>
+  <text x="62" y="922" text-anchor="middle" class="font badge-num">1</text>
+  <text x="78" y="922" class="font legend-text">1-click deploy &amp; Day-2 ops in IBM Cloud Projects.</text>
 
-  <circle cx="752" cy="852" r="9" fill="#007d79"/>
-  <text x="752" y="856" text-anchor="middle" class="font badge-num">2</text>
-  <text x="768" y="856" class="font legend-text">Visitors access live hosted bundle on /site/* with strict CSP &amp; MIME isolation.</text>
+  <circle cx="400" cy="918" r="9" fill="#0f62fe"/>
+  <text x="400" y="922" text-anchor="middle" class="font badge-num">2</text>
+  <text x="416" y="922" class="font legend-text">Schematics validates plan, estimates $0/mo &amp; provisions stack.</text>
 
-  <!-- Flow items row 2 -->
-  <circle cx="62" cy="880" r="9" fill="#da1e28"/>
-  <text x="62" y="884" text-anchor="middle" class="font badge-num">3</text>
-  <text x="78" y="884" class="font legend-text">App ID OIDC + PKCE single-user auth (signup disabled).</text>
+  <circle cx="804" cy="918" r="9" fill="#0f62fe"/>
+  <text x="804" y="922" text-anchor="middle" class="font badge-num">3</text>
+  <text x="820" y="922" class="font legend-text">Owner launches Studio via magic URL or App ID OIDC.</text>
 
-  <circle cx="386" cy="880" r="9" fill="#da1e28"/>
-  <text x="386" y="884" text-anchor="middle" class="font badge-num">4</text>
-  <text x="402" y="884" class="font legend-text">CR token exchanges for IAM Trusted Profile bearer token.</text>
+  <circle cx="1146" cy="918" r="9" fill="#007d79"/>
+  <text x="1146" y="922" text-anchor="middle" class="font badge-num">4</text>
+  <text x="1162" y="922" class="font legend-text">Visitors view hosted /site/*.</text>
 
-  <circle cx="752" cy="880" r="9" fill="#007d79"/>
-  <text x="752" y="884" text-anchor="middle" class="font badge-num">5</text>
-  <text x="768" y="884" class="font legend-text">COS S3 REST read/write + 15 version snapshots.</text>
+  <circle cx="62" cy="946" r="9" fill="#da1e28"/>
+  <text x="62" y="950" text-anchor="middle" class="font badge-num">5</text>
+  <text x="78" y="950" class="font legend-text">App ID single-user auth + IAM Trusted Profile CR-token exchange.</text>
 
-  <circle cx="1072" cy="880" r="9" fill="#8a3ffc"/>
-  <text x="1072" y="884" text-anchor="middle" class="font badge-num">6</text>
-  <text x="1088" y="884" class="font legend-text">watsonx.ai Granite chat proxy (300k tokens/mo free).</text>
+  <circle cx="514" cy="946" r="9" fill="#007d79"/>
+  <text x="514" y="950" text-anchor="middle" class="font badge-num">6</text>
+  <text x="530" y="950" class="font legend-text">COS Lite stores live files &amp; 15 snapshots (CBR guarded).</text>
+
+  <circle cx="910" cy="946" r="9" fill="#8a3ffc"/>
+  <text x="910" y="950" text-anchor="middle" class="font badge-num">7</text>
+  <text x="926" y="950" class="font legend-text">watsonx.ai Granite chat proxy (300k tokens/mo free).</text>
 </svg>

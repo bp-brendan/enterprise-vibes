@@ -4,8 +4,12 @@
 # Optional: omit when IC_API_KEY env var or IBM Cloud Projects auth is configured
 # ibmcloud_api_key = "<your-ibm-cloud-api-key>"
 
-region = "us-south"
-prefix = "evibes"
+region              = "us-south"
+prefix              = "evibes"
+project_environment = "production"
+
+# Optional: link an IBM Cloud Project ID for resource tagging & deep console link
+# project_id = "01234567-89ab-cdef-0123-456789abcdef"
 
 # Leave null to auto-detect from your IBM Cloud IAM token
 # admin_email = "you@example.com"

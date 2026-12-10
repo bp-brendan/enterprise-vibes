@@ -49,3 +49,8 @@ output "watsonx_ai_project_id" {
   description = "watsonx.ai project ID configured for in-browser Granite vibe coding (empty if disabled)."
   value       = local.watsonx_project_id
 }
+
+output "project_console_url" {
+  description = "IBM Cloud Projects management plane console URL for Day-2 updates, cost estimates, and drift detection."
+  value       = local.project_console_url
+}

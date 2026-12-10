@@ -11,8 +11,13 @@ Provisions the full **\$0/month** Enterprise Vibes single-user vibe-coding studi
 5. **IAM Trusted Profile (`cr_type = "CE"`)** granting scoped COS and watsonx.ai access with zero static API keys.
 6. **Context-Based Restrictions (CBR)** network zone (`serviceRef = codeengine`) and rule protecting COS (`report` mode by default).
 
-## One-Click Deploy via IBM Cloud Projects
+## IBM Cloud Projects Management Plane (One-Click Deploy & Day-2 Ops)
 
-In `ibm_catalog.json`, 14 advanced inputs are prefilled with smart defaults and marked `"hidden": true` so deploying through **IBM Cloud Projects** requires **zero mandatory typing** — simply review defaults (`region = us-south`, `prefix = evibes`) and click **Deploy**.
+Enterprise Vibes is designed to be managed end-to-end through **IBM Cloud Projects** as its control and management plane:
+
+- **Pre-Deploy Validation & Cost Estimate:** IBM Cloud Projects runs Schematics plan validation and displays the **\$0/month** cost breakdown before provisioning.
+- **Keyless Project Auth:** Authenticate the Project configuration using an IAM Trusted Profile (or optional `ibmcloud_api_key`).
+- **Smart Defaults & Clean Form:** `ibm_catalog.json` pre-populates defaults (`region = us-south`, `prefix = evibes`, `project_environment = production`, `public_hosted_site = true`, `enable_watsonx_ai = true`) and hides 16 advanced parameters (`"hidden": true`), plus an optional `initial_html` text box.
+- **Drift Detection & Day-2 Lifecycle:** Provisioned resources carry `env:<project_environment>` and optional `ibm-project:<project_id>` tags for governance, daily drift checks, and seamless Day-2 configuration updates.
 
 After deployment finishes, open the sensitive `studio_launch_url` output for immediate one-click access, or sign into `studio_url` using `admin_email` and `admin_initial_password`.

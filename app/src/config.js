@@ -57,6 +57,8 @@ export function loadConfig(env = process.env) {
     publicHostedSite: parseBool(env.PUBLIC_HOSTED_SITE, true),
     cbrEnforcementMode: (env.CBR_ENFORCEMENT_MODE || 'report').trim(),
     region: (env.IBM_REGION || 'us-south').trim(),
+    projectId: (env.IBM_PROJECT_ID || '').trim(),
+    projectEnvironment: (env.IBM_PROJECT_ENVIRONMENT || 'production').trim(),
     localDataDir: path.resolve(env.LOCAL_DATA_DIR || path.join(APP_ROOT, 'data')),
     publicDir: path.join(APP_ROOT, 'public')
   };
