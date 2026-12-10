@@ -29,6 +29,7 @@
       </a>
       <button id="exportHtmlBtn" class="bx-btn bx-btn--secondary" type="button">Export HTML</button>
       <button id="exportZipBtn" class="bx-btn bx-btn--secondary" type="button">Export ZIP</button>
+      <button id="agentBtn" class="bx-btn bx-btn--ghost" type="button">Agent Connect</button>
       <button id="postureBtn" class="bx-btn bx-btn--ghost" type="button">Security Posture</button>
       <button id="logoutBtn" class="bx-btn bx-btn--ghost" type="button">Sign Out</button>
     </div>
@@ -174,6 +175,69 @@
         <button id="closePostureBtn" class="bx-btn bx-btn--ghost bx-btn--sm" type="button">Close ✕</button>
       </div>
       <div id="postureGrid" class="posture-grid"></div>
+    </div>
+  </div>
+
+  <!-- AI Agent Connect & MCP Modal -->
+  <div id="agentModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="agentModalTitle">
+    <div class="modal-card agent-modal-card">
+      <div class="modal-header">
+        <h2 id="agentModalTitle">AI Agent Connect &amp; Direct MCP Publishing</h2>
+        <button id="closeAgentBtn" class="bx-btn bx-btn--ghost bx-btn--sm" type="button">Close ✕</button>
+      </div>
+
+      <section class="agent-section">
+        <div class="agent-section-head">
+          <div>
+            <h3>1. Deployment-Aware Agent Guide</h3>
+            <p class="agent-help">Pre-filled with your live URLs, IBM Cloud Projects coordinates, and hosting rules (no secrets).</p>
+          </div>
+          <div class="agent-btn-row">
+            <button id="copyAgentGuideBtn" class="bx-btn bx-btn--secondary bx-btn--sm" type="button">Copy AGENTS.md</button>
+            <button id="downloadAgentGuideBtn" class="bx-btn bx-btn--secondary bx-btn--sm" type="button">Download AGENTS.md</button>
+            <a id="llmsTxtLink" class="bx-btn bx-btn--ghost bx-btn--sm" href="/llms.txt" target="_blank" rel="noopener noreferrer">Open /llms.txt ↗</a>
+          </div>
+        </div>
+      </section>
+
+      <section class="agent-section">
+        <div class="agent-section-head">
+          <div>
+            <h3>2. Revocable Agent Tokens (Opt-In)</h3>
+            <p class="agent-help">Disabled by default. Stored SHA-256 hashed in COS; scoped to /api/site/* &amp; /api/mcp (never token admin or watsonx quota).</p>
+          </div>
+        </div>
+        <form id="createTokenForm" class="agent-token-form">
+          <input id="tokenLabelInput" type="text" maxlength="64" placeholder="Cursor / Claude Code / Antigravity" aria-label="Agent token label" />
+          <select id="tokenTtlSelect" class="bx-select token-ttl-select" aria-label="Token expiry">
+            <option value="7">7 days</option>
+            <option value="30" selected>30 days</option>
+            <option value="90">90 days</option>
+          </select>
+          <button id="createTokenBtn" class="bx-btn bx-btn--primary bx-btn--sm" type="submit">Generate Token</button>
+        </form>
+
+        <div id="tokenRevealBox" class="token-reveal-box hidden">
+          <div class="token-reveal-warn">Copy this Agent Token now — it is hashed at rest and will not be shown again:</div>
+          <div class="token-reveal-row">
+            <code id="newTokenValue" class="mono token-code"></code>
+            <button id="copyNewTokenBtn" class="bx-btn bx-btn--primary bx-btn--sm" type="button">Copy Token</button>
+          </div>
+        </div>
+
+        <ul id="tokenList" class="token-list"></ul>
+      </section>
+
+      <section class="agent-section">
+        <div class="agent-section-head">
+          <div>
+            <h3>3. HTTP MCP Client Configuration</h3>
+            <p class="agent-help">Add to your IDE or CLI MCP config to enable list/read/write/upload/rollback tools directly.</p>
+          </div>
+          <button id="copyMcpConfigBtn" class="bx-btn bx-btn--secondary bx-btn--sm" type="button">Copy MCP JSON</button>
+        </div>
+        <pre id="mcpConfigCode" class="code-snippet-box mono"></pre>
+      </section>
     </div>
   </div>
 

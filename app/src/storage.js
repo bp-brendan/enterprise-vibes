@@ -581,6 +581,15 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch 
     return next;
   }
 
+  async function getAgentTokens() {
+    const data = await readJson('_meta/agent-tokens.json', []);
+    return Array.isArray(data) ? data : [];
+  }
+
+  async function saveAgentTokens(tokens) {
+    await writeJson('_meta/agent-tokens.json', Array.isArray(tokens) ? tokens : []);
+  }
+
   return {
     mode: useCos ? 'cos' : 'local',
     getInitialHtml,
@@ -595,6 +604,8 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch 
     isBootstrapConsumed,
     markBootstrapConsumed,
     getTokenUsage,
-    addTokenUsage
+    addTokenUsage,
+    getAgentTokens,
+    saveAgentTokens
   };
 }

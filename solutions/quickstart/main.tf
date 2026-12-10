@@ -323,7 +323,7 @@ resource "ibm_iam_trusted_profile_link" "studio_ce" {
   link {
     crn            = ibm_code_engine_project.this.crn
     component_name = ibm_code_engine_app.studio.name
-    component_type = "app"
+    component_type = "application"
   }
 }
 

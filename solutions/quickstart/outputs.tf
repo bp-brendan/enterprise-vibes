@@ -54,3 +54,13 @@ output "project_console_url" {
   description = "IBM Cloud Projects management plane console URL for Day-2 updates, cost estimates, and drift detection."
   value       = local.project_console_url
 }
+
+output "agent_guide_url" {
+  description = "Public machine-readable AI agent discovery guide (llms.txt) for this Enterprise Vibes deployment."
+  value       = "${ibm_code_engine_app.studio.endpoint}/llms.txt"
+}
+
+output "mcp_endpoint_url" {
+  description = "Streamable HTTP MCP endpoint for direct IDE/CLI AI agent publishing (requires an opt-in owner-minted Agent Token)."
+  value       = "${ibm_code_engine_app.studio.endpoint}/api/mcp"
+}

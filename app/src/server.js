@@ -1,9 +1,11 @@
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
+import { buildAgentGuideMarkdown, buildLlmsTxt, buildMcpClientConfig } from './agent-guide.js';
 import { createAuthManager } from './auth.js';
 import { loadConfig } from './config.js';
 import { createIamClient } from './iam.js';
+import { createMcpHandler } from './mcp.js';
 import { createStorage } from './storage.js';
 import { createWatsonxClient } from './watsonx.js';
 import { createZip, extractZip, getMimeType, isTextExtension, sanitizeRelativePath } from './zip.js';
@@ -90,6 +92,63 @@ export function createApp(overrides = {}, deps = {}) {
   const watsonx = deps.watsonx || createWatsonxClient(config, { iamClient, storage, fetchImpl });
   const auth = deps.auth || createAuthManager(config, { storage, fetchImpl });
 
+  async function buildPosture(_req, session) {
+    const trustedProfileReady = await iamClient.isTrustedProfileReady();
+    const bootstrapConsumed = await storage.isBootstrapConsumed();
+    const usage = await storage.getTokenUsage();
+    const agentTokensActiveCount = await auth.countActiveAgentTokens();
+    return {
+      product: 'Enterprise Vibes',
+      region: config.region,
+      managementPlane: {
+        provider: 'IBM Cloud Projects',
+        projectId: config.projectId || null,
+        environment: config.projectEnvironment,
+        consoleUrl: config.projectId
+          ? `https://cloud.ibm.com/projects/${config.projectId}`
+          : 'https://cloud.ibm.com/projects'
+      },
+      user: {
+        email: session.email,
+        authMethod: session.method
+      },
+      security: {
+        appIdOidcEnabled: auth.isAppIdConfigured,
+        singleUserLocked: Boolean(config.adminEmail),
+        bootstrapOneTimeUsed: bootstrapConsumed,
+        trustedProfileId: config.trustedProfileId || null,
+        trustedProfileTokenMounted: trustedProfileReady,
+        iamAuthMethod: iamClient.getAuthMethod(),
+        cbrEnforcementMode: config.cbrEnforcementMode,
+        publicHostedSite: config.publicHostedSite,
+        sandboxedPreview: true,
+        nonRootContainerUid: 1000,
+        agentTokensActiveCount,
+        mcpEndpointEnabled: true
+      },
+      storage: {
+        mode: storage.mode,
+        cosBucket: config.cosBucket || null
+      },
+      watsonx: {
+        enabled: config.watsonxEnabled,
+        mockMode: config.watsonxMock || !config.watsonxProjectId,
+        projectId: config.watsonxProjectId || null,
+        defaultModelId: config.watsonxModelId,
+        supportedModels: watsonx.supportedModels,
+        monthlyTokenLimit: config.watsonxMonthlyTokenLimit,
+        usage
+      }
+    };
+  }
+
+  const mcpHandler = createMcpHandler({
+    config,
+    storage,
+    buildPosture,
+    getBaseUrl: auth.getBaseUrl
+  });
+
   async function serveStaticPublic(res, fileName, contentType) {
     const full = path.join(config.publicDir, fileName);
     const content = await fs.readFile(full);
@@ -154,6 +213,18 @@ export function createApp(overrides = {}, deps = {}) {
       // 1. Health check (always public for Code Engine)
       if (pathname === '/healthz' && method === 'GET') {
         return sendJson(res, 200, { status: 'ok', service: 'enterprise-vibes' });
+      }
+
+      // 1b. Public machine-readable AI agent discovery guide (no secrets)
+      if (pathname === '/llms.txt' && method === 'GET') {
+        applySecurityHeaders(res, 'studio');
+        const body = buildLlmsTxt(config, auth.getBaseUrl(req));
+        res.writeHead(200, {
+          'Content-Type': 'text/markdown; charset=utf-8',
+          'Cache-Control': 'no-cache'
+        });
+        res.end(body);
+        return;
       }
 
       // 2. Hosted site routes
@@ -239,11 +310,78 @@ export function createApp(overrides = {}, deps = {}) {
         return await serveStaticPublic(res, 'studio.html', 'text/html; charset=utf-8');
       }
 
-      // 7. Authenticated Studio APIs
+      // 7. Authenticated Studio & Agent APIs
       if (pathname.startsWith('/api/')) {
-        const session = auth.getSession(req);
+        const session = await auth.authenticateRequest(req);
         if (!session) {
           return sendJson(res, 401, { error: 'Authentication required' });
+        }
+
+        if (pathname === '/api/agent-guide' && method === 'GET') {
+          const baseUrl = auth.getBaseUrl(req);
+          const posture = await buildPosture(req, session);
+          const markdown = buildAgentGuideMarkdown(config, baseUrl, posture);
+          const format = (url.searchParams.get('format') || 'markdown').toLowerCase();
+          if (format === 'json') {
+            return sendJson(res, 200, {
+              markdown,
+              mcpConfig: buildMcpClientConfig(baseUrl),
+              llmsTxtUrl: `${baseUrl}/llms.txt`,
+              mcpUrl: `${baseUrl}/api/mcp`,
+              studioUrl: `${baseUrl}/studio`,
+              hostedSiteUrl: `${baseUrl}/site/`
+            });
+          }
+          const headers = {
+            'Content-Type': 'text/markdown; charset=utf-8',
+            'Cache-Control': 'no-store'
+          };
+          if (url.searchParams.get('download') === '1') {
+            headers['Content-Disposition'] = 'attachment; filename="AGENTS.md"';
+          }
+          res.writeHead(200, headers);
+          res.end(markdown);
+          return;
+        }
+
+        if (pathname === '/api/agent/tokens' && method === 'GET') {
+          if (!session.isOwnerBrowser) {
+            return sendJson(res, 403, { error: 'Browser owner session required for agent token management' });
+          }
+          const tokens = await auth.listAgentTokens();
+          return sendJson(res, 200, { tokens });
+        }
+
+        if (pathname === '/api/agent/tokens' && method === 'POST') {
+          if (!session.isOwnerBrowser) {
+            return sendJson(res, 403, { error: 'Browser owner session required for agent token management' });
+          }
+          const body = await readJsonBody(req);
+          const created = await auth.createAgentToken({
+            label: body.label,
+            ttlDays: body.ttlDays ?? 30
+          });
+          return sendJson(res, 201, created);
+        }
+
+        const revokeMatch = pathname.match(/^\/api\/agent\/tokens\/([a-zA-Z0-9_-]+)$/);
+        if (revokeMatch && method === 'DELETE') {
+          if (!session.isOwnerBrowser) {
+            return sendJson(res, 403, { error: 'Browser owner session required for agent token management' });
+          }
+          const revoked = await auth.revokeAgentToken(revokeMatch[1]);
+          return sendJson(res, 200, revoked);
+        }
+
+        if (pathname === '/api/mcp' && method === 'POST') {
+          const rpcBody = await readJsonBody(req);
+          const mcpResult = await mcpHandler.handle(rpcBody, req, session);
+          if (mcpResult.body === null) {
+            res.writeHead(mcpResult.status || 202, { 'Cache-Control': 'no-store' });
+            res.end();
+            return;
+          }
+          return sendJson(res, mcpResult.status || 200, mcpResult.body);
         }
 
         if (pathname === '/api/site' && method === 'GET') {
@@ -353,6 +491,9 @@ export function createApp(overrides = {}, deps = {}) {
         }
 
         if (pathname === '/api/vibe' && method === 'POST') {
+          if (!session.isOwnerBrowser) {
+            return sendJson(res, 403, { error: 'Browser owner session required for watsonx.ai Vibe Assistant' });
+          }
           const body = await readJsonBody(req);
           const result = await watsonx.generateEdit({
             prompt: body.prompt,
@@ -364,50 +505,8 @@ export function createApp(overrides = {}, deps = {}) {
         }
 
         if (pathname === '/api/posture' && method === 'GET') {
-          const trustedProfileReady = await iamClient.isTrustedProfileReady();
-          const bootstrapConsumed = await storage.isBootstrapConsumed();
-          const usage = await storage.getTokenUsage();
-          return sendJson(res, 200, {
-            product: 'Enterprise Vibes',
-            region: config.region,
-            managementPlane: {
-              provider: 'IBM Cloud Projects',
-              projectId: config.projectId || null,
-              environment: config.projectEnvironment,
-              consoleUrl: config.projectId
-                ? `https://cloud.ibm.com/projects/${config.projectId}`
-                : 'https://cloud.ibm.com/projects'
-            },
-            user: {
-              email: session.email,
-              authMethod: session.method
-            },
-            security: {
-              appIdOidcEnabled: auth.isAppIdConfigured,
-              singleUserLocked: Boolean(config.adminEmail),
-              bootstrapOneTimeUsed: bootstrapConsumed,
-              trustedProfileId: config.trustedProfileId || null,
-              trustedProfileTokenMounted: trustedProfileReady,
-              iamAuthMethod: iamClient.getAuthMethod(),
-              cbrEnforcementMode: config.cbrEnforcementMode,
-              publicHostedSite: config.publicHostedSite,
-              sandboxedPreview: true,
-              nonRootContainerUid: 1000
-            },
-            storage: {
-              mode: storage.mode,
-              cosBucket: config.cosBucket || null
-            },
-            watsonx: {
-              enabled: config.watsonxEnabled,
-              mockMode: config.watsonxMock || !config.watsonxProjectId,
-              projectId: config.watsonxProjectId || null,
-              defaultModelId: config.watsonxModelId,
-              supportedModels: watsonx.supportedModels,
-              monthlyTokenLimit: config.watsonxMonthlyTokenLimit,
-              usage
-            }
-          });
+          const posture = await buildPosture(req, session);
+          return sendJson(res, 200, posture);
         }
 
         return sendJson(res, 404, { error: 'API route not found' });

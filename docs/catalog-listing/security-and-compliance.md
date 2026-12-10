@@ -9,7 +9,7 @@ This document summarizes the security controls built into **Enterprise Vibes** f
 - **Mechanism:** `ibm_code_engine_app.studio` enables `run_compute_resource_token_enabled = true`.
 - Code Engine automatically mounts a short-lived signed JWT at `/var/run/secrets/codeengine.cloud.ibm.com/compute-resource-token/token`.
 - `app/src/iam.js` exchanges that token with `https://iam.cloud.ibm.com/identity/token` using `grant_type=urn:ibm:params:oauth:grant-type:cr-token` and `profile_id = TRUSTED_PROFILE_ID`.
-- The linked Trusted Profile (`ibm_iam_trusted_profile_link` with `cr_type = "CE"`) holds least-privilege policies scoped strictly to:
+- The linked Trusted Profile (`ibm_iam_trusted_profile_link` with `cr_type = "CE"` and `component_type = "application"`) holds least-privilege policies scoped strictly to:
   - `cloud-object-storage`: `Object Reader`, `Object Writer` on the single provisioned COS instance.
   - `pm-20` (watsonx.ai Runtime): `Viewer`, `Editor` on the single provisioned runtime instance.
 - **Result:** Zero static IBM Cloud API keys are stored in Code Engine secrets or environment variables.
@@ -47,3 +47,11 @@ This document summarizes the security controls built into **Enterprise Vibes** f
   - Studio previews user HTML inside `<iframe sandbox="allow-scripts allow-forms">` (omitting `allow-same-origin` so previewed scripts cannot read Studio cookies or call Studio APIs).
   - `/site/*` sends `X-Content-Type-Options: nosniff` and an isolated site CSP.
 - **Server-Side AI Proxy:** All watsonx.ai calls execute server-side in `app/src/watsonx.js` using the Trusted Profile token and enforce the monthly `300,000` token Lite cap.
+
+---
+
+## 5. Opt-In AI Agent Tokens & MCP Least Privilege
+
+- **Disabled by Default:** Fresh deployments have `0` active agent tokens. External API/MCP authentication via Bearer tokens activates only when the authenticated owner explicitly mints a token inside **Studio → Agent Connect**.
+- **Hashed Storage & Expiry:** Plaintext `ev_agent_...` tokens are displayed once on creation and stored solely as **SHA-256 digests** (`_meta/agent-tokens.json` in COS), verified with `crypto.timingSafeEqual`, capped at **5 active tokens**, time-limited (7, 30, or 90 days), and revocable in one click.
+- **Strict Privilege Separation:** Bearer agent tokens can inspect/edit/upload/restore hosted static site files and read security posture (`/api/site*`, `/api/agent-guide`, `/api/posture`, `POST /api/mcp`), but receive `403 Forbidden` on token management (`/api/agent/tokens*`) and watsonx.ai quota consumption (`POST /api/vibe`).

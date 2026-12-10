@@ -364,3 +364,228 @@ test('watsonx.ai /api/vibe proxy extracts Granite code and tracks 300k monthly t
     }
   });
 });
+
+test('Tier 1-3 AI Agent Guidance (/llms.txt, /api/agent-guide), opt-in Bearer tokens, MCP tool calls, least-privilege 403s, and instant revocation', async () => {
+  await withTempDir(async (dir) => {
+    const srv = await startTestServer({
+      localDataDir: dir,
+      bootstrapToken: 'boot-secret-agent-test-42',
+      sessionSecret: 'session-secret-agent-test-xyz',
+      adminEmail: 'owner@example.com',
+      cosBucket: 'evibes-test-bucket',
+      projectId: 'proj-mcp-123'
+    });
+
+    try {
+      // 1. Public /llms.txt works without auth and leaks no secrets
+      const llmsRes = await fetch(`${srv.baseUrl}/llms.txt`);
+      assert.equal(llmsRes.status, 200);
+      assert.match(llmsRes.headers.get('content-type'), /text\/markdown/);
+      const llmsText = await llmsRes.text();
+      assert.match(llmsText, /\/api\/mcp/);
+      assert.match(llmsText, /write_file/);
+      assert.doesNotMatch(llmsText, /boot-secret-agent-test-42/);
+      assert.doesNotMatch(llmsText, /session-secret-agent-test-xyz/);
+
+      // 2. Unauthenticated /api/agent-guide and /api/mcp must return 401
+      assert.equal((await fetch(`${srv.baseUrl}/api/agent-guide`)).status, 401);
+      assert.equal(
+        (
+          await fetch(`${srv.baseUrl}/api/mcp`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' })
+          })
+        ).status,
+        401
+      );
+
+      // 3. Authenticate as owner via one-time bootstrap URL
+      const bootRes = await fetch(`${srv.baseUrl}/auth/bootstrap?token=boot-secret-agent-test-42`, {
+        redirect: 'manual'
+      });
+      assert.equal(bootRes.status, 302);
+      const ownerCookie = bootRes.headers.get('set-cookie').split(';')[0];
+
+      // 4. Owner fetches /api/agent-guide (markdown + JSON)
+      const guideMdRes = await fetch(`${srv.baseUrl}/api/agent-guide?download=1`, {
+        headers: { Cookie: ownerCookie }
+      });
+      assert.equal(guideMdRes.status, 200);
+      assert.match(guideMdRes.headers.get('content-disposition'), /AGENTS\.md/);
+      const guideMd = await guideMdRes.text();
+      assert.match(guideMd, /evibes-test-bucket/);
+      assert.match(guideMd, /proj-mcp-123/);
+
+      const guideJson = await (
+        await fetch(`${srv.baseUrl}/api/agent-guide?format=json`, {
+          headers: { Cookie: ownerCookie }
+        })
+      ).json();
+      assert.equal(guideJson.mcpUrl, `${srv.baseUrl}/api/mcp`);
+      assert.ok(guideJson.mcpConfig.mcpServers['enterprise-vibes']);
+
+      // 5. Owner mints an opt-in Agent Token; verify only SHA-256 hash is persisted on disk
+      const createTokRes = await fetch(`${srv.baseUrl}/api/agent/tokens`, {
+        method: 'POST',
+        headers: { Cookie: ownerCookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ label: 'Cursor IDE', ttlDays: 7 })
+      });
+      assert.equal(createTokRes.status, 201);
+      const created = await createTokRes.json();
+      assert.ok(created.token.startsWith('ev_agent_'));
+      assert.equal(created.record.label, 'Cursor IDE');
+      assert.equal(created.record.active, true);
+      assert.equal(created.record.hash, undefined);
+
+      const storedMetaRaw = await fs.readFile(path.join(dir, '_meta/agent-tokens.json'), 'utf8');
+      assert.doesNotMatch(storedMetaRaw, new RegExp(created.token));
+      const storedMeta = JSON.parse(storedMetaRaw);
+      assert.equal(storedMeta.length, 1);
+      assert.match(storedMeta[0].hash, /^[a-f0-9]{64}$/);
+
+      // Posture reports active token count = 1
+      const postureOwner = await (
+        await fetch(`${srv.baseUrl}/api/posture`, { headers: { Cookie: ownerCookie } })
+      ).json();
+      assert.equal(postureOwner.security.agentTokensActiveCount, 1);
+      assert.equal(postureOwner.security.mcpEndpointEnabled, true);
+
+      // 6. Bearer Agent Token can access /api/site and execute MCP JSON-RPC tools
+      const bearerHeaders = {
+        Authorization: `Bearer ${created.token}`,
+        'Content-Type': 'application/json'
+      };
+      const apiSiteRes = await fetch(`${srv.baseUrl}/api/site`, { headers: bearerHeaders });
+      assert.equal(apiSiteRes.status, 200);
+
+      // MCP initialize
+      const mcpInit = await (
+        await fetch(`${srv.baseUrl}/api/mcp`, {
+          method: 'POST',
+          headers: bearerHeaders,
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' })
+        })
+      ).json();
+      assert.equal(mcpInit.result.serverInfo.name, 'enterprise-vibes');
+      assert.equal(mcpInit.result.serverInfo.version, '1.3.0');
+
+      // MCP tools/list -> 9 tools
+      const mcpList = await (
+        await fetch(`${srv.baseUrl}/api/mcp`, {
+          method: 'POST',
+          headers: bearerHeaders,
+          body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
+        })
+      ).json();
+      assert.equal(mcpList.result.tools.length, 9);
+
+      // MCP write_file -> read_file -> list_files -> list_versions
+      const mcpWrite = await (
+        await fetch(`${srv.baseUrl}/api/mcp`, {
+          method: 'POST',
+          headers: bearerHeaders,
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 3,
+            method: 'tools/call',
+            params: {
+              name: 'write_file',
+              arguments: {
+                path: 'index.html',
+                content: '<!doctype html><html><body><h1>Published via MCP</h1></body></html>',
+                summary: 'MCP publish v1'
+              }
+            }
+          })
+        })
+      ).json();
+      assert.ok(!mcpWrite.result.isError);
+      assert.match(await (await fetch(`${srv.baseUrl}/site/`)).text(), /Published via MCP/);
+
+      const mcpRead = await (
+        await fetch(`${srv.baseUrl}/api/mcp`, {
+          method: 'POST',
+          headers: bearerHeaders,
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 4,
+            method: 'tools/call',
+            params: { name: 'read_file', arguments: { path: 'index.html' } }
+          })
+        })
+      ).json();
+      assert.match(mcpRead.result.content[0].text, /Published via MCP/);
+
+      const mcpFiles = await (
+        await fetch(`${srv.baseUrl}/api/mcp`, {
+          method: 'POST',
+          headers: bearerHeaders,
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 5,
+            method: 'tools/call',
+            params: { name: 'list_files', arguments: {} }
+          })
+        })
+      ).json();
+      assert.match(mcpFiles.result.content[0].text, /index\.html/);
+
+      const mcpVersions = await (
+        await fetch(`${srv.baseUrl}/api/mcp`, {
+          method: 'POST',
+          headers: bearerHeaders,
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 6,
+            method: 'tools/call',
+            params: { name: 'list_versions', arguments: {} }
+          })
+        })
+      ).json();
+      assert.match(mcpVersions.result.content[0].text, /MCP publish v1/);
+
+      // 7. Privilege separation: Agent Bearer token gets 403 on token admin & watsonx /api/vibe
+      const agentMintAttempt = await fetch(`${srv.baseUrl}/api/agent/tokens`, {
+        method: 'POST',
+        headers: bearerHeaders,
+        body: JSON.stringify({ label: 'Escalation', ttlDays: 7 })
+      });
+      assert.equal(agentMintAttempt.status, 403);
+
+      const agentRevokeAttempt = await fetch(`${srv.baseUrl}/api/agent/tokens/${created.record.id}`, {
+        method: 'DELETE',
+        headers: bearerHeaders
+      });
+      assert.equal(agentRevokeAttempt.status, 403);
+
+      const agentVibeAttempt = await fetch(`${srv.baseUrl}/api/vibe`, {
+        method: 'POST',
+        headers: bearerHeaders,
+        body: JSON.stringify({ prompt: 'Hello', filePath: 'index.html', fileContent: '<h1>Hi</h1>' })
+      });
+      assert.equal(agentVibeAttempt.status, 403);
+
+      // 8. Owner revokes token -> immediate 401 for Bearer calls
+      const revokeRes = await fetch(`${srv.baseUrl}/api/agent/tokens/${created.record.id}`, {
+        method: 'DELETE',
+        headers: { Cookie: ownerCookie }
+      });
+      assert.equal(revokeRes.status, 200);
+
+      assert.equal((await fetch(`${srv.baseUrl}/api/site`, { headers: bearerHeaders })).status, 401);
+      assert.equal(
+        (
+          await fetch(`${srv.baseUrl}/api/mcp`, {
+            method: 'POST',
+            headers: bearerHeaders,
+            body: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/list' })
+          })
+        ).status,
+        401
+      );
+    } finally {
+      await srv.close();
+    }
+  });
+});

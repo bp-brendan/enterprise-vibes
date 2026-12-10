@@ -5,7 +5,9 @@
     activePath: 'index.html',
     dirty: false,
     pendingVibe: null,
-    posture: null
+    posture: null,
+    agentGuide: null,
+    newlyMintedToken: null
   };
 
   const els = {
@@ -40,6 +42,21 @@
     postureModal: document.getElementById('postureModal'),
     closePostureBtn: document.getElementById('closePostureBtn'),
     postureGrid: document.getElementById('postureGrid'),
+    agentBtn: document.getElementById('agentBtn'),
+    agentModal: document.getElementById('agentModal'),
+    closeAgentBtn: document.getElementById('closeAgentBtn'),
+    copyAgentGuideBtn: document.getElementById('copyAgentGuideBtn'),
+    downloadAgentGuideBtn: document.getElementById('downloadAgentGuideBtn'),
+    createTokenForm: document.getElementById('createTokenForm'),
+    tokenLabelInput: document.getElementById('tokenLabelInput'),
+    tokenTtlSelect: document.getElementById('tokenTtlSelect'),
+    createTokenBtn: document.getElementById('createTokenBtn'),
+    tokenRevealBox: document.getElementById('tokenRevealBox'),
+    newTokenValue: document.getElementById('newTokenValue'),
+    copyNewTokenBtn: document.getElementById('copyNewTokenBtn'),
+    tokenList: document.getElementById('tokenList'),
+    mcpConfigCode: document.getElementById('mcpConfigCode'),
+    copyMcpConfigBtn: document.getElementById('copyMcpConfigBtn'),
     wxModelSelect: document.getElementById('wxModelSelect'),
     wxModeTag: document.getElementById('wxModeTag'),
     tokenMeterText: document.getElementById('tokenMeterText'),
@@ -230,6 +247,8 @@
       ['CBR Enforcement Mode', sec.cbrEnforcementMode],
       ['Storage Backend', posture.storage.cosBucket ? `COS Lite (${posture.storage.cosBucket})` : 'Local Dev Store'],
       ['Hosted Site Visibility', sec.publicHostedSite ? 'Public (/site/)' : 'Private (Owner Only)'],
+      ['Agent API Tokens', sec.agentTokensActiveCount > 0 ? `${sec.agentTokensActiveCount} active (opt-in)` : '0 active (disabled by default)'],
+      ['HTTP MCP Endpoint', sec.mcpEndpointEnabled ? 'POST /api/mcp (Bearer required)' : 'Disabled'],
       ['Container Runtime', `Non-root UID ${sec.nonRootContainerUid} · Zero npm deps`]
     ];
 
@@ -405,6 +424,157 @@
       .catch((err) => setStatus(err.message, true));
   });
   els.closePostureBtn.addEventListener('click', () => els.postureModal.classList.add('hidden'));
+
+  function clearNewlyMintedToken() {
+    state.newlyMintedToken = null;
+    els.newTokenValue.textContent = '';
+    els.tokenRevealBox.classList.add('hidden');
+  }
+
+  function renderTokenList(tokens) {
+    els.tokenList.innerHTML = '';
+    if (!tokens || tokens.length === 0) {
+      const empty = document.createElement('li');
+      empty.className = 'token-meta';
+      empty.textContent = 'No agent tokens created yet (external API/MCP publishing disabled by default).';
+      els.tokenList.appendChild(empty);
+      return;
+    }
+
+    for (const tok of tokens) {
+      const li = document.createElement('li');
+      li.className = 'token-row';
+
+      const info = document.createElement('div');
+      const title = document.createElement('div');
+      title.textContent = `${tok.label} (${tok.prefix})`;
+      const meta = document.createElement('div');
+      meta.className = 'token-meta';
+      const statusText = tok.active
+        ? `Active · expires ${new Date(tok.expiresAt).toLocaleDateString()}`
+        : tok.revokedAt
+          ? `Revoked ${new Date(tok.revokedAt).toLocaleDateString()}`
+          : 'Expired';
+      const lastUsed = tok.lastUsedAt ? ` · last used ${new Date(tok.lastUsedAt).toLocaleString()}` : '';
+      meta.textContent = `${statusText}${lastUsed}`;
+      info.append(title, meta);
+      li.appendChild(info);
+
+      if (tok.active) {
+        const revokeBtn = document.createElement('button');
+        revokeBtn.className = 'bx-btn bx-btn--ghost bx-btn--sm';
+        revokeBtn.type = 'button';
+        revokeBtn.textContent = 'Revoke';
+        revokeBtn.addEventListener('click', async () => {
+          try {
+            await apiJson(`/api/agent/tokens/${encodeURIComponent(tok.id)}`, { method: 'DELETE' });
+            await refreshAgentPanel();
+            await refreshPosture();
+            setStatus(`Revoked token ${tok.label}`);
+          } catch (err) {
+            setStatus(err.message, true);
+          }
+        });
+        li.appendChild(revokeBtn);
+      }
+
+      els.tokenList.appendChild(li);
+    }
+  }
+
+  async function refreshAgentPanel() {
+    const [guideData, tokensData] = await Promise.all([
+      apiJson('/api/agent-guide?format=json'),
+      apiJson('/api/agent/tokens')
+    ]);
+    state.agentGuide = guideData;
+    const mcpSnippet = {
+      mcpServers: {
+        'enterprise-vibes': {
+          url: guideData.mcpUrl,
+          headers: {
+            Authorization: `Bearer ${state.newlyMintedToken || '<YOUR_AGENT_TOKEN>'}`
+          }
+        }
+      }
+    };
+    els.mcpConfigCode.textContent = JSON.stringify(mcpSnippet, null, 2);
+    renderTokenList(tokensData.tokens || []);
+  }
+
+  async function copyText(text, okLabel) {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      setStatus(okLabel);
+      return;
+    }
+    throw new Error('Clipboard API unavailable in this browser context');
+  }
+
+  els.agentBtn.addEventListener('click', () => {
+    refreshAgentPanel()
+      .then(() => els.agentModal.classList.remove('hidden'))
+      .catch((err) => setStatus(err.message, true));
+  });
+
+  els.closeAgentBtn.addEventListener('click', () => {
+    clearNewlyMintedToken();
+    els.agentModal.classList.add('hidden');
+  });
+
+  els.copyAgentGuideBtn.addEventListener('click', async () => {
+    try {
+      if (!state.agentGuide) await refreshAgentPanel();
+      await copyText(state.agentGuide.markdown, 'Copied AGENTS.md to clipboard');
+    } catch (err) {
+      setStatus(err.message, true);
+    }
+  });
+
+  els.downloadAgentGuideBtn.addEventListener('click', () => {
+    window.location.href = '/api/agent-guide?download=1';
+  });
+
+  els.copyNewTokenBtn.addEventListener('click', async () => {
+    if (!state.newlyMintedToken) return;
+    try {
+      await copyText(state.newlyMintedToken, 'Copied Agent Token');
+    } catch (err) {
+      setStatus(err.message, true);
+    }
+  });
+
+  els.copyMcpConfigBtn.addEventListener('click', async () => {
+    try {
+      await copyText(els.mcpConfigCode.textContent, 'Copied MCP client JSON');
+    } catch (err) {
+      setStatus(err.message, true);
+    }
+  });
+
+  els.createTokenForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    els.createTokenBtn.disabled = true;
+    try {
+      const created = await apiJson('/api/agent/tokens', {
+        method: 'POST',
+        body: JSON.stringify({
+          label: els.tokenLabelInput.value.trim() || 'AI Agent',
+          ttlDays: Number(els.tokenTtlSelect.value) || 30
+        })
+      });
+      state.newlyMintedToken = created.token;
+      els.newTokenValue.textContent = created.token;
+      els.tokenRevealBox.classList.remove('hidden');
+      els.tokenLabelInput.value = '';
+      await Promise.all([refreshAgentPanel(), refreshPosture()]);
+      setStatus(`Generated agent token ${created.record.label}`);
+    } catch (err) {
+      setStatus(err.message, true);
+    } finally {
+      els.createTokenBtn.disabled = false;
+    }
+  });
 
   els.logoutBtn.addEventListener('click', async () => {
     await apiJson('/auth/logout', { method: 'POST', body: '{}' });

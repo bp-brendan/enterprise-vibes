@@ -43,6 +43,10 @@
         {
           "title": "Zero-secret IBM Cloud security showcase",
           "description": "Uses IAM Trusted Profiles (cr_type=CE), single-user App ID OIDC + magic launch URL, Context-Based Restrictions, and a zero-dep Node 22 container."
+        },
+        {
+          "title": "AI agent ready & direct MCP publishing",
+          "description": "Ships AGENTS.md, live /llms.txt discovery, personalized /api/agent-guide exports, and opt-in revocable Bearer tokens for direct IDE/CLI publishing over HTTP MCP (/api/mcp)."
         }
       ],
       "flavors": [
@@ -550,6 +554,14 @@
             {
               "key": "project_console_url",
               "description": "IBM Cloud Projects management plane console URL for Day-2 updates, cost estimates, and drift detection."
+            },
+            {
+              "key": "agent_guide_url",
+              "description": "Public machine-readable AI agent discovery guide (llms.txt) for this Enterprise Vibes deployment."
+            },
+            {
+              "key": "mcp_endpoint_url",
+              "description": "Streamable HTTP MCP endpoint for direct IDE/CLI AI agent publishing (requires an opt-in owner-minted Agent Token)."
             }
           ],
           "compliance": {

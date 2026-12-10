@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 
 const COOKIE_NAME = 'ev_session';
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+const MAX_ACTIVE_AGENT_TOKENS = 5;
+const ALLOWED_TOKEN_TTL_DAYS = new Set([7, 30, 90]);
 
 function base64UrlEncode(bufOrStr) {
   const buf = Buffer.isBuffer(bufOrStr) ? bufOrStr : Buffer.from(String(bufOrStr), 'utf8');
@@ -222,16 +224,191 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
     };
   }
 
+  function hashToken(rawToken) {
+    return crypto.createHash('sha256').update(String(rawToken || ''), 'utf8').digest('hex');
+  }
+
+  function isTokenActive(record, currentMs = now()) {
+    if (!record || record.revokedAt) return false;
+    if (record.expiresAt && Date.parse(record.expiresAt) <= currentMs) return false;
+    return true;
+  }
+
+  function sanitizeTokenRecord(record, currentMs = now()) {
+    return {
+      id: record.id,
+      label: record.label,
+      prefix: record.prefix,
+      createdAt: record.createdAt,
+      expiresAt: record.expiresAt,
+      lastUsedAt: record.lastUsedAt || null,
+      revokedAt: record.revokedAt || null,
+      active: isTokenActive(record, currentMs)
+    };
+  }
+
+  async function listAgentTokens() {
+    if (!storage?.getAgentTokens) return [];
+    const tokens = await storage.getAgentTokens();
+    const currentMs = now();
+    return tokens.map((rec) => sanitizeTokenRecord(rec, currentMs));
+  }
+
+  async function countActiveAgentTokens() {
+    if (!storage?.getAgentTokens) return 0;
+    const tokens = await storage.getAgentTokens();
+    const currentMs = now();
+    return tokens.filter((rec) => isTokenActive(rec, currentMs)).length;
+  }
+
+  async function createAgentToken({ label, ttlDays = 30 } = {}) {
+    if (!storage?.getAgentTokens || !storage?.saveAgentTokens) {
+      throw new Error('Storage backend does not support agent tokens');
+    }
+    const parsedTtl = Number(ttlDays);
+    if (!ALLOWED_TOKEN_TTL_DAYS.has(parsedTtl)) {
+      const err = new Error('ttlDays must be one of 7, 30, or 90');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const existing = await storage.getAgentTokens();
+    const currentMs = now();
+    const activeCount = existing.filter((rec) => isTokenActive(rec, currentMs)).length;
+    if (activeCount >= MAX_ACTIVE_AGENT_TOKENS) {
+      const err = new Error(`Maximum of ${MAX_ACTIVE_AGENT_TOKENS} active agent tokens reached; revoke an existing token first.`);
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const rawLabel = String(label || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 64);
+    const token = `ev_agent_${base64UrlEncode(crypto.randomBytes(32))}`;
+    const id = `tok_${crypto.randomBytes(6).toString('hex')}`;
+    const createdAt = new Date(currentMs).toISOString();
+    const expiresAt = new Date(currentMs + parsedTtl * 24 * 60 * 60 * 1000).toISOString();
+
+    const record = {
+      id,
+      label: rawLabel || 'AI Agent',
+      prefix: `${token.slice(0, 14)}…`,
+      hash: hashToken(token),
+      createdAt,
+      expiresAt,
+      lastUsedAt: null,
+      revokedAt: null
+    };
+
+    const next = [record, ...existing].slice(0, 25);
+    await storage.saveAgentTokens(next);
+
+    return {
+      token,
+      record: sanitizeTokenRecord(record, currentMs)
+    };
+  }
+
+  async function revokeAgentToken(tokenId) {
+    if (!storage?.getAgentTokens || !storage?.saveAgentTokens) {
+      throw new Error('Storage backend does not support agent tokens');
+    }
+    const id = String(tokenId || '').trim();
+    const existing = await storage.getAgentTokens();
+    const idx = existing.findIndex((rec) => rec.id === id);
+    if (idx === -1) {
+      const err = new Error(`Agent token not found: ${id}`);
+      err.statusCode = 404;
+      throw err;
+    }
+    const currentMs = now();
+    if (!existing[idx].revokedAt) {
+      existing[idx] = {
+        ...existing[idx],
+        revokedAt: new Date(currentMs).toISOString()
+      };
+      await storage.saveAgentTokens(existing);
+    }
+    return { ok: true, id };
+  }
+
+  async function authenticateRequest(req) {
+    const authHeader = String(req.headers.authorization || '').trim();
+    if (authHeader && /^bearer\s+/i.test(authHeader)) {
+      const rawBearer = authHeader.replace(/^bearer\s+/i, '').trim();
+      if (!rawBearer || !storage?.getAgentTokens) {
+        return null;
+      }
+      const incomingHash = hashToken(rawBearer);
+      const tokens = await storage.getAgentTokens();
+      const currentMs = now();
+      let matchedIndex = -1;
+      for (let i = 0; i < tokens.length; i += 1) {
+        const rec = tokens[i];
+        if (!isTokenActive(rec, currentMs)) continue;
+        if (timingSafeEqualStr(rec.hash, incomingHash)) {
+          matchedIndex = i;
+          break;
+        }
+      }
+      if (matchedIndex === -1) {
+        // Explicit invalid/revoked Bearer token must never fall back to local-dev auto mode
+        return null;
+      }
+
+      const matched = tokens[matchedIndex];
+      const lastUsedMs = matched.lastUsedAt ? Date.parse(matched.lastUsedAt) : 0;
+      if (!lastUsedMs || currentMs - lastUsedMs > 5 * 60 * 1000) {
+        tokens[matchedIndex] = { ...matched, lastUsedAt: new Date(currentMs).toISOString() };
+        try {
+          await storage.saveAgentTokens(tokens);
+        } catch {
+          // Best-effort lastUsedAt tracking
+        }
+      }
+
+      return {
+        email: config.adminEmail || 'owner@enterprise-vibes',
+        method: 'agent-token',
+        isOwnerBrowser: false,
+        tokenId: matched.id,
+        tokenLabel: matched.label
+      };
+    }
+
+    const cookieSession = verifySessionCookie(req);
+    if (cookieSession) {
+      return {
+        ...cookieSession,
+        isOwnerBrowser: true
+      };
+    }
+
+    if (isLocalDevAutoMode) {
+      return {
+        email: config.adminEmail || 'developer@local.enterprise-vibes',
+        method: 'local-dev',
+        isOwnerBrowser: true,
+        exp: now() + SESSION_TTL_MS
+      };
+    }
+
+    return null;
+  }
+
   return {
     isAppIdConfigured,
     isBootstrapConfigured,
     isLocalDevAutoMode,
     getSession,
+    authenticateRequest,
     getBaseUrl,
     buildSessionCookieHeader,
     buildClearCookieHeader,
     handleBootstrap,
     createOidcLoginUrl,
-    handleOidcCallback
+    handleOidcCallback,
+    createAgentToken,
+    listAgentTokens,
+    revokeAgentToken,
+    countActiveAgentTokens
   };
 }

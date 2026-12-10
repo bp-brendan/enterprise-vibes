@@ -13,7 +13,8 @@ Drag and drop a standalone `.html` file or multi-file `.zip` static bundle into 
 - **Drag-and-Drop Hosting & Live Preview:** Upload a single `.html` file or a multi-file `.zip` bundle (`.html`, `.css`, `.js`, `.svg`, images, fonts) with zip-slip path traversal protection and strict extension/size checks.
 - **In-Browser Vibe Coding with watsonx.ai:** Built-in AI assistant powered by IBM **watsonx.ai** (`/ml/v1/text/chat`, default `ibm/granite-3-3-8b-instruct`) with diff review (Apply / Reject) and a live **300,000 tokens/month** Lite-tier budget meter.
 - **Instant Live URL + One-Click Export:** Edit code live, publish to `/site/`, browse/restore up to 15 version snapshots in Cloud Object Storage, and export as single `.html` or `.zip`.
-- **Automatic Single-User Access:** Terraform decodes the deploying user's IBM Cloud IAM token (with optional `admin_email` override), provisions **IBM Cloud App ID (`lite`)** with public sign-up disabled, creates the deployer's user account, and outputs a **one-time magic launch URL** (`studio_launch_url`) for immediate access.
+- **Automatic Single-User Access:** Terraform decodes the deploying user's IBM Cloud IAM token (with optional `admin_email` override), provisions **IBM Cloud App ID (`graduated-tier`, 1,000 free events/mo)** with public sign-up disabled, creates the deployer's user account, and outputs a **one-time magic launch URL** (`studio_launch_url`) for immediate access.
+- **AI Agent Guidance & Direct MCP Publishing:** Ships a static [`AGENTS.md`](AGENTS.md) repo guide, a public deployment-aware `/llms.txt` (`agent_guide_url` output), an authenticated `GET /api/agent-guide` exporter inside Studio → **Agent Connect**, and opt-in revocable Bearer tokens (`ev_agent_...`) for direct IDE/CLI publishing over Streamable HTTP MCP (`mcp_endpoint_url`, `POST /api/mcp`).
 - **Enterprise-Grade Free Security Showcase:**
   - **IAM Trusted Profiles (Compute Resource Identity):** Zero hardcoded IBM Cloud API keys — Code Engine exchanges a mounted short-lived CR token for scoped IAM tokens to talk to COS and watsonx.ai.
   - **Context-Based Restrictions (CBR):** Network zone (`serviceRef = codeengine` + optional admin IPs) and CBR rule protecting Cloud Object Storage (`report` mode by default, switchable to `enabled`).
@@ -44,11 +45,12 @@ See [Pricing & Free-Tier Breakdown](docs/catalog-listing/pricing-and-free-tier.m
 
 ```text
 .
+├── AGENTS.md                                 # Cross-agent guidance (Antigravity, Cursor, Claude Code, Codex, Gemini CLI)
 ├── ibm_catalog.json                          # IBM Cloud Catalog Deployable Architecture manifest
 ├── app/                                      # Zero-dependency Node.js 22 Vibe Studio & site host
 │   ├── Dockerfile                            # Hardened non-root (UID 1000) node:22-alpine image
-│   ├── public/                               # Carbon 11 dark-shell Studio UI & login page
-│   ├── src/                                  # Auth (App ID + Bootstrap), IAM CR-token, COS, ZIP, watsonx.ai
+│   ├── public/                               # Carbon 11 dark-shell Studio UI, Agent Connect modal & login page
+│   ├── src/                                  # Auth (App ID + Bootstrap + Agent Tokens), IAM CR-token, COS, ZIP, watsonx.ai, MCP
 │   └── test/                                 # Native node:test suite
 ├── solutions/quickstart/                     # Terraform Deployable Architecture (Quickstart $0 variation)
 ├── reference-architectures/                  # Carbon Design System SVG diagram & flow documentation
