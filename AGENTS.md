@@ -1,6 +1,6 @@
 # Enterprise Vibes Clubhouse — AI Agent Guidance (`AGENTS.md`)
 
-> Compatible with Antigravity, Cursor, Claude Code, Codex CLI, Gemini CLI, and watsonx Code Assistant.
+> Compatible with **IBM Bob (Project Bob)**, Antigravity, Cursor, Claude Code, Codex CLI, Gemini CLI, and watsonx Code Assistant.
 
 Enterprise Vibes Clubhouse is a **\$0/month**, single-user vibe-coding studio and static web host deployed on IBM Cloud and managed through **IBM Cloud Projects**.
 
@@ -53,7 +53,8 @@ Once Enterprise Vibes is deployed, use the outputs from IBM Cloud Projects:
 1. Open the Enterprise Vibes Studio (`studio_url`) and click **Agent Connect** in the top bar.
 2. Download or copy your deployment-specific `AGENTS.md` (served by `GET /api/agent-guide`).
 3. *(Optional, off by default)* Under **Revocable Agent Tokens**, generate a short-lived Bearer token (`ev_agent_...`).
-4. Paste the one-click MCP JSON snippet from **Agent Connect** into your IDE or CLI MCP settings:
+4. Paste the one-click MCP JSON snippet from **Agent Connect** into `.bob/mcp.json` (IBM Bob) or your IDE/CLI MCP settings (also included as `.bob/skills/enterprise-vibes-clubhouse/SKILL.md`):
+   - Transport: `"type": "streamable-http"`
    - Endpoint: `POST <STUDIO_ORIGIN>/api/mcp`
    - Header: `Authorization: Bearer <YOUR_AGENT_TOKEN>`
 

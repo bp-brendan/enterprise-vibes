@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
-import { buildAgentGuideMarkdown, buildLlmsTxt, buildMcpClientConfig } from './agent-guide.js';
+import { buildAgentGuideMarkdown, buildBobSkillMarkdown, buildLlmsTxt, buildMcpClientConfig } from './agent-guide.js';
 import { createAuthManager } from './auth.js';
 import { loadConfig } from './config.js';
 import { createIamClient } from './iam.js';
@@ -324,22 +324,54 @@ export function createApp(overrides = {}, deps = {}) {
           const baseUrl = auth.getBaseUrl(req);
           const posture = await buildPosture(req, session);
           const markdown = buildAgentGuideMarkdown(config, baseUrl, posture);
+          const bobSkillMarkdown = buildBobSkillMarkdown(config, baseUrl, posture);
+          const mcpConfig = buildMcpClientConfig(baseUrl);
           const format = (url.searchParams.get('format') || 'markdown').toLowerCase();
+          const isDownload = url.searchParams.get('download') === '1';
+
           if (format === 'json') {
             return sendJson(res, 200, {
               markdown,
-              mcpConfig: buildMcpClientConfig(baseUrl),
+              bobSkillMarkdown,
+              mcpConfig,
               llmsTxtUrl: `${baseUrl}/llms.txt`,
               mcpUrl: `${baseUrl}/api/mcp`,
               studioUrl: `${baseUrl}/studio`,
               hostedSiteUrl: `${baseUrl}/site/`
             });
           }
+
+          if (format === 'bob-skill') {
+            const headers = {
+              'Content-Type': 'text/markdown; charset=utf-8',
+              'Cache-Control': 'no-store'
+            };
+            if (isDownload) {
+              headers['Content-Disposition'] = 'attachment; filename="SKILL.md"';
+            }
+            res.writeHead(200, headers);
+            res.end(bobSkillMarkdown);
+            return;
+          }
+
+          if (format === 'bob-mcp') {
+            const headers = {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Cache-Control': 'no-store'
+            };
+            if (isDownload) {
+              headers['Content-Disposition'] = 'attachment; filename="mcp.json"';
+            }
+            res.writeHead(200, headers);
+            res.end(JSON.stringify(mcpConfig, null, 2));
+            return;
+          }
+
           const headers = {
             'Content-Type': 'text/markdown; charset=utf-8',
             'Cache-Control': 'no-store'
           };
-          if (url.searchParams.get('download') === '1') {
+          if (isDownload) {
             headers['Content-Disposition'] = 'attachment; filename="AGENTS.md"';
           }
           res.writeHead(200, headers);
@@ -374,6 +406,15 @@ export function createApp(overrides = {}, deps = {}) {
           }
           const revoked = await auth.revokeAgentToken(revokeMatch[1]);
           return sendJson(res, 200, revoked);
+        }
+
+        if (pathname === '/api/mcp' && method === 'GET') {
+          return sendJson(
+            res,
+            405,
+            { error: 'Use POST /api/mcp with JSON-RPC 2.0 (Streamable HTTP MCP)' },
+            { Allow: 'POST' }
+          );
         }
 
         if (pathname === '/api/mcp' && method === 'POST') {

@@ -15,7 +15,7 @@ Drag and drop a standalone `.html` file or multi-file `.zip` static bundle into 
 - **Instant Live URL + One-Click Export:** Edit code live, publish to `/site/`, browse/restore up to 15 version snapshots in Cloud Object Storage, and export as single `.html` or `.zip`.
 - **Automatic Single-User Access:** Terraform decodes the deploying user's IBM Cloud IAM token (with optional `admin_email` override), provisions **IBM Cloud App ID (`graduated-tier`, 1,000 free events/mo)** with public sign-up disabled, creates the deployer's user account, and outputs a **one-time magic launch URL** (`studio_launch_url`) for immediate access.
 - **Manager-Friendly Zero-Procurement Defaults:** Runs entirely inside your own IBM Cloud account at **\$0/month** on Always-Free/Lite plans under your existing IBM Cloud terms & SLAs (Financial Services–aligned IAM Trusted Profiles, CBR, and zero third-party npm packages, with zero telemetry leaving your account). See the copy-paste Slack summary in [Catalog Overview & Listing Copy](docs/catalog-listing/partner-center-listing.md).
-- **AI Agent Guidance & Direct MCP Publishing:** Ships a static [`AGENTS.md`](AGENTS.md) repo guide, a public deployment-aware `/llms.txt` (`agent_guide_url` output), an authenticated `GET /api/agent-guide` exporter inside Studio → **Agent Connect**, and opt-in revocable Bearer tokens (`ev_agent_...`) for direct IDE/CLI publishing over Streamable HTTP MCP (`mcp_endpoint_url`, `POST /api/mcp`).
+- **AI Agent Guidance & Direct MCP Publishing:** Ships [`AGENTS.md`](AGENTS.md), native **IBM Bob** support ([`.bob/skills/`](.bob/skills/enterprise-vibes-clubhouse/SKILL.md) + [`.bob/mcp.json.example`](.bob/mcp.json.example)), a public deployment-aware `/llms.txt` (`agent_guide_url` output), one-click personalized exports inside Studio → **Agent Connect**, and opt-in revocable Bearer tokens (`ev_agent_...`) for Streamable HTTP MCP (`mcp_endpoint_url`, `POST /api/mcp`).
 - **Enterprise-Grade Free Security Showcase:**
   - **IAM Trusted Profiles (Compute Resource Identity):** Zero hardcoded IBM Cloud API keys — Code Engine exchanges a mounted short-lived CR token for scoped IAM tokens to talk to COS and watsonx.ai.
   - **Context-Based Restrictions (CBR):** Network zone (`serviceRef = codeengine` + optional admin IPs) and CBR rule protecting Cloud Object Storage (`report` mode by default, switchable to `enabled`).
@@ -46,7 +46,8 @@ See [Pricing & Free-Tier Breakdown](docs/catalog-listing/pricing-and-free-tier.m
 
 ```text
 .
-├── AGENTS.md                                 # Cross-agent guidance (Antigravity, Cursor, Claude Code, Codex, Gemini CLI)
+├── .bob/                                     # IBM Bob skill & Streamable HTTP .bob/mcp.json.example template
+├── AGENTS.md                                 # Cross-agent guidance (IBM Bob, Antigravity, Cursor, Claude Code, Codex, Gemini CLI)
 ├── ibm_catalog.json                          # IBM Cloud Catalog Deployable Architecture manifest
 ├── app/                                      # Zero-dependency Node.js 22 Vibe Studio & site host
 │   ├── Dockerfile                            # Hardened non-root (UID 1000) node:22-alpine image

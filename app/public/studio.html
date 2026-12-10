@@ -191,12 +191,13 @@
       <section class="agent-section">
         <div class="agent-section-head">
           <div>
-            <h3>1. Deployment-Aware Agent Guide</h3>
-            <p class="agent-help">Pre-filled with your live URLs, IBM Cloud Projects coordinates, and hosting rules (no secrets).</p>
+            <h3>1. Deployment-Aware Agent &amp; IBM Bob Pack</h3>
+            <p class="agent-help">Pre-filled for IBM Bob, Antigravity, Cursor, Claude Code, Codex, and Gemini CLI (zero secrets).</p>
           </div>
           <div class="agent-btn-row">
             <button id="copyAgentGuideBtn" class="bx-btn bx-btn--secondary bx-btn--sm" type="button">Copy AGENTS.md</button>
             <button id="downloadAgentGuideBtn" class="bx-btn bx-btn--secondary bx-btn--sm" type="button">Download AGENTS.md</button>
+            <button id="downloadBobSkillBtn" class="bx-btn bx-btn--secondary bx-btn--sm" type="button">Download IBM Bob Skill</button>
             <a id="llmsTxtLink" class="bx-btn bx-btn--ghost bx-btn--sm" href="/llms.txt" target="_blank" rel="noopener noreferrer">Open /llms.txt ↗</a>
           </div>
         </div>
@@ -210,7 +211,7 @@
           </div>
         </div>
         <form id="createTokenForm" class="agent-token-form">
-          <input id="tokenLabelInput" type="text" maxlength="64" placeholder="Cursor / Claude Code / Antigravity" aria-label="Agent token label" />
+          <input id="tokenLabelInput" type="text" maxlength="64" placeholder="IBM Bob / Cursor / Claude Code / Antigravity" aria-label="Agent token label" />
           <select id="tokenTtlSelect" class="bx-select token-ttl-select" aria-label="Token expiry">
             <option value="7">7 days</option>
             <option value="30" selected>30 days</option>
@@ -233,10 +234,13 @@
       <section class="agent-section">
         <div class="agent-section-head">
           <div>
-            <h3>3. HTTP MCP Client Configuration</h3>
-            <p class="agent-help">Add to your IDE or CLI MCP config to enable list/read/write/upload/rollback tools directly.</p>
+            <h3>3. Streamable HTTP MCP Config (IBM Bob <code>.bob/mcp.json</code> &amp; IDEs)</h3>
+            <p class="agent-help">Save into <code>.bob/mcp.json</code> or your IDE MCP settings to enable list/read/write/upload/rollback tools.</p>
           </div>
-          <button id="copyMcpConfigBtn" class="bx-btn bx-btn--secondary bx-btn--sm" type="button">Copy MCP JSON</button>
+          <div class="agent-btn-row">
+            <button id="downloadBobMcpBtn" class="bx-btn bx-btn--secondary bx-btn--sm" type="button">Download .bob/mcp.json</button>
+            <button id="copyMcpConfigBtn" class="bx-btn bx-btn--secondary bx-btn--sm" type="button">Copy MCP JSON</button>
+          </div>
         </div>
         <pre id="mcpConfigCode" class="code-snippet-box mono"></pre>
       </section>

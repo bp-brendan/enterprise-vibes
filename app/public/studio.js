@@ -47,6 +47,8 @@
     closeAgentBtn: document.getElementById('closeAgentBtn'),
     copyAgentGuideBtn: document.getElementById('copyAgentGuideBtn'),
     downloadAgentGuideBtn: document.getElementById('downloadAgentGuideBtn'),
+    downloadBobSkillBtn: document.getElementById('downloadBobSkillBtn'),
+    downloadBobMcpBtn: document.getElementById('downloadBobMcpBtn'),
     createTokenForm: document.getElementById('createTokenForm'),
     tokenLabelInput: document.getElementById('tokenLabelInput'),
     tokenTtlSelect: document.getElementById('tokenTtlSelect'),
@@ -491,6 +493,7 @@
     const mcpSnippet = {
       mcpServers: {
         'enterprise-vibes': {
+          type: 'streamable-http',
           url: guideData.mcpUrl,
           headers: {
             Authorization: `Bearer ${state.newlyMintedToken || '<YOUR_AGENT_TOKEN>'}`
@@ -533,6 +536,24 @@
 
   els.downloadAgentGuideBtn.addEventListener('click', () => {
     window.location.href = '/api/agent-guide?download=1';
+  });
+
+  els.downloadBobSkillBtn.addEventListener('click', () => {
+    window.location.href = '/api/agent-guide?format=bob-skill&download=1';
+  });
+
+  els.downloadBobMcpBtn.addEventListener('click', () => {
+    const content = els.mcpConfigCode.textContent || '{}';
+    const blob = new Blob([`${content}\n`], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'mcp.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    setStatus('Downloaded .bob/mcp.json');
   });
 
   els.copyNewTokenBtn.addEventListener('click', async () => {

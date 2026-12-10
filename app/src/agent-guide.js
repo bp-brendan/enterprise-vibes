@@ -3,6 +3,7 @@ export function buildMcpClientConfig(baseUrl, tokenPlaceholder = '<YOUR_AGENT_TO
   return {
     mcpServers: {
       'enterprise-vibes': {
+        type: 'streamable-http',
         url: `${origin}/api/mcp`,
         headers: {
           Authorization: `Bearer ${tokenPlaceholder}`
@@ -10,6 +11,49 @@ export function buildMcpClientConfig(baseUrl, tokenPlaceholder = '<YOUR_AGENT_TO
       }
     }
   };
+}
+
+export function buildBobSkillMarkdown(config, baseUrl, posture = null) {
+  const origin = String(baseUrl || '').replace(/\/+$/, '');
+  const projectUrl =
+    posture?.managementPlane?.consoleUrl ||
+    (config.projectId ? `https://cloud.ibm.com/projects/${config.projectId}` : 'https://cloud.ibm.com/projects');
+  const cosBucket = config.cosBucket || posture?.storage?.cosBucket || 'local-dev-store';
+
+  return `---
+name: enterprise-vibes-clubhouse
+description: Build, publish, preview, and roll back static web sites on IBM Cloud Enterprise Vibes Clubhouse via Streamable HTTP MCP or REST.
+---
+
+# Enterprise Vibes Clubhouse — IBM Bob Live Skill
+
+Use this skill when connecting **IBM Bob** to your live Enterprise Vibes Clubhouse workspace on IBM Cloud (zero secrets embedded).
+
+## Live Deployment Coordinates
+- **Studio UI:** ${origin}/studio
+- **Hosted Static Site:** ${origin}/site/
+- **Streamable HTTP MCP Endpoint:** ${origin}/api/mcp
+- **Storage Backend:** ${(posture?.storage?.mode || config.storageMode || 'local').toUpperCase()} (${cosBucket})
+- **Management Plane (IBM Cloud Projects):** ${projectUrl}
+
+## Quick Setup in \`.bob/mcp.json\`
+Place a \`ev_agent_...\` token minted inside **Studio → Agent Connect** into \`.bob/mcp.json\` (or \`~/.bob/settings/mcp.json\`):
+
+\`\`\`json
+${JSON.stringify(buildMcpClientConfig(origin), null, 2)}
+\`\`\`
+
+## MCP Tools Available
+- \`list_files\` / \`read_file\` — inspect live HTML, CSS, JS, and static assets.
+- \`write_file\` / \`upload_bundle\` / \`delete_file\` — publish updates directly to \`${origin}/site/\` with automatic snapshot versioning.
+- \`list_versions\` / \`restore_version\` — roll back across up to 15 snapshots.
+- \`get_posture\` — inspect IAM Trusted Profile, CBR mode, storage, and watsonx.ai quota.
+
+## Static & Security Guardrails
+- Keep \`index.html\` as the root entry point; assets must be strictly static/client-side (max 20 MB JSON payload, 200 ZIP files).
+- Never commit or echo \`ev_agent_...\` tokens inside hosted site files or git commits.
+- Apply infrastructure/config changes through IBM Cloud Projects (${projectUrl}), not manual console edits.
+`;
 }
 
 export function buildLlmsTxt(config, baseUrl) {
@@ -30,10 +74,10 @@ export function buildLlmsTxt(config, baseUrl) {
 - Max upload JSON body: 20 MB; max ZIP files: 200; single wrapper directories are stripped automatically.
 - Up to 15 rollback snapshots are stored automatically.
 
-## Connecting an AI Coding Agent
+## Connecting IBM Bob or Any AI Coding Agent
 1. Open ${origin}/studio and sign in as the deploying owner.
-2. Click "Agent Connect" in the header to copy/download the personalized AGENTS.md and optionally mint a revocable Bearer token (off by default).
-3. Configure your MCP client to call POST ${origin}/api/mcp with header "Authorization: Bearer <YOUR_AGENT_TOKEN>".
+2. Click "Agent Connect" in the header to download the personalized AGENTS.md, IBM Bob Skill (.bob/skills/enterprise-vibes-clubhouse/SKILL.md), or .bob/mcp.json config, and optionally mint a revocable Bearer token (off by default).
+3. Configure IBM Bob (.bob/mcp.json) or any MCP client with "type": "streamable-http", URL ${origin}/api/mcp, and header "Authorization: Bearer <YOUR_AGENT_TOKEN>".
 
 ## MCP Tools Exposed by /api/mcp
 - list_files: List workspace files and metadata.
@@ -88,8 +132,8 @@ This guide was generated dynamically for your deployed **Enterprise Vibes Clubho
 ## Day-2 Infrastructure Rule
 Do **not** manually alter Code Engine env vars, Trusted Profiles, COS buckets, or CBR rules outside IBM Cloud Projects. Always update configuration inputs in IBM Cloud Projects (${projectUrl}) so Schematics validation and drift detection remain clean.
 
-## Direct MCP Configuration (IDE / CLI)
-Generate an opt-in Bearer token inside **Studio → Agent Connect**, then add this MCP server config:
+## Direct MCP Configuration (IBM Bob / IDE / CLI)
+Generate an opt-in Bearer token inside **Studio → Agent Connect** (or save this directly to \`.bob/mcp.json\` for IBM Bob):
 
 \`\`\`json
 ${JSON.stringify(mcpConfig, null, 2)}

@@ -423,7 +423,24 @@ test('Tier 1-3 AI Agent Guidance (/llms.txt, /api/agent-guide), opt-in Bearer to
         })
       ).json();
       assert.equal(guideJson.mcpUrl, `${srv.baseUrl}/api/mcp`);
-      assert.ok(guideJson.mcpConfig.mcpServers['enterprise-vibes']);
+      assert.equal(guideJson.mcpConfig.mcpServers['enterprise-vibes'].type, 'streamable-http');
+      assert.match(guideJson.bobSkillMarkdown, /^---\nname: enterprise-vibes-clubhouse/m);
+
+      // 4b. Verify IBM Bob Skill & .bob/mcp.json download endpoints
+      const bobSkillRes = await fetch(`${srv.baseUrl}/api/agent-guide?format=bob-skill&download=1`, {
+        headers: { Cookie: ownerCookie }
+      });
+      assert.equal(bobSkillRes.status, 200);
+      assert.match(bobSkillRes.headers.get('content-disposition'), /SKILL\.md/);
+      assert.match(await bobSkillRes.text(), /IBM Bob/);
+
+      const bobMcpRes = await fetch(`${srv.baseUrl}/api/agent-guide?format=bob-mcp&download=1`, {
+        headers: { Cookie: ownerCookie }
+      });
+      assert.equal(bobMcpRes.status, 200);
+      assert.match(bobMcpRes.headers.get('content-disposition'), /mcp\.json/);
+      const bobMcpJson = await bobMcpRes.json();
+      assert.equal(bobMcpJson.mcpServers['enterprise-vibes'].type, 'streamable-http');
 
       // 5. Owner mints an opt-in Agent Token; verify only SHA-256 hash is persisted on disk
       const createTokRes = await fetch(`${srv.baseUrl}/api/agent/tokens`, {
@@ -468,7 +485,12 @@ test('Tier 1-3 AI Agent Guidance (/llms.txt, /api/agent-guide), opt-in Bearer to
         })
       ).json();
       assert.equal(mcpInit.result.serverInfo.name, 'enterprise-vibes');
-      assert.equal(mcpInit.result.serverInfo.version, '1.4.0');
+      assert.equal(mcpInit.result.serverInfo.version, '1.4.1');
+
+      // GET /api/mcp should return 405 Allow: POST for Streamable HTTP probes
+      const mcpGetRes = await fetch(`${srv.baseUrl}/api/mcp`, { headers: bearerHeaders });
+      assert.equal(mcpGetRes.status, 405);
+      assert.equal(mcpGetRes.headers.get('allow'), 'POST');
 
       // Also verify /icon.svg serves Clubhouse branding SVG
       const iconRes = await fetch(`${srv.baseUrl}/icon.svg`);

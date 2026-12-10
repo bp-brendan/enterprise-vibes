@@ -16,7 +16,7 @@ Catalog listing text tailored directly for individual developers, makers, and vi
   - AI / Machine Learning
   - Web & Application Hosting
   - Security & Identity
-- **Keywords / Tags:** `vibe coding`, `static hosting`, `code engine`, `watsonx.ai`, `granite`, `mcp`, `free-tier`
+- **Keywords / Tags:** `vibe coding`, `static hosting`, `code engine`, `watsonx.ai`, `granite`, `ibm-bob`, `project-bob`, `mcp`, `ai-agent`, `free-tier`
 
 ---
 
@@ -36,7 +36,7 @@ Click **Add to project**, keep the smart defaults (or paste starter HTML/CSS rig
 
 1. **Drag, Drop, Edit, and Go Live Immediately:** Drop a standalone `.html` file or multi-file `.zip` bundle into your Studio, edit HTML/CSS/JS side-by-side with a live sandboxed preview, publish straight to `/site/`, roll back across up to 15 snapshots stored in Cloud Object Storage, or export your `.html` / `.zip` anytime.
 2. **Free Built-In AI Vibe Coding (`watsonx.ai`):** Ask **IBM Granite** (`ibm/granite-3-3-8b-instruct` or `ibm/granite-4-h-small`) to generate or restyle your active file right inside the **300,000 free tokens/month** Lite allowance, review diffs with Apply/Reject, and track usage on a live meter.
-3. **Connect Your Own IDE or CLI Agent (`AGENTS.md` + MCP):** Open **Agent Connect** in the Studio to download a pre-filled `AGENTS.md` with your live URLs, inspect `/llms.txt`, and optionally mint a one-click revocable token so **Cursor, Claude Code, Antigravity, Gemini CLI, or Codex** can read, edit, upload, and roll back files directly via HTTP MCP (`/api/mcp`).
+3. **Connect IBM Bob, Cursor, Claude Code, Antigravity, or Codex:** Open **Agent Connect** in the Studio to download a pre-filled `AGENTS.md`, **IBM Bob** skill (`.bob/skills/enterprise-vibes-clubhouse/SKILL.md`), and Streamable HTTP `.bob/mcp.json` (`type: "streamable-http"`), inspect `/llms.txt`, and optionally mint a one-click revocable token so agents can read, edit, upload, and roll back files directly via `/api/mcp`.
 4. **Locked Just to You (Pre-Themed App ID + Instant Launch Link):** Deploy detects your IBM Cloud email automatically, pre-themes **App ID** to match the Clubhouse dark shell (`#161616` header, custom copy, and `320×320` PNG icon) with public signup disabled, and outputs a sensitive one-time `studio_launch_url` so you land straight in your workspace on first visit.
 5. **Best-Practice Cloud Security Without the Setup Tax:** Uses **IAM Trusted Profiles (`cr_type = "CE"`)** instead of static API keys, **Context-Based Restrictions (CBR)** around your storage bucket, and a non-root (`UID 1000`), zero-dependency Node.js 22 container.
 
