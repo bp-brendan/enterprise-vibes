@@ -1,6 +1,6 @@
 # Enterprise Vibes — Quickstart Deployable Architecture
 
-Provisions the full **\$0/month** Enterprise Vibes single-user vibe-coding studio and static web host on IBM Cloud using Always-Free and Lite service plans.
+Launch your own **\$0/month** personal vibe-coding studio and static website host on IBM Cloud in one click—using Always-Free and Lite tiers only.
 
 ## What Gets Provisioned
 

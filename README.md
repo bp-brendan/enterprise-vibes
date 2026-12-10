@@ -1,6 +1,6 @@
 # Enterprise Vibes
 
-**A \$0/month, single-user vibe-coding studio and static web host for IBM Cloud — packaged as an ISV Deployable Architecture.**
+**A \$0/month personal vibe-coding studio and static web host on IBM Cloud — deploy in one click, drop in your HTML or ZIP, and go live.**
 
 Drag and drop a standalone `.html` file or multi-file `.zip` static bundle into a Carbon-styled Web Studio, preview it live in a sandboxed iframe, iterate using an in-browser code editor or **IBM watsonx.ai** (Granite foundation models), publish instantly to a shareable `/site/` URL, roll back through version snapshots, and export your updated `.html` or `.zip` anytime.
 
@@ -106,10 +106,10 @@ terraform output -raw studio_launch_url
 
 ---
 
-## ISV Publishing Documentation
+## Documentation & Guides
 
 - [Architecture Diagram & Flows](reference-architectures/enterprise-vibes-architecture.md)
-- [Partner Center Listing Copy](docs/catalog-listing/partner-center-listing.md)
+- [Catalog Overview & Listing Copy](docs/catalog-listing/partner-center-listing.md)
 - [Pricing & Free-Tier Guide](docs/catalog-listing/pricing-and-free-tier.md)
-- [Security & Compliance Dossier](docs/catalog-listing/security-and-compliance.md)
-- [ISV Catalog Publishing Runbook](docs/catalog-listing/isv-publishing-runbook.md)
+- [Security Design & Guardrails](docs/catalog-listing/security-and-compliance.md)
+- [Catalog Publishing Runbook](docs/catalog-listing/isv-publishing-runbook.md)

@@ -21,47 +21,47 @@
         "app id",
         "trusted profile"
       ],
-      "short_description": "$0/mo single-user vibe coding studio and static web host managed by IBM Cloud Projects.",
-      "long_description": "Enterprise Vibes is a complete, single-user vibe-coding studio and static web host designed to use IBM Cloud Projects as its management plane. Deploy in one click with prefilled smart defaults, Schematics pre-deploy validation, $0/month cost estimation, Trusted Profile deployment auth, and daily drift detection. Inside the Carbon Studio UI, drag and drop an HTML file or ZIP bundle (or pre-seed your own HTML/CSS at deploy time), preview safely in a sandboxed iframe, iterate with IBM watsonx.ai Granite (300,000 free tokens/month), roll back COS Lite snapshots, and export HTML or ZIP anytime.",
+      "short_description": "$0/mo personal vibe coding studio and static web host on IBM Cloud—drop HTML or a ZIP and go live in minutes.",
+      "long_description": "Enterprise Vibes gives solo developers and vibe coders a free, private studio and live static website host inside your own IBM Cloud account. Launch in one click through IBM Cloud Projects with prefilled smart defaults and $0/month cost estimation. Open your one-click studio link, drag and drop any .html file or .zip bundle (or paste starter HTML/CSS right at deploy time), preview safely, vibe code edits with free IBM watsonx.ai Granite models (300,000 tokens/month) or connect Cursor, Claude Code, Antigravity, Gemini CLI, or Codex over HTTP MCP, roll back anytime across 15 snapshots, and export your HTML or ZIP whenever you want.",
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/README.md",
       "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-architecture.svg",
       "provider_name": "Enterprise Vibes",
-      "support_details": "Community and ISV support for Enterprise Vibes is handled through the [GitHub repository](https://github.com/bp-brendan/enterprise-vibes). Please open an issue [here](https://github.com/bp-brendan/enterprise-vibes/issues) for bugs or onboarding questions.",
+      "support_details": "Questions, bugs, or feature ideas? Open an issue or discussion in the [Enterprise Vibes GitHub repo](https://github.com/bp-brendan/enterprise-vibes/issues).",
       "features": [
         {
-          "title": "IBM Cloud Projects management plane",
-          "description": "Automatic Trusted Profile auth binding, auto-generated prefix, Schematics validation, $0 cost estimate, drift detection, and 16 hidden advanced inputs."
+          "title": "One-click launch with IBM Cloud Projects",
+          "description": "Smart defaults prefilled, 16 advanced knobs tucked away, auto-generated prefix, and Trusted Profile project auth—validate for $0/mo and deploy."
         },
         {
-          "title": "Drag-and-drop hosting & live preview",
-          "description": "Upload single .html files or multi-file .zip bundles with zip-slip validation, live sandboxed preview, and instant /site/ URL."
+          "title": "Drop HTML or ZIP and go live immediately",
+          "description": "Drag in a single .html file or multi-file .zip bundle, preview in a sandboxed iframe, publish to /site/, roll back 15 snapshots, or export anytime."
         },
         {
-          "title": "Free watsonx.ai Granite coding assistant",
-          "description": "Includes 300,000 free foundation model tokens/month via watsonx.ai Lite with Apply/Reject diff review and token metering."
+          "title": "Free in-browser vibe coding with watsonx.ai",
+          "description": "Iterate right in the studio with 300,000 free IBM Granite tokens/month, one-click Apply/Reject staging, and a live usage meter."
         },
         {
-          "title": "Zero-secret IBM Cloud security showcase",
-          "description": "Uses IAM Trusted Profiles (cr_type=CE), single-user App ID OIDC + magic launch URL, Context-Based Restrictions, and a zero-dep Node 22 container."
+          "title": "Private to you, zero static secrets",
+          "description": "Locked exclusively to your email via App ID plus a one-time magic launch link, IAM Trusted Profiles (no API keys stored), CBR rules, and a zero-dep Node 22 container."
         },
         {
-          "title": "AI agent ready & direct MCP publishing",
-          "description": "Ships AGENTS.md, live /llms.txt discovery, personalized /api/agent-guide exports, and opt-in revocable Bearer tokens for direct IDE/CLI publishing over HTTP MCP (/api/mcp)."
+          "title": "Works seamlessly with your favorite AI coding agent",
+          "description": "Built-in AGENTS.md, public /llms.txt discovery, and opt-in revocable tokens for direct Cursor, Claude Code, Antigravity, Gemini CLI, or Codex publishing via /api/mcp."
         }
       ],
       "flavors": [
         {
           "name": "quickstart",
-          "label": "Quickstart ($0 Free-Tier Stack)",
+          "label": "Quickstart ($0 Personal Studio)",
           "index": 1,
-          "description": "One-click single-user Vibe Studio on Code Engine (Always-Free), COS Lite, App ID Graduated Tier (1,000 free events/mo), watsonx.ai Lite, Trusted Profiles, and CBR.",
+          "description": "All-free personal Vibe Studio on Code Engine (scales to zero), COS Lite (25 GB), App ID (1,000 free auth events/mo), watsonx.ai Lite (300k free tokens/mo), IAM Trusted Profiles, and CBR.",
           "install_type": "fullstack",
           "dependency_version_2": true,
           "ignore_readme": true,
           "terraform_version": "1.12.2",
           "working_directory": "solutions/quickstart",
           "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases",
-          "short_description": "$0/month Pay-As-You-Go free-tier deployment with smart defaults for instant IBM Cloud Projects launch.",
+          "short_description": "$0/mo Pay-As-You-Go personal studio with smart defaults—add to a Project and deploy in minutes.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
           },
@@ -124,34 +124,34 @@
           "architecture": {
             "features": [
               {
-                "title": "IBM Cloud Projects Control Plane",
-                "description": "Supports keyless Trusted Profile deployment auth, Schematics pre-deploy checks, $0 cost estimation, and daily drift detection."
+                "title": "Frictionless IBM Cloud Projects Launch",
+                "description": "Pre-checks your setup, estimates $0/month upfront, and tracks config drift without complex setup."
               },
               {
-                "title": "Always-Free Code Engine App",
-                "description": "Scales to zero (0 min instances) inside the 100k vCPU-s / 200k GB-s / 100k requests monthly free tier."
+                "title": "Scale-to-Zero Hosting (Always-Free)",
+                "description": "Runs on Code Engine and sleeps at zero cost when idle inside the 100k vCPU-s / 200k GB-s / 100k requests monthly free tier."
               },
               {
-                "title": "Auto-Provisioned Single-User Access",
-                "description": "Decodes deployer IAM JWT to create a locked App ID user and sensitive one-time studio_launch_url."
+                "title": "Instant Single-User Login",
+                "description": "Auto-detects your IBM Cloud email to lock App ID just to you and gives you a one-click launch link right after deploy."
               },
               {
-                "title": "Zero-Secret IAM Trusted Profile",
-                "description": "Code Engine exchanges a short-lived compute resource token for scoped COS and watsonx.ai access."
+                "title": "No Stored Cloud API Keys",
+                "description": "Code Engine uses a short-lived IAM Trusted Profile token to read/write your COS bucket and call watsonx.ai."
               },
               {
-                "title": "Context-Based Restrictions",
-                "description": "Network zone scopes COS access to Code Engine (report mode by default, toggleable to enabled)."
+                "title": "Built-in Guardrails & Sandboxing",
+                "description": "CBR shields your storage bucket, and your hosted /site/ preview stays sandboxed from Studio credentials."
               }
             ],
             "diagrams": [
               {
                 "diagram": {
-                  "caption": "Enterprise Vibes — Carbon Architecture Diagram",
+                  "caption": "Enterprise Vibes — Architecture Overview",
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-architecture.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "IBM Cloud Projects management plane, single-user vibe coding studio, static host, App ID (1,000 free events/mo), IAM Trusted Profile, CBR, COS Lite, and watsonx.ai Granite integration."
+                "description": "One-click personal vibe coding studio and static web host powered by Code Engine, COS Lite, App ID, IAM Trusted Profiles, CBR, and watsonx.ai Granite."
               }
             ]
           },
@@ -553,26 +553,17 @@
             },
             {
               "key": "project_console_url",
-              "description": "IBM Cloud Projects management plane console URL for Day-2 updates, cost estimates, and drift detection."
+              "description": "IBM Cloud Projects link to tweak settings, check costs, or update your deployment later."
             },
             {
               "key": "agent_guide_url",
-              "description": "Public machine-readable AI agent discovery guide (llms.txt) for this Enterprise Vibes deployment."
+              "description": "Public llms.txt summary for connecting external AI coding assistants to your live studio."
             },
             {
               "key": "mcp_endpoint_url",
-              "description": "Streamable HTTP MCP endpoint for direct IDE/CLI AI agent publishing (requires an opt-in owner-minted Agent Token)."
+              "description": "HTTP MCP endpoint so IDE/CLI agents (Cursor, Claude Code, Antigravity) can push site updates using an optional Studio-generated token."
             }
-          ],
-          "compliance": {
-            "authority": "IBM Cloud ISV Onboarding",
-            "profiles": [
-              {
-                "name": "IBM Cloud Framework for Financial Services (Aligned Controls)",
-                "version": "1.0.0"
-              }
-            ]
-          }
+          ]
         }
       ]
     }

@@ -1,6 +1,6 @@
-# Security & Compliance Dossier — Enterprise Vibes
+# Security Design & Guardrails — Enterprise Vibes
 
-This document summarizes the security controls built into **Enterprise Vibes** for IBM Cloud ISV catalog review and customer security assessments.
+How **Enterprise Vibes** locks your personal vibe-coding studio to you alone and demonstrates real-world, zero-secret IBM Cloud security patterns at **\$0/month**.
 
 ---
 

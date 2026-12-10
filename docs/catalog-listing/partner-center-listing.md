@@ -1,6 +1,6 @@
-# Partner Center Catalog Listing Copy — Enterprise Vibes
+# IBM Cloud Catalog Listing Copy — Enterprise Vibes
 
-Use these fields when onboarding **Enterprise Vibes** in **IBM Cloud Partner Center → My products**.
+Catalog listing text tailored directly for individual developers, makers, and vibe coders launching **Enterprise Vibes** inside their own IBM Cloud account.
 
 ---
 
@@ -9,52 +9,47 @@ Use these fields when onboarding **Enterprise Vibes** in **IBM Cloud Partner Cen
 - **Display Name (`label`):** `Enterprise Vibes`
 - **Programmatic Name (`name`):** `enterprise-vibes`
 - **Product Kind:** Deployable Architecture (`solution`)
-- **Provider / Vendor Name:** `Enterprise Vibes` (replace with your registered IBM PartnerWorld company name before submitting)
-- **Pricing Model:** Free (underlying IBM Cloud infrastructure uses Always-Free / Lite plans on a Pay-As-You-Go account)
-- **Target Categories:**
+- **Pricing:** Free (uses Always-Free & Lite plans on a Pay-As-You-Go IBM Cloud account)
+- **Categories:**
   - Developer Tools
   - AI / Machine Learning
   - Web & Application Hosting
   - Security & Identity
-- **Keywords / Tags:** `vibe coding`, `code engine`, `watsonx.ai`, `granite`, `static hosting`, `app id`, `trusted profiles`, `context-based restrictions`, `free-tier`
+- **Keywords / Tags:** `vibe coding`, `static hosting`, `code engine`, `watsonx.ai`, `granite`, `mcp`, `free-tier`
 
 ---
 
-## Short Description (Catalog Card — max 150 chars)
+## Short Description (Catalog Card)
 
-> \$0/mo single-user vibe coding studio and static web host on Code Engine, COS Lite, App ID, and watsonx.ai.
+> \$0/mo personal vibe coding studio and static web host on IBM Cloud—drop HTML or a ZIP and go live in minutes.
 
 ---
 
 ## Long Description (Catalog Overview)
 
-**Enterprise Vibes** is a one-click, \$0/month deployable architecture for IBM Cloud that gives an individual developer or builder an instant, security-hardened **drag-and-drop vibe coding studio** and **static web host**.
+**Enterprise Vibes** gives you a free, private vibe-coding studio and instant static website host right inside your own IBM Cloud account.
 
-Deploy in minutes via **IBM Cloud Projects** using prefilled smart defaults—with zero hardcoded API keys and zero external npm runtime dependencies.
+Click **Add to project**, keep the smart defaults (or paste starter HTML/CSS right in the form), and deploy in a few minutes at **\$0/month** on Always-Free and Lite tiers—with zero API keys stored in environment variables and zero external npm dependencies.
 
 ### What You Get Out of the Box
 
-1. **Drag-and-Drop Static Hosting & Sandboxed Preview:** Drop a single `.html` file or a multi-file `.zip` static bundle into the Carbon-styled Studio UI. Preview changes inside a sandboxed `<iframe>`, edit files live, restore from up to 15 version snapshots stored in Cloud Object Storage, and export your `.html` or `.zip` bundle anytime.
-2. **In-Browser Vibe Coding with IBM watsonx.ai:** Iteratively build and restyle pages using **IBM Granite** foundation models (`ibm/granite-3-3-8b-instruct`, `ibm/granite-4-h-small`) inside the **300,000 tokens/month** watsonx.ai Lite allowance, with a built-in monthly token meter and Apply/Reject diff staging.
-3. **One-Click Single-User Access:** Terraform decodes the deploying user's IAM token, provisions **IBM Cloud App ID (`graduated-tier`, first 1,000 events/mo free)** with public sign-up disabled, creates only the deployer's account, and emits a sensitive one-time `studio_launch_url` for instant access.
-4. **Zero-Secret IBM Cloud Security Showcase:**
-   - **IAM Trusted Profiles (`cr_type = "CE"`, `component_type = "application"`):** Code Engine exchanges a short-lived compute resource token for scoped COS and watsonx.ai IAM tokens—no static API keys.
-   - **Context-Based Restrictions (CBR):** Restricts Cloud Object Storage access to the deployed Code Engine project zone (and optional admin IPs).
-   - **Zero-Dependency Container (`UID 1000`):** Minimal `node:22-alpine` runtime with no third-party npm packages, optionally built into Container Registry (`lite`) with automatic Vulnerability Advisor scanning.
-5. **AI Agent Ready (`AGENTS.md`, `/llms.txt` & Direct MCP Publishing):** Includes cross-agent repository guidance (`AGENTS.md`), a live `agent_guide_url` (`/llms.txt`), a personalized `AGENTS.md` download in Studio → **Agent Connect**, and an opt-in HTTP MCP server (`mcp_endpoint_url` / `/api/mcp`) authenticated via revocable, SHA-256 hashed Bearer tokens.
+1. **Drag, Drop, Edit, and Go Live Immediately:** Drop a standalone `.html` file or multi-file `.zip` bundle into your Studio, edit HTML/CSS/JS side-by-side with a live sandboxed preview, publish straight to `/site/`, roll back across up to 15 snapshots stored in Cloud Object Storage, or export your `.html` / `.zip` anytime.
+2. **Free Built-In AI Vibe Coding (`watsonx.ai`):** Ask **IBM Granite** (`ibm/granite-3-3-8b-instruct` or `ibm/granite-4-h-small`) to generate or restyle your active file right inside the **300,000 free tokens/month** Lite allowance, review diffs with Apply/Reject, and track usage on a live meter.
+3. **Connect Your Own IDE or CLI Agent (`AGENTS.md` + MCP):** Open **Agent Connect** in the Studio to download a pre-filled `AGENTS.md` with your live URLs, inspect `/llms.txt`, and optionally mint a one-click revocable token so **Cursor, Claude Code, Antigravity, Gemini CLI, or Codex** can read, edit, upload, and roll back files directly via HTTP MCP (`/api/mcp`).
+4. **Locked Just to You (Instant Launch Link):** Deploy detects your IBM Cloud email automatically, configures **App ID** with public signup disabled, and outputs a sensitive one-time `studio_launch_url` so you land straight in your workspace on first visit.
+5. **Best-Practice Cloud Security Without the Setup Tax:** Uses **IAM Trusted Profiles (`cr_type = "CE"`)** instead of static API keys, **Context-Based Restrictions (CBR)** around your storage bucket, and a non-root (`UID 1000`), zero-dependency Node.js 22 container.
 
 ---
 
-## Key Highlights (Catalog Feature Bullets)
+## Key Highlights
 
-- **One-Click IBM Cloud Projects Management Plane:** Automatic Trusted Profile `ibmcloud_api_key` binding, `random_string` prefix generation, syntax-highlighted `initial_html` `code_editor`, `API_DATA_IS_SENSITIVE` Schematics hardening, 16 hidden advanced inputs with native `resource_group`/`platform_resource` pickers, and optional composable IBM Cloud Catalog add-ons.
-- **AI Agent Guidance & Opt-In MCP Server:** Lets Cursor, Claude Code, Antigravity, Gemini CLI, and Codex inspect workspace files, push updates, and roll back snapshots safely using owner-minted, least-privilege revocable tokens.
-- **Zero-Cost Monthly Footprint:** Runs inside Code Engine Always-Free, COS Lite (25 GB), App ID Graduated Tier (first 1,000 events/users free), watsonx.ai Lite (300k tokens), IAM Trusted Profiles, and CBR.
-- **Instant Shareable Hosting + Export:** Serve your site at `/site/` (public or owner-only) and download standalone `.html` or `.zip` bundles with one click.
+- **Built for One-Click IBM Cloud Projects Launch:** 16 advanced knobs are tucked out of the way, a unique prefix auto-generates for you, a native HTML editor lets you seed your page at deploy time, and your Project estimates **\$0/month** before provisioning.
+- **Stay at \$0/Month:** Runs on Code Engine Always-Free (scales to `0` when idle), Cloud Object Storage Lite (25 GB), App ID Graduated Tier (first 1,000 auth events & users free), watsonx.ai Lite (300k tokens/mo), IAM Trusted Profiles, and CBR.
+- **Keep Everything You Build:** One-click HTML and ZIP export anytime, plus public or private `/site/` hosting.
 
 ---
 
-## Support & Privacy Statement (Partner Center Checklist)
+## Support & Privacy
 
-- **Support Experience:** Community / ISV GitHub Issues & email support (`support@enterprise-vibes.example` — update with your ISV support URL/email and SLA hours).
-- **Data Privacy & Residency:** All uploaded files, version snapshots, and usage metadata remain inside the customer's own IBM Cloud account and selected deployment region (`us-south`, `eu-de`, `eu-gb`, `jp-tok`, or `au-syd`). No telemetry or user code is transmitted outside the customer's IBM Cloud account.
+- **Community Support:** Open an issue or question anytime at [github.com/bp-brendan/enterprise-vibes/issues](https://github.com/bp-brendan/enterprise-vibes/issues).
+- **Your Code Stays in Your Account:** Every uploaded file, snapshot, and AI prompt runs solely inside your own IBM Cloud account and chosen region (`us-south`, `eu-de`, `eu-gb`, `jp-tok`, or `au-syd`). Zero telemetry or user data is sent externally.
