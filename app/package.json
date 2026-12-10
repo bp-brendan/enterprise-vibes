@@ -1,0 +1,15 @@
+{
+  "name": "enterprise-vibes",
+  "version": "1.0.0",
+  "description": "Enterprise Vibes — single-user IBM Cloud vibe-coding studio, sandboxed preview, static site host, and watsonx.ai Granite proxy.",
+  "type": "module",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "license": "Apache-2.0"
+}

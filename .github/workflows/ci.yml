@@ -1,0 +1,93 @@
+name: Enterprise Vibes CI
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  app-tests:
+    name: Node.js 22 App Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run zero-dependency test suite
+        working-directory: app
+        run: npm test
+
+  catalog-and-diagram-validation:
+    name: Catalog Manifest & Carbon SVG Validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate ibm_catalog.json parity with Terraform and check SVG XML
+        run: |
+          python3 - <<'PY'
+          import json, re, xml.etree.ElementTree as ET
+
+          ET.parse("reference-architectures/enterprise-vibes-architecture.svg")
+          with open("ibm_catalog.json") as f:
+              catalog = json.load(f)
+
+          flavor = catalog["products"][0]["flavors"][0]
+          cfg_keys = {c["key"] for c in flavor["configuration"]}
+          out_keys = {o["key"] for o in flavor["outputs"]}
+
+          with open("solutions/quickstart/variables.tf") as f:
+              tf_vars = set(re.findall(r'variable\s+"([^"]+)"', f.read()))
+          with open("solutions/quickstart/outputs.tf") as f:
+              tf_outs = set(re.findall(r'output\s+"([^"]+)"', f.read()))
+
+          assert cfg_keys == tf_vars, f"Config/var mismatch: {cfg_keys ^ tf_vars}"
+          assert out_keys == tf_outs, f"Output mismatch: {out_keys ^ tf_outs}"
+          print(f"Validated {len(cfg_keys)} variables and {len(out_keys)} outputs cleanly.")
+          PY
+
+  terraform-lint:
+    name: Terraform Format & Validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.9.8'
+      - name: Terraform fmt check
+        working-directory: solutions/quickstart
+        run: terraform fmt -check -recursive
+      - name: Terraform init & validate
+        working-directory: solutions/quickstart
+        run: |
+          terraform init -backend=false
+          terraform validate
+
+  container-publish:
+    name: Build & Push Hardened Container
+    needs: [app-tests, catalog-and-diagram-validation, terraform-lint]
+    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ghcr.io/${{ github.repository }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: app
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}

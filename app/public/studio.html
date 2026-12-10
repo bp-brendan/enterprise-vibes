@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Enterprise Vibes Studio — IBM Cloud</title>
+  <link rel="stylesheet" href="/studio.css" />
+</head>
+<body>
+  <div id="dropOverlay" class="drop-overlay hidden" aria-hidden="true">
+    <div class="drop-overlay-box">
+      <div class="drop-overlay-title">Drop .html or .zip bundle to host &amp; preview</div>
+      <div class="drop-overlay-sub">Validated for zip-slip safety · Saved &amp; versioned automatically</div>
+    </div>
+  </div>
+
+  <!-- Carbon UI Shell Header -->
+  <header class="shell-header">
+    <div class="shell-left">
+      <span class="brand-ibm">IBM Cloud</span>
+      <span class="brand-sep">|</span>
+      <span class="brand-app">Enterprise Vibes</span>
+      <span id="envBadge" class="tag tag--green">Loading posture…</span>
+    </div>
+
+    <div class="shell-actions">
+      <a id="openSiteBtn" class="bx-btn bx-btn--ghost" href="/site/" target="_blank" rel="noopener noreferrer">
+        Open Live Site ↗
+      </a>
+      <button id="exportHtmlBtn" class="bx-btn bx-btn--secondary" type="button">Export HTML</button>
+      <button id="exportZipBtn" class="bx-btn bx-btn--secondary" type="button">Export ZIP</button>
+      <button id="postureBtn" class="bx-btn bx-btn--ghost" type="button">Security Posture</button>
+      <button id="logoutBtn" class="bx-btn bx-btn--ghost" type="button">Sign Out</button>
+    </div>
+  </header>
+
+  <!-- Main Workspace Grid -->
+  <div class="workspace-grid">
+    <!-- Left Rail: Dropzone, Files, Versions -->
+    <aside class="rail-left">
+      <section class="panel-section">
+        <div class="section-header">
+          <span>Deploy Bundle</span>
+          <button id="resetBtn" class="link-btn" type="button">Reset Starter</button>
+        </div>
+        <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload HTML or ZIP bundle">
+          <div class="dropzone-title">Drag &amp; drop .html or .zip</div>
+          <div class="dropzone-sub">or click to browse</div>
+          <input id="fileInput" type="file" accept=".html,.htm,.zip,.css,.js,.svg,.png,.jpg,.jpeg,.webp,.json,.txt,.md" hidden />
+        </div>
+      </section>
+
+      <div class="tabs-bar">
+        <button id="tabFiles" class="tab-btn active" type="button">Files</button>
+        <button id="tabVersions" class="tab-btn" type="button">Versions</button>
+      </div>
+
+      <div id="filesPane" class="rail-scroll">
+        <div class="new-file-row">
+          <input id="newFileName" type="text" placeholder="styles.css" aria-label="New file name" />
+          <button id="addFileBtn" class="bx-btn bx-btn--primary bx-btn--sm" type="button">+ Add</button>
+        </div>
+        <ul id="fileList" class="file-list"></ul>
+      </div>
+
+      <div id="versionsPane" class="rail-scroll hidden">
+        <ul id="versionList" class="version-list"></ul>
+      </div>
+    </aside>
+
+    <!-- Center Split: Code Editor + Live Sandboxed Preview -->
+    <main class="center-split">
+      <!-- Code Editor Pane -->
+      <section class="pane editor-pane">
+        <div class="pane-toolbar">
+          <div class="toolbar-title">
+            <span id="activeFileLabel" class="mono">index.html</span>
+            <span id="dirtyBadge" class="tag tag--blue hidden">Unsaved</span>
+          </div>
+          <div class="toolbar-actions">
+            <span id="statusMsg" class="status-msg"></span>
+            <button id="saveBtn" class="bx-btn bx-btn--primary bx-btn--sm" type="button">Save &amp; Deploy (⌘S)</button>
+          </div>
+        </div>
+        <textarea id="codeEditor" class="code-editor" spellcheck="false" aria-label="Source code editor"></textarea>
+      </section>
+
+      <!-- Live Preview Pane -->
+      <section class="pane preview-pane">
+        <div class="pane-toolbar">
+          <div class="toolbar-title">
+            <span>Sandboxed Live Preview</span>
+            <span class="tag tag--gray">iframe sandbox</span>
+          </div>
+          <div class="toolbar-actions">
+            <button id="viewportDesktop" class="bx-btn bx-btn--ghost bx-btn--sm active-toggle" type="button">Desktop</button>
+            <button id="viewportMobile" class="bx-btn bx-btn--ghost bx-btn--sm" type="button">Mobile</button>
+            <button id="reloadPreviewBtn" class="bx-btn bx-btn--secondary bx-btn--sm" type="button">Reload</button>
+          </div>
+        </div>
+        <div id="previewStage" class="preview-stage">
+          <iframe
+            id="previewFrame"
+            class="preview-frame"
+            title="Live site sandboxed preview"
+            sandbox="allow-scripts allow-forms"
+            src="/site/"
+          ></iframe>
+        </div>
+      </section>
+    </main>
+
+    <!-- Right Rail: watsonx.ai Vibe Coding Assistant -->
+    <aside class="rail-right">
+      <div class="pane-toolbar watsonx-header">
+        <div class="toolbar-title">
+          <span class="wx-dot"></span>
+          <span>watsonx.ai Vibe Assistant</span>
+        </div>
+        <span id="wxModeTag" class="tag tag--purple">Granite</span>
+      </div>
+
+      <div class="wx-section">
+        <label class="field-label" for="wxModelSelect">Foundation Model</label>
+        <select id="wxModelSelect" class="bx-select"></select>
+      </div>
+
+      <div class="wx-section">
+        <div class="meter-row">
+          <span class="field-label">Lite Monthly Tokens</span>
+          <span id="tokenMeterText" class="mono">0 / 300,000</span>
+        </div>
+        <div class="meter-track">
+          <div id="tokenMeterFill" class="meter-fill"></div>
+        </div>
+      </div>
+
+      <div class="wx-section">
+        <div class="field-label">Quick Vibes</div>
+        <div class="chips-wrap">
+          <button class="chip-btn" type="button" data-prompt="Upgrade the layout into a clean IBM Carbon dark-mode product landing page with a responsive feature grid.">Carbon dark landing</button>
+          <button class="chip-btn" type="button" data-prompt="Add an interactive pricing calculator section with Monthly vs Annual toggle and accessible focus states.">Pricing calculator</button>
+          <button class="chip-btn" type="button" data-prompt="Improve mobile responsiveness, typography contrast, and add a sticky navigation header.">Mobile + header polish</button>
+        </div>
+      </div>
+
+      <div id="wxMessages" class="wx-messages">
+        <div class="wx-msg wx-msg--assistant">
+          Ask <strong>IBM watsonx.ai Granite</strong> to modify your active file. Proposed code stays staged until you click <strong>Apply &amp; Deploy</strong>.
+        </div>
+      </div>
+
+      <div id="wxPendingBox" class="wx-pending hidden">
+        <div class="wx-pending-title">Proposed edit ready</div>
+        <div id="wxPendingSummary" class="wx-pending-summary"></div>
+        <div class="wx-pending-actions">
+          <button id="wxApplyBtn" class="bx-btn bx-btn--primary bx-btn--sm" type="button">Apply &amp; Deploy</button>
+          <button id="wxRejectBtn" class="bx-btn bx-btn--ghost bx-btn--sm" type="button">Reject</button>
+        </div>
+      </div>
+
+      <form id="wxForm" class="wx-form">
+        <textarea id="wxPrompt" class="wx-input" rows="3" placeholder="Describe what to build or change in the active file…"></textarea>
+        <button id="wxSendBtn" class="bx-btn bx-btn--purple" type="submit">Generate with watsonx.ai</button>
+      </form>
+    </aside>
+  </div>
+
+  <!-- Security & Free-Tier Posture Modal -->
+  <div id="postureModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="postureModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="postureModalTitle">IBM Cloud Security &amp; Free-Tier Posture</h2>
+        <button id="closePostureBtn" class="bx-btn bx-btn--ghost bx-btn--sm" type="button">Close ✕</button>
+      </div>
+      <div id="postureGrid" class="posture-grid"></div>
+    </div>
+  </div>
+
+  <script src="/studio.js" defer></script>
+</body>
+</html>
