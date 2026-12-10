@@ -51,5 +51,15 @@ Click **Add to project**, keep the smart defaults (or paste starter HTML/CSS rig
 
 ## Support & Privacy
 
-- **Community Support:** Open an issue or question anytime at [github.com/bp-brendan/enterprise-vibes/issues](https://github.com/bp-brendan/enterprise-vibes/issues).
-- **Your Code Stays in Your Account:** Every uploaded file, snapshot, and AI prompt runs solely inside your own IBM Cloud account and chosen region (`us-south`, `eu-de`, `eu-gb`, `jp-tok`, or `au-syd`). Zero telemetry or user data is sent externally.
+- **How Support & SLAs Work:** Everything you run sits on your own IBM Cloud account—Code Engine, Cloud Object Storage, App ID, and watsonx.ai follow your existing IBM Cloud terms and SLAs. The open-source Studio container is community-supported via [GitHub Issues](https://github.com/bp-brendan/enterprise-vibes/issues) with zero extra fees or vendor contracts.
+- **Your Code Stays in Your Account:** Every uploaded file, snapshot, and AI prompt stays inside your own IBM Cloud account and chosen region (`us-south`, `eu-de`, `eu-gb`, `jp-tok`, or `au-syd`). Zero telemetry or user data leaves your account.
+
+---
+
+## Need a Quick OK from Your Manager or InfoSec? (Copy-Paste for Slack)
+
+> Hey [Manager/Team] — I want to spin up **Enterprise Vibes** in our IBM Cloud sandbox using IBM Cloud Projects. Quick TL;DR:
+> - **\$0 cost & no procurement:** Runs strictly on Always-Free / Lite tiers inside our existing IBM Cloud account (`$0/mo` cost estimate, scales to zero when idle) — no PO, no new vendor, no SaaS signup.
+> - **Bank-grade guardrails, nothing leaves our account:** Uses keyless IAM Trusted Profiles (no static API keys stored), a CBR network fence around the bucket, single-user App ID lock tied to my company email, zero third-party npm packages, and optional hashed MCP tokens (disabled by default) — aligned with IBM Cloud Financial Services security controls.
+> - **Clear SLA & support boundary:** Underlying infra (Code Engine, COS, App ID, watsonx.ai) stays under our existing IBM Cloud platform terms/SLAs; the thin Studio UI is open-source / GitHub-supported.
+> - **1-click teardown:** Managed via IBM Cloud Projects so we can check drift or tear down cleanly anytime.

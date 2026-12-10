@@ -28,6 +28,14 @@ Enterprise Vibes is built so solo developers and vibe coders can run it at **\$0
 
 ---
 
+## Quick Manager / Budget Sign-Off Summary
+
+- **No PO or new vendor:** Runs right on your existing IBM Cloud account—there is no third-party license fee or SaaS subscription.
+- **\$0/month default:** Code Engine scales to `0` at idle, App ID includes 1,000 free auth events/mo, COS Lite includes 25 GB, and watsonx.ai Lite caps at 300k free tokens/mo.
+- **Same platform terms:** All underlying cloud resources stay inside your account under your existing IBM Cloud agreement and SLAs, with zero external telemetry.
+
+---
+
 ## Already Have a Lite Service in Your Account?
 
 IBM Cloud allows **one `lite` instance** per account of Cloud Object Storage, App ID, watsonx.ai Runtime, and watsonx.ai Studio. If you already created one for another project, you can reuse it directly by setting:

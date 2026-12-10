@@ -22,11 +22,11 @@
         "trusted profile"
       ],
       "short_description": "$0/mo personal vibe coding studio and static web host on IBM Cloud—drop HTML or a ZIP and go live in minutes.",
-      "long_description": "Enterprise Vibes gives solo developers and vibe coders a free, private studio and live static website host inside your own IBM Cloud account. Launch in one click through IBM Cloud Projects with prefilled smart defaults and $0/month cost estimation. Open your one-click studio link, drag and drop any .html file or .zip bundle (or paste starter HTML/CSS right at deploy time), preview safely, vibe code edits with free IBM watsonx.ai Granite models (300,000 tokens/month) or connect Cursor, Claude Code, Antigravity, Gemini CLI, or Codex over HTTP MCP, roll back anytime across 15 snapshots, and export your HTML or ZIP whenever you want.",
+      "long_description": "Enterprise Vibes gives solo developers and vibe coders a free, private studio and live static website host inside your own IBM Cloud account—no new vendor contract, purchase order, or separate SaaS account required. Launch in one click through IBM Cloud Projects with prefilled smart defaults and $0/month cost estimation. Open your one-click studio link, drag and drop any .html file or .zip bundle (or paste starter HTML/CSS right at deploy time), preview safely, vibe code edits with free IBM watsonx.ai Granite models (300,000 tokens/month) or connect Cursor, Claude Code, Antigravity, Gemini CLI, or Codex over HTTP MCP, roll back anytime across 15 snapshots, and export your HTML or ZIP whenever you want. Everything runs inside your own IBM Cloud account with Financial Services–aligned guardrails (keyless IAM Trusted Profiles, CBR bucket fence, single-user App ID, zero third-party npm dependencies) and falls under your existing IBM Cloud platform terms.",
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/README.md",
       "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-architecture.svg",
       "provider_name": "Enterprise Vibes",
-      "support_details": "Questions, bugs, or feature ideas? Open an issue or discussion in the [Enterprise Vibes GitHub repo](https://github.com/bp-brendan/enterprise-vibes/issues).",
+      "support_details": "Underlying IBM Cloud infrastructure services (Code Engine, Cloud Object Storage, App ID, watsonx.ai) run under your existing IBM Cloud account terms and SLAs. The open-source Enterprise Vibes Studio UI is community-supported via [GitHub Issues](https://github.com/bp-brendan/enterprise-vibes/issues) with no separate support contract or fee.",
       "features": [
         {
           "title": "One-click launch with IBM Cloud Projects",
@@ -563,7 +563,16 @@
               "key": "mcp_endpoint_url",
               "description": "HTTP MCP endpoint so IDE/CLI agents (Cursor, Claude Code, Antigravity) can push site updates using an optional Studio-generated token."
             }
-          ]
+          ],
+          "compliance": {
+            "authority": "IBM Cloud ISV Onboarding",
+            "profiles": [
+              {
+                "name": "IBM Cloud Framework for Financial Services (Aligned Controls)",
+                "version": "1.0.0"
+              }
+            ]
+          }
         }
       ]
     }
