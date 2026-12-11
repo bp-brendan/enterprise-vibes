@@ -327,14 +327,20 @@ resource "ibm_iam_trusted_profile_policy" "watsonx_access" {
 
 # App ID Writer for the studio, scoped to this App ID instance only. Writer is the lowest App ID service role
 # that can (a) create Cloud Directory users, for the first-run owner claim when no owner email was known at
-# deploy time, and (b) start App ID's forgot-password email, for the sign-in page's "Email me a link to set my
-# password" (the studio only ever sends it to the owner). (a) lasts while no email is known and
-# owner_claim_window_open is true; (b) lasts unless owner_signin is "google". IAM has no narrower built-in role.
+# deploy time, (b) start App ID's forgot-password email, for the sign-in page's "Email me a link to set my
+# password" (the studio only ever sends it to the owner), and (c) for Internal Tools (colleague_access =
+# "invite"), create invited colleagues' Cloud Directory users, email their set-password link and delete the
+# users it created when they are removed. (a) lasts while no email is known and owner_claim_window_open is
+# true; (b) lasts unless owner_signin is "google"; (c) lasts while invites are on. One resource serves all
+# three so they never create a duplicate IAM policy. IAM has no narrower built-in role.
 resource "ibm_iam_trusted_profile_policy" "appid_owner_claim" {
-  count       = local.studio_appid_writer ? 1 : 0
-  profile_id  = ibm_iam_trusted_profile.studio.id
-  description = "Allow the Enterprise Vibes studio to set up its owner's App ID sign-in and send the owner's set-your-password email."
-  roles       = ["Writer"]
+  count      = local.studio_appid_writer ? 1 : 0
+  profile_id = ibm_iam_trusted_profile.studio.id
+  description = (local.colleague_invite
+    ? "Allow the Enterprise Vibes studio to create, email and remove invited colleagues' App ID Cloud Directory users, and to set up its owner's App ID sign-in."
+    : "Allow the Enterprise Vibes studio to set up its owner's App ID sign-in and send the owner's set-your-password email."
+  )
+  roles = ["Writer"]
 
   resources {
     service              = "appid"
@@ -358,6 +364,98 @@ resource "ibm_iam_trusted_profile_policy" "site_cos_read" {
     resource_instance_id = local.cos_guid
     resource_type        = "bucket"
     resource             = ibm_cos_bucket.site.bucket_name
+  }
+}
+
+# =============================================================================
+# Vibes Data (enable_vibes_data): IBM Cloudant, IAM only (Lite: 1 GB free)
+# =============================================================================
+# Every resource here has count 0 while enable_vibes_data is false. The instance is IAM-only
+# (legacy_credentials = false): the apps reach it with their trusted profiles, never with passwords.
+resource "ibm_cloudant" "data" {
+  count              = local.create_cloudant_instance ? 1 : 0
+  name               = "${local.name_prefix}-data"
+  location           = var.region
+  plan               = var.cloudant_plan
+  legacy_credentials = false
+  resource_group_id  = local.resource_group_id
+  tags               = local.effective_tags
+}
+
+# A reused instance (explicit CRN or auto-detected Lite) is only read, never changed.
+data "ibm_resource_instance" "cloudant_existing" {
+  count      = local.data_enabled && !local.create_cloudant_instance ? 1 : 0
+  identifier = split(":", local.reused_cloudant_crn)[7]
+}
+
+# One non-partitioned database per deployment (documents are keyed "<collection>:<id>").
+resource "ibm_cloudant_database" "data" {
+  count        = local.data_enabled ? 1 : 0
+  instance_crn = local.cloudant_crn
+  db           = local.cloudant_db_name
+  partitioned  = false
+}
+
+# The two JSON indexes sorted queries use. Creating indexes needs the Cloudant Manager role, which the apps
+# deliberately do not get, so the deployer creates them here (POST /_index is idempotent: "exists" is fine).
+resource "terraform_data" "cloudant_indexes" {
+  count = local.data_enabled ? 1 : 0
+
+  triggers_replace = {
+    database = ibm_cloudant_database.data[0].id
+    version  = "1"
+  }
+
+  provisioner "local-exec" {
+    command = <<-EOT
+      set -eu
+      for spec in ct ut; do
+        code=$(curl -sS -o /dev/null -w '%%{http_code}' -X POST "$CLOUDANT_URL/$CLOUDANT_DB/_index" \
+          -H "Authorization: $IAM_TOKEN" -H "Content-Type: application/json" \
+          --data "{\"index\":{\"fields\":[\"c\",\"$spec\"]},\"ddoc\":\"ev-c-$spec\",\"name\":\"c-$spec\",\"type\":\"json\"}")
+        case "$code" in
+          2*) echo "Vibes Data index c-$spec ready (HTTP $code)" ;;
+          *) echo "Creating Vibes Data index c-$spec failed: HTTP $code" >&2; exit 1 ;;
+        esac
+      done
+    EOT
+    environment = {
+      CLOUDANT_URL = local.cloudant_url
+      CLOUDANT_DB  = local.cloudant_db_name
+      IAM_TOKEN    = local.deployer_iam_token
+    }
+  }
+}
+
+# Studio: read and write documents in this deployment's database only (owner Data panel, backups, MCP).
+# Writer covers document CRUD, _all_docs, _find and _bulk_docs; it cannot create indexes or databases.
+resource "ibm_iam_trusted_profile_policy" "studio_data" {
+  count       = local.data_enabled ? 1 : 0
+  profile_id  = ibm_iam_trusted_profile.studio.id
+  description = "Allow the Enterprise Vibes studio to read and write documents in its Vibes Data database only."
+  roles       = ["Writer"]
+
+  resources {
+    service              = "cloudantnosqldb"
+    resource_instance_id = local.cloudant_guid
+    resource_type        = "database"
+    resource             = local.cloudant_db_name
+  }
+}
+
+# Site: serves the /_data API to hosted pages (access rules are enforced by the app), so it needs Writer on
+# the same database. It still has no App ID access and only read access to the site bucket.
+resource "ibm_iam_trusted_profile_policy" "site_data" {
+  count       = local.data_enabled ? 1 : 0
+  profile_id  = ibm_iam_trusted_profile.site.id
+  description = "Allow the Enterprise Vibes site app to read and write documents in its Vibes Data database only (the /_data API)."
+  roles       = ["Writer"]
+
+  resources {
+    service              = "cloudantnosqldb"
+    resource_instance_id = local.cloudant_guid
+    resource_type        = "database"
+    resource             = local.cloudant_db_name
   }
 }
 
@@ -555,6 +653,15 @@ resource "ibm_code_engine_app" "site" {
     reference = ibm_code_engine_secret.app_secrets.name
     key       = "SHARE_SECRET"
   }
+  # Internal Tools (v2.1): only set when a feature is on, so existing deployments see no change.
+  dynamic "run_env_variables" {
+    for_each = local.internal_tools_env
+    content {
+      type  = "literal"
+      name  = run_env_variables.key
+      value = run_env_variables.value
+    }
+  }
 }
 
 resource "ibm_code_engine_app" "studio" {
@@ -747,6 +854,17 @@ resource "ibm_code_engine_app" "studio" {
     reference = ibm_code_engine_secret.app_secrets.name
     key       = "INITIAL_HTML_B64"
   }
+  # Internal Tools (v2.1): only set when a feature is on, so existing deployments see no change.
+  dynamic "run_env_variables" {
+    for_each = { for k, v in local.internal_tools_env : k => v if k != "ADMIN_EMAIL" }
+    content {
+      type  = "literal"
+      name  = run_env_variables.key
+      value = run_env_variables.value
+    }
+  }
+
+  depends_on = [ibm_iam_trusted_profile_policy.studio_data, terraform_data.cloudant_indexes]
 }
 
 # Link Trusted Profiles to the Code Engine apps after app creation (no dependency cycle)

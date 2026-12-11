@@ -51,6 +51,10 @@ locals {
   owner_user_email     = local.owner_email_known ? local.resolved_admin_email : local.v1_placeholder_email
   # The studio may create the owner's App ID user (first-run claim) only while no email is known.
   owner_claim_policy = !local.owner_email_known && var.owner_claim_window_open
+  # Internal Tools (v2.1): invited colleagues sign in to use hosted tools. The studio creates and removes their
+  # App ID Cloud Directory users, so it keeps the same App ID Writer policy as the first-run claim
+  # (studio_appid_writer, below).
+  colleague_invite = var.colleague_access == "invite"
 
   # Sharing model (v2): share_mode wins; else the deprecated public_hosted_site if a configuration still sets
   # it; else an upgraded v1 deployment keeps v1's default (public) and a new deployment gets "link".
@@ -107,7 +111,7 @@ locals {
   send_owner_password_email = local.password_email_enabled && local.owner_email_known
   # The studio's App ID Writer policy: for the first-run owner claim (creates the Cloud Directory user) and for
   # the sign-in page's "Email me a link to set my password" (App ID's forgot_password API needs Writer).
-  studio_appid_writer = local.owner_claim_policy || local.password_email_enabled
+  studio_appid_writer = local.owner_claim_policy || local.password_email_enabled || local.colleague_invite
 
   # watsonx.ai resolution. With no existing project, the module creates a new project on an existing
   # Runtime / Studio instance when one is given or auto-detected, otherwise on new Lite instances.
@@ -149,12 +153,14 @@ locals {
     cos        = "2fdf0c08-2d32-4f46-84b5-32e0c92fffd8" # cloud-object-storage "lite"
     wx_runtime = "3f6acf43-ede8-413a-ac69-f8af3bb0cbfe" # pm-20 "lite"
     wx_studio  = "9536fed9-cf90-4acb-aebf-521f5b2d19fe" # data-science-experience "free-v1"
+    cloudant   = "cloudant-lite"                        # cloudantnosqldb "lite" (Global Catalog plan id)
   }
   resource_controller_api = var.provider_visibility == "private" ? "https://private.resource-controller.cloud.ibm.com" : "https://resource-controller.cloud.ibm.com"
   lite_lookups = var.auto_reuse_lite_instances ? merge(
     local.explicit_cos_crn == "" && var.cos_plan == "lite" ? { cos = local.lite_plan_ids.cos } : {},
     local.create_watsonx_ai && local.explicit_wx_runtime_crn == "" ? { wx_runtime = local.lite_plan_ids.wx_runtime } : {},
-    local.create_watsonx_ai ? { wx_studio = local.lite_plan_ids.wx_studio } : {}
+    local.create_watsonx_ai ? { wx_studio = local.lite_plan_ids.wx_studio } : {},
+    local.data_enabled && local.explicit_cloudant_crn == "" && var.cloudant_plan == "lite" ? { cloudant = local.lite_plan_ids.cloudant } : {}
   ) : {}
   # Names a v1 deployment gave the Lite instances it created (COS: "<prefix>-<suffix>-cos"; watsonx.ai: the
   # module defaults). Only consulted when legacy_state is true, when the suffix is known.
@@ -162,18 +168,52 @@ locals {
     cos        = ["${local.name_prefix}-cos"]
     wx_runtime = ["watsonx-runtime"]
     wx_studio  = ["watsonx-studio"]
+    cloudant   = []
   }
   lite_candidates = {
     for k in keys(local.lite_plan_ids) : k => [
       for r in try(jsondecode(data.http.lite_instances[k].response_body).resources, []) : r
       if try(r.state, "") == "active" &&
-      (k == "cos" || try(r.region_id, "") == var.region) &&
+      (k == "cos" || k == "cloudant" || try(r.region_id, "") == var.region) &&
       !(local.legacy_state ? contains(local.legacy_own_instance_names[k], try(r.name, "")) : false)
     ]
   }
   auto_cos_crn        = try(terraform_data.lite_reuse["cos"].input, "") != "" ? terraform_data.lite_reuse["cos"].input : null
   auto_wx_runtime_crn = try(terraform_data.lite_reuse["wx_runtime"].input, "") != "" ? terraform_data.lite_reuse["wx_runtime"].input : null
   auto_wx_studio_crn  = try(terraform_data.lite_reuse["wx_studio"].input, "") != "" ? terraform_data.lite_reuse["wx_studio"].input : null
+  auto_cloudant_crn   = try(terraform_data.lite_reuse["cloudant"].input, "") != "" ? terraform_data.lite_reuse["cloudant"].input : null
+
+  # ---------------------------------------------------------------------------------------------------------
+  # Vibes Data (enable_vibes_data, default false): one Cloudant database per deployment, reached only with
+  # the apps' trusted profiles (IAM, no legacy credentials). Instance resolution mirrors COS: explicit CRN >
+  # auto-detected Lite instance (any region: the database URL is per instance) > a new instance. Every
+  # resource below has count 0 while enable_vibes_data is false, so existing deployments see no plan change.
+  # ---------------------------------------------------------------------------------------------------------
+  data_enabled             = var.enable_vibes_data
+  explicit_cloudant_crn    = var.existing_cloudant_instance_crn != null ? trimspace(var.existing_cloudant_instance_crn) : ""
+  create_cloudant_instance = local.data_enabled && local.explicit_cloudant_crn == "" && local.auto_cloudant_crn == null
+  reused_cloudant_crn      = local.explicit_cloudant_crn != "" ? local.explicit_cloudant_crn : (local.auto_cloudant_crn != null ? local.auto_cloudant_crn : "")
+  cloudant_crn             = !local.data_enabled ? "" : (local.create_cloudant_instance ? ibm_cloudant.data[0].crn : local.reused_cloudant_crn)
+  cloudant_guid            = local.cloudant_crn != "" ? split(":", local.cloudant_crn)[7] : ""
+  cloudant_db_name         = "${local.name_prefix}-vibes-data"
+  cloudant_extensions = !local.data_enabled ? {} : (
+    local.create_cloudant_instance ? ibm_cloudant.data[0].extensions : data.ibm_resource_instance.cloudant_existing[0].extensions
+  )
+  # Gen 1 instances publish their host as endpoints.public (no scheme); Gen 2 as a full URL.
+  cloudant_url = !local.data_enabled ? "" : try(
+    "https://${trimprefix(local.cloudant_extensions["endpoints.public"], "https://")}",
+    local.cloudant_extensions["dataservices.connection.public_endpoint_url"],
+    ""
+  )
+
+  # Env vars for both apps, only for the features that are on (empty for existing deployments). The site gets
+  # ADMIN_EMAIL so it can re-check owner sign-ins against the owner of record.
+  site_sign_in_enabled = local.data_enabled || local.colleague_invite || local.effective_share_mode == "users"
+  internal_tools_env = merge(
+    local.colleague_invite ? { COLLEAGUE_ACCESS = "invite" } : {},
+    local.data_enabled ? { DATA_ENABLED = "true", CLOUDANT_URL = local.cloudant_url, CLOUDANT_DB = local.cloudant_db_name } : {},
+    local.site_sign_in_enabled && local.resolved_admin_email != "" ? { ADMIN_EMAIL = local.resolved_admin_email } : {}
+  )
 
   effective_tags = distinct(concat(
     var.resource_tags,
@@ -196,6 +236,27 @@ check "appid_settings_opt_out" {
   assert {
     condition     = !local.appid_settings_opted_out
     error_message = "manage_existing_appid_settings = false on a deployment upgraded from v1: this deploy removes the App ID Cloud Directory, redirect URL and theme settings from Terraform, which resets them on the App ID instance (Cloud Directory turned off, redirect URLs cleared) and breaks Studio sign-in. Set it to null (or true) to keep them."
+  }
+}
+
+check "vibes_data_endpoint" {
+  assert {
+    condition     = !local.data_enabled || local.cloudant_url != ""
+    error_message = "enable_vibes_data is true but the Cloudant instance's public endpoint could not be read from its extensions (endpoints.public). The site's /_data API will not work; check the instance in the IBM Cloud console."
+  }
+}
+
+check "users_share_mode_needs_invites" {
+  assert {
+    condition     = local.effective_share_mode != "users" || local.colleague_invite
+    error_message = "share_mode = \"users\" without colleague_access = \"invite\": only you can sign in to the site. Set colleague_access = \"invite\" to invite colleagues from the Studio's People panel."
+  }
+}
+
+check "colleague_invites_need_managed_appid" {
+  assert {
+    condition     = !local.colleague_invite || local.manage_appid_settings
+    error_message = "colleague_access = \"invite\" on an existing App ID instance whose settings this deployment does not manage: make sure Cloud Directory is enabled with \"forgot password\" emails turned on, or invited colleagues will not receive their set-password email."
   }
 }
 

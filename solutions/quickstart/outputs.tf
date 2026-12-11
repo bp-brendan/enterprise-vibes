@@ -9,7 +9,7 @@ output "site_origin_url" {
 }
 
 output "hosted_site_url" {
-  description = "Bare URL of the hosted site. Only opens for everyone when share_mode is 'public'; in 'link' or 'private' mode the bare URL serves no pages and visitors need a share link created in the Studio."
+  description = "Bare URL of the hosted site. Opens for everyone when share_mode is 'public', and for signed-in people (you and invited colleagues) when it is 'users'; in 'link' or 'private' mode the bare URL serves no pages and visitors need a share link created in the Studio."
   value       = "${trimsuffix(ibm_code_engine_app.site.endpoint, "/")}/"
 }
 
@@ -97,9 +97,11 @@ output "next_steps_text" {
       var.owner_signin == "password" ? "3. Check your email (and spam) for a link to set your password, then sign in with ${local.resolved_admin_email} and that password." :
       "3. Check your email (and spam) for a link to set your password, or sign in with Google. Your studio sign-in is ${local.resolved_admin_email}."
     ) : "3. No owner email was found at deploy time, so after the launch link the studio asks for your email once and sets up your App ID sign-in. Later sign-ins use App ID with that email. If the launch link is already used and sign-in is not set up, set rotate_bootstrap_token to a new value and deploy for a fresh link. After setting up sign-in, set owner_claim_window_open = false and deploy.",
-    "4. Sharing is '${local.effective_share_mode}'. Hosted pages run on their own address (${trimsuffix(ibm_code_engine_app.site.endpoint, "/")}); create and revoke share links with the studio's Share button.",
+    local.effective_share_mode == "users" ? "4. Sharing is 'users': your tools at ${trimsuffix(ibm_code_engine_app.site.endpoint, "/")}/ open only for people who sign in (you and the colleagues you invite). Share links from the studio's Share button still work for anyone who has one." : "4. Sharing is '${local.effective_share_mode}'. Hosted pages run on their own address (${trimsuffix(ibm_code_engine_app.site.endpoint, "/")}); create and revoke share links with the studio's Share button.",
+    local.colleague_invite ? "Invite colleagues in the studio's People panel: App ID emails each one a link to set a password (from IBM's sender, so ask them to check spam)${var.owner_signin == "password" ? "" : ", or they can sign in with Google using the invited address"}. Colleagues can use your hosted tools but can never open the studio. App ID's first 1,000 sign-in events and 1,000 users a month are free." : "",
+    local.data_enabled ? "Vibes Data is on: hosted pages save data with <script src=\"_data/client.js\"></script> (relative path). Create collections and their access rules in the studio's Data panel. Data lives in the Cloudant database ${local.cloudant_db_name}${var.cloudant_plan == "lite" ? " (Lite: 1 GB, about 10 writes and 20 reads a second; IBM may delete Lite instances after 30 days without activity)" : ""}; Export ZIP includes it as _vibes/data.json." : "",
     var.enable_watsonx_ai ? "5. The Vibe assistant uses watsonx.ai Granite (300,000 free tokens a month)." : "5. watsonx.ai is turned off (enable_watsonx_ai = false), so the Vibe assistant is unavailable.",
-    "6. Back up often: IBM may delete Lite services after 30 days without development activity. Use Export ZIP in the studio (an exported ZIP can be uploaded again to restore) and the Versions list for rollbacks.",
+    local.data_enabled ? "6. Back up often: IBM may delete Lite services after 30 days without development activity. Export ZIP in the studio saves the site and your data; upload it again to restore the site, and use Data > Restore for the data. The Versions list covers site rollbacks." : "6. Back up often: IBM may delete Lite services after 30 days without development activity. Use Export ZIP in the studio (an exported ZIP can be uploaded again to restore) and the Versions list for rollbacks.",
     local.manage_appid_settings ? "" : "7. You reused an existing App ID instance without letting this deployment manage it: add ${ibm_code_engine_app.studio.endpoint}/auth/callback to that instance's web redirect URLs.",
     var.design_system == "carbon" ? "Carbon mode is on: the studio and connected agents build pages from IBM Carbon components, and every save is checked (${var.design_enforcement == "enforce" ? "pages with errors are refused" : var.design_enforcement == "off" ? "checks are turned off" : "problems are listed, saves still go through"})." : "",
   ]))
@@ -117,10 +119,20 @@ output "next_step_primary_url" {
 
 output "next_step_secondary_label" {
   description = "Secondary next-step button label."
-  value       = local.effective_share_mode == "public" ? "Open your hosted site" : "Manage this deployment in IBM Cloud Projects"
+  value       = local.effective_share_mode == "public" ? "Open your hosted site" : local.effective_share_mode == "users" ? "Open your team tools" : "Manage this deployment in IBM Cloud Projects"
 }
 
 output "next_step_secondary_url" {
-  description = "Secondary next-step URL: the public hosted site in public sharing mode, otherwise IBM Cloud Projects."
-  value       = local.effective_share_mode == "public" ? "${trimsuffix(ibm_code_engine_app.site.endpoint, "/")}/" : local.project_console_url
+  description = "Secondary next-step URL: the hosted site in 'public' or 'users' sharing mode (users sign in), otherwise IBM Cloud Projects."
+  value       = contains(["public", "users"], local.effective_share_mode) ? "${trimsuffix(ibm_code_engine_app.site.endpoint, "/")}/" : local.project_console_url
+}
+
+output "data_api_url" {
+  description = "Vibes Data API base on the site origin (empty when enable_vibes_data is false). Hosted pages call it with relative URLs (_data/<collection>) and load the browser client from _data/client.js."
+  value       = local.data_enabled ? "${trimsuffix(ibm_code_engine_app.site.endpoint, "/")}/_data/" : ""
+}
+
+output "vibes_data_database" {
+  description = "Name of the Cloudant database that holds Vibes Data (empty when enable_vibes_data is false)."
+  value       = local.data_enabled ? local.cloudant_db_name : ""
 }

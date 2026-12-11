@@ -40,12 +40,12 @@ variable "admin_email" {
 
 variable "share_mode" {
   type        = string
-  description = "How the hosted site can be shared. 'link': only people holding an unexpired share link you create in the Studio can open it. 'public': the bare site URL is open to anyone, and share links also work. 'private': only you, through the Studio preview; share links are disabled. Leave null (the default) for the effective default: 'link' on a new deployment; on a deployment upgraded from v1, the deprecated public_hosted_site value ('public' when it was true or left at its v1 default, 'private' when false)."
+  description = "How the hosted site can be shared. 'link': only people holding an unexpired share link you create in the Studio can open it. 'public': the bare site URL is open to anyone, and share links also work. 'private': only you, through the Studio preview; share links are disabled. 'users': the bare site URL is open only to people who sign in: you and the colleagues you invite (needs colleague_access = 'invite'); share links also work. Leave null (the default) for the effective default: 'link' on a new deployment; on a deployment upgraded from v1, the deprecated public_hosted_site value ('public' when it was true or left at its v1 default, 'private' when false)."
   default     = null
 
   validation {
-    condition     = var.share_mode == null || contains(["public", "link", "private"], coalesce(var.share_mode, "link"))
-    error_message = "share_mode must be one of: public, link, private."
+    condition     = var.share_mode == null || contains(["public", "link", "private", "users"], coalesce(var.share_mode, "link"))
+    error_message = "share_mode must be one of: public, link, private, users."
   }
 }
 
@@ -103,8 +103,8 @@ variable "resource_tags" {
 
 variable "app_image_reference" {
   type        = string
-  description = "Container image for both Enterprise Vibes Code Engine apps (studio and site). Defaults to the v2.0.7 release tag (tags can be re-pointed, so for production pin by digest (ghcr.io/bp-brendan/enterprise-vibes@sha256:...), which the release CI job prints). Avoid mutable tags such as :main."
-  default     = "ghcr.io/bp-brendan/enterprise-vibes:v2.0.7"
+  description = "Container image for both Enterprise Vibes Code Engine apps (studio and site). Defaults to the v2.1.0 release tag (tags can be re-pointed, so for production pin by digest (ghcr.io/bp-brendan/enterprise-vibes@sha256:...), which the release CI job prints). Avoid mutable tags such as :main."
+  default     = "ghcr.io/bp-brendan/enterprise-vibes:v2.1.0"
 }
 
 variable "enable_build_from_source" {
@@ -139,7 +139,7 @@ variable "watsonx_ai_model_id" {
 
 variable "auto_reuse_lite_instances" {
   type        = bool
-  description = "When true (default), an existing active Lite Cloud Object Storage instance, Lite watsonx.ai Runtime and free watsonx.ai Studio in the account are detected at plan time and reused (a bucket / project is added; the instances are never changed or deleted), so a deploy does not fail on the one-Lite-instance-per-account limit. Explicit existing_* inputs always win. Set false to always create new instances. The choice is recorded on the first deploy; do not switch it off on a deployment that reuses an instance (Terraform would replace its bucket with a new one in a new instance)."
+  description = "When true (default), an existing active Lite Cloud Object Storage instance, Lite watsonx.ai Runtime, free watsonx.ai Studio and (with enable_vibes_data) Lite Cloudant instance in the account are detected at plan time and reused (a bucket / project is added; the instances are never changed or deleted), so a deploy does not fail on the one-Lite-instance-per-account limit. Explicit existing_* inputs always win. Set false to always create new instances. The choice is recorded on the first deploy; do not switch it off on a deployment that reuses an instance (Terraform would replace its bucket with a new one in a new instance)."
   default     = true
 }
 
@@ -157,6 +157,40 @@ variable "cos_plan" {
 variable "existing_cos_instance_crn" {
   type        = string
   description = "Already have a Lite Cloud Object Storage instance? Paste its CRN. Each account gets one free Lite COS instance, so reuse it instead of creating a second one. A new bucket is created inside it."
+  default     = null
+}
+
+variable "enable_vibes_data" {
+  type        = bool
+  description = "Vibes Data: let hosted pages save and read JSON data (forms, trackers, simple internal tools) through the site's own /_data API, with per-collection access rules set in the Studio. Adds one IBM Cloudant database (Lite plan by default: free, 1 GB) reached only with the apps' trusted profiles (no Cloudant passwords). Studio Export ZIP backups include the data. Default false."
+  default     = false
+}
+
+variable "colleague_access" {
+  type        = string
+  description = "Who besides you can sign in to USE the hosted tools (never the Studio). 'none' (default): only you. 'invite': you invite colleagues by email in the Studio's People panel; App ID emails each of them a link to set a password (App ID graduated tier: the first 1,000 authentication events and 1,000 users a month are free). Combine with share_mode = 'users'. Keeps an App ID Writer access policy for the Studio's trusted profile so it can create and remove those App ID users."
+  default     = "none"
+
+  validation {
+    condition     = contains(["none", "invite"], var.colleague_access)
+    error_message = "colleague_access must be one of: none, invite."
+  }
+}
+
+variable "cloudant_plan" {
+  type        = string
+  description = "Plan for a newly created IBM Cloudant instance (only when enable_vibes_data is true): 'lite' (default, free: 1 GB, 20 reads, 10 writes and 5 global queries a second; IBM may delete Lite instances after 30 days without activity) or 'standard' (paid, provisioned throughput). Ignored when an existing instance is reused."
+  default     = "lite"
+
+  validation {
+    condition     = contains(["lite", "standard"], var.cloudant_plan)
+    error_message = "cloudant_plan must be one of: lite, standard."
+  }
+}
+
+variable "existing_cloudant_instance_crn" {
+  type        = string
+  description = "Only used when enable_vibes_data is true. Already have an IBM Cloudant instance (each account gets one free Lite instance)? Paste its CRN. A new database is added to it; the instance itself is never changed or deleted. When empty and auto_reuse_lite_instances is true, an active Lite instance in the account is found and reused automatically."
   default     = null
 }
 
