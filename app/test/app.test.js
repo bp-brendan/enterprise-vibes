@@ -169,6 +169,10 @@ test('config: SHARE_MODE, legacy PUBLIC_HOSTED_SITE mapping, APP_ROLE and SITE_O
   assert.equal(secrets.shareSecret, 'share');
   assert.equal(secrets.bootstrapTokenRotated, true);
   assert.equal(loadConfig({}).bootstrapTokenRotated, false);
+  assert.equal(loadConfig({}).ownerSignin, 'both');
+  assert.equal(loadConfig({ OWNER_SIGNIN: ' Google ' }).ownerSignin, 'google');
+  assert.equal(loadConfig({ OWNER_SIGNIN: 'password' }).ownerSignin, 'password');
+  assert.equal(loadConfig({ OWNER_SIGNIN: 'facebook' }).ownerSignin, 'both');
   assert.equal(loadConfig({}).shareSecret, '');
 });
 
@@ -428,8 +432,9 @@ test('App ID OIDC: state cookie round-trip, RS256 id_token validation, fail-clos
     const origError = console.error;
     console.error = () => {};
 
+    let target = srv;
     async function attempt(claimsFn, { key, dropCookie = false, tamperState = false } = {}) {
-      const login = await fetch(`${srv.baseUrl}/auth/login`, { redirect: 'manual' });
+      const login = await fetch(`${target.baseUrl}/auth/login`, { redirect: 'manual' });
       assert.equal(login.status, 302);
       const loc = new URL(login.headers.get('location'));
       assert.equal(loc.origin + loc.pathname, `${issuer}/authorization`);
@@ -448,7 +453,7 @@ test('App ID OIDC: state cookie round-trip, RS256 id_token validation, fail-clos
         key
       );
       const headers = dropCookie ? {} : { Cookie: oidcCookie.split(';')[0] };
-      return fetch(`${srv.baseUrl}/auth/callback?code=c0de&state=${tamperState ? 'x' + state : state}`, {
+      return fetch(`${target.baseUrl}/auth/callback?code=c0de&state=${tamperState ? 'x' + state : state}`, {
         redirect: 'manual',
         headers
       });
@@ -491,6 +496,32 @@ test('App ID OIDC: state cookie round-trip, RS256 id_token validation, fail-clos
         assert.equal(res.headers.getSetCookie().some((c) => c.startsWith('ev_session=')), false, label);
       }
 
+      // Google sign-in (owner_signin "both", the default): only the owner's verified email is accepted.
+      const google = (c) => ({ ...c, amr: ['google'], email_verified: true, identities: [{ provider: 'google', id: '1' }] });
+      const googleOwner = await attempt(google);
+      assert.equal(googleOwner.status, 302, 'Google token with the owner email');
+      assert.equal(googleOwner.headers.get('location'), '/studio');
+      const googleOwnerUpper = await attempt((c) => ({ ...google(c), email: 'OWNER@example.COM' }));
+      assert.equal(googleOwnerUpper.status, 302, 'owner email matches case-insensitively');
+      const refused = [
+        ['Google token with another email', (c) => ({ ...google(c), email: 'intruder@example.com' }), 403],
+        ['Google token with the owner email, unverified', (c) => ({ ...google(c), email_verified: false }), 403],
+        ['Google token without an email', (c) => ({ ...google(c), email: undefined }), 403],
+        ['Google token with an empty email', (c) => ({ ...google(c), email: '' }), 403],
+        ['Facebook token with the owner email, verified', (c) => ({ ...c, amr: ['facebook'], email_verified: true }), 403],
+        ['Facebook and Google both named', (c) => ({ ...c, amr: ['google', 'facebook'], email_verified: true }), 403],
+        ['Google and Cloud Directory both named', (c) => ({ ...c, amr: ['google', 'cloud_directory'], email_verified: true }), 403],
+        ['SAML token with the owner email', (c) => ({ ...c, amr: ['saml'], email_verified: true }), 403],
+        ['anonymous token', (c) => ({ ...c, amr: ['appid_anon'] }), 403],
+        ['no amr at all, verified owner email', (c) => ({ ...c, amr: undefined, email_verified: true }), 403],
+        ['empty amr, verified owner email', (c) => ({ ...c, amr: [], email_verified: true }), 403]
+      ];
+      for (const [label, fn, status] of refused) {
+        const res = await attempt(fn);
+        assert.equal(res.status, status, label);
+        assert.equal(res.headers.getSetCookie().some((c) => c.startsWith('ev_session=')), false, label);
+      }
+
       const forged = await attempt((c) => c, { key: rogueKey });
       assert.equal(forged.status, 401);
 
@@ -503,6 +534,26 @@ test('App ID OIDC: state cookie round-trip, RS256 id_token validation, fail-clos
 
       // JWKS is cached across sign-ins
       assert.equal(jwksCalls, 1);
+
+      // owner_signin = "password": Google tokens are refused even with the owner's verified email;
+      // Cloud Directory still works. owner_signin = "google" keeps Cloud Directory as the fallback.
+      const pwOnly = await startTestServer({ ...base, ownerSignin: 'password' }, { fetchImpl });
+      const googleOnly = await startTestServer({ ...base, ownerSignin: 'google' }, { fetchImpl });
+      try {
+        target = pwOnly;
+        const pwGoogle = await attempt(google);
+        assert.equal(pwGoogle.status, 403);
+        assert.match(await pwGoogle.text(), /email and password/);
+        assert.equal((await attempt((c) => c)).status, 302);
+        target = googleOnly;
+        assert.equal((await attempt(google)).status, 302);
+        assert.equal((await attempt((c) => c)).status, 302);
+        assert.equal((await attempt((c) => ({ ...c, amr: ['facebook'], email_verified: true }))).status, 403);
+      } finally {
+        target = srv;
+        await pwOnly.close();
+        await googleOnly.close();
+      }
     } finally {
       console.error = origError;
       await srv.close();

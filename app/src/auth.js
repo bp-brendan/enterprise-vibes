@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { OWNER_SIGNIN_MODES } from './config.js';
 import { httpError, logError } from './errors.js';
 
 const COOKIE_NAME = 'ev_session';
@@ -63,6 +64,24 @@ export function isLoopbackRequest(req) {
 
 class IdTokenError extends Error {}
 
+const OWNER_IDPS = ['cloud_directory', 'google'];
+// App ID identity providers the studio never accepts. A token naming any of them is refused even if it also
+// names an accepted provider.
+const REFUSED_IDPS = new Set(['facebook', 'saml', 'appid_anon', 'ibmid', 'appid_custom', 'custom']);
+
+/**
+ * The App ID identity provider that signed the user in, from the id_token's `amr` claim
+ * (["cloud_directory"] or ["google"]). Returns null unless exactly one accepted provider is named and no
+ * refused one is, so a missing, empty or ambiguous amr fails closed. Other entries (such as an MFA factor)
+ * are ignored.
+ */
+export function signInProvider(claims) {
+  const amr = Array.isArray(claims?.amr) ? claims.amr.map((a) => String(a).toLowerCase()) : [];
+  if (amr.some((a) => REFUSED_IDPS.has(a))) return amr.find((a) => REFUSED_IDPS.has(a));
+  const named = OWNER_IDPS.filter((idp) => amr.includes(idp));
+  return named.length === 1 ? named[0] : null;
+}
+
 export function createAuthManager(config, { storage, fetchImpl = globalThis.fetch, now = () => Date.now() } = {}) {
   const signingSecret = config.sessionSecret || crypto.randomBytes(32).toString('hex');
 
@@ -75,6 +94,11 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
     config.storageMode === 'local' &&
     (config.appRole || 'studio') === 'studio';
   const configuredOwner = String(config.adminEmail || '').trim().toLowerCase();
+  // Which App ID identity providers may sign the owner in (owner_signin in Terraform). Cloud Directory
+  // (email and password) is always accepted: it is the break-glass path even when owner_signin is "google".
+  // Every other provider (Facebook, SAML, anonymous, IBMid, custom) is refused, whatever the tenant allows.
+  const ownerSignin = OWNER_SIGNIN_MODES.includes(config.ownerSignin) ? config.ownerSignin : 'both';
+  const allowedProviders = new Set(ownerSignin === 'password' ? ['cloud_directory'] : ['cloud_directory', 'google']);
   const OWNER_CACHE_MS = 30 * 1000;
   let ownerCache = null; // { value, at }
 
@@ -390,15 +414,25 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
     }
 
     const userEmail = String(claims.email || '').trim().toLowerCase();
+    const provider = signInProvider(claims);
+    if (!provider || !allowedProviders.has(provider)) {
+      return {
+        ok: false,
+        status: 403,
+        code: 'provider',
+        reason: ownerSignin === 'password'
+          ? 'This studio only accepts sign-in with your email and password.'
+          : 'This studio only accepts sign-in with Google or with your email and password.'
+      };
+    }
     // Cloud Directory users created through the management API (Terraform or the first-run claim) may be
     // unverified, and Cloud Directory's identity_confirm_access_mode is OFF, so an unverified email is
-    // accepted only for the exact owner of record signing in through Cloud Directory. Social providers
-    // (which an existing, unmanaged App ID instance may still have enabled) must vouch for the email.
+    // accepted only for the exact owner of record signing in through Cloud Directory. Google must vouch for
+    // the email: an email_verified of false is refused (App ID passes Google's verified primary email).
     if (claims.email_verified === false) {
-      const amr = Array.isArray(claims.amr) ? claims.amr : [];
-      const isOwnerCloudDirectory = Boolean(userEmail) && timingSafeEqualStr(userEmail, ownerEmail) && amr.includes('cloud_directory');
+      const isOwnerCloudDirectory = provider === 'cloud_directory' && Boolean(userEmail) && timingSafeEqualStr(userEmail, ownerEmail);
       if (!isOwnerCloudDirectory) {
-        return { ok: false, status: 403, code: 'unverified', reason: 'Your email address is not verified in App ID yet.' };
+        return { ok: false, status: 403, code: 'unverified', reason: 'Your email address is not verified yet.' };
       }
     }
     if (!userEmail || !timingSafeEqualStr(userEmail, ownerEmail)) {
@@ -553,6 +587,7 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
   return {
     isAppIdConfigured,
     isBootstrapConfigured,
+    ownerSignin,
     isLocalDevAutoMode,
     getOwnerEmail,
     setOwnerCache,

@@ -32,6 +32,8 @@ function normalizeOrigin(value) {
 export const SHARE_MODES = ['public', 'link', 'private'];
 export const DESIGN_SYSTEMS = ['none', 'carbon'];
 export const DESIGN_ENFORCEMENTS = ['off', 'report', 'enforce'];
+// owner_signin in Terraform: which App ID providers may sign the owner in.
+export const OWNER_SIGNIN_MODES = ['password', 'google', 'both'];
 
 function oneOf(value, allowed, fallback) {
   const v = String(value ?? '').trim().toLowerCase();
@@ -106,6 +108,9 @@ export function loadConfig(env = process.env) {
     appIdManagementUrl: (env.APPID_MANAGEMENT_URL || '').trim().replace(/\/+$/, ''),
     appIdTenantId: (env.APPID_TENANT_ID || '').trim(),
     adminEmail: (env.ADMIN_EMAIL || '').trim().toLowerCase(),
+    // 'password' | 'google' | 'both' (default). Cloud Directory (email and password) is always accepted;
+    // Google sign-in is accepted unless this is 'password'; the set-password email is off for 'google'.
+    ownerSignin: oneOf(env.OWNER_SIGNIN, OWNER_SIGNIN_MODES, 'both'),
     bootstrapToken: (env.BOOTSTRAP_TOKEN || '').trim(),
     // True once rotate_bootstrap_token has been set in Terraform: launch-link markers written before v2
     // (which carry no token hash) then no longer block the new token.
