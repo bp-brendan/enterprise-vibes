@@ -1,4 +1,12 @@
 (() => {
+  const PREVIEW_FALLBACK_URL = '/site/';
+  const PREVIEW_TTL_MS = 2 * 60 * 60 * 1000; // owner preview grants last 2 h
+  const PREVIEW_REFRESH_MARGIN_MS = 10 * 60 * 1000; // renew 10 min before expiry
+  const AUTH_REDIRECT_KEY = 'evClubhouseAuthRedirectAt';
+  const AUTH_REDIRECT_WINDOW_MS = 60 * 1000;
+  const DIFF_MAX_CELLS = 4000000; // cap for the LCS table (lines x lines)
+  const DIFF_MAX_RENDERED_LINES = 400;
+
   const state = {
     manifest: null,
     contents: {},
@@ -7,149 +15,433 @@
     pendingVibe: null,
     posture: null,
     agentGuide: null,
-    newlyMintedToken: null
+    newlyMintedToken: null,
+    previewUrl: null,
+    previewExpiresAt: 0,
+    previewTimer: null,
+    share: null,
+    wxDisabled: false,
+    design: { system: 'none', enforcement: 'off' },
+    carbonTemplates: null
   };
 
+  const $ = (id) => document.getElementById(id);
   const els = {
-    dropOverlay: document.getElementById('dropOverlay'),
-    dropzone: document.getElementById('dropzone'),
-    fileInput: document.getElementById('fileInput'),
-    fileList: document.getElementById('fileList'),
-    versionList: document.getElementById('versionList'),
-    tabFiles: document.getElementById('tabFiles'),
-    tabVersions: document.getElementById('tabVersions'),
-    filesPane: document.getElementById('filesPane'),
-    versionsPane: document.getElementById('versionsPane'),
-    newFileName: document.getElementById('newFileName'),
-    addFileBtn: document.getElementById('addFileBtn'),
-    activeFileLabel: document.getElementById('activeFileLabel'),
-    dirtyBadge: document.getElementById('dirtyBadge'),
-    statusMsg: document.getElementById('statusMsg'),
-    codeEditor: document.getElementById('codeEditor'),
-    saveBtn: document.getElementById('saveBtn'),
-    previewStage: document.getElementById('previewStage'),
-    previewFrame: document.getElementById('previewFrame'),
-    viewportDesktop: document.getElementById('viewportDesktop'),
-    viewportMobile: document.getElementById('viewportMobile'),
-    reloadPreviewBtn: document.getElementById('reloadPreviewBtn'),
-    openSiteBtn: document.getElementById('openSiteBtn'),
-    exportHtmlBtn: document.getElementById('exportHtmlBtn'),
-    exportZipBtn: document.getElementById('exportZipBtn'),
-    resetBtn: document.getElementById('resetBtn'),
-    logoutBtn: document.getElementById('logoutBtn'),
-    envBadge: document.getElementById('envBadge'),
-    postureBtn: document.getElementById('postureBtn'),
-    postureModal: document.getElementById('postureModal'),
-    closePostureBtn: document.getElementById('closePostureBtn'),
-    postureGrid: document.getElementById('postureGrid'),
-    agentBtn: document.getElementById('agentBtn'),
-    agentModal: document.getElementById('agentModal'),
-    closeAgentBtn: document.getElementById('closeAgentBtn'),
-    copyAgentGuideBtn: document.getElementById('copyAgentGuideBtn'),
-    downloadAgentGuideBtn: document.getElementById('downloadAgentGuideBtn'),
-    downloadBobSkillBtn: document.getElementById('downloadBobSkillBtn'),
-    downloadBobMcpBtn: document.getElementById('downloadBobMcpBtn'),
-    createTokenForm: document.getElementById('createTokenForm'),
-    tokenLabelInput: document.getElementById('tokenLabelInput'),
-    tokenTtlSelect: document.getElementById('tokenTtlSelect'),
-    createTokenBtn: document.getElementById('createTokenBtn'),
-    tokenRevealBox: document.getElementById('tokenRevealBox'),
-    newTokenValue: document.getElementById('newTokenValue'),
-    copyNewTokenBtn: document.getElementById('copyNewTokenBtn'),
-    tokenList: document.getElementById('tokenList'),
-    mcpConfigCode: document.getElementById('mcpConfigCode'),
-    copyMcpConfigBtn: document.getElementById('copyMcpConfigBtn'),
-    wxModelSelect: document.getElementById('wxModelSelect'),
-    wxModeTag: document.getElementById('wxModeTag'),
-    tokenMeterText: document.getElementById('tokenMeterText'),
-    tokenMeterFill: document.getElementById('tokenMeterFill'),
-    wxMessages: document.getElementById('wxMessages'),
-    wxPendingBox: document.getElementById('wxPendingBox'),
-    wxPendingSummary: document.getElementById('wxPendingSummary'),
-    wxApplyBtn: document.getElementById('wxApplyBtn'),
-    wxRejectBtn: document.getElementById('wxRejectBtn'),
-    wxForm: document.getElementById('wxForm'),
-    wxPrompt: document.getElementById('wxPrompt'),
-    wxSendBtn: document.getElementById('wxSendBtn')
+    dropOverlay: $('dropOverlay'),
+    dropzone: $('dropzone'),
+    fileInput: $('fileInput'),
+    fileList: $('fileList'),
+    versionList: $('versionList'),
+    tabFiles: $('tabFiles'),
+    tabVersions: $('tabVersions'),
+    filesPane: $('filesPane'),
+    versionsPane: $('versionsPane'),
+    newFileName: $('newFileName'),
+    addFileBtn: $('addFileBtn'),
+    activeFileLabel: $('activeFileLabel'),
+    dirtyBadge: $('dirtyBadge'),
+    statusMsg: $('statusMsg'),
+    codeEditor: $('codeEditor'),
+    saveBtn: $('saveBtn'),
+    previewStage: $('previewStage'),
+    previewFrame: $('previewFrame'),
+    viewportDesktop: $('viewportDesktop'),
+    viewportMobile: $('viewportMobile'),
+    reloadPreviewBtn: $('reloadPreviewBtn'),
+    openSiteBtn: $('openSiteBtn'),
+    shareBtn: $('shareBtn'),
+    exportHtmlBtn: $('exportHtmlBtn'),
+    exportZipBtn: $('exportZipBtn'),
+    resetBtn: $('resetBtn'),
+    logoutBtn: $('logoutBtn'),
+    envBadge: $('envBadge'),
+    postureBtn: $('postureBtn'),
+    postureModal: $('postureModal'),
+    postureGrid: $('postureGrid'),
+    agentBtn: $('agentBtn'),
+    agentModal: $('agentModal'),
+    copyAgentGuideBtn: $('copyAgentGuideBtn'),
+    downloadAgentGuideBtn: $('downloadAgentGuideBtn'),
+    downloadBobSkillBtn: $('downloadBobSkillBtn'),
+    downloadBobMcpBtn: $('downloadBobMcpBtn'),
+    createTokenForm: $('createTokenForm'),
+    tokenLabelInput: $('tokenLabelInput'),
+    tokenTtlSelect: $('tokenTtlSelect'),
+    createTokenBtn: $('createTokenBtn'),
+    tokenRevealBox: $('tokenRevealBox'),
+    newTokenValue: $('newTokenValue'),
+    copyNewTokenBtn: $('copyNewTokenBtn'),
+    tokenList: $('tokenList'),
+    mcpConfigCode: $('mcpConfigCode'),
+    copyMcpConfigBtn: $('copyMcpConfigBtn'),
+    shareModal: $('shareModal'),
+    shareModeText: $('shareModeText'),
+    sharePublicBox: $('sharePublicBox'),
+    publicSiteUrl: $('publicSiteUrl'),
+    copyPublicUrlBtn: $('copyPublicUrlBtn'),
+    sharePrivateBox: $('sharePrivateBox'),
+    shareForm: $('shareForm'),
+    shareLabelInput: $('shareLabelInput'),
+    shareTtlSelect: $('shareTtlSelect'),
+    createShareBtn: $('createShareBtn'),
+    shareResultBox: $('shareResultBox'),
+    shareResultUrl: $('shareResultUrl'),
+    copyShareResultBtn: $('copyShareResultBtn'),
+    shareLinksSection: $('shareLinksSection'),
+    shareLinkList: $('shareLinkList'),
+    shareMsg: $('shareMsg'),
+    wxModelSelect: $('wxModelSelect'),
+    wxModeTag: $('wxModeTag'),
+    tokenMeterText: $('tokenMeterText'),
+    tokenMeterFill: $('tokenMeterFill'),
+    wxDisabledNotice: $('wxDisabledNotice'),
+    wxMessages: $('wxMessages'),
+    wxPendingBox: $('wxPendingBox'),
+    wxPendingFile: $('wxPendingFile'),
+    wxPendingSummary: $('wxPendingSummary'),
+    wxDiffStats: $('wxDiffStats'),
+    wxDiff: $('wxDiff'),
+    wxApplyBtn: $('wxApplyBtn'),
+    wxRejectBtn: $('wxRejectBtn'),
+    wxForm: $('wxForm'),
+    wxPrompt: $('wxPrompt'),
+    wxSendBtn: $('wxSendBtn'),
+    designBadge: $('designBadge'),
+    designReportBox: $('designReportBox'),
+    designReportTitle: $('designReportTitle'),
+    designReportCloseBtn: $('designReportCloseBtn'),
+    designReportSummary: $('designReportSummary'),
+    designReportList: $('designReportList'),
+    wxDesignReport: $('wxDesignReport'),
+    wxTemplateRow: $('wxTemplateRow'),
+    wxTemplateSelect: $('wxTemplateSelect'),
+    carbonTemplateBtn: $('carbonTemplateBtn'),
+    carbonTemplateModal: $('carbonTemplateModal'),
+    carbonTemplateForm: $('carbonTemplateForm'),
+    carbonTemplateList: $('carbonTemplateList'),
+    carbonTemplateFile: $('carbonTemplateFile'),
+    carbonTemplateCreateBtn: $('carbonTemplateCreateBtn'),
+    carbonTemplateMsg: $('carbonTemplateMsg')
   };
+
+  // ---------------------------------------------------------------------------
+  // Status + errors
+  // ---------------------------------------------------------------------------
 
   function setStatus(msg, isError = false) {
-    els.statusMsg.textContent = msg;
-    els.statusMsg.style.color = isError ? '#fa4d56' : '#42be65';
+    els.statusMsg.textContent = msg ? `${isError ? '⚠ Error: ' : '✓ '}${msg}` : '';
+    els.statusMsg.classList.toggle('status-msg--error', Boolean(isError));
   }
+
+  function friendlyStatusMessage(status) {
+    if (status === 401) return 'Your session has expired. Please sign in again.';
+    if (status === 403) return "You don't have permission to do that.";
+    if (status === 404) return "That item couldn't be found. It may have been removed.";
+    if (status === 413) return 'That upload is too large (the limit is 20 MB).';
+    if (status === 429) return 'Too many requests. Wait a moment and try again.';
+    if (status >= 500) return 'The studio hit a problem. Wait a moment and try again.';
+    return `The request didn't work (code ${status}).`;
+  }
+
+  function redirectToLogin() {
+    // Redirect at most once per minute so a misconfigured login can never loop.
+    let last = 0;
+    try {
+      last = Number(sessionStorage.getItem(AUTH_REDIRECT_KEY)) || 0;
+    } catch {
+      /* storage unavailable */
+    }
+    if (Date.now() - last < AUTH_REDIRECT_WINDOW_MS) return false;
+    try {
+      sessionStorage.setItem(AUTH_REDIRECT_KEY, String(Date.now()));
+    } catch {
+      /* storage unavailable */
+    }
+    state.dirty = false; // don't block the redirect with the unsaved-changes prompt
+    window.location.href = '/auth/login';
+    return true;
+  }
+
+  async function apiJson(url, options = {}) {
+    let res;
+    try {
+      res = await fetch(url, {
+        credentials: 'same-origin',
+        ...options,
+        headers: {
+          'Content-Type': 'application/json',
+          ...(options.headers || {})
+        }
+      });
+    } catch {
+      throw new Error("Couldn't reach the studio. Check your connection and try again.");
+    }
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      redirectToLogin();
+      const err = new Error(friendlyStatusMessage(401));
+      err.status = 401;
+      throw err;
+    }
+    if (!res.ok) {
+      const serverMsg = typeof data?.error === 'string' && data.error.trim() ? data.error.trim() : '';
+      const err = new Error(serverMsg || friendlyStatusMessage(res.status));
+      err.status = res.status;
+      err.data = data;
+      throw err;
+    }
+    try {
+      sessionStorage.removeItem(AUTH_REDIRECT_KEY);
+    } catch {
+      /* storage unavailable */
+    }
+    return data;
+  }
+
+  // For plain navigations (downloads) that would otherwise show a raw JSON 401.
+  async function ensureSignedIn() {
+    const status = await apiJson('/api/auth/status');
+    if (!status.authenticated) {
+      redirectToLogin();
+      throw new Error(friendlyStatusMessage(401));
+    }
+  }
+
+  function navigateDownload(url) {
+    ensureSignedIn()
+      .then(() => {
+        window.location.href = url;
+      })
+      .catch((err) => setStatus(err.message, true));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Dirty state guards
+  // ---------------------------------------------------------------------------
 
   function setDirty(dirty) {
     state.dirty = dirty;
     els.dirtyBadge.classList.toggle('hidden', !dirty);
   }
 
-  function reloadPreview() {
-    els.previewFrame.src = `/site/?t=${Date.now()}`;
+  function dirtyWarning() {
+    return state.dirty ? `\n\nYou also have unsaved changes in ${state.activePath} that will be lost.` : '';
   }
 
-  async function apiJson(url, options = {}) {
-    const res = await fetch(url, {
-      credentials: 'same-origin',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(options.headers || {})
-      },
-      ...options
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(data.error || `Request failed (${res.status})`);
+  function confirmDiscard() {
+    if (!state.dirty) return true;
+    return window.confirm(`You have unsaved changes in ${state.activePath}. Discard them?`);
+  }
+
+  window.addEventListener('beforeunload', (e) => {
+    if (!state.dirty) return;
+    e.preventDefault();
+    e.returnValue = '';
+  });
+
+  // ---------------------------------------------------------------------------
+  // Owner preview (short-lived /s/<previewToken>/ URL)
+  // ---------------------------------------------------------------------------
+
+  function decodeTokenExpiry(url) {
+    try {
+      const m = /\/s\/(evs_[^/]+)\//.exec(new URL(url, window.location.href).pathname);
+      if (!m) return 0;
+      const payloadB64 = m[1].slice(4).split('.')[0].replace(/-/g, '+').replace(/_/g, '/');
+      const payload = JSON.parse(atob(payloadB64 + '='.repeat((4 - (payloadB64.length % 4)) % 4)));
+      return Number(payload.exp) || 0;
+    } catch {
+      return 0;
     }
-    return data;
+  }
+
+  function schedulePreviewRefresh() {
+    clearTimeout(state.previewTimer);
+    if (!state.previewExpiresAt) return;
+    const delay = Math.max(30 * 1000, state.previewExpiresAt - Date.now() - PREVIEW_REFRESH_MARGIN_MS);
+    state.previewTimer = setTimeout(() => {
+      refreshPreviewUrl(true)
+        .then(() => setPreviewFrame())
+        .catch(() => {});
+    }, delay);
+  }
+
+  async function refreshPreviewUrl(force = false) {
+    const fresh = state.previewUrl && state.previewExpiresAt - Date.now() > PREVIEW_REFRESH_MARGIN_MS;
+    if (fresh && !force) return state.previewUrl;
+    try {
+      const data = await apiJson('/api/share/preview');
+      if (!data || typeof data.url !== 'string' || !data.url) throw new Error('No preview URL');
+      state.previewUrl = data.url;
+      state.previewExpiresAt = decodeTokenExpiry(data.url) || Date.now() + PREVIEW_TTL_MS;
+    } catch (err) {
+      if (err.status === 401) throw err;
+      // Older backend / single-origin fallback: same-origin sandboxed /site/.
+      state.previewUrl = PREVIEW_FALLBACK_URL;
+      state.previewExpiresAt = Date.now() + PREVIEW_TTL_MS;
+    }
+    els.openSiteBtn.href = state.previewUrl;
+    schedulePreviewRefresh();
+    return state.previewUrl;
+  }
+
+  function cacheBusted(url) {
+    const u = new URL(url, window.location.href);
+    u.searchParams.set('t', String(Date.now()));
+    return u.toString();
+  }
+
+  function setPreviewFrame() {
+    if (state.previewUrl) els.previewFrame.src = cacheBusted(state.previewUrl);
+  }
+
+  function reloadPreview() {
+    refreshPreviewUrl()
+      .then(setPreviewFrame)
+      .catch((err) => setStatus(err.message, true));
+  }
+
+  els.openSiteBtn.addEventListener('click', (e) => {
+    const stale = !state.previewUrl || state.previewExpiresAt - Date.now() < 60 * 1000;
+    if (!stale) return; // the href is current; let the link open normally
+    e.preventDefault();
+    refreshPreviewUrl(true)
+      .then((url) => {
+        const w = window.open(url, '_blank', 'noopener,noreferrer');
+        if (!w) setStatus('Preview link refreshed. Press "Open site" again to open it.');
+      })
+      .catch((err) => setStatus(err.message, true));
+  });
+
+  // ---------------------------------------------------------------------------
+  // Modals: focus in, trap Tab, Escape closes, restore focus
+  // ---------------------------------------------------------------------------
+
+  const FOCUSABLE =
+    'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  const modalReturnFocus = new Map();
+  const modalOnClose = new Map();
+
+  function visibleFocusables(modal) {
+    return Array.from(modal.querySelectorAll(FOCUSABLE)).filter(
+      (el) => el.offsetParent !== null || el === document.activeElement
+    );
+  }
+
+  function openModal(modal, onClose, trigger) {
+    const active = document.activeElement;
+    modalReturnFocus.set(modal, active && active !== document.body ? active : trigger);
+    if (onClose) modalOnClose.set(modal, onClose);
+    modal.classList.remove('hidden');
+    const heading = modal.querySelector('h2[tabindex="-1"]');
+    (heading || visibleFocusables(modal)[0] || modal).focus();
+  }
+
+  function closeModal(modal) {
+    if (modal.classList.contains('hidden')) return;
+    modal.classList.add('hidden');
+    const cb = modalOnClose.get(modal);
+    if (cb) cb();
+    const back = modalReturnFocus.get(modal);
+    modalReturnFocus.delete(modal);
+    if (back && typeof back.focus === 'function') back.focus();
+  }
+
+  document.querySelectorAll('.modal-backdrop').forEach((modal) => {
+    modal.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeModal(modal);
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const items = visibleFocusables(modal);
+      if (items.length === 0) {
+        e.preventDefault();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (e.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement) || document.activeElement.matches('h2'))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    });
+    modal.addEventListener('mousedown', (e) => {
+      if (e.target === modal) closeModal(modal);
+    });
+    modal.querySelectorAll('[data-close-modal]').forEach((btn) => {
+      btn.addEventListener('click', () => closeModal(modal));
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Files + versions
+  // ---------------------------------------------------------------------------
+
+  async function deleteFile(filePath) {
+    const ok = window.confirm(
+      `Delete ${filePath} from your live site?\n\nThis takes effect right away. You can bring it back by restoring an earlier snapshot from Versions.` +
+        (state.activePath === filePath ? dirtyWarning() : '')
+    );
+    if (!ok) return;
+    try {
+      await apiJson(`/api/site/file?path=${encodeURIComponent(filePath)}`, { method: 'DELETE' });
+      if (state.activePath === filePath) {
+        state.activePath = 'index.html';
+        setDirty(false);
+      }
+      await refreshWorkspace();
+      reloadPreview();
+      setStatus(`Deleted ${filePath}`);
+    } catch (err) {
+      setStatus(err.message, true);
+    }
   }
 
   function renderFiles() {
-    els.fileList.innerHTML = '';
+    els.fileList.replaceChildren();
     const files = state.manifest?.files || [];
     for (const file of files) {
       const li = document.createElement('li');
       li.className = `file-item ${file.path === state.activePath ? 'active' : ''}`;
 
-      const left = document.createElement('div');
-      left.style.minWidth = '0';
-      const nameDiv = document.createElement('div');
+      const openBtn = document.createElement('button');
+      openBtn.type = 'button';
+      openBtn.className = 'file-open';
+      if (file.path === state.activePath) openBtn.setAttribute('aria-current', 'true');
+
+      const nameDiv = document.createElement('span');
       nameDiv.className = 'file-name';
       nameDiv.textContent = file.path;
 
-      const metaDiv = document.createElement('div');
+      const metaDiv = document.createElement('span');
       metaDiv.className = 'file-meta';
-      metaDiv.textContent = `${file.size} B${file.editable ? '' : ' · binary'}`;
+      metaDiv.textContent = `${file.size} B${file.editable ? '' : ' · binary'}${file.path === state.activePath ? ' · open' : ''}`;
 
-      left.append(nameDiv, metaDiv);
-      li.appendChild(left);
+      openBtn.append(nameDiv, metaDiv);
+      openBtn.addEventListener('click', () => selectFile(file.path));
+      li.appendChild(openBtn);
 
       if (file.path !== 'index.html') {
         const del = document.createElement('button');
         del.className = 'file-del';
         del.type = 'button';
         del.title = `Delete ${file.path}`;
+        del.setAttribute('aria-label', `Delete ${file.path}`);
         del.textContent = '✕';
-        del.addEventListener('click', async (e) => {
-          e.stopPropagation();
-          try {
-            await apiJson(`/api/site/file?path=${encodeURIComponent(file.path)}`, { method: 'DELETE' });
-            if (state.activePath === file.path) state.activePath = 'index.html';
-            await refreshWorkspace();
-            reloadPreview();
-            setStatus(`Deleted ${file.path}`);
-          } catch (err) {
-            setStatus(err.message, true);
-          }
-        });
+        del.addEventListener('click', () => deleteFile(file.path));
         li.appendChild(del);
       }
 
-      li.addEventListener('click', () => selectFile(file.path));
       els.fileList.appendChild(li);
     }
   }
 
-  function selectFile(filePath) {
+  function showFile(filePath) {
     state.activePath = filePath;
     els.activeFileLabel.textContent = filePath;
     const fileMeta = state.manifest?.files.find((f) => f.path === filePath);
@@ -158,10 +450,18 @@
       els.codeEditor.value = state.contents[filePath] ?? '';
     } else {
       els.codeEditor.disabled = true;
-      els.codeEditor.value = `/* Binary asset (${filePath}) — previewed directly via /site/${filePath} */`;
+      els.codeEditor.value = `/* Binary asset (${filePath}) — can't be edited here; it appears in the preview. */`;
     }
     setDirty(false);
     renderFiles();
+  }
+
+  // User-initiated file switch: guard unsaved edits.
+  function selectFile(filePath) {
+    if (filePath === state.activePath) return true;
+    if (!confirmDiscard()) return false;
+    showFile(filePath);
+    return true;
   }
 
   async function refreshWorkspace() {
@@ -171,13 +471,31 @@
     if (!state.manifest.files.some((f) => f.path === state.activePath)) {
       state.activePath = 'index.html';
     }
-    selectFile(state.activePath);
+    showFile(state.activePath);
     await refreshVersions();
+  }
+
+  async function restoreVersion(ver) {
+    const when = ver.updatedAt ? new Date(ver.updatedAt).toLocaleString() : ver.versionId;
+    const ok = window.confirm(
+      `Restore the snapshot from ${when}?\n\nThis replaces your whole live site with that version. Your current site is kept as a snapshot, so you can switch back.` +
+        dirtyWarning()
+    );
+    if (!ok) return;
+    try {
+      await apiJson(`/api/site/versions/${encodeURIComponent(ver.versionId)}/restore`, { method: 'POST' });
+      setDirty(false);
+      await refreshWorkspace();
+      reloadPreview();
+      setStatus(`Restored snapshot from ${when}`);
+    } catch (err) {
+      setStatus(err.message, true);
+    }
   }
 
   async function refreshVersions() {
     const data = await apiJson('/api/site/versions');
-    els.versionList.innerHTML = '';
+    els.versionList.replaceChildren();
     for (const ver of data.versions || []) {
       const li = document.createElement('li');
       li.className = 'version-item';
@@ -193,22 +511,18 @@
       const btn = document.createElement('button');
       btn.className = 'bx-btn bx-btn--secondary bx-btn--sm';
       btn.type = 'button';
-      btn.textContent = 'Restore Snapshot';
-      btn.addEventListener('click', async () => {
-        try {
-          await apiJson(`/api/site/versions/${encodeURIComponent(ver.versionId)}/restore`, { method: 'POST' });
-          await refreshWorkspace();
-          reloadPreview();
-          setStatus(`Restored ${ver.versionId}`);
-        } catch (err) {
-          setStatus(err.message, true);
-        }
-      });
+      btn.textContent = 'Restore snapshot';
+      btn.setAttribute('aria-label', `Restore snapshot from ${new Date(ver.updatedAt).toLocaleString()}`);
+      btn.addEventListener('click', () => restoreVersion(ver));
 
       li.append(sum, time, btn);
       els.versionList.appendChild(li);
     }
   }
+
+  // ---------------------------------------------------------------------------
+  // Posture + watsonx availability
+  // ---------------------------------------------------------------------------
 
   function updateTokenMeter(watsonxInfo) {
     const limit = watsonxInfo?.monthlyTokenLimit || 300000;
@@ -218,15 +532,36 @@
     els.tokenMeterFill.style.width = `${pct}%`;
   }
 
+  function applyWatsonxAvailability(wx) {
+    const disabled = wx && wx.enabled === false;
+    state.wxDisabled = Boolean(disabled);
+    els.wxDisabledNotice.classList.toggle('hidden', !disabled);
+    if (disabled) {
+      els.wxDisabledNotice.textContent =
+        'ⓘ The AI assistant is turned off for this deployment, so it can\'t suggest changes. You can still edit, save and share your site. To turn it on, set enable_watsonx_ai to true in IBM Cloud Projects, then validate and deploy.';
+    }
+    for (const el of [els.wxPrompt, els.wxSendBtn, els.wxModelSelect, ...document.querySelectorAll('.chip-btn')]) {
+      el.disabled = Boolean(disabled);
+    }
+    els.wxForm.setAttribute('aria-disabled', disabled ? 'true' : 'false');
+  }
+
+  function shareModeLabel(mode) {
+    if (mode === 'public') return 'Public (anyone with the address)';
+    if (mode === 'private') return 'Private (sharing off)';
+    if (mode === 'link') return 'Share links only (expiring)';
+    return null;
+  }
+
   async function refreshPosture() {
     const posture = await apiJson('/api/posture');
     state.posture = posture;
 
-    const sec = posture.security;
-    const wx = posture.watsonx;
+    const sec = posture.security || {};
+    const wx = posture.watsonx || {};
     const mp = posture.managementPlane || { provider: 'IBM Cloud Projects', environment: 'production' };
-    els.envBadge.textContent = `${mp.environment} · ${posture.storage.mode.toUpperCase()} · CBR:${sec.cbrEnforcementMode}`;
-    els.wxModeTag.textContent = wx.mockMode ? 'Mock Mode' : 'watsonx.ai Live';
+    els.envBadge.textContent = `${mp.environment} · ${String(posture.storage?.mode || '').toUpperCase()} · CBR:${sec.cbrEnforcementMode}`;
+    els.wxModeTag.textContent = wx.enabled === false ? 'Off' : wx.mockMode ? 'Mock Mode' : 'watsonx.ai Live';
 
     if (els.wxModelSelect.options.length === 0) {
       for (const m of wx.supportedModels || []) {
@@ -238,51 +573,108 @@
       }
     }
     updateTokenMeter(wx);
+    applyWatsonxAvailability(wx);
+    applyDesignMode(posture);
+
+    const shareMode = sec.shareMode || posture.share?.mode || state.share?.mode;
+    const visibility =
+      shareModeLabel(shareMode) || (sec.publicHostedSite ? 'Public' : 'Private (Owner Only)');
 
     const cards = [
       ['Management Plane', `${mp.provider} (${mp.environment})`],
       ['IBM Cloud Project', mp.projectId ? `${mp.projectId}` : 'Managed via Projects Console'],
-      ['Signed-In Owner', `${posture.user.email} (${posture.user.authMethod})`],
+      ['Signed-In Owner', `${posture.user?.email} (${posture.user?.authMethod})`],
       ['App ID Single-User Lock', sec.appIdOidcEnabled ? 'OIDC Active (Signup Disabled)' : 'Local Dev Mode'],
       ['IAM Trusted Profile', sec.trustedProfileId || 'Not configured (Local)'],
       ['Compute Resource Token', sec.trustedProfileTokenMounted ? 'Mounted & Active' : sec.iamAuthMethod],
       ['CBR Enforcement Mode', sec.cbrEnforcementMode],
-      ['Storage Backend', posture.storage.cosBucket ? `COS Lite (${posture.storage.cosBucket})` : 'Local Dev Store'],
-      ['Hosted Site Visibility', sec.publicHostedSite ? 'Public (/site/)' : 'Private (Owner Only)'],
+      ['Storage Backend', posture.storage?.cosBucket ? `COS Lite (${posture.storage.cosBucket})` : 'Local Dev Store'],
+      ['Hosted Site Sharing', visibility],
+      ['watsonx.ai Assistant', wx.enabled === false ? 'Turned off' : wx.mockMode ? 'Mock mode' : 'Live'],
       ['Agent API Tokens', sec.agentTokensActiveCount > 0 ? `${sec.agentTokensActiveCount} active (opt-in)` : '0 active (disabled by default)'],
       ['HTTP MCP Endpoint', sec.mcpEndpointEnabled ? 'POST /api/mcp (Bearer required)' : 'Disabled'],
+      ['Design System', posture.designSystem === 'carbon' ? `IBM Carbon v${posture.carbon?.version || ''} · checks: ${posture.designEnforcement}` : 'None (design_system = none)'],
       ['Container Runtime', `Non-root UID ${sec.nonRootContainerUid} · Zero npm deps`]
     ];
 
-    els.postureGrid.innerHTML = '';
+    els.postureGrid.replaceChildren();
     for (const [k, v] of cards) {
       const div = document.createElement('div');
       div.className = 'posture-item';
-      div.innerHTML = `<div class="posture-k"></div><div class="posture-v"></div>`;
-      div.querySelector('.posture-k').textContent = k;
-      div.querySelector('.posture-v').textContent = String(v);
+      const kEl = document.createElement('div');
+      kEl.className = 'posture-k';
+      kEl.textContent = k;
+      const vEl = document.createElement('div');
+      vEl.className = 'posture-v';
+      vEl.textContent = String(v ?? '—');
+      div.append(kEl, vEl);
       els.postureGrid.appendChild(div);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Save + upload
+  // ---------------------------------------------------------------------------
+
+  async function saveFile(filePath, content, summary) {
+    let result;
+    try {
+      result = await apiJson('/api/site/file', {
+        method: 'PUT',
+        body: JSON.stringify({
+          path: filePath,
+          content,
+          summary: summary || `Edited ${filePath}`
+        })
+      });
+    } catch (err) {
+      if (err.status === 422 && err.data?.designReport) {
+        renderDesignReport(err.data.designReport, { rejected: true });
+        throw new Error(`Not saved: ${filePath} failed the Carbon check. Fix the errors listed above the editor, then save again.`);
+      }
+      throw err;
+    }
+    setDirty(false);
+    state.activePath = filePath;
+    await refreshWorkspace();
+    reloadPreview();
+    if (result?.designReport) {
+      renderDesignReport(result.designReport);
+      setStatus(`Saved and deployed ${filePath} · ${designCountsText(result.designReport)}`);
+    } else {
+      hideDesignReport();
+      setStatus(`Saved and deployed ${filePath}`);
     }
   }
 
   async function saveActiveFile(summary) {
     if (els.codeEditor.disabled) return;
-    await apiJson('/api/site/file', {
-      method: 'PUT',
-      body: JSON.stringify({
-        path: state.activePath,
-        content: els.codeEditor.value,
-        summary: summary || `Edited ${state.activePath}`
-      })
-    });
-    setDirty(false);
-    await refreshWorkspace();
-    reloadPreview();
-    setStatus(`Deployed ${state.activePath}`);
+    await saveFile(state.activePath, els.codeEditor.value, summary);
+  }
+
+  function replacesWholeSite(name) {
+    const lower = name.toLowerCase();
+    return lower.endsWith('.html') || lower.endsWith('.htm') || lower.endsWith('.zip');
   }
 
   async function handleFileUpload(file) {
     if (!file) return;
+    if (replacesWholeSite(file.name)) {
+      const isZip = file.name.toLowerCase().endsWith('.zip');
+      const ok = window.confirm(
+        isZip
+          ? `Upload ${file.name}?\n\nThis replaces your WHOLE site with the files in this ZIP. Every current file is removed. Your current site is kept as a snapshot in Versions, so you can restore it.` +
+              dirtyWarning()
+          : `Upload ${file.name}?\n\nA single .html file replaces your WHOLE site: every current file (CSS, scripts, images, other pages) is removed and this page becomes index.html. Your current site is kept as a snapshot in Versions, so you can restore it.` +
+              dirtyWarning()
+      );
+      if (!ok) {
+        setStatus('Upload cancelled');
+        return;
+      }
+    } else if (state.dirty && state.activePath === file.name && !confirmDiscard()) {
+      return;
+    }
     setStatus(`Uploading ${file.name}…`);
     const buf = await file.arrayBuffer();
     const bytes = new Uint8Array(buf);
@@ -292,29 +684,494 @@
       binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
     }
     const dataBase64 = btoa(binary);
-    await apiJson('/api/site/upload', {
-      method: 'POST',
-      body: JSON.stringify({ fileName: file.name, dataBase64 })
-    });
-    if (file.name.toLowerCase().endsWith('.html') || file.name.toLowerCase().endsWith('.zip')) {
+    let uploadResult;
+    try {
+      uploadResult = await apiJson('/api/site/upload', {
+        method: 'POST',
+        body: JSON.stringify({ fileName: file.name, dataBase64 })
+      });
+    } catch (err) {
+      if (err.status === 422 && err.data?.designReport) {
+        renderDesignReport(err.data.designReport, { rejected: true });
+        throw new Error(`Not uploaded: ${file.name} failed the Carbon check. See the list above the editor.`);
+      }
+      throw err;
+    }
+    if (replacesWholeSite(file.name)) {
       state.activePath = 'index.html';
-    } else {
+      setDirty(false);
+    } else if (!state.dirty) {
       state.activePath = file.name;
     }
-    await refreshWorkspace();
+    if (state.dirty) {
+      // Keep the user's unsaved editor text while refreshing the file list.
+      const keep = els.codeEditor.value;
+      await refreshWorkspace();
+      els.codeEditor.value = keep;
+      setDirty(true);
+    } else {
+      await refreshWorkspace();
+    }
     reloadPreview();
-    setStatus(`Hosted ${file.name}`);
+    if (uploadResult?.designReport) {
+      renderDesignReport(uploadResult.designReport);
+      setStatus(`Hosted ${file.name} · ${designCountsText(uploadResult.designReport)}`);
+    } else {
+      setStatus(`Hosted ${file.name}`);
+    }
   }
+
+  // ---------------------------------------------------------------------------
+  // Line diff (LCS with common prefix/suffix trimming, capped)
+  // ---------------------------------------------------------------------------
+
+  function splitLines(text) {
+    const s = String(text ?? '').replace(/\r\n?/g, '\n');
+    return s === '' ? [] : s.split('\n');
+  }
+
+  function lineDiff(oldText, newText) {
+    const a = splitLines(oldText);
+    const b = splitLines(newText);
+    let start = 0;
+    while (start < a.length && start < b.length && a[start] === b[start]) start += 1;
+    let endA = a.length;
+    let endB = b.length;
+    while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) {
+      endA -= 1;
+      endB -= 1;
+    }
+    const ops = [];
+    for (let i = 0; i < start; i += 1) ops.push([' ', a[i]]);
+    const midA = a.slice(start, endA);
+    const midB = b.slice(start, endB);
+    const n = midA.length;
+    const m = midB.length;
+    if (n * m > DIFF_MAX_CELLS) {
+      return { ops: null, added: m, removed: n, tooLarge: true };
+    }
+    // LCS table (lengths of suffixes), Uint32 rows to keep memory modest.
+    const table = new Array(n + 1);
+    for (let i = 0; i <= n; i += 1) table[i] = new Uint32Array(m + 1);
+    for (let i = n - 1; i >= 0; i -= 1) {
+      for (let j = m - 1; j >= 0; j -= 1) {
+        table[i][j] = midA[i] === midB[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
+      }
+    }
+    let i = 0;
+    let j = 0;
+    let added = 0;
+    let removed = 0;
+    while (i < n && j < m) {
+      if (midA[i] === midB[j]) {
+        ops.push([' ', midA[i]]);
+        i += 1;
+        j += 1;
+      } else if (table[i + 1][j] >= table[i][j + 1]) {
+        ops.push(['-', midA[i]]);
+        removed += 1;
+        i += 1;
+      } else {
+        ops.push(['+', midB[j]]);
+        added += 1;
+        j += 1;
+      }
+    }
+    while (i < n) {
+      ops.push(['-', midA[i]]);
+      removed += 1;
+      i += 1;
+    }
+    while (j < m) {
+      ops.push(['+', midB[j]]);
+      added += 1;
+      j += 1;
+    }
+    for (let k = endA; k < a.length; k += 1) ops.push([' ', a[k]]);
+    return { ops, added, removed, tooLarge: false };
+  }
+
+  function renderDiff(oldText, newText) {
+    const diff = lineDiff(oldText, newText);
+    els.wxDiff.replaceChildren();
+    if (diff.tooLarge) {
+      els.wxDiffStats.textContent = `This edit is too large to compare line by line (${diff.removed} lines changed into ${diff.added}). Review it in the editor after applying, or restore from Versions if needed.`;
+      els.wxDiff.classList.add('hidden');
+      return;
+    }
+    els.wxDiff.classList.remove('hidden');
+    els.wxDiffStats.textContent =
+      diff.added === 0 && diff.removed === 0
+        ? 'No line changes: the proposed file is identical to the current one.'
+        : `${diff.added} line(s) added (+), ${diff.removed} line(s) removed (−)`;
+
+    // Show changes with 3 lines of context; collapse the rest.
+    const CONTEXT = 3;
+    const keep = new Array(diff.ops.length).fill(false);
+    diff.ops.forEach(([op], idx) => {
+      if (op === ' ') return;
+      for (let k = Math.max(0, idx - CONTEXT); k <= Math.min(diff.ops.length - 1, idx + CONTEXT); k += 1) keep[k] = true;
+    });
+    const frag = document.createDocumentFragment();
+    let rendered = 0;
+    let skipped = 0;
+    const flushSkip = () => {
+      if (skipped > 0) {
+        const s = document.createElement('span');
+        s.className = 'diff-line diff-skip';
+        s.textContent = `  … ${skipped} unchanged line(s) …\n`;
+        frag.appendChild(s);
+        skipped = 0;
+      }
+    };
+    for (let idx = 0; idx < diff.ops.length; idx += 1) {
+      if (!keep[idx]) {
+        skipped += 1;
+        continue;
+      }
+      flushSkip();
+      if (rendered >= DIFF_MAX_RENDERED_LINES) {
+        const s = document.createElement('span');
+        s.className = 'diff-line diff-skip';
+        s.textContent = '  … diff truncated; apply to see the full file in the editor …\n';
+        frag.appendChild(s);
+        skipped = 0;
+        break;
+      }
+      const [op, text] = diff.ops[idx];
+      const s = document.createElement('span');
+      s.className = `diff-line ${op === '+' ? 'diff-add' : op === '-' ? 'diff-del' : 'diff-ctx'}`;
+      s.textContent = `${op === '-' ? '−' : op} ${text}\n`;
+      frag.appendChild(s);
+      rendered += 1;
+    }
+    flushSkip();
+    els.wxDiff.appendChild(frag);
+  }
+
+  // ---------------------------------------------------------------------------
+  // watsonx.ai assistant
+  // ---------------------------------------------------------------------------
 
   function appendWxMessage(text, kind = 'assistant') {
     const div = document.createElement('div');
     div.className = `wx-msg wx-msg--${kind}`;
-    div.textContent = text;
+    if (kind === 'error') {
+      const label = document.createElement('strong');
+      label.textContent = '⚠ ';
+      div.appendChild(label);
+    }
+    div.appendChild(document.createTextNode(text));
     els.wxMessages.appendChild(div);
     els.wxMessages.scrollTop = els.wxMessages.scrollHeight;
+    return div;
   }
 
-  // Event bindings
+  function clearPending() {
+    state.pendingVibe = null;
+    els.wxPendingBox.classList.add('hidden');
+    els.wxDesignReport.classList.add('hidden');
+    els.wxDesignReport.replaceChildren();
+    els.wxDiff.replaceChildren();
+    els.wxDiffStats.textContent = '';
+  }
+
+  function setGenerating(busy) {
+    els.wxSendBtn.disabled = busy || state.wxDisabled;
+    els.wxSendBtn.textContent = busy ? 'Generating…' : 'Generate with watsonx.ai';
+    els.wxForm.setAttribute('aria-busy', busy ? 'true' : 'false');
+    els.wxMessages.setAttribute('aria-busy', busy ? 'true' : 'false');
+  }
+
+  els.wxForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (state.wxDisabled) return;
+    const prompt = els.wxPrompt.value.trim();
+    if (!prompt) return;
+    if (els.codeEditor.disabled) {
+      appendWxMessage('Open a text file (HTML, CSS, JS…) first: the assistant edits the file that is open in the editor.', 'error');
+      return;
+    }
+
+    const filePath = state.activePath;
+    const baseContent = els.codeEditor.value;
+    const template = state.design.system === 'carbon' ? els.wxTemplateSelect.value : '';
+    if (template && baseContent.trim() && !window.confirm(`Start from the "${template}" Carbon template?\n\nThe suggestion will replace ${filePath} with the template plus your requested change. Nothing changes until you click Apply & Deploy.`)) {
+      return;
+    }
+    appendWxMessage(prompt, 'user');
+    els.wxPrompt.value = '';
+    setGenerating(true);
+    const waiting = appendWxMessage(`Generating a change to ${filePath}…`, 'pending');
+
+    try {
+      const result = await apiJson('/api/vibe', {
+        method: 'POST',
+        body: JSON.stringify({
+          prompt,
+          filePath,
+          fileContent: baseContent,
+          modelId: els.wxModelSelect.value,
+          ...(template ? { template } : {})
+        })
+      });
+      waiting.remove();
+      if (template) els.wxTemplateSelect.value = '';
+      state.pendingVibe = { ...result, filePath, baseContent };
+      appendWxMessage(result.summary || 'Edit generated.', 'assistant');
+      renderWxDesignReport(result.designReport, result.carbon);
+      els.wxPendingFile.textContent = `For ${filePath}`;
+      els.wxPendingSummary.textContent = result.summary || '';
+      renderDiff(baseContent, result.code);
+      els.wxPendingBox.classList.remove('hidden');
+      if (state.posture && result.usage) {
+        state.posture.watsonx.usage = result.usage;
+        updateTokenMeter(state.posture.watsonx);
+      }
+    } catch (err) {
+      waiting.remove();
+      appendWxMessage(err.message, 'error');
+    } finally {
+      setGenerating(false);
+    }
+  });
+
+  els.wxApplyBtn.addEventListener('click', async () => {
+    const pending = state.pendingVibe;
+    if (!pending) return;
+    const target = pending.filePath;
+    const meta = state.manifest?.files.find((f) => f.path === target);
+    if (!meta || !meta.editable) {
+      appendWxMessage(`Can't apply: ${target} no longer exists in your site. Reject this suggestion and ask again.`, 'error');
+      return;
+    }
+    if (state.activePath !== target) {
+      if (!selectFile(target)) return; // user kept their unsaved work elsewhere
+      setStatus(`Switched to ${target} to apply the suggestion`);
+    }
+    const current = els.codeEditor.value;
+    if (current !== pending.baseContent) {
+      const ok = window.confirm(
+        `${target} has changed since watsonx.ai wrote this suggestion.\n\nApplying it will overwrite those newer changes. Apply anyway?`
+      );
+      if (!ok) return;
+    }
+    const summary = `watsonx.ai (${pending.modelId}): ${pending.summary}`;
+    els.wxApplyBtn.disabled = true;
+    try {
+      els.codeEditor.value = pending.code;
+      setDirty(true);
+      await saveFile(target, pending.code, summary);
+      clearPending();
+    } catch (err) {
+      setStatus(err.message, true);
+    } finally {
+      els.wxApplyBtn.disabled = false;
+    }
+  });
+
+  els.wxRejectBtn.addEventListener('click', () => {
+    clearPending();
+    els.wxPrompt.focus();
+  });
+
+  document.querySelectorAll('.chip-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      els.wxPrompt.value = btn.getAttribute('data-prompt') || '';
+      els.wxPrompt.focus();
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Share
+  // ---------------------------------------------------------------------------
+
+  async function copyText(text, okLabel, inputEl) {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('no clipboard');
+      await navigator.clipboard.writeText(text);
+      setStatus(okLabel);
+      return true;
+    } catch {
+      if (inputEl) {
+        inputEl.focus();
+        inputEl.select();
+        try {
+          if (document.execCommand('copy')) {
+            setStatus(okLabel);
+            return true;
+          }
+        } catch {
+          /* fall through */
+        }
+      }
+      setStatus("Couldn't copy automatically. The text is selected: press Ctrl+C (⌘C on Mac).", true);
+      return false;
+    }
+  }
+
+  function setShareMsg(msg, isError = false) {
+    els.shareMsg.textContent = msg ? `${isError ? '⚠ ' : ''}${msg}` : '';
+    els.shareMsg.classList.toggle('share-msg--error', Boolean(isError));
+  }
+
+  function linkStatus(link) {
+    if (link.revokedAt) return { active: false, text: `Revoked ${new Date(link.revokedAt).toLocaleDateString()}` };
+    const exp = new Date(link.expiresAt).getTime();
+    if (exp && exp <= Date.now()) return { active: false, text: `Expired ${new Date(exp).toLocaleDateString()}` };
+    return { active: true, text: `Expires ${new Date(exp).toLocaleString()}` };
+  }
+
+  function renderShareLinks(links) {
+    els.shareLinkList.replaceChildren();
+    if (!links || links.length === 0) {
+      const empty = document.createElement('li');
+      empty.className = 'token-meta';
+      empty.textContent = 'No share links yet.';
+      els.shareLinkList.appendChild(empty);
+      return;
+    }
+    const sorted = [...links].sort((a, b) => {
+      const sa = linkStatus(a).active ? 0 : 1;
+      const sb = linkStatus(b).active ? 0 : 1;
+      return sa - sb || new Date(b.createdAt) - new Date(a.createdAt);
+    });
+    for (const link of sorted) {
+      const st = linkStatus(link);
+      const li = document.createElement('li');
+      li.className = `token-row share-row${st.active ? '' : ' share-row--inactive'}`;
+
+      const info = document.createElement('div');
+      info.className = 'share-row-info';
+      const title = document.createElement('div');
+      title.className = 'share-row-title';
+      const badge = document.createElement('span');
+      badge.className = `tag ${link.revibe ? 'tag--purple' : 'tag--blue'}`;
+      badge.textContent = link.revibe ? 'Revibe' : 'Site';
+      const label = document.createElement('span');
+      label.textContent = link.label || 'Untitled link';
+      title.append(badge, label);
+      const meta = document.createElement('div');
+      meta.className = 'token-meta';
+      meta.textContent = `${st.active ? '' : '✕ '}${st.text} · created ${new Date(link.createdAt).toLocaleDateString()}`;
+      info.append(title, meta);
+      li.appendChild(info);
+
+      if (st.active && link.url) {
+        const actions = document.createElement('div');
+        actions.className = 'agent-btn-row';
+        const copyBtn = document.createElement('button');
+        copyBtn.className = 'bx-btn bx-btn--secondary bx-btn--sm';
+        copyBtn.type = 'button';
+        copyBtn.textContent = 'Copy';
+        copyBtn.setAttribute('aria-label', `Copy link: ${link.label || 'Untitled link'}`);
+        copyBtn.addEventListener('click', async () => {
+          if (await copyText(link.url, 'Copied share link')) setShareMsg(`Copied "${link.label || 'Untitled link'}".`);
+        });
+        const revokeBtn = document.createElement('button');
+        revokeBtn.className = 'bx-btn bx-btn--ghost bx-btn--sm';
+        revokeBtn.type = 'button';
+        revokeBtn.textContent = 'Revoke';
+        revokeBtn.setAttribute('aria-label', `Revoke link: ${link.label || 'Untitled link'}`);
+        revokeBtn.addEventListener('click', async () => {
+          const ok = window.confirm(
+            `Revoke "${link.label || 'Untitled link'}"?\n\nAnyone using this link will lose access straight away. This can't be undone, but you can create a new link.`
+          );
+          if (!ok) return;
+          try {
+            await apiJson(`/api/share/links/${encodeURIComponent(link.id)}`, { method: 'DELETE' });
+            await refreshShare();
+            setShareMsg(`Revoked "${link.label || 'Untitled link'}".`);
+            els.shareLinksSection.querySelector('h3').focus?.();
+          } catch (err) {
+            setShareMsg(err.message, true);
+          }
+        });
+        actions.append(copyBtn, revokeBtn);
+        li.appendChild(actions);
+      }
+      els.shareLinkList.appendChild(li);
+    }
+  }
+
+  async function refreshShare() {
+    const data = await apiJson('/api/share');
+    state.share = data;
+    const mode = data.mode;
+    if (mode === 'public') {
+      els.shareModeText.textContent =
+        'Your site is public: anyone with its address can view it. You can also create expiring links below, for example a Revibe link that shows your source.';
+    } else if (mode === 'private') {
+      els.shareModeText.textContent = 'Your site is private: only you can see it, in the studio preview.';
+    } else {
+      els.shareModeText.textContent =
+        'Your site is private, except to people you send a share link to. Links expire on their own, and you can revoke them at any time.';
+    }
+    const isPublic = mode === 'public' && Boolean(data.publicSiteUrl);
+    els.sharePublicBox.classList.toggle('hidden', !isPublic);
+    if (isPublic) els.publicSiteUrl.value = data.publicSiteUrl;
+    const isPrivate = mode === 'private';
+    els.sharePrivateBox.classList.toggle('hidden', !isPrivate);
+    els.shareForm.classList.toggle('hidden', isPrivate);
+    if (isPrivate) els.shareResultBox.classList.add('hidden');
+    renderShareLinks(data.links || []);
+    if (data.previewUrl && typeof data.previewUrl === 'string') {
+      state.previewUrl = data.previewUrl;
+      state.previewExpiresAt = decodeTokenExpiry(data.previewUrl) || Date.now() + PREVIEW_TTL_MS;
+      els.openSiteBtn.href = state.previewUrl;
+      schedulePreviewRefresh();
+    }
+  }
+
+  els.shareBtn.addEventListener('click', () => {
+    setShareMsg('');
+    els.shareResultBox.classList.add('hidden');
+    refreshShare()
+      .then(() => openModal(els.shareModal, null, els.shareBtn))
+      .catch((err) => setStatus(err.status === 404 ? 'Sharing is not available on this server yet.' : err.message, true));
+  });
+
+  els.shareForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const revibe = els.shareForm.querySelector('input[name="shareType"]:checked')?.value === 'revibe';
+    els.createShareBtn.disabled = true;
+    els.createShareBtn.textContent = 'Creating…';
+    setShareMsg('');
+    try {
+      const created = await apiJson('/api/share/links', {
+        method: 'POST',
+        body: JSON.stringify({
+          label: els.shareLabelInput.value.trim().slice(0, 64) || undefined,
+          ttlDays: Number(els.shareTtlSelect.value) || 7,
+          revibe
+        })
+      });
+      const url = created?.link?.url || '';
+      els.shareResultUrl.value = url;
+      els.shareResultBox.classList.remove('hidden');
+      els.shareLabelInput.value = '';
+      await refreshShare();
+      els.shareResultUrl.focus();
+      els.shareResultUrl.select();
+    } catch (err) {
+      setShareMsg(err.message, true);
+    } finally {
+      els.createShareBtn.disabled = false;
+      els.createShareBtn.textContent = 'Create link';
+    }
+  });
+
+  els.copyShareResultBtn.addEventListener('click', () => {
+    if (els.shareResultUrl.value) copyText(els.shareResultUrl.value, 'Copied share link', els.shareResultUrl);
+  });
+  els.copyPublicUrlBtn.addEventListener('click', () => {
+    if (els.publicSiteUrl.value) copyText(els.publicSiteUrl.value, 'Copied public site address', els.publicSiteUrl);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Event bindings: editor, tabs, upload, header
+  // ---------------------------------------------------------------------------
+
   els.codeEditor.addEventListener('input', () => setDirty(true));
   els.saveBtn.addEventListener('click', () => {
     saveActiveFile().catch((err) => setStatus(err.message, true));
@@ -327,29 +1184,45 @@
     }
   });
 
-  els.tabFiles.addEventListener('click', () => {
-    els.tabFiles.classList.add('active');
-    els.tabVersions.classList.remove('active');
-    els.filesPane.classList.remove('hidden');
-    els.versionsPane.classList.add('hidden');
-  });
-
-  els.tabVersions.addEventListener('click', () => {
-    els.tabVersions.classList.add('active');
-    els.tabFiles.classList.remove('active');
-    els.versionsPane.classList.remove('hidden');
-    els.filesPane.classList.add('hidden');
+  const tabs = [
+    { tab: els.tabFiles, pane: els.filesPane },
+    { tab: els.tabVersions, pane: els.versionsPane }
+  ];
+  function activateTab(index, focus = false) {
+    tabs.forEach(({ tab, pane }, i) => {
+      const on = i === index;
+      tab.classList.toggle('active', on);
+      tab.setAttribute('aria-selected', on ? 'true' : 'false');
+      tab.tabIndex = on ? 0 : -1;
+      pane.classList.toggle('hidden', !on);
+    });
+    if (focus) tabs[index].tab.focus();
+  }
+  tabs.forEach(({ tab }, i) => {
+    tab.addEventListener('click', () => activateTab(i));
+    tab.addEventListener('keydown', (e) => {
+      let next = null;
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (i + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (i - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = tabs.length - 1;
+      if (next === null) return;
+      e.preventDefault();
+      activateTab(next, true);
+    });
   });
 
   els.addFileBtn.addEventListener('click', async () => {
     const name = els.newFileName.value.trim();
     if (!name) return;
+    if (!confirmDiscard()) return;
     try {
       await apiJson('/api/site/file', {
         method: 'PUT',
-        body: JSON.stringify({ path: name, content: `/* ${name} */\n`, summary: `Created ${name}` })
+        body: JSON.stringify({ path: name, content: newFileContent(name), summary: `Created ${name}` })
       });
       els.newFileName.value = '';
+      setDirty(false);
       state.activePath = name;
       await refreshWorkspace();
       setStatus(`Created ${name}`);
@@ -357,10 +1230,22 @@
       setStatus(err.message, true);
     }
   });
+  els.newFileName.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      els.addFileBtn.click();
+    }
+  });
 
   els.resetBtn.addEventListener('click', async () => {
+    const ok = window.confirm(
+      'Reset to the starter site?\n\nThis replaces your WHOLE site with the starter page. Your current site is kept as a snapshot in Versions, so you can restore it.' +
+        dirtyWarning()
+    );
+    if (!ok) return;
     try {
       await apiJson('/api/site/reset', { method: 'POST', body: '{}' });
+      setDirty(false);
       state.activePath = 'index.html';
       await refreshWorkspace();
       reloadPreview();
@@ -370,26 +1255,34 @@
     }
   });
 
-  els.exportHtmlBtn.addEventListener('click', () => {
-    window.location.href = '/api/site/export?format=html';
-  });
-  els.exportZipBtn.addEventListener('click', () => {
-    window.location.href = '/api/site/export?format=zip';
-  });
+  els.exportHtmlBtn.addEventListener('click', () => navigateDownload('/api/site/export?format=html'));
+  els.exportZipBtn.addEventListener('click', () => navigateDownload('/api/site/export?format=zip'));
 
   els.viewportDesktop.addEventListener('click', () => {
     els.previewStage.classList.remove('mobile-mode');
     els.viewportDesktop.classList.add('active-toggle');
     els.viewportMobile.classList.remove('active-toggle');
+    els.viewportDesktop.setAttribute('aria-pressed', 'true');
+    els.viewportMobile.setAttribute('aria-pressed', 'false');
   });
   els.viewportMobile.addEventListener('click', () => {
     els.previewStage.classList.add('mobile-mode');
     els.viewportMobile.classList.add('active-toggle');
     els.viewportDesktop.classList.remove('active-toggle');
+    els.viewportMobile.setAttribute('aria-pressed', 'true');
+    els.viewportDesktop.setAttribute('aria-pressed', 'false');
   });
+  els.viewportDesktop.setAttribute('aria-pressed', 'true');
+  els.viewportMobile.setAttribute('aria-pressed', 'false');
   els.reloadPreviewBtn.addEventListener('click', reloadPreview);
 
   els.dropzone.addEventListener('click', () => els.fileInput.click());
+  els.dropzone.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
+      e.preventDefault();
+      els.fileInput.click();
+    }
+  });
   els.fileInput.addEventListener('change', (e) => {
     const file = e.target.files?.[0];
     if (file) {
@@ -422,10 +1315,13 @@
 
   els.postureBtn.addEventListener('click', () => {
     refreshPosture()
-      .then(() => els.postureModal.classList.remove('hidden'))
+      .then(() => openModal(els.postureModal, null, els.postureBtn))
       .catch((err) => setStatus(err.message, true));
   });
-  els.closePostureBtn.addEventListener('click', () => els.postureModal.classList.add('hidden'));
+
+  // ---------------------------------------------------------------------------
+  // Agent Connect
+  // ---------------------------------------------------------------------------
 
   function clearNewlyMintedToken() {
     state.newlyMintedToken = null;
@@ -434,7 +1330,7 @@
   }
 
   function renderTokenList(tokens) {
-    els.tokenList.innerHTML = '';
+    els.tokenList.replaceChildren();
     if (!tokens || tokens.length === 0) {
       const empty = document.createElement('li');
       empty.className = 'token-meta';
@@ -455,8 +1351,8 @@
       const statusText = tok.active
         ? `Active · expires ${new Date(tok.expiresAt).toLocaleDateString()}`
         : tok.revokedAt
-          ? `Revoked ${new Date(tok.revokedAt).toLocaleDateString()}`
-          : 'Expired';
+          ? `✕ Revoked ${new Date(tok.revokedAt).toLocaleDateString()}`
+          : '✕ Expired';
       const lastUsed = tok.lastUsedAt ? ` · last used ${new Date(tok.lastUsedAt).toLocaleString()}` : '';
       meta.textContent = `${statusText}${lastUsed}`;
       info.append(title, meta);
@@ -467,7 +1363,9 @@
         revokeBtn.className = 'bx-btn bx-btn--ghost bx-btn--sm';
         revokeBtn.type = 'button';
         revokeBtn.textContent = 'Revoke';
+        revokeBtn.setAttribute('aria-label', `Revoke agent token ${tok.label}`);
         revokeBtn.addEventListener('click', async () => {
+          if (!window.confirm(`Revoke agent token "${tok.label}"? Any agent using it loses access straight away.`)) return;
           try {
             await apiJson(`/api/agent/tokens/${encodeURIComponent(tok.id)}`, { method: 'DELETE' });
             await refreshAgentPanel();
@@ -505,24 +1403,10 @@
     renderTokenList(tokensData.tokens || []);
   }
 
-  async function copyText(text, okLabel) {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      setStatus(okLabel);
-      return;
-    }
-    throw new Error('Clipboard API unavailable in this browser context');
-  }
-
   els.agentBtn.addEventListener('click', () => {
     refreshAgentPanel()
-      .then(() => els.agentModal.classList.remove('hidden'))
+      .then(() => openModal(els.agentModal, clearNewlyMintedToken, els.agentBtn))
       .catch((err) => setStatus(err.message, true));
-  });
-
-  els.closeAgentBtn.addEventListener('click', () => {
-    clearNewlyMintedToken();
-    els.agentModal.classList.add('hidden');
   });
 
   els.copyAgentGuideBtn.addEventListener('click', async () => {
@@ -534,13 +1418,10 @@
     }
   });
 
-  els.downloadAgentGuideBtn.addEventListener('click', () => {
-    window.location.href = '/api/agent-guide?download=1';
-  });
-
-  els.downloadBobSkillBtn.addEventListener('click', () => {
-    window.location.href = '/api/agent-guide?format=bob-skill&download=1';
-  });
+  els.downloadAgentGuideBtn.addEventListener('click', () => navigateDownload('/api/agent-guide?download=1'));
+  els.downloadBobSkillBtn.addEventListener('click', () =>
+    navigateDownload('/api/agent-guide?format=bob-skill&download=1')
+  );
 
   els.downloadBobMcpBtn.addEventListener('click', () => {
     const content = els.mcpConfigCode.textContent || '{}';
@@ -556,21 +1437,12 @@
     setStatus('Downloaded .bob/mcp.json');
   });
 
-  els.copyNewTokenBtn.addEventListener('click', async () => {
-    if (!state.newlyMintedToken) return;
-    try {
-      await copyText(state.newlyMintedToken, 'Copied Agent Token');
-    } catch (err) {
-      setStatus(err.message, true);
-    }
+  els.copyNewTokenBtn.addEventListener('click', () => {
+    if (state.newlyMintedToken) copyText(state.newlyMintedToken, 'Copied Agent Token');
   });
 
-  els.copyMcpConfigBtn.addEventListener('click', async () => {
-    try {
-      await copyText(els.mcpConfigCode.textContent, 'Copied MCP client JSON');
-    } catch (err) {
-      setStatus(err.message, true);
-    }
+  els.copyMcpConfigBtn.addEventListener('click', () => {
+    copyText(els.mcpConfigCode.textContent, 'Copied MCP client JSON');
   });
 
   els.createTokenForm.addEventListener('submit', async (e) => {
@@ -598,67 +1470,372 @@
   });
 
   els.logoutBtn.addEventListener('click', async () => {
-    await apiJson('/auth/logout', { method: 'POST', body: '{}' });
+    if (!confirmDiscard()) return;
+    setDirty(false);
+    try {
+      await apiJson('/auth/logout', { method: 'POST', body: '{}' });
+    } catch {
+      /* sign out locally regardless */
+    }
     window.location.href = '/auth/login';
   });
 
-  document.querySelectorAll('.chip-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      els.wxPrompt.value = btn.getAttribute('data-prompt') || '';
-      els.wxPrompt.focus();
+  // ---------------------------------------------------------------------------
+  // First-run owner claim ("Set up sign-in")
+  // ---------------------------------------------------------------------------
+
+  const ownerEls = {
+    btn: $('ownerSetupBtn'),
+    modal: $('ownerModal'),
+    form: $('ownerForm'),
+    email: $('ownerEmailInput'),
+    submit: $('ownerClaimBtn'),
+    msg: $('ownerMsg'),
+    resultBox: $('ownerResultBox'),
+    resultTitle: $('ownerResultTitle'),
+    passwordRow: $('ownerPasswordRow'),
+    passwordOutput: $('ownerPasswordOutput'),
+    copyPassword: $('copyOwnerPasswordBtn')
+  };
+
+  function setOwnerMsg(text, isError = false) {
+    ownerEls.msg.textContent = text || '';
+    ownerEls.msg.classList.toggle('share-msg--error', Boolean(isError));
+  }
+
+  function clearOwnerPassword() {
+    // The password is shown once; drop it from the page when the dialog closes.
+    ownerEls.passwordOutput.value = '';
+    ownerEls.passwordRow.classList.add('hidden');
+  }
+
+  async function checkOwnerClaim() {
+    if (!ownerEls.btn || !ownerEls.modal) return;
+    let status;
+    try {
+      status = await apiJson('/api/owner');
+    } catch {
+      return;
+    }
+    if (!status || !status.claimable) {
+      ownerEls.btn.classList.add('hidden');
+      return;
+    }
+    ownerEls.btn.classList.remove('hidden');
+    openModal(ownerEls.modal, clearOwnerPassword, ownerEls.btn);
+  }
+
+  if (ownerEls.btn && ownerEls.form) {
+    ownerEls.btn.addEventListener('click', () => {
+      ownerEls.resultBox.classList.add('hidden');
+      setOwnerMsg('');
+      openModal(ownerEls.modal, clearOwnerPassword, ownerEls.btn);
     });
+
+    ownerEls.form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = ownerEls.email.value.trim();
+      if (!email || !ownerEls.email.checkValidity()) {
+        setOwnerMsg('Enter a valid email address.', true);
+        ownerEls.email.focus();
+        return;
+      }
+      ownerEls.submit.disabled = true;
+      setOwnerMsg('Setting up sign-in…');
+      try {
+        const result = await apiJson('/api/owner/claim', {
+          method: 'POST',
+          body: JSON.stringify({ email })
+        });
+        setOwnerMsg('');
+        ownerEls.form.classList.add('hidden');
+        ownerEls.btn.classList.add('hidden');
+        ownerEls.resultTitle.textContent = result.message || 'Sign-in is set up.';
+        if (typeof result.password === 'string' && result.password) {
+          ownerEls.passwordOutput.value = result.password;
+          ownerEls.passwordRow.classList.remove('hidden');
+        } else {
+          clearOwnerPassword();
+        }
+        ownerEls.resultBox.classList.remove('hidden');
+        refreshPosture().catch(() => {});
+      } catch (err) {
+        setOwnerMsg(err.message, true);
+        if (err.status === 409) ownerEls.btn.classList.add('hidden');
+      } finally {
+        ownerEls.submit.disabled = false;
+      }
+    });
+
+    ownerEls.copyPassword.addEventListener('click', () => {
+      if (ownerEls.passwordOutput.value) {
+        copyText(ownerEls.passwordOutput.value, 'Copied your App ID password', ownerEls.passwordOutput);
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Carbon design-system mode
+  // ---------------------------------------------------------------------------
+
+  const TEMPLATE_FILE_NAMES = {
+    'shell-dashboard': 'dashboard.html',
+    'form-page': 'form.html',
+    'data-table': 'table.html',
+    landing: 'landing.html'
+  };
+
+  function applyDesignMode(posture) {
+    const carbon = posture?.designSystem === 'carbon';
+    const enforcement = carbon ? posture.designEnforcement || 'report' : 'off';
+    state.design = { system: carbon ? 'carbon' : 'none', enforcement, version: posture?.carbon?.version || '' };
+    els.designBadge.classList.toggle('hidden', !carbon);
+    els.designBadge.classList.toggle('design-badge--enforce', enforcement === 'enforce');
+    if (carbon) {
+      els.designBadge.textContent = `Carbon mode: ${enforcement}`;
+      els.designBadge.title =
+        enforcement === 'enforce'
+          ? 'Pages must pass the Carbon check: saves with errors are rejected.'
+          : enforcement === 'report'
+            ? 'Pages are checked against Carbon rules on save; problems are listed but saves go through.'
+            : 'Carbon components are used, but saves are not checked.';
+    }
+    els.carbonTemplateBtn.classList.toggle('hidden', !carbon);
+    els.wxTemplateRow.classList.toggle('hidden', !carbon);
+    if (carbon && !state.carbonTemplates) {
+      loadCarbonTemplates().catch(() => {});
+    }
+  }
+
+  async function loadCarbonTemplates() {
+    const data = await apiJson('/api/carbon/templates');
+    state.carbonTemplates = Array.isArray(data.templates) ? data.templates : [];
+    while (els.wxTemplateSelect.options.length > 1) els.wxTemplateSelect.remove(1);
+    for (const t of state.carbonTemplates) {
+      const opt = document.createElement('option');
+      opt.value = t.name;
+      opt.textContent = `Start from Carbon template: ${t.title}`;
+      els.wxTemplateSelect.appendChild(opt);
+    }
+  }
+
+  /** Starter content for "+ Add": in Carbon mode a new .html file is a minimal valid Carbon page. */
+  function newFileContent(name) {
+    if (state.design.system !== 'carbon' || !/\.html?$/i.test(name) || !state.design.version) return `/* ${name} */\n`;
+    const base = `/_carbon/${state.design.version}`;
+    const title = name.replace(/^.*\//, '').replace(/\.html?$/i, '').replace(/[-_]+/g, ' ').replace(/[<>&"]/g, '') || 'New page';
+    return [
+      '<!doctype html>',
+      '<html lang="en">',
+      '<head>',
+      '  <meta charset="utf-8" />',
+      '  <meta name="viewport" content="width=device-width, initial-scale=1" />',
+      `  <title>${title}</title>`,
+      `  <link rel="stylesheet" href="${base}/carbon.css" />`,
+      `  <script type="module" src="${base}/carbon.js"></script>`,
+      '</head>',
+      '<body class="cds--white">',
+      '  <main id="main-content" class="cds--css-grid">',
+      '    <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16">',
+      `      <h1>${title}</h1>`,
+      '    </div>',
+      '  </main>',
+      '</body>',
+      '</html>',
+      ''
+    ].join('\n');
+  }
+
+  function designCountsText(report) {
+    if (!report) return '';
+    if (report.errors === 0 && report.warnings === 0) return 'Carbon check passed';
+    return `Carbon check: ${report.errors} error(s), ${report.warnings} warning(s)`;
+  }
+
+  function hideDesignReport() {
+    els.designReportBox.classList.add('hidden');
+    els.designReportList.replaceChildren();
+  }
+
+  function jumpToLine(line) {
+    const lines = els.codeEditor.value.split('\n');
+    const target = Math.max(1, Math.min(lines.length, Number(line) || 1));
+    let pos = 0;
+    for (let i = 0; i < target - 1; i += 1) pos += lines[i].length + 1;
+    els.codeEditor.focus();
+    els.codeEditor.setSelectionRange(pos, pos + (lines[target - 1] || '').length);
+    const lineHeight = parseFloat(getComputedStyle(els.codeEditor).lineHeight) || 18;
+    els.codeEditor.scrollTop = Math.max(0, (target - 4) * lineHeight);
+  }
+
+  function violationNode(v, { interactive }) {
+    const el = document.createElement(interactive ? 'button' : 'div');
+    if (interactive) el.type = 'button';
+    el.className = 'design-violation';
+    const sev = document.createElement('span');
+    sev.className = `design-violation-sev design-violation-sev--${v.severity === 'error' ? 'error' : 'warn'}`;
+    sev.textContent = v.severity === 'error' ? 'Error' : 'Warning';
+    const where = `${v.path ? `${v.path} ` : ''}line ${v.line}: `;
+    el.append(sev, document.createTextNode(`${where}${v.message}`));
+    if (v.fix) {
+      const fix = document.createElement('span');
+      fix.className = 'design-violation-fix';
+      fix.textContent = `Fix: ${v.fix}`;
+      el.appendChild(fix);
+    }
+    if (interactive) {
+      el.setAttribute('aria-label', `${sev.textContent}, ${where}${v.message}. ${v.fix ? `Fix: ${v.fix}. ` : ''}Press to go to the line.`);
+      el.addEventListener('click', () => {
+        if (v.path && v.path !== state.activePath && !selectFile(v.path)) return;
+        jumpToLine(v.line);
+      });
+    }
+    return el;
+  }
+
+  /** Shows a design report above the editor. opts.rejected: the save was refused (enforce mode). */
+  function renderDesignReport(report, { rejected = false } = {}) {
+    if (!report) {
+      hideDesignReport();
+      return;
+    }
+    const list = Array.isArray(report.violations) ? report.violations : [];
+    els.designReportBox.classList.remove('hidden');
+    els.designReportBox.classList.toggle('design-report--error', rejected || report.errors > 0);
+    els.designReportBox.classList.toggle('design-report--ok', !rejected && report.errors === 0);
+    els.designReportTitle.textContent = rejected ? 'Carbon check failed: not saved' : 'Carbon check';
+    els.designReportSummary.textContent = rejected
+      ? `This studio enforces Carbon rules. Fix the ${report.errors} error(s) below and save again${report.warnings ? ` (${report.warnings} warning(s) are optional)` : ''}.`
+      : report.errors === 0 && report.warnings === 0
+        ? 'Saved. The page uses Carbon components correctly.'
+        : `Saved with ${report.errors} error(s) and ${report.warnings} warning(s). Select an item to go to its line.`;
+    els.designReportList.replaceChildren();
+    for (const v of list) {
+      const li = document.createElement('li');
+      li.appendChild(violationNode(v, { interactive: true }));
+      els.designReportList.appendChild(li);
+    }
+    if (rejected) els.designReportTitle.focus();
+  }
+
+  function renderWxDesignReport(report, carbon) {
+    els.wxDesignReport.replaceChildren();
+    if (!report) {
+      els.wxDesignReport.classList.add('hidden');
+      return;
+    }
+    els.wxDesignReport.classList.remove('hidden');
+    const head = document.createElement('p');
+    const extras = [];
+    if (carbon?.template) extras.push(`started from the ${carbon.template} template`);
+    if (carbon?.repaired) extras.push('repaired once after the first check');
+    head.textContent = `${designCountsText(report)}${extras.length ? ` (${extras.join(', ')})` : ''}.${
+      state.design.enforcement === 'enforce' && report.errors > 0 ? ' Enforce mode will reject this edit until the errors are fixed.' : ''
+    }`;
+    els.wxDesignReport.appendChild(head);
+    const ul = document.createElement('ul');
+    ul.className = 'wx-design-list';
+    for (const v of (report.violations || []).slice(0, 8)) {
+      const li = document.createElement('li');
+      li.appendChild(violationNode(v, { interactive: false }));
+      ul.appendChild(li);
+    }
+    if ((report.violations || []).length > 8) {
+      const li = document.createElement('li');
+      li.textContent = `…and ${report.violations.length - 8} more (shown in full after you apply).`;
+      ul.appendChild(li);
+    }
+    els.wxDesignReport.appendChild(ul);
+  }
+
+  els.designReportCloseBtn.addEventListener('click', () => {
+    hideDesignReport();
+    els.codeEditor.focus();
   });
 
-  els.wxForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const prompt = els.wxPrompt.value.trim();
-    if (!prompt) return;
-
-    appendWxMessage(prompt, 'user');
-    els.wxPrompt.value = '';
-    els.wxSendBtn.disabled = true;
-
-    try {
-      const result = await apiJson('/api/vibe', {
-        method: 'POST',
-        body: JSON.stringify({
-          prompt,
-          filePath: state.activePath,
-          fileContent: els.codeEditor.value,
-          modelId: els.wxModelSelect.value
-        })
+  function renderTemplateChoices() {
+    els.carbonTemplateList.replaceChildren();
+    (state.carbonTemplates || []).forEach((t, i) => {
+      const label = document.createElement('label');
+      label.className = 'share-radio';
+      label.htmlFor = `carbonTpl-${t.name}`;
+      const input = document.createElement('input');
+      input.type = 'radio';
+      input.name = 'carbonTemplate';
+      input.id = `carbonTpl-${t.name}`;
+      input.value = t.name;
+      input.checked = i === 0;
+      input.addEventListener('change', () => {
+        els.carbonTemplateFile.value = TEMPLATE_FILE_NAMES[t.name] || `${t.name}.html`;
       });
-      state.pendingVibe = result;
-      appendWxMessage(result.summary || 'Edit generated.', 'assistant');
-      els.wxPendingSummary.textContent = result.summary;
-      els.wxPendingBox.classList.remove('hidden');
-      if (state.posture) {
-        state.posture.watsonx.usage = result.usage;
-        updateTokenMeter(state.posture.watsonx);
-      }
+      const text = document.createElement('span');
+      const strong = document.createElement('strong');
+      strong.textContent = t.title;
+      const hint = document.createElement('span');
+      hint.className = 'share-radio-hint';
+      hint.textContent = t.description;
+      text.append(strong, hint);
+      label.append(input, text);
+      els.carbonTemplateList.appendChild(label);
+    });
+    const first = state.carbonTemplates?.[0];
+    els.carbonTemplateFile.value = first ? TEMPLATE_FILE_NAMES[first.name] || `${first.name}.html` : '';
+  }
+
+  els.carbonTemplateBtn.addEventListener('click', async () => {
+    try {
+      if (!state.carbonTemplates) await loadCarbonTemplates();
+      renderTemplateChoices();
+      els.carbonTemplateMsg.textContent = '';
+      openModal(els.carbonTemplateModal, null, els.carbonTemplateBtn);
     } catch (err) {
-      appendWxMessage(err.message, 'error');
-    } finally {
-      els.wxSendBtn.disabled = false;
+      setStatus(err.message, true);
     }
   });
 
-  els.wxApplyBtn.addEventListener('click', async () => {
-    if (!state.pendingVibe) return;
-    els.codeEditor.value = state.pendingVibe.code;
-    const summary = `watsonx.ai (${state.pendingVibe.modelId}): ${state.pendingVibe.summary}`;
-    state.pendingVibe = null;
-    els.wxPendingBox.classList.add('hidden');
-    await saveActiveFile(summary).catch((err) => setStatus(err.message, true));
+  els.carbonTemplateForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const chosen = els.carbonTemplateForm.querySelector('input[name="carbonTemplate"]:checked');
+    const fileName = els.carbonTemplateFile.value.trim().replace(/^\/+/, '');
+    if (!chosen) {
+      els.carbonTemplateMsg.textContent = 'Choose a template first.';
+      return;
+    }
+    if (!/^[A-Za-z0-9._\/-]+\.html?$/.test(fileName) || fileName.includes('..')) {
+      els.carbonTemplateMsg.textContent = 'Enter a file name ending in .html, for example dashboard.html.';
+      els.carbonTemplateFile.focus();
+      return;
+    }
+    const exists = state.manifest?.files.some((f) => f.path === fileName);
+    if (exists && !window.confirm(`${fileName} already exists. Replace it with the template? The current version stays in Versions.`)) return;
+    if (!confirmDiscard()) return;
+    els.carbonTemplateCreateBtn.disabled = true;
+    els.carbonTemplateMsg.textContent = 'Creating…';
+    try {
+      const tpl = await apiJson(`/api/carbon/templates/${encodeURIComponent(chosen.value)}`);
+      await saveFile(fileName, tpl.html, `New page from Carbon template ${chosen.value}`);
+      closeModal(els.carbonTemplateModal);
+    } catch (err) {
+      els.carbonTemplateMsg.textContent = err.message;
+    } finally {
+      els.carbonTemplateCreateBtn.disabled = false;
+    }
   });
 
-  els.wxRejectBtn.addEventListener('click', () => {
-    state.pendingVibe = null;
-    els.wxPendingBox.classList.add('hidden');
-  });
-
+  // ---------------------------------------------------------------------------
   // Boot
-  Promise.all([refreshWorkspace(), refreshPosture()]).catch((err) => {
+  // ---------------------------------------------------------------------------
+
+  Promise.all([refreshWorkspace(), refreshPosture(), refreshPreviewUrl().then(setPreviewFrame)]).catch((err) => {
     setStatus(err.message, true);
+  });
+  checkOwnerClaim();
+  document.addEventListener('visibilitychange', () => {
+    // Timers can be throttled in background tabs; renew the preview link when the user returns.
+    if (document.visibilityState === 'visible' && state.previewExpiresAt - Date.now() < PREVIEW_REFRESH_MARGIN_MS) {
+      refreshPreviewUrl(true)
+        .then(setPreviewFrame)
+        .catch(() => {});
+    }
   });
 })();

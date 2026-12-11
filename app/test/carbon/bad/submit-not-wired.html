@@ -1,0 +1,20 @@
+<!-- expect: submit-not-wired:warn -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Fixture</title>
+  <link rel="stylesheet" href="/_carbon/2.69.0/carbon.css" />
+  <script type="module" src="/_carbon/2.69.0/carbon.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Form</h1>
+    <form action="#" method="post">
+      <cds-text-input label="Name" name="name"></cds-text-input>
+      <cds-button type="submit">Send</cds-button>
+    </form>
+  </main>
+</body>
+</html>

@@ -1,0 +1,23 @@
+<!-- expect: invalid-parent:error, missing-child:error, missing-required-attribute:error, wrong-slot:error -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Fixture</title>
+  <link rel="stylesheet" href="/_carbon/2.69.0/carbon.css" />
+  <script type="module" src="/_carbon/2.69.0/carbon.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Bad nesting</h1>
+    <cds-table>
+      <cds-table-header-title>Users</cds-table-header-title>
+      <cds-table-row><cds-table-cell>Ann</cds-table-cell></cds-table-row>
+    </cds-table>
+    <cds-tab value="x">Orphan tab</cds-tab>
+    <cds-modal aria-label="Empty"></cds-modal>
+    <cds-select label-text="Pick"><cds-select-item>No value</cds-select-item></cds-select>
+  </main>
+</body>
+</html>

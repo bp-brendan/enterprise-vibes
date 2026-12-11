@@ -1,58 +1,78 @@
-# Security Design & Guardrails — Enterprise Vibes Clubhouse
+# Security design: Enterprise Vibes Clubhouse v2.0.0
 
-How **Enterprise Vibes Clubhouse** locks your personal vibe-coding studio to you alone and demonstrates real-world, zero-secret IBM Cloud security patterns at **\$0/month**.
-
----
-
-## 1. Zero-Secret Workload Identity (IAM Trusted Profiles)
-
-- **Mechanism:** `ibm_code_engine_app.studio` enables `run_compute_resource_token_enabled = true`.
-- Code Engine automatically mounts a short-lived signed JWT at `/var/run/secrets/codeengine.cloud.ibm.com/compute-resource-token/token`.
-- `app/src/iam.js` exchanges that token with `https://iam.cloud.ibm.com/identity/token` using `grant_type=urn:ibm:params:oauth:grant-type:cr-token` and `profile_id = TRUSTED_PROFILE_ID`.
-- The linked Trusted Profile (`ibm_iam_trusted_profile_link` with `cr_type = "CE"` and `component_type = "application"`) holds least-privilege policies scoped strictly to:
-  - `cloud-object-storage`: `Content Reader`, `Object Writer` on the single provisioned COS instance (least-privilege bucket object listing, reading, writing, and deletion — no bucket create/delete).
-  - `pm-20` (watsonx.ai Runtime): `Viewer`, `Editor` on the single provisioned runtime instance.
-- **Result:** Zero static IBM Cloud API keys are stored in Code Engine secrets or environment variables.
+What protects your studio and the pages you host, in plain terms first and with the mechanism underneath. This describes a carefully configured **personal tool**. It is not certified, has not been assessed against IBM Cloud for Financial Services or any other framework, and comes with no security SLA beyond those of the IBM Cloud services it uses.
 
 ---
 
-## 2. Automatic Single-User Authentication (Pre-Themed App ID + One-Time Magic Launch)
+## 1. Your pages can't act as you
 
-- Terraform decodes the deploying caller's IAM token (`data.ibm_iam_auth_token.deployer`) to extract their email address (overridable via `admin_email`).
-- `ibm_appid_idp_cloud_directory` sets `signup_enabled = false` so arbitrary internet users **cannot** register accounts.
-- `ibm_appid_theme_color` (`header_color = "#161616"`), `ibm_appid_theme_text`, and `terraform_data.appid_theme_logo` (`320×320` PNG uploaded via `/management/v4/{tenantId}/config/ui/media?mediaType=logo`) pre-theme the App ID login UI to match Enterprise Vibes Clubhouse automatically.
-- Terraform creates only **one** `CONFIRMED` App ID user (`ibm_appid_cloud_directory_user`) and registers `${endpoint}/auth/callback` for **OIDC Authorization Code + PKCE**.
-- For frictionless first launch, Terraform creates a high-entropy 40-character `BOOTSTRAP_TOKEN` stored inside a Code Engine Secret (`ibm_code_engine_secret`) and outputs a sensitive `studio_launch_url`.
-- Visiting `/auth/bootstrap?token=...`:
-  1. Verifies the token with `crypto.timingSafeEqual`.
-  2. Persists `{ consumed: true }` to `_meta/bootstrap.json` in Cloud Object Storage so the link **cannot be replayed** across container restarts or multiple replicas.
-  3. Issues an HMAC-SHA256 signed, `HttpOnly; SameSite=Lax; Secure` session cookie (`ev_session`).
+**What you get:** a script in a page you host or share can't read your studio session or call the studio API.
 
----
+- Pages are served by a separate **site** Code Engine app on its own origin (`site_origin_url`). It accepts only `GET`/`HEAD`, sets no cookies, has no API and no sign-in, and its trusted profile can only **read** the site bucket.
+- The studio previews pages from that site origin inside `<iframe sandbox>`. When running locally without a site origin, pages are served from the studio with a CSP `sandbox` (opaque origin) instead.
+- Studio pages send `X-Frame-Options: DENY` and a strict CSP (`script-src 'self'`, no inline scripts). Hosted files get `X-Content-Type-Options: nosniff` and a MIME type from an extension allow-list.
+- Shared pages send `Referrer-Policy: no-referrer` and `X-Robots-Tag: noindex, nofollow`.
 
-## 3. Network Guardrails (Context-Based Restrictions)
+## 2. Only the owner can sign in
 
-- `ibm_cbr_zone.code_engine_and_admin` creates a network zone containing a `serviceRef` pointing to the deployed Code Engine project (`service_name = "codeengine"`, `service_instance = project_id`), plus any optional `allowed_admin_ips`.
-- `ibm_cbr_rule.cos_guard` scopes access to the target `cloud-object-storage` instance.
-- Default `cbr_enforcement_mode = "report"` lets users inspect CBR telemetry safely before switching to `"enabled"` (hard block).
+**What you get:** one owner, no self sign-up, and a sign-in that fails closed.
 
----
+- App ID (`graduated-tier`) with Cloud Directory sign-in only: self sign-up off, Google and Facebook sign-in off, themed login page.
+- OIDC Authorization Code + PKCE. State, PKCE verifier and nonce live in a short-lived, signed, browser-bound cookie, so a sign-in started in another browser is rejected.
+- The `id_token` is verified: RS256 signature against App ID's published keys, issuer, audience, expiry, issued-at time and nonce. Its email must match the owner email (timing-safe compare). An email App ID reports as unverified is accepted only for that exact owner email signing in through Cloud Directory (`amr` contains `cloud_directory`), because users created through the management API can be unverified; unverified emails from any other provider are refused.
+- **Fail-closed owner:** the owner is `ADMIN_EMAIL` or, if empty, the email claimed once in the studio. While no owner is set, App ID sign-in is refused.
+- Sessions: HMAC-signed, `HttpOnly`, `SameSite=Lax`, `Secure` cookie, 12-hour lifetime. **Sign Out** bumps a stored session epoch, which invalidates every outstanding session cookie, not just the current one.
 
-## 4. Application, Container & Upload Hardening
+## 3. The one-time launch link
 
-- **Zero External npm Dependencies:** `app/package.json` has zero runtime dependencies — eliminating third-party npm supply-chain CVEs and keeping `node:22-alpine` Vulnerability Advisor scans clean.
-- **Non-Root Container Execution:** `Dockerfile` runs as `USER 1000` and Terraform sets `run_as_user = 1000`.
-- **Zip-Slip & Payload Validation (`app/src/zip.js`):** Rejects `..` traversal, leading `/`, Windows backslashes, dotfiles, symlinks, encrypted entries, >100 files, >15 MB uncompressed payloads, and non-web file extensions.
-- **XSS & Origin Isolation:**
-  - `/studio` sends `X-Frame-Options: DENY` and a strict CSP (`script-src 'self'`, zero inline scripts).
-  - Studio previews user HTML inside `<iframe sandbox="allow-scripts allow-forms">` (omitting `allow-same-origin` so previewed scripts cannot read Studio cookies or call Studio APIs).
-  - `/site/*` sends `X-Content-Type-Options: nosniff` and an isolated site CSP.
-- **Server-Side AI Proxy:** All watsonx.ai calls execute server-side in `app/src/watsonx.js` using the Trusted Profile token and enforce the monthly `300,000` token Lite cap.
+- Terraform creates a 40-character random `BOOTSTRAP_TOKEN` in a Code Engine secret and the sensitive `studio_launch_url` output.
+- Opening the link shows a confirmation page with a **Continue to studio** button. Only the button's `POST` (same-origin checked) uses up the token, so link-preview bots and email scanners can't burn it.
+- The token is checked with a timing-safe compare and marked used in the bucket (`_meta/bootstrap.json`, which stores a SHA-256 hash of the token, never the token), so it can't be replayed across restarts or replicas.
+- Setting `rotate_bootstrap_token` in Projects generates a new token. Because the marker records which token used the link, the new token works once; the old one stays invalid. Only someone who can change and deploy the Projects configuration can do this, and such a person can already change `admin_email` or rotate the owner password.
 
----
+## 4. First-run owner claim
 
-## 5. Opt-In AI Agent Tokens & MCP Least Privilege
+When Projects deploys with a trusted profile or service ID, there is no email to use. Then:
 
-- **Disabled by Default:** Fresh deployments have `0` active agent tokens. External API/MCP authentication via Bearer tokens activates only when the authenticated owner explicitly mints a token inside **Studio → Agent Connect**.
-- **Hashed Storage & Expiry:** Plaintext `ev_agent_...` tokens are displayed once on creation and stored solely as **SHA-256 digests** (`_meta/agent-tokens.json` in COS), verified with `crypto.timingSafeEqual`, capped at **5 active tokens**, time-limited (7, 30, or 90 days), and revocable in one click.
-- **Strict Privilege Separation:** Bearer agent tokens can inspect/edit/upload/restore hosted static site files and read security posture (`/api/site*`, `/api/agent-guide`, `/api/posture`, `POST /api/mcp`), but receive `403 Forbidden` on token management (`/api/agent/tokens*`) and watsonx.ai quota consumption (`POST /api/vibe`).
+- After the launch link, the studio offers **Set up sign-in**. The signed-in owner enters an email once; a lock makes the claim one-time and race-free.
+- The studio creates the App ID Cloud Directory user and shows a generated 20-character password once.
+- Only in this case does the studio's trusted profile get App ID `Writer` on its own instance (the lowest role that can create users). Terraform cannot see when the claim has happened, so the policy stays until `admin_email` is set at deploy time or the owner sets `owner_claim_window_open = false` after claiming (recommended). Once an owner exists the studio refuses further claims regardless.
+
+## 5. No stored cloud API keys
+
+- Both apps set `run_compute_resource_token_enabled`. Code Engine mounts a short-lived token that the app exchanges at IAM (`grant_type=urn:ibm:params:oauth:grant-type:cr-token`) for its own trusted profile (`cr_type = "CE"`, `component_type = "application"`).
+- **Studio profile:** COS `Writer` on **the site bucket only** (list, read, write, delete objects; no bucket create or delete), watsonx.ai Runtime `Viewer` + `Editor` on its instance, and App ID `Writer` only while no owner email is known at deploy time and `owner_claim_window_open` is `true`.
+- **Site profile:** COS `Content Reader` on the site bucket only.
+- Secrets that do exist (`SESSION_SECRET`, `SHARE_SECRET`, `BOOTSTRAP_TOKEN`, App ID client secret) are in a Code Engine secret, never in outputs except the sensitive launch URL and password.
+
+## 6. Network rule (report-only by default)
+
+- A Context-Based Restrictions zone lists the Code Engine project, Schematics (so Projects can still manage the bucket) and any `allowed_admin_ips`. A rule applies to the site bucket.
+- **Default `cbr_enforcement_mode = "report"`: it logs what would be blocked and blocks nothing.** It is a way to see traffic before you enforce, not a barrier.
+- With `enabled`, access from outside the zone is blocked and the apps switch to the COS direct endpoint. Test before enforcing.
+
+## 7. Requests and uploads
+
+- **CSRF:** every cookie-authenticated write must be same-origin (`Origin`, or `Sec-Fetch-Site`) and send `Content-Type: application/json`. Browsers on other origins can't call `/api/mcp` at all. Agent Bearer tokens are exempt from the same-origin check because they carry no ambient credentials.
+- **Write lock:** within an app instance, writes to the site, versions, share links and tokens are serialized, so overlapping saves don't lose files. (The studio can scale to two instances; the one-time launch link additionally uses a conditional write in the bucket.)
+- **ZIP limits:** at most 100 files, 15 MB total actually inflated (checked while decompressing, so a ZIP bomb stops early), 20 MB per request. Rejected: `..`, absolute paths, backslashes, dotfiles, symlinks, encrypted entries and non-web extensions.
+- **Error hygiene:** internal errors return a generic message; details go to the app log only.
+- **Share tokens:** HMAC-signed with `SHARE_SECRET` (a separate key from the `SESSION_SECRET` that signs owner sessions; the site app only ever receives `SHARE_SECRET`), carry their own expiry, checked against the stored link list (revocation applies within 5 seconds), and turned off entirely in `private` mode.
+
+## 8. Agent tokens
+
+- Off by default (0 tokens at deploy). The owner creates them in **Agent Connect**: shown once, stored only as SHA-256 hashes in `_meta/agent-tokens.json`, at most 5 active, 7/30/90-day expiry, revocable.
+- Agent tokens can read and edit site files, upload, restore versions, read posture and use the Carbon tools. They get `403` on token management, share links, owner claim, and the watsonx.ai assistant.
+
+## 9. Supply chain and what leaves your account
+
+- The app has **zero npm dependencies** and runs as non-root UID 1000 on a digest-pinned `node:22-alpine` base. Terraform providers are pinned to exact versions.
+- **The image is pulled from GitHub Container Registry** (`ghcr.io/bp-brendan/enterprise-vibes:v2.0.0`), outside your account. Tags can in principle be re-pointed, so for production set `app_image_reference` to the digest printed in the release notes. Build-from-source was removed in v2.0.0.
+- **The app sends no telemetry.** Site files, versions, prompts and token counts stay in your bucket; AI prompts go to the watsonx.ai service in your account and region. Visitors' browsers fetch only what your pages link to.
+
+## 10. Your responsibilities
+
+- Keep backups (**Export ZIP**): IBM deletes Lite instances after 30 days without development activity.
+- Treat share links like passwords while they are active; revoke ones you no longer need.
+- Don't put secrets in site files; they are served to anyone who can open the page.
+- Review the CBR report before switching to `enabled`, and pin the image by digest for anything beyond personal use.

@@ -1,87 +1,77 @@
-# Enterprise Vibes Clubhouse — AI Agent Guidance (`AGENTS.md`)
+# Enterprise Vibes Clubhouse: guidance for AI agents
 
-> Compatible with **IBM Bob (Project Bob)**, Antigravity, Cursor, Claude Code, Codex CLI, Gemini CLI, and watsonx Code Assistant.
+> For IBM Bob, Claude Code, Cursor, Codex CLI, Gemini CLI, Antigravity and other MCP-capable agents.
 
-Enterprise Vibes Clubhouse is a **\$0/month**, single-user vibe-coding studio and static web host deployed on IBM Cloud and managed through **IBM Cloud Projects**.
+Enterprise Vibes Clubhouse is a single-owner studio and static website host that runs in the user's own IBM Cloud account on free plans. This repo holds the app (`app/`, zero-dependency Node.js 22), the Terraform deployable architecture (`solutions/quickstart/`) and the catalog manifest (`ibm_catalog.json`).
 
----
-
-## 1. Architecture & Free-Tier Stack
-
-- **Management Plane:** IBM Cloud Projects (inputs, Schematics validation, \$0 cost estimate, drift detection).
-- **Compute:** IBM Cloud Code Engine (`scale_min_instances = 0`, non-root UID 1000, zero-dep Node.js 22 container).
-- **Storage:** IBM Cloud Object Storage (COS) Lite bucket storing live site objects (`live/*`), 15 rolling snapshots (`versions/*`), and workspace metadata (`_meta/*`).
-- **Auth:** IBM Cloud App ID (`graduated-tier`, 1,000 free auth events & users/month; public signup disabled; locked to the single deployer email) + one-time bootstrap launch URL.
-- **IAM & Network Security:** Code Engine Compute Resource Token exchanged for an **IAM Trusted Profile** (`cr_type = "CE"`, `component_type = "application"`) — zero static cloud API keys — plus Context-Based Restrictions (CBR) scoping COS access.
-- **In-Browser AI:** IBM watsonx.ai Lite (`pm-20`, 300,000 free tokens/month via Granite models).
+A live deployment gives you its own personalized guide: Studio → **Agent Connect** → *Download AGENTS.md*, or `GET /api/agent-guide`.
 
 ---
 
-## 2. Management Plane Rule (Day-2 Changes)
+## 1. How a deployment is laid out
 
-- **Always manage infrastructure and deployment configuration through IBM Cloud Projects** (`project_console_url` output): change configuration inputs (e.g., `initial_html`, `cbr_enforcement_mode`, `public_hosted_site`, `watsonx_ai_model_id`), validate, and deploy.
-- **Do not** hand-edit Code Engine environment variables, IAM policies, COS buckets, or App ID settings in the IBM Cloud console; out-of-band changes trigger drift detection and can break IAM Trusted Profile or CBR bindings.
+- **Two Code Engine apps from one image** (`ghcr.io/bp-brendan/enterprise-vibes:v2.0.0`):
+  - **studio** (`APP_ROLE=studio`): `/studio`, `/api/*`, `/api/mcp`, sign-in, `/revibe/<token>`.
+  - **site** (`APP_ROLE=site`): serves hosted pages only, on its **own origin**, with no cookies, no API and read-only bucket access.
+- **Storage:** one Cloud Object Storage bucket: `live/*` (current site), `versions/*` (last 15 snapshots), `_meta/*` (state).
+- **Sign-in:** App ID (`graduated-tier`, first 1,000 authentication events and 1,000 users free each month), locked to one owner email, plus a one-time launch link.
+- **No stored cloud keys:** each app swaps a Code Engine compute-resource token for its own IAM Trusted Profile.
+- **AI:** watsonx.ai Lite (300,000 tokens a month), owner only.
 
----
+## 2. Change configuration through IBM Cloud Projects
 
-## 3. Static Site & Bundle Rules
+- Every catalog input is **hidden and prefilled**. To change one (`share_mode`, `region`, `design_system`, `cbr_enforcement_mode`, `watsonx_ai_model_id`, `rotate_admin_password`, ...), open the project configuration's advanced or hidden inputs, then **Validate** and **Deploy**.
+- Do not hand-edit Code Engine env vars, IAM policies, the bucket or App ID settings in the console. Projects reports them as drift and the next deploy reverts them.
+- `public_hosted_site`, `enable_build_from_source`, `source_repo_url`, `source_repo_branch` and `icr_namespace` are deprecated and have no effect unless noted in [`CHANGELOG.md`](CHANGELOG.md).
 
-- **Entry point:** `index.html` is required as the root entry file (`/` under `/site/`). Clean URLs without an extension automatically resolve `<path>.html` if present.
-- **No server-side runtime:** Hosted files under `/site/*` are strictly static web assets. Do not generate Node/Python backends, `.env` files, or server-side templates inside the site workspace.
-- **Allowed file extensions:** `.html`, `.htm`, `.css`, `.js`, `.mjs`, `.json`, `.svg`, `.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.ico`, `.txt`, `.md`, `.woff`, `.woff2`, `.xml`.
-- **Upload & ZIP safety limits:**
-  - Maximum upload payload: **20 MB** base64 JSON request.
-  - Maximum extracted ZIP files: **200 files** (zip-slip `..` paths, backslashes, and symlinks are rejected).
-  - If every entry in a ZIP shares a single top-level directory (e.g., `dist/index.html`, `dist/app.css`), that wrapper folder is stripped automatically so `index.html` lands at the site root.
-- **History:** Up to **15** snapshots are retained automatically for instant one-click rollback.
-- **CSP isolation:** `/site/*` renders with isolated CSP headers so hosted pages never share studio session privileges with `/studio` or `/api/*`.
+## 3. Rules for site content
 
----
+- **Static files only.** No server code, `.env` files or templates. `index.html` is the entry point and cannot be deleted. `/about` resolves `about.html` or `about/index.html`.
+- **Allowed extensions:** `.html .htm .css .js .mjs .json .svg .png .jpg .jpeg .gif .webp .ico .txt .md .woff .woff2 .xml`.
+- **Upload limits:** 20 MB per upload request (base64 JSON); per ZIP at most **100 files** and **15 MB** unpacked. Rejected: `..` paths, absolute paths, backslashes, dotfiles, symlinks, encrypted entries. A single wrapper folder (`dist/…`) is stripped.
+- **Use relative links for your own files** (`styles.css`, `img/logo.png`). Shared pages live under `/s/<token>/`, so `/styles.css` breaks there. Exception: Carbon assets must be root-absolute (`/_carbon/<version>/…`).
+- **Every write saves a snapshot.** Only 15 are kept; tell the user to **Export ZIP** before big changes.
+- **Never put** `ev_agent_…` tokens, share tokens, `BOOTSTRAP_TOKEN`, `SESSION_SECRET`, `APPID_CLIENT_SECRET` or IBM Cloud API keys in site files or commits.
 
-## 4. Live Discovery & Direct Publishing (MCP + REST API)
+## 4. Connecting over MCP
 
-Once Enterprise Vibes is deployed, use the outputs from IBM Cloud Projects:
+1. The owner opens the studio, clicks **Agent Connect** and creates an agent token (`ev_agent_…`; off by default, up to 5 active, expires in 7, 30 or 90 days, revocable).
+2. Add the MCP config from Agent Connect (or [`.bob/mcp.json.example`](.bob/mcp.json.example)): `"type": "streamable-http"`, `POST <studio origin>/api/mcp`, header `Authorization: Bearer <token>`.
+3. Browsers on other origins are refused; use the endpoint from a local agent or CLI.
 
-| Output | Purpose |
+### The 14 MCP tools
+
+| Tool | Use it to |
 | --- | --- |
-| `agent_guide_url` (`GET /llms.txt`) | Public machine-readable summary of live URLs, capabilities, and static rules (no secrets). |
-| `mcp_endpoint_url` (`POST /api/mcp`) | Streamable HTTP MCP (JSON-RPC 2.0) server exposing direct workspace tools. |
-| `studio_url` | Carbon Studio web UI (`Agent Connect` button inside header). |
-| `hosted_site_url` | Live hosted site (`/site/`). |
+| `list_files` | List workspace files with sizes and editable flags |
+| `read_file` | Read a text file (default `index.html`) |
+| `write_file` | Create or update a text file; saves a snapshot |
+| `delete_file` | Remove a file other than `index.html` |
+| `upload_bundle` | Upload base64 `.html` (replaces site), `.zip` (replaces site) or a single asset |
+| `list_versions` / `restore_version` | List the 15 snapshots / restore one by `versionId` |
+| `get_posture` | Read sign-in, share mode, CBR mode, storage, Carbon mode and watsonx.ai usage |
+| `list_carbon_components` / `get_carbon_component` | Browse the vendored Carbon components and their rules |
+| `validate_carbon` | Check HTML against the same Carbon rules used on save |
+| `list_carbon_templates` / `get_carbon_template` | Get valid Carbon starter pages |
+| `get_agent_guide` | Fetch this deployment's guide and MCP config |
 
-### Enabling Direct Agent Publishing (Opt-In)
-1. Open the Enterprise Vibes Studio (`studio_url`) and click **Agent Connect** in the top bar.
-2. Download or copy your deployment-specific `AGENTS.md` (served by `GET /api/agent-guide`).
-3. *(Optional, off by default)* Under **Revocable Agent Tokens**, generate a short-lived Bearer token (`ev_agent_...`).
-4. Paste the one-click MCP JSON snippet from **Agent Connect** into `.bob/mcp.json` (IBM Bob) or your IDE/CLI MCP settings (also included as `.bob/skills/enterprise-vibes-clubhouse/SKILL.md`):
-   - Transport: `"type": "streamable-http"`
-   - Endpoint: `POST <STUDIO_ORIGIN>/api/mcp`
-   - Header: `Authorization: Bearer <YOUR_AGENT_TOKEN>`
+Carbon tools work in any mode; saves are only checked when `design_system = carbon`. In **enforce** mode a write with Carbon errors fails and nothing is saved: call `validate_carbon` first. See [docs/carbon.md](docs/carbon.md).
 
-### Available MCP Tools
-- `list_files` — inspect current files in the live workspace.
-- `read_file` — read the text contents of a workspace file (defaults to `index.html`).
-- `write_file` — create or update a file and automatically save a snapshot.
-- `delete_file` — remove a non-entry file (`index.html` cannot be deleted).
-- `upload_bundle` — upload base64 `.html`, `.zip`, or individual static assets.
-- `list_versions` — list up to 15 rollback snapshots.
-- `restore_version` — restore a previous snapshot by `versionId`.
-- `get_posture` — inspect IAM, CBR, storage, management plane, and watsonx token usage.
-- `get_agent_guide` — fetch the personalized `AGENTS.md` guide and MCP config JSON.
+### REST equivalents (same Bearer token)
 
-### Direct REST Endpoints (Alternative to MCP)
-All routes below accept `Authorization: Bearer <YOUR_AGENT_TOKEN>`:
-- `GET /api/site` — list manifest + editable file contents
-- `PUT /api/site/file` — JSON `{ "path": "index.html", "content": "...", "summary": "..." }`
-- `DELETE /api/site/file?path=...`
-- `POST /api/site/upload` — JSON `{ "fileName": "site.zip", "dataBase64": "..." }`
-- `GET /api/site/versions` & `POST /api/site/versions/:versionId/restore`
-- `GET /api/posture` & `GET /api/agent-guide`
+- `GET /api/site` · `PUT /api/site/file` `{ "path", "content", "summary" }` · `DELETE /api/site/file?path=…`
+- `POST /api/site/upload` `{ "fileName", "dataBase64" }` · `GET /api/site/export?format=zip|html`
+- `GET /api/site/versions` · `POST /api/site/versions/<versionId>/restore`
+- `GET /api/posture` · `GET /api/agent-guide` · `GET /api/carbon/templates[/<name>]` · `POST /api/carbon/validate`
 
----
+Write requests must send `Content-Type: application/json` (DELETE excepted).
 
-## 5. Security Guardrails for Agents
+## 5. What agent tokens cannot do
 
-- **Agent tokens are disabled by default** (`0` active tokens at deploy time), SHA-256 hashed at rest in COS (`_meta/agent-tokens.json`), capped at **5 active tokens**, and revocable in one click.
-- **Least privilege:** Bearer agent tokens **cannot** mint/revoke tokens (`/api/agent/tokens*` returns `403`) and **cannot** spend the owner's free 300k/month watsonx.ai token budget (`POST /api/vibe` returns `403`).
-- **Never commit or echo** `ev_agent_...` tokens, `BOOTSTRAP_TOKEN`, `SESSION_SECRET`, `APPID_CLIENT_SECRET`, or IBM Cloud API keys into hosted site files (`index.html`, JS bundles, CSS, or git commits).
+Owner-only (agent tokens get `403`): creating or revoking agent tokens, creating or revoking **share links** (`/api/share*`), owner setup (`/api/owner/claim`), and the watsonx.ai assistant (`POST /api/vibe`), so agents never spend the owner's token allowance. To share the site, ask the owner to use the studio's **Share** button.
+
+## 6. Working on this repository
+
+- App tests: `cd app && npm test` (Node.js 22, no `npm install`). Local run: `WATSONX_MOCK=true npm start`.
+- Keep the app dependency-free. Keep `ibm_catalog.json` inputs in step with `solutions/quickstart/variables.tf` for every flavor (CI checks parity).
+- Doc style: lead with what the user gets; IBM service names come second. The product name is "Enterprise Vibes Clubhouse".

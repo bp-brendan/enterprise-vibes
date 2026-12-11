@@ -1,0 +1,21 @@
+<!-- expect: invalid-attribute-value:error, boolean-attribute-false:warn, unknown-attribute:warn, missing-accessible-name:error, deprecated-attribute:warn -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Fixture</title>
+  <link rel="stylesheet" href="/_carbon/2.69.0/carbon.css" />
+  <script type="module" src="/_carbon/2.69.0/carbon.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Bad attributes</h1>
+    <cds-button kind="primry">Save</cds-button>
+    <cds-button disabled="false">Go</cds-button>
+    <cds-text-input label-text="Name"></cds-text-input>
+    <cds-tag type="orange">Odd colour</cds-tag>
+    <cds-loading assistive-text="Loading"></cds-loading>
+  </main>
+</body>
+</html>

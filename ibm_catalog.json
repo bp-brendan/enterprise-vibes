@@ -4,6 +4,7 @@
       "name": "enterprise-vibes",
       "label": "Enterprise Vibes Clubhouse",
       "product_kind": "solution",
+      "version": "2.0.0",
       "tags": [
         "ai",
         "code-engine",
@@ -24,10 +25,12 @@
         "ibm-bob",
         "project-bob",
         "mcp",
-        "ai-agent"
+        "ai-agent",
+        "carbon",
+        "carbon design system"
       ],
-      "short_description": "$0/mo personal vibe coding studio & static host on IBM Cloud—drop HTML/ZIP, code with watsonx.ai, or publish directly from IBM Bob.",
-      "long_description": "Enterprise Vibes Clubhouse gives solo developers and vibe coders a free, private studio and live static website host inside your own IBM Cloud account—no new vendor contract, purchase order, or separate SaaS account required. Launch in one click through IBM Cloud Projects with prefilled smart defaults and $0/month cost estimation. Open your one-click studio link (or pre-themed dark-mode App ID login UI), drag and drop any .html file or .zip bundle (or paste starter HTML/CSS right at deploy time), preview safely, vibe code edits with free IBM watsonx.ai Granite models (300,000 tokens/month) or connect IBM Bob (.bob/mcp.json + .bob/skills), Antigravity, Cursor, Claude Code, Gemini CLI, or Codex over Streamable HTTP MCP, roll back anytime across 15 snapshots, and export your HTML or ZIP whenever you want. Everything runs inside your own IBM Cloud account with Financial Services–aligned guardrails (keyless IAM Trusted Profiles, CBR bucket fence, single-user App ID lock, zero third-party npm dependencies) and falls under your existing IBM Cloud platform terms.",
+      "short_description": "$0/mo personal vibe coding studio & static host on IBM Cloud: drop HTML/ZIP, share by expiring link or Revibe, code with watsonx.ai, or publish from IBM Bob.",
+      "long_description": "Enterprise Vibes Clubhouse gives solo developers and vibe coders a free, private studio and static website host inside your own IBM Cloud account, with no new vendor contract or separate SaaS account. Launch in one click through IBM Cloud Projects: every input is prefilled (Dallas region by default), and Projects shows a $0/month cost estimate before you deploy. IMPORTANT, Lite plans: IBM may delete Lite service instances (Object Storage and watsonx.ai) after 30 days without development activity, and your site files go with them. Back up regularly with Export ZIP in the studio (an exported ZIP can be uploaded again to restore) and use the Versions list for rollbacks. Open your one-time studio link (or the dark-themed App ID login), drag in any .html file or .zip bundle (or paste starter HTML/CSS at deploy time), vibe code edits with free IBM watsonx.ai Granite models (300,000 tokens/month) or connect IBM Bob (.bob/mcp.json + .bob/skills), Antigravity, Cursor, Claude Code, Gemini CLI or Codex over Streamable HTTP MCP, roll back across 15 snapshots, and export your HTML or ZIP at any time. Hosted pages are served from a separate site origin that never sees your studio session. Share them with expiring, revocable links (just the site, or a Revibe link that shows the site inside the Clubhouse UI with its source and a remix bundle), make the site public, or keep it private. Security: keyless IAM Trusted Profiles scoped to the site bucket (read-only for the site app), a single-user App ID tenant (graduated tier: 1,000 auth events and 1,000 users free each month) with self sign-up and social sign-in turned off, and a zero-dependency Node 22 container. A Context-Based Restrictions rule on the bucket ships in report-only mode by default (it logs what would be blocked); switch it to enabled when you are ready. Prerequisites: a Pay-As-You-Go or Subscription IBM Cloud account, and account administrator access or the IAM permissions listed for this deployable architecture. Accounts get one free Lite instance each of Cloud Object Storage and watsonx.ai: if yours already has them, they are detected and reused automatically (a new bucket and project are added; nothing in them is changed). Hidden advanced inputs (existing_cos_instance_crn, existing_watsonx_ai_runtime_crn, existing_watsonx_ai_project_id, existing_appid_instance_crn) let you choose specific instances instead; they are not on the install form, so set them on the project configuration's inputs or when deploying the Terraform directly. Everything runs in your own account under your existing IBM Cloud platform terms.",
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/README.md",
       "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/enterprise-vibes-icon.svg",
       "provider_name": "Enterprise Vibes Clubhouse",
@@ -35,11 +38,15 @@
       "features": [
         {
           "title": "One-click launch with IBM Cloud Projects",
-          "description": "Smart defaults prefilled, 16 advanced knobs tucked away, auto-generated prefix, and Trusted Profile project auth—validate for $0/mo and deploy."
+          "description": "Smart defaults prefilled, advanced settings tucked away, auto-generated prefix, and IBM Cloud Projects validation with a $0/mo cost estimate before you deploy."
         },
         {
           "title": "Drop HTML or ZIP and go live immediately",
-          "description": "Drag in a single .html file or multi-file .zip bundle, preview in a sandboxed iframe, publish to /site/, roll back 15 snapshots, or export anytime."
+          "description": "Drag in a single .html file or multi-file .zip bundle, preview it on its own sandboxed site origin, roll back 15 snapshots, or export anytime."
+        },
+        {
+          "title": "Share by link or Revibe",
+          "description": "Create expiring, revocable share links for just the site, or Revibe links that open it inside the Clubhouse UI with read-only source and a remix bundle. Choose link-only (default), public or private sharing."
         },
         {
           "title": "Free in-browser vibe coding with watsonx.ai",
@@ -47,11 +54,15 @@
         },
         {
           "title": "Private to you, zero static secrets",
-          "description": "Locked exclusively to your email via a pre-themed dark-mode App ID login UI plus a one-time magic launch link, IAM Trusted Profiles (no API keys stored), CBR rules, and a zero-dep Node 22 container."
+          "description": "Locked to your email via a dark-themed App ID login plus a one-time launch link, IAM Trusted Profiles (no API keys stored), a bucket-scoped CBR rule (report-only by default), and a zero-dependency Node 22 container."
         },
         {
           "title": "Works seamlessly with IBM Bob & your favorite AI agent",
           "description": "Ships native IBM Bob support (.bob/skills + .bob/mcp.json), AGENTS.md, live /llms.txt discovery, and opt-in revocable tokens for direct Streamable HTTP MCP publishing (/api/mcp)."
+        },
+        {
+          "title": "Carbon Design System Studio flavor",
+          "description": "Pick the Carbon flavor to generate UIs that use IBM Carbon components correctly; every save is checked, and Carbon assets are served from your own studio."
         }
       ],
       "flavors": [
@@ -59,71 +70,75 @@
           "name": "quickstart",
           "label": "Quickstart ($0 Personal Studio)",
           "index": 1,
-          "description": "All-free personal Vibe Studio on Code Engine (scales to zero), COS Lite (25 GB), App ID (1,000 free auth events/mo), watsonx.ai Lite (300k free tokens/mo), IAM Trusted Profiles, and CBR.",
+          "description": "All-free personal Vibe Studio: two scale-to-zero Code Engine apps (studio and a separate site origin), COS Lite (25 GB), App ID graduated tier (1,000 auth events and 1,000 users free each month), watsonx.ai Lite (300k free tokens/mo), IAM Trusted Profiles, and a report-only CBR rule.",
           "install_type": "fullstack",
-          "dependency_version_2": true,
           "ignore_readme": true,
           "terraform_version": "1.12.2",
           "working_directory": "solutions/quickstart",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases",
-          "short_description": "$0/mo personal studio with smart defaults, pre-themed App ID login, watsonx.ai Granite, and native IBM Bob MCP support.",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.0.0",
+          "short_description": "$0/mo personal studio with a separate site origin, share links & Revibe, pre-themed App ID login, watsonx.ai Granite, and native IBM Bob MCP support.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
           },
           "iam_permissions": [
             {
-              "service_name": "resource-controller",
+              "service_name": "Resource group only",
               "role_crns": [
-                "crn:v1:bluemix:public:iam::::role:Administrator"
+                "crn:v1:bluemix:public:iam::::role:Viewer"
               ],
-              "notes": "Required to create resource group, COS, App ID, and watsonx.ai service instances."
-            },
-            {
-              "service_name": "codeengine",
-              "role_crns": [
-                "crn:v1:bluemix:public:iam::::role:Manager",
-                "crn:v1:bluemix:public:iam::::role:Editor"
-              ]
+              "notes": "Viewer on the target resource group. To let the deployment create its own resource group, Editor (or Administrator) on the account management Resource group service is also needed."
             },
             {
               "service_name": "cloud-object-storage",
               "role_crns": [
-                "crn:v1:bluemix:public:iam::::role:Editor",
+                "crn:v1:bluemix:public:iam::::role:Administrator",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
-              ]
-            },
-            {
-              "service_name": "appid",
-              "role_crns": [
-                "crn:v1:bluemix:public:iam::::role:Editor",
-                "crn:v1:bluemix:public:iam::::serviceRole:Manager"
-              ]
+              ],
+              "notes": "Create the Lite instance and bucket (Manager) and grant the apps' trusted profiles bucket-scoped access (Administrator)."
             },
             {
               "service_name": "pm-20",
               "role_crns": [
-                "crn:v1:bluemix:public:iam::::role:Editor",
-                "crn:v1:bluemix:public:iam::::serviceRole:Manager"
-              ]
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Create the watsonx.ai Runtime Lite instance and grant the studio trusted profile access to it."
             },
             {
               "service_name": "data-science-experience",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Editor"
-              ]
+              ],
+              "notes": "Create the watsonx.ai Studio (free-v1) instance and project."
             },
             {
               "service_name": "iam-identity",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Required to create and link the Code Engine IAM Trusted Profile."
+              "notes": "Create the two Code Engine trusted profiles and link them to the apps."
             },
             {
               "service_name": "context-based-restrictions",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
-              ]
+              ],
+              "notes": "Create the CBR network zone and bucket rule."
+            },
+            {
+              "service_name": "appid",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator",
+                "crn:v1:bluemix:public:iam::::serviceRole:Manager"
+              ],
+              "notes": "Create the App ID instance and configure Cloud Directory, sign-in providers, theme, redirect URLs and the owner user."
+            },
+            {
+              "service_name": "codeengine",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Editor",
+                "crn:v1:bluemix:public:iam::::serviceRole:Manager"
+              ],
+              "notes": "Create the Code Engine project, secret and the studio and site apps."
             }
           ],
           "architecture": {
@@ -134,19 +149,19 @@
               },
               {
                 "title": "Scale-to-Zero Hosting (Always-Free)",
-                "description": "Runs on Code Engine and sleeps at zero cost when idle inside the 100k vCPU-s / 200k GB-s / 100k requests monthly free tier."
+                "description": "Both Code Engine apps scale to zero when idle and stay inside the monthly free tier (100,000 vCPU-seconds, 200,000 GB-seconds, 100,000 requests)."
               },
               {
                 "title": "Instant Single-User Login",
-                "description": "Auto-detects your IBM Cloud email to lock App ID just to you and gives you a one-click launch link right after deploy."
+                "description": "Uses your IBM Cloud email (or admin_email) to lock App ID to you alone, with self sign-up and social sign-in off, and gives you a one-time launch link right after deploy. Deploying with a trusted profile? Claim sign-in with your email in the studio after the launch link."
               },
               {
                 "title": "No Stored Cloud API Keys",
-                "description": "Code Engine uses a short-lived IAM Trusted Profile token to read/write your COS bucket and call watsonx.ai."
+                "description": "Each Code Engine app exchanges a short-lived compute resource token for its own IAM Trusted Profile: the studio can write its bucket and call watsonx.ai, the site can only read the bucket."
               },
               {
-                "title": "Built-in Guardrails & Sandboxing",
-                "description": "CBR shields your storage bucket, and your hosted /site/ preview stays sandboxed from Studio credentials."
+                "title": "Built-in Guardrails & Separate Site Origin",
+                "description": "Hosted pages run on their own Code Engine app and origin with read-only bucket access, so they can never use your studio session. A bucket-scoped CBR rule ships in report-only mode (logs only) until you enable it."
               }
             ],
             "diagrams": [
@@ -156,7 +171,7 @@
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-architecture.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "One-click personal vibe coding studio and static web host powered by Code Engine, COS Lite, pre-themed App ID, IAM Trusted Profiles, CBR, and watsonx.ai Granite."
+                "description": "One-click personal vibe coding studio and static web host: studio and site Code Engine apps, COS Lite, pre-themed App ID, IAM Trusted Profiles, a report-only CBR rule, and watsonx.ai Granite."
               }
             ]
           },
@@ -166,18 +181,29 @@
             },
             {
               "key": "region",
-              "display_name": "Deployment Region",
+              "display_name": "Region",
               "type": "string",
               "required": false,
-              "hidden": false,
+              "hidden": true,
               "default_value": "us-south",
-              "description": "Target IBM Cloud region supporting Code Engine, App ID, COS, and watsonx.ai.",
-              "options": [
-                { "displayname": "Dallas (us-south)", "value": "us-south" },
-                { "displayname": "Frankfurt (eu-de)", "value": "eu-de" },
-                { "displayname": "London (eu-gb)", "value": "eu-gb" },
-                { "displayname": "Tokyo (jp-tok)", "value": "jp-tok" },
-                { "displayname": "Sydney (au-syd)", "value": "au-syd" }
+              "description": "Region for all regional resources. Allowed: us-south, eu-de, eu-gb, jp-tok, au-syd (regions offering Code Engine, App ID and watsonx.ai Lite). IBM Cloud has no user or project default region to inherit, so Dallas (us-south) is preselected.",
+              "custom_config": {
+                "type": "region",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "filterString": "service:pm-20",
+                  "showKinds": [
+                    "region"
+                  ]
+                }
+              },
+              "value_constraints": [
+                {
+                  "type": "regex",
+                  "description": "Region must be one of us-south, eu-de, eu-gb, jp-tok, au-syd.",
+                  "value": "^(us-south|eu-de|eu-gb|jp-tok|au-syd)$"
+                }
               ]
             },
             {
@@ -185,7 +211,7 @@
               "display_name": "Deployment Prefix",
               "type": "string",
               "required": false,
-              "hidden": false,
+              "hidden": true,
               "default_value": "evibes",
               "random_string": {
                 "length": 4
@@ -197,32 +223,55 @@
                   "value": "^$|^__NULL__$|^[a-z](?!.*--)[a-z0-9-]{0,14}[a-z0-9]$"
                 }
               ],
-              "description": "Short unique resource prefix (auto-generated by IBM Cloud Projects and paired with a Terraform suffix)."
+              "description": "Short resource prefix, auto-generated (a 4-character random suffix is added by IBM Cloud Projects and another by Terraform)."
             },
             {
               "key": "admin_email",
-              "display_name": "Owner Email (Auto-Detected)",
+              "display_name": "Owner Email",
               "type": "string",
               "required": false,
-              "hidden": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Leave blank: the email in your IAM token is used. With trusted profile or service ID authentication there is none, so you claim sign-in in the Studio after opening the one-time launch link."
+            },
+            {
+              "key": "share_mode",
+              "display_name": "Sharing",
+              "type": "string",
+              "required": false,
+              "hidden": true,
               "default_value": null,
-              "description": "Optional owner email for App ID login. Leave blank to auto-detect from your IAM token."
+              "description": "Who can open your hosted site. Link only: people with an expiring share link you create in the Studio. Public: anyone with the site URL. Private: only you, via the Studio preview. Leave empty for the default: link only on a new deployment; an upgraded v1 deployment keeps its v1 setting (public unless public_hosted_site was false).",
+              "options": [
+                {
+                  "displayname": "Link only (share links you create)",
+                  "value": "link"
+                },
+                {
+                  "displayname": "Public (anyone with the URL)",
+                  "value": "public"
+                },
+                {
+                  "displayname": "Private (only you)",
+                  "value": "private"
+                }
+              ]
             },
             {
               "key": "public_hosted_site",
-              "display_name": "Public Shareable Site (/site/)",
+              "display_name": "Public Site (deprecated)",
               "type": "boolean",
               "required": false,
-              "hidden": false,
-              "default_value": true,
-              "description": "Share /site/ publicly (true) or lock /site/ behind App ID alongside /studio (false)."
+              "hidden": true,
+              "default_value": null,
+              "description": "Deprecated since v2.0.0, use share_mode. Leave empty. Only used while share_mode is empty: true means public, false means private."
             },
             {
               "key": "enable_watsonx_ai",
               "display_name": "Enable watsonx.ai Granite (300k Free Tokens/mo)",
               "type": "boolean",
               "required": false,
-              "hidden": false,
+              "hidden": true,
               "default_value": true,
               "description": "Enable IBM watsonx.ai Lite (300,000 free tokens/month) for in-browser Granite vibe coding."
             },
@@ -231,7 +280,7 @@
               "display_name": "Starter HTML / CSS (Optional)",
               "type": "string",
               "required": false,
-              "hidden": false,
+              "hidden": true,
               "default_value": null,
               "custom_config": {
                 "type": "code_editor",
@@ -246,17 +295,68 @@
               "description": "Optional HTML or HTML+CSS snippet to seed and host immediately on first load. Leave blank for the Enterprise Vibes starter page."
             },
             {
+              "key": "design_system",
+              "display_name": "Design System",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "none",
+              "description": "Design system generated UIs must follow. none: no design system. carbon: the studio and connected agents build pages from IBM Carbon components, Carbon assets are served from the studio, and every save is checked.",
+              "options": [
+                {
+                  "displayname": "None",
+                  "value": "none"
+                },
+                {
+                  "displayname": "IBM Carbon Design System",
+                  "value": "carbon"
+                }
+              ]
+            },
+            {
+              "key": "design_enforcement",
+              "display_name": "Design Checks on Save",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "report",
+              "description": "Only used with the Carbon design system. report (default): saves go through and problems are listed. enforce: saves with errors are refused. off: no checks.",
+              "options": [
+                {
+                  "displayname": "report (list problems)",
+                  "value": "report"
+                },
+                {
+                  "displayname": "enforce (refuse saves with errors)",
+                  "value": "enforce"
+                },
+                {
+                  "displayname": "off",
+                  "value": "off"
+                }
+              ]
+            },
+            {
               "key": "project_environment",
               "display_name": "Environment",
               "type": "string",
               "required": false,
-              "hidden": false,
+              "hidden": true,
               "default_value": "production",
               "description": "IBM Cloud Projects target environment label applied to resource tags and the Studio posture view.",
               "options": [
-                { "displayname": "production", "value": "production" },
-                { "displayname": "staging", "value": "staging" },
-                { "displayname": "development", "value": "development" }
+                {
+                  "displayname": "production",
+                  "value": "production"
+                },
+                {
+                  "displayname": "staging",
+                  "value": "staging"
+                },
+                {
+                  "displayname": "development",
+                  "value": "development"
+                }
               ]
             },
             {
@@ -309,35 +409,40 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:latest"
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.0.0",
+              "description": "Container image for both apps. Pin by digest for production (ghcr.io/bp-brendan/enterprise-vibes@sha256:...)."
             },
             {
               "key": "enable_build_from_source",
               "type": "boolean",
               "required": false,
               "hidden": true,
-              "default_value": false
+              "default_value": false,
+              "description": "Deprecated, no effect. Kept for upgrade compatibility."
             },
             {
               "key": "source_repo_url",
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "https://github.com/bp-brendan/enterprise-vibes"
+              "default_value": "https://github.com/bp-brendan/enterprise-vibes",
+              "description": "Deprecated, no effect. Kept for upgrade compatibility."
             },
             {
               "key": "source_repo_branch",
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "main"
+              "default_value": "main",
+              "description": "Deprecated, no effect. Kept for upgrade compatibility."
             },
             {
               "key": "icr_namespace",
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": null
+              "default_value": null,
+              "description": "Deprecated, no effect. Kept for upgrade compatibility."
             },
             {
               "key": "watsonx_ai_model_id",
@@ -345,6 +450,32 @@
               "required": false,
               "hidden": true,
               "default_value": "ibm/granite-3-3-8b-instruct"
+            },
+            {
+              "key": "cos_plan",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "lite",
+              "description": "Plan for a newly created Object Storage instance: lite (free; may be deleted by IBM after 30 days without development activity) or standard (pay-as-you-go, never reclaimed).",
+              "options": [
+                {
+                  "displayname": "lite",
+                  "value": "lite"
+                },
+                {
+                  "displayname": "standard",
+                  "value": "standard"
+                }
+              ]
+            },
+            {
+              "key": "auto_reuse_lite_instances",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": true,
+              "description": "Detect an existing active Lite Object Storage instance, Lite watsonx.ai Runtime and free watsonx.ai Studio in the account and reuse them (a bucket or project is added; the instances are never changed or deleted), so the deploy does not fail on the one-Lite-instance-per-account limit."
             },
             {
               "key": "existing_cos_instance_crn",
@@ -361,7 +492,8 @@
                   "selection": "single_select",
                   "valueType": "crn"
                 }
-              }
+              },
+              "description": "Only needed if auto-detection is off or picks the wrong instance: CRN of an existing Cloud Object Storage instance (accounts get one free Lite instance). A new bucket is created inside it."
             },
             {
               "key": "existing_appid_instance_crn",
@@ -378,14 +510,24 @@
                   "selection": "single_select",
                   "valueType": "crn"
                 }
-              }
+              },
+              "description": "CRN of an existing App ID instance. A new application is added; its tenant-wide settings are left alone unless manage_existing_appid_settings is true, so add the appid_callback_url output to its redirect URLs yourself."
+            },
+            {
+              "key": "manage_existing_appid_settings",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "With an existing App ID instance: true lets this deployment manage its Cloud Directory, Google/Facebook sign-in, theme and (merged) redirect URLs; destroy resets them to defaults. Empty (default): not managed on a new deployment; an upgraded v1 deployment keeps managing them (Google/Facebook untouched). Setting false on an upgraded v1 deployment resets them and breaks sign-in."
             },
             {
               "key": "existing_watsonx_ai_project_id",
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": null
+              "default_value": null,
+              "description": "Existing watsonx.ai project ID to reuse. Then add the trusted_profile_id output to the project as an Editor collaborator (project > Manage > Access control)."
             },
             {
               "key": "existing_watsonx_ai_runtime_crn",
@@ -402,14 +544,30 @@
                   "selection": "single_select",
                   "valueType": "crn"
                 }
-              }
+              },
+              "description": "Only needed if auto-detection is off: CRN of an existing watsonx.ai Runtime instance (accounts get one free Lite instance)."
             },
             {
               "key": "cbr_enforcement_mode",
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "report"
+              "default_value": "report",
+              "description": "CBR rule on the site bucket. report (default) only logs what would be blocked; enabled blocks access from outside Code Engine, Schematics and allowed_admin_ips; disabled turns the rule off.",
+              "options": [
+                {
+                  "displayname": "report (log only)",
+                  "value": "report"
+                },
+                {
+                  "displayname": "enabled (enforce)",
+                  "value": "enabled"
+                },
+                {
+                  "displayname": "disabled",
+                  "value": "disabled"
+                }
+              ]
             },
             {
               "key": "allowed_admin_ips",
@@ -424,98 +582,55 @@
                 "config_constraints": {
                   "type": "string"
                 }
-              }
-            }
-          ],
-          "dependencies": [
-            {
-              "name": "deploy-arch-ibm-cos",
-              "description": "Optional: Compose a dedicated IBM Cloud Object Storage deployable architecture instead of provisioning a Lite COS instance.",
-              "id": "68921490-2778-4930-ac6d-bae7be6cd958-global",
-              "version": "v11.2.0",
-              "flavors": [
-                "instance"
-              ],
-              "catalog_id": "7a4d68b4-cf8b-40cd-a3d1-f49aff526eb3",
-              "optional": true,
-              "on_by_default": false,
-              "input_mapping": [
-                {
-                  "dependency_output": "cos_instance_crn",
-                  "version_input": "existing_cos_instance_crn"
-                },
-                {
-                  "dependency_input": "prefix",
-                  "version_input": "prefix",
-                  "reference_version": true
-                },
-                {
-                  "dependency_input": "existing_resource_group_name",
-                  "version_input": "existing_resource_group_name",
-                  "reference_version": true
-                }
-              ]
+              },
+              "description": "Optional IPv4 addresses, CIDR subnets or ranges added to the CBR zone (e.g. 203.0.113.10, 203.0.113.0/24, 203.0.113.0-203.0.113.255)."
             },
             {
-              "name": "deploy-arch-ibm-cloud-logs",
-              "description": "Optional (billable): Compose IBM Cloud Logs for centralized platform log retention and alerting.",
-              "id": "63d8ae58-fbf3-41ce-b844-0fb5b85882ab-global",
-              "version": "v2.1.10",
-              "flavors": [
-                "fully-configurable"
-              ],
-              "catalog_id": "7a4d68b4-cf8b-40cd-a3d1-f49aff526eb3",
-              "optional": true,
-              "on_by_default": false,
-              "input_mapping": [
-                {
-                  "dependency_input": "prefix",
-                  "version_input": "prefix",
-                  "reference_version": true
-                },
-                {
-                  "dependency_input": "region",
-                  "version_input": "region",
-                  "reference_version": true
-                },
-                {
-                  "dependency_input": "existing_resource_group_name",
-                  "version_input": "existing_resource_group_name",
-                  "reference_version": true
-                }
-              ]
+              "key": "rotate_bootstrap_token",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Change to any new value to issue a new one-time studio_launch_url on the next deploy, even if the old one was used. Use it to claim sign-in when no owner email is set up (for example after upgrading a v1 deployment made with a service ID or trusted profile)."
             },
             {
-              "name": "deploy-arch-ibm-scc-workload-protection",
-              "description": "Optional (billable): Compose Security and Compliance Center Workload Protection for continuous posture scanning.",
-              "id": "4322cf44-2289-49aa-a719-dd79e39b14dc-global",
-              "version": "v1.23.4",
-              "flavors": [
-                "fully-configurable"
-              ],
-              "catalog_id": "7a4d68b4-cf8b-40cd-a3d1-f49aff526eb3",
-              "optional": true,
-              "on_by_default": false,
-              "input_mapping": [
-                {
-                  "dependency_input": "prefix",
-                  "version_input": "prefix",
-                  "reference_version": true
-                },
-                {
-                  "dependency_input": "region",
-                  "version_input": "region",
-                  "reference_version": true
-                },
-                {
-                  "dependency_input": "existing_resource_group_name",
-                  "version_input": "existing_resource_group_name",
-                  "reference_version": true
-                }
-              ]
+              "key": "owner_claim_window_open",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": true,
+              "description": "Only used when no owner email is known at deploy time. While true, the Studio may create your App ID user when you claim sign-in. Set false after claiming to remove that App ID access policy."
+            },
+            {
+              "key": "rotate_admin_password",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Change to any new value to generate a new App ID owner password on the next deploy."
             }
           ],
           "outputs": [
+            {
+              "key": "next_steps_text",
+              "description": "Plain-English next steps after deploy."
+            },
+            {
+              "key": "next_step_primary_label",
+              "description": "Primary next-step button label (Open your studio)."
+            },
+            {
+              "key": "next_step_primary_url",
+              "description": "Studio URL."
+            },
+            {
+              "key": "next_step_secondary_label",
+              "description": "Secondary next-step button label."
+            },
+            {
+              "key": "next_step_secondary_url",
+              "description": "Public hosted site (public sharing) or IBM Cloud Projects."
+            },
             {
               "key": "studio_launch_url",
               "description": "One-time magic launch URL for instant first-visit access to the Enterprise Vibes Studio."
@@ -526,7 +641,11 @@
             },
             {
               "key": "hosted_site_url",
-              "description": "Live hosted URL serving the user's static HTML or ZIP bundle."
+              "description": "Bare URL of the hosted site on its separate origin. Serves pages to everyone only when Sharing is Public; otherwise use share links from the Studio."
+            },
+            {
+              "key": "site_origin_url",
+              "description": "Origin of the separate site app that serves hosted pages and share links (/s/<token>/)."
             },
             {
               "key": "admin_email",
@@ -546,11 +665,11 @@
             },
             {
               "key": "trusted_profile_id",
-              "description": "IAM Trusted Profile ID linked to Code Engine."
+              "description": "Studio IAM Trusted Profile ID (add it as an Editor collaborator when reusing a watsonx.ai project)."
             },
             {
               "key": "cbr_rule_id",
-              "description": "Context-Based Restrictions rule ID protecting COS."
+              "description": "Context-Based Restrictions rule ID covering the site bucket (report-only by default)."
             },
             {
               "key": "watsonx_ai_project_id",
@@ -567,14 +686,692 @@
             {
               "key": "mcp_endpoint_url",
               "description": "HTTP MCP endpoint so IDE/CLI agents (Cursor, Claude Code, Antigravity) can push site updates using an optional Studio-generated token."
+            },
+            {
+              "key": "design_mode",
+              "description": "Design-system mode of the studio: none, or carbon with its save-check setting (report, enforce or off)."
+            },
+            {
+              "key": "appid_callback_url",
+              "description": "Studio App ID callback URL; add it to an existing App ID instance's redirect URLs when its settings are not managed here."
             }
           ],
-          "compliance": {
-            "authority": "IBM Cloud ISV Onboarding",
-            "profiles": [
+          "change_notices": {
+            "breaking": [
               {
-                "name": "IBM Cloud Framework for Financial Services (Aligned Controls)",
-                "version": "1.0.0"
+                "title": "Hosted site moves to its own origin",
+                "description": "Pages are now served by a separate <prefix>-site Code Engine app (site_origin_url). hosted_site_url points there and only serves the bare site in public mode; old /site/ links on the studio redirect."
+              },
+              {
+                "title": "share_mode replaces public_hosted_site",
+                "description": "New share_mode input (link by default). public_hosted_site is deprecated and only applies when share_mode is null. Deployments that relied on public_hosted_site = true become link-only unless share_mode is set to public."
+              },
+              {
+                "title": "Build-from-source removed",
+                "description": "The Code Engine build never ran. Its inputs remain with no effect; the image now defaults to the v2.0.0 release tag instead of :latest."
+              }
+            ],
+            "new_features": [
+              {
+                "title": "Share links and Revibe",
+                "description": "Expiring, revocable share links for the site, and Revibe links that show the site inside the Clubhouse UI with read-only source and a remix bundle."
+              },
+              {
+                "title": "Owner password rotation",
+                "description": "Change rotate_admin_password to generate a new App ID owner password."
+              },
+              {
+                "title": "Carbon design mode",
+                "description": "New design_system and design_enforcement inputs (off by default here). Set design_system to carbon, or deploy the Carbon Design System Studio flavor, to have generated UIs use IBM Carbon components with a check on every save."
+              }
+            ],
+            "updates": [
+              {
+                "title": "Security fixes",
+                "description": "Bucket-scoped trusted profile policies (studio Writer so deletes work, site read-only), bucket-scoped CBR rule including Schematics and CIDR subnets, App ID Google/Facebook sign-in turned off, tenant settings of an existing App ID instance left alone unless manage_existing_appid_settings is true, no placeholder owner email, Code Engine health probes, and exact provider pins."
+              },
+              {
+                "title": "watsonx.ai project access",
+                "description": "The studio trusted profile is added to the new watsonx.ai project as an Editor collaborator so Granite inference works."
+              }
+            ]
+          }
+        },
+        {
+          "name": "carbon",
+          "label": "Carbon Design System Studio ($0)",
+          "index": 2,
+          "description": "The same all-free personal studio as Quickstart, preset for IBM Carbon: generate UIs that use IBM Carbon components correctly, with every save checked. The studio serves pinned Carbon assets itself, the Vibe assistant and connected agents (IBM Bob, Claude Code, Cursor and others over MCP) are told to build from Carbon components and tokens, and each saved page is checked against Carbon usage rules (report mode: problems are listed, saves still go through). Same footprint and $0 cost: two scale-to-zero Code Engine apps, COS Lite, App ID, watsonx.ai Lite, IAM Trusted Profiles and a report-only CBR rule.",
+          "install_type": "fullstack",
+          "ignore_readme": true,
+          "terraform_version": "1.12.2",
+          "working_directory": "solutions/quickstart",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.0.0",
+          "short_description": "Generate UIs that use IBM Carbon components correctly; every save is checked. Same $0/mo studio, share links and watsonx.ai Granite, preset for Carbon.",
+          "schematics_env_values": {
+            "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
+          },
+          "iam_permissions": [
+            {
+              "service_name": "Resource group only",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Viewer"
+              ],
+              "notes": "Viewer on the target resource group. To let the deployment create its own resource group, Editor (or Administrator) on the account management Resource group service is also needed."
+            },
+            {
+              "service_name": "cloud-object-storage",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator",
+                "crn:v1:bluemix:public:iam::::serviceRole:Manager"
+              ],
+              "notes": "Create the Lite instance and bucket (Manager) and grant the apps' trusted profiles bucket-scoped access (Administrator)."
+            },
+            {
+              "service_name": "pm-20",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Create the watsonx.ai Runtime Lite instance and grant the studio trusted profile access to it."
+            },
+            {
+              "service_name": "data-science-experience",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Editor"
+              ],
+              "notes": "Create the watsonx.ai Studio (free-v1) instance and project."
+            },
+            {
+              "service_name": "iam-identity",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Create the two Code Engine trusted profiles and link them to the apps."
+            },
+            {
+              "service_name": "context-based-restrictions",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Create the CBR network zone and bucket rule."
+            },
+            {
+              "service_name": "appid",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator",
+                "crn:v1:bluemix:public:iam::::serviceRole:Manager"
+              ],
+              "notes": "Create the App ID instance and configure Cloud Directory, sign-in providers, theme, redirect URLs and the owner user."
+            },
+            {
+              "service_name": "codeengine",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Editor",
+                "crn:v1:bluemix:public:iam::::serviceRole:Manager"
+              ],
+              "notes": "Create the Code Engine project, secret and the studio and site apps."
+            }
+          ],
+          "architecture": {
+            "features": [
+              {
+                "title": "Carbon UIs from the first prompt",
+                "description": "Generate UIs that use IBM Carbon components correctly: the Vibe assistant and connected AI agents are told to build from Carbon components, themes and tokens, and start from Carbon page templates."
+              },
+              {
+                "title": "Every save is checked",
+                "description": "Each saved page is checked against Carbon usage rules (components, tokens, accessibility basics) and the problems are listed with fixes. Switch design_enforcement to enforce in IBM Cloud Projects to refuse saves with errors."
+              },
+              {
+                "title": "Carbon assets served by your studio",
+                "description": "A pinned, versioned copy of the Carbon styles and web components is served from your own studio (/_carbon/<version>/, compressed and cached), so pages render the same everywhere without a third-party CDN."
+              },
+              {
+                "title": "Same $0 personal studio",
+                "description": "Everything in Quickstart: scale-to-zero Code Engine apps, COS Lite, a single-user App ID login, watsonx.ai Granite (300,000 free tokens/month), share links and Revibe, no stored cloud API keys."
+              },
+              {
+                "title": "Change your mind later",
+                "description": "Carbon mode is two inputs on the same Terraform. Turn it off, or tighten it to enforce, as a configuration change in IBM Cloud Projects."
+              }
+            ],
+            "diagrams": [
+              {
+                "diagram": {
+                  "caption": "Enterprise Vibes Clubhouse — Carbon Design System Studio",
+                  "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-architecture.svg",
+                  "type": "image/svg+xml"
+                },
+                "description": "Same architecture as Quickstart, with Carbon mode on: the studio Code Engine app serves pinned Carbon assets, steers watsonx.ai Granite and MCP agents to Carbon components, and checks every save before it lands in COS; the separate site app serves the finished Carbon pages. App ID, IAM Trusted Profiles and a report-only CBR rule are unchanged."
+              }
+            ]
+          },
+          "configuration": [
+            {
+              "key": "ibmcloud_api_key"
+            },
+            {
+              "key": "region",
+              "display_name": "Region",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "us-south",
+              "description": "Region for all regional resources. Allowed: us-south, eu-de, eu-gb, jp-tok, au-syd (regions offering Code Engine, App ID and watsonx.ai Lite). IBM Cloud has no user or project default region to inherit, so Dallas (us-south) is preselected.",
+              "custom_config": {
+                "type": "region",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "filterString": "service:pm-20",
+                  "showKinds": [
+                    "region"
+                  ]
+                }
+              },
+              "value_constraints": [
+                {
+                  "type": "regex",
+                  "description": "Region must be one of us-south, eu-de, eu-gb, jp-tok, au-syd.",
+                  "value": "^(us-south|eu-de|eu-gb|jp-tok|au-syd)$"
+                }
+              ]
+            },
+            {
+              "key": "prefix",
+              "display_name": "Deployment Prefix",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "evibes",
+              "random_string": {
+                "length": 4
+              },
+              "value_constraints": [
+                {
+                  "type": "regex",
+                  "description": "Prefix must begin with a lowercase letter, contain only lowercase letters, digits, and single hyphens '-', and be 2-16 characters long.",
+                  "value": "^$|^__NULL__$|^[a-z](?!.*--)[a-z0-9-]{0,14}[a-z0-9]$"
+                }
+              ],
+              "description": "Short resource prefix, auto-generated (a 4-character random suffix is added by IBM Cloud Projects and another by Terraform)."
+            },
+            {
+              "key": "admin_email",
+              "display_name": "Owner Email",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Leave blank: the email in your IAM token is used. With trusted profile or service ID authentication there is none, so you claim sign-in in the Studio after opening the one-time launch link."
+            },
+            {
+              "key": "share_mode",
+              "display_name": "Sharing",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Who can open your hosted site. Link only: people with an expiring share link you create in the Studio. Public: anyone with the site URL. Private: only you, via the Studio preview. Leave empty for the default: link only on a new deployment; an upgraded v1 deployment keeps its v1 setting (public unless public_hosted_site was false).",
+              "options": [
+                {
+                  "displayname": "Link only (share links you create)",
+                  "value": "link"
+                },
+                {
+                  "displayname": "Public (anyone with the URL)",
+                  "value": "public"
+                },
+                {
+                  "displayname": "Private (only you)",
+                  "value": "private"
+                }
+              ]
+            },
+            {
+              "key": "public_hosted_site",
+              "display_name": "Public Site (deprecated)",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Deprecated since v2.0.0, use share_mode. Leave empty. Only used while share_mode is empty: true means public, false means private."
+            },
+            {
+              "key": "enable_watsonx_ai",
+              "display_name": "Enable watsonx.ai Granite (300k Free Tokens/mo)",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": true,
+              "description": "Enable IBM watsonx.ai Lite (300,000 free tokens/month) for in-browser Granite vibe coding."
+            },
+            {
+              "key": "initial_html",
+              "display_name": "Starter HTML / CSS (Optional)",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "custom_config": {
+                "type": "code_editor",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "supportedLanguages": [
+                    "html"
+                  ]
+                }
+              },
+              "description": "Optional HTML or HTML+CSS snippet to seed and host immediately on first load. Leave blank for the Enterprise Vibes starter page."
+            },
+            {
+              "key": "design_system",
+              "display_name": "Design System",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "carbon",
+              "description": "Design system generated UIs must follow. none: no design system. carbon: the studio and connected agents build pages from IBM Carbon components, Carbon assets are served from the studio, and every save is checked.",
+              "options": [
+                {
+                  "displayname": "None",
+                  "value": "none"
+                },
+                {
+                  "displayname": "IBM Carbon Design System",
+                  "value": "carbon"
+                }
+              ]
+            },
+            {
+              "key": "design_enforcement",
+              "display_name": "Design Checks on Save",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "report",
+              "description": "Only used with the Carbon design system. report (default): saves go through and problems are listed. enforce: saves with errors are refused. off: no checks.",
+              "options": [
+                {
+                  "displayname": "report (list problems)",
+                  "value": "report"
+                },
+                {
+                  "displayname": "enforce (refuse saves with errors)",
+                  "value": "enforce"
+                },
+                {
+                  "displayname": "off",
+                  "value": "off"
+                }
+              ]
+            },
+            {
+              "key": "project_environment",
+              "display_name": "Environment",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "production",
+              "description": "IBM Cloud Projects target environment label applied to resource tags and the Studio posture view.",
+              "options": [
+                {
+                  "displayname": "production",
+                  "value": "production"
+                },
+                {
+                  "displayname": "staging",
+                  "value": "staging"
+                },
+                {
+                  "displayname": "development",
+                  "value": "development"
+                }
+              ]
+            },
+            {
+              "key": "project_id",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null
+            },
+            {
+              "key": "provider_visibility",
+              "hidden": true,
+              "default_value": "public"
+            },
+            {
+              "key": "existing_resource_group_name",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "custom_config": {
+                "type": "resource_group",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "identifier": "rg_name"
+                }
+              }
+            },
+            {
+              "key": "resource_tags",
+              "type": "array",
+              "required": false,
+              "hidden": true,
+              "default_value": [
+                "app:enterprise-vibes",
+                "managed-by:ibm-cloud-projects"
+              ],
+              "custom_config": {
+                "type": "array",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "key": "app_image_reference",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.0.0",
+              "description": "Container image for both apps. Pin by digest for production (ghcr.io/bp-brendan/enterprise-vibes@sha256:...)."
+            },
+            {
+              "key": "enable_build_from_source",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": false,
+              "description": "Deprecated, no effect. Kept for upgrade compatibility."
+            },
+            {
+              "key": "source_repo_url",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "https://github.com/bp-brendan/enterprise-vibes",
+              "description": "Deprecated, no effect. Kept for upgrade compatibility."
+            },
+            {
+              "key": "source_repo_branch",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "main",
+              "description": "Deprecated, no effect. Kept for upgrade compatibility."
+            },
+            {
+              "key": "icr_namespace",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Deprecated, no effect. Kept for upgrade compatibility."
+            },
+            {
+              "key": "watsonx_ai_model_id",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "ibm/granite-3-3-8b-instruct"
+            },
+            {
+              "key": "cos_plan",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "lite",
+              "description": "Plan for a newly created Object Storage instance: lite (free; may be deleted by IBM after 30 days without development activity) or standard (pay-as-you-go, never reclaimed).",
+              "options": [
+                {
+                  "displayname": "lite",
+                  "value": "lite"
+                },
+                {
+                  "displayname": "standard",
+                  "value": "standard"
+                }
+              ]
+            },
+            {
+              "key": "auto_reuse_lite_instances",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": true,
+              "description": "Detect an existing active Lite Object Storage instance, Lite watsonx.ai Runtime and free watsonx.ai Studio in the account and reuse them (a bucket or project is added; the instances are never changed or deleted), so the deploy does not fail on the one-Lite-instance-per-account limit."
+            },
+            {
+              "key": "existing_cos_instance_crn",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "custom_config": {
+                "type": "platform_resource",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "resourceType": "cloud-object-storage",
+                  "selection": "single_select",
+                  "valueType": "crn"
+                }
+              },
+              "description": "Only needed if auto-detection is off or picks the wrong instance: CRN of an existing Cloud Object Storage instance (accounts get one free Lite instance). A new bucket is created inside it."
+            },
+            {
+              "key": "existing_appid_instance_crn",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "custom_config": {
+                "type": "platform_resource",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "resourceType": "appid",
+                  "selection": "single_select",
+                  "valueType": "crn"
+                }
+              },
+              "description": "CRN of an existing App ID instance. A new application is added; its tenant-wide settings are left alone unless manage_existing_appid_settings is true, so add the appid_callback_url output to its redirect URLs yourself."
+            },
+            {
+              "key": "manage_existing_appid_settings",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "With an existing App ID instance: true lets this deployment manage its Cloud Directory, Google/Facebook sign-in, theme and (merged) redirect URLs; destroy resets them to defaults. Empty (default): not managed on a new deployment; an upgraded v1 deployment keeps managing them (Google/Facebook untouched). Setting false on an upgraded v1 deployment resets them and breaks sign-in."
+            },
+            {
+              "key": "existing_watsonx_ai_project_id",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Existing watsonx.ai project ID to reuse. Then add the trusted_profile_id output to the project as an Editor collaborator (project > Manage > Access control)."
+            },
+            {
+              "key": "existing_watsonx_ai_runtime_crn",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "custom_config": {
+                "type": "platform_resource",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "resourceType": "pm-20",
+                  "selection": "single_select",
+                  "valueType": "crn"
+                }
+              },
+              "description": "Only needed if auto-detection is off: CRN of an existing watsonx.ai Runtime instance (accounts get one free Lite instance)."
+            },
+            {
+              "key": "cbr_enforcement_mode",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "report",
+              "description": "CBR rule on the site bucket. report (default) only logs what would be blocked; enabled blocks access from outside Code Engine, Schematics and allowed_admin_ips; disabled turns the rule off.",
+              "options": [
+                {
+                  "displayname": "report (log only)",
+                  "value": "report"
+                },
+                {
+                  "displayname": "enabled (enforce)",
+                  "value": "enabled"
+                },
+                {
+                  "displayname": "disabled",
+                  "value": "disabled"
+                }
+              ]
+            },
+            {
+              "key": "allowed_admin_ips",
+              "type": "array",
+              "required": false,
+              "hidden": true,
+              "default_value": [],
+              "custom_config": {
+                "type": "array",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "type": "string"
+                }
+              },
+              "description": "Optional IPv4 addresses, CIDR subnets or ranges added to the CBR zone (e.g. 203.0.113.10, 203.0.113.0/24, 203.0.113.0-203.0.113.255)."
+            },
+            {
+              "key": "rotate_bootstrap_token",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Change to any new value to issue a new one-time studio_launch_url on the next deploy, even if the old one was used. Use it to claim sign-in when no owner email is set up (for example after upgrading a v1 deployment made with a service ID or trusted profile)."
+            },
+            {
+              "key": "owner_claim_window_open",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": true,
+              "description": "Only used when no owner email is known at deploy time. While true, the Studio may create your App ID user when you claim sign-in. Set false after claiming to remove that App ID access policy."
+            },
+            {
+              "key": "rotate_admin_password",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Change to any new value to generate a new App ID owner password on the next deploy."
+            }
+          ],
+          "outputs": [
+            {
+              "key": "next_steps_text",
+              "description": "Plain-English next steps after deploy."
+            },
+            {
+              "key": "next_step_primary_label",
+              "description": "Primary next-step button label (Open your studio)."
+            },
+            {
+              "key": "next_step_primary_url",
+              "description": "Studio URL."
+            },
+            {
+              "key": "next_step_secondary_label",
+              "description": "Secondary next-step button label."
+            },
+            {
+              "key": "next_step_secondary_url",
+              "description": "Public hosted site (public sharing) or IBM Cloud Projects."
+            },
+            {
+              "key": "studio_launch_url",
+              "description": "One-time magic launch URL for instant first-visit access to the Enterprise Vibes Studio."
+            },
+            {
+              "key": "studio_url",
+              "description": "Permanent URL of the App ID protected Enterprise Vibes Studio."
+            },
+            {
+              "key": "hosted_site_url",
+              "description": "Bare URL of the hosted site on its separate origin. Serves pages to everyone only when Sharing is Public; otherwise use share links from the Studio."
+            },
+            {
+              "key": "site_origin_url",
+              "description": "Origin of the separate site app that serves hosted pages and share links (/s/<token>/)."
+            },
+            {
+              "key": "admin_email",
+              "description": "Single authorized App ID user email provisioned for Enterprise Vibes."
+            },
+            {
+              "key": "admin_initial_password",
+              "description": "Generated initial password for subsequent App ID OIDC sign-ins."
+            },
+            {
+              "key": "code_engine_project_id",
+              "description": "Code Engine project ID."
+            },
+            {
+              "key": "cos_bucket_name",
+              "description": "Cloud Object Storage bucket name."
+            },
+            {
+              "key": "trusted_profile_id",
+              "description": "Studio IAM Trusted Profile ID (add it as an Editor collaborator when reusing a watsonx.ai project)."
+            },
+            {
+              "key": "cbr_rule_id",
+              "description": "Context-Based Restrictions rule ID covering the site bucket (report-only by default)."
+            },
+            {
+              "key": "watsonx_ai_project_id",
+              "description": "watsonx.ai project ID for Granite inference."
+            },
+            {
+              "key": "project_console_url",
+              "description": "IBM Cloud Projects link to tweak settings, check costs, or update your deployment later."
+            },
+            {
+              "key": "agent_guide_url",
+              "description": "Public llms.txt summary for connecting external AI coding assistants to your live studio."
+            },
+            {
+              "key": "mcp_endpoint_url",
+              "description": "HTTP MCP endpoint so IDE/CLI agents (Cursor, Claude Code, Antigravity) can push site updates using an optional Studio-generated token."
+            },
+            {
+              "key": "design_mode",
+              "description": "Design-system mode of the studio: none, or carbon with its save-check setting (report, enforce or off)."
+            },
+            {
+              "key": "appid_callback_url",
+              "description": "Studio App ID callback URL; add it to an existing App ID instance's redirect URLs when its settings are not managed here."
+            }
+          ],
+          "change_notices": {
+            "new_features": [
+              {
+                "title": "Carbon Design System Studio flavor",
+                "description": "New flavor of the same Terraform with design_system = carbon and design_enforcement = report preset."
               }
             ]
           }

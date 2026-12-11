@@ -18,7 +18,7 @@ variable "prefix" {
 
 variable "region" {
   type        = string
-  description = "IBM Cloud region supporting Code Engine, Cloud Object Storage, App ID, and watsonx.ai."
+  description = "IBM Cloud region for every regional resource (Code Engine, App ID, the COS bucket, watsonx.ai). Limited to regions offering Code Engine, App ID and watsonx.ai Lite. IBM Cloud has no per-user or per-project default region that Terraform or the catalog can read, so this defaults to us-south."
   default     = "us-south"
 
   validation {
@@ -29,14 +29,52 @@ variable "region" {
 
 variable "admin_email" {
   type        = string
-  description = "Optional email for the single authorized Studio user in App ID. Leave blank to auto-detect from the deploying IBM Cloud user's IAM token."
+  description = "Email of the single Studio owner created in App ID. Leave blank to use the email in the deploying IAM token. If there is none (service ID or trusted profile authentication), no App ID user is created at deploy time: open the one-time studio_launch_url and claim sign-in with your email in the Studio, which then creates the App ID user."
   default     = null
+
+  validation {
+    condition     = var.admin_email == null || trimspace(coalesce(var.admin_email, " ")) == "" || can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", trimspace(coalesce(var.admin_email, " "))))
+    error_message = "admin_email must be a valid email address (or left blank to auto-detect it from your IAM token)."
+  }
+}
+
+variable "share_mode" {
+  type        = string
+  description = "How the hosted site can be shared. 'link': only people holding an unexpired share link you create in the Studio can open it. 'public': the bare site URL is open to anyone, and share links also work. 'private': only you, through the Studio preview; share links are disabled. Leave null (the default) for the effective default: 'link' on a new deployment; on a deployment upgraded from v1, the deprecated public_hosted_site value ('public' when it was true or left at its v1 default, 'private' when false)."
+  default     = null
+
+  validation {
+    condition     = var.share_mode == null || contains(["public", "link", "private"], coalesce(var.share_mode, "link"))
+    error_message = "share_mode must be one of: public, link, private."
+  }
 }
 
 variable "public_hosted_site" {
   type        = bool
-  description = "When true, the hosted static site (/site/) is publicly shareable while /studio remains locked behind App ID. Set false to lock /site/ to the owner too."
-  default     = true
+  description = "Deprecated since v2.0.0, use share_mode. Only used while share_mode is null: true means 'public' and false means 'private'. Leave null (the default) on new deployments. Kept so v1 configurations that stored it keep their sharing behaviour after upgrading."
+  default     = null
+}
+
+variable "design_system" {
+  type        = string
+  description = "Design system the Studio holds generated UIs to. 'none' (default): no design system. 'carbon': the Vibe assistant and agents generate IBM Carbon Design System pages, Carbon assets are served from the Studio, and every save is checked against Carbon usage rules (see design_enforcement)."
+  default     = "none"
+
+  validation {
+    condition     = contains(["none", "carbon"], var.design_system)
+    error_message = "design_system must be one of: none, carbon."
+  }
+}
+
+variable "design_enforcement" {
+  type        = string
+  description = "What happens when a saved page breaks the design system's rules (only used when design_system is 'carbon'). 'report' (default): the save goes through and the problems are listed. 'enforce': saves with errors are refused. 'off': no checks."
+  default     = "report"
+
+  validation {
+    condition     = contains(["off", "report", "enforce"], var.design_enforcement)
+    error_message = "design_enforcement must be one of: off, report, enforce."
+  }
 }
 
 variable "enable_watsonx_ai" {
@@ -65,31 +103,31 @@ variable "resource_tags" {
 
 variable "app_image_reference" {
   type        = string
-  description = "Container image reference for the Enterprise Vibes Code Engine app."
-  default     = "ghcr.io/bp-brendan/enterprise-vibes:latest"
+  description = "Container image for both Enterprise Vibes Code Engine apps (studio and site). Defaults to the v2.0.0 release tag (tags can be re-pointed, so for production pin by digest (ghcr.io/bp-brendan/enterprise-vibes@sha256:...), which the release CI job prints). Avoid mutable tags such as :main."
+  default     = "ghcr.io/bp-brendan/enterprise-vibes:v2.0.0"
 }
 
 variable "enable_build_from_source" {
   type        = bool
-  description = "Optionally create a Code Engine build targeting IBM Cloud Container Registry (Lite) with automatic Vulnerability Advisor CVE scanning."
+  description = "Deprecated, no effect. Build-from-source was removed in v2.0.0; set app_image_reference instead. Kept for upgrade compatibility."
   default     = false
 }
 
 variable "source_repo_url" {
   type        = string
-  description = "Git repository URL used when enable_build_from_source is true."
+  description = "Deprecated, no effect. Build-from-source was removed in v2.0.0. Kept for upgrade compatibility."
   default     = "https://github.com/bp-brendan/enterprise-vibes"
 }
 
 variable "source_repo_branch" {
   type        = string
-  description = "Git branch or tag used when enable_build_from_source is true."
+  description = "Deprecated, no effect. Build-from-source was removed in v2.0.0. Kept for upgrade compatibility."
   default     = "main"
 }
 
 variable "icr_namespace" {
   type        = string
-  description = "IBM Cloud Container Registry namespace (required only if enable_build_from_source is true)."
+  description = "Deprecated, no effect. Build-from-source was removed in v2.0.0. Kept for upgrade compatibility."
   default     = null
 }
 
@@ -99,33 +137,56 @@ variable "watsonx_ai_model_id" {
   default     = "ibm/granite-3-3-8b-instruct"
 }
 
+variable "auto_reuse_lite_instances" {
+  type        = bool
+  description = "When true (default), an existing active Lite Cloud Object Storage instance, Lite watsonx.ai Runtime and free watsonx.ai Studio in the account are detected at plan time and reused (a bucket / project is added; the instances are never changed or deleted), so a deploy does not fail on the one-Lite-instance-per-account limit. Explicit existing_* inputs always win. Set false to always create new instances. The choice is recorded on the first deploy; do not switch it off on a deployment that reuses an instance (Terraform would replace its bucket with a new one in a new instance)."
+  default     = true
+}
+
+variable "cos_plan" {
+  type        = string
+  description = "Plan for a newly created Cloud Object Storage instance: 'lite' (default, free; IBM may delete Lite instances after 30 days without development activity) or 'standard' (pay-as-you-go, a few cents a month at this size, never reclaimed). Ignored when an existing instance is reused."
+  default     = "lite"
+
+  validation {
+    condition     = contains(["lite", "standard"], var.cos_plan)
+    error_message = "cos_plan must be one of: lite, standard."
+  }
+}
+
 variable "existing_cos_instance_crn" {
   type        = string
-  description = "Optional CRN of an existing Cloud Object Storage instance (useful if the account already uses its 1 Lite COS instance)."
+  description = "Already have a Lite Cloud Object Storage instance? Paste its CRN. Each account gets one free Lite COS instance, so reuse it instead of creating a second one. A new bucket is created inside it."
   default     = null
 }
 
 variable "existing_appid_instance_crn" {
   type        = string
-  description = "Optional CRN of an existing App ID instance."
+  description = "Already have an App ID instance? Paste its CRN. A new application and owner user are added to it. Its tenant-wide settings (Cloud Directory, Google/Facebook sign-in, login theme, redirect URLs) are left alone unless manage_existing_appid_settings is true. When they are left alone, add the appid_callback_url output to App ID > Manage authentication > Authentication settings > Web redirect URLs yourself after deploy, and make sure Cloud Directory is enabled with self sign-up turned off."
+  default     = null
+}
+
+variable "manage_existing_appid_settings" {
+  type        = bool
+  description = "Only used with existing_appid_instance_crn. true: this deployment takes over the instance's tenant-wide settings: Cloud Directory is set to sign-in only (no self sign-up), Google and Facebook sign-in are turned off, the login page is themed, and this Studio's callback is merged into the redirect URL list. Destroying the deployment then resets those settings to App ID defaults (Cloud Directory off, redirect URL list cleared). null (default): false on a new deployment; on a deployment upgraded from v1 (which always managed them) the Cloud Directory, theme and redirect URL settings stay managed and Google/Facebook are left alone, so upgrading never resets the tenant. WARNING: setting false on a deployment upgraded from v1 removes those settings from Terraform, which resets them to App ID defaults on the next deploy and breaks sign-in."
   default     = null
 }
 
 variable "existing_watsonx_ai_project_id" {
   type        = string
-  description = "Optional existing watsonx.ai project ID to reuse instead of creating a new Lite project."
+  description = "Already have a watsonx.ai project? Paste its project ID to reuse it instead of creating a new one. Manual step: in watsonx.ai open the project > Manage > Access control > Add collaborators > Access groups/Service IDs/Trusted profiles and add the trusted_profile_id output with the Editor role, otherwise the Studio's Granite calls are refused."
   default     = null
 }
 
 variable "existing_watsonx_ai_runtime_crn" {
   type        = string
-  description = "Optional CRN of an existing watsonx.ai Runtime (pm-20) instance paired with existing_watsonx_ai_project_id."
+  description = "Already have a Lite watsonx.ai Runtime (pm-20) instance? Paste its CRN (use together with existing_watsonx_ai_project_id). Each account gets one free Lite Runtime instance."
   default     = null
 }
 
 variable "cbr_enforcement_mode" {
   type        = string
-  description = "Context-Based Restrictions (CBR) rule mode for Cloud Object Storage: 'report' (audit only, safe default), 'enabled' (strict), or 'disabled'."
+  description = "Context-Based Restrictions (CBR) rule mode for the site bucket: 'report' (default: logs what would be blocked, blocks nothing), 'enabled' (blocks access from outside Code Engine, Schematics and allowed_admin_ips; the apps switch to the COS direct endpoint), or 'disabled'."
   default     = "report"
 
   validation {
@@ -136,8 +197,26 @@ variable "cbr_enforcement_mode" {
 
 variable "allowed_admin_ips" {
   type        = list(string)
-  description = "Optional list of IPv4 addresses or CIDR/ranges (e.g. '203.0.113.10' or '203.0.113.0-203.0.113.255') allowed in the CBR zone alongside Code Engine."
+  description = "Optional IPv4 addresses, CIDR subnets or ranges (e.g. '203.0.113.10', '203.0.113.0/24' or '203.0.113.0-203.0.113.255') allowed in the CBR zone alongside Code Engine and Schematics."
   default     = []
+}
+
+variable "rotate_bootstrap_token" {
+  type        = string
+  description = "Change this to any new value (for example today's date) to issue a new one-time studio_launch_url on the next deploy, even if the old link was used. Use it to recover when no owner email is set up, for example after upgrading a v1 deployment made with a service ID or trusted profile, or when the launch-link session expired before you claimed sign-in. Leave null to keep the current link."
+  default     = null
+}
+
+variable "owner_claim_window_open" {
+  type        = bool
+  description = "Only matters when no owner email is known at deploy time. true (default): the Studio's trusted profile holds an App ID Writer policy so the first-run owner claim can create your App ID user. Set false after you have claimed sign-in to remove that policy."
+  default     = true
+}
+
+variable "rotate_admin_password" {
+  type        = string
+  description = "Change this to any new value (for example today's date) to generate a new App ID owner password on the next deploy. Leave null to keep the current password."
+  default     = null
 }
 
 variable "project_environment" {

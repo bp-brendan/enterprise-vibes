@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Acme Insights · Answers from your data in minutes</title>
+  <meta name="description" content="Acme Insights turns your operational data into clear, shareable dashboards." />
+  <link rel="stylesheet" href="/_carbon/2.69.0/carbon.css" />
+  <script type="module" src="/_carbon/2.69.0/carbon.js"></script>
+  <style>
+    body { margin: 0; }
+    .hero { padding: calc(3rem + var(--cds-spacing-12)) 0 var(--cds-spacing-12); }
+    .hero h1 { margin: 0 0 var(--cds-spacing-06); }
+    .hero-lead { color: var(--cds-text-secondary); font-size: 1.25rem; line-height: 1.4; margin: 0 0 var(--cds-spacing-07); max-width: 36rem; }
+    .band { padding: var(--cds-spacing-10) 0; }
+    .band h2 { margin: 0 0 var(--cds-spacing-07); }
+    .feature { margin-block-end: var(--cds-spacing-05); }
+    .feature h3 { margin: 0 0 var(--cds-spacing-03); }
+    .feature p { color: var(--cds-text-secondary); margin: 0; }
+    .site-footer { padding: var(--cds-spacing-07) 0; border-top: 1px solid var(--cds-border-subtle); }
+    .footer-links { display: flex; flex-wrap: wrap; gap: var(--cds-spacing-06); margin: 0; padding: 0; list-style: none; }
+  </style>
+</head>
+<body class="cds--white">
+  <cds-header aria-label="Acme Insights">
+    <cds-header-name href="./" prefix="Acme">Insights</cds-header-name>
+    <cds-header-nav menu-bar-label="Acme Insights">
+      <cds-header-nav-item href="#features">Features</cds-header-nav-item>
+      <cds-header-nav-item href="#pricing">Pricing</cds-header-nav-item>
+      <cds-header-nav-item href="#faq">FAQ</cds-header-nav-item>
+    </cds-header-nav>
+  </cds-header>
+
+  <main id="main-content">
+    <section class="hero cds--g100" aria-labelledby="hero-title">
+      <div class="cds--css-grid">
+        <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-10">
+          <h1 id="hero-title">Answers from your data in minutes</h1>
+          <p class="hero-lead">Connect a source, ask a question, and share a live dashboard with your team. No setup, no spreadsheets.</p>
+          <cds-button-set>
+            <cds-button kind="secondary" href="#features">See how it works</cds-button>
+            <cds-button kind="primary" href="#pricing">Start free</cds-button>
+          </cds-button-set>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="band" aria-labelledby="features-title">
+      <div class="cds--css-grid">
+        <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16">
+          <h2 id="features-title">Why teams choose Insights</h2>
+        </div>
+        <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-4 cds--lg:col-span-5 feature">
+          <cds-clickable-tile href="#pricing">
+            <h3>Connect anything</h3>
+            <p>Databases, CSV files and 40+ SaaS tools in a couple of clicks.</p>
+          </cds-clickable-tile>
+        </div>
+        <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-4 cds--lg:col-span-5 feature">
+          <cds-clickable-tile href="#pricing">
+            <h3>Ask in plain English</h3>
+            <p>Type a question and get a chart you can refine and share.</p>
+          </cds-clickable-tile>
+        </div>
+        <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-6 feature">
+          <cds-clickable-tile href="#pricing">
+            <h3>Secure by default</h3>
+            <p>Single sign-on, audit logs and data that stays in your region.</p>
+          </cds-clickable-tile>
+        </div>
+      </div>
+    </section>
+
+    <section id="pricing" class="band cds--g10" aria-labelledby="pricing-title">
+      <div class="cds--css-grid">
+        <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16">
+          <h2 id="pricing-title">Simple pricing</h2>
+        </div>
+        <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-8">
+          <cds-structured-list>
+            <cds-structured-list-head>
+              <cds-structured-list-header-row>
+                <cds-structured-list-header-cell>Plan</cds-structured-list-header-cell>
+                <cds-structured-list-header-cell>Price</cds-structured-list-header-cell>
+                <cds-structured-list-header-cell>Includes</cds-structured-list-header-cell>
+              </cds-structured-list-header-row>
+            </cds-structured-list-head>
+            <cds-structured-list-body>
+              <cds-structured-list-row>
+                <cds-structured-list-cell>Lite</cds-structured-list-cell>
+                <cds-structured-list-cell>Free</cds-structured-list-cell>
+                <cds-structured-list-cell>3 dashboards, 1 data source</cds-structured-list-cell>
+              </cds-structured-list-row>
+              <cds-structured-list-row>
+                <cds-structured-list-cell>Team</cds-structured-list-cell>
+                <cds-structured-list-cell>$12 / user / month</cds-structured-list-cell>
+                <cds-structured-list-cell>Unlimited dashboards, SSO</cds-structured-list-cell>
+              </cds-structured-list-row>
+            </cds-structured-list-body>
+          </cds-structured-list>
+        </div>
+        <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-8">
+          <cds-inline-notification kind="info" title="Education and non-profit" subtitle="Team is free for schools and registered charities." low-contrast hide-close-button></cds-inline-notification>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq" class="band" aria-labelledby="faq-title">
+      <div class="cds--css-grid">
+        <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-10">
+          <h2 id="faq-title">Frequently asked questions</h2>
+          <cds-accordion>
+            <cds-accordion-item title="Do I need a credit card to start?">
+              <p>No. The Lite plan is free forever and needs no card.</p>
+            </cds-accordion-item>
+            <cds-accordion-item title="Where is my data stored?">
+              <p>In the region you choose when you sign up; it never leaves that region.</p>
+            </cds-accordion-item>
+            <cds-accordion-item title="Can I cancel anytime?">
+              <p>Yes. Cancel from Settings and you keep access until the end of the billing period.</p>
+            </cds-accordion-item>
+          </cds-accordion>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="cds--css-grid">
+      <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16">
+        <ul class="footer-links">
+          <li><cds-link href="privacy">Privacy</cds-link></li>
+          <li><cds-link href="terms">Terms</cds-link></li>
+          <li><cds-link href="contact">Contact</cds-link></li>
+        </ul>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,23 @@
+<!-- expect: non-token-color:warn, non-plex-font:warn, style-override:warn -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Fixture</title>
+  <link rel="stylesheet" href="/_carbon/2.69.0/carbon.css" />
+  <script type="module" src="/_carbon/2.69.0/carbon.js"></script>
+</head>
+<body>
+  <style>
+    body { font-family: Arial, sans-serif; color: #123456; }
+    cds-button { background: #ff00ff; margin: 8px; }
+    cds-tile::part(tile) { padding: 0; }
+    .cds--btn--primary { border-radius: 8px; }
+  </style>
+  <main>
+    <h1 style="color: #abcdef">Styles</h1>
+    <cds-button style="font-size: 20px; margin-top: 4px">Save</cds-button>
+  </main>
+</body>
+</html>

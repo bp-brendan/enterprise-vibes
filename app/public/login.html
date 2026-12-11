@@ -15,10 +15,10 @@
       <img class="brand-icon" src="/icon.svg" alt="" width="22" height="22" />
       <span class="brand-app">Enterprise Vibes Clubhouse</span>
     </div>
-    <h1>Single-User Studio Access</h1>
+    <h1>Sign in to your studio</h1>
     <p class="login-desc">
-      This Vibe Coding Studio is locked to the deploying IBM Cloud owner via
-      <strong>IBM Cloud App ID</strong> with public self-registration disabled.
+      This Enterprise Vibes Clubhouse studio is locked to the person who deployed it. Sign-in uses
+      <strong>IBM Cloud App ID</strong>, and nobody else can create an account.
     </p>
 
     <div class="login-actions">
@@ -27,11 +27,20 @@
       </a>
     </div>
 
+    <p class="login-wait">
+      <span aria-hidden="true">⏱</span>
+      The studio sleeps when nobody is using it (that is how it stays free), so the first page after a quiet
+      spell can take about 10–20 seconds to load. That's normal: just wait, you don't need to retry.
+    </p>
+
     <div class="login-note">
-      <strong>First time launching?</strong>
-      Open the sensitive <code>studio_launch_url</code> output from your IBM Cloud Projects
-      deployment for instant one-time access, or sign in with your auto-provisioned
-      <code>admin_email</code> and <code>admin_initial_password</code>.
+      <strong>First time here?</strong>
+      In IBM Cloud Projects, open your deployment's outputs and use the <code>studio_launch_url</code> link.
+      It signs you in straight away, but it works <strong>only once</strong>.
+      <br /><br />
+      <strong>Every time after that</strong>, choose <em>Sign in with IBM Cloud App ID</em> above and use your
+      <code>admin_email</code> with the password from the <code>admin_initial_password</code> output
+      (also in IBM Cloud Projects). You can change that password in App ID afterwards.
     </div>
   </main>
 </body>

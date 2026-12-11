@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="referrer" content="no-referrer" />
+  <title>Revibe — Enterprise Vibes Clubhouse</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="stylesheet" href="/studio.css" />
+</head>
+<body class="revibe-body">
+  <a class="visually-hidden skip-link" href="#revibeMain">Skip to content</a>
+
+  <header class="shell-header revibe-header">
+    <div class="shell-left">
+      <span class="brand-ibm">IBM Cloud</span>
+      <span class="brand-sep" aria-hidden="true">|</span>
+      <img class="brand-icon" src="/icon.svg" alt="" width="20" height="20" />
+      <span class="brand-app">Enterprise Vibes Clubhouse <span class="revibe-title-sep">·</span> Revibe</span>
+    </div>
+    <div class="shell-actions">
+      <span class="tag tag--gray">Read-only</span>
+    </div>
+  </header>
+
+  <main id="revibeMain" class="revibe-main" tabindex="-1">
+    <!-- Loading -->
+    <section id="revibeLoading" class="revibe-state" role="status" aria-live="polite">
+      <h1>Loading this Revibe…</h1>
+      <p>If the Clubhouse has been asleep, this can take about 10–20 seconds.</p>
+    </section>
+
+    <!-- Error -->
+    <section id="revibeError" class="revibe-state revibe-state--error hidden" role="alert">
+      <h1 id="revibeErrorTitle">This link isn't working</h1>
+      <p id="revibeErrorText"></p>
+    </section>
+
+    <!-- Content -->
+    <div id="revibeContent" class="hidden">
+      <div class="revibe-intro">
+        <div>
+          <h1 id="revibeLabel">Shared site</h1>
+          <p id="revibeUpdated" class="revibe-updated"></p>
+        </div>
+        <div class="revibe-actions">
+          <a id="revibeOpenSite" class="bx-btn bx-btn--secondary" href="#" target="_blank" rel="noopener noreferrer">
+            Open site ↗<span class="visually-hidden"> (opens in a new tab)</span>
+          </a>
+          <a id="revibeDownload" class="bx-btn bx-btn--primary" href="#" download>Download bundle (.zip)</a>
+        </div>
+      </div>
+
+      <div class="revibe-grid">
+        <section class="revibe-panel" aria-labelledby="revibePreviewTitle">
+          <div class="pane-toolbar">
+            <h2 id="revibePreviewTitle">Live site</h2>
+            <span class="tag tag--gray">Sandboxed</span>
+          </div>
+          <div class="revibe-frame-wrap">
+            <iframe
+              id="revibeFrame"
+              class="revibe-frame"
+              title="Shared site preview"
+              sandbox="allow-scripts allow-forms allow-popups"
+              referrerpolicy="no-referrer"
+              src="about:blank"
+            ></iframe>
+          </div>
+        </section>
+
+        <section class="revibe-panel revibe-source" aria-labelledby="revibeSourceTitle">
+          <div class="pane-toolbar">
+            <h2 id="revibeSourceTitle">Source</h2>
+            <span id="revibeFileCount" class="tag tag--gray"></span>
+          </div>
+          <ul id="revibeFiles" class="revibe-files" aria-label="Files in this site"></ul>
+          <pre id="revibeCode" class="revibe-code" tabindex="0" aria-labelledby="revibeCodeLabel"><code id="revibeCodeText"></code></pre>
+          <span id="revibeCodeLabel" class="visually-hidden">Source of the selected file (read-only)</span>
+        </section>
+      </div>
+
+      <section class="revibe-panel revibe-remix" aria-labelledby="revibeRemixTitle">
+        <h2 id="revibeRemixTitle">Revibe it</h2>
+        <p>Like what you see? Make your own version. Nothing you do changes the original.</p>
+        <ol>
+          <li>Download the bundle (.zip) above.</li>
+          <li>Open your own Enterprise Vibes Clubhouse studio. Don't have one? <a id="revibeCatalogLink" href="#" target="_blank" rel="noopener noreferrer">Deploy it free from the IBM Cloud catalog ↗</a></li>
+          <li>Drop the bundle onto the studio. It becomes your site, ready to remix by hand or with watsonx.ai.</li>
+        </ol>
+      </section>
+    </div>
+  </main>
+
+  <footer class="revibe-footer">
+    Shared read-only. Nothing on this page can change the original.
+  </footer>
+
+  <script src="/revibe.js" defer></script>
+</body>
+</html>

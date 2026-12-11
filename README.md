@@ -1,117 +1,148 @@
 # Enterprise Vibes Clubhouse
 
-**A \$0/month personal vibe-coding studio and static web host on IBM Cloud — deploy in one click, drop in your HTML or ZIP, and go live.**
+**Your own private vibe-coding studio and website host, in your IBM Cloud account, at \$0 a month on free plans.**
 
-Drag and drop a standalone `.html` file or multi-file `.zip` static bundle into a Carbon-styled Web Studio, preview it live in a sandboxed iframe, iterate using an in-browser code editor or **IBM watsonx.ai** (Granite foundation models), publish instantly to a shareable `/site/` URL, roll back through version snapshots, and export your updated `.html` or `.zip` anytime.
+Drop in an `.html` file or a `.zip` of a static site, edit it with a live preview (by hand or with an AI assistant), and share it with an expiring link. Every save is versioned, and you can export everything at any time.
 
-[![Architecture Diagram](reference-architectures/enterprise-vibes-architecture.svg)](reference-architectures/enterprise-vibes-architecture.md)
-
----
-
-## Key Capabilities
-
-- **Drag-and-Drop Hosting & Live Preview:** Upload a single `.html` file or a multi-file `.zip` bundle (`.html`, `.css`, `.js`, `.svg`, images, fonts) with zip-slip path traversal protection and strict extension/size checks.
-- **In-Browser Vibe Coding with watsonx.ai:** Built-in AI assistant powered by IBM **watsonx.ai** (`/ml/v1/text/chat`, default `ibm/granite-3-3-8b-instruct`) with diff review (Apply / Reject) and a live **300,000 tokens/month** Lite-tier budget meter.
-- **Instant Live URL + One-Click Export:** Edit code live, publish to `/site/`, browse/restore up to 15 version snapshots in Cloud Object Storage, and export as single `.html` or `.zip`.
-- **Automatic Single-User Access:** Terraform decodes the deploying user's IBM Cloud IAM token (with optional `admin_email` override), provisions **IBM Cloud App ID (`graduated-tier`, 1,000 free events/mo)** with public sign-up disabled, creates the deployer's user account, and outputs a **one-time magic launch URL** (`studio_launch_url`) for immediate access.
-- **Manager-Friendly Zero-Procurement Defaults:** Runs entirely inside your own IBM Cloud account at **\$0/month** on Always-Free/Lite plans under your existing IBM Cloud terms & SLAs (Financial Services–aligned IAM Trusted Profiles, CBR, and zero third-party npm packages, with zero telemetry leaving your account). See the copy-paste Slack summary in [Catalog Overview & Listing Copy](docs/catalog-listing/partner-center-listing.md).
-- **AI Agent Guidance & Direct MCP Publishing:** Ships [`AGENTS.md`](AGENTS.md), native **IBM Bob** support ([`.bob/skills/`](.bob/skills/enterprise-vibes-clubhouse/SKILL.md) + [`.bob/mcp.json.example`](.bob/mcp.json.example)), a public deployment-aware `/llms.txt` (`agent_guide_url` output), one-click personalized exports inside Studio → **Agent Connect**, and opt-in revocable Bearer tokens (`ev_agent_...`) for Streamable HTTP MCP (`mcp_endpoint_url`, `POST /api/mcp`).
-- **Enterprise-Grade Free Security Showcase:**
-  - **IAM Trusted Profiles (Compute Resource Identity):** Zero hardcoded IBM Cloud API keys — Code Engine exchanges a mounted short-lived CR token for scoped IAM tokens to talk to COS and watsonx.ai.
-  - **Context-Based Restrictions (CBR):** Network zone (`serviceRef = codeengine` + optional admin IPs) and CBR rule protecting Cloud Object Storage (`report` mode by default, switchable to `enabled`).
-  - **App ID Single-User Lockdown + Sandboxed Preview:** OIDC Authorization Code + PKCE flow on `/studio`, plus `<iframe sandbox="allow-scripts allow-forms">` and isolated CSP headers on `/site/` to prevent vibe-coded HTML from accessing studio credentials.
-  - **Zero-Dependency Node.js 22 Runtime:** No external npm packages — zero third-party npm CVEs and a minimal non-root (`UID 1000`) Alpine container image, optionally built via Code Engine + **IBM Cloud Container Registry (`lite`) Vulnerability Advisor**.
+[![Architecture diagram](reference-architectures/enterprise-vibes-architecture.svg)](reference-architectures/enterprise-vibes-architecture.md)
 
 ---
 
-## \$0/Month IBM Cloud Stack
+## What you get
 
-> **Account prerequisite:** Deploy on an IBM Cloud **Pay-As-You-Go** account (required by IBM Cloud Code Engine and Catalog/Projects), while keeping all provisioned services on Always-Free / Lite plans.
+- **A studio only you can sign in to.** Upload, edit, preview on desktop or mobile widths, and publish with one save.
+  <sub>IBM Cloud Code Engine · IBM Cloud App ID (sign-up turned off, one owner)</sub>
+- **Share without going public.** By default your site is reachable only through links you create. Each link expires (1, 7, 30 or 90 days) and can be revoked. A *Revibe* link also lets people read the source and download a copy to remix. See the [sharing guide](docs/sharing.md).
+  <sub>A second Code Engine app serves your pages on their own web address, apart from the studio</sub>
+- **An AI assistant that shows its changes.** Ask for an edit, then review a line-by-line diff (+/−) before you click **Apply & Deploy** or **Reject**. A meter shows how much of the free monthly allowance you have used.
+  <sub>IBM watsonx.ai Granite models (Lite plan, 300,000 tokens a month)</sub>
+- **Undo and backups.** The last 15 versions are kept for one-click restore. **Export HTML** / **Export ZIP** download your site at any time.
+  <sub>IBM Cloud Object Storage (Lite)</sub>
+- **Optional Carbon mode.** Build pages with IBM's Carbon Design System and get a design check on every save. See the [Carbon guide](docs/carbon.md).
+- **Works with coding agents.** IBM Bob, Claude Code, Cursor and other MCP clients can read, write, upload and roll back files once you create an agent token in the studio. See [`AGENTS.md`](AGENTS.md).
+  <sub>Streamable HTTP MCP at `/api/mcp`, 14 tools</sub>
+- **No stored cloud API keys.** Each app gets a short-lived identity from IBM Cloud instead of a key. The studio can write only its own bucket; the site app can only read it.
+  <sub>IAM Trusted Profiles · bucket-scoped access</sub>
 
-| Layer | IBM Cloud Service | Plan / Free Allowance |
+---
+
+## Before you deploy
+
+- **A Pay-As-You-Go (or Subscription) IBM Cloud account.** Code Engine is not available on Lite or trial accounts. Everything this deploys uses free plans by default.
+- **Account administrator, or these IAM roles:** Administrator on Cloud Object Storage, watsonx.ai Runtime (`pm-20`), App ID, IAM Identity and Context-Based Restrictions; Manager on Cloud Object Storage and App ID; Editor on watsonx.ai Studio; Editor + Manager on Code Engine; Viewer on the resource group (Editor on Resource group management if the deployment creates its own group). The authoritative list is `iam_permissions` in [`ibm_catalog.json`](ibm_catalog.json).
+- **One free Lite slot each for Cloud Object Storage and watsonx.ai.** IBM allows one Lite instance of each per account. If you already have them, they are found and reused automatically (a new bucket and project are added; your instances are not changed).
+- **First load after idle takes 10–20 seconds.** Both apps scale to zero when nobody is using them, which is what keeps them free.
+
+> [!WARNING]
+> **IBM deletes Lite service instances after 30 days without development activity**, and your site files go with the storage instance. Back up regularly: click **Export ZIP** in the studio, and use **Versions** for rollbacks. Uploading an exported ZIP again restores the whole site. If you need storage that is never reclaimed, set the hidden input `cos_plan = "standard"` (pay-as-you-go, a few cents a month at this size).
+
+---
+
+## Deploy
+
+1. Find **Enterprise Vibes Clubhouse** in the IBM Cloud catalog and click **Add to project** (IBM Cloud Projects).
+2. Choose the **Quickstart** flavor (or **Carbon** for Carbon mode). Every input is hidden and prefilled, so there is nothing to type. To change something, such as the region (default `us-south`), open the configuration's advanced or hidden inputs in Projects.
+3. Click **Validate**. Projects runs a Terraform plan and shows the cost estimate (\$0 with the defaults).
+4. Click **Deploy**. It takes several minutes.
+
+Prefer Terraform? See [`solutions/quickstart/README.md`](solutions/quickstart/README.md) and run `terraform apply` in `solutions/quickstart` with an API key.
+
+---
+
+## After you deploy
+
+1. **Open your studio.** In Projects, click **Open your studio** (the `next_step_primary_url` output). The `next_steps_text` output repeats these steps.
+2. **First visit: use the one-time launch link.** The `studio_launch_url` output is marked sensitive, so Projects hides its value. Find it in the configuration's outputs and use the reveal control to show it (the exact control varies by console version; you need access to the project). Open it and click **Continue to studio**. The button is there so link scanners in chat or email tools cannot use up the link. It works once.
+3. **Set up sign-in if asked.** If no owner email was known at deploy time (common when Projects deploys with a trusted profile), the studio shows **Set up sign-in**. Enter your email; the studio creates your App ID user and shows a password **once**. Save it.
+4. **Later visits:** go to `studio_url` and sign in with App ID using `admin_email` and the sensitive `admin_initial_password` output (or the password from step 3). Sessions last 12 hours; **Sign Out** ends every open session.
+
+### Lost the launch link and the password?
+
+Be aware of what can and cannot be recovered:
+
+- **An unused launch link** is still in the `studio_launch_url` output; reveal it again.
+- **Launch link already used, and sign-in was never set up** (the studio says "Sign-in not set up yet", for example because the launch-link session expired before you finished **Set up sign-in**, or after upgrading a v1 deployment that Projects deployed with a trusted profile or service ID): in Projects, set the hidden input `rotate_bootstrap_token` to any new value (for example today's date), validate and deploy, then reveal the new `studio_launch_url`. The studio accepts the new link once, even though the old one was used, and you can finish **Set up sign-in**. Afterwards, set `owner_claim_window_open = false` and deploy to remove the studio's App ID user-creation access.
+- **Upgraded from v1 where the owner was `owner@enterprise-vibes.local`:** that App ID user is kept. Use `rotate_bootstrap_token` as above, then in **Set up sign-in** either enter your real email (a new App ID user and password are created) or enter `owner@enterprise-vibes.local` to keep signing in with it and the `admin_initial_password` output.
+- **Forgot the password:** on the App ID sign-in page, use **Forgot password?**. App ID emails a reset link to the owner address (from IBM's sender, so check spam).
+- **No email arrives, and the owner was set at deploy time** (`admin_email` output not empty): in Projects, set the hidden input `rotate_admin_password` to any new value (for example today's date), validate and deploy, then read the new `admin_initial_password` output.
+- **No email arrives, and you claimed sign-in in the studio:** Terraform does not manage that user, so rotating does not help. In the App ID console (your instance → Cloud Directory → Users), delete the owner user, then set the hidden input `admin_email` to your email and redeploy; this should create the user again with a new `admin_initial_password`.
+- **Your site content is never tied to the password.** It stays in the bucket, and any exported ZIP can be uploaded to a fresh deployment.
+
+---
+
+## Sharing in one minute
+
+| `share_mode` (hidden input) | Who can see the site |
+| --- | --- |
+| `link` (default for new deployments) | Only people with an unexpired link you create with **Share** |
+| `public` | Anyone with the site address; links also work |
+| `private` | Only you, in the studio preview; links are turned off |
+
+A deployment upgraded from v1 keeps its v1 behaviour (public unless `public_hosted_site` was `false`) until you set `share_mode`. Use **relative** paths for your own files (`styles.css`, not `/styles.css`), because shared pages are served under `/s/<token>/`. Revoking a link takes up to 5 seconds. Full details: [docs/sharing.md](docs/sharing.md).
+
+---
+
+## What it costs
+
+\$0 with the defaults, as long as you stay inside the free allowances. Summary below; details and sources in [pricing-and-free-tier.md](docs/catalog-listing/pricing-and-free-tier.md).
+
+| What you get | IBM Cloud service | Plan and free allowance |
 | :--- | :--- | :--- |
-| **Compute & Hosting** | **IBM Cloud Code Engine** | Always-Free: 100,000 vCPU-s, 200,000 GB-s, 100,000 HTTP req/mo; scales to zero |
-| **Storage & Snapshots** | **IBM Cloud Object Storage** | `lite` (25 GB/mo) or reuse existing via `existing_cos_instance_crn` |
-| **Vibe Coding AI** | **IBM watsonx.ai** (Runtime + Studio) | `lite` (`pm-20`) + `free-v1` (Studio): 300,000 tokens/mo, 20 CUH/mo, 2 req/s |
-| **Authentication** | **IBM Cloud App ID** | `lite` (1,000 auth events/mo) or reuse existing via `existing_appid_instance_crn` |
-| **Zero-Secret Identity** | **IAM Trusted Profiles** | Core IAM — Free |
-| **Network Guardrails** | **Context-Based Restrictions (CBR)** | Core Platform — Free |
-| **Image Scanning (Optional)** | **Container Registry + Vulnerability Advisor** | `lite` (500 MB storage, 5 GB pull/mo) when `enable_build_from_source = true` |
-
-See [Pricing & Free-Tier Breakdown](docs/catalog-listing/pricing-and-free-tier.md) for limits, overage rates, and 1-Lite-per-account handling.
+| Studio and site apps | Code Engine | Free tier: 100,000 vCPU-seconds, 200,000 GB-seconds and 100,000 HTTP requests per month; scale to zero |
+| Site files and 15 versions | Cloud Object Storage | `lite`, 25 GB |
+| AI assistant | watsonx.ai Runtime + Studio | `lite` (300,000 tokens a month) + `free-v1` |
+| Owner sign-in | App ID | `graduated-tier`: first 1,000 authentication events and 1,000 authorized users free each month |
+| No stored keys, network rule | IAM Trusted Profiles, Context-Based Restrictions | Platform features, no charge |
 
 ---
 
-## Repository Structure
+## How it's protected, plainly
 
-```text
-.
-├── .bob/                                     # IBM Bob skill & Streamable HTTP .bob/mcp.json.example template
-├── AGENTS.md                                 # Cross-agent guidance (IBM Bob, Antigravity, Cursor, Claude Code, Codex, Gemini CLI)
-├── ibm_catalog.json                          # IBM Cloud Catalog Deployable Architecture manifest
-├── app/                                      # Zero-dependency Node.js 22 Vibe Studio & site host
-│   ├── Dockerfile                            # Hardened non-root (UID 1000) node:22-alpine image
-│   ├── public/                               # Carbon 11 dark-shell Studio UI, Agent Connect modal & login page
-│   ├── src/                                  # Auth (App ID + Bootstrap + Agent Tokens), IAM CR-token, COS, ZIP, watsonx.ai, MCP
-│   └── test/                                 # Native node:test suite
-├── solutions/quickstart/                     # Terraform Deployable Architecture (Quickstart $0 variation)
-├── reference-architectures/                  # Carbon Design System SVG diagram & flow documentation
-├── docs/catalog-listing/                     # Partner Center listing, pricing, security dossier, ISV runbook
-├── tests/                                    # IBM Cloud Schematics/Catalog Go Terratest onboarding harness
-└── .github/workflows/ci.yml                  # CI tests, manifest/SVG checks, Terraform lint, GHCR build
-```
+- **Your pages can't use your studio session.** They are served by a separate app on a separate web address that has no cookies, no API and read-only storage access. It holds only the key that signs share links, not the one that signs your sign-in.
+- **Only you can sign in.** Self sign-up and social sign-in are off. The sign-in response is checked (signature, issuer, audience, expiry, nonce) and must match the owner email; if no owner is known, App ID sign-in is refused until you set one up.
+- **Uploads are checked.** Static file types only, at most 100 files and 15 MB unpacked per ZIP, 20 MB per upload request. Paths that try to escape the site folder are rejected.
+- **Network rule starts in report-only mode.** A Context-Based Restrictions rule on the bucket logs what it would block but blocks nothing until you set `cbr_enforcement_mode = "enabled"`.
+- **The app image comes from GitHub Container Registry** (`ghcr.io/bp-brendan/enterprise-vibes:v2.0.0`), so Code Engine downloads it from outside your account. The app itself sends no telemetry; your files, prompts and versions stay in your account's bucket and watsonx.ai project. For production, pin the image by digest.
+
+This is a well-configured personal tool, not a certified or compliance-attested service. Details: [security-and-compliance.md](docs/catalog-listing/security-and-compliance.md).
 
 ---
 
-## Local Development Quickstart
+## Local development
 
-Requirements: **Node.js >= 22** (no `npm install` needed — zero external dependencies).
+Needs Node.js 22 or later; there are no npm dependencies to install.
 
 ```bash
 cd app
 npm test
-WATSONX_MOCK=true npm start
+WATSONX_MOCK=true npm start   # then open http://localhost:8080/studio
 ```
 
-Open `http://localhost:8080/studio` to drag-and-drop an `.html` or `.zip` file, test the live preview, try the mocked watsonx.ai assistant, and export.
+Locally the site is served from the same origin inside a sandbox; the separate site origin exists only when deployed.
 
 ---
 
-## IBM Cloud Projects Management Plane (One-Click Deploy)
+## Repository layout
 
-Enterprise Vibes uses **IBM Cloud Projects** as its management plane for Day-0 deployment, Schematics plan validation, **\$0/month** cost estimation, keyless Trusted Profile deployment auth, and daily drift detection:
-
-- **Prefilled & smooth IBM Cloud Projects UX:**
-  - `ibmcloud_api_key` uses IBM's reserved Project authentication binding (connect a **Trusted Profile** or Project Environment once — no manual API key pasting).
-  - `prefix` uses `random_string` auto-generation (`evibes` + random suffix) and `initial_html` renders a native **HTML `code_editor`** right inside the deploy form.
-  - Only **7 user-facing config fields** appear (plus `API_DATA_IS_SENSITIVE` protection in Schematics), while **16 advanced variables** (`provider_visibility`, `resource_group`, `platform_resource` CRN pickers, `cbr_enforcement_mode`) stay hidden with smart defaults.
-  - Includes optional, off-by-default **composable stack dependencies** (`deploy-arch-ibm-cos`, `deploy-arch-ibm-cloud-logs`, `deploy-arch-ibm-scc-workload-protection`) for teams expanding beyond the \$0 Quickstart.
-- **Day-2 visibility:** Every resource is tagged with `env:<project_environment>` (and `ibm-project:<project_id>` when supplied), and the Studio's **Security & Management Posture** modal displays your active IBM Cloud Project environment and console link.
-- **Deploy via Terraform CLI (`>= 1.9.0`):**
-
-1. Review variables in [`solutions/quickstart/terraform.tfvars.example`](solutions/quickstart/terraform.tfvars.example) and [`solutions/quickstart/README.md`](solutions/quickstart/README.md).
-2. Deploy with Terraform (`>= 1.9.0`):
-
-```bash
-cd solutions/quickstart
-cp terraform.tfvars.example terraform.tfvars
-# Set ibmcloud_api_key (and optional existing_*_crn if you already have Lite instances)
-terraform init
-terraform apply
+```text
+.bob/                     IBM Bob skill and MCP config template
+AGENTS.md                 Guidance for coding agents
+CHANGELOG.md              Release notes
+ibm_catalog.json          IBM Cloud catalog manifest (quickstart and carbon flavors)
+app/                      Zero-dependency Node.js 22 studio and site app (one image, two roles)
+solutions/quickstart/     Terraform deployable architecture
+reference-architectures/  Architecture diagram and flows
+docs/                     Sharing and Carbon guides, catalog listing, pricing, security, publishing runbook
+tests/                    Live deployment tests (Go, terratest)
 ```
 
-3. Open the `studio_launch_url` output (one-time magic login link) or sign into `studio_url` with `admin_email` and `admin_initial_password`:
+## Guides
 
-```bash
-terraform output -raw studio_launch_url
-```
-
----
-
-## Documentation & Guides
-
-- [Architecture Diagram & Flows](reference-architectures/enterprise-vibes-architecture.md)
-- [Catalog Overview & Listing Copy](docs/catalog-listing/partner-center-listing.md)
-- [Pricing & Free-Tier Guide](docs/catalog-listing/pricing-and-free-tier.md)
-- [Security Design & Guardrails](docs/catalog-listing/security-and-compliance.md)
-- [Catalog Publishing Runbook](docs/catalog-listing/isv-publishing-runbook.md)
+- [Sharing your site](docs/sharing.md)
+- [Carbon mode](docs/carbon.md)
+- [Architecture and flows](reference-architectures/enterprise-vibes-architecture.md)
+- [Pricing and free tier](docs/catalog-listing/pricing-and-free-tier.md)
+- [Security design](docs/catalog-listing/security-and-compliance.md)
+- [Catalog listing copy](docs/catalog-listing/partner-center-listing.md)
+- [Publishing runbook (maintainers)](docs/catalog-listing/isv-publishing-runbook.md)
+- [Changelog](CHANGELOG.md)

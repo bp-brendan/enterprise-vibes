@@ -22,17 +22,20 @@
       <span class="brand-sep">|</span>
       <img class="brand-icon" src="/icon.svg" alt="" width="20" height="20" />
       <span class="brand-app">Enterprise Vibes Clubhouse</span>
-      <span id="envBadge" class="tag tag--green">Loading posture…</span>
+      <span id="envBadge" class="tag tag--green env-badge">Loading posture…</span>
+      <span id="designBadge" class="tag tag--purple design-badge hidden"></span>
     </div>
 
     <div class="shell-actions">
+      <button id="shareBtn" class="bx-btn bx-btn--primary" type="button" aria-haspopup="dialog">Share</button>
       <a id="openSiteBtn" class="bx-btn bx-btn--ghost" href="/site/" target="_blank" rel="noopener noreferrer">
-        Open Live Site ↗
+        Open site ↗<span class="visually-hidden"> (opens a private preview in a new tab)</span>
       </a>
       <button id="exportHtmlBtn" class="bx-btn bx-btn--secondary" type="button">Export HTML</button>
       <button id="exportZipBtn" class="bx-btn bx-btn--secondary" type="button">Export ZIP</button>
-      <button id="agentBtn" class="bx-btn bx-btn--ghost" type="button">Agent Connect</button>
-      <button id="postureBtn" class="bx-btn bx-btn--ghost" type="button">Security Posture</button>
+      <button id="agentBtn" class="bx-btn bx-btn--ghost" type="button" aria-haspopup="dialog">Agent Connect</button>
+      <button id="postureBtn" class="bx-btn bx-btn--ghost" type="button" aria-haspopup="dialog">Security Posture</button>
+      <button id="ownerSetupBtn" class="bx-btn bx-btn--primary hidden" type="button" aria-haspopup="dialog">Set up sign-in</button>
       <button id="logoutBtn" class="bx-btn bx-btn--ghost" type="button">Sign Out</button>
     </div>
   </header>
@@ -46,28 +49,30 @@
           <span>Deploy Bundle</span>
           <button id="resetBtn" class="link-btn" type="button">Reset Starter</button>
         </div>
-        <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload HTML or ZIP bundle">
+        <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload a file: an .html or .zip replaces the whole site, other files are added" aria-describedby="dropzoneHint">
           <div class="dropzone-title">Drag &amp; drop .html or .zip</div>
-          <div class="dropzone-sub">or click to browse</div>
+          <div id="dropzoneHint" class="dropzone-sub">or press to browse · .html/.zip replaces the site</div>
           <input id="fileInput" type="file" accept=".html,.htm,.zip,.css,.js,.svg,.png,.jpg,.jpeg,.webp,.json,.txt,.md" hidden />
         </div>
       </section>
 
-      <div class="tabs-bar">
-        <button id="tabFiles" class="tab-btn active" type="button">Files</button>
-        <button id="tabVersions" class="tab-btn" type="button">Versions</button>
+      <div class="tabs-bar" role="tablist" aria-label="Site files and version history">
+        <button id="tabFiles" class="tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="filesPane" tabindex="0">Files</button>
+        <button id="tabVersions" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="versionsPane" tabindex="-1">Versions</button>
       </div>
 
-      <div id="filesPane" class="rail-scroll">
+      <div id="filesPane" class="rail-scroll" role="tabpanel" aria-labelledby="tabFiles">
         <div class="new-file-row">
           <input id="newFileName" type="text" placeholder="styles.css" aria-label="New file name" />
           <button id="addFileBtn" class="bx-btn bx-btn--primary bx-btn--sm" type="button">+ Add</button>
         </div>
-        <ul id="fileList" class="file-list"></ul>
+        <button id="carbonTemplateBtn" class="bx-btn bx-btn--secondary bx-btn--sm carbon-template-btn hidden" type="button" aria-haspopup="dialog">New page from Carbon template</button>
+        <ul id="fileList" class="file-list" aria-label="Site files"></ul>
       </div>
 
-      <div id="versionsPane" class="rail-scroll hidden">
-        <ul id="versionList" class="version-list"></ul>
+      <div id="versionsPane" class="rail-scroll hidden" role="tabpanel" aria-labelledby="tabVersions">
+        <p class="rail-help">Every save keeps a snapshot (up to 15). Restoring replaces the live site with that snapshot.</p>
+        <ul id="versionList" class="version-list" aria-label="Saved versions"></ul>
       </div>
     </aside>
 
@@ -78,13 +83,21 @@
         <div class="pane-toolbar">
           <div class="toolbar-title">
             <span id="activeFileLabel" class="mono">index.html</span>
-            <span id="dirtyBadge" class="tag tag--blue hidden">Unsaved</span>
+            <span id="dirtyBadge" class="tag tag--blue hidden">● Unsaved</span>
           </div>
           <div class="toolbar-actions">
-            <span id="statusMsg" class="status-msg"></span>
+            <span id="statusMsg" class="status-msg" role="status" aria-live="polite"></span>
             <button id="saveBtn" class="bx-btn bx-btn--primary bx-btn--sm" type="button">Save &amp; Deploy (⌘S)</button>
           </div>
         </div>
+        <section id="designReportBox" class="design-report hidden" role="region" aria-labelledby="designReportTitle">
+          <div class="design-report-head">
+            <h2 id="designReportTitle" class="design-report-title" tabindex="-1">Carbon check</h2>
+            <button id="designReportCloseBtn" class="bx-btn bx-btn--ghost bx-btn--sm" type="button">Hide<span class="visually-hidden"> Carbon check results</span></button>
+          </div>
+          <p id="designReportSummary" class="design-report-summary" role="status" aria-live="polite"></p>
+          <ul id="designReportList" class="design-report-list" aria-label="Carbon design violations"></ul>
+        </section>
         <textarea id="codeEditor" class="code-editor" spellcheck="false" aria-label="Source code editor"></textarea>
       </section>
 
@@ -106,8 +119,8 @@
             id="previewFrame"
             class="preview-frame"
             title="Live site sandboxed preview"
-            sandbox="allow-scripts allow-forms"
-            src="/site/"
+            sandbox="allow-scripts allow-forms allow-popups"
+            src="about:blank"
           ></iframe>
         </div>
       </section>
@@ -117,7 +130,7 @@
     <aside class="rail-right">
       <div class="pane-toolbar watsonx-header">
         <div class="toolbar-title">
-          <span class="wx-dot"></span>
+          <span class="wx-dot" aria-hidden="true"></span>
           <span>watsonx.ai Vibe Assistant</span>
         </div>
         <span id="wxModeTag" class="tag tag--purple">Granite</span>
@@ -147,15 +160,21 @@
         </div>
       </div>
 
-      <div id="wxMessages" class="wx-messages">
+      <div id="wxDisabledNotice" class="wx-notice hidden" role="note"></div>
+
+      <div id="wxMessages" class="wx-messages" role="log" aria-live="polite" aria-label="watsonx.ai conversation">
         <div class="wx-msg wx-msg--assistant">
           Ask <strong>IBM watsonx.ai Granite</strong> to modify your active file. Proposed code stays staged until you click <strong>Apply &amp; Deploy</strong>.
         </div>
       </div>
 
-      <div id="wxPendingBox" class="wx-pending hidden">
-        <div class="wx-pending-title">Proposed edit ready</div>
+      <div id="wxPendingBox" class="wx-pending hidden" role="region" aria-labelledby="wxPendingTitle">
+        <div id="wxPendingTitle" class="wx-pending-title">Proposed edit ready</div>
+        <div id="wxPendingFile" class="wx-pending-file mono"></div>
         <div id="wxPendingSummary" class="wx-pending-summary"></div>
+        <div id="wxDesignReport" class="wx-design-report hidden"></div>
+        <div id="wxDiffStats" class="wx-diff-stats"></div>
+        <pre id="wxDiff" class="wx-diff mono" tabindex="0" aria-label="Line changes in the proposed edit"></pre>
         <div class="wx-pending-actions">
           <button id="wxApplyBtn" class="bx-btn bx-btn--primary bx-btn--sm" type="button">Apply &amp; Deploy</button>
           <button id="wxRejectBtn" class="bx-btn bx-btn--ghost bx-btn--sm" type="button">Reject</button>
@@ -163,18 +182,164 @@
       </div>
 
       <form id="wxForm" class="wx-form">
+        <label class="field-label" for="wxPrompt">Describe a change to the open file</label>
         <textarea id="wxPrompt" class="wx-input" rows="3" placeholder="Describe what to build or change in the active file…"></textarea>
+        <div id="wxTemplateRow" class="wx-template-row hidden">
+          <label class="field-label" for="wxTemplateSelect">Starting point</label>
+          <select id="wxTemplateSelect" class="bx-select">
+            <option value="">Edit the open file</option>
+          </select>
+        </div>
         <button id="wxSendBtn" class="bx-btn bx-btn--purple" type="submit">Generate with watsonx.ai</button>
       </form>
     </aside>
+  </div>
+
+  <!-- Share Modal -->
+  <div id="shareModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="shareModalTitle" aria-describedby="shareModeText">
+    <div class="modal-card share-modal-card">
+      <div class="modal-header">
+        <h2 id="shareModalTitle" tabindex="-1">Share your site</h2>
+        <button id="closeShareBtn" class="bx-btn bx-btn--ghost bx-btn--sm" type="button" data-close-modal>Close ✕</button>
+      </div>
+
+      <p id="shareModeText" class="share-mode">Checking how sharing is set up…</p>
+
+      <section id="sharePublicBox" class="share-box hidden" aria-labelledby="sharePublicTitle">
+        <h3 id="sharePublicTitle">Public address</h3>
+        <p class="agent-help">Anyone with this address can view the site. It doesn't expire.</p>
+        <div class="share-url-row">
+          <input id="publicSiteUrl" class="share-url-input mono" type="text" readonly aria-label="Public site address" />
+          <button id="copyPublicUrlBtn" class="bx-btn bx-btn--secondary bx-btn--sm" type="button">Copy</button>
+        </div>
+      </section>
+
+      <section id="sharePrivateBox" class="share-box share-box--off hidden" aria-labelledby="sharePrivateTitle">
+        <h3 id="sharePrivateTitle">ⓘ Sharing is off</h3>
+        <p class="agent-help">
+          This deployment keeps the site private: only you can see it, in the studio preview. To share it, open your
+          project in IBM Cloud Projects, set the <code>share_mode</code> setting to <code>link</code> (expiring links)
+          or <code>public</code> (anyone with the address), then validate and deploy.
+        </p>
+      </section>
+
+      <form id="shareForm" class="share-form" novalidate>
+        <fieldset class="share-fieldset">
+          <legend class="field-label">What do you want to share?</legend>
+          <label class="share-radio" for="shareTypeSite">
+            <input id="shareTypeSite" type="radio" name="shareType" value="site" checked />
+            <span>
+              <strong>Site link</strong> — just the site
+              <span class="share-radio-hint">People see your site on its own, exactly as visitors would.</span>
+            </span>
+          </label>
+          <label class="share-radio" for="shareTypeRevibe">
+            <input id="shareTypeRevibe" type="radio" name="shareType" value="revibe" />
+            <span>
+              <strong>Revibe link</strong> — the site inside the Clubhouse UI with its source and a remix bundle
+              <span class="share-radio-hint">People can read the code and download it to remix in their own Enterprise Vibes Clubhouse. They can't change your site.</span>
+            </span>
+          </label>
+        </fieldset>
+        <div class="share-form-row">
+          <div class="share-field share-field--grow">
+            <label class="field-label" for="shareLabelInput">Label (optional, only you see it)</label>
+            <input id="shareLabelInput" class="share-text-input" type="text" maxlength="64" placeholder="e.g. Design review with Sam" />
+          </div>
+          <div class="share-field">
+            <label class="field-label" for="shareTtlSelect">Link expires after</label>
+            <select id="shareTtlSelect" class="bx-select">
+              <option value="1">1 day</option>
+              <option value="7" selected>7 days</option>
+              <option value="30">30 days</option>
+              <option value="90">90 days</option>
+            </select>
+          </div>
+          <button id="createShareBtn" class="bx-btn bx-btn--primary" type="submit">Create link</button>
+        </div>
+      </form>
+
+      <div id="shareResultBox" class="token-reveal-box hidden" role="status" aria-live="polite">
+        <div id="shareResultTitle" class="token-reveal-warn">✓ Link ready — copy it and send it to anyone you want to share with:</div>
+        <div class="share-url-row">
+          <input id="shareResultUrl" class="share-url-input mono" type="text" readonly aria-labelledby="shareResultTitle" />
+          <button id="copyShareResultBtn" class="bx-btn bx-btn--primary bx-btn--sm" type="button">Copy</button>
+        </div>
+      </div>
+
+      <section id="shareLinksSection" class="agent-section" aria-labelledby="shareLinksTitle">
+        <h3 id="shareLinksTitle" tabindex="-1">Your links</h3>
+        <p id="shareMsg" class="share-msg" role="status" aria-live="polite"></p>
+        <ul id="shareLinkList" class="token-list"></ul>
+      </section>
+    </div>
+  </div>
+
+  <!-- First-run owner claim: "Set up sign-in" -->
+  <div id="ownerModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="ownerModalTitle" aria-describedby="ownerModalIntro">
+    <div class="modal-card share-modal-card">
+      <div class="modal-header">
+        <h2 id="ownerModalTitle" tabindex="-1">Set up sign-in</h2>
+        <button id="closeOwnerBtn" class="bx-btn bx-btn--ghost bx-btn--sm" type="button" data-close-modal>Later ✕</button>
+      </div>
+      <p id="ownerModalIntro" class="share-mode">
+        You're in through the one-time launch link, which won't work again. Enter your email to become this
+        studio's owner. We'll create your IBM Cloud App ID sign-in so you can get back in next time.
+      </p>
+
+      <form id="ownerForm" class="share-form" novalidate>
+        <div class="share-form-row">
+          <div class="share-field share-field--grow">
+            <label class="field-label" for="ownerEmailInput">Your email</label>
+            <input id="ownerEmailInput" class="share-text-input" type="email" maxlength="254" autocomplete="email" placeholder="you@example.com" required />
+          </div>
+          <button id="ownerClaimBtn" class="bx-btn bx-btn--primary" type="submit">Set up sign-in</button>
+        </div>
+      </form>
+      <p id="ownerMsg" class="share-msg" role="status" aria-live="polite"></p>
+
+      <div id="ownerResultBox" class="token-reveal-box hidden" role="status" aria-live="polite">
+        <div id="ownerResultTitle" class="token-reveal-warn"></div>
+        <div id="ownerPasswordRow" class="share-url-row hidden">
+          <input id="ownerPasswordOutput" class="share-url-input mono" type="text" readonly aria-label="Your new App ID password (shown once)" />
+          <button id="copyOwnerPasswordBtn" class="bx-btn bx-btn--primary bx-btn--sm" type="button">Copy</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Carbon template picker (Carbon mode only) -->
+  <div id="carbonTemplateModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="carbonTemplateTitle" aria-describedby="carbonTemplateIntro">
+    <div class="modal-card share-modal-card">
+      <div class="modal-header">
+        <h2 id="carbonTemplateTitle" tabindex="-1">New page from a Carbon template</h2>
+        <button id="closeCarbonTemplateBtn" class="bx-btn bx-btn--ghost bx-btn--sm" type="button" data-close-modal>Close ✕</button>
+      </div>
+      <p id="carbonTemplateIntro" class="agent-help">Each template is a complete, accessible page built only from Carbon components, so it passes the Carbon check. Pick one, name the file, and it's saved and deployed.</p>
+      <form id="carbonTemplateForm" class="share-form" novalidate>
+        <fieldset class="share-fieldset">
+          <legend class="field-label">Template</legend>
+          <div id="carbonTemplateList" class="carbon-template-list"></div>
+        </fieldset>
+        <div class="share-form-row">
+          <div class="share-field share-field--grow">
+            <label class="field-label" for="carbonTemplateFile">File name</label>
+            <input id="carbonTemplateFile" class="share-text-input mono" type="text" maxlength="120" placeholder="dashboard.html" aria-describedby="carbonTemplateFileHint" />
+            <span id="carbonTemplateFileHint" class="share-radio-hint">Use index.html to replace your home page.</span>
+          </div>
+          <button id="carbonTemplateCreateBtn" class="bx-btn bx-btn--primary" type="submit">Create page</button>
+        </div>
+        <p id="carbonTemplateMsg" class="share-msg" role="status" aria-live="polite"></p>
+      </form>
+    </div>
   </div>
 
   <!-- Security & Free-Tier Posture Modal -->
   <div id="postureModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="postureModalTitle">
     <div class="modal-card">
       <div class="modal-header">
-        <h2 id="postureModalTitle">IBM Cloud Security &amp; Free-Tier Posture</h2>
-        <button id="closePostureBtn" class="bx-btn bx-btn--ghost bx-btn--sm" type="button">Close ✕</button>
+        <h2 id="postureModalTitle" tabindex="-1">IBM Cloud Security &amp; Free-Tier Posture</h2>
+        <button id="closePostureBtn" class="bx-btn bx-btn--ghost bx-btn--sm" type="button" data-close-modal>Close ✕</button>
       </div>
       <div id="postureGrid" class="posture-grid"></div>
     </div>
@@ -184,8 +349,8 @@
   <div id="agentModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="agentModalTitle">
     <div class="modal-card agent-modal-card">
       <div class="modal-header">
-        <h2 id="agentModalTitle">AI Agent Connect &amp; Direct MCP Publishing</h2>
-        <button id="closeAgentBtn" class="bx-btn bx-btn--ghost bx-btn--sm" type="button">Close ✕</button>
+        <h2 id="agentModalTitle" tabindex="-1">AI Agent Connect &amp; Direct MCP Publishing</h2>
+        <button id="closeAgentBtn" class="bx-btn bx-btn--ghost bx-btn--sm" type="button" data-close-modal>Close ✕</button>
       </div>
 
       <section class="agent-section">

@@ -4,19 +4,29 @@
 # Optional: omit when IC_API_KEY env var or IBM Cloud Projects auth is configured
 # ibmcloud_api_key = "<your-ibm-cloud-api-key>"
 
-region              = "us-south"
+region              = "us-south" # us-south | eu-de | eu-gb | jp-tok | au-syd
 prefix              = "evibes"
 project_environment = "production"
 
 # Optional: link an IBM Cloud Project ID for resource tagging & deep console link
 # project_id = "01234567-89ab-cdef-0123-456789abcdef"
 
-# Leave null to auto-detect from your IBM Cloud IAM token
+# Auto-detected from your IAM token. With a service ID / trusted profile there is no email: leave it empty
+# and claim sign-in in the Studio after opening the one-time studio_launch_url.
 # admin_email = "you@example.com"
 
-public_hosted_site   = true
+# Sharing: public | link | private. Unset = "link" on a new deployment; a v1 upgrade keeps its v1 setting.
+# share_mode = "link"
 enable_watsonx_ai    = true
 cbr_enforcement_mode = "report"
 
+# Design system for generated UIs: "none" or "carbon" (IBM Carbon components; the catalog's Carbon flavor sets this).
+# design_enforcement: "report" lists problems on save, "enforce" refuses saves with errors, "off" skips checks.
+design_system      = "none"
+design_enforcement = "report"
+
 # Optional: paste HTML or HTML+CSS to host immediately on first load
 # initial_html = "<style>body{font-family:sans-serif;padding:2rem}</style><h1>Hello IBM Cloud!</h1>"
+
+# Production: pin the image by digest (printed in the release CI job summary)
+# app_image_reference = "ghcr.io/bp-brendan/enterprise-vibes@sha256:<digest>"

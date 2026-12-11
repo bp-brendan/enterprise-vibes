@@ -4,7 +4,6 @@
 *.tfstate.*
 *.tfvars
 !terraform.tfvars.example
-.terraform.lock.hcl
 crash.log
 override.tf
 override.tf.json
@@ -25,3 +24,6 @@ Thumbs.db
 # Test artifacts
 *.out
 coverage/
+
+# Local MCP client config (may contain an agent token)
+.bob/mcp.json

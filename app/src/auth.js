@@ -1,9 +1,18 @@
 import crypto from 'node:crypto';
+import { httpError, logError } from './errors.js';
 
 const COOKIE_NAME = 'ev_session';
+const OIDC_COOKIE_NAME = 'ev_oidc';
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+const OIDC_STATE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+const CLOCK_SKEW_MS = 60 * 1000;
+const EPOCH_CACHE_MS = 30 * 1000;
+const JWKS_CACHE_MS = 60 * 60 * 1000;
+const JWKS_MIN_REFETCH_MS = 60 * 1000;
 const MAX_ACTIVE_AGENT_TOKENS = 5;
 const ALLOWED_TOKEN_TTL_DAYS = new Set([7, 30, 90]);
+const TOKEN_USAGE_WRITE_INTERVAL_MS = 5 * 60 * 1000;
+const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 
 function base64UrlEncode(bufOrStr) {
   const buf = Buffer.isBuffer(bufOrStr) ? bufOrStr : Buffer.from(String(bufOrStr), 'utf8');
@@ -19,12 +28,17 @@ function base64UrlDecode(str) {
 export function parseCookies(cookieHeader) {
   const out = {};
   if (!cookieHeader) return out;
-  for (const part of cookieHeader.split(';')) {
+  for (const part of String(cookieHeader).split(';')) {
     const idx = part.indexOf('=');
     if (idx === -1) continue;
     const key = part.slice(0, idx).trim();
     const val = part.slice(idx + 1).trim();
-    if (key) out[key] = decodeURIComponent(val);
+    if (!key) continue;
+    try {
+      out[key] = decodeURIComponent(val);
+    } catch {
+      out[key] = val;
+    }
   }
   return out;
 }
@@ -36,118 +50,201 @@ function timingSafeEqualStr(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+export function isLoopbackRequest(req) {
+  const remote = req?.socket?.remoteAddress || '';
+  if (!LOOPBACK_ADDRESSES.has(remote)) return false;
+  // A local reverse proxy forwarding a remote client is not "local".
+  const xff = String(req.headers?.['x-forwarded-for'] || '').trim();
+  if (xff) {
+    return xff.split(',').every((h) => LOOPBACK_ADDRESSES.has(h.trim()));
+  }
+  return true;
+}
+
+class IdTokenError extends Error {}
+
 export function createAuthManager(config, { storage, fetchImpl = globalThis.fetch, now = () => Date.now() } = {}) {
   const signingSecret = config.sessionSecret || crypto.randomBytes(32).toString('hex');
-  const pkceStore = new Map();
 
   const isAppIdConfigured = Boolean(config.appIdOauthServerUrl && config.appIdClientId && config.appIdClientSecret);
   const isBootstrapConfigured = Boolean(config.bootstrapToken);
-  const isLocalDevAutoMode = !isAppIdConfigured && !isBootstrapConfigured;
+  // Local-dev auto sign-in: only with local storage, no auth configured, studio role, loopback callers.
+  const isLocalDevAutoMode =
+    !isAppIdConfigured &&
+    !isBootstrapConfigured &&
+    config.storageMode === 'local' &&
+    (config.appRole || 'studio') === 'studio';
+  const configuredOwner = String(config.adminEmail || '').trim().toLowerCase();
+  const OWNER_CACHE_MS = 30 * 1000;
+  let ownerCache = null; // { value, at }
 
-  function signSession(payloadObj) {
-    const payloadB64 = base64UrlEncode(JSON.stringify(payloadObj));
-    const sig = base64UrlEncode(crypto.createHmac('sha256', signingSecret).update(payloadB64).digest());
-    return `${payloadB64}.${sig}`;
+  /** Owner email of record: ADMIN_EMAIL, else the first-run claim in _meta/owner.json. */
+  async function getOwnerEmail() {
+    if (configuredOwner) return configuredOwner;
+    if (ownerCache && (ownerCache.value || now() - ownerCache.at < OWNER_CACHE_MS)) return ownerCache.value;
+    const rec = storage?.getOwner ? await storage.getOwner() : null;
+    ownerCache = { value: rec?.email || '', at: now() };
+    return ownerCache.value;
   }
 
-  function verifySessionCookie(req) {
-    const cookies = parseCookies(req.headers.cookie || '');
-    const token = cookies[COOKIE_NAME];
-    if (!token) return null;
+  function setOwnerCache(email) {
+    ownerCache = { value: String(email || '').toLowerCase(), at: now() };
+  }
+
+  // ---------- signed cookie primitives ----------
+  function hmac(purpose, payloadB64) {
+    return base64UrlEncode(crypto.createHmac('sha256', signingSecret).update(`${purpose}.${payloadB64}`).digest());
+  }
+
+  function signValue(purpose, payloadObj) {
+    const payloadB64 = base64UrlEncode(JSON.stringify(payloadObj));
+    return `${payloadB64}.${hmac(purpose, payloadB64)}`;
+  }
+
+  function verifyValue(purpose, token) {
+    if (!token || typeof token !== 'string') return null;
     const parts = token.split('.');
     if (parts.length !== 2) return null;
     const [payloadB64, sig] = parts;
-    const expectedSig = base64UrlEncode(crypto.createHmac('sha256', signingSecret).update(payloadB64).digest());
-    if (!timingSafeEqualStr(sig, expectedSig)) return null;
-
+    if (!timingSafeEqualStr(sig, hmac(purpose, payloadB64))) return null;
     try {
       const payload = JSON.parse(base64UrlDecode(payloadB64).toString('utf8'));
-      if (!payload || typeof payload.exp !== 'number' || now() > payload.exp) {
-        return null;
-      }
+      if (!payload || typeof payload.exp !== 'number' || now() > payload.exp) return null;
       return payload;
     } catch {
       return null;
     }
   }
 
-  function getSession(req) {
-    const cookieSession = verifySessionCookie(req);
-    if (cookieSession) return cookieSession;
-    if (isLocalDevAutoMode) {
-      return {
-        email: config.adminEmail || 'developer@local.enterprise-vibes',
-        method: 'local-dev',
-        exp: now() + SESSION_TTL_MS
-      };
+  function cookieAttrs(name, value, { path = '/', maxAgeSec, isHttps }) {
+    const attrs = [`${name}=${encodeURIComponent(value)}`, `Path=${path}`, 'HttpOnly', 'SameSite=Lax', `Max-Age=${maxAgeSec}`];
+    if (isHttps) attrs.push('Secure');
+    return attrs.join('; ');
+  }
+
+  // ---------- session epoch (logout invalidates outstanding cookies) ----------
+  let epochCache = null; // { value, at }
+
+  async function getEpoch() {
+    if (epochCache && now() - epochCache.at < EPOCH_CACHE_MS) return epochCache.value;
+    const value = storage?.getSessionEpoch ? await storage.getSessionEpoch() : 0;
+    epochCache = { value, at: now() };
+    return value;
+  }
+
+  async function logout() {
+    if (!storage?.bumpSessionEpoch) return;
+    const value = await storage.bumpSessionEpoch();
+    epochCache = { value, at: now() };
+  }
+
+  async function verifySessionCookie(req) {
+    const cookies = parseCookies(req.headers.cookie || '');
+    const payload = verifyValue('session', cookies[COOKIE_NAME]);
+    if (!payload) return null;
+    let epoch;
+    try {
+      epoch = await getEpoch();
+    } catch (err) {
+      logError('Session epoch read failed', err);
+      return null;
     }
-    return null;
+    if ((payload.ep ?? 0) !== epoch) return null;
+    return payload;
+  }
+
+  function localDevSession(req) {
+    if (!isLocalDevAutoMode || !isLoopbackRequest(req)) return null;
+    return {
+      email: configuredOwner || 'developer@local.enterprise-vibes',
+      method: 'local-dev',
+      exp: now() + SESSION_TTL_MS
+    };
+  }
+
+  async function getSession(req) {
+    const cookieSession = await verifySessionCookie(req);
+    if (cookieSession) return cookieSession;
+    return localDevSession(req);
+  }
+
+  async function createSessionPayload(email, method) {
+    return { email, method, ep: await getEpoch() };
   }
 
   function buildSessionCookieHeader(sessionPayload, isHttps) {
-    const value = signSession({
-      ...sessionPayload,
-      exp: now() + SESSION_TTL_MS
-    });
-    const attrs = [
-      `${COOKIE_NAME}=${encodeURIComponent(value)}`,
-      'Path=/',
-      'HttpOnly',
-      'SameSite=Lax',
-      `Max-Age=${Math.floor(SESSION_TTL_MS / 1000)}`
-    ];
-    if (isHttps) attrs.push('Secure');
-    return attrs.join('; ');
+    const value = signValue('session', { ...sessionPayload, exp: now() + SESSION_TTL_MS });
+    return cookieAttrs(COOKIE_NAME, value, { maxAgeSec: Math.floor(SESSION_TTL_MS / 1000), isHttps });
   }
 
   function buildClearCookieHeader(isHttps) {
-    const attrs = [`${COOKIE_NAME}=`, 'Path=/', 'HttpOnly', 'SameSite=Lax', 'Max-Age=0'];
-    if (isHttps) attrs.push('Secure');
-    return attrs.join('; ');
+    return cookieAttrs(COOKIE_NAME, '', { maxAgeSec: 0, isHttps });
+  }
+
+  // ---------- one-time bootstrap launch URL ----------
+  // The consumed marker records a SHA-256 hash of the token that used it, so a new BOOTSTRAP_TOKEN
+  // (rotate_bootstrap_token in IBM Cloud Projects) re-arms the launch link. Markers written before v2 carry
+  // no hash; they count as consumed unless the deployment says the token has been rotated since.
+  const bootstrapTokenHash = isBootstrapConfigured
+    ? crypto.createHash('sha256').update(config.bootstrapToken, 'utf8').digest('hex')
+    : '';
+  const bootstrapOpts = { legacyConsumed: !config.bootstrapTokenRotated };
+
+  async function isBootstrapConsumed() {
+    if (!storage?.isBootstrapConsumed) return false;
+    return storage.isBootstrapConsumed(bootstrapTokenHash, bootstrapOpts);
+  }
+
+  async function checkBootstrapToken(token) {
+    if (!isBootstrapConfigured) {
+      return { ok: false, status: 404, code: 'disabled', reason: 'The one-time launch link is not enabled for this studio.' };
+    }
+    if (!timingSafeEqualStr(token, config.bootstrapToken)) {
+      return { ok: false, status: 401, code: 'invalid', reason: 'This launch link is not valid.' };
+    }
+    if (await isBootstrapConsumed()) {
+      return { ok: false, status: 403, code: 'used', reason: 'This one-time launch link has already been used.' };
+    }
+    return { ok: true };
   }
 
   async function handleBootstrap(token) {
-    if (!isBootstrapConfigured) {
-      return { ok: false, status: 404, reason: 'Magic bootstrap token is not enabled in this environment' };
+    const check = await checkBootstrapToken(token);
+    if (!check.ok) return check;
+    const email = (await getOwnerEmail()) || 'deployer@ibm-cloud';
+    const consumed = await storage.consumeBootstrap(email, bootstrapTokenHash, bootstrapOpts);
+    if (!consumed) {
+      return { ok: false, status: 403, code: 'used', reason: 'This one-time launch link has already been used.' };
     }
-    if (!timingSafeEqualStr(token, config.bootstrapToken)) {
-      return { ok: false, status: 401, reason: 'Invalid bootstrap token' };
-    }
-    const consumed = await storage.isBootstrapConsumed();
-    if (consumed) {
-      return { ok: false, status: 403, reason: 'One-time launch URL has already been used. Sign in via App ID.' };
-    }
-    await storage.markBootstrapConsumed(config.adminEmail || 'deployer');
-    return {
-      ok: true,
-      session: {
-        email: config.adminEmail || 'deployer@ibm-cloud',
-        method: 'bootstrap-launch-url'
-      }
-    };
+    return { ok: true, session: await createSessionPayload(email, 'bootstrap-launch-url') };
   }
 
   function getBaseUrl(req) {
     if (config.publicBaseUrl) return config.publicBaseUrl;
-    const proto = (req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
-    const host = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${config.port}`;
+    const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim().toLowerCase() === 'https' ? 'https' : 'http';
+    const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || `localhost:${config.port}`).split(',')[0].trim();
+    const host = /^[A-Za-z0-9.\-:[\]]+$/.test(rawHost) ? rawHost : `localhost:${config.port}`;
     return `${proto}://${host}`;
   }
 
-  function createOidcLoginUrl(req) {
-    if (!isAppIdConfigured) {
-      return null;
+  // ---------- App ID OIDC (state/PKCE/nonce in a signed, browser-bound cookie) ----------
+  async function getOidcConfigProblem() {
+    if (!isAppIdConfigured) return 'App ID sign-in is not configured for this studio.';
+    if (!(await getOwnerEmail())) {
+      return 'App ID sign-in is not set up yet because this studio has no owner email. ' +
+        'Open the one-time studio_launch_url from IBM Cloud Projects first and finish "Set up sign-in", ' +
+        'or set admin_email in IBM Cloud Projects and redeploy.';
     }
+    return null;
+  }
+
+  async function createOidcLogin(req, isHttps) {
+    if (await getOidcConfigProblem()) return null;
     const state = base64UrlEncode(crypto.randomBytes(24));
+    const nonce = base64UrlEncode(crypto.randomBytes(24));
     const codeVerifier = base64UrlEncode(crypto.randomBytes(32));
     const codeChallenge = base64UrlEncode(crypto.createHash('sha256').update(codeVerifier).digest());
-
-    // Prune stale states
-    const cutoff = now() - 10 * 60 * 1000;
-    for (const [k, v] of pkceStore.entries()) {
-      if (v.createdAt < cutoff) pkceStore.delete(k);
-    }
-    pkceStore.set(state, { codeVerifier, createdAt: now() });
+    const cookieValue = signValue('oidc', { s: state, v: codeVerifier, n: nonce, exp: now() + OIDC_STATE_TTL_MS });
 
     const redirectUri = `${getBaseUrl(req)}/auth/callback`;
     const qs = new URLSearchParams({
@@ -156,21 +253,97 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
       redirect_uri: redirectUri,
       scope: 'openid email profile',
       state,
+      nonce,
       code_challenge: codeChallenge,
       code_challenge_method: 'S256'
     });
-    return `${config.appIdOauthServerUrl}/authorization?${qs.toString()}`;
+    return {
+      url: `${config.appIdOauthServerUrl}/authorization?${qs.toString()}`,
+      cookie: cookieAttrs(OIDC_COOKIE_NAME, cookieValue, {
+        path: '/auth',
+        maxAgeSec: Math.floor(OIDC_STATE_TTL_MS / 1000),
+        isHttps
+      })
+    };
+  }
+
+  function buildClearOidcCookieHeader(isHttps) {
+    return cookieAttrs(OIDC_COOKIE_NAME, '', { path: '/auth', maxAgeSec: 0, isHttps });
+  }
+
+  // JWKS cache for App ID public keys
+  let jwksCache = { keys: [], fetchedAt: 0 };
+
+  async function fetchJwks() {
+    const res = await fetchImpl(`${config.appIdOauthServerUrl}/publickeys`, { headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new IdTokenError(`App ID public keys unavailable (${res.status})`);
+    const data = await res.json();
+    const keys = Array.isArray(data?.keys) ? data.keys : [];
+    jwksCache = { keys, fetchedAt: now() };
+    return keys;
+  }
+
+  async function getSigningKey(kid) {
+    const pick = (keys) => (kid ? keys.find((k) => k.kid === kid) : keys.length === 1 ? keys[0] : null);
+    let jwk = now() - jwksCache.fetchedAt < JWKS_CACHE_MS ? pick(jwksCache.keys) : null;
+    if (!jwk && (jwksCache.fetchedAt === 0 || now() - jwksCache.fetchedAt >= JWKS_MIN_REFETCH_MS || jwksCache.keys.length === 0)) {
+      jwk = pick(await fetchJwks());
+    }
+    if (!jwk) throw new IdTokenError('No App ID public key matches the id_token');
+    if (jwk.kty !== 'RSA') throw new IdTokenError('Unexpected App ID key type');
+    const { kty, n, e } = jwk;
+    return crypto.createPublicKey({ key: { kty, n, e }, format: 'jwk' });
+  }
+
+  async function verifyIdToken(idToken, expectedNonce) {
+    const parts = String(idToken || '').split('.');
+    if (parts.length !== 3) throw new IdTokenError('Missing or malformed id_token');
+    let header;
+    let claims;
+    try {
+      header = JSON.parse(base64UrlDecode(parts[0]).toString('utf8'));
+      claims = JSON.parse(base64UrlDecode(parts[1]).toString('utf8'));
+    } catch {
+      throw new IdTokenError('Unreadable id_token');
+    }
+    if (header?.alg !== 'RS256') throw new IdTokenError('id_token must be RS256 signed');
+    const key = await getSigningKey(header.kid);
+    const valid = crypto.verify(
+      'RSA-SHA256',
+      Buffer.from(`${parts[0]}.${parts[1]}`, 'utf8'),
+      key,
+      base64UrlDecode(parts[2])
+    );
+    if (!valid) throw new IdTokenError('id_token signature is invalid');
+
+    const expectedIss = config.appIdOauthServerUrl.replace(/\/+$/, '');
+    if (String(claims.iss || '').replace(/\/+$/, '') !== expectedIss) throw new IdTokenError('id_token issuer mismatch');
+    const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+    if (!aud.includes(config.appIdClientId)) throw new IdTokenError('id_token audience mismatch');
+    const nowMs = now();
+    if (typeof claims.exp !== 'number' || claims.exp * 1000 + CLOCK_SKEW_MS < nowMs) throw new IdTokenError('id_token has expired');
+    if (typeof claims.iat === 'number' && claims.iat * 1000 - CLOCK_SKEW_MS > nowMs) {
+      throw new IdTokenError('id_token issued in the future');
+    }
+    if (!expectedNonce || !timingSafeEqualStr(claims.nonce, expectedNonce)) throw new IdTokenError('id_token nonce mismatch');
+    return claims;
   }
 
   async function handleOidcCallback(req, code, state) {
-    if (!isAppIdConfigured) {
-      return { ok: false, status: 400, reason: 'App ID OIDC is not configured' };
+    const problem = await getOidcConfigProblem();
+    if (problem) return { ok: false, status: 503, code: 'config', reason: problem };
+    const ownerEmail = await getOwnerEmail();
+
+    const cookies = parseCookies(req.headers.cookie || '');
+    const stored = verifyValue('oidc', cookies[OIDC_COOKIE_NAME]);
+    if (!stored || !timingSafeEqualStr(stored.s, state)) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'state',
+        reason: 'Your sign-in attempt expired or was started in a different browser. Please sign in again.'
+      };
     }
-    const entry = pkceStore.get(state);
-    if (!entry) {
-      return { ok: false, status: 400, reason: 'Invalid or expired OIDC state' };
-    }
-    pkceStore.delete(state);
 
     const redirectUri = `${getBaseUrl(req)}/auth/callback`;
     const basicAuth = Buffer.from(`${config.appIdClientId}:${config.appIdClientSecret}`).toString('base64');
@@ -178,52 +351,69 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
       grant_type: 'authorization_code',
       code,
       redirect_uri: redirectUri,
-      code_verifier: entry.codeVerifier
+      code_verifier: stored.v
     });
 
-    const res = await fetchImpl(`${config.appIdOauthServerUrl}/token`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Basic ${basicAuth}`,
-        'Content-Type': 'application/x-www-form-urlencoded',
-        Accept: 'application/json'
-      },
-      body: body.toString()
-    });
-
-    if (!res.ok) {
-      const errText = await res.text();
-      return { ok: false, status: 401, reason: `App ID token exchange failed: ${errText}` };
-    }
-
-    const tokens = await res.json();
-    const idToken = tokens.id_token || '';
-    const jwtParts = idToken.split('.');
-    if (jwtParts.length < 2) {
-      return { ok: false, status: 401, reason: 'Missing or invalid id_token from App ID' };
+    let tokens;
+    try {
+      const res = await fetchImpl(`${config.appIdOauthServerUrl}/token`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Basic ${basicAuth}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Accept: 'application/json'
+        },
+        body: body.toString()
+      });
+      if (!res.ok) {
+        let detail = '';
+        try {
+          detail = (await res.text()).slice(0, 300);
+        } catch {
+          // ignore
+        }
+        logError(`App ID token exchange failed (${res.status})`, new Error(detail));
+        return { ok: false, status: 401, code: 'exchange', reason: 'IBM Cloud App ID did not accept the sign-in. Please try again.' };
+      }
+      tokens = await res.json();
+    } catch (err) {
+      logError('App ID token exchange error', err);
+      return { ok: false, status: 502, code: 'exchange', reason: 'IBM Cloud App ID could not be reached. Please try again.' };
     }
 
     let claims;
     try {
-      claims = JSON.parse(base64UrlDecode(jwtParts[1]).toString('utf8'));
-    } catch {
-      return { ok: false, status: 401, reason: 'Unable to parse App ID id_token claims' };
+      claims = await verifyIdToken(tokens?.id_token, stored.n);
+    } catch (err) {
+      logError('App ID id_token rejected', err);
+      return { ok: false, status: 401, code: 'id_token', reason: 'The sign-in response could not be verified. Please try again.' };
     }
 
     const userEmail = String(claims.email || '').trim().toLowerCase();
-    if (config.adminEmail && userEmail && userEmail !== config.adminEmail) {
-      return { ok: false, status: 403, reason: `Access restricted to deploying owner (${config.adminEmail})` };
+    // Cloud Directory users created through the management API (Terraform or the first-run claim) may be
+    // unverified, and Cloud Directory's identity_confirm_access_mode is OFF, so an unverified email is
+    // accepted only for the exact owner of record signing in through Cloud Directory. Social providers
+    // (which an existing, unmanaged App ID instance may still have enabled) must vouch for the email.
+    if (claims.email_verified === false) {
+      const amr = Array.isArray(claims.amr) ? claims.amr : [];
+      const isOwnerCloudDirectory = Boolean(userEmail) && timingSafeEqualStr(userEmail, ownerEmail) && amr.includes('cloud_directory');
+      if (!isOwnerCloudDirectory) {
+        return { ok: false, status: 403, code: 'unverified', reason: 'Your email address is not verified in App ID yet.' };
+      }
+    }
+    if (!userEmail || !timingSafeEqualStr(userEmail, ownerEmail)) {
+      return {
+        ok: false,
+        status: 403,
+        code: 'not_owner',
+        reason: 'This studio is locked to its owner. Sign in with the admin email used to deploy it.'
+      };
     }
 
-    return {
-      ok: true,
-      session: {
-        email: userEmail || config.adminEmail || 'appid-user',
-        method: 'appid-oidc'
-      }
-    };
+    return { ok: true, session: await createSessionPayload(userEmail, 'appid-oidc') };
   }
 
+  // ---------- agent tokens ----------
   function hashToken(rawToken) {
     return crypto.createHash('sha256').update(String(rawToken || ''), 'utf8').digest('hex');
   }
@@ -234,14 +424,14 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
     return true;
   }
 
-  function sanitizeTokenRecord(record, currentMs = now()) {
+  function sanitizeTokenRecord(record, usage = {}, currentMs = now()) {
     return {
       id: record.id,
       label: record.label,
       prefix: record.prefix,
       createdAt: record.createdAt,
       expiresAt: record.expiresAt,
-      lastUsedAt: record.lastUsedAt || null,
+      lastUsedAt: usage[record.id] || record.lastUsedAt || null,
       revokedAt: record.revokedAt || null,
       active: isTokenActive(record, currentMs)
     };
@@ -250,8 +440,9 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
   async function listAgentTokens() {
     if (!storage?.getAgentTokens) return [];
     const tokens = await storage.getAgentTokens();
+    const usage = storage.getAgentTokenUsage ? await storage.getAgentTokenUsage() : {};
     const currentMs = now();
-    return tokens.map((rec) => sanitizeTokenRecord(rec, currentMs));
+    return tokens.map((rec) => sanitizeTokenRecord(rec, usage, currentMs));
   }
 
   async function countActiveAgentTokens() {
@@ -262,135 +453,100 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
   }
 
   async function createAgentToken({ label, ttlDays = 30 } = {}) {
-    if (!storage?.getAgentTokens || !storage?.saveAgentTokens) {
+    if (!storage?.updateAgentTokens) {
       throw new Error('Storage backend does not support agent tokens');
     }
     const parsedTtl = Number(ttlDays);
     if (!ALLOWED_TOKEN_TTL_DAYS.has(parsedTtl)) {
-      const err = new Error('ttlDays must be one of 7, 30, or 90');
-      err.statusCode = 400;
-      throw err;
-    }
-
-    const existing = await storage.getAgentTokens();
-    const currentMs = now();
-    const activeCount = existing.filter((rec) => isTokenActive(rec, currentMs)).length;
-    if (activeCount >= MAX_ACTIVE_AGENT_TOKENS) {
-      const err = new Error(`Maximum of ${MAX_ACTIVE_AGENT_TOKENS} active agent tokens reached; revoke an existing token first.`);
-      err.statusCode = 400;
-      throw err;
+      throw httpError(400, 'ttlDays must be one of 7, 30, or 90');
     }
 
     const rawLabel = String(label || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 64);
     const token = `ev_agent_${base64UrlEncode(crypto.randomBytes(32))}`;
     const id = `tok_${crypto.randomBytes(6).toString('hex')}`;
-    const createdAt = new Date(currentMs).toISOString();
-    const expiresAt = new Date(currentMs + parsedTtl * 24 * 60 * 60 * 1000).toISOString();
-
+    const currentMs = now();
     const record = {
       id,
       label: rawLabel || 'AI Agent',
       prefix: `${token.slice(0, 14)}…`,
       hash: hashToken(token),
-      createdAt,
-      expiresAt,
-      lastUsedAt: null,
+      createdAt: new Date(currentMs).toISOString(),
+      expiresAt: new Date(currentMs + parsedTtl * 24 * 60 * 60 * 1000).toISOString(),
       revokedAt: null
     };
 
-    const next = [record, ...existing].slice(0, 25);
-    await storage.saveAgentTokens(next);
+    await storage.updateAgentTokens((existing) => {
+      const activeCount = existing.filter((rec) => isTokenActive(rec, currentMs)).length;
+      if (activeCount >= MAX_ACTIVE_AGENT_TOKENS) {
+        throw httpError(400, `Maximum of ${MAX_ACTIVE_AGENT_TOKENS} active agent tokens reached; revoke an existing token first.`);
+      }
+      return [record, ...existing].slice(0, 25);
+    });
 
-    return {
-      token,
-      record: sanitizeTokenRecord(record, currentMs)
-    };
+    return { token, record: sanitizeTokenRecord(record, {}, currentMs) };
   }
 
   async function revokeAgentToken(tokenId) {
-    if (!storage?.getAgentTokens || !storage?.saveAgentTokens) {
+    if (!storage?.updateAgentTokens) {
       throw new Error('Storage backend does not support agent tokens');
     }
     const id = String(tokenId || '').trim();
-    const existing = await storage.getAgentTokens();
-    const idx = existing.findIndex((rec) => rec.id === id);
-    if (idx === -1) {
-      const err = new Error(`Agent token not found: ${id}`);
-      err.statusCode = 404;
-      throw err;
-    }
-    const currentMs = now();
-    if (!existing[idx].revokedAt) {
-      existing[idx] = {
-        ...existing[idx],
-        revokedAt: new Date(currentMs).toISOString()
-      };
-      await storage.saveAgentTokens(existing);
-    }
+    let found = false;
+    await storage.updateAgentTokens((existing) => {
+      const idx = existing.findIndex((rec) => rec.id === id);
+      if (idx === -1) return null;
+      found = true;
+      if (existing[idx].revokedAt) return null;
+      existing[idx] = { ...existing[idx], revokedAt: new Date(now()).toISOString() };
+      return existing;
+    });
+    if (!found) throw httpError(404, `Agent token not found: ${id}`);
     return { ok: true, id };
+  }
+
+  const lastUsageWrite = new Map();
+
+  async function authenticateBearer(rawBearer) {
+    if (!rawBearer || !storage?.getAgentTokens) return null;
+    const incomingHash = hashToken(rawBearer);
+    const tokens = await storage.getAgentTokens();
+    const currentMs = now();
+    const matched = tokens.find((rec) => isTokenActive(rec, currentMs) && timingSafeEqualStr(rec.hash, incomingHash));
+    // Explicit invalid/revoked Bearer token must never fall back to any other auth mode
+    if (!matched) return null;
+
+    const last = lastUsageWrite.get(matched.id) || 0;
+    if (storage.touchAgentTokenUsage && currentMs - last > TOKEN_USAGE_WRITE_INTERVAL_MS) {
+      lastUsageWrite.set(matched.id, currentMs);
+      try {
+        await storage.touchAgentTokenUsage(matched.id, new Date(currentMs).toISOString());
+      } catch (err) {
+        logError('Agent token lastUsedAt update failed', err);
+      }
+    }
+
+    return {
+      email: (await getOwnerEmail()) || 'owner@enterprise-vibes',
+      method: 'agent-token',
+      isOwnerBrowser: false,
+      tokenId: matched.id,
+      tokenLabel: matched.label
+    };
   }
 
   async function authenticateRequest(req) {
     const authHeader = String(req.headers.authorization || '').trim();
     if (authHeader && /^bearer\s+/i.test(authHeader)) {
-      const rawBearer = authHeader.replace(/^bearer\s+/i, '').trim();
-      if (!rawBearer || !storage?.getAgentTokens) {
-        return null;
-      }
-      const incomingHash = hashToken(rawBearer);
-      const tokens = await storage.getAgentTokens();
-      const currentMs = now();
-      let matchedIndex = -1;
-      for (let i = 0; i < tokens.length; i += 1) {
-        const rec = tokens[i];
-        if (!isTokenActive(rec, currentMs)) continue;
-        if (timingSafeEqualStr(rec.hash, incomingHash)) {
-          matchedIndex = i;
-          break;
-        }
-      }
-      if (matchedIndex === -1) {
-        // Explicit invalid/revoked Bearer token must never fall back to local-dev auto mode
-        return null;
-      }
-
-      const matched = tokens[matchedIndex];
-      const lastUsedMs = matched.lastUsedAt ? Date.parse(matched.lastUsedAt) : 0;
-      if (!lastUsedMs || currentMs - lastUsedMs > 5 * 60 * 1000) {
-        tokens[matchedIndex] = { ...matched, lastUsedAt: new Date(currentMs).toISOString() };
-        try {
-          await storage.saveAgentTokens(tokens);
-        } catch {
-          // Best-effort lastUsedAt tracking
-        }
-      }
-
-      return {
-        email: config.adminEmail || 'owner@enterprise-vibes',
-        method: 'agent-token',
-        isOwnerBrowser: false,
-        tokenId: matched.id,
-        tokenLabel: matched.label
-      };
+      return authenticateBearer(authHeader.replace(/^bearer\s+/i, '').trim());
     }
 
-    const cookieSession = verifySessionCookie(req);
+    const cookieSession = await verifySessionCookie(req);
     if (cookieSession) {
-      return {
-        ...cookieSession,
-        isOwnerBrowser: true
-      };
+      return { ...cookieSession, isOwnerBrowser: true };
     }
 
-    if (isLocalDevAutoMode) {
-      return {
-        email: config.adminEmail || 'developer@local.enterprise-vibes',
-        method: 'local-dev',
-        isOwnerBrowser: true,
-        exp: now() + SESSION_TTL_MS
-      };
-    }
-
+    const dev = localDevSession(req);
+    if (dev) return { ...dev, isOwnerBrowser: true };
     return null;
   }
 
@@ -398,14 +554,22 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
     isAppIdConfigured,
     isBootstrapConfigured,
     isLocalDevAutoMode,
+    getOwnerEmail,
+    setOwnerCache,
     getSession,
     authenticateRequest,
     getBaseUrl,
     buildSessionCookieHeader,
     buildClearCookieHeader,
+    buildClearOidcCookieHeader,
+    checkBootstrapToken,
+    isBootstrapConsumed,
     handleBootstrap,
-    createOidcLoginUrl,
+    getOidcConfigProblem,
+    createOidcLogin,
     handleOidcCallback,
+    verifyIdToken,
+    logout,
     createAgentToken,
     listAgentTokens,
     revokeAgentToken,

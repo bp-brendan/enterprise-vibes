@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Operations overview · Acme</title>
+  <link rel="stylesheet" href="/_carbon/2.69.0/carbon.css" />
+  <script type="module" src="/_carbon/2.69.0/carbon.js"></script>
+  <style>
+    body { margin: 0; min-height: 100vh; }
+    /* Leave room for the fixed 48px header; on large screens, for the 16rem side nav too. */
+    .page { padding: calc(3rem + var(--cds-spacing-07)) 0 var(--cds-spacing-09); }
+    @media (min-width: 66rem) { .page { margin-inline-start: 16rem; } }
+    .page-title { margin: var(--cds-spacing-05) 0 var(--cds-spacing-07); }
+    .kpi-label { color: var(--cds-text-secondary); margin: 0 0 var(--cds-spacing-03); }
+    .kpi-value { font-size: 2rem; line-height: 1.25; font-weight: 300; margin: 0 0 var(--cds-spacing-05); }
+    .section { margin-block-end: var(--cds-spacing-07); }
+    .section-title { margin: 0 0 var(--cds-spacing-05); }
+  </style>
+</head>
+<body class="cds--g100">
+  <cds-header aria-label="Acme Operations">
+    <cds-header-menu-button button-label-active="Close menu" button-label-inactive="Open menu"></cds-header-menu-button>
+    <cds-header-name href="./" prefix="Acme">Operations</cds-header-name>
+    <cds-header-nav menu-bar-label="Acme Operations">
+      <cds-header-nav-item href="./">Overview</cds-header-nav-item>
+      <cds-header-nav-item href="incidents">Incidents</cds-header-nav-item>
+      <cds-header-nav-item href="reports">Reports</cds-header-nav-item>
+    </cds-header-nav>
+  </cds-header>
+
+  <cds-side-nav aria-label="Side navigation" collapse-mode="responsive">
+    <cds-side-nav-items>
+      <cds-side-nav-link href="./" active>Overview</cds-side-nav-link>
+      <cds-side-nav-link href="services">Services</cds-side-nav-link>
+      <cds-side-nav-menu title="Reports">
+        <cds-side-nav-menu-item href="reports/weekly">Weekly</cds-side-nav-menu-item>
+        <cds-side-nav-menu-item href="reports/monthly">Monthly</cds-side-nav-menu-item>
+      </cds-side-nav-menu>
+      <cds-side-nav-divider></cds-side-nav-divider>
+      <cds-side-nav-link href="settings">Settings</cds-side-nav-link>
+    </cds-side-nav-items>
+  </cds-side-nav>
+
+  <main id="main-content" class="page">
+    <div class="cds--css-grid">
+      <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16">
+        <cds-breadcrumb no-trailing-slash>
+          <cds-breadcrumb-item><cds-breadcrumb-link href="./">Home</cds-breadcrumb-link></cds-breadcrumb-item>
+          <cds-breadcrumb-item><cds-breadcrumb-link is-currentpage>Overview</cds-breadcrumb-link></cds-breadcrumb-item>
+        </cds-breadcrumb>
+        <h1 class="page-title">Operations overview</h1>
+      </div>
+
+      <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-4 cds--lg:col-span-4 section">
+        <cds-tile>
+          <p class="kpi-label">Requests (24 h)</p>
+          <p class="kpi-value">1.24M</p>
+          <cds-tag type="green" size="sm">+4.2%</cds-tag>
+        </cds-tile>
+      </div>
+      <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-4 cds--lg:col-span-4 section">
+        <cds-tile>
+          <p class="kpi-label">Error rate</p>
+          <p class="kpi-value">0.18%</p>
+          <cds-tag type="gray" size="sm">Stable</cds-tag>
+        </cds-tile>
+      </div>
+      <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-4 cds--lg:col-span-4 section">
+        <cds-tile>
+          <p class="kpi-label">p95 latency</p>
+          <p class="kpi-value">212 ms</p>
+          <cds-tag type="red" size="sm">+18 ms</cds-tag>
+        </cds-tile>
+      </div>
+      <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-4 cds--lg:col-span-4 section">
+        <cds-tile>
+          <p class="kpi-label">Open incidents</p>
+          <p class="kpi-value">3</p>
+          <cds-tag type="purple" size="sm">1 critical</cds-tag>
+        </cds-tile>
+      </div>
+
+      <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16 section">
+        <cds-actionable-notification kind="warning" title="Certificate expires in 9 days" subtitle="api.acme.example renews automatically unless auto-renew is off." low-contrast inline>
+          <cds-actionable-notification-button slot="action">Review</cds-actionable-notification-button>
+        </cds-actionable-notification>
+      </div>
+
+      <section class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-11 section" aria-label="Services">
+        <cds-table aria-label="Services" size="md" is-sortable use-zebra-styles>
+          <cds-table-header-title slot="title">Services</cds-table-header-title>
+          <cds-table-header-description slot="description">Health of production services</cds-table-header-description>
+          <cds-table-toolbar slot="toolbar">
+            <cds-table-toolbar-content>
+              <cds-table-toolbar-search placeholder="Filter services"></cds-table-toolbar-search>
+            </cds-table-toolbar-content>
+          </cds-table-toolbar>
+          <cds-table-head>
+            <cds-table-header-row>
+              <cds-table-header-cell>Service</cds-table-header-cell>
+              <cds-table-header-cell>Region</cds-table-header-cell>
+              <cds-table-header-cell>Status</cds-table-header-cell>
+            </cds-table-header-row>
+          </cds-table-head>
+          <cds-table-body>
+            <cds-table-row>
+              <cds-table-cell>api-gateway</cds-table-cell>
+              <cds-table-cell>us-south</cds-table-cell>
+              <cds-table-cell><cds-tag type="green" size="sm">Healthy</cds-tag></cds-table-cell>
+            </cds-table-row>
+            <cds-table-row>
+              <cds-table-cell>billing-worker</cds-table-cell>
+              <cds-table-cell>eu-de</cds-table-cell>
+              <cds-table-cell><cds-tag type="red" size="sm">Degraded</cds-tag></cds-table-cell>
+            </cds-table-row>
+            <cds-table-row>
+              <cds-table-cell>search-indexer</cds-table-cell>
+              <cds-table-cell>us-east</cds-table-cell>
+              <cds-table-cell><cds-tag type="green" size="sm">Healthy</cds-tag></cds-table-cell>
+            </cds-table-row>
+          </cds-table-body>
+        </cds-table>
+      </section>
+
+      <section class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-5 section" aria-labelledby="rollout-title">
+        <cds-tile>
+          <h2 id="rollout-title" class="section-title">Release 4.2 rollout</h2>
+          <cds-progress-indicator vertical current-index="2">
+            <cds-progress-step label="Build"></cds-progress-step>
+            <cds-progress-step label="Staging"></cds-progress-step>
+            <cds-progress-step label="Canary (5%)"></cds-progress-step>
+            <cds-progress-step label="Production"></cds-progress-step>
+          </cds-progress-indicator>
+        </cds-tile>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 980" width="1440" height="980" role="img" aria-labelledby="diagram-title diagram-desc">
   <title id="diagram-title">Enterprise Vibes Clubhouse — IBM Cloud Projects Management Plane &amp; Deployable Architecture</title>
-  <desc id="diagram-desc">IBM Carbon Design System architecture diagram showing IBM Cloud Projects as the management plane governing App ID Graduated Tier (free up to 1,000 events/mo), IAM Trusted Profiles, Context-Based Restrictions, Code Engine, Cloud Object Storage Lite, Container Registry Lite, and IBM watsonx.ai Lite.</desc>
+  <desc id="diagram-desc">IBM Carbon Design System architecture diagram showing IBM Cloud Projects as the management plane governing App ID graduated tier (first 1,000 auth events and 1,000 users free each month), IAM Trusted Profiles, Context-Based Restrictions, two Code Engine apps (studio and a separate site origin), Cloud Object Storage Lite, a GHCR release image, and IBM watsonx.ai Lite.</desc>
 
   <defs>
     <style>
@@ -77,14 +77,14 @@
   <!-- Actor 2: Public Visitors -->
   <rect x="52" y="416" width="224" height="176" fill="#ffffff" stroke="#8d8d8d" stroke-width="1"/>
   <rect x="52" y="416" width="4" height="176" fill="#007d79"/>
-  <text x="68" y="440" class="font card-title">Public Site Visitors</text>
+  <text x="68" y="440" class="font card-title">Site Visitors</text>
   <text x="68" y="456" class="font card-body">Shareable Hosted Web App</text>
   <line x1="68" y1="466" x2="260" y2="466" stroke="#e0e0e0" stroke-width="1"/>
   <text x="68" y="484" class="font card-body">• Serves initial_html on day 0</text>
-  <text x="68" y="502" class="font card-body">• Isolated CSP &amp; MIME headers</text>
-  <text x="68" y="520" class="font card-body">• Optional App ID private mode</text>
+  <text x="68" y="502" class="font card-body">• Own origin, no studio cookies</text>
+  <text x="68" y="520" class="font card-body">• Expiring links, public or private</text>
   <rect x="68" y="544" width="192" height="30" fill="#e5f6ff"/>
-  <text x="164" y="563" text-anchor="middle" class="mono pill-text" fill="#005d5d">HTTPS /site/*</text>
+  <text x="164" y="563" text-anchor="middle" class="mono pill-text" fill="#005d5d">HTTPS /s/&lt;token&gt;/</text>
 
   <!-- Actor 3: GitHub & GHCR -->
   <rect x="52" y="618" width="224" height="220" fill="#ffffff" stroke="#8d8d8d" stroke-width="1"/>
@@ -98,7 +98,7 @@
   <text x="68" y="740" class="font card-body">• node:22-alpine UID 1000 image</text>
   <rect x="68" y="766" width="192" height="52" fill="#f4f4f4" stroke="#e0e0e0" stroke-width="1"/>
   <text x="164" y="786" text-anchor="middle" class="mono pill-text" fill="#393939">ghcr.io/bp-brendan/</text>
-  <text x="164" y="803" text-anchor="middle" class="mono pill-text" fill="#393939">enterprise-vibes:latest</text>
+  <text x="164" y="803" text-anchor="middle" class="mono pill-text" fill="#393939">enterprise-vibes:v2.0.0</text>
 
   <!-- ===================================================================== -->
   <!-- MAIN ZONE: IBM CLOUD ACCOUNT                                          -->
@@ -118,8 +118,8 @@
 
   <rect x="376" y="194" width="236" height="88" fill="#edf5ff" stroke="#78a9ff" stroke-width="1"/>
   <text x="390" y="214" class="font card-title">Catalog &amp; Smart Configs</text>
-  <text x="390" y="231" class="font card-body">• 8 prefilled visible inputs</text>
-  <text x="390" y="246" class="font card-body">• 16 hidden defaults + initial_html</text>
+  <text x="390" y="231" class="font card-body">• Zero visible inputs</text>
+  <text x="390" y="246" class="font card-body">• All inputs hidden &amp; prefilled</text>
   <text x="390" y="261" class="font card-body">• project_environment tagger</text>
 
   <rect x="628" y="194" width="236" height="88" fill="#edf5ff" stroke="#78a9ff" stroke-width="1"/>
@@ -137,7 +137,7 @@
   <rect x="1132" y="194" width="236" height="88" fill="#edf5ff" stroke="#78a9ff" stroke-width="1"/>
   <text x="1146" y="214" class="font card-title">Drift &amp; Day-2 Lifecycle</text>
   <text x="1146" y="231" class="font card-body">• Daily configuration drift checks</text>
-  <text x="1146" y="246" class="font card-body">• Zero-downtime config updates</text>
+  <text x="1146" y="246" class="font card-body">• Day-2 config updates</text>
   <text x="1146" y="261" class="font card-body">• Deep project_console_url link</text>
 
   <!-- ===================================================================== -->
@@ -150,18 +150,18 @@
 
   <rect x="376" y="352" width="236" height="94" fill="#f4f4f4" stroke="#c6c6c6" stroke-width="1"/>
   <rect x="376" y="352" width="4" height="94" fill="#da1e28"/>
-  <text x="392" y="372" class="font card-title">IBM Cloud App ID (Free Tier)</text>
+  <text x="392" y="372" class="font card-title">IBM Cloud App ID (Graduated)</text>
   <text x="392" y="388" class="font card-body">• OIDC + PKCE single-user login</text>
   <text x="392" y="403" class="font card-body">• Cloud Directory: signup=false</text>
   <text x="392" y="418" class="font card-body">• Auto-provisioned deployer user</text>
-  <text x="392" y="435" class="font pill-text" fill="#a2191f">1,000 EVENTS / MO FREE</text>
+  <text x="392" y="435" class="font pill-text" fill="#a2191f">1,000 EVENTS + USERS / MO FREE</text>
 
   <rect x="628" y="352" width="236" height="94" fill="#f4f4f4" stroke="#c6c6c6" stroke-width="1"/>
   <rect x="628" y="352" width="4" height="94" fill="#da1e28"/>
   <text x="644" y="372" class="font card-title">IAM Trusted Profile (Free)</text>
   <text x="644" y="388" class="font card-body">• Compute Resource Identity</text>
   <text x="644" y="403" class="font card-body">• Linked via cr_type = "CE"</text>
-  <text x="644" y="418" class="font card-body">• Scoped to COS &amp; watsonx.ai</text>
+  <text x="644" y="418" class="font card-body">• Bucket-scoped COS + watsonx.ai</text>
   <text x="644" y="435" class="font pill-text" fill="#a2191f">ZERO STATIC API KEYS</text>
 
   <rect x="880" y="352" width="236" height="94" fill="#f4f4f4" stroke="#c6c6c6" stroke-width="1"/>
@@ -169,16 +169,16 @@
   <text x="896" y="372" class="font card-title">Context-Based Restrictions</text>
   <text x="896" y="388" class="font card-body">• Zone: serviceRef = codeengine</text>
   <text x="896" y="403" class="font card-body">• Optional admin IP allowlist</text>
-  <text x="896" y="418" class="font card-body">• COS Rule: report or enabled</text>
+  <text x="896" y="418" class="font card-body">• Bucket rule: report-only default</text>
   <text x="896" y="435" class="font pill-text" fill="#a2191f">CORE PLATFORM · FREE</text>
 
   <rect x="1132" y="352" width="236" height="94" fill="#f4f4f4" stroke="#c6c6c6" stroke-width="1" stroke-dasharray="4 3"/>
   <rect x="1132" y="352" width="4" height="94" fill="#6f6f6f"/>
-  <text x="1148" y="372" class="font card-title">Container Registry (Lite)</text>
-  <text x="1148" y="388" class="font card-body">• Optional build-from-source</text>
-  <text x="1148" y="403" class="font card-body">• Vulnerability Advisor CVE scan</text>
+  <text x="1148" y="372" class="font card-title">Release Image (GHCR)</text>
+  <text x="1148" y="388" class="font card-body">• Pinned :v2.0.0 tag</text>
+  <text x="1148" y="403" class="font card-body">• Pin by digest for production</text>
   <text x="1148" y="418" class="font card-body">• Zero external npm deps</text>
-  <text x="1148" y="435" class="font pill-text" fill="#393939">500 MB + VA SCAN FREE</text>
+  <text x="1148" y="435" class="font pill-text" fill="#393939">PUBLIC IMAGE · NO SECRET</text>
 
   <!-- ===================================================================== -->
   <!-- TIER 3 LEFT: SERVERLESS COMPUTE ZONE (CODE ENGINE)                    -->
@@ -191,26 +191,26 @@
   <!-- App Container -->
   <rect x="376" y="530" width="532" height="224" fill="#f4f4f4" stroke="#0f62fe" stroke-width="1.5"/>
   <rect x="376" y="530" width="532" height="28" fill="#edf5ff"/>
-  <text x="390" y="549" class="font card-title" fill="#0043ce">Code Engine App: {prefix}-studio (Node.js 22 · Port 8080)</text>
+  <text x="390" y="549" class="font card-title" fill="#0043ce">Code Engine Apps: {prefix}-studio + {prefix}-site (Node.js 22)</text>
 
   <!-- 6 Module Tiles -->
   <rect x="390" y="570" width="158" height="78" fill="#ffffff" stroke="#c6c6c6" stroke-width="1"/>
   <text x="400" y="589" class="font card-title">Studio UI &amp; Posture</text>
   <text x="400" y="606" class="font card-body">Carbon 11 workspace,</text>
-  <text x="400" y="621" class="font card-body">drag/drop, Project link,</text>
+  <text x="400" y="621" class="font card-body">drag/drop, share links,</text>
   <text x="400" y="636" class="font card-body">version history</text>
 
   <rect x="562" y="570" width="158" height="78" fill="#ffffff" stroke="#c6c6c6" stroke-width="1"/>
   <text x="572" y="589" class="font card-title">Sandboxed Preview</text>
   <text x="572" y="606" class="font card-body">iframe sandbox +</text>
-  <text x="572" y="621" class="font card-body">strict CSP isolation</text>
+  <text x="572" y="621" class="font card-body">separate site origin</text>
   <text x="572" y="636" class="font card-body">blocks studio XSS</text>
 
   <rect x="734" y="570" width="160" height="78" fill="#ffffff" stroke="#c6c6c6" stroke-width="1"/>
-  <text x="744" y="589" class="font card-title">Static Site Host</text>
-  <text x="744" y="606" class="font card-body">Seeds initial_html,</text>
-  <text x="744" y="621" class="font card-body">serves /site/* &amp;</text>
-  <text x="744" y="636" class="font card-body">HTML/ZIP export</text>
+  <text x="744" y="589" class="font card-title">Site App (own origin)</text>
+  <text x="744" y="606" class="font card-body">Read-only bucket,</text>
+  <text x="744" y="621" class="font card-body">serves /s/&lt;token&gt;/</text>
+  <text x="744" y="636" class="font card-body">and public mode</text>
 
   <rect x="390" y="662" width="158" height="78" fill="#ffffff" stroke="#c6c6c6" stroke-width="1"/>
   <text x="400" y="681" class="font card-title">Auth &amp; Bootstrap</text>
@@ -315,7 +315,7 @@
   <!-- CBR Guardrail line to COS -->
   <path d="M 998 446 L 998 530" fill="none" stroke="#da1e28" stroke-width="1.5" stroke-dasharray="3 3" marker-end="url(#arrow-red)"/>
   <rect x="942" y="460" width="112" height="16" fill="#fff1f1" stroke="#da1e28" stroke-width="0.75"/>
-  <text x="998" y="471" text-anchor="middle" class="font pill-text" fill="#a2191f">CBR GUARD</text>
+  <text x="998" y="471" text-anchor="middle" class="font pill-text" fill="#a2191f">CBR (REPORT)</text>
 
   <!-- ===================================================================== -->
   <!-- FOOTER LEGEND                                                         -->
@@ -337,7 +337,7 @@
 
   <circle cx="1146" cy="918" r="9" fill="#007d79"/>
   <text x="1146" y="922" text-anchor="middle" class="font badge-num">4</text>
-  <text x="1162" y="922" class="font legend-text">Visitors view hosted /site/*.</text>
+  <text x="1162" y="922" class="font legend-text">Visitors open share links on the separate site origin.</text>
 
   <circle cx="62" cy="946" r="9" fill="#da1e28"/>
   <text x="62" y="950" text-anchor="middle" class="font badge-num">5</text>
@@ -345,7 +345,7 @@
 
   <circle cx="514" cy="946" r="9" fill="#007d79"/>
   <text x="514" y="950" text-anchor="middle" class="font badge-num">6</text>
-  <text x="530" y="950" class="font legend-text">COS Lite stores live files &amp; 15 snapshots (CBR guarded).</text>
+  <text x="530" y="950" class="font legend-text">COS Lite stores live files &amp; 15 snapshots (CBR report-only).</text>
 
   <circle cx="910" cy="946" r="9" fill="#8a3ffc"/>
   <text x="910" y="950" text-anchor="middle" class="font badge-num">7</text>

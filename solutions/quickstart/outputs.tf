@@ -3,25 +3,35 @@ output "studio_url" {
   value       = "${ibm_code_engine_app.studio.endpoint}/studio"
 }
 
+output "site_origin_url" {
+  description = "Origin of the separate site app that serves hosted pages (share links are <site_origin_url>/s/<token>/). It never sees Studio cookies."
+  value       = trimsuffix(ibm_code_engine_app.site.endpoint, "/")
+}
+
 output "hosted_site_url" {
-  description = "URL where the user's deployed static HTML/ZIP site is served."
-  value       = "${ibm_code_engine_app.studio.endpoint}/site/"
+  description = "Bare URL of the hosted site. Only opens for everyone when share_mode is 'public'; in 'link' or 'private' mode the bare URL serves no pages and visitors need a share link created in the Studio."
+  value       = "${trimsuffix(ibm_code_engine_app.site.endpoint, "/")}/"
 }
 
 output "studio_launch_url" {
-  description = "One-time magic launch URL giving the deploying user instant first-visit access to the Studio."
+  description = "One-time magic launch URL giving the deploying user instant first-visit access to the Studio. Set rotate_bootstrap_token to a new value and deploy to get a fresh one (for example to claim sign-in when no owner email is set up)."
   value       = "${ibm_code_engine_app.studio.endpoint}/auth/bootstrap?token=${random_password.bootstrap_token.result}"
   sensitive   = true
 }
 
+output "appid_callback_url" {
+  description = "App ID redirect (callback) URL of the Studio. Registered automatically unless an existing App ID instance is reused with manage_existing_appid_settings = false; then add it to the instance's web redirect URLs yourself."
+  value       = "${ibm_code_engine_app.studio.endpoint}/auth/callback"
+}
+
 output "admin_email" {
-  description = "Single authorized App ID user email provisioned for Enterprise Vibes."
+  description = "Owner email provisioned in App ID (empty when none was known at deploy time; the owner claims sign-in in the Studio)."
   value       = local.resolved_admin_email
 }
 
 output "admin_initial_password" {
-  description = "Initial password generated for the single App ID Cloud Directory user (for subsequent OIDC sign-ins)."
-  value       = random_password.admin_password.result
+  description = "Initial password of the App ID owner user (for later sign-ins). Empty on a new deployment when no owner email was known at deploy time (the owner then claims sign-in in the Studio). On a deployment upgraded from v1 without a known email, this is the password of v1's owner@enterprise-vibes.local user. Change rotate_admin_password to generate a new one."
+  value       = local.create_owner_user ? random_password.admin_password.result : ""
   sensitive   = true
 }
 
@@ -36,12 +46,12 @@ output "cos_bucket_name" {
 }
 
 output "trusted_profile_id" {
-  description = "IAM Trusted Profile ID linked to the Code Engine application."
+  description = "IAM Trusted Profile ID linked to the Studio Code Engine app (add it to an existing watsonx.ai project as an Editor collaborator)."
   value       = ibm_iam_trusted_profile.studio.id
 }
 
 output "cbr_rule_id" {
-  description = "Context-Based Restrictions (CBR) rule ID protecting the Cloud Object Storage instance."
+  description = "Context-Based Restrictions (CBR) rule ID covering the site bucket (report-only unless cbr_enforcement_mode is 'enabled')."
   value       = ibm_cbr_rule.cos_guard.id
 }
 
@@ -63,4 +73,45 @@ output "agent_guide_url" {
 output "mcp_endpoint_url" {
   description = "Streamable HTTP MCP endpoint for direct IDE/CLI AI agent publishing (requires an opt-in owner-minted Agent Token)."
   value       = "${ibm_code_engine_app.studio.endpoint}/api/mcp"
+}
+
+output "design_mode" {
+  description = "Design-system mode of the Studio: 'none', or 'carbon (report)' / 'carbon (enforce)' / 'carbon (off)' with the save-check setting."
+  value       = var.design_system == "carbon" ? "carbon (${var.design_enforcement})" : "none"
+}
+
+# Post-deploy "next steps" outputs, shown by IBM Cloud Projects (same names as terraform-ibm-modules DAs).
+output "next_steps_text" {
+  description = "Plain-English next steps after deploy."
+  value = join("\n", compact([
+    "Your Enterprise Vibes Clubhouse studio is ready.",
+    "1. For your first visit, open the studio_launch_url output (marked sensitive: reveal it in the Outputs list). It signs you in once without a password.",
+    "2. Bookmark your studio: ${ibm_code_engine_app.studio.endpoint}/studio",
+    local.owner_email_known ? "3. Later sign-ins use App ID with ${local.resolved_admin_email} and the admin_initial_password output (sensitive), or reset the password on the sign-in page." : "3. No owner email was found at deploy time, so after the launch link the studio asks for your email once and sets up your App ID sign-in. Later sign-ins use App ID with that email. If the launch link is already used and sign-in is not set up, set rotate_bootstrap_token to a new value and deploy for a fresh link. After setting up sign-in, set owner_claim_window_open = false and deploy.",
+    "4. Sharing is '${local.effective_share_mode}'. Hosted pages run on their own address (${trimsuffix(ibm_code_engine_app.site.endpoint, "/")}); create and revoke share links with the studio's Share button.",
+    var.enable_watsonx_ai ? "5. The Vibe assistant uses watsonx.ai Granite (300,000 free tokens a month)." : "5. watsonx.ai is turned off (enable_watsonx_ai = false), so the Vibe assistant is unavailable.",
+    "6. Back up often: IBM may delete Lite services after 30 days without development activity. Use Export ZIP in the studio (an exported ZIP can be uploaded again to restore) and the Versions list for rollbacks.",
+    local.manage_appid_settings ? "" : "7. You reused an existing App ID instance without letting this deployment manage it: add ${ibm_code_engine_app.studio.endpoint}/auth/callback to that instance's web redirect URLs.",
+    var.design_system == "carbon" ? "Carbon mode is on: the studio and connected agents build pages from IBM Carbon components, and every save is checked (${var.design_enforcement == "enforce" ? "pages with errors are refused" : var.design_enforcement == "off" ? "checks are turned off" : "problems are listed, saves still go through"})." : "",
+  ]))
+}
+
+output "next_step_primary_label" {
+  description = "Primary next-step button label."
+  value       = "Open your studio"
+}
+
+output "next_step_primary_url" {
+  description = "Primary next-step URL (the studio)."
+  value       = "${ibm_code_engine_app.studio.endpoint}/studio"
+}
+
+output "next_step_secondary_label" {
+  description = "Secondary next-step button label."
+  value       = local.effective_share_mode == "public" ? "Open your hosted site" : "Manage this deployment in IBM Cloud Projects"
+}
+
+output "next_step_secondary_url" {
+  description = "Secondary next-step URL: the public hosted site in public sharing mode, otherwise IBM Cloud Projects."
+  value       = local.effective_share_mode == "public" ? "${trimsuffix(ibm_code_engine_app.site.endpoint, "/")}/" : local.project_console_url
 }

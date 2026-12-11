@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Customers · Acme</title>
+  <link rel="stylesheet" href="/_carbon/2.69.0/carbon.css" />
+  <script type="module" src="/_carbon/2.69.0/carbon.js"></script>
+  <style>
+    body { margin: 0; min-height: 100vh; }
+    .page { padding: calc(3rem + var(--cds-spacing-07)) 0 var(--cds-spacing-10); }
+    .page-title { margin: var(--cds-spacing-05) 0 var(--cds-spacing-07); }
+    .table-area { margin-block-end: var(--cds-spacing-05); }
+    cds-form-item { margin-block-end: var(--cds-spacing-06); }
+  </style>
+</head>
+<body class="cds--white">
+  <cds-header aria-label="Acme CRM">
+    <cds-header-name href="./" prefix="Acme">CRM</cds-header-name>
+    <cds-header-nav menu-bar-label="Acme CRM">
+      <cds-header-nav-item href="./">Customers</cds-header-nav-item>
+      <cds-header-nav-item href="deals">Deals</cds-header-nav-item>
+      <cds-header-nav-item href="reports">Reports</cds-header-nav-item>
+    </cds-header-nav>
+  </cds-header>
+
+  <main id="main-content" class="page">
+    <div class="cds--css-grid">
+      <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16">
+        <cds-breadcrumb no-trailing-slash>
+          <cds-breadcrumb-item><cds-breadcrumb-link href="./">Home</cds-breadcrumb-link></cds-breadcrumb-item>
+          <cds-breadcrumb-item><cds-breadcrumb-link is-currentpage>Customers</cds-breadcrumb-link></cds-breadcrumb-item>
+        </cds-breadcrumb>
+        <h1 class="page-title">Customers</h1>
+
+        <div class="table-area">
+          <cds-table aria-label="Customers" size="lg" is-sortable use-zebra-styles>
+            <cds-table-header-title slot="title">All customers</cds-table-header-title>
+            <cds-table-header-description slot="description">Accounts with an active contract</cds-table-header-description>
+            <cds-table-toolbar slot="toolbar">
+              <cds-table-toolbar-content>
+                <cds-table-toolbar-search placeholder="Filter customers"></cds-table-toolbar-search>
+                <cds-button id="add-customer" kind="primary">Add customer</cds-button>
+              </cds-table-toolbar-content>
+            </cds-table-toolbar>
+            <cds-table-head>
+              <cds-table-header-row>
+                <cds-table-header-cell>Company</cds-table-header-cell>
+                <cds-table-header-cell>Owner</cds-table-header-cell>
+                <cds-table-header-cell>Plan</cds-table-header-cell>
+                <cds-table-header-cell>Annual value</cds-table-header-cell>
+                <cds-table-header-cell>Status</cds-table-header-cell>
+              </cds-table-header-row>
+            </cds-table-head>
+            <cds-table-body>
+              <cds-table-row>
+                <cds-table-cell>Northwind Traders</cds-table-cell>
+                <cds-table-cell>Priya Shah</cds-table-cell>
+                <cds-table-cell>Enterprise</cds-table-cell>
+                <cds-table-cell>$120,000</cds-table-cell>
+                <cds-table-cell><cds-tag type="green" size="sm">Active</cds-tag></cds-table-cell>
+              </cds-table-row>
+              <cds-table-row>
+                <cds-table-cell>Contoso Ltd</cds-table-cell>
+                <cds-table-cell>Liam O'Brien</cds-table-cell>
+                <cds-table-cell>Standard</cds-table-cell>
+                <cds-table-cell>$36,500</cds-table-cell>
+                <cds-table-cell><cds-tag type="blue" size="sm">Renewal due</cds-tag></cds-table-cell>
+              </cds-table-row>
+              <cds-table-row>
+                <cds-table-cell>Fabrikam Inc</cds-table-cell>
+                <cds-table-cell>Ana Costa</cds-table-cell>
+                <cds-table-cell>Lite</cds-table-cell>
+                <cds-table-cell>$0</cds-table-cell>
+                <cds-table-cell><cds-tag type="gray" size="sm">Trial</cds-tag></cds-table-cell>
+              </cds-table-row>
+              <cds-table-row>
+                <cds-table-cell>Tailspin Toys</cds-table-cell>
+                <cds-table-cell>Kenji Watanabe</cds-table-cell>
+                <cds-table-cell>Enterprise</cds-table-cell>
+                <cds-table-cell>$98,000</cds-table-cell>
+                <cds-table-cell><cds-tag type="red" size="sm">At risk</cds-tag></cds-table-cell>
+              </cds-table-row>
+            </cds-table-body>
+          </cds-table>
+        </div>
+
+        <cds-pagination page-size="10" total-items="4">
+          <cds-select-item value="10">10</cds-select-item>
+          <cds-select-item value="25">25</cds-select-item>
+          <cds-select-item value="50">50</cds-select-item>
+        </cds-pagination>
+      </div>
+    </div>
+  </main>
+
+  <cds-modal id="add-customer-modal" aria-label="Add customer" size="sm">
+    <cds-modal-header>
+      <cds-modal-close-button></cds-modal-close-button>
+      <cds-modal-label>Customers</cds-modal-label>
+      <cds-modal-heading>Add customer</cds-modal-heading>
+    </cds-modal-header>
+    <cds-modal-body>
+      <form id="add-customer-form" action="#" method="post">
+        <cds-form-item>
+          <cds-text-input label="Company name" name="company" required></cds-text-input>
+        </cds-form-item>
+        <cds-form-item>
+          <cds-dropdown title-text="Plan" label="Choose a plan" name="plan" value="standard">
+            <cds-dropdown-item value="lite">Lite</cds-dropdown-item>
+            <cds-dropdown-item value="standard">Standard</cds-dropdown-item>
+            <cds-dropdown-item value="enterprise">Enterprise</cds-dropdown-item>
+          </cds-dropdown>
+        </cds-form-item>
+      </form>
+    </cds-modal-body>
+    <cds-modal-footer>
+      <cds-modal-footer-button kind="secondary" data-modal-close>Cancel</cds-modal-footer-button>
+      <cds-modal-footer-button id="save-customer" kind="primary">Add customer</cds-modal-footer-button>
+    </cds-modal-footer>
+  </cds-modal>
+
+  <script type="module">
+    const modal = document.getElementById('add-customer-modal');
+    const form = document.getElementById('add-customer-form');
+    document.getElementById('add-customer').addEventListener('click', () => {
+      modal.open = true;
+    });
+    document.getElementById('save-customer').addEventListener('click', () => form.requestSubmit());
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      modal.open = false;
+    });
+  </script>
+</body>
+</html>
