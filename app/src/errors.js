@@ -1,3 +1,4 @@
+// Managed by da-kit v0.1.0. Change it in the da-kit repo and run bin/sync-into.mjs; don't edit here.
 /**
  * HTTP-aware errors. Only errors created here (statusCode < 500, or expose === true)
  * may have their message shown to clients; everything else becomes a generic 500.

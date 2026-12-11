@@ -1,3 +1,4 @@
+// Managed by da-kit v0.1.0. Change it in the da-kit repo and run bin/sync-into.mjs; don't edit here.
 /**
  * Minimal in-process async mutex (FIFO). Serializes read-modify-write sequences
  * inside a single Node.js process. Cross-instance safety relies on COS

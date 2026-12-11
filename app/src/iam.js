@@ -1,3 +1,4 @@
+// Managed by da-kit v0.1.0. Change it in the da-kit repo and run bin/sync-into.mjs; don't edit here.
 import fs from 'node:fs/promises';
 import { httpError, logError } from './errors.js';
 
@@ -18,7 +19,9 @@ export function createIamClient(
     fetchImpl = globalThis.fetch,
     now = () => Date.now(),
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    retryWindowMs = STARTUP_RETRY_WINDOW_MS
+    retryWindowMs = STARTUP_RETRY_WINDOW_MS,
+    // Who the "could not get credentials" message names, e.g. 'The studio' or 'Team Console'.
+    productLabel = 'The app'
   } = {}
 ) {
   let cachedToken = null;
@@ -118,7 +121,7 @@ export function createIamClient(
       if (lastErr) logError('IBM Cloud IAM token unavailable', lastErr);
       throw httpError(
         503,
-        'The studio could not get IBM Cloud credentials yet. If you just deployed, wait a minute and try again.',
+        `${productLabel} could not get IBM Cloud credentials yet. If you just deployed, wait a minute and try again.`,
         { expose: true }
       );
     }
@@ -152,6 +155,10 @@ export function createIamClient(
     }
   }
 
+  function isConfigured() {
+    return Boolean(config.trustedProfileId || config.iamApiKey);
+  }
+
   function getAuthMethod() {
     if (lastAuthMethod !== 'none') return lastAuthMethod;
     if (config.trustedProfileId) return 'trusted-profile-configured';
@@ -167,6 +174,7 @@ export function createIamClient(
   return {
     getAccessToken,
     isTrustedProfileReady,
+    isConfigured,
     getAuthMethod,
     clearCache
   };
