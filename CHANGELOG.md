@@ -2,6 +2,10 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## v2.0.13
+
+- The starter page's drop area now says **Drop vibes here**.
+
 ## v2.0.12
 
 A preview-first studio, an AI box like the ones you already use, and real version history.

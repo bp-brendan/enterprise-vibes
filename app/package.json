@@ -1,6 +1,6 @@
 {
   "name": "enterprise-vibes",
-  "version": "2.0.12",
+  "version": "2.0.13",
   "description": "Enterprise Vibes — single-user IBM Cloud vibe-coding studio, sandboxed preview, static site host, and watsonx.ai Granite proxy.",
   "type": "module",
   "main": "src/index.js",

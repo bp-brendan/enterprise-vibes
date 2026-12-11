@@ -120,7 +120,7 @@ export const STARTER_HTML = `<!doctype html>
     <div class="studio-only">
       <p>Drop your site onto this page to publish it: an <code>.html</code> file, a <code>.zip</code> of your site, or a page with its CSS, scripts and images.</p>
       <div id="drop" class="drop" role="button" tabindex="0" aria-describedby="dropHint">
-        <div class="drop-title">Drop files here</div>
+        <div class="drop-title">Drop vibes here</div>
         <div id="dropHint" class="drop-sub">or paste with <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>V</kbd> (files or HTML code)</div>
         <button id="pick" type="button" tabindex="-1">Choose files</button>
       </div>
