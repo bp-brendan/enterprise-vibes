@@ -117,3 +117,31 @@ test('studio UI: CSS collapses to one pane, keeps touch targets and fits dialogs
   assert.match(css, /\.preview-stage\[data-device="tablet"\] \.preview-frame \{\s*width: 768px/);
   assert.match(css, /overflow-wrap: anywhere/);
 });
+
+test('studio UI: Connect a repo panel is wired (keys shown once, workflow, curl, public-repo watch)', async () => {
+  const html = await read('studio.html');
+  const js = await read('studio.js');
+  const css = await read('studio.css');
+  const ids = [
+    'repoBtn', 'repoModal', 'repoKeyForm', 'repoKeyLabel', 'repoKeyTtl', 'repoKeyCreateBtn', 'repoKeyReveal', 'repoKeyValue',
+    'repoKeyCopyBtn', 'repoKeyList', 'repoWorkflowCode', 'repoCopyWorkflowBtn', 'repoDownloadWorkflowBtn', 'repoCurlCode',
+    'repoCopyCurlBtn', 'repoWatchForm', 'repoWatchRepo', 'repoWatchBranch', 'repoWatchSubfolder', 'repoWatchNote',
+    'repoHookUrl', 'repoSecretReveal', 'repoSecretValue', 'repoRegenSecretBtn', 'repoStopWatchBtn'
+  ];
+  for (const id of ids) {
+    assert.match(html, new RegExp(`id="${id}"`), `${id} in studio.html`);
+    assert.match(js, new RegExp(`\\$\\('${id}'\\)`), `${id} looked up in studio.js`);
+  }
+  // Sits next to Agent Connect in the header menu, and is a labelled modal like the others.
+  assert.match(html, /id="agentBtn"[^\n]*\n\s*<button id="repoBtn"/);
+  assert.match(html, /<div id="repoModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="repoModalTitle"/);
+  assert.match(html, /<h2 id="repoModalTitle" tabindex="-1">Connect a repo<\/h2>/);
+  for (const ttl of [30, 90, 180, 365]) assert.match(html, new RegExp(`<option value="${ttl}"`));
+  assert.match(html, /Settings &gt; Secrets and variables &gt; Actions/);
+  assert.match(js, /openModal\(repoEls\.modal, clearRepoSecrets/, 'the one-time key and secret are cleared when the panel closes');
+  assert.match(js, /\/api\/deploy\/keys/);
+  assert.match(js, /\/api\/deploy\/watch\/secret/);
+  assert.match(js, /ver\.deploy/, 'Versions show deploy snapshots');
+  assert.match(css, /\.repo-code \{[^}]*overflow: auto/);
+  assert.match(css, /@media \(max-width: 600px\) \{[\s\S]*?\.agent-modal-card \{/);
+});

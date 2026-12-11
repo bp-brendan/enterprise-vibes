@@ -41,6 +41,7 @@
         <button id="exportHtmlBtn" class="bx-btn bx-btn--secondary" type="button">Export HTML</button>
         <button id="exportZipBtn" class="bx-btn bx-btn--secondary" type="button">Export ZIP</button>
         <button id="agentBtn" class="bx-btn bx-btn--ghost" type="button" aria-haspopup="dialog">Agent Connect</button>
+        <button id="repoBtn" class="bx-btn bx-btn--ghost" type="button" aria-haspopup="dialog">Connect a repo</button>
         <button id="postureBtn" class="bx-btn bx-btn--ghost" type="button" aria-haspopup="dialog">Security Posture</button>
         <button id="ownerSetupBtn" class="bx-btn bx-btn--primary hidden" type="button" aria-haspopup="dialog">Set up sign-in</button>
         <button id="logoutBtn" class="bx-btn bx-btn--ghost" type="button">Sign Out</button>
@@ -554,6 +555,140 @@
           </div>
         </div>
         <pre id="mcpConfigCode" class="code-snippet-box mono"></pre>
+      </section>
+    </div>
+  </div>
+
+  <!-- Connect a repo: deploy keys, CI templates, watch a public GitHub repo -->
+  <div id="repoModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="repoModalTitle" aria-describedby="repoIntro">
+    <div class="modal-card agent-modal-card repo-modal-card">
+      <div class="modal-header">
+        <h2 id="repoModalTitle" tabindex="-1">Connect a repo</h2>
+        <button id="closeRepoBtn" class="bx-btn bx-btn--ghost bx-btn--sm" type="button" data-close-modal>Close ✕</button>
+      </div>
+      <p id="repoIntro" class="agent-help modal-note">
+        Publish your site every time you push. Each deploy replaces the whole site (at most 100 files, 15 MB) and saves a
+        snapshot named after the commit, so you can roll back from <strong>Versions</strong>. Limits: one deploy a minute per key,
+        <span id="repoDailyLimit">30</span> a day. <span id="repoUsage"></span>
+      </p>
+
+      <section class="agent-section" aria-labelledby="repoKeysTitle">
+        <h3 id="repoKeysTitle" tabindex="-1">1. Deploy keys</h3>
+        <p class="agent-help">A deploy key can only upload a whole site and list versions. It can't read or edit files, use MCP, share, or create other keys. Up to 5 active.</p>
+        <form id="repoKeyForm" class="share-form repo-form" novalidate>
+          <div class="share-form-row">
+            <div class="share-field share-field--grow">
+              <label class="field-label" for="repoKeyLabel">Repo name</label>
+              <input id="repoKeyLabel" class="share-text-input" type="text" maxlength="100" autocomplete="off" placeholder="my-org/my-site" required />
+            </div>
+            <div class="share-field">
+              <label class="field-label" for="repoKeyTtl">Expires after</label>
+              <select id="repoKeyTtl" class="bx-select">
+                <option value="30">30 days</option>
+                <option value="90" selected>90 days</option>
+                <option value="180">180 days</option>
+                <option value="365">365 days</option>
+              </select>
+            </div>
+            <button id="repoKeyCreateBtn" class="bx-btn bx-btn--primary" type="submit">Create deploy key</button>
+          </div>
+        </form>
+        <div id="repoKeyReveal" class="token-reveal-box hidden">
+          <div class="token-reveal-warn">Copy this deploy key now. It is stored hashed and won't be shown again:</div>
+          <div class="token-reveal-row">
+            <code id="repoKeyValue" class="mono token-code"></code>
+            <button id="repoKeyCopyBtn" class="bx-btn bx-btn--primary bx-btn--sm" type="button">Copy key</button>
+          </div>
+        </div>
+        <p id="repoKeyMsg" class="share-msg" role="status" aria-live="polite"></p>
+        <ul id="repoKeyList" class="token-list" aria-label="Deploy keys"></ul>
+      </section>
+
+      <section class="agent-section" aria-labelledby="repoActionsTitle">
+        <div class="agent-section-head">
+          <div>
+            <h3 id="repoActionsTitle">2. GitHub Actions (works for private repos)</h3>
+            <p class="agent-help">
+              In GitHub open <strong>Settings &gt; Secrets and variables &gt; Actions &gt; New repository secret</strong>,
+              name it <code>CLUBHOUSE_DEPLOY_KEY</code> and paste the deploy key. Then commit this file as
+              <code>.github/workflows/deploy-to-clubhouse.yml</code>. To publish a build folder, uncomment the build step and set <code>OUTPUT_DIR</code>.
+            </p>
+          </div>
+          <div class="agent-btn-row">
+            <button id="repoCopyWorkflowBtn" class="bx-btn bx-btn--secondary bx-btn--sm" type="button">Copy workflow</button>
+            <button id="repoDownloadWorkflowBtn" class="bx-btn bx-btn--secondary bx-btn--sm" type="button">Download workflow</button>
+          </div>
+        </div>
+        <pre id="repoWorkflowCode" class="code-snippet-box mono repo-code" tabindex="0" aria-label="GitHub Actions workflow"></pre>
+      </section>
+
+      <section class="agent-section" aria-labelledby="repoCurlTitle">
+        <div class="agent-section-head">
+          <div>
+            <h3 id="repoCurlTitle">3. GitLab, Bitbucket or any CI</h3>
+            <p class="agent-help">Store the key as a masked variable named <code>CLUBHOUSE_DEPLOY_KEY</code> and run this from the folder you publish.</p>
+          </div>
+          <div class="agent-btn-row">
+            <button id="repoCopyCurlBtn" class="bx-btn bx-btn--secondary bx-btn--sm" type="button">Copy snippet</button>
+          </div>
+        </div>
+        <pre id="repoCurlCode" class="code-snippet-box mono repo-code" tabindex="0" aria-label="Deploy snippet for other CI systems"></pre>
+      </section>
+
+      <section class="agent-section" aria-labelledby="repoWatchTitle">
+        <h3 id="repoWatchTitle" tabindex="-1">4. Watch a public GitHub repo (optional, no CI needed)</h3>
+        <p class="agent-help">
+          For public repos with no build step. GitHub tells the studio about each push to the branch; the studio downloads that exact
+          commit and publishes it. Private repos must use GitHub Actions. No GitHub token is stored.
+        </p>
+        <form id="repoWatchForm" class="share-form repo-form" novalidate>
+          <div class="share-form-row">
+            <div class="share-field share-field--grow">
+              <label class="field-label" for="repoWatchRepo">Repo (owner/name)</label>
+              <input id="repoWatchRepo" class="share-text-input" type="text" maxlength="140" autocomplete="off" placeholder="my-org/my-site" required />
+            </div>
+            <div class="share-field">
+              <label class="field-label" for="repoWatchBranch">Branch</label>
+              <input id="repoWatchBranch" class="share-text-input" type="text" maxlength="100" autocomplete="off" value="main" required />
+            </div>
+          </div>
+          <div class="share-form-row">
+            <div class="share-field">
+              <label class="field-label" for="repoWatchSubfolder">Subfolder (optional)</label>
+              <input id="repoWatchSubfolder" class="share-text-input" type="text" maxlength="200" autocomplete="off" placeholder="site" />
+            </div>
+            <div class="share-field share-field--grow">
+              <label class="field-label" for="repoWatchNote">Note (optional)</label>
+              <input id="repoWatchNote" class="share-text-input" type="text" maxlength="200" autocomplete="off" placeholder="Plain HTML, no build step" />
+            </div>
+            <button id="repoWatchSaveBtn" class="bx-btn bx-btn--primary" type="submit">Watch repo</button>
+          </div>
+        </form>
+        <p id="repoWatchMsg" class="share-msg" role="status" aria-live="polite"></p>
+        <div id="repoWatchBox" class="share-box hidden" aria-labelledby="repoWatchBoxTitle">
+          <h3 id="repoWatchBoxTitle">Add this webhook in GitHub</h3>
+          <p class="agent-help">
+            In the repo open <strong>Settings &gt; Webhooks &gt; Add webhook</strong>. Content type: <code>application/json</code>.
+            Events: <strong>Just the push event</strong>.
+          </p>
+          <label class="field-label" for="repoHookUrl">Payload URL</label>
+          <div class="share-url-row">
+            <input id="repoHookUrl" class="share-url-input mono" type="text" readonly />
+            <button id="repoCopyHookUrlBtn" class="bx-btn bx-btn--secondary bx-btn--sm" type="button">Copy<span class="visually-hidden"> payload URL</span></button>
+          </div>
+          <div id="repoSecretReveal" class="token-reveal-box hidden">
+            <div class="token-reveal-warn">Secret: copy it into GitHub now. It won't be shown again (regenerate it if you lose it):</div>
+            <div class="token-reveal-row">
+              <code id="repoSecretValue" class="mono token-code"></code>
+              <button id="repoCopySecretBtn" class="bx-btn bx-btn--primary bx-btn--sm" type="button">Copy secret</button>
+            </div>
+          </div>
+          <p id="repoWatchStatus" class="agent-help repo-watch-status"></p>
+          <div class="agent-btn-row">
+            <button id="repoRegenSecretBtn" class="bx-btn bx-btn--secondary bx-btn--sm" type="button">Regenerate secret</button>
+            <button id="repoStopWatchBtn" class="bx-btn bx-btn--ghost bx-btn--sm" type="button">Stop watching</button>
+          </div>
+        </div>
       </section>
     </div>
   </div>

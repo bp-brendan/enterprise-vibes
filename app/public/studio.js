@@ -583,6 +583,14 @@
       sum.className = 'version-summary';
       sum.textContent = ver.summary || ver.source;
 
+      if (ver.deploy && ver.deploy.repo) {
+        const tag = document.createElement('span');
+        tag.className = 'tag tag--purple version-deploy-tag';
+        tag.textContent = ver.deploy.via === 'github-webhook' ? 'Webhook' : 'Deploy key';
+        sum.prepend(tag, ' ');
+        if (ver.deploy.commit) sum.title = `Commit ${ver.deploy.commit}`;
+      }
+
       const time = document.createElement('div');
       time.className = 'version-time';
       time.textContent = `${new Date(ver.updatedAt).toLocaleString()} · ${ver.fileCount} file(s)`;
@@ -1680,6 +1688,248 @@
       setStatus(err.message, true);
     } finally {
       els.createTokenBtn.disabled = false;
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Connect a repo (deploy keys, CI templates, watch a public GitHub repo)
+  // ---------------------------------------------------------------------------
+
+  const repoEls = {
+    btn: $('repoBtn'),
+    modal: $('repoModal'),
+    dailyLimit: $('repoDailyLimit'),
+    usage: $('repoUsage'),
+    keyForm: $('repoKeyForm'),
+    keyLabel: $('repoKeyLabel'),
+    keyTtl: $('repoKeyTtl'),
+    keyCreate: $('repoKeyCreateBtn'),
+    keyReveal: $('repoKeyReveal'),
+    keyValue: $('repoKeyValue'),
+    keyCopy: $('repoKeyCopyBtn'),
+    keyMsg: $('repoKeyMsg'),
+    keyList: $('repoKeyList'),
+    workflow: $('repoWorkflowCode'),
+    copyWorkflow: $('repoCopyWorkflowBtn'),
+    downloadWorkflow: $('repoDownloadWorkflowBtn'),
+    curl: $('repoCurlCode'),
+    copyCurl: $('repoCopyCurlBtn'),
+    watchForm: $('repoWatchForm'),
+    watchRepo: $('repoWatchRepo'),
+    watchBranch: $('repoWatchBranch'),
+    watchSubfolder: $('repoWatchSubfolder'),
+    watchNote: $('repoWatchNote'),
+    watchSave: $('repoWatchSaveBtn'),
+    watchMsg: $('repoWatchMsg'),
+    watchBox: $('repoWatchBox'),
+    hookUrl: $('repoHookUrl'),
+    copyHookUrl: $('repoCopyHookUrlBtn'),
+    secretReveal: $('repoSecretReveal'),
+    secretValue: $('repoSecretValue'),
+    copySecret: $('repoCopySecretBtn'),
+    watchStatus: $('repoWatchStatus'),
+    regen: $('repoRegenSecretBtn'),
+    stop: $('repoStopWatchBtn')
+  };
+  const repoState = { info: null, newKey: null, secret: null };
+
+  function clearRepoSecrets() {
+    repoState.newKey = null;
+    repoState.secret = null;
+    repoEls.keyValue.textContent = '';
+    repoEls.keyReveal.classList.add('hidden');
+    repoEls.secretValue.textContent = '';
+    repoEls.secretReveal.classList.add('hidden');
+  }
+
+  function renderDeployKeys(keys) {
+    repoEls.keyList.replaceChildren();
+    if (!keys.length) {
+      const empty = document.createElement('li');
+      empty.className = 'token-meta';
+      empty.textContent = 'No deploy keys yet. Repo deploys are off until you create one.';
+      repoEls.keyList.appendChild(empty);
+      return;
+    }
+    for (const key of keys) {
+      const li = document.createElement('li');
+      li.className = 'token-row repo-key-row';
+      const info = document.createElement('div');
+      info.className = 'share-row-info wrap-anywhere';
+      const title = document.createElement('div');
+      title.textContent = `${key.label} (${key.prefix})`;
+      const meta = document.createElement('div');
+      meta.className = 'token-meta';
+      const status = key.active
+        ? `Active · expires ${formatWhen(key.expiresAt, false)}`
+        : key.revokedAt
+          ? `✕ Revoked ${formatWhen(key.revokedAt, false)}`
+          : '✕ Expired';
+      meta.textContent = `${status}${key.lastDeployAt ? ` · last deploy ${formatWhen(key.lastDeployAt)}` : ''}`;
+      info.append(title, meta);
+      li.appendChild(info);
+      if (key.active) {
+        const revoke = makeButton('Revoke', 'bx-btn bx-btn--ghost bx-btn--sm', `Revoke deploy key ${key.label}`);
+        revoke.addEventListener('click', async () => {
+          if (!window.confirm(`Revoke the deploy key "${key.label}"? Deploys using it stop at once.`)) return;
+          try {
+            await apiJson(`/api/deploy/keys/${encodeURIComponent(key.id)}`, { method: 'DELETE' });
+            await refreshRepoPanel();
+            setPanelMsg(repoEls.keyMsg, `Revoked ${key.label}.`);
+          } catch (err) {
+            setPanelMsg(repoEls.keyMsg, err.message, true);
+          }
+        });
+        li.appendChild(revoke);
+      }
+      repoEls.keyList.appendChild(li);
+    }
+  }
+
+  function renderWatch(watch, hookUrl) {
+    repoEls.watchBox.classList.toggle('hidden', !watch);
+    repoEls.hookUrl.value = hookUrl || '';
+    if (!watch) {
+      repoEls.watchSave.textContent = 'Watch repo';
+      return;
+    }
+    repoEls.watchSave.textContent = 'Update';
+    repoEls.watchRepo.value = watch.repo;
+    repoEls.watchBranch.value = watch.branch;
+    repoEls.watchSubfolder.value = watch.subfolder || '';
+    repoEls.watchNote.value = watch.note || '';
+    const last = watch.lastDelivery;
+    const where = `Watching ${watch.repo} (${watch.branch}${watch.subfolder ? `, folder ${watch.subfolder}` : ''}).`;
+    let lastText = ' No pushes received yet.';
+    if (last) {
+      lastText = last.ok
+        ? ` Last deploy ${formatWhen(last.at)}: ${String(last.commit || '').slice(0, 7)}, ${last.files} files.`
+        : ` Last push ${formatWhen(last.at)} failed: ${last.error}`;
+    }
+    repoEls.watchStatus.textContent = where + lastText;
+  }
+
+  function showSecret(watch) {
+    if (watch && watch.secret) {
+      repoState.secret = watch.secret;
+      repoEls.secretValue.textContent = watch.secret;
+      repoEls.secretReveal.classList.remove('hidden');
+    }
+  }
+
+  async function refreshRepoPanel() {
+    const info = await apiJson('/api/deploy');
+    repoState.info = info;
+    repoEls.dailyLimit.textContent = String(info.usage?.dailyLimit ?? 30);
+    repoEls.usage.textContent = info.usage ? `Deploys in the last 24 hours: ${info.usage.last24h}.` : '';
+    repoEls.workflow.textContent = info.workflowYaml;
+    repoEls.curl.textContent = info.curlSnippet;
+    renderDeployKeys(info.keys || []);
+    renderWatch(info.watch, info.hookUrl);
+  }
+
+  repoEls.btn.addEventListener('click', () => {
+    refreshRepoPanel()
+      .then(() => openModal(repoEls.modal, clearRepoSecrets, repoEls.btn))
+      .catch((err) => setStatus(err.message, true));
+  });
+
+  repoEls.keyForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const label = repoEls.keyLabel.value.trim();
+    if (!label) {
+      setPanelMsg(repoEls.keyMsg, 'Enter the repo name, for example my-org/my-site.', true);
+      repoEls.keyLabel.focus();
+      return;
+    }
+    repoEls.keyCreate.disabled = true;
+    try {
+      const created = await apiJson('/api/deploy/keys', {
+        method: 'POST',
+        body: JSON.stringify({ label, ttlDays: Number(repoEls.keyTtl.value) || 90 })
+      });
+      repoState.newKey = created.key;
+      repoEls.keyValue.textContent = created.key;
+      repoEls.keyReveal.classList.remove('hidden');
+      repoEls.keyLabel.value = '';
+      await refreshRepoPanel();
+      setPanelMsg(repoEls.keyMsg, `Created a deploy key for ${created.record.label}. Add it to your repo's secrets as CLUBHOUSE_DEPLOY_KEY.`);
+      repoEls.keyCopy.focus();
+    } catch (err) {
+      setPanelMsg(repoEls.keyMsg, err.message, true);
+    } finally {
+      repoEls.keyCreate.disabled = false;
+    }
+  });
+
+  repoEls.keyCopy.addEventListener('click', () => {
+    if (repoState.newKey) copyText(repoState.newKey, 'Copied deploy key');
+  });
+  repoEls.copyWorkflow.addEventListener('click', () => copyText(repoEls.workflow.textContent, 'Copied workflow'));
+  repoEls.copyCurl.addEventListener('click', () => copyText(repoEls.curl.textContent, 'Copied deploy snippet'));
+  repoEls.copyHookUrl.addEventListener('click', () => copyText(repoEls.hookUrl.value, 'Copied payload URL', repoEls.hookUrl));
+  repoEls.copySecret.addEventListener('click', () => {
+    if (repoState.secret) copyText(repoState.secret, 'Copied webhook secret');
+  });
+
+  repoEls.downloadWorkflow.addEventListener('click', () => {
+    const blob = new Blob([repoEls.workflow.textContent || ''], { type: 'text/yaml' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'deploy-to-clubhouse.yml';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    setStatus('Downloaded deploy-to-clubhouse.yml');
+  });
+
+  repoEls.watchForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    repoEls.watchSave.disabled = true;
+    setPanelMsg(repoEls.watchMsg, 'Checking the repo on GitHub…');
+    try {
+      const out = await apiJson('/api/deploy/watch', {
+        method: 'PUT',
+        body: JSON.stringify({
+          repo: repoEls.watchRepo.value.trim(),
+          branch: repoEls.watchBranch.value.trim() || 'main',
+          subfolder: repoEls.watchSubfolder.value.trim(),
+          note: repoEls.watchNote.value.trim()
+        })
+      });
+      renderWatch(out.watch, out.hookUrl);
+      showSecret(out.watch);
+      setPanelMsg(repoEls.watchMsg, out.secretShown ? `Watching ${out.watch.repo}. Add the webhook below in GitHub.` : `Updated ${out.watch.repo}.`);
+    } catch (err) {
+      setPanelMsg(repoEls.watchMsg, err.message, true);
+    } finally {
+      repoEls.watchSave.disabled = false;
+    }
+  });
+
+  repoEls.regen.addEventListener('click', async () => {
+    if (!window.confirm('Make a new webhook secret? GitHub deliveries fail until you paste the new secret into the webhook.')) return;
+    try {
+      const out = await apiJson('/api/deploy/watch/secret', { method: 'POST', body: '{}' });
+      renderWatch(out.watch, out.hookUrl);
+      showSecret(out.watch);
+      setPanelMsg(repoEls.watchMsg, 'New secret made. Paste it into the GitHub webhook.');
+    } catch (err) {
+      setPanelMsg(repoEls.watchMsg, err.message, true);
+    }
+  });
+
+  repoEls.stop.addEventListener('click', async () => {
+    if (!window.confirm('Stop watching this repo? Pushes will no longer deploy. Remove the webhook in GitHub too.')) return;
+    try {
+      await apiJson('/api/deploy/watch', { method: 'DELETE' });
+      clearRepoSecrets();
+      renderWatch(null, repoEls.hookUrl.value);
+      setPanelMsg(repoEls.watchMsg, 'Stopped watching. Remove the webhook in GitHub too.');
+    } catch (err) {
+      setPanelMsg(repoEls.watchMsg, err.message, true);
     }
   });
 

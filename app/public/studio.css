@@ -1814,3 +1814,33 @@ input:disabled {
     padding: 18px 16px;
   }
 }
+
+/* ---------------------------------------------------------------------------
+   Connect a repo
+   --------------------------------------------------------------------------- */
+.repo-modal-card {
+  border-top-color: var(--cds-green-40);
+}
+.repo-form {
+  margin: 10px 0 0;
+}
+.repo-code {
+  max-height: 320px;
+  overflow: auto;
+  white-space: pre;
+  max-width: 100%;
+}
+.repo-key-row .share-row-info {
+  min-width: 0;
+}
+.repo-watch-status {
+  margin: 10px 0;
+}
+.version-deploy-tag {
+  font-size: 10px;
+  padding: 0 6px;
+  vertical-align: 1px;
+}
+.version-summary {
+  overflow-wrap: anywhere;
+}
