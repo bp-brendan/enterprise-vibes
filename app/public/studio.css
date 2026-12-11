@@ -1687,3 +1687,9 @@ body[data-flyout="code"] { --flyout-w: min(640px, 100vw); }
 /* Export sits with the actions at the right of the preview toolbar; its menu opens toward the left. */
 .export-menu--end .export-menu-list { left: auto; right: 0; }
 .toolbar-actions { display: flex; align-items: center; gap: 4px; }
+
+/* Device size buttons fill the preview toolbar's full height, edge to edge. */
+.preview-toolbar { padding-top: 0; padding-bottom: 0; align-items: stretch; }
+.preview-toolbar .toolbar-title, .preview-toolbar .toolbar-actions { display: flex; align-items: center; align-self: stretch; }
+.preview-toolbar .device-toggles { align-self: stretch; border-top: 0; border-bottom: 0; }
+.preview-toolbar .device-btn { height: auto; min-height: 44px; padding: 0 12px; }
