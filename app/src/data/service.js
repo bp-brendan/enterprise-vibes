@@ -131,13 +131,15 @@ export function createDataService(config, { storage, store, now = () => Date.now
   const limiter = rateLimiter || createRateLimiter({ now });
   const ruleLock = createMutex();
   let rulesCache = null; // { at, rules }
+  // Rule changes reach the site app within RULES_CACHE_MS (config.dataRulesCacheMs exists for tests).
+  const rulesCacheMs = Number.isFinite(config.dataRulesCacheMs) ? config.dataRulesCacheMs : RULES_CACHE_MS;
 
   function assertEnabled() {
     if (!enabled) throw httpError(404, 'Vibes Data is not enabled for this deployment.');
   }
 
   async function getRules({ fresh = false } = {}) {
-    if (!fresh && rulesCache && now() - rulesCache.at < RULES_CACHE_MS) return rulesCache.rules;
+    if (!fresh && rulesCache && now() - rulesCache.at < rulesCacheMs) return rulesCache.rules;
     const raw = await storage.getDataRules();
     const rules = {};
     for (const [name, rule] of Object.entries(raw || {})) {

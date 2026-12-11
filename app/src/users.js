@@ -37,11 +37,13 @@ function publicUser(u) {
 }
 
 /** Read side of the allow-list, used by both apps (the site app has read-only storage). */
-export function createUserDirectory(config, { storage, now = () => Date.now(), ttlMs = USERS_CACHE_MS } = {}) {
+export function createUserDirectory(config, { storage, now = () => Date.now(), ttlMs } = {}) {
+  // config.usersCacheMs exists for tests; deployments always use USERS_CACHE_MS.
+  const cacheMs = Number.isFinite(ttlMs) ? ttlMs : Number.isFinite(config.usersCacheMs) ? config.usersCacheMs : USERS_CACHE_MS;
   let cache = null; // { at, byEmail }
 
   async function load({ fresh = false } = {}) {
-    if (!fresh && cache && now() - cache.at < ttlMs) return cache.byEmail;
+    if (!fresh && cache && now() - cache.at < cacheMs) return cache.byEmail;
     const list = storage?.getUsers ? await storage.getUsers() : [];
     const byEmail = new Map();
     for (const u of list) {
