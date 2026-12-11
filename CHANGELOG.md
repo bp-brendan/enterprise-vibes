@@ -40,7 +40,7 @@ Build small internal tools your team signs in to use, with saved data, and get p
 
 ### Upgrade notes
 
-- **Nothing changes unless you turn something on.** With the new inputs at their defaults, a v2.0.6 Quickstart or Carbon deployment plans no new resources and no environment changes (one exception: the App ID `Reader` policy below, only with `owner_signin = "google"`); only the app image moves to v2.1.0, and the new outputs appear. (Upgrading straight from v2.0.4 or earlier also brings the v2.0.5 and v2.0.6 changes below.)
+- **Nothing changes unless you turn something on.** With the new inputs at their defaults, a v2.0.7 Quickstart or Carbon deployment plans no new resources and no environment changes (one exception: the App ID `Reader` policy below, only with `owner_signin = "google"`); only the app image moves to v2.1.0, and the new outputs appear. (Upgrading straight from v2.0.4 or earlier also brings the v2.0.5 to v2.0.7 changes below.)
 - **Carbon `enforce` users:** pages without `<meta name="viewport" content="width=device-width, initial-scale=1">` (or with `body`/`main`/container widths over 480 px) are refused on the next save. Add the tag before editing.
 - **`owner_signin = "google"` deployments** with a known owner and no invites get one new IAM policy: App ID `Reader` for the studio, scoped to its instance, so it can check whether company SSO is on. Every other deployment already has App ID `Writer`, which includes it.
 - **Company SSO add-on:** undeploy it before the main deployment; its undeploy needs the App ID instance.
