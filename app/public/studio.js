@@ -705,53 +705,107 @@
     return lower.endsWith('.html') || lower.endsWith('.htm') || lower.endsWith('.zip');
   }
 
-  async function handleFileUpload(file) {
-    if (!file) return;
-    if (replacesWholeSite(file.name)) {
-      const isZip = file.name.toLowerCase().endsWith('.zip');
-      const ok = window.confirm(
-        isZip
-          ? `Upload ${file.name}?\n\nThis replaces your WHOLE site with the files in this ZIP. Every current file is removed. Your current site is kept as a snapshot in Versions, so you can restore it.` +
-              dirtyWarning()
-          : `Upload ${file.name}?\n\nA single .html file replaces your WHOLE site: every current file (CSS, scripts, images, other pages) is removed and this page becomes index.html. Your current site is kept as a snapshot in Versions, so you can restore it.` +
-              dirtyWarning()
-      );
-      if (!ok) {
-        setStatus('Upload cancelled');
-        return;
-      }
-    } else if (state.dirty && state.activePath === file.name && !confirmDiscard()) {
-      return;
-    }
-    setStatus(`Uploading ${file.name}…`);
-    showUploadProgress('running', `Uploading ${file.name}…`, [file.name]);
-    const buf = await file.arrayBuffer();
-    const bytes = new Uint8Array(buf);
+  const TEXT_EXT_RE = /\.(?:html?|css|m?js|json|svg|txt|md|xml)$/i;
+
+  /** True while the site is still the untouched starter page: uploading over it needs no warning. */
+  function isStarterSite() {
+    const files = state.manifest?.files || [];
+    return files.length === 1 && files[0].path === 'index.html' && /data-ev-starter/.test(state.contents['index.html'] || '');
+  }
+
+  async function toBase64(file) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
     let binary = '';
     const chunk = 0x8000;
     for (let i = 0; i < bytes.length; i += chunk) {
       binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
     }
-    const dataBase64 = btoa(binary);
-    let uploadResult;
+    return btoa(binary);
+  }
+
+  /**
+   * Uploads one or more files. An .html or .zip replaces the whole site (a file named index.html wins when
+   * several are given); the other files are then added next to it under their own names.
+   */
+  async function uploadFiles(fileList) {
+    const files = Array.from(fileList || []).filter(Boolean);
+    if (!files.length) return;
+    const byName = (f) => f.name.toLowerCase();
+    const main =
+      files.find((f) => byName(f) === 'index.html') ||
+      files.find((f) => byName(f).endsWith('.zip')) ||
+      files.find((f) => replacesWholeSite(f.name)) ||
+      null;
+    const extras = files.filter((f) => f !== main && !byName(f).endsWith('.zip'));
+    const skippedZips = files.filter((f) => f !== main && byName(f).endsWith('.zip'));
+    const names = files.map((f) => f.name);
+
+    if (main && !isStarterSite()) {
+      const isZip = byName(main).endsWith('.zip');
+      const what = files.length > 1 ? `${files.length} files` : main.name;
+      const ok = window.confirm(
+        `Upload ${what}?\n\n` +
+          (isZip
+            ? `${main.name} replaces your WHOLE site with the files in this ZIP. Every current file is removed.`
+            : `${main.name} replaces your WHOLE site: every current file (CSS, scripts, images, other pages) is removed and it becomes index.html.`) +
+          (extras.length ? ` The other ${extras.length} file${extras.length === 1 ? ' is' : 's are'} added next to it.` : '') +
+          ' Your current site is kept as a snapshot in Versions, so you can restore it.' +
+          dirtyWarning()
+      );
+      if (!ok) {
+        setStatus('Upload cancelled');
+        return;
+      }
+    } else if (!main && state.dirty && files.some((f) => f.name === state.activePath) && !confirmDiscard()) {
+      return;
+    }
+
+    const label = files.length === 1 ? files[0].name : `${files.length} files`;
+    setStatus(`Uploading ${label}…`);
+    showUploadProgress('running', `Uploading ${label}…`, names);
+    let mainResult = null;
+    const hosted = [];
     try {
-      uploadResult = await apiJson('/api/site/upload', {
-        method: 'POST',
-        body: JSON.stringify({ fileName: file.name, dataBase64 })
-      });
+      if (main) {
+        mainResult = await apiJson('/api/site/upload', {
+          method: 'POST',
+          body: JSON.stringify({ fileName: main.name, dataBase64: await toBase64(main) })
+        });
+        hosted.push(...(mainResult?.manifest?.files || []).map((f) => f.path));
+      }
+      for (const f of extras) {
+        // A second .html would replace the site again, so pages and other text files are written in place.
+        if (main && TEXT_EXT_RE.test(f.name)) {
+          await apiJson('/api/site/file', {
+            method: 'PUT',
+            body: JSON.stringify({ path: f.name, content: await f.text(), summary: `Added ${f.name}` })
+          });
+        } else {
+          await apiJson('/api/site/upload', {
+            method: 'POST',
+            body: JSON.stringify({ fileName: f.name, dataBase64: await toBase64(f) })
+          });
+        }
+        if (!hosted.includes(f.name)) hosted.push(f.name);
+      }
     } catch (err) {
-      showUploadProgress('error', `Not uploaded: ${file.name}`, [err.message || 'Upload failed']);
+      showUploadProgress('error', hosted.length ? `Stopped after ${hosted.length} file${hosted.length === 1 ? '' : 's'}` : `Not uploaded: ${label}`, [err.message || 'Upload failed']);
+      if (hosted.length) {
+        await refreshWorkspace().catch(() => {});
+        reloadPreview();
+      }
       if (err.status === 422 && err.data?.designReport) {
         renderDesignReport(err.data.designReport, { rejected: true });
-        throw new Error(`Not uploaded: ${file.name} failed the Carbon check. See the list above the editor.`);
+        throw new Error(`Not uploaded: a file failed the Carbon check. See the list above the editor.`);
       }
       throw err;
     }
-    if (replacesWholeSite(file.name)) {
+
+    if (main) {
       state.activePath = 'index.html';
       setDirty(false);
-    } else if (!state.dirty) {
-      state.activePath = file.name;
+    } else if (!state.dirty && files.length === 1) {
+      state.activePath = files[0].name;
     }
     if (state.dirty) {
       // Keep the user's unsaved editor text while refreshing the file list.
@@ -763,15 +817,13 @@
       await refreshWorkspace();
     }
     reloadPreview();
-    const hostedPaths = replacesWholeSite(file.name)
-      ? (uploadResult?.manifest?.files || []).map((f) => f.path)
-      : [file.name];
-    showUploadProgress('done', `Hosted ${hostedPaths.length} file${hostedPaths.length === 1 ? '' : 's'}`, hostedPaths);
-    if (uploadResult?.designReport) {
-      renderDesignReport(uploadResult.designReport);
-      setStatus(`Hosted ${file.name} · ${designCountsText(uploadResult.designReport)}`);
+    showUploadProgress('done', `Hosted ${hosted.length} file${hosted.length === 1 ? '' : 's'}`, hosted);
+    const skipped = skippedZips.length ? ` · skipped ${skippedZips.map((f) => f.name).join(', ')} (one .zip at a time)` : '';
+    if (mainResult?.designReport) {
+      renderDesignReport(mainResult.designReport);
+      setStatus(`Hosted ${label} · ${designCountsText(mainResult.designReport)}${skipped}`);
     } else {
-      setStatus(`Hosted ${file.name}`);
+      setStatus(`Hosted ${label}${skipped}`);
     }
   }
 
@@ -1415,11 +1467,9 @@
     }
   });
   els.fileInput.addEventListener('change', (e) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      handleFileUpload(file).catch((err) => setStatus(err.message, true));
-    }
+    const files = Array.from(e.target.files || []);
     els.fileInput.value = '';
+    uploadFiles(files).catch((err) => setStatus(err.message, true));
   });
 
   let dragDepth = 0;
@@ -1438,10 +1488,45 @@
     e.preventDefault();
     dragDepth = 0;
     els.dropOverlay.classList.add('hidden');
-    const file = e.dataTransfer?.files?.[0];
-    if (file) {
-      handleFileUpload(file).catch((err) => setStatus(err.message, true));
+    const files = Array.from(e.dataTransfer?.files || []);
+    if (files.length) uploadFiles(files).catch((err) => setStatus(err.message, true));
+  });
+
+  // Paste files, or HTML code, anywhere in the studio that isn't a text field.
+  document.addEventListener('paste', (e) => {
+    const t = e.target;
+    if (t && (t.closest?.('input, textarea, select, [contenteditable=""], [contenteditable="true"]'))) return;
+    const files = Array.from(e.clipboardData?.files || []);
+    if (files.length) {
+      e.preventDefault();
+      uploadFiles(files).catch((err) => setStatus(err.message, true));
+      return;
     }
+    const text = (e.clipboardData?.getData('text/plain') || '').trim();
+    if (/^</.test(text) && /<\/?[a-z][\s\S]*>/i.test(text)) {
+      e.preventDefault();
+      uploadFiles([new File([text], 'index.html', { type: 'text/html' })]).catch((err) => setStatus(err.message, true));
+    }
+  });
+
+  // The starter page in the preview takes drops, picks and pastes and hands the files here. It is sandboxed
+  // (opaque origin), so it is recognised by being the preview frame's own window.
+  els.previewFrame.addEventListener('load', () => {
+    try {
+      els.previewFrame.contentWindow?.postMessage({ type: 'ev-studio-hello' }, '*');
+    } catch {
+      // the frame navigated away
+    }
+  });
+  window.addEventListener('message', (e) => {
+    if (!e.source || e.source !== els.previewFrame.contentWindow) return;
+    const d = e.data;
+    if (!d || d.type !== 'ev-starter-files' || !Array.isArray(d.files)) return;
+    const files = d.files
+      .slice(0, 100)
+      .filter((f) => f && typeof f.name === 'string' && f.data instanceof ArrayBuffer)
+      .map((f) => new File([f.data], f.name.split(/[\\/]/).pop(), { type: typeof f.type === 'string' ? f.type : '' }));
+    if (files.length) uploadFiles(files).catch((err) => setStatus(err.message, true));
   });
 
   els.postureBtn.addEventListener('click', () => {

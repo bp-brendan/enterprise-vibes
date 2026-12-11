@@ -2,6 +2,16 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## v2.0.11
+
+The starter page is now the place to drop your site.
+
+- **Drop, choose or paste straight onto the starter page.** In the studio preview, the starter page takes an `.html` file, a `.zip`, or a page together with its CSS, scripts and images, and publishes them. Pasting HTML code works too. While the site is still the starter, there is no "replace your whole site" warning. Visitors who open the starter page outside the studio see a plain "being set up" page.
+- **Simpler starter page.** The service badges and the click-counter demo are gone. The page leads with your site, not with the IBM Cloud services behind it.
+- **Studio uploads take several files at once** (drop, browse or paste). An `.html` or `.zip` sets up the site and the other files are added next to it. You can also paste files or HTML code anywhere in the studio outside a text field.
+
+Existing deployments keep the site they have. To get the new starter page, use **Reset Starter**.
+
 ## v2.0.10
 
 AI changes apply themselves, and a chatty model reply can no longer end up on your page.

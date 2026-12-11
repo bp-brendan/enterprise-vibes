@@ -31,21 +31,21 @@ ${trimmed}
 }
 
 export const STARTER_HTML = `<!doctype html>
-<html lang="en">
+<html lang="en" data-ev-starter>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Enterprise Vibes Clubhouse — Starter Site</title>
+  <title>Your new site</title>
   <style>
     :root {
       --bg: #161616;
       --surface: #262626;
-      --border: #393939;
+      --border: #525252;
       --text: #f4f4f4;
       --muted: #c6c6c6;
       --blue: #0f62fe;
-      --purple: #a56eff;
-      --green: #42be65;
+      --blue-hover: #0353e9;
+      --focus: #ffffff;
     }
     * { box-sizing: border-box; }
     body {
@@ -58,96 +58,123 @@ export const STARTER_HTML = `<!doctype html>
       place-items: center;
       padding: 2rem;
     }
-    .card {
-      width: min(760px, 100%);
-      background: rgba(38, 38, 38, 0.92);
-      border: 1px solid var(--border);
-      border-top: 3px solid var(--blue);
-      padding: 2.5rem;
-    }
-    .eyebrow {
-      font-size: 0.75rem;
-      letter-spacing: 0.1em;
-      text-transform: uppercase;
-      color: var(--purple);
-      font-weight: 600;
-      margin-bottom: 0.75rem;
-    }
+    main { width: min(720px, 100%); }
     h1 {
       margin: 0 0 0.75rem;
-      font-size: clamp(1.75rem, 3vw, 2.5rem);
+      font-size: clamp(2rem, 4vw, 3rem);
       font-weight: 600;
-      line-height: 1.15;
+      line-height: 1.1;
     }
-    p {
-      margin: 0 0 1.5rem;
-      color: var(--muted);
-      line-height: 1.6;
-    }
-    .badges {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.5rem;
-      margin-bottom: 1.75rem;
-    }
-    .badge {
-      padding: 0.35rem 0.65rem;
-      background: #161616;
-      border: 1px solid var(--border);
-      font-size: 0.8rem;
-      color: var(--text);
-    }
-    .badge strong { color: var(--green); }
-    .cta-row {
-      display: flex;
+    p { margin: 0 0 1.5rem; color: var(--muted); line-height: 1.6; }
+    .studio-only { display: none; }
+    .in-studio .studio-only { display: block; }
+    .in-studio .visitor-only { display: none; }
+    .drop {
+      display: grid;
+      place-items: center;
       gap: 0.75rem;
-      flex-wrap: wrap;
+      min-height: 260px;
+      padding: 2rem;
+      border: 2px dashed var(--border);
+      background: rgba(38, 38, 38, 0.85);
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 120ms, background-color 120ms;
     }
-    button {
+    .drop:hover, .drag-over .drop { border-color: var(--blue); background: rgba(15, 98, 254, 0.12); }
+    .drop:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .drop-title { font-size: 1.25rem; font-weight: 600; }
+    .drop-sub { color: var(--muted); font-size: 0.9rem; }
+    .drop button {
       border: 0;
       background: var(--blue);
       color: #fff;
-      padding: 0.85rem 1.25rem;
+      padding: 0.8rem 1.25rem;
+      font: inherit;
       font-size: 0.9rem;
-      font-weight: 500;
       cursor: pointer;
     }
-    button:hover { background: #0353e9; }
-    .counter {
-      padding: 0.85rem 1rem;
-      background: #161616;
-      border: 1px solid var(--border);
-      font-family: 'IBM Plex Mono', monospace;
-      font-size: 0.85rem;
-    }
+    .drop button:hover { background: var(--blue-hover); }
+    .drop button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    kbd { font-family: 'IBM Plex Mono', monospace; font-size: 0.8rem; padding: 0 0.3rem; border: 1px solid var(--border); }
+    #note { min-height: 1.5rem; margin-top: 1rem; font-size: 0.9rem; }
+    @media (prefers-reduced-motion: reduce) { .drop { transition: none; } }
   </style>
 </head>
 <body>
-  <main class="card">
-    <div class="eyebrow">IBM Cloud · Code Engine + COS Lite + watsonx.ai</div>
-    <h1>Welcome to Enterprise Vibes Clubhouse</h1>
-    <p>
-      This live page is hosted from your Enterprise Vibes Clubhouse workspace. Drag and drop any
-      <code>.html</code> file or <code>.zip</code> bundle into the Studio, edit code directly,
-      or ask IBM watsonx.ai Granite to restyle and extend this page in seconds.
-    </p>
-    <div class="badges">
-      <span class="badge"><strong>●</strong> Trusted Profile IAM</span>
-      <span class="badge"><strong>●</strong> App ID Single-User Lock</span>
-      <span class="badge"><strong>●</strong> Context-Based Restrictions</span>
-      <span class="badge"><strong>●</strong> $0/mo Free-Tier Stack</span>
-    </div>
-    <div class="cta-row">
-      <button id="pulseBtn" type="button">Test Interactive Script</button>
-      <div class="counter" id="status">Interactive state: 0 clicks</div>
+  <main>
+    <h1>Your site goes here</h1>
+    <p class="visitor-only">This site is being set up. Check back soon.</p>
+    <div class="studio-only">
+      <p>Drop your site onto this page to publish it: an <code>.html</code> file, a <code>.zip</code> of your site, or a page with its CSS, scripts and images.</p>
+      <div id="drop" class="drop" role="button" tabindex="0" aria-describedby="dropHint">
+        <div class="drop-title">Drop files here</div>
+        <div id="dropHint" class="drop-sub">or paste with <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>V</kbd> (files or HTML code)</div>
+        <button id="pick" type="button" tabindex="-1">Choose files</button>
+      </div>
+      <input id="files" type="file" multiple hidden accept=".html,.htm,.zip,.css,.js,.mjs,.json,.svg,.png,.jpg,.jpeg,.gif,.webp,.ico,.txt,.md,.woff,.woff2,.xml" />
+      <div id="note" role="status" aria-live="polite"></div>
     </div>
   </main>
   <script>
-    let clicks = 0;
-    document.getElementById('pulseBtn').addEventListener('click', () => {
-      clicks += 1;
-      document.getElementById('status').textContent = 'Interactive state: ' + clicks + ' click' + (clicks === 1 ? '' : 's');
-    });
+    // Starter page only. Inside the studio preview it hands dropped, chosen or pasted files to the studio,
+    // which uploads them. Anywhere else it is a plain placeholder page.
+    (() => {
+      const drop = document.getElementById('drop');
+      const input = document.getElementById('files');
+      const note = document.getElementById('note');
+      let studio = null;
+      let studioOrigin = '';
+
+      window.addEventListener('message', (e) => {
+        if (window.parent === window || e.source !== window.parent) return;
+        if (!e.data || e.data.type !== 'ev-studio-hello') return;
+        studio = e.source;
+        studioOrigin = e.origin;
+        document.documentElement.classList.add('in-studio');
+      });
+
+      async function send(fileList) {
+        const files = Array.from(fileList || []);
+        if (!studio || !files.length) return;
+        note.textContent = 'Uploading ' + files.length + ' file' + (files.length === 1 ? '' : 's') + '…';
+        const items = await Promise.all(files.map(async (f) => ({ name: f.name, type: f.type, data: await f.arrayBuffer() })));
+        studio.postMessage({ type: 'ev-starter-files', files: items }, studioOrigin, items.map((i) => i.data));
+      }
+
+      drop.addEventListener('click', () => input.click());
+      drop.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); }
+      });
+      input.addEventListener('change', () => { send(input.files); input.value = ''; });
+
+      let depth = 0;
+      document.addEventListener('dragenter', (e) => { e.preventDefault(); depth += 1; document.body.classList.add('drag-over'); });
+      document.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) document.body.classList.remove('drag-over'); });
+      document.addEventListener('dragover', (e) => e.preventDefault());
+      document.addEventListener('drop', (e) => {
+        e.preventDefault();
+        depth = 0;
+        document.body.classList.remove('drag-over');
+        send(e.dataTransfer && e.dataTransfer.files);
+      });
+
+      document.addEventListener('paste', (e) => {
+        if (!studio || !e.clipboardData) return;
+        if (e.clipboardData.files && e.clipboardData.files.length) {
+          e.preventDefault();
+          send(e.clipboardData.files);
+          return;
+        }
+        const text = e.clipboardData.getData('text/plain').trim();
+        if (/^</.test(text) && /<\\/?[a-z][\\s\\S]*>/i.test(text)) {
+          e.preventDefault();
+          send([new File([text], 'index.html', { type: 'text/html' })]);
+        } else {
+          note.textContent = 'Paste HTML code, or copy files and paste them here.';
+        }
+      });
+    })();
   </script>
 </body>
 </html>
