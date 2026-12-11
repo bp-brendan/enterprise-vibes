@@ -2,7 +2,11 @@
 
 Team Console has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
-## Unreleased (tc-v2.2.4)
+## v2.2.5
+
+- **More than one Team Console per account.** The two access groups now end with a short unique suffix (for example `Team Console - Users (a1b2)`), so a second deployment no longer fails with "An access group with the name … already exists". Found by catalog validation.
+
+## v2.2.4
 
 - **Colour app icons and cleaner tiles:** Carbon icons tinted per app, with no box around them.
 - **Drag to reorder** shows a line where the item will land; the cursor stays normal until a drag starts.

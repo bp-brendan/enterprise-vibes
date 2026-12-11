@@ -33,13 +33,14 @@ resource "ibm_cm_catalog" "team_catalog" {
 # Dual Additive IAM Access Groups (Users & Admins)
 # =============================================================================
 resource "ibm_iam_access_group" "team_users" {
-  name        = "${local.clean_team_name} - Users"
+  # The suffix keeps names unique, so more than one Team Console can live in an account.
+  name        = "${local.clean_team_name} - Users (${random_string.suffix.result})"
   description = "Baseline team access for ${local.clean_team_name}: launch apps, view/edit Team Notes, view Projects/outputs, and run AI assistant."
   tags        = local.effective_tags
 }
 
 resource "ibm_iam_access_group" "team_admins" {
-  name        = "${local.clean_team_name} - Admins"
+  name        = "${local.clean_team_name} - Admins (${random_string.suffix.result})"
   description = "Additive admin privileges for ${local.clean_team_name}: manage team members, Private Catalog offerings, console branding, and Team Skills."
   tags        = local.effective_tags
 }
