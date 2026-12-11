@@ -27,42 +27,38 @@
         "mcp",
         "ai-agent",
         "carbon",
-        "carbon design system"
+        "carbon design system",
+        "internal tools",
+        "prototyping",
+        "website builder",
+        "free hosting"
       ],
-      "short_description": "$0/mo personal vibe coding studio & static host on IBM Cloud: drop HTML/ZIP, share by expiring link or Revibe, code with watsonx.ai, or publish from IBM Bob.",
-      "long_description": "Enterprise Vibes Clubhouse gives solo developers and vibe coders a free, private studio and static website host inside your own IBM Cloud account, with no new vendor contract or separate SaaS account. Launch in one click through IBM Cloud Projects: every input is prefilled (Dallas region by default), and Projects shows a $0/month cost estimate before you deploy. IMPORTANT, Lite plans: IBM may delete Lite service instances (Object Storage and watsonx.ai) after 30 days without development activity, and your site files go with them. Back up regularly with Export ZIP in the studio (an exported ZIP can be uploaded again to restore) and use the Versions list for rollbacks. Open your one-time studio link (or the dark-themed App ID login), drag in any .html file or .zip bundle (or paste starter HTML/CSS at deploy time), vibe code edits with free IBM watsonx.ai Granite models (300,000 tokens/month) or connect IBM Bob (.bob/mcp.json + .bob/skills), Antigravity, Cursor, Claude Code, Gemini CLI or Codex over Streamable HTTP MCP, roll back across the last 15 versions (plus any you pin), compare what changed and restore single files, and export your HTML or ZIP at any time. Hosted pages are served from a separate site origin that never sees your studio session. Share them with expiring, revocable links (just the site, or a Revibe link that shows the site inside the Clubhouse UI with its source and a remix bundle), make the site public, or keep it private. Security: keyless IAM Trusted Profiles scoped to the site bucket (read-only for the site app), a single-user App ID tenant (graduated tier: 1,000 auth events and 1,000 users free each month) with self sign-up off and owner sign-in by Google or email and password, and a zero-dependency Node 22 container. A Context-Based Restrictions rule on the bucket ships in report-only mode by default (it logs what would be blocked); switch it to enabled when you are ready. Prerequisites: a Pay-As-You-Go or Subscription IBM Cloud account, and account administrator access or the IAM permissions listed for this deployable architecture. Accounts get one free Lite instance each of Cloud Object Storage and watsonx.ai: if yours already has them, they are detected and reused automatically (a new bucket and project are added; nothing in them is changed). Hidden advanced inputs (existing_cos_instance_crn, existing_watsonx_ai_runtime_crn, existing_watsonx_ai_project_id, existing_appid_instance_crn) let you choose specific instances instead; they are not on the install form, so set them on the project configuration's inputs or when deploying the Terraform directly. Everything runs in your own account under your existing IBM Cloud platform terms.",
+      "short_description": "Turn ideas into live pages in minutes for $0 a month. Build with AI or your favorite coding agent, then share it with a link.",
+      "long_description": "Got an idea? Ship it before lunch. Enterprise Vibes Clubhouse is your own private studio and website host, running free inside your IBM Cloud account: no new vendor, no new contract. Make launch pages, event sites, product demos, pitch prototypes, portfolios and team dashboards. Describe what you want to the built-in AI assistant (IBM Granite, 300,000 free tokens a month), drag in something you already made, or let your favorite coding agent publish for you: IBM Bob, Claude Code, Cursor, Gemini CLI, Codex and Antigravity all plug right in. Share it your way: a link that expires when you say, open to everyone, or just for you. Send a Revibe link and friends can see how it's made and remix it. Every save is a version, so you can compare, roll back and pin the keepers. Safe by default: only you can get into the studio, your pages live on their own separate address, and no cloud keys are stored anywhere. Launch in one click: everything is prefilled, and IBM Cloud Projects shows a $0/month estimate before you deploy. Good to know: you need a Pay-As-You-Go or Subscription IBM Cloud account with admin access (or the listed permissions). IBM can delete free Lite services after 30 days with no activity, taking your site with them, so hit Export in the studio now and then (upload the export to restore). Already have your free storage or watsonx.ai instance? The Clubhouse finds it and reuses it without touching what's inside.",
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/README.md",
       "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/enterprise-vibes-icon.svg",
       "provider_name": "Enterprise Vibes Clubhouse",
       "support_details": "Underlying IBM Cloud infrastructure services (Code Engine, Cloud Object Storage, App ID, watsonx.ai) run under your existing IBM Cloud account terms and SLAs. The open-source Enterprise Vibes Clubhouse Studio UI is community-supported via [GitHub Issues](https://github.com/bp-brendan/enterprise-vibes/issues) with no separate support contract or fee.",
       "features": [
         {
-          "title": "One-click launch with IBM Cloud Projects",
-          "description": "Smart defaults prefilled, advanced settings tucked away, auto-generated prefix, and IBM Cloud Projects validation with a $0/mo cost estimate before you deploy."
+          "title": "Drop it in, it's live",
+          "description": "Drag in a page or a whole site and it's online instantly. Every change is saved, so you can compare, roll back or pin your favorites."
         },
         {
-          "title": "Drop HTML or ZIP and go live immediately",
-          "description": "Drag in a single .html file or multi-file .zip bundle, preview it on its own sandboxed site origin, roll back or pin versions, compare changes, or export anytime."
+          "title": "Share your way",
+          "description": "Send a link that expires when you choose, go public, or keep it private. Revibe links let people see how it's built and remix it."
         },
         {
-          "title": "Share by link or Revibe",
-          "description": "Create expiring, revocable share links for just the site, or Revibe links that open it inside the Clubhouse UI with read-only source and a remix bundle. Choose link-only (default), public or private sharing."
+          "title": "Vibe code with free AI",
+          "description": "Describe the change, preview it, keep it or toss it. Comes with 300,000 free IBM Granite tokens a month."
         },
         {
-          "title": "Free in-browser vibe coding with watsonx.ai",
-          "description": "Iterate right in the studio with 300,000 free IBM Granite tokens/month, one-click Apply/Reject staging, and a live usage meter."
+          "title": "Bring your own agent",
+          "description": "IBM Bob, Claude Code, Cursor, Gemini CLI, Codex and friends can build and publish for you, with access you can revoke anytime."
         },
         {
-          "title": "Private to you, zero static secrets",
-          "description": "Locked to your email via a dark-themed App ID login plus a one-time launch link, IAM Trusted Profiles (no API keys stored), a bucket-scoped CBR rule (report-only by default), and a zero-dependency Node 22 container."
-        },
-        {
-          "title": "Works seamlessly with IBM Bob & your favorite AI agent",
-          "description": "Ships native IBM Bob support (.bob/skills + .bob/mcp.json), AGENTS.md, live /llms.txt discovery, and opt-in revocable tokens for direct Streamable HTTP MCP publishing (/api/mcp)."
-        },
-        {
-          "title": "Carbon Design System Studio flavor",
-          "description": "Pick the Carbon flavor to generate UIs that use IBM Carbon components correctly; every save is checked, and Carbon assets are served from your own studio."
+          "title": "Yours and only yours",
+          "description": "Only you can sign in to the studio, your pages run on their own address, and there are no stored cloud keys to leak."
         }
       ],
       "flavors": [
@@ -70,13 +66,13 @@
           "name": "quickstart",
           "label": "Quickstart ($0 Personal Studio)",
           "index": 1,
-          "description": "All-free personal Vibe Studio: two scale-to-zero Code Engine apps (studio and a separate site origin), COS Lite (25 GB), App ID graduated tier (1,000 auth events and 1,000 users free each month), watsonx.ai Lite (300k free tokens/mo), IAM Trusted Profiles, and a report-only CBR rule.",
+          "description": "Your free personal studio: build with AI or your own agent, host pages on their own address, share by link and roll back anything. It runs on free Lite plans and apps that sleep when idle, so it costs $0 a month.",
           "install_type": "fullstack",
           "ignore_readme": true,
           "terraform_version": "1.12.2",
           "working_directory": "solutions/quickstart",
           "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.1.0",
-          "short_description": "$0/mo personal studio with a separate site origin, share links & Revibe, pre-themed App ID login, watsonx.ai Granite, and native IBM Bob MCP support.",
+          "short_description": "Dream it, vibe it, ship it, share it. Your free personal studio: build with AI or your favorite agent and go live in minutes.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
           },
@@ -152,24 +148,24 @@
           "architecture": {
             "features": [
               {
-                "title": "Frictionless IBM Cloud Projects Launch",
-                "description": "Pre-checks your setup, estimates $0/month upfront, and tracks config drift without complex setup."
+                "title": "One-click launch",
+                "description": "IBM Cloud Projects checks your setup, shows a $0/month estimate up front and keeps your settings in step."
               },
               {
-                "title": "Scale-to-Zero Hosting (Always-Free)",
-                "description": "Both Code Engine apps scale to zero when idle and stay inside the monthly free tier (100,000 vCPU-seconds, 200,000 GB-seconds, 100,000 requests)."
+                "title": "Free when idle, free when busy",
+                "description": "Both apps sleep when nobody's around, wake on the first visit and stay inside the monthly free allowance."
               },
               {
-                "title": "Instant Single-User Login",
-                "description": "Uses your IBM Cloud email (or admin_email) to lock App ID to you alone: sign in with Google or your email and password, with self sign-up and Facebook sign-in off. It gives you a one-time launch link right after deploy. Deploying with a trusted profile? Claim sign-in with your email in the studio after the launch link."
+                "title": "Locked to you",
+                "description": "Sign in with Google or your email and password; nobody else can sign up. A one-time launch link gets you in right after deploy."
               },
               {
-                "title": "No Stored Cloud API Keys",
-                "description": "Each Code Engine app exchanges a short-lived compute resource token for its own IAM Trusted Profile: the studio can write its bucket and call watsonx.ai, the site can only read the bucket."
+                "title": "No keys to leak",
+                "description": "Each app borrows short-lived credentials through its own trusted profile. The studio can update your site; the site can only read it."
               },
               {
-                "title": "Built-in Guardrails & Separate Site Origin",
-                "description": "Hosted pages run on their own Code Engine app and origin with read-only bucket access, so they can never use your studio session. A bucket-scoped CBR rule ships in report-only mode (logs only) until you enable it."
+                "title": "Pages can't touch your studio",
+                "description": "Hosted pages live on a separate address with read-only access. An optional network rule on your storage logs outside access until you switch it on."
               }
             ],
             "diagrams": [
@@ -179,7 +175,7 @@
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-architecture.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "One-click personal vibe coding studio and static web host: studio and site Code Engine apps, COS Lite, pre-themed App ID, IAM Trusted Profiles, a report-only CBR rule, and watsonx.ai Granite."
+                "description": "Two apps from one image: the studio where you build, and a separate site that serves your pages. Free storage keeps every version, App ID signs you in, watsonx.ai Granite powers the assistant, and trusted profiles mean no stored keys."
               }
             ]
           },
@@ -939,13 +935,13 @@
           "name": "carbon",
           "label": "Carbon Design System Studio ($0)",
           "index": 2,
-          "description": "The same all-free personal studio as Quickstart, preset for IBM Carbon: generate UIs that use IBM Carbon components correctly, with every save checked. The studio serves pinned Carbon assets itself, the Vibe assistant and connected agents (IBM Bob, Claude Code, Cursor and others over MCP) are told to build from Carbon components and tokens, and each saved page is checked against Carbon usage rules (report mode: problems are listed, saves still go through). Same footprint and $0 cost: two scale-to-zero Code Engine apps, COS Lite, App ID, watsonx.ai Lite, IAM Trusted Profiles and a report-only CBR rule.",
+          "description": "Everything in the personal studio, dressed in IBM Carbon. The AI assistant and your coding agents build from real Carbon components and starter templates, every save gets a check with suggested fixes, and Carbon styles are served from your own studio. Same $0 a month.",
           "install_type": "fullstack",
           "ignore_readme": true,
           "terraform_version": "1.12.2",
           "working_directory": "solutions/quickstart",
           "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.1.0",
-          "short_description": "Generate UIs that use IBM Carbon components correctly; every save is checked. Same $0/mo studio, share links and watsonx.ai Granite, preset for Carbon.",
+          "short_description": "Polished IBM Carbon pages from the very first prompt, checked on every save. Same free studio, sharing and AI.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
           },
@@ -1021,24 +1017,24 @@
           "architecture": {
             "features": [
               {
-                "title": "Carbon UIs from the first prompt",
-                "description": "Generate UIs that use IBM Carbon components correctly: the Vibe assistant and connected AI agents are told to build from Carbon components, themes and tokens, and start from Carbon page templates."
+                "title": "Carbon from the first prompt",
+                "description": "The assistant and your agents start from Carbon templates and build with real Carbon components and themes."
               },
               {
-                "title": "Every save is checked",
-                "description": "Each saved page is checked against Carbon usage rules (components, tokens, accessibility basics) and the problems are listed with fixes. Switch design_enforcement to enforce in IBM Cloud Projects to refuse saves with errors."
+                "title": "A second pair of eyes on every save",
+                "description": "Each page is checked for correct component use and accessibility basics, with fixes listed. Want it strict? Switch to enforce and pages with errors won't save."
               },
               {
-                "title": "Carbon assets served by your studio",
-                "description": "A pinned, versioned copy of the Carbon styles and web components is served from your own studio (/_carbon/<version>/, compressed and cached), so pages render the same everywhere without a third-party CDN."
+                "title": "No outside CDN needed",
+                "description": "A pinned copy of Carbon is served from your own studio, so pages look the same everywhere."
               },
               {
-                "title": "Same $0 personal studio",
-                "description": "Everything in Quickstart: scale-to-zero Code Engine apps, COS Lite, a single-user App ID login, watsonx.ai Granite (300,000 free tokens/month), share links and Revibe, no stored cloud API keys."
+                "title": "Everything in Quickstart",
+                "description": "Free hosting, share links and Revibe, 300,000 free AI tokens a month, and no stored keys."
               },
               {
-                "title": "Change your mind later",
-                "description": "Carbon mode is two inputs on the same Terraform. Turn it off, or tighten it to enforce, as a configuration change in IBM Cloud Projects."
+                "title": "Change your mind anytime",
+                "description": "Loosen Carbon, tighten it or switch it off later with a quick configuration change."
               }
             ],
             "diagrams": [
@@ -1048,7 +1044,7 @@
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-architecture.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "Same architecture as Quickstart, with Carbon mode on: the studio Code Engine app serves pinned Carbon assets, steers watsonx.ai Granite and MCP agents to Carbon components, and checks every save before it lands in COS; the separate site app serves the finished Carbon pages. App ID, IAM Trusted Profiles and a report-only CBR rule are unchanged."
+                "description": "Same setup as Quickstart with Carbon switched on: the studio serves Carbon, steers the AI and your agents to Carbon components, and checks every save before it goes live."
               }
             ]
           },
@@ -1808,13 +1804,13 @@
           "name": "internal-tools",
           "label": "Internal Tools Studio ($0)",
           "index": 3,
-          "description": "Build the small internal tools your team keeps asking for (request forms, trackers, simple dashboards) and let colleagues use them by signing in. You build in the studio with watsonx.ai Granite or your own AI agent; colleagues you invite by email open the tools on their own address, sign in with App ID and never see the studio. Tools save data through Vibes Data, a small API on the site with access rules you set per collection (private, colleagues read, colleagues write, submit-only, public read), stored in one IBM Cloudant Lite database (1 GB, free). Pages use IBM Carbon components in enforce mode: a save with Carbon or responsive-layout errors is refused, so every tool your team sees is consistent, accessible and works on phones. $0 on Lite plans: two scale-to-zero Code Engine apps, COS Lite, Cloudant Lite, App ID (first 1,000 sign-in events and 1,000 users a month free), watsonx.ai Lite and IAM trusted profiles, no stored keys. IBM may delete Lite instances after 30 days without activity, so export often: the studio's Export ZIP backs up both the pages and the data.",
+          "description": "Build the little tools your team keeps asking for: request forms, trackers, sign-up sheets, simple dashboards. Make them with AI or your own agent, invite colleagues by email, and they sign in to use them (they never see your studio). Tools keep their own data, and you choose who can see or change it, collection by collection. Every tool uses IBM Carbon and works on phones, because pages that don't simply won't save. $0 on free Lite plans. Export now and then: IBM can delete idle Lite services after 30 days, and the export includes your data.",
           "install_type": "fullstack",
           "ignore_readme": true,
           "terraform_version": "1.12.2",
           "working_directory": "solutions/quickstart",
           "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.1.0",
-          "short_description": "Build small internal tools your team signs in to use: forms, trackers and dashboards that save data. Invite colleagues by email; $0 on Lite plans.",
+          "short_description": "Forms, trackers and dashboards your team signs in to use, with data that sticks around. Invite colleagues by email; $0 on Lite plans.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
           },
@@ -1890,24 +1886,24 @@
           "architecture": {
             "features": [
               {
-                "title": "Tools your team signs in to use",
-                "description": "Invite colleagues by email from the studio's People panel. App ID emails each one a link to set a password; they open your tools on the site address and sign in. Colleagues can never open the studio, its APIs or your agent tokens."
+                "title": "Invite your team",
+                "description": "Add colleagues by email; they get a link to set a password and sign in to your tools. The studio stays yours alone."
               },
               {
-                "title": "Saved data with access rules",
-                "description": "Vibes Data gives pages a small data API (_data/<collection>) and a zero-dependency browser client. Pick a rule per collection: private, colleagues read, colleagues write (each edits their own), submit-only, or public read. Size and rate limits and owner-only rules are enforced by the server."
+                "title": "Data that sticks",
+                "description": "Tools save and load data with a tiny built-in API. Pick who can do what: just you, everyone reads, everyone adds their own, submit-only, or public."
               },
               {
-                "title": "Two tool templates to start from",
-                "description": "A request form with an owner review table and a team tracker with inline status, both built from Carbon components and already wired to Vibes Data."
+                "title": "Start from a template",
+                "description": "A request form with a review table and a team tracker with inline status, ready to use."
               },
               {
-                "title": "Carbon, enforced",
-                "description": "Pages must use IBM Carbon components correctly and work on phones: a save with errors is refused, for the Vibe assistant, your AI agent and uploads alike."
+                "title": "Consistent by design",
+                "description": "Every tool uses Carbon correctly and works on phones; anything that doesn't won't save."
               },
               {
-                "title": "$0 on Lite plans, with backups",
-                "description": "Cloudant Lite (1 GB, 20 reads, 10 writes and 5 queries a second), COS Lite, App ID's free monthly allowance, watsonx.ai Lite and scale-to-zero Code Engine. Export ZIP includes your data; Lite instances may be deleted after 30 days without activity."
+                "title": "$0, with backups",
+                "description": "Runs on free Lite plans. Export now and then: it includes your data, and idle Lite services can be deleted after 30 days."
               }
             ],
             "diagrams": [
@@ -1917,7 +1913,7 @@
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-architecture.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "Same architecture as Quickstart plus a Cloudant Lite database. The studio app (owner only) builds pages, manages invited colleagues through the App ID management API and sets data rules; the site app serves the tools on its own origin, signs colleagues in with short-lived tickets from the studio, and serves the _data API from Cloudant with its own trusted profile. Every Cloudant call uses IAM; no Cloudant passwords exist."
+                "description": "Same setup as Quickstart plus a free Cloudant database. You build and invite in the studio; colleagues sign in on the site, where tools read and write data under your rules. Every database call uses IBM Cloud sign-in, so there are no database passwords."
               }
             ]
           },
