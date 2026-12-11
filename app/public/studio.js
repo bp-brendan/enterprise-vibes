@@ -66,6 +66,8 @@
     viewportTablet: $('viewportTablet'),
     exportMenuBtn: $('exportMenuBtn'),
     exportMenu: $('exportMenu'),
+    moreMenuBtn: $('moreMenuBtn'),
+    moreMenu: $('moreMenu'),
     saveBtn: $('saveBtn'),
     previewStage: $('previewStage'),
     previewFrame: $('previewFrame'),
@@ -338,7 +340,7 @@
     refreshPreviewUrl(true)
       .then((url) => {
         const w = window.open(url, '_blank', 'noopener,noreferrer');
-        if (!w) setStatus('Preview link refreshed. Press "Open site" again to open it.');
+        if (!w) setStatus('Preview link refreshed. Press "Open" again to open it.');
       })
       .catch((err) => setStatus(err.message, true));
   });
@@ -1816,29 +1818,33 @@
     });
   }
 
-  // Export menu (HTML / ZIP) on the preview toolbar.
-  function setExportMenu(open) {
-    els.exportMenu.classList.toggle('hidden', !open);
-    els.exportMenuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (open) els.exportMenu.querySelector('[role="menuitem"]')?.focus();
+  // Small dropdown menus: Export (HTML / ZIP) on the preview toolbar, and More (⋮) at the right of the header.
+  function wireMenu(btn, menu) {
+    const set = (open) => {
+      menu.classList.toggle('hidden', !open);
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (open) menu.querySelector('[role="menuitem"]')?.focus();
+    };
+    btn.addEventListener('click', () => set(menu.classList.contains('hidden')));
+    menu.addEventListener('click', () => set(false));
+    menu.addEventListener('keydown', (e) => {
+      const items = [...menu.querySelectorAll('[role="menuitem"]')];
+      const i = items.indexOf(document.activeElement);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        set(false);
+        btn.focus();
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
+      }
+    });
+    document.addEventListener('click', (e) => {
+      if (!menu.classList.contains('hidden') && !btn.parentElement.contains(e.target)) set(false);
+    });
   }
-  els.exportMenuBtn.addEventListener('click', () => setExportMenu(els.exportMenu.classList.contains('hidden')));
-  els.exportMenu.addEventListener('click', () => setExportMenu(false));
-  els.exportMenu.addEventListener('keydown', (e) => {
-    const items = [...els.exportMenu.querySelectorAll('[role="menuitem"]')];
-    const i = items.indexOf(document.activeElement);
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      setExportMenu(false);
-      els.exportMenuBtn.focus();
-    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault();
-      items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
-    }
-  });
-  document.addEventListener('click', (e) => {
-    if (!els.exportMenu.classList.contains('hidden') && !e.target.closest('.export-menu')) setExportMenu(false);
-  });
+  wireMenu(els.exportMenuBtn, els.exportMenu);
+  wireMenu(els.moreMenuBtn, els.moreMenu);
   els.reloadPreviewBtn.addEventListener('click', reloadPreview);
 
   els.dropzone.addEventListener('click', () => els.fileInput.click());
@@ -1918,7 +1924,7 @@
 
   els.postureBtn.addEventListener('click', () => {
     refreshPosture()
-      .then(() => openModal(els.postureModal, null, els.postureBtn))
+      .then(() => openModal(els.postureModal, null, els.moreMenuBtn))
       .catch((err) => setStatus(err.message, true));
   });
 
@@ -2260,11 +2266,10 @@
     els.designReportList.replaceChildren();
   }
 
-  // Preview-first: the code editor stays hidden unless the owner asks for it (remembered in this browser).
+  // Preview-first: the code editor stays hidden unless the owner opens the Code panel.
   // ---------------------------------------------------------------------------
   // Flyout panels (History, Code, AI builder) opened from the top-right of the header, one at a time.
   // ---------------------------------------------------------------------------
-  const FLYOUT_KEY = 'ev.flyout';
   const flyouts = {
     upload: { panel: els.uploadPanel, toggle: els.uploadToggle },
     history: { panel: els.historyPanel, toggle: els.historyToggle },
@@ -2273,7 +2278,7 @@
   };
   let openFlyoutName = null;
 
-  function setFlyout(name, { focus = true, remember = true } = {}) {
+  function setFlyout(name, { focus = true } = {}) {
     const next = name && flyouts[name] ? name : null;
     openFlyoutName = next;
     for (const [key, f] of Object.entries(flyouts)) {
@@ -2283,13 +2288,6 @@
       f.toggle.classList.toggle('is-active', on);
     }
     document.body.dataset.flyout = next || '';
-    if (remember) {
-      try {
-        localStorage.setItem(FLYOUT_KEY, next || '');
-      } catch {
-        // ignore
-      }
-    }
     if (next === 'history') refreshVersions().catch(() => {});
     if (next && focus) {
       const target =
@@ -2317,14 +2315,8 @@
       }
     });
   }
-  let savedFlyout = 'ai';
-  try {
-    const v = localStorage.getItem(FLYOUT_KEY);
-    if (v !== null) savedFlyout = v;
-  } catch {
-    // ignore
-  }
-  setFlyout(savedFlyout, { focus: false, remember: false });
+  // The studio always opens with every panel closed, so the preview has the whole width.
+  setFlyout(null, { focus: false });
 
   function jumpToLine(line) {
     setCodeVisible(true);

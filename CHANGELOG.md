@@ -2,6 +2,11 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## v2.0.14
+
+- **Fixed: the sign-in page showed "Your logo here".** The logo is now uploaded after the sign-in page's title and footnote are saved, and the deploy reads it back from App ID (retrying if needed) before calling it done. Existing deployments upload it again on their next deploy.
+- **A calmer studio.** It opens with every panel closed. **Share** sits in the preview toolbar left of **Open** (renamed from "Open site"); **Security Posture** and **Sign Out** move into a **⋮** menu at the far right of the header.
+
 ## v2.0.13
 
 - The starter page's drop area now says **Drop vibes here**.

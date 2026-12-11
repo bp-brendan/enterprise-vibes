@@ -1666,3 +1666,9 @@ body[data-flyout="code"] { --flyout-w: min(640px, 100vw); }
 .upload-flyout .dropzone-title { font-size: 14px; }
 .upload-reset { border-top: 1px solid var(--cds-border-subtle); padding-top: 12px; }
 .upload-progress { position: fixed; left: 16px; bottom: 16px; z-index: 80; width: min(360px, calc(100vw - 32px)); margin: 0; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45); }
+
+/* More (⋮) menu at the far right of the header: Security Posture, Sign Out. */
+.shell-header > .more-menu { margin-left: 4px; flex: none; }
+.shell-header { position: relative; z-index: 65; }
+.more-menu .icon-btn { height: 48px; width: 40px; }
+.more-menu .export-menu-list { left: auto; right: 0; }

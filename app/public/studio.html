@@ -30,17 +30,21 @@
     </div>
 
     <div class="shell-actions">
-      <button id="shareBtn" class="bx-btn bx-btn--primary" type="button" aria-haspopup="dialog">Share</button>
       <button id="agentBtn" class="bx-btn bx-btn--ghost" type="button" aria-haspopup="dialog">Agent Connect</button>
-      <button id="postureBtn" class="bx-btn bx-btn--ghost" type="button" aria-haspopup="dialog">Security Posture</button>
       <button id="ownerSetupBtn" class="bx-btn bx-btn--primary hidden" type="button" aria-haspopup="dialog">Set up sign-in</button>
-      <button id="logoutBtn" class="bx-btn bx-btn--ghost" type="button">Sign Out</button>
       <span class="shell-divider" aria-hidden="true"></span>
       <div class="flyout-toggles" role="group" aria-label="Studio panels">
         <button id="uploadToggle" class="flyout-toggle" type="button" aria-expanded="false" aria-controls="uploadPanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M10 13V3.5M6.5 7 10 3.5 13.5 7M4 13.5v3h12v-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Upload</span></button>
         <button id="historyToggle" class="flyout-toggle" type="button" aria-expanded="false" aria-controls="historyPanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M3.5 10a6.5 6.5 0 1 0 1.9-4.6M3.5 3.5v3h3M10 6.5V10l2.5 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>History</span></button>
         <button id="codeToggle" class="flyout-toggle" type="button" aria-expanded="false" aria-controls="codePanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M7 6l-4 4 4 4M13 6l4 4-4 4M11.5 4l-3 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Code</span></button>
         <button id="aiToggle" class="flyout-toggle" type="button" aria-expanded="false" aria-controls="aiPanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M10 2.5l1.6 4.3 4.4 1.7-4.4 1.7L10 14.5l-1.6-4.3L4 8.5l4.4-1.7zM15.5 13l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" fill="currentColor"/></svg><span>AI builder</span></button>
+      </div>
+    </div>
+    <div class="export-menu more-menu">
+      <button id="moreMenuBtn" class="icon-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="moreMenu" aria-label="More" title="More"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="10" cy="4.5" r="1.5" fill="currentColor"/><circle cx="10" cy="10" r="1.5" fill="currentColor"/><circle cx="10" cy="15.5" r="1.5" fill="currentColor"/></svg></button>
+      <div id="moreMenu" class="export-menu-list hidden" role="menu" aria-label="More">
+        <button id="postureBtn" type="button" role="menuitem" aria-haspopup="dialog">Security Posture</button>
+        <button id="logoutBtn" type="button" role="menuitem">Sign Out</button>
       </div>
     </div>
   </header>
@@ -86,8 +90,9 @@
           </div>
           <div class="toolbar-actions">
             <span id="statusMsg" class="status-msg" role="status" aria-live="polite"></span>
+            <button id="shareBtn" class="bx-btn bx-btn--secondary bx-btn--sm" type="button" aria-haspopup="dialog">Share</button>
             <a id="openSiteBtn" class="bx-btn bx-btn--ghost bx-btn--sm" href="/site/" target="_blank" rel="noopener noreferrer">
-              Open site ↗<span class="visually-hidden"> (opens a private preview in a new tab)</span>
+              Open ↗<span class="visually-hidden"> your site (opens a private preview in a new tab)</span>
             </a>
             <button id="saveBtn" class="bx-btn bx-btn--primary bx-btn--sm" type="button">Save &amp; Deploy (⌘S)</button>
           </div>
