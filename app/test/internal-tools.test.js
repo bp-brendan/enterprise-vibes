@@ -624,6 +624,11 @@ test('data API: CSRF, JSON-only, selector injection, size and collection limits,
       // CSRF / cross-origin
       assert.equal((await t.data(ownerSite, 'POST', '/_data/notes', { a: 1 }, { Origin: 'https://evil.example' })).status, 403);
       assert.equal((await t.data(ownerSite, 'POST', '/_data/notes', { a: 1 }, { Origin: 'null' })).status, 403);
+      assert.equal((await t.data(ownerSite, 'POST', '/_data/notes', { a: 1 }, { Origin: 'null', 'Sec-Fetch-Site': 'cross-site' })).status, 403);
+      // Shared and preview pages use Referrer-Policy: no-referrer, so a browser's same-origin POST from them carries
+      // `Origin: null` plus `Sec-Fetch-Site: same-origin`; that must work.
+      await t.studioApi(owner, 'PUT', '/api/data/rules/inbox', { access: 'submit-only' });
+      assert.equal((await t.data(ownerSite, 'POST', '/_data/inbox', { a: 1 }, { Origin: 'null', 'Sec-Fetch-Site': 'same-origin' })).status, 201);
       assert.equal((await t.data(ownerSite, 'GET', '/_data/notes', undefined, { 'Sec-Fetch-Site': 'cross-site' })).status, 403);
       assert.equal((await t.data(ownerSite, 'POST', '/_data/notes', 'a=1', { 'Content-Type': 'text/plain' })).status, 415);
       assert.equal((await t.data(ownerSite, 'POST', '/_data/notes', '{bad', {})).status, 400);
@@ -673,7 +678,7 @@ test('data API: CSRF, JSON-only, selector injection, size and collection limits,
       assert.equal((await t.data(ownerSite, 'POST', '/_data/notes', { deep })).status, 400);
 
       // Collection limit (50)
-      for (let i = 0; i < 48; i += 1) {
+      for (let i = 0; i < 47; i += 1) { // 47 more reaches the 50-collection limit (with notes, inbox and one other)
         assert.equal((await t.studioApi(owner, 'PUT', `/api/data/rules/c${i}`, { access: 'private' })).status, 200);
       }
       assert.equal((await t.studioApi(owner, 'PUT', '/api/data/rules/one-too-many', { access: 'private' })).status, 400);

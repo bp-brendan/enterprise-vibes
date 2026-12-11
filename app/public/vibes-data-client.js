@@ -38,7 +38,9 @@
   }
 
   function request(method, url, body) {
-    var init = { method: method, credentials: 'same-origin', headers: { Accept: 'application/json' } };
+    // referrerPolicy 'same-origin': shared pages are served with Referrer-Policy: no-referrer, under which
+    // browsers send `Origin: null` on POST/PATCH/DELETE; the server's same-site check needs the real origin.
+    var init = { method: method, credentials: 'same-origin', referrerPolicy: 'same-origin', headers: { Accept: 'application/json' } };
     if (body !== undefined) {
       init.headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(body);
