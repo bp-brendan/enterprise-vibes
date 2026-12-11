@@ -809,15 +809,34 @@ resource "ibm_appid_theme_text" "clubhouse" {
 resource "terraform_data" "appid_theme_logo" {
   count = local.manage_appid_settings ? 1 : 0
 
+  # `upload` was added in v2.0.6 so a deployment whose logo upload failed tries again.
   triggers_replace = {
     tenant_id = local.appid_guid
     logo_sha  = filesha256("${path.module}/logo.png")
+    upload    = "nonfatal-retry"
   }
 
+  # Never fails the deploy: retries, logs App ID's answer and leaves the default logo on failure.
+  # The token is marked nonsensitive only so this step's log lines are shown; the command never prints it.
   provisioner "local-exec" {
-    command = "curl -fsS -X POST \"${local.appid_management_url}/config/ui/media?mediaType=logo\" -H \"Authorization: $IAM_TOKEN\" -F \"file=@${path.module}/logo.png;type=image/png\" >/dev/null"
+    command = <<-EOT
+      set -u
+      body=$(mktemp)
+      for attempt in 1 2 3 4 5; do
+        code=$(curl -sS -o "$body" -w '%%{http_code}' -X POST "$MEDIA_URL" \
+          -H "Authorization: $IAM_TOKEN" -F "file=@$LOGO_FILE;type=image/png") || code=000
+        case "$code" in 2*) echo "App ID sign-in logo uploaded (HTTP $code)"; rm -f "$body"; exit 0 ;; esac
+        echo "App ID sign-in logo upload attempt $attempt: HTTP $code $(head -c 400 "$body" | tr -d '\n')"
+        sleep 20
+      done
+      rm -f "$body"
+      echo "WARNING: the App ID sign-in page keeps its default logo. Sign-in is not affected."
+      exit 0
+    EOT
     environment = {
-      IAM_TOKEN = local.deployer_iam_token
+      MEDIA_URL = "${local.appid_management_url}/config/ui/media?mediaType=logo"
+      LOGO_FILE = "${path.module}/logo.png"
+      IAM_TOKEN = nonsensitive(local.deployer_iam_token)
     }
   }
 

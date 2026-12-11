@@ -2,6 +2,12 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## v2.0.6
+
+Deploys no longer stop when the sign-in page logo can't be uploaded.
+
+- **The App ID sign-in logo upload never fails a deploy.** v2.0.5's validation stopped when App ID answered the logo upload with HTTP 403. The step now tries up to 5 times, logs App ID's answer, and on failure only warns; the sign-in page keeps App ID's default logo and sign-in is not affected. Deployments where the upload failed try again on upgrade.
+
 ## v2.0.5
 
 Sign in to your studio with Google if you use Google for IBM Cloud, and set your own password from an email instead of copying a generated one.
