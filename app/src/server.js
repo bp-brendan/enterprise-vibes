@@ -12,6 +12,8 @@ import { createIamClient } from './iam.js';
 import { ACCESS_DESCRIPTIONS, ACCESS_MODES, MAX_COLLECTIONS } from './data/rules.js';
 import { MAX_DOC_BYTES, MAX_LIMIT, createDataService } from './data/service.js';
 import { createDataStore } from './data/store.js';
+import { DEPLOY_KEY_PREFIX, MAX_HOOK_BODY_BYTES, createDeployManager, deployErrorBody, parseDeployInfo } from './deploy.js';
+import { buildCurlSnippet, buildWorkflowYaml } from './deploy-templates.js';
 import { createMcpHandler } from './mcp.js';
 import { createOwnerManager } from './owner.js';
 import { createShareManager } from './share.js';
@@ -285,6 +287,7 @@ export function createApp(overrides = {}, deps = {}) {
   const users = deps.users || createUserManager(config, { storage, directory: userDirectory, auth, iamClient, fetchImpl });
   const dataStore = config.dataEnabled ? (deps.dataStore || createDataStore(config, { iamClient, fetchImpl })) : null;
   const data = deps.data || createDataService(config, { storage, store: dataStore });
+  const deploy = deps.deploy || createDeployManager(config, { storage, fetchImpl, now: deps.now });
   // Site sign-in routes (/_auth/*) exist when someone other than anonymous visitors can use hosted tools.
   const siteAuthEnabled = config.shareMode === 'users' || config.colleagueAccess === 'invite' || config.dataEnabled;
   if (config.dataEnabled && !dataStore) {
@@ -397,6 +400,7 @@ export function createApp(overrides = {}, deps = {}) {
         sandboxedPreview: true,
         nonRootContainerUid: 1000,
         agentTokensActiveCount,
+        deployKeysActiveCount: await deploy.countActiveKeys(),
         mcpEndpointEnabled: true,
         colleagueAccess: config.colleagueAccess,
         teamSiteUrl: config.shareMode === 'users' && config.siteOrigin ? `${config.siteOrigin}/` : null
@@ -1184,6 +1188,11 @@ export function createApp(overrides = {}, deps = {}) {
       return handlePublicRevibeApi(req, res, url);
     }
 
+    // 7b. GitHub webhook for a watched public repo (authenticated by its HMAC signature, not a session)
+    if (pathname === '/api/hooks/github') {
+      return handleGithubHook(req, res, method);
+    }
+
     // 7. Authenticated Studio & Agent APIs
     if (pathname.startsWith('/api/')) {
       return handleApi(req, res, url, method);
@@ -1240,6 +1249,67 @@ export function createApp(overrides = {}, deps = {}) {
     }
   }
 
+  async function handleGithubHook(req, res, method) {
+    if (method !== 'POST') return sendJson(res, 405, { ok: false, error: 'Use POST', errors: [{ message: 'Use POST' }] }, { Allow: 'POST' });
+    let rawBody;
+    try {
+      rawBody = await readBodyBuffer(req, MAX_HOOK_BODY_BYTES);
+    } catch (err) {
+      const { status, body } = deployErrorBody(err);
+      return sendJson(res, status, body);
+    }
+    const result = await deploy.handleGithubHook({
+      rawBody,
+      event: req.headers['x-github-event'],
+      signature: req.headers['x-hub-signature-256'],
+      contentType: req.headers['content-type'],
+      deliveryId: req.headers['x-github-delivery']
+    });
+    return sendJson(res, result.status, result.body, result.headers || {});
+  }
+
+  /** POST /api/site/upload with a deploy key: zip or html only, labelled snapshot, rate limit, CI-friendly errors. */
+  async function handleDeployKeyUpload(req, res, session) {
+    try {
+      const body = await readJsonBody(req);
+      const fileName = String(body.fileName || '').trim();
+      const base64Data = String(body.dataBase64 || '').trim();
+      if (!fileName || !base64Data) throw httpError(400, 'fileName and dataBase64 are required');
+      const lower = fileName.toLowerCase();
+      const isZip = lower.endsWith('.zip');
+      if (!isZip && !lower.endsWith('.html') && !lower.endsWith('.htm')) {
+        throw httpError(400, 'Deploy keys upload a whole site: send a .zip bundle or a single .html page.');
+      }
+      const info = parseDeployInfo(body, session.keyLabel);
+      await deploy.reserveDeploy(session.keyId);
+      const rawBuf = Buffer.from(base64Data, 'base64');
+      let files;
+      let dataBackupFound = false;
+      if (isZip) {
+        files = extractZip(rawBuf);
+        dataBackupFound = stripDataBackup(files);
+      } else {
+        files = new Map([['index.html', rawBuf]]);
+      }
+      const manifest = await deploy.deployFiles(files, info, 'deploy-key');
+      return sendJson(res, 200, {
+        ok: true,
+        versionId: manifest.versionId,
+        summary: manifest.summary,
+        files: manifest.files.length,
+        deploy: manifest.deploy,
+        siteUrl: publicSiteUrl(req) || teamSiteUrl(req),
+        manifest,
+        ...designFields(manifest),
+        ...(dataBackupFound ? { dataBackupFound: true } : {})
+      });
+    } catch (err) {
+      const { status, body } = deployErrorBody(err);
+      if (body.code === 'server_error') logError('Deploy-key upload failed', err);
+      return sendJson(res, status, body, body.retryAfterSec ? { 'Retry-After': String(body.retryAfterSec) } : {});
+    }
+  }
+
   async function handleApi(req, res, url, method) {
     const pathname = url.pathname;
     const mutating = !['GET', 'HEAD', 'OPTIONS'].includes(method);
@@ -1249,9 +1319,26 @@ export function createApp(overrides = {}, deps = {}) {
       return sendJson(res, 403, { error: 'Cross-origin MCP requests are not allowed' });
     }
 
-    const session = await auth.authenticateRequest(req);
+    const bearer = String(req.headers.authorization || '').replace(/^bearer\s+/i, '').trim();
+    const isDeployBearer = /^bearer\s+/i.test(String(req.headers.authorization || '')) && bearer.startsWith(DEPLOY_KEY_PREFIX);
+    const session = isDeployBearer ? await deploy.authenticate(bearer) : await auth.authenticateRequest(req);
     if (!session) {
-      return sendJson(res, 401, { error: 'Authentication required' });
+      return sendJson(res, 401, isDeployBearer
+        ? { ok: false, code: 'unauthorized', error: 'This deploy key is not valid: it may have expired or been revoked.', errors: [{ message: 'This deploy key is not valid: it may have expired or been revoked.' }] }
+        : { error: 'Authentication required' });
+    }
+
+    // Deploy keys may only upload a whole site and list versions. Everything else is refused.
+    if (session.method === 'deploy-key') {
+      if (pathname === '/api/site/versions' && method === 'GET') {
+        return sendJson(res, 200, { versions: await storage.listVersions() });
+      }
+      if (pathname === '/api/site/upload' && method === 'POST') {
+        if (!isJsonContentType(req)) return sendJson(res, 415, { ok: false, code: 'invalid_bundle', error: 'Content-Type must be application/json', errors: [{ message: 'Content-Type must be application/json' }] });
+        return handleDeployKeyUpload(req, res, session);
+      }
+      const msg = 'Deploy keys can only upload a site (POST /api/site/upload) and list versions (GET /api/site/versions).';
+      return sendJson(res, 403, { ok: false, code: 'forbidden', error: msg, errors: [{ message: msg }] });
     }
 
     if (mutating) {
@@ -1321,6 +1408,41 @@ export function createApp(overrides = {}, deps = {}) {
     if (revokeMatch && method === 'DELETE') {
       if (!session.isOwnerBrowser) return ownerOnly('Agent tokens');
       return sendJson(res, 200, await auth.revokeAgentToken(revokeMatch[1]));
+    }
+
+    // ---- Deploy from a repo (owner browser only) ----
+    if (pathname === '/api/deploy' || pathname.startsWith('/api/deploy/')) {
+      if (!session.isOwnerBrowser) return ownerOnly('Deploy keys and repo connections');
+      const studioUrl = auth.getBaseUrl(req);
+      if (pathname === '/api/deploy' && method === 'GET') {
+        return sendJson(res, 200, {
+          keys: await deploy.listKeys(),
+          watch: await deploy.getWatch(),
+          usage: await deploy.deployUsage(),
+          studioUrl,
+          uploadUrl: `${studioUrl}/api/site/upload`,
+          hookUrl: `${studioUrl}/api/hooks/github`,
+          workflowYaml: buildWorkflowYaml(studioUrl),
+          curlSnippet: buildCurlSnippet(studioUrl)
+        });
+      }
+      if (pathname === '/api/deploy/keys' && method === 'GET') return sendJson(res, 200, { keys: await deploy.listKeys() });
+      if (pathname === '/api/deploy/keys' && method === 'POST') {
+        const body = await readJsonBody(req, 4096);
+        return sendJson(res, 201, await deploy.createKey({ label: body.label, ttlDays: body.ttlDays ?? 90 }));
+      }
+      const keyMatch = pathname.match(/^\/api\/deploy\/keys\/([A-Za-z0-9_-]{1,64})$/);
+      if (keyMatch && method === 'DELETE') return sendJson(res, 200, await deploy.revokeKey(keyMatch[1]));
+      if (pathname === '/api/deploy/watch' && method === 'GET') return sendJson(res, 200, { watch: await deploy.getWatch(), hookUrl: `${studioUrl}/api/hooks/github` });
+      if (pathname === '/api/deploy/watch' && method === 'PUT') {
+        const body = await readJsonBody(req, 4096);
+        return sendJson(res, 200, { ...(await deploy.setWatch(body)), hookUrl: `${studioUrl}/api/hooks/github` });
+      }
+      if (pathname === '/api/deploy/watch' && method === 'DELETE') return sendJson(res, 200, await deploy.removeWatch());
+      if (pathname === '/api/deploy/watch/secret' && method === 'POST') {
+        return sendJson(res, 200, { ...(await deploy.regenerateSecret()), hookUrl: `${studioUrl}/api/hooks/github` });
+      }
+      return sendJson(res, 404, { error: 'API route not found' });
     }
 
     // ---- Sharing (owner cookie session only) ----

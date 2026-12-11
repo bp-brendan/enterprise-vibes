@@ -631,6 +631,7 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
       updatedAt: new Date().toISOString(),
       source: meta.source || 'editor',
       summary: String(meta.summary || 'Workspace updated').slice(0, 200),
+      ...(meta.deploy ? { deploy: meta.deploy } : {}),
       entryFile: 'index.html',
       files: fileMetaList
     };
@@ -669,6 +670,7 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
           updatedAt: manifest.updatedAt,
           source: manifest.source,
           summary: manifest.summary,
+          ...(manifest.deploy ? { deploy: manifest.deploy } : {}),
           fileCount: fileMetaList.length
         },
         ...(Array.isArray(history) ? history : [])
@@ -998,6 +1000,67 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     });
   }
 
+  // ---------- Deploy from a repo: deploy keys, the watched public repo, the deploy log ----------
+  async function getDeployKeys() {
+    const data = await readJson('_meta/deploy-keys.json', []);
+    return Array.isArray(data) ? data : [];
+  }
+
+  async function updateDeployKeys(mutator) {
+    assertWritable();
+    return lock.run(async () => {
+      const current = await getDeployKeys();
+      const next = await mutator(current.map((r) => ({ ...r })));
+      if (Array.isArray(next)) {
+        await writeJson('_meta/deploy-keys.json', next);
+        return next;
+      }
+      return current;
+    });
+  }
+
+  /** The watched public GitHub repo, or null. Holds the raw webhook secret (HMAC needs it). */
+  async function getRepoWatch() {
+    const data = await readJson('_meta/repo-watch.json', null);
+    return data && typeof data === 'object' && !Array.isArray(data) && data.repo ? data : null;
+  }
+
+  /** mutator(current|null) -> next object, null to delete, or undefined to keep. */
+  async function updateRepoWatch(mutator) {
+    assertWritable();
+    return lock.run(async () => {
+      const current = await getRepoWatch();
+      const next = await mutator(current ? { ...current } : null);
+      if (next === undefined) return current;
+      if (next === null) {
+        await backend.deleteObject('_meta/repo-watch.json');
+        return null;
+      }
+      await writeJson('_meta/repo-watch.json', next);
+      return next;
+    });
+  }
+
+  async function getDeployLog() {
+    const data = await readJson('_meta/deploy-log.json', null);
+    const entries = Array.isArray(data?.entries) ? data.entries.filter((e) => e && typeof e.at === 'number') : [];
+    const lastBy = data?.lastBy && typeof data.lastBy === 'object' && !Array.isArray(data.lastBy) ? data.lastBy : {};
+    return { entries, lastBy };
+  }
+
+  async function updateDeployLog(mutator) {
+    assertWritable();
+    return lock.run(async () => {
+      const current = await getDeployLog();
+      const next = await mutator({ entries: [...current.entries], lastBy: { ...current.lastBy } });
+      if (next && Array.isArray(next.entries)) {
+        await writeJson('_meta/deploy-log.json', next);
+        return next;
+      }
+      return current;
+    });
+  }
+
   return {
     mode: useCos ? 'cos' : 'local',
     designGate,
@@ -1032,6 +1095,12 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     getShareLinks,
     updateShareLinks,
     getSessionEpoch,
-    bumpSessionEpoch
+    bumpSessionEpoch,
+    getDeployKeys,
+    updateDeployKeys,
+    getRepoWatch,
+    updateRepoWatch,
+    getDeployLog,
+    updateDeployLog
   };
 }
