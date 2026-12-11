@@ -104,6 +104,7 @@ output "next_steps_text" {
     local.data_enabled ? "6. Back up often: IBM may delete Lite services after 30 days without development activity. Export ZIP in the studio saves the site and your data; upload it again to restore the site, and use Data > Restore for the data. The Versions list covers site rollbacks." : "6. Back up often: IBM may delete Lite services after 30 days without development activity. Use Export ZIP in the studio (an exported ZIP can be uploaded again to restore) and the Versions list for rollbacks.",
     local.manage_appid_settings ? "" : "7. You reused an existing App ID instance without letting this deployment manage it: add ${ibm_code_engine_app.studio.endpoint}/auth/callback to that instance's web redirect URLs.",
     var.design_system == "carbon" ? "Carbon mode is on: the studio and connected agents build pages from IBM Carbon components, and every save is checked (${var.design_enforcement == "enforce" ? "pages with errors are refused" : var.design_enforcement == "off" ? "checks are turned off" : "problems are listed, saves still go through"})." : "",
+    local.sso_enabled ? "Company SSO is on: give your identity provider the sso_sp_metadata output (App ID's service provider metadata), with NameID format emailAddress and signed assertions. Then the App ID sign-in page shows '${module.saml_sso[0].display_name}'. Only the emails your studio allows can get in. See docs/sso.md." : (local.sso_requested ? "Company SSO inputs are set but were not applied: this deployment does not manage the existing App ID instance (set manage_existing_appid_settings = true)." : ""),
   ]))
 }
 
@@ -135,4 +136,29 @@ output "data_api_url" {
 output "vibes_data_database" {
   description = "Name of the Cloudant database that holds Vibes Data (empty when enable_vibes_data is false)."
   value       = local.data_enabled ? local.cloudant_db_name : ""
+}
+
+output "appid_tenant_id" {
+  description = "GUID (tenant ID) of the App ID instance that signs people in. The Company SSO (SAML) product reads it."
+  value       = local.appid_guid
+}
+
+output "appid_region" {
+  description = "Region of the App ID instance. The Company SSO (SAML) product reads it."
+  value       = local.appid_region
+}
+
+output "sso_sp_metadata" {
+  description = "Company SSO: App ID's SAML service provider metadata XML to give your identity provider (empty when SSO is off)."
+  value       = local.sso_enabled ? module.saml_sso[0].sp_metadata : ""
+}
+
+output "sso_acs_url" {
+  description = "Company SSO: App ID's assertion consumer service (reply) URL, derived from App ID's URL pattern; sso_sp_metadata is the source of truth (empty when SSO is off)."
+  value       = local.sso_enabled ? module.saml_sso[0].acs_url : ""
+}
+
+output "sso_sp_entity_id" {
+  description = "Company SSO: App ID's service provider entity ID (audience), derived from App ID's URL pattern; sso_sp_metadata is the source of truth (empty when SSO is off)."
+  value       = local.sso_enabled ? module.saml_sso[0].sp_entity_id : ""
 }

@@ -348,6 +348,40 @@ resource "ibm_iam_trusted_profile_policy" "appid_owner_claim" {
   }
 }
 
+# App ID Reader for the studio when it has no Writer policy (owner_signin = "google", owner known, no invites).
+# The studio reads the SAML identity provider settings (GET /config/idps/saml) to decide whether to accept
+# company SSO sign-ins, and refuses them when it cannot read them. Writer already includes Reader, so the two
+# policies never exist together. Scoped to this App ID instance only.
+resource "ibm_iam_trusted_profile_policy" "appid_read" {
+  count       = local.studio_appid_writer ? 0 : 1
+  profile_id  = ibm_iam_trusted_profile.studio.id
+  description = "Allow the Enterprise Vibes studio to read its App ID sign-in settings (company SSO)."
+  roles       = ["Reader"]
+
+  resources {
+    service              = "appid"
+    resource_instance_id = local.appid_guid
+  }
+}
+
+# =============================================================================
+# Company SSO (SAML 2.0), optional (sso_* inputs; see docs/sso.md)
+# =============================================================================
+# Removed again when the inputs are cleared: the module's destroy sets the SAML identity provider back to
+# inactive. Deploy the stacked "Company SSO (SAML)" product instead of these inputs, never both.
+module "saml_sso" {
+  source = "../../modules/saml-sso"
+  count  = local.sso_enabled ? 1 : 0
+
+  appid_tenant_id         = local.appid_guid
+  region                  = local.appid_region
+  display_name            = trimspace(var.sso_display_name) != "" ? trimspace(var.sso_display_name) : "Company SSO"
+  idp_metadata_xml        = var.sso_idp_metadata_xml
+  idp_entity_id           = var.sso_idp_entity_id
+  idp_sign_in_url         = var.sso_idp_sign_in_url
+  idp_signing_certificate = var.sso_idp_signing_certificate
+}
+
 # Site: read-only access to the site bucket. No App ID, no watsonx.ai, no write access.
 resource "ibm_iam_trusted_profile" "site" {
   name        = "${local.name_prefix}-site-profile"

@@ -295,6 +295,45 @@ variable "resend_owner_password_email" {
   default     = null
 }
 
+# Company SSO (SAML 2.0), optional. All empty by default: the deploy stays one-click and adds nothing. Set the
+# identity provider's metadata XML (or its entity ID, sign-in URL and signing certificate) to add a company
+# sign-in button to App ID; clear them to remove it. Only applied to App ID instances this deployment manages.
+# The same settings are also available as a separate catalog product (solutions/saml-sso); use one or the other.
+variable "sso_display_name" {
+  type        = string
+  description = "Name of the company sign-in button on the App ID sign-in page, for example \"Acme SSO\". Empty uses \"Company SSO\". Only used when SSO is on."
+  default     = ""
+  nullable    = false
+}
+
+variable "sso_idp_metadata_xml" {
+  type        = string
+  description = "Turns on company SSO: paste your identity provider's SAML 2.0 metadata XML (the whole document, not its URL). The entity ID, sign-in URL and signing certificates are read from it. Empty (default): SSO off. Clearing it (and sso_idp_entity_id) turns SSO off again. See docs/sso.md."
+  default     = ""
+  nullable    = false
+}
+
+variable "sso_idp_entity_id" {
+  type        = string
+  description = "Alternative to sso_idp_metadata_xml (or an override): your identity provider's entity ID (issuer). Setting it turns on company SSO; then also set sso_idp_sign_in_url and sso_idp_signing_certificate."
+  default     = ""
+  nullable    = false
+}
+
+variable "sso_idp_sign_in_url" {
+  type        = string
+  description = "Your identity provider's SAML single sign-on URL (https). Overrides the one in sso_idp_metadata_xml."
+  default     = ""
+  nullable    = false
+}
+
+variable "sso_idp_signing_certificate" {
+  type        = string
+  description = "Your identity provider's signing certificate (PEM). Overrides the certificates in sso_idp_metadata_xml."
+  default     = ""
+  nullable    = false
+}
+
 variable "project_environment" {
   type        = string
   description = "IBM Cloud Projects target environment label applied to resource tags and the Studio management posture view."

@@ -113,6 +113,12 @@ locals {
   # the sign-in page's "Email me a link to set my password" (App ID's forgot_password API needs Writer).
   studio_appid_writer = local.owner_claim_policy || local.password_email_enabled || local.colleague_invite
 
+  # Company SSO (SAML, v2.1): on when an identity provider is given and this deployment manages the App ID
+  # instance. The studio discovers SAML at runtime (GET /config/idps/saml), so SSO added by the separate
+  # "Company SSO (SAML)" product works the same way; it needs App ID Reader, which Writer includes.
+  sso_requested = trimspace(var.sso_idp_metadata_xml) != "" || trimspace(var.sso_idp_entity_id) != ""
+  sso_enabled   = local.sso_requested && local.manage_appid_owner_signin
+
   # watsonx.ai resolution. With no existing project, the module creates a new project on an existing
   # Runtime / Studio instance when one is given or auto-detected, otherwise on new Lite instances.
   create_watsonx_ai       = var.enable_watsonx_ai && (var.existing_watsonx_ai_project_id == null || trimspace(coalesce(var.existing_watsonx_ai_project_id, " ")) == "")
@@ -257,6 +263,13 @@ check "colleague_invites_need_managed_appid" {
   assert {
     condition     = !local.colleague_invite || local.manage_appid_settings
     error_message = "colleague_access = \"invite\" on an existing App ID instance whose settings this deployment does not manage: make sure Cloud Directory is enabled with \"forgot password\" emails turned on, or invited colleagues will not receive their set-password email."
+  }
+}
+
+check "sso_needs_managed_appid" {
+  assert {
+    condition     = !local.sso_requested || local.manage_appid_owner_signin
+    error_message = "Company SSO inputs are set, but this deployment does not manage the existing App ID instance (manage_existing_appid_settings is not true), so SSO was NOT configured. Set manage_existing_appid_settings = true, or configure SAML on that instance yourself."
   }
 }
 

@@ -36,6 +36,7 @@ const (
 var tarIncludePatterns = []string{
 	quickstartSolutionDir + "/*.tf",
 	quickstartSolutionDir + "/logo.png",
+	"modules/saml-sso/*.tf", // local module used by the quickstart (../../modules/saml-sso)
 }
 
 func skipWithoutAPIKey(t *testing.T) {
