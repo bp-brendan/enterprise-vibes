@@ -24,13 +24,18 @@ output "appid_callback_url" {
   value       = "${ibm_code_engine_app.studio.endpoint}/auth/callback"
 }
 
+output "google_oauth_redirect_uri" {
+  description = "Only needed for your own Google OAuth client (google_client_id / google_client_secret): add this URI to the client's Authorized redirect URIs in the Google Cloud console. It is App ID's Google callback for this instance."
+  value       = coalesce(try(ibm_appid_idp_google.owner[0].redirect_url, ""), local.google_oauth_redirect_uri)
+}
+
 output "admin_email" {
   description = "Owner email provisioned in App ID (empty when none was known at deploy time; the owner claims sign-in in the Studio)."
   value       = local.resolved_admin_email
 }
 
 output "admin_initial_password" {
-  description = "Initial password of the App ID owner user (for later sign-ins). Empty on a new deployment when no owner email was known at deploy time (the owner then claims sign-in in the Studio). On a deployment upgraded from v1 without a known email, this is the password of v1's owner@enterprise-vibes.local user. Change rotate_admin_password to generate a new one."
+  description = "Fallback only: the generated first password of the owner's App ID email-and-password sign-in. You normally don't need it: sign in with Google, or set your own password from the emailed link (or 'Email me a link to set my password' on the sign-in page). Stops working once you set a new password. Empty on a new deployment when no owner email was known at deploy time (the owner then claims sign-in in the Studio). On a deployment upgraded from v1 without a known email, this is the password of v1's owner@enterprise-vibes.local user. Change rotate_admin_password to generate a new one."
   value       = local.create_owner_user ? random_password.admin_password.result : ""
   sensitive   = true
 }
@@ -87,7 +92,11 @@ output "next_steps_text" {
     "Your Enterprise Vibes Clubhouse studio is ready.",
     "1. For your first visit, open the studio_launch_url output (marked sensitive: reveal it in the Outputs list). It signs you in once without a password.",
     "2. Bookmark your studio: ${ibm_code_engine_app.studio.endpoint}/studio",
-    local.owner_email_known ? "3. Later sign-ins use App ID with ${local.resolved_admin_email} and the admin_initial_password output (sensitive), or reset the password on the sign-in page." : "3. No owner email was found at deploy time, so after the launch link the studio asks for your email once and sets up your App ID sign-in. Later sign-ins use App ID with that email. If the launch link is already used and sign-in is not set up, set rotate_bootstrap_token to a new value and deploy for a fresh link. After setting up sign-in, set owner_claim_window_open = false and deploy.",
+    local.owner_email_known ? (
+      var.owner_signin == "google" ? "3. Later, sign in with Google as ${local.resolved_admin_email}." :
+      var.owner_signin == "password" ? "3. Check your email (and spam) for a link to set your password, then sign in with ${local.resolved_admin_email} and that password." :
+      "3. Check your email (and spam) for a link to set your password, or sign in with Google. Your studio sign-in is ${local.resolved_admin_email}."
+    ) : "3. No owner email was found at deploy time, so after the launch link the studio asks for your email once and sets up your App ID sign-in. Later sign-ins use App ID with that email. If the launch link is already used and sign-in is not set up, set rotate_bootstrap_token to a new value and deploy for a fresh link. After setting up sign-in, set owner_claim_window_open = false and deploy.",
     "4. Sharing is '${local.effective_share_mode}'. Hosted pages run on their own address (${trimsuffix(ibm_code_engine_app.site.endpoint, "/")}); create and revoke share links with the studio's Share button.",
     var.enable_watsonx_ai ? "5. The Vibe assistant uses watsonx.ai Granite (300,000 free tokens a month)." : "5. watsonx.ai is turned off (enable_watsonx_ai = false), so the Vibe assistant is unavailable.",
     "6. Back up often: IBM may delete Lite services after 30 days without development activity. Use Export ZIP in the studio (an exported ZIP can be uploaded again to restore) and the Versions list for rollbacks.",

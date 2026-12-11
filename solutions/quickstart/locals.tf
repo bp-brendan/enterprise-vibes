@@ -87,6 +87,24 @@ locals {
   manage_appid_settings    = local.create_appid_instance || coalesce(var.manage_existing_appid_settings, local.legacy_state)
   manage_appid_social_idps = local.create_appid_instance || var.manage_existing_appid_settings == true
   appid_settings_opted_out = !local.create_appid_instance && local.legacy_state && var.manage_existing_appid_settings == false
+  # Settings added in v2.0.5 (Google sign-in, the set-your-password email template, MFA) follow the same rule
+  # as Google/Facebook: only on instances this deployment creates or explicitly manages.
+  manage_appid_owner_signin = local.manage_appid_social_idps
+
+  # Owner sign-in (owner_signin): Google is offered unless "password"; the set-your-password email (sent at
+  # deploy time and from the sign-in page) is used unless "google".
+  google_signin_enabled  = var.owner_signin != "password"
+  password_email_enabled = var.owner_signin != "google"
+  # The owner's own Google OAuth client, when both values are set (the variable validation requires both or
+  # neither). nonsensitive() only reveals whether they are set, never the values.
+  google_custom_credentials = nonsensitive(trimspace(coalesce(var.google_client_id, " ")) != "" && trimspace(coalesce(var.google_client_secret, " ")) != "")
+  # App ID's Google callback for this tenant (the format App ID returns as redirectURL for the Google IdP).
+  google_oauth_redirect_uri = "https://${local.appid_region}.appid.cloud.ibm.com/oauth/v4/${local.appid_guid}/Google/callback"
+  # Deploy-time set-your-password email: only for a real owner email this deployment created a user for.
+  send_owner_password_email = local.password_email_enabled && local.owner_email_known
+  # The studio's App ID Writer policy: for the first-run owner claim (creates the Cloud Directory user) and for
+  # the sign-in page's "Email me a link to set my password" (App ID's forgot_password API needs Writer).
+  studio_appid_writer = local.owner_claim_policy || local.password_email_enabled
 
   # watsonx.ai resolution. With no existing project, the module creates a new project on an existing
   # Runtime / Studio instance when one is given or auto-detected, otherwise on new Lite instances.

@@ -124,6 +124,8 @@ resource "ibm_appid_application" "studio" {
 # defaults on destroy, so they must never drop out of an upgraded deployment by default.
 # Email verification is OFF (identity_confirm_access_mode): users created through the management API are
 # not email-verified, and App ID would otherwise block their sign-in.
+# Sign-up stays off (signup_enabled = false), so nobody can create an account. The forgot-password email
+# (reset_password_enabled, with self_service_enabled) stays on: it is the owner's set-your-password email.
 resource "ibm_appid_idp_cloud_directory" "single_user" {
   count                               = local.manage_appid_settings ? 1 : 0
   tenant_id                           = local.appid_guid
@@ -138,12 +140,30 @@ resource "ibm_appid_idp_cloud_directory" "single_user" {
 }
 
 # New App ID instances enable Google and Facebook sign-in (with IBM's shared development credentials)
-# by default. The Studio is single-user, so turn both off. There is no Terraform resource for App ID's
-# anonymous sign-in; the Studio does not request anonymous tokens and only admits ADMIN_EMAIL.
-resource "ibm_appid_idp_google" "disabled" {
+# by default. Google follows owner_signin; Facebook is always off. There is no Terraform resource for App
+# ID's anonymous sign-in; the Studio does not request anonymous tokens and only admits the owner's email
+# from Cloud Directory or Google (app/src/auth.js), whatever the tenant allows.
+# Google without a config block: App ID's PUT /config/idps/google then uses IBM's default (shared
+# development) credentials, limited to 20 sign-ins a day per instance. With google_client_id/secret it uses
+# the owner's own Google OAuth client.
+resource "ibm_appid_idp_google" "owner" {
   count     = local.manage_appid_social_idps ? 1 : 0
   tenant_id = local.appid_guid
-  is_active = false
+  is_active = local.google_signin_enabled
+
+  dynamic "config" {
+    for_each = local.google_signin_enabled && local.google_custom_credentials ? [1] : []
+    content {
+      application_id     = trimspace(var.google_client_id)
+      application_secret = trimspace(var.google_client_secret)
+    }
+  }
+}
+
+# v2.0.5 renamed the resource: keep its state (same count condition), so nothing is destroyed or reset.
+moved {
+  from = ibm_appid_idp_google.disabled
+  to   = ibm_appid_idp_google.owner
 }
 
 resource "ibm_appid_idp_facebook" "disabled" {
@@ -190,6 +210,84 @@ moved {
   to   = ibm_appid_cloud_directory_user.owner[0]
 }
 
+# The set-your-password (forgot-password) email, worded for this studio. %%{...} is HCL's escape for App ID's
+# %{...} placeholders.
+resource "ibm_appid_cloud_directory_template" "reset_password" {
+  count           = local.manage_appid_owner_signin && local.password_email_enabled ? 1 : 0
+  tenant_id       = local.appid_guid
+  template_name   = "RESET_PASSWORD"
+  language        = "en"
+  subject         = "Set your password for your Enterprise Vibes Clubhouse studio"
+  html_body       = "<p>Set your password for your Enterprise Vibes Clubhouse studio:</p><p><a href=\"%%{resetPassword.link}\">Set my password</a></p><p>The link works once and expires in %%{linkExpiration.hours} hours. Then sign in to your studio with this email address and your new password, or with Google if you use Google for IBM Cloud.</p><p>Didn't ask for this? You can ignore this email: your password only changes if you use the link.</p>"
+  plain_text_body = "Set your password for your Enterprise Vibes Clubhouse studio: %%{resetPassword.link}\n\nThe link works once and expires in %%{linkExpiration.hours} hours. Then sign in to your studio with this email address and your new password, or with Google if you use Google for IBM Cloud.\n\nDidn't ask for this? You can ignore this email: your password only changes if you use the link."
+
+  depends_on = [ibm_appid_idp_cloud_directory.single_user]
+}
+
+# Emails the owner a set-your-password link once, when the owner's App ID user is created (and again whenever
+# resend_owner_password_email changes), through App ID's Cloud Directory forgot_password API. Never on an
+# ordinary apply. A failure only warns: the sign-in page's "Email me a link to set my password" button and the
+# admin_initial_password output still work. IAM_TOKEN is passed nonsensitive() so Terraform shows this step's
+# output; the token is never printed. The sender details are printed so the owner knows what to look for.
+resource "terraform_data" "owner_password_email" {
+  count = local.send_owner_password_email ? 1 : 0
+
+  triggers_replace = {
+    owner_user_id = ibm_appid_cloud_directory_user.owner[0].user_id
+    resend        = var.resend_owner_password_email == null ? "" : var.resend_owner_password_email
+  }
+
+  provisioner "local-exec" {
+    command = <<-EOT
+      set -u
+      body=$(mktemp)
+      code=000
+      for attempt in 1 2 3; do
+        code=$(curl -sS -o "$body" -w '%%{http_code}' -X POST "$MANAGEMENT_URL/cloud_directory/forgot_password" \
+          -H "Authorization: $IAM_TOKEN" -H "Accept: application/json" --data-urlencode "user=$OWNER_EMAIL") || code=000
+        case "$code" in
+          2*|4*) break ;;
+        esac
+        sleep 10
+      done
+      case "$code" in
+        2*) echo "Emailed $OWNER_EMAIL a link to set the studio password (check spam too)." ;;
+        *) echo "WARNING: App ID did not send the set-your-password email to $OWNER_EMAIL (HTTP $code $(head -c 300 "$body" | tr -d '\n')). Everything else is deployed. Use 'Email me a link to set my password' on the studio sign-in page, or the admin_initial_password output." ;;
+      esac
+      sender=$(curl -sS "$MANAGEMENT_URL/config/cloud_directory/sender_details" -H "Authorization: $IAM_TOKEN" -H "Accept: application/json" 2>/dev/null | head -c 400 | tr -d '\n') || sender=""
+      [ -n "$sender" ] && echo "App ID email sender details: $sender"
+      rm -f "$body"
+      exit 0
+    EOT
+    environment = {
+      MANAGEMENT_URL = local.appid_management_url
+      OWNER_EMAIL    = local.owner_user_email
+      IAM_TOKEN      = nonsensitive(local.deployer_iam_token)
+    }
+  }
+
+  depends_on = [
+    ibm_appid_idp_cloud_directory.single_user,
+    ibm_appid_cloud_directory_template.reset_password,
+  ]
+}
+
+# Optional MFA for password sign-ins (owner_mfa): a 6-digit code sent to the owner's email. Email is App ID's
+# default channel; ibm_appid_mfa_channel with active = "email" keeps SMS off so email is used.
+resource "ibm_appid_mfa" "owner" {
+  count     = local.manage_appid_owner_signin && var.owner_mfa ? 1 : 0
+  tenant_id = local.appid_guid
+  is_active = true
+}
+
+resource "ibm_appid_mfa_channel" "owner" {
+  count     = local.manage_appid_owner_signin && var.owner_mfa ? 1 : 0
+  tenant_id = local.appid_guid
+  active    = "email"
+
+  depends_on = [ibm_appid_mfa.owner]
+}
+
 # =============================================================================
 # IAM Trusted Profiles (Compute Resource Identity - Zero Static API Keys)
 # =============================================================================
@@ -225,14 +323,15 @@ resource "ibm_iam_trusted_profile_policy" "watsonx_access" {
   }
 }
 
-# First-run owner claim: when no owner email was known at deploy time, the studio creates the App ID
-# Cloud Directory user itself. Writer is the lowest App ID service role that can create Cloud Directory users.
-# Scoped to this App ID instance only. It stays while no email is known (the studio cannot tell Terraform the
-# claim happened); it is removed once admin_email is set, or when owner_claim_window_open is set to false.
+# App ID Writer for the studio, scoped to this App ID instance only. Writer is the lowest App ID service role
+# that can (a) create Cloud Directory users, for the first-run owner claim when no owner email was known at
+# deploy time, and (b) start App ID's forgot-password email, for the sign-in page's "Email me a link to set my
+# password" (the studio only ever sends it to the owner). (a) lasts while no email is known and
+# owner_claim_window_open is true; (b) lasts unless owner_signin is "google". IAM has no narrower built-in role.
 resource "ibm_iam_trusted_profile_policy" "appid_owner_claim" {
-  count       = local.owner_claim_policy ? 1 : 0
+  count       = local.studio_appid_writer ? 1 : 0
   profile_id  = ibm_iam_trusted_profile.studio.id
-  description = "Allow the Enterprise Vibes studio to create the owner's App ID Cloud Directory user on first run."
+  description = "Allow the Enterprise Vibes studio to set up its owner's App ID sign-in and send the owner's set-your-password email."
   roles       = ["Writer"]
 
   resources {
@@ -569,6 +668,11 @@ resource "ibm_code_engine_app" "studio" {
     type  = "literal"
     name  = "ADMIN_EMAIL"
     value = local.resolved_admin_email
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "OWNER_SIGNIN"
+    value = var.owner_signin
   }
   run_env_variables {
     type  = "literal"

@@ -4,7 +4,7 @@
       "name": "enterprise-vibes",
       "label": "Enterprise Vibes Clubhouse",
       "product_kind": "solution",
-      "version": "2.0.4",
+      "version": "2.0.5",
       "tags": [
         "ai",
         "code-engine",
@@ -75,7 +75,7 @@
           "ignore_readme": true,
           "terraform_version": "1.12.2",
           "working_directory": "solutions/quickstart",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.0.4",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.0.5",
           "short_description": "$0/mo personal studio with a separate site origin, share links & Revibe, pre-themed App ID login, watsonx.ai Granite, and native IBM Bob MCP support.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
@@ -233,6 +233,61 @@
               "hidden": true,
               "default_value": "",
               "description": "Leave blank: the email in your IAM token is used. With trusted profile or service ID authentication there is none, so you claim sign-in in the Studio after opening the one-time launch link."
+            },
+            {
+              "key": "owner_signin",
+              "display_name": "Owner sign-in",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "both",
+              "description": "How you sign in to your studio. Both (default): Google, if you use Google for IBM Cloud, or your email and password. Google: Google only, with no set-your-password email; your email and the admin_initial_password output still work as a fallback. Password: email and password only, Google stays off. Google is turned on only on App ID instances this deployment manages, and without your own Google client it uses IBM's shared development credentials (20 Google sign-ins a day).",
+              "options": [
+                {
+                  "displayname": "Google or email and password",
+                  "value": "both"
+                },
+                {
+                  "displayname": "Google",
+                  "value": "google"
+                },
+                {
+                  "displayname": "Email and password",
+                  "value": "password"
+                }
+              ]
+            },
+            {
+              "key": "google_client_id",
+              "type": "password",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Optional: client ID of your own Google OAuth client (web application), used instead of IBM's shared development credentials. Add the google_oauth_redirect_uri output to its authorized redirect URIs. Set together with google_client_secret."
+            },
+            {
+              "key": "google_client_secret",
+              "type": "password",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Optional: client secret of your own Google OAuth client. Set together with google_client_id."
+            },
+            {
+              "key": "owner_mfa",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": false,
+              "description": "Turn on to have password sign-ins also ask for a 6-digit code sent to your email (App ID multifactor authentication). Google sign-ins are not affected. Only on App ID instances this deployment manages. App ID bills MFA as advanced security events, which are outside the free allowance."
+            },
+            {
+              "key": "resend_owner_password_email",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Change to any new value to email the owner a new set-your-password link on the next deploy. The first one is sent automatically when the owner's sign-in is created. Not used when owner sign-in is Google only."
             },
             {
               "key": "share_mode",
@@ -409,7 +464,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.0.4",
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.0.5",
               "description": "Container image for both apps. Pin by digest for production (ghcr.io/bp-brendan/enterprise-vibes@sha256:...)."
             },
             {
@@ -607,7 +662,7 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Change to any new value to generate a new App ID owner password on the next deploy."
+              "description": "Change to any new value to generate a new fallback App ID owner password (admin_initial_password) on the next deploy."
             }
           ],
           "outputs": [
@@ -653,7 +708,11 @@
             },
             {
               "key": "admin_initial_password",
-              "description": "Generated initial password for subsequent App ID OIDC sign-ins."
+              "description": "Fallback only: the generated first password for email-and-password sign-in. Usually you sign in with Google or set your own password from the emailed link instead."
+            },
+            {
+              "key": "google_oauth_redirect_uri",
+              "description": "Only for your own Google OAuth client: add this URI to its authorized redirect URIs in the Google Cloud console."
             },
             {
               "key": "code_engine_project_id",
@@ -723,6 +782,18 @@
               {
                 "title": "Carbon design mode",
                 "description": "New design_system and design_enforcement inputs (off by default here). Set design_system to carbon, or deploy the Carbon Design System Studio flavor, to have generated UIs use IBM Carbon components with a check on every save."
+              },
+              {
+                "title": "Sign in with Google",
+                "description": "New owner_signin input (both by default): sign in to your studio with Google if you use Google for IBM Cloud, or with your email and password. Only the owner's verified email is accepted. Optional google_client_id / google_client_secret use your own Google OAuth client."
+              },
+              {
+                "title": "Set-your-password email",
+                "description": "The owner gets an email with a link to set their password when their sign-in is created, and the sign-in page has 'Email me a link to set my password'. resend_owner_password_email sends a new one. admin_initial_password stays as a fallback."
+              },
+              {
+                "title": "Optional email MFA",
+                "description": "New owner_mfa input (off by default) asks password sign-ins for a 6-digit code sent by email."
               }
             ],
             "updates": [
@@ -746,7 +817,7 @@
           "ignore_readme": true,
           "terraform_version": "1.12.2",
           "working_directory": "solutions/quickstart",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.0.4",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.0.5",
           "short_description": "Generate UIs that use IBM Carbon components correctly; every save is checked. Same $0/mo studio, share links and watsonx.ai Granite, preset for Carbon.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
@@ -904,6 +975,61 @@
               "hidden": true,
               "default_value": "",
               "description": "Leave blank: the email in your IAM token is used. With trusted profile or service ID authentication there is none, so you claim sign-in in the Studio after opening the one-time launch link."
+            },
+            {
+              "key": "owner_signin",
+              "display_name": "Owner sign-in",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "both",
+              "description": "How you sign in to your studio. Both (default): Google, if you use Google for IBM Cloud, or your email and password. Google: Google only, with no set-your-password email; your email and the admin_initial_password output still work as a fallback. Password: email and password only, Google stays off. Google is turned on only on App ID instances this deployment manages, and without your own Google client it uses IBM's shared development credentials (20 Google sign-ins a day).",
+              "options": [
+                {
+                  "displayname": "Google or email and password",
+                  "value": "both"
+                },
+                {
+                  "displayname": "Google",
+                  "value": "google"
+                },
+                {
+                  "displayname": "Email and password",
+                  "value": "password"
+                }
+              ]
+            },
+            {
+              "key": "google_client_id",
+              "type": "password",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Optional: client ID of your own Google OAuth client (web application), used instead of IBM's shared development credentials. Add the google_oauth_redirect_uri output to its authorized redirect URIs. Set together with google_client_secret."
+            },
+            {
+              "key": "google_client_secret",
+              "type": "password",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Optional: client secret of your own Google OAuth client. Set together with google_client_id."
+            },
+            {
+              "key": "owner_mfa",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": false,
+              "description": "Turn on to have password sign-ins also ask for a 6-digit code sent to your email (App ID multifactor authentication). Google sign-ins are not affected. Only on App ID instances this deployment manages. App ID bills MFA as advanced security events, which are outside the free allowance."
+            },
+            {
+              "key": "resend_owner_password_email",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Change to any new value to email the owner a new set-your-password link on the next deploy. The first one is sent automatically when the owner's sign-in is created. Not used when owner sign-in is Google only."
             },
             {
               "key": "share_mode",
@@ -1080,7 +1206,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.0.4",
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.0.5",
               "description": "Container image for both apps. Pin by digest for production (ghcr.io/bp-brendan/enterprise-vibes@sha256:...)."
             },
             {
@@ -1278,7 +1404,7 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Change to any new value to generate a new App ID owner password on the next deploy."
+              "description": "Change to any new value to generate a new fallback App ID owner password (admin_initial_password) on the next deploy."
             }
           ],
           "outputs": [
@@ -1324,7 +1450,11 @@
             },
             {
               "key": "admin_initial_password",
-              "description": "Generated initial password for subsequent App ID OIDC sign-ins."
+              "description": "Fallback only: the generated first password for email-and-password sign-in. Usually you sign in with Google or set your own password from the emailed link instead."
+            },
+            {
+              "key": "google_oauth_redirect_uri",
+              "description": "Only for your own Google OAuth client: add this URI to its authorized redirect URIs in the Google Cloud console."
             },
             {
               "key": "code_engine_project_id",
@@ -1372,6 +1502,18 @@
               {
                 "title": "Carbon Design System Studio flavor",
                 "description": "New flavor of the same Terraform with design_system = carbon and design_enforcement = report preset."
+              },
+              {
+                "title": "Sign in with Google",
+                "description": "New owner_signin input (both by default): sign in to your studio with Google if you use Google for IBM Cloud, or with your email and password. Only the owner's verified email is accepted. Optional google_client_id / google_client_secret use your own Google OAuth client."
+              },
+              {
+                "title": "Set-your-password email",
+                "description": "The owner gets an email with a link to set their password when their sign-in is created, and the sign-in page has 'Email me a link to set my password'. resend_owner_password_email sends a new one. admin_initial_password stays as a fallback."
+              },
+              {
+                "title": "Optional email MFA",
+                "description": "New owner_mfa input (off by default) asks password sign-ins for a 6-digit code sent by email."
               }
             ]
           }

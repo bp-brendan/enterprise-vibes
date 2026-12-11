@@ -219,6 +219,48 @@ variable "rotate_admin_password" {
   default     = null
 }
 
+variable "owner_signin" {
+  type        = string
+  description = "How you sign in to your studio. 'both' (default): Google (if you use Google for IBM Cloud) or your email and password. 'google': Google only is offered and no set-your-password email is sent; your email and password (admin_initial_password) still work as a fallback. 'password': email and password only, Google stays off. Google is turned on only on App ID instances this deployment manages (new instances, or manage_existing_appid_settings = true); without google_client_id it uses IBM's shared development credentials, limited to 20 Google sign-ins a day."
+  default     = "both"
+
+  validation {
+    condition     = contains(["password", "google", "both"], var.owner_signin)
+    error_message = "owner_signin must be one of: password, google, both."
+  }
+}
+
+variable "google_client_id" {
+  type        = string
+  description = "Optional. Client ID of your own Google OAuth client (Google Cloud console > APIs & Services > Credentials > OAuth client ID, type Web application), used instead of IBM's shared development credentials. Register the google_oauth_redirect_uri output as an authorized redirect URI. Set together with google_client_secret. Leave null to use IBM's credentials."
+  default     = null
+  sensitive   = true
+}
+
+variable "google_client_secret" {
+  type        = string
+  description = "Optional. Client secret of your own Google OAuth client. Set together with google_client_id."
+  default     = null
+  sensitive   = true
+
+  validation {
+    condition     = (trimspace(coalesce(var.google_client_id, " ")) == "") == (trimspace(coalesce(var.google_client_secret, " ")) == "")
+    error_message = "Set google_client_id and google_client_secret together, or leave both empty to use IBM's shared development credentials."
+  }
+}
+
+variable "owner_mfa" {
+  type        = bool
+  description = "true: password sign-ins also ask for a 6-digit code sent to your email (App ID Cloud Directory multifactor authentication, email channel). Google sign-ins are not affected (use Google's own 2-Step Verification). Only applied to App ID instances this deployment manages. Note: App ID bills MFA as advanced security events, which are not in the free allowance. Default false."
+  default     = false
+}
+
+variable "resend_owner_password_email" {
+  type        = string
+  description = "Change this to any new value (for example today's date) to email the owner a new set-your-password link on the next deploy. The first email is sent automatically when the owner's App ID user is created. Not used when owner_signin is 'google'. Leave null otherwise."
+  default     = null
+}
+
 variable "project_environment" {
   type        = string
   description = "IBM Cloud Projects target environment label applied to resource tags and the Studio management posture view."
