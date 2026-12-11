@@ -41,12 +41,28 @@ The owner picks a mode with the hidden `share_mode` input in IBM Cloud Projects 
 | `link` (default for new deployments) | Shows "Private site"; no pages | Yes |
 | `public` | Open to anyone, can be indexed | Yes |
 | `private` | Shows "Private site"; no pages | Turned off. Only you can see the site, in the studio preview |
+| `users` (default in the Internal Tools flavor) | Open to people who sign in: you and the colleagues you invite (`colleague_access = "invite"`) | Yes, for anyone who has one |
 
 Switching to `private` makes every existing link stop working. Switching back makes unexpired, unrevoked links work again.
 
 `share_mode` is empty (`null`) by default. Empty means: `link` on a new deployment; on a deployment upgraded from v1, whatever v1 did (`public`, or `private` if `public_hosted_site` was `false`). `public_hosted_site` is **deprecated** since v2.0.0 and only matters while `share_mode` is empty: `true` then means `public` and `false` means `private`.
 
 Before the studio has published anything (right after a fresh deploy the studio does this on its first start), the public site address and share links show "This site hasn't been published yet" instead of an error.
+
+## Team sign-in (`share_mode = "users"`)
+
+The bare site address becomes your team's tools address. Opening it asks people to sign in:
+
+1. The site sends the browser to the studio's sign-in (`/auth/login?for=site`), which uses App ID.
+2. Only you (the owner) and people on your invite list (studio → **People**) get through. Everyone else sees "You don't have access to these tools yet".
+3. The studio hands the browser back to the site with a one-minute, single-use sign-in ticket. The ticket only works in the browser that started the sign-in, so a copied ticket link is useless.
+4. The site sets its own sign-in cookie, valid for 8 hours. It works only on the site address: it can't be used on the studio, and your studio sign-in can't be used on the site. Colleagues can never open the studio or its APIs.
+
+Removing someone in **People** ends their access within 30 seconds, even if they are still signed in. Share links keep working in `users` mode for anyone who has one (they see pages as anonymous visitors; see [internal-tools.md](internal-tools.md) for what that means for saved data).
+
+**Inside frames:** sign-in needs a full browser tab. A page from the site shown inside another page's frame (`<iframe>`) shows an **Open in a new tab** button instead of signing in, because browsers block sign-in cookies in frames and the studio refuses to be framed. The studio's own preview doesn't need a sign-in: it uses your private two-hour preview link.
+
+**Locally** (`npm start`, no separate site address) only the owner can see the site, in the studio preview; team sign-in needs the deployed site app.
 
 ## Make your pages work under a link
 
@@ -71,5 +87,7 @@ Pages are served by a separate **site** app on its own web address (`site_origin
 - **"Link not available"**: the link expired, was revoked, or the studio is in `private` mode.
 - **Page loads without styles or images**: change root-absolute paths (`/…`) to relative ones.
 - **"Sharing is off"** in the Share dialog: `share_mode` is `private`.
+- **A colleague sees "You don't have access to these tools yet"**: they signed in with an email that isn't on your **People** list (check spelling), or `colleague_access` isn't `invite`.
+- **A colleague gets "Sign-in link expired"**: the sign-in took longer than a minute, or was started in another browser. Opening the tools address again starts over.
 - **First open is slow**: the apps scale to zero when idle; the first request can take 10–20 seconds.
 - **Agent tokens can't create links**: by design. Only the signed-in owner can create or revoke links.

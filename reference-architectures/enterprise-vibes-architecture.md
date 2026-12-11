@@ -1,4 +1,4 @@
-# Enterprise Vibes Clubhouse: reference architecture (v2.0.0)
+# Enterprise Vibes Clubhouse: reference architecture (v2.1.0)
 
 ![Enterprise Vibes Clubhouse architecture on IBM Cloud](enterprise-vibes-architecture.svg)
 
@@ -18,7 +18,8 @@ A private studio and a separate site host, both scale-to-zero, in the customer's
 | Identity without stored keys | Two IAM Trusted Profiles (studio: bucket `Writer` + watsonx.ai; site: bucket `Content Reader`) |
 | Network rule on the bucket | Context-Based Restrictions, **report-only** by default |
 | AI edits | watsonx.ai Runtime Lite + Studio free plan (Granite) |
-| The app image | `ghcr.io/bp-brendan/enterprise-vibes:v2.0.7` (GitHub Container Registry) |
+| The app image | `ghcr.io/bp-brendan/enterprise-vibes:v2.1.0` (GitHub Container Registry) |
+| Internal Tools (optional): colleague sign-in and saved data | App ID Cloud Directory users created by the studio; site-user tickets; Cloudant Lite database behind the site's `/_data` API (both trusted profiles: database-scoped `Writer`, IAM only) |
 
 Both apps run the same zero-dependency Node.js 22 image as non-root UID 1000, scale from 0 to 2 instances, and take 10–20 seconds to answer after being idle.
 
@@ -31,6 +32,14 @@ Both apps run the same zero-dependency Node.js 22 image as non-root UID 1000, sc
 5. **Sign-in and identity.** App ID OIDC (PKCE, nonce, verified `id_token`) for the owner; each app exchanges its Code Engine compute-resource token for its trusted profile's IAM token.
 6. **Storage.** The studio writes the bucket; the site only reads it. The CBR rule covers the bucket and reports (does not block) by default.
 7. **AI.** The studio calls watsonx.ai server-side with the owner's prompt and file, within the 300,000-token monthly Lite allowance, and returns a proposal the owner reviews as a diff.
+
+## Internal Tools flow (optional)
+
+1. An invited colleague opens the site address; the site sends the browser (top level) to the studio's App ID sign-in with a hash of a nonce it keeps in its own cookie.
+2. The studio checks the email against the owner and the invite list, then redirects back with a 60-second, single-use ticket bound to that nonce.
+3. The site sets its own sign-in cookie and serves the tools. Pages call `/_data/<collection>` on the site origin; the site checks the collection rule and reads or writes Cloudant with its trusted profile.
+
+The diagram does not show the Cloudant database yet.
 
 ## Why two apps
 

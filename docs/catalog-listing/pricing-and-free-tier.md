@@ -16,10 +16,15 @@ Allowances are from IBM's public pages at the time of writing (see Sources). IBM
 | Stores your site and 15 versions | Cloud Object Storage | `lite` | 25 GB | Lite has no overage; it stops at its limits. `cos_plan = "standard"` is pay-as-you-go instead (cents a month at this size) |
 | AI assistant | watsonx.ai Runtime | `lite` | 300,000 tokens a month (shown on the studio's meter) | Lite does not bill; requests stop until the allowance resets. The studio also stops at 300,000 |
 | AI project | watsonx.ai Studio | `free-v1` | Free | Free plan limits apply |
-| Owner sign-in | App ID | `graduated-tier` | First 1,000 authentication events and first 1,000 authorized users free **each month** (IBM's App ID catalog page) | Billed per event / user. Advanced security events (MFA, runtime activity, advanced password policy) always cost; this deployment doesn't turn them on |
+| Owner sign-in (and invited colleagues, if you turn invites on) | App ID | `graduated-tier` | First 1,000 authentication events and first 1,000 authorized users free **each month** (IBM's App ID catalog page) | Billed per event / user. Advanced security events (MFA, runtime activity, advanced password policy) always cost; this deployment doesn't turn them on |
+| Saved data for your tools (only with `enable_vibes_data = true`, on by default in the Internal Tools flavor) | Cloudant | `lite` | 1 GB of data; throughput fixed at 20 reads, 10 writes and 5 global queries per second; documents up to 1 MB (the studio caps them at 64 KB) | Lite does not bill: past 1 GB writes are refused, and past the throughput limits requests get "too many requests" (the tools show "slow down"). `cloudant_plan = "standard"` is paid, provisioned throughput |
 | No stored keys, network rule | IAM Trusted Profiles, Context-Based Restrictions | Platform features | No charge | No charge |
 
 **Why App ID isn't on Lite:** the deployment uses App ID's `graduated-tier`, which has the free monthly allowance above. A one-owner studio uses a tiny fraction of it.
+
+**Inviting colleagues (Internal Tools):** each colleague is one App ID user, and each sign-in (plus each token refresh) is an authentication event. A colleague's sign-in to your tools lasts 8 hours, so a team of 20 that signs in once a working day uses roughly 440 events a month: inside the free 1,000. A team of 50 signing in daily would pass it (App ID then bills per event). The studio caps invites at 200 people.
+
+**How far Cloudant Lite goes:** 1 GB holds hundreds of thousands of small form submissions or tracker items. The fixed throughput (10 writes a second for the whole database) suits a team-sized tool; a busy form used by hundreds of people at the same minute will see "slow down" errors. The studio also limits each person to 30 writes and 120 reads a minute.
 
 **Rough sense of scale:** at the app sizes used (studio 0.25 vCPU / 0.5 GB, site 0.125 vCPU / 0.25 GB), the monthly Code Engine allowance covers many hours of active use. Idle time costs nothing because both apps scale to zero.
 
@@ -31,20 +36,20 @@ Allowances are from IBM's public pages at the time of writing (see Sources). IBM
 
 ## One Lite instance per account
 
-IBM allows **one Lite instance per account** of Cloud Object Storage and watsonx.ai Runtime (and one free watsonx.ai Studio). If you already have them:
+IBM allows **one Lite instance per account** of Cloud Object Storage, watsonx.ai Runtime and Cloudant (and one free watsonx.ai Studio). If you already have them:
 
-- **Automatic (default):** `auto_reuse_lite_instances = true` finds them and adds a bucket and a project. Your instances are never changed or deleted.
-- **Explicit:** set `existing_cos_instance_crn`, `existing_watsonx_ai_runtime_crn` + `existing_watsonx_ai_project_id`, or `existing_appid_instance_crn` in the configuration's hidden inputs.
+- **Automatic (default):** `auto_reuse_lite_instances = true` finds them and adds a bucket, a project, or (with Vibes Data) a Cloudant database. Your instances are never changed or deleted.
+- **Explicit:** set `existing_cos_instance_crn`, `existing_watsonx_ai_runtime_crn` + `existing_watsonx_ai_project_id`, `existing_cloudant_instance_crn`, or `existing_appid_instance_crn` in the configuration's hidden inputs.
 - **Skip AI:** `enable_watsonx_ai = false` still gives you hosting, sharing, versions and agent access.
 
 ## Lite instances can be deleted
 
-**IBM deletes Lite service instances after 30 days without development activity.** That includes the storage instance holding your site. Use **Export ZIP** in the studio regularly; uploading the ZIP restores the site. For storage that is never reclaimed, use `cos_plan = "standard"`.
+**IBM deletes Lite service instances after 30 days without development activity.** That includes the storage instance holding your site and, with Vibes Data, the Cloudant instance holding your tools' data. Use **Export ZIP** in the studio regularly: it contains the site and, when Vibes Data is on, a `_vibes/data.json` backup of every collection. Uploading the ZIP restores the site; **Data → Restore** in the studio restores the data from the same ZIP. For storage that is never reclaimed, use `cos_plan = "standard"` and `cloudant_plan = "standard"`.
 
 ## Summary for a budget owner
 
 - No purchase order, no new vendor: it runs in your existing IBM Cloud account under your existing IBM Cloud terms.
-- \$0 estimated with defaults; the only way to be billed is to exceed the Code Engine or App ID free allowances, or to choose a paid plan or add-on.
+- \$0 estimated with defaults (including the Internal Tools flavor); the only way to be billed is to exceed the Code Engine or App ID free allowances, or to choose a paid plan or add-on. Lite plans (Object Storage, Cloudant, watsonx.ai) stop at their limits instead of billing.
 - Tear down any time from IBM Cloud Projects.
 
 ## Sources
@@ -54,3 +59,4 @@ IBM allows **one Lite instance per account** of Cloud Object Storage and watsonx
 - Lite plan deletion after 30 days without development activity: <https://www.ibm.com/cloud/free>
 - watsonx.ai Runtime plans: <https://cloud.ibm.com/catalog/services/watsonx-ai-runtime>
 - Cloud Object Storage plans: <https://cloud.ibm.com/objectstorage/create>
+- Cloudant Lite limits (1 GB; 20 reads/s, 10 writes/s, 5 global queries/s; 1 MB documents): IBM Cloud Global Catalog, service `cloudantnosqldb`, plan `cloudant-lite` (entry updated 2026-12-09): <https://globalcatalog.cloud.ibm.com/api/v1/cloudant/plan> and <https://cloud.ibm.com/catalog/services/cloudant>

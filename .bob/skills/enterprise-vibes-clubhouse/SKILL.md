@@ -3,7 +3,7 @@ name: enterprise-vibes-clubhouse
 description: Build, publish, validate (Carbon), preview and roll back static sites in a live Enterprise Vibes Clubhouse studio on IBM Cloud over Streamable HTTP MCP or REST.
 ---
 
-# Enterprise Vibes Clubhouse: IBM Bob skill (v2.0.0)
+# Enterprise Vibes Clubhouse: IBM Bob skill (v2.1.0)
 
 Use this skill to edit a live Enterprise Vibes Clubhouse site from IBM Bob, or to prepare a static bundle for one.
 
@@ -13,7 +13,7 @@ Use this skill to edit a live Enterprise Vibes Clubhouse site from IBM Bob, or t
 2. Download `.bob/mcp.json` from Agent Connect, or copy `.bob/mcp.json.example` to `.bob/mcp.json` and fill in the studio host and token. Transport: `"type": "streamable-http"`, endpoint `POST https://<studio host>/api/mcp`.
 3. Never commit `.bob/mcp.json` with a real token. Add it to `.gitignore` (this repo does not ignore it for you).
 
-## 2. Tools (14)
+## 2. Tools (14, or 17 with Vibes Data)
 
 | Tool | Purpose |
 | --- | --- |
@@ -27,6 +27,7 @@ Use this skill to edit a live Enterprise Vibes Clubhouse site from IBM Bob, or t
 | `validate_carbon` | Check HTML with the rules used on save |
 | `list_carbon_templates`, `get_carbon_template` | Valid Carbon starter pages |
 | `get_agent_guide` | This deployment's AGENTS.md and MCP config |
+| `data_list_collections`, `data_query`, `data_put_rules` | Vibes Data only: collections, owner reads, and access rules (not `public-read`) |
 
 ## 3. Workflow
 
@@ -41,9 +42,18 @@ Use this skill to edit a live Enterprise Vibes Clubhouse site from IBM Bob, or t
 - Limits: 20 MB per upload request; per ZIP at most 100 files and 15 MB unpacked. No `..`, absolute paths, backslashes, dotfiles or symlinks.
 - **Use relative paths** for the site's own files (`styles.css`, not `/styles.css`): shared pages are served under `/s/<token>/`. Carbon assets are the exception and must be root-absolute: `/_carbon/<version>/carbon.css` and `/_carbon/<version>/carbon.js` (`type="module"`).
 - `cds-button type="submit"` doesn't submit its form by itself; add a click handler that calls `form.requestSubmit()`.
+- **Responsive, always** (phone 360 px, tablet 768 px, desktop): `<meta name="viewport" content="width=device-width, initial-scale=1">`; fluid grid/flexbox that stacks on narrow screens (the Carbon grid with `cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-N` in Carbon mode); no fixed `width`/`min-width` over 480 px on `body`, `main` or page containers; images `max-width: 100%`; wide tables in an `overflow-x: auto` container; touch targets ≥ 44 px. Saves flag violations (errors in Carbon `enforce` mode).
+
+## 4b. Saved data (Vibes Data, when `get_posture` shows `data.enabled`)
+
+- Create the collection first: `data_put_rules` with `private`, `users-read`, `users-write` (optionally `editOthers`), or `submit-only`. `public-read` is the owner's call in the studio.
+- In pages, load `<script src="_data/client.js"></script>` (relative) and use `vibesData.list(c, {where, sort, order, limit, bookmark})`, `get`, `create`, `update` (merge), `remove`, `me()`, `signIn()`. Render with `textContent`, never `innerHTML`.
+- The server sets `_id`, `_owner`, `_created`, `_updated`; filters are equality on top-level fields; items ≤ 64 KB. Handle `401` (sign in), `403`, `404` (collection not set up), `409`, `429`.
+- Start from `get_carbon_template` `request-form` or `team-tracker`.
 
 ## 5. Sharing and limits of an agent token
 
 - Agent tokens **cannot** create or revoke share links, manage tokens, claim ownership, or use the studio's watsonx.ai assistant (`403`). To share, ask the owner to click **Share** in the studio and choose a **Site link** or a **Revibe link** (read-only source + remix ZIP), with an expiry of 1–90 days.
 - Never place tokens, share links you were given, or IBM Cloud credentials in site files or commits.
-- Infrastructure settings (share mode, Carbon mode, region, CBR) are hidden inputs in IBM Cloud Projects; the owner changes them there, then validates and deploys. Don't suggest console edits.
+- Agent tokens can't invite or remove colleagues (People) or use the studio's Data panel API; colleagues the owner invites can use hosted tools only, never the studio or MCP.
+- Infrastructure settings (share mode, Carbon mode, Vibes Data, colleague invites, region, CBR) are hidden inputs in IBM Cloud Projects; the owner changes them there, then validates and deploys. Don't suggest console edits.

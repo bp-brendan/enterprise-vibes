@@ -10,7 +10,7 @@ Drop in an `.html` file or a `.zip` of a static site, edit it with a live previe
 
 ## What you get
 
-- **A studio only you can sign in to.** Upload, edit, preview on desktop or mobile widths, and publish with one save.
+- **A studio only you can sign in to.** Upload, edit, preview at phone, tablet or desktop widths, and publish with one save. The studio itself works on phones and tablets.
   <sub>IBM Cloud Code Engine · IBM Cloud App ID (sign-up turned off, one owner)</sub>
 - **Share without going public.** By default your site is reachable only through links you create. Each link expires (1, 7, 30 or 90 days) and can be revoked. A *Revibe* link also lets people read the source and download a copy to remix. See the [sharing guide](docs/sharing.md).
   <sub>A second Code Engine app serves your pages on their own web address, apart from the studio</sub>
@@ -20,9 +20,25 @@ Drop in an `.html` file or a `.zip` of a static site, edit it with a live previe
   <sub>IBM Cloud Object Storage (Lite)</sub>
 - **Optional Carbon mode.** Build pages with IBM's Carbon Design System and get a design check on every save. See the [Carbon guide](docs/carbon.md).
 - **Works with coding agents.** IBM Bob, Claude Code, Cursor and other MCP clients can read, write, upload and roll back files once you create an agent token in the studio. See [`AGENTS.md`](AGENTS.md).
-  <sub>Streamable HTTP MCP at `/api/mcp`, 14 tools</sub>
+  <sub>Streamable HTTP MCP at `/api/mcp`, 14 tools (17 with Vibes Data)</sub>
 - **No stored cloud API keys.** Each app gets a short-lived identity from IBM Cloud instead of a key. The studio can write only its own bucket; the site app can only read it.
   <sub>IAM Trusted Profiles · bucket-scoped access</sub>
+
+---
+
+## Internal tools for your team
+
+**Build the small tools your team keeps asking for, and let colleagues use them by signing in.** Pick the **Internal Tools Studio** flavor and you get:
+
+- **Tools your colleagues sign in to, without ever seeing your studio.** Invite people by email in the studio's **People** panel; App ID emails them a link to set a password. Removing someone ends their access within 30 seconds.
+- **Saved data with rules you set.** Pages save items into collections through a small API on the site (`_data/`), with a ready-made browser client. Choose per collection: only you, colleagues read, colleagues write their own, submit-only (a form nobody else can read), or public read.
+- **Two tools to start from:** a request form with your review table, and a team tracker with an inline status.
+- **Pages that stay consistent and work on phones.** Carbon in enforce mode refuses a save that breaks the design or layout rules.
+- **Backups that include the data,** in the same **Export ZIP**.
+
+Still \$0 on free plans: the data lives in IBM Cloudant Lite (1 GB), and App ID's first 1,000 sign-in events and 1,000 users a month are free. IBM may delete Lite instances after 30 days without activity, so export often. Owner guide, including building tools with IBM Bob or Claude Code: [docs/internal-tools.md](docs/internal-tools.md).
+
+<sub>A third catalog flavor of the same Terraform: `share_mode = "users"`, `colleague_access = "invite"`, `enable_vibes_data = true`, Carbon `enforce`. Each can also be turned on in the other flavors.</sub>
 
 ---
 
@@ -95,6 +111,7 @@ Be aware of what can and cannot be recovered:
 | `link` (default for new deployments) | Only people with an unexpired link you create with **Share** |
 | `public` | Anyone with the site address; links also work |
 | `private` | Only you, in the studio preview; links are turned off |
+| `users` (Internal Tools default) | You and the colleagues you invite, after signing in; links also work |
 
 A deployment upgraded from v1 keeps its v1 behaviour (public unless `public_hosted_site` was `false`) until you set `share_mode`. Use **relative** paths for your own files (`styles.css`, not `/styles.css`), because shared pages are served under `/s/<token>/`. Revoking a link takes up to 5 seconds. Full details: [docs/sharing.md](docs/sharing.md).
 
@@ -109,7 +126,8 @@ A deployment upgraded from v1 keeps its v1 behaviour (public unless `public_host
 | Studio and site apps | Code Engine | Free tier: 100,000 vCPU-seconds, 200,000 GB-seconds and 100,000 HTTP requests per month; scale to zero |
 | Site files and 15 versions | Cloud Object Storage | `lite`, 25 GB |
 | AI assistant | watsonx.ai Runtime + Studio | `lite` (300,000 tokens a month) + `free-v1` |
-| Owner sign-in | App ID | `graduated-tier`: first 1,000 authentication events and 1,000 authorized users free each month |
+| Owner sign-in (and invited colleagues) | App ID | `graduated-tier`: first 1,000 authentication events and 1,000 authorized users free each month |
+| Saved data for tools (Vibes Data, off unless enabled) | Cloudant | `lite`: 1 GB; 20 reads, 10 writes and 5 queries a second |
 | No stored keys, network rule | IAM Trusted Profiles, Context-Based Restrictions | Platform features, no charge |
 
 ---
@@ -117,10 +135,11 @@ A deployment upgraded from v1 keeps its v1 behaviour (public unless `public_host
 ## How it's protected, plainly
 
 - **Your pages can't use your studio session.** They are served by a separate app on a separate web address that has no cookies, no API and read-only storage access. It holds only the key that signs share links, not the one that signs your sign-in.
-- **Only you can sign in.** Self sign-up and Facebook sign-in are off, and Google sign-in follows `owner_signin`. The sign-in response is checked (signature, issuer, audience, expiry, nonce), must come from Google or your email and password, and must match the owner email; if no owner is known, App ID sign-in is refused until you set one up. The set-your-password button never takes an address: it can only email the owner.
+- **Only you can sign in to the studio.** Self sign-up and Facebook sign-in are off, and Google sign-in follows `owner_signin`. The sign-in response is checked (signature, issuer, audience, expiry, nonce), must come from Google or your email and password, and must match the owner email; if no owner is known, App ID sign-in is refused until you set one up. The set-your-password button never takes an address: it can only email the owner.
+- **Colleagues reach only your tools.** With invites on, an invited colleague's sign-in gives them a cookie for the site address only, through a one-minute, single-use ticket tied to their browser. It never works on the studio, and your studio sign-in never works on the site. Saved data goes through per-collection rules on the server; a page can't set who owns an item.
 - **Uploads are checked.** Static file types only, at most 100 files and 15 MB unpacked per ZIP, 20 MB per upload request. Paths that try to escape the site folder are rejected.
 - **Network rule starts in report-only mode.** A Context-Based Restrictions rule on the bucket logs what it would block but blocks nothing until you set `cbr_enforcement_mode = "enabled"`.
-- **The app image comes from GitHub Container Registry** (`ghcr.io/bp-brendan/enterprise-vibes:v2.0.0`), so Code Engine downloads it from outside your account. The app itself sends no telemetry; your files, prompts and versions stay in your account's bucket and watsonx.ai project. For production, pin the image by digest.
+- **The app image comes from GitHub Container Registry** (`ghcr.io/bp-brendan/enterprise-vibes:v2.1.0`), so Code Engine downloads it from outside your account. The app itself sends no telemetry; your files, prompts and versions stay in your account's bucket and watsonx.ai project. For production, pin the image by digest.
 
 This is a well-configured personal tool, not a certified or compliance-attested service. Details: [security-and-compliance.md](docs/catalog-listing/security-and-compliance.md).
 
@@ -146,11 +165,11 @@ Locally the site is served from the same origin inside a sandbox; the separate s
 .bob/                     IBM Bob skill and MCP config template
 AGENTS.md                 Guidance for coding agents
 CHANGELOG.md              Release notes
-ibm_catalog.json          IBM Cloud catalog manifest (quickstart and carbon flavors)
+ibm_catalog.json          IBM Cloud catalog manifest (quickstart, carbon and internal-tools flavors)
 app/                      Zero-dependency Node.js 22 studio and site app (one image, two roles)
 solutions/quickstart/     Terraform deployable architecture
 reference-architectures/  Architecture diagram and flows
-docs/                     Sharing and Carbon guides, catalog listing, pricing, security, publishing runbook
+docs/                     Sharing, Carbon and internal-tools guides, catalog listing, pricing, security, publishing runbook
 tests/                    Live deployment tests (Go, terratest)
 ```
 
@@ -158,6 +177,7 @@ tests/                    Live deployment tests (Go, terratest)
 
 - [Sharing your site](docs/sharing.md)
 - [Carbon mode](docs/carbon.md)
+- [Internal tools for your team](docs/internal-tools.md)
 - [Architecture and flows](reference-architectures/enterprise-vibes-architecture.md)
 - [Pricing and free tier](docs/catalog-listing/pricing-and-free-tier.md)
 - [Security design](docs/catalog-listing/security-and-compliance.md)

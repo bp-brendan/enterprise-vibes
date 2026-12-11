@@ -53,6 +53,7 @@ Two IBM Cloud Code Engine apps (studio and site, scale to zero) · Cloud Object 
 
 - **Quickstart (\$0 personal studio):** Everything above with `share_mode = link`.
 - **Carbon:** The Quickstart with Carbon mode on (`design_system = carbon`, checks in report mode). Adds Carbon templates, Carbon-aware AI edits and a design report on each save.
+- **Internal Tools Studio (\$0):** Build small internal tools your team signs in to use: request forms, trackers and dashboards that save data. Invite colleagues by email (App ID emails them a set-password link; they never see the studio). Tools save data through Vibes Data with per-collection rules, stored in IBM Cloudant Lite (1 GB, free). Carbon in enforce mode keeps every tool consistent and phone-friendly. IBM may delete Lite instances after 30 days without activity; the studio's Export ZIP backs up the pages and the data. Presets `share_mode = users`, `colleague_access = invite`, `enable_vibes_data = true`, `design_system = carbon`, `design_enforcement = enforce`.
 
 ---
 

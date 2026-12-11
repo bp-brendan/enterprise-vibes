@@ -1,4 +1,4 @@
-# Publishing runbook: Enterprise Vibes Clubhouse v2.0.0
+# Publishing runbook: Enterprise Vibes Clubhouse v2.1.0
 
 How a maintainer takes a release from this repo to a **Partner Center ISV listing** in the IBM Cloud catalog. (The Community Registry is not the release route.)
 
@@ -12,27 +12,27 @@ Order: GitHub release → public image → private catalog import and validation
 - IAM in that account: Administrator/Editor on **Catalog Management**, Manager on **Schematics**, Editor on **Projects**, plus everything in `iam_permissions` of [`ibm_catalog.json`](../../ibm_catalog.json) (validation deploys the real stack).
 - A free Lite slot for Cloud Object Storage and watsonx.ai in the validation account, or existing Lite instances (they are reused automatically).
 - An IBM Cloud API key for the `icat` tool (step 4). Keep it out of the repo and shell history.
-- `CHANGELOG.md`, `ibm_catalog.json` (`version`, `release_notes_url`) and `app_image_reference` all say **v2.0.0**.
+- `CHANGELOG.md`, `ibm_catalog.json` (`version`, `release_notes_url`) and `app_image_reference` all say **v2.1.0**.
 - **Check `provider_name`** in `ibm_catalog.json`. It is currently the product name; Partner Center may require your registered company name. Change it before importing if so.
 
 ## 1. Tag the release and publish the image
 
 1. Merge to `main` with CI green (app tests, manifest/Terraform parity for every flavor, SVG check, Terraform lint).
-2. Create the GitHub release **`v2.0.0`** from `main`, with the CHANGELOG entry as the notes.
-3. The release CI job builds the image and pushes **`ghcr.io/bp-brendan/enterprise-vibes:v2.0.0`**, and prints the image **digest** in the job summary. Copy the digest into the release notes so production users can pin `ghcr.io/bp-brendan/enterprise-vibes@sha256:<digest>`.
+2. Create the GitHub release **`v2.1.0`** from `main`, with the CHANGELOG entry as the notes.
+3. The release CI job builds the image and pushes **`ghcr.io/bp-brendan/enterprise-vibes:v2.1.0`**, and prints the image **digest** in the job summary. Copy the digest into the release notes so production users can pin `ghcr.io/bp-brendan/enterprise-vibes@sha256:<digest>`.
 4. In GitHub → Packages → `enterprise-vibes` → Package settings, set visibility to **Public**. Code Engine pulls without registry credentials, so a private package makes every deploy fail.
 5. Check it anonymously:
 
    ```bash
    docker logout ghcr.io
-   docker pull ghcr.io/bp-brendan/enterprise-vibes:v2.0.0
+   docker pull ghcr.io/bp-brendan/enterprise-vibes:v2.1.0
    ```
 
 ## 2. Import into a private catalog
 
 1. IBM Cloud console → **Manage → Catalogs → Private catalogs**: create or open a staging catalog.
 2. **Add product → Deployable architecture**, source **Public repository**, and give the release tarball URL:
-   `https://github.com/bp-brendan/enterprise-vibes/archive/refs/tags/v2.0.0.tar.gz`
+   `https://github.com/bp-brendan/enterprise-vibes/archive/refs/tags/v2.1.0.tar.gz`
 3. Version `2.0.0`. Catalog Management reads `ibm_catalog.json` and creates **both flavors**:
    - **Quickstart** (`solutions/quickstart`)
    - **Carbon** (Quickstart with `design_system = "carbon"`)
@@ -87,4 +87,4 @@ IBM reviews the listing, the validation results and the security answers, and ma
 
 ## Updating a published version
 
-Never move the `v2.0.0` tag or overwrite the image tag. Ship fixes as a new tag (for example `v2.0.1`), update `app_image_reference`, `version` and `release_notes_url`, then repeat steps 1–6 for the new version.
+Never move the `v2.1.0` tag or overwrite the image tag. Ship fixes as a new tag (for example `v2.1.1`), update `app_image_reference`, `version` and `release_notes_url`, then repeat steps 1–6 for the new version.

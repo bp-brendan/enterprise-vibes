@@ -1,4 +1,4 @@
-# Enterprise Vibes Clubhouse — Quickstart Deployable Architecture (v2.0.0)
+# Enterprise Vibes Clubhouse — Quickstart Deployable Architecture (v2.1.0)
 
 Launch your own **\$0/month** personal vibe-coding studio and static website host on IBM Cloud in one click—using Always-Free and Lite tiers only. Every input is prefilled and hidden, so clicking **Deploy** in IBM Cloud Projects works without typing anything.
 
@@ -48,6 +48,7 @@ IBM Cloud Projects shows the `next_steps_text` output and an **Open your studio*
 | `link` (default for new deployments) | not served | yes, created/revoked in the Studio, expiring |
 | `public` | open to anyone | yes |
 | `private` | not served | disabled (owner preview only) |
+| `users` | open to signed-in people: the owner and invited colleagues (`colleague_access = "invite"`) | yes |
 
 `share_mode` defaults to `null`, which resolves to: the deprecated `public_hosted_site` if the configuration sets it (`true` → `public`, `false` → `private`); otherwise `public` on a deployment upgraded from v1 (v1's default) and `link` on a new deployment. Set `share_mode` explicitly to override. Whether a deployment was upgraded from v1 is read from Terraform state at plan time (see "Upgrades from v1" below).
 
@@ -65,10 +66,20 @@ The catalog's **Carbon Design System Studio** flavor deploys this same Terraform
 
 `design_system = "carbon"` (set by the **Carbon** catalog flavor) grounds the Vibe assistant and agents in the vendored Carbon Web Components, serves the assets at `/_carbon/<version>/` on both apps, and checks every HTML save. `design_enforcement` is `report` (default: save and list problems), `enforce` (refuse saves with errors) or `off`. See [docs/carbon.md](../../docs/carbon.md).
 
+## Internal Tools (`enable_vibes_data`, `colleague_access`, `share_mode = "users"`)
+
+The catalog's **Internal Tools Studio** flavor deploys this same Terraform with `share_mode = "users"`, `colleague_access = "invite"`, `enable_vibes_data = true`, `design_system = "carbon"` and `design_enforcement = "enforce"`. Each input also works on its own in any flavor. Owner guide: [docs/internal-tools.md](../../docs/internal-tools.md).
+
+- **`colleague_access = "invite"`** keeps the studio trusted profile's App ID **Writer** policy (the same `appid_owner_claim` resource as the first-run claim, so the two never create duplicate IAM policies) so the studio can create invited colleagues' Cloud Directory users, ask App ID to email their set-password link and delete the users it created. Sets `COLLEAGUE_ACCESS=invite` on both apps.
+- **`enable_vibes_data = true`** adds an IAM-only Cloudant instance (`ibm_cloudant`, `legacy_credentials = false`, plan `cloudant_plan`, default `lite`), or reuses one (`existing_cloudant_instance_crn`, or an active Lite instance found by `auto_reuse_lite_instances`, in any region), one non-partitioned database `<prefix>-<suffix>-vibes-data`, two JSON query indexes created by the deployer with `curl` (index creation needs Cloudant **Manager**, which the apps don't get), and database-scoped **Writer** policies for both trusted profiles (the site app serves `/_data`). Sets `DATA_ENABLED`, `CLOUDANT_URL` and `CLOUDANT_DB` on both apps; outputs `data_api_url` and `vibes_data_database`.
+- The site app also receives `ADMIN_EMAIL` when any of these is on, to re-check owner sign-ins.
+- **Upgrade safety:** every new resource has `count = 0` and every new env var block is empty while these inputs keep their defaults, so a v2.0.0 quickstart or carbon deployment plans no resource changes from them (the only change is the `app_image_reference` default moving to v2.1.0).
+- The deployer needs Cloudant **Administrator** (to grant the policies) and **Manager** (database and indexes) when Vibes Data is on.
+
 ## Reusing existing instances
 
-- **Automatic (default):** with `auto_reuse_lite_instances = true`, a plan-time Resource Controller lookup finds active Lite COS, Lite watsonx.ai Runtime and free watsonx.ai Studio instances (watsonx.ai ones in the deployment region) and reuses them: a bucket and a new watsonx.ai project are added, the instances themselves are never changed or deleted by this deployment. The decision is made on the first plan and recorded in `terraform_data.lite_reuse`, so later plans (which also see the instances this deployment created) never change it. A second Enterprise Vibes deployment in the same account therefore reuses the first one's Lite instances instead of failing on the one-Lite-instance limit; note that its bucket and watsonx.ai project then live in the first deployment's instances, so destroying the first deployment deletes them too. On the first v2 plan of a deployment upgraded from v1, its own v1-created instances (`<prefix>-<suffix>-cos`, `watsonx-runtime`, `watsonx-studio`) are excluded so they stay managed. A failed lookup fails the plan instead of silently creating duplicates. To re-decide, remove the `terraform_data.lite_reuse` entry from state.
-- **Explicit:** the hidden inputs `existing_cos_instance_crn`, `existing_watsonx_ai_runtime_crn`, `existing_watsonx_ai_project_id` and `existing_appid_instance_crn` always win. They are not on the catalog install form; set them on the project configuration's inputs or when running the Terraform directly. With `existing_watsonx_ai_project_id`, add the `trusted_profile_id` output to that project as an **Editor** collaborator (project → Manage → Access control).
+- **Automatic (default):** with `auto_reuse_lite_instances = true`, a plan-time Resource Controller lookup finds active Lite COS, Lite watsonx.ai Runtime, free watsonx.ai Studio and, with Vibes Data, Lite Cloudant instances (watsonx.ai ones in the deployment region) and reuses them: a bucket and a new watsonx.ai project are added, the instances themselves are never changed or deleted by this deployment. The decision is made on the first plan and recorded in `terraform_data.lite_reuse`, so later plans (which also see the instances this deployment created) never change it. A second Enterprise Vibes deployment in the same account therefore reuses the first one's Lite instances instead of failing on the one-Lite-instance limit; note that its bucket and watsonx.ai project then live in the first deployment's instances, so destroying the first deployment deletes them too. On the first v2 plan of a deployment upgraded from v1, its own v1-created instances (`<prefix>-<suffix>-cos`, `watsonx-runtime`, `watsonx-studio`) are excluded so they stay managed. A failed lookup fails the plan instead of silently creating duplicates. To re-decide, remove the `terraform_data.lite_reuse` entry from state.
+- **Explicit:** the hidden inputs `existing_cos_instance_crn`, `existing_watsonx_ai_runtime_crn`, `existing_watsonx_ai_project_id`, `existing_cloudant_instance_crn` and `existing_appid_instance_crn` always win. They are not on the catalog install form; set them on the project configuration's inputs or when running the Terraform directly. With `existing_watsonx_ai_project_id`, add the `trusted_profile_id` output to that project as an **Editor** collaborator (project → Manage → Access control).
 
 ### Existing App ID instance
 
@@ -91,7 +102,7 @@ Terraform cannot read state directly, so the configuration marks the state gener
 
 ## Container image
 
-`app_image_reference` defaults to the release tag `ghcr.io/bp-brendan/enterprise-vibes:v2.0.7`. Registry tags can be re-pointed, so for production, **pin by digest** (`ghcr.io/bp-brendan/enterprise-vibes@sha256:<digest>`); the release CI job prints the pushed digest in its job summary. `:main` tracks the main branch and is for testing only; there is no `:latest`.
+`app_image_reference` defaults to the release tag `ghcr.io/bp-brendan/enterprise-vibes:v2.1.0`. Registry tags can be re-pointed, so for production, **pin by digest** (`ghcr.io/bp-brendan/enterprise-vibes@sha256:<digest>`); the release CI job prints the pushed digest in its job summary. `:main` tracks the main branch and is for testing only; there is no `:latest`.
 
 Build-from-source was removed in v2.0.0 (the Code Engine build never ran and had no registry secret). `enable_build_from_source`, `source_repo_url`, `source_repo_branch` and `icr_namespace` remain as deprecated inputs with no effect so existing workspaces keep planning.
 

@@ -2,6 +2,36 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## v2.1.0
+
+Build small internal tools your team signs in to use, with saved data, and get pages (and a studio) that work on phones.
+
+### Added
+
+- **Internal Tools Studio flavor** (`internal-tools`, \$0 on Lite plans). The same Terraform with team sign-in, colleague invites, saved data and Carbon `enforce` preset. Owner guide: [docs/internal-tools.md](docs/internal-tools.md).
+- **Invite colleagues by email** (`colleague_access = "invite"`). The studio's **People** panel invites, lists (Invited / Active, last sign-in), re-sends and removes colleagues. The studio creates their App ID Cloud Directory user and App ID emails them a set-password link. Removing someone ends their access within 30 seconds. Colleagues can use hosted tools but never the studio, its APIs, MCP, agent tokens or the AI assistant. App ID's first 1,000 sign-in events and 1,000 users a month are free.
+- **Team sign-in sharing** (`share_mode = "users"`). The bare site address opens only for you and invited colleagues after signing in. Sign-in hands the browser from the studio to the site with a 60-second, single-use ticket bound to that browser; the site then sets its own cookie, which never works on the studio. Share links keep working. Sign-in needs a full tab; pages in frames offer **Open in a new tab**.
+- **Vibes Data** (`enable_vibes_data = true`). Hosted pages save JSON items through `/_data/<collection>` on the site origin (relative URLs, so it also works under share links), with a zero-dependency browser client at `_data/client.js`. Per-collection rules: `private`, `users-read`, `users-write`, `submit-only`, `public-read`. The server sets `_owner`, `_created` and `_updated`; items are capped at 64 KB, collections at 50, requests are rate-limited per person, and queries are equality-only. Data is stored in one IBM Cloudant database (Lite: 1 GB; 20 reads, 10 writes and 5 queries a second), reached only with the apps' trusted profiles. The studio's **Data** panel manages rules, browses and deletes items, and exports or restores data.
+- **Backups include data.** Export ZIP adds `_vibes/data.json`; uploading the ZIP restores the site and never publishes the backup; **Data → Restore** restores the data.
+- **MCP data tools** (only when Vibes Data is on): `data_list_collections`, `data_query`, `data_put_rules`. Agent tokens can't set `public-read`.
+- **Two Carbon templates on Vibes Data:** *Request form* (submit-only, with an owner review table) and *Team tracker* (users-write, with inline status). Creating one from the studio also creates its collection.
+- **Responsive everywhere.** The studio, Revibe, sign-in and message pages work on phones and tablets (the studio switches to Editor / Preview / Assistant tabs), and the preview has phone, tablet and desktop widths. Saves are checked for a viewport tag and page-wide fixed widths over 480 px: errors in Carbon `enforce` mode, warnings in `report` mode and, new, report-only warnings without a design system. The watsonx.ai prompts in both modes, AGENTS.md, `llms.txt` and the IBM Bob skill now require responsive pages; Carbon templates keep wide tables scrolling inside their own box.
+- New hidden inputs: `enable_vibes_data` (default `false`), `colleague_access` (`none` | `invite`, default `none`), `cloudant_plan` (`lite` | `standard`, default `lite`), `existing_cloudant_instance_crn`; `share_mode` accepts `users`. New outputs: `data_api_url`, `vibes_data_database`.
+
+### Changed
+
+- `app_image_reference` defaults to `ghcr.io/bp-brendan/enterprise-vibes:v2.1.0`.
+- In `enforce` mode, a Carbon page without a viewport tag (or with a fixed-width page frame) is now refused. All shipped templates already comply.
+- Saves without a design system may now return a `designReport` with responsive warnings (`designSystem: "none"`); they are never blocked.
+- `MCP_SERVER_VERSION` is 2.1.0.
+
+### Upgrade notes
+
+- **Nothing changes unless you turn something on.** With the new inputs at their defaults, a v2.0.0 Quickstart or Carbon deployment plans no new resources and no IAM or environment changes; only the app image moves to v2.1.0.
+- **Carbon `enforce` users:** pages without `<meta name="viewport" content="width=device-width, initial-scale=1">` (or with `body`/`main`/container widths over 480 px) are refused on the next save. Add the tag before editing.
+- **Turning on Vibes Data** needs Cloudant **Administrator** and **Manager** for the deployer. If the account already has a Lite Cloudant instance, it is reused (a database is added). Back up with Export ZIP: IBM may delete Lite instances after 30 days without activity.
+- **Turning on invites on an existing App ID instance** that this deployment doesn't manage: make sure Cloud Directory is on with password-reset emails enabled (the plan warns).
+
 ## v2.0.7
 
 The set-your-password email now takes you straight to your studio, and the sign-in page shows the Clubhouse logo again.

@@ -1,4 +1,4 @@
-# Security design: Enterprise Vibes Clubhouse v2.0.0
+# Security design: Enterprise Vibes Clubhouse v2.1.0
 
 What protects your studio and the pages you host, in plain terms first and with the mechanism underneath. This describes a carefully configured **personal tool**. It is not certified, has not been assessed against IBM Cloud for Financial Services or any other framework, and comes with no security SLA beyond those of the IBM Cloud services it uses.
 
@@ -67,10 +67,22 @@ When Projects deploys with a trusted profile or service ID, there is no email to
 ## 9. Supply chain and what leaves your account
 
 - The app has **zero npm dependencies** and runs as non-root UID 1000 on a digest-pinned `node:22-alpine` base. Terraform providers are pinned to exact versions.
-- **The image is pulled from GitHub Container Registry** (`ghcr.io/bp-brendan/enterprise-vibes:v2.0.0`), outside your account. Tags can in principle be re-pointed, so for production set `app_image_reference` to the digest printed in the release notes. Build-from-source was removed in v2.0.0.
+- **The image is pulled from GitHub Container Registry** (`ghcr.io/bp-brendan/enterprise-vibes:v2.1.0`), outside your account. Tags can in principle be re-pointed, so for production set `app_image_reference` to the digest printed in the release notes. Build-from-source was removed in v2.0.0.
 - **The app sends no telemetry.** Site files, versions, prompts and token counts stay in your bucket; AI prompts go to the watsonx.ai service in your account and region. Visitors' browsers fetch only what your pages link to.
 
-## 10. Your responsibilities
+## 10. Internal Tools: colleagues and saved data (optional)
+
+**What you get:** colleagues can use your hosted tools without ever getting studio access, and saved data follows the rules you set.
+
+- **Separate sign-in for the site.** A colleague's sign-in ends in a site-only cookie (`ev_site_user`: `HttpOnly`, `SameSite=Lax`, host-only, 8 hours), signed with the share key the site app holds, with its own purpose label. The site app still never holds `SESSION_SECRET`, so it can't create studio sessions; the studio ignores the site cookie and the site ignores the studio cookie.
+- **Ticket hand-off.** After App ID sign-in the studio issues a ticket that names the person and role, expires after 60 seconds, is single-use, and is bound to the browser that started the sign-in (a hash of a nonce kept in a site cookie), so a leaked ticket URL can't be replayed elsewhere. Return paths are same-site only.
+- **Fail-closed allow-list.** Only the owner and emails on the invite list (`_meta/users.json`) get a ticket; an unreadable list admits only the owner. Every request re-checks the list (cached at most 30 seconds), so removed colleagues lose access within 30 seconds. Colleague accounts created by the studio may be unverified in App ID; they are accepted only through Cloud Directory, because the colleague set their password from the email App ID sent.
+- **Colleagues never reach the studio.** Studio sign-in still requires the owner email; `/api/*`, MCP, agent tokens, People and Data APIs and `/api/vibe` all need the owner's studio session or the owner's agent token.
+- **Data rules on the server.** Every `/_data` request goes through one rules check (`private`, `users-read`, `users-write`, `submit-only`, `public-read`). The server sets `_owner`, `_created` and `_updated`; people change or delete only their own items unless the rule allows otherwise; unknown collections don't exist. Requests must be same-origin JSON; queries are built from a whitelisted subset (equality on top-level fields, one sort field, limit ≤ 100), so no client JSON reaches Cloudant's query language. Items are capped at 64 KB, collections at 50, and each person's requests are rate-limited.
+- **IAM only.** The Cloudant instance has no legacy credentials. Both trusted profiles get **Writer** on this deployment's database only (document read/write, no index or database management).
+- **Backups stay private.** `_vibes/data.json` in an Export ZIP is never published as a site file when the ZIP is uploaded, and the Revibe bundle never includes data.
+
+## 11. Your responsibilities
 
 - Keep backups (**Export ZIP**): IBM deletes Lite instances after 30 days without development activity.
 - Treat share links like passwords while they are active; revoke ones you no longer need.

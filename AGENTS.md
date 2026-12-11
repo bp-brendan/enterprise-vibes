@@ -10,17 +10,18 @@ A live deployment gives you its own personalized guide: Studio → **Agent Conne
 
 ## 1. How a deployment is laid out
 
-- **Two Code Engine apps from one image** (`ghcr.io/bp-brendan/enterprise-vibes:v2.0.0`):
+- **Two Code Engine apps from one image** (`ghcr.io/bp-brendan/enterprise-vibes:v2.1.0`):
   - **studio** (`APP_ROLE=studio`): `/studio`, `/api/*`, `/api/mcp`, sign-in, `/revibe/<token>`.
   - **site** (`APP_ROLE=site`): serves hosted pages only, on its **own origin**, with no cookies, no API and read-only bucket access.
 - **Storage:** one Cloud Object Storage bucket: `live/*` (current site), `versions/*` (last 15 snapshots), `_meta/*` (state).
 - **Sign-in:** App ID (`graduated-tier`, first 1,000 authentication events and 1,000 users free each month), locked to one owner email, plus a one-time launch link.
 - **No stored cloud keys:** each app swaps a Code Engine compute-resource token for its own IAM Trusted Profile.
 - **AI:** watsonx.ai Lite (300,000 tokens a month), owner only.
+- **Internal Tools (v2.1, optional; on in the `internal-tools` flavor):** invited colleagues sign in to the **site** (never the studio) when `share_mode = users` and `colleague_access = invite`; hosted pages save data through **Vibes Data** at `/_data/` on the site origin, stored in one Cloudant database (IAM only) when `enable_vibes_data = true`. Owner guide: [docs/internal-tools.md](docs/internal-tools.md).
 
 ## 2. Change configuration through IBM Cloud Projects
 
-- Every catalog input is **hidden and prefilled**. To change one (`share_mode`, `owner_signin`, `region`, `design_system`, `cbr_enforcement_mode`, `watsonx_ai_model_id`, `rotate_admin_password`, ...), open the project configuration's advanced or hidden inputs, then **Validate** and **Deploy**.
+- Every catalog input is **hidden and prefilled**. To change one (`share_mode`, `owner_signin`, `region`, `design_system`, `enable_vibes_data`, `colleague_access`, `cbr_enforcement_mode`, `watsonx_ai_model_id`, `rotate_admin_password`, ...), open the project configuration's advanced or hidden inputs, then **Validate** and **Deploy**.
 - Do not hand-edit Code Engine env vars, IAM policies, the bucket or App ID settings in the console. Projects reports them as drift and the next deploy reverts them.
 - `public_hosted_site`, `enable_build_from_source`, `source_repo_url`, `source_repo_branch` and `icr_namespace` are deprecated and have no effect unless noted in [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -31,6 +32,8 @@ A live deployment gives you its own personalized guide: Studio → **Agent Conne
 - **Upload limits:** 20 MB per upload request (base64 JSON); per ZIP at most **100 files** and **15 MB** unpacked. Rejected: `..` paths, absolute paths, backslashes, dotfiles, symlinks, encrypted entries. A single wrapper folder (`dist/…`) is stripped.
 - **Use relative links for your own files** (`styles.css`, `img/logo.png`). Shared pages live under `/s/<token>/`, so `/styles.css` breaks there. Exception: Carbon assets must be root-absolute (`/_carbon/<version>/…`).
 - **Every write saves a snapshot.** Only 15 are kept; tell the user to **Export ZIP** before big changes.
+- **Make every page responsive** (phone 360 px, tablet 768 px, desktop): include `<meta name="viewport" content="width=device-width, initial-scale=1">`, use fluid grid/flexbox layouts that stack on narrow screens, never give `body`, `main` or page containers a fixed width over 480 px, let wide tables scroll inside their own container, and keep touch targets at least 44 px. Saves flag a missing viewport or a fixed-width frame (errors in Carbon enforce mode, warnings otherwise).
+- **Saved data (Vibes Data):** load `<script src="_data/client.js"></script>` with a relative path and use `vibesData.list/get/create/update/remove`; render items with `textContent`, never `innerHTML`. A collection needs a rule first (`data_put_rules`): `private`, `users-read`, `users-write`, `submit-only` or `public-read`. The server sets `_id`, `_owner`, `_created`, `_updated`; items are at most 64 KB; queries are equality-only on top-level fields. `_vibes/` is reserved for data backups and never published.
 - **Never put** `ev_agent_…` tokens, share tokens, `BOOTSTRAP_TOKEN`, `SESSION_SECRET`, `APPID_CLIENT_SECRET` or IBM Cloud API keys in site files or commits.
 
 ## 4. Connecting over MCP
@@ -39,7 +42,7 @@ A live deployment gives you its own personalized guide: Studio → **Agent Conne
 2. Add the MCP config from Agent Connect (or [`.bob/mcp.json.example`](.bob/mcp.json.example)): `"type": "streamable-http"`, `POST <studio origin>/api/mcp`, header `Authorization: Bearer <token>`.
 3. Browsers on other origins are refused; use the endpoint from a local agent or CLI.
 
-### The 14 MCP tools
+### The 14 MCP tools (17 with Vibes Data)
 
 | Tool | Use it to |
 | --- | --- |
@@ -54,6 +57,9 @@ A live deployment gives you its own personalized guide: Studio → **Agent Conne
 | `validate_carbon` | Check HTML against the same Carbon rules used on save |
 | `list_carbon_templates` / `get_carbon_template` | Get valid Carbon starter pages |
 | `get_agent_guide` | Fetch this deployment's guide and MCP config |
+| `data_list_collections` | Vibes Data only: list collections and their rules |
+| `data_query` | Vibes Data only: read items (equality `where`, sort `_created`/`_updated`, `limit` ≤ 100, `bookmark`) |
+| `data_put_rules` | Vibes Data only: create a collection or change its rule (not `public-read`) |
 
 Carbon tools work in any mode; saves are only checked when `design_system = carbon`. In **enforce** mode a write with Carbon errors fails and nothing is saved: call `validate_carbon` first. See [docs/carbon.md](docs/carbon.md).
 
@@ -68,7 +74,9 @@ Write requests must send `Content-Type: application/json` (DELETE excepted).
 
 ## 5. What agent tokens cannot do
 
-Owner-only (agent tokens get `403`): creating or revoking agent tokens, creating or revoking **share links** (`/api/share*`), owner setup (`/api/owner/claim`), and the watsonx.ai assistant (`POST /api/vibe`), so agents never spend the owner's token allowance. To share the site, ask the owner to use the studio's **Share** button.
+Owner-only (agent tokens get `403`): creating or revoking agent tokens, creating or revoking **share links** (`/api/share*`), owner setup (`/api/owner/claim`), inviting or removing colleagues (`/api/users*`), the studio Data panel API (`/api/data*`, including restore), setting a collection to `public-read`, and the watsonx.ai assistant (`POST /api/vibe`), so agents never spend the owner's token allowance. To share the site, ask the owner to use the studio's **Share** button.
+
+Invited colleagues never get studio credentials: they can't reach the studio, `/api/*`, MCP or agent tokens at all; they only use hosted pages and `/_data` under the collection rules.
 
 ## 6. Working on this repository
 
