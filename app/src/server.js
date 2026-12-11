@@ -220,7 +220,11 @@ function siteCsp(config, { sandbox }) {
 function applySecurityHeaders(res, config, routeKind = 'studio', { sandbox = false } = {}) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  // The studio may use the microphone for dictation into the AI box; hosted sites never get it.
+  res.setHeader(
+    'Permissions-Policy',
+    routeKind === 'studio' ? 'camera=(), microphone=(self), geolocation=()' : 'camera=(), microphone=(), geolocation=()'
+  );
 
   if (routeKind === 'site') {
     // Hosted user sites never share an origin (or, in the single-origin fallback, never share a
@@ -1278,7 +1282,8 @@ export function createApp(overrides = {}, deps = {}) {
         filePath: typeof body.filePath === 'string' && body.filePath ? body.filePath : 'index.html',
         fileContent: typeof body.fileContent === 'string' ? body.fileContent : '',
         modelId: body.modelId,
-        template: typeof body.template === 'string' ? body.template : undefined
+        template: typeof body.template === 'string' ? body.template : undefined,
+        attachments: body.attachments
       });
       return sendJson(res, 200, result);
     }

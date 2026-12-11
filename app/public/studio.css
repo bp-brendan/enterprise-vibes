@@ -1556,3 +1556,32 @@ input:disabled {
 .version-diff-pane { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .version-diff-pane .wx-diff { max-height: 55vh; }
 @media (max-width: 720px) { .version-compare { grid-template-columns: 1fr; } .version-change-list { border-right: 0; max-height: 25vh; } }
+
+/* watsonx.ai composer: prompt, reference files, model, mic and send in one box */
+.wx-composer { display: flex; flex-direction: column; gap: 4px; background: var(--cds-field, #262626); border: 1px solid var(--cds-border-strong, #6f6f6f); border-radius: 20px; padding: 8px 8px 6px 14px; transition: border-color 120ms; }
+.wx-composer:focus-within, .wx-composer.is-drag { border-color: var(--cds-interactive, #0f62fe); box-shadow: 0 0 0 1px var(--cds-interactive, #0f62fe); }
+.wx-composer-input { width: 100%; min-height: 44px; max-height: 200px; resize: vertical; border: 0; background: transparent; color: var(--cds-text-primary, #f4f4f4); font: 14px/1.45 'IBM Plex Sans', system-ui, sans-serif; padding: 4px 0; outline: none; }
+.wx-composer-input::placeholder { color: var(--cds-text-placeholder, #8d8d8d); }
+.wx-composer-bar { display: flex; align-items: center; gap: 4px; }
+.wx-composer-spacer { flex: 1; }
+.wx-icon-btn { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 0; background: transparent; color: var(--cds-icon-primary, #f4f4f4); cursor: pointer; }
+.wx-icon-btn:hover:not(:disabled) { background: var(--cds-layer-hover, #333); }
+.wx-icon-btn:focus-visible, .wx-send-btn:focus-visible, .wx-model-select:focus-visible { outline: 2px solid var(--cds-focus, #fff); outline-offset: 1px; }
+.wx-icon-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.wx-icon-btn.is-recording { color: #fff; background: var(--cds-support-error, #da1e28); }
+.wx-model-select { appearance: none; -webkit-appearance: none; border: 0; border-radius: 16px; background: transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%23c6c6c6' stroke-width='1.4' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 8px center; color: var(--cds-text-primary, #f4f4f4); font: 13px 'IBM Plex Sans', system-ui, sans-serif; padding: 7px 26px 7px 10px; max-width: 170px; text-overflow: ellipsis; cursor: pointer; }
+.wx-model-select:hover:not(:disabled) { background-color: var(--cds-layer-hover, #333); }
+.wx-model-select option { background: #262626; color: #f4f4f4; }
+.wx-send-btn { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 0; background: var(--cds-purple-60, #8a3ffc); color: #fff; cursor: pointer; }
+.wx-send-btn:hover:not(:disabled) { background: #6929c4; }
+.wx-send-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.wx-send-btn.is-busy svg { animation: wx-spin 0.9s linear infinite; }
+@keyframes wx-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .wx-send-btn.is-busy svg { animation: none; } .wx-composer { transition: none; } }
+.wx-attachments { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 2px 0 0; }
+.wx-attachment { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; border-radius: 12px; background: var(--cds-layer-02, #393939); font-size: 12px; max-width: 100%; }
+.wx-attachment .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wx-attachment-remove { border: 0; background: transparent; color: inherit; width: 20px; height: 20px; border-radius: 50%; cursor: pointer; font-size: 14px; line-height: 1; }
+.wx-attachment-remove:hover { background: var(--cds-layer-hover, #4c4c4c); }
+.wx-attachment-remove:focus-visible { outline: 2px solid var(--cds-focus, #fff); }
+.is-dragging .wx-composer { position: relative; z-index: 101; border-color: var(--cds-interactive, #0f62fe); border-style: dashed; }

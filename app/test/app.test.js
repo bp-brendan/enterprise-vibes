@@ -16,7 +16,7 @@ import { PASSWORD_EMAIL_MAX_PER_DAY, PASSWORD_EMAIL_MIN_INTERVAL_MS, SET_PASSWOR
 import { createApp } from '../src/server.js';
 import { SHARE_CACHE_MS, createShareManager } from '../src/share.js';
 import { createStorage, seedWorkspaceOnBoot } from '../src/storage.js';
-import { extractCodeFromReply, looksTruncated } from '../src/watsonx.js';
+import { MAX_REFERENCE_BYTES, extractCodeFromReply, looksTruncated, normalizeAttachments } from '../src/watsonx.js';
 import { MAX_UNCOMPRESSED_BYTES, MAX_ZIP_FILES, createZip, extractZip } from '../src/zip.js';
 
 const PKG = JSON.parse(await fs.readFile(new URL('../package.json', import.meta.url), 'utf8'));
@@ -715,6 +715,8 @@ test('upload HTML & ZIP, clean URLs, sandboxed /site/*, rollback versions, and e
       assert.match(csp, /frame-ancestors 'self'/);
       assert.match(csp, /sandbox allow-scripts allow-forms allow-popups allow-modals/);
       assert.doesNotMatch(csp, /allow-same-origin/);
+      assert.match(v1Res.headers.get('permissions-policy'), /microphone=\(\)/);
+      assert.match((await fetch(`${srv.baseUrl}/studio`)).headers.get('permissions-policy'), /microphone=\(self\)/);
       assert.match(await v1Res.text(), /V1 HTML/);
 
       const bundleZip = createZip({
@@ -935,6 +937,17 @@ test('model replies: prose and an unclosed fence never end up in the page; cut-o
   assert.equal(looksTruncated('<!doctype html><html><body><h1>Cut', current, 'stop'), true);
   assert.equal(looksTruncated(page, current, 'stop'), false);
   assert.equal(looksTruncated('h1{color:red}', 'body{}', 'stop'), false);
+});
+
+test('AI reference files: text only, at most 5 and 60 KB together, names and fences neutralised', () => {
+  assert.deepEqual(normalizeAttachments(undefined), []);
+  const refs = normalizeAttachments([{ name: 'brand\n.md', content: 'Use ```blue``` everywhere' }]);
+  assert.equal(refs[0].name, 'brand.md');
+  assert.doesNotMatch(refs[0].content, /```/);
+  assert.throws(() => normalizeAttachments('x'), /list/);
+  assert.throws(() => normalizeAttachments([{ name: 'a.png' }]), /text content/);
+  assert.throws(() => normalizeAttachments(Array.from({ length: 6 }, () => ({ name: 'a.txt', content: 'a' }))), /at most 5/);
+  assert.throws(() => normalizeAttachments([{ name: 'big.txt', content: 'x'.repeat(MAX_REFERENCE_BYTES + 1) }]), /too large/);
 });
 
 test('watsonx.ai: a withdrawn model (404) switches once to the best model the region offers, and stays switched', async () => {

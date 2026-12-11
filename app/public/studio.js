@@ -121,6 +121,11 @@
     wxForm: $('wxForm'),
     wxPrompt: $('wxPrompt'),
     wxSendBtn: $('wxSendBtn'),
+    wxComposer: $('wxComposer'),
+    wxAttachBtn: $('wxAttachBtn'),
+    wxAttachInput: $('wxAttachInput'),
+    wxAttachments: $('wxAttachments'),
+    wxMicBtn: $('wxMicBtn'),
     designBadge: $('designBadge'),
     designReportBox: $('designReportBox'),
     designReportTitle: $('designReportTitle'),
@@ -773,7 +778,7 @@
       els.wxDisabledNotice.textContent =
         'ⓘ The AI assistant is turned off for this deployment, so it can\'t suggest changes. You can still edit, save and share your site. To turn it on, set enable_watsonx_ai to true in IBM Cloud Projects, then validate and deploy.';
     }
-    for (const el of [els.wxPrompt, els.wxSendBtn, els.wxModelSelect, ...document.querySelectorAll('.chip-btn')]) {
+    for (const el of [els.wxPrompt, els.wxSendBtn, els.wxModelSelect, els.wxAttachBtn, els.wxMicBtn, ...document.querySelectorAll('.chip-btn')]) {
       el.disabled = Boolean(disabled);
     }
     els.wxForm.setAttribute('aria-disabled', disabled ? 'true' : 'false');
@@ -800,7 +805,9 @@
       for (const m of wx.supportedModels || []) {
         const opt = document.createElement('option');
         opt.value = m.id;
-        opt.textContent = m.label;
+        // Short name in the composer; the full label stays as the tooltip.
+        opt.textContent = String(m.label).replace(/\s*\(.*\)\s*$/, '');
+        opt.title = m.label;
         if (m.id === wx.defaultModelId) opt.selected = true;
         els.wxModelSelect.appendChild(opt);
       }
@@ -1186,7 +1193,8 @@
 
   function setGenerating(busy) {
     els.wxSendBtn.disabled = busy || state.wxDisabled;
-    els.wxSendBtn.textContent = busy ? 'Generating…' : 'Generate with watsonx.ai';
+    els.wxSendBtn.setAttribute('aria-label', busy ? 'Generating…' : 'Generate with watsonx.ai');
+    els.wxSendBtn.classList.toggle('is-busy', busy);
     els.wxForm.setAttribute('aria-busy', busy ? 'true' : 'false');
     els.wxMessages.setAttribute('aria-busy', busy ? 'true' : 'false');
   }
@@ -1208,7 +1216,7 @@
     if (template && baseContent.trim() && !window.confirm(`Start from the "${template}" Carbon template?\n\nThe suggestion will replace ${filePath} with the template plus your requested change. ${autoApply ? 'It is applied as soon as it is ready (you can undo it).' : 'Nothing changes until you click Apply & Deploy.'}`)) {
       return;
     }
-    appendWxMessage(prompt, 'user');
+    appendWxMessage(state.attachments.length ? `${prompt}\n📎 ${state.attachments.map((a) => a.name).join(', ')}` : prompt, 'user');
     els.wxPrompt.value = '';
     setGenerating(true);
     const waiting = appendWxMessage(`Generating a change to ${filePath}…`, 'pending');
@@ -1221,10 +1229,12 @@
           filePath,
           fileContent: baseContent,
           modelId: els.wxModelSelect.value,
+          ...(state.attachments.length ? { attachments: state.attachments.map(({ name, content }) => ({ name, content })) } : {}),
           ...(template ? { template } : {})
         })
       });
       waiting.remove();
+      clearAttachments();
       if (template) els.wxTemplateSelect.value = '';
       state.pendingVibe = { ...result, filePath, baseContent };
       appendWxMessage(result.summary || 'Edit generated.', 'assistant');
@@ -1333,6 +1343,162 @@
       }
     });
     msg.appendChild(undo);
+  }
+
+
+  // ---------------------------------------------------------------------------
+  // Composer: reference files (+) and dictation (mic)
+  // ---------------------------------------------------------------------------
+
+  state.attachments = [];
+  const MAX_ATTACHMENTS = 5;
+  const MAX_ATTACHMENT_BYTES = 40 * 1024;
+  const ATTACHABLE_RE = /\.(?:html?|css|m?js|json|svg|txt|md|xml|csv)$/i;
+
+  function renderAttachments() {
+    els.wxAttachments.replaceChildren();
+    els.wxAttachments.classList.toggle('hidden', state.attachments.length === 0);
+    state.attachments.forEach((a, idx) => {
+      const li = document.createElement('li');
+      li.className = 'wx-attachment';
+      const name = document.createElement('span');
+      name.className = 'mono';
+      name.textContent = a.name;
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'wx-attachment-remove';
+      remove.textContent = '×';
+      remove.setAttribute('aria-label', `Remove ${a.name}`);
+      remove.addEventListener('click', () => {
+        state.attachments.splice(idx, 1);
+        renderAttachments();
+        els.wxPrompt.focus();
+      });
+      li.append(name, remove);
+      els.wxAttachments.appendChild(li);
+    });
+  }
+
+  function clearAttachments() {
+    state.attachments = [];
+    renderAttachments();
+  }
+
+  async function addAttachments(fileList) {
+    for (const f of Array.from(fileList || [])) {
+      if (state.attachments.length >= MAX_ATTACHMENTS) {
+        setStatus(`Up to ${MAX_ATTACHMENTS} reference files per request.`, true);
+        break;
+      }
+      if (!ATTACHABLE_RE.test(f.name)) {
+        setStatus(`${f.name}: the AI can read text files (HTML, CSS, JS, JSON, SVG, Markdown, text, CSV). To put images on your site, upload them instead.`, true);
+        continue;
+      }
+      if (f.size > MAX_ATTACHMENT_BYTES) {
+        setStatus(`${f.name} is too large to send to the AI (max ${MAX_ATTACHMENT_BYTES / 1024} KB).`, true);
+        continue;
+      }
+      state.attachments.push({ name: f.name, content: await f.text() });
+    }
+    renderAttachments();
+  }
+
+  els.wxAttachBtn.addEventListener('click', () => els.wxAttachInput.click());
+  els.wxAttachInput.addEventListener('change', () => {
+    const files = Array.from(els.wxAttachInput.files || []);
+    els.wxAttachInput.value = '';
+    addAttachments(files).catch((err) => setStatus(err.message, true));
+    els.wxPrompt.focus();
+  });
+  // Files dropped or pasted on the composer are references for the AI, not site uploads.
+  els.wxComposer.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    els.wxComposer.classList.add('is-drag');
+  });
+  els.wxComposer.addEventListener('dragleave', () => els.wxComposer.classList.remove('is-drag'));
+  els.wxComposer.addEventListener('drop', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    els.wxComposer.classList.remove('is-drag');
+    dragDepth = 0;
+    els.dropOverlay.classList.add('hidden');
+    document.body.classList.remove('is-dragging');
+    addAttachments(e.dataTransfer?.files).catch((err) => setStatus(err.message, true));
+  });
+  els.wxPrompt.addEventListener('paste', (e) => {
+    const files = Array.from(e.clipboardData?.files || []);
+    if (!files.length) return; // plain text pastes into the box as usual
+    e.preventDefault();
+    e.stopPropagation();
+    addAttachments(files).catch((err) => setStatus(err.message, true));
+  });
+  // Enter sends; Shift+Enter starts a new line.
+  els.wxPrompt.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      if (!els.wxSendBtn.disabled) els.wxForm.requestSubmit();
+    }
+  });
+
+  // Dictation through the browser's own speech recognition, shown only where the browser has it.
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const VOICE_NOTICE_KEY = 'ev.voiceNoticeSeen';
+  let recognizer = null;
+  if (Recognition) {
+    els.wxMicBtn.classList.remove('hidden');
+    els.wxMicBtn.addEventListener('click', () => {
+      if (recognizer) {
+        recognizer.stop();
+        return;
+      }
+      let seen = false;
+      try {
+        seen = localStorage.getItem(VOICE_NOTICE_KEY) === '1';
+      } catch {
+        // ignore
+      }
+      if (!seen) {
+        appendWxMessage(
+          "Voice input uses your browser's speech recognition. Some browsers, Chrome included, send the audio to their own speech service to turn it into text. Press the mic again to start.",
+          'assistant'
+        );
+        try {
+          localStorage.setItem(VOICE_NOTICE_KEY, '1');
+        } catch {
+          // ignore
+        }
+        return;
+      }
+      const base = els.wxPrompt.value.trim();
+      recognizer = new Recognition();
+      recognizer.lang = document.documentElement.lang || navigator.language || 'en-US';
+      recognizer.interimResults = true;
+      recognizer.continuous = true;
+      recognizer.onresult = (ev) => {
+        let text = '';
+        for (let i = 0; i < ev.results.length; i += 1) text += ev.results[i][0].transcript;
+        els.wxPrompt.value = [base, text.trim()].filter(Boolean).join(' ');
+      };
+      recognizer.onerror = (ev) => {
+        if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+          setStatus('Microphone access was blocked. Allow it for this site in your browser to dictate.', true);
+        } else if (ev.error !== 'aborted' && ev.error !== 'no-speech') {
+          setStatus(`Dictation stopped (${ev.error}).`, true);
+        }
+      };
+      recognizer.onend = () => {
+        recognizer = null;
+        els.wxMicBtn.setAttribute('aria-pressed', 'false');
+        els.wxMicBtn.classList.remove('is-recording');
+        els.wxMicBtn.setAttribute('aria-label', 'Dictate your request');
+        els.wxPrompt.focus();
+      };
+      els.wxMicBtn.setAttribute('aria-pressed', 'true');
+      els.wxMicBtn.classList.add('is-recording');
+      els.wxMicBtn.setAttribute('aria-label', 'Stop dictation');
+      recognizer.start();
+    });
   }
 
   els.wxApplyBtn.addEventListener('click', () => {
@@ -1663,17 +1829,22 @@
     e.preventDefault();
     dragDepth += 1;
     els.dropOverlay.classList.remove('hidden');
+    document.body.classList.add('is-dragging');
   });
   window.addEventListener('dragleave', (e) => {
     e.preventDefault();
     dragDepth = Math.max(0, dragDepth - 1);
-    if (dragDepth === 0) els.dropOverlay.classList.add('hidden');
+    if (dragDepth === 0) {
+      els.dropOverlay.classList.add('hidden');
+      document.body.classList.remove('is-dragging');
+    }
   });
   window.addEventListener('dragover', (e) => e.preventDefault());
   window.addEventListener('drop', (e) => {
     e.preventDefault();
     dragDepth = 0;
     els.dropOverlay.classList.add('hidden');
+    document.body.classList.remove('is-dragging');
     const files = Array.from(e.dataTransfer?.files || []);
     if (files.length) uploadFiles(files).catch((err) => setStatus(err.message, true));
   });

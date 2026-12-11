@@ -80,6 +80,27 @@ export function looksTruncated(code, currentContent, finishReason) {
 }
 
 export const MAX_VIBE_FILE_BYTES = 200 * 1024; // 200 KB
+export const MAX_REFERENCE_FILES = 5;
+export const MAX_REFERENCE_BYTES = 60 * 1024; // all reference files together
+
+/** Reference files sent with a request: text only, at most 5 and 60 KB together. */
+export function normalizeAttachments(attachments) {
+  if (attachments === undefined || attachments === null) return [];
+  if (!Array.isArray(attachments)) throw httpError(400, 'attachments must be a list of { name, content }.');
+  if (attachments.length > MAX_REFERENCE_FILES) {
+    throw httpError(400, `Send at most ${MAX_REFERENCE_FILES} reference files with a request.`);
+  }
+  let total = 0;
+  return attachments.map((a, i) => {
+    if (!a || typeof a.content !== 'string') throw httpError(400, 'Each reference file needs text content.');
+    const name = String(a.name || `reference-${i + 1}.txt`).replace(/[\r\n`]/g, '').slice(0, 120) || `reference-${i + 1}.txt`;
+    total += Buffer.byteLength(a.content, 'utf8');
+    if (total > MAX_REFERENCE_BYTES) {
+      throw httpError(400, `Reference files are too large together (max ${MAX_REFERENCE_BYTES / 1024} KB).`);
+    }
+    return { name, content: a.content.replace(/```/g, '`\u200b``') };
+  });
+}
 export const MAX_OUTPUT_TOKENS = 8192;
 const MIN_OUTPUT_TOKENS = 256;
 
@@ -214,7 +235,7 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
     return { contentText, usage, modelUsed, finishReason };
   }
 
-  async function generateEdit({ prompt, filePath, fileContent, modelId, template }) {
+  async function generateEdit({ prompt, filePath, fileContent, modelId, template, attachments }) {
     if (!config.watsonxEnabled) {
       throw httpError(400, 'The AI assistant is turned off for this studio. The owner can turn it on in IBM Cloud Projects.');
     }
@@ -249,6 +270,8 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
       );
     }
 
+    const references = normalizeAttachments(attachments);
+
     const selectedModel = ALLOWED_MODEL_SET.has(modelId) ? modelId : (ALLOWED_MODEL_SET.has(config.watsonxModelId) ? config.watsonxModelId : DEFAULT_MODEL_ID);
 
     const families = carbonMode ? selectFamilies(trimmedPrompt, content) : [];
@@ -260,7 +283,12 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
           'Return a brief 1-sentence summary of the change followed by a single fenced code block containing the complete updated file.',
           'Do not omit existing working sections unless asked.'
         ].join(' ');
-    const userMessage = `Current file (${targetPath}):\n\`\`\`\n${content}\n\`\`\`\n\nRequested change: ${trimmedPrompt}`;
+    const referenceText = references.length
+      ? `Reference files from the user (read them for context; do not return them):\n${references
+          .map((r) => `--- ${r.name} ---\n\`\`\`\n${r.content}\n\`\`\``)
+          .join('\n')}\n\n`
+      : '';
+    const userMessage = `${referenceText}Current file (${targetPath}):\n\`\`\`\n${content}\n\`\`\`\n\nRequested change: ${trimmedPrompt}`;
     const inputEstimate = estimateTokens(systemInstruction) + estimateTokens(userMessage) + 16;
     const carbonInfo = (report, repaired) =>
       carbonMode
