@@ -2,6 +2,10 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## v2.0.18
+
+- **Tidier preview toolbar.** Export sits with Share, Open and Save & Deploy at the right; the device size buttons fill the toolbar's height; the "Enterprise Vibe Preview" heading is lighter.
+
 ## v2.0.17
 
 - The preview has rounded, device-like corners at the tablet and phone sizes.
