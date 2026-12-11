@@ -1,25 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="none">
   <title>Enterprise Vibes Clubhouse</title>
   <defs>
-    <linearGradient id="ev-frame-grad" x1="2" y1="30" x2="30" y2="4" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#0f62fe" />
-      <stop offset="100%" stop-color="#33b1ff" />
+    <linearGradient id="ev-bg" x1="3" y1="30" x2="29" y2="2" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0f62fe"/>
+      <stop offset="0.55" stop-color="#8a3ffc"/>
+      <stop offset="1" stop-color="#ff7eb6"/>
     </linearGradient>
-    <linearGradient id="ev-code-grad" x1="7" y1="22" x2="25" y2="12" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#0f62fe" />
-      <stop offset="100%" stop-color="#4589ff" />
-    </linearGradient>
-    <linearGradient id="ev-vibe-grad" x1="14" y1="20" x2="30" y2="2" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#8a3ffc" />
-      <stop offset="100%" stop-color="#be95ff" />
-    </linearGradient>
+    <radialGradient id="ev-glow" cx="9" cy="6" r="18" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
   </defs>
-  <!-- Open-corner studio frame (2px Carbon grid padding, expanded paths) -->
-  <path d="M2 4H18V6H4V28H28V15H30V30H2Z" fill="url(#ev-frame-grad)" />
-  <!-- Code brackets (< >) -->
-  <path d="M12 12H14L9 17L14 22H12L7 17Z" fill="url(#ev-code-grad)" />
-  <path d="M20 12H18L23 17L18 22H20L25 17Z" fill="url(#ev-code-grad)" />
-  <!-- Centered vibe diamond + watsonx 4-point spark -->
-  <path d="M16 14L18 17L16 20L14 17Z" fill="url(#ev-vibe-grad)" />
-  <path d="M24 2C24 6 26 8 30 8C26 8 24 10 24 14C24 10 22 8 18 8C22 8 24 6 24 2Z" fill="url(#ev-vibe-grad)" />
+  <rect x="1" y="1" width="30" height="30" rx="8" fill="url(#ev-bg)"/>
+  <rect x="1" y="1" width="30" height="30" rx="8" fill="url(#ev-glow)"/>
+  <path d="M10.5 10.5L5.5 16L10.5 21.5M21.5 10.5L26.5 16L21.5 21.5" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M16 9.5C16.5 13.7 17.3 14.8 21 16C17.3 17.2 16.5 18.3 16 22.5C15.5 18.3 14.7 17.2 11 16C14.7 14.8 15.5 13.7 16 9.5Z" fill="#ffffff"/>
 </svg>
