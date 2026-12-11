@@ -178,9 +178,11 @@ Locally the site is served from the same origin inside a sandbox; the separate s
 .bob/                     IBM Bob skill and MCP config template
 AGENTS.md                 Guidance for coding agents
 CHANGELOG.md              Release notes
-ibm_catalog.json          IBM Cloud catalog manifest (quickstart, carbon and internal-tools flavors)
+ibm_catalog.json          IBM Cloud catalog manifest (Vibes flavors, add-ons and Team Console)
 app/                      Zero-dependency Node.js 22 studio and site app (one image, two roles)
 solutions/quickstart/     Terraform deployable architecture
+team-console-app/         Team Console app (team home page, shared MCP server, Team Skills)
+solutions/team-console/   Team Console deployable architecture (modules/team-console-core)
 reference-architectures/  Architecture diagram and flows
 docs/                     Sharing, Carbon and internal-tools guides, catalog listing, pricing, security, publishing runbook
 tests/                    Live deployment tests (Go, terratest)
@@ -193,6 +195,7 @@ tests/                    Live deployment tests (Go, terratest)
 - [Internal tools for your team](docs/internal-tools.md)
 - [Company sign-in (SAML SSO)](docs/sso.md)
 - [DevSecOps pipelines add-on (paid)](docs/devsecops-addon.md)
+- [Team Console, a sibling deployable architecture](docs/team-console.md)
 - [Architecture and flows](reference-architectures/enterprise-vibes-architecture.md)
 - [Pricing and free tier](docs/catalog-listing/pricing-and-free-tier.md)
 - [Security design](docs/catalog-listing/security-and-compliance.md)
