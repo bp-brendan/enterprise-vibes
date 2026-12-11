@@ -2,6 +2,10 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## v2.0.17
+
+- The preview has rounded, device-like corners at the tablet and phone sizes.
+
 ## v2.0.16
 
 - **Smooth, true-to-size device previews.** Switching between Full, 768×1024 and 390×844 now animates size and zoom together. Tablet and phone sizes keep their real dimensions and zoom out evenly to fit the preview, so a page lays out exactly as it would on the device, and the zoom follows the window and panels as they open and close.

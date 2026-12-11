@@ -1674,8 +1674,12 @@ body[data-flyout="code"] { --flyout-w: min(640px, 100vw); }
   transform-origin: top center;
   border: 0;
   outline: 1px solid transparent;
-  transition: width 0.28s ease, height 0.28s ease, top 0.28s ease, transform 0.28s ease, outline-color 0.28s ease;
+  border-radius: 0;
+  transition: width 0.28s ease, height 0.28s ease, top 0.28s ease, transform 0.28s ease, outline-color 0.28s ease, border-radius 0.28s ease;
 }
+/* Rounded like a device when the width is constrained (radius in device pixels, zoomed with the frame). */
 .preview-stage.tablet-mode .preview-frame, .preview-stage.mobile-mode .preview-frame { outline-color: var(--cds-border-strong); }
+.preview-stage.tablet-mode .preview-frame { border-radius: 20px; }
+.preview-stage.mobile-mode .preview-frame { border-radius: 32px; }
 .preview-stage.is-resizing .preview-frame { transition: none; }
 @media (prefers-reduced-motion: reduce) { .preview-stage .preview-frame { transition: none; } }
