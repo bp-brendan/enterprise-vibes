@@ -6,7 +6,7 @@ import { ACCESS_MODES } from './data/rules.js';
 import { isReservedSitePath } from './storage.js';
 import { extractZip, sanitizeRelativePath } from './zip.js';
 
-export const MCP_SERVER_VERSION = '2.1.0';
+export const MCP_SERVER_VERSION = '2.1.1';
 const MAX_BATCH = 20;
 
 const PROTOCOL_VERSION = '2024-11-05';

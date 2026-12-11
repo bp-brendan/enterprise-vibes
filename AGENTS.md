@@ -10,7 +10,7 @@ A live deployment gives you its own personalized guide: Studio → **Agent Conne
 
 ## 1. How a deployment is laid out
 
-- **Two Code Engine apps from one image** (`ghcr.io/bp-brendan/enterprise-vibes:v2.1.0`):
+- **Two Code Engine apps from one image** (`ghcr.io/bp-brendan/enterprise-vibes:v2.1.1`):
   - **studio** (`APP_ROLE=studio`): `/studio`, `/api/*`, `/api/mcp`, sign-in, `/revibe/<token>`.
   - **site** (`APP_ROLE=site`): serves hosted pages only, on its **own origin**, with no cookies, no API and read-only bucket access.
 - **Storage:** one Cloud Object Storage bucket: `live/*` (current site), `versions/*` (last 15 versions plus up to 10 pinned), `_meta/*` (state).
