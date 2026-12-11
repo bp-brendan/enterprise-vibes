@@ -237,7 +237,7 @@ test('html tokenizer: attributes, raw text, entities, implicit closes', () => {
 
 test('templates: complete, valid (zero errors and warnings in enforce mode), responsive, version-pinned', () => {
   const list = listCarbonTemplates();
-  assert.deepEqual(list.map((t) => t.name).sort(), ['data-table', 'form-page', 'landing', 'shell-dashboard']);
+  assert.deepEqual(list.map((t) => t.name).sort(), ['data-table', 'form-page', 'landing', 'request-form', 'shell-dashboard', 'team-tracker']);
   for (const meta of list) {
     const t = getCarbonTemplate(meta.name);
     const r = validateCarbon(t.html, { mode: 'enforce' });
@@ -258,7 +258,14 @@ test('templates: complete, valid (zero errors and warnings in enforce mode), res
 
 test('design gate: off / report / enforce, HTML only, ungated restore sources', () => {
   const bad = Buffer.from('<cds-buton>x</cds-buton>');
-  assert.equal(createDesignGate({ designSystem: 'none', designEnforcement: 'enforce' }).check([['index.html', bad]]), null);
+  // Without a design system only the report-only responsive check runs: warnings, never errors or blocking.
+  const plain = createDesignGate({ designSystem: 'none', designEnforcement: 'enforce' }).check([['index.html', bad]]);
+  assert.equal(plain.designSystem, 'none');
+  assert.equal(plain.ok, true);
+  assert.equal(plain.errors, 0);
+  assert.deepEqual(plain.violations.map((v) => [v.rule, v.severity]), [['viewport', 'warn']]);
+  const fine = Buffer.from('<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><cds-buton>x</cds-buton></body></html>');
+  assert.equal(createDesignGate({ designSystem: 'none' }).check([['index.html', fine]]), null);
   assert.equal(createDesignGate({ designSystem: 'carbon', designEnforcement: 'off' }).check([['index.html', bad]]), null);
 
   const report = createDesignGate({ designSystem: 'carbon', designEnforcement: 'report' }).check([
@@ -560,7 +567,7 @@ test('Carbon MCP tools, REST helpers and agent guide text', async () => {
       assert.equal(v.violations[0].rule, 'invalid-attribute-value');
 
       const tpls = (await call('list_carbon_templates')).data.templates;
-      assert.equal(tpls.length, 4);
+      assert.equal(tpls.length, 6);
       const tpl = (await call('get_carbon_template', { name: 'landing' })).data;
       assert.match(tpl.html, /<cds-header /);
 

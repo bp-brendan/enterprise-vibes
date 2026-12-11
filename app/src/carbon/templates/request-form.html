@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Requests · Team tools</title>
+  <link rel="stylesheet" href="/_carbon/2.69.0/carbon.css" />
+  <script type="module" src="/_carbon/2.69.0/carbon.js"></script>
+  <!-- Vibes Data client: relative path, so it also works under share links. -->
+  <script src="_data/client.js"></script>
+  <style>
+    body { margin: 0; min-height: 100vh; }
+    .page { padding: calc(3rem + var(--cds-spacing-07)) 0 var(--cds-spacing-10); }
+    .page-title { margin: var(--cds-spacing-05) 0 var(--cds-spacing-03); }
+    .lead { color: var(--cds-text-secondary); margin: 0 0 var(--cds-spacing-07); max-width: 40rem; }
+    .notice { margin-block-end: var(--cds-spacing-06); }
+    .actions { margin-block-start: var(--cds-spacing-06); margin-block-end: var(--cds-spacing-09); }
+    .table-wrap { overflow-x: auto; max-width: 100%; }
+    cds-form-item { margin-block-end: var(--cds-spacing-06); }
+  </style>
+</head>
+<body class="cds--white">
+  <cds-header aria-label="Team tools">
+    <cds-header-name href="./" prefix="Team">Requests</cds-header-name>
+  </cds-header>
+
+  <main id="main-content" class="page">
+    <div class="cds--css-grid">
+      <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-10">
+        <h1 class="page-title">Make a request</h1>
+        <p class="lead">Ask for equipment, access or help. Only you and the team owner can see your requests.</p>
+        <cds-inline-notification id="notice" class="notice" kind="info" title="Status" subtitle="" low-contrast hidden></cds-inline-notification>
+        <cds-button id="sign-in" kind="tertiary" hidden>Sign in</cds-button>
+
+        <form id="request-form" action="#" method="post" novalidate>
+          <cds-form-item>
+            <cds-text-input id="title" label="What do you need?" name="title" required max-count="120" helper-text="A short summary, for example &quot;Second monitor&quot;"></cds-text-input>
+          </cds-form-item>
+          <cds-form-item>
+            <cds-select id="category" label-text="Category" name="category" value="equipment">
+              <cds-select-item value="equipment">Equipment</cds-select-item>
+              <cds-select-item value="access">Access</cds-select-item>
+              <cds-select-item value="help">Help</cds-select-item>
+            </cds-select>
+          </cds-form-item>
+          <cds-form-item>
+            <cds-textarea id="details" label="Details" name="details" rows="4" enable-counter max-count="1000"></cds-textarea>
+          </cds-form-item>
+          <div class="actions">
+            <cds-button id="submit" kind="primary" type="submit">Send request</cds-button>
+          </div>
+        </form>
+      </div>
+
+      <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16">
+        <div class="table-wrap">
+          <cds-table aria-label="Requests" size="md" use-zebra-styles>
+            <cds-table-header-title slot="title" id="table-title">Your requests</cds-table-header-title>
+            <cds-table-header-description slot="description" id="table-description">Newest first</cds-table-header-description>
+            <cds-table-head>
+              <cds-table-header-row>
+                <cds-table-header-cell>Request</cds-table-header-cell>
+                <cds-table-header-cell>Category</cds-table-header-cell>
+                <cds-table-header-cell>From</cds-table-header-cell>
+                <cds-table-header-cell>Sent</cds-table-header-cell>
+                <cds-table-header-cell>Status</cds-table-header-cell>
+                <cds-table-header-cell>Review</cds-table-header-cell>
+              </cds-table-header-row>
+            </cds-table-head>
+            <cds-table-body id="rows"></cds-table-body>
+          </cds-table>
+        </div>
+        <div class="actions">
+          <cds-button id="more" kind="ghost" hidden>Load more</cds-button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script type="module">
+    // Collection "requests" uses the submit-only rule: anyone who can open this page can send a request,
+    // colleagues see only their own, and the owner sees (and reviews) everything.
+    const COLLECTION = 'requests';
+    const STATUS = { new: ['blue', 'New'], approved: ['green', 'Approved'], declined: ['red', 'Declined'] };
+    const form = document.getElementById('request-form');
+    const notice = document.getElementById('notice');
+    const rows = document.getElementById('rows');
+    const more = document.getElementById('more');
+    const signIn = document.getElementById('sign-in');
+    let me = { signedIn: false, role: null };
+    let bookmark = null;
+
+    function show(kind, title, subtitle) {
+      notice.kind = kind;
+      notice.title = title;
+      notice.subtitle = subtitle || '';
+      notice.hidden = false;
+    }
+
+    function explain(err) {
+      if (err.status === 401) {
+        signIn.hidden = false;
+        return show('warning', 'Sign in to continue', 'Sign in to send and see your requests.');
+      }
+      if (err.status === 404) return show('error', 'Not set up yet', 'The owner needs to create the "requests" collection (submit-only) in the studio Data panel.');
+      if (err.status === 429) return show('warning', 'Slow down', 'Too many requests. Wait a moment and try again.');
+      return show('error', 'Something went wrong', err.message);
+    }
+
+    function cell(text) {
+      const c = document.createElement('cds-table-cell');
+      c.textContent = text == null ? '' : String(text);
+      return c;
+    }
+
+    function statusTag(status) {
+      const [type, label] = STATUS[status] || STATUS.new;
+      const tag = document.createElement('cds-tag');
+      tag.type = type;
+      tag.size = 'sm';
+      tag.textContent = label;
+      return tag;
+    }
+
+    function reviewButtons(item, tagCell) {
+      const wrap = document.createElement('cds-table-cell');
+      if (me.role !== 'owner') return wrap;
+      for (const [status, label] of [['approved', 'Approve'], ['declined', 'Decline']]) {
+        const b = document.createElement('cds-button');
+        b.kind = 'ghost';
+        b.size = 'sm';
+        b.textContent = label;
+        b.addEventListener('click', async () => {
+          try {
+            const updated = await vibesData.update(COLLECTION, item._id, { status });
+            tagCell.replaceChildren(statusTag(updated.status));
+          } catch (err) {
+            explain(err);
+          }
+        });
+        wrap.appendChild(b);
+      }
+      return wrap;
+    }
+
+    function addRow(item, { prepend = false } = {}) {
+      const row = document.createElement('cds-table-row');
+      const tagCell = document.createElement('cds-table-cell');
+      tagCell.appendChild(statusTag(item.status));
+      row.append(
+        cell(item.title),
+        cell(item.category),
+        cell(item._owner || ''),
+        cell(new Date(item._created).toLocaleString()),
+        tagCell,
+        reviewButtons(item, tagCell)
+      );
+      if (prepend) rows.prepend(row);
+      else rows.appendChild(row);
+    }
+
+    async function load(next = false) {
+      try {
+        const page = await vibesData.list(COLLECTION, { limit: 20, bookmark: next ? bookmark : undefined });
+        if (!next) rows.replaceChildren();
+        page.items.forEach((item) => addRow(item));
+        bookmark = page.bookmark;
+        more.hidden = !bookmark;
+      } catch (err) {
+        if (err.status !== 403) explain(err);
+      }
+    }
+
+    // cds-button renders its <button> in shadow DOM, so it cannot submit the form by itself.
+    document.getElementById('submit').addEventListener('click', () => form.requestSubmit());
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const title = document.getElementById('title').value.trim();
+      if (!title) return show('error', 'Add a summary', 'Say briefly what you need.');
+      try {
+        const item = await vibesData.create(COLLECTION, {
+          title,
+          category: document.getElementById('category').value,
+          details: document.getElementById('details').value.trim(),
+          status: 'new'
+        });
+        form.reset();
+        show('success', 'Request sent', 'The team owner will review it.');
+        if (me.signedIn) addRow(item, { prepend: true });
+      } catch (err) {
+        explain(err);
+      }
+    });
+    more.addEventListener('click', () => load(true));
+    signIn.addEventListener('click', () => vibesData.signIn());
+
+    me = await vibesData.me().catch(() => ({ signedIn: false, role: null }));
+    if (me.role === 'owner') {
+      document.getElementById('table-title').textContent = 'All requests';
+      document.getElementById('table-description').textContent = 'Approve or decline each request';
+    }
+    if (me.signedIn) await load();
+  </script>
+</body>
+</html>

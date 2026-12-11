@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Team tracker · Team tools</title>
+  <link rel="stylesheet" href="/_carbon/2.69.0/carbon.css" />
+  <script type="module" src="/_carbon/2.69.0/carbon.js"></script>
+  <!-- Vibes Data client: relative path, so it also works under share links. -->
+  <script src="_data/client.js"></script>
+  <style>
+    body { margin: 0; min-height: 100vh; }
+    .page { padding: calc(3rem + var(--cds-spacing-07)) 0 var(--cds-spacing-10); }
+    .page-title { margin: var(--cds-spacing-05) 0 var(--cds-spacing-03); }
+    .lead { color: var(--cds-text-secondary); margin: 0 0 var(--cds-spacing-07); max-width: 40rem; }
+    .notice { margin-block-end: var(--cds-spacing-06); }
+    .add-form { margin-block-end: var(--cds-spacing-07); }
+    .table-wrap { overflow-x: auto; max-width: 100%; }
+    .more { margin-block-start: var(--cds-spacing-05); }
+    cds-form-item { margin-block-end: var(--cds-spacing-05); }
+  </style>
+</head>
+<body class="cds--white">
+  <cds-header aria-label="Team tools">
+    <cds-header-name href="./" prefix="Team">Tracker</cds-header-name>
+  </cds-header>
+
+  <main id="main-content" class="page">
+    <div class="cds--css-grid">
+      <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16">
+        <h1 class="page-title">Team tracker</h1>
+        <p class="lead">Everyone on the team sees every item. You can change the status of the items you added.</p>
+        <cds-inline-notification id="notice" class="notice" kind="info" title="Status" subtitle="" low-contrast hidden></cds-inline-notification>
+        <cds-button id="sign-in" kind="tertiary" hidden>Sign in</cds-button>
+      </div>
+
+      <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-8">
+        <form id="add-form" class="add-form" action="#" method="post" novalidate>
+          <cds-form-item>
+            <cds-text-input id="title" label="New item" name="title" required max-count="140" placeholder="What needs doing?"></cds-text-input>
+          </cds-form-item>
+          <cds-form-item>
+            <cds-text-input id="owner" label="Assigned to" name="owner" placeholder="Name"></cds-text-input>
+          </cds-form-item>
+          <cds-button id="add" kind="primary" type="submit">Add item</cds-button>
+        </form>
+      </div>
+
+      <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16">
+        <div class="table-wrap">
+          <cds-table aria-label="Team items" size="md" use-zebra-styles>
+            <cds-table-header-title slot="title">Items</cds-table-header-title>
+            <cds-table-header-description slot="description">Most recently changed first</cds-table-header-description>
+            <cds-table-head>
+              <cds-table-header-row>
+                <cds-table-header-cell>Item</cds-table-header-cell>
+                <cds-table-header-cell>Assigned to</cds-table-header-cell>
+                <cds-table-header-cell>Added by</cds-table-header-cell>
+                <cds-table-header-cell>Status</cds-table-header-cell>
+              </cds-table-header-row>
+            </cds-table-head>
+            <cds-table-body id="rows"></cds-table-body>
+          </cds-table>
+        </div>
+        <div class="more">
+          <cds-button id="more" kind="ghost" hidden>Load more</cds-button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script type="module">
+    // Collection "tasks" uses the users-write rule: signed-in colleagues read everything, add items and
+    // change their own (turn on "colleagues can edit each other's items" in the Data panel to share edits).
+    const COLLECTION = 'tasks';
+    const STATUSES = [['todo', 'To do'], ['doing', 'In progress'], ['done', 'Done']];
+    const form = document.getElementById('add-form');
+    const notice = document.getElementById('notice');
+    const rows = document.getElementById('rows');
+    const more = document.getElementById('more');
+    const signIn = document.getElementById('sign-in');
+    let bookmark = null;
+    let seq = 0;
+
+    function show(kind, title, subtitle) {
+      notice.kind = kind;
+      notice.title = title;
+      notice.subtitle = subtitle || '';
+      notice.hidden = false;
+    }
+
+    function explain(err) {
+      if (err.status === 401) {
+        signIn.hidden = false;
+        return show('warning', 'Sign in to continue', 'This tracker is for your team. Sign in to see it.');
+      }
+      if (err.status === 403) return show('warning', 'Not your item', 'You can change the status of items you added.');
+      if (err.status === 404) return show('error', 'Not set up yet', 'The owner needs to create the "tasks" collection (users-write) in the studio Data panel.');
+      if (err.status === 409) return show('warning', 'Changed by someone else', 'Reload the page to see the latest version.');
+      if (err.status === 429) return show('warning', 'Slow down', 'Too many changes. Wait a moment and try again.');
+      return show('error', 'Something went wrong', err.message);
+    }
+
+    function cell(text) {
+      const c = document.createElement('cds-table-cell');
+      c.textContent = text == null ? '' : String(text);
+      return c;
+    }
+
+    // Inline status: a labelled cds-select per row; saving happens on change.
+    function statusCell(item) {
+      const c = document.createElement('cds-table-cell');
+      const select = document.createElement('cds-select');
+      select.id = `status-${(seq += 1)}`;
+      select.setAttribute('aria-label', `Status of ${item.title || 'item'}`);
+      select.size = 'sm';
+      for (const [value, label] of STATUSES) {
+        const option = document.createElement('cds-select-item');
+        option.value = value;
+        option.textContent = label;
+        select.appendChild(option);
+      }
+      select.value = item.status || 'todo';
+      let current = select.value;
+      select.addEventListener('cds-select-selected', async () => {
+        const next = select.value;
+        if (next === current) return;
+        try {
+          await vibesData.update(COLLECTION, item._id, { status: next });
+          current = next;
+        } catch (err) {
+          select.value = current;
+          explain(err);
+        }
+      });
+      c.appendChild(select);
+      return c;
+    }
+
+    function addRow(item, { prepend = false } = {}) {
+      const row = document.createElement('cds-table-row');
+      row.append(cell(item.title), cell(item.owner), cell(item._owner || ''), statusCell(item));
+      if (prepend) rows.prepend(row);
+      else rows.appendChild(row);
+    }
+
+    async function load(next = false) {
+      try {
+        const page = await vibesData.list(COLLECTION, { sort: '_updated', order: 'desc', limit: 25, bookmark: next ? bookmark : undefined });
+        if (!next) rows.replaceChildren();
+        page.items.forEach((item) => addRow(item));
+        bookmark = page.bookmark;
+        more.hidden = !bookmark;
+      } catch (err) {
+        explain(err);
+      }
+    }
+
+    // cds-button renders its <button> in shadow DOM, so it cannot submit the form by itself.
+    document.getElementById('add').addEventListener('click', () => form.requestSubmit());
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const title = document.getElementById('title').value.trim();
+      if (!title) return show('error', 'Add a title', 'Say what needs doing.');
+      try {
+        const item = await vibesData.create(COLLECTION, { title, owner: document.getElementById('owner').value.trim(), status: 'todo' });
+        form.reset();
+        addRow(item, { prepend: true });
+      } catch (err) {
+        explain(err);
+      }
+    });
+    more.addEventListener('click', () => load(true));
+    signIn.addEventListener('click', () => vibesData.signIn());
+
+    await load();
+  </script>
+</body>
+</html>
