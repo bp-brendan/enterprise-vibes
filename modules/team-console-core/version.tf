@@ -14,9 +14,5 @@ terraform {
       source  = "hashicorp/http"
       version = "3.6.3"
     }
-    restapi = {
-      source  = "Mastercard/restapi"
-      version = "2.0.1"
-    }
   }
 }

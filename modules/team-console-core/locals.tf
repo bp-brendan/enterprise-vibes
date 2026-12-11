@@ -20,7 +20,6 @@ locals {
     [for e in var.admin_emails : lower(trimspace(e))],
     local.deployer_email != "" ? [lower(local.deployer_email)] : []
   )))
-  primary_admin_email = length(local.seed_admin_emails) > 0 ? local.seed_admin_emails[0] : ""
 
   resource_group_id = (
     var.existing_resource_group_name != null && trimspace(var.existing_resource_group_name) != ""
