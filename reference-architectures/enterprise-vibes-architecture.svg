@@ -44,11 +44,11 @@
   <text x="52" y="34" class="font h1">Enterprise Vibes Clubhouse — IBM Cloud Deployable Architecture</text>
   <text x="52" y="53" class="font sub">Managed via IBM Cloud Projects · Single-user drag-and-drop vibe coding studio, static host &amp; watsonx.ai Granite</text>
 
-  <rect x="976" y="21" width="194" height="28" fill="#defbe6" stroke="#42be65" stroke-width="1"/>
-  <text x="1073" y="39" text-anchor="middle" class="font pill-text" fill="#0e6027">$0 / MONTH · ALWAYS-FREE &amp; LITE</text>
+  <rect x="968" y="21" width="186" height="28" fill="#defbe6" stroke="#42be65" stroke-width="1"/>
+  <text x="1061" y="39" text-anchor="middle" class="font pill-text" fill="#0e6027">$0 A MONTH · FREE PLANS</text>
 
-  <rect x="1182" y="21" width="222" height="28" fill="#edf5ff" stroke="#0f62fe" stroke-width="1"/>
-  <text x="1293" y="39" text-anchor="middle" class="font pill-text" fill="#0043ce">IBM CLOUD PROJECTS · MANAGEMENT PLANE</text>
+  <rect x="1166" y="21" width="238" height="28" fill="#edf5ff" stroke="#0f62fe" stroke-width="1"/>
+  <text x="1285" y="39" text-anchor="middle" class="font pill-text" fill="#0043ce">MANAGED IN IBM CLOUD PROJECTS</text>
 
   <!-- ===================================================================== -->
   <!-- LEFT COLUMN: PUBLIC EDGE & UPSTREAM SOURCE                            -->
@@ -175,7 +175,7 @@
   <rect x="1132" y="352" width="236" height="94" fill="#f4f4f4" stroke="#c6c6c6" stroke-width="1" stroke-dasharray="4 3"/>
   <rect x="1132" y="352" width="4" height="94" fill="#6f6f6f"/>
   <text x="1148" y="372" class="font card-title">Release Image (GHCR)</text>
-  <text x="1148" y="388" class="font card-body">• Pinned :v2.0.0 tag</text>
+  <text x="1148" y="388" class="font card-body">• Pinned release tag</text>
   <text x="1148" y="403" class="font card-body">• Pin by digest for production</text>
   <text x="1148" y="418" class="font card-body">• Zero external npm deps</text>
   <text x="1148" y="435" class="font pill-text" fill="#393939">PUBLIC IMAGE · NO SECRET</text>
@@ -299,8 +299,8 @@
 
   <!-- Flow 5: Code Engine Auth <-> App ID & CR Token <-> Trusted Profile -->
   <path d="M 480 530 L 480 446" fill="none" stroke="#da1e28" stroke-width="1.75" stroke-dasharray="5 3" marker-end="url(#arrow-red)"/>
-  <circle cx="480" cy="488" r="11" fill="#da1e28"/>
-  <text x="480" y="492" text-anchor="middle" class="font badge-num">5</text>
+  <circle cx="480" cy="462" r="11" fill="#da1e28"/>
+  <text x="480" y="466" text-anchor="middle" class="font badge-num">5</text>
 
   <!-- Flow 6: Code Engine COS Client -> COS Lite (guarded by CBR) -->
   <path d="M 908 604 L 964 604" fill="none" stroke="#007d79" stroke-width="2" marker-end="url(#arrow-teal)"/>

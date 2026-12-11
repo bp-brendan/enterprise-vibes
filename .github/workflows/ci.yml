@@ -36,6 +36,7 @@ jobs:
           import json, os, re, sys, xml.etree.ElementTree as ET
 
           ET.parse("reference-architectures/enterprise-vibes-architecture.svg")
+          for n in ("quickstart", "carbon", "internal-tools"): ET.parse(f"reference-architectures/enterprise-vibes-{n}.svg")
           ET.parse("assets/enterprise-vibes-icon.svg")
           with open("ibm_catalog.json") as f:
               catalog = json.load(f)
