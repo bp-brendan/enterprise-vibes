@@ -6,9 +6,13 @@ const state = {
   notes: null,
   status: null,
   projects: [],
+  projectsError: '',
   catalog: null,
   publicCatalogDAs: [],
   team: null,
+  teamError: '',
+  aiUsage: null,
+  statusShowAll: false,
   skills: [],
   demoScenario: 'alerts',
   projectsExpanded: false,
@@ -25,7 +29,7 @@ const $ = (id) => document.getElementById(id);
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
-    if (v === undefined || v === null) continue;
+    if (v === undefined || v === null || v === false) continue;
     if (k === 'class') node.className = v;
     else if (k === 'text') node.textContent = v;
     else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2).toLowerCase(), v);
@@ -96,7 +100,11 @@ async function api(url, opts = {}) {
   const res = await fetch(url, { ...opts, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error(data?.error || `Request failed (${res.status})`);
+    const err = new Error(data?.error || `Request failed (${res.status})`);
+    err.status = res.status;
+    err.code = data?.code || '';
+    err.data = data;
+    throw err;
   }
   return data;
 }
@@ -264,25 +272,50 @@ function renderNotes() {
   const notes = state.notes;
   const view = $('tc-notes-view');
   view.textContent = '';
-  if (notes?.title) {
+  const hasNotes = Boolean(String(notes?.markdown || '').trim());
+  if (notes?.title && hasNotes) {
     view.appendChild(el('h3', { text: notes.title }));
+  }
+  const footer = $('tc-notes-footer');
+  if (!hasNotes) {
+    view.appendChild(
+      el('div', { class: 'tc-empty-state' }, [
+        el('p', { class: 'tc-muted-sm', text: 'No Team Notes yet. Share release dates, sandboxes, runbooks and reminders with everyone here.' }),
+        el('button', {
+          type: 'button',
+          class: 'tc-pill-cta tc-btn-sm',
+          text: 'Add the first Team Note',
+          onClick: () => $('tc-notes-edit-btn').click()
+        })
+      ])
+    );
+    footer.textContent = '';
+    footer.hidden = true;
+    return;
   }
   const body = el('div');
   renderMarkdownInto(body, notes?.markdown || '');
   view.appendChild(body);
-  $('tc-notes-footer').textContent = `Last edited by ${notes?.updatedBy || 'Team'} · ${formatRelativeTime(notes?.updatedAt)}`;
+  footer.hidden = false;
+  footer.textContent = notes?.updatedBy
+    ? `Last edited by ${notes.updatedBy} · ${formatRelativeTime(notes?.updatedAt)}`
+    : '';
 }
 
 function renderStatusPulse() {
   const stack = $('tc-status-stack');
   stack.textContent = '';
   const demoBtn = $('tc-demo-scenario-btn');
-  if (state.me?.demoMode) {
-    demoBtn.hidden = false;
-    demoBtn.textContent = state.demoScenario === 'healthy' ? 'Preview: All Green' : 'Preview: Alerts';
-  } else {
-    demoBtn.hidden = true;
+  if (demoBtn) {
+    if (state.me?.demoMode) {
+      demoBtn.hidden = false;
+      demoBtn.textContent = state.demoScenario === 'healthy' ? 'Preview: All Green' : 'Preview: Alerts';
+    } else {
+      // The preview button is a demo-mode tool only: take it out of the page entirely.
+      demoBtn.remove();
+    }
   }
+  renderStatusScope();
 
   const blocks = state.status?.blocks || [];
   for (const b of blocks) {
@@ -307,6 +340,83 @@ function renderStatusPulse() {
       stack.appendChild(createExternalLink(b.url || 'https://cloud.ibm.com/status', content, { className: `tc-status-block ${toneClass}` }));
     }
   }
+}
+
+function renderStatusScope() {
+  const wrap = $('tc-status-scope');
+  const filter = state.status?.noticeFilter;
+  if (!wrap) return;
+  if (!filter || state.status?.scenario === 'healthy') {
+    wrap.hidden = true;
+    return;
+  }
+  wrap.hidden = false;
+  const regions = Array.isArray(filter.regions) ? filter.regions : [];
+  const textEl = $('tc-status-scope-text');
+  if (state.statusShowAll) {
+    textEl.textContent = 'Showing every IBM Cloud notice from the last 14 days.';
+  } else {
+    const where = regions.length ? regions.join(', ') : 'your regions';
+    const hidden = Number(filter.hidden) || 0;
+    textEl.textContent = `IBM Cloud notices for your apps and projects in ${where}${hidden ? ` · ${hidden} other ${hidden === 1 ? 'notice' : 'notices'} hidden` : ''}.`;
+  }
+  const btn = $('tc-status-scope-btn');
+  btn.textContent = state.statusShowAll ? 'Show only my team’s notices' : 'Show all IBM Cloud notices';
+  btn.setAttribute('aria-pressed', String(state.statusShowAll));
+}
+
+function statusUrl() {
+  const params = new URLSearchParams();
+  if (state.me?.demoMode) params.set('scenario', state.demoScenario);
+  if (state.statusShowAll) params.set('all', '1');
+  const qs = params.toString();
+  return `/api/status${qs ? `?${qs}` : ''}`;
+}
+
+async function refreshStatus() {
+  state.status = await api(statusUrl());
+  renderStatusPulse();
+  renderApps();
+}
+
+function formatTokens(n) {
+  return Number(n || 0).toLocaleString('en-US');
+}
+
+function renderAiMeter() {
+  const meter = $('tc-ai-meter');
+  if (!meter) return;
+  const usage = state.aiUsage;
+  if (!usage || state.config?.aiEnabled === false || usage.aiEnabled === false) {
+    meter.hidden = true;
+    return;
+  }
+  meter.hidden = false;
+  const resets = usage.resetsOn
+    ? new Date(`${usage.resetsOn}T00:00:00Z`).toLocaleDateString(undefined, { month: 'long', day: 'numeric', timeZone: 'UTC' })
+    : 'next month';
+  meter.classList.toggle('is-blocked', Boolean(usage.blocked));
+  if (usage.blocked === 'team') {
+    meter.textContent = `Your team has used this month’s shared AI allowance (${formatTokens(usage.team.limit)} tokens). Ask will be back on ${resets}.`;
+    return;
+  }
+  if (usage.blocked === 'person') {
+    meter.textContent = `You’ve used your AI allowance for this month (${formatTokens(usage.person.cap)} tokens). It resets on ${resets}. An Admin can raise it in Settings.`;
+    return;
+  }
+  const mine = usage.person.cap > 0
+    ? `${formatTokens(usage.person.used)} of ${formatTokens(usage.person.cap)}`
+    : `${formatTokens(usage.person.used)} (no personal cap)`;
+  meter.textContent = `Your AI this month: ${mine} · Team: ${formatTokens(usage.team.used)} of ${formatTokens(usage.team.limit)}`;
+}
+
+async function refreshAiUsage() {
+  try {
+    state.aiUsage = await api('/api/ai/usage');
+  } catch {
+    state.aiUsage = null;
+  }
+  renderAiMeter();
 }
 
 function sortByOrder(items, orderIds) {
@@ -649,10 +759,34 @@ function renderProjects() {
     toggleBtn.setAttribute('aria-expanded', String(state.projectsExpanded));
   }
 
+  if (state.projectsError) {
+    if (toggleBtn) toggleBtn.hidden = true;
+    const retryBtn = el('button', {
+      type: 'button',
+      class: 'tc-btn-subtle tc-btn-sm',
+      text: 'Retry',
+      onClick: async () => {
+        retryBtn.disabled = true;
+        await loadProjects();
+        renderProjects();
+      }
+    });
+    grid.appendChild(
+      el('div', { class: 'tc-card tc-empty-state', role: 'status' }, [
+        el('strong', { style: 'font-size:0.9rem;', text: 'Can’t reach IBM Cloud Projects right now' }),
+        el('p', { class: 'tc-muted-sm', text: 'Your projects will show here once the console can reach IBM Cloud Projects again.' }),
+        retryBtn
+      ])
+    );
+    return;
+  }
+
   if (projects.length === 0) {
     grid.appendChild(
-      el('div', { class: 'tc-card' }, [
-        el('p', { class: 'tc-muted-sm', text: 'No IBM Cloud Projects yet. Click "+ New project" to deploy from your Team Catalog.' })
+      el('div', { class: 'tc-card tc-empty-state' }, [
+        el('strong', { style: 'font-size:0.9rem;', text: 'No projects yet' }),
+        el('p', { class: 'tc-muted-sm', text: 'Create your first project from the Team Catalog.' }),
+        el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: '+ New project', onClick: openNewProjectDrawer })
       ])
     );
     return;
@@ -726,6 +860,7 @@ function renderShortcuts() {
 function renderAll() {
   applyDesignTokens(state.config);
   renderBrandAndHeader();
+  renderAiMeter();
   renderNotes();
   renderStatusPulse();
   renderApps();
@@ -909,8 +1044,19 @@ function openChatDrawer(initialPrompt = '') {
           body: JSON.stringify({ prompt: q, history: state.chatHistory.slice(-6), scenario: state.demoScenario })
         });
         state.chatHistory.push({ role: 'assistant', content: resp.reply, actions: resp.actions || [] });
+        if (resp.allowance) {
+          state.aiUsage = { ...resp.allowance, aiEnabled: true };
+          renderAiMeter();
+        }
       } catch (err) {
-        state.chatHistory.push({ role: 'assistant', content: `Error: ${err.message}` });
+        if (err.status === 429 && err.data?.allowance) {
+          // At the allowance cap: no watsonx.ai call was made. Say so kindly instead of showing an error.
+          state.aiUsage = { ...err.data.allowance, aiEnabled: true };
+          renderAiMeter();
+          state.chatHistory.push({ role: 'assistant', content: err.message });
+        } else {
+          state.chatHistory.push({ role: 'assistant', content: `Error: ${err.message}` });
+        }
       } finally {
         sendBtn.disabled = false;
         drawMessages();
@@ -1156,6 +1302,26 @@ function openTeamDrawer() {
 
     function drawMembers() {
       listWrap.textContent = '';
+      if (state.teamError) {
+        const retryBtn = el('button', {
+          type: 'button',
+          class: 'tc-btn-subtle tc-btn-sm',
+          text: 'Retry',
+          onClick: async () => {
+            retryBtn.disabled = true;
+            await loadTeam();
+            drawMembers();
+          }
+        });
+        listWrap.appendChild(
+          el('div', { class: 'tc-list-box tc-empty-state', role: 'status' }, [
+            el('strong', { style: 'font-size:0.88rem;', text: 'Can’t reach IBM Cloud access groups right now' }),
+            el('p', { class: 'tc-muted-sm', text: 'Team members will show here once the console can reach your Users and Admins access groups in IBM Cloud IAM.' }),
+            retryBtn
+          ])
+        );
+        return;
+      }
       const members = state.team?.members || [];
       $('tc-team-count').textContent = String(members.length);
       for (const m of members) {
@@ -1198,10 +1364,14 @@ function openTeamDrawer() {
               class: 'tc-btn-subtle tc-btn-xs',
               text: m.role === 'admin' ? 'Demote' : 'Promote',
               onClick: async () => {
-                await api(`/api/team/members/${encodeURIComponent(m.iamId)}`, { method: 'PATCH', body: JSON.stringify({ role: nextRole }) });
-                state.team = await api('/api/team');
-                drawMembers();
-                showToast(`Updated ${m.name} to ${nextRole}`);
+                try {
+                  await api(`/api/team/members/${encodeURIComponent(m.iamId)}`, { method: 'PATCH', body: JSON.stringify({ role: nextRole }) });
+                  await loadTeam();
+                  drawMembers();
+                  showToast(`Updated ${m.name} to ${nextRole}`);
+                } catch (err) {
+                  showToast(err.message);
+                }
               }
             })
           );
@@ -1211,10 +1381,14 @@ function openTeamDrawer() {
               class: 'tc-btn-subtle tc-btn-xs tc-btn-danger',
               text: 'Remove',
               onClick: async () => {
-                await api(`/api/team/members/${encodeURIComponent(m.iamId)}`, { method: 'DELETE' });
-                state.team = await api('/api/team');
-                drawMembers();
-                showToast(`Removed ${m.name}`);
+                try {
+                  await api(`/api/team/members/${encodeURIComponent(m.iamId)}`, { method: 'DELETE' });
+                  await loadTeam();
+                  drawMembers();
+                  showToast(`Removed ${m.name}`);
+                } catch (err) {
+                  showToast(err.message);
+                }
               }
             })
           );
@@ -1244,12 +1418,14 @@ function openTeamDrawer() {
     }
 
     if (admin) {
+      // INVITES_ENABLED=false: only people already in the IBM Cloud account can be added; no invite by email.
+      const invitesOn = state.me?.invitesEnabled !== false;
       const addSection = el('div', { style: 'display:flex;flex-direction:column;gap:0.55rem;' });
       const toggleAddBtn = el('button', {
         type: 'button',
         class: 'tc-btn-subtle',
         style: 'align-self:flex-start;',
-        text: '+ Add or invite member'
+        text: invitesOn ? '+ Add or invite member' : '+ Add member'
       });
 
       const addBox = el('form', { class: 'tc-list-box', hidden: true });
@@ -1260,7 +1436,16 @@ function openTeamDrawer() {
       ]);
       const suggestSelect = el('select', { class: 'tc-select' }, [el('option', { value: '', text: 'Pick an existing IBM Cloud account user...' })]);
       const lookupHint = el('div', { id: 'tc-member-lookup-hint', class: 'tc-muted-sm', style: 'min-height:1.1rem;' });
-      const submitBtn = el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm', text: 'Add or invite to team' });
+      const submitBtn = el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm', text: invitesOn ? 'Add or invite to team' : 'Add to team' });
+      const invitesOffNote = invitesOn
+        ? null
+        : el('div', { class: 'tc-info-callout' }, [
+            el('strong', { style: 'font-size:0.82rem;', text: 'Invites are off in this deployment' }),
+            el('p', {
+              class: 'tc-muted-sm',
+              text: 'You can add people who already have access to this IBM Cloud account. To bring in someone new, ask an account administrator to invite them to the account first.'
+            })
+          ]);
       const cancelAddBtn = el('button', {
         type: 'button',
         class: 'tc-btn-subtle tc-btn-sm',
@@ -1277,18 +1462,25 @@ function openTeamDrawer() {
 
       function updateLookupHint() {
         const val = emailIn.value.trim().toLowerCase();
+        submitBtn.disabled = false;
         if (!val) {
-          lookupHint.textContent = 'Enter any email: existing account members join immediately; new users get an IBM Cloud invite pre-mapped to this Access Group.';
-          submitBtn.textContent = 'Add or invite to team';
+          lookupHint.textContent = invitesOn
+            ? 'Enter any email: existing account members join immediately; new users get an IBM Cloud invite pre-mapped to this Access Group.'
+            : 'Pick someone from your IBM Cloud account, or type their account email.';
+          submitBtn.textContent = invitesOn ? 'Add or invite to team' : 'Add to team';
           return;
         }
         const match = accountUsers.find((u) => String(u.email || '').toLowerCase() === val);
         if (match) {
           lookupHint.textContent = `In your IBM Cloud account (${match.name || match.email}) — adds directly to the selected Access Group.`;
           submitBtn.textContent = 'Add to team';
-        } else {
+        } else if (invitesOn) {
           lookupHint.textContent = 'Not in your IBM Cloud account yet — sends an IBM Cloud invite and automatically assigns the selected Access Group.';
           submitBtn.textContent = 'Invite & assign access group';
+        } else {
+          lookupHint.textContent = 'Not in this IBM Cloud account. Invites are off here, so an account administrator needs to invite them first.';
+          submitBtn.textContent = 'Add to team';
+          submitBtn.disabled = accountUsers.length > 0;
         }
       }
 
@@ -1316,9 +1508,10 @@ function openTeamDrawer() {
 
       addBox.append(
         el('div', { style: 'display:flex;justify-content:space-between;align-items:center;' }, [
-          el('strong', { style: 'font-size:0.88rem;', text: 'Add or invite team member' }),
+          el('strong', { style: 'font-size:0.88rem;', text: invitesOn ? 'Add or invite team member' : 'Add team member' }),
           cancelAddBtn
         ]),
+        ...(invitesOffNote ? [invitesOffNote] : []),
         suggestSelect,
         emailIn,
         roleSel,
@@ -1335,7 +1528,7 @@ function openTeamDrawer() {
             method: 'POST',
             body: JSON.stringify({ email: submittedEmail, role: selectedRole })
           });
-          state.team = await api('/api/team');
+          await loadTeam();
           emailIn.value = '';
           suggestSelect.value = '';
           updateLookupHint();
@@ -1538,12 +1731,67 @@ function openSettingsDrawer() {
         labelText: 'AI Assistant Icon (current preview left)'
       });
 
+      const capValue = Number.isInteger(cfg.aiMonthlyTokensPerPerson) ? cfg.aiMonthlyTokensPerPerson : 30000;
+      const capIn = el('input', {
+        type: 'number',
+        class: 'tc-input',
+        min: '0',
+        step: '1000',
+        value: String(capValue),
+        id: 'tc-ai-cap-input',
+        'aria-describedby': 'tc-ai-cap-help'
+      });
+      const usageBox = el('div', { class: 'tc-list-box', style: 'display:flex;flex-direction:column;gap:0.4rem;' }, [
+        el('span', { class: 'tc-muted-sm', text: 'Loading this month’s AI use…' })
+      ]);
+      api('/api/ai/usage')
+        .then((usage) => {
+          usageBox.textContent = '';
+          usageBox.appendChild(
+            el('strong', {
+              style: 'font-size:0.84rem;',
+              text: `Team this month: ${formatTokens(usage.team?.used)} of ${formatTokens(usage.team?.limit)} tokens`
+            })
+          );
+          const people = Array.isArray(usage.people) ? usage.people : [];
+          if (!people.length) {
+            usageBox.appendChild(el('span', { class: 'tc-muted-sm', text: 'Nobody has asked the assistant anything this month.' }));
+            return;
+          }
+          for (const p of people) {
+            const capText = usage.person?.cap > 0 ? ` of ${formatTokens(usage.person.cap)}` : '';
+            usageBox.appendChild(
+              el('div', { style: 'display:flex;justify-content:space-between;gap:0.75rem;font-size:0.8rem;' }, [
+                el('span', { class: 'tc-member-email-text', text: p.email }),
+                el('span', { class: 'tc-muted-sm', style: 'flex-shrink:0;', text: `${formatTokens(p.used)}${capText} · ${p.requests} ${p.requests === 1 ? 'question' : 'questions'}` })
+              ])
+            );
+          }
+        })
+        .catch((err) => {
+          usageBox.textContent = '';
+          usageBox.appendChild(el('span', { class: 'tc-muted-sm', text: `Couldn’t load AI use: ${err.message}` }));
+        });
+
       const aiSubFields = el('div', { style: 'display:flex;flex-direction:column;gap:0.75rem;', hidden: !aiEnabledChk.checked }, [
         el('div', { class: 'tc-field' }, [
           el('label', { class: 'tc-label', text: 'Assistant Name' }),
           assistantNameIn
         ]),
-        assistantPicker.node
+        assistantPicker.node,
+        el('div', { class: 'tc-field' }, [
+          el('label', { class: 'tc-label', for: 'tc-ai-cap-input', text: 'AI tokens per person each month' }),
+          capIn,
+          el('span', {
+            class: 'tc-muted-sm',
+            id: 'tc-ai-cap-help',
+            text: '0 means no personal cap. The whole team shares the watsonx.ai Lite allowance, and Ask stops for everyone at the team limit.'
+          })
+        ]),
+        el('div', { class: 'tc-field' }, [
+          el('label', { class: 'tc-label', text: 'AI use this month, by person' }),
+          usageBox
+        ])
       ]);
 
       aiEnabledChk.addEventListener('change', () => {
@@ -1617,12 +1865,14 @@ function openSettingsDrawer() {
               brandIcon: brandPicker.getKey(),
               customBrandIconUrl: brandPicker.getCustomUrl(),
               aiEnabled: aiEnabledChk.checked,
+              aiMonthlyTokensPerPerson: Math.max(0, Math.floor(Number(capIn.value) || 0)),
               assistantName: assistantNameIn.value,
               assistantIcon: assistantPicker.getKey(),
               customAssistantIconUrl: assistantPicker.getCustomUrl(),
               tokens: nextTokens
             });
             state.me = await api('/api/me');
+            await refreshAiUsage();
           } catch (err) {
             showToast(err.message);
           }
@@ -1639,6 +1889,7 @@ function openSettingsDrawer() {
             brandIcon: 'team',
             customBrandIconUrl: '',
             aiEnabled: true,
+            aiMonthlyTokensPerPerson: Number.isInteger(state.me?.aiMonthlyTokensPerPersonDefault) ? state.me.aiMonthlyTokensPerPersonDefault : 30000,
             assistantName: 'Team Console',
             assistantIcon: 'spark',
             customAssistantIconUrl: '',
@@ -2568,26 +2819,45 @@ function setupNotesEditor() {
   });
 }
 
+async function loadProjects() {
+  try {
+    const resp = await api('/api/projects');
+    state.projects = resp.projects || [];
+    state.projectsError = '';
+  } catch (err) {
+    state.projects = [];
+    state.projectsError = err.message || 'Can’t reach IBM Cloud Projects right now.';
+  }
+}
+
+async function loadTeam() {
+  try {
+    state.team = await api('/api/team');
+    state.teamError = '';
+  } catch (err) {
+    state.team = null;
+    state.teamError = err.message || 'Can’t reach IBM Cloud access groups right now.';
+  }
+}
+
 async function loadWorkspace() {
-  const [me, config, notes, status, projectsResp, catalog, team] = await Promise.all([
-    api('/api/me'),
-    api('/api/config'),
-    api('/api/notes'),
-    api(`/api/status?scenario=${encodeURIComponent(state.demoScenario)}`),
-    api('/api/projects'),
-    api('/api/catalog'),
-    api('/api/team')
-  ]);
+  // Me, config and notes are needed to draw the page; everything that depends on IBM Cloud APIs degrades on its own.
+  const [me, config, notes] = await Promise.all([api('/api/me'), api('/api/config'), api('/api/notes')]);
   state.me = me;
+  const [status, , catalog] = await Promise.all([
+    api(statusUrl()).catch(() => null),
+    loadProjects(),
+    api('/api/catalog').catch(() => null),
+    loadTeam(),
+    refreshAiUsage()
+  ]);
   state.config = config;
   state.userOptionalApps = Array.isArray(config?.userOptionalApps) ? config.userOptionalApps : [];
   state.userAppOrder = Array.isArray(config?.userAppOrder) ? config.userAppOrder : [];
   state.userProjectOrder = Array.isArray(config?.userProjectOrder) ? config.userProjectOrder : [];
   state.notes = notes;
   state.status = status;
-  state.projects = projectsResp.projects || [];
   state.catalog = catalog;
-  state.team = team;
   renderAll();
 }
 
@@ -2602,6 +2872,11 @@ function wireEvents() {
     const input = $('tc-hero-input');
     const q = input.value.trim();
     if (!q) return;
+    if (state.aiUsage?.blocked) {
+      renderAiMeter();
+      showToast(state.aiUsage.blocked === 'team' ? 'Your team’s AI allowance is used up for this month.' : 'Your AI allowance is used up for this month.');
+      return;
+    }
     input.value = '';
     openChatDrawer(q);
   });
@@ -2618,12 +2893,15 @@ function wireEvents() {
     showToast(`Switched demo role to ${nextRole === 'admin' ? 'Admin' : 'User'}`);
   });
 
-  $('tc-demo-scenario-btn').addEventListener('click', async () => {
+  $('tc-demo-scenario-btn')?.addEventListener('click', async () => {
     if (!state.me?.demoMode) return;
     state.demoScenario = state.demoScenario === 'alerts' ? 'healthy' : 'alerts';
-    state.status = await api(`/api/status?scenario=${encodeURIComponent(state.demoScenario)}`);
-    renderStatusPulse();
-    renderApps();
+    await refreshStatus().catch((err) => showToast(err.message));
+  });
+
+  $('tc-status-scope-btn').addEventListener('click', async () => {
+    state.statusShowAll = !state.statusShowAll;
+    await refreshStatus().catch((err) => showToast(err.message));
   });
 
   $('tc-btn-team').addEventListener('click', openTeamDrawer);

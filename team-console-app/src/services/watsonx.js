@@ -88,6 +88,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
     const notes = contextData.notes || {};
     const parsedNotes = parseNoteDetails(notes);
     const statusBlocks = contextData.statusPulse?.blocks || [];
+    const consoleTitle = contextData.consoleConfig?.title || config.teamName;
 
     const scoredLines = parsedNotes.lines
       .map((line) => {
@@ -235,24 +236,70 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
     }
   }
 
-  async function chat({ prompt, history = [], contextData }) {
+  function personCapFor(consoleConfig) {
+    const raw = consoleConfig?.aiMonthlyTokensPerPerson;
+    if (Number.isInteger(raw) && raw >= 0) return raw;
+    return Number.isInteger(config.aiMonthlyTokensPerPerson) ? config.aiMonthlyTokensPerPerson : 30000;
+  }
+
+  /**
+   * This month's AI allowance for one person and the team.
+   * personCap 0 means no personal cap; the team-wide stop always applies.
+   */
+  async function getAllowance(email, consoleConfig = null) {
+    const usage = await store.getTokenUsage();
+    const who = String(email || '').trim().toLowerCase();
+    const mine = usage.byUser?.[who]?.totalTokens || 0;
+    const personCap = personCapFor(consoleConfig);
+    const teamLimit = config.watsonxMonthlyTokenLimit;
+    const teamReached = usage.totalTokens >= teamLimit;
+    const personReached = personCap > 0 && mine >= personCap;
+    const now = new Date();
+    const resetsOn = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
+    return {
+      month: usage.month,
+      resetsOn,
+      person: { email: who, used: mine, cap: personCap, reached: personReached },
+      team: { used: usage.totalTokens, limit: teamLimit, reached: teamReached },
+      blocked: teamReached ? 'team' : personReached ? 'person' : null
+    };
+  }
+
+  function capError(allowance) {
+    const resets = new Date(`${allowance.resetsOn}T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
+    const message =
+      allowance.blocked === 'team'
+        ? `Your team has used this month's shared AI allowance (${allowance.team.limit.toLocaleString('en-US')} tokens). Ask Team Console will be back on ${resets}.`
+        : `You've used your AI allowance for this month (${allowance.person.cap.toLocaleString('en-US')} tokens). It resets on ${resets}; an Admin can raise it in Settings.`;
+    const err = httpError(429, message);
+    err.code = allowance.blocked === 'team' ? 'ai_team_cap' : 'ai_person_cap';
+    err.allowance = allowance;
+    return err;
+  }
+
+  async function chat({ prompt, history = [], contextData, email = '' }) {
     const cleanPrompt = String(prompt || '').trim();
     if (!cleanPrompt) throw httpError(400, 'Prompt is required.');
     if (cleanPrompt.length > 4000) throw httpError(400, 'Prompt is too long (max 4,000 characters).');
     if (!config.watsonxEnabled) throw httpError(400, 'watsonx.ai assistant is disabled.');
 
-    if (config.watsonxMock || !iamClient?.isConfigured() || !config.watsonxProjectId) {
+    // Check the allowance before any model call (sample replies count too, so demo mode shows the meter).
+    await budgetLock.run(async () => {
+      const allowance = await getAllowance(email, contextData?.consoleConfig);
+      if (allowance.blocked) throw capError(allowance);
+    });
+
+    if (config.watsonxMock) {
       const mocked = mockChatReply(cleanPrompt, contextData);
-      const usage = await store.addTokenUsage(estimateTokens(cleanPrompt), estimateTokens(mocked.reply));
-      return { ...mocked, usage };
+      const usage = await store.addTokenUsage(estimateTokens(cleanPrompt), estimateTokens(mocked.reply), { email });
+      return { ...mocked, usage, allowance: await getAllowance(email, contextData?.consoleConfig) };
     }
 
-    await budgetLock.run(async () => {
-      const usage = await store.getTokenUsage();
-      if (usage.totalTokens >= config.watsonxMonthlyTokenLimit) {
-        throw httpError(429, `Monthly free watsonx.ai Lite limit (${config.watsonxMonthlyTokenLimit} tokens) reached.`);
-      }
-    });
+    if (!iamClient?.isConfigured() || !config.watsonxProjectId) {
+      const err = httpError(503, "Ask Team Console can't reach watsonx.ai right now: this deployment has no watsonx.ai project or IAM access configured.", { expose: true });
+      err.code = 'watsonx_unavailable';
+      throw err;
+    }
 
     const systemPrompt = await buildWorkspaceContext(config, contextData);
     const messages = [
@@ -301,12 +348,13 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
     const reply = data?.choices?.[0]?.message?.content || data?.results?.[0]?.generated_text || 'No response generated.';
     const inputTokens = data?.usage?.prompt_tokens ?? messages.reduce((n, m) => n + estimateTokens(m.content), 16);
     const outputTokens = data?.usage?.completion_tokens ?? estimateTokens(reply);
-    const usage = await store.addTokenUsage(inputTokens, outputTokens);
+    const usage = await store.addTokenUsage(inputTokens, outputTokens, { email });
 
     return {
       reply,
       modelUsed,
       usage,
+      allowance: await getAllowance(email, contextData?.consoleConfig),
       actions: [
         { type: 'copy-mcp', label: 'Copy MCP Config' },
         { type: 'external', label: 'Open IBM Cloud Projects', url: 'https://cloud.ibm.com/projects' }
@@ -316,6 +364,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
 
   return {
     chat,
+    getAllowance,
     buildWorkspaceContext: (contextData) => buildWorkspaceContext(config, contextData)
   };
 }

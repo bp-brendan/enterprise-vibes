@@ -398,7 +398,9 @@ test('status service parses live IBM Cloud RSS and external Statuspage v2 feeds 
       { id: 'code-engine', name: 'Code Engine', visibility: 'included', statusKeywords: ['code engine'] },
       { id: 'object-storage', name: 'Cloud Object Storage', visibility: 'available', statusKeywords: ['cloud object storage'] },
       { id: 'hashicorp-cloud', name: 'HashiCorp Cloud Platform', visibility: 'available', statusUrl: 'https://status.hashicorp.com/api/v2/summary.json' }
-    ]
+    ],
+    // Available apps only reach the Status Pulse list once this person pins them.
+    pinnedAppIds: ['hashicorp-cloud']
   });
 
   assert.equal(pulse.appStatuses['code-engine']?.tone, 'red');

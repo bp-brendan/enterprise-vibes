@@ -70,11 +70,18 @@ export function createAppIdUiService(config, { iamClient, fetchImpl = globalThis
     const clean = sanitizeLoginUi({ headerColor, tabTitle, footnote, logoDataUrl, clearLogo }, {}, { strict: true });
     const managementBase = getManagementBase();
 
-    if (config?.demoMode || !managementBase || !iamClient?.isConfigured?.()) {
+    if (config?.demoMode) {
       return {
         synced: false,
         mode: 'demo',
         message: 'Saved locally in demo mode (syncs to App ID Management API in IBM Cloud).'
+      };
+    }
+    if (!managementBase || !iamClient?.isConfigured?.()) {
+      return {
+        synced: false,
+        mode: 'not-configured',
+        message: "Saved. The sign-in page wasn't updated: this deployment has no App ID management access configured."
       };
     }
 

@@ -6,12 +6,12 @@ import { assertSafeRuntimeMode, loadConfig } from './config.js';
 import { DEFAULT_DESIGN_TOKENS } from './defaults.js';
 import { buildAgentsMd, buildAgentSetupPrompt, buildDesignMd, buildWorkspaceMd } from './docs.js';
 import { createIamClient } from './iam.js';
-import { httpError, logError, publicErrorInfo } from './errors.js';
+import { httpError, isExposable, logError, publicErrorInfo } from './errors.js';
 import { buildLlmsTxt, createMcpHandler } from './mcp.js';
 import { createAppIdUiService } from './services/ibmAppId.js';
 import { createCatalogService } from './services/ibmCatalog.js';
 import { createIamService } from './services/ibmIam.js';
-import { createProjectsService } from './services/ibmProjects.js';
+import { createProjectsService, safeListProjects } from './services/ibmProjects.js';
 import { createStatusService } from './services/ibmStatus.js';
 import { createWatsonxService } from './services/watsonx.js';
 import { createStore } from './store.js';
@@ -94,7 +94,7 @@ function isHttpsRequest(req) {
 export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   const config = customConfig || loadConfig();
   assertSafeRuntimeMode(config, overrides.env || process.env);
-  const iamClient = overrides.iamClient || createIamClient(config);
+  const iamClient = overrides.iamClient || createIamClient(config, { productLabel: 'Team Console' });
   const store = overrides.store || createStore(config, { iamClient });
   const projectsService = overrides.projectsService || createProjectsService(config, { iamClient });
   const iamService = overrides.iamService || createIamService(config, { iamClient });
@@ -108,13 +108,14 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   const docsBuilder = {
     async renderDoc(rawName, baseUrl = config.publicBaseUrl || 'http://localhost:8080') {
       const name = String(rawName || '').trim();
-      const [consoleConfig, notes, enabledSkills, projects, catalog] = await Promise.all([
+      const [consoleConfig, notes, enabledSkills, projectsResult, catalog] = await Promise.all([
         store.getConfig(),
         store.getNotes(),
         store.listEnabledSkills(),
-        projectsService.listProjects(),
+        safeListProjects(projectsService),
         catalogService.getTeamCatalog()
       ]);
+      const projects = projectsResult.projects;
       if (name === 'AGENTS.md') {
         return buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSkills });
       }
@@ -370,6 +371,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             logoutUrl: '/auth/logout',
             cbrEnforcementMode: config.cbrEnforcementMode,
             watsonxEnabled: config.watsonxEnabled,
+            invitesEnabled: config.invitesEnabled !== false,
+            aiMonthlyTokensPerPersonDefault: config.aiMonthlyTokensPerPerson,
+            aiTeamMonthlyTokenLimit: config.watsonxMonthlyTokenLimit,
             recommendedSaas,
             defaultTokens: DEFAULT_DESIGN_TOKENS
           });
@@ -467,15 +471,27 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
 
         if (pathname === '/api/status' && method === 'GET') {
-          const cfg = await store.getConfig();
-          const scenario = url.searchParams.get('scenario') || 'alerts';
-          const pulse = await statusService.getStatusPulse({ apps: cfg.apps, appsCount: cfg.apps.length, scenario });
+          const [cfg, userPrefs] = await Promise.all([store.getConfig(), store.getUserPrefs(session.email)]);
+          const scenario = config.demoMode ? url.searchParams.get('scenario') || 'alerts' : 'live';
+          const showAll = ['1', 'true'].includes(String(url.searchParams.get('all') || '').toLowerCase());
+          const pulse = await statusService.getStatusPulse({
+            apps: cfg.apps,
+            appsCount: cfg.apps.length,
+            scenario,
+            pinnedAppIds: userPrefs.optionalAppIds,
+            showAll
+          });
           return sendJson(res, 200, pulse);
         }
 
         if (pathname === '/api/projects' && method === 'GET') {
-          const projects = await projectsService.listProjects();
-          return sendJson(res, 200, { projects });
+          try {
+            const projects = await projectsService.listProjects();
+            return sendJson(res, 200, { projects });
+          } catch (err) {
+            if (err?.code !== 'projects_unavailable') throw err;
+            return sendJson(res, 503, { error: err.message, code: err.code, projects: [] });
+          }
         }
 
         if (pathname === '/api/projects' && method === 'POST') {
@@ -598,8 +614,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           if (consoleConfig.aiEnabled === false) {
             return sendJson(res, 403, { error: 'AI features are disabled by your Team Console admin.' });
           }
-          const [projects, catalog, skills, notes, statusPulse] = await Promise.all([
-            projectsService.listProjects(),
+          const [projectsResult, catalog, skills, notes, statusPulse] = await Promise.all([
+            safeListProjects(projectsService),
             catalogService.getTeamCatalog(consoleConfig),
             store.listEnabledSkills(),
             store.getNotes(),
@@ -608,9 +624,23 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           const result = await watsonxService.chat({
             prompt: body.prompt,
             history: body.history,
-            contextData: { projects, catalog, consoleConfig, skills, notes, statusPulse }
+            email: session.email,
+            contextData: { projects: projectsResult.projects, catalog, consoleConfig, skills, notes, statusPulse }
           });
           return sendJson(res, 200, result);
+        }
+
+        if (pathname === '/api/ai/usage' && method === 'GET') {
+          const consoleConfig = await store.getConfig();
+          const allowance = await watsonxService.getAllowance(session.email, consoleConfig);
+          const payload = { ...allowance, aiEnabled: consoleConfig.aiEnabled !== false && config.watsonxEnabled !== false };
+          if (isAdmin) {
+            const usage = await store.getTokenUsage();
+            payload.people = Object.entries(usage.byUser || {})
+              .map(([email, u]) => ({ email, used: u.totalTokens, requests: u.requests }))
+              .sort((a, b) => b.used - a.used);
+          }
+          return sendJson(res, 200, payload);
         }
 
         return sendJson(res, 404, { error: 'API route not found.' });
@@ -629,7 +659,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     } catch (err) {
       const info = publicErrorInfo(err);
       if (info.status >= 500) logError(`${method} ${pathname} failed`, err);
-      return sendJson(res, info.status, { error: info.message });
+      const extra = {};
+      if (isExposable(err) && typeof err.code === 'string') extra.code = err.code;
+      if (isExposable(err) && err.allowance) extra.allowance = err.allowance;
+      return sendJson(res, info.status, { error: info.message, ...extra });
     }
   }
 

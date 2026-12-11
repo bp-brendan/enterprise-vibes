@@ -138,8 +138,16 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       : 'https://cloud.ibm.com/admin/catalogs/private';
   }
 
+  const PRIVATE_CATALOG_UNAVAILABLE = "Can't reach your Team Catalog in IBM Cloud right now.";
+  let lastPrivateError = null;
+
   async function listLivePrivateOfferings() {
-    if (config.demoMode || !iamClient?.isConfigured() || !config.teamCatalogId) return [];
+    lastPrivateError = null;
+    if (config.demoMode || !config.teamCatalogId) return [];
+    if (!iamClient?.isConfigured()) {
+      lastPrivateError = PRIVATE_CATALOG_UNAVAILABLE;
+      return [];
+    }
     const teamCatalogUrl = getTeamCatalogUrl();
     try {
       const token = await iamClient.getAccessToken();
@@ -147,7 +155,10 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
         `${config.catalogApiUrl}/api/v1-beta/catalogs/${encodeURIComponent(config.teamCatalogId)}/offerings`,
         { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } }
       );
-      if (!res.ok) return [];
+      if (!res.ok) {
+        lastPrivateError = PRIVATE_CATALOG_UNAVAILABLE;
+        return [];
+      }
       const data = await res.json();
       const list = Array.isArray(data?.resources) ? data.resources : [];
       return list.map((o) => ({
@@ -165,6 +176,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       }));
     } catch (err) {
       logError('Private catalog lookup failed', err);
+      lastPrivateError = PRIVATE_CATALOG_UNAVAILABLE;
       return [];
     }
   }
@@ -225,6 +237,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
   async function getTeamCatalog(consoleConfig = null) {
     const teamCatalogUrl = getTeamCatalogUrl();
     const livePrivate = await listLivePrivateOfferings();
+    const privateOfferingsError = lastPrivateError;
     const savedTeamDAs = Array.isArray(consoleConfig?.teamCatalogDAs) ? consoleConfig.teamCatalogDAs : [];
 
     const mergedPrivate = [];
@@ -245,6 +258,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       teamCatalogId: config.teamCatalogId || null,
       teamCatalogUrl,
       privateOfferings: mergedPrivate,
+      privateOfferingsError,
       curatedOfferings: publicDAs
     };
   }

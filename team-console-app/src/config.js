@@ -17,6 +17,15 @@ function parseIntOr(value, fallback) {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
+// Like parseIntOr, but 0 is a valid value (used for "0 = no cap").
+function parseNonNegativeIntOr(value, fallback) {
+  if (value === undefined || value === null || String(value).trim() === '') return fallback;
+  const n = Number.parseInt(String(value), 10);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+}
+
+export const DEFAULT_AI_TOKENS_PER_PERSON = 30000;
+
 function sanitizeHttpsUrl(raw) {
   const trimmed = String(raw || '').trim();
   if (!trimmed) return '';
@@ -99,6 +108,10 @@ export function loadConfig(env = process.env) {
     watsonxProjectId: (env.WATSONX_PROJECT_ID || '').trim(),
     watsonxModelId: (env.WATSONX_MODEL_ID || 'ibm/granite-4-h-small').trim(),
     watsonxMonthlyTokenLimit: parseIntOr(env.WATSONX_MONTHLY_TOKEN_LIMIT, 300000),
+    // Default per-person monthly AI allowance (0 = no personal cap). Admins can change it in Settings.
+    aiMonthlyTokensPerPerson: parseNonNegativeIntOr(env.AI_MONTHLY_TOKENS_PER_PERSON, DEFAULT_AI_TOKENS_PER_PERSON),
+    // When false, the Team panel can only add people who already exist in the IBM Cloud account.
+    invitesEnabled: parseBool(env.INVITES_ENABLED, true),
 
     appIdOauthServerUrl,
     appIdClientId,

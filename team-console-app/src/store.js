@@ -296,6 +296,14 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
   if (typeof incoming.aiEnabled === 'boolean') {
     next.aiEnabled = incoming.aiEnabled;
   }
+  if (incoming.aiMonthlyTokensPerPerson !== undefined && incoming.aiMonthlyTokensPerPerson !== null && incoming.aiMonthlyTokensPerPerson !== '') {
+    const cap = Number(incoming.aiMonthlyTokensPerPerson);
+    if (Number.isInteger(cap) && cap >= 0 && cap <= 10_000_000) {
+      next.aiMonthlyTokensPerPerson = cap;
+    } else if (strictUrls) {
+      throw httpError(400, 'AI tokens per person must be a whole number from 0 (no cap) to 10,000,000.');
+    }
+  }
   if (typeof incoming.assistantName === 'string') {
     const aName = incoming.assistantName.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 60);
     if (aName) next.assistantName = aName;
@@ -651,8 +659,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     return {
       title: String(saved?.title || fallback.title).slice(0, 120),
       markdown: String(saved?.markdown ?? fallback.markdown),
-      updatedBy: String(saved?.updatedBy || 'Team'),
-      updatedAt: String(saved?.updatedAt || new Date().toISOString())
+      updatedBy: String(saved?.updatedBy || (saved?.markdown ? 'Team' : '')),
+      updatedAt: String(saved?.updatedAt || '')
     };
   }
 
@@ -797,23 +805,69 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
   }
 
+  function emptyUsage() {
+    return { inputTokens: 0, outputTokens: 0, totalTokens: 0, requests: 0 };
+  }
+
+  function cleanUsage(raw) {
+    const n = (v) => Math.max(0, Math.floor(Number(v) || 0));
+    return {
+      inputTokens: n(raw?.inputTokens),
+      outputTokens: n(raw?.outputTokens),
+      totalTokens: n(raw?.totalTokens),
+      requests: n(raw?.requests)
+    };
+  }
+
+  /** Team-wide watsonx.ai usage for a calendar month (UTC), with a per-person breakdown in `byUser`. */
   async function getTokenUsage(monthKey = currentMonthKey()) {
     const rec = await readJson(TOKEN_USAGE_KEY, null);
     if (!rec || rec.month !== monthKey) {
-      return { month: monthKey, inputTokens: 0, outputTokens: 0, totalTokens: 0, requests: 0 };
+      return { month: monthKey, ...emptyUsage(), byUser: {} };
     }
-    return rec;
+    const byUser = {};
+    if (rec.byUser && typeof rec.byUser === 'object' && !Array.isArray(rec.byUser)) {
+      for (const [email, usage] of Object.entries(rec.byUser)) {
+        byUser[String(email).toLowerCase()] = cleanUsage(usage);
+      }
+    }
+    return { month: monthKey, ...cleanUsage(rec), byUser };
   }
 
-  async function addTokenUsage(inputTokens, outputTokens, monthKey = currentMonthKey()) {
+  /** One person's usage this month. */
+  async function getUserTokenUsage(email, monthKey = currentMonthKey()) {
+    const usage = await getTokenUsage(monthKey);
+    return usage.byUser[String(email || '').trim().toLowerCase()] || emptyUsage();
+  }
+
+  /**
+   * Record tokens for the team and, when given, for one person.
+   * The third argument is either a month key (legacy) or { email, monthKey }.
+   */
+  async function addTokenUsage(inputTokens, outputTokens, opts = {}) {
+    const { email = '', monthKey = currentMonthKey() } = typeof opts === 'string' ? { monthKey: opts } : opts || {};
+    const inTok = Math.max(0, Math.floor(Number(inputTokens) || 0));
+    const outTok = Math.max(0, Math.floor(Number(outputTokens) || 0));
+    const who = String(email || '').trim().toLowerCase().slice(0, 200);
     return writeLock.run(async () => {
       const current = await getTokenUsage(monthKey);
+      const byUser = { ...current.byUser };
+      if (who) {
+        const prev = byUser[who] || emptyUsage();
+        byUser[who] = {
+          inputTokens: prev.inputTokens + inTok,
+          outputTokens: prev.outputTokens + outTok,
+          totalTokens: prev.totalTokens + inTok + outTok,
+          requests: prev.requests + 1
+        };
+      }
       const next = {
         month: monthKey,
-        inputTokens: current.inputTokens + Math.max(0, Number(inputTokens) || 0),
-        outputTokens: current.outputTokens + Math.max(0, Number(outputTokens) || 0),
-        totalTokens: current.totalTokens + Math.max(0, Number(inputTokens) || 0) + Math.max(0, Number(outputTokens) || 0),
-        requests: current.requests + 1
+        inputTokens: current.inputTokens + inTok,
+        outputTokens: current.outputTokens + outTok,
+        totalTokens: current.totalTokens + inTok + outTok,
+        requests: current.requests + 1,
+        byUser
       };
       await writeJson(TOKEN_USAGE_KEY, next);
       return next;
@@ -967,6 +1021,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     deleteSkill,
     getAllSkillFiles,
     getTokenUsage,
+    getUserTokenUsage,
     addTokenUsage,
     getSessionEpoch,
     bumpSessionEpoch,
