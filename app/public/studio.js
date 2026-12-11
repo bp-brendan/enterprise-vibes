@@ -1884,6 +1884,21 @@
     });
   }
   wireMenu(els.exportMenuBtn, els.exportMenu);
+
+  // Preview toolbar: labelled buttons while they fit, icons only once the row runs out of room.
+  const previewToolbar = document.querySelector('.preview-toolbar');
+  function layoutPreviewToolbar() {
+    previewToolbar.classList.remove('tb-compact');
+    // Sum the parts' natural widths: overflow in a right-aligned row spills leftward and isn't in scrollWidth.
+    const title = previewToolbar.querySelector('.toolbar-title');
+    const actions = [...previewToolbar.querySelectorAll('.toolbar-actions > :not(.status-msg)')];
+    const cs = getComputedStyle(previewToolbar);
+    const needed =
+      title.scrollWidth + actions.reduce((sum, el) => sum + el.getBoundingClientRect().width, 0) + parseFloat(cs.paddingLeft) + parseFloat(cs.columnGap || '0');
+    if (needed > previewToolbar.clientWidth) previewToolbar.classList.add('tb-compact');
+  }
+  new ResizeObserver(layoutPreviewToolbar).observe(previewToolbar);
+  layoutPreviewToolbar();
   wireMenu(els.moreMenuBtn, els.moreMenu);
   els.reloadPreviewBtn.addEventListener('click', reloadPreview);
 

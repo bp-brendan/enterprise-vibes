@@ -2,6 +2,10 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## v2.0.21
+
+- **Preview actions match.** Export, Share, Open and Save & Deploy each have an icon and a label, and every button in the preview toolbar fills the row's full height, so its click area and hover do too. When the row runs out of room, the labels give way to icons (and the device sizes to their icons).
+
 ## v2.0.20
 
 - **Header utilities stay on one row, at the top right.** In order: Upload, AI builder, Agent Connect, Code, History, then **⋮**. As the window narrows, the labels give way to icons, then the rightmost utilities move into **⋮**; the header no longer wraps onto two lines. Drag a utility to reorder it (or Alt+←/→); the order is remembered in this browser.
