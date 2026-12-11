@@ -9,10 +9,15 @@ import { CARBON_VERSION, designFields, getCarbonTemplate, listCarbonTemplates, v
 import { loadConfig } from './config.js';
 import { httpError, logError, publicErrorInfo } from './errors.js';
 import { createIamClient } from './iam.js';
+import { ACCESS_DESCRIPTIONS, ACCESS_MODES, MAX_COLLECTIONS } from './data/rules.js';
+import { MAX_DOC_BYTES, MAX_LIMIT, createDataService } from './data/service.js';
+import { createDataStore } from './data/store.js';
 import { createMcpHandler } from './mcp.js';
 import { createOwnerManager } from './owner.js';
 import { createShareManager } from './share.js';
-import { createStorage } from './storage.js';
+import { createSiteAuth, isValidNonceHash, sanitizeReturnPath } from './site-auth.js';
+import { DATA_BACKUP_PREFIX, createStorage, isReservedSitePath } from './storage.js';
+import { USERS_CACHE_MS, createUserDirectory, createUserManager } from './users.js';
 import { createWatsonxClient } from './watsonx.js';
 import {
   ALLOWED_EXTENSIONS,
@@ -24,6 +29,9 @@ import {
 } from './zip.js';
 
 const MAX_FORM_BODY = 8 * 1024;
+// /_data request bodies: one document (64 KB of fields) plus JSON overhead.
+const MAX_DATA_BODY = MAX_DOC_BYTES + 8 * 1024;
+const DATA_BACKUP_PATH = `${DATA_BACKUP_PREFIX}data.json`;
 const SANDBOX_DIRECTIVE = 'sandbox allow-scripts allow-forms allow-popups allow-modals';
 const CARBON_CACHE_CONTROL = 'public, max-age=604800';
 
@@ -121,7 +129,11 @@ const PAGE_STYLE = `
 /** Small self-contained HTML page (no script) for browser-facing errors and confirmations. */
 function renderPage({ title, heading, messageHtml, actions = [], formHtml = '' }) {
   const actionHtml = actions
-    .map((a) => `<a class="btn" href="${escapeHtml(a.href)}">${escapeHtml(a.label)}</a>`)
+    .map((a) =>
+      a.newTab
+        ? `<a class="btn" href="${escapeHtml(a.href)}" target="_blank" rel="noopener">${escapeHtml(a.label)}</a>`
+        : `<a class="btn" href="${escapeHtml(a.href)}">${escapeHtml(a.label)}</a>`
+    )
     .join('');
   return `<!doctype html>
 <html lang="en">
@@ -176,11 +188,11 @@ function isJsonContentType(req) {
   return /^application\/json\s*(;|$)/i.test(String(req.headers['content-type'] || '').trim());
 }
 
-async function readJsonBody(req) {
+async function readJsonBody(req, maxBytes = MAX_UPLOAD_BODY_BYTES) {
   if (!isJsonContentType(req)) {
     throw httpError(415, 'Content-Type must be application/json');
   }
-  const buf = await readBodyBuffer(req);
+  const buf = await readBodyBuffer(req, maxBytes);
   if (buf.length === 0) return {};
   try {
     return JSON.parse(buf.toString('utf8'));
@@ -247,7 +259,9 @@ export function createApp(overrides = {}, deps = {}) {
   if (overrides.shareMode === undefined && overrides.publicHostedSite !== undefined) {
     config.shareMode = overrides.publicHostedSite ? 'public' : 'private';
   }
-  if (!['public', 'link', 'private'].includes(config.shareMode)) config.shareMode = 'link';
+  if (!['public', 'link', 'private', 'users'].includes(config.shareMode)) config.shareMode = 'link';
+  if (!['none', 'invite'].includes(config.colleagueAccess)) config.colleagueAccess = 'none';
+  config.dataEnabled = config.dataEnabled === true;
   config.publicHostedSite = config.shareMode === 'public';
   config.appRole = config.appRole === 'site' ? 'site' : 'studio';
   config.siteOrigin = String(config.siteOrigin || '').replace(/\/+$/, '');
@@ -257,9 +271,20 @@ export function createApp(overrides = {}, deps = {}) {
   const iamClient = deps.iamClient || createIamClient(config, { fetchImpl });
   const storage = deps.storage || createStorage(config, { iamClient, fetchImpl });
   const watsonx = deps.watsonx || createWatsonxClient(config, { iamClient, storage, fetchImpl });
-  const auth = deps.auth || createAuthManager(config, { storage, fetchImpl });
+  const userDirectory = deps.userDirectory || createUserDirectory(config, { storage });
+  const auth = deps.auth || createAuthManager(config, { storage, fetchImpl, userDirectory });
   const share = deps.share || createShareManager(config, { storage });
   const owner = deps.owner || createOwnerManager(config, { storage, auth, iamClient, fetchImpl });
+  // Site-user tickets and cookies are signed with SHARE_SECRET: the only secret the site app holds.
+  const siteAuth = deps.siteAuth || createSiteAuth(config);
+  const users = deps.users || createUserManager(config, { storage, directory: userDirectory, auth, iamClient, fetchImpl });
+  const dataStore = config.dataEnabled ? (deps.dataStore || createDataStore(config, { iamClient, fetchImpl })) : null;
+  const data = deps.data || createDataService(config, { storage, store: dataStore });
+  // Site sign-in routes (/_auth/*) exist when someone other than anonymous visitors can use hosted tools.
+  const siteAuthEnabled = config.shareMode === 'users' || config.colleagueAccess === 'invite' || config.dataEnabled;
+  if (config.dataEnabled && !dataStore) {
+    logError('DATA_ENABLED is set but CLOUDANT_URL / CLOUDANT_DB are missing; Vibes Data is off', new Error('config'));
+  }
   const publicBaseOrigin = (() => {
     try {
       return config.publicBaseUrl ? new URL(config.publicBaseUrl).origin : '';
@@ -294,6 +319,11 @@ export function createApp(overrides = {}, deps = {}) {
     return config.shareMode === 'public' ? `${siteBase(req)}/` : null;
   }
 
+  /** share_mode "users": the bare site address, open to signed-in colleagues (and the owner). */
+  function teamSiteUrl(req) {
+    return config.shareMode === 'users' && config.siteOrigin ? `${config.siteOrigin}/` : null;
+  }
+
   function bases(req) {
     return { siteBase: siteBase(req), studioBase: auth.getBaseUrl(req) };
   }
@@ -319,6 +349,7 @@ export function createApp(overrides = {}, deps = {}) {
         return false;
       }
       if (publicBaseOrigin && parsed.origin === publicBaseOrigin) return true;
+      if (config.appRole === 'site' && config.siteOrigin && parsed.origin === config.siteOrigin) return true;
       const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase();
       return Boolean(host) && parsed.host.toLowerCase() === host;
     }
@@ -361,7 +392,20 @@ export function createApp(overrides = {}, deps = {}) {
         sandboxedPreview: true,
         nonRootContainerUid: 1000,
         agentTokensActiveCount,
-        mcpEndpointEnabled: true
+        mcpEndpointEnabled: true,
+        colleagueAccess: config.colleagueAccess,
+        teamSiteUrl: config.shareMode === 'users' && config.siteOrigin ? `${config.siteOrigin}/` : null
+      },
+      colleagues: {
+        access: config.colleagueAccess,
+        inviteEnabled: users.enabled,
+        removalTakesEffectSeconds: Math.round(USERS_CACHE_MS / 1000)
+      },
+      data: {
+        enabled: data.enabled,
+        backend: dataStore ? dataStore.kind : null,
+        database: data.enabled && dataStore?.kind === 'cloudant' ? config.cloudantDb : null,
+        endpoint: data.enabled ? `${config.siteOrigin || auth.getBaseUrl(_req)}/_data/` : null
       },
       storage: {
         mode: storage.mode,
@@ -388,7 +432,9 @@ export function createApp(overrides = {}, deps = {}) {
     storage,
     buildPosture,
     getBaseUrl: auth.getBaseUrl,
-    getSiteUrl: previewUrl
+    getSiteUrl: previewUrl,
+    data,
+    getSiteBase: siteBase
   });
 
   async function serveStaticPublic(req, res, fileName, contentType, extraHeaders = {}) {
@@ -558,16 +604,194 @@ export function createApp(overrides = {}, deps = {}) {
     return serveSiteFile(req, res, m[2].slice(1), { sandbox, shared: true });
   }
 
+  // ---------------- APP_ROLE=site: signed-in people (share_mode "users", Vibes Data) ----------------
+
+  function clientIp(req) {
+    const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    return (xff || req.socket?.remoteAddress || 'unknown').slice(0, 64);
+  }
+
+  /**
+   * The person behind a site request, from the site's own ev_site_user cookie (never the studio's).
+   * Re-checked on every request: an owner cookie must still name the owner of record, and a colleague must
+   * still be on the invite list (cached for at most USERS_CACHE_MS, fail-closed when unreadable).
+   */
+  async function siteCookiePrincipal(req) {
+    if (!siteAuthEnabled) return null;
+    const s = siteAuth.readSession(req);
+    if (!s) return null;
+    if (s.role === 'owner') {
+      const ownerEmail = await auth.getOwnerEmail();
+      if (ownerEmail && s.email !== ownerEmail) return null;
+      return { kind: 'owner', email: s.email, via: 'site-cookie' };
+    }
+    if (s.role === 'user') {
+      if (config.shareMode === 'private') return null;
+      if (!(await userDirectory.isAllowed(s.email))) return null;
+      return { kind: 'user', email: s.email, via: 'site-cookie' };
+    }
+    return null;
+  }
+
+  /**
+   * Who may use hosted pages and /_data. shareToken is the /s/<token>/ prefix, when present.
+   * Returns a principal, null (nobody: sign in), or 'invalid-link'.
+   */
+  async function resolveSitePrincipal(req, shareToken) {
+    const fromCookie = await siteCookiePrincipal(req);
+    if (shareToken) {
+      const resolved = await share.resolveToken(shareToken, { kinds: ['link', 'preview'] });
+      if (!resolved) return 'invalid-link';
+      // The owner's 2-hour preview link (studio preview pane) acts for the owner.
+      if (resolved.payload.k === 'preview') return { kind: 'owner', email: (await auth.getOwnerEmail()) || 'owner', via: 'preview' };
+      return fromCookie || { kind: 'anon', key: `link:${resolved.payload.id}` };
+    }
+    if (fromCookie) return fromCookie;
+    if (config.shareMode === 'public') return { kind: 'anon', key: `ip:${clientIp(req)}` };
+    return null;
+  }
+
+  function signInPath(returnPath) {
+    return `/_auth/login?return=${encodeURIComponent(sanitizeReturnPath(returnPath))}`;
+  }
+
+  function sendOpenInNewTab(res, url) {
+    applySecurityHeaders(res, config, 'site');
+    sendPage(res, 401, {
+      title: 'Sign in to continue',
+      messageHtml: 'These tools need you to sign in, which works only in a full browser tab (not inside a frame).',
+      actions: [{ href: url, label: 'Open in a new tab', newTab: true }]
+    }, { 'X-Robots-Tag': 'noindex, nofollow', Vary: 'Cookie' });
+  }
+
+  async function handleSiteAuthRoute(req, res, url, method) {
+    const isHttps = isHttpsRequest(req, config);
+    const noStore = { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex, nofollow' };
+    applySecurityHeaders(res, config, 'plain');
+    if (url.pathname === '/_auth/login' && (method === 'GET' || method === 'HEAD')) {
+      const ret = sanitizeReturnPath(url.searchParams.get('return') || '/');
+      if (String(req.headers['sec-fetch-dest'] || '').toLowerCase() === 'iframe') {
+        return sendOpenInNewTab(res, signInPath(ret));
+      }
+      if (!config.studioOrigin) {
+        return sendPage(res, 503, {
+          title: 'Sign-in not available',
+          messageHtml: "This site can't find its studio to sign you in. The owner should redeploy it from IBM Cloud Projects."
+        }, noStore);
+      }
+      const { nonce, hash } = siteAuth.newLoginNonce();
+      const target = `${config.studioOrigin}/auth/login?for=site&h=${hash}&return=${encodeURIComponent(ret)}`;
+      return sendRedirect(res, target, { ...noStore, 'Set-Cookie': siteAuth.buildLoginCookie(nonce, isHttps) });
+    }
+    if (url.pathname === '/_auth/ticket' && method === 'GET') {
+      const clearLogin = siteAuth.buildClearLoginCookie(isHttps);
+      const redeemed = siteAuth.redeemTicket(url.searchParams.get('t') || '', siteAuth.readLoginNonce(req));
+      let allowed = false;
+      if (redeemed?.role === 'owner') {
+        const ownerEmail = await auth.getOwnerEmail();
+        allowed = !ownerEmail || redeemed.email === ownerEmail;
+      } else if (redeemed?.role === 'user') {
+        allowed = config.shareMode !== 'private' && (await userDirectory.isAllowed(redeemed.email, { fresh: true }));
+      }
+      if (!redeemed || !allowed) {
+        return sendPage(res, 400, {
+          title: 'Sign-in link expired',
+          messageHtml: 'This sign-in link has expired or was already used. Please sign in again.',
+          actions: [{ href: '/_auth/login', label: 'Sign in again' }]
+        }, { ...noStore, 'Set-Cookie': clearLogin });
+      }
+      const cookie = siteAuth.buildSessionCookie({ email: redeemed.email, role: redeemed.role }, isHttps);
+      return sendRedirect(res, redeemed.ret, { ...noStore, 'Set-Cookie': [cookie, clearLogin] }, 303);
+    }
+    if (url.pathname === '/_auth/logout' && method === 'POST') {
+      if (!isSameOriginRequest(req)) return sendJson(res, 403, { error: 'Cross-origin request blocked' });
+      return sendJson(res, 200, { ok: true }, { 'Set-Cookie': siteAuth.buildClearSessionCookie(isHttps) });
+    }
+    return sendJson(res, 404, { error: 'Not found' });
+  }
+
+  async function handleDataRoute(req, res, url, method, shareToken, sub) {
+    const isRead = method === 'GET' || method === 'HEAD';
+    if (sub === '/client.js' && isRead) {
+      applySecurityHeaders(res, config, 'site');
+      return serveStaticPublic(req, res, 'vibes-data-client.js', 'application/javascript; charset=utf-8');
+    }
+    applySecurityHeaders(res, config, 'plain');
+    const headers = { 'Cache-Control': 'no-store', Vary: 'Cookie', 'X-Robots-Tag': 'noindex, nofollow' };
+    try {
+      // CSRF / cross-origin reads: only pages on this site may call the data API.
+      if (!isSameOriginRequest(req)) return sendJson(res, 403, { error: 'Cross-origin request blocked' }, headers);
+      const mutating = !isRead;
+      if (mutating && method !== 'DELETE' && !isJsonContentType(req)) {
+        return sendJson(res, 415, { error: 'Content-Type must be application/json' }, headers);
+      }
+      const principal = await resolveSitePrincipal(req, shareToken);
+      if (principal === 'invalid-link') return sendJson(res, 404, { error: 'This link is invalid, has expired, or was revoked.' }, headers);
+
+      if (sub === '/me' && isRead) {
+        return sendJson(res, 200, {
+          signedIn: Boolean(principal && principal.kind !== 'anon'),
+          email: principal && principal.kind !== 'anon' ? principal.email : null,
+          role: principal ? principal.kind : null,
+          signInUrl: siteAuthEnabled ? '/_auth/login' : null
+        }, headers);
+      }
+      if (!principal) {
+        return sendJson(res, 401, { error: 'Sign in to use this tool.', signInUrl: siteAuthEnabled ? '/_auth/login' : null }, headers);
+      }
+      const m = sub.match(/^\/([^/]+)(?:\/([^/]+))?\/?$/);
+      if (!m) return sendJson(res, 404, { error: 'Not found' }, headers);
+      const collection = m[1];
+      const second = m[2];
+      if (!second) {
+        if (isRead) {
+          const q = Object.fromEntries(['sort', 'order', 'limit', 'bookmark'].map((k) => [k, url.searchParams.get(k) ?? undefined]));
+          return sendJson(res, 200, await data.list(principal, collection, q), headers);
+        }
+        if (method === 'POST') {
+          const body = await readJsonBody(req, MAX_DATA_BODY);
+          return sendJson(res, 201, await data.create(principal, collection, body), headers);
+        }
+        return sendJson(res, 405, { error: 'Method not allowed' }, { ...headers, Allow: 'GET, POST' });
+      }
+      if (second === '_query') {
+        if (method !== 'POST') return sendJson(res, 405, { error: 'Use POST' }, { ...headers, Allow: 'POST' });
+        const body = await readJsonBody(req, 16 * 1024);
+        return sendJson(res, 200, await data.list(principal, collection, body), headers);
+      }
+      if (isRead) return sendJson(res, 200, await data.get(principal, collection, second), headers);
+      if (method === 'PATCH' || method === 'PUT') {
+        const body = await readJsonBody(req, MAX_DATA_BODY);
+        return sendJson(res, 200, await data.update(principal, collection, second, body), headers);
+      }
+      if (method === 'DELETE') return sendJson(res, 200, await data.remove(principal, collection, second), headers);
+      return sendJson(res, 405, { error: 'Method not allowed' }, { ...headers, Allow: 'GET, PATCH, DELETE' });
+    } catch (err) {
+      const info = publicErrorInfo(err);
+      if (info.status >= 500) logError(`Data request failed: ${method} ${url.pathname}`, err);
+      const extra = err?.retryAfterSec ? { 'Retry-After': String(err.retryAfterSec) } : {};
+      return sendJson(res, info.status, { error: info.message }, { ...headers, ...extra });
+    }
+  }
+
   // ---------------- APP_ROLE=site ----------------
   async function handleSiteRole(req, res, url, method) {
     const pathname = url.pathname;
-    if (method !== 'GET' && method !== 'HEAD') {
+    const isRead = method === 'GET' || method === 'HEAD';
+    if (pathname === '/healthz' && isRead) {
+      return sendJson(res, 200, { status: 'ok', service: 'enterprise-vibes-site' });
+    }
+    if (siteAuthEnabled && pathname.startsWith('/_auth/')) {
+      return handleSiteAuthRoute(req, res, url, method);
+    }
+    if (data.enabled) {
+      const dm = pathname.match(/^(?:\/s\/([^/]+))?\/_data(\/.*)?$/);
+      if (dm) return handleDataRoute(req, res, url, method, dm[1] || null, dm[2] || '/');
+    }
+    if (!isRead) {
       res.writeHead(405, { Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('Method not allowed');
       return;
-    }
-    if (pathname === '/healthz') {
-      return sendJson(res, 200, { status: 'ok', service: 'enterprise-vibes-site' });
     }
     if (pathname.startsWith('/_carbon/')) {
       return serveCarbonAsset(req, res, pathname.slice('/_carbon/'.length));
@@ -582,6 +806,16 @@ export function createApp(overrides = {}, deps = {}) {
       res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' });
       res.end('User-agent: *\nDisallow: /\n');
       return;
+    }
+    if (config.shareMode === 'users') {
+      // The bare site address is for signed-in people: invited colleagues and the owner.
+      const principal = await siteCookiePrincipal(req);
+      res.setHeader('Vary', 'Cookie');
+      if (principal) return serveSiteFile(req, res, pathname.slice(1), { sandbox: false, shared: true });
+      const loginUrl = signInPath(`${pathname}${url.search}`);
+      if (String(req.headers['sec-fetch-dest'] || '').toLowerCase() === 'iframe') return sendOpenInNewTab(res, loginUrl);
+      applySecurityHeaders(res, config, 'plain');
+      return sendRedirect(res, loginUrl, { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' });
     }
     applySecurityHeaders(res, config, 'plain');
     sendPage(res, 404, {
@@ -679,6 +913,44 @@ export function createApp(overrides = {}, deps = {}) {
     );
   }
 
+  /**
+   * Studio side of hosted-tool sign-in (GET /auth/login?for=site&h=...&return=...), reached by a top-level
+   * redirect from the site's /_auth/login. An owner already signed in to the studio gets a ticket straight
+   * away; everyone else signs in with App ID first. Only an owner or an invited colleague ever gets a ticket.
+   */
+  async function handleSiteLoginStart(req, res, url) {
+    const isHttps = isHttpsRequest(req, config);
+    const noRef = { 'Referrer-Policy': 'no-referrer' };
+    const h = url.searchParams.get('h') || '';
+    const ret = sanitizeReturnPath(url.searchParams.get('return') || '/');
+    if (!siteAuthEnabled || !config.siteOrigin) {
+      return sendPage(res, 404, { title: 'Not available', messageHtml: 'Signing in to hosted tools is not turned on for this studio.' }, noRef);
+    }
+    if (!isValidNonceHash(h)) {
+      return sendPage(res, 400, {
+        title: 'Sign-in failed',
+        messageHtml: 'This sign-in request is not valid. Open the tool again and sign in from there.',
+        actions: [{ href: `${config.siteOrigin}/`, label: 'Open the tools' }]
+      }, noRef);
+    }
+    const session = await auth.getSession(req);
+    if (session) {
+      const ticket = siteAuth.issueTicket({ email: session.email, role: 'owner', h, ret });
+      return sendRedirect(res, `${config.siteOrigin}/_auth/ticket?t=${encodeURIComponent(ticket)}`, noRef);
+    }
+    const problem = auth.isAppIdConfigured ? await auth.getOidcConfigProblem() : 'App ID sign-in is not set up for this studio.';
+    if (problem) {
+      return sendPage(res, 503, {
+        title: 'Sign-in not set up yet',
+        messageHtml: `${escapeHtml(problem)} If you are the owner, open your studio first, then open the tool again.`,
+        actions: [{ href: '/studio', label: 'Open the studio' }]
+      }, noRef);
+    }
+    const login = await auth.createOidcLogin(req, isHttps, { site: { h, ret } });
+    if (!login) return sendPage(res, 503, { title: 'Sign-in not available', messageHtml: 'Sign-in is not available right now. Please try again.' }, noRef);
+    return sendRedirect(res, login.url, { 'Set-Cookie': login.cookie, ...noRef });
+  }
+
   async function handleStudioRole(req, res, url, method) {
     const pathname = url.pathname;
     const isRead = method === 'GET' || method === 'HEAD';
@@ -754,6 +1026,10 @@ export function createApp(overrides = {}, deps = {}) {
       return sendRedirect(res, '/studio', { 'Set-Cookie': cookie, 'Referrer-Policy': 'no-referrer' }, 303);
     }
 
+    if (pathname === '/auth/login' && method === 'GET' && url.searchParams.get('for') === 'site') {
+      return handleSiteLoginStart(req, res, url);
+    }
+
     if (pathname === '/auth/login' && method === 'GET') {
       const isHttps = isHttpsRequest(req, config);
       const problem = auth.isAppIdConfigured ? await auth.getOidcConfigProblem() : null;
@@ -794,12 +1070,25 @@ export function createApp(overrides = {}, deps = {}) {
       }
       const result = await auth.handleOidcCallback(req, code, state);
       if (!result.ok) {
+        const actions = result.code === 'not_invited' || result.code === 'not_owner' ? [] : retry;
         return sendPage(
           res,
           result.status || 400,
-          { title: 'Sign-in failed', messageHtml: escapeHtml(result.reason), actions: retry },
+          { title: 'Sign-in failed', messageHtml: escapeHtml(result.reason), actions },
           { 'Set-Cookie': clearOidc }
         );
+      }
+      if (result.forSite) {
+        // Hosted-tool sign-in: hand the site a short-lived ticket. Never set the studio session here.
+        if (!siteAuthEnabled || !config.siteOrigin || !isValidNonceHash(result.forSite.h)) {
+          return sendPage(res, 400, { title: 'Sign-in failed', messageHtml: 'This sign-in request is not valid. Open the tool again.' }, { 'Set-Cookie': clearOidc });
+        }
+        if (result.role === 'user') await users.markSignedIn(result.email);
+        const ticket = siteAuth.issueTicket({ email: result.email, role: result.role, h: result.forSite.h, ret: result.forSite.ret });
+        return sendRedirect(res, `${config.siteOrigin}/_auth/ticket?t=${encodeURIComponent(ticket)}`, {
+          'Set-Cookie': clearOidc,
+          'Referrer-Policy': 'no-referrer'
+        });
       }
       const cookie = auth.buildSessionCookieHeader(result.session, isHttps);
       return sendRedirect(res, '/studio', { 'Set-Cookie': [cookie, clearOidc] });
@@ -897,6 +1186,53 @@ export function createApp(overrides = {}, deps = {}) {
 
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Not found');
+  }
+
+  /** Data principal for studio callers: the owner (browser session or agent token). */
+  function ownerPrincipal(session) {
+    return { kind: 'owner', email: session.email, agent: session.method === 'agent-token' };
+  }
+
+  /** Drops _vibes/* (data backups) from an uploaded ZIP so private data is never published. */
+  function stripDataBackup(fileMap) {
+    let found = false;
+    for (const key of [...fileMap.keys()]) {
+      let safe = key;
+      try {
+        safe = sanitizeRelativePath(key);
+      } catch {
+        // invalid paths are rejected by saveSiteFiles
+      }
+      if (isReservedSitePath(safe)) {
+        fileMap.delete(key);
+        found = true;
+      }
+    }
+    return found;
+  }
+
+  /** Data restore upload: data.json itself, or an Export ZIP that contains _vibes/data.json. */
+  function parseDataBackupUpload(body) {
+    const fileName = String(body?.fileName || '').toLowerCase();
+    const raw = Buffer.from(String(body?.dataBase64 || ''), 'base64');
+    if (!raw.length) throw httpError(400, 'Choose a data.json file or an Export ZIP.');
+    let text;
+    if (fileName.endsWith('.zip')) {
+      const files = extractZip(raw);
+      let found = null;
+      for (const [key, buf] of files) {
+        if (key.replace(/^[^/]+\/(?=_vibes\/)/, '') === DATA_BACKUP_PATH) found = buf;
+      }
+      if (!found) throw httpError(400, 'That ZIP has no data backup (_vibes/data.json).');
+      text = found.toString('utf8');
+    } else {
+      text = raw.toString('utf8');
+    }
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw httpError(400, 'The data backup is not valid JSON.');
+    }
   }
 
   async function handleApi(req, res, url, method) {
@@ -1080,8 +1416,10 @@ export function createApp(overrides = {}, deps = {}) {
       const lower = fileName.toLowerCase();
       let manifest;
 
+      let dataBackupFound = false;
       if (lower.endsWith('.zip')) {
         const extracted = extractZip(rawBuf);
+        dataBackupFound = stripDataBackup(extracted);
         manifest = await storage.saveSiteFiles(extracted, {
           source: 'zip-upload',
           summary: `Uploaded ZIP bundle (${fileName})`
@@ -1095,7 +1433,14 @@ export function createApp(overrides = {}, deps = {}) {
         manifest = await storage.updateSingleFile(fileName, rawBuf, `Uploaded asset ${fileName}`);
       }
 
-      return sendJson(res, 200, { ok: true, manifest, ...designFields(manifest) });
+      return sendJson(res, 200, {
+        ok: true,
+        manifest,
+        ...designFields(manifest),
+        ...(dataBackupFound
+          ? { dataBackupFound: true, dataNote: 'This ZIP has a data backup (_vibes/data.json). It was not published; restore it from the Data panel if you want it.' }
+          : {})
+      });
     }
 
     if (pathname === '/api/site/file' && method === 'PUT') {
@@ -1134,13 +1479,83 @@ export function createApp(overrides = {}, deps = {}) {
         res.end(files.get('index.html') || Buffer.from('', 'utf8'));
         return;
       }
+      const bundle = new Map(files);
+      // Owner exports include the Vibes Data backup (agent tokens get site files only, like the Revibe bundle).
+      if (data.enabled && session.isOwnerBrowser && url.searchParams.get('data') !== '0') {
+        const backup = await data.exportAll(ownerPrincipal(session));
+        bundle.set(DATA_BACKUP_PATH, Buffer.from(JSON.stringify(backup, null, 2), 'utf8'));
+      }
       res.writeHead(200, {
         'Content-Type': 'application/zip',
         'Content-Disposition': 'attachment; filename="enterprise-vibes-bundle.zip"',
         'Cache-Control': 'no-store'
       });
-      res.end(createZip(files));
+      res.end(createZip(bundle));
       return;
+    }
+
+    // ---- Invited colleagues (owner browser only) ----
+    if (pathname === '/api/users' || pathname.startsWith('/api/users/')) {
+      if (!session.isOwnerBrowser) return ownerOnly('People');
+      if (pathname === '/api/users' && method === 'GET') return sendJson(res, 200, await users.list());
+      if (pathname === '/api/users' && method === 'POST') {
+        const body = await readJsonBody(req, 4096);
+        return sendJson(res, 201, await users.invite(body.email));
+      }
+      if (pathname === '/api/users/resend' && method === 'POST') {
+        const body = await readJsonBody(req, 4096);
+        return sendJson(res, 200, await users.resend(body.email));
+      }
+      if (pathname === '/api/users' && method === 'DELETE') {
+        return sendJson(res, 200, await users.remove(url.searchParams.get('email') || ''));
+      }
+      return sendJson(res, 404, { error: 'API route not found' });
+    }
+
+    // ---- Vibes Data management (owner browser only; agents use the MCP data tools) ----
+    if (pathname === '/api/data' || pathname.startsWith('/api/data/')) {
+      if (!session.isOwnerBrowser) return ownerOnly('Vibes Data');
+      if (pathname === '/api/data' && method === 'GET') {
+        return sendJson(res, 200, {
+          enabled: data.enabled,
+          endpoint: data.enabled ? `${siteBase(req)}/_data/` : null,
+          accessModes: ACCESS_MODES.map((name) => ({ name, description: ACCESS_DESCRIPTIONS[name] })),
+          maxCollections: MAX_COLLECTIONS,
+          maxDocBytes: MAX_DOC_BYTES,
+          collections: data.enabled ? await data.listCollections(ownerPrincipal(session)) : []
+        });
+      }
+      if (!data.enabled) return sendJson(res, 404, { error: 'Vibes Data is not enabled for this deployment.' });
+      const p = ownerPrincipal(session);
+      if (pathname === '/api/data/export' && method === 'GET') {
+        const backup = await data.exportAll(p);
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Disposition': 'attachment; filename="data.json"',
+          'Cache-Control': 'no-store'
+        });
+        res.end(JSON.stringify(backup, null, 2));
+        return;
+      }
+      if (pathname === '/api/data/import' && method === 'POST') {
+        const body = await readJsonBody(req);
+        return sendJson(res, 200, await data.importAll(p, parseDataBackupUpload(body)));
+      }
+      const ruleMatch = pathname.match(/^\/api\/data\/rules\/([^/]+)$/);
+      if (ruleMatch && method === 'PUT') {
+        const body = await readJsonBody(req, 4096);
+        return sendJson(res, 200, { ok: true, rule: await data.putRule(p, ruleMatch[1], body) });
+      }
+      const colMatch = pathname.match(/^\/api\/data\/collections\/([^/]+)$/);
+      if (colMatch && method === 'DELETE') return sendJson(res, 200, await data.deleteCollection(p, colMatch[1]));
+      const docsMatch = pathname.match(/^\/api\/data\/collections\/([^/]+)\/docs$/);
+      if (docsMatch && method === 'GET') {
+        const q = Object.fromEntries(['sort', 'order', 'limit', 'bookmark'].map((k) => [k, url.searchParams.get(k) ?? undefined]));
+        return sendJson(res, 200, await data.list(p, docsMatch[1], q));
+      }
+      const docMatch = pathname.match(/^\/api\/data\/collections\/([^/]+)\/docs\/([^/]+)$/);
+      if (docMatch && method === 'DELETE') return sendJson(res, 200, await data.remove(p, docMatch[1], docMatch[2]));
+      return sendJson(res, 404, { error: 'API route not found' });
     }
 
     if (pathname === '/api/site/versions' && method === 'GET') {

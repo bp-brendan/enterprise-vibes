@@ -2,9 +2,11 @@ import { buildAgentGuideMarkdown, buildMcpClientConfig } from './agent-guide.js'
 import { designFields, getCarbonTemplate, listCarbonTemplates, validateCarbon } from './carbon/index.js';
 import { getCarbonComponent, listCarbonComponents } from './carbon/prompt.js';
 import { isExposable, logError } from './errors.js';
-import { extractZip } from './zip.js';
+import { ACCESS_MODES } from './data/rules.js';
+import { isReservedSitePath } from './storage.js';
+import { extractZip, sanitizeRelativePath } from './zip.js';
 
-export const MCP_SERVER_VERSION = '2.0.7';
+export const MCP_SERVER_VERSION = '2.1.0';
 const MAX_BATCH = 20;
 
 const PROTOCOL_VERSION = '2024-11-05';
@@ -196,7 +198,70 @@ function toolTextResult(data, isError = false) {
   };
 }
 
-export function createMcpHandler({ config, storage, buildPosture, getBaseUrl, getSiteUrl }) {
+/** Vibes Data tools: listed only when the deployment has Vibes Data (enable_vibes_data). */
+export const DATA_TOOL_DEFINITIONS = [
+  {
+    name: 'data_list_collections',
+    description: 'List Vibes Data collections and their access rules (private, users-read, users-write, submit-only, public-read). Hosted pages read and write them at the relative URL _data/<collection> with the client _data/client.js.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'data_query',
+    description: 'Read documents from a Vibes Data collection (as the owner). Equality filters on top-level fields only; sort by _created or _updated; limit 1-100; pass the returned bookmark for the next page.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        collection: { type: 'string', description: 'Collection name (lowercase letters, digits, hyphens).' },
+        where: { type: 'object', description: 'Equality filters, e.g. {"status":"open"}. Values: string, number, boolean or null.' },
+        sort: { type: 'string', enum: ['_created', '_updated'] },
+        order: { type: 'string', enum: ['asc', 'desc'] },
+        limit: { type: 'integer', minimum: 1, maximum: 100 },
+        bookmark: { type: 'string' }
+      },
+      required: ['collection'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'data_put_rules',
+    description: 'Create a Vibes Data collection or change its access rule. Agent tokens cannot set "public-read" (the owner does that in the studio). A collection must have a rule before hosted pages can use it.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        collection: { type: 'string', description: 'Collection name: 1-40 lowercase letters, digits and hyphens, starting with a letter.' },
+        access: { type: 'string', enum: ACCESS_MODES },
+        editOthers: { type: 'boolean', description: 'users-write only: let colleagues edit and delete each other\'s items (default false).' }
+      },
+      required: ['collection', 'access'],
+      additionalProperties: false
+    }
+  }
+];
+
+function stripDataBackup(fileMap) {
+  let found = false;
+  for (const key of [...fileMap.keys()]) {
+    let safe = key;
+    try {
+      safe = sanitizeRelativePath(key);
+    } catch {
+      // invalid paths are rejected by saveSiteFiles
+    }
+    if (isReservedSitePath(safe)) {
+      fileMap.delete(key);
+      found = true;
+    }
+  }
+  return found;
+}
+
+export function createMcpHandler({ config, storage, buildPosture, getBaseUrl, getSiteUrl, data = null }) {
+  const dataTools = Boolean(data?.enabled);
+  const tools = dataTools ? [...TOOL_DEFINITIONS, ...DATA_TOOL_DEFINITIONS] : TOOL_DEFINITIONS;
+  // Every MCP caller is the owner (owner browser session or the owner's agent token); colleagues never get
+  // studio credentials, so they cannot reach /api/mcp at all. Data tools still run through the rules engine.
+  const ownerPrincipal = (session) => ({ kind: 'owner', email: session?.email || 'owner', agent: session?.method === 'agent-token' });
+
   const siteUrlFor = (req) => (getSiteUrl ? getSiteUrl(req) : `${getBaseUrl(req)}/site/`);
 
   async function executeTool(name, args = {}, req, session) {
@@ -265,8 +330,10 @@ export function createMcpHandler({ config, storage, buildPosture, getBaseUrl, ge
         const rawBuf = Buffer.from(dataBase64, 'base64');
         const lower = fileName.toLowerCase();
         let manifest;
+        let dataBackupFound = false;
         if (lower.endsWith('.zip')) {
           const extracted = extractZip(rawBuf);
+          dataBackupFound = stripDataBackup(extracted);
           manifest = await storage.saveSiteFiles(extracted, {
             source: 'mcp-zip-upload',
             summary: `MCP uploaded ZIP bundle (${fileName})`
@@ -283,8 +350,29 @@ export function createMcpHandler({ config, storage, buildPosture, getBaseUrl, ge
           ok: true,
           siteUrl: siteUrlFor(req),
           manifest,
-          ...designFields(manifest)
+          ...designFields(manifest),
+          ...(dataBackupFound ? { dataBackupFound: true, dataNote: 'The ZIP had a data backup (_vibes/data.json); it was not published.' } : {})
         });
+      }
+
+      case 'data_list_collections': {
+        if (!dataTools) return toolTextResult('Vibes Data is not enabled for this deployment.', true);
+        return toolTextResult({ endpoint: '_data/', client: '_data/client.js', collections: await data.listCollections(ownerPrincipal(session)) });
+      }
+
+      case 'data_query': {
+        if (!dataTools) return toolTextResult('Vibes Data is not enabled for this deployment.', true);
+        const { collection, ...query } = args || {};
+        return toolTextResult(await data.list(ownerPrincipal(session), String(collection || ''), query));
+      }
+
+      case 'data_put_rules': {
+        if (!dataTools) return toolTextResult('Vibes Data is not enabled for this deployment.', true);
+        const rule = await data.putRule(ownerPrincipal(session), String(args.collection || ''), {
+          access: args.access,
+          ...(args.editOthers !== undefined ? { editOthers: args.editOthers } : {})
+        });
+        return toolTextResult({ ok: true, rule });
       }
 
       case 'list_versions': {
@@ -432,7 +520,7 @@ export function createMcpHandler({ config, storage, buildPosture, getBaseUrl, ge
         body: {
           jsonrpc: '2.0',
           id,
-          result: { tools: TOOL_DEFINITIONS }
+          result: { tools }
         }
       };
     }
@@ -480,6 +568,6 @@ export function createMcpHandler({ config, storage, buildPosture, getBaseUrl, ge
 
   return {
     handle,
-    tools: TOOL_DEFINITIONS
+    tools
   };
 }

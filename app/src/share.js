@@ -142,7 +142,7 @@ export function createShareManager(config, { storage, now = () => Date.now(), se
     if (config.shareMode === 'private') {
       throw httpError(
         403,
-        'Sharing is turned off for this studio (share mode is "private"). Change share_mode in IBM Cloud Projects to "link" or "public" to create share links.'
+        'Sharing is turned off for this studio (share mode is "private"). Change share_mode in IBM Cloud Projects to "link", "users" or "public" to create share links.'
       );
     }
     const days = ttlDays === undefined || ttlDays === null || ttlDays === '' ? DEFAULT_SHARE_TTL_DAYS : Number(ttlDays);
