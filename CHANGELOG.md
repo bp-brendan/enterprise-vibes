@@ -2,6 +2,16 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## v2.0.10
+
+AI changes apply themselves, and a chatty model reply can no longer end up on your page.
+
+- **Apply changes automatically** (on by default, in the AI panel). A finished change is saved and deployed straight away, with **Undo** in the conversation; every change is also a snapshot in Versions. Turn it off to review each change as a line diff first. Demo-mode edits and changes refused by the Carbon check are always shown for review.
+- **Fixed: the model's explanation appeared on the page.** Granite sometimes writes a sentence, opens a code block and never closes it; the studio saved the whole reply. It now takes only the code, also when a reply starts with prose before a bare page.
+- **Cut-off replies are refused.** If the model stops at its output limit, or a full HTML page loses its closing `</html>`, nothing is changed and the studio suggests a smaller request.
+
+If an earlier AI change left text like "Here is the updated HTML file…" at the top of your page, restore the snapshot before it from **Versions**.
+
 ## v2.0.9
 
 The AI assistant works again, and the studio puts your site first.

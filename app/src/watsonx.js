@@ -24,7 +24,8 @@ export const DEFAULT_MODEL_ID = SUPPORTED_GRANITE_MODELS[0].id;
 const ALLOWED_MODEL_SET = new Set(SUPPORTED_GRANITE_MODELS.map((m) => m.id));
 
 /**
- * Extracts updated file contents from Granite markdown/code responses.
+ * Extracts updated file contents from a model's markdown/code reply. Handles a closed code fence, a fence the
+ * model never closed (reply cut off or sloppy), and a bare document with explanation text in front of it.
  */
 export function extractCodeFromReply(replyText, currentContent) {
   const text = String(replyText || '').trim();
@@ -32,20 +33,33 @@ export function extractCodeFromReply(replyText, currentContent) {
     return { code: currentContent, summary: 'No changes returned by model.' };
   }
 
-  const fenceMatch = text.match(/```[a-zA-Z0-9_-]*\s*\n([\s\S]*?)```/);
+  const fenceMatch = text.match(/```[a-zA-Z0-9_-]*[ \t]*\n([\s\S]*?)```/);
   if (fenceMatch && fenceMatch[1]) {
     const code = fenceMatch[1].trimEnd();
     const summaryText = text.replace(fenceMatch[0], '').trim();
     return {
       code,
-      summary: summaryText || 'Applied watsonx.ai Granite code update.'
+      summary: summaryText || 'Applied the watsonx.ai code update.'
     };
   }
 
-  if (text.includes('<!doctype') || text.includes('<html') || text.includes('<style') || text.includes('<script')) {
+  // An opening fence with no closing one: the code is everything after the fence line.
+  const openFence = text.match(/```[a-zA-Z0-9_-]*[ \t]*\n/);
+  if (openFence) {
+    const code = text.slice(openFence.index + openFence[0].length).trimEnd();
+    const summaryText = text.slice(0, openFence.index).trim();
+    if (code) {
+      return { code, summary: summaryText || 'Applied the watsonx.ai code update.', unclosedFence: true };
+    }
+  }
+
+  // A bare document, possibly with explanation text in front: start at the document.
+  const docStart = text.search(/<!doctype|<html[\s>]|<head[\s>]|<body[\s>]|<style[\s>]|<script[\s>]/i);
+  if (docStart !== -1) {
+    const summaryText = text.slice(0, docStart).trim();
     return {
-      code: text,
-      summary: 'Generated updated file with watsonx.ai Granite.'
+      code: text.slice(docStart),
+      summary: summaryText || 'Generated the updated file with watsonx.ai.'
     };
   }
 
@@ -53,6 +67,16 @@ export function extractCodeFromReply(replyText, currentContent) {
     code: currentContent,
     summary: text
   };
+}
+
+/**
+ * True when a proposed edit is evidently incomplete: the model stopped at its output limit, or the current
+ * file is a full HTML document and the proposal lost its closing </html>.
+ */
+export function looksTruncated(code, currentContent, finishReason) {
+  if (finishReason === 'length' || finishReason === 'max_tokens') return true;
+  const closes = (t) => /<\/html\s*>\s*$/i.test(String(t || '').trim());
+  return closes(currentContent) && !/<\/html\s*>/i.test(String(code || ''));
 }
 
 export const MAX_VIBE_FILE_BYTES = 200 * 1024; // 200 KB
@@ -182,11 +206,12 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
 
     const data = await res.json();
     const contentText = data?.choices?.[0]?.message?.content || data?.results?.[0]?.generated_text || '';
+    const finishReason = data?.choices?.[0]?.finish_reason || data?.results?.[0]?.stop_reason || '';
     const inputEstimate = messages.reduce((n, m) => n + estimateTokens(m.content), 16);
     const inputTokens = data?.usage?.prompt_tokens ?? data?.results?.[0]?.input_token_count ?? inputEstimate;
     const outputTokens = data?.usage?.completion_tokens ?? data?.results?.[0]?.generated_token_count ?? estimateTokens(contentText);
     const usage = await storage.addTokenUsage(inputTokens, outputTokens);
-    return { contentText, usage, modelUsed };
+    return { contentText, usage, modelUsed, finishReason };
   }
 
   async function generateEdit({ prompt, filePath, fileContent, modelId, template }) {
@@ -282,8 +307,15 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
         { role: 'system', content: systemInstruction },
         { role: 'user', content: userMessage }
       ];
-      const { contentText, usage, modelUsed } = await callModel(selectedModel, messages, maxTokens);
+      const { contentText, usage, modelUsed, finishReason } = await callModel(selectedModel, messages, maxTokens);
       const extracted = extractCodeFromReply(contentText, content);
+      if (extracted.code !== content && looksTruncated(extracted.code, content, finishReason)) {
+        throw httpError(
+          502,
+          `${modelUsed} stopped before finishing the file, so nothing was changed. Ask for a smaller change (one section at a time works best), or try another model.`,
+          { expose: true }
+        );
+      }
       firstReply = { messages, contentText, usage, extracted, modelUsed };
       if (!carbonMode) {
         return {
@@ -320,7 +352,7 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
         usage = second.usage;
         const fixed = extractCodeFromReply(second.contentText, code);
         const fixedReport = designGate.evaluate([[targetPath, fixed.code]]);
-        if (fixed.code !== code && fixedReport && fixedReport.errors <= report.errors) {
+        if (fixed.code !== code && !looksTruncated(fixed.code, content, second.finishReason) && fixedReport && fixedReport.errors <= report.errors) {
           code = fixed.code;
           report = fixedReport;
           repaired = true;

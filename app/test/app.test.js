@@ -16,6 +16,7 @@ import { PASSWORD_EMAIL_MAX_PER_DAY, PASSWORD_EMAIL_MIN_INTERVAL_MS, SET_PASSWOR
 import { createApp } from '../src/server.js';
 import { SHARE_CACHE_MS, createShareManager } from '../src/share.js';
 import { createStorage, seedWorkspaceOnBoot } from '../src/storage.js';
+import { extractCodeFromReply, looksTruncated } from '../src/watsonx.js';
 import { MAX_UNCOMPRESSED_BYTES, MAX_ZIP_FILES, createZip, extractZip } from '../src/zip.js';
 
 const PKG = JSON.parse(await fs.readFile(new URL('../package.json', import.meta.url), 'utf8'));
@@ -824,6 +825,36 @@ test('IAM Trusted Profile CR-token exchange: caching, deduped refresh, startup r
       console.error = origError;
     }
   });
+});
+
+test('model replies: prose and an unclosed fence never end up in the page; cut-off replies are detected', () => {
+  const page = '<!doctype html><html><body><h1>New</h1></body></html>';
+  const current = '<!doctype html><html><body><h1>Old</h1></body></html>';
+
+  // Closed fence
+  const closed = extractCodeFromReply(`Here you go:\n\`\`\`html\n${page}\n\`\`\`\nDone.`, current);
+  assert.equal(closed.code, page);
+  assert.match(closed.summary, /Here you go/);
+
+  // The live bug: prose, an opening fence, a complete page, and no closing fence
+  const unclosed = extractCodeFromReply(`Here is the updated HTML file with a sticky header: \`\`\`html\n${page}`, current);
+  assert.equal(unclosed.code, page);
+  assert.doesNotMatch(unclosed.code, /Here is|```/);
+  assert.match(unclosed.summary, /sticky header/);
+
+  // Prose in front of a bare document
+  const bare = extractCodeFromReply(`Updated the heading.\n${page}`, current);
+  assert.equal(bare.code, page);
+  assert.equal(bare.summary, 'Updated the heading.');
+
+  // No code at all: the file is left alone
+  assert.equal(extractCodeFromReply('I cannot do that.', current).code, current);
+
+  // Truncation
+  assert.equal(looksTruncated(page, current, 'length'), true);
+  assert.equal(looksTruncated('<!doctype html><html><body><h1>Cut', current, 'stop'), true);
+  assert.equal(looksTruncated(page, current, 'stop'), false);
+  assert.equal(looksTruncated('h1{color:red}', 'body{}', 'stop'), false);
 });
 
 test('watsonx.ai: a withdrawn model (404) switches once to the best model the region offers, and stays switched', async () => {

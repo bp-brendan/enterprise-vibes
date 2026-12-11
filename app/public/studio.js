@@ -108,6 +108,7 @@
     wxDiffStats: $('wxDiffStats'),
     wxDiff: $('wxDiff'),
     wxApplyBtn: $('wxApplyBtn'),
+    wxAutoApply: $('wxAutoApply'),
     wxRejectBtn: $('wxRejectBtn'),
     wxForm: $('wxForm'),
     wxPrompt: $('wxPrompt'),
@@ -920,6 +921,22 @@
     return div;
   }
 
+  // "Apply changes automatically" (on by default, remembered in this browser). Every save keeps a snapshot in
+  // Versions, and each applied change offers Undo.
+  const AUTO_APPLY_KEY = 'ev.autoApply';
+  try {
+    els.wxAutoApply.checked = localStorage.getItem(AUTO_APPLY_KEY) !== '0';
+  } catch {
+    // keep the default
+  }
+  els.wxAutoApply.addEventListener('change', () => {
+    try {
+      localStorage.setItem(AUTO_APPLY_KEY, els.wxAutoApply.checked ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  });
+
   function clearPending() {
     state.pendingVibe = null;
     els.wxPendingBox.classList.add('hidden');
@@ -949,7 +966,8 @@
     const filePath = state.activePath;
     const baseContent = els.codeEditor.value;
     const template = state.design.system === 'carbon' ? els.wxTemplateSelect.value : '';
-    if (template && baseContent.trim() && !window.confirm(`Start from the "${template}" Carbon template?\n\nThe suggestion will replace ${filePath} with the template plus your requested change. Nothing changes until you click Apply & Deploy.`)) {
+    const autoApply = els.wxAutoApply.checked;
+    if (template && baseContent.trim() && !window.confirm(`Start from the "${template}" Carbon template?\n\nThe suggestion will replace ${filePath} with the template plus your requested change. ${autoApply ? 'It is applied as soon as it is ready (you can undo it).' : 'Nothing changes until you click Apply & Deploy.'}`)) {
       return;
     }
     appendWxMessage(prompt, 'user');
@@ -972,15 +990,29 @@
       if (template) els.wxTemplateSelect.value = '';
       state.pendingVibe = { ...result, filePath, baseContent };
       appendWxMessage(result.summary || 'Edit generated.', 'assistant');
+      if (state.posture && result.usage) {
+        state.posture.watsonx.usage = result.usage;
+        updateTokenMeter(state.posture.watsonx);
+      }
+      if (result.code === baseContent) {
+        state.pendingVibe = null;
+        appendWxMessage('No change to apply. Try describing the change differently.', 'assistant');
+        return;
+      }
+      if (autoApply && !result.mocked) {
+        const pending = state.pendingVibe;
+        if (await applyPending(pending, { auto: true })) {
+          appendUndo(pending);
+          return;
+        }
+        // Not applied (for example the Carbon check refused it): show it for review instead.
+        state.pendingVibe = pending;
+      }
       renderWxDesignReport(result.designReport, result.carbon);
       els.wxPendingFile.textContent = `For ${filePath}`;
       els.wxPendingSummary.textContent = result.summary || '';
       renderDiff(baseContent, result.code);
       els.wxPendingBox.classList.remove('hidden');
-      if (state.posture && result.usage) {
-        state.posture.watsonx.usage = result.usage;
-        updateTokenMeter(state.posture.watsonx);
-      }
     } catch (err) {
       waiting.remove();
       appendWxMessage(err.message, 'error');
@@ -989,25 +1021,29 @@
     }
   });
 
-  els.wxApplyBtn.addEventListener('click', async () => {
-    const pending = state.pendingVibe;
-    if (!pending) return;
+  /** Saves a watsonx.ai edit and deploys it. Returns true when it was saved. */
+  async function applyPending(pending, { auto = false } = {}) {
+    if (!pending) return false;
     const target = pending.filePath;
     const meta = state.manifest?.files.find((f) => f.path === target);
     if (!meta || !meta.editable) {
-      appendWxMessage(`Can't apply: ${target} no longer exists in your site. Reject this suggestion and ask again.`, 'error');
-      return;
+      appendWxMessage(`Can't apply: ${target} no longer exists in your site. Ask again.`, 'error');
+      return false;
     }
     if (state.activePath !== target) {
-      if (!selectFile(target)) return; // user kept their unsaved work elsewhere
-      setStatus(`Switched to ${target} to apply the suggestion`);
+      if (!selectFile(target)) return false; // user kept their unsaved work elsewhere
+      setStatus(`Switched to ${target} to apply the change`);
     }
     const current = els.codeEditor.value;
     if (current !== pending.baseContent) {
+      if (auto) {
+        appendWxMessage(`${target} changed while watsonx.ai was working, so the change was not applied automatically. Review it below.`, 'assistant');
+        return false;
+      }
       const ok = window.confirm(
         `${target} has changed since watsonx.ai wrote this suggestion.\n\nApplying it will overwrite those newer changes. Apply anyway?`
       );
-      if (!ok) return;
+      if (!ok) return false;
     }
     const summary = `watsonx.ai (${pending.modelId}): ${pending.summary}`;
     els.wxApplyBtn.disabled = true;
@@ -1016,11 +1052,53 @@
       setDirty(true);
       await saveFile(target, pending.code, summary);
       clearPending();
+      return true;
     } catch (err) {
+      // Put the editor back so a refused change doesn't linger as unsaved text.
+      els.codeEditor.value = current;
+      setDirty(current !== (state.contents[target] ?? current));
       setStatus(err.message, true);
+      if (auto) appendWxMessage(err.message, 'error');
+      return false;
     } finally {
       els.wxApplyBtn.disabled = false;
     }
+  }
+
+  /** "Applied to x · Undo": puts the file back as it was before this change (saved as a new version). */
+  function appendUndo(pending) {
+    const msg = appendWxMessage(`Applied to ${pending.filePath} and deployed. `, 'applied');
+    const undo = document.createElement('button');
+    undo.type = 'button';
+    undo.className = 'link-btn wx-undo';
+    undo.textContent = 'Undo';
+    undo.addEventListener('click', async () => {
+      undo.disabled = true;
+      const target = pending.filePath;
+      if (state.activePath !== target && !selectFile(target)) {
+        undo.disabled = false;
+        return;
+      }
+      if (els.codeEditor.value !== pending.code &&
+          !window.confirm(`${target} has changed since this edit. Undo anyway? Later changes to ${target} would be lost (they stay in Versions).`)) {
+        undo.disabled = false;
+        return;
+      }
+      try {
+        els.codeEditor.value = pending.baseContent;
+        setDirty(true);
+        await saveFile(target, pending.baseContent, `Undid watsonx.ai change: ${pending.summary}`);
+        undo.replaceWith(document.createTextNode('Undone.'));
+      } catch (err) {
+        setStatus(err.message, true);
+        undo.disabled = false;
+      }
+    });
+    msg.appendChild(undo);
+  }
+
+  els.wxApplyBtn.addEventListener('click', () => {
+    applyPending(state.pendingVibe).catch((err) => setStatus(err.message, true));
   });
 
   els.wxRejectBtn.addEventListener('click', () => {

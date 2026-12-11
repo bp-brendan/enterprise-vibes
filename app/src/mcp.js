@@ -4,7 +4,7 @@ import { getCarbonComponent, listCarbonComponents } from './carbon/prompt.js';
 import { isExposable, logError } from './errors.js';
 import { extractZip } from './zip.js';
 
-export const MCP_SERVER_VERSION = '2.0.9';
+export const MCP_SERVER_VERSION = '2.0.10';
 const MAX_BATCH = 20;
 
 const PROTOCOL_VERSION = '2024-11-05';
