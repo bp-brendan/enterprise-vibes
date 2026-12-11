@@ -3,7 +3,8 @@ name: Enterprise Vibes CI
 on:
   push:
     branches: [main]
-    tags: ['v*']
+    # v* releases Enterprise Vibes Clubhouse; tc-v* releases Team Console.
+    tags: ['v*', 'tc-v*']
   pull_request:
     branches: [main]
 
@@ -24,6 +25,8 @@ jobs:
       - name: Run zero-dependency test suite
         working-directory: app
         run: npm test
+      - name: Shared da-kit files are unedited
+        run: node ci/check-da-kit.mjs app/src
 
   team-console-app-tests:
     name: Team Console Node.js 22 App Tests
@@ -36,6 +39,8 @@ jobs:
       - name: Run zero-dependency Team Console test suite
         working-directory: team-console-app
         run: npm test
+      - name: Shared da-kit files are unedited
+        run: node ci/check-da-kit.mjs team-console-app/src
 
   catalog-and-diagram-validation:
     name: Catalog Manifest & Carbon SVG Validation
@@ -294,7 +299,8 @@ jobs:
   team-console-container-publish:
     name: Build & Push Team Console Container
     needs: [app-tests, team-console-app-tests, catalog-and-diagram-validation, terraform-lint, tflint, go-vet]
-    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
+    # Team Console has its own release line: tc-vX.Y.Z tags publish team-console:vX.Y.Z.
+    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/tc-v') || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -314,9 +320,9 @@ jobs:
           flavor: |
             latest=false
           tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=semver,pattern=v{{version}}
+            type=match,pattern=tc-v(\d+\.\d+\.\d+),group=1
+            type=match,pattern=tc-(v\d+\.\d+\.\d+),group=1
+            type=match,pattern=tc-v(\d+\.\d+),group=1
             type=ref,event=branch,enable=${{ github.ref == 'refs/heads/main' }}
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         id: build

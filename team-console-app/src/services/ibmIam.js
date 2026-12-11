@@ -37,8 +37,27 @@ function computeInitials(name, email) {
     : String(parts[0] || 'TC').slice(0, 2).toUpperCase();
 }
 
+export const INVITES_OFF_MESSAGE =
+  'Invites are off in this deployment. You can add people who already have access to this IBM Cloud account; ask an account administrator to invite anyone new.';
+
+function iamUnavailableError(what) {
+  const err = httpError(503, `Can't reach IBM Cloud ${what} right now.`, { expose: true });
+  err.code = 'iam_unavailable';
+  return err;
+}
+
 export function createIamService(config, { iamClient, fetchImpl = globalThis.fetch } = {}) {
   const demoMembers = structuredClone(DEMO_MEMBERS);
+  const invitesEnabled = config.invitesEnabled !== false;
+  // Team (access group) operations need IAM credentials and the Users group; nothing falls back to sample people outside demo mode.
+  const teamReady = () => Boolean(iamClient?.isConfigured() && config.usersAccessGroupId);
+
+  function refuseInvite(email) {
+    const err = httpError(403, INVITES_OFF_MESSAGE);
+    err.code = 'invites_disabled';
+    err.email = email;
+    return err;
+  }
 
   async function iamFetch(url, options = {}) {
     const token = await iamClient.getAccessToken();
@@ -55,12 +74,15 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
   }
 
   async function listAccountUsers() {
-    if (config.demoMode || !iamClient?.isConfigured() || !config.accountId) {
+    if (config.demoMode) {
       return structuredClone(DEMO_ACCOUNT_USERS);
+    }
+    if (!iamClient?.isConfigured() || !config.accountId) {
+      throw iamUnavailableError('user management');
     }
     try {
       const res = await iamFetch(`${config.userManagementApiUrl}/v2/accounts/${encodeURIComponent(config.accountId)}/users?limit=100`);
-      if (!res.ok) return [];
+      if (!res.ok) throw new Error(`User Management list users failed (${res.status})`);
       const data = await res.json();
       const resources = Array.isArray(data?.resources) ? data.resources : [];
       return resources.map((u) => ({
@@ -72,7 +94,7 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
       }));
     } catch (err) {
       logError('User Management listAccountUsers failed', err);
-      return [];
+      throw iamUnavailableError('user management');
     }
   }
 
@@ -88,7 +110,10 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
 
   async function listTeam(userAvatars = {}) {
     const avatars = userAvatars && typeof userAvatars === 'object' ? userAvatars : {};
-    if (config.demoMode || !iamClient?.isConfigured() || !config.usersAccessGroupId) {
+    if (!config.demoMode && !teamReady()) {
+      throw iamUnavailableError('access groups');
+    }
+    if (config.demoMode) {
       return {
         usersGroupId: config.usersAccessGroupId || 'AccessGroupId-demo-users',
         adminsGroupId: config.adminsAccessGroupId || 'AccessGroupId-demo-admins',
@@ -103,11 +128,19 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
       };
     }
 
-    const [usersRaw, adminsRaw, accountUsers] = await Promise.all([
-      listGroupMembers(config.usersAccessGroupId),
-      listGroupMembers(config.adminsAccessGroupId),
-      listAccountUsers()
-    ]);
+    let usersRaw;
+    let adminsRaw;
+    try {
+      [usersRaw, adminsRaw] = await Promise.all([
+        listGroupMembers(config.usersAccessGroupId),
+        listGroupMembers(config.adminsAccessGroupId)
+      ]);
+    } catch (err) {
+      logError('IAM access group listing failed', err);
+      throw iamUnavailableError('access groups');
+    }
+    // Names and photos are a nicety: without them, members still show by IAM ID.
+    const accountUsers = await listAccountUsers().catch(() => []);
 
     const userMap = new Map(accountUsers.map((u) => [u.iamId, u]));
     const adminIds = new Set(adminsRaw.map((m) => m.iam_id));
@@ -141,11 +174,13 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
     const target = String(email || '').trim().toLowerCase();
     if (!target) return 'none';
     if (config.adminEmails.includes(target)) return 'admin';
-    if (config.demoMode || !iamClient?.isConfigured() || !config.usersAccessGroupId) {
+    if (config.demoMode) {
       const m = demoMembers.find((x) => x.email.toLowerCase() === target);
-      if (!m) return config.demoMode ? 'user' : 'none';
+      if (!m) return 'user';
       return m.role === 'admin' ? 'admin' : 'user';
     }
+    // Fail closed: sample members never grant access outside demo mode.
+    if (!teamReady()) return 'none';
     const team = await listTeam();
     const match = team.members.find((m) => String(m.email || '').toLowerCase() === target);
     if (!match) return 'none';
@@ -171,7 +206,10 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
         ? [config.usersAccessGroupId, config.adminsAccessGroupId].filter(Boolean)
         : [config.usersAccessGroupId].filter(Boolean);
 
-    if (config.demoMode || !iamClient?.isConfigured() || !config.usersAccessGroupId) {
+    if (!config.demoMode && !teamReady()) {
+      throw iamUnavailableError('access groups');
+    }
+    if (config.demoMode) {
       const existing = demoMembers.find((m) => (cleanId && m.iamId === cleanId) || (cleanEmail && m.email === cleanEmail));
       if (existing) {
         existing.role = cleanRole;
@@ -179,6 +217,7 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
       }
       const acct = DEMO_ACCOUNT_USERS.find((u) => (cleanId && u.iamId === cleanId) || (cleanEmail && u.email === cleanEmail));
       const invited = !acct;
+      if (invited && !invitesEnabled) throw refuseInvite(cleanEmail);
       const added = {
         iamId: acct?.iamId || cleanId || `IBMid-${Math.random().toString(36).slice(2, 10).toUpperCase()}`,
         email: acct?.email || cleanEmail || `${cleanId}@team-console.demo`,
@@ -199,6 +238,7 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
     }
 
     if (!resolvedId) {
+      if (!invitesEnabled) throw refuseInvite(cleanEmail);
       if (!config.accountId) {
         throw httpError(400, `No IBM Cloud account ID configured to invite ${cleanEmail}.`);
       }
@@ -261,7 +301,10 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
     const targetRole = role === 'admin' ? 'admin' : 'user';
     if (!cleanId) throw httpError(400, 'iamId is required.');
 
-    if (config.demoMode || !iamClient?.isConfigured() || !config.adminsAccessGroupId) {
+    if (!config.demoMode && !(teamReady() && config.adminsAccessGroupId)) {
+      throw iamUnavailableError('access groups');
+    }
+    if (config.demoMode) {
       const member = demoMembers.find((m) => m.iamId === cleanId);
       if (!member) throw httpError(404, `Member not found: ${cleanId}`);
       member.role = targetRole;
@@ -288,7 +331,10 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
     const cleanId = String(iamId || '').trim();
     if (!cleanId) throw httpError(400, 'iamId is required.');
 
-    if (config.demoMode || !iamClient?.isConfigured() || !config.usersAccessGroupId) {
+    if (!config.demoMode && !teamReady()) {
+      throw iamUnavailableError('access groups');
+    }
+    if (config.demoMode) {
       const idx = demoMembers.findIndex((m) => m.iamId === cleanId);
       if (idx === -1) throw httpError(404, `Member not found: ${cleanId}`);
       demoMembers.splice(idx, 1);
@@ -308,6 +354,7 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
   }
 
   return {
+    invitesEnabled,
     listTeam,
     listAccountUsers,
     resolveMembership,

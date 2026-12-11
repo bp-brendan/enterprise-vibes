@@ -113,6 +113,7 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
     brandIcon: 'team',
     customBrandIconUrl: '',
     aiEnabled: config.watsonxEnabled !== false,
+    aiMonthlyTokensPerPerson: Number.isInteger(config.aiMonthlyTokensPerPerson) ? config.aiMonthlyTokensPerPerson : 30000,
     assistantName: 'Team Console',
     assistantIcon: 'spark',
     customAssistantIconUrl: '',
@@ -155,14 +156,11 @@ export function buildDefaultNotes(config) {
       updatedAt: new Date(Date.now() - 4 * 60 * 1000).toISOString()
     };
   }
+  // A fresh deployment starts with no notes; the UI invites the team to add the first one.
   return {
-    title: `${config.teamName || 'Team'} Workspace Notes`,
-    markdown: [
-      '- Welcome to **Team Console** — shared notes are visible and editable by all team members.',
-      '- Use **+ New project** to deploy from your Team Catalog, or click **Connect AI** to wire IBM Bob / Claude Code to `/mcp`.',
-      '- Add release schedules, runbook links, and environment notes here.'
-    ].join('\n'),
-    updatedBy: 'System',
-    updatedAt: new Date().toISOString()
+    title: 'Team Notes',
+    markdown: '',
+    updatedBy: '',
+    updatedAt: ''
   };
 }

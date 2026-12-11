@@ -59,7 +59,7 @@ variable "resource_tags" {
 variable "app_image_reference" {
   type        = string
   description = "Container image for the Team Console Code Engine app."
-  default     = "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.2.3"
+  default     = "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.2.4"
 }
 
 variable "enable_watsonx_ai" {
@@ -159,6 +159,12 @@ variable "cbr_enforcement_mode" {
     condition     = contains(["disabled", "report", "enabled"], var.cbr_enforcement_mode)
     error_message = "cbr_enforcement_mode must be one of: disabled, report, enabled."
   }
+}
+
+variable "enable_invites" {
+  type        = bool
+  description = "When true (default), Admins can invite people into the IBM Cloud account from Team Console. When false, the console can only add people already in the account, and its user-management access drops from Editor to Viewer."
+  default     = true
 }
 
 variable "allowed_admin_ips" {

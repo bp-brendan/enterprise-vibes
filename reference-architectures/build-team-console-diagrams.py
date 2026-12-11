@@ -7,21 +7,21 @@ from xml.sax.saxutils import escape as e
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(__file__) or "."
 
 BLOCKS = [
-    ("1. Identity & Access Control", "#da1e28",
+    ("1. Shared Context for AI Agents", "#8a3ffc",
+     ["Read-only MCP server, Team Skills &", "Agent Kit for Bob, Claude & Cursor."],
+     [("Built into Team Console", "$0 \u00b7 read-only agent tokens")]),
+    ("2. Identity & Access Control", "#da1e28",
      ["Team membership, Admin & User roles,", "App ID sign-in, optional Company SSO."],
      [("IAM Access Groups + App ID", "Free: 1,000 sign-ins / mo")]),
-    ("2. Team Workspace & AI Assistant", "#8a3ffc",
-     ["Home launchpad, At a Glance notes &", "status pulse, contextual Granite AI chat."],
+    ("3. Team Home Page & AI Assistant", "#0072c3",
+     ["Apps, projects, Team Notes, Status", "Pulse, Ask with a per-person allowance."],
      [("Code Engine + watsonx.ai Lite", "Free: 300k tokens / mo")]),
-    ("3. Shared State & Configuration", "#009d9a",
+    ("4. Shared State & Configuration", "#009d9a",
      ["Branding, tokens, apps, shortcuts,", "Team Notes, pinned outputs, Team Skills."],
      [("Object Storage (Lite)", "Free: 25 GB / mo")]),
-    ("4. Catalog & Project Orchestration", "#0f62fe",
+    ("5. Catalog & Project Orchestration", "#0f62fe",
      ["Private Team Catalog, template-driven", "project creation, live output exports."],
      [("Private Catalog + IBM Projects", "$0")]),
-    ("5. External AI Agent Hub", "#525252",
-     ["Shared /mcp server & Team Skills ZIP", "sync for Bob, Claude & Cursor."],
-     [("Built into Team Console", "$0")]),
 ]
 
 W, H = 1440, 820
@@ -42,7 +42,7 @@ def render_diagram(filename, subtitle, badge_text, boundary_label=None):
         f'<rect width="{W}" height="{H}" fill="#ffffff"/>',
         '<rect x="40" y="36" width="6" height="64" rx="3" fill="#0f62fe"/>',
         f'<text x="64" y="66" class="h1">Team Console · {e(subtitle)}</text>',
-        '<text x="64" y="94" class="lead">Installable native workspace layer on IAM Access Groups, Private Catalog, Projects, and watsonx.ai.</text>',
+        '<text x="64" y="94" class="lead">Shared team context for every AI coding agent, plus a team home page, on IBM Cloud free plans.</text>',
         '<rect x="1150" y="48" width="250" height="38" rx="19" fill="#defbe6" stroke="#42be65"/>',
         f'<text x="1275" y="72" text-anchor="middle" class="pill" fill="#0e6027">{e(badge_text)}</text>',
     ]
@@ -61,10 +61,14 @@ def render_diagram(filename, subtitle, badge_text, boundary_label=None):
         (735, 445, 420, 235),
     ]
 
-    for (title, color, body, svcs), (x, y, cw, ch) in zip(BLOCKS, positions):
+    for n, ((title, color, body, svcs), (x, y, cw, ch)) in enumerate(zip(BLOCKS, positions)):
+        # The AI agent block comes first and is highlighted.
+        box = (f'<rect width="{cw}" height="{ch}" rx="18" fill="#f6f2ff" stroke="{color}" stroke-width="2"/>'
+               if n == 0 else
+               f'<rect width="{cw}" height="{ch}" rx="18" fill="#ffffff" stroke="#d0d7de"/>')
         parts += [
             f'<g transform="translate({x},{y})">',
-            f'<rect width="{cw}" height="{ch}" rx="18" fill="#ffffff" stroke="#d0d7de"/>',
+            box,
             f'<rect width="{cw}" height="6" rx="3" fill="{color}"/>',
             f'<text x="24" y="46" class="t">{e(title)}</text>',
         ]

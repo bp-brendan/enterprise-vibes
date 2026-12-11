@@ -1402,3 +1402,37 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 }
 .tc-drop-marker[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { .tc-drop-marker { transition: none; } }
+
+/* AI allowance meter under the Ask box */
+.tc-ai-meter {
+  position: relative;
+  margin: 0.55rem 0 0;
+  font-size: 0.77rem;
+  color: var(--tc-ink-secondary);
+}
+.tc-ai-meter.is-blocked {
+  padding: 0.5rem 0.75rem;
+  border-radius: 10px;
+  background: var(--tc-surface-subtle);
+  border: 1px solid var(--tc-border);
+  color: var(--tc-ink-primary);
+}
+
+/* Status Pulse scope (team notices vs all IBM Cloud notices) */
+.tc-status-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 0.75rem;
+  margin-top: 0.65rem;
+}
+
+/* Empty and unavailable states */
+.tc-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.6rem;
+}
+.tc-empty-state p { margin: 0; }

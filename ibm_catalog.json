@@ -3430,32 +3430,32 @@
         "cbr",
         "free-tier"
       ],
-      "short_description": "One home page for your team's IBM Cloud work, plus shared context for every teammate's AI coding agent. $0 on free plans.",
-      "long_description": "Give your team one place to start the day. Team Console opens the IBM Cloud apps your team uses, shows every project with its outputs, flags failed deploys, drift and IBM Cloud status notices, and keeps shared Team Notes on the home page, with an AI assistant that knows all of it. Every teammate's AI coding agent (IBM Bob, Claude, Cursor and others) connects to the same read-only MCP server and Team Skills, or downloads an Agent Kit, so agents follow your team's practices. Team roles are IBM Cloud access groups, sign-in uses App ID, and no cloud keys are stored. It runs in your own account on free plans and links into cloud.ibm.com rather than replacing it.",
+      "short_description": "Every teammate's AI agent shares your team's projects, outputs, notes and practices, plus one team home page. $0 on free plans.",
+      "long_description": "Give every teammate's AI coding agent (IBM Bob, Claude, Cursor and others) the same view of your team's work. A read-only MCP server, shared Team Skills and a downloadable Agent Kit let agents read your projects and their outputs, Team Notes and practices, so every agent follows how your team works. Your team also gets one home page: the IBM Cloud apps you use, every project with its outputs, what needs attention now, shared notes, and an AI assistant with a monthly allowance per person. Roles are IBM Cloud access groups, sign-in uses App ID, and no cloud keys are stored. The app itself can only manage its own two team groups, App ID, config bucket and Team Catalog, create projects in its resource group, use watsonx.ai, and invite people into the account (you can switch invites off). It runs in your own account on free plans and links into cloud.ibm.com rather than replacing it.",
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/team-console.md",
       "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/team-console-icon.svg",
       "provider_name": "Best Practice",
       "support_details": "Underlying IBM Cloud services (Code Engine, Cloud Object Storage, App ID, watsonx.ai, Private Catalog, IAM Access Groups, CBR) run under your existing IBM Cloud account terms. Team Console is community-supported via GitHub Issues.",
       "features": [
         {
-          "title": "One home for apps, projects, and notes",
-          "description": "Launch approved cloud hubs and SaaS tools, share rich-text team notes, and spot urgent project issues at a glance."
+          "title": "Shared context for every AI agent",
+          "description": "IBM Bob, Claude, Cursor and others share your projects, outputs, notes and practices via a read-only MCP server, Team Skills and Agent Kit."
         },
         {
-          "title": "Governed self-service project creation",
-          "description": "Ships with a dedicated private template catalog so teams can publish approved architectures and launch projects in clicks."
+          "title": "Your team's home page",
+          "description": "App tiles for the IBM Cloud consoles you use, every project and its outputs, Team Notes and what needs attention now."
         },
         {
-          "title": "Live outputs at your fingertips",
-          "description": "Inspect, filter, copy, and pin key project endpoints and identifiers directly on the home screen."
+          "title": "Governed self-service projects",
+          "description": "A private Team Catalog holds your approved deployable architectures, so teammates start new projects in a few clicks."
         },
         {
-          "title": "Frictionless team onboarding",
-          "description": "Add colleagues and toggle Admin vs. User roles in seconds—backed by cloud access policies without manual IAM wiring."
+          "title": "Roles that stay in IAM",
+          "description": "Invite people as Users or Admins; each role is an IBM Cloud access group. Switch invites off to add only people already in the account."
         },
         {
-          "title": "AI alignment across the whole team",
-          "description": "Includes a workspace assistant plus a built-in MCP server and shareable team skills so every coding agent shares live state."
+          "title": "One click, $0, no stored keys",
+          "description": "No required inputs. The app's trusted profile reaches only its own groups, App ID, bucket, projects and Team Catalog, plus watsonx.ai."
         }
       ],
       "flavors": [
@@ -3468,7 +3468,7 @@
           "ignore_readme": true,
           "terraform_version": "1.12.2",
           "working_directory": "solutions/team-console",
-          "short_description": "Launch a $0 AI-ready team portal with Private Catalog, project output pinning, shared Team Notes, and MCP.",
+          "short_description": "Shared team context for every AI coding agent, plus a team home page with projects, outputs and notes. $0 on free plans.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
           },
@@ -3500,6 +3500,20 @@
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
               "notes": "Create the Team Console Trusted Profile and link it to the Code Engine app."
+            },
+            {
+              "service_name": "user-management",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Grant the Team Console trusted profile user-management Editor (to invite people) or Viewer when enable_invites = false."
+            },
+            {
+              "service_name": "project",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Grant the Users and Admins access groups and the trusted profile access to projects in the Team Console resource group."
             },
             {
               "service_name": "cloud-object-storage",
@@ -3550,24 +3564,24 @@
           "architecture": {
             "features": [
               {
+                "title": "Shared context for every AI agent",
+                "description": "IBM Bob, Claude, Cursor and others share your projects, outputs, notes and practices via a read-only MCP server, Team Skills and Agent Kit."
+              },
+              {
                 "title": "Your team's home page",
                 "description": "App tiles for the IBM Cloud consoles you use, every project and its outputs, Team Notes and what needs attention now."
               },
               {
-                "title": "Shared context for AI agents",
-                "description": "A read-only MCP server, Team Skills and a downloadable Agent Kit give IBM Bob, Claude and Cursor the same team context."
-              },
-              {
                 "title": "Roles that stay in IAM",
-                "description": "Invite people as Users or Admins; each role is an IBM Cloud access group, so access stays governed in your account."
+                "description": "Invite people as Users or Admins; each role is an IBM Cloud access group. Switch invites off to add only people already in the account."
               },
               {
                 "title": "AI assistant included",
-                "description": "Ask about projects, outputs and notes with IBM Granite on watsonx.ai Lite, inside its free monthly allowance."
+                "description": "Ask about projects, outputs and notes with IBM Granite on watsonx.ai Lite, with a monthly allowance per person and a meter under Ask."
               },
               {
                 "title": "One click, $0, no stored keys",
-                "description": "Deploys with no required inputs, reuses your Lite instances, and signs in to IBM Cloud through a trusted profile."
+                "description": "No required inputs. The app's trusted profile reaches only its own groups, App ID, bucket, projects and Team Catalog, plus watsonx.ai."
               }
             ],
             "diagrams": [
@@ -3753,6 +3767,15 @@
               "description": "Optional IPv4 addresses, CIDRs, or IP ranges allowed in the CBR zone alongside Code Engine and Schematics."
             },
             {
+              "key": "enable_invites",
+              "display_name": "Invite People Into the Account",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": true,
+              "description": "Let Admins invite people into the IBM Cloud account from Team Console. Set to false to add only people already in the account (the app's user-management access drops from Editor to Viewer)."
+            },
+            {
               "key": "enable_watsonx_ai",
               "display_name": "Enable watsonx.ai Assistant",
               "type": "boolean",
@@ -3830,7 +3853,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.2.3",
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.2.4",
               "description": "Container image reference for the Team Console Code Engine app."
             },
             {
@@ -4008,6 +4031,20 @@
               "notes": "Create the Team Console Trusted Profile and link it to the Code Engine app."
             },
             {
+              "service_name": "user-management",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Grant the Team Console trusted profile user-management Editor (to invite people) or Viewer when enable_invites = false."
+            },
+            {
+              "service_name": "project",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Grant the Users and Admins access groups and the trusted profile access to projects in the Team Console resource group."
+            },
+            {
               "service_name": "cloud-object-storage",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator",
@@ -4056,16 +4093,16 @@
           "architecture": {
             "features": [
               {
+                "title": "Shared context for every AI agent",
+                "description": "IBM Bob, Claude, Cursor and others share your projects, outputs, notes and practices via a read-only MCP server, Team Skills and Agent Kit."
+              },
+              {
                 "title": "Your team's home page",
                 "description": "App tiles for the IBM Cloud consoles you use, every project and its outputs, Team Notes and what needs attention now."
               },
               {
-                "title": "Shared context for AI agents",
-                "description": "A read-only MCP server, Team Skills and a downloadable Agent Kit give IBM Bob, Claude and Cursor the same team context."
-              },
-              {
                 "title": "Roles that stay in IAM",
-                "description": "Invite people as Users or Admins; each role is an IBM Cloud access group, so access stays governed in your account."
+                "description": "Invite people as Users or Admins; each role is an IBM Cloud access group. Switch invites off to add only people already in the account."
               },
               {
                 "title": "Company sign-in (SAML 2.0)",
@@ -4259,6 +4296,15 @@
               "description": "Optional IPv4 addresses, CIDRs, or IP ranges allowed in the CBR zone alongside Code Engine and Schematics."
             },
             {
+              "key": "enable_invites",
+              "display_name": "Invite People Into the Account",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": true,
+              "description": "Let Admins invite people into the IBM Cloud account from Team Console. Set to false to add only people already in the account (the app's user-management access drops from Editor to Viewer)."
+            },
+            {
               "key": "enable_watsonx_ai",
               "display_name": "Enable watsonx.ai Assistant",
               "type": "boolean",
@@ -4336,7 +4382,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.2.3",
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.2.4",
               "description": "Container image reference for the Team Console Code Engine app."
             },
             {

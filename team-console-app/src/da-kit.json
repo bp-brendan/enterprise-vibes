@@ -1,0 +1,9 @@
+{
+  "kit": "da-kit",
+  "version": "0.1.0",
+  "files": {
+    "errors.js": "51e503b00bf1127b8cd303514c1df1e9a0948081a85c61798beb8d6dbdc9dcc8",
+    "mutex.js": "aa4ed7281c4bf6eac5c922b9e500d92f17acfb2df69baebe6154ffb450e25136",
+    "iam.js": "63dc658f10bf2350d33e82dc9fe710bbdc7fc3bf4bc28dff17bcdf83fd958889"
+  }
+}

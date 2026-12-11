@@ -1,3 +1,4 @@
+// Managed by da-kit v0.1.0. Change it in the da-kit repo and run bin/sync-into.mjs; don't edit here.
 import fs from 'node:fs/promises';
 import { httpError, logError } from './errors.js';
 
@@ -7,6 +8,10 @@ const STARTUP_RETRY_WINDOW_MS = 30_000;
  * Manages IBM Cloud IAM bearer tokens using:
  * 1. Code Engine Compute Resource Token + IAM Trusted Profile exchange (zero static secrets)
  * 2. Optional IAM API Key fallback for local/CLI testing
+ *
+ * Concurrent callers share a single in-flight refresh. Until the first successful exchange the
+ * CR-token exchange is retried with backoff for ~30 s, because the trusted-profile link can be
+ * created by Terraform a little after the app revision starts.
  */
 export function createIamClient(
   config,
@@ -14,7 +19,9 @@ export function createIamClient(
     fetchImpl = globalThis.fetch,
     now = () => Date.now(),
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    retryWindowMs = STARTUP_RETRY_WINDOW_MS
+    retryWindowMs = STARTUP_RETRY_WINDOW_MS,
+    // Who the "could not get credentials" message names, e.g. 'The studio' or 'Team Console'.
+    productLabel = 'The app'
   } = {}
 ) {
   let cachedToken = null;
@@ -114,7 +121,7 @@ export function createIamClient(
       if (lastErr) logError('IBM Cloud IAM token unavailable', lastErr);
       throw httpError(
         503,
-        'Team Console could not get IBM Cloud credentials yet. If you just deployed, wait a minute and try again.',
+        `${productLabel} could not get IBM Cloud credentials yet. If you just deployed, wait a minute and try again.`,
         { expose: true }
       );
     }
@@ -138,6 +145,16 @@ export function createIamClient(
     return inFlight;
   }
 
+  async function isTrustedProfileReady() {
+    if (!config.trustedProfileId) return false;
+    try {
+      const stat = await fs.stat(config.crTokenPath);
+      return stat.isFile() && stat.size > 0;
+    } catch {
+      return false;
+    }
+  }
+
   function isConfigured() {
     return Boolean(config.trustedProfileId || config.iamApiKey);
   }
@@ -156,6 +173,7 @@ export function createIamClient(
 
   return {
     getAccessToken,
+    isTrustedProfileReady,
     isConfigured,
     getAuthMethod,
     clearCache

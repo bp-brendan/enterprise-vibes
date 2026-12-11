@@ -10,6 +10,8 @@ Team Console gives your team one home page for its IBM Cloud work, and gives eve
 
 It costs $0 a month on free plans.
 
+The app runs as its own trusted profile, limited to its two team access groups, its App ID, its config bucket, projects in its resource group, the Team Catalog, watsonx.ai and inviting people into the account. Set `enable_invites = false` to drop the invite permission (Admins can then add only people already in the account).
+
 ## Variations ($0)
 
 1. **Quickstart** (default):

@@ -280,7 +280,7 @@ export function createApp(overrides = {}, deps = {}) {
   config.studioOrigin = String(config.studioOrigin || '').replace(/\/+$/, '');
 
   const fetchImpl = deps.fetchImpl || globalThis.fetch;
-  const iamClient = deps.iamClient || createIamClient(config, { fetchImpl });
+  const iamClient = deps.iamClient || createIamClient(config, { fetchImpl, productLabel: 'The studio' });
   const storage = deps.storage || createStorage(config, { iamClient, fetchImpl });
   const watsonx = deps.watsonx || createWatsonxClient(config, { iamClient, storage, fetchImpl });
   const userDirectory = deps.userDirectory || createUserDirectory(config, { storage });

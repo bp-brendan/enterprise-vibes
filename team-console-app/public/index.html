@@ -63,6 +63,7 @@
           <span aria-hidden="true">→</span>
         </button>
       </form>
+      <p class="tc-ai-meter" id="tc-ai-meter" aria-live="polite" hidden></p>
       <div class="tc-chip-row" id="tc-hero-chips">
         <button type="button" class="tc-suggest-chip" data-prompt="Summarize project outputs">Summarize project outputs</button>
         <button type="button" class="tc-suggest-chip" data-prompt="Tell me about my team's practices">Tell me about my team's practices</button>
@@ -109,6 +110,10 @@
           <button type="button" class="tc-btn-subtle tc-btn-xs" id="tc-demo-scenario-btn" hidden>Preview: Alerts</button>
         </div>
         <div class="tc-status-stack" id="tc-status-stack"></div>
+        <div class="tc-status-scope" id="tc-status-scope" hidden>
+          <span class="tc-muted-sm" id="tc-status-scope-text"></span>
+          <button type="button" class="tc-btn-subtle tc-btn-xs" id="tc-status-scope-btn" aria-pressed="false">Show all IBM Cloud notices</button>
+        </div>
       </article>
     </section>
 

@@ -473,8 +473,8 @@ resource "ibm_iam_trusted_profile_policy" "console_admins_group" {
 
 resource "ibm_iam_trusted_profile_policy" "console_user_mgmt" {
   profile_id  = ibm_iam_trusted_profile.console.id
-  description = "Look up and invite account users for Team Console member onboarding."
-  roles       = ["Editor"]
+  description = var.enable_invites ? "Look up and invite account users for Team Console member onboarding." : "Look up people already in the account (invites are off)."
+  roles       = var.enable_invites ? ["Editor"] : ["Viewer"]
 
   resources {
     service = "user-management"
@@ -665,6 +665,11 @@ resource "ibm_code_engine_app" "console" {
     type  = "literal"
     name  = "CBR_ENFORCEMENT_MODE"
     value = var.cbr_enforcement_mode
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "INVITES_ENABLED"
+    value = tostring(var.enable_invites)
   }
   run_env_variables {
     type      = "secret_key_reference"

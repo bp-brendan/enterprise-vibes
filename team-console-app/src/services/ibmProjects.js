@@ -93,6 +93,29 @@ const DEMO_PROJECTS = [
   }
 ];
 
+export const PROJECTS_UNAVAILABLE_MESSAGE = "Can't reach IBM Cloud Projects right now.";
+
+/** Outside demo mode, a missing or failing Projects API is reported honestly instead of falling back to sample data. */
+export function projectsUnavailableError(detail = '') {
+  const err = httpError(503, PROJECTS_UNAVAILABLE_MESSAGE, { expose: true });
+  err.code = 'projects_unavailable';
+  if (detail) err.detail = detail;
+  return err;
+}
+
+/**
+ * For callers that should keep working without projects (Status Pulse, Ask, agent docs):
+ * returns { projects, error } instead of throwing when Projects can't be reached.
+ */
+export async function safeListProjects(projectsService) {
+  try {
+    return { projects: await projectsService.listProjects(), error: null };
+  } catch (err) {
+    if (err?.code === 'projects_unavailable') return { projects: [], error: err.message };
+    throw err;
+  }
+}
+
 function classifyProjectState(configs = []) {
   const states = configs.map((c) => String(c?.state || '').toLowerCase());
   const attention = [];
@@ -154,8 +177,11 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
   }
 
   async function listProjects() {
-    if (config.demoMode || !iamClient?.isConfigured()) {
+    if (config.demoMode) {
       return structuredClone(demoState);
+    }
+    if (!iamClient?.isConfigured()) {
+      throw projectsUnavailableError('IAM is not configured (no trusted profile or API key).');
     }
     try {
       const list = await apiGet('/v1/projects?limit=50');
@@ -201,7 +227,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
       return results;
     } catch (err) {
       logError('Projects API list failed', err);
-      return [];
+      throw projectsUnavailableError(err?.message || '');
     }
   }
 
@@ -219,7 +245,10 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     }
     const targetRegion = String(region || config.region || 'us-south').trim();
 
-    if (config.demoMode || !iamClient?.isConfigured()) {
+    if (!config.demoMode && !iamClient?.isConfigured()) {
+      throw projectsUnavailableError('IAM is not configured (no trusted profile or API key).');
+    }
+    if (config.demoMode) {
       const id = `proj-${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 24)}-${Math.random().toString(36).slice(2, 6)}`;
       const created = {
         id,

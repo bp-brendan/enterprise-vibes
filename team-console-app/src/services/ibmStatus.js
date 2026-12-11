@@ -1,7 +1,11 @@
+import { safeListProjects } from './ibmProjects.js';
+
 const IBM_CLOUD_STATUS_RSS_URL = 'https://cloud.ibm.com/status/api/notifications/feed.rss';
 const CACHE_TTL_MS = 2 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 3500;
 const MAX_NOTICE_AGE_MS = 14 * 24 * 60 * 60 * 1000;
+const MAX_FILTERED_NOTICES = 6;
+const MAX_ALL_NOTICES = 12;
 
 function stripHtmlAndCdata(raw = '') {
   return String(raw)
@@ -22,7 +26,7 @@ function extractTag(block, tagName) {
   return m ? stripHtmlAndCdata(m[1]) : '';
 }
 
-function parseRssOrAtomNotices(xmlText, { maxAgeMs = MAX_NOTICE_AGE_MS } = {}) {
+export function parseRssOrAtomNotices(xmlText, { maxAgeMs = MAX_NOTICE_AGE_MS } = {}) {
   const notices = [];
   const itemMatches = [
     ...String(xmlText || '').matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi),
@@ -70,6 +74,153 @@ function parseRssOrAtomNotices(xmlText, { maxAgeMs = MAX_NOTICE_AGE_MS } = {}) {
   }
 
   return notices;
+}
+
+
+// ---------------------------------------------------------------------------
+// Team-relevance filter: keep IBM Cloud notices for the team's regions and services.
+// ---------------------------------------------------------------------------
+
+// Region code -> words that identify it in notice text (region codes, metro names, data-centre prefixes).
+const IBM_REGION_PATTERNS = {
+  'us-south': [/\bus-south\b/, /\bdallas\b/, /\bdal\d{2}\b/],
+  'us-east': [/\bus-east\b/, /\bwashington\b/, /\bwdc\d{2}\b/],
+  'ca-tor': [/\bca-tor\b/, /\btoronto\b/, /\btor\d{2}\b/],
+  'ca-mon': [/\bca-mon\b/, /\bmontreal\b/, /\bmon\d{2}\b/],
+  'br-sao': [/\bbr-sao\b/, /\bs[aã]o paulo\b/, /\bsao\d{2}\b/],
+  'eu-gb': [/\beu-gb\b/, /\blondon\b/, /\blon\d{2}\b/],
+  'eu-de': [/\beu-de\b/, /\bfrankfurt\b/, /\bfra\d{2}\b/],
+  'eu-es': [/\beu-es\b/, /\bmadrid\b/, /\bmad\d{2}\b/],
+  'eu-fr2': [/\beu-fr2\b/, /\bparis\b/, /\bpar\d{2}\b/],
+  'jp-tok': [/\bjp-tok\b/, /\btokyo\b/, /\btok\d{2}\b/],
+  'jp-osa': [/\bjp-osa\b/, /\bosaka\b/, /\bosa\d{2}\b/],
+  'au-syd': [/\bau-syd\b/, /\bsydney\b/, /\bsyd\d{2}\b/],
+  'in-che': [/\bin-che\b/, /\bchennai\b/, /\bche\d{2}\b/]
+};
+
+const GLOBAL_NOTICE_RE = /\b(global|all regions|multiple regions|multi-region|worldwide|all locations|all data cent(?:er|re)s)\b/;
+
+// Platform-level services: a notice about these matters to every team.
+const PLATFORM_KEYWORDS = ['ibm cloud console', 'identity and access', 'iam', 'all services', 'resource controller'];
+
+// Services the console itself runs on (it is one of the team's deployments).
+const CONSOLE_SERVICE_KEYWORDS = ['code engine', 'object storage', 'app id', 'watsonx', 'ibm cloud projects', 'deployable architecture'];
+
+// Hints that map what a project contains (names, output keys and values) to IBM Cloud service names.
+const PROJECT_SERVICE_HINTS = [
+  { re: /codeengine|code.?engine|\bce[_-]/, keywords: ['code engine'] },
+  { re: /\bcos\b|cos_|object.?storage|bucket|s3a?:/, keywords: ['object storage'] },
+  { re: /\bvpc\b|vpc_|subnet|public_gateway|bastion|security.?group/, keywords: ['vpc', 'virtual private cloud'] },
+  { re: /watsonx|granite|\bwx-|wx_/, keywords: ['watsonx'] },
+  { re: /openshift|\broks\b|\bocp\b|kubernetes|\biks\b|cluster/, keywords: ['kubernetes', 'openshift'] },
+  { re: /\blogs?\b|logs?_|logging/, keywords: ['cloud logs', 'log analysis', 'logging'] },
+  { re: /monitoring|metrics/, keywords: ['monitoring'] },
+  { re: /secrets?/, keywords: ['secrets manager'] },
+  { re: /key.?protect|\bkms\b/, keywords: ['key protect'] },
+  { re: /app.?id/, keywords: ['app id'] },
+  { re: /schematics|terraform/, keywords: ['schematics'] },
+  { re: /powervs|power.?virtual|\bpvs\b/, keywords: ['power virtual server'] },
+  { re: /cloudant/, keywords: ['cloudant'] },
+  { re: /postgres|redis|mongo|etcd|elasticsearch|databases?/, keywords: ['databases for'] },
+  { re: /spark|analytics|dataengine|data.?engine|metastore|iceberg/, keywords: ['analytics engine', 'data engine', 'watsonx.data'] },
+  { re: /transit.?gateway/, keywords: ['transit gateway'] },
+  { re: /container.?registry|\bicr\b|\bcr_/, keywords: ['container registry'] }
+];
+
+function escapeRegExp(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Whole-word, case-insensitive keyword match ("iam" does not match "william"). */
+export function textHasKeyword(text, keyword) {
+  const kw = String(keyword || '').trim().toLowerCase();
+  if (!kw) return false;
+  return new RegExp(`(^|[^a-z0-9])${escapeRegExp(kw)}($|[^a-z0-9])`).test(String(text || '').toLowerCase());
+}
+
+/** Region codes mentioned in a notice's text. */
+export function detectNoticeRegions(text) {
+  const lower = String(text || '').toLowerCase();
+  const found = new Set();
+  for (const [code, patterns] of Object.entries(IBM_REGION_PATTERNS)) {
+    if (patterns.some((re) => re.test(lower))) found.add(code);
+  }
+  return found;
+}
+
+/** Service keywords suggested by the team's projects (names, configs, output keys and values). */
+export function projectServiceKeywords(projects = []) {
+  const keywords = new Set();
+  for (const p of Array.isArray(projects) ? projects : []) {
+    const text = [
+      p?.name,
+      ...(Array.isArray(p?.outputs) ? p.outputs.flatMap((o) => [o?.key, o?.value, o?.configName]) : [])
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    for (const hint of PROJECT_SERVICE_HINTS) {
+      if (hint.re.test(text)) hint.keywords.forEach((kw) => keywords.add(kw));
+    }
+  }
+  return Array.from(keywords);
+}
+
+function appKeywords(appItem) {
+  return Array.isArray(appItem?.statusKeywords) && appItem.statusKeywords.length
+    ? appItem.statusKeywords.map((k) => String(k).toLowerCase())
+    : [String(appItem?.name || '').toLowerCase()].filter(Boolean);
+}
+
+/** Apps the team actually uses: Included for everyone, plus Available apps this person pinned. */
+export function teamRelevantApps(apps = [], pinnedAppIds = []) {
+  const pinned = new Set(Array.isArray(pinnedAppIds) ? pinnedAppIds : []);
+  return (Array.isArray(apps) ? apps : []).filter(
+    (a) => a && (a.visibility === 'included' || a.visibility === undefined || (a.visibility === 'available' && pinned.has(a.id)))
+  );
+}
+
+/**
+ * Build the team's notice context: the regions its projects use plus the deployment's own region,
+ * and the services behind its Included/pinned apps, its projects and the console itself.
+ */
+export function buildTeamNoticeContext({ projects = [], apps = [], pinnedAppIds = [], deploymentRegion = '' } = {}) {
+  const regions = new Set();
+  if (deploymentRegion) regions.add(String(deploymentRegion).toLowerCase());
+  for (const p of Array.isArray(projects) ? projects : []) {
+    if (p?.region) regions.add(String(p.region).toLowerCase());
+  }
+  const relevantApps = teamRelevantApps(apps, pinnedAppIds);
+  const keywords = new Set([...CONSOLE_SERVICE_KEYWORDS, ...projectServiceKeywords(projects)]);
+  for (const a of relevantApps) appKeywords(a).forEach((kw) => keywords.add(kw));
+  return { regions, keywords: Array.from(keywords), relevantApps };
+}
+
+/** Is this notice about one of the team's regions (or global / no specific region)? */
+export function noticeInTeamRegions(notice, regions) {
+  const text = notice?.searchText || `${notice?.title || ''}`.toLowerCase();
+  if (GLOBAL_NOTICE_RE.test(text)) return true;
+  const noticeRegions = detectNoticeRegions(text);
+  if (noticeRegions.size === 0) return true;
+  for (const r of noticeRegions) if (regions.has(r)) return true;
+  return false;
+}
+
+/** Is this notice about a service the team uses (or the platform as a whole)? */
+export function noticeMatchesTeamServices(notice, keywords) {
+  const text = notice?.searchText || `${notice?.title || ''}`.toLowerCase();
+  return [...keywords, ...PLATFORM_KEYWORDS].some((kw) => textHasKeyword(text, kw));
+}
+
+/** Split notices into those relevant to the team and the rest. */
+export function filterNoticesForTeam(notices = [], context) {
+  const kept = [];
+  const hidden = [];
+  for (const n of notices) {
+    if (noticeInTeamRegions(n, context.regions) && noticeMatchesTeamServices(n, context.keywords)) kept.push(n);
+    else hidden.push(n);
+  }
+  return { kept, hidden };
 }
 
 function classifyStatuspageJson(data, appItem) {
@@ -177,12 +328,14 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
     }
   }
 
-  async function fetchLiveAppAndCloudStatus(apps = []) {
+  async function fetchLiveAppAndCloudStatus(apps = [], { context, showAll = false } = {}) {
+    const emptyFilter = { applied: !showAll, regions: Array.from(context.regions).sort(), shown: 0, hidden: 0 };
     if (config.disableLiveStatusFetch) {
-      return { notices: [], appStatuses: {} };
+      return { notices: [], appStatuses: {}, noticeFilter: emptyFilter };
     }
 
     const activeApps = Array.isArray(apps) ? apps.filter((a) => a && a.visibility !== 'excluded') : [];
+    const relevantIds = new Set(context.relevantApps.map((a) => a.id));
     const customFeedApps = activeApps.filter((a) => typeof a.statusUrl === 'string' && a.statusUrl.startsWith('https://'));
 
     const uniqueCustomUrls = Array.from(new Set(customFeedApps.map((a) => a.statusUrl))).slice(0, 8);
@@ -197,65 +350,69 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
     const notices = [];
     const appStatuses = {};
 
-    const ibmNotices = ibmRssResult?.kind === 'xml' ? parseRssOrAtomNotices(ibmRssResult.data) : [];
-    const ibmMatchedSeen = new Set();
+    const allIbmNotices = ibmRssResult?.kind === 'xml' ? parseRssOrAtomNotices(ibmRssResult.data) : [];
+    // App tiles only react to notices in the team's regions (unless everything was asked for).
+    const regionNotices = showAll ? allIbmNotices : allIbmNotices.filter((n) => noticeInTeamRegions(n, context.regions));
+    const { kept: teamNotices, hidden: hiddenNotices } = filterNoticesForTeam(allIbmNotices, context);
+    const listedNotices = showAll ? allIbmNotices : teamNotices;
+    const listedSet = new Set(listedNotices);
+    const seenTitles = new Set();
 
     for (const appItem of activeApps) {
       if (appItem.statusUrl) continue;
-      const keywords = Array.isArray(appItem.statusKeywords) && appItem.statusKeywords.length
-        ? appItem.statusKeywords
-        : [String(appItem.name || '').toLowerCase()].filter(Boolean);
-      for (const n of ibmNotices) {
-        if (keywords.some((kw) => kw && n.searchText.includes(kw))) {
-          const prev = appStatuses[appItem.id];
-          if (!prev || (prev.tone === 'yellow' && n.tone === 'red')) {
-            appStatuses[appItem.id] = {
-              tone: n.tone,
-              label: n.tone === 'red' ? `${appItem.name} Incident` : `${appItem.name} Notice`,
-              title: n.title,
-              url: n.url,
-              source: 'ibm-cloud-rss'
-            };
-          }
-          if (!ibmMatchedSeen.has(n.title)) {
-            ibmMatchedSeen.add(n.title);
-            notices.push({
-              tone: n.tone,
-              badge: n.tone === 'red' ? `${appItem.name} Incident` : `${appItem.name} Notice`,
-              title: n.title,
-              url: n.url
-            });
-          }
+      const keywords = appKeywords(appItem);
+      for (const n of regionNotices) {
+        if (!keywords.some((kw) => kw && n.searchText.includes(kw))) continue;
+        const prev = appStatuses[appItem.id];
+        if (!prev || (prev.tone === 'yellow' && n.tone === 'red')) {
+          appStatuses[appItem.id] = {
+            tone: n.tone,
+            label: n.tone === 'red' ? `${appItem.name} Incident` : `${appItem.name} Notice`,
+            title: n.title,
+            url: n.url,
+            source: 'ibm-cloud-rss'
+          };
+        }
+        if ((showAll || relevantIds.has(appItem.id)) && listedSet.has(n) && !seenTitles.has(n.title)) {
+          seenTitles.add(n.title);
+          notices.push({
+            tone: n.tone,
+            badge: n.tone === 'red' ? `${appItem.name} Incident` : `${appItem.name} Notice`,
+            title: n.title,
+            url: n.url
+          });
         }
       }
     }
 
-    // Surface top platform-wide active IBM Cloud incidents even if they did not match a specific keyword
-    for (const n of ibmNotices.filter((item) => item.tone === 'red').slice(0, 2)) {
-      if (!ibmMatchedSeen.has(n.title)) {
-        ibmMatchedSeen.add(n.title);
-        notices.push({
-          tone: 'red',
-          badge: 'IBM Cloud Incident',
-          title: n.title,
-          url: n.url
-        });
-      }
+    // Remaining notices that concern the team (its projects, the console's own services or the platform), or every notice when showing all.
+    for (const n of listedNotices) {
+      if (seenTitles.has(n.title)) continue;
+      seenTitles.add(n.title);
+      notices.push({
+        tone: n.tone,
+        badge: n.tone === 'red' ? 'IBM Cloud Incident' : 'IBM Cloud Notice',
+        title: n.title,
+        url: n.url
+      });
     }
 
     for (const appItem of customFeedApps) {
       const feed = customByUrl.get(appItem.statusUrl);
       if (!feed) continue;
+      const listIt = showAll || relevantIds.has(appItem.id);
       if (feed.kind === 'json') {
         const hit = classifyStatuspageJson(feed.data, appItem);
         if (hit) {
           appStatuses[appItem.id] = hit;
-          notices.push({
-            tone: hit.tone,
-            badge: hit.label,
-            title: hit.title,
-            url: hit.url
-          });
+          if (listIt) {
+            notices.push({
+              tone: hit.tone,
+              badge: hit.label,
+              title: hit.title,
+              url: hit.url
+            });
+          }
         }
       } else if (feed.kind === 'xml') {
         const parsed = parseRssOrAtomNotices(feed.data);
@@ -268,20 +425,34 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
             url: top.url,
             source: 'rss'
           };
-          notices.push({
-            tone: top.tone,
-            badge: appStatuses[appItem.id].label,
-            title: top.title,
-            url: top.url
-          });
+          if (listIt) {
+            notices.push({
+              tone: top.tone,
+              badge: appStatuses[appItem.id].label,
+              title: top.title,
+              url: top.url
+            });
+          }
         }
       }
     }
 
-    return { notices: notices.slice(0, 6), appStatuses };
+    // Incidents first, then notices.
+    notices.sort((a, b) => (a.tone === b.tone ? 0 : a.tone === 'red' ? -1 : 1));
+    const limit = showAll ? MAX_ALL_NOTICES : MAX_FILTERED_NOTICES;
+    return {
+      notices: notices.slice(0, limit),
+      appStatuses,
+      noticeFilter: {
+        applied: !showAll,
+        regions: Array.from(context.regions).sort(),
+        shown: Math.min(notices.length, limit),
+        hidden: showAll ? 0 : hiddenNotices.length
+      }
+    };
   }
 
-  async function getStatusPulse({ apps = [], appsCount = 9, scenario = 'alerts' } = {}) {
+  async function getStatusPulse({ apps = [], appsCount = 9, scenario = 'alerts', pinnedAppIds = [], showAll = false } = {}) {
     if (config.demoMode && scenario === 'healthy') {
       return {
         scenario: 'healthy',
@@ -297,19 +468,31 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
         ],
         counts: { urgent: 0, attention: 0, healthy: 3 },
         appStatuses: {},
+        noticeFilter: { applied: !showAll, regions: [], shown: 0, hidden: 0 },
         checkedAt: new Date().toISOString()
       };
     }
 
-    const [projects, liveStatus] = await Promise.all([
-      projectsService.listProjects(),
-      fetchLiveAppAndCloudStatus(apps)
-    ]);
+    const { projects, error: projectsError } = await safeListProjects(projectsService);
+    const context = buildTeamNoticeContext({ projects, apps, pinnedAppIds, deploymentRegion: config.region });
+    const liveStatus = await fetchLiveAppAndCloudStatus(apps, { context, showAll: Boolean(showAll) });
 
     const blocks = [];
     let urgentCount = 0;
     let attentionCount = 0;
     let healthyCount = 0;
+
+    if (projectsError) {
+      attentionCount += 1;
+      blocks.push({
+        id: 'projects-unavailable',
+        tone: 'yellow',
+        badge: 'IBM Cloud Projects',
+        text: projectsError,
+        actionType: 'external',
+        url: 'https://cloud.ibm.com/projects'
+      });
+    }
 
     for (const p of projects) {
       if (p.statusTone === 'red') {
@@ -360,8 +543,10 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
       blocks.push({
         id: 'all-healthy',
         tone: 'green',
-        badge: 'All projects & apps healthy',
-        text: `${appsCount} Apps & ${operationalCount} Projects operational`,
+        badge: 'All clear',
+        text: projects.length === 0
+          ? `No alerts for your ${appsCount} apps`
+          : `${appsCount} Apps & ${operationalCount} Projects operational`,
         actionType: 'external',
         url: 'https://cloud.ibm.com/status'
       });
@@ -381,6 +566,8 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
       blocks,
       counts: { urgent: urgentCount, attention: attentionCount, healthy: operationalCount },
       appStatuses: liveStatus.appStatuses,
+      noticeFilter: liveStatus.noticeFilter,
+      projectsError: projectsError || null,
       checkedAt: new Date().toISOString()
     };
   }
