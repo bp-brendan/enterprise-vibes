@@ -84,7 +84,7 @@ CI runs the same commands in the optional `icat` job when the `ICAT_IBMCLOUD_API
 
 | Field in `products[1].flavors[0].dependencies[0]` | Placeholder | Replace with |
 | --- | --- | --- |
-| `catalog_id` | `TODO-PARTNER-CENTER-CATALOG-ID` | The catalog ID of the catalog that holds the main Enterprise Vibes Clubhouse offering (Partner Center / Catalog Management shows it) |
+| `catalog_id` | `TODO-PARTNER-CENTER-CATALOG-ID` | The Catalog Management catalog ID that holds the main offering (Catalog Management → the product overview shows "Catalog ID"; not the Partner Center product address) |
 | `id` | `TODO-PARTNER-CENTER-OFFERING-ID` | The offering ID of the main Enterprise Vibes Clubhouse product |
 
 `name` (`enterprise-vibes`), `version` (`>=2.1.0`), `flavors` (`quickstart`, `carbon`, `internal-tools`) and `input_mapping` (`appid_tenant_id` → `appid_tenant_id`, `appid_region` → `region`) are already set. The CI parity check covers both products.

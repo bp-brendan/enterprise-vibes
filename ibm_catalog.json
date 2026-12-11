@@ -2731,8 +2731,8 @@
           "dependencies": [
             {
               "name": "enterprise-vibes",
-              "catalog_id": "a87d2fa2342f4d6394eaab9bafec89b0",
-              "id": "921774ca-6b73-43b4-ba17-97973908811e",
+              "catalog_id": "82410406-7835-4226-80f8-d20a152827d7",
+              "id": "60845754-86b3-4910-89ce-8c2c06ed8e67",
               "version": ">=2.1.0",
               "flavors": [
                 "quickstart",
