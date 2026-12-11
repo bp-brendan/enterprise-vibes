@@ -78,6 +78,22 @@ jobs:
               sys.exit(1)
           print(f"Validated {checked} flavor(s) cleanly.")
           PY
+      - name: App ID's firewall accepts the sign-in logo
+        # App ID's management API sits behind Cloudflare, which blocks some PNG byte patterns (v2.0.5's logo was
+        # refused with HTTP 403 at deploy). An unauthenticated upload that reaches App ID gets 401; a block page
+        # means the deploy will keep App ID's default logo. Re-encode the file (for example with pngquant) if so.
+        run: |
+          url="https://us-south.appid.cloud.ibm.com/management/v4/00000000-0000-0000-0000-000000000000/config/ui/media?mediaType=logo"
+          for attempt in 1 2 3; do
+            code=$(curl -sS -o body.txt -w '%{http_code}' -X POST "$url" -F "file=@solutions/quickstart/logo.png;type=image/png") || code=000
+            if grep -qi cloudflare body.txt && [ "$code" = 403 ]; then
+              echo "::error file=solutions/quickstart/logo.png::App ID's firewall (Cloudflare) blocks this logo; re-encode it, e.g. pngquant --quality=70-90"
+              exit 1
+            fi
+            case "$code" in 401|400) echo "Logo passes App ID's firewall (HTTP $code without credentials)"; exit 0 ;; esac
+            echo "attempt $attempt: HTTP $code"; sleep 5
+          done
+          echo "::warning::Could not reach App ID to check the logo"
 
   terraform-lint:
     name: Terraform Format, Validate & Lock

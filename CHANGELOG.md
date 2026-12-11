@@ -2,6 +2,14 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## v2.0.7
+
+The set-your-password email now takes you straight to your studio, and the sign-in page shows the Clubhouse logo again.
+
+- **The email links to your studio.** App ID's "password changed" page has no way back to the app, so the email now ends with an "Open my studio" link and the studio address. The deploy sends it only once the studio is running.
+- **The sign-in page logo is back.** App ID's firewall (Cloudflare) blocked v2.0.5's new logo file with HTTP 403; it is re-encoded so it passes, and CI now checks the logo against App ID's firewall. Existing deployments upload it on upgrade.
+- The deploy log from v2.0.6 confirmed the AI assistant connects on the first try ("watsonx.ai project collaborator ready").
+
 ## v2.0.6
 
 Deploys no longer stop when the sign-in page logo can't be uploaded.

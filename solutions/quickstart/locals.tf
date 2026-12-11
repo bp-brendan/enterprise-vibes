@@ -100,6 +100,9 @@ locals {
   google_custom_credentials = nonsensitive(trimspace(coalesce(var.google_client_id, " ")) != "" && trimspace(coalesce(var.google_client_secret, " ")) != "")
   # App ID's Google callback for this tenant (the format App ID returns as redirectURL for the Google IdP).
   google_oauth_redirect_uri = "https://${local.appid_region}.appid.cloud.ibm.com/oauth/v4/${local.appid_guid}/Google/callback"
+  # Where the set-your-password email sends the owner after App ID's "password changed" page.
+  studio_signin_url = "${ibm_code_engine_app.studio.endpoint}/studio"
+
   # Deploy-time set-your-password email: only for a real owner email this deployment created a user for.
   send_owner_password_email = local.password_email_enabled && local.owner_email_known
   # The studio's App ID Writer policy: for the first-run owner claim (creates the Cloud Directory user) and for

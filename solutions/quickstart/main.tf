@@ -211,15 +211,17 @@ moved {
 }
 
 # The set-your-password (forgot-password) email, worded for this studio. %%{...} is HCL's escape for App ID's
-# %{...} placeholders.
+# %{...} placeholders. App ID's "password changed" page has no way back to the app (its on_reset_password action
+# URL replaces the whole set-password page instead), so the email carries the studio link. Referencing the studio
+# app also means the deploy only sends the email once the studio is running.
 resource "ibm_appid_cloud_directory_template" "reset_password" {
   count           = local.manage_appid_owner_signin && local.password_email_enabled ? 1 : 0
   tenant_id       = local.appid_guid
   template_name   = "RESET_PASSWORD"
   language        = "en"
   subject         = "Set your password for your Enterprise Vibes Clubhouse studio"
-  html_body       = "<p>Set your password for your Enterprise Vibes Clubhouse studio:</p><p><a href=\"%%{resetPassword.link}\">Set my password</a></p><p>The link works once and expires in %%{linkExpiration.hours} hours. Then sign in to your studio with this email address and your new password, or with Google if you use Google for IBM Cloud.</p><p>Didn't ask for this? You can ignore this email: your password only changes if you use the link.</p>"
-  plain_text_body = "Set your password for your Enterprise Vibes Clubhouse studio: %%{resetPassword.link}\n\nThe link works once and expires in %%{linkExpiration.hours} hours. Then sign in to your studio with this email address and your new password, or with Google if you use Google for IBM Cloud.\n\nDidn't ask for this? You can ignore this email: your password only changes if you use the link."
+  html_body       = "<p>Set your password for your Enterprise Vibes Clubhouse studio:</p><p><a href=\"%%{resetPassword.link}\">Set my password</a></p><p>The link works once and expires in %%{linkExpiration.hours} hours. Then open your studio and sign in with this email address and your new password, or with Google if you use Google for IBM Cloud:</p><p><a href=\"${local.studio_signin_url}\">Open my studio</a> (${local.studio_signin_url})</p><p>Didn't ask for this? You can ignore this email: your password only changes if you use the link.</p>"
+  plain_text_body = "Set your password for your Enterprise Vibes Clubhouse studio: %%{resetPassword.link}\n\nThe link works once and expires in %%{linkExpiration.hours} hours. Then open your studio and sign in with this email address and your new password, or with Google if you use Google for IBM Cloud:\n${local.studio_signin_url}\n\nDidn't ask for this? You can ignore this email: your password only changes if you use the link."
 
   depends_on = [ibm_appid_idp_cloud_directory.single_user]
 }
