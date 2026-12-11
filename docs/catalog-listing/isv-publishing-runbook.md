@@ -78,6 +78,23 @@ CI runs the same commands in the optional `icat` job when the `ICAT_IBMCLOUD_API
 5. Attach [`security-and-compliance.md`](security-and-compliance.md) for IBM's review. Don't claim certifications or Financial Services validation; the product has none.
 6. Complete the onboarding checklist and click **Request approval**.
 
+### 5b. Second product: Company SSO (SAML)
+
+`ibm_catalog.json` has a second product, `enterprise-vibes-saml-sso` (flavor `saml`, `solutions/saml-sso`), with `dependency_version_2: true` and a **required** dependency on the main product. Its dependency block holds placeholders you must fill in **after** the main product exists in Partner Center:
+
+| Field in `products[1].flavors[0].dependencies[0]` | Placeholder | Replace with |
+| --- | --- | --- |
+| `catalog_id` | `TODO-PARTNER-CENTER-CATALOG-ID` | The catalog ID of the catalog that holds the main Enterprise Vibes Clubhouse offering (Partner Center / Catalog Management shows it) |
+| `id` | `TODO-PARTNER-CENTER-OFFERING-ID` | The offering ID of the main Enterprise Vibes Clubhouse product |
+
+`name` (`enterprise-vibes`), `version` (`>=2.1.0`), `flavors` (`quickstart`, `carbon`, `internal-tools`) and `input_mapping` (`appid_tenant_id` → `appid_tenant_id`, `appid_region` → `region`) are already set. The CI parity check covers both products.
+
+1. Onboard and validate the main product first (steps 2–5), so its offering ID exists.
+2. Replace the two placeholders, commit, and tag a new release (never re-point `v2.1.0`; for example `v2.1.1`), or onboard the add-on from a commit that has the IDs.
+3. In the staging private catalog, add the add-on as its own deployable architecture from the same tarball; check that the dependency resolves and that `appid_tenant_id` and `region` are filled from the main configuration.
+4. Validate it in the same project as a validated main deployment, with a test identity provider's metadata (any SAML IdP sandbox). Confirm the sign-in page shows the button and that a non-owner email is refused. Then undeploy the add-on **before** the main deployment.
+5. Create its own Partner Center listing (pricing **Free**), linking the validated version.
+
 ## 6. IBM approval and publish
 
 IBM reviews the listing, the validation results and the security answers, and may ask for changes. When it is approved, click **Publish** to make it visible in the public catalog. Then:

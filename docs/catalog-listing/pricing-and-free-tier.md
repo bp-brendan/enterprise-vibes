@@ -16,13 +16,15 @@ Allowances are from IBM's public pages at the time of writing (see Sources). IBM
 | Stores your site and 15 versions | Cloud Object Storage | `lite` | 25 GB | Lite has no overage; it stops at its limits. `cos_plan = "standard"` is pay-as-you-go instead (cents a month at this size) |
 | AI assistant | watsonx.ai Runtime | `lite` | 300,000 tokens a month (shown on the studio's meter) | Lite does not bill; requests stop until the allowance resets. The studio also stops at 300,000 |
 | AI project | watsonx.ai Studio | `free-v1` | Free | Free plan limits apply |
-| Owner sign-in (and invited colleagues, if you turn invites on) | App ID | `graduated-tier` | First 1,000 authentication events and first 1,000 authorized users free **each month** (IBM's App ID catalog page) | Billed per event / user. Advanced security events (MFA, runtime activity, advanced password policy) always cost; this deployment doesn't turn them on |
+| Owner sign-in (and invited colleagues, if you turn invites on; company SSO sign-ins too) | App ID | `graduated-tier` | First 1,000 authentication events and first 1,000 authorized users free **each month** (IBM's App ID catalog page) | Billed per event / user. Advanced security events (MFA, runtime activity, advanced password policy) always cost; this deployment doesn't turn them on |
 | Saved data for your tools (only with `enable_vibes_data = true`, on by default in the Internal Tools flavor) | Cloudant | `lite` | 1 GB of data; throughput fixed at 20 reads, 10 writes and 5 global queries per second; documents up to 1 MB (the studio caps them at 64 KB) | Lite does not bill: past 1 GB writes are refused, and past the throughput limits requests get "too many requests" (the tools show "slow down"). `cloudant_plan = "standard"` is paid, provisioned throughput |
 | No stored keys, network rule | IAM Trusted Profiles, Context-Based Restrictions | Platform features | No charge | No charge |
 
 **Why App ID isn't on Lite:** the deployment uses App ID's `graduated-tier`, which has the free monthly allowance above. A one-owner studio uses a tiny fraction of it.
 
 **Inviting colleagues (Internal Tools):** each colleague is one App ID user, and each sign-in (plus each token refresh) is an authentication event. A colleague's sign-in to your tools lasts 8 hours, so a team of 20 that signs in once a working day uses roughly 440 events a month: inside the free 1,000. A team of 50 signing in daily would pass it (App ID then bills per event). The studio caps invites at 200 people.
+
+**Company sign-in (SAML SSO):** each SAML sign-in is an ordinary App ID authentication event, inside the same free 1,000 a month. IBM's App ID pricing lists its paid advanced security features as MFA, runtime activity tracking and password policy management; SAML is not among them, so turning on company sign-in costs nothing by itself.
 
 **How far Cloudant Lite goes:** 1 GB holds hundreds of thousands of small form submissions or tracker items. The fixed throughput (10 writes a second for the whole database) suits a team-sized tool; a busy form used by hundreds of people at the same minute will see "slow down" errors. The studio also limits each person to 30 writes and 120 reads a minute.
 

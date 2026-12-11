@@ -84,13 +84,22 @@ You choose how you sign in with the hidden input `owner_signin`:
 | `google` | Google | Not sent. Your email and the `admin_initial_password` output still work as a fallback |
 | `password` | Your email and password | Sent after deploy, and on request from the sign-in page |
 
-- **Only the owner gets in, whichever way.** A Google sign-in must carry the owner's email (`admin_email`), verified by Google. Facebook, SAML and anonymous sign-in are always refused, even on an App ID instance that allows them.
+- **Only the owner gets in, whichever way.** A Google sign-in must carry the owner's email (`admin_email`), verified by Google. Facebook and anonymous sign-in are always refused, even on an App ID instance that allows them. Company sign-in (SAML) is accepted only while you have it turned on (below).
 - **IBM's shared Google credentials.** Out of the box, Google sign-in uses App ID's shared development credentials: the Google consent screen names IBM rather than your studio, and App ID allows **20 Google sign-ins a day** per instance. For a single owner that is usually fine.
 - **Your own Google client.** In the Google Cloud console, create an OAuth client ID (type *Web application*) and add the `google_oauth_redirect_uri` output as an authorized redirect URI. Then set the hidden inputs `google_client_id` and `google_client_secret` (both, or neither) and deploy.
 - **The set-your-password email** comes from App ID's email service (the deploy log prints the sender App ID uses; check spam), says "Set your password for your Enterprise Vibes Clubhouse studio", and its link works once and expires (the email says when). The deploy sends it once, when your sign-in is created. For a new one, use the sign-in page button (at most one every 2 minutes, 5 a day), or set `resend_owner_password_email` to any new value and deploy. `admin_initial_password` stays available as a fallback until you set your own password.
 - **Optional email code (MFA).** Set `owner_mfa = true` to have password sign-ins also ask for a 6-digit code sent to your email. Google sign-ins rely on Google's own 2-Step Verification. App ID bills MFA as advanced security events, which are outside its free allowance.
 - **Google and the email template are only set on App ID instances this deployment manages** (new instances, or `manage_existing_appid_settings = true`). On a reused instance left alone, Google works only if you turn it on in App ID yourself.
-- **Coming later:** GitHub sign-in and company single sign-on (SAML) are planned; they are not in this release.
+- **Coming later:** GitHub sign-in is planned; it is not in this release.
+
+### Company sign-in (SAML SSO)
+
+Sign in with your company account (Okta, Microsoft Entra ID, Google Workspace, ADFS and other SAML 2.0 identity providers). It's off by default and the one-click deploy is unchanged. Two ways to turn it on, using the same Terraform module:
+
+- **Edit your deployment:** paste your identity provider's metadata XML into the hidden input `sso_idp_metadata_xml` (optionally `sso_display_name` for the button name), deploy, and give your IT team the `sso_sp_metadata` output. Clear the input and deploy to remove it.
+- **Add the "Company SSO (SAML)" add-on** as a second configuration in the same project. It reads the App ID instance from your deployment's `appid_tenant_id` and `appid_region` outputs. Undeploy it before the main deployment.
+
+Company sign-in never widens access: the studio still admits only you, and Internal Tools only the colleagues you invited. The studio checks App ID every minute and refuses SAML sign-ins whenever it can't confirm SSO is on. SAML sign-ins count toward App ID's 1,000 free authentication events a month; SAML is not one of App ID's paid advanced security features. Guide: [docs/sso.md](docs/sso.md).
 
 ### Lost the launch link and the password?
 
@@ -180,6 +189,7 @@ tests/                    Live deployment tests (Go, terratest)
 - [Sharing your site](docs/sharing.md)
 - [Carbon mode](docs/carbon.md)
 - [Internal tools for your team](docs/internal-tools.md)
+- [Company sign-in (SAML SSO)](docs/sso.md)
 - [Architecture and flows](reference-architectures/enterprise-vibes-architecture.md)
 - [Pricing and free tier](docs/catalog-listing/pricing-and-free-tier.md)
 - [Security design](docs/catalog-listing/security-and-compliance.md)

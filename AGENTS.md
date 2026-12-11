@@ -21,7 +21,7 @@ A live deployment gives you its own personalized guide: Studio → **Agent Conne
 
 ## 2. Change configuration through IBM Cloud Projects
 
-- Every catalog input is **hidden and prefilled**. To change one (`share_mode`, `owner_signin`, `region`, `design_system`, `enable_vibes_data`, `colleague_access`, `cbr_enforcement_mode`, `watsonx_ai_model_id`, `rotate_admin_password`, ...), open the project configuration's advanced or hidden inputs, then **Validate** and **Deploy**.
+- Every catalog input is **hidden and prefilled**. To change one (`share_mode`, `owner_signin`, `sso_idp_metadata_xml`, `region`, `design_system`, `enable_vibes_data`, `colleague_access`, `cbr_enforcement_mode`, `watsonx_ai_model_id`, `rotate_admin_password`, ...), open the project configuration's advanced or hidden inputs, then **Validate** and **Deploy**.
 - Do not hand-edit Code Engine env vars, IAM policies, the bucket or App ID settings in the console. Projects reports them as drift and the next deploy reverts them.
 - `public_hosted_site`, `enable_build_from_source`, `source_repo_url`, `source_repo_branch` and `icr_namespace` are deprecated and have no effect unless noted in [`CHANGELOG.md`](CHANGELOG.md).
 

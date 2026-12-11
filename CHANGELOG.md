@@ -22,6 +22,12 @@ Build small internal tools your team signs in to use, with saved data, and get p
   - **Watch a public GitHub repo** (optional, no CI): a webhook at `POST /api/hooks/github` (HMAC-SHA256 signature check) publishes each push to the chosen branch and subfolder, downloading that exact commit from `codeload.github.com`. Public repos only (checked at setup); no GitHub token is stored. The webhook secret is kept in `_meta/repo-watch.json` (it can't be hashed: HMAC needs it) and can be regenerated.
   - Limits: 1 deploy a minute per key, 30 a day per studio (`429` with `Retry-After`); 100 files and 15 MB per deploy. Errors are stable JSON with `errors[]`; in Carbon `enforce` mode a failing deploy returns `422` with one entry per violation and publishes nothing.
   - Guide: [docs/deploy-from-repo.md](docs/deploy-from-repo.md). AGENTS.md, `llms.txt` and the IBM Bob skill explain it.
+- **Company sign-in (SAML SSO)**, off by default. Sign in with Okta, Microsoft Entra ID, Google Workspace, ADFS or any SAML 2.0 identity provider. Two ways, one shared module ([`modules/saml-sso`](modules/saml-sso/README.md)):
+  - New hidden inputs `sso_idp_metadata_xml` (or `sso_idp_entity_id` + `sso_idp_sign_in_url` + `sso_idp_signing_certificate`) and `sso_display_name`. Clearing them removes SSO (the SAML provider is set back to inactive). Only on App ID instances this deployment manages.
+  - A second catalog product, **Enterprise Vibes Clubhouse: Company SSO (SAML)** (`solutions/saml-sso`), deployed as a second configuration in the same project; it requires the main product at `>=2.1.0` and reads its `appid_tenant_id` and `appid_region` outputs.
+  - The studio discovers SAML at runtime from App ID (`GET /config/idps/saml`, cached 60 s) and accepts a SAML sign-in only while it is active, with an email that is the owner's (or, for Internal Tools, an invited colleague's). If it can't read the setting, SAML sign-ins are refused. The sign-in page names the company button when SSO is on.
+  - SAML sign-ins are ordinary App ID authentication events (1,000 free a month); SAML isn't an App ID advanced security feature. Guide: [docs/sso.md](docs/sso.md).
+- New outputs `appid_tenant_id`, `appid_region` (always) and `sso_sp_metadata`, `sso_acs_url`, `sso_sp_entity_id` (empty while SSO is off).
 - New hidden inputs: `enable_vibes_data` (default `false`), `colleague_access` (`none` | `invite`, default `none`), `cloudant_plan` (`lite` | `standard`, default `lite`), `existing_cloudant_instance_crn`; `share_mode` accepts `users`. New outputs: `data_api_url`, `vibes_data_database`.
 
 ### Changed
@@ -34,8 +40,10 @@ Build small internal tools your team signs in to use, with saved data, and get p
 
 ### Upgrade notes
 
-- **Nothing changes unless you turn something on.** With the new inputs at their defaults, a v2.0.6 Quickstart or Carbon deployment plans no new resources and no IAM or environment changes; only the app image moves to v2.1.0. (Upgrading straight from v2.0.4 or earlier also brings the v2.0.5 and v2.0.6 changes below.)
+- **Nothing changes unless you turn something on.** With the new inputs at their defaults, a v2.0.6 Quickstart or Carbon deployment plans no new resources and no environment changes (one exception: the App ID `Reader` policy below, only with `owner_signin = "google"`); only the app image moves to v2.1.0, and the new outputs appear. (Upgrading straight from v2.0.4 or earlier also brings the v2.0.5 and v2.0.6 changes below.)
 - **Carbon `enforce` users:** pages without `<meta name="viewport" content="width=device-width, initial-scale=1">` (or with `body`/`main`/container widths over 480 px) are refused on the next save. Add the tag before editing.
+- **`owner_signin = "google"` deployments** with a known owner and no invites get one new IAM policy: App ID `Reader` for the studio, scoped to its instance, so it can check whether company SSO is on. Every other deployment already has App ID `Writer`, which includes it.
+- **Company SSO add-on:** undeploy it before the main deployment; its undeploy needs the App ID instance.
 - **Turning on Vibes Data** needs Cloudant **Administrator** and **Manager** for the deployer. If the account already has a Lite Cloudant instance, it is reused (a database is added). Back up with Export ZIP: IBM may delete Lite instances after 30 days without activity.
 - **Turning on invites on an existing App ID instance** that this deployment doesn't manage: make sure Cloud Directory is on with password-reset emails enabled (the plan warns).
 
