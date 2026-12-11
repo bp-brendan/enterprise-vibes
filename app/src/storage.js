@@ -67,8 +67,10 @@ export const STARTER_HTML = `<!doctype html>
       background: radial-gradient(circle at top right, #001d6c 0%, var(--bg) 52%);
       color: var(--text);
       display: grid;
-      place-items: center;
-      padding: 2rem;
+      justify-items: center;
+      align-content: start;
+      padding: clamp(2rem, 10vh, 5rem) 2rem 2rem;
+      box-sizing: border-box;
     }
     main { width: min(720px, 100%); }
     h1 {

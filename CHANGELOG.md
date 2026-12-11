@@ -2,6 +2,10 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## v2.0.15
+
+- **Fixed: a large empty space above the starter page's content** in tall previews (such as the 768×1024 size). The content now starts near the top instead of being centred in the frame.
+
 ## v2.0.14
 
 - **Fixed: the sign-in page showed "Your logo here".** The logo is now uploaded after the sign-in page's title and footnote are saved, and the deploy reads it back from App ID (retrying if needed) before calling it done. Existing deployments upload it again on their next deploy.
