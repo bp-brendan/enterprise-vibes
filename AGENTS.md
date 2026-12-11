@@ -100,6 +100,7 @@ To publish on every push, the owner opens Studio → More → **Connect a repo**
 
 This repo also holds **Team Console**: a team home page for IBM Cloud work with a shared, read-only MCP server and Team Skills. App: `team-console-app/` (zero-dependency Node.js 22). Terraform: `solutions/team-console/` and `modules/team-console-core/`. Catalog product: `team-console` (flavors `quickstart` and `sso-cbr`). Guide: [docs/team-console.md](docs/team-console.md).
 
+- Releases: Team Console has its own line. Tag `tc-vX.Y.Z` (CI publishes `team-console:vX.Y.Z`) and update `team-console-app/CHANGELOG.md`; plain `vX.Y.Z` tags release Enterprise Vibes Clubhouse only.
 - Tests: `cd team-console-app && npm test`. Local preview: `DEMO_MODE=true npm start` (refused inside Code Engine).
 - MCP: `POST <console>/mcp` with a `tc_mcp_…` token (Admin-created, read-only, 7/30/90 days, at most 10 active). Tokens may only call `/mcp`, `/api/docs/*`, `/api/agent-kit.zip` and `/api/skills/bundle.zip`.
 - Tools: `list_projects_and_exports`, `get_project_outputs`, `list_team_catalog`, `list_team_apps_and_shortcuts`, `list_team_skills`, `get_team_skill`, `get_team_notes`, `get_urgent_status`. Resources: `team://docs/AGENTS.md`, `team://docs/DESIGN.md`, `team://docs/WORKSPACE.md`, `team://config`, `team://projects`, `team://notes`, `team://skills/<name>`.

@@ -8,3 +8,6 @@ region    = "us-south"
 # allowed_admin_ips    = ["203.0.113.10"]
 # sso_display_name     = "Acme SSO"
 # sso_idp_metadata_xml = "<EntityDescriptor ...>...</EntityDescriptor>"
+
+# Optional: stop Team Console inviting people into the account (user-management Viewer only)
+# enable_invites = false

@@ -22,6 +22,7 @@ module "team_console_core" {
   sso_idp_sign_in_url             = var.sso_idp_sign_in_url
   sso_idp_signing_certificate     = var.sso_idp_signing_certificate
   cbr_enforcement_mode            = var.cbr_enforcement_mode
+  enable_invites                  = var.enable_invites
   allowed_admin_ips               = var.allowed_admin_ips
   project_environment             = var.project_environment
   project_id                      = var.project_id

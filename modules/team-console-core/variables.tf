@@ -52,7 +52,7 @@ variable "resource_tags" {
 variable "app_image_reference" {
   type        = string
   description = "Container image for the Team Console Code Engine app."
-  default     = "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.2.3"
+  default     = "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.2.4"
 }
 
 variable "enable_watsonx_ai" {
@@ -141,6 +141,12 @@ variable "sso_idp_signing_certificate" {
   description = "Optional SAML identity provider PEM signing certificate."
   default     = ""
   nullable    = false
+}
+
+variable "enable_invites" {
+  type        = bool
+  description = "When true (default), Admins can invite people into the IBM Cloud account from Team Console (user-management Editor). When false, the console can only add people already in the account to the team (user-management Viewer)."
+  default     = true
 }
 
 variable "cbr_enforcement_mode" {

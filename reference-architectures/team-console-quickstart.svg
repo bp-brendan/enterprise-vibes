@@ -5,57 +5,57 @@
 <rect width="1440" height="820" fill="#ffffff"/>
 <rect x="40" y="36" width="6" height="64" rx="3" fill="#0f62fe"/>
 <text x="64" y="66" class="h1">Team Console · Quickstart</text>
-<text x="64" y="94" class="lead">Installable native workspace layer on IAM Access Groups, Private Catalog, Projects, and watsonx.ai.</text>
+<text x="64" y="94" class="lead">Shared team context for every AI coding agent, plus a team home page, on IBM Cloud free plans.</text>
 <rect x="1150" y="48" width="250" height="38" rx="19" fill="#defbe6" stroke="#42be65"/>
 <text x="1275" y="72" text-anchor="middle" class="pill" fill="#0e6027">$0 A MONTH ON FREE PLANS</text>
 <g transform="translate(60,178)">
+<rect width="420" height="235" rx="18" fill="#f6f2ff" stroke="#8a3ffc" stroke-width="2"/>
+<rect width="420" height="6" rx="3" fill="#8a3ffc"/>
+<text x="24" y="46" class="t">1. Shared Context for AI Agents</text>
+<text x="24" y="88" class="b">Read-only MCP server, Team Skills &amp;</text>
+<text x="24" y="112" class="b">Agent Kit for Bob, Claude &amp; Cursor.</text>
+<line x1="24" y1="146" x2="396" y2="146" stroke="#e8ecef"/>
+<text x="24" y="176" class="svc">Built into Team Console</text>
+<text x="24" y="196" class="free">$0 · read-only agent tokens</text>
+</g>
+<g transform="translate(510,178)">
 <rect width="420" height="235" rx="18" fill="#ffffff" stroke="#d0d7de"/>
 <rect width="420" height="6" rx="3" fill="#da1e28"/>
-<text x="24" y="46" class="t">1. Identity &amp; Access Control</text>
+<text x="24" y="46" class="t">2. Identity &amp; Access Control</text>
 <text x="24" y="88" class="b">Team membership, Admin &amp; User roles,</text>
 <text x="24" y="112" class="b">App ID sign-in, optional Company SSO.</text>
 <line x1="24" y1="146" x2="396" y2="146" stroke="#e8ecef"/>
 <text x="24" y="176" class="svc">IAM Access Groups + App ID</text>
 <text x="24" y="196" class="free">Free: 1,000 sign-ins / mo</text>
 </g>
-<g transform="translate(510,178)">
+<g transform="translate(960,178)">
 <rect width="420" height="235" rx="18" fill="#ffffff" stroke="#d0d7de"/>
-<rect width="420" height="6" rx="3" fill="#8a3ffc"/>
-<text x="24" y="46" class="t">2. Team Workspace &amp; AI Assistant</text>
-<text x="24" y="88" class="b">Home launchpad, At a Glance notes &amp;</text>
-<text x="24" y="112" class="b">status pulse, contextual Granite AI chat.</text>
+<rect width="420" height="6" rx="3" fill="#0072c3"/>
+<text x="24" y="46" class="t">3. Team Home Page &amp; AI Assistant</text>
+<text x="24" y="88" class="b">Apps, projects, Team Notes, Status</text>
+<text x="24" y="112" class="b">Pulse, Ask with a per-person allowance.</text>
 <line x1="24" y1="146" x2="396" y2="146" stroke="#e8ecef"/>
 <text x="24" y="176" class="svc">Code Engine + watsonx.ai Lite</text>
 <text x="24" y="196" class="free">Free: 300k tokens / mo</text>
 </g>
-<g transform="translate(960,178)">
+<g transform="translate(285,445)">
 <rect width="420" height="235" rx="18" fill="#ffffff" stroke="#d0d7de"/>
 <rect width="420" height="6" rx="3" fill="#009d9a"/>
-<text x="24" y="46" class="t">3. Shared State &amp; Configuration</text>
+<text x="24" y="46" class="t">4. Shared State &amp; Configuration</text>
 <text x="24" y="88" class="b">Branding, tokens, apps, shortcuts,</text>
 <text x="24" y="112" class="b">Team Notes, pinned outputs, Team Skills.</text>
 <line x1="24" y1="146" x2="396" y2="146" stroke="#e8ecef"/>
 <text x="24" y="176" class="svc">Object Storage (Lite)</text>
 <text x="24" y="196" class="free">Free: 25 GB / mo</text>
 </g>
-<g transform="translate(285,445)">
+<g transform="translate(735,445)">
 <rect width="420" height="235" rx="18" fill="#ffffff" stroke="#d0d7de"/>
 <rect width="420" height="6" rx="3" fill="#0f62fe"/>
-<text x="24" y="46" class="t">4. Catalog &amp; Project Orchestration</text>
+<text x="24" y="46" class="t">5. Catalog &amp; Project Orchestration</text>
 <text x="24" y="88" class="b">Private Team Catalog, template-driven</text>
 <text x="24" y="112" class="b">project creation, live output exports.</text>
 <line x1="24" y1="146" x2="396" y2="146" stroke="#e8ecef"/>
 <text x="24" y="176" class="svc">Private Catalog + IBM Projects</text>
-<text x="24" y="196" class="free">$0</text>
-</g>
-<g transform="translate(735,445)">
-<rect width="420" height="235" rx="18" fill="#ffffff" stroke="#d0d7de"/>
-<rect width="420" height="6" rx="3" fill="#525252"/>
-<text x="24" y="46" class="t">5. Shared Context for AI Agents</text>
-<text x="24" y="88" class="b">Read-only MCP server, Team Skills &amp;</text>
-<text x="24" y="112" class="b">Agent Kit for Bob, Claude &amp; Cursor.</text>
-<line x1="24" y1="146" x2="396" y2="146" stroke="#e8ecef"/>
-<text x="24" y="176" class="svc">Built into Team Console</text>
 <text x="24" y="196" class="free">$0</text>
 </g>
 <rect x="40" y="730" width="1360" height="56" rx="14" fill="#f4f5f7"/>
