@@ -7,6 +7,18 @@ import { createMutex } from './mutex.js';
 import { getMimeType, isTextExtension, sanitizeRelativePath } from './zip.js';
 
 const MAX_VERSIONS = 15;
+/** Pinned versions are kept on top of the newest MAX_VERSIONS. */
+export const MAX_PINNED_VERSIONS = 10;
+const VERSION_ID_RE = /^[a-zA-Z0-9_-]+$/;
+
+/** Who made a change, as stored with each version: { kind: 'owner' | 'agent' | 'ai' | 'system', name? }. */
+function cleanActor(actor) {
+  if (!actor || typeof actor !== 'object') return null;
+  const kind = ['owner', 'agent', 'ai', 'system'].includes(actor.kind) ? actor.kind : null;
+  if (!kind) return null;
+  const name = typeof actor.name === 'string' ? actor.name.replace(/[\u0000-\u001f]/g, '').slice(0, 80) : '';
+  return name ? { kind, name } : { kind };
+}
 
 export function resolveInitialHtml(rawSnippet) {
   const trimmed = String(rawSnippet || '').trim();
@@ -633,6 +645,7 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
       fileMetaList.push({
         path: safePath,
         size: buf.length,
+        sha: crypto.createHash('sha256').update(buf).digest('hex'),
         mime,
         editable: isTextExtension(safePath)
       });
@@ -649,6 +662,7 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
       updatedAt: new Date().toISOString(),
       source: meta.source || 'editor',
       summary: String(meta.summary || 'Workspace updated').slice(0, 200),
+      actor: cleanActor(meta.actor),
       entryFile: 'index.html',
       files: fileMetaList
     };
@@ -687,12 +701,22 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
           updatedAt: manifest.updatedAt,
           source: manifest.source,
           summary: manifest.summary,
+          actor: manifest.actor,
           fileCount: fileMetaList.length
         },
         ...(Array.isArray(history) ? history : [])
       ];
-      const pruned = nextHistory.slice(0, MAX_VERSIONS);
-      const removed = nextHistory.slice(MAX_VERSIONS);
+      // Keep every pinned version plus the newest MAX_VERSIONS unpinned ones.
+      const pruned = [];
+      const removed = [];
+      let unpinned = 0;
+      for (const entry of nextHistory) {
+        if (entry.pinned) pruned.push(entry);
+        else if (unpinned < MAX_VERSIONS) {
+          pruned.push(entry);
+          unpinned += 1;
+        } else removed.push(entry);
+      }
       await writeJson('_meta/versions.json', pruned);
       for (const oldVer of removed) {
         try {
@@ -719,7 +743,7 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     return attachDesignReport(manifest, designReport);
   }
 
-  async function updateSingleFile(relPath, contentBuffer, summary) {
+  async function updateSingleFile(relPath, contentBuffer, summary, { actor } = {}) {
     assertWritable();
     const safePath = sanitizeRelativePath(relPath);
     const buf = Buffer.isBuffer(contentBuffer) ? contentBuffer : Buffer.from(String(contentBuffer), 'utf8');
@@ -732,13 +756,14 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
       files.set(safePath, buf);
       return saveUnlocked(files, {
         source: 'editor',
-        summary: summary || `Updated ${safePath}`
+        summary: summary || `Updated ${safePath}`,
+        actor
       });
     });
     return attachDesignReport(manifest, designReport);
   }
 
-  async function deleteSingleFile(relPath) {
+  async function deleteSingleFile(relPath, { actor } = {}) {
     assertWritable();
     const safePath = sanitizeRelativePath(relPath);
     if (safePath === 'index.html') {
@@ -755,7 +780,8 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
       files.delete(safePath);
       return saveUnlocked(files, {
         source: 'editor',
-        summary: `Deleted ${safePath}`
+        summary: `Deleted ${safePath}`,
+        actor
       });
     });
   }
@@ -766,15 +792,51 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     return Array.isArray(list) ? list : [];
   }
 
-  async function restoreVersion(versionId) {
-    assertWritable();
-    if (!/^[a-zA-Z0-9_-]+$/.test(String(versionId || ''))) {
+  function assertVersionId(versionId) {
+    if (!VERSION_ID_RE.test(String(versionId || ''))) {
       throw httpError(400, 'Invalid version ID');
     }
+  }
+
+  /** A version's manifest: its files with sizes and (for versions saved since v2.0.12) content hashes. */
+  async function getVersion(versionId) {
+    assertVersionId(versionId);
     const snapshotManifest = await readJson(`versions/${versionId}/manifest.json`, null);
     if (!snapshotManifest || !Array.isArray(snapshotManifest.files)) {
       throw httpError(404, `Version snapshot not found: ${versionId}`);
     }
+    return snapshotManifest;
+  }
+
+  /** One file's bytes as it was in a version. */
+  async function readVersionFile(versionId, relPath) {
+    const snapshotManifest = await getVersion(versionId);
+    const safePath = sanitizeRelativePath(relPath);
+    const meta = snapshotManifest.files.find((f) => f.path === safePath);
+    const buf = meta ? await backend.getObject(`versions/${versionId}/files/${safePath}`) : null;
+    if (!buf) throw httpError(404, `${safePath} is not in this version`);
+    return { meta, buf };
+  }
+
+  async function describeVersion(versionId) {
+    const history = (await readJson('_meta/versions.json', [])) || [];
+    const entry = Array.isArray(history) ? history.find((v) => v.versionId === versionId) : null;
+    return entry?.summary ? `"${String(entry.summary).slice(0, 80)}"` : `version ${versionId}`;
+  }
+
+  /**
+   * Makes a version live again. With `path`, restores only that file from the version and keeps the rest
+   * of the current site.
+   */
+  async function restoreVersion(versionId, { path: relPath, actor } = {}) {
+    assertWritable();
+    if (relPath) {
+      const { buf } = await readVersionFile(versionId, relPath);
+      const safePath = sanitizeRelativePath(relPath);
+      const label = await describeVersion(versionId);
+      return updateSingleFile(safePath, buf, `Restored ${safePath} from ${label}`, { actor });
+    }
+    const snapshotManifest = await getVersion(versionId);
     const restoredMap = new Map();
     for (const f of snapshotManifest.files) {
       const buf = await backend.getObject(`versions/${versionId}/files/${f.path}`);
@@ -787,7 +849,28 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     }
     return saveSiteFiles(restoredMap, {
       source: 'restore',
-      summary: `Restored snapshot ${versionId}`
+      summary: `Restored ${await describeVersion(versionId)}`,
+      actor
+    });
+  }
+
+  /** Pins a version so it is kept beyond the newest MAX_VERSIONS, or unpins it. */
+  async function setVersionPinned(versionId, pinned) {
+    assertWritable();
+    assertVersionId(versionId);
+    await ensureInitialized();
+    return lock.run(async () => {
+      const history = (await readJson('_meta/versions.json', [])) || [];
+      const list = Array.isArray(history) ? history : [];
+      const entry = list.find((v) => v.versionId === versionId);
+      if (!entry) throw httpError(404, `Version not found: ${versionId}`);
+      if (pinned && !entry.pinned && list.filter((v) => v.pinned).length >= MAX_PINNED_VERSIONS) {
+        throw httpError(409, `You can pin up to ${MAX_PINNED_VERSIONS} versions. Unpin one first.`, { expose: true });
+      }
+      if (pinned) entry.pinned = true;
+      else delete entry.pinned;
+      await writeJson('_meta/versions.json', list);
+      return list;
     });
   }
 
@@ -985,7 +1068,10 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     updateSingleFile,
     deleteSingleFile,
     listVersions,
+    getVersion,
+    readVersionFile,
     restoreVersion,
+    setVersionPinned,
     isBootstrapConsumed,
     consumeBootstrap,
     markBootstrapConsumed,

@@ -92,7 +92,7 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'list_versions',
-    description: 'List up to 15 stored workspace snapshots for rollback inspection.',
+    description: 'List stored versions for rollback: the last 15 plus any the owner pinned, each with its summary, time and who made it (owner, AI or agent).',
     inputSchema: {
       type: 'object',
       properties: {},
@@ -101,13 +101,18 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'restore_version',
-    description: 'Restore a previous workspace snapshot by versionId and make it the live hosted site.',
+    description:
+      'Restore a previous snapshot by versionId and make it the live hosted site. Pass path to restore only that one file from the snapshot and keep the rest of the current site.',
     inputSchema: {
       type: 'object',
       properties: {
         versionId: {
           type: 'string',
           description: 'Snapshot versionId from list_versions.'
+        },
+        path: {
+          type: 'string',
+          description: 'Optional: restore only this file (for example styles.css) from the snapshot.'
         }
       },
       required: ['versionId'],
@@ -196,6 +201,11 @@ function toolTextResult(data, isError = false) {
   };
 }
 
+/** Who made a change, recorded with the version it creates. */
+function actorOf(session) {
+  return session?.method === 'agent-token' ? { kind: 'agent', name: session.tokenLabel || 'Agent' } : { kind: 'owner' };
+}
+
 export function createMcpHandler({ config, storage, buildPosture, getBaseUrl, getSiteUrl }) {
   const siteUrlFor = (req) => (getSiteUrl ? getSiteUrl(req) : `${getBaseUrl(req)}/site/`);
 
@@ -237,7 +247,8 @@ export function createMcpHandler({ config, storage, buildPosture, getBaseUrl, ge
         const manifest = await storage.updateSingleFile(
           targetPath,
           Buffer.from(args.content, 'utf8'),
-          args.summary || `MCP updated ${targetPath}`
+          args.summary || `MCP updated ${targetPath}`,
+          { actor: actorOf(session) }
         );
         return toolTextResult({
           ok: true,
@@ -252,7 +263,7 @@ export function createMcpHandler({ config, storage, buildPosture, getBaseUrl, ge
         if (!targetPath) {
           return toolTextResult('path is required.', true);
         }
-        const manifest = await storage.deleteSingleFile(targetPath);
+        const manifest = await storage.deleteSingleFile(targetPath, { actor: actorOf(session) });
         return toolTextResult({ ok: true, manifest });
       }
 
@@ -269,15 +280,17 @@ export function createMcpHandler({ config, storage, buildPosture, getBaseUrl, ge
           const extracted = extractZip(rawBuf);
           manifest = await storage.saveSiteFiles(extracted, {
             source: 'mcp-zip-upload',
-            summary: `MCP uploaded ZIP bundle (${fileName})`
+            summary: `MCP uploaded ZIP bundle (${fileName})`,
+            actor: actorOf(session)
           });
         } else if (lower.endsWith('.html') || lower.endsWith('.htm')) {
           manifest = await storage.saveSiteFiles(new Map([['index.html', rawBuf]]), {
             source: 'mcp-html-upload',
-            summary: `MCP uploaded ${fileName}`
+            summary: `MCP uploaded ${fileName}`,
+            actor: actorOf(session)
           });
         } else {
-          manifest = await storage.updateSingleFile(fileName, rawBuf, `MCP uploaded asset ${fileName}`);
+          manifest = await storage.updateSingleFile(fileName, rawBuf, `MCP uploaded asset ${fileName}`, { actor: actorOf(session) });
         }
         return toolTextResult({
           ok: true,
@@ -297,7 +310,8 @@ export function createMcpHandler({ config, storage, buildPosture, getBaseUrl, ge
         if (!versionId) {
           return toolTextResult('versionId is required.', true);
         }
-        const manifest = await storage.restoreVersion(versionId);
+        const restorePath = typeof args.path === 'string' && args.path.trim() ? args.path.trim() : undefined;
+        const manifest = await storage.restoreVersion(versionId, { path: restorePath, actor: actorOf(session) });
         return toolTextResult({ ok: true, manifest });
       }
 

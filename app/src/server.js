@@ -1006,6 +1006,9 @@ export function createApp(overrides = {}, deps = {}) {
       }
     }
 
+    // Who is making this change, recorded with the version it creates.
+    const actor = session.method === 'agent-token' ? { kind: 'agent', name: session.tokenLabel || 'Agent' } : { kind: 'owner' };
+
     const ownerOnly = (what) =>
       sendJson(res, 403, { error: `${what} can only be managed by the owner in the studio (agent tokens are not allowed).` });
 
@@ -1166,15 +1169,17 @@ export function createApp(overrides = {}, deps = {}) {
         const extracted = extractZip(rawBuf);
         manifest = await storage.saveSiteFiles(extracted, {
           source: 'zip-upload',
-          summary: `Uploaded ZIP bundle (${fileName})`
+          summary: `Uploaded ZIP bundle (${fileName})`,
+          actor
         });
       } else if (lower.endsWith('.html') || lower.endsWith('.htm')) {
         manifest = await storage.saveSiteFiles(new Map([['index.html', rawBuf]]), {
           source: 'html-upload',
-          summary: `Uploaded ${fileName}`
+          summary: `Uploaded ${fileName}`,
+          actor
         });
       } else {
-        manifest = await storage.updateSingleFile(fileName, rawBuf, `Uploaded asset ${fileName}`);
+        manifest = await storage.updateSingleFile(fileName, rawBuf, `Uploaded asset ${fileName}`, { actor });
       }
 
       return sendJson(res, 200, { ok: true, manifest, ...designFields(manifest) });
@@ -1186,20 +1191,25 @@ export function createApp(overrides = {}, deps = {}) {
       if (!filePath || typeof body.content !== 'string') {
         return sendJson(res, 400, { error: 'path and string content are required' });
       }
-      const manifest = await storage.updateSingleFile(filePath, Buffer.from(body.content, 'utf8'), body.summary);
+      // The studio marks edits it applied from the AI assistant (owner only; agents are always "agent").
+      const editActor =
+        session.isOwnerBrowser && body.via === 'ai'
+          ? { kind: 'ai', name: typeof body.model === 'string' ? body.model : 'watsonx.ai' }
+          : actor;
+      const manifest = await storage.updateSingleFile(filePath, Buffer.from(body.content, 'utf8'), body.summary, { actor: editActor });
       return sendJson(res, 200, { ok: true, manifest, ...designFields(manifest) });
     }
 
     if (pathname === '/api/site/file' && method === 'DELETE') {
       const targetPath = url.searchParams.get('path') || '';
-      const manifest = await storage.deleteSingleFile(targetPath);
+      const manifest = await storage.deleteSingleFile(targetPath, { actor });
       return sendJson(res, 200, { ok: true, manifest });
     }
 
     if (pathname === '/api/site/reset' && method === 'POST') {
       const manifest = await storage.saveSiteFiles(
         new Map([['index.html', Buffer.from(storage.getInitialHtml(), 'utf8')]]),
-        { source: 'starter-reset', summary: 'Reset workspace to initial template' }
+        { source: 'starter-reset', summary: 'Reset workspace to initial template', actor }
       );
       return sendJson(res, 200, { ok: true, manifest });
     }
@@ -1229,9 +1239,32 @@ export function createApp(overrides = {}, deps = {}) {
       return sendJson(res, 200, { versions: await storage.listVersions() });
     }
 
+    const versionMatch = pathname.match(/^\/api\/site\/versions\/([a-zA-Z0-9_-]+)$/);
+    if (versionMatch && method === 'GET') {
+      return sendJson(res, 200, { version: await storage.getVersion(versionMatch[1]) });
+    }
+
+    const versionFileMatch = pathname.match(/^\/api\/site\/versions\/([a-zA-Z0-9_-]+)\/file$/);
+    if (versionFileMatch && method === 'GET') {
+      const { meta, buf } = await storage.readVersionFile(versionFileMatch[1], url.searchParams.get('path') || '');
+      if (!meta.editable) {
+        return sendJson(res, 415, { error: `${meta.path} is not a text file, so it can't be compared line by line.` });
+      }
+      return sendJson(res, 200, { path: meta.path, content: buf.toString('utf8') });
+    }
+
+    const pinMatch = pathname.match(/^\/api\/site\/versions\/([a-zA-Z0-9_-]+)\/pin$/);
+    if (pinMatch && method === 'POST') {
+      const body = await readJsonBody(req);
+      const versions = await storage.setVersionPinned(pinMatch[1], body.pinned !== false);
+      return sendJson(res, 200, { ok: true, versions });
+    }
+
     const restoreMatch = pathname.match(/^\/api\/site\/versions\/([a-zA-Z0-9_-]+)\/restore$/);
     if (restoreMatch && method === 'POST') {
-      const manifest = await storage.restoreVersion(restoreMatch[1]);
+      const body = await readJsonBody(req);
+      const restorePath = typeof body.path === 'string' && body.path.trim() ? body.path.trim() : undefined;
+      const manifest = await storage.restoreVersion(restoreMatch[1], { path: restorePath, actor });
       return sendJson(res, 200, { ok: true, manifest });
     }
 

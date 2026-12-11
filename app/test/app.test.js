@@ -774,6 +774,86 @@ test('upload HTML & ZIP, clean URLs, sandboxed /site/*, rollback versions, and e
 // IAM + watsonx
 // ---------------------------------------------------------------------------
 
+test('versions: who made each change, content hashes, pins outlive pruning, compare reads, single-file restore', async () => {
+  await withTempDir(async (dir) => {
+    const srv = await startTestServer({
+      localDataDir: dir,
+      bootstrapToken: 'boot-secret-versions-7',
+      sessionSecret: 'session-secret-versions-abc',
+      adminEmail: 'owner@example.com'
+    });
+    try {
+      const ownerCookie = await bootstrapLogin(srv.baseUrl, 'boot-secret-versions-7');
+      const owner = { Cookie: ownerCookie, Origin: srv.baseUrl, ...JSON_HEADERS };
+      const put = (p, content, extra = {}) =>
+        fetch(`${srv.baseUrl}/api/site/file`, { method: 'PUT', headers: owner, body: JSON.stringify({ path: p, content, ...extra }) });
+      const versions = async () => (await (await fetch(`${srv.baseUrl}/api/site/versions`, { headers: { Cookie: ownerCookie } })).json()).versions;
+
+      assert.equal((await put('index.html', '<!doctype html><h1>One</h1>')).status, 200);
+      assert.equal((await put('styles.css', 'h1{color:red}')).status, 200);
+      assert.equal((await put('index.html', '<!doctype html><h1>Two</h1>', { via: 'ai', model: 'ibm/granite-4-h-small', summary: 'AI edit' })).status, 200);
+
+      let list = await versions();
+      assert.deepEqual(list[0].actor, { kind: 'ai', name: 'ibm/granite-4-h-small' });
+      assert.deepEqual(list[1].actor, { kind: 'owner' });
+      const cssVersion = list[1];
+
+      // The version manifest carries content hashes; a version's text file can be read for comparing.
+      const v = (await (await fetch(`${srv.baseUrl}/api/site/versions/${cssVersion.versionId}`, { headers: { Cookie: ownerCookie } })).json()).version;
+      const idx = v.files.find((f) => f.path === 'index.html');
+      assert.match(idx.sha, /^[0-9a-f]{64}$/);
+      const fileRes = await fetch(`${srv.baseUrl}/api/site/versions/${cssVersion.versionId}/file?path=index.html`, { headers: { Cookie: ownerCookie } });
+      assert.equal((await fileRes.json()).content, '<!doctype html><h1>One</h1>');
+      assert.equal((await fetch(`${srv.baseUrl}/api/site/versions/${cssVersion.versionId}/file?path=nope.html`, { headers: { Cookie: ownerCookie } })).status, 404);
+      assert.equal((await fetch(`${srv.baseUrl}/api/site/versions/..%2Fx/file?path=index.html`, { headers: { Cookie: ownerCookie } })).status, 404);
+
+      // Restore one file: index.html goes back, styles.css (added later) stays.
+      const restoreFile = await fetch(`${srv.baseUrl}/api/site/versions/${cssVersion.versionId}/restore`, {
+        method: 'POST',
+        headers: owner,
+        body: JSON.stringify({ path: 'index.html' })
+      });
+      assert.equal(restoreFile.status, 200);
+      const site = await (await fetch(`${srv.baseUrl}/api/site`, { headers: { Cookie: ownerCookie } })).json();
+      assert.equal(site.contents['index.html'], '<!doctype html><h1>One</h1>');
+      assert.equal(site.contents['styles.css'], 'h1{color:red}');
+      list = await versions();
+      assert.match(list[0].summary, /^Restored index\.html from /);
+
+      // Pins survive pruning past 15; unpinned old versions don't. Pins are capped.
+      const pinRes = await fetch(`${srv.baseUrl}/api/site/versions/${cssVersion.versionId}/pin`, { method: 'POST', headers: owner, body: JSON.stringify({ pinned: true }) });
+      assert.equal(pinRes.status, 200);
+      const unpinnedOld = list[list.length - 1].versionId;
+      for (let i = 0; i < 16; i += 1) assert.equal((await put('notes.txt', `edit ${i}`)).status, 200);
+      list = await versions();
+      assert.ok(list.some((x) => x.versionId === cssVersion.versionId && x.pinned));
+      assert.ok(!list.some((x) => x.versionId === unpinnedOld));
+      assert.equal(list.filter((x) => !x.pinned).length, 15);
+      // The pinned version's files are still there to restore.
+      assert.equal((await fetch(`${srv.baseUrl}/api/site/versions/${cssVersion.versionId}/file?path=styles.css`, { headers: { Cookie: ownerCookie } })).status, 200);
+      const unpinnable = list.filter((x) => !x.pinned).slice(0, 10);
+      for (const x of unpinnable.slice(0, 9)) {
+        assert.equal((await fetch(`${srv.baseUrl}/api/site/versions/${x.versionId}/pin`, { method: 'POST', headers: owner, body: '{"pinned":true}' })).status, 200);
+      }
+      const overCap = await fetch(`${srv.baseUrl}/api/site/versions/${unpinnable[9].versionId}/pin`, { method: 'POST', headers: owner, body: '{"pinned":true}' });
+      assert.equal(overCap.status, 409);
+      assert.match((await overCap.json()).error, /up to 10/);
+
+      // An agent's changes are recorded under its token label; agents can't pass themselves off as the AI.
+      const tok = await (await fetch(`${srv.baseUrl}/api/agent/tokens`, { method: 'POST', headers: owner, body: JSON.stringify({ label: 'Cursor IDE', ttlDays: 7 }) })).json();
+      const agentPut = await fetch(`${srv.baseUrl}/api/site/file`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${tok.token}`, ...JSON_HEADERS },
+        body: JSON.stringify({ path: 'agent.txt', content: 'hi', via: 'ai', model: 'fake' })
+      });
+      assert.equal(agentPut.status, 200);
+      assert.deepEqual((await versions())[0].actor, { kind: 'agent', name: 'Cursor IDE' });
+    } finally {
+      await srv.close();
+    }
+  });
+});
+
 test('IAM Trusted Profile CR-token exchange: caching, deduped refresh, startup retry', async () => {
   await withTempDir(async (dir) => {
     const crPath = path.join(dir, 'cr-token');

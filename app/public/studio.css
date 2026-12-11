@@ -1540,3 +1540,19 @@ input:disabled {
 .wx-auto-apply-hint { color: var(--cds-text-helper, #8d8d8d); }
 .wx-msg--applied { border-left: 3px solid var(--cds-support-success, #24a148); }
 .wx-undo { margin-left: 4px; }
+
+/* Versions: who, pin, compare */
+.version-item--pinned { border-left: 3px solid var(--cds-interactive, #0f62fe); }
+.version-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.version-modal-card { width: min(1000px, 96vw); }
+.version-compare { display: grid; grid-template-columns: minmax(160px, 240px) 1fr; gap: 16px; min-height: 320px; }
+.version-change-list { list-style: none; margin: 0; padding: 0; max-height: 60vh; overflow: auto; border-right: 1px solid var(--cds-border-subtle, #393939); }
+.version-change { display: block; width: 100%; text-align: left; background: none; border: 0; color: inherit; padding: 6px 8px; font: 12px/1.4 'IBM Plex Mono', monospace; cursor: pointer; overflow-wrap: anywhere; }
+.version-change:hover { background: var(--cds-layer-hover, #333); }
+.version-change[aria-current="true"] { background: var(--cds-layer-selected, #393939); box-shadow: inset 3px 0 0 var(--cds-interactive, #0f62fe); }
+.version-change:focus-visible { outline: 2px solid var(--cds-focus, #fff); outline-offset: -2px; }
+.version-change--added { color: var(--cds-support-success, #42be65); }
+.version-change--removed { color: var(--cds-support-error, #ff8389); }
+.version-diff-pane { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.version-diff-pane .wx-diff { max-height: 55vh; }
+@media (max-width: 720px) { .version-compare { grid-template-columns: 1fr; } .version-change-list { border-right: 0; max-height: 25vh; } }

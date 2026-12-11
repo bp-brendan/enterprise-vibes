@@ -21,7 +21,7 @@ Use this skill to edit a live Enterprise Vibes Clubhouse site from IBM Bob, or t
 | `write_file` | Create or update a text file; every write is a new version |
 | `delete_file` | Remove a file (not `index.html`) |
 | `upload_bundle` | Base64 `.html` or `.zip` (replaces the whole site) or one asset |
-| `list_versions`, `restore_version` | The last 15 versions, and restore by `versionId` |
+| `list_versions`, `restore_version` | The last 15 versions plus pinned ones; restore by `versionId`, or one file with `path` |
 | `get_posture` | Share mode, Carbon mode, CBR mode, storage, watsonx.ai usage |
 | `list_carbon_components`, `get_carbon_component` | Carbon components and their rules |
 | `validate_carbon` | Check HTML with the rules used on save |

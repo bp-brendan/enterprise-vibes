@@ -32,6 +32,14 @@
     fileInput: $('fileInput'),
     fileList: $('fileList'),
     versionList: $('versionList'),
+    versionModal: $('versionModal'),
+    versionModalTitle: $('versionModalTitle'),
+    versionModalMeta: $('versionModalMeta'),
+    versionChangeList: $('versionChangeList'),
+    versionDiff: $('versionDiff'),
+    versionDiffStats: $('versionDiffStats'),
+    versionRestoreFileBtn: $('versionRestoreFileBtn'),
+    versionRestoreAllBtn: $('versionRestoreAllBtn'),
     tabFiles: $('tabFiles'),
     tabVersions: $('tabVersions'),
     filesPane: $('filesPane'),
@@ -529,13 +537,166 @@
       `Restore the snapshot from ${when}?\n\nThis replaces your whole live site with that version. Your current site is kept as a snapshot, so you can switch back.` +
         dirtyWarning()
     );
-    if (!ok) return;
+    if (!ok) return false;
     try {
-      await apiJson(`/api/site/versions/${encodeURIComponent(ver.versionId)}/restore`, { method: 'POST' });
+      await apiJson(`/api/site/versions/${encodeURIComponent(ver.versionId)}/restore`, { method: 'POST', body: '{}' });
       setDirty(false);
       await refreshWorkspace();
       reloadPreview();
-      setStatus(`Restored snapshot from ${when}`);
+      setStatus(`Restored the version from ${when}`);
+      return true;
+    } catch (err) {
+      setStatus(err.message, true);
+      return false;
+    }
+  }
+
+  async function restoreVersionFile(ver, filePath) {
+    const when = ver.updatedAt ? new Date(ver.updatedAt).toLocaleString() : ver.versionId;
+    const ok = window.confirm(
+      `Restore ${filePath} as it was on ${when}?\n\nOnly this file changes; the rest of your site stays as it is. The current site is kept in Versions.` +
+        (state.dirty && state.activePath === filePath ? dirtyWarning() : '')
+    );
+    if (!ok) return false;
+    try {
+      await apiJson(`/api/site/versions/${encodeURIComponent(ver.versionId)}/restore`, {
+        method: 'POST',
+        body: JSON.stringify({ path: filePath })
+      });
+      if (state.activePath === filePath) setDirty(false);
+      await refreshWorkspace();
+      reloadPreview();
+      setStatus(`Restored ${filePath} from ${when}`);
+      return true;
+    } catch (err) {
+      setStatus(err.message, true);
+      return false;
+    }
+  }
+
+  function actorText(actor) {
+    if (!actor) return '';
+    if (actor.kind === 'owner') return 'You';
+    if (actor.kind === 'agent') return `Agent: ${actor.name || 'agent'}`;
+    if (actor.kind === 'ai') return `AI: ${(actor.name || 'watsonx.ai').replace(/^[^/]+\//, '')}`;
+    return '';
+  }
+
+  // ---- Compare a version with the one before it ----
+  const versionManifestCache = new Map();
+  async function getVersionManifest(versionId) {
+    if (!versionManifestCache.has(versionId)) {
+      const data = await apiJson(`/api/site/versions/${encodeURIComponent(versionId)}`);
+      versionManifestCache.set(versionId, data.version);
+    }
+    return versionManifestCache.get(versionId);
+  }
+
+  async function getVersionText(versionId, filePath) {
+    const data = await apiJson(`/api/site/versions/${encodeURIComponent(versionId)}/file?path=${encodeURIComponent(filePath)}`);
+    return data.content;
+  }
+
+  /** Files that differ between two version manifests: added, removed or changed. */
+  async function changedFiles(newer, older, newerId, olderId) {
+    const before = new Map((older?.files || []).map((f) => [f.path, f]));
+    const after = new Map((newer?.files || []).map((f) => [f.path, f]));
+    const out = [];
+    for (const [path, f] of after) {
+      const prev = before.get(path);
+      if (!prev) out.push({ path, change: 'added', editable: f.editable, after: f });
+      else if (f.sha && prev.sha) {
+        if (f.sha !== prev.sha) out.push({ path, change: 'changed', editable: f.editable, before: prev, after: f });
+      } else if (f.size !== prev.size) out.push({ path, change: 'changed', editable: f.editable, before: prev, after: f });
+      else if (f.editable && olderId) {
+        // Versions saved before content hashes: compare the text itself.
+        const [a, b] = await Promise.all([getVersionText(olderId, path), getVersionText(newerId, path)]);
+        if (a !== b) out.push({ path, change: 'changed', editable: true, before: prev, after: f });
+      }
+    }
+    for (const [path, f] of before) {
+      if (!after.has(path)) out.push({ path, change: 'removed', editable: f.editable, before: f });
+    }
+    return out.sort((x, y) => x.path.localeCompare(y.path));
+  }
+
+  async function showVersionFileDiff(ver, older, item) {
+    els.versionRestoreFileBtn.classList.toggle('hidden', item.change === 'removed');
+    els.versionRestoreFileBtn.onclick = async () => {
+      if (await restoreVersionFile(ver, item.path)) closeModal(els.versionModal);
+    };
+    if (!item.editable) {
+      els.versionDiff.replaceChildren();
+      els.versionDiff.classList.add('hidden');
+      const size = (f) => (f ? `${f.size.toLocaleString()} bytes` : 'none');
+      els.versionDiffStats.textContent = `${item.path} ${item.change} (${size(item.before)} → ${size(item.after)}). It isn't a text file, so there are no lines to compare.`;
+      return;
+    }
+    els.versionDiffStats.textContent = `Loading ${item.path}…`;
+    const [oldText, newText] = await Promise.all([
+      item.change === 'added' || !older ? '' : getVersionText(older.versionId, item.path),
+      item.change === 'removed' ? '' : getVersionText(ver.versionId, item.path)
+    ]);
+    renderDiff(oldText, newText, { box: els.versionDiff, stats: els.versionDiffStats });
+  }
+
+  async function openVersionCompare(ver, older, trigger) {
+    versionManifestCache.clear();
+    const when = ver.updatedAt ? new Date(ver.updatedAt).toLocaleString() : ver.versionId;
+    els.versionModalTitle.textContent = ver.summary || 'Changes in this version';
+    els.versionModalMeta.textContent = [when, actorText(ver.actor), older ? 'Compared with the version before it.' : 'The oldest saved version: every file is shown as added.']
+      .filter(Boolean)
+      .join(' · ');
+    els.versionChangeList.replaceChildren();
+    els.versionDiff.replaceChildren();
+    els.versionDiffStats.textContent = 'Comparing…';
+    els.versionRestoreFileBtn.classList.add('hidden');
+    els.versionRestoreAllBtn.onclick = async () => {
+      if (await restoreVersion(ver)) closeModal(els.versionModal);
+    };
+    openModal(els.versionModal, null, trigger);
+    try {
+      const [newer, olderManifest] = await Promise.all([
+        getVersionManifest(ver.versionId),
+        older ? getVersionManifest(older.versionId) : Promise.resolve(null)
+      ]);
+      const items = await changedFiles(newer, olderManifest, ver.versionId, older?.versionId);
+      if (!items.length) {
+        els.versionDiffStats.textContent = 'No file changed in this version (it may be a restore of identical content).';
+        return;
+      }
+      const buttons = items.map((item) => {
+        const li = document.createElement('li');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `version-change version-change--${item.change}`;
+        btn.textContent = `${item.change === 'added' ? '+' : item.change === 'removed' ? '−' : '~'} ${item.path}`;
+        btn.setAttribute('aria-label', `${item.path}, ${item.change}`);
+        btn.addEventListener('click', () => {
+          buttons.forEach((b) => b.setAttribute('aria-current', 'false'));
+          btn.setAttribute('aria-current', 'true');
+          showVersionFileDiff(ver, older, item).catch((err) => {
+            els.versionDiffStats.textContent = err.message;
+          });
+        });
+        li.appendChild(btn);
+        els.versionChangeList.appendChild(li);
+        return btn;
+      });
+      buttons[0].click();
+    } catch (err) {
+      els.versionDiffStats.textContent = err.message;
+    }
+  }
+
+  async function togglePin(ver) {
+    try {
+      await apiJson(`/api/site/versions/${encodeURIComponent(ver.versionId)}/pin`, {
+        method: 'POST',
+        body: JSON.stringify({ pinned: !ver.pinned })
+      });
+      await refreshVersions();
+      setStatus(ver.pinned ? 'Unpinned. It will drop out after 15 newer versions.' : 'Pinned. This version is kept until you unpin it.');
     } catch (err) {
       setStatus(err.message, true);
     }
@@ -543,10 +704,13 @@
 
   async function refreshVersions() {
     const data = await apiJson('/api/site/versions');
+    const versions = data.versions || [];
     els.versionList.replaceChildren();
-    for (const ver of data.versions || []) {
+    versions.forEach((ver, idx) => {
+      const older = versions[idx + 1] || null;
+      const when = new Date(ver.updatedAt).toLocaleString();
       const li = document.createElement('li');
-      li.className = 'version-item';
+      li.className = `version-item${ver.pinned ? ' version-item--pinned' : ''}`;
 
       const sum = document.createElement('div');
       sum.className = 'version-summary';
@@ -554,18 +718,39 @@
 
       const time = document.createElement('div');
       time.className = 'version-time';
-      time.textContent = `${new Date(ver.updatedAt).toLocaleString()} · ${ver.fileCount} file(s)`;
+      time.textContent = [when, `${ver.fileCount} file(s)`, actorText(ver.actor), ver.pinned ? 'Pinned' : '']
+        .filter(Boolean)
+        .join(' · ');
+
+      const row = document.createElement('div');
+      row.className = 'version-actions';
+
+      const changes = document.createElement('button');
+      changes.className = 'bx-btn bx-btn--ghost bx-btn--sm';
+      changes.type = 'button';
+      changes.textContent = 'Changes';
+      changes.setAttribute('aria-label', `Show what changed in the version from ${when}`);
+      changes.addEventListener('click', () => openVersionCompare(ver, older, changes));
+
+      const pin = document.createElement('button');
+      pin.className = 'bx-btn bx-btn--ghost bx-btn--sm';
+      pin.type = 'button';
+      pin.textContent = ver.pinned ? 'Unpin' : 'Pin';
+      pin.setAttribute('aria-pressed', ver.pinned ? 'true' : 'false');
+      pin.setAttribute('aria-label', `${ver.pinned ? 'Unpin' : 'Pin'} the version from ${when}`);
+      pin.addEventListener('click', () => togglePin(ver));
 
       const btn = document.createElement('button');
       btn.className = 'bx-btn bx-btn--secondary bx-btn--sm';
       btn.type = 'button';
-      btn.textContent = 'Restore snapshot';
-      btn.setAttribute('aria-label', `Restore snapshot from ${new Date(ver.updatedAt).toLocaleString()}`);
+      btn.textContent = 'Restore';
+      btn.setAttribute('aria-label', `Restore the whole site from ${when}`);
       btn.addEventListener('click', () => restoreVersion(ver));
 
-      li.append(sum, time, btn);
+      row.append(changes, pin, btn);
+      li.append(sum, time, row);
       els.versionList.appendChild(li);
-    }
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -664,7 +849,7 @@
   // Save + upload
   // ---------------------------------------------------------------------------
 
-  async function saveFile(filePath, content, summary) {
+  async function saveFile(filePath, content, summary, { via, model } = {}) {
     let result;
     try {
       result = await apiJson('/api/site/file', {
@@ -672,7 +857,8 @@
         body: JSON.stringify({
           path: filePath,
           content,
-          summary: summary || `Edited ${filePath}`
+          summary: summary || `Edited ${filePath}`,
+          ...(via ? { via, model } : {})
         })
       });
     } catch (err) {
@@ -897,18 +1083,18 @@
     return { ops, added, removed, tooLarge: false };
   }
 
-  function renderDiff(oldText, newText) {
+  function renderDiff(oldText, newText, { box = els.wxDiff, stats = els.wxDiffStats } = {}) {
     const diff = lineDiff(oldText, newText);
-    els.wxDiff.replaceChildren();
+    box.replaceChildren();
     if (diff.tooLarge) {
-      els.wxDiffStats.textContent = `This edit is too large to compare line by line (${diff.removed} lines changed into ${diff.added}). Review it in the editor after applying, or restore from Versions if needed.`;
-      els.wxDiff.classList.add('hidden');
+      stats.textContent = `This edit is too large to compare line by line (${diff.removed} lines changed into ${diff.added}). ${box === els.wxDiff ? 'Review it in the editor after applying, or restore from Versions if needed.' : ''}`;
+      box.classList.add('hidden');
       return;
     }
-    els.wxDiff.classList.remove('hidden');
-    els.wxDiffStats.textContent =
+    box.classList.remove('hidden');
+    stats.textContent =
       diff.added === 0 && diff.removed === 0
-        ? 'No line changes: the proposed file is identical to the current one.'
+        ? (box === els.wxDiff ? 'No line changes: the proposed file is identical to the current one.' : 'No line changes.')
         : `${diff.added} line(s) added (+), ${diff.removed} line(s) removed (−)`;
 
     // Show changes with 3 lines of context; collapse the rest.
@@ -939,7 +1125,7 @@
       if (rendered >= DIFF_MAX_RENDERED_LINES) {
         const s = document.createElement('span');
         s.className = 'diff-line diff-skip';
-        s.textContent = '  … diff truncated; apply to see the full file in the editor …\n';
+        s.textContent = `  … diff truncated${box === els.wxDiff ? '; apply to see the full file in the editor' : ''} …\n`;
         frag.appendChild(s);
         skipped = 0;
         break;
@@ -952,7 +1138,7 @@
       rendered += 1;
     }
     flushSkip();
-    els.wxDiff.appendChild(frag);
+    box.appendChild(frag);
   }
 
   // ---------------------------------------------------------------------------
@@ -1102,7 +1288,7 @@
     try {
       els.codeEditor.value = pending.code;
       setDirty(true);
-      await saveFile(target, pending.code, summary);
+      await saveFile(target, pending.code, summary, { via: 'ai', model: pending.modelId });
       clearPending();
       return true;
     } catch (err) {

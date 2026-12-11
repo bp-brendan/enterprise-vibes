@@ -108,7 +108,7 @@ ${JSON.stringify(buildMcpClientConfig(origin), null, 2)}
 ## MCP Tools Available
 - \`list_files\` / \`read_file\` — inspect live HTML, CSS, JS, and static assets.
 - \`write_file\` / \`upload_bundle\` / \`delete_file\` — publish updates to the hosted site with automatic snapshot versioning (responses include a 2-hour owner preview URL).
-- \`list_versions\` / \`restore_version\` — roll back across up to 15 snapshots.
+- \`list_versions\` / \`restore_version\` — roll back across the last 15 versions plus any the owner pinned; pass \`path\` to restore one file.
 - \`get_posture\` — inspect IAM Trusted Profile, CBR mode, share mode, storage, and watsonx.ai quota.
 - ${CARBON_TOOLS_TEXT} — Carbon Design System component cards, validator and starter templates.
 
@@ -157,8 +157,8 @@ export function buildLlmsTxt(config, baseUrl) {
 - write_file: Create or update a workspace file and create a snapshot.
 - delete_file: Delete a non-entry file.
 - upload_bundle: Upload base64 .html, .zip, or static asset.
-- list_versions: List available rollback snapshots (up to 15).
-- restore_version: Restore a snapshot by versionId.
+- list_versions: List rollback versions (the last 15 plus pinned ones), with who made each change.
+- restore_version: Restore a version by versionId, or only one file from it with path.
 - get_posture: Inspect IBM Cloud security posture, storage mode, share mode, and watsonx token meter.
 - get_agent_guide: Retrieve this deployment's personalized AGENTS.md and MCP config snippet.
 - list_carbon_components / get_carbon_component / validate_carbon / list_carbon_templates / get_carbon_template: Carbon Design System cards, validator and starter pages.
@@ -204,7 +204,7 @@ This guide was generated dynamically for your deployed **Enterprise Vibes Clubho
 2. Keep assets purely client-side/static (${EXTENSIONS_TEXT}). No server runtime code.
 3. Limits: ${LIMITS_TEXT}; single top-level wrapper folders are auto-stripped.
 4. Use relative asset paths (\`app.css\`, not \`/app.css\`) so pages work under share links (\`/s/<token>/\`).
-5. Every edit creates a version snapshot (up to 15 retained) so changes can always be rolled back cleanly.
+5. Every edit creates a version (the last 15 are kept, plus any the owner pins) so changes can always be rolled back, whole or one file at a time.
 6. \`GET /api/site\` returns \`siteUrl\`, a 2-hour owner preview URL for checking your changes.
 
 ${carbonSection(config)}

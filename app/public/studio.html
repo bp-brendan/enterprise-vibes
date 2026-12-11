@@ -79,7 +79,7 @@
 
       <div class="section-header versions-header"><span>Versions</span></div>
       <div id="versionsPane" class="rail-scroll" role="tabpanel" aria-labelledby="tabVersions">
-        <p class="rail-help">Every save keeps a snapshot (up to 15). Restoring replaces the live site with that snapshot.</p>
+        <p class="rail-help">Every save keeps a version: the last 15, plus any you pin. Open <strong>Changes</strong> to compare and restore a single file.</p>
         <ul id="versionList" class="version-list" aria-label="Saved versions"></ul>
       </div>
     </aside>
@@ -205,6 +205,28 @@
         <button id="wxSendBtn" class="bx-btn bx-btn--purple" type="submit">Generate with watsonx.ai</button>
       </form>
     </aside>
+  </div>
+
+  <!-- Version compare -->
+  <div id="versionModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="versionModalTitle">
+    <div class="modal-card version-modal-card">
+      <div class="modal-header">
+        <h2 id="versionModalTitle" tabindex="-1">Changes in this version</h2>
+        <button class="bx-btn bx-btn--ghost bx-btn--sm" type="button" data-close-modal>Close ✕</button>
+      </div>
+      <p id="versionModalMeta" class="agent-help"></p>
+      <div class="version-compare">
+        <ul id="versionChangeList" class="version-change-list" aria-label="Files changed in this version"></ul>
+        <div class="version-diff-pane">
+          <div id="versionDiffStats" class="wx-diff-stats" role="status" aria-live="polite"></div>
+          <pre id="versionDiff" class="wx-diff mono" tabindex="0" aria-label="Line changes in the selected file"></pre>
+          <div class="wx-pending-actions">
+            <button id="versionRestoreFileBtn" class="bx-btn bx-btn--secondary bx-btn--sm hidden" type="button">Restore this file</button>
+            <button id="versionRestoreAllBtn" class="bx-btn bx-btn--primary bx-btn--sm" type="button">Restore whole version</button>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <!-- Share Modal -->
