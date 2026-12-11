@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Team Console</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <style id="tc-dynamic-tokens"></style>
+</head>
+<body>
+  <header class="tc-header">
+    <div class="tc-header-inner">
+      <a href="#top" class="tc-brand" id="tc-brand-link">
+        <span class="tc-brand-icon" id="tc-brand-icon" aria-hidden="true"></span>
+        <span class="tc-brand-title" id="tc-brand-title">Team Console</span>
+      </a>
+      <div class="tc-header-actions">
+        <button type="button" class="tc-role-chip" id="tc-role-chip" title="Active role">
+          <span class="tc-role-dot"></span>
+          <span id="tc-role-label">Admin</span>
+        </button>
+        <button type="button" class="tc-nav-btn" id="tc-btn-team">
+          <span class="tc-nav-icon" id="tc-icon-team"></span>
+          <span>Team (<span id="tc-team-count">0</span>)</span>
+        </button>
+        <button type="button" class="tc-nav-btn" id="tc-btn-connect-ai">
+          <span class="tc-nav-icon" id="tc-icon-connect"></span>
+          <span>Connect AI</span>
+        </button>
+        <button type="button" class="tc-icon-btn" id="tc-btn-settings" aria-label="Settings" title="Settings">
+          <span id="tc-icon-settings"></span>
+        </button>
+        <span class="tc-avatar" id="tc-user-avatar" title="Signed in user">TC</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="tc-main" id="top">
+    <!-- 1. Hero AI Chatbox -->
+    <section class="tc-hero-card" aria-label="Ask Team Console">
+      <div class="tc-hero-accent" aria-hidden="true"></div>
+      <div class="tc-hero-header">
+        <span class="tc-hero-spark" id="tc-icon-spark" aria-hidden="true"></span>
+        <div>
+          <h1 class="tc-hero-title" id="tc-hero-heading">Ask Team Console</h1>
+          <p class="tc-hero-sub">How can I help your team today?</p>
+        </div>
+      </div>
+      <form class="tc-hero-form" id="tc-hero-form">
+        <input
+          type="text"
+          id="tc-hero-input"
+          class="tc-hero-input"
+          placeholder="Ask about team projects, DAs, exports, or deployment status..."
+          autocomplete="off"
+          aria-label="Ask Team Console"
+        />
+        <button type="submit" class="tc-pill-cta tc-hero-submit">
+          <span>Ask</span>
+          <span aria-hidden="true">→</span>
+        </button>
+      </form>
+      <div class="tc-chip-row" id="tc-hero-chips">
+        <button type="button" class="tc-suggest-chip" data-prompt="Summarize project outputs">Summarize project outputs</button>
+        <button type="button" class="tc-suggest-chip" data-prompt="Recommend a DA">Recommend a DA</button>
+        <button type="button" class="tc-suggest-chip" data-prompt="Connect IBM Bob / Claude">Connect IBM Bob / Claude</button>
+      </div>
+    </section>
+
+    <!-- 2. At a Glance: Team Notes (58%) + Status Pulse (42%) -->
+    <section class="tc-glance-grid" aria-label="At a Glance">
+      <article class="tc-card tc-notes-card">
+        <div class="tc-card-head">
+          <h2 class="tc-section-title">Team Notes</h2>
+          <div class="tc-card-head-actions">
+            <button type="button" class="tc-btn-subtle" id="tc-notes-edit-btn">Edit</button>
+          </div>
+        </div>
+        <div id="tc-notes-view" class="tc-notes-view"></div>
+        <form id="tc-notes-editor" class="tc-notes-editor" hidden>
+          <input type="text" id="tc-notes-title-input" class="tc-input tc-notes-title-input" placeholder="Notes title" maxlength="120" />
+          <div class="tc-rich-toolbar" role="toolbar" aria-label="Formatting">
+            <button type="button" data-fmt="heading" title="Heading">H</button>
+            <button type="button" data-fmt="bold" title="Bold"><strong>B</strong></button>
+            <button type="button" data-fmt="italic" title="Italic"><em>I</em></button>
+            <button type="button" data-fmt="bullet" title="Bulleted list">• List</button>
+            <button type="button" data-fmt="number" title="Numbered list">1. List</button>
+            <button type="button" data-fmt="code" title="Inline code">&lt;/&gt;</button>
+            <button type="button" data-fmt="link" title="Hyperlink">Link</button>
+          </div>
+          <textarea id="tc-notes-textarea" class="tc-textarea" rows="6" placeholder="Write shared team notes in Markdown..."></textarea>
+          <div class="tc-notes-editor-foot">
+            <span class="tc-muted-sm" id="tc-notes-autosave">Autosaves as you edit</span>
+            <div class="tc-btn-group">
+              <button type="button" class="tc-btn-subtle" id="tc-notes-cancel-btn">Done</button>
+              <button type="submit" class="tc-pill-cta tc-btn-sm">Save notes</button>
+            </div>
+          </div>
+        </form>
+        <div class="tc-notes-footer" id="tc-notes-footer">Last edited recently</div>
+      </article>
+
+      <article class="tc-card tc-status-card">
+        <div class="tc-card-head">
+          <h2 class="tc-section-title">Status Pulse</h2>
+          <button type="button" class="tc-btn-subtle tc-btn-xs" id="tc-demo-scenario-btn" hidden>Preview: Alerts</button>
+        </div>
+        <div class="tc-status-stack" id="tc-status-stack"></div>
+      </article>
+    </section>
+
+    <!-- 3. Apps Grid -->
+    <section class="tc-section" aria-label="Apps">
+      <div class="tc-section-head">
+        <h2 class="tc-section-title">Apps</h2>
+        <div class="tc-section-actions" id="tc-apps-admin-actions" hidden>
+          <button type="button" class="tc-btn-subtle" id="tc-btn-add-app" hidden>+ Add app</button>
+          <button type="button" class="tc-btn-subtle" id="tc-btn-edit-apps">Edit Apps</button>
+        </div>
+      </div>
+      <div class="tc-apps-grid" id="tc-apps-grid"></div>
+    </section>
+
+    <!-- 4. Projects Grid -->
+    <section class="tc-section" aria-label="Projects">
+      <div class="tc-section-head">
+        <h2 class="tc-section-title">Projects</h2>
+        <button type="button" class="tc-pill-cta tc-btn-sm" id="tc-btn-new-project">+ New project</button>
+      </div>
+      <div class="tc-projects-grid" id="tc-projects-grid"></div>
+    </section>
+
+    <!-- 5. Shortcuts Bar -->
+    <section class="tc-section tc-shortcuts-section" aria-label="Shortcuts">
+      <div class="tc-section-head">
+        <h2 class="tc-section-title">Shortcuts</h2>
+        <button type="button" class="tc-btn-subtle" id="tc-btn-edit-shortcuts" hidden>Edit Shortcuts</button>
+      </div>
+      <div class="tc-shortcuts-row" id="tc-shortcuts-row"></div>
+    </section>
+  </main>
+
+  <!-- Backdrop + Slide-Out Drawer (Strictly one active at a time) -->
+  <div class="tc-backdrop" id="tc-backdrop" hidden></div>
+  <aside class="tc-drawer" id="tc-drawer" role="dialog" aria-modal="true" aria-labelledby="tc-drawer-title" hidden>
+    <div class="tc-drawer-head">
+      <div class="tc-drawer-title-wrap">
+        <h2 class="tc-drawer-title" id="tc-drawer-title">Panel</h2>
+        <p class="tc-drawer-sub" id="tc-drawer-sub"></p>
+      </div>
+      <button type="button" class="tc-icon-btn" id="tc-drawer-close" aria-label="Close panel">✕</button>
+    </div>
+    <div class="tc-drawer-body" id="tc-drawer-body"></div>
+  </aside>
+
+  <!-- Modal for Connect AI / Add App / Edit Shortcuts -->
+  <div class="tc-modal" id="tc-modal" role="dialog" aria-modal="true" aria-labelledby="tc-modal-title" hidden>
+    <div class="tc-modal-card">
+      <div class="tc-drawer-head">
+        <div class="tc-drawer-title-wrap">
+          <h2 class="tc-drawer-title" id="tc-modal-title">Modal</h2>
+          <p class="tc-drawer-sub" id="tc-modal-sub"></p>
+        </div>
+        <button type="button" class="tc-icon-btn" id="tc-modal-close" aria-label="Close dialog">✕</button>
+      </div>
+      <div class="tc-modal-body" id="tc-modal-body"></div>
+    </div>
+  </div>
+
+  <div class="tc-toast" id="tc-toast" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -3401,6 +3401,1061 @@
           ]
         }
       ]
+    },
+    {
+      "name": "team-console",
+      "label": "Team Console",
+      "product_kind": "solution",
+      "version": "1.0.0",
+      "tags": [
+        "ai",
+        "code-engine",
+        "watsonx",
+        "platform-engineering",
+        "free-tier",
+        "mcp",
+        "sso"
+      ],
+      "keywords": [
+        "team console",
+        "team portal",
+        "internal developer platform",
+        "private catalog",
+        "ibm cloud projects",
+        "code engine",
+        "watsonx.ai",
+        "mcp",
+        "team skills",
+        "saml sso",
+        "cbr",
+        "free-tier"
+      ],
+      "short_description": "A $0 AI-ready team launchpad for IBM Cloud apps, private project templates, live outputs, shared notes, and colleague onboarding.",
+      "long_description": "Team Console turns a blank cloud account into a cohesive workspace in minutes. Instead of scattering links, credentials, and architecture templates across wikis and chat threads, your team gets a single home view to launch approved cloud apps, track operational health at a glance, spin up new projects from your team's private template catalog, and keep every developer's AI assistant aligned through shared context and conventions. Built-in team management lets leads onboard colleagues and manage Admin vs. User access without leaving the console.",
+      "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/team-console.md",
+      "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/team-console-icon.svg",
+      "provider_name": "Best Practice",
+      "support_details": "Underlying IBM Cloud services (Code Engine, Cloud Object Storage, App ID, watsonx.ai, Private Catalog, IAM Access Groups, CBR) run under your existing IBM Cloud account terms. Team Console is community-supported via GitHub Issues.",
+      "features": [
+        {
+          "title": "One home for apps, projects, and notes",
+          "description": "Launch approved cloud hubs and SaaS tools, share rich-text team notes, and spot urgent project issues at a glance."
+        },
+        {
+          "title": "Governed self-service project creation",
+          "description": "Ships with a dedicated private template catalog so teams can publish approved architectures and launch projects in clicks."
+        },
+        {
+          "title": "Live outputs at your fingertips",
+          "description": "Inspect, filter, copy, and pin key project endpoints and identifiers directly on the home screen."
+        },
+        {
+          "title": "Frictionless team onboarding",
+          "description": "Add colleagues and toggle Admin vs. User roles in seconds\u2014backed by cloud access policies without manual IAM wiring."
+        },
+        {
+          "title": "AI alignment across the whole team",
+          "description": "Includes a workspace assistant plus a built-in MCP server and shareable team skills so every coding agent shares live state."
+        }
+      ],
+      "flavors": [
+        {
+          "name": "quickstart",
+          "label": "Quickstart ($0 Team Launchpad)",
+          "index": 1,
+          "description": "Your free team portal on Lite/free-tier plans: Code Engine scale-to-zero, Private Team Catalog, dual Users/Admins IAM Access Groups, COS Lite, and watsonx.ai Lite.",
+          "install_type": "fullstack",
+          "ignore_readme": true,
+          "terraform_version": "1.12.2",
+          "working_directory": "solutions/team-console",
+          "short_description": "Launch a $0 AI-ready team portal with Private Catalog, project output pinning, shared Team Notes, and MCP.",
+          "schematics_env_values": {
+            "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
+          },
+          "iam_permissions": [
+            {
+              "service_name": "Resource group only",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Viewer"
+              ],
+              "notes": "Viewer on the target resource group (or Editor on Resource group account management to create a new resource group)."
+            },
+            {
+              "service_name": "globalcatalog-collection",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Create the Private Team Catalog and grant the Users/Admins Access Groups and Trusted Profile catalog permissions."
+            },
+            {
+              "service_name": "iam-groups",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Create the Users and Admins IAM Access Groups, their additive policies, and seed initial Admins."
+            },
+            {
+              "service_name": "iam-identity",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Create the Team Console Trusted Profile and link it to the Code Engine app."
+            },
+            {
+              "service_name": "cloud-object-storage",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator",
+                "crn:v1:bluemix:public:iam::::serviceRole:Manager"
+              ],
+              "notes": "Create or reuse the COS Lite instance and bucket for Team Console config, notes, and skills."
+            },
+            {
+              "service_name": "pm-20",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Provision or reuse watsonx.ai Runtime Lite and grant the Trusted Profile access."
+            },
+            {
+              "service_name": "data-science-experience",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Editor"
+              ],
+              "notes": "Provision or reuse watsonx.ai Studio (free-v1) and project."
+            },
+            {
+              "service_name": "appid",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator",
+                "crn:v1:bluemix:public:iam::::serviceRole:Manager"
+              ],
+              "notes": "Create the Graduated Tier App ID instance, configure Cloud Directory, Google, and optional SAML Company SSO."
+            },
+            {
+              "service_name": "codeengine",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Editor",
+                "crn:v1:bluemix:public:iam::::serviceRole:Manager"
+              ],
+              "notes": "Create the Code Engine project, secrets, and Team Console app."
+            },
+            {
+              "service_name": "context-based-restrictions",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Create the CBR network zone and bucket rule when CBR is enabled or in report mode."
+            }
+          ],
+          "architecture": {
+            "features": [
+              {
+                "title": "Zero mandatory inputs",
+                "description": "Deploys in one click with optional team_name and region, auto-reusing existing Lite COS and watsonx.ai instances."
+              },
+              {
+                "title": "Dual IAM role mapping",
+                "description": "Maps Admin and User roles in the UI directly to additive IBM Cloud IAM Access Groups."
+              },
+              {
+                "title": "Shared MCP & Team Skills",
+                "description": "Exposes live projects, outputs, notes, status pulse, and SKILL.md guidelines to IBM Bob, Claude, and Cursor."
+              }
+            ],
+            "diagrams": [
+              {
+                "diagram": {
+                  "caption": "Team Console Quickstart ($0 on free plans)",
+                  "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/team-console-quickstart.svg",
+                  "type": "image/svg+xml"
+                },
+                "description": "Five functional blocks running on $0 Lite and free-tier IBM Cloud plans."
+              }
+            ]
+          },
+          "configuration": [
+            {
+              "key": "ibmcloud_api_key"
+            },
+            {
+              "key": "region",
+              "display_name": "Region",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "us-south",
+              "description": "Region for Code Engine, App ID, COS bucket, and watsonx.ai Lite.",
+              "custom_config": {
+                "type": "region",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "filterString": "service:pm-20",
+                  "showKinds": [
+                    "region"
+                  ]
+                }
+              },
+              "value_constraints": [
+                {
+                  "type": "regex",
+                  "description": "Must be us-south, eu-de, eu-gb, jp-tok, or au-syd.",
+                  "value": "^(us-south|eu-de|eu-gb|jp-tok|au-syd)$"
+                }
+              ]
+            },
+            {
+              "key": "team_name",
+              "display_name": "Team Name",
+              "type": "string",
+              "required": false,
+              "hidden": false,
+              "default_value": "Team Console",
+              "description": "Display name for your console header, Private Team Catalog, and Users/Admins IAM Access Groups."
+            },
+            {
+              "key": "prefix",
+              "display_name": "Deployment Prefix",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "teamcon",
+              "random_string": {
+                "length": 4
+              },
+              "description": "Short resource prefix applied to provisioned resources."
+            },
+            {
+              "key": "admin_emails",
+              "display_name": "Admin Emails",
+              "type": "array",
+              "required": false,
+              "hidden": true,
+              "default_value": [],
+              "description": "Optional list of Admin email addresses seeded into Users and Admins Access Groups."
+            },
+            {
+              "key": "owner_signin",
+              "display_name": "Sign-in Options",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "both",
+              "description": "Allowed App ID sign-in methods.",
+              "options": [
+                {
+                  "displayname": "Google or email and password",
+                  "value": "both"
+                },
+                {
+                  "displayname": "Google",
+                  "value": "google"
+                },
+                {
+                  "displayname": "Email and password",
+                  "value": "password"
+                }
+              ]
+            },
+            {
+              "key": "sso_display_name",
+              "display_name": "Company SSO Button Name",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "Company SSO",
+              "description": "Label shown for your Company SSO button on the sign-in screen."
+            },
+            {
+              "key": "sso_idp_metadata_xml",
+              "display_name": "Company SSO: Identity Provider Metadata (XML)",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "custom_config": {
+                "type": "code_editor",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "supportedLanguages": [
+                    "xml"
+                  ]
+                }
+              },
+              "description": "Paste your SAML 2.0 identity provider metadata XML to enable Company SSO."
+            },
+            {
+              "key": "sso_idp_entity_id",
+              "display_name": "Company SSO: Identity Provider Entity ID",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Alternative or override to sso_idp_metadata_xml: SAML IdP Entity ID."
+            },
+            {
+              "key": "sso_idp_sign_in_url",
+              "display_name": "Company SSO: Identity Provider Sign-In URL",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Alternative or override: SAML IdP HTTPS single sign-on URL."
+            },
+            {
+              "key": "sso_idp_signing_certificate",
+              "display_name": "Company SSO: Identity Provider Signing Certificate",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Alternative or override: SAML IdP PEM X.509 signing certificate."
+            },
+            {
+              "key": "cbr_enforcement_mode",
+              "display_name": "CBR Network Guardrails Mode",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "disabled",
+              "description": "Context-Based Restrictions (CBR) rule mode for the Team Console storage bucket ($0).",
+              "options": [
+                {
+                  "displayname": "Enabled (Enforce Code Engine + Admin IPs)",
+                  "value": "enabled"
+                },
+                {
+                  "displayname": "Report-only (Log only)",
+                  "value": "report"
+                },
+                {
+                  "displayname": "Disabled",
+                  "value": "disabled"
+                }
+              ]
+            },
+            {
+              "key": "allowed_admin_ips",
+              "display_name": "Allowed Admin IPs / CIDRs",
+              "type": "array",
+              "required": false,
+              "hidden": true,
+              "default_value": [],
+              "description": "Optional IPv4 addresses, CIDRs, or IP ranges allowed in the CBR zone alongside Code Engine and Schematics."
+            },
+            {
+              "key": "enable_watsonx_ai",
+              "display_name": "Enable watsonx.ai Assistant",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": true,
+              "description": "Enable watsonx.ai Lite (300,000 free tokens/month) for Team Assistant."
+            },
+            {
+              "key": "watsonx_ai_model_id",
+              "display_name": "watsonx.ai Model ID",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "ibm/granite-4-h-small",
+              "description": "Default watsonx.ai foundation model used by Team Assistant."
+            },
+            {
+              "key": "auto_reuse_lite_instances",
+              "display_name": "Auto-Reuse Existing Lite Instances",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": true,
+              "description": "Automatically reuse existing Lite COS and watsonx.ai instances in your account."
+            },
+            {
+              "key": "existing_resource_group_name",
+              "display_name": "Existing Resource Group Name",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Optional existing Resource Group name."
+            },
+            {
+              "key": "existing_cos_instance_crn",
+              "display_name": "Existing COS Instance CRN",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Optional CRN of an existing Cloud Object Storage instance."
+            },
+            {
+              "key": "existing_appid_instance_crn",
+              "display_name": "Existing App ID Instance CRN",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Optional CRN of an existing App ID instance."
+            },
+            {
+              "key": "existing_watsonx_ai_project_id",
+              "display_name": "Existing watsonx.ai Project ID",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Optional existing watsonx.ai project ID."
+            },
+            {
+              "key": "existing_watsonx_ai_runtime_crn",
+              "display_name": "Existing watsonx.ai Runtime CRN",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Optional CRN of an existing Lite watsonx.ai Runtime instance."
+            },
+            {
+              "key": "app_image_reference",
+              "display_name": "Team Console Container Image",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.2.0",
+              "description": "Container image reference for the Team Console Code Engine app."
+            },
+            {
+              "key": "resource_tags",
+              "display_name": "Resource Tags",
+              "type": "array",
+              "required": false,
+              "hidden": true,
+              "default_value": [
+                "app:team-console",
+                "managed-by:ibm-cloud-projects"
+              ],
+              "description": "Tags applied to provisioned resources."
+            },
+            {
+              "key": "project_environment",
+              "display_name": "Environment",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "production",
+              "options": [
+                {
+                  "displayname": "Production",
+                  "value": "production"
+                },
+                {
+                  "displayname": "Staging",
+                  "value": "staging"
+                },
+                {
+                  "displayname": "Development",
+                  "value": "development"
+                }
+              ],
+              "description": "Environment tag applied to provisioned resources."
+            },
+            {
+              "key": "project_id",
+              "display_name": "IBM Cloud Project ID",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Optional managing IBM Cloud Project ID."
+            },
+            {
+              "key": "provider_visibility",
+              "display_name": "Provider Visibility",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "public",
+              "options": [
+                {
+                  "displayname": "Public",
+                  "value": "public"
+                },
+                {
+                  "displayname": "Private",
+                  "value": "private"
+                }
+              ],
+              "description": "IBM Cloud Terraform provider API visibility."
+            }
+          ],
+          "outputs": [
+            {
+              "key": "console_url",
+              "description": "URL of the deployed Team Console launchpad."
+            },
+            {
+              "key": "console_launch_url",
+              "description": "One-time launch URL granting instant Admin sign-in on first visit."
+            },
+            {
+              "key": "team_catalog_id",
+              "description": "ID of the dedicated Private Team Catalog."
+            },
+            {
+              "key": "team_catalog_url",
+              "description": "Direct IBM Cloud Console URL for administering the Team Catalog."
+            },
+            {
+              "key": "users_access_group_id",
+              "description": "IAM Access Group ID for Team Console Users."
+            },
+            {
+              "key": "admins_access_group_id",
+              "description": "IAM Access Group ID for Team Console Admins."
+            },
+            {
+              "key": "mcp_endpoint_url",
+              "description": "Shared Team MCP Server endpoint (Streamable HTTP)."
+            },
+            {
+              "key": "mcp_api_token",
+              "description": "Bearer token for external AI agents connecting to /mcp."
+            },
+            {
+              "key": "skills_bundle_url",
+              "description": "Download URL for the Team Skills ZIP bundle (.bob/skills/)."
+            },
+            {
+              "key": "resource_group_id",
+              "description": "ID of the Resource Group hosting Team Console resources."
+            },
+            {
+              "key": "cos_bucket_name",
+              "description": "Cloud Object Storage bucket holding console config, notes, and skills."
+            },
+            {
+              "key": "appid_tenant_id",
+              "description": "App ID tenant GUID for Team Console authentication."
+            },
+            {
+              "key": "sso_sp_entity_id",
+              "description": "App ID SAML service provider entity ID (empty when SSO is disabled)."
+            },
+            {
+              "key": "sso_acs_url",
+              "description": "App ID SAML assertion consumer service URL (empty when SSO is disabled)."
+            },
+            {
+              "key": "sso_sp_metadata",
+              "description": "App ID SAML service provider metadata XML (empty when SSO is disabled)."
+            },
+            {
+              "key": "cbr_enforcement_mode",
+              "description": "Active CBR enforcement mode on the Team Console COS bucket."
+            }
+          ],
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.2.0"
+        },
+        {
+          "name": "sso-cbr",
+          "label": "Company SSO & Network Guardrails ($0)",
+          "index": 2,
+          "description": "Same $0 free-tier footprint with Company SSO (SAML 2.0) and Context-Based Restrictions (CBR) enabled by default on your storage bucket.",
+          "install_type": "fullstack",
+          "ignore_readme": true,
+          "terraform_version": "1.12.2",
+          "working_directory": "solutions/team-console",
+          "short_description": "Free Team Console with SAML 2.0 Company SSO and enforced CBR storage guardrails.",
+          "schematics_env_values": {
+            "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
+          },
+          "iam_permissions": [
+            {
+              "service_name": "Resource group only",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Viewer"
+              ],
+              "notes": "Viewer on the target resource group (or Editor on Resource group account management to create a new resource group)."
+            },
+            {
+              "service_name": "globalcatalog-collection",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Create the Private Team Catalog and grant the Users/Admins Access Groups and Trusted Profile catalog permissions."
+            },
+            {
+              "service_name": "iam-groups",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Create the Users and Admins IAM Access Groups, their additive policies, and seed initial Admins."
+            },
+            {
+              "service_name": "iam-identity",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Create the Team Console Trusted Profile and link it to the Code Engine app."
+            },
+            {
+              "service_name": "cloud-object-storage",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator",
+                "crn:v1:bluemix:public:iam::::serviceRole:Manager"
+              ],
+              "notes": "Create or reuse the COS Lite instance and bucket for Team Console config, notes, and skills."
+            },
+            {
+              "service_name": "pm-20",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Provision or reuse watsonx.ai Runtime Lite and grant the Trusted Profile access."
+            },
+            {
+              "service_name": "data-science-experience",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Editor"
+              ],
+              "notes": "Provision or reuse watsonx.ai Studio (free-v1) and project."
+            },
+            {
+              "service_name": "appid",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator",
+                "crn:v1:bluemix:public:iam::::serviceRole:Manager"
+              ],
+              "notes": "Create the Graduated Tier App ID instance, configure Cloud Directory, Google, and optional SAML Company SSO."
+            },
+            {
+              "service_name": "codeengine",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Editor",
+                "crn:v1:bluemix:public:iam::::serviceRole:Manager"
+              ],
+              "notes": "Create the Code Engine project, secrets, and Team Console app."
+            },
+            {
+              "service_name": "context-based-restrictions",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Create the CBR network zone and bucket rule when CBR is enabled or in report mode."
+            }
+          ],
+          "architecture": {
+            "features": [
+              {
+                "title": "Company SSO (SAML 2.0)",
+                "description": "Connect Okta, Microsoft Entra ID, Google Workspace, or ADFS to App ID at $0 within the monthly free tier."
+              },
+              {
+                "title": "Enforced CBR Guardrails",
+                "description": "Restricts Team Console storage access to your Code Engine project, Schematics, and optional admin IPs using COS direct endpoints."
+              },
+              {
+                "title": "Zero static API keys",
+                "description": "Code Engine authenticates through a scoped IAM Trusted Profile with CR-token exchange."
+              }
+            ],
+            "diagrams": [
+              {
+                "diagram": {
+                  "caption": "Team Console Company SSO & Network Guardrails ($0)",
+                  "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/team-console-sso-cbr.svg",
+                  "type": "image/svg+xml"
+                },
+                "description": "All five Team Console functional blocks protected by SAML Company SSO and CBR network guardrails on free IBM Cloud plans."
+              }
+            ]
+          },
+          "configuration": [
+            {
+              "key": "ibmcloud_api_key"
+            },
+            {
+              "key": "region",
+              "display_name": "Region",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "us-south",
+              "description": "Region for Code Engine, App ID, COS bucket, and watsonx.ai Lite.",
+              "custom_config": {
+                "type": "region",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "filterString": "service:pm-20",
+                  "showKinds": [
+                    "region"
+                  ]
+                }
+              },
+              "value_constraints": [
+                {
+                  "type": "regex",
+                  "description": "Must be us-south, eu-de, eu-gb, jp-tok, or au-syd.",
+                  "value": "^(us-south|eu-de|eu-gb|jp-tok|au-syd)$"
+                }
+              ]
+            },
+            {
+              "key": "team_name",
+              "display_name": "Team Name",
+              "type": "string",
+              "required": false,
+              "hidden": false,
+              "default_value": "Team Console",
+              "description": "Display name for your console header, Private Team Catalog, and Users/Admins IAM Access Groups."
+            },
+            {
+              "key": "prefix",
+              "display_name": "Deployment Prefix",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "teamcon",
+              "random_string": {
+                "length": 4
+              },
+              "description": "Short resource prefix applied to provisioned resources."
+            },
+            {
+              "key": "admin_emails",
+              "display_name": "Admin Emails",
+              "type": "array",
+              "required": false,
+              "hidden": true,
+              "default_value": [],
+              "description": "Optional list of Admin email addresses seeded into Users and Admins Access Groups."
+            },
+            {
+              "key": "owner_signin",
+              "display_name": "Sign-in Options",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "both",
+              "description": "Allowed App ID sign-in methods.",
+              "options": [
+                {
+                  "displayname": "Google or email and password",
+                  "value": "both"
+                },
+                {
+                  "displayname": "Google",
+                  "value": "google"
+                },
+                {
+                  "displayname": "Email and password",
+                  "value": "password"
+                }
+              ]
+            },
+            {
+              "key": "sso_display_name",
+              "display_name": "Company SSO Button Name",
+              "type": "string",
+              "required": false,
+              "hidden": false,
+              "default_value": "Company SSO",
+              "description": "Label shown for your Company SSO button on the sign-in screen."
+            },
+            {
+              "key": "sso_idp_metadata_xml",
+              "display_name": "Company SSO: Identity Provider Metadata (XML)",
+              "type": "string",
+              "required": false,
+              "hidden": false,
+              "default_value": "",
+              "custom_config": {
+                "type": "code_editor",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "supportedLanguages": [
+                    "xml"
+                  ]
+                }
+              },
+              "description": "Paste your SAML 2.0 identity provider metadata XML to enable Company SSO."
+            },
+            {
+              "key": "sso_idp_entity_id",
+              "display_name": "Company SSO: Identity Provider Entity ID",
+              "type": "string",
+              "required": false,
+              "hidden": false,
+              "default_value": "",
+              "description": "Alternative or override to sso_idp_metadata_xml: SAML IdP Entity ID."
+            },
+            {
+              "key": "sso_idp_sign_in_url",
+              "display_name": "Company SSO: Identity Provider Sign-In URL",
+              "type": "string",
+              "required": false,
+              "hidden": false,
+              "default_value": "",
+              "description": "Alternative or override: SAML IdP HTTPS single sign-on URL."
+            },
+            {
+              "key": "sso_idp_signing_certificate",
+              "display_name": "Company SSO: Identity Provider Signing Certificate",
+              "type": "string",
+              "required": false,
+              "hidden": false,
+              "default_value": "",
+              "description": "Alternative or override: SAML IdP PEM X.509 signing certificate."
+            },
+            {
+              "key": "cbr_enforcement_mode",
+              "display_name": "CBR Network Guardrails Mode",
+              "type": "string",
+              "required": false,
+              "hidden": false,
+              "default_value": "enabled",
+              "description": "Context-Based Restrictions (CBR) rule mode for the Team Console storage bucket ($0).",
+              "options": [
+                {
+                  "displayname": "Enabled (Enforce Code Engine + Admin IPs)",
+                  "value": "enabled"
+                },
+                {
+                  "displayname": "Report-only (Log only)",
+                  "value": "report"
+                },
+                {
+                  "displayname": "Disabled",
+                  "value": "disabled"
+                }
+              ]
+            },
+            {
+              "key": "allowed_admin_ips",
+              "display_name": "Allowed Admin IPs / CIDRs",
+              "type": "array",
+              "required": false,
+              "hidden": false,
+              "default_value": [],
+              "description": "Optional IPv4 addresses, CIDRs, or IP ranges allowed in the CBR zone alongside Code Engine and Schematics."
+            },
+            {
+              "key": "enable_watsonx_ai",
+              "display_name": "Enable watsonx.ai Assistant",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": true,
+              "description": "Enable watsonx.ai Lite (300,000 free tokens/month) for Team Assistant."
+            },
+            {
+              "key": "watsonx_ai_model_id",
+              "display_name": "watsonx.ai Model ID",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "ibm/granite-4-h-small",
+              "description": "Default watsonx.ai foundation model used by Team Assistant."
+            },
+            {
+              "key": "auto_reuse_lite_instances",
+              "display_name": "Auto-Reuse Existing Lite Instances",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": true,
+              "description": "Automatically reuse existing Lite COS and watsonx.ai instances in your account."
+            },
+            {
+              "key": "existing_resource_group_name",
+              "display_name": "Existing Resource Group Name",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Optional existing Resource Group name."
+            },
+            {
+              "key": "existing_cos_instance_crn",
+              "display_name": "Existing COS Instance CRN",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Optional CRN of an existing Cloud Object Storage instance."
+            },
+            {
+              "key": "existing_appid_instance_crn",
+              "display_name": "Existing App ID Instance CRN",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Optional CRN of an existing App ID instance."
+            },
+            {
+              "key": "existing_watsonx_ai_project_id",
+              "display_name": "Existing watsonx.ai Project ID",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Optional existing watsonx.ai project ID."
+            },
+            {
+              "key": "existing_watsonx_ai_runtime_crn",
+              "display_name": "Existing watsonx.ai Runtime CRN",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Optional CRN of an existing Lite watsonx.ai Runtime instance."
+            },
+            {
+              "key": "app_image_reference",
+              "display_name": "Team Console Container Image",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.2.0",
+              "description": "Container image reference for the Team Console Code Engine app."
+            },
+            {
+              "key": "resource_tags",
+              "display_name": "Resource Tags",
+              "type": "array",
+              "required": false,
+              "hidden": true,
+              "default_value": [
+                "app:team-console",
+                "managed-by:ibm-cloud-projects"
+              ],
+              "description": "Tags applied to provisioned resources."
+            },
+            {
+              "key": "project_environment",
+              "display_name": "Environment",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "production",
+              "options": [
+                {
+                  "displayname": "Production",
+                  "value": "production"
+                },
+                {
+                  "displayname": "Staging",
+                  "value": "staging"
+                },
+                {
+                  "displayname": "Development",
+                  "value": "development"
+                }
+              ],
+              "description": "Environment tag applied to provisioned resources."
+            },
+            {
+              "key": "project_id",
+              "display_name": "IBM Cloud Project ID",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Optional managing IBM Cloud Project ID."
+            },
+            {
+              "key": "provider_visibility",
+              "display_name": "Provider Visibility",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "public",
+              "options": [
+                {
+                  "displayname": "Public",
+                  "value": "public"
+                },
+                {
+                  "displayname": "Private",
+                  "value": "private"
+                }
+              ],
+              "description": "IBM Cloud Terraform provider API visibility."
+            }
+          ],
+          "outputs": [
+            {
+              "key": "console_url",
+              "description": "URL of the deployed Team Console launchpad."
+            },
+            {
+              "key": "console_launch_url",
+              "description": "One-time launch URL granting instant Admin sign-in on first visit."
+            },
+            {
+              "key": "team_catalog_id",
+              "description": "ID of the dedicated Private Team Catalog."
+            },
+            {
+              "key": "team_catalog_url",
+              "description": "Direct IBM Cloud Console URL for administering the Team Catalog."
+            },
+            {
+              "key": "users_access_group_id",
+              "description": "IAM Access Group ID for Team Console Users."
+            },
+            {
+              "key": "admins_access_group_id",
+              "description": "IAM Access Group ID for Team Console Admins."
+            },
+            {
+              "key": "mcp_endpoint_url",
+              "description": "Shared Team MCP Server endpoint (Streamable HTTP)."
+            },
+            {
+              "key": "mcp_api_token",
+              "description": "Bearer token for external AI agents connecting to /mcp."
+            },
+            {
+              "key": "skills_bundle_url",
+              "description": "Download URL for the Team Skills ZIP bundle (.bob/skills/)."
+            },
+            {
+              "key": "resource_group_id",
+              "description": "ID of the Resource Group hosting Team Console resources."
+            },
+            {
+              "key": "cos_bucket_name",
+              "description": "Cloud Object Storage bucket holding console config, notes, and skills."
+            },
+            {
+              "key": "appid_tenant_id",
+              "description": "App ID tenant GUID for Team Console authentication."
+            },
+            {
+              "key": "sso_sp_entity_id",
+              "description": "App ID SAML service provider entity ID (empty when SSO is disabled)."
+            },
+            {
+              "key": "sso_acs_url",
+              "description": "App ID SAML assertion consumer service URL (empty when SSO is disabled)."
+            },
+            {
+              "key": "sso_sp_metadata",
+              "description": "App ID SAML service provider metadata XML (empty when SSO is disabled)."
+            },
+            {
+              "key": "cbr_enforcement_mode",
+              "description": "Active CBR enforcement mode on the Team Console COS bucket."
+            }
+          ],
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.2.0"
+        }
+      ]
     }
   ]
 }

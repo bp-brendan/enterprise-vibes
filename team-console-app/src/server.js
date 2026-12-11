@@ -1,0 +1,412 @@
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
+import { createAuthManager, createSamlStatus } from './auth.js';
+import { loadConfig } from './config.js';
+import { DEFAULT_DESIGN_TOKENS, RECOMMENDED_IBM_SAAS } from './defaults.js';
+import { createIamClient } from './iam.js';
+import { httpError, logError, publicErrorInfo } from './errors.js';
+import { buildLlmsTxt, createMcpHandler } from './mcp.js';
+import { createCatalogService } from './services/ibmCatalog.js';
+import { createIamService } from './services/ibmIam.js';
+import { createProjectsService } from './services/ibmProjects.js';
+import { createStatusService } from './services/ibmStatus.js';
+import { createWatsonxService } from './services/watsonx.js';
+import { createStore } from './store.js';
+import { createZip } from './zip.js';
+
+const MAX_JSON_BODY_BYTES = 1024 * 1024; // 1 MB
+
+const MIME_MAP = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png'
+};
+
+function setSecurityHeaders(res) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'"
+  );
+}
+
+function sendJson(res, statusCode, payload, extraHeaders = {}) {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    ...extraHeaders
+  });
+  res.end(body);
+}
+
+function sendText(res, statusCode, text, contentType = 'text/plain; charset=utf-8', extraHeaders = {}) {
+  res.writeHead(statusCode, {
+    'Content-Type': contentType,
+    'Cache-Control': 'no-store',
+    ...extraHeaders
+  });
+  res.end(text);
+}
+
+function sendRedirect(res, location, cookies = []) {
+  const headers = { Location: location, 'Cache-Control': 'no-store' };
+  if (cookies.length) headers['Set-Cookie'] = cookies;
+  res.writeHead(302, headers);
+  res.end();
+}
+
+async function readJsonBody(req) {
+  const contentType = String(req.headers['content-type'] || '').toLowerCase();
+  if (!contentType.includes('application/json')) {
+    throw httpError(415, 'Expected Content-Type: application/json.');
+  }
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > MAX_JSON_BODY_BYTES) {
+      throw httpError(413, 'Request payload too large.');
+    }
+    chunks.push(chunk);
+  }
+  const raw = Buffer.concat(chunks).toString('utf8').trim();
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw httpError(400, 'Invalid JSON body.');
+  }
+}
+
+function isHttpsRequest(req) {
+  return String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase() === 'https';
+}
+
+export function createTeamConsoleServer(customConfig = null, overrides = {}) {
+  const config = customConfig || loadConfig();
+  const iamClient = overrides.iamClient || createIamClient(config);
+  const store = overrides.store || createStore(config, { iamClient });
+  const projectsService = overrides.projectsService || createProjectsService(config, { iamClient });
+  const iamService = overrides.iamService || createIamService(config, { iamClient });
+  const catalogService = overrides.catalogService || createCatalogService(config, { iamClient });
+  const statusService = overrides.statusService || createStatusService(config, { projectsService });
+  const watsonxService = overrides.watsonxService || createWatsonxService(config, { iamClient, store });
+  const samlStatus = overrides.samlStatus || createSamlStatus(config, { iamClient });
+  const auth = overrides.auth || createAuthManager(config, { store, iamService, samlStatus });
+  const mcp = createMcpHandler({ store, projectsService, catalogService, statusService, config });
+
+  async function serveStatic(res, relPath) {
+    const clean = relPath === '/' ? 'index.html' : relPath.replace(/^\/+/, '');
+    if (clean.includes('..') || clean.includes('\0')) return sendText(res, 404, 'Not found');
+    const full = path.resolve(config.publicDir, clean);
+    if (!full.startsWith(config.publicDir + path.sep) && full !== config.publicDir) {
+      return sendText(res, 404, 'Not found');
+    }
+    try {
+      const content = await fs.readFile(full);
+      const ext = path.extname(full).toLowerCase();
+      res.writeHead(200, {
+        'Content-Type': MIME_MAP[ext] || 'application/octet-stream',
+        'Cache-Control': ext === '.html' ? 'no-store' : 'public, max-age=300'
+      });
+      res.end(content);
+    } catch {
+      sendText(res, 404, 'Not found');
+    }
+  }
+
+  async function handleRequest(req, res) {
+    setSecurityHeaders(res);
+    const url = new URL(req.url || '/', 'http://localhost');
+    const pathname = url.pathname;
+    const method = (req.method || 'GET').toUpperCase();
+    const isHttps = isHttpsRequest(req);
+
+    try {
+      if (pathname === '/healthz' && method === 'GET') {
+        return sendJson(res, 200, {
+          ok: true,
+          demoMode: config.demoMode,
+          storageMode: config.storageMode,
+          watsonxMock: config.watsonxMock
+        });
+      }
+
+      if (pathname === '/.well-known/llms.txt' && method === 'GET') {
+        const base = auth.getBaseUrl(req);
+        return sendText(res, 200, buildLlmsTxt(base, config));
+      }
+
+      if (pathname === '/mcp') {
+        if (method !== 'POST') {
+          return sendText(res, 405, 'Method Not Allowed', 'text/plain; charset=utf-8', { Allow: 'POST' });
+        }
+        const origin = req.headers.origin;
+        if (origin && !config.demoMode && origin !== auth.getBaseUrl(req)) {
+          return sendJson(res, 403, { error: 'Cross-origin browser requests to /mcp are forbidden.' });
+        }
+        const session = await auth.authenticateRequest(req);
+        if (!session) {
+          return sendJson(res, 401, { error: 'Bearer token or session required for /mcp.' });
+        }
+        const body = await readJsonBody(req);
+        const rpcResponse = await mcp.handlePayload(body);
+        if (rpcResponse === null) {
+          res.writeHead(202);
+          return res.end();
+        }
+        return sendJson(res, 200, rpcResponse);
+      }
+
+      // Auth routes
+      if (pathname === '/auth/login' && method === 'GET') {
+        if (config.demoMode) return sendRedirect(res, '/');
+        const login = await auth.createOidcLogin(req, isHttps);
+        if (!login) return sendText(res, 503, 'App ID OIDC is not configured yet.');
+        return sendRedirect(res, login.url, [login.cookie]);
+      }
+
+      if (pathname === '/auth/callback' && method === 'GET') {
+        const code = url.searchParams.get('code') || '';
+        const state = url.searchParams.get('state') || '';
+        const result = await auth.handleOidcCallback(req, code, state);
+        const clearOidc = auth.buildClearOidcCookieHeader(isHttps);
+        if (!result.ok) {
+          return sendText(res, result.status || 401, result.reason || 'Sign-in failed', 'text/plain; charset=utf-8', {
+            'Set-Cookie': clearOidc
+          });
+        }
+        return sendRedirect(res, '/', [clearOidc, auth.buildSessionCookieHeader(result.session, isHttps)]);
+      }
+
+      if (pathname === '/auth/logout' && method === 'POST') {
+        await auth.logout();
+        return sendJson(res, 200, { ok: true }, { 'Set-Cookie': auth.buildClearCookieHeader(isHttps) });
+      }
+
+      if (pathname === '/launch' && method === 'GET') {
+        const token = url.searchParams.get('token') || '';
+        const result = await auth.handleBootstrap(token);
+        if (!result.ok) return sendText(res, result.status, result.reason);
+        return sendRedirect(res, '/', [auth.buildSessionCookieHeader(result.session, isHttps)]);
+      }
+
+      if (pathname === '/api/demo/role' && method === 'POST') {
+        if (!config.demoMode) throw httpError(404, 'Not found');
+        const body = await readJsonBody(req);
+        const role = body.role === 'user' ? 'user' : 'admin';
+        return sendJson(
+          res,
+          200,
+          { ok: true, role },
+          { 'Set-Cookie': auth.buildDemoRoleCookieHeader(role, isHttps) }
+        );
+      }
+
+      // Skills bundle ZIP (publicly downloadable by CLI/curl if demoMode or authenticated)
+      if (pathname === '/api/skills/bundle.zip' && method === 'GET') {
+        const session = await auth.authenticateRequest(req);
+        if (!session && !config.demoMode) {
+          return sendJson(res, 401, { error: 'Authentication required.' });
+        }
+        const files = await store.getAllSkillFiles();
+        const zipBuf = createZip(files);
+        res.writeHead(200, {
+          'Content-Type': 'application/zip',
+          'Content-Disposition': 'attachment; filename="team-skills-bundle.zip"',
+          'Content-Length': String(zipBuf.length),
+          'Cache-Control': 'no-store'
+        });
+        return res.end(zipBuf);
+      }
+
+      // All /api/* routes below require authenticated user
+      if (pathname.startsWith('/api/')) {
+        const session = await auth.authenticateRequest(req);
+        if (!session) {
+          return sendJson(res, 401, {
+            error: 'Sign in required.',
+            loginUrl: '/auth/login'
+          });
+        }
+        const isAdmin = session.role === 'admin';
+
+        if (pathname === '/api/me' && method === 'GET') {
+          const base = auth.getBaseUrl(req);
+          return sendJson(res, 200, {
+            user: {
+              email: session.email,
+              name: session.name,
+              initials: session.initials,
+              role: session.role
+            },
+            demoMode: config.demoMode,
+            region: config.region,
+            teamCatalogId: config.teamCatalogId || null,
+            mcpUrl: `${base}/mcp`,
+            skillsBundleUrl: `${base}/api/skills/bundle.zip`,
+            cbrEnforcementMode: config.cbrEnforcementMode,
+            watsonxEnabled: config.watsonxEnabled,
+            recommendedSaas: RECOMMENDED_IBM_SAAS,
+            defaultTokens: DEFAULT_DESIGN_TOKENS
+          });
+        }
+
+        if (pathname === '/api/config' && method === 'GET') {
+          const cfg = await store.getConfig();
+          const filteredShortcuts = isAdmin ? cfg.shortcuts : cfg.shortcuts.filter((s) => !s.adminOnly);
+          return sendJson(res, 200, { ...cfg, shortcuts: filteredShortcuts });
+        }
+
+        if (pathname === '/api/config' && method === 'PUT') {
+          auth.requireAdmin(session);
+          const body = await readJsonBody(req);
+          const updated = await store.updateConfig(body);
+          return sendJson(res, 200, updated);
+        }
+
+        if (pathname === '/api/config/pinned-outputs' && method === 'PUT') {
+          const body = await readJsonBody(req);
+          const pinnedOutputs = await store.updatePinnedOutputs(body.projectId, body.outputKey, body.pinned);
+          return sendJson(res, 200, { pinnedOutputs });
+        }
+
+        if (pathname === '/api/notes' && method === 'GET') {
+          return sendJson(res, 200, await store.getNotes());
+        }
+
+        if (pathname === '/api/notes' && method === 'PUT') {
+          const body = await readJsonBody(req);
+          const saved = await store.saveNotes(body, session.name || session.email);
+          return sendJson(res, 200, saved);
+        }
+
+        if (pathname === '/api/status' && method === 'GET') {
+          const cfg = await store.getConfig();
+          const scenario = url.searchParams.get('scenario') || 'alerts';
+          const pulse = await statusService.getStatusPulse({ appsCount: cfg.apps.length, scenario });
+          return sendJson(res, 200, pulse);
+        }
+
+        if (pathname === '/api/projects' && method === 'GET') {
+          const projects = await projectsService.listProjects();
+          return sendJson(res, 200, { projects });
+        }
+
+        if (pathname === '/api/projects' && method === 'POST') {
+          const body = await readJsonBody(req);
+          const created = await projectsService.createProject(body);
+          return sendJson(res, 201, { project: created });
+        }
+
+        const projOutputsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/outputs$/);
+        if (projOutputsMatch && method === 'GET') {
+          const proj = await projectsService.getProjectOutputs(decodeURIComponent(projOutputsMatch[1]));
+          return sendJson(res, 200, { project: proj });
+        }
+
+        if (pathname === '/api/catalog' && method === 'GET') {
+          return sendJson(res, 200, await catalogService.getTeamCatalog());
+        }
+
+        if (pathname === '/api/team' && method === 'GET') {
+          return sendJson(res, 200, await iamService.listTeam());
+        }
+
+        if (pathname === '/api/team/account-users' && method === 'GET') {
+          auth.requireAdmin(session);
+          return sendJson(res, 200, { users: await iamService.listAccountUsers() });
+        }
+
+        if (pathname === '/api/team/members' && method === 'POST') {
+          auth.requireAdmin(session);
+          const body = await readJsonBody(req);
+          const member = await iamService.addMember(body);
+          return sendJson(res, 201, { member });
+        }
+
+        const memberMatch = pathname.match(/^\/api\/team\/members\/([^/]+)$/);
+        if (memberMatch && method === 'PATCH') {
+          auth.requireAdmin(session);
+          const body = await readJsonBody(req);
+          const member = await iamService.setMemberRole(decodeURIComponent(memberMatch[1]), body.role);
+          return sendJson(res, 200, { member });
+        }
+
+        if (memberMatch && method === 'DELETE') {
+          auth.requireAdmin(session);
+          return sendJson(res, 200, await iamService.removeMember(decodeURIComponent(memberMatch[1])));
+        }
+
+        if (pathname === '/api/skills' && method === 'GET') {
+          return sendJson(res, 200, { skills: await store.listSkills() });
+        }
+
+        const skillMatch = pathname.match(/^\/api\/skills\/([^/]+)$/);
+        if (skillMatch && method === 'GET') {
+          return sendJson(res, 200, await store.getSkill(decodeURIComponent(skillMatch[1])));
+        }
+        if (skillMatch && method === 'PUT') {
+          auth.requireAdmin(session);
+          const body = await readJsonBody(req);
+          return sendJson(res, 200, await store.putSkill(decodeURIComponent(skillMatch[1]), body.content));
+        }
+        if (skillMatch && method === 'DELETE') {
+          auth.requireAdmin(session);
+          return sendJson(res, 200, await store.deleteSkill(decodeURIComponent(skillMatch[1])));
+        }
+
+        if (pathname === '/api/chat' && method === 'POST') {
+          const body = await readJsonBody(req);
+          const [projects, catalog, consoleConfig, skills, notes, statusPulse] = await Promise.all([
+            projectsService.listProjects(),
+            catalogService.getTeamCatalog(),
+            store.getConfig(),
+            store.listSkills(),
+            store.getNotes(),
+            statusService.getStatusPulse({ appsCount: (await store.getConfig()).apps.length, scenario: body.scenario || 'alerts' })
+          ]);
+          const result = await watsonxService.chat({
+            prompt: body.prompt,
+            history: body.history,
+            contextData: { projects, catalog, consoleConfig, skills, notes, statusPulse }
+          });
+          return sendJson(res, 200, result);
+        }
+
+        return sendJson(res, 404, { error: 'API route not found.' });
+      }
+
+      // Static frontend assets
+      if (method === 'GET') {
+        const session = await auth.authenticateRequest(req);
+        if (!session && pathname === '/' && !config.demoMode && auth.isAppIdConfigured) {
+          return sendRedirect(res, '/auth/login');
+        }
+        return serveStatic(res, pathname);
+      }
+
+      return sendText(res, 405, 'Method Not Allowed');
+    } catch (err) {
+      const info = publicErrorInfo(err);
+      if (info.status >= 500) logError(`${method} ${pathname} failed`, err);
+      return sendJson(res, info.status, { error: info.message });
+    }
+  }
+
+  const server = http.createServer((req, res) => {
+    handleRequest(req, res).catch((err) => {
+      logError('Unhandled request error', err);
+      if (!res.headersSent) sendJson(res, 500, { error: 'Internal server error' });
+    });
+  });
+
+  return { server, config, store, auth, mcp };
+}

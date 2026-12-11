@@ -1,0 +1,81 @@
+output "console_url" {
+  description = "URL of the deployed Team Console Code Engine application."
+  value       = ibm_code_engine_app.console.endpoint
+}
+
+output "console_launch_url" {
+  description = "One-time magic launch URL granting instant Admin sign-in on first visit."
+  value       = "${ibm_code_engine_app.console.endpoint}/launch?token=${random_password.bootstrap_token.result}"
+  sensitive   = true
+}
+
+output "team_catalog_id" {
+  description = "ID of the dedicated Private Team Catalog."
+  value       = ibm_cm_catalog.team_catalog.id
+}
+
+output "team_catalog_url" {
+  description = "Direct IBM Cloud Console URL to administer the Team Catalog."
+  value       = "https://cloud.ibm.com/catalog#private_catalog?catalogId=${ibm_cm_catalog.team_catalog.id}"
+}
+
+output "users_access_group_id" {
+  description = "IAM Access Group ID for Team Console Users."
+  value       = ibm_iam_access_group.team_users.id
+}
+
+output "admins_access_group_id" {
+  description = "IAM Access Group ID for Team Console Admins."
+  value       = ibm_iam_access_group.team_admins.id
+}
+
+output "mcp_endpoint_url" {
+  description = "Shared Team MCP Server endpoint (Streamable HTTP JSON-RPC)."
+  value       = "${ibm_code_engine_app.console.endpoint}/mcp"
+}
+
+output "mcp_api_token" {
+  description = "Bearer token used by external AI agents (IBM Bob, Claude, Cursor) to connect to the shared Team MCP Server."
+  value       = random_password.mcp_api_token.result
+  sensitive   = true
+}
+
+output "skills_bundle_url" {
+  description = "Download URL for the Team Skills ZIP bundle (.bob/skills/)."
+  value       = "${ibm_code_engine_app.console.endpoint}/api/skills/bundle.zip"
+}
+
+output "resource_group_id" {
+  description = "ID of the IBM Cloud Resource Group hosting Team Console resources."
+  value       = local.resource_group_id
+}
+
+output "cos_bucket_name" {
+  description = "Name of the Cloud Object Storage bucket persisting Team Console config, notes, and skills."
+  value       = ibm_cos_bucket.config.bucket_name
+}
+
+output "appid_tenant_id" {
+  description = "App ID tenant GUID used for Team Console authentication."
+  value       = local.appid_guid
+}
+
+output "sso_sp_entity_id" {
+  description = "App ID SAML service provider entity ID (empty when Company SSO is disabled)."
+  value       = local.sso_enabled ? module.saml_sso[0].sp_entity_id : ""
+}
+
+output "sso_acs_url" {
+  description = "App ID SAML assertion consumer service URL (empty when Company SSO is disabled)."
+  value       = local.sso_enabled ? module.saml_sso[0].acs_url : ""
+}
+
+output "sso_sp_metadata" {
+  description = "App ID SAML service provider metadata XML (empty when Company SSO is disabled)."
+  value       = local.sso_enabled ? module.saml_sso[0].sp_metadata : ""
+}
+
+output "cbr_enforcement_mode" {
+  description = "Active Context-Based Restrictions (CBR) enforcement mode for the Team Console COS bucket."
+  value       = var.cbr_enforcement_mode
+}

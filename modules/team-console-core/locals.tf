@@ -1,0 +1,95 @@
+data "ibm_iam_auth_token" "deployer" {}
+
+locals {
+  name_prefix      = "${var.prefix}-${random_string.suffix.result}"
+  console_app_name = "${local.name_prefix}-console"
+  clean_team_name  = trimspace(var.team_name)
+
+  # Decode deploying IAM access token JWT payload to infer email & account_id automatically.
+  jwt_parts       = split(".", data.ibm_iam_auth_token.deployer.iam_access_token)
+  jwt_payload_b64 = length(local.jwt_parts) > 1 ? local.jwt_parts[1] : ""
+  jwt_pad_len     = (4 - length(local.jwt_payload_b64) % 4) % 4
+  jwt_b64_std     = replace(replace("${local.jwt_payload_b64}${substr("===", 0, local.jwt_pad_len)}", "-", "+"), "_", "/")
+  jwt_claims      = jsondecode(local.jwt_payload_b64 != "" ? base64decode(local.jwt_b64_std) : "{}")
+
+  deployer_email      = try(trimspace(local.jwt_claims["email"]), "")
+  deployer_account_id = try(local.jwt_claims["account"]["bss"], "")
+  deployer_iam_token  = sensitive(data.ibm_iam_auth_token.deployer.iam_access_token)
+
+  seed_admin_emails = distinct(compact(concat(
+    [for e in var.admin_emails : lower(trimspace(e))],
+    local.deployer_email != "" ? [lower(local.deployer_email)] : []
+  )))
+
+  resource_group_id = (
+    var.existing_resource_group_name != null && trimspace(var.existing_resource_group_name) != ""
+    ? data.ibm_resource_group.existing[0].id
+    : ibm_resource_group.new[0].id
+  )
+
+  # Cloud Object Storage resolution: explicit CRN > auto-detected Lite > create new Lite
+  explicit_cos_crn    = var.existing_cos_instance_crn != null ? trimspace(var.existing_cos_instance_crn) : ""
+  create_cos_instance = local.explicit_cos_crn == "" && local.auto_cos_crn == null
+  cos_crn             = local.explicit_cos_crn != "" ? local.explicit_cos_crn : (local.auto_cos_crn != null ? local.auto_cos_crn : ibm_resource_instance.cos[0].id)
+  cos_guid            = split(":", local.cos_crn)[7]
+  cos_public_endpoint = "https://s3.${var.region}.cloud-object-storage.appdomain.cloud"
+  cos_direct_endpoint = "https://s3.direct.${var.region}.cloud-object-storage.appdomain.cloud"
+  cos_endpoint        = var.cbr_enforcement_mode == "enabled" ? local.cos_direct_endpoint : local.cos_public_endpoint
+
+  # App ID resolution
+  create_appid_instance = var.existing_appid_instance_crn == null || trimspace(var.existing_appid_instance_crn) == ""
+  appid_guid            = local.create_appid_instance ? ibm_resource_instance.appid[0].guid : split(":", var.existing_appid_instance_crn)[7]
+  appid_region          = local.create_appid_instance ? var.region : split(":", var.existing_appid_instance_crn)[5]
+  appid_management_url  = "https://${local.appid_region}.appid.cloud.ibm.com/management/v4/${local.appid_guid}"
+  google_signin_enabled = var.owner_signin != "password"
+
+  # Company SSO (SAML 2.0)
+  sso_requested = trimspace(var.sso_idp_metadata_xml) != "" || trimspace(var.sso_idp_entity_id) != ""
+  sso_enabled   = local.sso_requested && local.create_appid_instance
+
+  # watsonx.ai resolution
+  create_watsonx_ai       = var.enable_watsonx_ai && (var.existing_watsonx_ai_project_id == null || trimspace(coalesce(var.existing_watsonx_ai_project_id, " ")) == "")
+  explicit_wx_runtime_crn = var.existing_watsonx_ai_runtime_crn != null ? trimspace(var.existing_watsonx_ai_runtime_crn) : ""
+  module_wx_runtime_crn   = local.explicit_wx_runtime_crn != "" ? local.explicit_wx_runtime_crn : local.auto_wx_runtime_crn
+  module_wx_studio_crn    = local.auto_wx_studio_crn
+  watsonx_project_id      = var.enable_watsonx_ai ? (local.create_watsonx_ai ? module.watsonx_ai[0].watsonx_ai_project_id : var.existing_watsonx_ai_project_id) : ""
+  watsonx_runtime_guid    = var.enable_watsonx_ai ? (local.create_watsonx_ai ? module.watsonx_ai[0].watsonx_ai_runtime_guid : (local.explicit_wx_runtime_crn != "" ? split(":", local.explicit_wx_runtime_crn)[7] : "")) : ""
+  watsonx_runtime_bound   = var.enable_watsonx_ai && (local.create_watsonx_ai || local.explicit_wx_runtime_crn != "")
+  watsonx_url             = "https://${var.region}.ml.cloud.ibm.com"
+
+  dataplatform_api_map = {
+    "us-south" = "https://api.dataplatform.cloud.ibm.com"
+    "eu-gb"    = "https://api.eu-gb.dataplatform.cloud.ibm.com"
+    "eu-de"    = "https://api.eu-de.dataplatform.cloud.ibm.com"
+    "jp-tok"   = "https://api.jp-tok.dataplatform.cloud.ibm.com"
+    "au-syd"   = "https://api.au-syd.dai.cloud.ibm.com"
+  }
+  dataplatform_api = local.dataplatform_api_map[var.region]
+
+  lite_plan_ids = {
+    cos        = "2fdf0c08-2d32-4f46-84b5-32e0c92fffd8" # cloud-object-storage "lite"
+    wx_runtime = "3f6acf43-ede8-413a-ac69-f8af3bb0cbfe" # pm-20 "lite"
+    wx_studio  = "9536fed9-cf90-4acb-aebf-521f5b2d19fe" # data-science-experience "free-v1"
+  }
+  resource_controller_api = var.provider_visibility == "private" ? "https://private.resource-controller.cloud.ibm.com" : "https://resource-controller.cloud.ibm.com"
+  lite_lookups = var.auto_reuse_lite_instances ? merge(
+    local.explicit_cos_crn == "" ? { cos = local.lite_plan_ids.cos } : {},
+    local.create_watsonx_ai && local.explicit_wx_runtime_crn == "" ? { wx_runtime = local.lite_plan_ids.wx_runtime } : {},
+    local.create_watsonx_ai ? { wx_studio = local.lite_plan_ids.wx_studio } : {}
+  ) : {}
+  lite_candidates = {
+    for k in keys(local.lite_plan_ids) : k => [
+      for r in try(jsondecode(data.http.lite_instances[k].response_body).resources, []) : r
+      if try(r.state, "") == "active" && (k == "cos" || try(r.region_id, "") == var.region)
+    ]
+  }
+  auto_cos_crn        = try(terraform_data.lite_reuse["cos"].input, "") != "" ? terraform_data.lite_reuse["cos"].input : null
+  auto_wx_runtime_crn = try(terraform_data.lite_reuse["wx_runtime"].input, "") != "" ? terraform_data.lite_reuse["wx_runtime"].input : null
+  auto_wx_studio_crn  = try(terraform_data.lite_reuse["wx_studio"].input, "") != "" ? terraform_data.lite_reuse["wx_studio"].input : null
+
+  effective_tags = distinct(concat(
+    var.resource_tags,
+    ["env:${var.project_environment}"],
+    var.project_id != null && trimspace(var.project_id) != "" ? ["ibm-project:${trimspace(var.project_id)}"] : []
+  ))
+}

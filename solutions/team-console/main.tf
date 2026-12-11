@@ -1,0 +1,29 @@
+module "team_console_core" {
+  source = "../../modules/team-console-core"
+
+  prefix                          = var.prefix
+  team_name                       = var.team_name
+  region                          = var.region
+  admin_emails                    = var.admin_emails
+  existing_resource_group_name    = var.existing_resource_group_name
+  resource_tags                   = var.resource_tags
+  app_image_reference             = var.app_image_reference
+  enable_watsonx_ai               = var.enable_watsonx_ai
+  watsonx_ai_model_id             = var.watsonx_ai_model_id
+  auto_reuse_lite_instances       = var.auto_reuse_lite_instances
+  existing_cos_instance_crn       = var.existing_cos_instance_crn
+  existing_appid_instance_crn     = var.existing_appid_instance_crn
+  existing_watsonx_ai_project_id  = var.existing_watsonx_ai_project_id
+  existing_watsonx_ai_runtime_crn = var.existing_watsonx_ai_runtime_crn
+  owner_signin                    = var.owner_signin
+  sso_display_name                = var.sso_display_name
+  sso_idp_metadata_xml            = var.sso_idp_metadata_xml
+  sso_idp_entity_id               = var.sso_idp_entity_id
+  sso_idp_sign_in_url             = var.sso_idp_sign_in_url
+  sso_idp_signing_certificate     = var.sso_idp_signing_certificate
+  cbr_enforcement_mode            = var.cbr_enforcement_mode
+  allowed_admin_ips               = var.allowed_admin_ips
+  project_environment             = var.project_environment
+  project_id                      = var.project_id
+  provider_visibility             = var.provider_visibility
+}

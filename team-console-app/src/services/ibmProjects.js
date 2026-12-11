@@ -1,0 +1,255 @@
+import { httpError, logError } from '../errors.js';
+
+const DEMO_PROJECTS = [
+  {
+    id: 'proj-radio',
+    name: 'prod-internal-radio',
+    region: 'us-south',
+    configCount: 2,
+    status: 'deploy_failed',
+    statusLabel: 'Failed',
+    statusTone: 'red',
+    needsAttentionState: [{ event_id: 'deploy_failed', message: 'Last deployment failed in us-south' }],
+    consoleUrl: 'https://cloud.ibm.com/projects/proj-radio',
+    outputs: [
+      { key: 'app_url', value: 'radio.us-south.codeengine.app', sensitive: false },
+      { key: 'catalog_id', value: '94f2-a10b-08c2', sensitive: false },
+      { key: 'cos_bucket', value: 'prod-radio-media-us-south', sensitive: false },
+      { key: 'ce_project_id', value: 'ce-94f2a10b-8821', sensitive: false },
+      { key: 'trusted_profile_id', value: 'Profile-4a8e9102-cc11', sensitive: false },
+      { key: 'vpc_id', value: 'r006-71c92a40-e11b', sensitive: false },
+      { key: 'log_endpoint', value: 'logs.us-south.logging.cloud.ibm.com', sensitive: false },
+      { key: 'metrics_url', value: 'https://us-south.monitoring.cloud.ibm.com/radio', sensitive: false }
+    ]
+  },
+  {
+    id: 'proj-sandbox',
+    name: 'dev-sandbox-vpc',
+    region: 'us-east',
+    configCount: 1,
+    status: 'needs_attention',
+    statusLabel: 'Needs Attention',
+    statusTone: 'yellow',
+    needsAttentionState: [{ event_id: 'drift_detected', message: 'drift detected on security group rule' }],
+    consoleUrl: 'https://cloud.ibm.com/projects/proj-sandbox',
+    outputs: [
+      { key: 'vpc_id', value: 'r014-882a-41f2', sensitive: false },
+      { key: 'subnet_cidr', value: '10.240.0.0/24', sensitive: false },
+      { key: 'public_gateway_ip', value: '169.62.41.108', sensitive: false },
+      { key: 'bastion_endpoint', value: 'bastion.dev-sandbox.us-east.internal', sensitive: false }
+    ]
+  },
+  {
+    id: 'proj-lake',
+    name: 'stage-analytics-lake',
+    region: 'eu-de',
+    configCount: 3,
+    status: 'deployed',
+    statusLabel: 'Deployed',
+    statusTone: 'green',
+    needsAttentionState: [],
+    consoleUrl: 'https://cloud.ibm.com/projects/proj-lake',
+    outputs: [
+      { key: 'cos_bucket', value: 'stage-data-lake', sensitive: false },
+      { key: 'spark_cluster', value: 'spk-770x', sensitive: false },
+      { key: 'metastore_uri', value: 'thrift://hms.eu-de.analytics.internal:9083', sensitive: false },
+      { key: 'iceberg_warehouse', value: 's3a://stage-data-lake/warehouse', sensitive: false },
+      { key: 'query_endpoint', value: 'https://eu-de.dataengine.cloud.ibm.com/v3/sql', sensitive: false },
+      { key: 'iam_access_group', value: 'AccessGroupId-stage-lake-readers', sensitive: false }
+    ]
+  }
+];
+
+function classifyProjectState(configs = []) {
+  const states = configs.map((c) => String(c?.state || '').toLowerCase());
+  const attention = [];
+  for (const c of configs) {
+    if (Array.isArray(c?.needs_attention_state)) {
+      for (const item of c.needs_attention_state) {
+        attention.push({
+          configName: c.name || c.id,
+          event_id: item.event_id || 'attention',
+          message: item.message || item.event_id || 'Needs attention'
+        });
+      }
+    }
+  }
+  const failed = states.find((s) => ['deploy_failed', 'installed_failed', 'deleting_failed', 'uninstalling_failed'].includes(s));
+  if (failed) {
+    return { status: failed, statusLabel: 'Failed', statusTone: 'red', needsAttentionState: attention };
+  }
+  if (attention.length > 0) {
+    return { status: 'needs_attention', statusLabel: 'Needs Attention', statusTone: 'yellow', needsAttentionState: attention };
+  }
+  if (states.some((s) => s === 'deployed' || s === 'installed')) {
+    return { status: 'deployed', statusLabel: 'Deployed', statusTone: 'green', needsAttentionState: [] };
+  }
+  return { status: 'draft', statusLabel: 'Draft', statusTone: 'neutral', needsAttentionState: [] };
+}
+
+export function createProjectsService(config, { iamClient, fetchImpl = globalThis.fetch } = {}) {
+  const demoState = structuredClone(DEMO_PROJECTS);
+
+  async function apiGet(path) {
+    const token = await iamClient.getAccessToken();
+    const res = await fetchImpl(`${config.projectsApiUrl}${path}`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }
+    });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => '');
+      throw new Error(`Projects API GET ${path} failed (${res.status}): ${detail.slice(0, 200)}`);
+    }
+    return res.json();
+  }
+
+  async function apiPost(path, payload) {
+    const token = await iamClient.getAccessToken();
+    const res = await fetchImpl(`${config.projectsApiUrl}${path}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json'
+      },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => '');
+      throw httpError(res.status >= 400 && res.status < 500 ? res.status : 502, `IBM Cloud Projects API error (${res.status}): ${detail.slice(0, 200)}`);
+    }
+    return res.json();
+  }
+
+  async function listProjects() {
+    if (config.demoMode || !iamClient?.isConfigured()) {
+      return structuredClone(demoState);
+    }
+    try {
+      const list = await apiGet('/v1/projects?limit=50');
+      const items = Array.isArray(list?.projects) ? list.projects : [];
+      const results = [];
+      for (const p of items) {
+        let configs = [];
+        try {
+          const cfgResp = await apiGet(`/v1/projects/${encodeURIComponent(p.id)}/configs?limit=50`);
+          configs = Array.isArray(cfgResp?.configs) ? cfgResp.configs : [];
+        } catch (err) {
+          logError(`Failed listing configs for project ${p.id}`, err);
+        }
+        const classified = classifyProjectState(configs);
+        const outputs = [];
+        for (const c of configs) {
+          if (Array.isArray(c?.outputs)) {
+            for (const o of c.outputs) {
+              if (o?.name) {
+                outputs.push({
+                  key: String(o.name),
+                  value: o.sensitive ? '••••••••' : String(o.value ?? ''),
+                  sensitive: Boolean(o.sensitive),
+                  configName: c.name || c.id
+                });
+              }
+            }
+          }
+        }
+        results.push({
+          id: p.id,
+          name: p.definition?.name || p.id,
+          region: p.location || config.region,
+          configCount: configs.length,
+          status: classified.status,
+          statusLabel: classified.statusLabel,
+          statusTone: classified.statusTone,
+          needsAttentionState: classified.needsAttentionState,
+          consoleUrl: `https://cloud.ibm.com/projects/${encodeURIComponent(p.id)}`,
+          outputs
+        });
+      }
+      return results;
+    } catch (err) {
+      logError('Projects API list failed', err);
+      return [];
+    }
+  }
+
+  async function getProjectOutputs(projectId) {
+    const projects = await listProjects();
+    const proj = projects.find((p) => p.id === projectId || p.name === projectId);
+    if (!proj) throw httpError(404, `Project not found: ${projectId}`);
+    return proj;
+  }
+
+  async function createProject({ name, description = '', region, offeringName, catalogId, offeringId, flavorName, inputs = {} }) {
+    const cleanName = String(name || '').trim().slice(0, 64);
+    if (!cleanName || !/^[a-zA-Z0-9][a-zA-Z0-9 _-]{1,62}$/.test(cleanName)) {
+      throw httpError(400, 'Project name must be 2–64 alphanumeric, space, underscore, or hyphen characters.');
+    }
+    const targetRegion = String(region || config.region || 'us-south').trim();
+
+    if (config.demoMode || !iamClient?.isConfigured()) {
+      const id = `proj-${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 24)}-${Math.random().toString(36).slice(2, 6)}`;
+      const created = {
+        id,
+        name: cleanName,
+        region: targetRegion,
+        configCount: 1,
+        status: 'draft',
+        statusLabel: 'Draft',
+        statusTone: 'neutral',
+        needsAttentionState: [],
+        consoleUrl: `https://cloud.ibm.com/projects/${id}`,
+        outputs: [
+          { key: 'project_id', value: id, sensitive: false },
+          { key: 'template_offering', value: String(offeringName || flavorName || 'Team Starter'), sensitive: false },
+          { key: 'target_region', value: targetRegion, sensitive: false }
+        ]
+      };
+      demoState.unshift(created);
+      return created;
+    }
+
+    const projectPayload = {
+      location: targetRegion,
+      resource_group: config.resourceGroupId || 'default',
+      definition: {
+        name: cleanName,
+        description: String(description || `Created from ${config.teamName}`).slice(0, 240),
+        auto_deploy: false,
+        monitoring_enabled: true
+      }
+    };
+    const created = await apiPost('/v1/projects', projectPayload);
+
+    if (catalogId && offeringId) {
+      await apiPost(`/v1/projects/${encodeURIComponent(created.id)}/configs`, {
+        definition: {
+          name: `${cleanName.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}-config`,
+          locator_id: `${catalogId}.${offeringId}`,
+          inputs: {
+            region: targetRegion,
+            ...(inputs && typeof inputs === 'object' ? inputs : {})
+          }
+        }
+      });
+    }
+
+    return {
+      id: created.id,
+      name: created.definition?.name || cleanName,
+      region: created.location || targetRegion,
+      configCount: catalogId && offeringId ? 1 : 0,
+      status: 'draft',
+      statusLabel: 'Draft',
+      statusTone: 'neutral',
+      needsAttentionState: [],
+      consoleUrl: `https://cloud.ibm.com/projects/${encodeURIComponent(created.id)}`,
+      outputs: [{ key: 'project_id', value: created.id, sensitive: false }]
+    };
+  }
+
+  return {
+    listProjects,
+    getProjectOutputs,
+    createProject
+  };
+}

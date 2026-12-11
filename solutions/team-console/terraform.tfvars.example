@@ -1,0 +1,10 @@
+# Copy to terraform.tfvars for local CLI testing (never commit terraform.tfvars).
+prefix    = "teamcon"
+team_name = "Platform Team Console"
+region    = "us-south"
+
+# Optional: enable Company SSO (SAML 2.0) and CBR network guardrails ($0)
+# cbr_enforcement_mode = "enabled"
+# allowed_admin_ips    = ["203.0.113.10"]
+# sso_display_name     = "Acme SSO"
+# sso_idp_metadata_xml = "<EntityDescriptor ...>...</EntityDescriptor>"
