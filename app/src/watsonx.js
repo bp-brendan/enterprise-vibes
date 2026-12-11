@@ -76,10 +76,29 @@ export function extractCodeFromReply(replyText, currentContent) {
 export function looksTruncated(code, currentContent, finishReason) {
   if (finishReason === 'length' || finishReason === 'max_tokens') return true;
   const closes = (t) => /<\/html\s*>\s*$/i.test(String(t || '').trim());
-  return closes(currentContent) && !/<\/html\s*>/i.test(String(code || ''));
+  return closes(currentContent) && !/<\/(?:html|body)\s*>/i.test(String(code || ''));
 }
 
 export const MAX_VIBE_FILE_BYTES = 200 * 1024; // 200 KB
+/** Times a reply cut off at the output limit is continued before giving up. */
+export const MAX_CONTINUATIONS = 2;
+const CONTINUE_PROMPT =
+  'Your reply was cut off. Continue exactly where it stopped: no repeated text, no explanation, no new code fence. Finish the file and close the code block.';
+
+/** Joins a continuation onto a cut-off reply: drops a re-opened fence or prose before it, and any repeated overlap. */
+export function joinContinuation(previous, next) {
+  let more = String(next || '');
+  const reopened = more.match(/^[\s\S]{0,200}?```[a-zA-Z0-9_-]*[ \t]*\n/);
+  if (reopened && !/```/.test(more.slice(reopened[0].length, reopened[0].length + 1))) more = more.slice(reopened[0].length);
+  const tail = previous.slice(-300);
+  for (let n = Math.min(tail.length, more.length); n >= 12; n -= 1) {
+    if (tail.endsWith(more.slice(0, n))) {
+      more = more.slice(n);
+      break;
+    }
+  }
+  return previous + more;
+}
 export const MAX_REFERENCE_FILES = 5;
 export const MAX_REFERENCE_BYTES = 60 * 1024; // all reference files together
 
@@ -235,6 +254,35 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
     return { contentText, usage, modelUsed, finishReason };
   }
 
+  /**
+   * Calls the model and, when the reply stops at the output limit, asks it to continue (up to
+   * MAX_CONTINUATIONS times, each counted against the monthly allowance), joining the parts.
+   */
+  async function callModelToEnd(selectedModel, messages, maxTokens) {
+    const first = await callModel(selectedModel, messages, maxTokens);
+    let { contentText, usage, finishReason } = first;
+    const { modelUsed } = first;
+    for (let i = 0; i < MAX_CONTINUATIONS && (finishReason === 'length' || finishReason === 'max_tokens'); i += 1) {
+      const more = [...messages, { role: 'assistant', content: contentText }, { role: 'user', content: CONTINUE_PROMPT }];
+      const estimate = more.reduce((n, m) => n + estimateTokens(m.content), 16);
+      let reservation = 0;
+      try {
+        const r = await reserveBudget(estimate);
+        reservation = r.reservation;
+        const next = await callModel(modelUsed, more, r.maxTokens);
+        contentText = joinContinuation(contentText, next.contentText);
+        usage = next.usage;
+        finishReason = next.finishReason;
+      } catch (err) {
+        logError('watsonx.ai continuation stopped', err);
+        break;
+      } finally {
+        reservedTokens = Math.max(0, reservedTokens - reservation);
+      }
+    }
+    return { contentText, usage, modelUsed, finishReason };
+  }
+
   async function generateEdit({ prompt, filePath, fileContent, modelId, template, attachments }) {
     if (!config.watsonxEnabled) {
       throw httpError(400, 'The AI assistant is turned off for this studio. The owner can turn it on in IBM Cloud Projects.');
@@ -335,12 +383,12 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
         { role: 'system', content: systemInstruction },
         { role: 'user', content: userMessage }
       ];
-      const { contentText, usage, modelUsed, finishReason } = await callModel(selectedModel, messages, maxTokens);
+      const { contentText, usage, modelUsed, finishReason } = await callModelToEnd(selectedModel, messages, maxTokens);
       const extracted = extractCodeFromReply(contentText, content);
       if (extracted.code !== content && looksTruncated(extracted.code, content, finishReason)) {
         throw httpError(
           502,
-          `${modelUsed} stopped before finishing the file, so nothing was changed. Ask for a smaller change (one section at a time works best), or try another model.`,
+          `${modelUsed} still hadn't finished the file after ${MAX_CONTINUATIONS + 1} tries, so nothing was changed. Ask for one section at a time, or try another model.`,
           { expose: true }
         );
       }
@@ -376,7 +424,7 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
       try {
         const r = await reserveBudget(repairEstimate);
         repairReservation = r.reservation;
-        const second = await callModel(selectedModel, repairMessages, r.maxTokens);
+        const second = await callModelToEnd(selectedModel, repairMessages, r.maxTokens);
         usage = second.usage;
         const fixed = extractCodeFromReply(second.contentText, code);
         const fixedReport = designGate.evaluate([[targetPath, fixed.code]]);

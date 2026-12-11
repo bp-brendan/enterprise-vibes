@@ -16,7 +16,7 @@ import { PASSWORD_EMAIL_MAX_PER_DAY, PASSWORD_EMAIL_MIN_INTERVAL_MS, SET_PASSWOR
 import { createApp } from '../src/server.js';
 import { SHARE_CACHE_MS, createShareManager } from '../src/share.js';
 import { createStorage, seedWorkspaceOnBoot } from '../src/storage.js';
-import { MAX_REFERENCE_BYTES, extractCodeFromReply, looksTruncated, normalizeAttachments } from '../src/watsonx.js';
+import { MAX_REFERENCE_BYTES, extractCodeFromReply, joinContinuation, looksTruncated, normalizeAttachments } from '../src/watsonx.js';
 import { MAX_UNCOMPRESSED_BYTES, MAX_ZIP_FILES, createZip, extractZip } from '../src/zip.js';
 
 const PKG = JSON.parse(await fs.readFile(new URL('../package.json', import.meta.url), 'utf8'));
@@ -948,6 +948,70 @@ test('AI reference files: text only, at most 5 and 60 KB together, names and fen
   assert.throws(() => normalizeAttachments([{ name: 'a.png' }]), /text content/);
   assert.throws(() => normalizeAttachments(Array.from({ length: 6 }, () => ({ name: 'a.txt', content: 'a' }))), /at most 5/);
   assert.throws(() => normalizeAttachments([{ name: 'big.txt', content: 'x'.repeat(MAX_REFERENCE_BYTES + 1) }]), /too large/);
+});
+
+test('watsonx.ai: a reply cut off at the output limit is continued and joined; endless replies are refused', async () => {
+  assert.equal(joinContinuation('<section><p>Hello wor', '```html\n<section><p>Hello world</p>'), '<section><p>Hello world</p>');
+  assert.equal(joinContinuation('abc', 'def'), 'abcdef');
+  await withTempDir(async (dir) => {
+    const crPath = path.join(dir, 'cr-token');
+    await fs.writeFile(crPath, 'mock-cr-jwt', 'utf8');
+    const parts = [];
+    let mode = 'finishes';
+    const page1 = '<!doctype html>\n<html><body>\n<h1>Carbon dark landing</h1>\n<section class="features">';
+    const page2 = '\n<div>Feature</div>\n</section>\n</body></html>\n```';
+    const mockFetch = async (url, init) => {
+      if (url === 'https://iam.cloud.ibm.com/identity/token') {
+        return new Response(JSON.stringify({ access_token: 'wx-iam-token', expires_in: 3600 }), { status: 200 });
+      }
+      if (url.startsWith('https://us-south.ml.cloud.ibm.com/ml/v1/text/chat')) {
+        const body = JSON.parse(init.body);
+        parts.push(body.messages.length);
+        const cont = body.messages.length > 2;
+        const finished = mode === 'finishes' && cont;
+        const content = !cont ? `New landing page:\n\`\`\`html\n${page1}` : mode === 'finishes' ? page2 : '\n<div>more</div>';
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content }, finish_reason: finished ? 'stop' : 'length' }], usage: { prompt_tokens: 10, completion_tokens: 10 } }),
+          { status: 200 }
+        );
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    };
+    const origError = console.error;
+    console.error = () => {};
+    const srv = await startTestServer(
+      {
+        localDataDir: dir,
+        trustedProfileId: 'Profile-wx',
+        crTokenPath: crPath,
+        watsonxEnabled: true,
+        watsonxMock: false,
+        watsonxUrl: 'https://us-south.ml.cloud.ibm.com',
+        watsonxProjectId: 'wx-proj-123',
+        watsonxMonthlyTokenLimit: 100000
+      },
+      { fetchImpl: mockFetch }
+    );
+    const vibe = (body) => fetch(`${srv.baseUrl}/api/vibe`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) });
+    const current = '<!doctype html>\n<html><body><h1>Old</h1></body></html>';
+    try {
+      const ok = await vibe({ prompt: 'Carbon dark landing', filePath: 'index.html', fileContent: current });
+      assert.equal(ok.status, 200);
+      const data = await ok.json();
+      assert.equal(data.code, `${page1}${page2.replace(/\n```$/, '')}`);
+      assert.deepEqual(parts, [2, 4]);
+
+      mode = 'never';
+      parts.length = 0;
+      const cut = await vibe({ prompt: 'Carbon dark landing', filePath: 'index.html', fileContent: current });
+      assert.equal(cut.status, 502);
+      assert.match((await cut.json()).error, /after 3 tries/);
+      assert.deepEqual(parts, [2, 4, 4]);
+    } finally {
+      console.error = origError;
+      await srv.close();
+    }
+  });
 });
 
 test('watsonx.ai: a withdrawn model (404) switches once to the best model the region offers, and stays switched', async () => {
