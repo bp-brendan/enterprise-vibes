@@ -50,11 +50,11 @@ test('studio UI: viewport meta on studio, login, revibe and server-rendered page
   }
 });
 
-test('studio UI: People, Data, share-mode badge and team address are wired as panels', async () => {
+test('studio UI: People, Data, edition label and team address are wired as panels', async () => {
   const html = await read('studio.html');
   const js = await read('studio.js');
   const ids = [
-    'shareModeBadge', 'peopleToggle', 'dataToggle',
+    'editionLabel', 'peopleToggle', 'dataToggle',
     'peoplePanel', 'peopleInviteForm', 'peopleEmailInput', 'peopleList', 'peopleTeamUrl', 'copyPeopleTeamUrlBtn', 'peopleRemovalNote',
     'dataPanel', 'dataCreateForm', 'dataNewName', 'dataNewAccess', 'dataNewEditOthers', 'dataCollectionList', 'dataDocList',
     'dataLoadMoreBtn', 'dataExportBtn', 'dataImportBtn', 'dataImportInput', 'dataEndpoint',
@@ -65,8 +65,10 @@ test('studio UI: People, Data, share-mode badge and team address are wired as pa
     assert.match(js, new RegExp(`\\$\\('${id}'\\)`), `${id} looked up in studio.js`);
   }
   // People and Data are header utilities with a panel beside the preview, hidden until the feature is on.
+  // People is a header utility; Data always sits in the ⋮ menu.
+  assert.match(html, /<button id="peopleToggle" class="flyout-toggle hidden" draggable="true" data-util="people"[^>]*aria-controls="peoplePanel"/);
+  assert.match(html, /<button id="dataToggle" class="flyout-toggle always-overflow hidden" data-util="data"[^>]*aria-controls="dataPanel"/);
   for (const name of ['people', 'data']) {
-    assert.match(html, new RegExp(`<button id="${name}Toggle" class="flyout-toggle hidden" draggable="true" data-util="${name}"[^>]*aria-controls="${name}Panel"`));
     assert.match(html, new RegExp(`<aside id="${name}Panel" class="flyout [\\w-]+" aria-labelledby="${name}PanelTitle">`));
     assert.match(js, new RegExp(`${name}: \\{ panel: els\\.${name}Panel, toggle: els\\.${name}Btn \\}`));
   }
@@ -107,8 +109,8 @@ test('studio UI: Connect a repo panel is wired (keys shown once, workflow, curl,
     assert.match(html, new RegExp(`id="${id}"`), `${id} in studio.html`);
     assert.match(js, new RegExp(`\\$\\('${id}'\\)`), `${id} looked up in studio.js`);
   }
-  // A header utility after History, with a panel beside the preview like the others.
-  assert.match(html, /id="historyToggle"[^\n]*\n(?:\s*<button id="(?:people|data)Toggle"[^\n]*\n)*\s*<button id="repoToggle" class="flyout-toggle" draggable="true" data-util="repo"/);
+  // Second header utility, right after Upload, with a panel beside the preview like the others.
+  assert.match(html, /<button id="uploadToggle"[^\n]*\n\s*<button id="repoToggle" class="flyout-toggle" draggable="true" data-util="repo"/);
   assert.match(html, /<aside id="repoPanel" class="flyout [\w-]+" aria-labelledby="repoPanelTitle">/);
   assert.match(html, /<h2 id="repoPanelTitle" class="flyout-title" tabindex="-1">Connect a repo<\/h2>/);
   for (const ttl of [30, 90, 180, 365]) assert.match(html, new RegExp(`<option value="${ttl}"`));
@@ -118,4 +120,20 @@ test('studio UI: Connect a repo panel is wired (keys shown once, workflow, curl,
   assert.match(js, /\/api\/deploy\/watch\/secret/);
   assert.match(js, /ver\.deploy/, 'Versions show deploy snapshots');
   assert.match(css, /\.repo-code \{[^}]*overflow: auto/);
+});
+
+test('studio UI: header order, ⋮-only utilities, no status badges, and the out-of-tokens notice', async () => {
+  const html = await read('studio.html');
+  const js = await read('studio.js');
+  const order = [...html.matchAll(/<button id="(\w+)Toggle" class="flyout-toggle/g)].map((m) => m[1]);
+  assert.deepEqual(order, ['upload', 'repo', 'ai', 'agent', 'people', 'code', 'history', 'data']);
+  for (const name of ['code', 'history', 'data']) assert.match(html, new RegExp(`id="${name}Toggle" class="flyout-toggle always-overflow`));
+  assert.match(js, /t\.classList\.toggle\('is-overflow', t\.classList\.contains\('always-overflow'\)\)/);
+  assert.doesNotMatch(html, /id="(?:designBadge|shareModeBadge)"/);
+  assert.doesNotMatch(js, /watsonx\.ai Live/);
+  assert.match(html, /id="wxLimitNotice"[\s\S]*?id="wxLimitAgentBtn"/);
+  assert.match(js, /els\.wxLimitAgentBtn\.addEventListener\('click', \(\) => setFlyout\('agent'\)\)/);
+  assert.match(js, /showTokenLimit\(used >= limit\)/);
+  // Export, Share and Open go to icons before Save & Deploy loses its label.
+  assert.match(js, /classList\.add\('tb-compact'\)[\s\S]*?classList\.add\('tb-compact-save'\)/);
 });

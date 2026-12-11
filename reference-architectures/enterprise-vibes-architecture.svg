@@ -98,7 +98,7 @@
   <text x="68" y="740" class="font card-body">• node:22-alpine UID 1000 image</text>
   <rect x="68" y="766" width="192" height="52" fill="#f4f4f4" stroke="#e0e0e0" stroke-width="1"/>
   <text x="164" y="786" text-anchor="middle" class="mono pill-text" fill="#393939">ghcr.io/bp-brendan/</text>
-  <text x="164" y="803" text-anchor="middle" class="mono pill-text" fill="#393939">enterprise-vibes:v2.1.1</text>
+  <text x="164" y="803" text-anchor="middle" class="mono pill-text" fill="#393939">enterprise-vibes:v2.1.2</text>
 
   <!-- ===================================================================== -->
   <!-- MAIN ZONE: IBM CLOUD ACCOUNT                                          -->

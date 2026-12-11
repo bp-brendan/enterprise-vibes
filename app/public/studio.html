@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Enterprise Vibes Clubhouse Studio — IBM Cloud</title>
+  <title>Enterprise Vibes Clubhouse Studio</title>
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="stylesheet" href="/studio.css" />
 </head>
@@ -26,21 +26,20 @@
     <div class="shell-left">
       <img class="brand-icon" src="/icon.svg" alt="" width="20" height="20" />
       <span class="brand-app">Enterprise Vibes Clubhouse</span>
-      <span id="shareModeBadge" class="tag tag--blue share-mode-badge hidden"></span>
-      <span id="designBadge" class="tag tag--purple design-badge hidden"></span>
+      <span id="editionLabel" class="brand-edition hidden"></span>
     </div>
 
     <div class="shell-actions">
       <button id="ownerSetupBtn" class="bx-btn bx-btn--primary hidden" type="button" aria-haspopup="dialog">Set up sign-in</button>
       <div class="flyout-toggles" role="group" aria-label="Studio panels">
         <button id="uploadToggle" class="flyout-toggle" draggable="true" data-util="upload" type="button" aria-expanded="false" aria-controls="uploadPanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M10 13V3.5M6.5 7 10 3.5 13.5 7M4 13.5v3h12v-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Upload</span></button>
+        <button id="repoToggle" class="flyout-toggle" draggable="true" data-util="repo" type="button" aria-expanded="false" aria-controls="repoPanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M6 3.5v9M6 12.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM14 7.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM14 7.5c0 3-3 3.5-8 5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Connect a repo</span></button>
         <button id="aiToggle" class="flyout-toggle" draggable="true" data-util="ai" type="button" aria-expanded="false" aria-controls="aiPanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M10 2.5l1.6 4.3 4.4 1.7-4.4 1.7L10 14.5l-1.6-4.3L4 8.5l4.4-1.7zM15.5 13l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" fill="currentColor"/></svg><span>AI builder</span></button>
         <button id="agentToggle" class="flyout-toggle" draggable="true" data-util="agent" type="button" aria-expanded="false" aria-controls="agentPanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M7.5 12.5 12.5 7.5M8.5 5.5l1.6-1.6a3.2 3.2 0 0 1 4.5 4.5l-1.6 1.6M11.5 14.5l-1.6 1.6a3.2 3.2 0 0 1-4.5-4.5l1.6-1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span>Agent Connect</span></button>
-        <button id="codeToggle" class="flyout-toggle" draggable="true" data-util="code" type="button" aria-expanded="false" aria-controls="codePanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M7 6l-4 4 4 4M13 6l4 4-4 4M11.5 4l-3 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Code</span></button>
-        <button id="historyToggle" class="flyout-toggle" draggable="true" data-util="history" type="button" aria-expanded="false" aria-controls="historyPanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M3.5 10a6.5 6.5 0 1 0 1.9-4.6M3.5 3.5v3h3M10 6.5V10l2.5 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>History</span></button>
         <button id="peopleToggle" class="flyout-toggle hidden" draggable="true" data-util="people" type="button" aria-expanded="false" aria-controls="peoplePanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M7.5 9a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM2.5 16c.4-2.8 2.4-4.5 5-4.5s4.6 1.7 5 4.5M13 4.2a2.5 2.5 0 0 1 0 4.6M14.5 11.8c1.6.5 2.7 2 3 4.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>People</span></button>
-        <button id="dataToggle" class="flyout-toggle hidden" draggable="true" data-util="data" type="button" aria-expanded="false" aria-controls="dataPanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M3.5 5c0-1.1 2.9-2 6.5-2s6.5.9 6.5 2-2.9 2-6.5 2-6.5-.9-6.5-2zM3.5 5v10c0 1.1 2.9 2 6.5 2s6.5-.9 6.5-2V5M3.5 10c0 1.1 2.9 2 6.5 2s6.5-.9 6.5-2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Data</span></button>
-        <button id="repoToggle" class="flyout-toggle" draggable="true" data-util="repo" type="button" aria-expanded="false" aria-controls="repoPanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M6 3.5v9M6 12.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM14 7.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM14 7.5c0 3-3 3.5-8 5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Connect a repo</span></button>
+        <button id="codeToggle" class="flyout-toggle always-overflow" data-util="code" type="button" aria-expanded="false" aria-controls="codePanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M7 6l-4 4 4 4M13 6l4 4-4 4M11.5 4l-3 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Code</span></button>
+        <button id="historyToggle" class="flyout-toggle always-overflow" data-util="history" type="button" aria-expanded="false" aria-controls="historyPanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M3.5 10a6.5 6.5 0 1 0 1.9-4.6M3.5 3.5v3h3M10 6.5V10l2.5 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>History</span></button>
+        <button id="dataToggle" class="flyout-toggle always-overflow hidden" data-util="data" type="button" aria-expanded="false" aria-controls="dataPanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M3.5 5c0-1.1 2.9-2 6.5-2s6.5.9 6.5 2-2.9 2-6.5 2-6.5-.9-6.5-2zM3.5 5v10c0 1.1 2.9 2 6.5 2s6.5-.9 6.5-2V5M3.5 10c0 1.1 2.9 2 6.5 2s6.5-.9 6.5-2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Data</span></button>
       </div>
     </div>
     <div class="export-menu more-menu">
@@ -482,7 +481,7 @@
       <div class="pane-toolbar flyout-header">
         <div class="toolbar-title">
           <h2 id="aiPanelTitle" class="flyout-title" tabindex="-1">AI builder</h2>
-          <span id="wxModeTag" class="tag tag--gray">Granite</span>
+          <span id="wxModeTag" class="tag tag--gray hidden"></span>
         </div>
         <button class="flyout-close" type="button" data-close-flyout aria-label="Close AI builder">✕</button>
       </div>
@@ -500,13 +499,19 @@
       <div class="wx-section">
         <div class="field-label">Quick Vibes</div>
         <div class="chips-wrap">
-          <button class="chip-btn" type="button" data-prompt="Upgrade the layout into a clean IBM Carbon dark-mode product landing page with a responsive feature grid.">Carbon dark landing</button>
-          <button class="chip-btn" type="button" data-prompt="Add an interactive pricing calculator section with Monthly vs Annual toggle and accessible focus states.">Pricing calculator</button>
-          <button class="chip-btn" type="button" data-prompt="Improve mobile responsiveness, typography contrast, and add a sticky navigation header.">Mobile + header polish</button>
+          <button class="chip-btn" type="button" data-prompt="Make the main heading bigger and bolder. Change nothing else.">Bigger headline</button>
+          <button class="chip-btn" type="button" data-prompt="Switch the page to a dark color scheme with readable contrast. Change only the colors.">Dark mode</button>
+          <button class="chip-btn" type="button" data-prompt="Give every button rounded corners and a subtle hover effect. Change nothing else.">Rounder buttons</button>
+          <button class="chip-btn" type="button" data-prompt="Add a short footer at the bottom of the page with the current year. Change nothing else.">Add a footer</button>
         </div>
       </div>
 
       <div id="wxDisabledNotice" class="wx-notice hidden" role="note"></div>
+      <div id="wxLimitNotice" class="wx-limit hidden" role="note">
+        <div class="wx-limit-title">You've used this month's free AI tokens</div>
+        <p class="wx-limit-text">The built-in AI builder resets on the 1st. Keep building now: connect the coding agent you already use (Claude Code, IBM Bob, Cursor, Codex and others) and it can edit and publish this site for you. Or upgrade watsonx.ai to a paid plan in IBM Cloud for more tokens.</p>
+        <button id="wxLimitAgentBtn" class="bx-btn bx-btn--primary bx-btn--sm" type="button">Connect an agent</button>
+      </div>
 
       <div id="wxMessages" class="wx-messages" role="log" aria-live="polite" aria-label="watsonx.ai conversation">
         <div class="wx-msg wx-msg--assistant">
@@ -548,13 +553,21 @@
             </button>
           </div>
         </div>
-        <div id="wxTemplateRow" class="wx-template-row hidden">
-          <label class="field-label" for="wxTemplateSelect">Starting point</label>
-          <select id="wxTemplateSelect" class="bx-select">
-            <option value="">Edit the open file</option>
-          </select>
+        <div class="wx-options">
+          <div id="wxTemplateRow" class="wx-template-row hidden">
+            <label class="wx-option-label" for="wxTemplateSelect">Starting point</label>
+            <div class="wx-select-wrap">
+              <select id="wxTemplateSelect" class="wx-select">
+                <option value="">Edit the open file</option>
+              </select>
+            </div>
+          </div>
+          <label class="wx-auto-apply">
+            <input id="wxAutoApply" class="wx-switch-input" type="checkbox" role="switch" checked />
+            <span class="wx-switch" aria-hidden="true"></span>
+            <span class="wx-auto-apply-text">Apply changes automatically<span class="wx-auto-apply-hint">Undo anytime; every change is saved in Versions</span></span>
+          </label>
         </div>
-        <label class="wx-auto-apply"><input id="wxAutoApply" type="checkbox" checked /> Apply changes automatically <span class="wx-auto-apply-hint">(undo anytime; every change is saved in Versions)</span></label>
       </form>
     </aside>
   </div>

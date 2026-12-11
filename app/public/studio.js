@@ -143,7 +143,9 @@
     wxAttachInput: $('wxAttachInput'),
     wxAttachments: $('wxAttachments'),
     wxMicBtn: $('wxMicBtn'),
-    designBadge: $('designBadge'),
+    editionLabel: $('editionLabel'),
+    wxLimitNotice: $('wxLimitNotice'),
+    wxLimitAgentBtn: $('wxLimitAgentBtn'),
     designReportBox: $('designReportBox'),
     designReportTitle: $('designReportTitle'),
     designReportCloseBtn: $('designReportCloseBtn'),
@@ -161,7 +163,6 @@
     carbonTemplateMsg: $('carbonTemplateMsg'),
     viewportTablet: $('viewportTablet'),
     moreMenuBtn: $('moreMenuBtn'),
-    shareModeBadge: $('shareModeBadge'),
     shareModeTag: $('shareModeTag'),
     shareTeamBox: $('shareTeamBox'),
     shareTeamUrl: $('shareTeamUrl'),
@@ -860,6 +861,15 @@
     const pct = Math.min(100, Math.round((used / limit) * 100));
     els.tokenMeterText.textContent = `${used.toLocaleString()} / ${limit.toLocaleString()}`;
     els.tokenMeterFill.style.width = `${pct}%`;
+    showTokenLimit(used >= limit);
+  }
+
+  // Out of free tokens: say so, and point to connecting the owner's own coding agent instead.
+  function showTokenLimit(show) {
+    state.wxLimitReached = Boolean(show);
+    els.wxLimitNotice.classList.toggle('hidden', !show);
+    els.wxSendBtn.disabled = Boolean(show) || state.wxDisabled;
+    for (const chip of document.querySelectorAll('.chip-btn')) chip.disabled = Boolean(show) || state.wxDisabled;
   }
 
   function applyWatsonxAvailability(wx) {
@@ -873,6 +883,7 @@
     for (const el of [els.wxPrompt, els.wxSendBtn, els.wxModelSelect, els.wxAttachBtn, els.wxMicBtn, ...document.querySelectorAll('.chip-btn')]) {
       el.disabled = Boolean(disabled);
     }
+    if (state.wxLimitReached) showTokenLimit(true);
     els.wxForm.setAttribute('aria-disabled', disabled ? 'true' : 'false');
   }
 
@@ -893,10 +904,7 @@
 
   function applyShareBadge(mode) {
     const badge = SHARE_BADGES[mode];
-    els.shareModeBadge.classList.toggle('hidden', !badge);
     if (!badge) return;
-    els.shareModeBadge.textContent = badge.text;
-    els.shareModeBadge.title = badge.title;
     els.shareModeTag.textContent = badge.text.replace(/^Sharing: /, '');
   }
 
@@ -907,7 +915,20 @@
     els.dataBtn.classList.toggle('hidden', !dataEnabled);
     if (!inviteEnabled && openFlyoutName === 'people') setFlyout(null, { focus: false });
     if (!dataEnabled && openFlyoutName === 'data') setFlyout(null, { focus: false });
+    applyEdition(posture);
     layoutHeaderUtils();
+  }
+
+  // The edition next to the product name: Internal Tools, Carbon or Quickstart, read from what's turned on.
+  function applyEdition(posture) {
+    const edition =
+      posture?.colleagues?.inviteEnabled || posture?.data?.enabled
+        ? 'Internal Tools'
+        : posture?.designSystem === 'carbon'
+          ? 'Carbon'
+          : 'Quickstart';
+    els.editionLabel.textContent = edition;
+    els.editionLabel.classList.remove('hidden');
   }
 
   async function refreshPosture() {
@@ -918,7 +939,10 @@
     const wx = posture.watsonx || {};
     const mp = posture.managementPlane || { provider: 'IBM Cloud Projects', environment: 'production' };
     if (els.envBadge) els.envBadge.textContent = `${mp.environment} · ${String(posture.storage?.mode || '').toUpperCase()} · CBR:${sec.cbrEnforcementMode}`;
-    els.wxModeTag.textContent = wx.enabled === false ? 'Off' : wx.mockMode ? 'Mock Mode' : 'watsonx.ai Live';
+    // Only flag the unusual states; a working assistant needs no label.
+    const wxMode = wx.enabled === false ? 'Off' : wx.mockMode ? 'Mock mode' : '';
+    els.wxModeTag.textContent = wxMode;
+    els.wxModeTag.classList.toggle('hidden', !wxMode);
 
     if (els.wxModelSelect.options.length === 0) {
       for (const m of wx.supportedModels || []) {
@@ -1316,7 +1340,7 @@
   }
 
   function setGenerating(busy) {
-    els.wxSendBtn.disabled = busy || state.wxDisabled;
+    els.wxSendBtn.disabled = busy || state.wxDisabled || state.wxLimitReached;
     els.wxSendBtn.setAttribute('aria-label', busy ? 'Generating…' : 'Generate with watsonx.ai');
     els.wxSendBtn.classList.toggle('is-busy', busy);
     els.wxForm.setAttribute('aria-busy', busy ? 'true' : 'false');
@@ -1388,6 +1412,7 @@
     } catch (err) {
       waiting.remove();
       appendWxMessage(err.message, 'error');
+      if (/allowance .* is used up/i.test(err.message)) showTokenLimit(true);
     } finally {
       setGenerating(false);
     }
@@ -2012,18 +2037,20 @@
   // Preview toolbar: labelled buttons while they fit, icons only once the row runs out of room.
   const previewToolbar = document.querySelector('.preview-toolbar');
   function layoutPreviewToolbar() {
-    previewToolbar.classList.remove('tb-compact');
+    previewToolbar.classList.remove('tb-compact', 'tb-compact-save');
     // Sum the parts' natural widths: overflow in a right-aligned row spills leftward and isn't in scrollWidth.
     const title = previewToolbar.querySelector('.toolbar-title');
     const actions = [...previewToolbar.querySelectorAll('.toolbar-actions > :not(.status-msg)')];
     const cs = getComputedStyle(previewToolbar);
-    const needed =
+    const needed = () =>
       title.scrollWidth + actions.reduce((sum, el) => sum + el.getBoundingClientRect().width, 0) + parseFloat(cs.paddingLeft) + parseFloat(cs.columnGap || '0');
-    if (needed > previewToolbar.clientWidth) previewToolbar.classList.add('tb-compact');
+    if (needed() > previewToolbar.clientWidth) previewToolbar.classList.add('tb-compact');
+    if (needed() > previewToolbar.clientWidth) previewToolbar.classList.add('tb-compact-save');
   }
   new ResizeObserver(layoutPreviewToolbar).observe(previewToolbar);
   layoutPreviewToolbar();
   wireMenu(els.moreMenuBtn, els.moreMenu);
+  els.wxLimitAgentBtn.addEventListener('click', () => setFlyout('agent'));
   els.reloadPreviewBtn.addEventListener('click', reloadPreview);
 
   els.dropzone.addEventListener('click', () => els.fileInput.click());
@@ -2725,17 +2752,6 @@
     const carbon = posture?.designSystem === 'carbon';
     const enforcement = carbon ? posture.designEnforcement || 'report' : 'off';
     state.design = { system: carbon ? 'carbon' : 'none', enforcement, version: posture?.carbon?.version || '' };
-    els.designBadge.classList.toggle('hidden', !carbon);
-    els.designBadge.classList.toggle('design-badge--enforce', enforcement === 'enforce');
-    if (carbon) {
-      els.designBadge.textContent = `Carbon mode: ${enforcement}`;
-      els.designBadge.title =
-        enforcement === 'enforce'
-          ? 'Pages must pass the Carbon check: saves with errors are rejected.'
-          : enforcement === 'report'
-            ? 'Pages are checked against Carbon rules on save; problems are listed but saves go through.'
-            : 'Carbon components are used, but saves are not checked.';
-    }
     els.carbonTemplateBtn.classList.toggle('hidden', !carbon);
     els.wxTemplateRow.classList.toggle('hidden', !carbon);
     if (carbon && !state.carbonTemplates) {
@@ -2860,7 +2876,7 @@
   // ---------------------------------------------------------------------------
   // Header utilities: owner's order (drag to reorder), labels → icons → ⋮ menu as the header narrows.
   // ---------------------------------------------------------------------------
-  const UTIL_ORDER_KEY = 'ev.utilOrder';
+  const UTIL_ORDER_KEY = 'ev.utilOrder.v2'; // v2: Upload, Connect a repo first; Code, History, Data in ⋮
   const shellHeader = document.querySelector('.shell-header');
   const shellActions = document.querySelector('.shell-actions');
   const togglesBox = document.querySelector('.flyout-toggles');
@@ -2907,10 +2923,11 @@
 
   function layoutHeaderUtils() {
     shellHeader.classList.remove('utils-icons');
-    for (const t of utilToggles()) t.classList.remove('is-overflow');
+    // Code, History and Data always live in the ⋮ menu.
+    for (const t of utilToggles()) t.classList.toggle('is-overflow', t.classList.contains('always-overflow'));
     const fits = () => togglesBox.getBoundingClientRect().width + ($('ownerSetupBtn')?.offsetWidth || 0) <= shellActions.clientWidth + 0.5;
     if (!fits()) shellHeader.classList.add('utils-icons');
-    const toggles = utilToggles().filter((t) => !t.classList.contains('hidden'));
+    const toggles = utilToggles().filter((t) => !t.classList.contains('hidden') && !t.classList.contains('always-overflow'));
     for (let i = toggles.length - 1; i >= 0 && !fits(); i -= 1) toggles[i].classList.add('is-overflow');
     renderOverflowUtils();
   }
