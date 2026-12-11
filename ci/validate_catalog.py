@@ -1,0 +1,134 @@
+#!/usr/bin/env python3
+"""Check ibm_catalog.json against the Terraform of every flavor, plus the add-on dependency rules.
+
+Run from the repository root (CI and the validate_ibm_catalog_json pre-commit hook both do):
+
+    python3 ci/validate_catalog.py
+
+Checks:
+- every flavor's configuration keys equal the variables in its working_directory, and its outputs equal the
+  Terraform outputs (flavors may share a working_directory and differ only in default_value);
+- no duplicate configuration or output keys, and every preset default_value is one of the input's options;
+- dependency input_mapping only names inputs and outputs that exist (on both sides when the dependency is a
+  product in this file; on our side for IBM's own deployable architectures);
+- paid add-ons (PAID_ADDONS) are optional, off by default, and offered only on the flavors listed for them:
+  never on Quickstart;
+- placeholders such as TODO-... in dependency IDs are reported as warnings (they must be replaced before the
+  product is onboarded; see docs/catalog-listing/isv-publishing-runbook.md).
+"""
+
+import json
+import os
+import re
+import sys
+
+CATALOG = "ibm_catalog.json"
+
+# Add-on product name -> the main-product flavors allowed to offer it. Paid add-ons must stay optional and off
+# by default, and are never offered on the $0 Quickstart flavor.
+PAID_ADDONS = {
+    "enterprise-vibes-devsecops": {"carbon", "internal-tools"},
+}
+NEVER_OFFER_PAID_ADDONS_ON = {"quickstart"}
+
+
+def terraform_names(workdir):
+    tf_vars, tf_outs = set(), set()
+    for fn in sorted(os.listdir(workdir)):
+        if not fn.endswith(".tf"):
+            continue
+        with open(os.path.join(workdir, fn)) as f:
+            src = f.read()
+        tf_vars |= set(re.findall(r'^variable\s+"([^"]+)"', src, re.M))
+        tf_outs |= set(re.findall(r'^output\s+"([^"]+)"', src, re.M))
+    return tf_vars, tf_outs
+
+
+def main():
+    with open(CATALOG) as f:
+        catalog = json.load(f)
+
+    failures, warnings = [], []
+    products = {p["name"]: p for p in catalog["products"]}
+    checked = 0
+
+    for product in catalog["products"]:
+        for flavor in product["flavors"]:
+            name = f'{product["name"]}/{flavor["name"]}'
+            workdir = flavor["working_directory"]
+            if not os.path.isdir(workdir):
+                failures.append(f"{name}: working_directory {workdir} does not exist")
+                continue
+            tf_vars, tf_outs = terraform_names(workdir)
+            cfg = [c["key"] for c in flavor.get("configuration", [])]
+            outs = [o["key"] for o in flavor.get("outputs", [])]
+            for kind, keys in (("configuration", cfg), ("outputs", outs)):
+                dupes = {k for k in keys if keys.count(k) > 1}
+                if dupes:
+                    failures.append(f"{name}: duplicate {kind} keys {sorted(dupes)}")
+            # Flavors may share a working_directory and differ only in default_value (e.g. carbon presets
+            # design_system); every preset must still be one of the input's listed options.
+            for c in flavor.get("configuration", []):
+                opts = [o["value"] for o in c.get("options", [])]
+                if opts and c.get("default_value") is not None and c["default_value"] not in opts:
+                    failures.append(f'{name}: {c["key"]} default_value {c["default_value"]!r} not in options {opts}')
+            if set(cfg) != tf_vars:
+                failures.append(f"{name}: configuration/variables mismatch {sorted(set(cfg) ^ tf_vars)}")
+            if set(outs) != tf_outs:
+                failures.append(f"{name}: outputs mismatch {sorted(set(outs) ^ tf_outs)}")
+
+            deps = flavor.get("dependencies", [])
+            if deps and not flavor.get("dependency_version_2"):
+                failures.append(f"{name}: has dependencies but not dependency_version_2: true")
+            for dep in deps:
+                dname = dep.get("name", "?")
+                for field in ("catalog_id", "id"):
+                    if str(dep.get(field, "")).startswith("TODO"):
+                        warnings.append(f"{name}: dependency {dname} {field} is still a placeholder ({dep[field]})")
+                # Inputs and outputs named by the mapping.
+                target = products.get(dname)
+                target_flavors = [f for f in (target or {}).get("flavors", []) if f["name"] in dep.get("flavors", [])]
+                if target is not None and not target_flavors:
+                    failures.append(f"{name}: dependency {dname} lists no flavor that exists in {dname}")
+                for m in dep.get("input_mapping", []):
+                    vi = m.get("version_input")
+                    if vi is not None and vi not in cfg:
+                        failures.append(f"{name}: dependency {dname} maps unknown version_input {vi!r}")
+                    for tf in target_flavors:
+                        tcfg = {c["key"] for c in tf.get("configuration", [])}
+                        touts = {o["key"] for o in tf.get("outputs", [])}
+                        if "dependency_input" in m and m["dependency_input"] not in tcfg:
+                            failures.append(f'{name}: {dname}/{tf["name"]} has no input {m["dependency_input"]!r}')
+                        if "dependency_output" in m and m["dependency_output"] not in touts:
+                            failures.append(f'{name}: {dname}/{tf["name"]} has no output {m["dependency_output"]!r}')
+                # Paid add-ons: optional, off by default, only where allowed.
+                if dname in PAID_ADDONS:
+                    if flavor["name"] in NEVER_OFFER_PAID_ADDONS_ON or flavor["name"] not in PAID_ADDONS[dname]:
+                        failures.append(f"{name}: paid add-on {dname} must not be offered on this flavor")
+                    if dep.get("optional") is not True or dep.get("on_by_default") is not False:
+                        failures.append(f"{name}: paid add-on {dname} must be optional and off by default")
+            checked += 1
+            print(f"{name}: {len(cfg)} variables, {len(outs)} outputs, {len(deps)} dependencies")
+
+    # Every allowed flavor really offers its paid add-on (so the listing matches the docs).
+    for addon, allowed in PAID_ADDONS.items():
+        if addon not in products:
+            failures.append(f"paid add-on product {addon} is missing from {CATALOG}")
+            continue
+        for product in catalog["products"]:
+            for flavor in product["flavors"]:
+                if flavor["name"] in allowed and product["name"] != addon:
+                    if not any(d.get("name") == addon for d in flavor.get("dependencies", [])):
+                        failures.append(f'{product["name"]}/{flavor["name"]}: expected optional add-on {addon}')
+
+    for w in warnings:
+        print(f"::warning file={CATALOG}::{w}" if os.environ.get("GITHUB_ACTIONS") else f"warning: {w}")
+    if failures:
+        print("\n".join(failures))
+        return 1
+    print(f"Validated {checked} flavor(s) cleanly.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

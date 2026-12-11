@@ -1,0 +1,11 @@
+# checkov settings for pre-commit (see .pre-commit-config.yaml). Every skip has its reason next to it.
+skip-path:
+  - tests/
+  - ibm_catalog.json          # catalog manifest, not infrastructure (same skip as the TIM template)
+skip-framework:
+  - github_actions            # workflows are reviewed by hand and pinned by SHA (same skip as the TIM template)
+  - github_configuration
+skip-check:
+  # Module sources pinned by commit hash: the only modules here are local (../../modules/saml-sso); the TIM
+  # template skips this check too.
+  - CKV_TF_1

@@ -1798,7 +1798,34 @@
                 "description": "Optional: let people sign in with your company account. Paste your identity provider's metadata into the new hidden sso_idp_metadata_xml input, or deploy the separate Company SSO (SAML) add-on. Off by default; the one-click deploy is unchanged. Only the owner (and invited colleagues in Internal Tools) can get in."
               }
             ]
-          }
+          },
+          "dependency_version_2": true,
+          "dependencies": [
+            {
+              "name": "enterprise-vibes-devsecops",
+              "description": "Paid add-on (off by default): IBM DevSecOps pipelines that build, scan and deploy your site or app repo. Costs roughly $40 to $420 a month while deployed; the Clubhouse itself stays $0.",
+              "catalog_id": "82410406-7835-4226-80f8-d20a152827d7",
+              "id": "TODO-DEVSECOPS-ADDON-OFFERING-ID",
+              "version": ">=2.1.2",
+              "flavors": [
+                "code-engine"
+              ],
+              "optional": true,
+              "on_by_default": false,
+              "input_mapping": [
+                {
+                  "dependency_input": "prefix",
+                  "version_input": "prefix",
+                  "reference_version": true
+                },
+                {
+                  "dependency_input": "region",
+                  "version_input": "region",
+                  "reference_version": true
+                }
+              ]
+            }
+          ]
         },
         {
           "name": "internal-tools",
@@ -2667,7 +2694,34 @@
                 "description": "Optional: let people sign in with your company account. Paste your identity provider's metadata into the new hidden sso_idp_metadata_xml input, or deploy the separate Company SSO (SAML) add-on. Off by default; the one-click deploy is unchanged. Only the owner (and invited colleagues in Internal Tools) can get in."
               }
             ]
-          }
+          },
+          "dependency_version_2": true,
+          "dependencies": [
+            {
+              "name": "enterprise-vibes-devsecops",
+              "description": "Paid add-on (off by default): IBM DevSecOps pipelines that build, scan and deploy your site or app repo. Costs roughly $40 to $420 a month while deployed; the Clubhouse itself stays $0.",
+              "catalog_id": "82410406-7835-4226-80f8-d20a152827d7",
+              "id": "TODO-DEVSECOPS-ADDON-OFFERING-ID",
+              "version": ">=2.1.2",
+              "flavors": [
+                "code-engine"
+              ],
+              "optional": true,
+              "on_by_default": false,
+              "input_mapping": [
+                {
+                  "dependency_input": "prefix",
+                  "version_input": "prefix",
+                  "reference_version": true
+                },
+                {
+                  "dependency_input": "region",
+                  "version_input": "region",
+                  "reference_version": true
+                }
+              ]
+            }
+          ]
         }
       ]
     },
@@ -2917,6 +2971,432 @@
             {
               "key": "next_steps_text",
               "description": "Plain-English next steps after deploy."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "enterprise-vibes-devsecops",
+      "label": "Enterprise Vibes Clubhouse: DevSecOps pipelines (paid)",
+      "product_kind": "solution",
+      "version": "2.1.2",
+      "tags": [
+        "dev_ops",
+        "security",
+        "compliance"
+      ],
+      "keywords": [
+        "devsecops",
+        "toolchain",
+        "continuous delivery",
+        "ci/cd",
+        "code engine",
+        "compliance",
+        "enterprise vibes clubhouse"
+      ],
+      "short_description": "Paid add-on: IBM DevSecOps pipelines that build, scan and deploy your Vibes site or app repo to Code Engine.",
+      "long_description": "This add-on costs money; the Clubhouse itself stays $0. While it is deployed IBM bills, on your own account: the Continuous Delivery professional plan, the Secrets Manager instance the pipelines read their keys from, the Object Storage bucket that keeps compliance evidence, Container Registry and the Code Engine projects your builds run in (roughly $40 to $420 a month for one owner; see the docs for the estimate and its assumptions). What you get: IBM's own DevSecOps Application Lifecycle Management architecture, set up for the repository you give it. Every push is built from your Dockerfile, scanned for vulnerable dependencies, secrets and code issues, and test-deployed to Code Engine; passing builds are promoted to production with an evidence trail, and a scheduled compliance pipeline re-scans what is running. Offered as an optional add-on on the Carbon and Internal Tools flavors (never on Quickstart), or on its own. You need an existing Secrets Manager instance and an evidence bucket (IBM's DevSecOps Solution For Apps stack can create them). Undeploy it to stop the charges.",
+      "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/devsecops-addon.md",
+      "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/enterprise-vibes-icon.svg",
+      "provider_name": "Enterprise Vibes Clubhouse",
+      "support_details": "The DevSecOps toolchains are IBM's DevSecOps Application Lifecycle Management deployable architecture, supported by IBM under your IBM Cloud account terms; the services it uses are billed on their own plans. This thin Enterprise Vibes Clubhouse wrapper is community-supported via [GitHub Issues](https://github.com/bp-brendan/enterprise-vibes/issues) with no separate support contract or fee.",
+      "features": [
+        {
+          "title": "Costs money, stated up front",
+          "description": "Continuous Delivery professional, Secrets Manager, evidence storage, Container Registry and Code Engine bill on your account while deployed. Undeploy to stop."
+        },
+        {
+          "title": "Build, scan, deploy on every push",
+          "description": "Your repository's Dockerfile is built, scanned for vulnerabilities, secrets and code issues, and test-deployed to Code Engine."
+        },
+        {
+          "title": "Promotion with evidence",
+          "description": "Passing builds are promoted to a production Code Engine project with a change record and evidence kept in Object Storage."
+        },
+        {
+          "title": "IBM's own architecture",
+          "description": "Deploys IBM's DevSecOps Application Lifecycle Management (Deploy to Code Engine) with Vibes-friendly settings."
+        }
+      ],
+      "flavors": [
+        {
+          "name": "code-engine",
+          "label": "DevSecOps pipelines for Code Engine (paid)",
+          "index": 1,
+          "install_type": "extension",
+          "ignore_readme": true,
+          "terraform_version": "1.12.2",
+          "working_directory": "solutions/devsecops-addon",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.1.2",
+          "short_description": "Paid: IBM DevSecOps CI, CD and compliance pipelines for your Vibes site or app repository.",
+          "description": "Costs money: IBM bills the Continuous Delivery professional plan, Secrets Manager, evidence storage, Container Registry and Code Engine on your account while it is deployed (roughly $40 to $420 a month for one owner; see docs). Sets up IBM's DevSecOps Application Lifecycle Management architecture to build, scan and deploy the repository you name to Code Engine.",
+          "dependency_version_2": true,
+          "dependencies": [
+            {
+              "name": "deploy-arch-ibm-devsecops-alm",
+              "description": "IBM's DevSecOps Application Lifecycle Management architecture (Deploy to Code Engine). Paid: it creates a Continuous Delivery service and three toolchains, and needs an existing Secrets Manager instance and an evidence Object Storage bucket.",
+              "catalog_id": "1082e7d2-5e2f-0a11-a3bc-f88a8e1931fc",
+              "id": "e1c16cac-7ea8-413f-a819-67e3a3251e44-global",
+              "version": ">=3.2.0",
+              "flavors": [
+                "devsecopsce"
+              ],
+              "optional": false,
+              "on_by_default": true,
+              "input_mapping": [
+                {
+                  "dependency_input": "prefix",
+                  "version_input": "prefix",
+                  "reference_version": true
+                },
+                {
+                  "dependency_input": "toolchain_region",
+                  "version_input": "region",
+                  "reference_version": true
+                },
+                {
+                  "dependency_input": "toolchain_name",
+                  "version_input": "toolchain_name",
+                  "reference_version": true
+                },
+                {
+                  "dependency_input": "app_repo_existing_url",
+                  "version_input": "app_repo_url",
+                  "reference_version": true
+                },
+                {
+                  "dependency_input": "app_repo_branch",
+                  "version_input": "app_repo_branch",
+                  "reference_version": true
+                },
+                {
+                  "dependency_input": "app_repo_existing_git_provider",
+                  "version_input": "app_repo_git_provider",
+                  "reference_version": true
+                },
+                {
+                  "dependency_input": "registry_namespace",
+                  "version_input": "registry_namespace",
+                  "reference_version": true
+                },
+                {
+                  "dependency_input": "ci_code_engine_project",
+                  "version_input": "ci_code_engine_project",
+                  "reference_version": true
+                },
+                {
+                  "dependency_input": "cd_code_engine_project",
+                  "version_input": "cd_code_engine_project",
+                  "reference_version": true
+                },
+                {
+                  "dependency_input": "cd_service_plan",
+                  "version_input": "cd_service_plan",
+                  "reference_version": true
+                },
+                {
+                  "dependency_output": "compliance_ci_toolchain_url",
+                  "version_input": "ci_toolchain_url"
+                },
+                {
+                  "dependency_output": "compliance_cd_toolchain_url",
+                  "version_input": "cd_toolchain_url"
+                },
+                {
+                  "dependency_output": "compliance_cc_toolchain_url",
+                  "version_input": "cc_toolchain_url"
+                }
+              ]
+            }
+          ],
+          "iam_permissions": [
+            {
+              "service_name": "continuous-delivery",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Create the Continuous Delivery service instance."
+            },
+            {
+              "service_name": "toolchain",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Create the CI, CD and CC toolchains."
+            },
+            {
+              "service_name": "codeengine",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Create the CI and CD Code Engine projects."
+            },
+            {
+              "service_name": "container-registry",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator",
+                "crn:v1:bluemix:public:iam::::serviceRole:Manager"
+              ],
+              "notes": "Create the image namespace."
+            },
+            {
+              "service_name": "secrets-manager",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator",
+                "crn:v1:bluemix:public:iam::::serviceRole:Manager"
+              ],
+              "notes": "Read and add the pipeline secrets."
+            },
+            {
+              "service_name": "cloud-object-storage",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Use the evidence bucket."
+            },
+            {
+              "service_name": "iam-identity",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam-identity::::serviceRole:ServiceIdCreator",
+                "crn:v1:bluemix:public:iam-identity::::serviceRole:UserApiKeyCreator",
+                "crn:v1:bluemix:public:iam::::role:Operator"
+              ],
+              "notes": "Create the pipeline's service ID and API key."
+            }
+          ],
+          "architecture": {
+            "features": [
+              {
+                "title": "Three toolchains",
+                "description": "CI builds, scans and test-deploys; CD promotes with evidence; CC re-scans on a schedule."
+              },
+              {
+                "title": "Paid services",
+                "description": "Continuous Delivery professional, Secrets Manager, Object Storage evidence bucket, Container Registry and two Code Engine projects."
+              }
+            ],
+            "diagrams": [
+              {
+                "diagram": {
+                  "caption": "Enterprise Vibes Clubhouse DevSecOps pipelines (paid)",
+                  "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-architecture.svg",
+                  "type": "image/svg+xml"
+                },
+                "description": "IBM's DevSecOps Application Lifecycle Management architecture builds your repository's Dockerfile, scans it, and deploys it to two Code Engine projects of its own (CI and CD), next to your Clubhouse. It costs money while deployed."
+              }
+            ]
+          },
+          "configuration": [
+            {
+              "key": "prefix",
+              "display_name": "Prefix",
+              "type": "string",
+              "required": false,
+              "default_value": "evibes",
+              "description": "Prefix for the toolchains and Code Engine projects. Filled in from your Clubhouse deployment when you add this from there.",
+              "value_constraints": [
+                {
+                  "type": "regex",
+                  "description": "Prefix must begin with a lowercase letter, contain only lowercase letters, digits, and single hyphens '-', and be 2-16 characters long.",
+                  "value": "^[a-z](?!.*--)[a-z0-9-]{0,14}[a-z0-9]$"
+                }
+              ]
+            },
+            {
+              "key": "region",
+              "display_name": "Region",
+              "type": "string",
+              "required": false,
+              "default_value": "us-south",
+              "description": "Region for the toolchains, the Code Engine projects and the image registry. Filled in from your Clubhouse deployment.",
+              "options": [
+                {
+                  "displayname": "us-south",
+                  "value": "us-south"
+                },
+                {
+                  "displayname": "eu-de",
+                  "value": "eu-de"
+                },
+                {
+                  "displayname": "eu-gb",
+                  "value": "eu-gb"
+                },
+                {
+                  "displayname": "jp-tok",
+                  "value": "jp-tok"
+                },
+                {
+                  "displayname": "au-syd",
+                  "value": "au-syd"
+                }
+              ]
+            },
+            {
+              "key": "app_repo_url",
+              "display_name": "Repository to build and deploy",
+              "type": "string",
+              "required": true,
+              "description": "HTTPS URL of your Vibes site or app repository, for example https://github.com/you/my-vibes-site. It needs a Dockerfile at its root (docs/devsecops-addon.md has a two-line one for a static site).",
+              "value_constraints": [
+                {
+                  "type": "regex",
+                  "description": "An https:// Git repository URL.",
+                  "value": "^https://[^\\s/]+/[^\\s]+$"
+                }
+              ]
+            },
+            {
+              "key": "app_repo_branch",
+              "display_name": "Branch",
+              "type": "string",
+              "required": false,
+              "default_value": "main",
+              "description": "Branch the pipelines build and deploy."
+            },
+            {
+              "key": "app_repo_git_provider",
+              "display_name": "Where the repository is hosted",
+              "type": "string",
+              "required": false,
+              "default_value": "githubconsolidated",
+              "description": "githubconsolidated for GitHub, gitlab for GitLab, hostedgit for IBM-hosted Git Repos and Issue Tracking.",
+              "options": [
+                {
+                  "displayname": "GitHub",
+                  "value": "githubconsolidated"
+                },
+                {
+                  "displayname": "GitLab",
+                  "value": "gitlab"
+                },
+                {
+                  "displayname": "IBM Git Repos and Issue Tracking",
+                  "value": "hostedgit"
+                }
+              ]
+            },
+            {
+              "key": "registry_namespace",
+              "display_name": "Container Registry namespace",
+              "type": "string",
+              "required": true,
+              "description": "Namespace for the built images: 4 to 30 lowercase letters, digits, '-' or '_', unique in the region across IBM Cloud.",
+              "value_constraints": [
+                {
+                  "type": "regex",
+                  "description": "4-30 characters: lowercase letters, digits, '-' or '_', starting and ending with a letter or digit.",
+                  "value": "^[a-z0-9][a-z0-9_-]{2,28}[a-z0-9]$"
+                }
+              ]
+            },
+            {
+              "key": "toolchain_name",
+              "display_name": "Toolchain name",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "vibes-devsecops",
+              "description": "Root name of the three toolchains (CI, CD and CC are appended)."
+            },
+            {
+              "key": "ci_code_engine_project",
+              "display_name": "CI Code Engine project",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "vibes-ci",
+              "description": "Code Engine project for test deployments (the prefix is added). Counts toward your account's Code Engine project quota."
+            },
+            {
+              "key": "cd_code_engine_project",
+              "display_name": "CD Code Engine project",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "vibes-cd",
+              "description": "Code Engine project for releases (the prefix is added). Counts toward your account's Code Engine project quota."
+            },
+            {
+              "key": "cd_service_plan",
+              "display_name": "Continuous Delivery plan",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "professional",
+              "description": "professional (paid; IBM's default for DevSecOps) or lite (free, lower limits).",
+              "options": [
+                {
+                  "displayname": "Professional (paid)",
+                  "value": "professional"
+                },
+                {
+                  "displayname": "Lite (free, lower limits)",
+                  "value": "lite"
+                }
+              ]
+            },
+            {
+              "key": "ci_toolchain_url",
+              "display_name": "CI toolchain URL",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Filled in from IBM's DevSecOps architecture."
+            },
+            {
+              "key": "cd_toolchain_url",
+              "display_name": "CD toolchain URL",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Filled in from IBM's DevSecOps architecture."
+            },
+            {
+              "key": "cc_toolchain_url",
+              "display_name": "CC toolchain URL",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Filled in from IBM's DevSecOps architecture."
+            }
+          ],
+          "outputs": [
+            {
+              "key": "cost_notice",
+              "description": "What this add-on costs while it is deployed."
+            },
+            {
+              "key": "toolchain_settings",
+              "description": "The settings this add-on passed to IBM's DevSecOps architecture."
+            },
+            {
+              "key": "ci_toolchain_url",
+              "description": "CI toolchain: builds, scans and test-deploys every change."
+            },
+            {
+              "key": "cd_toolchain_url",
+              "description": "CD toolchain: promotes a passing build to production with evidence."
+            },
+            {
+              "key": "cc_toolchain_url",
+              "description": "CC toolchain: re-scans what is running on a schedule."
+            },
+            {
+              "key": "next_steps_text",
+              "description": "Plain-English next steps after deploy."
+            },
+            {
+              "key": "next_step_primary_label",
+              "description": "Primary next-step button label."
+            },
+            {
+              "key": "next_step_primary_url",
+              "description": "Primary next-step URL (the CI toolchain)."
             }
           ]
         }

@@ -1,0 +1,113 @@
+# Pre-commit hooks adapted from IBM's terraform-ibm-modules (TIM) template:
+# https://github.com/terraform-ibm-modules/common-dev-assets/blob/main/module-assets/.pre-commit-config.yaml
+#
+# Kept: the Terraform (fmt, validate, tflint, trivy), checkov, detect-secrets, YAML/JSON, shellcheck and hadolint
+# hooks at the template's versions. Dropped: Go (no Go module code beyond tests/), Helm, Python (ruff) and the hooks
+# that need the common-dev-assets git submodule (submodule version check, terraform_docs/README injection, go.mod
+# rewrite, typos). The template's validate_ibm_catalog_json hook is replaced by ci/validate_catalog.py, the same
+# check CI runs (it also covers flavors that share a working_directory and the add-on dependency rules).
+#
+# Local tools needed on PATH: terraform, tflint, trivy, hadolint, shellcheck. Python hooks install themselves.
+# Run: pre-commit install && pre-commit run --all-files
+default_stages: [pre-commit]
+# Vendored Carbon assets are byte-for-byte copies checked by sha256 in VENDOR.json; never rewrite them.
+exclude: ^app/public/_carbon/
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-yaml
+        exclude: tests/
+        args:
+          - --allow-multiple-documents
+      - id: check-json
+        types: [file]
+        files: \.(json|releaserc)$
+      - id: end-of-file-fixer
+        exclude: \.svg$
+      - id: trailing-whitespace
+      - id: check-merge-conflict
+      - id: detect-private-key
+        exclude: ibm_catalog.json
+      - id: mixed-line-ending
+        args: ["--fix=lf"]
+        description: Forces to replace line ending by the UNIX 'lf' character.
+  - repo: https://github.com/hadolint/hadolint
+    rev: v2.15.1
+    hooks:
+      - id: hadolint
+  - repo: https://github.com/antonbabenko/pre-commit-terraform
+    rev: v1.109.4
+    hooks:
+      - id: terraform_fmt
+      - id: terraform_validate
+        # Only directories with provider config (hashicorp/terraform#28490), as in the template.
+        files: ^solutions/
+        args:
+          - --hook-config=--retry-once-with-cleanup=true
+      - id: terraform_tflint
+        # Each directory's own .tflint.hcl applies (recommended preset); these are the template's extra rules
+        # that this repo's code already meets.
+        args:
+          - --args=--enable-rule=terraform_unused_declarations
+          - --args=--enable-rule=terraform_deprecated_index
+          - --args=--enable-rule=terraform_comment_syntax
+          - --args=--enable-rule=terraform_documented_outputs
+          - --args=--enable-rule=terraform_documented_variables
+          - --args=--enable-rule=terraform_typed_variables
+          - --args=--enable-rule=terraform_naming_convention
+          - --args=--enable-rule=terraform_required_version
+          - --args=--enable-rule=terraform_required_providers
+          - --args=--enable-rule=terraform_unused_required_providers
+          - --args=--enable-rule=terraform_workspace_remote
+          - --args=--enable-rule=terraform_module_version
+          - --args=--enable-rule=terraform_module_pinned_source
+          - --args=--enable-rule=terraform_map_duplicate_keys
+          - --args=--enable-rule=terraform_empty_list_equality
+          - --args=--enable-rule=terraform_deprecated_lookup
+          - --args=--enable-rule=terraform_deprecated_interpolation
+      - id: terraform_trivy
+        args:
+          - --args=--skip-files="**/.terraform/**/*"
+          - --args=--skip-files="**/tests/**/*"
+          # workaround for https://github.com/antonbabenko/pre-commit-terraform/issues/691
+          - --hook-config=--parallelism-limit=1
+  # checkov (installs itself; does not need a local checkov). Justified skips live in .checkov.yaml.
+  - repo: https://github.com/bridgecrewio/checkov.git
+    rev: 3.4.3
+    hooks:
+      - id: checkov
+        args:
+          - --config-file=.checkov.yaml
+  - repo: https://github.com/syntaqx/git-hooks
+    rev: v0.0.18
+    hooks:
+      - id: forbid-binary
+        exclude: \.(png|jpg|ico|woff2?)$
+      - id: shellcheck
+  - repo: local
+    hooks:
+      - id: validate_ibm_catalog_json
+        name: Validate ibm_catalog.json against the Terraform of every flavor
+        description: Same check as CI. Inputs and outputs of every flavor match its working_directory; add-on dependency rules hold.
+        entry: python3 ci/validate_catalog.py
+        language: system
+        files: ^(ibm_catalog\.json|solutions/.*\.tf|ci/validate_catalog\.py)$
+        pass_filenames: false
+  # NB: Always run this hook last (see https://github.com/terraform-ibm-modules/common-dev-assets/issues/1333)
+  - repo: https://github.com/ibm/detect-secrets
+    rev: 0.13.1+ibm.64.dss
+    hooks:
+      - id: detect-secrets
+        args:
+          [
+            "--baseline",
+            ".secrets.baseline",
+            "--fail-on-unaudited",
+            "--use-all-plugins",
+          ]
+        exclude: go.sum
+        # Same workaround as the TIM template for detect-secrets 0.13.1+ibm.64.dss, see https://github.com/IBM/detect-secrets/issues/182
+        additional_dependencies:
+          - boxsdk<4 # https://github.com/IBM/detect-secrets/issues/173
+          - chardet<7 # https://github.com/IBM/detect-secrets/issues/182
