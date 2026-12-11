@@ -137,6 +137,13 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
       if (res.status === 429) {
         throw httpError(429, 'watsonx.ai is rate limiting requests right now. Wait a minute and try again.');
       }
+      if (res.status === 401 || res.status === 403) {
+        throw httpError(
+          502,
+          'The AI assistant is not connected to its watsonx.ai project yet. In IBM Cloud, open the watsonx.ai project, add the studio trusted profile as an Editor collaborator, then try again.',
+          { expose: true },
+        );
+      }
       throw httpError(502, `watsonx.ai could not complete the request (status ${res.status}). Try again in a moment.`, { expose: true });
     }
 

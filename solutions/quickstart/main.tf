@@ -273,13 +273,24 @@ resource "terraform_data" "watsonx_project_member" {
 
   provisioner "local-exec" {
     command = <<-EOT
-      set -eu
-      code=$(curl -sS -o /dev/null -w '%%{http_code}' -X POST "$DATAPLATFORM_API/v2/projects/$PROJECT_ID/members" \
-        -H "Authorization: $IAM_TOKEN" -H "Content-Type: application/json" --data "$MEMBERS_JSON")
-      case "$code" in
-        2*|409) echo "watsonx.ai project collaborator ready (HTTP $code)" ;;
-        *) echo "Adding the studio trusted profile to watsonx.ai project $PROJECT_ID failed: HTTP $code" >&2; exit 1 ;;
-      esac
+      set -u
+      # The project can take a moment to accept members after creation, so retry. A failure here only
+      # disables the AI assistant, so warn instead of failing the whole deploy, and print IBM's response.
+      body=$(mktemp)
+      code=000
+      for attempt in 1 2 3 4 5 6; do
+        code=$(curl -sS -o "$body" -w '%%{http_code}' -X POST "$DATAPLATFORM_API/v2/projects/$PROJECT_ID/members" \
+          -H "Authorization: $IAM_TOKEN" -H "Content-Type: application/json" --data "$MEMBERS_JSON") || code=000
+        case "$code" in
+          2*|409) echo "watsonx.ai project collaborator ready (HTTP $code)"; rm -f "$body"; exit 0 ;;
+        esac
+        echo "Adding the studio trusted profile to watsonx.ai project $PROJECT_ID: HTTP $code (attempt $attempt)" >&2
+        head -c 2000 "$body" >&2; echo >&2
+        sleep 20
+      done
+      rm -f "$body"
+      echo "WARNING: the studio could not be added to watsonx.ai project $PROJECT_ID. Everything else is deployed; the AI assistant stays unavailable until the trusted profile is added as an Editor collaborator in the project." >&2
+      exit 0
     EOT
     environment = {
       DATAPLATFORM_API = local.dataplatform_api
