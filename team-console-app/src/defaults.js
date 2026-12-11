@@ -65,6 +65,7 @@ export function loadDefaultLinksSync(customPath = BUNDLED_DEFAULT_LINKS_PATH) {
 const BUNDLED_LINKS = loadDefaultLinksSync();
 export const DEFAULT_APPS = BUNDLED_LINKS.apps;
 export const RECOMMENDED_IBM_SAAS = BUNDLED_LINKS.recommendedSaas;
+export const DEFAULT_ENABLED_SKILLS = ['project-export-lookup', 'team-da-architect'];
 
 export async function resolveDefaultLinks(config, { fetchImpl = globalThis.fetch } = {}) {
   let manifest = loadDefaultLinksSync(config?.defaultLinksPath);
@@ -111,6 +112,11 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
     title: config.teamName || 'Team Console',
     brandIcon: 'grid',
     customBrandIconUrl: '',
+    aiEnabled: config.watsonxEnabled !== false,
+    assistantName: 'Team Console',
+    assistantIcon: 'spark',
+    customAssistantIconUrl: '',
+    enabledSkills: [...DEFAULT_ENABLED_SKILLS],
     tokens: {
       light: { ...DEFAULT_DESIGN_TOKENS.light },
       dark: { ...DEFAULT_DESIGN_TOKENS.dark },

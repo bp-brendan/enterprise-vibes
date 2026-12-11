@@ -11,6 +11,7 @@ override.tf.json
 # Node.js / App
 node_modules/
 app/data/
+team-console-app/data/
 .env
 .env.*
 npm-debug.log*

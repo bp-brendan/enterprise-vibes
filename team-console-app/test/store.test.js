@@ -18,10 +18,20 @@ test('seeds config, notes, and 4 starter Team Skills on first boot', async () =>
   try {
     const cfg = await store.getConfig();
     assert.equal(cfg.title, 'Team Console');
-    assert.equal(cfg.apps.length, 9);
+    assert.equal(cfg.apps.length, 12);
     assert.equal(cfg.shortcuts.length, 5);
+    assert.equal(cfg.aiEnabled, true);
+    assert.equal(cfg.assistantName, 'Team Console');
+    assert.equal(cfg.assistantIcon, 'spark');
+    assert.deepEqual(cfg.enabledSkills, ['project-export-lookup', 'team-da-architect']);
     assert.equal(cfg.tokens.light['--tc-canvas'], '#F4F5F7');
     assert.equal(cfg.tokens.dark['--tc-canvas'], '#161616');
+
+    const skillFiles = await store.getAllSkillFiles();
+    assert.deepEqual(Array.from(skillFiles.keys()).sort(), [
+      'project-export-lookup/SKILL.md',
+      'team-da-architect/SKILL.md'
+    ]);
 
     const notes = await store.getNotes();
     assert.match(notes.title, /Notes/);
@@ -44,9 +54,32 @@ test('persists Team Notes, custom config, pinned outputs, and skill CRUD', async
     assert.equal(savedNotes.title, 'Sprint 14');
     assert.equal(savedNotes.updatedBy, 'Priya R.');
 
-    const updatedCfg = await store.updateConfig({ title: 'Platform Hub', brandIcon: 'shield' });
+    const updatedCfg = await store.updateConfig({
+      title: 'Platform Hub',
+      brandIcon: 'shield',
+      aiEnabled: false,
+      assistantName: 'Nova AI',
+      assistantIcon: 'bot',
+      apps: [
+        { id: 'req-app', name: 'Req App', url: 'https://cloud.ibm.com/codeengine/overview', visibility: 'required' },
+        { id: 'opt-app', name: 'Opt App', url: 'https://cloud.ibm.com/watsonx/data', visibility: 'optional' },
+        { id: 'hid-app', name: 'Hidden App', url: 'https://cloud.ibm.com/power/overview', visibility: 'hidden' }
+      ]
+    });
     assert.equal(updatedCfg.title, 'Platform Hub');
     assert.equal(updatedCfg.brandIcon, 'shield');
+    assert.equal(updatedCfg.aiEnabled, false);
+    assert.equal(updatedCfg.assistantName, 'Nova AI');
+    assert.equal(updatedCfg.assistantIcon, 'bot');
+    assert.deepEqual(updatedCfg.apps.map((a) => a.visibility), ['required', 'optional', 'hidden']);
+
+    await store.setUserAppPrefs('user@corp.example', ['opt-app']);
+    assert.deepEqual(await store.getUserAppPrefs('user@corp.example'), ['opt-app']);
+
+    await store.setSkillEnabled('onboard-teammate', true);
+    assert.ok((await store.getAllSkillFiles()).has('onboard-teammate/SKILL.md'));
+    await store.setSkillEnabled('onboard-teammate', false);
+    assert.equal((await store.getAllSkillFiles()).has('onboard-teammate/SKILL.md'), false);
 
     const pins1 = await store.updatePinnedOutputs('proj-lake', 'query_endpoint', true);
     assert.equal(pins1['proj-lake'][0], 'query_endpoint');

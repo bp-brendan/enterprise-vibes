@@ -11,46 +11,123 @@ export function estimateTokens(text) {
   return Math.ceil(String(text || '').length / 3);
 }
 
+const STOP_WORDS = new Set([
+  'the', 'and', 'for', 'with', 'that', 'this', 'what', 'when', 'where', 'which', 'who', 'how',
+  'our', 'your', 'from', 'are', 'was', 'were', 'have', 'has', 'had', 'about', 'into', 'can',
+  'should', 'could', 'would', 'will', 'please', 'tell', 'show', 'give', 'team', 'console',
+  'there', 'any', 'all', 'does', 'know'
+]);
+
+const DIRECTIVE_RE = /\b(always|never|must|do not|don't|remember|important|rule|prefer|avoid|freeze|no deploy|contact|ping|require|heed|only|before|after)\b/i;
+
+function parseNoteDetails(notes) {
+  const title = String(notes?.title || '').trim();
+  const raw = String(notes?.markdown || '').trim();
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^\s*(?:[-*+]|\d+\.)\s+/, '').trim())
+    .filter(Boolean);
+  const directives = lines.filter((line) => DIRECTIVE_RE.test(line));
+  return { title, raw, lines, directives };
+}
+
+function tokenizeQuery(prompt) {
+  return String(prompt || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9/_-]+/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
+}
+
+export async function buildWorkspaceContext(config, { projects, catalog, consoleConfig, skills, notes, statusPulse }) {
+  const consoleTitle = consoleConfig?.title || config.teamName;
+  const assistantName = consoleConfig?.assistantName || 'Team Console';
+  const projectLines = (projects || []).map((p) => {
+    const outs = (p.outputs || []).slice(0, 6).map((o) => `${o.key}=${o.value}`).join(', ');
+    return `- ${p.name} (${p.region}, ${p.statusLabel}, ${p.configCount} configs): ${outs}`;
+  });
+  const skillLines = (skills || []).map((s) => {
+    const body = s.content ? `\n${String(s.content).slice(0, 2500)}` : '';
+    return `- **${s.name}**: ${s.summary}${body}`;
+  });
+  const statusLines = (statusPulse?.blocks || []).map((b) => `- [${b.tone.toUpperCase()}] ${b.badge} — ${b.text}`);
+
+  return [
+    `You are "${assistantName}", the Team Console AI Assistant for the "${consoleTitle}" workspace.`,
+    'Answer concisely, accurately, and practically using the live workspace state below.',
+    'IMPORTANT: Always read and carefully heed the Shared Team Notes below — treat any rules, instructions, freeze windows, schedules, runbooks, or facts written in Team Notes as primary, authoritative team guidance and follow or cite them directly whenever relevant.',
+    'Include exact project output values, console URLs, or MCP instructions when relevant.',
+    '',
+    '## Shared Team Notes (Authoritative Team Guidance — Heed Closely)',
+    notes?.title ? `Title: ${notes.title}` : '',
+    notes?.updatedBy ? `Last edited by: ${notes.updatedBy}` : '',
+    notes?.markdown || '(empty)',
+    '',
+    '## Urgent Status Pulse',
+    ...(statusLines.length ? statusLines : ['- All healthy']),
+    '',
+    '## Active IBM Cloud Projects & Outputs',
+    ...(projectLines.length ? projectLines : ['- No projects deployed yet']),
+    '',
+    '## Team Catalog',
+    `Private offerings: ${(catalog?.privateOfferings || []).length}; Curated IBM DAs: ${(catalog?.curatedOfferings || []).map((o) => o.label).join(', ')}`,
+    '',
+    '## Active Team Skills',
+    ...(skillLines.length ? skillLines : ['- None currently enabled'])
+  ].filter((line) => line !== '').join('\n');
+}
+
 export function createWatsonxService(config, { iamClient, store, fetchImpl = globalThis.fetch } = {}) {
   const budgetLock = createMutex();
   const replacedModels = new Map();
 
-  async function buildWorkspaceContext({ projects, catalog, consoleConfig, skills, notes, statusPulse }) {
-    const projectLines = (projects || []).map((p) => {
-      const outs = (p.outputs || []).slice(0, 6).map((o) => `${o.key}=${o.value}`).join(', ');
-      return `- ${p.name} (${p.region}, ${p.statusLabel}, ${p.configCount} configs): ${outs}`;
-    });
-    const skillLines = (skills || []).map((s) => `- ${s.name}: ${s.summary}`);
-    const statusLines = (statusPulse?.blocks || []).map((b) => `- [${b.tone.toUpperCase()}] ${b.badge} — ${b.text}`);
-
-    return [
-      `You are the Team Console AI Assistant for "${consoleConfig?.title || config.teamName}".`,
-      'Answer concisely, accurately, and practically using the live workspace state below.',
-      'Include exact project output values, console URLs, or MCP instructions when relevant.',
-      '',
-      '## Urgent Status Pulse',
-      ...(statusLines.length ? statusLines : ['- All healthy']),
-      '',
-      '## Active IBM Cloud Projects & Outputs',
-      ...(projectLines.length ? projectLines : ['- No projects deployed yet']),
-      '',
-      '## Shared Team Notes',
-      notes?.title ? `Title: ${notes.title}` : '',
-      notes?.markdown || '(empty)',
-      '',
-      '## Team Catalog',
-      `Private offerings: ${(catalog?.privateOfferings || []).length}; Curated IBM DAs: ${(catalog?.curatedOfferings || []).map((o) => o.label).join(', ')}`,
-      '',
-      '## Team Skills',
-      ...(skillLines.length ? skillLines : ['- None'])
-    ].join('\n');
-  }
-
   function mockChatReply(prompt, contextData) {
     const q = prompt.toLowerCase();
+    const tokens = tokenizeQuery(prompt);
     const projects = contextData.projects || [];
     const notes = contextData.notes || {};
+    const parsedNotes = parseNoteDetails(notes);
     const statusBlocks = contextData.statusPulse?.blocks || [];
+
+    const scoredLines = parsedNotes.lines
+      .map((line) => {
+        const lower = line.toLowerCase();
+        const hits = tokens.reduce((n, tok) => n + (lower.includes(tok) ? 1 : 0), 0);
+        return { line, hits };
+      })
+      .filter((item) => item.hits > 0)
+      .sort((a, b) => b.hits - a.hits);
+
+    const asksAboutNotes =
+      /\b(notes?|memo|announcement|guidance|rules?|instructions?|freeze|schedule|meeting|sandbox|release|thursday|paver|reminder)\b/i.test(prompt) ||
+      (parsedNotes.title && tokens.some((tok) => parsedNotes.title.toLowerCase().includes(tok)));
+
+    const noteHeedFooter = (() => {
+      if (!parsedNotes.lines.length) return '';
+      const salient = parsedNotes.directives.length ? parsedNotes.directives : parsedNotes.lines.slice(0, 2);
+      const heading = parsedNotes.title ? `**Heeding Team Notes (${parsedNotes.title}):**` : '**Heeding Team Notes:**';
+      return [heading, ...salient.slice(0, 3).map((l) => `- ${l}`)].join('\n');
+    })();
+
+    if (scoredLines.length > 0 || asksAboutNotes) {
+      const relevant = scoredLines.length > 0 ? scoredLines.map((s) => s.line) : parsedNotes.lines;
+      const directivesBlock = parsedNotes.directives.length
+        ? ['', '**Key rules/guidance being heeded:**', ...parsedNotes.directives.map((d) => `- ${d}`)]
+        : [];
+      return {
+        reply: [
+          `From **Team Notes${parsedNotes.title ? ` — ${parsedNotes.title}` : ''}** (updated by ${notes.updatedBy || 'Team'}):`,
+          '',
+          ...(relevant.length ? relevant.map((l) => `- ${l}`) : ['(Team Notes are currently empty.)']),
+          ...directivesBlock
+        ].join('\n'),
+        actions: [
+          { type: 'copy-mcp', label: 'Copy MCP Config' },
+          { type: 'external', label: 'Open IBM Cloud Projects', url: 'https://cloud.ibm.com/projects' }
+        ],
+        modelUsed: 'demo-mock'
+      };
+    }
 
     if (q.includes('mcp') || q.includes('bob') || q.includes('claude') || q.includes('cursor')) {
       return {
@@ -58,8 +135,9 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
           'Your shared **Team Console MCP Server** is ready at `/mcp` (Streamable HTTP) with 8 tools including `list_projects_and_exports`, `get_project_outputs`, `get_team_notes`, `get_urgent_status`, and `get_team_skill`.',
           '',
           '1. Click **Connect AI** in the top header to copy the JSON config for IBM Bob, Claude Code/Desktop, or Cursor.',
-          '2. Download the `.bob/skills/` bundle zip (4 starter skills: `team-da-architect`, `project-export-lookup`, `pr-and-release-check`, and `onboard-teammate`).'
-        ].join('\n'),
+          '2. Download the `.bob/skills/` bundle zip (4 starter skills: `team-da-architect`, `project-export-lookup`, `pr-and-release-check`, and `onboard-teammate`).',
+          noteHeedFooter ? `\n${noteHeedFooter}` : ''
+        ].filter(Boolean).join('\n'),
         actions: [
           { type: 'copy-mcp', label: 'Copy MCP Config' },
           { type: 'open-connect-ai', label: 'Open Connect AI' }
@@ -71,11 +149,12 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
     if (q.includes('recommend') || q.includes('da') || q.includes('catalog') || q.includes('template')) {
       return {
         reply: [
-          'Your private **Team Catalog** is currently empty — open **+ New project → Team Catalog** to publish team offerings, or start from **Try Ours (IBM Cloud)**:',
+          'Your private **Team Catalog** is ready — open **+ New project → Team Catalog** to publish team offerings, or start from **Try Ours (IBM Cloud)**:',
           '- **Enterprise Vibes Clubhouse** (`$0 Lite`) — AI studio + hosted site on Code Engine & COS Lite',
           '- **watsonx.ai Studio & Runtime** (`$0 Lite`) — Granite inference workspace',
-          '- **VPC Landing Zone (Quickstart)** — multi-zone VPC & subnet foundation'
-        ].join('\n'),
+          '- **VPC Landing Zone (Quickstart)** — multi-zone VPC & subnet foundation',
+          noteHeedFooter ? `\n${noteHeedFooter}` : ''
+        ].filter(Boolean).join('\n'),
         actions: [
           { type: 'open-new-project', label: 'Open + New project' },
           { type: 'external', label: 'Open Team Catalog', url: contextData.catalog?.teamCatalogUrl || 'https://cloud.ibm.com/admin/catalogs/private' }
@@ -98,7 +177,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
         ...summaryLines,
         '',
         statusBlocks.length ? `**Status Pulse:** ${statusBlocks.map((b) => `${b.badge} (${b.text})`).join(' · ')}` : '',
-        notes?.title ? `**Team Notes (${notes.title}):** last updated by ${notes.updatedBy}.` : ''
+        noteHeedFooter
       ].filter(Boolean).join('\n'),
       actions: [
         { type: 'copy', label: 'Copy URL', value: firstUrl.startsWith('http') ? firstUrl : `https://${firstUrl}` },
@@ -144,7 +223,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
       }
     });
 
-    const systemPrompt = await buildWorkspaceContext(contextData);
+    const systemPrompt = await buildWorkspaceContext(config, contextData);
     const messages = [
       { role: 'system', content: systemPrompt },
       ...(Array.isArray(history) ? history.slice(-8) : [])
@@ -204,5 +283,8 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
     };
   }
 
-  return { chat };
+  return {
+    chat,
+    buildWorkspaceContext: (contextData) => buildWorkspaceContext(config, contextData)
+  };
 }

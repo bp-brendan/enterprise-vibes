@@ -4,6 +4,7 @@ import path from 'node:path';
 import { createAuthManager, createSamlStatus } from './auth.js';
 import { assertSafeRuntimeMode, loadConfig } from './config.js';
 import { DEFAULT_DESIGN_TOKENS } from './defaults.js';
+import { buildAgentsMd, buildAgentSetupPrompt, buildDesignMd, buildWorkspaceMd } from './docs.js';
 import { createIamClient } from './iam.js';
 import { httpError, logError, publicErrorInfo } from './errors.js';
 import { buildLlmsTxt, createMcpHandler } from './mcp.js';
@@ -101,7 +102,32 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   const watsonxService = overrides.watsonxService || createWatsonxService(config, { iamClient, store });
   const samlStatus = overrides.samlStatus || createSamlStatus(config, { iamClient });
   const auth = overrides.auth || createAuthManager(config, { store, iamService, samlStatus });
-  const mcp = createMcpHandler({ store, projectsService, catalogService, statusService, config });
+
+  const docsBuilder = {
+    async renderDoc(rawName, baseUrl = config.publicBaseUrl || 'http://localhost:8080') {
+      const name = String(rawName || '').trim();
+      const [consoleConfig, notes, enabledSkills, projects, catalog] = await Promise.all([
+        store.getConfig(),
+        store.getNotes(),
+        store.listEnabledSkills(),
+        projectsService.listProjects(),
+        catalogService.getTeamCatalog()
+      ]);
+      if (name === 'AGENTS.md') {
+        return buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSkills });
+      }
+      if (name === 'DESIGN.md') {
+        return buildDesignMd({ consoleConfig });
+      }
+      if (name === 'WORKSPACE.md') {
+        const statusPulse = await statusService.getStatusPulse({ appsCount: consoleConfig.apps.length });
+        return buildWorkspaceMd({ baseUrl, config, projects, catalog, statusPulse });
+      }
+      return null;
+    }
+  };
+
+  const mcp = createMcpHandler({ store, projectsService, catalogService, statusService, config, docsBuilder });
 
   async function serveStatic(res, relPath) {
     const clean = relPath === '/' ? 'index.html' : relPath.replace(/^\/+/, '');
@@ -143,6 +169,62 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       if (pathname === '/.well-known/llms.txt' && method === 'GET') {
         const base = auth.getBaseUrl(req);
         return sendText(res, 200, buildLlmsTxt(base, config));
+      }
+
+      const docRouteMatch = pathname.match(/^\/(?:api\/docs\/)?(AGENTS\.md|DESIGN\.md|WORKSPACE\.md)$/);
+      if (docRouteMatch && method === 'GET') {
+        const session = await auth.authenticateRequest(req);
+        if (!session && !config.demoMode) {
+          return sendJson(res, 401, { error: 'Authentication required.' });
+        }
+        const base = auth.getBaseUrl(req);
+        const md = await docsBuilder.renderDoc(docRouteMatch[1], base);
+        return sendText(res, 200, md || '', 'text/markdown; charset=utf-8');
+      }
+
+      if (pathname === '/api/agent-kit.zip' && method === 'GET') {
+        const session = await auth.authenticateRequest(req);
+        if (!session && !config.demoMode) {
+          return sendJson(res, 401, { error: 'Authentication required.' });
+        }
+        const base = auth.getBaseUrl(req);
+        const [agentsMd, designMd, workspaceMd, skillFiles] = await Promise.all([
+          docsBuilder.renderDoc('AGENTS.md', base),
+          docsBuilder.renderDoc('DESIGN.md', base),
+          docsBuilder.renderDoc('WORKSPACE.md', base),
+          store.getAllSkillFiles()
+        ]);
+        const mcpJson = JSON.stringify(
+          {
+            mcpServers: {
+              'team-console': {
+                type: 'streamable-http',
+                url: `${base}/mcp`,
+                headers: {
+                  Authorization: config.demoMode ? 'Bearer demo-local-token' : 'Bearer <YOUR_SCOPED_MCP_TOKEN>'
+                }
+              }
+            }
+          },
+          null,
+          2
+        );
+        const entries = new Map();
+        entries.set('AGENTS.md', Buffer.from(agentsMd, 'utf8'));
+        entries.set('DESIGN.md', Buffer.from(designMd, 'utf8'));
+        entries.set('WORKSPACE.md', Buffer.from(workspaceMd, 'utf8'));
+        entries.set('mcp.json', Buffer.from(mcpJson, 'utf8'));
+        for (const [relPath, buf] of skillFiles.entries()) {
+          entries.set(`skills/${relPath}`, buf);
+        }
+        const zipBuf = createZip(entries);
+        res.writeHead(200, {
+          'Content-Type': 'application/zip',
+          'Content-Disposition': 'attachment; filename="team-console-agent-kit.zip"',
+          'Content-Length': String(zipBuf.length),
+          'Cache-Control': 'no-store'
+        });
+        return res.end(zipBuf);
       }
 
       if (pathname === '/mcp') {
@@ -238,30 +320,74 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           });
         }
         if (session.scope === 'mcp-readonly') {
-          return sendJson(res, 403, { error: 'Scoped MCP tokens may only call /mcp and /api/skills/bundle.zip.' });
+          return sendJson(res, 403, { error: 'Scoped MCP tokens may only call /mcp, /api/docs/*, /api/agent-kit.zip, and /api/skills/bundle.zip.' });
         }
         const isAdmin = session.role === 'admin';
 
         if (pathname === '/api/me' && method === 'GET') {
           const base = auth.getBaseUrl(req);
-          const recommendedSaas = await store.getRecommendedSaas();
+          const [recommendedSaas, consoleConfig, enabledSkills] = await Promise.all([
+            store.getRecommendedSaas(),
+            store.getConfig(),
+            store.listEnabledSkills()
+          ]);
           return sendJson(res, 200, {
             user: {
               email: session.email,
               name: session.name,
               initials: session.initials,
-              role: session.role
+              role: session.role,
+              method: session.method || (config.demoMode ? 'demo' : 'appid-oidc')
             },
             demoMode: config.demoMode,
             region: config.region,
+            accountId: config.accountId || null,
+            resourceGroupId: config.resourceGroupId || null,
             teamCatalogId: config.teamCatalogId || null,
+            usersAccessGroupId: config.usersAccessGroupId || null,
+            adminsAccessGroupId: config.adminsAccessGroupId || null,
+            apiBaseUrl: base,
             mcpUrl: `${base}/mcp`,
             skillsBundleUrl: `${base}/api/skills/bundle.zip`,
+            agentKitUrl: `${base}/api/agent-kit.zip`,
+            docsUrls: {
+              agents: `${base}/AGENTS.md`,
+              design: `${base}/DESIGN.md`,
+              workspace: `${base}/WORKSPACE.md`
+            },
+            agentSetupPrompt: buildAgentSetupPrompt({
+              baseUrl: base,
+              config,
+              consoleConfig,
+              enabledSkills
+            }),
+            ownerSignin: config.ownerSignin,
+            loginUrl: '/auth/login',
+            logoutUrl: '/auth/logout',
             cbrEnforcementMode: config.cbrEnforcementMode,
             watsonxEnabled: config.watsonxEnabled,
             recommendedSaas,
             defaultTokens: DEFAULT_DESIGN_TOKENS
           });
+        }
+
+        if (pathname === '/api/me/app-prefs' && method === 'PUT') {
+          const body = await readJsonBody(req);
+          const patch = {};
+          if (body.optionalAppIds !== undefined) {
+            const cfg = await store.getConfig();
+            const optionalSet = new Set(cfg.apps.filter((a) => a.visibility === 'optional').map((a) => a.id));
+            const requested = Array.isArray(body.optionalAppIds) ? body.optionalAppIds : [];
+            patch.optionalAppIds = requested.filter((id) => optionalSet.has(id));
+          }
+          if (Array.isArray(body.appOrder)) {
+            patch.appOrder = body.appOrder;
+          }
+          if (Array.isArray(body.projectOrder)) {
+            patch.projectOrder = body.projectOrder;
+          }
+          const saved = await store.updateUserPrefs(session.email, patch);
+          return sendJson(res, 200, saved);
         }
 
         if (pathname === '/api/mcp-tokens' && method === 'GET') {
@@ -280,9 +406,20 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
 
         if (pathname === '/api/config' && method === 'GET') {
-          const cfg = await store.getConfig();
+          const [cfg, userPrefs] = await Promise.all([
+            store.getConfig(),
+            store.getUserPrefs(session.email)
+          ]);
           const filteredShortcuts = isAdmin ? cfg.shortcuts : cfg.shortcuts.filter((s) => !s.adminOnly);
-          return sendJson(res, 200, { ...cfg, shortcuts: filteredShortcuts });
+          const filteredApps = isAdmin ? cfg.apps : cfg.apps.filter((a) => a.visibility !== 'hidden');
+          return sendJson(res, 200, {
+            ...cfg,
+            apps: filteredApps,
+            shortcuts: filteredShortcuts,
+            userOptionalApps: userPrefs.optionalAppIds,
+            userAppOrder: userPrefs.appOrder,
+            userProjectOrder: userPrefs.projectOrder
+          });
         }
 
         if (pathname === '/api/config' && method === 'PUT') {
@@ -369,6 +506,13 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 200, { skills: await store.listSkills() });
         }
 
+        const skillEnableMatch = pathname.match(/^\/api\/skills\/([^/]+)\/enabled$/);
+        if (skillEnableMatch && method === 'PUT') {
+          auth.requireAdmin(session);
+          const body = await readJsonBody(req);
+          return sendJson(res, 200, await store.setSkillEnabled(decodeURIComponent(skillEnableMatch[1]), Boolean(body.enabled)));
+        }
+
         const skillMatch = pathname.match(/^\/api\/skills\/([^/]+)$/);
         if (skillMatch && method === 'GET') {
           return sendJson(res, 200, await store.getSkill(decodeURIComponent(skillMatch[1])));
@@ -385,13 +529,16 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
         if (pathname === '/api/chat' && method === 'POST') {
           const body = await readJsonBody(req);
-          const [projects, catalog, consoleConfig, skills, notes, statusPulse] = await Promise.all([
+          const consoleConfig = await store.getConfig();
+          if (consoleConfig.aiEnabled === false) {
+            return sendJson(res, 403, { error: 'AI features are disabled by your Team Console admin.' });
+          }
+          const [projects, catalog, skills, notes, statusPulse] = await Promise.all([
             projectsService.listProjects(),
             catalogService.getTeamCatalog(),
-            store.getConfig(),
-            store.listSkills(),
+            store.listEnabledSkills(),
             store.getNotes(),
-            statusService.getStatusPulse({ appsCount: (await store.getConfig()).apps.length, scenario: body.scenario || 'alerts' })
+            statusService.getStatusPulse({ appsCount: consoleConfig.apps.length, scenario: body.scenario || 'alerts' })
           ]);
           const result = await watsonxService.chat({
             prompt: body.prompt,

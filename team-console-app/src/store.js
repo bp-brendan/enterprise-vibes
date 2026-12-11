@@ -291,6 +291,37 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
     }
   }
 
+  if (typeof incoming.aiEnabled === 'boolean') {
+    next.aiEnabled = incoming.aiEnabled;
+  }
+  if (typeof incoming.assistantName === 'string') {
+    const aName = incoming.assistantName.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 60);
+    if (aName) next.assistantName = aName;
+  }
+  if (typeof incoming.assistantIcon === 'string' && ['spark', 'bot', 'brain', 'orbit', 'compass', 'custom'].includes(incoming.assistantIcon)) {
+    next.assistantIcon = incoming.assistantIcon;
+  }
+  if (typeof incoming.customAssistantIconUrl === 'string') {
+    const raw = incoming.customAssistantIconUrl.trim();
+    if (!raw) {
+      next.customAssistantIconUrl = '';
+    } else if (/^data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/=]{1,65536}$/i.test(raw) || /^https:\/\/[^\s<>"]{1,300}$/i.test(raw)) {
+      next.customAssistantIconUrl = raw;
+    } else if (strictUrls) {
+      throw httpError(400, 'Custom AI icon URL must use https:// or an uploaded PNG/JPEG/WEBP/SVG image.');
+    }
+  }
+
+  if (Array.isArray(incoming.enabledSkills)) {
+    next.enabledSkills = Array.from(
+      new Set(
+        incoming.enabledSkills
+          .map((s) => String(s || '').trim().toLowerCase())
+          .filter((s) => SKILL_NAME_RE.test(s))
+      )
+    ).slice(0, 100);
+  }
+
   if (incoming.tokens && typeof incoming.tokens === 'object') {
     for (const mode of ['light', 'dark', 'shared']) {
       if (incoming.tokens[mode] && typeof incoming.tokens[mode] === 'object') {
@@ -325,7 +356,10 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
           description: String(a.description || '').trim().slice(0, 100),
           url,
           icon: String(a.icon || 'paver').replace(/[^a-z0-9-]/gi, '').slice(0, 32) || 'paver',
-          badge: String(a.badge || '').trim().slice(0, 20)
+          badge: String(a.badge || '').trim().slice(0, 20),
+          visibility: ['required', 'optional', 'hidden'].includes(String(a.visibility || '').trim().toLowerCase())
+            ? String(a.visibility).trim().toLowerCase()
+            : 'required'
         };
       })
       .filter((a) => a.name);
@@ -378,6 +412,7 @@ const TOKEN_USAGE_KEY = '_meta/token-usage.json';
 const SESSION_EPOCH_KEY = '_meta/session-epoch.json';
 const BOOTSTRAP_KEY = '_meta/bootstrap.json';
 const MCP_TOKENS_KEY = '_meta/mcp-tokens.json';
+const USER_PREFS_KEY = '_meta/user-prefs.json';
 
 export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, backend: injectedBackend } = {}) {
   const backend =
@@ -537,7 +572,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
 
   async function listSkills() {
     await ensureInitialized();
-    const keys = await backend.listKeys(SKILLS_PREFIX);
+    const [keys, cfg] = await Promise.all([backend.listKeys(SKILLS_PREFIX), getConfig()]);
+    const enabledSet = new Set(Array.isArray(cfg.enabledSkills) ? cfg.enabledSkills : []);
     const skillNames = Array.from(
       new Set(
         keys
@@ -554,26 +590,59 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
       out.push({
         name,
         summary: extractSkillSummary(content),
-        bytes: buf ? buf.length : 0
+        bytes: buf ? buf.length : 0,
+        enabled: enabledSet.has(name)
       });
     }
     return out;
   }
 
+  async function listEnabledSkills() {
+    const skills = await listSkills();
+    const out = [];
+    for (const s of skills) {
+      if (!s.enabled) continue;
+      const buf = await backend.getObject(`${SKILLS_PREFIX}${s.name}/SKILL.md`);
+      out.push({
+        ...s,
+        content: buf ? buf.toString('utf8') : ''
+      });
+    }
+    return out;
+  }
+
+  async function setSkillEnabled(rawName, enabled) {
+    await ensureInitialized();
+    const name = sanitizeSkillName(rawName);
+    const existing = await backend.getObject(`${SKILLS_PREFIX}${name}/SKILL.md`);
+    if (!existing) throw httpError(404, `Skill not found: ${name}`);
+    const cfg = await getConfig();
+    const nextSet = new Set(Array.isArray(cfg.enabledSkills) ? cfg.enabledSkills : []);
+    if (enabled) nextSet.add(name);
+    else nextSet.delete(name);
+    await updateConfig({ enabledSkills: Array.from(nextSet).sort() });
+    return { name, enabled: Boolean(enabled) };
+  }
+
   async function getSkill(rawName) {
     await ensureInitialized();
     const name = sanitizeSkillName(rawName);
-    const buf = await backend.getObject(`${SKILLS_PREFIX}${name}/SKILL.md`);
+    const [buf, cfg] = await Promise.all([
+      backend.getObject(`${SKILLS_PREFIX}${name}/SKILL.md`),
+      getConfig()
+    ]);
     if (!buf) throw httpError(404, `Skill not found: ${name}`);
     const content = buf.toString('utf8');
+    const enabledSet = new Set(Array.isArray(cfg.enabledSkills) ? cfg.enabledSkills : []);
     return {
       name,
       summary: extractSkillSummary(content),
-      content
+      content,
+      enabled: enabledSet.has(name)
     };
   }
 
-  async function putSkill(rawName, content) {
+  async function putSkill(rawName, content, { enableIfNew = true } = {}) {
     await ensureInitialized();
     const name = sanitizeSkillName(rawName);
     const body = String(content ?? '');
@@ -581,11 +650,23 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     if (Buffer.byteLength(body, 'utf8') > 256 * 1024) {
       throw httpError(400, 'Skill file is too large (max 256 KB).');
     }
+    const existed = Boolean(await backend.getObject(`${SKILLS_PREFIX}${name}/SKILL.md`));
     await backend.putObject(`${SKILLS_PREFIX}${name}/SKILL.md`, Buffer.from(body, 'utf8'), 'text/markdown; charset=utf-8');
+    let enabled = true;
+    const cfg = await getConfig();
+    const currentSet = new Set(Array.isArray(cfg.enabledSkills) ? cfg.enabledSkills : []);
+    if (!existed && enableIfNew) {
+      currentSet.add(name);
+      await updateConfig({ enabledSkills: Array.from(currentSet).sort() });
+      enabled = true;
+    } else {
+      enabled = currentSet.has(name);
+    }
     return {
       name,
       summary: extractSkillSummary(body),
-      content: body
+      content: body,
+      enabled
     };
   }
 
@@ -593,16 +674,19 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     await ensureInitialized();
     const name = sanitizeSkillName(rawName);
     await backend.deleteObject(`${SKILLS_PREFIX}${name}/SKILL.md`);
+    const cfg = await getConfig();
+    if (Array.isArray(cfg.enabledSkills) && cfg.enabledSkills.includes(name)) {
+      await updateConfig({ enabledSkills: cfg.enabledSkills.filter((s) => s !== name) });
+    }
     return { ok: true, name };
   }
 
   async function getAllSkillFiles() {
     await ensureInitialized();
-    const skills = await listSkills();
+    const skills = await listEnabledSkills();
     const map = new Map();
     for (const s of skills) {
-      const buf = await backend.getObject(`${SKILLS_PREFIX}${s.name}/SKILL.md`);
-      if (buf) map.set(`${s.name}/SKILL.md`, buf);
+      map.set(`${s.name}/SKILL.md`, Buffer.from(s.content || '', 'utf8'));
     }
     return map;
   }
@@ -682,6 +766,51 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     });
   }
 
+  async function getUserPrefs(email) {
+    const key = String(email || '').trim().toLowerCase();
+    if (!key) return { optionalAppIds: [], appOrder: [], projectOrder: [] };
+    const rec = await readJson(USER_PREFS_KEY, {});
+    const entry = rec?.[key];
+    return {
+      optionalAppIds: Array.isArray(entry?.optionalAppIds) ? entry.optionalAppIds.filter((x) => typeof x === 'string' && x) : [],
+      appOrder: Array.isArray(entry?.appOrder) ? entry.appOrder.filter((x) => typeof x === 'string' && x) : [],
+      projectOrder: Array.isArray(entry?.projectOrder) ? entry.projectOrder.filter((x) => typeof x === 'string' && x) : []
+    };
+  }
+
+  async function updateUserPrefs(email, patchOrIds) {
+    const key = String(email || '').trim().toLowerCase();
+    if (!key) throw httpError(400, 'User email is required.');
+    const cleanList = (arr) =>
+      Array.from(new Set((Array.isArray(arr) ? arr : []).map((x) => String(x || '').trim().slice(0, 80)).filter(Boolean))).slice(0, 60);
+    const patch = Array.isArray(patchOrIds) ? { optionalAppIds: patchOrIds } : patchOrIds && typeof patchOrIds === 'object' ? patchOrIds : {};
+    return writeLock.run(async () => {
+      const rec = await readJson(USER_PREFS_KEY, {});
+      const prev = rec?.[key] && typeof rec[key] === 'object' ? rec[key] : {};
+      const nextEntry = {
+        optionalAppIds: patch.optionalAppIds !== undefined ? cleanList(patch.optionalAppIds) : cleanList(prev.optionalAppIds),
+        appOrder: patch.appOrder !== undefined ? cleanList(patch.appOrder) : cleanList(prev.appOrder),
+        projectOrder: patch.projectOrder !== undefined ? cleanList(patch.projectOrder) : cleanList(prev.projectOrder),
+        updatedAt: new Date().toISOString()
+      };
+      const next = { ...(rec && typeof rec === 'object' ? rec : {}), [key]: nextEntry };
+      await writeJson(USER_PREFS_KEY, next);
+      return {
+        optionalAppIds: nextEntry.optionalAppIds,
+        appOrder: nextEntry.appOrder,
+        projectOrder: nextEntry.projectOrder
+      };
+    });
+  }
+
+  async function getUserAppPrefs(email) {
+    return (await getUserPrefs(email)).optionalAppIds;
+  }
+
+  async function setUserAppPrefs(email, optionalAppIds) {
+    return (await updateUserPrefs(email, { optionalAppIds })).optionalAppIds;
+  }
+
   return {
     backend,
     ensureInitialized,
@@ -692,6 +821,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     getNotes,
     saveNotes,
     listSkills,
+    listEnabledSkills,
+    setSkillEnabled,
     getSkill,
     putSkill,
     deleteSkill,
@@ -703,6 +834,10 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     isBootstrapConsumed,
     consumeBootstrap,
     getMcpTokens,
-    updateMcpTokens
+    updateMcpTokens,
+    getUserPrefs,
+    updateUserPrefs,
+    getUserAppPrefs,
+    setUserAppPrefs
   };
 }

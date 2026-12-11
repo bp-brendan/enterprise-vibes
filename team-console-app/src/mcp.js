@@ -34,8 +34,14 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'list_team_skills',
-    description: 'List all shared Team Skills (SKILL.md documents) with summaries.',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+    description: 'List shared Team Skills (enabled by default; pass includeDisabled=true for templates).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        includeDisabled: { type: 'boolean', description: 'Include disabled template skills.' }
+      },
+      additionalProperties: false
+    }
   },
   {
     name: 'get_team_skill',
@@ -81,6 +87,12 @@ export function buildLlmsTxt(baseUrl, config) {
   return [
     `# ${config.teamName || 'Team Console'} — AI Agent Discovery`,
     '',
+    '## Single-Prompt Agent Kit',
+    `- Unified ZIP bundle (AGENTS.md, DESIGN.md, WORKSPACE.md, mcp.json, enabled skills): ${origin}/api/agent-kit.zip`,
+    `- Personalized guide: ${origin}/AGENTS.md`,
+    `- UI design tokens & spec: ${origin}/DESIGN.md`,
+    `- Live workspace snapshot & CLI: ${origin}/WORKSPACE.md`,
+    '',
     '## Shared Team MCP Server',
     `- Endpoint: ${origin}/mcp`,
     '- Transport: streamable-http (JSON-RPC 2.0 POST)',
@@ -90,6 +102,9 @@ export function buildLlmsTxt(baseUrl, config) {
     ...TOOL_DEFINITIONS.map((t) => `- ${t.name}: ${t.description}`),
     '',
     '## MCP Resources',
+    '- team://docs/AGENTS.md — Personalized Team Console AGENTS.md',
+    '- team://docs/DESIGN.md — Auto-generated DESIGN.md from live design tokens',
+    '- team://docs/WORKSPACE.md — Live Projects, Outputs, Status Pulse & CLI quick reference',
     '- team://config — Brand title, design tokens, apps, shortcuts, and pinned output keys',
     '- team://projects — Active IBM Cloud Projects and their outputs',
     '- team://notes — Shared Team Notes (Markdown)',
@@ -101,7 +116,7 @@ export function buildLlmsTxt(baseUrl, config) {
   ].join('\n');
 }
 
-export function createMcpHandler({ store, projectsService, catalogService, statusService, config }) {
+export function createMcpHandler({ store, projectsService, catalogService, statusService, config, docsBuilder = null }) {
   async function executeTool(name, args = {}) {
     if (typeof name !== 'string' || !name) {
       throw Object.assign(new Error('Tool name is required'), { rpcCode: -32602 });
@@ -139,8 +154,11 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
           shortcuts: cfg.shortcuts.filter((s) => !s.adminOnly)
         };
       }
-      case 'list_team_skills':
-        return { skills: await store.listSkills() };
+      case 'list_team_skills': {
+        const allSkills = await store.listSkills();
+        const skills = args.includeDisabled === true ? allSkills : allSkills.filter((s) => s.enabled !== false);
+        return { skills };
+      }
       case 'get_team_skill': {
         const skillName = String(args.name || '').trim();
         if (!skillName) throw Object.assign(new Error('name is required'), { rpcCode: -32602 });
@@ -160,12 +178,15 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
   async function listResources() {
     const skills = await store.listSkills();
     return [
+      { uri: 'team://docs/AGENTS.md', name: 'AGENTS.md', mimeType: 'text/markdown', description: 'Personalized Team Console guide, Team Notes, MCP setup, and guardrails.' },
+      { uri: 'team://docs/DESIGN.md', name: 'DESIGN.md', mimeType: 'text/markdown', description: 'Auto-generated UI design system and token specification.' },
+      { uri: 'team://docs/WORKSPACE.md', name: 'WORKSPACE.md', mimeType: 'text/markdown', description: 'Live snapshot of Projects, Outputs, Status Pulse, and CLI commands.' },
       { uri: 'team://config', name: 'Team Console Config', mimeType: 'application/json', description: 'Apps, shortcuts, branding, tokens, and pinned outputs.' },
       { uri: 'team://projects', name: 'Team Projects & Outputs', mimeType: 'application/json', description: 'Active IBM Cloud Projects and exported outputs.' },
       { uri: 'team://notes', name: 'Team Notes', mimeType: 'application/json', description: 'Shared Team Notes visible on the console home.' },
       ...skills.map((s) => ({
         uri: `team://skills/${s.name}`,
-        name: `Skill: ${s.name}`,
+        name: `Skill: ${s.name}${s.enabled === false ? ' (Off)' : ''}`,
         mimeType: 'text/markdown',
         description: s.summary
       }))
@@ -174,6 +195,13 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
 
   async function readResource(uri) {
     const target = String(uri || '').trim();
+    if (target.startsWith('team://docs/') && docsBuilder) {
+      const docName = target.slice('team://docs/'.length);
+      const md = await docsBuilder.renderDoc(docName);
+      if (md !== null) {
+        return { contents: [{ uri: target, mimeType: 'text/markdown', text: md }] };
+      }
+    }
     if (target === 'team://config') {
       const cfg = await store.getConfig();
       return { contents: [{ uri: target, mimeType: 'application/json', text: JSON.stringify(cfg, null, 2) }] };

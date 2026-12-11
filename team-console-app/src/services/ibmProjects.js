@@ -57,6 +57,39 @@ const DEMO_PROJECTS = [
       { key: 'query_endpoint', value: 'https://eu-de.dataengine.cloud.ibm.com/v3/sql', sensitive: false },
       { key: 'iam_access_group', value: 'AccessGroupId-stage-lake-readers', sensitive: false }
     ]
+  },
+  {
+    id: 'proj-ai-gateway',
+    name: 'team-ai-gateway',
+    region: 'us-south',
+    configCount: 2,
+    status: 'deployed',
+    statusLabel: 'Deployed',
+    statusTone: 'green',
+    needsAttentionState: [],
+    consoleUrl: 'https://cloud.ibm.com/projects/proj-ai-gateway',
+    outputs: [
+      { key: 'gateway_url', value: 'https://ai-gw.us-south.codeengine.app', sensitive: false },
+      { key: 'watsonx_project_id', value: 'wx-91e4b2c0-7d12', sensitive: false },
+      { key: 'model_id', value: 'ibm/granite-4-h-small', sensitive: false },
+      { key: 'cos_audit_bucket', value: 'team-ai-gateway-audit', sensitive: false }
+    ]
+  },
+  {
+    id: 'proj-observe-hub',
+    name: 'edge-observability-hub',
+    region: 'eu-gb',
+    configCount: 2,
+    status: 'deployed',
+    statusLabel: 'Deployed',
+    statusTone: 'green',
+    needsAttentionState: [],
+    consoleUrl: 'https://cloud.ibm.com/projects/proj-observe-hub',
+    outputs: [
+      { key: 'logs_router_endpoint', value: 'logs.eu-gb.logging.cloud.ibm.com', sensitive: false },
+      { key: 'metrics_url', value: 'https://eu-gb.monitoring.cloud.ibm.com/hub', sensitive: false },
+      { key: 'trusted_profile_id', value: 'Profile-7c12d9e0-44ab', sensitive: false }
+    ]
   }
 ];
 
