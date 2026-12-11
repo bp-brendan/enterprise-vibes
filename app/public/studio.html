@@ -31,19 +31,18 @@
 
     <div class="shell-actions">
       <button id="ownerSetupBtn" class="bx-btn bx-btn--primary hidden" type="button" aria-haspopup="dialog">Set up sign-in</button>
-      <span class="shell-divider" aria-hidden="true"></span>
       <div class="flyout-toggles" role="group" aria-label="Studio panels">
-        <button id="agentToggle" class="flyout-toggle" type="button" aria-expanded="false" aria-controls="agentPanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M7.5 12.5 12.5 7.5M8.5 5.5l1.6-1.6a3.2 3.2 0 0 1 4.5 4.5l-1.6 1.6M11.5 14.5l-1.6 1.6a3.2 3.2 0 0 1-4.5-4.5l1.6-1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span>Agent Connect</span></button>
-        <button id="uploadToggle" class="flyout-toggle" type="button" aria-expanded="false" aria-controls="uploadPanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M10 13V3.5M6.5 7 10 3.5 13.5 7M4 13.5v3h12v-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Upload</span></button>
-        <button id="historyToggle" class="flyout-toggle" type="button" aria-expanded="false" aria-controls="historyPanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M3.5 10a6.5 6.5 0 1 0 1.9-4.6M3.5 3.5v3h3M10 6.5V10l2.5 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>History</span></button>
-        <button id="codeToggle" class="flyout-toggle" type="button" aria-expanded="false" aria-controls="codePanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M7 6l-4 4 4 4M13 6l4 4-4 4M11.5 4l-3 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Code</span></button>
-        <button id="aiToggle" class="flyout-toggle" type="button" aria-expanded="false" aria-controls="aiPanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M10 2.5l1.6 4.3 4.4 1.7-4.4 1.7L10 14.5l-1.6-4.3L4 8.5l4.4-1.7zM15.5 13l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" fill="currentColor"/></svg><span>AI builder</span></button>
+        <button id="uploadToggle" class="flyout-toggle" draggable="true" data-util="upload" type="button" aria-expanded="false" aria-controls="uploadPanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M10 13V3.5M6.5 7 10 3.5 13.5 7M4 13.5v3h12v-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Upload</span></button>
+        <button id="aiToggle" class="flyout-toggle" draggable="true" data-util="ai" type="button" aria-expanded="false" aria-controls="aiPanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M10 2.5l1.6 4.3 4.4 1.7-4.4 1.7L10 14.5l-1.6-4.3L4 8.5l4.4-1.7zM15.5 13l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" fill="currentColor"/></svg><span>AI builder</span></button>
+        <button id="agentToggle" class="flyout-toggle" draggable="true" data-util="agent" type="button" aria-expanded="false" aria-controls="agentPanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M7.5 12.5 12.5 7.5M8.5 5.5l1.6-1.6a3.2 3.2 0 0 1 4.5 4.5l-1.6 1.6M11.5 14.5l-1.6 1.6a3.2 3.2 0 0 1-4.5-4.5l1.6-1.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span>Agent Connect</span></button>
+        <button id="codeToggle" class="flyout-toggle" draggable="true" data-util="code" type="button" aria-expanded="false" aria-controls="codePanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M7 6l-4 4 4 4M13 6l4 4-4 4M11.5 4l-3 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Code</span></button>
+        <button id="historyToggle" class="flyout-toggle" draggable="true" data-util="history" type="button" aria-expanded="false" aria-controls="historyPanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M3.5 10a6.5 6.5 0 1 0 1.9-4.6M3.5 3.5v3h3M10 6.5V10l2.5 1.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>History</span></button>
       </div>
     </div>
     <div class="export-menu more-menu">
       <button id="moreMenuBtn" class="icon-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="moreMenu" aria-label="More" title="More"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="10" cy="4.5" r="1.5" fill="currentColor"/><circle cx="10" cy="10" r="1.5" fill="currentColor"/><circle cx="10" cy="15.5" r="1.5" fill="currentColor"/></svg></button>
       <div id="moreMenu" class="export-menu-list hidden" role="menu" aria-label="More">
-        <button id="getOwnBtn" type="button" role="menuitem" aria-haspopup="dialog">Get your own Clubhouse</button>
+        <div id="moreUtils" class="more-utils" role="none"></div>
         <button id="postureBtn" type="button" role="menuitem" aria-haspopup="dialog">Security Posture</button>
         <button id="logoutBtn" type="button" role="menuitem">Sign Out</button>
       </div>
@@ -229,11 +228,10 @@
 
     <!-- Flyout: AI builder -->
     <aside id="aiPanel" class="rail-right flyout ai-flyout" aria-labelledby="aiPanelTitle">
-      <div class="pane-toolbar watsonx-header flyout-header">
+      <div class="pane-toolbar flyout-header">
         <div class="toolbar-title">
-          <span class="wx-dot" aria-hidden="true"></span>
           <h2 id="aiPanelTitle" class="flyout-title" tabindex="-1">AI builder</h2>
-          <span id="wxModeTag" class="tag tag--purple">Granite</span>
+          <span id="wxModeTag" class="tag tag--gray">Granite</span>
         </div>
         <button class="flyout-close" type="button" data-close-flyout aria-label="Close AI builder">✕</button>
       </div>
@@ -472,37 +470,6 @@
   </div>
 
   <!-- Security & Free-Tier Posture Modal -->
-  <div id="getOwnModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="getOwnModalTitle">
-    <div class="modal-card get-own-card">
-      <div class="modal-header">
-        <h2 id="getOwnModalTitle" tabindex="-1">Get your own Clubhouse</h2>
-        <button class="bx-btn bx-btn--ghost bx-btn--sm" type="button" data-close-modal>Close ✕</button>
-      </div>
-      <p class="get-own-lead">Anyone can have a private studio and website like this one, with its own AI builder. It runs in their own IBM Cloud account on free plans.</p>
-      <section class="get-own-option">
-        <h3>Set it up yourself</h3>
-        <p>Open the IBM Cloud catalog, find <strong>Enterprise Vibes Clubhouse</strong> and deploy it. It's one click, and every setting comes pre-filled.</p>
-        <div class="agent-btn-row">
-          <a class="bx-btn bx-btn--primary bx-btn--sm" href="https://cloud.ibm.com/catalog?search=Enterprise%20Vibes%20Clubhouse" target="_blank" rel="noopener noreferrer">Open the IBM Cloud catalog ↗</a>
-          <a class="bx-btn bx-btn--ghost bx-btn--sm" href="https://github.com/bp-brendan/enterprise-vibes" target="_blank" rel="noopener noreferrer">How it works ↗</a>
-        </div>
-      </section>
-      <section class="get-own-option">
-        <h3>Or ask someone to set it up</h3>
-        <p>Send this to whoever looks after AI or IBM Cloud for you, or paste it into your AI agent.</p>
-        <pre id="getOwnMessage" class="code-snippet-box get-own-message">Hi! I'd like my own Enterprise Vibes Clubhouse: a private studio and website host with a built-in AI builder (watsonx.ai). It runs in our own IBM Cloud account on free plans.
-
-It's a deployable architecture in the IBM Cloud catalog (search "Enterprise Vibes Clubhouse"), and the source and setup notes are at https://github.com/bp-brendan/enterprise-vibes.
-
-Could you deploy it for me and send me the sign-in link?</pre>
-        <div class="agent-btn-row">
-          <button id="copyGetOwnBtn" class="bx-btn bx-btn--secondary bx-btn--sm" type="button">Copy message</button>
-          <a id="emailGetOwnLink" class="bx-btn bx-btn--ghost bx-btn--sm" href="#">Email it</a>
-        </div>
-      </section>
-    </div>
-  </div>
-
   <div id="postureModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="postureModalTitle">
     <div class="modal-card">
       <div class="modal-header">

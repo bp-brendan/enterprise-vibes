@@ -1,6 +1,6 @@
 (() => {
   // Placeholder until the IBM Cloud catalog tile has its final URL; keep it in this one place.
-  const CATALOG_URL = 'https://cloud.ibm.com/catalog#reference_architecture';
+  const CATALOG_URL = 'https://cloud.ibm.com/catalog?search=Enterprise%20Vibes%20Clubhouse';
   const TOKEN_PATTERN = /^[A-Za-z0-9_.-]{8,2048}$/;
 
   const $ = (id) => document.getElementById(id);
@@ -25,6 +25,20 @@
   };
 
   els.catalogLink.href = CATALOG_URL;
+
+  // Get your own Clubhouse: the catalog, or a ready-made note for whoever looks after AI or IBM Cloud.
+  const getOwnMessage = $('getOwnMessage');
+  $('getOwnCatalogLink').href = CATALOG_URL;
+  $('emailGetOwnLink').href = `mailto:?subject=${encodeURIComponent('Could I get my own Enterprise Vibes Clubhouse?')}&body=${encodeURIComponent(getOwnMessage.textContent)}`;
+  $('copyGetOwnBtn').addEventListener('click', async () => {
+    const note = $('getOwnCopied');
+    try {
+      await navigator.clipboard.writeText(getOwnMessage.textContent);
+      note.textContent = 'Copied.';
+    } catch {
+      note.textContent = 'Select the message and copy it.';
+    }
+  });
 
   function showError(title, text) {
     els.loading.classList.add('hidden');

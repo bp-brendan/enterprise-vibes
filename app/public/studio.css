@@ -1728,9 +1728,37 @@ body.flyout-switching .flyout, body.flyout-switching .flyout.is-open, body.flyou
 .flyout-header { min-height: 40px; height: auto; }
 
 /* Get your own Clubhouse */
-.get-own-card { max-width: 560px; }
 .get-own-lead { margin: 0 0 16px; font-size: 14px; line-height: 1.5; }
 .get-own-option { border-top: 1px solid var(--cds-border-subtle); padding: 14px 0 4px; display: flex; flex-direction: column; gap: 8px; }
 .get-own-option h3 { margin: 0; font-size: 14px; font-weight: 600; }
 .get-own-option p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--cds-text-secondary); }
 .get-own-message { margin: 0; white-space: pre-wrap; font-family: var(--font-sans, 'IBM Plex Sans', sans-serif); font-size: 13px; line-height: 1.5; }
+.revibe-get-own .get-own-option h3 { color: var(--cds-text-primary); }
+
+/* Header utilities: one row at every width, pinned to the top right. Labels give way to icons, then the
+   rightmost utilities move into the ⋮ menu (studio.js measures). The header never wraps. */
+.shell-header { flex-wrap: nowrap; height: 48px; min-height: 48px; padding-top: 0; padding-bottom: 0; }
+.shell-left { flex: 0 1 auto; min-width: 0; }
+.shell-left .brand-app { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shell-actions { flex: 1 1 auto; min-width: 0; width: auto; justify-content: flex-end; flex-wrap: nowrap; overflow: hidden; }
+.shell-header.utils-icons .flyout-toggle > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.shell-header.utils-icons .flyout-toggle { padding: 0 12px; }
+.flyout-toggle.is-overflow { display: none; }
+.flyout-toggle[draggable="true"] { cursor: grab; }
+.flyout-toggle.is-dragging { opacity: 0.45; }
+.flyout-toggle.drop-before { box-shadow: inset 2px 0 0 var(--cds-interactive, #0f62fe); }
+.flyout-toggle.drop-after { box-shadow: inset -2px 0 0 var(--cds-interactive, #0f62fe); }
+.more-utils:empty { display: none; }
+.more-utils { display: flex; flex-direction: column; border-bottom: 1px solid var(--cds-border-subtle); margin-bottom: 4px; padding-bottom: 4px; }
+.export-menu-list .more-utils button { justify-content: flex-start; align-items: center; gap: 10px; }
+.more-utils button.is-active { background: var(--cds-layer-selected, #393939); }
+
+/* Panels sit beside the preview, on the same plane: the canvas makes room at every width above phones. */
+.flyout, .rail-right.flyout { box-shadow: none; }
+@media (min-width: 721px) {
+  .workspace-grid { transition: margin-right 180ms ease; }
+  body[data-flyout]:not([data-flyout=""]) .workspace-grid { margin-right: var(--flyout-w); }
+}
+@media (prefers-reduced-motion: reduce) { .workspace-grid { transition: none; } }
+/* Very narrow: the brand keeps its icon so the utilities get the room first. */
+@media (max-width: 560px) { .shell-left .brand-app { display: none; } }

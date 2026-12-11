@@ -2,6 +2,12 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## v2.0.20
+
+- **Header utilities stay on one row, at the top right.** In order: Upload, AI builder, Agent Connect, Code, History, then **⋮**. As the window narrows, the labels give way to icons, then the rightmost utilities move into **⋮**; the header no longer wraps onto two lines. Drag a utility to reorder it (or Alt+←/→); the order is remembered in this browser.
+- **Panels sit beside the preview** on the same plane, at every width above phone size, instead of floating over it. All panels share one style (the AI builder loses its purple accent line).
+- **"Get your own Clubhouse" is for visitors.** It now appears on Revibe pages, where people see someone else's site, with the catalog link and a ready-made message to send; it's no longer in the owner's ⋮ menu.
+
 ## v2.0.19
 
 - **Agent Connect is a panel, and it opens instantly.** Pick your agent (IBM Bob, Claude Code, Cursor, Codex CLI, Gemini CLI, Antigravity or another) and the panel shows just what that agent needs: create an access key, the exact setup to paste (a command for Claude Code, a config file for the others), and the house rules (AGENTS.md, plus the IBM Bob skill for Bob). Access keys (agent tokens) are explained by what they're for: one per agent or computer, revoke any time, and they can only edit and publish the site.

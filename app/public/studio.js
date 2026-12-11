@@ -1962,13 +1962,6 @@
     if (files.length) uploadFiles(files).catch((err) => setStatus(err.message, true));
   });
 
-  // "Get your own Clubhouse": the catalog link, or a ready-made note for whoever handles AI or IBM Cloud.
-  const getOwnModal = $('getOwnModal');
-  const getOwnMessage = $('getOwnMessage');
-  $('emailGetOwnLink').href = `mailto:?subject=${encodeURIComponent('Could I get my own Enterprise Vibes Clubhouse?')}&body=${encodeURIComponent(getOwnMessage.textContent)}`;
-  $('copyGetOwnBtn').addEventListener('click', () => copyText(getOwnMessage.textContent, 'Copied the message'));
-  $('getOwnBtn').addEventListener('click', () => openModal(getOwnModal, null, els.moreMenuBtn));
-
   els.postureBtn.addEventListener('click', () => {
     refreshPosture()
       .then(() => openModal(els.postureModal, null, els.moreMenuBtn))
@@ -2455,12 +2448,119 @@
     }
     document.body.dataset.flyout = next || '';
     if (next === 'history') refreshVersions().catch(() => {});
+    renderOverflowUtils();
     if (next && focus) {
       const target =
         next === 'code' ? els.codeEditor : next === 'ai' ? els.wxPrompt : next === 'upload' ? els.dropzone : flyouts[next].panel.querySelector('.flyout-title');
       setTimeout(() => (target.disabled ? flyouts[next].panel.querySelector('.flyout-title') : target).focus(), 0);
     }
   }
+
+  // ---------------------------------------------------------------------------
+  // Header utilities: owner's order (drag to reorder), labels → icons → ⋮ menu as the header narrows.
+  // ---------------------------------------------------------------------------
+  const UTIL_ORDER_KEY = 'ev.utilOrder';
+  const shellHeader = document.querySelector('.shell-header');
+  const shellActions = document.querySelector('.shell-actions');
+  const togglesBox = document.querySelector('.flyout-toggles');
+  const moreUtils = $('moreUtils');
+  const utilToggles = () => [...togglesBox.querySelectorAll('.flyout-toggle')];
+
+  function saveUtilOrder() {
+    try {
+      localStorage.setItem(UTIL_ORDER_KEY, JSON.stringify(utilToggles().map((t) => t.dataset.util)));
+    } catch {
+      // ignore
+    }
+  }
+  try {
+    const saved = JSON.parse(localStorage.getItem(UTIL_ORDER_KEY) || 'null');
+    if (Array.isArray(saved)) {
+      for (const id of saved) {
+        const t = togglesBox.querySelector(`[data-util="${CSS.escape(String(id))}"]`);
+        if (t) togglesBox.appendChild(t);
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  function renderOverflowUtils() {
+    const hidden = utilToggles().filter((t) => t.classList.contains('is-overflow'));
+    moreUtils.replaceChildren(
+      ...hidden.map((t) => {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.setAttribute('role', 'menuitem');
+        const active = t.classList.contains('is-active');
+        item.classList.toggle('is-active', active);
+        if (active) item.setAttribute('aria-current', 'true');
+        const icon = t.querySelector('svg')?.cloneNode(true);
+        if (icon) item.appendChild(icon);
+        item.append(t.querySelector('span')?.textContent || t.dataset.util);
+        item.addEventListener('click', () => t.click());
+        return item;
+      })
+    );
+  }
+
+  function layoutHeaderUtils() {
+    shellHeader.classList.remove('utils-icons');
+    for (const t of utilToggles()) t.classList.remove('is-overflow');
+    const fits = () => togglesBox.getBoundingClientRect().width + ($('ownerSetupBtn')?.offsetWidth || 0) <= shellActions.clientWidth + 0.5;
+    if (!fits()) shellHeader.classList.add('utils-icons');
+    const toggles = utilToggles();
+    for (let i = toggles.length - 1; i >= 0 && !fits(); i -= 1) toggles[i].classList.add('is-overflow');
+    renderOverflowUtils();
+  }
+  new ResizeObserver(() => layoutHeaderUtils()).observe(shellHeader);
+
+  // Drag a utility to reorder it (the ⋮ menu stays last); Alt+←/→ does the same from the keyboard.
+  let draggedUtil = null;
+  const clearDropMarks = () => utilToggles().forEach((t) => t.classList.remove('drop-before', 'drop-after'));
+  for (const t of utilToggles()) {
+    t.addEventListener('dragstart', (e) => {
+      draggedUtil = t;
+      t.classList.add('is-dragging');
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', t.dataset.util);
+    });
+    t.addEventListener('dragend', () => {
+      t.classList.remove('is-dragging');
+      draggedUtil = null;
+      clearDropMarks();
+    });
+    t.addEventListener('dragover', (e) => {
+      if (!draggedUtil || draggedUtil === t) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const r = t.getBoundingClientRect();
+      const before = e.clientX < r.left + r.width / 2;
+      clearDropMarks();
+      t.classList.add(before ? 'drop-before' : 'drop-after');
+    });
+    t.addEventListener('drop', (e) => {
+      if (!draggedUtil || draggedUtil === t) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const before = t.classList.contains('drop-before');
+      clearDropMarks();
+      t.parentNode.insertBefore(draggedUtil, before ? t : t.nextSibling);
+      saveUtilOrder();
+      layoutHeaderUtils();
+    });
+    t.addEventListener('keydown', (e) => {
+      if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+      e.preventDefault();
+      if (e.key === 'ArrowLeft' && t.previousElementSibling) t.parentNode.insertBefore(t, t.previousElementSibling);
+      if (e.key === 'ArrowRight' && t.nextElementSibling) t.parentNode.insertBefore(t.nextElementSibling, t);
+      saveUtilOrder();
+      layoutHeaderUtils();
+      t.focus();
+    });
+    t.title = `${t.querySelector('span')?.textContent || ''} (drag to reorder)`;
+  }
+  layoutHeaderUtils();
 
   function setCodeVisible(visible) {
     if (visible) setFlyout('code', { focus: false });
