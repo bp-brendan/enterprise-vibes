@@ -1804,12 +1804,50 @@
   els.exportHtmlBtn.addEventListener('click', () => navigateDownload('/api/site/export?format=html'));
   els.exportZipBtn.addEventListener('click', () => navigateDownload('/api/site/export?format=zip'));
 
+  // Preview sizes. Desktop fills the stage; tablet and phone keep their real size and are zoomed to fit, so a
+  // page lays out as it would on the device. Everything is set in pixels so size and zoom animate together.
+  const DEVICE_SIZES = { tablet: [768, 1024], mobile: [390, 844] };
+  const DEVICE_PAD = 16;
+  let viewportMode = 'desktop';
+  function layoutPreview() {
+    const stage = els.previewStage;
+    const W = stage.clientWidth;
+    const H = stage.clientHeight;
+    if (!W || !H) return;
+    let w = W;
+    let h = H;
+    let scale = 1;
+    let top = 0;
+    const size = DEVICE_SIZES[viewportMode];
+    if (size) {
+      [w, h] = size;
+      scale = Math.min(1, (W - DEVICE_PAD * 2) / w, (H - DEVICE_PAD * 2) / h);
+      top = DEVICE_PAD;
+    }
+    stage.style.setProperty('--pv-w', `${w}px`);
+    stage.style.setProperty('--pv-h', `${h}px`);
+    stage.style.setProperty('--pv-scale', String(Math.max(0.1, scale)));
+    stage.style.setProperty('--pv-top', `${top}px`);
+  }
+  // Follow the stage while the window or a panel changes its size, without lagging behind it.
+  let resizeTimer = null;
+  new ResizeObserver(() => {
+    els.previewStage.classList.add('is-resizing');
+    layoutPreview();
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => els.previewStage.classList.remove('is-resizing'), 120);
+  }).observe(els.previewStage);
+  layoutPreview();
+
   const viewportButtons = [els.viewportDesktop, els.viewportTablet, els.viewportMobile];
   for (const btn of viewportButtons) {
     btn.addEventListener('click', () => {
       const mode = btn.dataset.viewport;
+      viewportMode = DEVICE_SIZES[mode] ? mode : 'desktop';
+      els.previewStage.classList.remove('is-resizing');
       els.previewStage.classList.toggle('mobile-mode', mode === 'mobile');
       els.previewStage.classList.toggle('tablet-mode', mode === 'tablet');
+      layoutPreview();
       for (const other of viewportButtons) {
         const on = other === btn;
         other.classList.toggle('active-toggle', on);

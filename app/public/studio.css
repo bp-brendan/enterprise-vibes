@@ -521,13 +521,6 @@ input:disabled {
   transition: width 0.2s ease;
 }
 
-.preview-stage.mobile-mode {
-  padding: 16px;
-}
-.preview-stage.mobile-mode .preview-frame {
-  width: 390px;
-  border: 1px solid var(--cds-border-strong);
-}
 
 /* Right Rail: watsonx.ai */
 .rail-right {
@@ -1351,9 +1344,6 @@ input:disabled {
   .preview-pane {
     min-height: 360px;
   }
-  .preview-stage.mobile-mode .preview-frame {
-    width: 100%;
-  }
   .modal-backdrop {
     padding: 8px;
     place-items: start center;
@@ -1651,9 +1641,6 @@ body[data-flyout="code"] { --flyout-w: min(640px, 100vw); }
 .export-menu-list button { display: flex; justify-content: space-between; gap: 12px; border: 0; background: transparent; color: var(--cds-text-primary); text-align: left; padding: 8px 14px; font: 13px var(--font-sans, 'IBM Plex Sans', sans-serif); cursor: pointer; }
 .export-menu-list button:hover { background: var(--cds-layer-hover, #4c4c4c); }
 .export-hint { color: var(--cds-text-helper, #8d8d8d); font-size: 12px; }
-.preview-stage.tablet-mode, .preview-stage.mobile-mode { padding: 16px; align-items: flex-start; }
-.preview-stage.tablet-mode .preview-frame { width: 768px; height: 1024px; max-width: 100%; flex: none; border: 1px solid var(--cds-border-strong); }
-.preview-stage.mobile-mode .preview-frame { width: 390px; height: 844px; max-width: 100%; flex: none; }
 @media (max-width: 720px) { .device-dims { display: none; } }
 .preview-toolbar .toolbar-title { flex-wrap: wrap; overflow: visible; min-width: 0; gap: 6px; }
 .preview-toolbar .toolbar-actions { margin-left: auto; }
@@ -1672,3 +1659,23 @@ body[data-flyout="code"] { --flyout-w: min(640px, 100vw); }
 .shell-header { position: relative; z-index: 65; }
 .more-menu .icon-btn { height: 48px; width: 40px; }
 .more-menu .export-menu-list { left: auto; right: 0; }
+
+/* Device sizes: the frame keeps the device's real size and is zoomed to fit, so the page lays out exactly as it
+   would on that device. Size, position and zoom are set in pixels by studio.js and animate together. */
+.preview-stage { position: relative; overflow: hidden; display: block; padding: 0; }
+.preview-stage .preview-frame {
+  position: absolute;
+  top: var(--pv-top, 0px);
+  left: 50%;
+  width: var(--pv-w, 100%);
+  height: var(--pv-h, 100%);
+  max-width: none;
+  transform: translateX(-50%) scale(var(--pv-scale, 1));
+  transform-origin: top center;
+  border: 0;
+  outline: 1px solid transparent;
+  transition: width 0.28s ease, height 0.28s ease, top 0.28s ease, transform 0.28s ease, outline-color 0.28s ease;
+}
+.preview-stage.tablet-mode .preview-frame, .preview-stage.mobile-mode .preview-frame { outline-color: var(--cds-border-strong); }
+.preview-stage.is-resizing .preview-frame { transition: none; }
+@media (prefers-reduced-motion: reduce) { .preview-stage .preview-frame { transition: none; } }
