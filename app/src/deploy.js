@@ -95,6 +95,7 @@ export function deployErrorBody(err) {
     : status === 413 ? 'too_large'
       : status === 401 ? 'unauthorized'
         : status === 403 ? 'forbidden'
+          : status === 409 ? 'conflict'
           : status >= 500 ? (known ? 'upstream_error' : 'server_error')
             : 'invalid_bundle';
   const body = { ok: false, code, error: message, errors: [{ message }] };
