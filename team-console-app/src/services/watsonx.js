@@ -146,10 +146,41 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
       };
     }
 
+    if (
+      q.includes('practice') ||
+      q.includes('practices') ||
+      q.includes('guideline') ||
+      q.includes('skill') ||
+      q.includes('standard')
+    ) {
+      const enabledSkills = Array.isArray(contextData.skills) ? contextData.skills : [];
+      const skillLines = enabledSkills.length
+        ? enabledSkills.map((s) => `- **\`${s.name}\`** — ${s.summary || 'Team practice guide'}`)
+        : ['- No extra skills enabled yet — enable skills in **Settings → Team Skills**.'];
+      return {
+        reply: [
+          `Here is a summary of **${consoleTitle}**'s active engineering practices and workspace standards:`,
+          '',
+          `**Active Team Skills (${enabledSkills.length} enabled):**`,
+          ...skillLines,
+          '',
+          '**Workspace Guardrails & Agent Kit:**',
+          '- **Identity & Zero Static Keys:** Fail-closed App ID / SAML auth, IAM Access Groups (`Users` & `Admins`), and Code Engine Trusted Profile (`cr-token`).',
+          '- **Auto-Generated Docs:** `/AGENTS.md`, `/DESIGN.md`, and `/WORKSPACE.md` mirror your live Team Notes, design tokens, and enabled skills.',
+          noteHeedFooter ? `\n${noteHeedFooter}` : ''
+        ].filter(Boolean).join('\n'),
+        actions: [
+          { type: 'open-connect-ai', label: 'Open Connect AI' },
+          { type: 'external', label: 'Open Team Catalog in IBM Cloud Console', url: contextData.catalog?.teamCatalogUrl || 'https://cloud.ibm.com/admin/catalogs/private' }
+        ],
+        modelUsed: 'demo-mock'
+      };
+    }
+
     if (q.includes('recommend') || q.includes('da') || q.includes('catalog') || q.includes('template')) {
       return {
         reply: [
-          'Your private **Team Catalog** is ready — open **+ New project → Team Catalog** to publish team offerings, or start from **Try Ours (IBM Cloud)**:',
+          'Your private **Team Catalog** is ready — open **+ New project → Team Catalog** to publish team offerings, or start from **IBM Cloud Catalog**:',
           '- **Enterprise Vibes Clubhouse** (`$0 Lite`) — AI studio + hosted site on Code Engine & COS Lite',
           '- **watsonx.ai Studio & Runtime** (`$0 Lite`) — Granite inference workspace',
           '- **VPC Landing Zone (Quickstart)** — multi-zone VPC & subnet foundation',
@@ -157,7 +188,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
         ].filter(Boolean).join('\n'),
         actions: [
           { type: 'open-new-project', label: 'Open + New project' },
-          { type: 'external', label: 'Open Team Catalog', url: contextData.catalog?.teamCatalogUrl || 'https://cloud.ibm.com/admin/catalogs/private' }
+          { type: 'external', label: 'Open Team Catalog in IBM Cloud Console', url: contextData.catalog?.teamCatalogUrl || 'https://cloud.ibm.com/admin/catalogs/private' }
         ],
         modelUsed: 'demo-mock'
       };
@@ -181,7 +212,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
       ].filter(Boolean).join('\n'),
       actions: [
         { type: 'copy', label: 'Copy URL', value: firstUrl.startsWith('http') ? firstUrl : `https://${firstUrl}` },
-        { type: 'external', label: 'Open in Console', url: projects[0]?.consoleUrl || 'https://cloud.ibm.com/projects' },
+        { type: 'external', label: 'Open in IBM Cloud Console', url: projects[0]?.consoleUrl || 'https://cloud.ibm.com/projects' },
         { type: 'copy-mcp', label: 'Copy MCP Config' }
       ],
       modelUsed: 'demo-mock'

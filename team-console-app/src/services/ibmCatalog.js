@@ -1,4 +1,4 @@
-import { logError } from '../errors.js';
+import { httpError, logError } from '../errors.js';
 
 const CURATED_IBM_ARCHITECTURES = [
   {
@@ -6,6 +6,7 @@ const CURATED_IBM_ARCHITECTURES = [
     catalogId: 'ibm-cloud-curated',
     name: 'enterprise-vibes',
     label: 'Enterprise Vibes Clubhouse',
+    category: 'AI & Web Apps',
     description: 'AI-ready static website studio and hosted site on free Code Engine, COS Lite, and watsonx.ai Lite.',
     flavor: 'Quickstart ($0)',
     region: 'us-south',
@@ -20,7 +21,8 @@ const CURATED_IBM_ARCHITECTURES = [
     id: 'da-vpc-landing-zone',
     catalogId: 'ibm-cloud-curated',
     name: 'deploy-arch-ibm-slz-vpc',
-    label: 'VPC Landing Zone (Quickstart)',
+    label: 'VPC Landing Zone',
+    category: 'Infrastructure',
     description: 'Secure multi-zone IBM Cloud VPC with subnets, security groups, and public gateway defaults.',
     flavor: 'Quickstart',
     region: 'us-south',
@@ -35,7 +37,8 @@ const CURATED_IBM_ARCHITECTURES = [
     id: 'da-roks-quickstart',
     catalogId: 'ibm-cloud-curated',
     name: 'deploy-arch-ibm-slz-ocp',
-    label: 'Red Hat OpenShift on IBM Cloud',
+    label: 'Red Hat OpenShift Landing Zone',
+    category: 'Containers',
     description: 'Managed ROKS cluster foundation configured with IAM policies and VPC networking.',
     flavor: 'Quickstart',
     region: 'us-east',
@@ -51,6 +54,7 @@ const CURATED_IBM_ARCHITECTURES = [
     catalogId: 'ibm-cloud-curated',
     name: 'deploy-arch-ibm-watsonx-ai',
     label: 'watsonx.ai Studio & Runtime',
+    category: 'AI & ML',
     description: 'Deploy watsonx.ai Studio, Runtime, and a backed Cloud Object Storage project.',
     flavor: 'Lite / Free',
     region: 'us-south',
@@ -60,50 +64,309 @@ const CURATED_IBM_ARCHITECTURES = [
       { key: 'prefix', label: 'Workspace Prefix', default: 'team-wx', required: true },
       { key: 'region', label: 'Region', default: 'us-south', required: false }
     ]
+  },
+  {
+    id: 'da-cloud-logs',
+    catalogId: 'ibm-cloud-curated',
+    name: 'deploy-arch-ibm-cloud-logs',
+    label: 'IBM Cloud Logs & Observability',
+    category: 'Observability',
+    description: 'Centralized log routing, COS archiving, and Cloud Monitoring agent foundation.',
+    flavor: 'Standard',
+    region: 'us-south',
+    costTier: 'Usage-based',
+    consoleUrl: 'https://cloud.ibm.com/catalog/architecture/deploy-arch-ibm-cloud-logs',
+    variables: [
+      { key: 'prefix', label: 'Observability Prefix', default: 'team-obs', required: true },
+      { key: 'region', label: 'Region', default: 'us-south', required: false }
+    ]
+  },
+  {
+    id: 'da-secrets-manager',
+    catalogId: 'ibm-cloud-curated',
+    name: 'deploy-arch-ibm-secrets-manager',
+    label: 'Secrets Manager & Key Protect',
+    category: 'Security',
+    description: 'KMS root key hierarchy paired with Secrets Manager engines and IAM Trusted Profiles.',
+    flavor: 'Standard',
+    region: 'us-south',
+    costTier: 'Usage-based',
+    consoleUrl: 'https://cloud.ibm.com/catalog/architecture/deploy-arch-ibm-secrets-manager',
+    variables: [
+      { key: 'prefix', label: 'Security Prefix', default: 'team-sec', required: true },
+      { key: 'region', label: 'Region', default: 'us-south', required: false }
+    ]
+  },
+  {
+    id: 'da-powervs-landing-zone',
+    catalogId: 'ibm-cloud-curated',
+    name: 'deploy-arch-ibm-pvs-inf',
+    label: 'PowerVS Infrastructure Landing Zone',
+    category: 'Infrastructure',
+    description: 'Full-stack IBM Power Virtual Server workspace with Transit Gateway and FalconStor/network automation.',
+    flavor: 'Quickstart',
+    region: 'us-south',
+    costTier: 'Usage-based',
+    consoleUrl: 'https://cloud.ibm.com/catalog/architecture/deploy-arch-ibm-pvs-inf',
+    variables: [
+      { key: 'prefix', label: 'Power Prefix', default: 'team-pvs', required: true },
+      { key: 'region', label: 'Region', default: 'us-south', required: false }
+    ]
+  },
+  {
+    id: 'da-code-engine-platform',
+    catalogId: 'ibm-cloud-curated',
+    name: 'deploy-arch-ibm-code-engine',
+    label: 'Code Engine Serverless App Platform',
+    category: 'Serverless',
+    description: 'Serverless Code Engine project wired with private Container Registry and COS state.',
+    flavor: 'Quickstart',
+    region: 'us-south',
+    costTier: 'Free tier available',
+    consoleUrl: 'https://cloud.ibm.com/catalog/architecture/deploy-arch-ibm-code-engine',
+    variables: [
+      { key: 'prefix', label: 'App Prefix', default: 'team-ce', required: true },
+      { key: 'region', label: 'Region', default: 'us-south', required: false }
+    ]
   }
 ];
 
 export function createCatalogService(config, { iamClient, fetchImpl = globalThis.fetch } = {}) {
-  async function getTeamCatalog() {
-    const teamCatalogUrl = config.teamCatalogId
+  function getTeamCatalogUrl() {
+    return config.teamCatalogId
       ? `https://cloud.ibm.com/catalog#private_catalog?catalogId=${encodeURIComponent(config.teamCatalogId)}`
       : 'https://cloud.ibm.com/admin/catalogs/private';
+  }
 
-    let privateOfferings = [];
-    if (!config.demoMode && iamClient?.isConfigured() && config.teamCatalogId) {
+  async function listLivePrivateOfferings() {
+    if (config.demoMode || !iamClient?.isConfigured() || !config.teamCatalogId) return [];
+    const teamCatalogUrl = getTeamCatalogUrl();
+    try {
+      const token = await iamClient.getAccessToken();
+      const res = await fetchImpl(
+        `${config.catalogApiUrl}/api/v1-beta/catalogs/${encodeURIComponent(config.teamCatalogId)}/offerings`,
+        { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } }
+      );
+      if (!res.ok) return [];
+      const data = await res.json();
+      const list = Array.isArray(data?.resources) ? data.resources : [];
+      return list.map((o) => ({
+        id: o.id,
+        privateOfferingId: o.id,
+        catalogId: config.teamCatalogId,
+        name: o.name,
+        label: o.label || o.name,
+        category: 'Team Private Catalog',
+        description: o.short_description || 'Private team catalog offering',
+        flavor: o.kinds?.[0]?.flavors?.[0]?.label || 'Default',
+        region: config.region,
+        consoleUrl: teamCatalogUrl,
+        variables: [{ key: 'prefix', label: 'Prefix', default: 'team', required: false }]
+      }));
+    } catch (err) {
+      logError('Private catalog lookup failed', err);
+      return [];
+    }
+  }
+
+  async function listPublicCatalogDAs(consoleConfig = null) {
+    const savedList = Array.isArray(consoleConfig?.teamCatalogDAs) ? consoleConfig.teamCatalogDAs : [];
+    const savedIds = new Set(savedList.map((d) => String(d.id || d.name || '').toLowerCase()));
+    const savedNames = new Set(savedList.map((d) => String(d.name || '').toLowerCase()));
+
+    const byKey = new Map();
+    for (const item of CURATED_IBM_ARCHITECTURES) {
+      byKey.set(item.name.toLowerCase(), { ...item });
+    }
+
+    if (!config.demoMode) {
       try {
-        const token = await iamClient.getAccessToken();
         const res = await fetchImpl(
-          `${config.catalogApiUrl}/api/v1-beta/catalogs/${encodeURIComponent(config.teamCatalogId)}/offerings`,
-          { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } }
+          'https://globalcatalog.cloud.ibm.com/api/v1?q=kind:solution%20active:true&languages=en&limit=24',
+          { headers: { Accept: 'application/json' } }
         );
         if (res.ok) {
           const data = await res.json();
-          const list = Array.isArray(data?.resources) ? data.resources : [];
-          privateOfferings = list.map((o) => ({
-            id: o.id,
-            catalogId: config.teamCatalogId,
-            name: o.name,
-            label: o.label || o.name,
-            description: o.short_description || 'Private team catalog offering',
-            flavor: o.kinds?.[0]?.flavors?.[0]?.label || 'Default',
-            region: config.region,
-            consoleUrl: teamCatalogUrl,
-            variables: [{ key: 'prefix', label: 'Prefix', default: 'team', required: false }]
-          }));
+          const resources = Array.isArray(data?.resources) ? data.resources : [];
+          for (const entry of resources) {
+            const name = String(entry?.name || '').trim();
+            if (!name || byKey.has(name.toLowerCase())) continue;
+            byKey.set(name.toLowerCase(), {
+              id: `gc-${String(entry.id || name).replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 60)}`,
+              catalogId: 'ibm-cloud-public',
+              name,
+              label: entry?.overview_ui?.en?.display_name || name,
+              category: Array.isArray(entry?.tags) && entry.tags.length ? String(entry.tags[0]) : 'Architecture',
+              description: entry?.overview_ui?.en?.description || 'IBM Cloud public Deployable Architecture.',
+              flavor: 'Deployable Architecture',
+              region: config.region || 'us-south',
+              costTier: 'Usage-based',
+              consoleUrl: `https://cloud.ibm.com/catalog/architecture/${encodeURIComponent(name)}`,
+              variables: [
+                { key: 'prefix', label: 'Prefix', default: 'team', required: false },
+                { key: 'region', label: 'Region', default: config.region || 'us-south', required: false }
+              ]
+            });
+          }
         }
       } catch (err) {
-        logError('Private catalog lookup failed', err);
+        logError('Public catalog DA lookup failed', err);
       }
     }
+
+    return Array.from(byKey.values()).map((item) => ({
+      ...item,
+      inTeamCatalog:
+        savedIds.has(String(item.id || '').toLowerCase()) ||
+        savedNames.has(String(item.name || '').toLowerCase())
+    }));
+  }
+
+  async function getTeamCatalog(consoleConfig = null) {
+    const teamCatalogUrl = getTeamCatalogUrl();
+    const livePrivate = await listLivePrivateOfferings();
+    const savedTeamDAs = Array.isArray(consoleConfig?.teamCatalogDAs) ? consoleConfig.teamCatalogDAs : [];
+
+    const mergedPrivate = [];
+    const seen = new Set();
+    for (const item of [...savedTeamDAs, ...livePrivate]) {
+      const key = String(item.name || item.id || '').toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      mergedPrivate.push({
+        ...item,
+        inTeamCatalog: true
+      });
+    }
+
+    const publicDAs = await listPublicCatalogDAs(consoleConfig);
 
     return {
       teamCatalogId: config.teamCatalogId || null,
       teamCatalogUrl,
-      privateOfferings,
-      curatedOfferings: CURATED_IBM_ARCHITECTURES
+      privateOfferings: mergedPrivate,
+      curatedOfferings: publicDAs
     };
   }
 
-  return { getTeamCatalog };
+  async function addDaToTeamCatalog({ da, consoleConfig, actorEmail }) {
+    if (!da || (!da.id && !da.name)) {
+      throw httpError(400, 'Architecture id or name is required.');
+    }
+    const existing = Array.isArray(consoleConfig?.teamCatalogDAs) ? consoleConfig.teamCatalogDAs : [];
+    const targetId = String(da.id || da.name).trim();
+    const match = existing.find(
+      (item) =>
+        String(item.id || '').toLowerCase() === targetId.toLowerCase() ||
+        String(item.name || '').toLowerCase() === String(da.name || '').toLowerCase()
+    );
+    if (match) {
+      return { item: match, alreadyPresent: true, synced: false };
+    }
+
+    const curated = CURATED_IBM_ARCHITECTURES.find(
+      (c) =>
+        c.id.toLowerCase() === targetId.toLowerCase() ||
+        c.name.toLowerCase() === String(da.name || '').toLowerCase()
+    );
+    const source = curated ? { ...curated, ...da } : da;
+
+    let privateOfferingId = '';
+    let synced = false;
+    if (!config.demoMode && iamClient?.isConfigured() && config.teamCatalogId) {
+      try {
+        const token = await iamClient.getAccessToken();
+        const resp = await fetchImpl(
+          `${config.catalogApiUrl}/api/v1-beta/catalogs/${encodeURIComponent(config.teamCatalogId)}/offerings`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json',
+              Accept: 'application/json'
+            },
+            body: JSON.stringify({
+              name: String(source.name || targetId).slice(0, 80),
+              label: String(source.label || source.name || targetId).slice(0, 90),
+              short_description: String(source.description || '').slice(0, 220),
+              catalog_id: config.teamCatalogId,
+              metadata: {
+                source_url: source.consoleUrl || '',
+                source_catalog_id: source.catalogId || 'ibm-cloud-public'
+              }
+            })
+          }
+        );
+        if (resp.ok) {
+          const created = await resp.json();
+          privateOfferingId = String(created?.id || '');
+          synced = true;
+        }
+      } catch (err) {
+        logError('Team catalog offering creation failed (keeping workspace entry)', err);
+      }
+    }
+
+    const entry = {
+      id: String(source.id || targetId).replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 80),
+      catalogId: config.teamCatalogId || source.catalogId || 'ibm-cloud-curated',
+      name: String(source.name || targetId).trim().slice(0, 80),
+      label: String(source.label || source.name || targetId).trim().slice(0, 90),
+      description: String(source.description || '').trim().slice(0, 220),
+      category: String(source.category || 'Architecture').trim().slice(0, 48),
+      flavor: String(source.flavor || 'Standard').trim().slice(0, 48),
+      region: String(source.region || config.region || 'us-south').trim().slice(0, 32),
+      costTier: String(source.costTier || 'Usage-based').trim().slice(0, 40),
+      consoleUrl: source.consoleUrl || 'https://cloud.ibm.com/catalog/architecture/deployable-architectures',
+      addedBy: String(actorEmail || 'Admin').slice(0, 120),
+      addedAt: new Date().toISOString(),
+      privateOfferingId,
+      variables: Array.isArray(source.variables) && source.variables.length
+        ? source.variables
+        : [{ key: 'prefix', label: 'Prefix', default: 'team', required: false }]
+    };
+
+    return { item: entry, alreadyPresent: false, synced };
+  }
+
+  async function removeDaFromTeamCatalog({ id, consoleConfig }) {
+    const cleanId = String(id || '').trim();
+    if (!cleanId) throw httpError(400, 'Architecture ID is required.');
+    const existing = Array.isArray(consoleConfig?.teamCatalogDAs) ? consoleConfig.teamCatalogDAs : [];
+    const target = existing.find(
+      (item) =>
+        String(item.id || '').toLowerCase() === cleanId.toLowerCase() ||
+        String(item.name || '').toLowerCase() === cleanId.toLowerCase()
+    );
+    if (!target) {
+      throw httpError(404, `Deployable Architecture "${cleanId}" is not in Team Catalog.`);
+    }
+
+    let synced = false;
+    if (!config.demoMode && iamClient?.isConfigured() && config.teamCatalogId && target.privateOfferingId) {
+      try {
+        const token = await iamClient.getAccessToken();
+        const resp = await fetchImpl(
+          `${config.catalogApiUrl}/api/v1-beta/catalogs/${encodeURIComponent(config.teamCatalogId)}/offerings/${encodeURIComponent(target.privateOfferingId)}`,
+          {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${token}` }
+          }
+        );
+        if (resp.ok || resp.status === 404) synced = true;
+      } catch (err) {
+        logError('Team catalog offering deletion failed', err);
+      }
+    }
+
+    const remaining = existing.filter((item) => item.id !== target.id);
+    return { removed: target, remaining, synced };
+  }
+
+  return {
+    getTeamCatalog,
+    listPublicCatalogDAs,
+    addDaToTeamCatalog,
+    removeDaFromTeamCatalog
+  };
 }

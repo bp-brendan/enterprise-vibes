@@ -112,6 +112,7 @@ export function loadConfig(env = process.env) {
     sessionSecret: (env.SESSION_SECRET || '').trim(),
     bootstrapToken: (env.BOOTSTRAP_TOKEN || '').trim(),
     mcpApiToken: (env.MCP_API_TOKEN || '').trim(),
-    cbrEnforcementMode: (env.CBR_ENFORCEMENT_MODE || 'disabled').trim().toLowerCase()
+    cbrEnforcementMode: (env.CBR_ENFORCEMENT_MODE || 'disabled').trim().toLowerCase(),
+    disableLiveStatusFetch: parseBool(env.DISABLE_LIVE_STATUS_FETCH, false)
   };
 }

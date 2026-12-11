@@ -4,6 +4,7 @@ import path from 'node:path';
 import { buildDefaultConfig, buildDefaultNotes, DEFAULT_DESIGN_TOKENS, resolveDefaultLinks } from './defaults.js';
 import { httpError, logError } from './errors.js';
 import { createMutex } from './mutex.js';
+import { sanitizeLoginUi } from './services/ibmAppId.js';
 
 const SKILL_NAME_RE = /^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]?$/;
 
@@ -335,34 +336,79 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
   }
 
   if (Array.isArray(incoming.apps)) {
-    next.apps = incoming.apps
-      .slice(0, 40)
-      .filter((a) => a && typeof a.name === 'string' && typeof a.url === 'string')
-      .map((a, idx) => {
-        const name = String(a.name).trim().slice(0, 60);
-        let url;
+    const normalizeVis = (raw) => {
+      const v = String(raw || '').trim().toLowerCase();
+      if (v === 'available' || v === 'optional') return 'available';
+      if (v === 'excluded' || v === 'hidden') return 'excluded';
+      return 'included';
+    };
+    const normalizeAppUrl = (rawUrl) => {
+      try {
+        const u = new URL(rawUrl);
+        const cleanPath = u.pathname.replace(/\/+$/, '') || '/';
+        return `${u.origin.toLowerCase()}${cleanPath.toLowerCase()}${u.search}`;
+      } catch {
+        return String(rawUrl || '').trim().toLowerCase();
+      }
+    };
+    const seenIds = new Set();
+    const seenUrls = new Set();
+    const cleanedApps = [];
+    for (const [idx, a] of incoming.apps.slice(0, 60).entries()) {
+      if (!a || typeof a.name !== 'string' || typeof a.url !== 'string') continue;
+      const name = String(a.name).trim().slice(0, 60);
+      if (!name) continue;
+      let url;
+      if (strictUrls) {
+        url = requireHttpsUrl(a.url, `App "${name || idx + 1}" URL`);
+      } else {
+        try {
+          url = requireHttpsUrl(a.url);
+        } catch {
+          url = 'https://cloud.ibm.com';
+        }
+      }
+      const id = String(a.id || `app-${idx + 1}`).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) || `app-${idx + 1}`;
+      const idKey = id.toLowerCase();
+      const urlKey = normalizeAppUrl(url);
+      if (seenIds.has(idKey) || seenUrls.has(urlKey)) {
         if (strictUrls) {
-          url = requireHttpsUrl(a.url, `App "${name || idx + 1}" URL`);
+          throw httpError(400, `Duplicate app is not allowed: "${name}" matches an existing app.`);
+        }
+        continue;
+      }
+      seenIds.add(idKey);
+      seenUrls.add(urlKey);
+      let statusUrl = '';
+      if (typeof a.statusUrl === 'string' && a.statusUrl.trim()) {
+        if (strictUrls) {
+          statusUrl = requireHttpsUrl(a.statusUrl, `App "${name || idx + 1}" status feed URL`);
         } else {
           try {
-            url = requireHttpsUrl(a.url);
+            statusUrl = requireHttpsUrl(a.statusUrl);
           } catch {
-            url = 'https://cloud.ibm.com';
+            statusUrl = '';
           }
         }
-        return {
-          id: String(a.id || `app-${idx + 1}`).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) || `app-${idx + 1}`,
-          name,
-          description: String(a.description || '').trim().slice(0, 100),
-          url,
-          icon: String(a.icon || 'paver').replace(/[^a-z0-9-]/gi, '').slice(0, 32) || 'paver',
-          badge: String(a.badge || '').trim().slice(0, 20),
-          visibility: ['required', 'optional', 'hidden'].includes(String(a.visibility || '').trim().toLowerCase())
-            ? String(a.visibility).trim().toLowerCase()
-            : 'required'
-        };
-      })
-      .filter((a) => a.name);
+      }
+      const statusComponent = typeof a.statusComponent === 'string' ? a.statusComponent.trim().slice(0, 80) : '';
+      const statusKeywords = Array.isArray(a.statusKeywords)
+        ? a.statusKeywords.map((kw) => String(kw || '').trim().toLowerCase().slice(0, 48)).filter(Boolean).slice(0, 10)
+        : [];
+      cleanedApps.push({
+        id,
+        name,
+        description: String(a.description || '').trim().slice(0, 100),
+        url,
+        icon: String(a.icon || 'paver').replace(/[^a-z0-9-]/gi, '').slice(0, 32) || 'paver',
+        badge: String(a.badge || '').trim().slice(0, 20),
+        visibility: normalizeVis(a.visibility),
+        ...(statusUrl ? { statusUrl } : {}),
+        ...(statusComponent ? { statusComponent } : {}),
+        ...(statusKeywords.length ? { statusKeywords } : {})
+      });
+    }
+    next.apps = cleanedApps;
   }
 
   if (Array.isArray(incoming.shortcuts)) {
@@ -400,6 +446,57 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
       ).slice(0, 30);
     }
     next.pinnedOutputs = cleaned;
+  }
+
+  if (incoming.loginUi && typeof incoming.loginUi === 'object' && !Array.isArray(incoming.loginUi)) {
+    next.loginUi = sanitizeLoginUi(incoming.loginUi, next.loginUi || {}, { strict: strictUrls });
+  }
+
+  if (Array.isArray(incoming.teamCatalogDAs)) {
+    const seenDaIds = new Set();
+    const cleanedDAs = [];
+    for (const [idx, d] of incoming.teamCatalogDAs.slice(0, 60).entries()) {
+      if (!d || typeof d !== 'object') continue;
+      const id = String(d.id || d.name || `da-${idx + 1}`).replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 80);
+      if (!id || seenDaIds.has(id.toLowerCase())) continue;
+      seenDaIds.add(id.toLowerCase());
+      let consoleUrl = 'https://cloud.ibm.com/catalog/architecture/deployable-architectures';
+      if (d.consoleUrl) {
+        if (strictUrls) {
+          consoleUrl = requireHttpsUrl(d.consoleUrl, `Catalog DA "${d.label || d.name || id}" URL`);
+        } else {
+          try {
+            consoleUrl = requireHttpsUrl(d.consoleUrl);
+          } catch {
+            consoleUrl = 'https://cloud.ibm.com/catalog/architecture/deployable-architectures';
+          }
+        }
+      }
+      cleanedDAs.push({
+        id,
+        catalogId: String(d.catalogId || 'ibm-cloud-public').slice(0, 80),
+        name: String(d.name || id).trim().slice(0, 80),
+        label: String(d.label || d.name || id).trim().slice(0, 90),
+        description: String(d.description || d.summary || '').trim().slice(0, 220),
+        category: String(d.category || 'Architecture').trim().slice(0, 48),
+        flavor: String(d.flavor || 'Standard').trim().slice(0, 48),
+        region: String(d.region || 'us-south').trim().slice(0, 32),
+        costTier: String(d.costTier || 'Usage-based').trim().slice(0, 40),
+        consoleUrl,
+        addedBy: String(d.addedBy || '').trim().slice(0, 120),
+        addedAt: String(d.addedAt || '').trim().slice(0, 40),
+        privateOfferingId: String(d.privateOfferingId || '').trim().slice(0, 100),
+        variables: Array.isArray(d.variables)
+          ? d.variables.slice(0, 16).map((v) => ({
+              key: String(v?.key || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48),
+              label: String(v?.label || v?.key || '').trim().slice(0, 60),
+              default: String(v?.default ?? '').slice(0, 120),
+              required: Boolean(v?.required)
+            })).filter((v) => v.key)
+          : [{ key: 'prefix', label: 'Prefix', default: 'team', required: false }]
+      });
+    }
+    next.teamCatalogDAs = cleanedDAs;
   }
 
   return next;
@@ -766,15 +863,30 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     });
   }
 
+  function sanitizeAvatarDataUrl(raw) {
+    const val = String(raw || '').trim();
+    if (!val) return '';
+    const m = val.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/);
+    if (!m) {
+      throw httpError(400, 'Avatar image must be a PNG, JPEG, or WebP data URL.');
+    }
+    const approxBytes = Math.ceil((m[2].length * 3) / 4);
+    if (approxBytes > 150 * 1024) {
+      throw httpError(400, 'Avatar image must be 150 KB or smaller.');
+    }
+    return val;
+  }
+
   async function getUserPrefs(email) {
     const key = String(email || '').trim().toLowerCase();
-    if (!key) return { optionalAppIds: [], appOrder: [], projectOrder: [] };
+    if (!key) return { optionalAppIds: [], appOrder: [], projectOrder: [], avatarDataUrl: '' };
     const rec = await readJson(USER_PREFS_KEY, {});
     const entry = rec?.[key];
     return {
       optionalAppIds: Array.isArray(entry?.optionalAppIds) ? entry.optionalAppIds.filter((x) => typeof x === 'string' && x) : [],
       appOrder: Array.isArray(entry?.appOrder) ? entry.appOrder.filter((x) => typeof x === 'string' && x) : [],
-      projectOrder: Array.isArray(entry?.projectOrder) ? entry.projectOrder.filter((x) => typeof x === 'string' && x) : []
+      projectOrder: Array.isArray(entry?.projectOrder) ? entry.projectOrder.filter((x) => typeof x === 'string' && x) : [],
+      avatarDataUrl: typeof entry?.avatarDataUrl === 'string' && /^data:image\/(png|jpeg|webp);base64,/.test(entry.avatarDataUrl) ? entry.avatarDataUrl : ''
     };
   }
 
@@ -787,10 +899,15 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     return writeLock.run(async () => {
       const rec = await readJson(USER_PREFS_KEY, {});
       const prev = rec?.[key] && typeof rec[key] === 'object' ? rec[key] : {};
+      const nextAvatar =
+        patch.avatarDataUrl !== undefined
+          ? sanitizeAvatarDataUrl(patch.avatarDataUrl)
+          : (typeof prev.avatarDataUrl === 'string' ? prev.avatarDataUrl : '');
       const nextEntry = {
         optionalAppIds: patch.optionalAppIds !== undefined ? cleanList(patch.optionalAppIds) : cleanList(prev.optionalAppIds),
         appOrder: patch.appOrder !== undefined ? cleanList(patch.appOrder) : cleanList(prev.appOrder),
         projectOrder: patch.projectOrder !== undefined ? cleanList(patch.projectOrder) : cleanList(prev.projectOrder),
+        avatarDataUrl: nextAvatar,
         updatedAt: new Date().toISOString()
       };
       const next = { ...(rec && typeof rec === 'object' ? rec : {}), [key]: nextEntry };
@@ -798,9 +915,27 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
       return {
         optionalAppIds: nextEntry.optionalAppIds,
         appOrder: nextEntry.appOrder,
-        projectOrder: nextEntry.projectOrder
+        projectOrder: nextEntry.projectOrder,
+        avatarDataUrl: nextEntry.avatarDataUrl
       };
     });
+  }
+
+  async function setUserAvatar(email, avatarDataUrl) {
+    return (await updateUserPrefs(email, { avatarDataUrl })).avatarDataUrl;
+  }
+
+  async function getAllUserAvatars() {
+    const rec = await readJson(USER_PREFS_KEY, {});
+    const map = {};
+    if (rec && typeof rec === 'object') {
+      for (const [emailKey, entry] of Object.entries(rec)) {
+        if (typeof entry?.avatarDataUrl === 'string' && /^data:image\/(png|jpeg|webp);base64,/.test(entry.avatarDataUrl)) {
+          map[emailKey.toLowerCase()] = entry.avatarDataUrl;
+        }
+      }
+    }
+    return map;
   }
 
   async function getUserAppPrefs(email) {
@@ -837,6 +972,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     updateMcpTokens,
     getUserPrefs,
     updateUserPrefs,
+    setUserAvatar,
+    getAllUserAvatars,
     getUserAppPrefs,
     setUserAppPrefs
   };

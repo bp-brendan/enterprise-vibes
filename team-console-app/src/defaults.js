@@ -117,6 +117,13 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
     assistantIcon: 'spark',
     customAssistantIconUrl: '',
     enabledSkills: [...DEFAULT_ENABLED_SKILLS],
+    loginUi: {
+      headerColor: '#0f62fe',
+      tabTitle: config.teamName || 'Team Console',
+      footnote: 'Sign in with your team credentials to access your IBM Cloud workspace.',
+      logoDataUrl: ''
+    },
+    teamCatalogDAs: [],
     tokens: {
       light: { ...DEFAULT_DESIGN_TOKENS.light },
       dark: { ...DEFAULT_DESIGN_TOKENS.dark },

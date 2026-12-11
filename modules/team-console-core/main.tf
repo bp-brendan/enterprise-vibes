@@ -418,8 +418,8 @@ resource "ibm_iam_trusted_profile_policy" "console_watsonx" {
 
 resource "ibm_iam_trusted_profile_policy" "console_appid" {
   profile_id  = ibm_iam_trusted_profile.console.id
-  description = "Read App ID SAML configuration for Company SSO sign-ins."
-  roles       = ["Reader"]
+  description = "Manage App ID login view customization and read SAML configuration for Company SSO sign-ins."
+  roles       = ["Manager"]
 
   resources {
     service              = "appid"
@@ -429,8 +429,8 @@ resource "ibm_iam_trusted_profile_policy" "console_appid" {
 
 resource "ibm_iam_trusted_profile_policy" "console_catalog" {
   profile_id  = ibm_iam_trusted_profile.console.id
-  description = "Read offerings from the Team Private Catalog."
-  roles       = ["Viewer"]
+  description = "Manage Deployable Architectures and offerings in the Team Private Catalog."
+  roles       = ["Editor"]
 
   resources {
     service              = "globalcatalog-collection"
@@ -473,8 +473,8 @@ resource "ibm_iam_trusted_profile_policy" "console_admins_group" {
 
 resource "ibm_iam_trusted_profile_policy" "console_user_mgmt" {
   profile_id  = ibm_iam_trusted_profile.console.id
-  description = "Look up account users for Team Console member onboarding."
-  roles       = ["Viewer"]
+  description = "Look up and invite account users for Team Console member onboarding."
+  roles       = ["Editor"]
 
   resources {
     service = "user-management"

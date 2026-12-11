@@ -8,6 +8,7 @@ import { buildAgentsMd, buildAgentSetupPrompt, buildDesignMd, buildWorkspaceMd }
 import { createIamClient } from './iam.js';
 import { httpError, logError, publicErrorInfo } from './errors.js';
 import { buildLlmsTxt, createMcpHandler } from './mcp.js';
+import { createAppIdUiService } from './services/ibmAppId.js';
 import { createCatalogService } from './services/ibmCatalog.js';
 import { createIamService } from './services/ibmIam.js';
 import { createProjectsService } from './services/ibmProjects.js';
@@ -98,6 +99,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   const projectsService = overrides.projectsService || createProjectsService(config, { iamClient });
   const iamService = overrides.iamService || createIamService(config, { iamClient });
   const catalogService = overrides.catalogService || createCatalogService(config, { iamClient });
+  const appIdUiService = overrides.appIdUiService || createAppIdUiService(config, { iamClient });
   const statusService = overrides.statusService || createStatusService(config, { projectsService });
   const watsonxService = overrides.watsonxService || createWatsonxService(config, { iamClient, store });
   const samlStatus = overrides.samlStatus || createSamlStatus(config, { iamClient });
@@ -326,16 +328,18 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
         if (pathname === '/api/me' && method === 'GET') {
           const base = auth.getBaseUrl(req);
-          const [recommendedSaas, consoleConfig, enabledSkills] = await Promise.all([
+          const [recommendedSaas, consoleConfig, enabledSkills, userPrefs] = await Promise.all([
             store.getRecommendedSaas(),
             store.getConfig(),
-            store.listEnabledSkills()
+            store.listEnabledSkills(),
+            store.getUserPrefs(session.email)
           ]);
           return sendJson(res, 200, {
             user: {
               email: session.email,
               name: session.name,
               initials: session.initials,
+              avatarUrl: userPrefs.avatarDataUrl || session.avatarUrl || '',
               role: session.role,
               method: session.method || (config.demoMode ? 'demo' : 'appid-oidc')
             },
@@ -371,12 +375,18 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           });
         }
 
+        if (pathname === '/api/me/avatar' && method === 'PUT') {
+          const body = await readJsonBody(req);
+          const avatarUrl = await store.setUserAvatar(session.email, body.avatarDataUrl || '');
+          return sendJson(res, 200, { avatarUrl });
+        }
+
         if (pathname === '/api/me/app-prefs' && method === 'PUT') {
           const body = await readJsonBody(req);
           const patch = {};
           if (body.optionalAppIds !== undefined) {
             const cfg = await store.getConfig();
-            const optionalSet = new Set(cfg.apps.filter((a) => a.visibility === 'optional').map((a) => a.id));
+            const optionalSet = new Set(cfg.apps.filter((a) => a.visibility === 'available').map((a) => a.id));
             const requested = Array.isArray(body.optionalAppIds) ? body.optionalAppIds : [];
             patch.optionalAppIds = requested.filter((id) => optionalSet.has(id));
           }
@@ -411,7 +421,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             store.getUserPrefs(session.email)
           ]);
           const filteredShortcuts = isAdmin ? cfg.shortcuts : cfg.shortcuts.filter((s) => !s.adminOnly);
-          const filteredApps = isAdmin ? cfg.apps : cfg.apps.filter((a) => a.visibility !== 'hidden');
+          const filteredApps = isAdmin ? cfg.apps : cfg.apps.filter((a) => a.visibility !== 'excluded');
           return sendJson(res, 200, {
             ...cfg,
             apps: filteredApps,
@@ -435,6 +445,17 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 200, { pinnedOutputs });
         }
 
+        if (pathname === '/api/login-ui' && method === 'PUT') {
+          auth.requireAdmin(session);
+          const body = await readJsonBody(req);
+          const updated = await store.updateConfig({ loginUi: body });
+          const sync = await appIdUiService.applyLoginUi({
+            ...updated.loginUi,
+            clearLogo: body.clearLogo === true
+          });
+          return sendJson(res, 200, { loginUi: updated.loginUi, sync });
+        }
+
         if (pathname === '/api/notes' && method === 'GET') {
           return sendJson(res, 200, await store.getNotes());
         }
@@ -448,7 +469,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (pathname === '/api/status' && method === 'GET') {
           const cfg = await store.getConfig();
           const scenario = url.searchParams.get('scenario') || 'alerts';
-          const pulse = await statusService.getStatusPulse({ appsCount: cfg.apps.length, scenario });
+          const pulse = await statusService.getStatusPulse({ apps: cfg.apps, appsCount: cfg.apps.length, scenario });
           return sendJson(res, 200, pulse);
         }
 
@@ -470,11 +491,55 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
 
         if (pathname === '/api/catalog' && method === 'GET') {
-          return sendJson(res, 200, await catalogService.getTeamCatalog());
+          const consoleConfig = await store.getConfig();
+          return sendJson(res, 200, await catalogService.getTeamCatalog(consoleConfig));
+        }
+
+        if (pathname === '/api/catalog/public-das' && method === 'GET') {
+          const consoleConfig = await store.getConfig();
+          return sendJson(res, 200, {
+            architectures: await catalogService.listPublicCatalogDAs(consoleConfig)
+          });
+        }
+
+        if (pathname === '/api/catalog/team-das' && method === 'POST') {
+          auth.requireAdmin(session);
+          const body = await readJsonBody(req);
+          const consoleConfig = await store.getConfig();
+          const result = await catalogService.addDaToTeamCatalog({
+            da: body,
+            consoleConfig,
+            actorEmail: session.email
+          });
+          if (!result.alreadyPresent) {
+            const nextList = [...(consoleConfig.teamCatalogDAs || []), result.item];
+            await store.updateConfig({ teamCatalogDAs: nextList });
+          }
+          return sendJson(res, result.alreadyPresent ? 200 : 201, {
+            item: result.item,
+            alreadyPresent: result.alreadyPresent,
+            synced: result.synced
+          });
+        }
+
+        const teamDaMatch = pathname.match(/^\/api\/catalog\/team-das\/([^/]+)$/);
+        if (teamDaMatch && method === 'DELETE') {
+          auth.requireAdmin(session);
+          const consoleConfig = await store.getConfig();
+          const result = await catalogService.removeDaFromTeamCatalog({
+            id: decodeURIComponent(teamDaMatch[1]),
+            consoleConfig
+          });
+          await store.updateConfig({ teamCatalogDAs: result.remaining });
+          return sendJson(res, 200, {
+            removedId: result.removed.id,
+            synced: result.synced
+          });
         }
 
         if (pathname === '/api/team' && method === 'GET') {
-          return sendJson(res, 200, await iamService.listTeam());
+          const userAvatars = await store.getAllUserAvatars();
+          return sendJson(res, 200, await iamService.listTeam(userAvatars));
         }
 
         if (pathname === '/api/team/account-users' && method === 'GET') {
@@ -535,10 +600,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           }
           const [projects, catalog, skills, notes, statusPulse] = await Promise.all([
             projectsService.listProjects(),
-            catalogService.getTeamCatalog(),
+            catalogService.getTeamCatalog(consoleConfig),
             store.listEnabledSkills(),
             store.getNotes(),
-            statusService.getStatusPulse({ appsCount: consoleConfig.apps.length, scenario: body.scenario || 'alerts' })
+            statusService.getStatusPulse({ apps: consoleConfig.apps, appsCount: consoleConfig.apps.length, scenario: body.scenario || 'alerts' })
           ]);
           const result = await watsonxService.chat({
             prompt: body.prompt,
