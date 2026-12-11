@@ -110,11 +110,64 @@ test('DEMO_MODE=false fails closed: 401 unauthenticated on /api/* and /mcp, 403 
     });
     assert.equal(mcpOk.status, 200);
 
-    // Scoped MCP token cannot touch /api/config or /api/team
+    // Scoped MCP token can read docs & agent-kit.zip, but cannot touch /api/config or /api/team
+    for (const p of ['/AGENTS.md', '/DESIGN.md', '/WORKSPACE.md', '/api/agent-kit.zip']) {
+      const unauthDoc = await fetch(`${srv.baseUrl}${p}`);
+      assert.equal(unauthDoc.status, 401, `${p} must return 401 when unauthenticated`);
+      const mcpDoc = await fetch(`${srv.baseUrl}${p}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      assert.equal(mcpDoc.status, 200, `${p} must allow scoped MCP bearer token`);
+    }
+
     const mcpBlockedApi = await fetch(`${srv.baseUrl}/api/config`, {
       headers: { Authorization: `Bearer ${token}` }
     });
     assert.equal(mcpBlockedApi.status, 403);
+
+    // Admin app availability & user customization + AI disabled check
+    const setCfgRes = await fetch(`${srv.baseUrl}/api/config`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({
+        aiEnabled: false,
+        apps: [
+          { id: 'req-app', name: 'Req App', url: 'https://cloud.ibm.com/codeengine/overview', visibility: 'required' },
+          { id: 'opt-app', name: 'Opt App', url: 'https://cloud.ibm.com/watsonx/data', visibility: 'optional' },
+          { id: 'hid-app', name: 'Hidden App', url: 'https://cloud.ibm.com/power/overview', visibility: 'hidden' }
+        ]
+      })
+    });
+    assert.equal(setCfgRes.status, 200);
+
+    const userVisCfg = await (await fetch(`${srv.baseUrl}/api/config`, { headers: { Cookie: userCookie } })).json();
+    assert.deepEqual(userVisCfg.apps.map((a) => a.id), ['req-app', 'opt-app']);
+
+    const prefRes = await fetch(`${srv.baseUrl}/api/me/app-prefs`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: userCookie },
+      body: JSON.stringify({
+        optionalAppIds: ['opt-app', 'hid-app', 'unknown'],
+        appOrder: ['opt-app', 'req-app'],
+        projectOrder: ['proj-lake', 'proj-radio']
+      })
+    });
+    assert.equal(prefRes.status, 200);
+    const savedPrefs = await prefRes.json();
+    assert.deepEqual(savedPrefs.optionalAppIds, ['opt-app']);
+    assert.deepEqual(savedPrefs.appOrder, ['opt-app', 'req-app']);
+    assert.deepEqual(savedPrefs.projectOrder, ['proj-lake', 'proj-radio']);
+
+    const userVisAfter = await (await fetch(`${srv.baseUrl}/api/config`, { headers: { Cookie: userCookie } })).json();
+    assert.deepEqual(userVisAfter.userAppOrder, ['opt-app', 'req-app']);
+    assert.deepEqual(userVisAfter.userProjectOrder, ['proj-lake', 'proj-radio']);
+
+    const chatDisabled = await fetch(`${srv.baseUrl}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: userCookie },
+      body: JSON.stringify({ prompt: 'Hello' })
+    });
+    assert.equal(chatDisabled.status, 403);
 
     // Revoke token -> 401 on /mcp
     const revRes = await fetch(`${srv.baseUrl}/api/mcp-tokens/${encodeURIComponent(record.id)}`, {
@@ -135,11 +188,17 @@ test('DEMO_MODE=false fails closed: 401 unauthenticated on /api/* and /mcp, 403 
   }
 });
 
-test('externalized default-links.json and strict https:// URL validation reject javascript:, data:, and http://', async () => {
+test('externalized default-links.json and strict https:// URL validation reject javascript:, data:, and http://, with zero /catalog/ URLs', async () => {
   const srv = await startServer({ DEMO_MODE: 'true' });
   try {
     const me = await (await fetch(`${srv.baseUrl}/api/me`)).json();
-    assert.equal(me.recommendedSaas.length, 5);
+    const cfg = await (await fetch(`${srv.baseUrl}/api/config`)).json();
+    assert.ok(me.recommendedSaas.length >= 10);
+    assert.ok(me.agentSetupPrompt.includes('/api/agent-kit.zip'));
+    assert.ok(me.docsUrls?.design?.endsWith('/DESIGN.md'));
+    assert.equal(me.logoutUrl, '/auth/logout');
+    assert.equal(me.recommendedSaas.some((a) => String(a.url).includes('/catalog/')), false);
+    assert.equal(cfg.apps.some((a) => String(a.url).includes('/catalog/')), false);
 
     for (const badUrl of ['javascript:alert(1)', 'data:text/html,<script>1</script>', 'http://insecure.example.com']) {
       const r1 = await fetch(`${srv.baseUrl}/api/config`, {

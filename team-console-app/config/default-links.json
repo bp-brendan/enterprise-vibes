@@ -1,11 +1,11 @@
 {
-  "version": "1.0.0",
+  "version": "1.1.0",
   "apps": [
     {
       "id": "ibm-paver",
       "name": "IBM Paver",
       "description": "Agentic cloud ops & insights",
-      "url": "https://cloud.ibm.com/catalog/services/paver",
+      "url": "https://paver.cloud.ibm.com/",
       "icon": "paver",
       "badge": "New"
     },
@@ -21,7 +21,7 @@
       "id": "watsonx-orchestrate",
       "name": "watsonx Orchestrate",
       "description": "AI agents & workflow automation",
-      "url": "https://cloud.ibm.com/catalog/services/watsonx-orchestrate",
+      "url": "https://cloud.ibm.com/watsonx/orchestrate",
       "icon": "orchestrate",
       "badge": ""
     },
@@ -42,6 +42,14 @@
       "badge": ""
     },
     {
+      "id": "code-engine",
+      "name": "Code Engine",
+      "description": "Serverless apps, jobs & containers",
+      "url": "https://cloud.ibm.com/codeengine/overview",
+      "icon": "codeengine",
+      "badge": ""
+    },
+    {
       "id": "infrastructure",
       "name": "Infrastructure",
       "description": "VPC, Virtual Servers & networking",
@@ -53,7 +61,7 @@
       "id": "observability",
       "name": "Observability",
       "description": "Logs, metrics & monitoring hub",
-      "url": "https://cloud.ibm.com/observe",
+      "url": "https://cloud.ibm.com/observability/overview",
       "icon": "observability",
       "badge": ""
     },
@@ -69,8 +77,24 @@
       "id": "cloudability",
       "name": "IBM Cloudability",
       "description": "FinOps & cloud spend optimization",
-      "url": "https://cloud.ibm.com/billing",
+      "url": "https://app.cloudability.com/",
       "icon": "cloudability",
+      "badge": ""
+    },
+    {
+      "id": "schematics",
+      "name": "Schematics",
+      "description": "Terraform workspaces & IaC automation",
+      "url": "https://cloud.ibm.com/automation/schematics/terraform",
+      "icon": "schematics",
+      "badge": ""
+    },
+    {
+      "id": "power-vs",
+      "name": "Power Virtual Server",
+      "description": "IBM Power cloud compute hub",
+      "url": "https://cloud.ibm.com/power/overview",
+      "icon": "power",
       "badge": ""
     }
   ],
@@ -78,41 +102,89 @@
     {
       "id": "watsonx-governance",
       "name": "IBM watsonx.governance",
-      "description": "AI governance, model risk & agent discovery",
-      "url": "https://cloud.ibm.com/catalog/services/watsonxgovernance",
+      "description": "AI governance, model risk & compliance",
+      "url": "https://cloud.ibm.com/watsonx/governance",
       "icon": "security",
       "badge": ""
     },
     {
-      "id": "watsonx-data-integration",
-      "name": "IBM watsonx.data integration",
-      "description": "Multitenant data observability & visual ETL/ELT",
-      "url": "https://cloud.ibm.com/catalog/services/watsonx-data-integration",
+      "id": "watsonx-data",
+      "name": "IBM watsonx.data",
+      "description": "Open data lakehouse & analytics hub",
+      "url": "https://cloud.ibm.com/watsonx/data",
       "icon": "watsonx",
       "badge": ""
     },
     {
       "id": "watsonx-code-assistant",
       "name": "IBM watsonx Code Assistant",
-      "description": "Generative AI coding & modernization assistant",
-      "url": "https://cloud.ibm.com/catalog/services/watsonx-code-assistant",
+      "description": "Generative AI coding & modernization",
+      "url": "https://cloud.ibm.com/watsonx/code-assistant",
       "icon": "orchestrate",
       "badge": ""
     },
     {
-      "id": "ibm-verify",
-      "name": "IBM Verify",
-      "description": "SaaS identity, SSO & MFA",
-      "url": "https://cloud.ibm.com/catalog/services/security-verify",
+      "id": "satellite",
+      "name": "IBM Cloud Satellite",
+      "description": "Hybrid & edge cluster locations",
+      "url": "https://cloud.ibm.com/satellite/overview",
+      "icon": "satellite",
+      "badge": ""
+    },
+    {
+      "id": "container-registry",
+      "name": "Container Registry",
+      "description": "Private container images & scanning",
+      "url": "https://cloud.ibm.com/containers/registry/overview",
+      "icon": "registry",
+      "badge": ""
+    },
+    {
+      "id": "vmware",
+      "name": "VMware Solutions",
+      "description": "Managed VMware clouds & SDDCs",
+      "url": "https://cloud.ibm.com/vmware/overview",
+      "icon": "infrastructure",
+      "badge": ""
+    },
+    {
+      "id": "devops-toolchains",
+      "name": "DevOps Toolchains",
+      "description": "Continuous delivery pipelines & repos",
+      "url": "https://cloud.ibm.com/devops/toolchains",
+      "icon": "schematics",
+      "badge": ""
+    },
+    {
+      "id": "object-storage",
+      "name": "Cloud Object Storage",
+      "description": "Buckets, archival & S3 storage hub",
+      "url": "https://cloud.ibm.com/objectstorage/overview",
+      "icon": "storage",
+      "badge": ""
+    },
+    {
+      "id": "secrets-manager",
+      "name": "Secrets Manager",
+      "description": "Centralized secrets & certificates",
+      "url": "https://cloud.ibm.com/secrets-manager",
       "icon": "security",
       "badge": ""
     },
     {
-      "id": "cognos-analytics",
-      "name": "IBM Cognos Analytics",
-      "description": "Multitenant BI & dashboarding SaaS",
-      "url": "https://cloud.ibm.com/catalog/services/cognos-analytics",
-      "icon": "observability",
+      "id": "app-id",
+      "name": "App ID",
+      "description": "Authentication, SSO & user profiles",
+      "url": "https://cloud.ibm.com/appid",
+      "icon": "security",
+      "badge": ""
+    },
+    {
+      "id": "hashicorp-cloud",
+      "name": "HashiCorp Cloud Platform",
+      "description": "HCP Terraform, Vault & Consul SaaS",
+      "url": "https://portal.cloud.hashicorp.com/",
+      "icon": "schematics",
       "badge": ""
     }
   ],

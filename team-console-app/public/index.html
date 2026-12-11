@@ -30,17 +30,17 @@
           <span class="tc-nav-icon" id="tc-icon-connect"></span>
           <span>Connect AI</span>
         </button>
-        <button type="button" class="tc-icon-btn" id="tc-btn-settings" aria-label="Settings" title="Settings">
+        <button type="button" class="tc-icon-btn" id="tc-btn-settings" aria-label="Settings" title="Settings" hidden>
           <span id="tc-icon-settings"></span>
         </button>
-        <span class="tc-avatar" id="tc-user-avatar" title="Signed in user">TC</span>
+        <button type="button" class="tc-avatar tc-avatar-btn" id="tc-user-avatar" aria-label="Account, CLI and sign out" title="Account, CLI and sign out">TC</button>
       </div>
     </div>
   </header>
 
   <main class="tc-main" id="top">
     <!-- 1. Hero AI Chatbox -->
-    <section class="tc-hero-card" aria-label="Ask Team Console">
+    <section class="tc-hero-card" id="tc-hero-card" aria-label="Ask Team Console">
       <div class="tc-hero-accent" aria-hidden="true"></div>
       <div class="tc-hero-header">
         <span class="tc-hero-spark" id="tc-icon-spark" aria-hidden="true"></span>
@@ -93,10 +93,10 @@
           </div>
           <textarea id="tc-notes-textarea" class="tc-textarea" rows="6" placeholder="Write shared team notes in Markdown..."></textarea>
           <div class="tc-notes-editor-foot">
-            <span class="tc-muted-sm" id="tc-notes-autosave">Autosaves as you edit</span>
+            <span class="tc-muted-sm" id="tc-notes-autosave">Markdown supported · Esc to cancel</span>
             <div class="tc-btn-group">
-              <button type="button" class="tc-btn-subtle" id="tc-notes-cancel-btn">Done</button>
-              <button type="submit" class="tc-pill-cta tc-btn-sm">Save notes</button>
+              <button type="button" class="tc-btn-subtle" id="tc-notes-cancel-btn">Cancel</button>
+              <button type="submit" class="tc-pill-cta tc-btn-sm">Save</button>
             </div>
           </div>
         </form>
@@ -116,9 +116,12 @@
     <section class="tc-section" aria-label="Apps">
       <div class="tc-section-head">
         <h2 class="tc-section-title">Apps</h2>
-        <div class="tc-section-actions" id="tc-apps-admin-actions" hidden>
-          <button type="button" class="tc-btn-subtle" id="tc-btn-add-app" hidden>+ Add app</button>
-          <button type="button" class="tc-btn-subtle" id="tc-btn-edit-apps">Edit Apps</button>
+        <div class="tc-section-actions">
+          <button type="button" class="tc-btn-subtle" id="tc-btn-customize-apps" hidden>Customize</button>
+          <div class="tc-section-actions" id="tc-apps-admin-actions" hidden>
+            <button type="button" class="tc-btn-subtle" id="tc-btn-add-app" hidden>+ Add app</button>
+            <button type="button" class="tc-btn-subtle" id="tc-btn-edit-apps">Edit Apps</button>
+          </div>
         </div>
       </div>
       <div class="tc-apps-grid" id="tc-apps-grid"></div>
@@ -128,7 +131,10 @@
     <section class="tc-section" aria-label="Projects">
       <div class="tc-section-head">
         <h2 class="tc-section-title">Projects</h2>
-        <button type="button" class="tc-pill-cta tc-btn-sm" id="tc-btn-new-project">+ New project</button>
+        <div class="tc-section-actions">
+          <button type="button" class="tc-btn-subtle" id="tc-btn-projects-toggle" aria-expanded="false">Show all</button>
+          <button type="button" class="tc-pill-cta tc-btn-sm" id="tc-btn-new-project">+ New project</button>
+        </div>
       </div>
       <div class="tc-projects-grid" id="tc-projects-grid"></div>
     </section>

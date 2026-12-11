@@ -88,8 +88,8 @@ resource "ibm_iam_access_group_policy" "users_iam_groups" {
   access_group_id = ibm_iam_access_group.team_users.id
   roles           = ["Viewer"]
   resources {
-    service              = "iam-groups"
-    resource_instance_id = ibm_iam_access_group.team_users.id
+    service  = "iam-groups"
+    resource = ibm_iam_access_group.team_users.id
   }
 }
 
@@ -147,8 +147,8 @@ resource "ibm_iam_access_group_policy" "admins_iam_groups_users" {
   access_group_id = ibm_iam_access_group.team_admins.id
   roles           = ["Administrator"]
   resources {
-    service              = "iam-groups"
-    resource_instance_id = ibm_iam_access_group.team_users.id
+    service  = "iam-groups"
+    resource = ibm_iam_access_group.team_users.id
   }
 }
 
@@ -156,8 +156,8 @@ resource "ibm_iam_access_group_policy" "admins_iam_groups_admins" {
   access_group_id = ibm_iam_access_group.team_admins.id
   roles           = ["Administrator"]
   resources {
-    service              = "iam-groups"
-    resource_instance_id = ibm_iam_access_group.team_admins.id
+    service  = "iam-groups"
+    resource = ibm_iam_access_group.team_admins.id
   }
 }
 
@@ -455,8 +455,8 @@ resource "ibm_iam_trusted_profile_policy" "console_users_group" {
   roles       = ["Editor"]
 
   resources {
-    service              = "iam-groups"
-    resource_instance_id = ibm_iam_access_group.team_users.id
+    service  = "iam-groups"
+    resource = ibm_iam_access_group.team_users.id
   }
 }
 
@@ -466,8 +466,8 @@ resource "ibm_iam_trusted_profile_policy" "console_admins_group" {
   roles       = ["Editor"]
 
   resources {
-    service              = "iam-groups"
-    resource_instance_id = ibm_iam_access_group.team_admins.id
+    service  = "iam-groups"
+    resource = ibm_iam_access_group.team_admins.id
   }
 }
 
