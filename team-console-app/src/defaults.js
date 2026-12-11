@@ -1,3 +1,10 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const BUNDLED_DEFAULT_LINKS_PATH = path.resolve(__dirname, '..', 'config', 'default-links.json');
+
 export const DEFAULT_DESIGN_TOKENS = {
   light: {
     '--tc-canvas': '#F4F5F7',
@@ -50,138 +57,55 @@ export const DEFAULT_DESIGN_TOKENS = {
   }
 };
 
-export const DEFAULT_APPS = [
-  {
-    id: 'ibm-paver',
-    name: 'IBM Paver',
-    description: 'Agentic cloud ops & insights',
-    url: 'https://cloud.ibm.com/catalog/services/paver',
-    icon: 'paver',
-    badge: 'New'
-  },
-  {
-    id: 'watsonx-ai',
-    name: 'watsonx.ai',
-    description: 'Prompt Lab, studio & Granite models',
-    url: 'https://dataplatform.cloud.ibm.com/wx/home',
-    icon: 'watsonx',
-    badge: ''
-  },
-  {
-    id: 'watsonx-orchestrate',
-    name: 'watsonx Orchestrate',
-    description: 'AI agents & workflow automation',
-    url: 'https://cloud.ibm.com/catalog/services/watsonx-orchestrate',
-    icon: 'orchestrate',
-    badge: ''
-  },
-  {
-    id: 'ibm-quantum',
-    name: 'IBM Quantum Platform',
-    description: 'Quantum systems & Qiskit Runtime',
-    url: 'https://quantum.cloud.ibm.com/',
-    icon: 'quantum',
-    badge: ''
-  },
-  {
-    id: 'openshift',
-    name: 'Red Hat OpenShift',
-    description: 'Managed ROKS enterprise cluster hub',
-    url: 'https://cloud.ibm.com/kubernetes/overview?platformType=openshift',
-    icon: 'openshift',
-    badge: ''
-  },
-  {
-    id: 'infrastructure',
-    name: 'Infrastructure',
-    description: 'VPC, Virtual Servers & networking',
-    url: 'https://cloud.ibm.com/infrastructure/overview',
-    icon: 'infrastructure',
-    badge: ''
-  },
-  {
-    id: 'observability',
-    name: 'Observability',
-    description: 'Logs, metrics & monitoring hub',
-    url: 'https://cloud.ibm.com/observe',
-    icon: 'observability',
-    badge: ''
-  },
-  {
-    id: 'security-compliance',
-    name: 'Security & Compliance',
-    description: 'SCC posture & governance',
-    url: 'https://cloud.ibm.com/security-compliance/overview',
-    icon: 'security',
-    badge: ''
-  },
-  {
-    id: 'cloudability',
-    name: 'IBM Cloudability',
-    description: 'FinOps & cloud spend optimization',
-    url: 'https://cloud.ibm.com/billing',
-    icon: 'cloudability',
-    badge: ''
-  }
-];
-
-export const RECOMMENDED_IBM_SAAS = [
-  {
-    id: 'watsonx-governance',
-    name: 'IBM watsonx.governance',
-    description: 'AI governance, model risk & agent discovery',
-    url: 'https://cloud.ibm.com/catalog/services/watsonxgovernance',
-    icon: 'security',
-    badge: ''
-  },
-  {
-    id: 'watsonx-data-integration',
-    name: 'IBM watsonx.data integration',
-    description: 'Multitenant data observability & visual ETL/ELT',
-    url: 'https://cloud.ibm.com/catalog/services/watsonx-data-integration',
-    icon: 'watsonx',
-    badge: ''
-  },
-  {
-    id: 'watsonx-code-assistant',
-    name: 'IBM watsonx Code Assistant',
-    description: 'Generative AI coding & modernization assistant',
-    url: 'https://cloud.ibm.com/catalog/services/watsonx-code-assistant',
-    icon: 'orchestrate',
-    badge: ''
-  },
-  {
-    id: 'ibm-verify',
-    name: 'IBM Verify',
-    description: 'SaaS identity, SSO & MFA',
-    url: 'https://cloud.ibm.com/catalog/services/security-verify',
-    icon: 'security',
-    badge: ''
-  },
-  {
-    id: 'cognos-analytics',
-    name: 'IBM Cognos Analytics',
-    description: 'Multitenant BI & dashboarding SaaS',
-    url: 'https://cloud.ibm.com/catalog/services/cognos-analytics',
-    icon: 'observability',
-    badge: ''
-  }
-];
-
-export function buildDefaultShortcuts(config) {
-  const catalogUrl = config.teamCatalogId
-    ? `https://cloud.ibm.com/catalog#private_catalog?catalogId=${encodeURIComponent(config.teamCatalogId)}`
-    : 'https://cloud.ibm.com/admin/catalogs/private';
-  return [
-    { id: 'resource-list', label: 'Resource list', url: 'https://cloud.ibm.com/resources', adminOnly: false },
-    { id: 'support-center', label: 'Support center', url: 'https://cloud.ibm.com/unifiedsupport/supportcenter', adminOnly: false },
-    { id: 'iam-access', label: 'IAM Access', url: 'https://cloud.ibm.com/iam/overview', adminOnly: false },
-    { id: 'team-catalog', label: 'Team Catalog', url: catalogUrl, adminOnly: false },
-    { id: 'billing-usage', label: 'Billing & usage', url: 'https://cloud.ibm.com/billing', adminOnly: true }
-  ];
+export function loadDefaultLinksSync(customPath = BUNDLED_DEFAULT_LINKS_PATH) {
+  const raw = fs.readFileSync(customPath || BUNDLED_DEFAULT_LINKS_PATH, 'utf8');
+  return JSON.parse(raw);
 }
 
-export function buildDefaultConfig(config) {
+const BUNDLED_LINKS = loadDefaultLinksSync();
+export const DEFAULT_APPS = BUNDLED_LINKS.apps;
+export const RECOMMENDED_IBM_SAAS = BUNDLED_LINKS.recommendedSaas;
+
+export async function resolveDefaultLinks(config, { fetchImpl = globalThis.fetch } = {}) {
+  let manifest = loadDefaultLinksSync(config?.defaultLinksPath);
+  if (config?.defaultLinksUrl && fetchImpl) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3000);
+      const res = await fetchImpl(config.defaultLinksUrl, {
+        headers: { Accept: 'application/json' },
+        signal: controller.signal
+      }).finally(() => clearTimeout(timer));
+      if (res.ok) {
+        const remote = await res.json();
+        if (remote && Array.isArray(remote.apps) && Array.isArray(remote.shortcuts)) {
+          manifest = {
+            version: remote.version || manifest.version,
+            apps: remote.apps,
+            recommendedSaas: Array.isArray(remote.recommendedSaas) ? remote.recommendedSaas : manifest.recommendedSaas,
+            shortcuts: remote.shortcuts
+          };
+        }
+      }
+    } catch {
+      // Fall back silently to bundled default-links.json
+    }
+  }
+  return manifest;
+}
+
+export function applyCatalogLinkToShortcuts(shortcuts, config) {
+  const catalogUrl = config?.teamCatalogId
+    ? `https://cloud.ibm.com/catalog#private_catalog?catalogId=${encodeURIComponent(config.teamCatalogId)}`
+    : 'https://cloud.ibm.com/admin/catalogs/private';
+  return (shortcuts || []).map((s) => (s.id === 'team-catalog' ? { ...s, url: catalogUrl } : { ...s }));
+}
+
+export function buildDefaultShortcuts(config, manifest = BUNDLED_LINKS) {
+  return applyCatalogLinkToShortcuts(manifest.shortcuts, config);
+}
+
+export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
   return {
     version: 1,
     title: config.teamName || 'Team Console',
@@ -192,8 +116,8 @@ export function buildDefaultConfig(config) {
       dark: { ...DEFAULT_DESIGN_TOKENS.dark },
       shared: { ...DEFAULT_DESIGN_TOKENS.shared }
     },
-    apps: DEFAULT_APPS.map((a) => ({ ...a })),
-    shortcuts: buildDefaultShortcuts(config),
+    apps: (manifest.apps || []).map((a) => ({ ...a })),
+    shortcuts: buildDefaultShortcuts(config, manifest),
     pinnedOutputs: config.demoMode
       ? {
           'proj-radio': ['app_url', 'catalog_id'],

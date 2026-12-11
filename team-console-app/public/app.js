@@ -38,7 +38,7 @@ function el(tag, attrs = {}, children = []) {
 function safeExternalUrl(raw) {
   try {
     const u = new URL(String(raw || '').trim());
-    if (u.protocol === 'https:' || u.protocol === 'http:') return u.toString();
+    if (u.protocol === 'https:') return u.toString();
   } catch {
     // ignore
   }
@@ -1100,6 +1100,77 @@ function openConnectAiModal() {
         el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', style: 'margin-top:0.45rem;', text: 'Copy curl command', onClick: () => copyText(curlCmd, 'Copied sync script') })
       ])
     );
+
+    if (isAdmin()) {
+      const tokenWrap = el('div', { class: 'tc-list-box' });
+      const labelIn = el('input', { type: 'text', class: 'tc-input', placeholder: 'Agent label (e.g. IBM Bob Laptop)' });
+      const ttlSel = el('select', { class: 'tc-select' }, [
+        el('option', { value: '7', text: '7 days' }),
+        el('option', { value: '30', selected: true, text: '30 days' }),
+        el('option', { value: '90', text: '90 days' })
+      ]);
+      const createdBanner = el('div', { class: 'tc-list-box', hidden: true });
+      const listEl = el('div', { style: 'display:flex;flex-direction:column;gap:0.4rem;' });
+
+      async function refreshTokens() {
+        const res = await api('/api/mcp-tokens');
+        listEl.textContent = '';
+        for (const t of res.tokens || []) {
+          listEl.appendChild(
+            el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:0.5rem;' }, [
+              el('span', { class: 'tc-muted-sm', text: `${t.label} (${t.prefix}) · ${t.active ? 'Active' : 'Revoked'}` }),
+              t.active
+                ? el('button', {
+                    type: 'button',
+                    class: 'tc-btn-subtle tc-btn-xs tc-btn-danger',
+                    text: 'Revoke',
+                    onClick: async () => {
+                      await api(`/api/mcp-tokens/${encodeURIComponent(t.id)}`, { method: 'DELETE' });
+                      await refreshTokens();
+                      showToast('Revoked MCP token');
+                    }
+                  })
+                : null
+            ])
+          );
+        }
+      }
+
+      const mintBtn = el('button', {
+        type: 'button',
+        class: 'tc-btn-subtle tc-btn-xs',
+        text: 'Create scoped read-only MCP token',
+        onClick: async () => {
+          try {
+            const minted = await api('/api/mcp-tokens', {
+              method: 'POST',
+              body: JSON.stringify({ label: labelIn.value, ttlDays: Number(ttlSel.value) })
+            });
+            labelIn.value = '';
+            createdBanner.textContent = '';
+            createdBanner.hidden = false;
+            createdBanner.append(
+              el('strong', { style: 'font-size:0.8rem;', text: 'Copy this scoped token now (shown once):' }),
+              el('pre', { class: 'tc-code-pre', text: minted.token }),
+              el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Copy token', onClick: () => copyText(minted.token, 'Copied MCP token') })
+            );
+            await refreshTokens();
+          } catch (err) {
+            showToast(err.message);
+          }
+        }
+      });
+
+      tokenWrap.append(
+        el('strong', { style: 'font-size:0.85rem;', text: 'Scoped Read-Only MCP Tokens (Admin)' }),
+        el('div', { style: 'display:grid;grid-template-columns:1.4fr 0.8fr;gap:0.4rem;' }, [labelIn, ttlSel]),
+        mintBtn,
+        createdBanner,
+        listEl
+      );
+      body.appendChild(tokenWrap);
+      refreshTokens().catch(() => {});
+    }
   });
 }
 
@@ -1143,13 +1214,17 @@ function openAddAppModal() {
     );
     customForm.addEventListener('submit', async (e) => {
       e.preventDefault();
-      await saveConfigPatch({
-        apps: [
-          ...state.config.apps,
-          { id: `custom-${Date.now()}`, name: nameIn.value, description: descIn.value, url: urlIn.value, icon: 'paver', badge: badgeIn.value }
-        ]
-      });
-      closeOverlays();
+      try {
+        await saveConfigPatch({
+          apps: [
+            ...state.config.apps,
+            { id: `custom-${Date.now()}`, name: nameIn.value, description: descIn.value, url: urlIn.value, icon: 'paver', badge: badgeIn.value }
+          ]
+        });
+        closeOverlays();
+      } catch (err) {
+        showToast(err.message);
+      }
     });
 
     body.append(pickGrid, customForm);

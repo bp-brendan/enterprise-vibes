@@ -1,7 +1,8 @@
-import { loadConfig } from './config.js';
+import { assertSafeRuntimeMode, loadConfig } from './config.js';
 import { createTeamConsoleServer } from './server.js';
 
 const config = loadConfig();
+assertSafeRuntimeMode(config, process.env);
 const { server, store } = createTeamConsoleServer(config);
 
 store.ensureInitialized().catch((err) => {

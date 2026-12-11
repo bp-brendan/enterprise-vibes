@@ -155,18 +155,19 @@ export function createAuthManager(
     epochCache = { value, at: now() };
   }
 
-  async function resolveRoleForEmail(email, fallbackRole = 'user') {
+  async function resolveMembershipForEmail(email, fallbackRole = 'user') {
     const normalized = String(email || '').trim().toLowerCase();
-    if (!normalized) return fallbackRole;
+    if (!normalized) return 'none';
     if (config.adminEmails.includes(normalized)) return 'admin';
-    if (iamService?.resolveRole) {
+    if (iamService?.resolveMembership) {
       try {
-        return await iamService.resolveRole(normalized);
+        return await iamService.resolveMembership(normalized);
       } catch (err) {
-        logError('IAM role resolution failed', err);
+        logError('IAM membership resolution failed', err);
+        return config.demoMode ? fallbackRole : 'none';
       }
     }
-    return fallbackRole;
+    return config.demoMode || !config.usersAccessGroupId ? fallbackRole : 'none';
   }
 
   function demoUserFromRequest(req) {
@@ -191,25 +192,127 @@ export function createAuthManager(
     if (!payload) return null;
     const epoch = await getEpoch();
     if ((payload.ep ?? 0) !== epoch) return null;
-    const role = await resolveRoleForEmail(payload.email, payload.role || 'user');
-    return { ...payload, role, isBrowser: true };
+    if (!config.demoMode && config.usersAccessGroupId) {
+      const membership = await resolveMembershipForEmail(payload.email, 'none');
+      if (membership === 'none') return null;
+      return { ...payload, role: membership, isBrowser: true };
+    }
+    const role = await resolveMembershipForEmail(payload.email, payload.role || 'user');
+    return { ...payload, role: role === 'none' ? (payload.role || 'user') : role, isBrowser: true };
+  }
+
+  function hashToken(raw) {
+    return crypto.createHash('sha256').update(String(raw || ''), 'utf8').digest('hex');
+  }
+
+  function isTokenActive(rec, currentMs = now()) {
+    if (!rec || rec.revokedAt) return false;
+    if (rec.expiresAt && Date.parse(rec.expiresAt) <= currentMs) return false;
+    return true;
+  }
+
+  function sanitizeMcpToken(rec, currentMs = now()) {
+    return {
+      id: rec.id,
+      label: rec.label,
+      prefix: rec.prefix,
+      createdAt: rec.createdAt,
+      expiresAt: rec.expiresAt,
+      revokedAt: rec.revokedAt || null,
+      active: isTokenActive(rec, currentMs)
+    };
+  }
+
+  async function listMcpTokens() {
+    if (!store?.getMcpTokens) return [];
+    const tokens = await store.getMcpTokens();
+    const currentMs = now();
+    return tokens.map((rec) => sanitizeMcpToken(rec, currentMs));
+  }
+
+  async function createMcpToken({ label, ttlDays = 30 } = {}) {
+    if (!store?.updateMcpTokens) throw new Error('Store does not support MCP tokens');
+    const parsedTtl = Number(ttlDays);
+    if (![7, 30, 90].includes(parsedTtl)) {
+      throw httpError(400, 'ttlDays must be one of 7, 30, or 90.');
+    }
+    const cleanLabel = String(label || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 64) || 'Team AI Agent';
+    const token = `tc_mcp_${base64UrlEncode(crypto.randomBytes(32))}`;
+    const id = `mcp_${crypto.randomBytes(6).toString('hex')}`;
+    const currentMs = now();
+    const record = {
+      id,
+      label: cleanLabel,
+      prefix: `${token.slice(0, 14)}…`,
+      hash: hashToken(token),
+      createdAt: new Date(currentMs).toISOString(),
+      expiresAt: new Date(currentMs + parsedTtl * 24 * 60 * 60 * 1000).toISOString(),
+      revokedAt: null
+    };
+    await store.updateMcpTokens((existing) => {
+      const activeCount = existing.filter((rec) => isTokenActive(rec, currentMs)).length;
+      if (activeCount >= 10) {
+        throw httpError(400, 'Maximum of 10 active MCP tokens reached; revoke an existing token first.');
+      }
+      return [record, ...existing].slice(0, 30);
+    });
+    return { token, record: sanitizeMcpToken(record, currentMs) };
+  }
+
+  async function revokeMcpToken(tokenId) {
+    if (!store?.updateMcpTokens) throw new Error('Store does not support MCP tokens');
+    const id = String(tokenId || '').trim();
+    let found = false;
+    await store.updateMcpTokens((existing) => {
+      const idx = existing.findIndex((rec) => rec.id === id);
+      if (idx === -1) return null;
+      found = true;
+      if (existing[idx].revokedAt) return null;
+      existing[idx] = { ...existing[idx], revokedAt: new Date(now()).toISOString() };
+      return existing;
+    });
+    if (!found) throw httpError(404, `MCP token not found: ${id}`);
+    return { ok: true, id };
+  }
+
+  async function authenticateBearer(raw) {
+    if (!raw) return null;
+    if (config.mcpApiToken && timingSafeEqualStr(raw, config.mcpApiToken)) {
+      return {
+        email: config.adminEmail || 'mcp-agent@team-console',
+        name: 'MCP Agent',
+        initials: 'AI',
+        role: 'user',
+        scope: 'mcp-readonly',
+        method: 'mcp-bearer',
+        isBrowser: false
+      };
+    }
+    if (store?.getMcpTokens) {
+      const incomingHash = hashToken(raw);
+      const tokens = await store.getMcpTokens();
+      const currentMs = now();
+      const matched = tokens.find((rec) => isTokenActive(rec, currentMs) && timingSafeEqualStr(rec.hash, incomingHash));
+      if (matched) {
+        return {
+          email: `agent+${matched.id}@team-console`,
+          name: matched.label,
+          initials: 'AI',
+          role: 'user',
+          scope: 'mcp-readonly',
+          tokenId: matched.id,
+          method: 'mcp-token',
+          isBrowser: false
+        };
+      }
+    }
+    return null;
   }
 
   async function authenticateRequest(req) {
     const authHeader = String(req.headers.authorization || '').trim();
     if (authHeader && /^bearer\s+/i.test(authHeader)) {
-      const raw = authHeader.replace(/^bearer\s+/i, '').trim();
-      if (config.mcpApiToken && timingSafeEqualStr(raw, config.mcpApiToken)) {
-        return {
-          email: config.adminEmail || 'mcp-agent@team-console',
-          name: 'MCP Agent',
-          initials: 'AI',
-          role: 'user',
-          method: 'mcp-bearer',
-          isBrowser: false
-        };
-      }
-      return null;
+      return authenticateBearer(authHeader.replace(/^bearer\s+/i, '').trim());
     }
 
     const cookieSession = await verifySessionCookie(req);
@@ -218,7 +321,8 @@ export function createAuthManager(
   }
 
   async function createSessionPayload(email, name, method, roleOverride = null) {
-    const role = roleOverride || (await resolveRoleForEmail(email, 'user'));
+    const resolved = await resolveMembershipForEmail(email, 'user');
+    const role = roleOverride || (resolved === 'none' ? 'user' : resolved);
     const parts = String(name || email || 'User').trim().split(/[\s@._-]+/).filter(Boolean);
     const initials = parts.length >= 2
       ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
@@ -390,6 +494,16 @@ export function createAuthManager(
     }
     const email = String(claims.email || '').trim().toLowerCase();
     if (!email) return { ok: false, status: 403, reason: 'Signed-in identity did not provide an email.' };
+    if (!config.demoMode && config.usersAccessGroupId) {
+      const membership = await resolveMembershipForEmail(email, 'none');
+      if (membership === 'none') {
+        return {
+          ok: false,
+          status: 403,
+          reason: "Your account is not a member of this Team Console's IAM Access Group."
+        };
+      }
+    }
     const displayName = String(claims.name || email.split('@')[0]).trim();
     return {
       ok: true,
@@ -418,6 +532,9 @@ export function createAuthManager(
     createOidcLogin,
     handleOidcCallback,
     verifyIdToken,
-    logout
+    logout,
+    listMcpTokens,
+    createMcpToken,
+    revokeMcpToken
   };
 }

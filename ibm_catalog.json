@@ -3430,8 +3430,8 @@
         "cbr",
         "free-tier"
       ],
-      "short_description": "A $0 AI-ready team launchpad for IBM Cloud apps, private project templates, live outputs, shared notes, and colleague onboarding.",
-      "long_description": "Team Console turns a blank cloud account into a cohesive workspace in minutes. Instead of scattering links, credentials, and architecture templates across wikis and chat threads, your team gets a single home view to launch approved cloud apps, track operational health at a glance, spin up new projects from your team's private template catalog, and keep every developer's AI assistant aligned through shared context and conventions. Built-in team management lets leads onboard colleagues and manage Admin vs. User access without leaving the console.",
+      "short_description": "Installable $0 native workspace layer on IBM Cloud: governed templates, live outputs, shared notes, and team AI.",
+      "long_description": "Team Console is an installable native workspace layer for your IBM Cloud account\u2014built directly on native IAM Access Groups, Private Catalog, IBM Cloud Projects, Code Engine, App ID, Cloud Object Storage, and watsonx.ai\u2014without replacing cloud.ibm.com. Instead of scattering links, credentials, and architecture templates across wikis and chat threads, your team gets a single home view to launch approved cloud consoles in new tabs, track urgent status at a glance, spin up projects from your private catalog, and align every developer's AI coding tool through shared MCP context and Team Skills. Built-in team management maps Admin vs. User roles directly to additive IAM Access Groups with zero static API keys.",
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/team-console.md",
       "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/team-console-icon.svg",
       "provider_name": "Best Practice",
@@ -3822,7 +3822,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.2.0",
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.2.1",
               "description": "Container image reference for the Team Console Code Engine app."
             },
             {
@@ -3955,7 +3955,7 @@
               "description": "Active CBR enforcement mode on the Team Console COS bucket."
             }
           ],
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.2.0"
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.2.1"
         },
         {
           "name": "sso-cbr",
@@ -4320,7 +4320,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.2.0",
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.2.1",
               "description": "Container image reference for the Team Console Code Engine app."
             },
             {
@@ -4453,7 +4453,7 @@
               "description": "Active CBR enforcement mode on the Team Console COS bucket."
             }
           ],
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.2.0"
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.2.1"
         }
       ]
     }

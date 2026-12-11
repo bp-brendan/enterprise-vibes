@@ -2,8 +2,8 @@ import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { createAuthManager, createSamlStatus } from './auth.js';
-import { loadConfig } from './config.js';
-import { DEFAULT_DESIGN_TOKENS, RECOMMENDED_IBM_SAAS } from './defaults.js';
+import { assertSafeRuntimeMode, loadConfig } from './config.js';
+import { DEFAULT_DESIGN_TOKENS } from './defaults.js';
 import { createIamClient } from './iam.js';
 import { httpError, logError, publicErrorInfo } from './errors.js';
 import { buildLlmsTxt, createMcpHandler } from './mcp.js';
@@ -91,6 +91,7 @@ function isHttpsRequest(req) {
 
 export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   const config = customConfig || loadConfig();
+  assertSafeRuntimeMode(config, overrides.env || process.env);
   const iamClient = overrides.iamClient || createIamClient(config);
   const store = overrides.store || createStore(config, { iamClient });
   const projectsService = overrides.projectsService || createProjectsService(config, { iamClient });
@@ -227,7 +228,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         return res.end(zipBuf);
       }
 
-      // All /api/* routes below require authenticated user
+      // All /api/* routes below require an authenticated human user session (never scoped MCP bearer tokens)
       if (pathname.startsWith('/api/')) {
         const session = await auth.authenticateRequest(req);
         if (!session) {
@@ -236,10 +237,14 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             loginUrl: '/auth/login'
           });
         }
+        if (session.scope === 'mcp-readonly') {
+          return sendJson(res, 403, { error: 'Scoped MCP tokens may only call /mcp and /api/skills/bundle.zip.' });
+        }
         const isAdmin = session.role === 'admin';
 
         if (pathname === '/api/me' && method === 'GET') {
           const base = auth.getBaseUrl(req);
+          const recommendedSaas = await store.getRecommendedSaas();
           return sendJson(res, 200, {
             user: {
               email: session.email,
@@ -254,9 +259,24 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             skillsBundleUrl: `${base}/api/skills/bundle.zip`,
             cbrEnforcementMode: config.cbrEnforcementMode,
             watsonxEnabled: config.watsonxEnabled,
-            recommendedSaas: RECOMMENDED_IBM_SAAS,
+            recommendedSaas,
             defaultTokens: DEFAULT_DESIGN_TOKENS
           });
+        }
+
+        if (pathname === '/api/mcp-tokens' && method === 'GET') {
+          auth.requireAdmin(session);
+          return sendJson(res, 200, { tokens: await auth.listMcpTokens() });
+        }
+        if (pathname === '/api/mcp-tokens' && method === 'POST') {
+          auth.requireAdmin(session);
+          const body = await readJsonBody(req);
+          return sendJson(res, 201, await auth.createMcpToken({ label: body.label, ttlDays: body.ttlDays }));
+        }
+        const mcpTokMatch = pathname.match(/^\/api\/mcp-tokens\/([^/]+)$/);
+        if (mcpTokMatch && method === 'DELETE') {
+          auth.requireAdmin(session);
+          return sendJson(res, 200, await auth.revokeMcpToken(decodeURIComponent(mcpTokMatch[1])));
         }
 
         if (pathname === '/api/config' && method === 'GET') {

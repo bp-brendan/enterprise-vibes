@@ -1,0 +1,151 @@
+{
+  "version": "1.0.0",
+  "apps": [
+    {
+      "id": "ibm-paver",
+      "name": "IBM Paver",
+      "description": "Agentic cloud ops & insights",
+      "url": "https://cloud.ibm.com/catalog/services/paver",
+      "icon": "paver",
+      "badge": "New"
+    },
+    {
+      "id": "watsonx-ai",
+      "name": "watsonx.ai",
+      "description": "Prompt Lab, studio & Granite models",
+      "url": "https://dataplatform.cloud.ibm.com/wx/home",
+      "icon": "watsonx",
+      "badge": ""
+    },
+    {
+      "id": "watsonx-orchestrate",
+      "name": "watsonx Orchestrate",
+      "description": "AI agents & workflow automation",
+      "url": "https://cloud.ibm.com/catalog/services/watsonx-orchestrate",
+      "icon": "orchestrate",
+      "badge": ""
+    },
+    {
+      "id": "ibm-quantum",
+      "name": "IBM Quantum Platform",
+      "description": "Quantum systems & Qiskit Runtime",
+      "url": "https://quantum.cloud.ibm.com/",
+      "icon": "quantum",
+      "badge": ""
+    },
+    {
+      "id": "openshift",
+      "name": "Red Hat OpenShift",
+      "description": "Managed ROKS enterprise cluster hub",
+      "url": "https://cloud.ibm.com/kubernetes/overview?platformType=openshift",
+      "icon": "openshift",
+      "badge": ""
+    },
+    {
+      "id": "infrastructure",
+      "name": "Infrastructure",
+      "description": "VPC, Virtual Servers & networking",
+      "url": "https://cloud.ibm.com/infrastructure/overview",
+      "icon": "infrastructure",
+      "badge": ""
+    },
+    {
+      "id": "observability",
+      "name": "Observability",
+      "description": "Logs, metrics & monitoring hub",
+      "url": "https://cloud.ibm.com/observe",
+      "icon": "observability",
+      "badge": ""
+    },
+    {
+      "id": "security-compliance",
+      "name": "Security & Compliance",
+      "description": "SCC posture & governance",
+      "url": "https://cloud.ibm.com/security-compliance/overview",
+      "icon": "security",
+      "badge": ""
+    },
+    {
+      "id": "cloudability",
+      "name": "IBM Cloudability",
+      "description": "FinOps & cloud spend optimization",
+      "url": "https://cloud.ibm.com/billing",
+      "icon": "cloudability",
+      "badge": ""
+    }
+  ],
+  "recommendedSaas": [
+    {
+      "id": "watsonx-governance",
+      "name": "IBM watsonx.governance",
+      "description": "AI governance, model risk & agent discovery",
+      "url": "https://cloud.ibm.com/catalog/services/watsonxgovernance",
+      "icon": "security",
+      "badge": ""
+    },
+    {
+      "id": "watsonx-data-integration",
+      "name": "IBM watsonx.data integration",
+      "description": "Multitenant data observability & visual ETL/ELT",
+      "url": "https://cloud.ibm.com/catalog/services/watsonx-data-integration",
+      "icon": "watsonx",
+      "badge": ""
+    },
+    {
+      "id": "watsonx-code-assistant",
+      "name": "IBM watsonx Code Assistant",
+      "description": "Generative AI coding & modernization assistant",
+      "url": "https://cloud.ibm.com/catalog/services/watsonx-code-assistant",
+      "icon": "orchestrate",
+      "badge": ""
+    },
+    {
+      "id": "ibm-verify",
+      "name": "IBM Verify",
+      "description": "SaaS identity, SSO & MFA",
+      "url": "https://cloud.ibm.com/catalog/services/security-verify",
+      "icon": "security",
+      "badge": ""
+    },
+    {
+      "id": "cognos-analytics",
+      "name": "IBM Cognos Analytics",
+      "description": "Multitenant BI & dashboarding SaaS",
+      "url": "https://cloud.ibm.com/catalog/services/cognos-analytics",
+      "icon": "observability",
+      "badge": ""
+    }
+  ],
+  "shortcuts": [
+    {
+      "id": "resource-list",
+      "label": "Resource list",
+      "url": "https://cloud.ibm.com/resources",
+      "adminOnly": false
+    },
+    {
+      "id": "support-center",
+      "label": "Support center",
+      "url": "https://cloud.ibm.com/unifiedsupport/supportcenter",
+      "adminOnly": false
+    },
+    {
+      "id": "iam-access",
+      "label": "IAM Access",
+      "url": "https://cloud.ibm.com/iam/overview",
+      "adminOnly": false
+    },
+    {
+      "id": "team-catalog",
+      "label": "Team Catalog",
+      "url": "https://cloud.ibm.com/admin/catalogs/private",
+      "adminOnly": false
+    },
+    {
+      "id": "billing-usage",
+      "label": "Billing & usage",
+      "url": "https://cloud.ibm.com/billing",
+      "adminOnly": true
+    }
+  ]
+}

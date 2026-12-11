@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { buildDefaultConfig, buildDefaultNotes, DEFAULT_DESIGN_TOKENS } from './defaults.js';
+import { buildDefaultConfig, buildDefaultNotes, DEFAULT_DESIGN_TOKENS, resolveDefaultLinks } from './defaults.js';
 import { httpError, logError } from './errors.js';
 import { createMutex } from './mutex.js';
 
@@ -249,14 +249,18 @@ export function extractSkillSummary(content) {
   return (firstPara || 'Team skill instructions').slice(0, 220);
 }
 
-function sanitizeSafeUrl(raw, fallback = 'https://cloud.ibm.com') {
+export function requireHttpsUrl(raw, label = 'URL') {
+  const trimmed = String(raw || '').trim();
+  let parsed;
   try {
-    const u = new URL(String(raw || '').trim());
-    if (u.protocol === 'https:' || u.protocol === 'http:') return u.toString();
+    parsed = new URL(trimmed);
   } catch {
-    // ignore
+    throw httpError(400, `${label} must be a valid https:// URL.`);
   }
-  return fallback;
+  if (parsed.protocol !== 'https:') {
+    throw httpError(400, `${label} must use https:// (got ${parsed.protocol}).`);
+  }
+  return parsed.toString();
 }
 
 function sanitizeColorOrToken(val, fallback) {
@@ -265,7 +269,7 @@ function sanitizeColorOrToken(val, fallback) {
   return s;
 }
 
-export function sanitizeConsoleConfig(incoming, base) {
+export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {}) {
   const next = structuredClone(base);
   if (!incoming || typeof incoming !== 'object') return next;
 
@@ -282,6 +286,8 @@ export function sanitizeConsoleConfig(incoming, base) {
       next.customBrandIconUrl = '';
     } else if (/^data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/=]{1,65536}$/i.test(raw) || /^https:\/\/[^\s<>"]{1,300}$/i.test(raw)) {
       next.customBrandIconUrl = raw;
+    } else if (strictUrls) {
+      throw httpError(400, 'Custom icon URL must use https:// or an uploaded PNG/JPEG/WEBP/SVG image.');
     }
   }
 
@@ -301,14 +307,27 @@ export function sanitizeConsoleConfig(incoming, base) {
     next.apps = incoming.apps
       .slice(0, 40)
       .filter((a) => a && typeof a.name === 'string' && typeof a.url === 'string')
-      .map((a, idx) => ({
-        id: String(a.id || `app-${idx + 1}`).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) || `app-${idx + 1}`,
-        name: String(a.name).trim().slice(0, 60),
-        description: String(a.description || '').trim().slice(0, 100),
-        url: sanitizeSafeUrl(a.url),
-        icon: String(a.icon || 'paver').replace(/[^a-z0-9-]/gi, '').slice(0, 32) || 'paver',
-        badge: String(a.badge || '').trim().slice(0, 20)
-      }))
+      .map((a, idx) => {
+        const name = String(a.name).trim().slice(0, 60);
+        let url;
+        if (strictUrls) {
+          url = requireHttpsUrl(a.url, `App "${name || idx + 1}" URL`);
+        } else {
+          try {
+            url = requireHttpsUrl(a.url);
+          } catch {
+            url = 'https://cloud.ibm.com';
+          }
+        }
+        return {
+          id: String(a.id || `app-${idx + 1}`).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) || `app-${idx + 1}`,
+          name,
+          description: String(a.description || '').trim().slice(0, 100),
+          url,
+          icon: String(a.icon || 'paver').replace(/[^a-z0-9-]/gi, '').slice(0, 32) || 'paver',
+          badge: String(a.badge || '').trim().slice(0, 20)
+        };
+      })
       .filter((a) => a.name);
   }
 
@@ -316,12 +335,25 @@ export function sanitizeConsoleConfig(incoming, base) {
     next.shortcuts = incoming.shortcuts
       .slice(0, 24)
       .filter((s) => s && typeof s.label === 'string' && typeof s.url === 'string')
-      .map((s, idx) => ({
-        id: String(s.id || `sc-${idx + 1}`).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) || `sc-${idx + 1}`,
-        label: String(s.label).trim().slice(0, 50),
-        url: sanitizeSafeUrl(s.url),
-        adminOnly: Boolean(s.adminOnly)
-      }))
+      .map((s, idx) => {
+        const label = String(s.label).trim().slice(0, 50);
+        let url;
+        if (strictUrls) {
+          url = requireHttpsUrl(s.url, `Shortcut "${label || idx + 1}" URL`);
+        } else {
+          try {
+            url = requireHttpsUrl(s.url);
+          } catch {
+            url = 'https://cloud.ibm.com';
+          }
+        }
+        return {
+          id: String(s.id || `sc-${idx + 1}`).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) || `sc-${idx + 1}`,
+          label,
+          url,
+          adminOnly: Boolean(s.adminOnly)
+        };
+      })
       .filter((s) => s.label);
   }
 
@@ -345,6 +377,7 @@ const SKILLS_PREFIX = 'skills/';
 const TOKEN_USAGE_KEY = '_meta/token-usage.json';
 const SESSION_EPOCH_KEY = '_meta/session-epoch.json';
 const BOOTSTRAP_KEY = '_meta/bootstrap.json';
+const MCP_TOKENS_KEY = '_meta/mcp-tokens.json';
 
 export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, backend: injectedBackend } = {}) {
   const backend =
@@ -356,6 +389,14 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
   const writeLock = createMutex();
   let initialized = false;
   let initPromise = null;
+  let resolvedLinks = null;
+
+  async function getResolvedLinks() {
+    if (!resolvedLinks) {
+      resolvedLinks = await resolveDefaultLinks(config, { fetchImpl });
+    }
+    return resolvedLinks;
+  }
 
   async function readJson(key, fallback = null) {
     const buf = await backend.getObject(key);
@@ -372,9 +413,10 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
   }
 
   async function seedDefaultsIfNeeded() {
+    const linksManifest = await getResolvedLinks();
     const existingCfg = await backend.getObject(CONFIG_KEY);
     if (!existingCfg) {
-      await writeJson(CONFIG_KEY, buildDefaultConfig(config));
+      await writeJson(CONFIG_KEY, buildDefaultConfig(config, linksManifest));
     }
 
     const existingNotes = await backend.getObject(NOTES_KEY);
@@ -421,19 +463,26 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
 
   async function getConfig() {
     await ensureInitialized();
-    const fallback = buildDefaultConfig(config);
+    const linksManifest = await getResolvedLinks();
+    const fallback = buildDefaultConfig(config, linksManifest);
     const saved = await readJson(CONFIG_KEY, fallback);
     return sanitizeConsoleConfig(saved, fallback);
   }
 
   async function updateConfig(patch) {
     await ensureInitialized();
+    const linksManifest = await getResolvedLinks();
     return writeLock.run(async () => {
       const current = await getConfig();
-      const updated = sanitizeConsoleConfig({ ...current, ...patch }, buildDefaultConfig(config));
+      const updated = sanitizeConsoleConfig({ ...current, ...patch }, buildDefaultConfig(config, linksManifest), { strictUrls: true });
       await writeJson(CONFIG_KEY, updated);
       return updated;
     });
+  }
+
+  async function getRecommendedSaas() {
+    const linksManifest = await getResolvedLinks();
+    return linksManifest.recommendedSaas || [];
   }
 
   async function updatePinnedOutputs(projectId, outputKey, pinned) {
@@ -618,11 +667,27 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     });
   }
 
+  async function getMcpTokens() {
+    const rec = await readJson(MCP_TOKENS_KEY, null);
+    return Array.isArray(rec?.tokens) ? rec.tokens : [];
+  }
+
+  async function updateMcpTokens(mutator) {
+    return writeLock.run(async () => {
+      const current = await getMcpTokens();
+      const next = await mutator([...current]);
+      if (!next) return current;
+      await writeJson(MCP_TOKENS_KEY, { tokens: next });
+      return next;
+    });
+  }
+
   return {
     backend,
     ensureInitialized,
     getConfig,
     updateConfig,
+    getRecommendedSaas,
     updatePinnedOutputs,
     getNotes,
     saveNotes,
@@ -636,6 +701,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     getSessionEpoch,
     bumpSessionEpoch,
     isBootstrapConsumed,
-    consumeBootstrap
+    consumeBootstrap,
+    getMcpTokens,
+    updateMcpTokens
   };
 }

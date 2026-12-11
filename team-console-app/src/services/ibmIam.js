@@ -101,17 +101,24 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
     };
   }
 
-  async function resolveRole(email) {
+  async function resolveMembership(email) {
     const target = String(email || '').trim().toLowerCase();
-    if (!target) return 'user';
+    if (!target) return 'none';
     if (config.adminEmails.includes(target)) return 'admin';
-    if (config.demoMode || !iamClient?.isConfigured() || !config.adminsAccessGroupId) {
+    if (config.demoMode || !iamClient?.isConfigured() || !config.usersAccessGroupId) {
       const m = demoMembers.find((x) => x.email.toLowerCase() === target);
-      return m?.role === 'admin' ? 'admin' : 'user';
+      if (!m) return config.demoMode ? 'user' : 'none';
+      return m.role === 'admin' ? 'admin' : 'user';
     }
     const team = await listTeam();
     const match = team.members.find((m) => String(m.email || '').toLowerCase() === target);
-    return match?.role === 'admin' ? 'admin' : 'user';
+    if (!match) return 'none';
+    return match.role === 'admin' ? 'admin' : 'user';
+  }
+
+  async function resolveRole(email) {
+    const membership = await resolveMembership(email);
+    return membership === 'admin' ? 'admin' : 'user';
   }
 
   async function addMember({ iamId, email, name, role = 'user' }) {
@@ -219,6 +226,7 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
   return {
     listTeam,
     listAccountUsers,
+    resolveMembership,
     resolveRole,
     addMember,
     setMemberRole,

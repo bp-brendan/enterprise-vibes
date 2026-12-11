@@ -407,7 +407,7 @@ resource "ibm_iam_trusted_profile_policy" "console_watsonx" {
   count       = local.watsonx_runtime_bound ? 1 : 0
   profile_id  = ibm_iam_trusted_profile.console.id
   description = "Allow Team Console to invoke watsonx.ai Runtime."
-  roles       = ["Viewer", "Editor"]
+  roles       = ["Viewer", "Writer"]
 
   resources {
     service              = "pm-20"
@@ -441,7 +441,7 @@ resource "ibm_iam_trusted_profile_policy" "console_catalog" {
 resource "ibm_iam_trusted_profile_policy" "console_projects" {
   profile_id  = ibm_iam_trusted_profile.console.id
   description = "List, inspect outputs, and create projects in the Team Console resource group."
-  roles       = ["Viewer", "Editor", "Administrator"]
+  roles       = ["Viewer", "Editor"]
 
   resources {
     service           = "project"
@@ -451,8 +451,8 @@ resource "ibm_iam_trusted_profile_policy" "console_projects" {
 
 resource "ibm_iam_trusted_profile_policy" "console_users_group" {
   profile_id  = ibm_iam_trusted_profile.console.id
-  description = "Administer membership in the Team Console Users access group."
-  roles       = ["Administrator"]
+  description = "Manage membership in the Team Console Users access group."
+  roles       = ["Editor"]
 
   resources {
     service              = "iam-groups"
@@ -462,8 +462,8 @@ resource "ibm_iam_trusted_profile_policy" "console_users_group" {
 
 resource "ibm_iam_trusted_profile_policy" "console_admins_group" {
   profile_id  = ibm_iam_trusted_profile.console.id
-  description = "Administer membership in the Team Console Admins access group."
-  roles       = ["Administrator"]
+  description = "Manage membership in the Team Console Admins access group."
+  roles       = ["Editor"]
 
   resources {
     service              = "iam-groups"

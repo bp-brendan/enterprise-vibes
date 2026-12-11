@@ -13,6 +13,7 @@ ENV NODE_ENV=production \
 WORKDIR /opt/team-console
 
 COPY --chown=1000:1000 package.json ./
+COPY --chown=1000:1000 config ./config
 COPY --chown=1000:1000 src ./src
 COPY --chown=1000:1000 public ./public
 COPY --chown=1000:1000 default-skills ./default-skills
