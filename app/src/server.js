@@ -305,8 +305,13 @@ export function createApp(overrides = {}, deps = {}) {
    */
   function isSameOriginRequest(req) {
     const origin = req.headers.origin;
+    const sfs = String(req.headers['sec-fetch-site'] || '').toLowerCase();
     if (origin !== undefined) {
-      if (!origin || origin === 'null') return false;
+      // Browsers send `Origin: null` for same-origin POSTs from pages with Referrer-Policy: no-referrer (the launch
+      // page, shared and preview pages). Accept it only when the browser itself says the request is same-origin;
+      // opaque (sandboxed) and cross-site origins get `Sec-Fetch-Site: cross-site`, and old browsers fail closed.
+      if (origin === 'null') return sfs === 'same-origin';
+      if (!origin) return false;
       let parsed;
       try {
         parsed = new URL(origin);
@@ -317,7 +322,6 @@ export function createApp(overrides = {}, deps = {}) {
       const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase();
       return Boolean(host) && parsed.host.toLowerCase() === host;
     }
-    const sfs = String(req.headers['sec-fetch-site'] || '').toLowerCase();
     if (sfs && sfs !== 'same-origin' && sfs !== 'none') return false;
     return true;
   }

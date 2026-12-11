@@ -313,15 +313,24 @@ test('bootstrap link: GET shows a confirm page without consuming; POST consumes 
         body: 'token=super-secret-one-time-bootstrap-token-42'
       });
       assert.equal(csrf.status, 403);
+      // An opaque origin (sandboxed frame) the browser marks cross-site is blocked too
+      const opaque = await fetch(`${srv.baseUrl}/auth/bootstrap`, {
+        method: 'POST',
+        redirect: 'manual',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: 'null', 'Sec-Fetch-Site': 'cross-site' },
+        body: 'token=super-secret-one-time-bootstrap-token-42'
+      });
+      assert.equal(opaque.status, 403);
       assert.equal(await srv.storage.isBootstrapConsumed(), false);
 
-      // Concurrent POSTs: exactly one wins
+      // Concurrent POSTs: exactly one wins. They look like real Chrome submitting the confirm page, which is served
+      // with Referrer-Policy: no-referrer, so the browser sends `Origin: null` with `Sec-Fetch-Site: same-origin`.
       const attempts = await Promise.all(
         [1, 2, 3, 4].map(() =>
           fetch(`${srv.baseUrl}/auth/bootstrap`, {
             method: 'POST',
             redirect: 'manual',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: 'null', 'Sec-Fetch-Site': 'same-origin' },
             body: 'token=super-secret-one-time-bootstrap-token-42'
           })
         )

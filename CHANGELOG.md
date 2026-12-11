@@ -2,6 +2,12 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## v2.0.4
+
+The one-time launch link works in real browsers.
+
+- **Continue to studio** returned 403 in Chrome. The launch page is served with `Referrer-Policy: no-referrer`, so the browser sends `Origin: null` on its own same-origin form post, and the CSRF check rejected it. `Origin: null` is now accepted only when the browser also sends `Sec-Fetch-Site: same-origin`; sandboxed and cross-site requests are still refused.
+
 ## v2.0.3
 
 The AI assistant is connected automatically on new deployments.

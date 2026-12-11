@@ -18,7 +18,7 @@ A private studio and a separate site host, both scale-to-zero, in the customer's
 | Identity without stored keys | Two IAM Trusted Profiles (studio: bucket `Writer` + watsonx.ai; site: bucket `Content Reader`) |
 | Network rule on the bucket | Context-Based Restrictions, **report-only** by default |
 | AI edits | watsonx.ai Runtime Lite + Studio free plan (Granite) |
-| The app image | `ghcr.io/bp-brendan/enterprise-vibes:v2.0.3` (GitHub Container Registry) |
+| The app image | `ghcr.io/bp-brendan/enterprise-vibes:v2.0.4` (GitHub Container Registry) |
 
 Both apps run the same zero-dependency Node.js 22 image as non-root UID 1000, scale from 0 to 2 instances, and take 10–20 seconds to answer after being idle.
 
