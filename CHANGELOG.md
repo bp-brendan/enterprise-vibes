@@ -2,6 +2,25 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## v2.0.5
+
+Sign in to your studio with Google if you use Google for IBM Cloud, and set your own password from an email instead of copying a generated one.
+
+- **Sign in with Google.** New hidden input `owner_signin`: `both` (default: Google or email and password), `google` or `password` (v2.0.4 behaviour). The studio accepts a Google sign-in only when it carries the owner's email and Google has not marked it unverified. Facebook, SAML and anonymous sign-ins are always refused, even where the App ID instance allows them.
+- **Google uses IBM's shared development credentials** unless you set the new hidden inputs `google_client_id` and `google_client_secret` for your own Google OAuth client; register the new `google_oauth_redirect_uri` output with it. The shared credentials allow 20 Google sign-ins a day per App ID instance.
+- **Set-your-password email.** The deploy emails the owner a link to set their password ("Set your password for your Enterprise Vibes Clubhouse studio") once, when the owner's sign-in is created, and the deploy log shows App ID's sender details. A failure only warns. Set the new hidden input `resend_owner_password_email` to any new value to send another.
+- **"Email me a link to set my password"** on the sign-in page. It only ever emails the owner (it takes no address), at most once every 2 minutes and 5 times a day, and gives the same answer whether or not it sent.
+- **Optional email MFA.** New hidden input `owner_mfa` (default `false`) asks password sign-ins for a 6-digit code sent by email. App ID bills MFA as advanced security events, outside the free allowance.
+- `admin_initial_password` is now a fallback. `next_steps_text` says to check your email (and spam) or sign in with Google.
+- GitHub sign-in and company single sign-on (SAML) are planned for a later release.
+
+### Upgrade notes
+
+- **Google sign-in turns on** with the default `owner_signin = "both"` on App ID instances this deployment manages (new instances, or `manage_existing_appid_settings = true`). Set `owner_signin = "password"` to keep v2.0.4's password-only sign-in. Deployments upgraded from v1 that leave Google/Facebook alone still leave them alone.
+- **One set-your-password email on upgrade.** The first v2.0.5 deploy of an existing deployment with a known owner email sends the email once, because the step is new. Your current password keeps working until you use the link.
+- **The studio keeps App ID `Writer` access** while `owner_signin` is `both` or `password`, because App ID's forgot-password API needs it. Before, it only had it during the first-run owner claim. `owner_signin = "google"` removes it once no claim is pending.
+- `ibm_appid_idp_google.disabled` is now `ibm_appid_idp_google.owner` (a `moved` block keeps its state).
+
 ## v2.0.4
 
 The one-time launch link works in real browsers.

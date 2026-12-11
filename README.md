@@ -54,7 +54,25 @@ Prefer Terraform? See [`solutions/quickstart/README.md`](solutions/quickstart/RE
 1. **Open your studio.** In Projects, click **Open your studio** (the `next_step_primary_url` output). The `next_steps_text` output repeats these steps.
 2. **First visit: use the one-time launch link.** The `studio_launch_url` output is marked sensitive, so Projects hides its value. Find it in the configuration's outputs and use the reveal control to show it (the exact control varies by console version; you need access to the project). Open it and click **Continue to studio**. The button is there so link scanners in chat or email tools cannot use up the link. It works once.
 3. **Set up sign-in if asked.** If no owner email was known at deploy time (common when Projects deploys with a trusted profile), the studio shows **Set up sign-in**. Enter your email; the studio creates your App ID user and shows a password **once**. Save it.
-4. **Later visits:** go to `studio_url` and sign in with App ID using `admin_email` and the sensitive `admin_initial_password` output (or the password from step 3). Sessions last 12 hours; **Sign Out** ends every open session.
+4. **Later visits:** go to `studio_url` and sign in with Google if you use Google for IBM Cloud, or with your email and password. To set your password, use the link in the email you get after deploying (check spam), or **Email me a link to set my password** on the sign-in page. Sessions last 12 hours; **Sign Out** ends every open session.
+
+### Sign-in options
+
+You choose how you sign in with the hidden input `owner_signin`:
+
+| `owner_signin` | You sign in with | Set-your-password email |
+| --- | --- | --- |
+| `both` (default) | Google, or your email and password | Sent after deploy, and on request from the sign-in page |
+| `google` | Google | Not sent. Your email and the `admin_initial_password` output still work as a fallback |
+| `password` | Your email and password | Sent after deploy, and on request from the sign-in page |
+
+- **Only the owner gets in, whichever way.** A Google sign-in must carry the owner's email (`admin_email`), verified by Google. Facebook, SAML and anonymous sign-in are always refused, even on an App ID instance that allows them.
+- **IBM's shared Google credentials.** Out of the box, Google sign-in uses App ID's shared development credentials: the Google consent screen names IBM rather than your studio, and App ID allows **20 Google sign-ins a day** per instance. For a single owner that is usually fine.
+- **Your own Google client.** In the Google Cloud console, create an OAuth client ID (type *Web application*) and add the `google_oauth_redirect_uri` output as an authorized redirect URI. Then set the hidden inputs `google_client_id` and `google_client_secret` (both, or neither) and deploy.
+- **The set-your-password email** comes from App ID's email service (the deploy log prints the sender App ID uses; check spam), says "Set your password for your Enterprise Vibes Clubhouse studio", and its link works once and expires (the email says when). The deploy sends it once, when your sign-in is created. For a new one, use the sign-in page button (at most one every 2 minutes, 5 a day), or set `resend_owner_password_email` to any new value and deploy. `admin_initial_password` stays available as a fallback until you set your own password.
+- **Optional email code (MFA).** Set `owner_mfa = true` to have password sign-ins also ask for a 6-digit code sent to your email. Google sign-ins rely on Google's own 2-Step Verification. App ID bills MFA as advanced security events, which are outside its free allowance.
+- **Google and the email template are only set on App ID instances this deployment manages** (new instances, or `manage_existing_appid_settings = true`). On a reused instance left alone, Google works only if you turn it on in App ID yourself.
+- **Coming later:** GitHub sign-in and company single sign-on (SAML) are planned; they are not in this release.
 
 ### Lost the launch link and the password?
 
@@ -63,7 +81,7 @@ Be aware of what can and cannot be recovered:
 - **An unused launch link** is still in the `studio_launch_url` output; reveal it again.
 - **Launch link already used, and sign-in was never set up** (the studio says "Sign-in not set up yet", for example because the launch-link session expired before you finished **Set up sign-in**, or after upgrading a v1 deployment that Projects deployed with a trusted profile or service ID): in Projects, set the hidden input `rotate_bootstrap_token` to any new value (for example today's date), validate and deploy, then reveal the new `studio_launch_url`. The studio accepts the new link once, even though the old one was used, and you can finish **Set up sign-in**. Afterwards, set `owner_claim_window_open = false` and deploy to remove the studio's App ID user-creation access.
 - **Upgraded from v1 where the owner was `owner@enterprise-vibes.local`:** that App ID user is kept. Use `rotate_bootstrap_token` as above, then in **Set up sign-in** either enter your real email (a new App ID user and password are created) or enter `owner@enterprise-vibes.local` to keep signing in with it and the `admin_initial_password` output.
-- **Forgot the password:** on the App ID sign-in page, use **Forgot password?**. App ID emails a reset link to the owner address (from IBM's sender, so check spam).
+- **Forgot the password:** on the studio sign-in page, use **Email me a link to set my password** (or **Forgot password?** on the App ID sign-in page). App ID emails a link to the owner address (from IBM's sender, so check spam). If you use Google for IBM Cloud, you can also just sign in with Google.
 - **No email arrives, and the owner was set at deploy time** (`admin_email` output not empty): in Projects, set the hidden input `rotate_admin_password` to any new value (for example today's date), validate and deploy, then read the new `admin_initial_password` output.
 - **No email arrives, and you claimed sign-in in the studio:** Terraform does not manage that user, so rotating does not help. In the App ID console (your instance → Cloud Directory → Users), delete the owner user, then set the hidden input `admin_email` to your email and redeploy; this should create the user again with a new `admin_initial_password`.
 - **Your site content is never tied to the password.** It stays in the bucket, and any exported ZIP can be uploaded to a fresh deployment.
@@ -99,7 +117,7 @@ A deployment upgraded from v1 keeps its v1 behaviour (public unless `public_host
 ## How it's protected, plainly
 
 - **Your pages can't use your studio session.** They are served by a separate app on a separate web address that has no cookies, no API and read-only storage access. It holds only the key that signs share links, not the one that signs your sign-in.
-- **Only you can sign in.** Self sign-up and social sign-in are off. The sign-in response is checked (signature, issuer, audience, expiry, nonce) and must match the owner email; if no owner is known, App ID sign-in is refused until you set one up.
+- **Only you can sign in.** Self sign-up and Facebook sign-in are off, and Google sign-in follows `owner_signin`. The sign-in response is checked (signature, issuer, audience, expiry, nonce), must come from Google or your email and password, and must match the owner email; if no owner is known, App ID sign-in is refused until you set one up. The set-your-password button never takes an address: it can only email the owner.
 - **Uploads are checked.** Static file types only, at most 100 files and 15 MB unpacked per ZIP, 20 MB per upload request. Paths that try to escape the site folder are rejected.
 - **Network rule starts in report-only mode.** A Context-Based Restrictions rule on the bucket logs what it would block but blocks nothing until you set `cbr_enforcement_mode = "enabled"`.
 - **The app image comes from GitHub Container Registry** (`ghcr.io/bp-brendan/enterprise-vibes:v2.0.0`), so Code Engine downloads it from outside your account. The app itself sends no telemetry; your files, prompts and versions stay in your account's bucket and watsonx.ai project. For production, pin the image by digest.

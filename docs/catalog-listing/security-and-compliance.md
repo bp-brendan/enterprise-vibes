@@ -17,7 +17,7 @@ What protects your studio and the pages you host, in plain terms first and with 
 
 **What you get:** one owner, no self sign-up, and a sign-in that fails closed.
 
-- App ID (`graduated-tier`) with Cloud Directory sign-in only: self sign-up off, Google and Facebook sign-in off, themed login page.
+- App ID (`graduated-tier`) with owner sign-in by Google and/or Cloud Directory email and password (`owner_signin`, default both): self sign-up off, Facebook sign-in off, themed login page, optional email MFA (`owner_mfa`). The studio accepts only Cloud Directory or Google tokens carrying the owner's email (Google's must not be unverified). The unauthenticated set-password button takes no address and only emails the owner, rate-limited; it relies on the studio's App ID `Writer` policy (dropped with `owner_signin = "google"`).
 - OIDC Authorization Code + PKCE. State, PKCE verifier and nonce live in a short-lived, signed, browser-bound cookie, so a sign-in started in another browser is rejected.
 - The `id_token` is verified: RS256 signature against App ID's published keys, issuer, audience, expiry, issued-at time and nonce. Its email must match the owner email (timing-safe compare). An email App ID reports as unverified is accepted only for that exact owner email signing in through Cloud Directory (`amr` contains `cloud_directory`), because users created through the management API can be unverified; unverified emails from any other provider are refused.
 - **Fail-closed owner:** the owner is `ADMIN_EMAIL` or, if empty, the email claimed once in the studio. While no owner is set, App ID sign-in is refused.

@@ -103,8 +103,8 @@ variable "resource_tags" {
 
 variable "app_image_reference" {
   type        = string
-  description = "Container image for both Enterprise Vibes Code Engine apps (studio and site). Defaults to the v2.0.4 release tag (tags can be re-pointed, so for production pin by digest (ghcr.io/bp-brendan/enterprise-vibes@sha256:...), which the release CI job prints). Avoid mutable tags such as :main."
-  default     = "ghcr.io/bp-brendan/enterprise-vibes:v2.0.4"
+  description = "Container image for both Enterprise Vibes Code Engine apps (studio and site). Defaults to the v2.0.5 release tag (tags can be re-pointed, so for production pin by digest (ghcr.io/bp-brendan/enterprise-vibes@sha256:...), which the release CI job prints). Avoid mutable tags such as :main."
+  default     = "ghcr.io/bp-brendan/enterprise-vibes:v2.0.5"
 }
 
 variable "enable_build_from_source" {
@@ -168,7 +168,7 @@ variable "existing_appid_instance_crn" {
 
 variable "manage_existing_appid_settings" {
   type        = bool
-  description = "Only used with existing_appid_instance_crn. true: this deployment takes over the instance's tenant-wide settings: Cloud Directory is set to sign-in only (no self sign-up), Google and Facebook sign-in are turned off, the login page is themed, and this Studio's callback is merged into the redirect URL list. Destroying the deployment then resets those settings to App ID defaults (Cloud Directory off, redirect URL list cleared). null (default): false on a new deployment; on a deployment upgraded from v1 (which always managed them) the Cloud Directory, theme and redirect URL settings stay managed and Google/Facebook are left alone, so upgrading never resets the tenant. WARNING: setting false on a deployment upgraded from v1 removes those settings from Terraform, which resets them to App ID defaults on the next deploy and breaks sign-in."
+  description = "Only used with existing_appid_instance_crn. true: this deployment takes over the instance's tenant-wide settings: Cloud Directory is set to sign-in only (no self sign-up) with the studio's set-your-password email, Google sign-in follows owner_signin, Facebook sign-in is turned off, owner_mfa applies, the login page is themed, and this Studio's callback is merged into the redirect URL list. Destroying the deployment then resets those settings to App ID defaults (Cloud Directory off, redirect URL list cleared). null (default): false on a new deployment; on a deployment upgraded from v1 (which always managed them) the Cloud Directory, theme and redirect URL settings stay managed and Google/Facebook are left alone, so upgrading never resets the tenant. WARNING: setting false on a deployment upgraded from v1 removes those settings from Terraform, which resets them to App ID defaults on the next deploy and breaks sign-in."
   default     = null
 }
 

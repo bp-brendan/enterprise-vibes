@@ -14,11 +14,11 @@ A private studio and a separate site host, both scale-to-zero, in the customer's
 | The studio: editor, preview, versions, sharing, AI, MCP | Code Engine app `<prefix>-studio` (`APP_ROLE=studio`) |
 | Serves your pages on their own web address | Code Engine app `<prefix>-site` (`APP_ROLE=site`), read-only |
 | Stores the live site, 15 versions and app state | Cloud Object Storage (Lite) bucket: `live/*`, `versions/*`, `_meta/*` |
-| Owner sign-in | App ID `graduated-tier` (Cloud Directory, sign-up off) |
+| Owner sign-in | App ID `graduated-tier` (Google and/or Cloud Directory email and password per `owner_signin`, sign-up off) |
 | Identity without stored keys | Two IAM Trusted Profiles (studio: bucket `Writer` + watsonx.ai; site: bucket `Content Reader`) |
 | Network rule on the bucket | Context-Based Restrictions, **report-only** by default |
 | AI edits | watsonx.ai Runtime Lite + Studio free plan (Granite) |
-| The app image | `ghcr.io/bp-brendan/enterprise-vibes:v2.0.4` (GitHub Container Registry) |
+| The app image | `ghcr.io/bp-brendan/enterprise-vibes:v2.0.5` (GitHub Container Registry) |
 
 Both apps run the same zero-dependency Node.js 22 image as non-root UID 1000, scale from 0 to 2 instances, and take 10–20 seconds to answer after being idle.
 
@@ -26,7 +26,7 @@ Both apps run the same zero-dependency Node.js 22 image as non-root UID 1000, sc
 
 1. **Deploy.** The owner adds the tile to a project. All inputs are hidden and prefilled; **Validate** runs a plan and a \$0 estimate, **Deploy** applies it.
 2. **Provision.** Schematics creates the two apps, the bucket (or reuses an existing Lite COS / watsonx.ai instance), App ID, the trusted profiles and the CBR rule, and returns outputs including `next_step_primary_url` (**Open your studio**) and the sensitive `studio_launch_url`.
-3. **Owner opens the studio.** First visit via the one-time launch link (confirmed with a button); later visits via App ID sign-in. If no owner email was known at deploy time, the studio asks for it once and creates the App ID user.
+3. **Owner opens the studio.** First visit via the one-time launch link (confirmed with a button); later visits via App ID sign-in with Google or email and password (the deploy emails a set-your-password link). If no owner email was known at deploy time, the studio asks for it once and creates the App ID user.
 4. **Visitors open shared pages.** Share links point at the **site** origin: `<site_origin_url>/s/<token>/`. In `public` mode the bare site address also works. Revibe links open a read-only page on the studio that frames the site and offers the source and a ZIP.
 5. **Sign-in and identity.** App ID OIDC (PKCE, nonce, verified `id_token`) for the owner; each app exchanges its Code Engine compute-resource token for its trusted profile's IAM token.
 6. **Storage.** The studio writes the bucket; the site only reads it. The CBR rule covers the bucket and reports (does not block) by default.
