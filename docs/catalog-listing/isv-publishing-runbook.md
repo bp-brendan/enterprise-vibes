@@ -95,6 +95,17 @@ CI runs the same commands in the optional `icat` job when the `ICAT_IBMCLOUD_API
 4. Validate it in the same project as a validated main deployment, with a test identity provider's metadata (any SAML IdP sandbox). Confirm the sign-in page shows the button and that a non-owner email is refused. Then undeploy the add-on **before** the main deployment.
 5. Create its own Partner Center listing (pricing **Free**), linking the validated version.
 
+### 5c. Third product: DevSecOps pipelines (paid add-on)
+
+`ibm_catalog.json` has a third product, `enterprise-vibes-devsecops` (flavor `code-engine`, `solutions/devsecops-addon`). It has a **required** dependency on IBM's `deploy-arch-ibm-devsecops-alm` (flavor `devsecopsce`; catalog `1082e7d2-5e2f-0a11-a3bc-f88a8e1931fc`, offering `e1c16cac-7ea8-413f-a819-67e3a3251e44-global`, read from Catalog Management's public API on 2026-12-11). The **Carbon** and **Internal Tools** flavors of the main product list it as an **optional, off-by-default** dependency. Quickstart never does, and `ci/validate_catalog.py` fails the build if that changes.
+
+The add-on doesn't depend on the main product, so onboard it **before** the main product's next version:
+
+1. Import the add-on from the release tarball into the staging catalog and validate it with a test repository that has a `Dockerfile`, an existing Secrets Manager instance and an evidence bucket. Validation creates paid services: undeploy as soon as it passes.
+2. Copy its offering ID into `products[0].flavors[carbon|internal-tools].dependencies[0].id`, replacing `TODO-DEVSECOPS-ADDON-OFFERING-ID`. The `catalog_id` is already the Clubhouse catalog. CI warns while the placeholder is there.
+3. Import and validate the main product's new version. In Projects, check that Carbon and Internal Tools show the add-on as optional and off, that Quickstart shows no add-on, and that the cost estimate stays \$0 with it off.
+4. Partner Center pricing for the add-on: **Free** (the wrapper has no fee), with the listing text saying plainly that the IBM services it deploys are paid. Attach [`../devsecops-addon.md`](../devsecops-addon.md).
+
 ## 6. IBM approval and publish
 
 IBM reviews the listing, the validation results and the security answers, and may ask for changes. When it is approved, click **Publish** to make it visible in the public catalog. Then:

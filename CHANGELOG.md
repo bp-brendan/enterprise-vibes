@@ -2,6 +2,12 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+- **DevSecOps pipelines add-on (paid, optional).** A new catalog product, `enterprise-vibes-devsecops`, deploys IBM's DevSecOps Application Lifecycle Management toolchains (Deploy to Code Engine) to build, scan and deploy your site or app repository. **It costs money** (roughly \$40 to \$420 a month; see [docs/devsecops-addon.md](docs/devsecops-addon.md)). The Carbon and Internal Tools flavors offer it as an optional add-on, off by default; Quickstart never does. Its offering ID in the main product is a placeholder until it is onboarded.
+- **IBM-recommended checks.** Pre-commit hooks adapted from IBM's terraform-ibm-modules template (terraform fmt, validate, tflint and trivy; checkov; IBM detect-secrets with `.secrets.baseline`; YAML/JSON; shellcheck; hadolint; catalog validation) run on every pull request. The catalog parity check moved to `ci/validate_catalog.py`.
+- **On-demand deploy tests.** `tests/` gains IBM Cloud Projects tests for every flavor (`testaddons`), run only from the manual *Deploy tests* workflow with the `IBMCLOUD_API_KEY` secret. The tests clear their soft-deleted Code Engine projects so the 20-project quota isn't used up.
+
 ## v2.1.2
 
 A tidier studio.

@@ -25,6 +25,8 @@ EXPOSE 8080
 
 # Code Engine ignores HEALTHCHECK (it uses its own probes); kept for local docker runs.
 # The same image runs both roles: APP_ROLE=studio (default) and APP_ROLE=site.
+# The health check uses shell form on purpose (a quoted node -e script); DL3025 targets the container CMD, which is JSON below.
+# hadolint ignore=DL3025
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:8080/healthz').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 

@@ -1024,4 +1024,3 @@ test('SAML sign-in: accepted only while App ID SAML is active, with an email tha
     }
   });
 });
-

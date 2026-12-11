@@ -1,0 +1,85 @@
+name: Deploy tests (on demand)
+
+# Live IBM Cloud deploy tests (tests/, ibmcloud-terratest-wrapper). They create real resources in the account of
+# the IBMCLOUD_API_KEY repository secret, so they run ONLY when started by hand (Actions -> Deploy tests -> Run
+# workflow), never on pull requests or pushes. Pick the branch to test in the Run workflow form; it must be pushed,
+# because IBM Cloud Projects imports it from GitHub. See tests/README.md.
+on:
+  workflow_dispatch:
+    inputs:
+      flavors:
+        description: Which catalog flavor(s) to deploy through IBM Cloud Projects
+        type: choice
+        default: quickstart
+        options:
+          - quickstart
+          - carbon
+          - internal-tools
+          - all
+      schematics_tests:
+        description: Also run the direct Terraform and Schematics tests (consistency, Schematics, upgrade)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One run at a time: an account holds one Lite Object Storage, watsonx.ai Runtime and Cloudant instance.
+concurrency:
+  group: deploy-tests
+  cancel-in-progress: false
+
+jobs:
+  deploy-tests:
+    name: Deploy tests (${{ inputs.flavors }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      TF_VAR_ibmcloud_api_key: ${{ secrets.IBMCLOUD_API_KEY }}
+      IBMCLOUD_API_KEY: ${{ secrets.IBMCLOUD_API_KEY }}
+    steps:
+      - name: Require the IBMCLOUD_API_KEY secret
+        run: |
+          if [ -z "${IBMCLOUD_API_KEY}" ]; then
+            echo "::error::Add the IBMCLOUD_API_KEY repository secret first (Settings -> Secrets and variables -> Actions). See tests/README.md."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Full history: the upgrade test compares this branch with the base branch.
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tests/go.mod
+          cache: false
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: '1.12.2'
+          terraform_wrapper: false
+      - name: Choose tests
+        id: pick
+        env:
+          FLAVORS: ${{ inputs.flavors }}
+          SCHEMATICS: ${{ inputs.schematics_tests }}
+        run: |
+          case "$FLAVORS" in
+            quickstart) run='TestRunQuickstartProjects' ;;
+            carbon) run='TestRunCarbonProjects' ;;
+            internal-tools) run='TestRunInternalToolsProjects' ;;
+            all) run='TestRunQuickstartProjects|TestRunCarbonProjects|TestRunInternalToolsProjects' ;;
+            *) echo "::error::unknown flavor $FLAVORS"; exit 1 ;;
+          esac
+          if [ "$SCHEMATICS" = "true" ]; then
+            run="$run|TestRunQuickstartSolution|TestRunQuickstartSchematics|TestRunUpgradeQuickstart"
+          fi
+          echo "run=^(${run})\$" >> "$GITHUB_OUTPUT"
+      - name: go test (one test at a time; every test tears down what it created)
+        working-directory: tests
+        env:
+          RUN: ${{ steps.pick.outputs.run }}
+        run: go test -v -count=1 -p 1 -parallel 1 -timeout 330m -run "$RUN" ./...
+      # Deleted Code Engine projects stay restorable for 7 days and count toward the 20-project quota; clear the
+      # ones these tests made, even when a test failed.
+      - name: Permanently delete the tests' soft-deleted Code Engine projects
+        if: always() && env.IBMCLOUD_API_KEY != ''
+        run: ci/clear-code-engine-reclamations.sh

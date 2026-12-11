@@ -101,6 +101,8 @@ Sign in with your company account (Okta, Microsoft Entra ID, Google Workspace, A
 
 Company sign-in never widens access: the studio still admits only you, and Internal Tools only the colleagues you invited. The studio checks App ID every minute and refuses SAML sign-ins whenever it can't confirm SSO is on. SAML sign-ins count toward App ID's 1,000 free authentication events a month; SAML is not one of App ID's paid advanced security features. Guide: [docs/sso.md](docs/sso.md).
 
+**DevSecOps pipelines (paid add-on, Carbon and Internal Tools only).** IBM's DevSecOps toolchains build, scan and deploy your site or app repository to Code Engine, with evidence for every release. **It costs money** (roughly \$40 to \$420 a month) and is off by default; Quickstart doesn't offer it. Guide: [docs/devsecops-addon.md](docs/devsecops-addon.md).
+
 ### Lost the launch link and the password?
 
 Be aware of what can and cannot be recovered:
@@ -190,6 +192,7 @@ tests/                    Live deployment tests (Go, terratest)
 - [Carbon mode](docs/carbon.md)
 - [Internal tools for your team](docs/internal-tools.md)
 - [Company sign-in (SAML SSO)](docs/sso.md)
+- [DevSecOps pipelines add-on (paid)](docs/devsecops-addon.md)
 - [Architecture and flows](reference-architectures/enterprise-vibes-architecture.md)
 - [Pricing and free tier](docs/catalog-listing/pricing-and-free-tier.md)
 - [Security design](docs/catalog-listing/security-and-compliance.md)

@@ -30,55 +30,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Validate ibm_catalog.json parity with Terraform (every flavor) and check SVG XML
+      - name: Check the SVG diagrams are well-formed XML
         run: |
-          python3 - <<'PY'
-          import json, os, re, sys, xml.etree.ElementTree as ET
-
-          ET.parse("reference-architectures/enterprise-vibes-architecture.svg")
-          for n in ("quickstart", "carbon", "internal-tools"): ET.parse(f"reference-architectures/enterprise-vibes-{n}.svg")
-          ET.parse("assets/enterprise-vibes-icon.svg")
-          with open("ibm_catalog.json") as f:
-              catalog = json.load(f)
-
-          failures = []
-          checked = 0
-          for product in catalog["products"]:
-              for flavor in product["flavors"]:
-                  name = f'{product["name"]}/{flavor["name"]}'
-                  workdir = flavor["working_directory"]
-                  tf_vars, tf_outs = set(), set()
-                  for fn in sorted(os.listdir(workdir)):
-                      if not fn.endswith(".tf"):
-                          continue
-                      with open(os.path.join(workdir, fn)) as f:
-                          src = f.read()
-                      tf_vars |= set(re.findall(r'^variable\s+"([^"]+)"', src, re.M))
-                      tf_outs |= set(re.findall(r'^output\s+"([^"]+)"', src, re.M))
-                  cfg = [c["key"] for c in flavor.get("configuration", [])]
-                  outs = [o["key"] for o in flavor.get("outputs", [])]
-                  for kind, keys in (("configuration", cfg), ("outputs", outs)):
-                      dupes = {k for k in keys if keys.count(k) > 1}
-                      if dupes:
-                          failures.append(f"{name}: duplicate {kind} keys {sorted(dupes)}")
-                  # Flavors may share a working_directory and differ only in default_value (e.g. carbon
-                  # presets design_system); every preset must still be one of the input's listed options.
-                  for c in flavor.get("configuration", []):
-                      opts = [o["value"] for o in c.get("options", [])]
-                      if opts and c.get("default_value") is not None and c["default_value"] not in opts:
-                          failures.append(f'{name}: {c["key"]} default_value {c["default_value"]!r} not in options {opts}')
-                  if set(cfg) != tf_vars:
-                      failures.append(f"{name}: configuration/variables mismatch {sorted(set(cfg) ^ tf_vars)}")
-                  if set(outs) != tf_outs:
-                      failures.append(f"{name}: outputs mismatch {sorted(set(outs) ^ tf_outs)}")
-                  checked += 1
-                  print(f"{name}: {len(cfg)} variables, {len(outs)} outputs")
-
-          if failures:
-              print("\n".join(failures))
-              sys.exit(1)
-          print(f"Validated {checked} flavor(s) cleanly.")
-          PY
+          python3 -c 'import glob, xml.etree.ElementTree as ET; [ET.parse(f) for f in glob.glob("reference-architectures/*.svg") + ["assets/enterprise-vibes-icon.svg"]]'
+      - name: Validate ibm_catalog.json parity with Terraform (every flavor) and add-on dependency rules
+        # Same script as the validate_ibm_catalog_json pre-commit hook. It also fails if a paid add-on (DevSecOps)
+        # is offered on Quickstart or is not optional and off by default, and warns on TODO placeholder IDs.
+        run: python3 ci/validate_catalog.py
       - name: App ID's firewall accepts the sign-in logo
         # App ID's management API sits behind Cloudflare, which blocks some PNG byte patterns (v2.0.5's logo was
         # refused with HTTP 403 at deploy). An unauthenticated upload that reaches App ID gets 401; a block page
@@ -103,7 +61,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dir: [solutions/quickstart, solutions/saml-sso]
+        dir: [solutions/quickstart, solutions/saml-sso, solutions/devsecops-addon]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
@@ -121,7 +79,9 @@ jobs:
         run: |
           terraform init -backend=false -input=false
           terraform validate
+      # solutions/devsecops-addon uses no providers, so it has no lock file.
       - name: Generate multi-platform provider lock file
+        if: matrix.dir != 'solutions/devsecops-addon'
         working-directory: ${{ matrix.dir }}
         env:
           DIR: ${{ matrix.dir }}
@@ -136,6 +96,7 @@ jobs:
             echo "::warning file=$DIR/.terraform.lock.hcl::Provider lock file is missing or out of date in git. Download the terraform-lock-file artifact and commit it."
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.dir != 'solutions/devsecops-addon'
         with:
           name: terraform-lock-file-${{ strategy.job-index }}
           path: ${{ matrix.dir }}/.terraform.lock.hcl
@@ -148,7 +109,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dir: [solutions/quickstart, solutions/saml-sso, modules/saml-sso]
+        dir: [solutions/quickstart, solutions/saml-sso, solutions/devsecops-addon, modules/saml-sso]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
@@ -159,6 +120,48 @@ jobs:
         run: |
           tflint --init
           tflint --format compact
+
+  # IBM terraform-ibm-modules (TIM) pre-commit hooks, as in .pre-commit-config.yaml: terraform fmt/validate/tflint/
+  # trivy, checkov, IBM detect-secrets, catalog validation, YAML/JSON, shellcheck and hadolint. TIM repos run the
+  # same hooks through common-pipeline-assets' ci-pipeline.yml, which this repo can't call: it is triggered by a
+  # "/run pipeline" PR comment gated on an IBM org team, needs the common-dev-assets submodule and Makefile, runs
+  # `terraform init` at the repo root, and always runs the live Go tests after it (here those are on demand only,
+  # in deploy-tests.yml).
+  pre-commit:
+    name: Pre-commit hooks (IBM TIM)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      HADOLINT_VERSION: v2.15.1
+      HADOLINT_SHA256: c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507 # pragma: allowlist secret
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: '1.12.2'
+          terraform_wrapper: false
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+        with:
+          tflint_version: v0.66.0
+      - uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
+        with:
+          version: v0.77.0
+      - name: Install hadolint (checksum-verified) and pre-commit
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/hadolint" "https://github.com/hadolint/hadolint/releases/download/${HADOLINT_VERSION}/hadolint-linux-x86_64"
+          echo "${HADOLINT_SHA256}  $RUNNER_TEMP/hadolint" | sha256sum -c -
+          install -m 0755 "$RUNNER_TEMP/hadolint" /usr/local/bin/hadolint
+          shellcheck --version | head -2
+          python3 -m pip install --disable-pip-version-check pre-commit==4.7.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pre-commit
+          key: pre-commit-${{ hashFiles('.pre-commit-config.yaml') }}
+      - name: pre-commit run --all-files
+        run: pre-commit run --all-files --show-diff-on-failure --color always
 
   checkov:
     name: Checkov (soft fail)

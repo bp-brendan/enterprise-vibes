@@ -1,200 +1,105 @@
-// Live IBM Cloud tests for the quickstart deployable architecture.
+// IBM Cloud Projects tests, one per catalog flavor (quickstart, carbon, internal-tools).
 //
-// These tests create real resources and need TF_VAR_ibmcloud_api_key (or IC_API_KEY) for a Pay-As-You-Go
-// account. They are skipped when no key is set, so `go vet ./...` and `go test ./...` are safe in CI.
+// Each test does what the catalog does when someone deploys the offering: ibmcloud-terratest-wrapper's testaddons
+// package imports this branch of ibm_catalog.json into a temporary private catalog, creates a temporary IBM Cloud
+// project, adds the flavor as a configuration (hidden inputs can be set over the API), validates, deploys, then
+// undeploys and deletes the project and the catalog. The optional, paid DevSecOps add-on is explicitly turned off.
 //
-// The tests are deliberately NOT parallel: each account holds only one Lite Cloud Object Storage instance
-// and one Lite watsonx.ai Runtime. With auto_reuse_lite_instances (the default) a deployment reuses an
-// existing Lite instance, but two deployments creating one at the same time would still collide.
-// Run them one at a time (go test -p 1 -parallel 1).
+// They create real resources and need TF_VAR_ibmcloud_api_key for a Pay-As-You-Go account. Without it they are
+// skipped, so `go vet ./...` and `go test ./...` are safe anywhere. They run only on demand, from the
+// "Deploy tests" workflow (.github/workflows/deploy-tests.yml), never on pull requests or pushes.
+//
+// The branch must be pushed: the catalog imports it from GitHub. Run them one at a time (go test -p 1
+// -parallel 1): each account holds one Lite Cloud Object Storage, watsonx.ai Runtime and Cloudant instance.
 package test
 
 import (
-	"fmt"
-	"net/http"
 	"os"
-	"strings"
 	"testing"
-	"time"
 
+	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-	"github.com/terraform-ibm-modules/ibmcloud-terratest-wrapper/testhelper"
-	"github.com/terraform-ibm-modules/ibmcloud-terratest-wrapper/testschematic"
+	"github.com/terraform-ibm-modules/ibmcloud-terratest-wrapper/cloudinfo"
+	"github.com/terraform-ibm-modules/ibmcloud-terratest-wrapper/testaddons"
 )
 
 const (
-	quickstartSolutionDir = "solutions/quickstart"
-	testRegion            = "us-south"
-
-	// Keep in sync with "terraform_version" in ibm_catalog.json.
-	terraformVersion = "terraform_v1.12.2"
-	starterHTML      = "<style>body{font-family:sans-serif}</style><h1>Terratest Live Check</h1>"
+	offeringName       = "enterprise-vibes"
+	devsecopsAddonName = "enterprise-vibes-devsecops"
 )
 
-// Files uploaded to the Schematics workspace (paths relative to the repository root).
-var tarIncludePatterns = []string{
-	quickstartSolutionDir + "/*.tf",
-	quickstartSolutionDir + "/logo.png",
-	"modules/saml-sso/*.tf", // local module used by the quickstart (../../modules/saml-sso)
-}
-
-func skipWithoutAPIKey(t *testing.T) {
+func skipWithoutProjectsAPIKey(t *testing.T) {
 	t.Helper()
-	if os.Getenv("TF_VAR_ibmcloud_api_key") == "" && os.Getenv("IC_API_KEY") == "" {
-		t.Skip("Skipping live IBM Cloud test: TF_VAR_ibmcloud_api_key / IC_API_KEY is not set")
+	if os.Getenv("TF_VAR_ibmcloud_api_key") == "" {
+		t.Skip("Skipping live IBM Cloud Projects test: TF_VAR_ibmcloud_api_key is not set")
 	}
 }
 
-// Prefixes must keep "<prefix>-<6 random chars>" within the 16-character prefix limit.
-func setupOptions(t *testing.T, prefix string) *testhelper.TestOptions {
-	options := testhelper.TestOptionsDefault(&testhelper.TestOptions{
-		Testing:      t,
-		TerraformDir: quickstartSolutionDir,
-		Prefix:       prefix,
-		Region:       testRegion,
-		IgnoreUpdates: testhelper.Exemptions{
-			List: []string{},
-		},
+// setupProjectsOptions builds a Projects test for one flavor. Prefixes stay short: the wrapper appends
+// "-<6 random chars>" and the prefix input allows at most 16 characters.
+func setupProjectsOptions(t *testing.T, prefix string, flavor string, inputs map[string]interface{}) *testaddons.TestAddonOptions {
+	options := testaddons.TestAddonsOptionsDefault(&testaddons.TestAddonOptions{
+		Testing:       t,
+		Prefix:        prefix,
+		ResourceGroup: "Default",
+		QuietMode:     true,
+		// The whole run (deploy + undeploy) must finish well inside the workflow's timeout.
+		DeployTimeoutMinutes: 120,
 	})
 
-	options.TerraformVars = map[string]interface{}{
+	merged := map[string]interface{}{
 		"prefix":               options.Prefix,
-		"region":               options.Region,
-		"enable_watsonx_ai":    false, // keep the consistency test fast; watsonx.ai is covered by the Schematics test
+		"region":               testRegion,
 		"share_mode":           "link",
 		"cbr_enforcement_mode": "report",
 		"initial_html":         starterHTML,
 	}
-
-	options.PostApplyHook = func(o *testhelper.TestOptions) error {
-		checkDeployment(t, o.LastTestTerraformOutputs)
-		return nil
+	for k, v := range inputs {
+		merged[k] = v
 	}
 
+	options.AddonConfig = cloudinfo.NewAddonConfigTerraform(options.Prefix, offeringName, flavor, merged)
+	// Never deploy the paid DevSecOps add-on from these tests (it is off by default; this makes it explicit).
+	if flavor != "quickstart" {
+		options.AddonConfig.Dependencies = []cloudinfo.AddonConfig{
+			{
+				OfferingName:   devsecopsAddonName,
+				OfferingFlavor: "code-engine",
+				Enabled:        core.BoolPtr(false),
+			},
+		}
+	}
 	return options
 }
 
-func setupSchematicOptions(t *testing.T, prefix string, enableWatsonx bool) *testschematic.TestSchematicOptions {
-	options := testschematic.TestSchematicOptionsDefault(&testschematic.TestSchematicOptions{
-		Testing:                t,
-		Prefix:                 prefix,
-		Region:                 testRegion,
-		TemplateFolder:         quickstartSolutionDir,
-		TarIncludePatterns:     tarIncludePatterns,
-		TerraformVersion:       terraformVersion,
-		DeleteWorkspaceOnFail:  false,
-		WaitJobCompleteMinutes: 60,
+// TestRunQuickstartProjects deploys the Quickstart flavor ($0 defaults) through IBM Cloud Projects.
+func TestRunQuickstartProjects(t *testing.T) {
+	skipWithoutProjectsAPIKey(t)
+
+	options := setupProjectsOptions(t, "ev-pqs", "quickstart", nil)
+	err := options.RunAddonTest()
+	assert.NoError(t, err, "Quickstart flavor should deploy and undeploy through IBM Cloud Projects")
+}
+
+// TestRunCarbonProjects deploys the Carbon flavor through IBM Cloud Projects, without the DevSecOps add-on.
+func TestRunCarbonProjects(t *testing.T) {
+	skipWithoutProjectsAPIKey(t)
+
+	options := setupProjectsOptions(t, "ev-pcb", "carbon", map[string]interface{}{
+		"design_system": "carbon",
 	})
-
-	options.TerraformVars = []testschematic.TestSchematicTerraformVar{
-		{Name: "ibmcloud_api_key", Value: options.RequiredEnvironmentVars["TF_VAR_ibmcloud_api_key"], DataType: "string", Secure: true},
-		{Name: "prefix", Value: options.Prefix, DataType: "string"},
-		{Name: "region", Value: options.Region, DataType: "string"},
-		{Name: "enable_watsonx_ai", Value: enableWatsonx, DataType: "bool"},
-		{Name: "share_mode", Value: "link", DataType: "string"},
-		{Name: "cbr_enforcement_mode", Value: "report", DataType: "string"},
-		{Name: "initial_html", Value: starterHTML, DataType: "string"},
-	}
-
-	options.PostApplyHook = func(o *testschematic.TestSchematicOptions) error {
-		// Upgrade tests call this hook after the base (previous release) apply too; the v1 outputs do not
-		// include site_origin_url, so only check the full v2 contract on the final apply.
-		if o.IsUpgradeTest && o.LastTestTerraformOutputs["site_origin_url"] == nil {
-			return nil
-		}
-		checkDeployment(t, o.LastTestTerraformOutputs)
-		return nil
-	}
-
-	return options
+	err := options.RunAddonTest()
+	assert.NoError(t, err, "Carbon flavor should deploy and undeploy through IBM Cloud Projects")
 }
 
-// TestRunQuickstartSolution: local Terraform apply + consistency (idempotency) plan.
-func TestRunQuickstartSolution(t *testing.T) {
-	skipWithoutAPIKey(t)
+// TestRunInternalToolsProjects deploys the Internal Tools flavor (team sign-in, invites, Vibes Data on Cloudant
+// Lite) through IBM Cloud Projects, without the DevSecOps add-on.
+func TestRunInternalToolsProjects(t *testing.T) {
+	skipWithoutProjectsAPIKey(t)
 
-	options := setupOptions(t, "ev-con")
-	output, err := options.RunTestConsistency()
-	assert.Nil(t, err, "Quickstart DA consistency test should not error")
-	assert.NotNil(t, output, "Expected a non-nil consistency plan")
-}
-
-// TestRunQuickstartSchematics: deploys the quickstart in a Schematics workspace (as IBM Cloud Projects does),
-// including watsonx.ai, then checks outputs and /healthz on both apps.
-func TestRunQuickstartSchematics(t *testing.T) {
-	skipWithoutAPIKey(t)
-
-	options := setupSchematicOptions(t, "ev-qs", true)
-	err := options.RunSchematicTest()
-	assert.Nil(t, err, "Quickstart Schematics test should not error")
-}
-
-// TestRunUpgradeQuickstart: applies the base branch (previous release), then plans this branch on the same
-// workspace and fails on unexpected destroys/replacements.
-func TestRunUpgradeQuickstart(t *testing.T) {
-	skipWithoutAPIKey(t)
-
-	options := setupSchematicOptions(t, "ev-upg", false)
-	options.CheckApplyResultForUpgrade = true
-	err := options.RunSchematicUpgradeTest()
-	if !options.UpgradeTestSkipped {
-		assert.Nil(t, err, "Quickstart upgrade test should not error")
-	}
-}
-
-// checkDeployment asserts the v2 output contract and that both Code Engine apps answer /healthz.
-func checkDeployment(t *testing.T, outputs map[string]interface{}) {
-	t.Helper()
-	require.NotNil(t, outputs, "Terraform outputs were not captured")
-
-	studioURL := outputString(outputs, "studio_url")
-	siteOrigin := outputString(outputs, "site_origin_url")
-	require.NotEmpty(t, studioURL, "studio_url output missing")
-	require.NotEmpty(t, siteOrigin, "site_origin_url output missing")
-	assert.True(t, strings.HasSuffix(studioURL, "/studio"), "studio_url should end with /studio: %s", studioURL)
-
-	studioOrigin := strings.TrimSuffix(studioURL, "/studio")
-	assert.NotEqual(t, studioOrigin, siteOrigin, "site must be served from a separate origin")
-	assert.Equal(t, studioURL, outputString(outputs, "next_step_primary_url"), "primary next step should open the studio")
-
-	for _, origin := range []string{studioOrigin, siteOrigin} {
-		assertHealthy(t, origin+"/healthz")
-	}
-}
-
-// assertHealthy polls a URL until it returns 200. Apps scale to zero, so the first request may cold-start.
-func assertHealthy(t *testing.T, url string) {
-	t.Helper()
-	client := &http.Client{Timeout: 30 * time.Second}
-	var lastErr error
-	for attempt := 1; attempt <= 10; attempt++ {
-		resp, err := client.Get(url)
-		if err == nil {
-			_ = resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
-				return
-			}
-			lastErr = fmt.Errorf("HTTP %d", resp.StatusCode)
-		} else {
-			lastErr = err
-		}
-		time.Sleep(15 * time.Second)
-	}
-	assert.Failf(t, "health check failed", "%s did not return 200: %v", url, lastErr)
-}
-
-// outputString reads an output that may be stored as a raw value or as {"value": ...}.
-func outputString(outputs map[string]interface{}, key string) string {
-	raw, ok := outputs[key]
-	if !ok || raw == nil {
-		return ""
-	}
-	if m, isMap := raw.(map[string]interface{}); isMap {
-		raw = m["value"]
-	}
-	if s, isString := raw.(string); isString {
-		return s
-	}
-	return fmt.Sprint(raw)
+	options := setupProjectsOptions(t, "ev-pit", "internal-tools", map[string]interface{}{
+		"share_mode": "users",
+	})
+	err := options.RunAddonTest()
+	assert.NoError(t, err, "Internal Tools flavor should deploy and undeploy through IBM Cloud Projects")
 }

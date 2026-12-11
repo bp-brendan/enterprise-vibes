@@ -35,6 +35,7 @@ Allowances are from IBM's public pages at the time of writing (see Sources). IBM
 - **Key Protect** and other paid security services are not used. Secrets live in a Code Engine secret; apps authenticate with trusted profiles instead of keys.
 - **Logging and monitoring add-ons** are not included. If you add them to your account yourself, they bill on their own plans.
 - **Container Registry** is not used; the image comes from GitHub Container Registry.
+- **DevSecOps pipelines add-on (paid, optional, off by default; Carbon and Internal Tools only).** It deploys IBM's DevSecOps Application Lifecycle Management toolchains, which use Continuous Delivery Professional, Secrets Manager, an evidence bucket, Container Registry and Code Engine: roughly \$40 to \$420 a month. Leave it off and the Clubhouse stays \$0. See [devsecops-addon.md](../devsecops-addon.md).
 
 ## One Lite instance per account
 
