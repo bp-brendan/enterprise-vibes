@@ -55,7 +55,15 @@
     statusMsg: $('statusMsg'),
     codeEditor: $('codeEditor'),
     centerSplit: $('centerSplit'),
-    toggleCodeBtn: $('toggleCodeBtn'),
+    historyToggle: $('historyToggle'),
+    codeToggle: $('codeToggle'),
+    aiToggle: $('aiToggle'),
+    historyPanel: $('historyPanel'),
+    codePanel: $('codePanel'),
+    aiPanel: $('aiPanel'),
+    viewportTablet: $('viewportTablet'),
+    exportMenuBtn: $('exportMenuBtn'),
+    exportMenu: $('exportMenu'),
     saveBtn: $('saveBtn'),
     previewStage: $('previewStage'),
     previewFrame: $('previewFrame'),
@@ -423,6 +431,7 @@
   }
 
   function renderFileMenu(files) {
+    if (!els.activeFileSelect) return; // no file menu: edits happen in the preview, the AI and the Code panel
     els.activeFileSelect.replaceChildren();
     for (const file of files) {
       const opt = document.createElement('option');
@@ -488,7 +497,7 @@
     renderFiles();
   }
 
-  els.activeFileSelect.addEventListener('change', () => {
+  els.activeFileSelect?.addEventListener('change', () => {
     const wanted = els.activeFileSelect.value;
     if (!selectFile(wanted)) els.activeFileSelect.value = state.activePath;
   });
@@ -798,7 +807,7 @@
     const sec = posture.security || {};
     const wx = posture.watsonx || {};
     const mp = posture.managementPlane || { provider: 'IBM Cloud Projects', environment: 'production' };
-    els.envBadge.textContent = `${mp.environment} · ${String(posture.storage?.mode || '').toUpperCase()} · CBR:${sec.cbrEnforcementMode}`;
+    if (els.envBadge) els.envBadge.textContent = `${mp.environment} · ${String(posture.storage?.mode || '').toUpperCase()} · CBR:${sec.cbrEnforcementMode}`;
     els.wxModeTag.textContent = wx.enabled === false ? 'Off' : wx.mockMode ? 'Mock Mode' : 'watsonx.ai Live';
 
     if (els.wxModelSelect.options.length === 0) {
@@ -997,8 +1006,6 @@
     if (main) {
       state.activePath = 'index.html';
       setDirty(false);
-    } else if (!state.dirty && files.length === 1) {
-      state.activePath = files[0].name;
     }
     if (state.dirty) {
       // Keep the user's unsaved editor text while refreshing the file list.
@@ -1793,22 +1800,43 @@
   els.exportHtmlBtn.addEventListener('click', () => navigateDownload('/api/site/export?format=html'));
   els.exportZipBtn.addEventListener('click', () => navigateDownload('/api/site/export?format=zip'));
 
-  els.viewportDesktop.addEventListener('click', () => {
-    els.previewStage.classList.remove('mobile-mode');
-    els.viewportDesktop.classList.add('active-toggle');
-    els.viewportMobile.classList.remove('active-toggle');
-    els.viewportDesktop.setAttribute('aria-pressed', 'true');
-    els.viewportMobile.setAttribute('aria-pressed', 'false');
+  const viewportButtons = [els.viewportDesktop, els.viewportTablet, els.viewportMobile];
+  for (const btn of viewportButtons) {
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.viewport;
+      els.previewStage.classList.toggle('mobile-mode', mode === 'mobile');
+      els.previewStage.classList.toggle('tablet-mode', mode === 'tablet');
+      for (const other of viewportButtons) {
+        const on = other === btn;
+        other.classList.toggle('active-toggle', on);
+        other.setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
+    });
+  }
+
+  // Export menu (HTML / ZIP) on the preview toolbar.
+  function setExportMenu(open) {
+    els.exportMenu.classList.toggle('hidden', !open);
+    els.exportMenuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) els.exportMenu.querySelector('[role="menuitem"]')?.focus();
+  }
+  els.exportMenuBtn.addEventListener('click', () => setExportMenu(els.exportMenu.classList.contains('hidden')));
+  els.exportMenu.addEventListener('click', () => setExportMenu(false));
+  els.exportMenu.addEventListener('keydown', (e) => {
+    const items = [...els.exportMenu.querySelectorAll('[role="menuitem"]')];
+    const i = items.indexOf(document.activeElement);
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      setExportMenu(false);
+      els.exportMenuBtn.focus();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
+    }
   });
-  els.viewportMobile.addEventListener('click', () => {
-    els.previewStage.classList.add('mobile-mode');
-    els.viewportMobile.classList.add('active-toggle');
-    els.viewportDesktop.classList.remove('active-toggle');
-    els.viewportMobile.setAttribute('aria-pressed', 'true');
-    els.viewportDesktop.setAttribute('aria-pressed', 'false');
+  document.addEventListener('click', (e) => {
+    if (!els.exportMenu.classList.contains('hidden') && !e.target.closest('.export-menu')) setExportMenu(false);
   });
-  els.viewportDesktop.setAttribute('aria-pressed', 'true');
-  els.viewportMobile.setAttribute('aria-pressed', 'false');
   els.reloadPreviewBtn.addEventListener('click', reloadPreview);
 
   els.dropzone.addEventListener('click', () => els.fileInput.click());
@@ -2231,31 +2259,68 @@
   }
 
   // Preview-first: the code editor stays hidden unless the owner asks for it (remembered in this browser).
-  const CODE_VISIBLE_KEY = 'ev.codeVisible';
-  function setCodeVisible(visible, { remember = true } = {}) {
-    els.centerSplit.classList.toggle('code-hidden', !visible);
-    els.toggleCodeBtn.setAttribute('aria-pressed', String(visible));
-    els.toggleCodeBtn.textContent = visible ? 'Hide code' : 'Show code';
+  // ---------------------------------------------------------------------------
+  // Flyout panels (History, Code, AI builder) opened from the top-right of the header, one at a time.
+  // ---------------------------------------------------------------------------
+  const FLYOUT_KEY = 'ev.flyout';
+  const flyouts = {
+    history: { panel: els.historyPanel, toggle: els.historyToggle },
+    code: { panel: els.codePanel, toggle: els.codeToggle },
+    ai: { panel: els.aiPanel, toggle: els.aiToggle }
+  };
+  let openFlyoutName = null;
+
+  function setFlyout(name, { focus = true, remember = true } = {}) {
+    const next = name && flyouts[name] ? name : null;
+    openFlyoutName = next;
+    for (const [key, f] of Object.entries(flyouts)) {
+      const on = key === next;
+      f.panel.classList.toggle('is-open', on);
+      f.toggle.setAttribute('aria-expanded', on ? 'true' : 'false');
+      f.toggle.classList.toggle('is-active', on);
+    }
+    document.body.dataset.flyout = next || '';
     if (remember) {
       try {
-        localStorage.setItem(CODE_VISIBLE_KEY, visible ? '1' : '0');
+        localStorage.setItem(FLYOUT_KEY, next || '');
       } catch {
-        // storage unavailable: the choice lasts for this page only
+        // ignore
       }
     }
+    if (next === 'history') refreshVersions().catch(() => {});
+    if (next && focus) {
+      const target = next === 'code' ? els.codeEditor : next === 'ai' ? els.wxPrompt : flyouts[next].panel.querySelector('.flyout-title');
+      setTimeout(() => (target.disabled ? flyouts[next].panel.querySelector('.flyout-title') : target).focus(), 0);
+    }
   }
-  let codeVisibleSaved = false;
+
+  function setCodeVisible(visible) {
+    if (visible) setFlyout('code', { focus: false });
+    else if (openFlyoutName === 'code') setFlyout(null);
+  }
+
+  for (const [key, f] of Object.entries(flyouts)) {
+    f.toggle.addEventListener('click', () => setFlyout(openFlyoutName === key ? null : key));
+    f.panel.querySelector('[data-close-flyout]')?.addEventListener('click', () => {
+      setFlyout(null);
+      f.toggle.focus();
+    });
+    f.panel.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('.modal-backdrop:not(.hidden)')) {
+        e.preventDefault();
+        setFlyout(null);
+        f.toggle.focus();
+      }
+    });
+  }
+  let savedFlyout = 'ai';
   try {
-    codeVisibleSaved = localStorage.getItem(CODE_VISIBLE_KEY) === '1';
+    const v = localStorage.getItem(FLYOUT_KEY);
+    if (v !== null) savedFlyout = v;
   } catch {
     // ignore
   }
-  setCodeVisible(codeVisibleSaved, { remember: false });
-  els.toggleCodeBtn.addEventListener('click', () => {
-    const show = els.centerSplit.classList.contains('code-hidden');
-    setCodeVisible(show);
-    if (show) els.codeEditor.focus();
-  });
+  setFlyout(savedFlyout, { focus: false, remember: false });
 
   function jumpToLine(line) {
     setCodeVisible(true);
@@ -2351,8 +2416,8 @@
 
   els.designReportCloseBtn.addEventListener('click', () => {
     hideDesignReport();
-    if (els.centerSplit.classList.contains('code-hidden')) els.toggleCodeBtn.focus();
-    else els.codeEditor.focus();
+    if (openFlyoutName === 'code') els.codeEditor.focus();
+    else els.codeToggle.focus();
   });
 
   function renderTemplateChoices() {
