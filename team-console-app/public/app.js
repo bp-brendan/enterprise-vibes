@@ -141,7 +141,7 @@ function renderBrandAndHeader() {
     const img = el('img', { src: cfg.customBrandIconUrl, alt: '' });
     iconEl.appendChild(img);
   } else {
-    iconEl.innerHTML = BRAND_ICONS[cfg?.brandIcon] || BRAND_ICONS.grid;
+    iconEl.innerHTML = BRAND_ICONS[cfg?.brandIcon] || BRAND_ICONS.team;
   }
 
   $('tc-hero-card').hidden = !aiEnabled;
@@ -431,98 +431,93 @@ function renderInlineAvatarEditor(hostEl, currentAvatarUrl, onSaved) {
 }
 
 let activeDrag = null;
+let dropMarker = null;
+const dropContainers = new WeakSet();
+
+// Where the dragged item would land: before or after the nearest other item, judged by the pointer.
+function findDropSlot(containerEl, draggedEl, x, y) {
+  const items = Array.from(containerEl.children).filter((c) => c.dataset.dragId && c !== draggedEl);
+  if (!items.length) return null;
+  let best = null;
+  for (const node of items) {
+    const r = node.getBoundingClientRect();
+    const dx = Math.max(r.left - x, 0, x - r.right);
+    const dy = Math.max(r.top - y, 0, y - r.bottom);
+    const d = dx * dx + dy * dy;
+    if (!best || d < best.d) best = { node, r, d };
+  }
+  // Items laid out side by side (a grid row or a horizontal strip) split left/right; a single column splits top/bottom.
+  const sideBySide = items.some((n) => n !== best.node && Math.abs(n.getBoundingClientRect().top - best.r.top) < 4);
+  const before = sideBySide ? x < best.r.left + best.r.width / 2 : y < best.r.top + best.r.height / 2;
+  return { node: best.node, rect: best.r, before, sideBySide };
+}
+
+function showDropMarker(slot) {
+  if (!dropMarker) {
+    dropMarker = document.createElement('div');
+    dropMarker.className = 'tc-drop-marker';
+    dropMarker.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(dropMarker);
+  }
+  const { rect: r, before, sideBySide } = slot;
+  const gap = 6;
+  if (sideBySide) {
+    const left = before ? r.left - gap : r.right + gap;
+    Object.assign(dropMarker.style, { left: `${left - 2}px`, top: `${r.top}px`, width: '4px', height: `${r.height}px` });
+  } else {
+    const top = before ? r.top - gap : r.bottom + gap;
+    Object.assign(dropMarker.style, { left: `${r.left}px`, top: `${top - 2}px`, width: `${r.width}px`, height: '4px' });
+  }
+  dropMarker.hidden = false;
+}
+
+function hideDropMarker() {
+  if (dropMarker) dropMarker.hidden = true;
+}
 
 function attachDragReorder(elNode, mimeType, itemId, _getCurrentOrderedIds, onReordered) {
   elNode.dataset.dragId = itemId;
   elNode.setAttribute('draggable', 'true');
-
-  function finishDrag() {
-    if (!activeDrag || activeDrag.draggedEl !== elNode) return;
-    const { containerEl, initialOrder, onReordered: commitFn, committed } = activeDrag;
-    elNode.classList.remove('is-dragging');
-    document.querySelectorAll('.is-drag-over').forEach((n) => n.classList.remove('is-drag-over'));
-    if (!committed && containerEl) {
-      const nextIds = Array.from(containerEl.children).map((c) => c.dataset.dragId).filter(Boolean);
-      if (nextIds.length && nextIds.join(',') !== initialOrder) {
-        activeDrag.committed = true;
-        commitFn(nextIds);
-      }
-    }
-    activeDrag = null;
-  }
 
   elNode.addEventListener('dragstart', (e) => {
     const containerEl = elNode.parentElement;
     const initialOrder = containerEl
       ? Array.from(containerEl.children).map((c) => c.dataset.dragId).filter(Boolean).join(',')
       : '';
-    activeDrag = { mimeType, draggedEl: elNode, containerEl, itemId, initialOrder, onReordered, committed: false };
-    elNode.classList.add('is-dragging');
+    activeDrag = { mimeType, draggedEl: elNode, containerEl, initialOrder, onReordered, slot: null };
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData(mimeType, itemId);
     e.dataTransfer.setData('text/plain', itemId);
-  });
-
-  elNode.addEventListener('dragend', finishDrag);
-
-  elNode.addEventListener('dragover', (e) => {
-    if (!e.dataTransfer?.types?.includes(mimeType)) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    if (!activeDrag || activeDrag.mimeType !== mimeType) return;
-    const { draggedEl, containerEl } = activeDrag;
-    if (!containerEl || draggedEl === elNode || elNode.parentElement !== containerEl) return;
-    if (Date.now() < Number(elNode.dataset.flipLock || 0)) return;
-
-    const siblings = Array.from(containerEl.children).filter((c) => c.dataset.dragId);
-    const fromIdx = siblings.indexOf(draggedEl);
-    const toIdx = siblings.indexOf(elNode);
-    if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return;
-
-    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    const beforeRects = reducedMotion ? null : new Map(siblings.map((n) => [n, n.getBoundingClientRect()]));
-
-    if (fromIdx < toIdx) elNode.after(draggedEl);
-    else elNode.before(draggedEl);
-
-    elNode.dataset.flipLock = String(Date.now() + 180);
-
-    if (beforeRects) {
-      const movedNodes = [];
-      for (const node of siblings) {
-        if (node === draggedEl) continue;
-        const first = beforeRects.get(node);
-        const last = node.getBoundingClientRect();
-        const dx = first.left - last.left;
-        const dy = first.top - last.top;
-        if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
-          node.style.transition = 'none';
-          node.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
-          movedNodes.push(node);
-        }
-      }
-      if (movedNodes.length) {
-        // Force style/layout flush once before animating to natural slot
-        containerEl.getBoundingClientRect();
-        requestAnimationFrame(() => {
-          for (const node of movedNodes) {
-            node.style.transition = 'transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1)';
-            node.style.transform = '';
-          }
-          setTimeout(() => {
-            for (const node of movedNodes) {
-              node.style.transition = '';
-            }
-          }, 180);
-        });
-      }
+    document.body.classList.add('tc-is-dragging');
+    // Mark the source after the browser has taken its drag image, so the image stays solid.
+    requestAnimationFrame(() => elNode.classList.add('is-dragging'));
+    if (containerEl && !dropContainers.has(containerEl)) {
+      dropContainers.add(containerEl);
+      containerEl.addEventListener('dragover', (ev) => {
+        if (!activeDrag || activeDrag.containerEl !== containerEl || !ev.dataTransfer?.types?.includes(activeDrag.mimeType)) return;
+        ev.preventDefault();
+        ev.dataTransfer.dropEffect = 'move';
+        activeDrag.slot = findDropSlot(containerEl, activeDrag.draggedEl, ev.clientX, ev.clientY);
+        if (activeDrag.slot) showDropMarker(activeDrag.slot);
+      });
+      containerEl.addEventListener('drop', (ev) => {
+        if (!activeDrag || activeDrag.containerEl !== containerEl) return;
+        ev.preventDefault();
+        const { slot, draggedEl, initialOrder, onReordered: commit } = activeDrag;
+        if (!slot) return;
+        if (slot.before) slot.node.before(draggedEl);
+        else slot.node.after(draggedEl);
+        const nextIds = Array.from(containerEl.children).map((c) => c.dataset.dragId).filter(Boolean);
+        if (nextIds.join(',') !== initialOrder) commit(nextIds);
+      });
     }
   });
 
-  elNode.addEventListener('drop', (e) => {
-    if (!e.dataTransfer?.types?.includes(mimeType)) return;
-    e.preventDefault();
-    finishDrag();
+  elNode.addEventListener('dragend', () => {
+    elNode.classList.remove('is-dragging');
+    document.body.classList.remove('tc-is-dragging');
+    hideDropMarker();
+    activeDrag = null;
   });
 }
 
@@ -664,7 +659,7 @@ function renderProjects() {
   }
 
   for (const proj of projects) {
-    const { ordered, pinSet } = getOrderedOutputs(proj);
+    const { ordered } = getOrderedOutputs(proj);
     const previewOutputs = ordered.slice(0, 2);
 
     const previewBox = el('div', { class: 'tc-outputs-preview' });
@@ -672,17 +667,13 @@ function renderProjects() {
       previewBox.appendChild(el('span', { class: 'tc-muted-sm', text: 'No outputs exported yet' }));
     } else {
       for (const out of previewOutputs) {
-        const pinned = pinSet.has(out.key);
         const row = el('div', { class: 'tc-output-preview-row' }, [
           el('div', { class: 'tc-output-kv', title: `${out.key}: ${out.value}` }, [
             el('span', { class: 'tc-output-key', text: `${out.key}: ` }),
             el('span', { text: out.value })
           ]),
           el('div', { class: 'tc-output-actions' }, [
-            makeMiniIconButton(UI_ICONS.copy, `Copy ${out.key}`, false, () => copyText(out.value, `Copied ${out.key}`)),
-            makeMiniIconButton(pinned ? UI_ICONS.pinFilled : UI_ICONS.pin, pinned ? `Unpin ${out.key}` : `Pin ${out.key}`, pinned, () =>
-              togglePinOutput(proj.id, out.key).catch((e) => showToast(e.message))
-            )
+            makeMiniIconButton(UI_ICONS.copy, `Copy ${out.key}`, false, () => copyText(out.value, `Copied ${out.key}`))
           ])
         ]);
         previewBox.appendChild(row);
@@ -1521,9 +1512,9 @@ function openSettingsDrawer() {
       const titleIn = el('input', { type: 'text', class: 'tc-input', value: cfg.title || 'Team Console', maxlength: 60 });
       const brandPicker = createLogoPicker({
         presetsMap: BRAND_ICONS,
-        initialKey: cfg.brandIcon || 'grid',
+        initialKey: cfg.brandIcon || 'team',
         initialCustomUrl: cfg.customBrandIconUrl || '',
-        fallbackKey: 'grid',
+        fallbackKey: 'team',
         labelText: 'Header Logo (current preview left)'
       });
 
@@ -1645,7 +1636,7 @@ function openSettingsDrawer() {
         onClick: () =>
           saveConfigPatch({
             title: 'Team Console',
-            brandIcon: 'grid',
+            brandIcon: 'team',
             customBrandIconUrl: '',
             aiEnabled: true,
             assistantName: 'Team Console',
@@ -1931,7 +1922,7 @@ function openSettingsDrawer() {
           replaceLogoBtn.textContent = 'Replace logo';
           clearLogoBtn.hidden = false;
         } else {
-          logoThumb.innerHTML = BRAND_ICONS.grid;
+          logoThumb.innerHTML = BRAND_ICONS.team;
           replaceLogoBtn.textContent = 'Upload logo';
           clearLogoBtn.hidden = true;
         }

@@ -110,7 +110,7 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
   return {
     version: 1,
     title: config.teamName || 'Team Console',
-    brandIcon: 'grid',
+    brandIcon: 'team',
     customBrandIconUrl: '',
     aiEnabled: config.watsonxEnabled !== false,
     assistantName: 'Team Console',
