@@ -272,39 +272,41 @@ resource "terraform_data" "watsonx_project_member" {
   }
 
   provisioner "local-exec" {
+    # A brand-new trusted profile can take several minutes to become visible to the watsonx.ai projects
+    # service (validation of v2.0.0/v2.0.1 got HTTP 400 for 2 minutes; adding the same profile in the UI
+    # later worked). Retry for up to ~12 minutes, trying the member shapes the API has accepted for
+    # profiles, and print IBM's response. A failure only disables the AI assistant, so warn, don't fail.
+    # IAM_TOKEN is passed nonsensitive() so Terraform shows this step's output; the short-lived token is never printed.
     command = <<-EOT
       set -u
-      # The project can take a moment to accept members after creation, so retry. A failure here only
-      # disables the AI assistant, so warn instead of failing the whole deploy, and print IBM's response.
       body=$(mktemp)
-      code=000
-      for attempt in 1 2 3 4 5 6; do
-        code=$(curl -sS -o "$body" -w '%%{http_code}' -X POST "$DATAPLATFORM_API/v2/projects/$PROJECT_ID/members" \
-          -H "Authorization: $IAM_TOKEN" -H "Content-Type: application/json" --data "$MEMBERS_JSON") || code=000
-        case "$code" in
-          2*|409) echo "watsonx.ai project collaborator ready (HTTP $code)"; rm -f "$body"; exit 0 ;;
-        esac
-        echo "Adding the studio trusted profile to watsonx.ai project $PROJECT_ID: HTTP $code (attempt $attempt)" >&2
-        head -c 2000 "$body" >&2; echo >&2
-        sleep 20
+      try() {
+        curl -sS -o "$body" -w '%%{http_code}' -X POST "$DATAPLATFORM_API/v2/projects/$PROJECT_ID/members" \
+          -H "Authorization: $IAM_TOKEN" -H "Content-Type: application/json" \
+          --data "{\"members\":[{\"id\":\"$1\",\"user_name\":\"$2\",\"role\":\"editor\",\"state\":\"ACTIVE\",\"type\":\"profile\"}]}" || echo 000
+      }
+      for attempt in $(seq 1 24); do
+        for shape in "$IAM_ID $IAM_ID" "$PROFILE_ID $IAM_ID" "$IAM_ID $PROFILE_NAME"; do
+          set -- $shape
+          code=$(try "$1" "$2")
+          case "$code" in
+            2*|409) echo "watsonx.ai project collaborator ready (HTTP $code, attempt $attempt, id=$1 user_name=$2)"; rm -f "$body"; exit 0 ;;
+          esac
+          echo "watsonx.ai project member attempt $attempt (id=$1 user_name=$2): HTTP $code $(head -c 600 "$body" | tr -d '\n')"
+        done
+        sleep 30
       done
       rm -f "$body"
-      echo "WARNING: the studio could not be added to watsonx.ai project $PROJECT_ID. Everything else is deployed; the AI assistant stays unavailable until the trusted profile is added as an Editor collaborator in the project." >&2
+      echo "WARNING: the studio could not be added to watsonx.ai project $PROJECT_ID. Everything else is deployed. To turn on the AI assistant, open the project in watsonx.ai > Manage > Access control > Add collaborators > Add trusted profiles, and add $PROFILE_NAME as Editor."
       exit 0
     EOT
     environment = {
       DATAPLATFORM_API = local.dataplatform_api
       PROJECT_ID       = local.watsonx_project_id
-      IAM_TOKEN        = local.deployer_iam_token
-      MEMBERS_JSON = jsonencode({
-        members = [{
-          user_name = ibm_iam_trusted_profile.studio.iam_id
-          id        = ibm_iam_trusted_profile.studio.iam_id
-          role      = "editor"
-          state     = "ACTIVE"
-          type      = "profile"
-        }]
-      })
+      IAM_ID           = ibm_iam_trusted_profile.studio.iam_id
+      PROFILE_ID       = ibm_iam_trusted_profile.studio.id
+      PROFILE_NAME     = ibm_iam_trusted_profile.studio.name
+      IAM_TOKEN        = nonsensitive(local.deployer_iam_token)
     }
   }
 }

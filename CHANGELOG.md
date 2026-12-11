@@ -2,6 +2,13 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## v2.0.2
+
+The AI assistant now gets connected on new deployments.
+
+- A brand-new studio trusted profile can take several minutes to become visible to watsonx.ai, so adding it to the project failed with HTTP 400. The step now keeps retrying for up to about 12 minutes and shows IBM's response in the deploy log.
+- If it still can't connect, the warning names the exact profile to add in watsonx.ai.
+
 ## v2.0.1
 
 Deploys no longer fail when the studio can't be added to its new watsonx.ai project.
