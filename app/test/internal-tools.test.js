@@ -60,7 +60,7 @@ function pair(c) {
 /**
  * Starts a studio + site pair sharing one local data dir, with a fake App ID (OIDC + management API).
  */
-async function startPair(dir, { shareMode = 'users', colleagueAccess = 'invite', dataEnabled = true, usersCacheMs, siteOverrides = {} } = {}) {
+async function startPair(dir, { shareMode = 'users', colleagueAccess = 'invite', dataEnabled = true, usersCacheMs, siteOverrides = {}, studioOverrides = {}, extraFetch = null } = {}) {
   const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'RS256', use: 'sig' };
   const b64 = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
@@ -72,6 +72,10 @@ async function startPair(dir, { shareMode = 'users', colleagueAccess = 'invite',
   };
   const appId = { calls: [], nextIdToken: null, signUpStatus: 201, forgotStatus: 200, nextId: 1 };
   const fetchImpl = async (url, init = {}) => {
+    if (extraFetch) {
+      const extra = await extraFetch(String(url), init);
+      if (extra) return extra;
+    }
     if (url === `${ISSUER}/publickeys`) return new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
     if (url === `${ISSUER}/token`) return new Response(JSON.stringify({ id_token: appId.nextIdToken, access_token: 'x' }), { status: 200 });
     if (String(url).startsWith(MGMT)) {
@@ -104,7 +108,7 @@ async function startPair(dir, { shareMode = 'users', colleagueAccess = 'invite',
     ...(usersCacheMs !== undefined ? { usersCacheMs } : {})
   };
   const site = await listen(createApp({ ...common, appRole: 'site', studioOrigin: 'http://studio.invalid', ...siteOverrides }, { fetchImpl, iamClient }));
-  const studio = await listen(createApp({ ...common, appRole: 'studio', sessionSecret: 'studio-session-secret', siteOrigin: site.baseUrl }, { fetchImpl, iamClient }));
+  const studio = await listen(createApp({ ...common, appRole: 'studio', sessionSecret: 'studio-session-secret', siteOrigin: site.baseUrl, ...studioOverrides }, { fetchImpl, iamClient }));
   site.config.studioOrigin = studio.baseUrl;
 
   async function ownerLogin() {
@@ -386,6 +390,33 @@ test('colleague studio sign-in is refused; unverified email only for studio-crea
       await t.close();
     }
   });
+});
+
+test('colleagues may use any provider the studio allows, only when invited; owner_signin limits both', async () => {
+  for (const ownerSignin of ['both', 'password']) {
+    await withTempDir(async (dir) => {
+      const restore = quietErrors();
+      const t = await startPair(dir, { studioOverrides: { ownerSignin } });
+      try {
+        const owner = await t.ownerLogin();
+        await t.publish(owner, { 'index.html': '<h1>x</h1>' });
+        assert.equal((await t.studioApi(owner, 'POST', '/api/users', { email: 'pat@example.com' })).status, 201);
+        const google = (c) => ({ ...c, amr: ['google'], email_verified: true });
+        const invitedGoogle = await t.siteSignIn({ email: 'pat@example.com', claims: google });
+        if (ownerSignin === 'both') assert.ok(invitedGoogle.siteCookie, 'invited colleague signs in with Google');
+        else assert.equal(invitedGoogle.siteCookie, null, 'Google is refused when owner_signin is password');
+        assert.equal((await t.siteSignIn({ email: 'stranger@example.com', claims: google })).siteCookie, null);
+        assert.equal((await t.siteSignIn({ email: 'pat@example.com', claims: (c) => ({ ...c, amr: ['facebook'], email_verified: true }) })).siteCookie, null);
+        assert.ok((await t.siteSignIn({ email: 'pat@example.com' })).siteCookie, 'Cloud Directory always works for invited colleagues');
+        const studioGoogle = await t.studioOidc('pat@example.com', google);
+        assert.equal(studioGoogle.status, 403);
+        assert.equal(cookieOf(studioGoogle, 'ev_session'), null);
+      } finally {
+        restore();
+        await t.close();
+      }
+    });
+  }
 });
 
 test('invite flow with a mocked App ID: sign_up CONFIRMED + forgot_password, failures save nothing, remove deletes', async () => {

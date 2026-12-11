@@ -33,7 +33,7 @@ Change any of them in IBM Cloud Projects (the configuration's hidden inputs, the
 2. **Start a tool.** Files → **New page from Carbon template** → *Request form (Vibes Data)* or *Team tracker (Vibes Data)*. The studio creates the page and its collection (`requests`, submit-only, or `tasks`, colleagues write).
 3. **Check it.** The preview acts as you (the owner), so you can add test items. Saved items are real: delete them in **Data** afterwards. Use the preview's phone and tablet widths to check the layout.
 4. **Invite people.** **People** → enter an email → **Invite**. App ID sends the "reset your password" email from IBM's sender; ask colleagues to check spam. Then send them the **Team address** shown in **People** (or **Share**).
-5. **They sign in** on the team address with their email and new password, and land on the tool.
+5. **They sign in** on the team address with their email and new password (or with Google, when `owner_signin` allows it and their Google email is the invited one), and land on the tool.
 
 ---
 

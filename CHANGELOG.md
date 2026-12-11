@@ -30,10 +30,11 @@ Build small internal tools your team signs in to use, with saved data, and get p
 - In `enforce` mode, a Carbon page without a viewport tag (or with a fixed-width page frame) is now refused. All shipped templates already comply.
 - Saves without a design system may now return a `designReport` with responsive warnings (`designSystem: "none"`); they are never blocked.
 - `MCP_SERVER_VERSION` is 2.1.0.
+- **Colleagues use the same sign-in options as you.** An invited colleague can sign in with any provider `owner_signin` allows (Google, or email and password), but only if their email is on the invite list; the studio itself stays owner-only. With `colleague_access = "invite"` the studio keeps App ID `Writer` even when `owner_signin = "google"`.
 
 ### Upgrade notes
 
-- **Nothing changes unless you turn something on.** With the new inputs at their defaults, a v2.0.0 Quickstart or Carbon deployment plans no new resources and no IAM or environment changes; only the app image moves to v2.1.0.
+- **Nothing changes unless you turn something on.** With the new inputs at their defaults, a v2.0.6 Quickstart or Carbon deployment plans no new resources and no IAM or environment changes; only the app image moves to v2.1.0. (Upgrading straight from v2.0.4 or earlier also brings the v2.0.5 and v2.0.6 changes below.)
 - **Carbon `enforce` users:** pages without `<meta name="viewport" content="width=device-width, initial-scale=1">` (or with `body`/`main`/container widths over 480 px) are refused on the next save. Add the tag before editing.
 - **Turning on Vibes Data** needs Cloudant **Administrator** and **Manager** for the deployer. If the account already has a Lite Cloudant instance, it is reused (a database is added). Back up with Export ZIP: IBM may delete Lite instances after 30 days without activity.
 - **Turning on invites on an existing App ID instance** that this deployment doesn't manage: make sure Cloud Directory is on with password-reset emails enabled (the plan warns).
