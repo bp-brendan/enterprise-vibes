@@ -19,6 +19,8 @@ function shareModeText(config) {
       return 'public — the site is open to everyone at the hosted site URL; share links also work';
     case 'private':
       return 'private — only the owner can see the site (via short-lived preview links); sharing is off';
+    case 'users':
+      return 'users — the site address is for signed-in people only: the owner and colleagues the owner invited by email (they sign in with App ID); share links also work';
     default:
       return 'link — the site is only reachable through revocable share links created in the studio';
   }
@@ -27,6 +29,7 @@ function shareModeText(config) {
 function hostedSiteLine(config, origin) {
   const siteBase = siteBaseFor(config, origin);
   if (config.shareMode === 'public') return `${siteBase}/`;
+  if (config.shareMode === 'users') return `${siteBase}/ (sign-in required: the owner and invited colleagues; share links also work)`;
   return `${siteBase}/s/<share-token>/ (share links only; create them in Studio → Share)`;
 }
 
@@ -56,6 +59,38 @@ This studio builds UIs with the **Carbon Design System v${CARBON_VERSION}** (Car
 2. Every page loads Carbon from the studio (root-absolute, works under share links): \`${assets}\`. Never use a CDN copy.
 3. Use cds-* components instead of raw button/input/select/textarea/table/dialog; Carbon CSS grid classes for layout; Carbon tokens (\`var(--cds-…)\`) and IBM Plex Sans for styling; no inline styles that restyle cds-* components.
 4. Run \`validate_carbon\` (or \`POST /api/carbon/validate\` with \`{"html": "..."}\`) before writing, then fix every error it reports.
+`;
+}
+
+/** Responsive rules for generated pages, shared by AGENTS.md, the IBM Bob skill and llms.txt. */
+export const RESPONSIVE_RULES = [
+  'Every page must work on a phone (360 px), a tablet (768 px) and a desktop: include `<meta name="viewport" content="width=device-width, initial-scale=1">`.',
+  'Use fluid layouts (CSS grid / flexbox, `max-width` with percentages, `minmax()`); never give `body`, `main` or page containers a fixed width over 480 px.',
+  'Stack columns on narrow screens with media queries (or the Carbon grid breakpoints in Carbon mode); no horizontal page scrolling.',
+  'Images and media get `max-width: 100%; height: auto`; wide tables scroll inside their own container (`overflow-x: auto`).',
+  'Touch targets are at least 44 x 44 px; body text is at least 16 px.'
+];
+
+function responsiveSection(heading = '##') {
+  return `${heading} Responsive pages (required)
+${RESPONSIVE_RULES.map((r, i) => `${i + 1}. ${r}`).join('\n')}
+The studio flags a missing viewport tag or a fixed-width body/main/container over 480 px on save (an error in Carbon enforce mode, a warning otherwise). Check pages with the preview's phone/tablet/desktop toggle.
+`;
+}
+
+const DATA_TOOLS_TEXT = '`data_list_collections`, `data_query(collection, where?, sort?, order?, limit?, bookmark?)`, `data_put_rules(collection, access, editOthers?)`';
+
+/** Vibes Data section (only when the deployment has it). */
+function dataSection(config, heading = '##') {
+  if (!config.dataEnabled) return '';
+  return `${heading} Vibes Data (saved data for your tools)
+Hosted pages can store JSON documents in **collections**, served by the site itself at \`_data/\`.
+1. Load the client with a RELATIVE path, so it works at the site root and under share links: \`<script src="_data/client.js"></script>\` (from a page one folder down: \`../_data/client.js\`). In Carbon mode load it after the Carbon assets.
+2. API: \`vibesData.list(c, {where, sort, order, limit, bookmark})\` -> \`{items, bookmark}\`, \`get(c, id)\`, \`create(c, fields)\`, \`update(c, id, fields)\` (merge; null removes a field), \`remove(c, id)\`, \`me()\` -> \`{signedIn, email, role}\`, \`signIn()\`, \`signOut()\`. Errors carry \`.status\` (401 sign in, 403 not allowed, 404, 409, 413, 429).
+3. Raw HTTP (same origin only, JSON only): \`GET _data/<c>\`, \`POST _data/<c>\`, \`POST _data/<c>/_query\` with \`{"where":{"field":"value"},"sort":"_created|_updated","order":"asc|desc","limit":1-100,"bookmark":"..."}\`, \`GET|PATCH|DELETE _data/<c>/<id>\`, \`GET _data/me\`.
+4. A collection exists only once it has a rule. Rules: \`private\` (owner only), \`users-read\` (signed-in colleagues read), \`users-write\` (colleagues read all, add, and edit/delete their own; \`editOthers\` lets them edit any), \`submit-only\` (anyone who can open the page adds; colleagues see only their own), \`public-read\` (anyone who can open the page reads). Set them with ${DATA_TOOLS_TEXT} or the studio's Data panel. Agent tokens cannot set \`public-read\`.
+5. The server sets \`_id\`, \`_owner\` (the signed-in email; hidden from anonymous visitors), \`_created\` and \`_updated\`. Field names start with a letter (letters, digits, \`_\`, \`-\`); at most 100 fields and 64 KB per document; filters are equality on top-level fields only.
+6. Always render data with \`textContent\` (never \`innerHTML\`): documents are written by other people.
 `;
 }
 
@@ -111,8 +146,10 @@ ${JSON.stringify(buildMcpClientConfig(origin), null, 2)}
 - \`list_versions\` / \`restore_version\` — roll back across up to 15 snapshots.
 - \`get_posture\` — inspect IAM Trusted Profile, CBR mode, share mode, storage, and watsonx.ai quota.
 - ${CARBON_TOOLS_TEXT} — Carbon Design System component cards, validator and starter templates.
-
+${config.dataEnabled ? `- ${DATA_TOOLS_TEXT} — Vibes Data collections, queries and access rules.\n` : ''}
 ${carbonSection(config)}
+${responsiveSection()}
+${dataSection(config)}
 ## Static & Security Guardrails
 - Keep \`index.html\` as the root entry point; assets must be strictly static/client-side (${LIMITS_TEXT}).
 - Use relative asset paths (\`app.css\`, not \`/app.css\`) so pages work under share links (\`/s/<token>/\`).
@@ -162,8 +199,10 @@ export function buildLlmsTxt(config, baseUrl) {
 - get_posture: Inspect IBM Cloud security posture, storage mode, share mode, and watsonx token meter.
 - get_agent_guide: Retrieve this deployment's personalized AGENTS.md and MCP config snippet.
 - list_carbon_components / get_carbon_component / validate_carbon / list_carbon_templates / get_carbon_template: Carbon Design System cards, validator and starter pages.
-
+${config.dataEnabled ? '- data_list_collections / data_query / data_put_rules: Vibes Data collections, queries and access rules.\n' : ''}
 ${carbonSection(config)}
+${responsiveSection()}
+${dataSection(config)}
 ## Security & Management Plane Notes
 - Agent tokens are disabled by default (0 active tokens), SHA-256 hashed at rest, capped at 5 active tokens, and revocable in one click.
 - Bearer agent tokens cannot manage tokens (/api/agent/tokens*), manage share links (/api/share*), or spend the owner's watsonx.ai free token quota (/api/vibe).
@@ -208,6 +247,8 @@ This guide was generated dynamically for your deployed **Enterprise Vibes Clubho
 6. \`GET /api/site\` returns \`siteUrl\`, a 2-hour owner preview URL for checking your changes.
 
 ${carbonSection(config)}
+${responsiveSection()}
+${dataSection(config)}
 ## Day-2 Infrastructure Rule
 Do **not** manually alter Code Engine env vars, Trusted Profiles, COS buckets, or CBR rules outside IBM Cloud Projects. Always update configuration inputs in IBM Cloud Projects (${projectUrl}) so Schematics validation and drift detection remain clean.
 
