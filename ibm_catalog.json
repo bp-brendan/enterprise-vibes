@@ -4,7 +4,7 @@
       "name": "enterprise-vibes",
       "label": "Enterprise Vibes Clubhouse",
       "product_kind": "solution",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "tags": [
         "ai",
         "code-engine",
@@ -71,7 +71,7 @@
           "ignore_readme": true,
           "terraform_version": "1.12.2",
           "working_directory": "solutions/quickstart",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.1.0",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.1.1",
           "short_description": "Dream it, vibe it, ship it, share it. Your free personal studio: build with AI or your favorite agent and go live in minutes.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
@@ -555,7 +555,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.1.0",
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.1.1",
               "description": "Container image for both apps. Pin by digest for production (ghcr.io/bp-brendan/enterprise-vibes@sha256:...)."
             },
             {
@@ -940,7 +940,7 @@
           "ignore_readme": true,
           "terraform_version": "1.12.2",
           "working_directory": "solutions/quickstart",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.1.0",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.1.1",
           "short_description": "Polished IBM Carbon pages from the very first prompt, checked on every save. Same free studio, sharing and AI.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
@@ -1424,7 +1424,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.1.0",
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.1.1",
               "description": "Container image for both apps. Pin by digest for production (ghcr.io/bp-brendan/enterprise-vibes@sha256:...)."
             },
             {
@@ -1809,7 +1809,7 @@
           "ignore_readme": true,
           "terraform_version": "1.12.2",
           "working_directory": "solutions/quickstart",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.1.0",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.1.1",
           "short_description": "Forms, trackers and dashboards your team signs in to use, with data that sticks around. Invite colleagues by email; $0 on Lite plans.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
@@ -2293,7 +2293,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.1.0",
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.1.1",
               "description": "Container image for both apps. Pin by digest for production (ghcr.io/bp-brendan/enterprise-vibes@sha256:...)."
             },
             {
@@ -2675,7 +2675,7 @@
       "name": "enterprise-vibes-saml-sso",
       "label": "Enterprise Vibes Clubhouse: Company SSO (SAML)",
       "product_kind": "solution",
-      "version": "2.1.0",
+      "version": "2.1.1",
       "tags": [
         "security",
         "app-id",
@@ -2721,7 +2721,7 @@
           "ignore_readme": true,
           "terraform_version": "1.12.2",
           "working_directory": "solutions/saml-sso",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.1.0",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.1.1",
           "short_description": "Company sign-in (SAML 2.0) for an existing Enterprise Vibes Clubhouse deployment.",
           "description": "Configures the SAML identity provider of your Enterprise Vibes Clubhouse App ID instance. The App ID instance ID and region come from the Clubhouse deployment in the same project.",
           "schematics_env_values": {
@@ -2731,8 +2731,8 @@
           "dependencies": [
             {
               "name": "enterprise-vibes",
-              "catalog_id": "TODO-PARTNER-CENTER-CATALOG-ID",
-              "id": "TODO-PARTNER-CENTER-OFFERING-ID",
+              "catalog_id": "a87d2fa2342f4d6394eaab9bafec89b0",
+              "id": "921774ca-6b73-43b4-ba17-97973908811e",
               "version": ">=2.1.0",
               "flavors": [
                 "quickstart",

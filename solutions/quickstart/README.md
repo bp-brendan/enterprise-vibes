@@ -1,4 +1,4 @@
-# Enterprise Vibes Clubhouse — Quickstart Deployable Architecture (v2.1.0)
+# Enterprise Vibes Clubhouse — Quickstart Deployable Architecture (v2.1.1)
 
 Launch your own **\$0/month** personal vibe-coding studio and static website host on IBM Cloud in one click—using Always-Free and Lite tiers only. Every input is prefilled and hidden, so clicking **Deploy** in IBM Cloud Projects works without typing anything.
 
@@ -108,7 +108,7 @@ Terraform cannot read state directly, so the configuration marks the state gener
 
 ## Container image
 
-`app_image_reference` defaults to the release tag `ghcr.io/bp-brendan/enterprise-vibes:v2.1.0`. Registry tags can be re-pointed, so for production, **pin by digest** (`ghcr.io/bp-brendan/enterprise-vibes@sha256:<digest>`); the release CI job prints the pushed digest in its job summary. `:main` tracks the main branch and is for testing only; there is no `:latest`.
+`app_image_reference` defaults to the release tag `ghcr.io/bp-brendan/enterprise-vibes:v2.1.1`. Registry tags can be re-pointed, so for production, **pin by digest** (`ghcr.io/bp-brendan/enterprise-vibes@sha256:<digest>`); the release CI job prints the pushed digest in its job summary. `:main` tracks the main branch and is for testing only; there is no `:latest`.
 
 Build-from-source was removed in v2.0.0 (the Code Engine build never ran and had no registry secret). `enable_build_from_source`, `source_repo_url`, `source_repo_branch` and `icr_namespace` remain as deprecated inputs with no effect so existing workspaces keep planning.
 

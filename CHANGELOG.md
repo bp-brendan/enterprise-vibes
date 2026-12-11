@@ -2,6 +2,12 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## v2.1.1
+
+- **Livelier catalog listing.** The listing and the Quickstart, Carbon and Internal Tools descriptions now lead with what you can make and get, with fewer file types and acronyms. Product copy fits Partner Center's limits (130-character summary, 5 features).
+- **Company SSO (SAML) add-on** now names the main Enterprise Vibes Clubhouse offering in its dependency, so it can be onboarded in Partner Center.
+- The app image default moves to `ghcr.io/bp-brendan/enterprise-vibes:v2.1.1`. No app or Terraform changes.
+
 ## v2.1.0
 
 Build small internal tools your team signs in to use, with saved data, and get pages (and a studio) that work on phones.
