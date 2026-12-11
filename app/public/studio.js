@@ -39,9 +39,15 @@
     newFileName: $('newFileName'),
     addFileBtn: $('addFileBtn'),
     activeFileLabel: $('activeFileLabel'),
+    activeFileSelect: $('activeFileSelect'),
+    uploadProgress: $('uploadProgress'),
+    uploadProgressTitle: $('uploadProgressTitle'),
+    uploadProgressList: $('uploadProgressList'),
     dirtyBadge: $('dirtyBadge'),
     statusMsg: $('statusMsg'),
     codeEditor: $('codeEditor'),
+    centerSplit: $('centerSplit'),
+    toggleCodeBtn: $('toggleCodeBtn'),
     saveBtn: $('saveBtn'),
     previewStage: $('previewStage'),
     previewFrame: $('previewFrame'),
@@ -402,9 +408,21 @@
     }
   }
 
+  function renderFileMenu(files) {
+    els.activeFileSelect.replaceChildren();
+    for (const file of files) {
+      const opt = document.createElement('option');
+      opt.value = file.path;
+      opt.textContent = file.editable ? file.path : `${file.path} (binary)`;
+      els.activeFileSelect.appendChild(opt);
+    }
+    els.activeFileSelect.value = state.activePath;
+  }
+
   function renderFiles() {
     els.fileList.replaceChildren();
     const files = state.manifest?.files || [];
+    renderFileMenu(files);
     for (const file of files) {
       const li = document.createElement('li');
       li.className = `file-item ${file.path === state.activePath ? 'active' : ''}`;
@@ -454,6 +472,35 @@
     }
     setDirty(false);
     renderFiles();
+  }
+
+  els.activeFileSelect.addEventListener('change', () => {
+    const wanted = els.activeFileSelect.value;
+    if (!selectFile(wanted)) els.activeFileSelect.value = state.activePath;
+  });
+
+  // Upload progress: shown only while an upload runs and briefly after, then dismissed.
+  let uploadProgressTimer = null;
+  function showUploadProgress(phase, title, paths = []) {
+    clearTimeout(uploadProgressTimer);
+    els.uploadProgress.classList.remove('hidden', 'is-done', 'is-error');
+    if (phase !== 'running') els.uploadProgress.classList.add(phase === 'error' ? 'is-error' : 'is-done');
+    els.uploadProgressTitle.textContent = title;
+    els.uploadProgressList.replaceChildren();
+    const shown = paths.slice(0, 12);
+    for (const p of shown) {
+      const li = document.createElement('li');
+      li.textContent = `${phase === 'done' ? '✓ ' : ''}${p}`;
+      els.uploadProgressList.appendChild(li);
+    }
+    if (paths.length > shown.length) {
+      const li = document.createElement('li');
+      li.textContent = `…and ${paths.length - shown.length} more`;
+      els.uploadProgressList.appendChild(li);
+    }
+    if (phase !== 'running') {
+      uploadProgressTimer = setTimeout(() => els.uploadProgress.classList.add('hidden'), phase === 'error' ? 8000 : 4000);
+    }
   }
 
   // User-initiated file switch: guard unsaved edits.
@@ -676,6 +723,7 @@
       return;
     }
     setStatus(`Uploading ${file.name}…`);
+    showUploadProgress('running', `Uploading ${file.name}…`, [file.name]);
     const buf = await file.arrayBuffer();
     const bytes = new Uint8Array(buf);
     let binary = '';
@@ -691,6 +739,7 @@
         body: JSON.stringify({ fileName: file.name, dataBase64 })
       });
     } catch (err) {
+      showUploadProgress('error', `Not uploaded: ${file.name}`, [err.message || 'Upload failed']);
       if (err.status === 422 && err.data?.designReport) {
         renderDesignReport(err.data.designReport, { rejected: true });
         throw new Error(`Not uploaded: ${file.name} failed the Carbon check. See the list above the editor.`);
@@ -713,6 +762,10 @@
       await refreshWorkspace();
     }
     reloadPreview();
+    const hostedPaths = replacesWholeSite(file.name)
+      ? (uploadResult?.manifest?.files || []).map((f) => f.path)
+      : [file.name];
+    showUploadProgress('done', `Hosted ${hostedPaths.length} file${hostedPaths.length === 1 ? '' : 's'}`, hostedPaths);
     if (uploadResult?.designReport) {
       renderDesignReport(uploadResult.designReport);
       setStatus(`Hosted ${file.name} · ${designCountsText(uploadResult.designReport)}`);
@@ -1657,7 +1710,35 @@
     els.designReportList.replaceChildren();
   }
 
+  // Preview-first: the code editor stays hidden unless the owner asks for it (remembered in this browser).
+  const CODE_VISIBLE_KEY = 'ev.codeVisible';
+  function setCodeVisible(visible, { remember = true } = {}) {
+    els.centerSplit.classList.toggle('code-hidden', !visible);
+    els.toggleCodeBtn.setAttribute('aria-pressed', String(visible));
+    els.toggleCodeBtn.textContent = visible ? 'Hide code' : 'Show code';
+    if (remember) {
+      try {
+        localStorage.setItem(CODE_VISIBLE_KEY, visible ? '1' : '0');
+      } catch {
+        // storage unavailable: the choice lasts for this page only
+      }
+    }
+  }
+  let codeVisibleSaved = false;
+  try {
+    codeVisibleSaved = localStorage.getItem(CODE_VISIBLE_KEY) === '1';
+  } catch {
+    // ignore
+  }
+  setCodeVisible(codeVisibleSaved, { remember: false });
+  els.toggleCodeBtn.addEventListener('click', () => {
+    const show = els.centerSplit.classList.contains('code-hidden');
+    setCodeVisible(show);
+    if (show) els.codeEditor.focus();
+  });
+
   function jumpToLine(line) {
+    setCodeVisible(true);
     const lines = els.codeEditor.value.split('\n');
     const target = Math.max(1, Math.min(lines.length, Number(line) || 1));
     let pos = 0;
@@ -1750,7 +1831,8 @@
 
   els.designReportCloseBtn.addEventListener('click', () => {
     hideDesignReport();
-    els.codeEditor.focus();
+    if (els.centerSplit.classList.contains('code-hidden')) els.toggleCodeBtn.focus();
+    else els.codeEditor.focus();
   });
 
   function renderTemplateChoices() {

@@ -826,6 +826,69 @@ test('IAM Trusted Profile CR-token exchange: caching, deduped refresh, startup r
   });
 });
 
+test('watsonx.ai: a withdrawn model (404) switches once to the best model the region offers, and stays switched', async () => {
+  await withTempDir(async (dir) => {
+    const crPath = path.join(dir, 'cr-token');
+    await fs.writeFile(crPath, 'mock-cr-jwt', 'utf8');
+    const chatModels = [];
+    let specCalls = 0;
+    const mockFetch = async (url, init) => {
+      if (url === 'https://iam.cloud.ibm.com/identity/token') {
+        return new Response(JSON.stringify({ access_token: 'wx-iam-token', expires_in: 3600 }), { status: 200 });
+      }
+      if (url.startsWith('https://jp-tok.ml.cloud.ibm.com/ml/v1/foundation_model_specs')) {
+        specCalls += 1;
+        assert.match(url, /filters=function_text_chat/);
+        return new Response(JSON.stringify({ resources: [{ model_id: 'meta-llama/llama-3-3-70b-instruct' }, { model_id: 'other/model' }] }), { status: 200 });
+      }
+      if (url.startsWith('https://jp-tok.ml.cloud.ibm.com/ml/v1/text/chat')) {
+        const { model_id: model } = JSON.parse(init.body);
+        chatModels.push(model);
+        if (model === 'ibm/granite-4-h-small') {
+          return new Response('{"errors":[{"code":"model_not_supported"}]}', { status: 404 });
+        }
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: '```html\n<h1>Hi</h1>\n```' } }], usage: { prompt_tokens: 10, completion_tokens: 10 } }),
+          { status: 200 }
+        );
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    };
+    const origError = console.error;
+    console.error = () => {};
+    const srv = await startTestServer(
+      {
+        localDataDir: dir,
+        trustedProfileId: 'Profile-wx',
+        crTokenPath: crPath,
+        watsonxEnabled: true,
+        watsonxMock: false,
+        watsonxUrl: 'https://jp-tok.ml.cloud.ibm.com',
+        watsonxProjectId: 'wx-proj-123',
+        watsonxModelId: 'ibm/granite-3-3-8b-instruct', // an old deployment's setting: no longer supported
+        watsonxMonthlyTokenLimit: 100000
+      },
+      { fetchImpl: mockFetch }
+    );
+    const vibe = (body) => fetch(`${srv.baseUrl}/api/vibe`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) });
+    try {
+      const first = await vibe({ prompt: 'Say hi', filePath: 'index.html', fileContent: '<h1>Old</h1>' });
+      assert.equal(first.status, 200);
+      const data = await first.json();
+      assert.equal(data.modelId, 'meta-llama/llama-3-3-70b-instruct');
+      assert.deepEqual(chatModels, ['ibm/granite-4-h-small', 'meta-llama/llama-3-3-70b-instruct']);
+
+      const second = await vibe({ prompt: 'Say hi again', filePath: 'index.html', fileContent: '<h1>Hi</h1>' });
+      assert.equal(second.status, 200);
+      assert.deepEqual(chatModels.slice(2), ['meta-llama/llama-3-3-70b-instruct']);
+      assert.equal(specCalls, 1);
+    } finally {
+      console.error = origError;
+      await srv.close();
+    }
+  });
+});
+
 test('watsonx.ai /api/vibe: Granite extraction, budget pre-check, max_tokens cap, size limit', async () => {
   await withTempDir(async (dir) => {
     const crPath = path.join(dir, 'cr-token');
@@ -838,7 +901,7 @@ test('watsonx.ai /api/vibe: Granite extraction, budget pre-check, max_tokens cap
       }
       if (url.startsWith('https://us-south.ml.cloud.ibm.com/ml/v1/text/chat')) {
         const body = JSON.parse(init.body);
-        assert.equal(body.model_id, 'ibm/granite-3-3-8b-instruct');
+        assert.equal(body.model_id, 'ibm/granite-4-h-small');
         assert.equal(body.project_id, 'wx-proj-123');
         assert.equal(init.headers.Authorization, 'Bearer wx-iam-token');
         seenMaxTokens.push(body.parameters.max_tokens);
@@ -873,7 +936,7 @@ test('watsonx.ai /api/vibe: Granite extraction, budget pre-check, max_tokens cap
       fetch(`${srv.baseUrl}/api/vibe`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) });
 
     try {
-      const vibe1 = await vibe({ prompt: 'Make it say Vibe Updated', filePath: 'index.html', fileContent: '<h1>Old</h1>', modelId: 'ibm/granite-3-3-8b-instruct' });
+      const vibe1 = await vibe({ prompt: 'Make it say Vibe Updated', filePath: 'index.html', fileContent: '<h1>Old</h1>', modelId: 'ibm/granite-4-h-small' });
       assert.equal(vibe1.status, 200);
       const data1 = await vibe1.json();
       assert.equal(data1.mocked, false);

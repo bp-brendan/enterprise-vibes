@@ -3,24 +3,23 @@ import { buildCarbonSystemPrompt, buildRepairPrompt, pickTemplateForPrompt, sele
 import { httpError, logError } from './errors.js';
 import { createMutex } from './mutex.js';
 
+// Chat models offered to the studio, best first. IBM withdraws models over time (Granite 3.x was withdrawn in
+// 2026 and watsonx.ai then answers 404), so a 404 makes the studio ask its region which of these it still offers.
 export const SUPPORTED_GRANITE_MODELS = [
   {
-    id: 'ibm/granite-3-3-8b-instruct',
-    label: 'Granite 3.3 8B Instruct (Recommended)'
-  },
-  {
-    id: 'ibm/granite-3-8b-instruct',
-    label: 'Granite 3.0 8B Instruct'
-  },
-  {
-    id: 'ibm/granite-3-2b-instruct',
-    label: 'Granite 3.0 2B Instruct (Fast)'
-  },
-  {
     id: 'ibm/granite-4-h-small',
-    label: 'Granite 4.0 H Small'
+    label: 'Granite 4.0 H Small (Recommended)'
+  },
+  {
+    id: 'meta-llama/llama-3-3-70b-instruct',
+    label: 'Llama 3.3 70B Instruct (every region)'
+  },
+  {
+    id: 'mistralai/mistral-small-3-1-24b-instruct-2503',
+    label: 'Mistral Small 3.1 24B'
   }
 ];
+export const DEFAULT_MODEL_ID = SUPPORTED_GRANITE_MODELS[0].id;
 
 const ALLOWED_MODEL_SET = new Set(SUPPORTED_GRANITE_MODELS.map((m) => m.id));
 
@@ -97,33 +96,67 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
     });
   }
 
+  // Models this region no longer serves, mapped to the replacement found for them (kept for the process).
+  const replacedModels = new Map();
+
+  /** Asks the region which chat models it offers and returns the best supported one other than `missing`. */
+  async function findAvailableModel(missing) {
+    try {
+      const res = await fetchImpl(
+        `${config.watsonxUrl}/ml/v1/foundation_model_specs?version=2025-02-11&filters=function_text_chat&limit=200`,
+        { headers: { Accept: 'application/json' } }
+      );
+      if (!res.ok) return null;
+      const data = await res.json();
+      const offered = new Set((data?.resources || []).map((r) => r?.model_id).filter(Boolean));
+      const pick = SUPPORTED_GRANITE_MODELS.find((m) => m.id !== missing && offered.has(m.id));
+      return pick ? pick.id : null;
+    } catch (err) {
+      logError('watsonx.ai model list request failed', err);
+      return null;
+    }
+  }
+
   async function callModel(selectedModel, messages, maxTokens) {
     const token = await iamClient.getAccessToken();
     const endpoint = `${config.watsonxUrl}/ml/v1/text/chat?version=2025-02-11`;
-    const payload = {
-      model_id: selectedModel,
-      project_id: config.watsonxProjectId,
-      messages,
-      parameters: {
-        max_tokens: maxTokens,
-        temperature: 0.2
+    const post = async (modelId) => {
+      try {
+        return await fetchImpl(endpoint, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+            Accept: 'application/json'
+          },
+          body: JSON.stringify({
+            model_id: modelId,
+            project_id: config.watsonxProjectId,
+            messages,
+            parameters: {
+              max_tokens: maxTokens,
+              temperature: 0.2
+            }
+          })
+        });
+      } catch (err) {
+        logError('watsonx.ai request failed', err);
+        throw httpError(502, 'watsonx.ai could not be reached. Try again in a moment.', { expose: true });
       }
     };
 
-    let res;
-    try {
-      res = await fetchImpl(endpoint, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-          Accept: 'application/json'
-        },
-        body: JSON.stringify(payload)
-      });
-    } catch (err) {
-      logError('watsonx.ai request failed', err);
-      throw httpError(502, 'watsonx.ai could not be reached. Try again in a moment.', { expose: true });
+    let modelUsed = replacedModels.get(selectedModel) || selectedModel;
+    let res = await post(modelUsed);
+    // 404: this region no longer offers the model (withdrawn, or never offered here). Retry once with the best
+    // model the region does offer, and remember the swap.
+    if (res.status === 404) {
+      const alternative = await findAvailableModel(modelUsed);
+      if (alternative) {
+        logError(`watsonx.ai model ${modelUsed} is not available here; using ${alternative}`, new Error('model not available'));
+        replacedModels.set(selectedModel, alternative);
+        modelUsed = alternative;
+        res = await post(modelUsed);
+      }
     }
 
     if (!res.ok) {
@@ -153,7 +186,7 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
     const inputTokens = data?.usage?.prompt_tokens ?? data?.results?.[0]?.input_token_count ?? inputEstimate;
     const outputTokens = data?.usage?.completion_tokens ?? data?.results?.[0]?.generated_token_count ?? estimateTokens(contentText);
     const usage = await storage.addTokenUsage(inputTokens, outputTokens);
-    return { contentText, usage };
+    return { contentText, usage, modelUsed };
   }
 
   async function generateEdit({ prompt, filePath, fileContent, modelId, template }) {
@@ -191,7 +224,7 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
       );
     }
 
-    const selectedModel = ALLOWED_MODEL_SET.has(modelId) ? modelId : (ALLOWED_MODEL_SET.has(config.watsonxModelId) ? config.watsonxModelId : 'ibm/granite-3-3-8b-instruct');
+    const selectedModel = ALLOWED_MODEL_SET.has(modelId) ? modelId : (ALLOWED_MODEL_SET.has(config.watsonxModelId) ? config.watsonxModelId : DEFAULT_MODEL_ID);
 
     const families = carbonMode ? selectFamilies(trimmedPrompt, content) : [];
     const systemInstruction = carbonMode
@@ -249,12 +282,12 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
         { role: 'system', content: systemInstruction },
         { role: 'user', content: userMessage }
       ];
-      const { contentText, usage } = await callModel(selectedModel, messages, maxTokens);
+      const { contentText, usage, modelUsed } = await callModel(selectedModel, messages, maxTokens);
       const extracted = extractCodeFromReply(contentText, content);
-      firstReply = { messages, contentText, usage, extracted };
+      firstReply = { messages, contentText, usage, extracted, modelUsed };
       if (!carbonMode) {
         return {
-          modelId: selectedModel,
+          modelId: modelUsed,
           mocked: false,
           code: extracted.code,
           summary: extracted.summary,
@@ -266,7 +299,7 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
     }
 
     // Carbon mode: validate; on errors, one repair round with the violations (counted against the budget).
-    const { messages, contentText, extracted } = firstReply;
+    const { messages, contentText, extracted, modelUsed } = firstReply;
     let { usage } = firstReply;
     let code = extracted.code;
     let summary = extracted.summary;
@@ -305,7 +338,7 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
       }
     }
     return {
-      modelId: selectedModel,
+      modelId: modelUsed,
       mocked: false,
       code,
       summary,

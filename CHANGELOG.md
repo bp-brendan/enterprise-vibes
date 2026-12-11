@@ -2,6 +2,14 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## v2.0.9
+
+The AI assistant works again, and the studio puts your site first.
+
+- **AI assistant fixed.** IBM withdrew Granite 3.3 8B, the old default, so watsonx.ai answered every request with 404. The default is now **Granite 4.0 H Small**, and the model menu offers Granite 4.0 H Small, Llama 3.3 70B (offered in every watsonx.ai region) and Mistral Small 3.1. If watsonx.ai ever answers 404 for a model, the studio asks its region which of these it offers, switches once to the best one and says which model answered. Existing deployments pick this up on upgrade with no input change.
+- **Bigger preview.** The code editor is hidden until you press **Show code**, so the preview fills the centre. The studio remembers your choice, and clicking a Carbon check issue opens the code at that line.
+- **No always-on file list.** Pick the file to edit (or to point the AI at) from the menu above the preview. Uploads show their files as a progress panel that closes itself a few seconds after the upload finishes.
+
 ## v2.0.8
 
 Setting your password now happens on your studio's own page and ends at your studio's sign-in.

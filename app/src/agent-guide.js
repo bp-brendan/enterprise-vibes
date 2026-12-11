@@ -181,7 +181,7 @@ export function buildAgentGuideMarkdown(config, baseUrl, posture = null) {
   const cosBucket = config.cosBucket || posture?.storage?.cosBucket || 'local-dev-store';
   const storageMode = posture?.storage?.mode || config.storageMode || 'local';
   const cbrMode = config.cbrEnforcementMode || 'report';
-  const wxModel = config.watsonxModelId || 'ibm/granite-3-3-8b-instruct';
+  const wxModel = config.watsonxModelId || 'ibm/granite-4-h-small';
 
   return `# AGENTS.md — Enterprise Vibes Clubhouse Live Workspace Guide
 

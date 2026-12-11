@@ -54,39 +54,50 @@
           <div id="dropzoneHint" class="dropzone-sub">or press to browse · .html/.zip replaces the site</div>
           <input id="fileInput" type="file" accept=".html,.htm,.zip,.css,.js,.svg,.png,.jpg,.jpeg,.webp,.json,.txt,.md" hidden />
         </div>
+        <!-- Shown only while an upload runs and for a few seconds after, then dismissed. -->
+        <div id="uploadProgress" class="upload-progress hidden" role="status" aria-live="polite">
+          <div id="uploadProgressTitle" class="upload-progress-title"></div>
+          <div class="upload-progress-bar" aria-hidden="true"><div class="upload-progress-fill"></div></div>
+          <ul id="uploadProgressList" class="upload-progress-list"></ul>
+        </div>
+        <button id="carbonTemplateBtn" class="bx-btn bx-btn--secondary bx-btn--sm carbon-template-btn hidden" type="button" aria-haspopup="dialog">New page from Carbon template</button>
       </section>
 
-      <div class="tabs-bar" role="tablist" aria-label="Site files and version history">
-        <button id="tabFiles" class="tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="filesPane" tabindex="0">Files</button>
-        <button id="tabVersions" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="versionsPane" tabindex="-1">Versions</button>
+      <!-- The file list is no longer shown: pick the file to edit from the menu above the preview. These stay in
+           the page (hidden) because the studio script still renders into them. -->
+      <div class="tabs-bar hidden" role="tablist" aria-label="Site files and version history">
+        <button id="tabFiles" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="filesPane" tabindex="-1">Files</button>
+        <button id="tabVersions" class="tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="versionsPane" tabindex="0">Versions</button>
       </div>
-
-      <div id="filesPane" class="rail-scroll" role="tabpanel" aria-labelledby="tabFiles">
+      <div id="filesPane" class="rail-scroll hidden" role="tabpanel" aria-labelledby="tabFiles">
         <div class="new-file-row">
           <input id="newFileName" type="text" placeholder="styles.css" aria-label="New file name" />
           <button id="addFileBtn" class="bx-btn bx-btn--primary bx-btn--sm" type="button">+ Add</button>
         </div>
-        <button id="carbonTemplateBtn" class="bx-btn bx-btn--secondary bx-btn--sm carbon-template-btn hidden" type="button" aria-haspopup="dialog">New page from Carbon template</button>
         <ul id="fileList" class="file-list" aria-label="Site files"></ul>
       </div>
 
-      <div id="versionsPane" class="rail-scroll hidden" role="tabpanel" aria-labelledby="tabVersions">
+      <div class="section-header versions-header"><span>Versions</span></div>
+      <div id="versionsPane" class="rail-scroll" role="tabpanel" aria-labelledby="tabVersions">
         <p class="rail-help">Every save keeps a snapshot (up to 15). Restoring replaces the live site with that snapshot.</p>
         <ul id="versionList" class="version-list" aria-label="Saved versions"></ul>
       </div>
     </aside>
 
     <!-- Center Split: Code Editor + Live Sandboxed Preview -->
-    <main class="center-split">
+    <main id="centerSplit" class="center-split code-hidden">
       <!-- Code Editor Pane -->
       <section class="pane editor-pane">
         <div class="pane-toolbar">
           <div class="toolbar-title">
-            <span id="activeFileLabel" class="mono">index.html</span>
+            <span id="activeFileLabel" class="mono visually-hidden">index.html</span>
+            <label class="visually-hidden" for="activeFileSelect">File to edit</label>
+            <select id="activeFileSelect" class="bx-select file-select mono"></select>
             <span id="dirtyBadge" class="tag tag--blue hidden">● Unsaved</span>
           </div>
           <div class="toolbar-actions">
             <span id="statusMsg" class="status-msg" role="status" aria-live="polite"></span>
+            <button id="toggleCodeBtn" class="bx-btn bx-btn--ghost bx-btn--sm" type="button" aria-pressed="false" aria-controls="codeEditor">Show code</button>
             <button id="saveBtn" class="bx-btn bx-btn--primary bx-btn--sm" type="button">Save &amp; Deploy (⌘S)</button>
           </div>
         </div>

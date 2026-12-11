@@ -103,8 +103,8 @@ variable "resource_tags" {
 
 variable "app_image_reference" {
   type        = string
-  description = "Container image for both Enterprise Vibes Code Engine apps (studio and site). Defaults to the v2.0.8 release tag (tags can be re-pointed, so for production pin by digest (ghcr.io/bp-brendan/enterprise-vibes@sha256:...), which the release CI job prints). Avoid mutable tags such as :main."
-  default     = "ghcr.io/bp-brendan/enterprise-vibes:v2.0.8"
+  description = "Container image for both Enterprise Vibes Code Engine apps (studio and site). Defaults to the v2.0.9 release tag (tags can be re-pointed, so for production pin by digest (ghcr.io/bp-brendan/enterprise-vibes@sha256:...), which the release CI job prints). Avoid mutable tags such as :main."
+  default     = "ghcr.io/bp-brendan/enterprise-vibes:v2.0.9"
 }
 
 variable "enable_build_from_source" {
@@ -133,8 +133,8 @@ variable "icr_namespace" {
 
 variable "watsonx_ai_model_id" {
   type        = string
-  description = "Default IBM Granite foundation model ID used by the Vibe Coding Assistant."
-  default     = "ibm/granite-3-3-8b-instruct"
+  description = "Default watsonx.ai chat model for the AI assistant. If the region no longer offers it, the studio switches to the best supported model it does offer."
+  default     = "ibm/granite-4-h-small"
 }
 
 variable "auto_reuse_lite_instances" {

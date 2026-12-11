@@ -3,7 +3,7 @@
 // and reports the pass rate (0 validator errors AND the expected components used). NOT run in CI.
 //
 // Needs real watsonx.ai credentials and SPENDS REAL TOKENS from the monthly allowance:
-//   WATSONX_PROJECT_ID=... IAM_API_KEY=... node app/scripts/carbon-eval.mjs [--limit 5] [--model ibm/granite-3-3-8b-instruct]
+//   WATSONX_PROJECT_ID=... IAM_API_KEY=... node app/scripts/carbon-eval.mjs [--limit 5] [--model ibm/granite-4-h-small]
 //     [--only signup-form,faq] [--enforce] [--out results.json]
 // Optional: WATSONX_URL (default us-south). Token accounting uses a throwaway local store.
 import fs from 'node:fs/promises';
