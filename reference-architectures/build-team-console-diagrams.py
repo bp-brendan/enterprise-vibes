@@ -42,7 +42,7 @@ def render_diagram(filename, subtitle, badge_text, boundary_label=None):
         f'<rect width="{W}" height="{H}" fill="#ffffff"/>',
         '<rect x="40" y="36" width="6" height="64" rx="3" fill="#0f62fe"/>',
         f'<text x="64" y="66" class="h1">Team Console · {e(subtitle)}</text>',
-        '<text x="64" y="94" class="lead">Self-contained team launchpad, governed project templates, live outputs, and AI agent alignment.</text>',
+        '<text x="64" y="94" class="lead">Installable native workspace layer on IAM Access Groups, Private Catalog, Projects, and watsonx.ai.</text>',
         '<rect x="1150" y="48" width="250" height="38" rx="19" fill="#defbe6" stroke="#42be65"/>',
         f'<text x="1275" y="72" text-anchor="middle" class="pill" fill="#0e6027">{e(badge_text)}</text>',
     ]

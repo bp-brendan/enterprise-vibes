@@ -17,11 +17,29 @@ function parseIntOr(value, fallback) {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
+function sanitizeHttpsUrl(raw) {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  try {
+    const u = new URL(trimmed);
+    return u.protocol === 'https:' ? u.toString() : '';
+  } catch {
+    return '';
+  }
+}
+
 export const OWNER_SIGNIN_MODES = ['password', 'google', 'both'];
 
 function oneOf(value, allowed, fallback) {
   const v = String(value ?? '').trim().toLowerCase();
   return allowed.includes(v) ? v : fallback;
+}
+
+export function assertSafeRuntimeMode(config, env = process.env) {
+  const runningInCodeEngine = Boolean(String(env.CE_APP || '').trim() || String(env.CE_SUBDOMAIN || '').trim());
+  if (config.demoMode && runningInCodeEngine) {
+    throw new Error('Refusing to start: DEMO_MODE=true is strictly forbidden when running in IBM Cloud Code Engine (CE_APP or CE_SUBDOMAIN detected).');
+  }
 }
 
 export function loadConfig(env = process.env) {
@@ -49,6 +67,8 @@ export function loadConfig(env = process.env) {
     storageMode,
     dataDir: path.resolve(env.DATA_DIR || env.LOCAL_DATA_DIR || path.join(APP_ROOT, 'data')),
     defaultSkillsDir: path.join(APP_ROOT, 'default-skills'),
+    defaultLinksPath: path.resolve(env.DEFAULT_LINKS_PATH || path.join(APP_ROOT, 'config', 'default-links.json')),
+    defaultLinksUrl: sanitizeHttpsUrl(env.DEFAULT_LINKS_URL),
     publicDir: path.join(APP_ROOT, 'public'),
 
     cosEndpoint: (env.COS_ENDPOINT || 'https://s3.us-south.cloud-object-storage.appdomain.cloud').trim().replace(/\/+$/, ''),
