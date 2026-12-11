@@ -1626,7 +1626,7 @@ body[data-flyout="code"] { --flyout-w: min(640px, 100vw); }
 
 /* Preview toolbar */
 .preview-toolbar { height: auto; min-height: 44px; flex-wrap: wrap; padding-top: 4px; padding-bottom: 4px; }
-.preview-title { margin: 0 8px 0 0; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.preview-title { margin: 0 8px 0 0; font-size: 14px; font-weight: 400; color: var(--cds-text-secondary, #c6c6c6); white-space: nowrap; }
 .device-toggles { display: inline-flex; border: 1px solid var(--cds-border-subtle); }
 .device-btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 0; background: transparent; color: var(--cds-text-secondary); font: 12px var(--font-mono, monospace); cursor: pointer; }
 .device-btn + .device-btn { border-left: 1px solid var(--cds-border-subtle); }
