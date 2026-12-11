@@ -589,14 +589,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   min-height: 70px;
 }
 .tc-app-tile:hover { border-color: var(--tc-accent-blue); text-decoration: none; }
-.tc-app-tile[draggable="true"] { cursor: grab; }
-.tc-app-tile.is-editing { cursor: grab; border-style: dashed; align-items: flex-start; }
+.tc-app-tile.is-editing { border-style: dashed; align-items: flex-start; }
 .tc-app-tile.is-hidden-app { opacity: 0.58; border-style: dotted; }
 .tc-app-tile.is-dragging, .tc-project-card.is-dragging {
-  opacity: 0.78;
-  cursor: grabbing;
-  box-shadow: var(--tc-shadow-lifted);
-  border-color: var(--tc-accent-blue);
+  opacity: 0.35;
+  border-style: dashed;
 }
 .tc-app-tile.is-drag-over, .tc-project-card.is-drag-over {
   border-color: var(--tc-accent-blue);
@@ -618,11 +615,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 }
 
 .tc-app-icon-box {
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
-  background: var(--tc-surface-subtle);
-  border: 1px solid var(--tc-border);
+  width: 32px;
+  height: 32px;
   color: var(--tc-ink-primary);
   display: inline-flex;
   align-items: center;
@@ -736,7 +730,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   scroll-snap-align: start;
   min-width: 0;
 }
-.tc-project-card[draggable="true"] { cursor: grab; }
 
 .tc-projects-grid.is-expanded {
   display: grid;
@@ -1382,3 +1375,30 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .tc-hero-submit { width: 100%; min-height: 44px; }
   .tc-nav-btn, .tc-role-chip, .tc-icon-btn { min-height: 40px; }
 }
+
+/* Colour app icons: Carbon glyphs drawn as masks in each app's colour, with no box around them. */
+.tc-app-icon-mask {
+  display: block;
+  width: 30px;
+  height: 30px;
+  background-color: var(--icon-color, var(--tc-accent-blue));
+  -webkit-mask: var(--icon-url) center / contain no-repeat;
+  mask: var(--icon-url) center / contain no-repeat;
+}
+@media (prefers-color-scheme: dark) {
+  .tc-app-icon-mask { filter: brightness(1.45) saturate(1.1); }
+}
+
+/* Drag to reorder: a normal cursor until a drag starts, then a line shows exactly where the item will land. */
+body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
+.tc-drop-marker {
+  position: fixed;
+  z-index: 1000;
+  pointer-events: none;
+  border-radius: 2px;
+  background: var(--tc-accent-blue, #0f62fe);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--tc-accent-blue, #0f62fe) 25%, transparent);
+  transition: left 90ms ease, top 90ms ease, width 90ms ease, height 90ms ease;
+}
+.tc-drop-marker[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .tc-drop-marker { transition: none; } }

@@ -278,9 +278,10 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
     const t = incoming.title.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 60);
     if (t) next.title = t;
   }
-  if (typeof incoming.brandIcon === 'string' && ['grid', 'compass', 'shield', 'spark', 'custom'].includes(incoming.brandIcon)) {
+  if (typeof incoming.brandIcon === 'string' && ['team', 'grid', 'compass', 'shield', 'spark', 'custom'].includes(incoming.brandIcon)) {
     next.brandIcon = incoming.brandIcon;
   }
+  if (incoming.brandIconChosen === true) next.brandIconChosen = true;
   if (typeof incoming.customBrandIconUrl === 'string') {
     const raw = incoming.customBrandIconUrl.trim();
     if (!raw) {
@@ -598,6 +599,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     const linksManifest = await getResolvedLinks();
     const fallback = buildDefaultConfig(config, linksManifest);
     const saved = await readJson(CONFIG_KEY, fallback);
+    // 'grid' was the default logo before v2.2.4; anyone who never picked a logo gets the new team mark.
+    if (saved && saved.brandIcon === 'grid' && !saved.brandIconChosen) saved.brandIcon = 'team';
     return sanitizeConsoleConfig(saved, fallback);
   }
 
@@ -606,7 +609,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     const linksManifest = await getResolvedLinks();
     return writeLock.run(async () => {
       const current = await getConfig();
-      const updated = sanitizeConsoleConfig({ ...current, ...patch }, buildDefaultConfig(config, linksManifest), { strictUrls: true });
+      const chosen = typeof patch?.brandIcon === 'string' ? { brandIconChosen: true } : {};
+      const updated = sanitizeConsoleConfig({ ...current, ...patch, ...chosen }, buildDefaultConfig(config, linksManifest), { strictUrls: true });
       await writeJson(CONFIG_KEY, updated);
       return updated;
     });

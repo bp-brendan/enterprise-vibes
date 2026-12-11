@@ -1,10 +1,29 @@
-# Team Console — IBM Cloud Deployable Architecture
+# Team Console: IBM Cloud deployable architecture
 
-Team Console is an **installable native workspace layer** for your IBM Cloud account—built directly on native IAM Access Groups, Private Catalog, IBM Cloud Projects, Code Engine, Cloud Object Storage, App ID, and watsonx.ai. It complements `cloud.ibm.com` as a team-scoped launchpad on a **$0/month Lite-first footprint**.
+Team Console gives your team one home page for its IBM Cloud work, and gives every teammate's AI coding agent the same team context:
+- **Apps:** tiles for the IBM Cloud consoles your team uses.
+- **Projects:** each project with its outputs.
+- **What needs attention:** failed deploys, drift and IBM Cloud status notices.
+- **Team Notes:** one shared note.
+- **AI assistant:** answers questions about the team's projects and notes.
+- **Shared MCP server, Agent Kit and Team Skills:** for IBM Bob, Claude, Cursor and other agents.
 
-## Free ($0) Flavors
+It costs $0 a month on free plans.
 
-1. **Quickstart (`$0` Team Launchpad — Default):** Code Engine scale-to-zero with App ID (`graduated-tier` free allowance) OIDC authentication, zero static API keys (Trusted Profile CR-token exchange), Private Team Catalog, dual additive IAM Access Groups (`Users` and `Admins`), COS Lite (auto-reused), and watsonx.ai Lite (auto-reused).
-2. **Company SSO & Network Guardrails (`$0`):** Same free stack with **Company SSO (SAML 2.0)** and **Context-Based Restrictions (CBR)** enabled by default on the Team Console storage bucket (`cbr_enforcement_mode = "enabled"`).
+## Variations ($0)
 
-See [docs/team-console.md](../../docs/team-console.md) for architecture details, least-privilege IAM role mappings, externalized `default-links.json`, and local `DEMO_MODE=true` preview instructions.
+1. **Quickstart** (default):
+   - a scale-to-zero Code Engine app;
+   - App ID sign-in (inside the `graduated-tier` free allowance);
+   - `Users` and `Admins` access groups;
+   - a Team Catalog;
+   - reused Lite Object Storage and watsonx.ai instances;
+   - a trusted profile, so no cloud keys are stored.
+2. **Company SSO and Network Guardrails:** Quickstart plus company sign-in (SAML 2.0) and context-based restrictions turned on for the console's storage.
+
+The [owner and developer guide](../../docs/team-console.md) covers:
+- every feature;
+- the MCP tools and read-only agent tokens;
+- the IAM roles;
+- the default links file;
+- a local preview with `DEMO_MODE=true`.

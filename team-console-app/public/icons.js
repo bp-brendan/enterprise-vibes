@@ -1,4 +1,5 @@
 export const BRAND_ICONS = {
+  team: `<svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><rect x="1" y="1" width="30" height="30" rx="8" fill="#0f62fe"/><circle cx="12" cy="12.5" r="3.6" fill="#fff"/><circle cx="21" cy="13.5" r="3" fill="#fff" opacity="0.85"/><path d="M5.6 24.5c.6-3.9 3.2-6.2 6.4-6.2s5.8 2.3 6.4 6.2z" fill="#fff"/><path d="M19.6 24.5c-.2-2.2-1-4-2.3-5.2.9-.6 2.1-.9 3.7-.9 2.8 0 4.9 2 5.4 6.1z" fill="#fff" opacity="0.85"/></svg>`,
   grid: `<!-- Generator: Adobe Illustrator 24.0.3, SVG Export Plug-In . SVG Version: 6.00 Build 0)  -->
 <svg width="22" height="22" fill="currentColor" aria-hidden="true" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
 	 viewBox="0 0 32 32" style="enable-background:new 0 0 32 32;" xml:space="preserve">
@@ -571,16 +572,28 @@ export function renderAppIconSvg(key) {
   return APP_ICONS[key] || APP_ICONS.paver;
 }
 
+
+// Colour for each vendored app icon (IBM Design Language palette). The glyphs are Carbon icons, drawn as masks
+// so they take this colour; no product logos are used.
+const APP_ICON_COLORS = {
+  'ibm-paver': '#8a3ffc', 'watsonx-ai': '#8a3ffc', 'watsonx-orchestrate': '#6929c4', 'watsonx-governance': '#a56eff',
+  'watsonx-data': '#7d3ac1', 'watsonx-code-assistant': '#8a3ffc', 'ibm-quantum': '#d02670', openshift: '#da1e28',
+  'code-engine': '#0f62fe', infrastructure: '#0043ce', observability: '#009d9a', 'security-compliance': '#9f1853',
+  cloudability: '#198038', schematics: '#1192e8', 'power-vs': '#0043ce', satellite: '#0072c3',
+  'container-registry': '#005d5d', vmware: '#24a148', 'devops-toolchains': '#1192e8', 'object-storage': '#009d9a',
+  'secrets-manager': '#d02670', 'app-id': '#0f62fe', 'hashicorp-cloud': '#393939', 'partner-center': '#4589ff',
+  kubernetes: '#0f62fe', 'classic-infrastructure': '#525252', storage: '#007d79', interconnectivity: '#0072c3',
+  'ibm-projects': '#0f62fe', automation: '#8a3ffc', sap: '#0043ce', 'financial-services': '#198038',
+  sustainability: '#24a148', 'event-notifications': '#ba4e00', 'internet-services': '#0072c3'
+};
 export function createAppIconElement(appItem) {
   const vendoredPath = appItem?.id ? VENDORED_APP_ICONS[appItem.id] : null;
   if (vendoredPath) {
-    const img = document.createElement('img');
-    img.src = vendoredPath;
-    img.alt = '';
-    img.className = 'tc-app-svg-img';
-    img.loading = 'lazy';
-    img.decoding = 'async';
-    return img;
+    const span = document.createElement('span');
+    span.className = 'tc-app-icon-mask';
+    span.style.setProperty('--icon-url', `url("${vendoredPath}")`);
+    span.style.setProperty('--icon-color', APP_ICON_COLORS[appItem.id] || 'var(--tc-accent-blue)');
+    return span;
   }
   const span = document.createElement('span');
   span.className = 'tc-app-fallback-svg';

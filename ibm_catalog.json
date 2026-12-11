@@ -33,7 +33,7 @@
         "website builder",
         "free hosting"
       ],
-      "short_description": "Turn ideas into live pages in minutes for $0 a month. Build with AI or your favorite coding agent, then share it with a link.",
+      "short_description": "Your own studio and website host in IBM Cloud for $0 a month. Drop in pages or describe them to AI, then share with a link.",
       "long_description": "Got an idea? Ship it before lunch. Enterprise Vibes Clubhouse is your own private studio and website host, running free inside your IBM Cloud account: no new vendor, no new contract. Make launch pages, event sites, product demos, pitch prototypes, portfolios and team dashboards. Describe what you want to the built-in AI assistant (IBM Granite, 300,000 free tokens a month), drag in something you already made, or let your favorite coding agent publish for you: IBM Bob, Claude Code, Cursor, Gemini CLI, Codex and Antigravity all plug right in. Share it your way: a link that expires when you say, open to everyone, or just for you. Send a Revibe link and friends can see how it's made and remix it. Every save is a version, so you can compare, roll back and pin the keepers. Safe by default: only you can get into the studio, your pages live on their own separate address, and no cloud keys are stored anywhere. Launch in one click: everything is prefilled, and IBM Cloud Projects shows a $0/month estimate before you deploy. Good to know: you need a Pay-As-You-Go or Subscription IBM Cloud account with admin access (or the listed permissions). IBM can delete free Lite services after 30 days with no activity, taking your site with them, so hit Export in the studio now and then (upload the export to restore). Already have your free storage or watsonx.ai instance? The Clubhouse finds it and reuses it without touching what's inside.",
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/README.md",
       "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/enterprise-vibes-icon.svg",
@@ -3430,8 +3430,8 @@
         "cbr",
         "free-tier"
       ],
-      "short_description": "Installable $0 native workspace layer on IBM Cloud: governed templates, live outputs, shared notes, and team AI.",
-      "long_description": "Team Console is an installable native workspace layer for your IBM Cloud account\u2014built directly on native IAM Access Groups, Private Catalog, IBM Cloud Projects, Code Engine, App ID, Cloud Object Storage, and watsonx.ai\u2014without replacing cloud.ibm.com. Instead of scattering links, credentials, and architecture templates across wikis and chat threads, your team gets a single home view to launch approved cloud consoles in new tabs, track urgent status at a glance, spin up projects from your private catalog, and align every developer's AI coding tool through shared MCP context and Team Skills. Built-in team management maps Admin vs. User roles directly to additive IAM Access Groups with zero static API keys.",
+      "short_description": "One home page for your team's IBM Cloud work, plus shared context for every teammate's AI coding agent. $0 on free plans.",
+      "long_description": "Give your team one place to start the day. Team Console opens the IBM Cloud apps your team uses, shows every project with its outputs, flags failed deploys, drift and IBM Cloud status notices, and keeps shared Team Notes on the home page, with an AI assistant that knows all of it. Every teammate's AI coding agent (IBM Bob, Claude, Cursor and others) connects to the same read-only MCP server and Team Skills, or downloads an Agent Kit, so agents follow your team's practices. Team roles are IBM Cloud access groups, sign-in uses App ID, and no cloud keys are stored. It runs in your own account on free plans and links into cloud.ibm.com rather than replacing it.",
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/team-console.md",
       "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/team-console-icon.svg",
       "provider_name": "Best Practice",
@@ -3451,7 +3451,7 @@
         },
         {
           "title": "Frictionless team onboarding",
-          "description": "Add colleagues and toggle Admin vs. User roles in seconds\u2014backed by cloud access policies without manual IAM wiring."
+          "description": "Add colleagues and toggle Admin vs. User roles in seconds—backed by cloud access policies without manual IAM wiring."
         },
         {
           "title": "AI alignment across the whole team",
@@ -3550,16 +3550,24 @@
           "architecture": {
             "features": [
               {
-                "title": "Zero mandatory inputs",
-                "description": "Deploys in one click with optional team_name and region, auto-reusing existing Lite COS and watsonx.ai instances."
+                "title": "Your team's home page",
+                "description": "App tiles for the IBM Cloud consoles you use, every project and its outputs, Team Notes and what needs attention now."
               },
               {
-                "title": "Dual IAM role mapping",
-                "description": "Maps Admin and User roles in the UI directly to additive IBM Cloud IAM Access Groups."
+                "title": "Shared context for AI agents",
+                "description": "A read-only MCP server, Team Skills and a downloadable Agent Kit give IBM Bob, Claude and Cursor the same team context."
               },
               {
-                "title": "Shared MCP & Team Skills",
-                "description": "Exposes live projects, outputs, notes, status pulse, and SKILL.md guidelines to IBM Bob, Claude, and Cursor."
+                "title": "Roles that stay in IAM",
+                "description": "Invite people as Users or Admins; each role is an IBM Cloud access group, so access stays governed in your account."
+              },
+              {
+                "title": "AI assistant included",
+                "description": "Ask about projects, outputs and notes with IBM Granite on watsonx.ai Lite, inside its free monthly allowance."
+              },
+              {
+                "title": "One click, $0, no stored keys",
+                "description": "Deploys with no required inputs, reuses your Lite instances, and signs in to IBM Cloud through a trusted profile."
               }
             ],
             "diagrams": [
@@ -4048,16 +4056,24 @@
           "architecture": {
             "features": [
               {
-                "title": "Company SSO (SAML 2.0)",
-                "description": "Connect Okta, Microsoft Entra ID, Google Workspace, or ADFS to App ID at $0 within the monthly free tier."
+                "title": "Your team's home page",
+                "description": "App tiles for the IBM Cloud consoles you use, every project and its outputs, Team Notes and what needs attention now."
               },
               {
-                "title": "Enforced CBR Guardrails",
-                "description": "Restricts Team Console storage access to your Code Engine project, Schematics, and optional admin IPs using COS direct endpoints."
+                "title": "Shared context for AI agents",
+                "description": "A read-only MCP server, Team Skills and a downloadable Agent Kit give IBM Bob, Claude and Cursor the same team context."
               },
               {
-                "title": "Zero static API keys",
-                "description": "Code Engine authenticates through a scoped IAM Trusted Profile with CR-token exchange."
+                "title": "Roles that stay in IAM",
+                "description": "Invite people as Users or Admins; each role is an IBM Cloud access group, so access stays governed in your account."
+              },
+              {
+                "title": "Company sign-in (SAML 2.0)",
+                "description": "Connect Okta, Microsoft Entra ID, Google Workspace or ADFS through App ID, inside the free monthly allowance."
+              },
+              {
+                "title": "Network guardrails on",
+                "description": "Context-based restrictions limit the console's storage to your Code Engine project, Schematics and optional admin IPs."
               }
             ],
             "diagrams": [

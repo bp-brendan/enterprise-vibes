@@ -95,3 +95,13 @@ To publish on every push, the owner opens Studio → More → **Connect a repo**
 - The DevSecOps add-on is paid: keep it optional, off by default, and off the Quickstart flavor (`ci/validate_catalog.py` enforces this).
 - Keep the app dependency-free. Keep `ibm_catalog.json` inputs in step with `solutions/quickstart/variables.tf` for every flavor (CI checks parity).
 - Doc style: lead with what the user gets; IBM service names come second. The product name is "Enterprise Vibes Clubhouse".
+
+## 8. Team Console (sibling deployable architecture)
+
+This repo also holds **Team Console**: a team home page for IBM Cloud work with a shared, read-only MCP server and Team Skills. App: `team-console-app/` (zero-dependency Node.js 22). Terraform: `solutions/team-console/` and `modules/team-console-core/`. Catalog product: `team-console` (flavors `quickstart` and `sso-cbr`). Guide: [docs/team-console.md](docs/team-console.md).
+
+- Tests: `cd team-console-app && npm test`. Local preview: `DEMO_MODE=true npm start` (refused inside Code Engine).
+- MCP: `POST <console>/mcp` with a `tc_mcp_…` token (Admin-created, read-only, 7/30/90 days, at most 10 active). Tokens may only call `/mcp`, `/api/docs/*`, `/api/agent-kit.zip` and `/api/skills/bundle.zip`.
+- Tools: `list_projects_and_exports`, `get_project_outputs`, `list_team_catalog`, `list_team_apps_and_shortcuts`, `list_team_skills`, `get_team_skill`, `get_team_notes`, `get_urgent_status`. Resources: `team://docs/AGENTS.md`, `team://docs/DESIGN.md`, `team://docs/WORKSPACE.md`, `team://config`, `team://projects`, `team://notes`, `team://skills/<name>`.
+- App icons are Carbon icons (Apache-2.0) tinted per app. Don't vendor IBM's coloured app icons or product logos without IBM's permission.
+- Never put `tc_mcp_…` tokens, session secrets or IBM Cloud API keys in files or commits.
