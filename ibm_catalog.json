@@ -130,7 +130,7 @@
                 "crn:v1:bluemix:public:iam::::role:Administrator",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "Create the App ID instance and configure Cloud Directory, sign-in providers, theme, redirect URLs and the owner user, and grant the studio trusted profile App ID Writer while the owner claim is open or colleague invites are on (to create and remove invited colleagues' users)."
+              "notes": "Create the App ID instance and configure Cloud Directory, sign-in providers (including company SSO when set), theme, redirect URLs and the owner user, and grant the studio trusted profile App ID Writer (owner claim, set-your-password email, colleague invites) or else Reader (to check whether company SSO is on), scoped to this instance."
             },
             {
               "service_name": "codeengine",
@@ -296,6 +296,61 @@
               "hidden": true,
               "default_value": null,
               "description": "Change to any new value to email the owner a new set-your-password link on the next deploy. The first one is sent automatically when the owner's sign-in is created. Not used when owner sign-in is Google only."
+            },
+            {
+              "key": "sso_display_name",
+              "display_name": "Company SSO button name",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "The name your colleagues see on the company sign-in button, for example \"Acme SSO\". Empty uses \"Company SSO\". Only used when company SSO is on."
+            },
+            {
+              "key": "sso_idp_metadata_xml",
+              "display_name": "Company SSO: identity provider metadata (XML)",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "custom_config": {
+                "type": "code_editor",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "supportedLanguages": [
+                    "xml"
+                  ]
+                }
+              },
+              "description": "Sign in with your company account (Okta, Microsoft Entra ID, Google Workspace, ADFS...): paste your identity provider's SAML metadata XML and deploy. Empty (default): no company sign-in. Clear it to remove company sign-in again. Then give your IT team the sso_sp_metadata output. Only on App ID instances this deployment manages. See docs/sso.md."
+            },
+            {
+              "key": "sso_idp_entity_id",
+              "display_name": "Company SSO: identity provider entity ID",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Instead of the metadata XML (or to override it): your identity provider's entity ID (issuer). Setting it turns on company sign-in; also set sso_idp_sign_in_url and sso_idp_signing_certificate."
+            },
+            {
+              "key": "sso_idp_sign_in_url",
+              "display_name": "Company SSO: identity provider sign-in URL",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Your identity provider's SAML single sign-on URL (https). Overrides the one in the metadata XML."
+            },
+            {
+              "key": "sso_idp_signing_certificate",
+              "display_name": "Company SSO: identity provider signing certificate",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Your identity provider's signing certificate (PEM). Overrides the certificates in the metadata XML."
             },
             {
               "key": "share_mode",
@@ -791,6 +846,26 @@
               "description": "Only for your own Google OAuth client: add this URI to its authorized redirect URIs in the Google Cloud console."
             },
             {
+              "key": "appid_tenant_id",
+              "description": "ID of the App ID instance that signs people in. The Company SSO (SAML) add-on reads it."
+            },
+            {
+              "key": "appid_region",
+              "description": "Region of the App ID instance. The Company SSO (SAML) add-on reads it."
+            },
+            {
+              "key": "sso_sp_metadata",
+              "description": "Company SSO: give this XML to your IT team for your identity provider (empty when company sign-in is off). It is App ID's service provider metadata."
+            },
+            {
+              "key": "sso_acs_url",
+              "description": "Company SSO: App ID's reply (ACS) URL for your identity provider, derived from App ID's URL pattern; sso_sp_metadata is authoritative (empty when off)."
+            },
+            {
+              "key": "sso_sp_entity_id",
+              "description": "Company SSO: App ID's entity ID (audience) for your identity provider, derived from App ID's URL pattern; sso_sp_metadata is authoritative (empty when off)."
+            },
+            {
               "key": "code_engine_project_id",
               "description": "Code Engine project ID."
             },
@@ -852,6 +927,10 @@
               {
                 "title": "Responsive checks",
                 "description": "Every save is checked for a viewport tag and page-wide fixed widths (warnings without Carbon, errors in Carbon enforce mode); the studio works on phones and tablets and its preview has phone, tablet and desktop widths."
+              },
+              {
+                "title": "Company SSO (SAML)",
+                "description": "Optional: let people sign in with your company account. Paste your identity provider's metadata into the new hidden sso_idp_metadata_xml input, or deploy the separate Company SSO (SAML) add-on. Off by default; the one-click deploy is unchanged. Only the owner (and invited colleagues in Internal Tools) can get in."
               }
             ]
           }
@@ -920,7 +999,7 @@
                 "crn:v1:bluemix:public:iam::::role:Administrator",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "Create the App ID instance and configure Cloud Directory, sign-in providers, theme, redirect URLs and the owner user, and grant the studio trusted profile App ID Writer while the owner claim is open or colleague invites are on (to create and remove invited colleagues' users)."
+              "notes": "Create the App ID instance and configure Cloud Directory, sign-in providers (including company SSO when set), theme, redirect URLs and the owner user, and grant the studio trusted profile App ID Writer (owner claim, set-your-password email, colleague invites) or else Reader (to check whether company SSO is on), scoped to this instance."
             },
             {
               "service_name": "codeengine",
@@ -1086,6 +1165,61 @@
               "hidden": true,
               "default_value": null,
               "description": "Change to any new value to email the owner a new set-your-password link on the next deploy. The first one is sent automatically when the owner's sign-in is created. Not used when owner sign-in is Google only."
+            },
+            {
+              "key": "sso_display_name",
+              "display_name": "Company SSO button name",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "The name your colleagues see on the company sign-in button, for example \"Acme SSO\". Empty uses \"Company SSO\". Only used when company SSO is on."
+            },
+            {
+              "key": "sso_idp_metadata_xml",
+              "display_name": "Company SSO: identity provider metadata (XML)",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "custom_config": {
+                "type": "code_editor",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "supportedLanguages": [
+                    "xml"
+                  ]
+                }
+              },
+              "description": "Sign in with your company account (Okta, Microsoft Entra ID, Google Workspace, ADFS...): paste your identity provider's SAML metadata XML and deploy. Empty (default): no company sign-in. Clear it to remove company sign-in again. Then give your IT team the sso_sp_metadata output. Only on App ID instances this deployment manages. See docs/sso.md."
+            },
+            {
+              "key": "sso_idp_entity_id",
+              "display_name": "Company SSO: identity provider entity ID",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Instead of the metadata XML (or to override it): your identity provider's entity ID (issuer). Setting it turns on company sign-in; also set sso_idp_sign_in_url and sso_idp_signing_certificate."
+            },
+            {
+              "key": "sso_idp_sign_in_url",
+              "display_name": "Company SSO: identity provider sign-in URL",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Your identity provider's SAML single sign-on URL (https). Overrides the one in the metadata XML."
+            },
+            {
+              "key": "sso_idp_signing_certificate",
+              "display_name": "Company SSO: identity provider signing certificate",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Your identity provider's signing certificate (PEM). Overrides the certificates in the metadata XML."
             },
             {
               "key": "share_mode",
@@ -1581,6 +1715,26 @@
               "description": "Only for your own Google OAuth client: add this URI to its authorized redirect URIs in the Google Cloud console."
             },
             {
+              "key": "appid_tenant_id",
+              "description": "ID of the App ID instance that signs people in. The Company SSO (SAML) add-on reads it."
+            },
+            {
+              "key": "appid_region",
+              "description": "Region of the App ID instance. The Company SSO (SAML) add-on reads it."
+            },
+            {
+              "key": "sso_sp_metadata",
+              "description": "Company SSO: give this XML to your IT team for your identity provider (empty when company sign-in is off). It is App ID's service provider metadata."
+            },
+            {
+              "key": "sso_acs_url",
+              "description": "Company SSO: App ID's reply (ACS) URL for your identity provider, derived from App ID's URL pattern; sso_sp_metadata is authoritative (empty when off)."
+            },
+            {
+              "key": "sso_sp_entity_id",
+              "description": "Company SSO: App ID's entity ID (audience) for your identity provider, derived from App ID's URL pattern; sso_sp_metadata is authoritative (empty when off)."
+            },
+            {
               "key": "code_engine_project_id",
               "description": "Code Engine project ID."
             },
@@ -1642,6 +1796,10 @@
               {
                 "title": "Responsive checks",
                 "description": "Every save is checked for a viewport tag and page-wide fixed widths (warnings without Carbon, errors in Carbon enforce mode); the studio works on phones and tablets and its preview has phone, tablet and desktop widths."
+              },
+              {
+                "title": "Company SSO (SAML)",
+                "description": "Optional: let people sign in with your company account. Paste your identity provider's metadata into the new hidden sso_idp_metadata_xml input, or deploy the separate Company SSO (SAML) add-on. Off by default; the one-click deploy is unchanged. Only the owner (and invited colleagues in Internal Tools) can get in."
               }
             ]
           }
@@ -1710,7 +1868,7 @@
                 "crn:v1:bluemix:public:iam::::role:Administrator",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "Create the App ID instance and configure Cloud Directory, sign-in providers, theme, redirect URLs and the owner user, and grant the studio trusted profile App ID Writer while the owner claim is open or colleague invites are on (to create and remove invited colleagues' users)."
+              "notes": "Create the App ID instance and configure Cloud Directory, sign-in providers (including company SSO when set), theme, redirect URLs and the owner user, and grant the studio trusted profile App ID Writer (owner claim, set-your-password email, colleague invites) or else Reader (to check whether company SSO is on), scoped to this instance."
             },
             {
               "service_name": "codeengine",
@@ -1876,6 +2034,61 @@
               "hidden": true,
               "default_value": null,
               "description": "Change to any new value to email the owner a new set-your-password link on the next deploy. The first one is sent automatically when the owner's sign-in is created. Not used when owner sign-in is Google only."
+            },
+            {
+              "key": "sso_display_name",
+              "display_name": "Company SSO button name",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "The name your colleagues see on the company sign-in button, for example \"Acme SSO\". Empty uses \"Company SSO\". Only used when company SSO is on."
+            },
+            {
+              "key": "sso_idp_metadata_xml",
+              "display_name": "Company SSO: identity provider metadata (XML)",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "custom_config": {
+                "type": "code_editor",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "supportedLanguages": [
+                    "xml"
+                  ]
+                }
+              },
+              "description": "Sign in with your company account (Okta, Microsoft Entra ID, Google Workspace, ADFS...): paste your identity provider's SAML metadata XML and deploy. Empty (default): no company sign-in. Clear it to remove company sign-in again. Then give your IT team the sso_sp_metadata output. Only on App ID instances this deployment manages. See docs/sso.md."
+            },
+            {
+              "key": "sso_idp_entity_id",
+              "display_name": "Company SSO: identity provider entity ID",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Instead of the metadata XML (or to override it): your identity provider's entity ID (issuer). Setting it turns on company sign-in; also set sso_idp_sign_in_url and sso_idp_signing_certificate."
+            },
+            {
+              "key": "sso_idp_sign_in_url",
+              "display_name": "Company SSO: identity provider sign-in URL",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Your identity provider's SAML single sign-on URL (https). Overrides the one in the metadata XML."
+            },
+            {
+              "key": "sso_idp_signing_certificate",
+              "display_name": "Company SSO: identity provider signing certificate",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Your identity provider's signing certificate (PEM). Overrides the certificates in the metadata XML."
             },
             {
               "key": "share_mode",
@@ -2371,6 +2584,26 @@
               "description": "Only for your own Google OAuth client: add this URI to its authorized redirect URIs in the Google Cloud console."
             },
             {
+              "key": "appid_tenant_id",
+              "description": "ID of the App ID instance that signs people in. The Company SSO (SAML) add-on reads it."
+            },
+            {
+              "key": "appid_region",
+              "description": "Region of the App ID instance. The Company SSO (SAML) add-on reads it."
+            },
+            {
+              "key": "sso_sp_metadata",
+              "description": "Company SSO: give this XML to your IT team for your identity provider (empty when company sign-in is off). It is App ID's service provider metadata."
+            },
+            {
+              "key": "sso_acs_url",
+              "description": "Company SSO: App ID's reply (ACS) URL for your identity provider, derived from App ID's URL pattern; sso_sp_metadata is authoritative (empty when off)."
+            },
+            {
+              "key": "sso_sp_entity_id",
+              "description": "Company SSO: App ID's entity ID (audience) for your identity provider, derived from App ID's URL pattern; sso_sp_metadata is authoritative (empty when off)."
+            },
+            {
               "key": "code_engine_project_id",
               "description": "Code Engine project ID."
             },
@@ -2432,9 +2665,264 @@
               {
                 "title": "Responsive checks",
                 "description": "Every save is checked for a viewport tag and page-wide fixed widths (warnings without Carbon, errors in Carbon enforce mode); the studio works on phones and tablets and its preview has phone, tablet and desktop widths."
+              },
+              {
+                "title": "Company SSO (SAML)",
+                "description": "Optional: let people sign in with your company account. Paste your identity provider's metadata into the new hidden sso_idp_metadata_xml input, or deploy the separate Company SSO (SAML) add-on. Off by default; the one-click deploy is unchanged. Only the owner (and invited colleagues in Internal Tools) can get in."
               }
             ]
           }
+        }
+      ]
+    },
+    {
+      "name": "enterprise-vibes-saml-sso",
+      "label": "Enterprise Vibes Clubhouse: Company SSO (SAML)",
+      "product_kind": "solution",
+      "version": "2.1.0",
+      "tags": [
+        "security",
+        "app-id",
+        "sso"
+      ],
+      "keywords": [
+        "saml",
+        "sso",
+        "single sign-on",
+        "app id",
+        "okta",
+        "entra id",
+        "azure ad",
+        "adfs",
+        "enterprise vibes clubhouse"
+      ],
+      "short_description": "Add company sign-in (SAML 2.0) to an Enterprise Vibes Clubhouse deployment: Okta, Microsoft Entra ID, Google Workspace, ADFS and more.",
+      "long_description": "Let you (and, with Internal Tools, the colleagues you invite) sign in to Enterprise Vibes Clubhouse with your company account. This add-on configures the SAML 2.0 identity provider of the App ID instance your Clubhouse deployment created: paste your identity provider's metadata XML (or its entity ID, sign-in URL and signing certificate) and deploy, then give your IT team the sp_metadata output. Company sign-in never widens access: the studio still admits only its owner, and Internal Tools only the emails you invited. The studio checks every minute whether company sign-in is on and refuses SAML sign-ins whenever it cannot tell. Deploy it as a second configuration in the same IBM Cloud project as your Clubhouse deployment (v2.1.0 or later), and undeploy it before the main deployment. Alternatively, the main deployment's hidden sso_* inputs do the same thing; use one or the other. App ID's first 1,000 authentication events a month are free, and SAML sign-ins count as ordinary authentication events.",
+      "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/sso.md",
+      "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/enterprise-vibes-icon.svg",
+      "provider_name": "Enterprise Vibes Clubhouse",
+      "support_details": "Underlying IBM Cloud infrastructure services (Code Engine, Cloud Object Storage, App ID, watsonx.ai) run under your existing IBM Cloud account terms and SLAs. The open-source Enterprise Vibes Clubhouse Studio UI is community-supported via [GitHub Issues](https://github.com/bp-brendan/enterprise-vibes/issues) with no separate support contract or fee.",
+      "features": [
+        {
+          "title": "Sign in with your company account",
+          "description": "Any SAML 2.0 identity provider: Okta, Microsoft Entra ID, Google Workspace, ADFS, PingFederate and others. The App ID sign-in page shows your button next to email and password."
+        },
+        {
+          "title": "Paste the metadata, done",
+          "description": "The entity ID, sign-in URL and signing certificates are read from your identity provider's metadata XML. Explicit fields override them."
+        },
+        {
+          "title": "Never widens access",
+          "description": "Only the studio owner (and invited colleagues, with Internal Tools) can get in, whichever way they sign in. If the studio can't confirm company sign-in is on, SAML sign-ins are refused."
+        }
+      ],
+      "flavors": [
+        {
+          "name": "saml",
+          "label": "Company SSO (SAML)",
+          "index": 1,
+          "install_type": "extension",
+          "ignore_readme": true,
+          "terraform_version": "1.12.2",
+          "working_directory": "solutions/saml-sso",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.1.0",
+          "short_description": "Company sign-in (SAML 2.0) for an existing Enterprise Vibes Clubhouse deployment.",
+          "description": "Configures the SAML identity provider of your Enterprise Vibes Clubhouse App ID instance. The App ID instance ID and region come from the Clubhouse deployment in the same project.",
+          "schematics_env_values": {
+            "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
+          },
+          "dependency_version_2": true,
+          "dependencies": [
+            {
+              "name": "enterprise-vibes",
+              "catalog_id": "TODO-PARTNER-CENTER-CATALOG-ID",
+              "id": "TODO-PARTNER-CENTER-OFFERING-ID",
+              "version": ">=2.1.0",
+              "flavors": [
+                "quickstart",
+                "carbon",
+                "internal-tools"
+              ],
+              "optional": false,
+              "on_by_default": true,
+              "input_mapping": [
+                {
+                  "dependency_output": "appid_tenant_id",
+                  "version_input": "appid_tenant_id"
+                },
+                {
+                  "dependency_output": "appid_region",
+                  "version_input": "region"
+                }
+              ]
+            }
+          ],
+          "iam_permissions": [
+            {
+              "service_name": "appid",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::serviceRole:Manager"
+              ],
+              "notes": "Set the SAML identity provider on the Clubhouse App ID instance and read App ID's service provider metadata."
+            }
+          ],
+          "architecture": {
+            "features": [
+              {
+                "title": "One setting, one instance",
+                "description": "Changes only the SAML identity provider of the Clubhouse App ID instance. Undeploying turns it off again (is_active = false)."
+              }
+            ],
+            "diagrams": [
+              {
+                "diagram": {
+                  "caption": "Enterprise Vibes Clubhouse with company SSO",
+                  "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-architecture.svg",
+                  "type": "image/svg+xml"
+                },
+                "description": "The Clubhouse studio signs people in through App ID. This add-on adds your company identity provider to App ID as a SAML 2.0 provider; App ID passes the person's email to the studio, which still admits only the owner (and invited colleagues for Internal Tools)."
+              }
+            ]
+          },
+          "configuration": [
+            {
+              "key": "ibmcloud_api_key"
+            },
+            {
+              "key": "appid_tenant_id",
+              "display_name": "App ID instance ID",
+              "type": "string",
+              "required": true,
+              "description": "Filled in from your Clubhouse deployment's appid_tenant_id output."
+            },
+            {
+              "key": "region",
+              "display_name": "App ID region",
+              "type": "string",
+              "required": false,
+              "default_value": "us-south",
+              "description": "Filled in from your Clubhouse deployment's appid_region output.",
+              "options": [
+                {
+                  "displayname": "us-south",
+                  "value": "us-south"
+                },
+                {
+                  "displayname": "eu-de",
+                  "value": "eu-de"
+                },
+                {
+                  "displayname": "eu-gb",
+                  "value": "eu-gb"
+                },
+                {
+                  "displayname": "jp-tok",
+                  "value": "jp-tok"
+                },
+                {
+                  "displayname": "au-syd",
+                  "value": "au-syd"
+                }
+              ]
+            },
+            {
+              "key": "display_name",
+              "display_name": "Button name",
+              "type": "string",
+              "required": false,
+              "default_value": "Company SSO",
+              "description": "The name people see on the company sign-in button, for example \"Acme SSO\"."
+            },
+            {
+              "key": "idp_metadata_xml",
+              "display_name": "Identity provider metadata (XML)",
+              "type": "string",
+              "required": false,
+              "default_value": "",
+              "custom_config": {
+                "type": "code_editor",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "supportedLanguages": [
+                    "xml"
+                  ]
+                }
+              },
+              "description": "Paste your identity provider's SAML metadata XML (ask your IT team for the 'IdP metadata'). Or leave empty and fill in the three fields below."
+            },
+            {
+              "key": "idp_entity_id",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Your identity provider's entity ID (issuer). Overrides the metadata."
+            },
+            {
+              "key": "idp_sign_in_url",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Your identity provider's SAML sign-in URL (https). Overrides the metadata."
+            },
+            {
+              "key": "idp_signing_certificate",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Your identity provider's signing certificate (PEM). Overrides the metadata."
+            },
+            {
+              "key": "authn_context_class",
+              "type": "array",
+              "required": false,
+              "hidden": true,
+              "default_value": [],
+              "description": "Optional SAML authentication context classes to request. Empty: App ID's default (password over HTTPS, exact); set a class if your identity provider refuses it (for example with passwordless or MFA sign-ins)."
+            },
+            {
+              "key": "sign_request",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": false,
+              "description": "Sign App ID's sign-in requests. Only if your identity provider requires it; it then needs App ID's certificate from sp_metadata."
+            },
+            {
+              "key": "provider_visibility",
+              "hidden": true,
+              "default_value": "public"
+            }
+          ],
+          "outputs": [
+            {
+              "key": "sp_metadata",
+              "description": "Give this XML to your IT team: App ID's service provider metadata for your identity provider."
+            },
+            {
+              "key": "sp_entity_id",
+              "description": "App ID's entity ID (audience), derived; sp_metadata is authoritative."
+            },
+            {
+              "key": "acs_url",
+              "description": "App ID's reply (ACS) URL, derived; sp_metadata is authoritative."
+            },
+            {
+              "key": "idp_entity_id",
+              "description": "The identity provider entity ID App ID now trusts."
+            },
+            {
+              "key": "idp_sign_in_url",
+              "description": "The identity provider sign-in URL App ID sends people to."
+            },
+            {
+              "key": "next_steps_text",
+              "description": "Plain-English next steps after deploy."
+            }
+          ]
         }
       ]
     }
