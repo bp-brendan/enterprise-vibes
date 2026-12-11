@@ -639,3 +639,20 @@ test('workflow template: rendered with the studio URL, SHA-pinned, secret via en
   assert.match(curl, /GitLab/);
   assert.match(curl, /Bitbucket/);
 });
+
+test('agent guides, llms.txt and the Bob skill explain Deploy from a repo and the deploy-key scope', async () => {
+  const { buildAgentGuideMarkdown, buildBobSkillMarkdown, buildLlmsTxt } = await import('../src/agent-guide.js');
+  const config = { shareMode: 'link', designSystem: 'none' };
+  for (const text of [buildAgentGuideMarkdown(config, 'https://studio.example'), buildBobSkillMarkdown(config, 'https://studio.example'), buildLlmsTxt(config, 'https://studio.example')]) {
+    assert.match(text, /## Deploy from a repo/);
+    assert.match(text, /Connect a repo/);
+    assert.match(text, /POST https:\/\/studio\.example\/api\/site\/upload/);
+    assert.match(text, /https:\/\/studio\.example\/api\/hooks\/github/);
+    assert.match(text, /replaces the whole site/);
+    assert.match(text, /422/);
+  }
+  const repoDoc = await fs.readFile(new URL('../../docs/deploy-from-repo.md', import.meta.url), 'utf8');
+  for (const s of ['Settings → Secrets and variables → Actions', 'codeload.github.com', 'X-Hub-Signature-256', '100 files', '15 MB', 'last 15', '30 a day', 'stored as is']) {
+    assert.ok(repoDoc.includes(s), `docs/deploy-from-repo.md mentions ${s}`);
+  }
+});

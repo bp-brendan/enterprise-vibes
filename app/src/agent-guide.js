@@ -1,4 +1,5 @@
 import { CARBON_VERSION } from './carbon/manifest.js';
+import { DEPLOY_DAILY_LIMIT, DEPLOY_KEY_TTL_DAYS, MAX_ACTIVE_DEPLOY_KEYS } from './deploy.js';
 import { ALLOWED_EXTENSIONS, MAX_UNCOMPRESSED_BYTES, MAX_UPLOAD_BODY_BYTES, MAX_ZIP_FILES } from './zip.js';
 
 const MB = 1024 * 1024;
@@ -94,6 +95,18 @@ Hosted pages can store JSON documents in **collections**, served by the site its
 `;
 }
 
+/** Deploy from a repo (deploy keys + public-repo webhook), shared by AGENTS.md, the IBM Bob skill and llms.txt. */
+function deploySection(origin, heading = '##') {
+  return `${heading} Deploy from a repo (CI)
+Publish on every push instead of editing live. The owner opens **Studio → More → Connect a repo**:
+1. **Private or public repos, any build:** create a deploy key (\`ev_deploy_…\`, ${DEPLOY_KEY_TTL_DAYS.join('/')} days, at most ${MAX_ACTIVE_DEPLOY_KEYS} active), store it as the CI secret \`CLUBHOUSE_DEPLOY_KEY\`, and commit the generated \`.github/workflows/deploy-to-clubhouse.yml\` (set \`OUTPUT_DIR\` and uncomment the build step if the site is built).
+2. **Public GitHub repos without a build:** "Watch a public GitHub repo" gives a webhook payload URL (${origin}/api/hooks/github) and secret; each push to the branch publishes that exact commit.
+- A deploy key may ONLY \`POST ${origin}/api/site/upload\` (\`{"fileName":"site.zip","dataBase64":"…","commit":"<sha>","ref":"main","repo":"owner/name"}\`) and \`GET ${origin}/api/site/versions\`; everything else (MCP included) is 403. Snapshots are labelled "Deployed from <repo>@<sha7> (<ref>)".
+- Each deploy replaces the whole site. Limits: 1 deploy a minute per key, ${DEPLOY_DAILY_LIMIT} a day per studio (429 + Retry-After). Errors are JSON \`{ ok:false, code, error, errors:[…] }\`; in Carbon enforce mode a failing deploy is 422 with \`errors[]\` of \`{ path, line, rule, message, fix }\` and nothing is published.
+- If the user's site lives in a repo with this workflow, change the repo and push rather than writing to the live site (the next deploy would overwrite your edit). Never put a deploy key in files or commits.
+`;
+}
+
 export function buildMcpClientConfig(baseUrl, tokenPlaceholder = '<YOUR_AGENT_TOKEN>') {
   const origin = trimOrigin(baseUrl);
   return {
@@ -150,6 +163,7 @@ ${config.dataEnabled ? `- ${DATA_TOOLS_TEXT} — Vibes Data collections, queries
 ${carbonSection(config)}
 ${responsiveSection()}
 ${dataSection(config)}
+${deploySection(origin)}
 ## Static & Security Guardrails
 - Keep \`index.html\` as the root entry point; assets must be strictly static/client-side (${LIMITS_TEXT}).
 - Use relative asset paths (\`app.css\`, not \`/app.css\`) so pages work under share links (\`/s/<token>/\`).
@@ -203,8 +217,10 @@ ${config.dataEnabled ? '- data_list_collections / data_query / data_put_rules: V
 ${carbonSection(config)}
 ${responsiveSection()}
 ${dataSection(config)}
+${deploySection(origin)}
 ## Security & Management Plane Notes
 - Agent tokens are disabled by default (0 active tokens), SHA-256 hashed at rest, capped at 5 active tokens, and revocable in one click.
+- Deploy keys (ev_deploy_…) are owner-created, SHA-256 hashed, capped at 5 active, and limited to POST /api/site/upload and GET /api/site/versions.
 - Bearer agent tokens cannot manage tokens (/api/agent/tokens*), manage share links (/api/share*), or spend the owner's watsonx.ai free token quota (/api/vibe).
 - Browser requests that change data must be same-origin JSON requests.
 - Infrastructure changes must be applied through IBM Cloud Projects, not console edits.
@@ -249,6 +265,7 @@ This guide was generated dynamically for your deployed **Enterprise Vibes Clubho
 ${carbonSection(config)}
 ${responsiveSection()}
 ${dataSection(config)}
+${deploySection(origin)}
 ## Day-2 Infrastructure Rule
 Do **not** manually alter Code Engine env vars, Trusted Profiles, COS buckets, or CBR rules outside IBM Cloud Projects. Always update configuration inputs in IBM Cloud Projects (${projectUrl}) so Schematics validation and drift detection remain clean.
 
