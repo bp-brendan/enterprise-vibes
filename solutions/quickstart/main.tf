@@ -269,31 +269,26 @@ resource "terraform_data" "watsonx_project_member" {
   triggers_replace = {
     project_id = local.watsonx_project_id
     iam_id     = ibm_iam_trusted_profile.studio.iam_id
+    # Bumped in v2.0.3 so deployments where the earlier member request was rejected retry it on upgrade.
+    member_format = "profile-id"
   }
 
   provisioner "local-exec" {
-    # A brand-new trusted profile can take several minutes to become visible to the watsonx.ai projects
-    # service (validation of v2.0.0/v2.0.1 got HTTP 400 for 2 minutes; adding the same profile in the UI
-    # later worked). Retry for up to ~12 minutes, trying the member shapes the API has accepted for
-    # profiles, and print IBM's response. A failure only disables the AI assistant, so warn, don't fail.
-    # IAM_TOKEN is passed nonsensitive() so Terraform shows this step's output; the short-lived token is never printed.
+    # The watsonx.ai projects API identifies a trusted profile by its profile ID ("Profile-..."), in both
+    # id and user_name; the IAM ID ("iam-Profile-...") is rejected with HTTP 400 "not a valid IAM Trusted
+    # Profile". Retry briefly in case the new project or profile is not visible yet, and print IBM's
+    # response. A failure only disables the AI assistant, so warn instead of failing the deploy.
+    # IAM_TOKEN is passed nonsensitive() so Terraform shows this step's output; the token is never printed.
     command = <<-EOT
       set -u
       body=$(mktemp)
-      try() {
-        curl -sS -o "$body" -w '%%{http_code}' -X POST "$DATAPLATFORM_API/v2/projects/$PROJECT_ID/members" \
-          -H "Authorization: $IAM_TOKEN" -H "Content-Type: application/json" \
-          --data "{\"members\":[{\"id\":\"$1\",\"user_name\":\"$2\",\"role\":\"editor\",\"state\":\"ACTIVE\",\"type\":\"profile\"}]}" || echo 000
-      }
-      for attempt in $(seq 1 24); do
-        for shape in "$IAM_ID $IAM_ID" "$PROFILE_ID $IAM_ID" "$IAM_ID $PROFILE_NAME"; do
-          set -- $shape
-          code=$(try "$1" "$2")
-          case "$code" in
-            2*|409) echo "watsonx.ai project collaborator ready (HTTP $code, attempt $attempt, id=$1 user_name=$2)"; rm -f "$body"; exit 0 ;;
-          esac
-          echo "watsonx.ai project member attempt $attempt (id=$1 user_name=$2): HTTP $code $(head -c 600 "$body" | tr -d '\n')"
-        done
+      for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        code=$(curl -sS -o "$body" -w '%%{http_code}' -X POST "$DATAPLATFORM_API/v2/projects/$PROJECT_ID/members" \
+          -H "Authorization: $IAM_TOKEN" -H "Content-Type: application/json" --data "$MEMBERS_JSON") || code=000
+        case "$code" in
+          2*|409) echo "watsonx.ai project collaborator ready (HTTP $code)"; rm -f "$body"; exit 0 ;;
+        esac
+        echo "Adding the studio to watsonx.ai project $PROJECT_ID, attempt $attempt: HTTP $code $(head -c 600 "$body" | tr -d '\n')"
         sleep 30
       done
       rm -f "$body"
@@ -303,10 +298,17 @@ resource "terraform_data" "watsonx_project_member" {
     environment = {
       DATAPLATFORM_API = local.dataplatform_api
       PROJECT_ID       = local.watsonx_project_id
-      IAM_ID           = ibm_iam_trusted_profile.studio.iam_id
-      PROFILE_ID       = ibm_iam_trusted_profile.studio.id
       PROFILE_NAME     = ibm_iam_trusted_profile.studio.name
       IAM_TOKEN        = nonsensitive(local.deployer_iam_token)
+      MEMBERS_JSON = jsonencode({
+        members = [{
+          id        = ibm_iam_trusted_profile.studio.id
+          user_name = ibm_iam_trusted_profile.studio.id
+          role      = "editor"
+          state     = "ACTIVE"
+          type      = "profile"
+        }]
+      })
     }
   }
 }

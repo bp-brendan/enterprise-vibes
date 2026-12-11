@@ -4,7 +4,7 @@
       "name": "enterprise-vibes",
       "label": "Enterprise Vibes Clubhouse",
       "product_kind": "solution",
-      "version": "2.0.2",
+      "version": "2.0.3",
       "tags": [
         "ai",
         "code-engine",
@@ -75,7 +75,7 @@
           "ignore_readme": true,
           "terraform_version": "1.12.2",
           "working_directory": "solutions/quickstart",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.0.2",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.0.3",
           "short_description": "$0/mo personal studio with a separate site origin, share links & Revibe, pre-themed App ID login, watsonx.ai Granite, and native IBM Bob MCP support.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
@@ -409,7 +409,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.0.2",
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.0.3",
               "description": "Container image for both apps. Pin by digest for production (ghcr.io/bp-brendan/enterprise-vibes@sha256:...)."
             },
             {
@@ -746,7 +746,7 @@
           "ignore_readme": true,
           "terraform_version": "1.12.2",
           "working_directory": "solutions/quickstart",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.0.2",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.0.3",
           "short_description": "Generate UIs that use IBM Carbon components correctly; every save is checked. Same $0/mo studio, share links and watsonx.ai Granite, preset for Carbon.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
@@ -1080,7 +1080,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.0.2",
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.0.3",
               "description": "Container image for both apps. Pin by digest for production (ghcr.io/bp-brendan/enterprise-vibes@sha256:...)."
             },
             {

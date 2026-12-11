@@ -2,6 +2,13 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## v2.0.3
+
+The AI assistant is connected automatically on new deployments.
+
+- The real cause of the watsonx.ai collaborator failure: the projects API identifies a trusted profile by its profile ID (`Profile-…`), not its IAM ID (`iam-Profile-…`). The deploy now sends the profile ID, which IBM accepts.
+- Deployments where the step was skipped with a warning retry it automatically on the next deploy.
+
 ## v2.0.2
 
 The AI assistant now gets connected on new deployments.
