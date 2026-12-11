@@ -7,17 +7,18 @@ on:
   pull_request:
     branches: [main]
 
+# Least privilege by default; only container-publish gets packages: write.
 permissions:
   contents: read
-  packages: write
 
+# Third-party actions are pinned to full commit SHAs (tag noted alongside).
 jobs:
   app-tests:
     name: Node.js 22 App Tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
       - name: Run zero-dependency test suite
@@ -28,67 +29,217 @@ jobs:
     name: Catalog Manifest & Carbon SVG Validation
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Validate ibm_catalog.json parity with Terraform and check SVG XML
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Validate ibm_catalog.json parity with Terraform (every flavor) and check SVG XML
         run: |
           python3 - <<'PY'
-          import json, re, xml.etree.ElementTree as ET
+          import json, os, re, sys, xml.etree.ElementTree as ET
 
           ET.parse("reference-architectures/enterprise-vibes-architecture.svg")
           ET.parse("assets/enterprise-vibes-icon.svg")
           with open("ibm_catalog.json") as f:
               catalog = json.load(f)
 
-          flavor = catalog["products"][0]["flavors"][0]
-          cfg_keys = {c["key"] for c in flavor["configuration"]}
-          out_keys = {o["key"] for o in flavor["outputs"]}
+          failures = []
+          checked = 0
+          for product in catalog["products"]:
+              for flavor in product["flavors"]:
+                  name = f'{product["name"]}/{flavor["name"]}'
+                  workdir = flavor["working_directory"]
+                  tf_vars, tf_outs = set(), set()
+                  for fn in sorted(os.listdir(workdir)):
+                      if not fn.endswith(".tf"):
+                          continue
+                      with open(os.path.join(workdir, fn)) as f:
+                          src = f.read()
+                      tf_vars |= set(re.findall(r'^variable\s+"([^"]+)"', src, re.M))
+                      tf_outs |= set(re.findall(r'^output\s+"([^"]+)"', src, re.M))
+                  cfg = [c["key"] for c in flavor.get("configuration", [])]
+                  outs = [o["key"] for o in flavor.get("outputs", [])]
+                  for kind, keys in (("configuration", cfg), ("outputs", outs)):
+                      dupes = {k for k in keys if keys.count(k) > 1}
+                      if dupes:
+                          failures.append(f"{name}: duplicate {kind} keys {sorted(dupes)}")
+                  # Flavors may share a working_directory and differ only in default_value (e.g. carbon
+                  # presets design_system); every preset must still be one of the input's listed options.
+                  for c in flavor.get("configuration", []):
+                      opts = [o["value"] for o in c.get("options", [])]
+                      if opts and c.get("default_value") is not None and c["default_value"] not in opts:
+                          failures.append(f'{name}: {c["key"]} default_value {c["default_value"]!r} not in options {opts}')
+                  if set(cfg) != tf_vars:
+                      failures.append(f"{name}: configuration/variables mismatch {sorted(set(cfg) ^ tf_vars)}")
+                  if set(outs) != tf_outs:
+                      failures.append(f"{name}: outputs mismatch {sorted(set(outs) ^ tf_outs)}")
+                  checked += 1
+                  print(f"{name}: {len(cfg)} variables, {len(outs)} outputs")
 
-          with open("solutions/quickstart/variables.tf") as f:
-              tf_vars = set(re.findall(r'variable\s+"([^"]+)"', f.read()))
-          with open("solutions/quickstart/outputs.tf") as f:
-              tf_outs = set(re.findall(r'output\s+"([^"]+)"', f.read()))
-
-          assert cfg_keys == tf_vars, f"Config/var mismatch: {cfg_keys ^ tf_vars}"
-          assert out_keys == tf_outs, f"Output mismatch: {out_keys ^ tf_outs}"
-          print(f"Validated {len(cfg_keys)} variables and {len(out_keys)} outputs cleanly.")
+          if failures:
+              print("\n".join(failures))
+              sys.exit(1)
+          print(f"Validated {checked} flavor(s) cleanly.")
           PY
 
   terraform-lint:
-    name: Terraform Format & Validate
+    name: Terraform Format, Validate & Lock
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: '1.12.2'
       - name: Terraform fmt check
         working-directory: solutions/quickstart
-        run: terraform fmt -check -recursive
+        run: terraform fmt -check -recursive -diff
       - name: Terraform init & validate
         working-directory: solutions/quickstart
         run: |
-          terraform init -backend=false
+          terraform init -backend=false -input=false
           terraform validate
+      - name: Generate multi-platform provider lock file
+        working-directory: solutions/quickstart
+        run: |
+          terraform providers lock \
+            -platform=linux_amd64 \
+            -platform=linux_arm64 \
+            -platform=darwin_amd64 \
+            -platform=darwin_arm64
+          echo "Commit solutions/quickstart/.terraform.lock.hcl from the terraform-lock-file artifact if it differs." >> "$GITHUB_STEP_SUMMARY"
+          if ! git diff --quiet --exit-code -- .terraform.lock.hcl 2>/dev/null || ! git ls-files --error-unmatch .terraform.lock.hcl >/dev/null 2>&1; then
+            echo "::warning file=solutions/quickstart/.terraform.lock.hcl::Provider lock file is missing or out of date in git. Download the terraform-lock-file artifact and commit it."
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: terraform-lock-file
+          path: solutions/quickstart/.terraform.lock.hcl
+          if-no-files-found: error
+          include-hidden-files: true
+
+  tflint:
+    name: TFLint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
+        with:
+          tflint_version: v0.66.0
+      - name: Run tflint
+        working-directory: solutions/quickstart
+        run: |
+          tflint --init
+          tflint --format compact
+
+  checkov:
+    name: Checkov (soft fail)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: bridgecrewio/checkov-action@99bb2caf247dfd9f03cf984373bc6043d4e32ebf # v12.1347.0
+        with:
+          directory: solutions/quickstart
+          framework: terraform
+          soft_fail: true
+          quiet: true
+
+  go-vet:
+    name: Go Tests Vet (no cloud)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: tests/go.mod
+          cache: false
+      - name: go mod tidy && go vet
+        working-directory: tests
+        run: |
+          go mod tidy
+          go vet ./...
+          git diff --stat -- go.mod go.sum || true
+
+  # IBM Catalog Analysis Tool. Every icat mode needs catalog data from IBM Cloud (`icat init` requires
+  # IBMCLOUD_API_KEY), so this only runs when the ICAT_IBMCLOUD_API_KEY repository secret is set.
+  icat:
+    name: IBM Catalog Analysis Tool (optional)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    env:
+      IBMCLOUD_API_KEY: ${{ secrets.ICAT_IBMCLOUD_API_KEY }}
+    steps:
+      - name: Skip notice
+        if: env.IBMCLOUD_API_KEY == ''
+        run: echo "ICAT_IBMCLOUD_API_KEY secret not set; skipping icat." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.IBMCLOUD_API_KEY != ''
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: env.IBMCLOUD_API_KEY != ''
+        with:
+          python-version: '3.12'
+      - name: Install icat
+        if: env.IBMCLOUD_API_KEY != ''
+        run: |
+          git clone --depth 1 https://github.com/terraform-ibm-modules/ibm_catalog_validator_tool.git "$RUNNER_TEMP/icat"
+          python3 -m venv "$RUNNER_TEMP/icat-venv"
+          "$RUNNER_TEMP/icat-venv/bin/pip" install -e "$RUNNER_TEMP/icat"
+      - name: icat init & validate
+        if: env.IBMCLOUD_API_KEY != ''
+        run: |
+          "$RUNNER_TEMP/icat-venv/bin/icat" init ibm_catalog.json
+          "$RUNNER_TEMP/icat-venv/bin/icat" validate ibm_catalog.json
 
   container-publish:
     name: Build & Push Hardened Container
-    needs: [app-tests, catalog-and-diagram-validation, terraform-lint]
+    needs: [app-tests, catalog-and-diagram-validation, terraform-lint, tflint, go-vet]
     if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/metadata-action@v5
+      # Tags: vX.Y.Z git tag -> X.Y.Z, X.Y and vX.Y.Z (the catalog default uses vX.Y.Z); main -> :main.
+      # Never :latest. Releases should be consumed by digest (printed below).
+      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         id: meta
         with:
           images: ghcr.io/${{ github.repository }}
-      - uses: docker/build-push-action@v6
+          flavor: |
+            latest=false
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern=v{{version}}
+            type=ref,event=branch,enable=${{ github.ref == 'refs/heads/main' }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: build
         with:
           context: app
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+      - name: Publish image digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          TAGS: ${{ steps.meta.outputs.tags }}
+          IMAGE: ghcr.io/${{ github.repository }}
+        run: |
+          echo "Pushed digest: ${DIGEST}"
+          {
+            echo "## Container image"
+            echo ""
+            echo "Pin releases by digest (app_image_reference):"
+            echo ""
+            echo '```'
+            echo "${IMAGE}@${DIGEST}"
+            echo '```'
+            echo ""
+            echo "Tags:"
+            echo '```'
+            echo "${TAGS}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

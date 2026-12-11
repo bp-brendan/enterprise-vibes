@@ -1,5 +1,11 @@
 import { buildAgentGuideMarkdown, buildMcpClientConfig } from './agent-guide.js';
+import { designFields, getCarbonTemplate, listCarbonTemplates, validateCarbon } from './carbon/index.js';
+import { getCarbonComponent, listCarbonComponents } from './carbon/prompt.js';
+import { isExposable, logError } from './errors.js';
 import { extractZip } from './zip.js';
+
+export const MCP_SERVER_VERSION = '2.0.0';
+const MAX_BATCH = 20;
 
 const PROTOCOL_VERSION = '2024-11-05';
 
@@ -95,7 +101,7 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'restore_version',
-    description: 'Restore a previous workspace snapshot by versionId and make it live at /site/.',
+    description: 'Restore a previous workspace snapshot by versionId and make it the live hosted site.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -114,6 +120,52 @@ const TOOL_DEFINITIONS = [
     inputSchema: {
       type: 'object',
       properties: {},
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'list_carbon_components',
+    description:
+      'List the Carbon Design System component families vendored in this studio (Carbon Web Components, cds-* tags) and the asset URLs every page must load. Use this before writing UI so you pick the right component for the job.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'get_carbon_component',
+    description:
+      'Get one Carbon component family: when to use it, allowed parents/children, required attributes and labels, every attribute with enum values, the script entry, and a canonical correct snippet. Accepts a family id (e.g. "data-table", "modal") or a tag (e.g. "cds-text-input").',
+    inputSchema: {
+      type: 'object',
+      properties: { name: { type: 'string', description: 'Family id or cds-* tag name.' } },
+      required: ['name'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'validate_carbon',
+    description:
+      'Validate HTML against the Carbon rules this studio enforces on save (unknown tags/attributes, invalid enum values, nesting, missing labels, raw HTML controls, missing /_carbon assets, non-token colours, non-Plex fonts). Returns { ok, errors, warnings, violations:[{rule,severity,message,line,fix}] }.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        html: { type: 'string', description: 'Full HTML page (or a fragment with fragment: true).' },
+        fragment: { type: 'boolean', description: 'Skip page-level checks (assets, lang, viewport) for snippets.' }
+      },
+      required: ['html'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'list_carbon_templates',
+    description: 'List valid, responsive, accessible Carbon starter pages (dashboard shell, form, data table, landing).',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'get_carbon_template',
+    description: 'Get the full HTML of a Carbon starter page by name; write it with write_file and then edit it.',
+    inputSchema: {
+      type: 'object',
+      properties: { name: { type: 'string', description: 'Template name from list_carbon_templates.' } },
+      required: ['name'],
       additionalProperties: false
     }
   },
@@ -144,7 +196,9 @@ function toolTextResult(data, isError = false) {
   };
 }
 
-export function createMcpHandler({ config, storage, buildPosture, getBaseUrl }) {
+export function createMcpHandler({ config, storage, buildPosture, getBaseUrl, getSiteUrl }) {
+  const siteUrlFor = (req) => (getSiteUrl ? getSiteUrl(req) : `${getBaseUrl(req)}/site/`);
+
   async function executeTool(name, args = {}, req, session) {
     switch (name) {
       case 'list_files': {
@@ -152,7 +206,7 @@ export function createMcpHandler({ config, storage, buildPosture, getBaseUrl }) 
         return toolTextResult({
           entryFile: manifest.entryFile,
           updatedAt: manifest.updatedAt,
-          siteUrl: `${getBaseUrl(req)}/site/`,
+          siteUrl: siteUrlFor(req),
           files: manifest.files
         });
       }
@@ -187,8 +241,9 @@ export function createMcpHandler({ config, storage, buildPosture, getBaseUrl }) 
         );
         return toolTextResult({
           ok: true,
-          siteUrl: `${getBaseUrl(req)}/site/`,
-          manifest
+          siteUrl: siteUrlFor(req),
+          manifest,
+          ...designFields(manifest)
         });
       }
 
@@ -226,8 +281,9 @@ export function createMcpHandler({ config, storage, buildPosture, getBaseUrl }) 
         }
         return toolTextResult({
           ok: true,
-          siteUrl: `${getBaseUrl(req)}/site/`,
-          manifest
+          siteUrl: siteUrlFor(req),
+          manifest,
+          ...designFields(manifest)
         });
       }
 
@@ -250,6 +306,44 @@ export function createMcpHandler({ config, storage, buildPosture, getBaseUrl }) 
         return toolTextResult(posture);
       }
 
+      case 'list_carbon_components': {
+        return toolTextResult({
+          designSystem: config.designSystem || 'none',
+          designEnforcement: config.designSystem === 'carbon' ? config.designEnforcement : 'off',
+          ...listCarbonComponents()
+        });
+      }
+
+      case 'get_carbon_component': {
+        const component = getCarbonComponent(args.name);
+        if (!component) {
+          return toolTextResult(`Unknown Carbon component "${String(args.name || '').slice(0, 60)}". Call list_carbon_components for the available families.`, true);
+        }
+        return toolTextResult(component);
+      }
+
+      case 'validate_carbon': {
+        if (typeof args.html !== 'string') return toolTextResult('html (string) is required.', true);
+        return toolTextResult(
+          validateCarbon(args.html, {
+            mode: config.designEnforcement === 'enforce' ? 'enforce' : 'report',
+            fragment: args.fragment === true
+          })
+        );
+      }
+
+      case 'list_carbon_templates': {
+        return toolTextResult({ templates: listCarbonTemplates() });
+      }
+
+      case 'get_carbon_template': {
+        const template = getCarbonTemplate(args.name);
+        if (!template) {
+          return toolTextResult(`Unknown Carbon template "${String(args.name || '').slice(0, 60)}". Call list_carbon_templates.`, true);
+        }
+        return toolTextResult(template);
+      }
+
       case 'get_agent_guide': {
         const baseUrl = getBaseUrl(req);
         const posture = await buildPosture(req, session);
@@ -264,7 +358,27 @@ export function createMcpHandler({ config, storage, buildPosture, getBaseUrl }) 
     }
   }
 
+  /** Handles a single request object or a JSON-RPC batch array. */
   async function handle(rpcBody, req, session) {
+    if (Array.isArray(rpcBody)) {
+      if (rpcBody.length === 0) {
+        return { status: 400, body: jsonRpcError(null, -32600, 'Empty JSON-RPC batch') };
+      }
+      if (rpcBody.length > MAX_BATCH) {
+        return { status: 400, body: jsonRpcError(null, -32600, `JSON-RPC batch too large (max ${MAX_BATCH})`) };
+      }
+      const responses = [];
+      for (const item of rpcBody) {
+        const r = await handleOne(item, req, session);
+        if (r.body !== null) responses.push(r.body);
+      }
+      if (responses.length === 0) return { status: 202, body: null };
+      return { status: 200, body: responses };
+    }
+    return handleOne(rpcBody, req, session);
+  }
+
+  async function handleOne(rpcBody, req, session) {
     if (!rpcBody || typeof rpcBody !== 'object' || Array.isArray(rpcBody)) {
       return {
         status: 400,
@@ -298,7 +412,7 @@ export function createMcpHandler({ config, storage, buildPosture, getBaseUrl }) 
             },
             serverInfo: {
               name: 'enterprise-vibes',
-              version: '1.4.1'
+              version: MCP_SERVER_VERSION
             }
           }
         }
@@ -339,12 +453,20 @@ export function createMcpHandler({ config, storage, buildPosture, getBaseUrl }) 
           body: { jsonrpc: '2.0', id, result }
         };
       } catch (err) {
+        let message = 'Tool execution failed due to an internal error.';
+        if (isExposable(err)) {
+          message = err.message || 'Tool execution failed';
+        } else {
+          logError(`MCP tool ${toolName} failed`, err);
+        }
+        // Carbon enforce mode: return the violations so the agent can fix and retry.
+        const payload = err?.designReport && err.statusCode === 422 ? { error: message, designReport: err.designReport } : message;
         return {
           status: 200,
           body: {
             jsonrpc: '2.0',
             id,
-            result: toolTextResult(err.message || 'Tool execution failed', true)
+            result: toolTextResult(payload, true)
           }
         };
       }

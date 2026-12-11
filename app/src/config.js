@@ -17,6 +17,43 @@ function parseIntOr(value, fallback) {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
+function normalizeOrigin(value) {
+  const raw = String(value || '').trim().replace(/\/+$/, '');
+  if (!raw) return '';
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
+    return `${u.protocol}//${u.host}`;
+  } catch {
+    return '';
+  }
+}
+
+export const SHARE_MODES = ['public', 'link', 'private'];
+export const DESIGN_SYSTEMS = ['none', 'carbon'];
+export const DESIGN_ENFORCEMENTS = ['off', 'report', 'enforce'];
+
+function oneOf(value, allowed, fallback) {
+  const v = String(value ?? '').trim().toLowerCase();
+  return allowed.includes(v) ? v : fallback;
+}
+
+/**
+ * SHARE_MODE wins when set. When unset, the deprecated PUBLIC_HOSTED_SITE flag is honoured
+ * (true -> public, false -> private); with neither set the default is "link".
+ */
+export function resolveShareMode(env) {
+  const explicit = String(env.SHARE_MODE || '').trim().toLowerCase();
+  if (SHARE_MODES.includes(explicit)) return explicit;
+  const legacy = env.PUBLIC_HOSTED_SITE;
+  if (legacy !== undefined && legacy !== null && String(legacy).trim() !== '') {
+    const parsed = parseBool(legacy, null);
+    if (parsed === true) return 'public';
+    if (parsed === false) return 'private';
+  }
+  return 'link';
+}
+
 export function loadConfig(env = process.env) {
   const cosBucket = (env.COS_BUCKET || '').trim();
   const storageMode = (env.STORAGE_MODE || (cosBucket ? 'cos' : 'local')).trim().toLowerCase();
@@ -30,7 +67,21 @@ export function loadConfig(env = process.env) {
     }
   }
 
+  const appRole = String(env.APP_ROLE || 'studio').trim().toLowerCase() === 'site' ? 'site' : 'studio';
+  const shareMode = resolveShareMode(env);
+
   return {
+    appRole,
+    siteOrigin: normalizeOrigin(env.SITE_ORIGIN),
+    // Optional, site role only: the studio origin allowed to frame hosted pages (preview + Revibe).
+    // Terraform can't pass STUDIO_ORIGIN without a dependency cycle, so derive it from the studio app name
+    // plus the CE_SUBDOMAIN / CE_DOMAIN values Code Engine injects into every app.
+    studioOrigin:
+      normalizeOrigin(env.STUDIO_ORIGIN) ||
+      (env.STUDIO_APP_NAME && env.CE_SUBDOMAIN && env.CE_DOMAIN
+        ? normalizeOrigin(`https://${env.STUDIO_APP_NAME}.${env.CE_SUBDOMAIN}.${env.CE_DOMAIN}`)
+        : ''),
+    shareMode,
     port: parseIntOr(env.PORT, 8080),
     publicBaseUrl: (env.PUBLIC_BASE_URL || '').trim().replace(/\/+$/, ''),
     storageMode,
@@ -51,11 +102,26 @@ export function loadConfig(env = process.env) {
     appIdOauthServerUrl: (env.APPID_OAUTH_SERVER_URL || '').trim().replace(/\/+$/, ''),
     appIdClientId: (env.APPID_CLIENT_ID || '').trim(),
     appIdClientSecret: (env.APPID_CLIENT_SECRET || '').trim(),
+    // First-run owner claim: App ID management API (Cloud Directory sign_up)
+    appIdManagementUrl: (env.APPID_MANAGEMENT_URL || '').trim().replace(/\/+$/, ''),
+    appIdTenantId: (env.APPID_TENANT_ID || '').trim(),
     adminEmail: (env.ADMIN_EMAIL || '').trim().toLowerCase(),
     bootstrapToken: (env.BOOTSTRAP_TOKEN || '').trim(),
+    // True once rotate_bootstrap_token has been set in Terraform: launch-link markers written before v2
+    // (which carry no token hash) then no longer block the new token.
+    bootstrapTokenRotated: parseBool(env.BOOTSTRAP_TOKEN_ROTATED, false),
+    // Signs studio session and OIDC cookies. The site app never receives it.
     sessionSecret: (env.SESSION_SECRET || '').trim(),
-    publicHostedSite: parseBool(env.PUBLIC_HOSTED_SITE, true),
+    // Signs share-link and preview tokens; the only secret the site app receives.
+    // Falls back to SESSION_SECRET when unset (local development).
+    shareSecret: (env.SHARE_SECRET || '').trim(),
+    // Deprecated compatibility flag; derived from shareMode.
+    publicHostedSite: shareMode === 'public',
     cbrEnforcementMode: (env.CBR_ENFORCEMENT_MODE || 'report').trim(),
+    // Design system mode: 'carbon' grounds the AI in Carbon Web Components and checks every HTML write.
+    designSystem: oneOf(env.DESIGN_SYSTEM, DESIGN_SYSTEMS, 'none'),
+    // off = no checks; report = save and return designReport; enforce = reject writes with errors (422).
+    designEnforcement: oneOf(env.DESIGN_ENFORCEMENT, DESIGN_ENFORCEMENTS, 'report'),
     region: (env.IBM_REGION || 'us-south').trim(),
     projectId: (env.IBM_PROJECT_ID || '').trim(),
     projectEnvironment: (env.IBM_PROJECT_ENVIRONMENT || 'production').trim(),

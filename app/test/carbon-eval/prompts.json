@@ -1,0 +1,276 @@
+{
+  "$comment": "Carbon AI eval prompts. start: empty | template:<name>. expectTags: components the answer should use. Run: node app/scripts/carbon-eval.mjs (needs watsonx.ai credentials; spends real tokens; not run in CI).",
+  "prompts": [
+    {
+      "id": "signup-form",
+      "prompt": "Build a sign-up page with full name, work email, password, a country picker and a terms checkbox, plus a Create account button.",
+      "start": "empty",
+      "expectTags": [
+        "cds-text-input",
+        "cds-checkbox",
+        "cds-button"
+      ]
+    },
+    {
+      "id": "contact-form",
+      "prompt": "Create a contact form with name, email, a topic dropdown and a message box. Show a success notification after submit.",
+      "start": "empty",
+      "expectTags": [
+        "cds-text-input",
+        "cds-textarea",
+        "cds-inline-notification"
+      ]
+    },
+    {
+      "id": "customer-table",
+      "prompt": "Make a page listing customers in a sortable data table with company, owner, plan and status columns, a search filter and pagination.",
+      "start": "empty",
+      "expectTags": [
+        "cds-table",
+        "cds-table-header-cell",
+        "cds-pagination"
+      ]
+    },
+    {
+      "id": "ops-dashboard",
+      "prompt": "Build an operations dashboard with a header, side navigation, four KPI tiles and a table of recent incidents.",
+      "start": "empty",
+      "expectTags": [
+        "cds-header",
+        "cds-side-nav",
+        "cds-tile",
+        "cds-table"
+      ]
+    },
+    {
+      "id": "landing-saas",
+      "prompt": "Create a landing page for a SaaS analytics product with a hero, three feature tiles, pricing and an FAQ.",
+      "start": "empty",
+      "expectTags": [
+        "cds-button",
+        "cds-tile",
+        "cds-accordion"
+      ]
+    },
+    {
+      "id": "settings-page",
+      "prompt": "Build an account settings page with tabs for Profile, Notifications and Security. Use toggles for notification preferences.",
+      "start": "empty",
+      "expectTags": [
+        "cds-tabs",
+        "cds-tab",
+        "cds-toggle"
+      ]
+    },
+    {
+      "id": "delete-modal",
+      "prompt": "Add a Delete project button that opens a confirmation modal with Cancel and Delete actions.",
+      "start": "template:data-table",
+      "expectTags": [
+        "cds-modal",
+        "cds-modal-footer-button"
+      ]
+    },
+    {
+      "id": "faq",
+      "prompt": "Add an FAQ section with five common questions about billing.",
+      "start": "template:landing",
+      "expectTags": [
+        "cds-accordion",
+        "cds-accordion-item"
+      ]
+    },
+    {
+      "id": "wizard",
+      "prompt": "Create a three-step onboarding wizard showing progress at the top: Account, Team, Review.",
+      "start": "empty",
+      "expectTags": [
+        "cds-progress-indicator",
+        "cds-progress-step"
+      ]
+    },
+    {
+      "id": "breadcrumbs",
+      "prompt": "Add breadcrumbs Home > Projects > Apollo above the page title.",
+      "start": "template:form-page",
+      "expectTags": [
+        "cds-breadcrumb",
+        "cds-breadcrumb-link"
+      ]
+    },
+    {
+      "id": "status-tags",
+      "prompt": "Add a status column to the table with colored tags: Active, Paused, Failed.",
+      "start": "template:data-table",
+      "expectTags": [
+        "cds-tag"
+      ]
+    },
+    {
+      "id": "toast",
+      "prompt": "Show a toast notification saying Changes saved in the top right corner.",
+      "start": "template:form-page",
+      "expectTags": [
+        "cds-toast-notification"
+      ]
+    },
+    {
+      "id": "search-page",
+      "prompt": "Build a documentation search page with a large search box and a list of result tiles that link to articles.",
+      "start": "empty",
+      "expectTags": [
+        "cds-search",
+        "cds-clickable-tile"
+      ]
+    },
+    {
+      "id": "pricing-list",
+      "prompt": "Add a structured list comparing Free, Team and Enterprise plans.",
+      "start": "template:landing",
+      "expectTags": [
+        "cds-structured-list",
+        "cds-structured-list-row"
+      ]
+    },
+    {
+      "id": "number-qty",
+      "prompt": "Create an order form with product select, quantity number input between 1 and 20, and a Place order button.",
+      "start": "empty",
+      "expectTags": [
+        "cds-select",
+        "cds-number-input",
+        "cds-button"
+      ]
+    },
+    {
+      "id": "radio-plan",
+      "prompt": "Add a plan picker with radio buttons for Lite, Standard and Premium.",
+      "start": "template:form-page",
+      "expectTags": [
+        "cds-radio-button-group",
+        "cds-radio-button"
+      ]
+    },
+    {
+      "id": "combo-country",
+      "prompt": "Replace the country field with a searchable combo box of 10 European countries.",
+      "start": "template:form-page",
+      "expectTags": [
+        "cds-combo-box",
+        "cds-combo-box-item"
+      ]
+    },
+    {
+      "id": "loading-state",
+      "prompt": "Show a loading spinner while the dashboard data loads and an inline loading indicator next to the Save button.",
+      "start": "template:shell-dashboard",
+      "expectTags": [
+        "cds-loading",
+        "cds-inline-loading"
+      ]
+    },
+    {
+      "id": "dark-theme",
+      "prompt": "Switch the whole page to the dark g100 theme.",
+      "start": "template:landing",
+      "expectTags": [
+        "cds-header"
+      ]
+    },
+    {
+      "id": "header-nav",
+      "prompt": "Add a header with product name Acme Docs and navigation links Guides, API, Changelog.",
+      "start": "empty",
+      "expectTags": [
+        "cds-header",
+        "cds-header-name",
+        "cds-header-nav-item"
+      ]
+    },
+    {
+      "id": "side-nav-menu",
+      "prompt": "Add a side navigation with a Reports menu containing Daily, Weekly and Monthly links.",
+      "start": "template:shell-dashboard",
+      "expectTags": [
+        "cds-side-nav-menu",
+        "cds-side-nav-menu-item"
+      ]
+    },
+    {
+      "id": "error-banner",
+      "prompt": "Add an error notification above the form saying the payment failed with a Retry action.",
+      "start": "template:form-page",
+      "expectTags": [
+        "cds-actionable-notification"
+      ]
+    },
+    {
+      "id": "fluid-form",
+      "prompt": "Build a compact fluid form for creating a project with name and environment fields.",
+      "start": "empty",
+      "expectTags": [
+        "cds-fluid-form"
+      ]
+    },
+    {
+      "id": "content-switch",
+      "prompt": "Add a content switcher above the chart area to toggle between Chart and Table views.",
+      "start": "template:shell-dashboard",
+      "expectTags": [
+        "cds-content-switcher"
+      ]
+    },
+    {
+      "id": "links-footer",
+      "prompt": "Add a footer with links to Privacy, Terms, Status and Contact.",
+      "start": "template:landing",
+      "expectTags": [
+        "cds-link"
+      ]
+    },
+    {
+      "id": "event-signup",
+      "prompt": "Create an event registration page: name, email, ticket type radio group, dietary requirements textarea, and a Register button.",
+      "start": "empty",
+      "expectTags": [
+        "cds-text-input",
+        "cds-radio-button-group",
+        "cds-textarea"
+      ]
+    },
+    {
+      "id": "inventory",
+      "prompt": "Make an inventory table with SKU, item, stock level and reorder status, with a toolbar Add item button.",
+      "start": "empty",
+      "expectTags": [
+        "cds-table",
+        "cds-table-toolbar"
+      ]
+    },
+    {
+      "id": "feedback",
+      "prompt": "Add a feedback form at the bottom with a 1–5 rating dropdown and comments.",
+      "start": "template:landing",
+      "expectTags": [
+        "cds-dropdown",
+        "cds-textarea"
+      ]
+    },
+    {
+      "id": "two-column",
+      "prompt": "Lay out the page in two columns on desktop (8/8) that stack on mobile, with a tile in each.",
+      "start": "template:landing",
+      "expectTags": [
+        "cds-tile"
+      ]
+    },
+    {
+      "id": "mobile-polish",
+      "prompt": "Improve mobile responsiveness and accessibility of this page without changing its content.",
+      "start": "template:shell-dashboard",
+      "expectTags": [
+        "cds-header"
+      ]
+    }
+  ]
+}

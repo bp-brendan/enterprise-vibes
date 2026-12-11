@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Fixture</title>
+  <link rel="stylesheet" href="/_carbon/2.69.0/carbon.css" />
+  <script type="module" src="/_carbon/2.69.0/carbon.js"></script>
+</head>
+<body class="cds--g10">
+  <style>
+    .card { background: var(--cds-layer-01); color: var(--cds-text-primary); padding: var(--cds-spacing-05); border: 1px solid #e0e0e0; font-family: 'IBM Plex Sans', system-ui, sans-serif; }
+    cds-text-input { margin-block-end: var(--cds-spacing-05); max-width: 24rem; }
+  </style>
+  <main id="main-content" class="card">
+    <h1>Contact us</h1>
+    <form id="contact" action="#" method="post">
+      <cds-form-item>
+        <cds-text-input label="Email" name="email" type="email" required></cds-text-input>
+      </cds-form-item>
+      <cds-form-item>
+        <cds-textarea label="Message" name="message" rows="4"></cds-textarea>
+      </cds-form-item>
+      <cds-tabs value="a">
+        <cds-tab id="tab-a" target="panel-a" value="a">A</cds-tab>
+        <cds-tab id="tab-b" target="panel-b" value="b">B</cds-tab>
+      </cds-tabs>
+      <div id="panel-a" role="tabpanel" aria-labelledby="tab-a">Panel A</div>
+      <div id="panel-b" role="tabpanel" aria-labelledby="tab-b" hidden>Panel B</div>
+      <cds-button type="submit">Send</cds-button>
+    </form>
+  </main>
+  <script type="module">
+    const form = document.getElementById('contact');
+    form.querySelector('cds-button[type="submit"]').addEventListener('click', () => form.requestSubmit());
+  </script>
+</body>
+</html>

@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Request access · Acme</title>
+  <link rel="stylesheet" href="/_carbon/2.69.0/carbon.css" />
+  <script type="module" src="/_carbon/2.69.0/carbon.js"></script>
+  <style>
+    body { margin: 0; min-height: 100vh; }
+    .page { padding: calc(3rem + var(--cds-spacing-07)) 0 var(--cds-spacing-10); }
+    .page-title { margin: var(--cds-spacing-05) 0 var(--cds-spacing-03); }
+    .lead { color: var(--cds-text-secondary); margin: 0 0 var(--cds-spacing-07); max-width: 40rem; }
+    .steps { margin-block-end: var(--cds-spacing-07); }
+    .form-section { margin-block-end: var(--cds-spacing-07); }
+    .actions { margin-block-start: var(--cds-spacing-07); }
+    .aside-title { margin: 0 0 var(--cds-spacing-05); }
+    cds-form-item { margin-block-end: var(--cds-spacing-06); }
+    .form-notice { margin-block-end: var(--cds-spacing-06); }
+  </style>
+</head>
+<body class="cds--white">
+  <cds-header aria-label="Acme Cloud">
+    <cds-header-name href="./" prefix="Acme">Cloud</cds-header-name>
+    <cds-header-nav menu-bar-label="Acme Cloud">
+      <cds-header-nav-item href="./">Home</cds-header-nav-item>
+      <cds-header-nav-item href="docs">Docs</cds-header-nav-item>
+    </cds-header-nav>
+  </cds-header>
+
+  <main id="main-content" class="page">
+    <div class="cds--css-grid">
+      <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16">
+        <cds-breadcrumb no-trailing-slash>
+          <cds-breadcrumb-item><cds-breadcrumb-link href="./">Home</cds-breadcrumb-link></cds-breadcrumb-item>
+          <cds-breadcrumb-item><cds-breadcrumb-link is-currentpage>Request access</cds-breadcrumb-link></cds-breadcrumb-item>
+        </cds-breadcrumb>
+        <h1 class="page-title">Request access</h1>
+        <p class="lead">Tell us who you are and what you need. We reply within one working day.</p>
+        <div class="steps">
+          <cds-progress-indicator current-index="0">
+            <cds-progress-step label="Your details"></cds-progress-step>
+            <cds-progress-step label="Access"></cds-progress-step>
+            <cds-progress-step label="Review"></cds-progress-step>
+          </cds-progress-indicator>
+        </div>
+      </div>
+
+      <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-10">
+        <cds-inline-notification id="form-success" class="form-notice" kind="success" title="Request sent" subtitle="We emailed you a copy of your request." hidden></cds-inline-notification>
+        <form id="access-form" action="#" method="post" novalidate>
+          <div class="form-section">
+            <cds-form-group legend-text="About you">
+              <cds-form-item>
+                <cds-text-input label="Full name" name="name" autocomplete="name" required></cds-text-input>
+              </cds-form-item>
+              <cds-form-item>
+                <cds-text-input label="Work email" name="email" type="email" autocomplete="email" helper-text="Use your company address" required></cds-text-input>
+              </cds-form-item>
+              <cds-form-item>
+                <cds-combo-box title-text="Country" label="Type to filter" name="country">
+                  <cds-combo-box-item value="ca">Canada</cds-combo-box-item>
+                  <cds-combo-box-item value="de">Germany</cds-combo-box-item>
+                  <cds-combo-box-item value="ie">Ireland</cds-combo-box-item>
+                  <cds-combo-box-item value="in">India</cds-combo-box-item>
+                  <cds-combo-box-item value="us">United States</cds-combo-box-item>
+                </cds-combo-box>
+              </cds-form-item>
+            </cds-form-group>
+          </div>
+
+          <div class="form-section">
+            <cds-form-group legend-text="Access">
+              <cds-form-item>
+                <cds-select label-text="Team" name="team" placeholder="Choose a team">
+                  <cds-select-item value="eng">Engineering</cds-select-item>
+                  <cds-select-item value="data">Data science</cds-select-item>
+                  <cds-select-item value="ops">Operations</cds-select-item>
+                </cds-select>
+              </cds-form-item>
+              <cds-form-item>
+                <cds-radio-button-group legend-text="Access level" name="level" value="read" orientation="vertical">
+                  <cds-radio-button label-text="Read only" value="read"></cds-radio-button>
+                  <cds-radio-button label-text="Contributor" value="write"></cds-radio-button>
+                  <cds-radio-button label-text="Administrator" value="admin"></cds-radio-button>
+                </cds-radio-button-group>
+              </cds-form-item>
+              <cds-form-item>
+                <cds-number-input label="Seats needed" name="seats" min="1" max="50" step="1" value="1"></cds-number-input>
+              </cds-form-item>
+              <cds-form-item>
+                <cds-textarea label="What will you use it for?" name="reason" rows="4" enable-counter max-count="500"></cds-textarea>
+              </cds-form-item>
+            </cds-form-group>
+          </div>
+
+          <cds-form-group legend-text="Preferences">
+            <cds-form-item>
+              <cds-toggle label-text="Email me product updates" label-a="On" label-b="Off" name="updates"></cds-toggle>
+            </cds-form-item>
+            <cds-form-item>
+              <cds-checkbox name="terms" value="accepted" label-text="I accept the acceptable use policy"></cds-checkbox>
+            </cds-form-item>
+          </cds-form-group>
+
+          <div class="actions">
+            <cds-button-set>
+              <cds-button kind="secondary" href="./">Cancel</cds-button>
+              <cds-button kind="primary" type="submit">Send request</cds-button>
+            </cds-button-set>
+          </div>
+        </form>
+      </div>
+
+      <aside class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-5 cds--lg:col-start-12" aria-labelledby="faq-title">
+        <h2 id="faq-title" class="aside-title">Questions</h2>
+        <cds-accordion>
+          <cds-accordion-item title="Who approves requests?">
+            <p>Your team lead approves contributor access; administrators are approved by IT.</p>
+          </cds-accordion-item>
+          <cds-accordion-item title="How long does it take?">
+            <p>Usually less than one working day.</p>
+          </cds-accordion-item>
+        </cds-accordion>
+      </aside>
+    </div>
+  </main>
+
+  <script type="module">
+    const form = document.getElementById('access-form');
+    const success = document.getElementById('form-success');
+    // cds-button renders its <button> in shadow DOM, so it cannot submit the form by itself.
+    form.querySelector('cds-button[type="submit"]').addEventListener('click', () => form.requestSubmit());
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      success.hidden = false;
+      success.setAttribute('open', '');
+      success.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  </script>
+</body>
+</html>

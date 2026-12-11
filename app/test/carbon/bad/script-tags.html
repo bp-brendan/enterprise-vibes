@@ -1,0 +1,19 @@
+<!-- expect: unknown-component:error, component-not-vendored:error -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Fixture</title>
+  <link rel="stylesheet" href="/_carbon/2.69.0/carbon.css" />
+  <script type="module" src="/_carbon/2.69.0/carbon.js"></script>
+</head>
+<body>
+  <main id="app"><h1>Script</h1></main>
+  <script type="module">
+    const app = document.getElementById('app');
+    app.insertAdjacentHTML('beforeend', '<cds-card>Card</cds-card>');
+    app.appendChild(document.createElement('cds-fancy-button'));
+  </script>
+</body>
+</html>

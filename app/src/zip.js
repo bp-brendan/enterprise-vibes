@@ -1,8 +1,16 @@
 import path from 'node:path';
 import zlib from 'node:zlib';
 
+// Authoritative upload limits. Docs, llms.txt and the agent guide are generated from these.
 export const MAX_ZIP_FILES = 100;
-export const MAX_UNCOMPRESSED_BYTES = 15 * 1024 * 1024; // 15 MB
+export const MAX_UNCOMPRESSED_BYTES = 15 * 1024 * 1024; // 15 MB total extracted (actual inflated bytes)
+export const MAX_UPLOAD_BODY_BYTES = 20 * 1024 * 1024; // 20 MB JSON request body (base64 payload)
+
+function zipError(message) {
+  const err = new Error(message);
+  err.statusCode = 400;
+  return err;
+}
 
 export const ALLOWED_EXTENSIONS = new Set([
   '.html',
@@ -21,7 +29,8 @@ export const ALLOWED_EXTENSIONS = new Set([
   '.txt',
   '.md',
   '.woff',
-  '.woff2'
+  '.woff2',
+  '.xml'
 ]);
 
 export const MIME_TYPES = {
@@ -41,7 +50,8 @@ export const MIME_TYPES = {
   '.txt': 'text/plain; charset=utf-8',
   '.md': 'text/markdown; charset=utf-8',
   '.woff': 'font/woff',
-  '.woff2': 'font/woff2'
+  '.woff2': 'font/woff2',
+  '.xml': 'application/xml; charset=utf-8'
 };
 
 export function getMimeType(filePath) {
@@ -51,7 +61,7 @@ export function getMimeType(filePath) {
 
 export function isTextExtension(filePath) {
   const ext = path.posix.extname(filePath.toLowerCase());
-  return ['.html', '.htm', '.css', '.js', '.mjs', '.json', '.svg', '.txt', '.md'].includes(ext);
+  return ['.html', '.htm', '.css', '.js', '.mjs', '.json', '.svg', '.txt', '.md', '.xml'].includes(ext);
 }
 
 /**
@@ -60,35 +70,35 @@ export function isTextExtension(filePath) {
  */
 export function sanitizeRelativePath(rawName) {
   if (typeof rawName !== 'string' || rawName.length === 0 || rawName.includes('\0')) {
-    throw new Error(`Invalid file path: "${rawName}"`);
+    throw zipError(`Invalid file path: "${rawName}"`);
   }
 
   if (rawName.includes('\\')) {
-    throw new Error(`Backslashes are not permitted in path: "${rawName}"`);
+    throw zipError(`Backslashes are not permitted in path: "${rawName}"`);
   }
 
   if (rawName.startsWith('/')) {
-    throw new Error(`Absolute paths are not permitted: "${rawName}"`);
+    throw zipError(`Absolute paths are not permitted: "${rawName}"`);
   }
 
   const segments = rawName.split('/').filter((seg) => seg.length > 0 && seg !== '.');
   if (segments.length === 0) {
-    throw new Error(`Empty normalized path from "${rawName}"`);
+    throw zipError(`Empty normalized path from "${rawName}"`);
   }
 
   for (const seg of segments) {
     if (seg === '..' || seg.includes('..')) {
-      throw new Error(`Path traversal rejected: "${rawName}"`);
+      throw zipError(`Path traversal rejected: "${rawName}"`);
     }
     if (seg.startsWith('.') || seg === '__MACOSX') {
-      throw new Error(`Hidden or system metadata entry rejected: "${rawName}"`);
+      throw zipError(`Hidden or system metadata entry rejected: "${rawName}"`);
     }
   }
 
   const normalized = segments.join('/');
   const ext = path.posix.extname(normalized.toLowerCase());
   if (!ALLOWED_EXTENSIONS.has(ext)) {
-    throw new Error(`Unsupported file extension "${ext || '(none)'}" for "${normalized}"`);
+    throw zipError(`Unsupported file extension "${ext || '(none)'}" for "${normalized}"`);
   }
 
   return normalized;
@@ -119,11 +129,15 @@ export function crc32(buffer) {
  * Extracts a ZIP archive buffer into a Map<normalizedPath, Buffer>.
  * Supports Stored (method 0) and Deflate (method 8).
  * Strips a single common top-level wrapper folder (e.g. my-site/index.html -> index.html)
- * if all files share it and there is no root index.html.
+ * if all files share it.
+ *
+ * Zip-bomb defences: the extracted total is counted from ACTUAL inflated bytes, each inflate
+ * is capped at the remaining budget, declared sizes must match, and local-header/data ranges
+ * may not be duplicated, overlap each other, or overlap the central directory.
  */
 export function extractZip(zipBuffer) {
   if (!Buffer.isBuffer(zipBuffer) || zipBuffer.length < 22) {
-    throw new Error('Invalid ZIP archive: buffer too small');
+    throw zipError('Invalid ZIP archive: buffer too small');
   }
 
   // Locate End of Central Directory (EOCD) signature 0x06054b50
@@ -137,24 +151,28 @@ export function extractZip(zipBuffer) {
   }
 
   if (eocdOffset === -1) {
-    throw new Error('Invalid ZIP archive: End of Central Directory not found');
+    throw zipError('Invalid ZIP archive: End of Central Directory not found');
   }
 
   const totalEntries = zipBuffer.readUInt16LE(eocdOffset + 10);
   const cdSize = zipBuffer.readUInt32LE(eocdOffset + 12);
   const cdOffset = zipBuffer.readUInt32LE(eocdOffset + 16);
 
+  if (totalEntries === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
+    throw zipError('ZIP64 archives are not supported');
+  }
   if (cdOffset + cdSize > eocdOffset) {
-    throw new Error('Invalid ZIP archive: central directory bounds exceeded');
+    throw zipError('Invalid ZIP archive: central directory bounds exceeded');
   }
 
   const rawFiles = [];
+  const usedRanges = [];
   let cursor = cdOffset;
-  let totalUncompressed = 0;
+  let totalInflated = 0;
 
   for (let idx = 0; idx < totalEntries; idx++) {
-    if (cursor + 46 > eocdOffset || zipBuffer.readUInt32LE(cursor) !== 0x02014b50) {
-      throw new Error('Invalid ZIP archive: corrupt central directory header');
+    if (cursor + 46 > cdOffset + cdSize || zipBuffer.readUInt32LE(cursor) !== 0x02014b50) {
+      throw zipError('Invalid ZIP archive: corrupt central directory header');
     }
 
     const flags = zipBuffer.readUInt16LE(cursor + 8);
@@ -169,6 +187,9 @@ export function extractZip(zipBuffer) {
     const localHeaderOffset = zipBuffer.readUInt32LE(cursor + 42);
 
     const fileNameStart = cursor + 46;
+    if (fileNameStart + fileNameLen > cdOffset + cdSize) {
+      throw zipError('Invalid ZIP archive: corrupt central directory file name');
+    }
     const rawName = zipBuffer.subarray(fileNameStart, fileNameStart + fileNameLen).toString('utf8');
     cursor = fileNameStart + fileNameLen + extraLen + commentLen;
 
@@ -183,25 +204,24 @@ export function extractZip(zipBuffer) {
     // Reject symlinks (Unix mode S_IFLNK = 0o120000 in upper 16 bits)
     const unixMode = (externalAttrs >>> 16) & 0o170000;
     if (unixMode === 0o120000) {
-      throw new Error(`Symbolic links are not permitted in uploaded ZIP: "${rawName}"`);
+      throw zipError(`Symbolic links are not permitted in uploaded ZIP: "${rawName}"`);
     }
 
     if (flags & 0x0001) {
-      throw new Error(`Encrypted ZIP entries are not supported: "${rawName}"`);
+      throw zipError(`Encrypted ZIP entries are not supported: "${rawName}"`);
     }
 
     if (rawFiles.length >= MAX_ZIP_FILES) {
-      throw new Error(`ZIP archive exceeds maximum allowed file count (${MAX_ZIP_FILES})`);
+      throw zipError(`ZIP archive exceeds maximum allowed file count (${MAX_ZIP_FILES})`);
     }
 
-    totalUncompressed += uncompressedSize;
-    if (totalUncompressed > MAX_UNCOMPRESSED_BYTES) {
-      throw new Error(`ZIP archive exceeds maximum uncompressed limit (${MAX_UNCOMPRESSED_BYTES} bytes)`);
+    if (uncompressedSize > MAX_UNCOMPRESSED_BYTES - totalInflated) {
+      throw zipError(`ZIP archive exceeds maximum extracted size (${MAX_UNCOMPRESSED_BYTES} bytes)`);
     }
 
     // Read local file header
-    if (localHeaderOffset + 30 > zipBuffer.length || zipBuffer.readUInt32LE(localHeaderOffset) !== 0x04034b50) {
-      throw new Error(`Invalid local file header for "${rawName}"`);
+    if (localHeaderOffset + 30 > cdOffset || zipBuffer.readUInt32LE(localHeaderOffset) !== 0x04034b50) {
+      throw zipError(`Invalid local file header for "${rawName}"`);
     }
 
     const lfhNameLen = zipBuffer.readUInt16LE(localHeaderOffset + 26);
@@ -209,26 +229,50 @@ export function extractZip(zipBuffer) {
     const dataStart = localHeaderOffset + 30 + lfhNameLen + lfhExtraLen;
     const dataEnd = dataStart + compressedSize;
 
-    if (dataEnd > zipBuffer.length) {
-      throw new Error(`Truncated ZIP entry data for "${rawName}"`);
+    if (dataEnd > cdOffset) {
+      throw zipError(`Truncated or overlapping ZIP entry data for "${rawName}"`);
     }
+
+    // Reject duplicate or overlapping entries (a classic zip-bomb amplification trick)
+    for (const [s, e] of usedRanges) {
+      if (localHeaderOffset < e && dataEnd > s) {
+        throw zipError(`Overlapping ZIP entries are not permitted ("${rawName}")`);
+      }
+    }
+    usedRanges.push([localHeaderOffset, Math.max(dataEnd, localHeaderOffset + 30)]);
 
     const compressedSlice = zipBuffer.subarray(dataStart, dataEnd);
+    const remaining = MAX_UNCOMPRESSED_BYTES - totalInflated;
     let content;
     if (method === 0) {
+      if (compressedSize !== uncompressedSize) {
+        throw zipError(`Stored ZIP entry size mismatch for "${rawName}"`);
+      }
       content = Buffer.from(compressedSlice);
     } else if (method === 8) {
-      content = zlib.inflateRawSync(compressedSlice, { maxOutputLength: MAX_UNCOMPRESSED_BYTES });
+      try {
+        content = zlib.inflateRawSync(compressedSlice, { maxOutputLength: Math.max(1, remaining) });
+      } catch (err) {
+        if (err?.code === 'ERR_BUFFER_TOO_LARGE' || err instanceof RangeError) {
+          throw zipError(`ZIP archive exceeds maximum extracted size (${MAX_UNCOMPRESSED_BYTES} bytes)`);
+        }
+        throw zipError(`Corrupt compressed data for "${rawName}"`);
+      }
     } else {
-      throw new Error(`Unsupported ZIP compression method (${method}) for "${rawName}"`);
+      throw zipError(`Unsupported ZIP compression method (${method}) for "${rawName}"`);
     }
 
-    if (content.length > MAX_UNCOMPRESSED_BYTES || totalUncompressed - uncompressedSize + content.length > MAX_UNCOMPRESSED_BYTES) {
-      throw new Error('ZIP uncompressed payload exceeds size limit');
+    if (content.length !== uncompressedSize) {
+      throw zipError(`ZIP entry size does not match its header for "${rawName}"`);
+    }
+
+    totalInflated += content.length;
+    if (totalInflated > MAX_UNCOMPRESSED_BYTES) {
+      throw zipError(`ZIP archive exceeds maximum extracted size (${MAX_UNCOMPRESSED_BYTES} bytes)`);
     }
 
     if (crc32(content) !== expectedCrc) {
-      throw new Error(`CRC32 checksum mismatch for "${rawName}"`);
+      throw zipError(`CRC32 checksum mismatch for "${rawName}"`);
     }
 
     rawFiles.push({ rawName, content });
@@ -256,11 +300,14 @@ export function extractZip(zipBuffer) {
       ? item.rawName.slice(stripPrefix.length)
       : item.rawName;
     const safePath = sanitizeRelativePath(trimmed);
+    if (files.has(safePath)) {
+      throw zipError(`Duplicate ZIP entry: "${safePath}"`);
+    }
     files.set(safePath, item.content);
   }
 
   if (files.size === 0) {
-    throw new Error('ZIP archive contained no valid web files');
+    throw zipError('ZIP archive contained no valid web files');
   }
 
   return files;

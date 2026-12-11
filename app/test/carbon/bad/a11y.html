@@ -1,0 +1,20 @@
+<!-- expect: html-lang:warn, viewport:warn, img-alt:warn, missing-accessible-name:error, missing-required-attribute:error -->
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>A11y</title>
+  <link rel="stylesheet" href="/_carbon/2.69.0/carbon.css" />
+  <script type="module" src="/_carbon/2.69.0/carbon.js"></script>
+</head>
+<body>
+  <cds-header>
+    <cds-header-name href="./">App</cds-header-name>
+    <cds-header-nav><cds-header-nav-item href="./">Home</cds-header-nav-item></cds-header-nav>
+  </cds-header>
+  <cds-side-nav><cds-side-nav-items><cds-side-nav-link href="./">Home</cds-side-nav-link></cds-side-nav-items></cds-side-nav>
+  <img src="logo.png" />
+  <cds-dropdown label="Choose"><cds-dropdown-item value="a">A</cds-dropdown-item></cds-dropdown>
+  <cds-radio-button-group><cds-radio-button value="a" label-text="A"></cds-radio-button></cds-radio-button-group>
+</body>
+</html>

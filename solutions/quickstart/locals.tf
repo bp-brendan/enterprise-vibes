@@ -1,7 +1,21 @@
 data "ibm_iam_auth_token" "deployer" {}
 
 locals {
-  name_prefix = "${var.prefix}-${random_string.suffix.result}"
+  # ---------------------------------------------------------------------------------------------------------
+  # State generation: was this state created by v1 (or an early v2 build) rather than by this release?
+  # random_password.session_secret exists in every v1 state with null keepers. This release sets its keepers
+  # to { state_generation = "v2" } under lifecycle.ignore_changes, so (Terraform keeps the prior value of an
+  # ignored attribute, and uses the configured value on create):
+  #   - new deployment, every plan:      keepers = { state_generation = "v2" }  -> legacy_state = false
+  #   - upgraded from v1, every plan:    keepers = null (kept from v1 state)    -> legacy_state = true
+  # The value is known at plan time in both cases, so it can drive count. Never remove that ignore_changes:
+  # the keepers change would then replace the session secret (signing everyone out) and flip this flag.
+  # ---------------------------------------------------------------------------------------------------------
+  legacy_state = random_password.session_secret.keepers == null
+
+  name_prefix     = "${var.prefix}-${random_string.suffix.result}"
+  studio_app_name = "${local.name_prefix}-studio"
+  site_app_name   = "${local.name_prefix}-site"
 
   # Decode deploying IAM access token JWT payload to infer email & account_id automatically
   jwt_parts       = split(".", data.ibm_iam_auth_token.deployer.iam_access_token)
@@ -10,42 +24,136 @@ locals {
   jwt_b64_std     = replace(replace("${local.jwt_payload_b64}${substr("===", 0, local.jwt_pad_len)}", "-", "+"), "_", "/")
   jwt_claims      = jsondecode(local.jwt_payload_b64 != "" ? base64decode(local.jwt_b64_std) : "{}")
 
-  deployer_email      = try(local.jwt_claims["email"], null)
+  deployer_email      = try(trimspace(local.jwt_claims["email"]), "")
   deployer_account_id = try(local.jwt_claims["account"]["bss"], "")
 
-  resolved_admin_email = coalesce(
-    var.admin_email != null && trimspace(var.admin_email) != "" ? trimspace(var.admin_email) : null,
-    local.deployer_email != null && trimspace(local.deployer_email) != "" ? trimspace(local.deployer_email) : null,
-    "owner@enterprise-vibes.local"
+  # The deployer's IAM bearer token for the plan-time lookup, the local-exec calls and the restapi provider,
+  # marked sensitive so it never shows in plan output or provisioner logs (as the watsonx.ai module does).
+  # The JWT decoding above uses the unmarked value because its results feed count and resource names.
+  # It is read once per plan / apply and IAM tokens last about 60 minutes: an apply that runs longer (for
+  # example a slow watsonx.ai provisioning) can reach the local-exec steps with an expired token; re-run
+  # the deploy if they fail with HTTP 401.
+  deployer_iam_token = sensitive(data.ibm_iam_auth_token.deployer.iam_access_token)
+
+  # Owner email: explicit admin_email wins, then the deploying user's IAM email. ADMIN_EMAIL deliberately has
+  # no placeholder fallback. Service IDs and trusted profiles (common for IBM Cloud Projects) have no email:
+  # then ADMIN_EMAIL is empty, a new deployment creates no App ID user, and the owner claims sign-in in the
+  # Studio after opening the one-time studio_launch_url (the studio creates the Cloud Directory user via the
+  # App ID management API).
+  admin_email_input    = var.admin_email != null ? trimspace(var.admin_email) : ""
+  resolved_admin_email = local.admin_email_input != "" ? local.admin_email_input : local.deployer_email
+  owner_email_known    = local.resolved_admin_email != ""
+  # v1 fell back to this placeholder when no email was known and created an App ID user for it. On an
+  # upgraded deployment that user is kept (never destroyed), and its v1 sign-in keeps working once the owner
+  # claims it (rotate_bootstrap_token re-issues the launch link). New deployments never create it.
+  v1_placeholder_email = "owner@enterprise-vibes.local"
+  create_owner_user    = local.owner_email_known || local.legacy_state
+  owner_user_email     = local.owner_email_known ? local.resolved_admin_email : local.v1_placeholder_email
+  # The studio may create the owner's App ID user (first-run claim) only while no email is known.
+  owner_claim_policy = !local.owner_email_known && var.owner_claim_window_open
+
+  # Sharing model (v2): share_mode wins; else the deprecated public_hosted_site if a configuration still sets
+  # it; else an upgraded v1 deployment keeps v1's default (public) and a new deployment gets "link".
+  effective_share_mode = (
+    var.share_mode != null ? var.share_mode :
+    var.public_hosted_site != null ? (var.public_hosted_site ? "public" : "private") :
+    local.legacy_state ? "public" : "link"
   )
 
   resource_group_id = var.existing_resource_group_name != null && trimspace(var.existing_resource_group_name) != "" ? data.ibm_resource_group.existing[0].id : ibm_resource_group.new[0].id
 
-  # Cloud Object Storage resolution
-  create_cos_instance = var.existing_cos_instance_crn == null || trimspace(var.existing_cos_instance_crn) == ""
-  cos_crn             = local.create_cos_instance ? ibm_resource_instance.cos[0].id : var.existing_cos_instance_crn
-  cos_guid            = local.create_cos_instance ? ibm_resource_instance.cos[0].guid : split(":", var.existing_cos_instance_crn)[7]
-  cos_endpoint        = "https://s3.${var.region}.cloud-object-storage.appdomain.cloud"
+  # Cloud Object Storage resolution: explicit CRN > auto-detected Lite instance > create a new Lite instance
+  explicit_cos_crn    = var.existing_cos_instance_crn != null ? trimspace(var.existing_cos_instance_crn) : ""
+  create_cos_instance = local.explicit_cos_crn == "" && local.auto_cos_crn == null
+  cos_crn             = local.explicit_cos_crn != "" ? local.explicit_cos_crn : (local.auto_cos_crn != null ? local.auto_cos_crn : ibm_resource_instance.cos[0].id)
+  cos_guid            = split(":", local.cos_crn)[7]
+  # With CBR enforcement "enabled" the apps use the COS direct endpoint (s3.direct.<region>..., IBM Cloud
+  # network only) so traffic originates from the Code Engine service-ref zone rather than the public internet.
+  # In "report" / "disabled" mode the public endpoint is kept so the default deploy behaves exactly as before.
+  cos_public_endpoint = "https://s3.${var.region}.cloud-object-storage.appdomain.cloud"
+  cos_direct_endpoint = "https://s3.direct.${var.region}.cloud-object-storage.appdomain.cloud"
+  cos_endpoint        = var.cbr_enforcement_mode == "enabled" ? local.cos_direct_endpoint : local.cos_public_endpoint
 
   # App ID resolution
   create_appid_instance = var.existing_appid_instance_crn == null || trimspace(var.existing_appid_instance_crn) == ""
   appid_guid            = local.create_appid_instance ? ibm_resource_instance.appid[0].guid : split(":", var.existing_appid_instance_crn)[7]
+  appid_region          = local.create_appid_instance ? var.region : split(":", var.existing_appid_instance_crn)[5]
+  appid_management_url  = "https://${local.appid_region}.appid.cloud.ibm.com/management/v4/${local.appid_guid}"
+  # Tenant-wide App ID settings (Cloud Directory, login theme, redirect URL list) are managed on instances
+  # this deployable architecture creates, on existing instances when the owner opts in, and by default on
+  # deployments upgraded from v1 (v1 always managed them; dropping them from Terraform would reset the
+  # tenant). Google/Facebook sign-in were never managed by v1, so on an existing instance they are only
+  # turned off with an explicit manage_existing_appid_settings = true.
+  manage_appid_settings    = local.create_appid_instance || coalesce(var.manage_existing_appid_settings, local.legacy_state)
+  manage_appid_social_idps = local.create_appid_instance || var.manage_existing_appid_settings == true
+  appid_settings_opted_out = !local.create_appid_instance && local.legacy_state && var.manage_existing_appid_settings == false
 
-  # watsonx.ai resolution
-  create_watsonx_ai    = var.enable_watsonx_ai && (var.existing_watsonx_ai_project_id == null || trimspace(var.existing_watsonx_ai_project_id) == "")
-  watsonx_project_id   = var.enable_watsonx_ai ? (local.create_watsonx_ai ? module.watsonx_ai[0].watsonx_ai_project_id : var.existing_watsonx_ai_project_id) : ""
-  watsonx_runtime_guid = var.enable_watsonx_ai ? (local.create_watsonx_ai ? module.watsonx_ai[0].watsonx_ai_runtime_guid : (var.existing_watsonx_ai_runtime_crn != null ? split(":", var.existing_watsonx_ai_runtime_crn)[7] : "")) : ""
-  watsonx_url          = "https://${var.region}.ml.cloud.ibm.com"
-
-  # ICR endpoint mapping for optional build-from-source
-  icr_region_map = {
-    "us-south" = "us.icr.io"
-    "eu-de"    = "de.icr.io"
-    "eu-gb"    = "uk.icr.io"
-    "jp-tok"   = "jp.icr.io"
-    "ca-tor"   = "ca.icr.io"
-    "au-syd"   = "au.icr.io"
+  # watsonx.ai resolution. With no existing project, the module creates a new project on an existing
+  # Runtime / Studio instance when one is given or auto-detected, otherwise on new Lite instances.
+  create_watsonx_ai       = var.enable_watsonx_ai && (var.existing_watsonx_ai_project_id == null || trimspace(coalesce(var.existing_watsonx_ai_project_id, " ")) == "")
+  explicit_wx_runtime_crn = var.existing_watsonx_ai_runtime_crn != null ? trimspace(var.existing_watsonx_ai_runtime_crn) : ""
+  module_wx_runtime_crn   = local.explicit_wx_runtime_crn != "" ? local.explicit_wx_runtime_crn : local.auto_wx_runtime_crn
+  module_wx_studio_crn    = local.auto_wx_studio_crn
+  watsonx_project_id      = var.enable_watsonx_ai ? (local.create_watsonx_ai ? module.watsonx_ai[0].watsonx_ai_project_id : var.existing_watsonx_ai_project_id) : ""
+  watsonx_runtime_guid    = var.enable_watsonx_ai ? (local.create_watsonx_ai ? module.watsonx_ai[0].watsonx_ai_runtime_guid : (local.explicit_wx_runtime_crn != "" ? split(":", local.explicit_wx_runtime_crn)[7] : "")) : ""
+  watsonx_runtime_bound   = var.enable_watsonx_ai && (local.create_watsonx_ai || local.explicit_wx_runtime_crn != "")
+  watsonx_url             = "https://${var.region}.ml.cloud.ibm.com"
+  # watsonx.ai (dataplatform) API used to add the studio trusted profile as a project collaborator
+  dataplatform_api_map = {
+    "us-south" = "https://api.dataplatform.cloud.ibm.com"
+    "eu-gb"    = "https://api.eu-gb.dataplatform.cloud.ibm.com"
+    "eu-de"    = "https://api.eu-de.dataplatform.cloud.ibm.com"
+    "jp-tok"   = "https://api.jp-tok.dataplatform.cloud.ibm.com"
+    "au-syd"   = "https://api.au-syd.dai.cloud.ibm.com"
   }
+  dataplatform_api = local.dataplatform_api_map[var.region]
+
+  # ---------------------------------------------------------------------------------------------------------
+  # Auto-reuse of existing Lite instances (auto_reuse_lite_instances, default true)
+  # Each account may hold only one Lite COS instance, one Lite watsonx.ai Runtime and one free watsonx.ai
+  # Studio. The Resource Controller API is queried at plan time (data.http.lite_instances) for active
+  # instances on those plans, and the choice is recorded once in terraform_data.lite_reuse (ignore_changes on
+  # its input), so later plans never re-decide:
+  #   - first plan of a new deployment: every active Lite instance counts, including another Enterprise
+  #     Vibes deployment's (a second deployment in the account reuses the first one's instances instead of
+  #     failing on the Lite limit). Nothing of this deployment exists yet, so nothing has to be excluded.
+  #   - later plans: the recorded choice is used, so the instances this deployment created (which the lookup
+  #     now also returns) never flip it to "reuse" and get destroyed.
+  #   - first v2 plan of a deployment upgraded from v1 (legacy_state): this deployment's own v1-created
+  #     instances are excluded by their exact names (the random suffix is already known from state).
+  # Reused instances are never modified or destroyed by the reusing deployment; only a bucket / project is
+  # added to them.
+  # ---------------------------------------------------------------------------------------------------------
+  lite_plan_ids = {
+    cos        = "2fdf0c08-2d32-4f46-84b5-32e0c92fffd8" # cloud-object-storage "lite"
+    wx_runtime = "3f6acf43-ede8-413a-ac69-f8af3bb0cbfe" # pm-20 "lite"
+    wx_studio  = "9536fed9-cf90-4acb-aebf-521f5b2d19fe" # data-science-experience "free-v1"
+  }
+  resource_controller_api = var.provider_visibility == "private" ? "https://private.resource-controller.cloud.ibm.com" : "https://resource-controller.cloud.ibm.com"
+  lite_lookups = var.auto_reuse_lite_instances ? merge(
+    local.explicit_cos_crn == "" && var.cos_plan == "lite" ? { cos = local.lite_plan_ids.cos } : {},
+    local.create_watsonx_ai && local.explicit_wx_runtime_crn == "" ? { wx_runtime = local.lite_plan_ids.wx_runtime } : {},
+    local.create_watsonx_ai ? { wx_studio = local.lite_plan_ids.wx_studio } : {}
+  ) : {}
+  # Names a v1 deployment gave the Lite instances it created (COS: "<prefix>-<suffix>-cos"; watsonx.ai: the
+  # module defaults). Only consulted when legacy_state is true, when the suffix is known.
+  legacy_own_instance_names = {
+    cos        = ["${local.name_prefix}-cos"]
+    wx_runtime = ["watsonx-runtime"]
+    wx_studio  = ["watsonx-studio"]
+  }
+  lite_candidates = {
+    for k in keys(local.lite_plan_ids) : k => [
+      for r in try(jsondecode(data.http.lite_instances[k].response_body).resources, []) : r
+      if try(r.state, "") == "active" &&
+      (k == "cos" || try(r.region_id, "") == var.region) &&
+      !(local.legacy_state ? contains(local.legacy_own_instance_names[k], try(r.name, "")) : false)
+    ]
+  }
+  auto_cos_crn        = try(terraform_data.lite_reuse["cos"].input, "") != "" ? terraform_data.lite_reuse["cos"].input : null
+  auto_wx_runtime_crn = try(terraform_data.lite_reuse["wx_runtime"].input, "") != "" ? terraform_data.lite_reuse["wx_runtime"].input : null
+  auto_wx_studio_crn  = try(terraform_data.lite_reuse["wx_studio"].input, "") != "" ? terraform_data.lite_reuse["wx_studio"].input : null
+
   effective_tags = distinct(concat(
     var.resource_tags,
     ["env:${var.project_environment}"],
@@ -53,6 +161,26 @@ locals {
   ))
   project_console_url = var.project_id != null && trimspace(var.project_id) != "" ? "https://cloud.ibm.com/projects/${trimspace(var.project_id)}" : "https://cloud.ibm.com/projects"
 
-  icr_registry_host = lookup(local.icr_region_map, var.region, "us.icr.io")
-  effective_image   = var.enable_build_from_source && var.icr_namespace != null ? "${local.icr_registry_host}/${var.icr_namespace}/${local.name_prefix}:latest" : var.app_image_reference
+  # Container image. Releases publish ghcr.io/bp-brendan/enterprise-vibes:vX.Y.Z and CI prints the pushed
+  # digest in the job summary; production catalog releases should pin by digest
+  # (ghcr.io/bp-brendan/enterprise-vibes@sha256:<digest>) so a re-pushed tag can never change a running deploy.
+  # Build-from-source was removed in v2.0.0 (the build never ran and had no registry secret); the old
+  # inputs remain only so existing workspaces keep planning cleanly.
+  effective_image = var.app_image_reference
+
+  deprecated_build_inputs_set = var.enable_build_from_source || var.icr_namespace != null || var.source_repo_url != "https://github.com/bp-brendan/enterprise-vibes" || var.source_repo_branch != "main"
+}
+
+check "appid_settings_opt_out" {
+  assert {
+    condition     = !local.appid_settings_opted_out
+    error_message = "manage_existing_appid_settings = false on a deployment upgraded from v1: this deploy removes the App ID Cloud Directory, redirect URL and theme settings from Terraform, which resets them on the App ID instance (Cloud Directory turned off, redirect URLs cleared) and breaks Studio sign-in. Set it to null (or true) to keep them."
+  }
+}
+
+check "deprecated_inputs" {
+  assert {
+    condition     = !local.deprecated_build_inputs_set
+    error_message = "enable_build_from_source, source_repo_url, source_repo_branch and icr_namespace are deprecated and have no effect since v2.0.0. Publish an image and set app_image_reference instead."
+  }
 }

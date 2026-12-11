@@ -1,5 +1,66 @@
+import { CARBON_VERSION } from './carbon/manifest.js';
+import { ALLOWED_EXTENSIONS, MAX_UNCOMPRESSED_BYTES, MAX_UPLOAD_BODY_BYTES, MAX_ZIP_FILES } from './zip.js';
+
+const MB = 1024 * 1024;
+const EXTENSIONS_TEXT = Array.from(ALLOWED_EXTENSIONS).join(', ');
+const LIMITS_TEXT = `max upload request ${MAX_UPLOAD_BODY_BYTES / MB} MB; ZIP bundles up to ${MAX_ZIP_FILES} files and ${MAX_UNCOMPRESSED_BYTES / MB} MB extracted`;
+
+function trimOrigin(value) {
+  return String(value || '').replace(/\/+$/, '');
+}
+
+function siteBaseFor(config, origin) {
+  return trimOrigin(config.siteOrigin) || origin;
+}
+
+function shareModeText(config) {
+  switch (config.shareMode) {
+    case 'public':
+      return 'public — the site is open to everyone at the hosted site URL; share links also work';
+    case 'private':
+      return 'private — only the owner can see the site (via short-lived preview links); sharing is off';
+    default:
+      return 'link — the site is only reachable through revocable share links created in the studio';
+  }
+}
+
+function hostedSiteLine(config, origin) {
+  const siteBase = siteBaseFor(config, origin);
+  if (config.shareMode === 'public') return `${siteBase}/`;
+  return `${siteBase}/s/<share-token>/ (share links only; create them in Studio → Share)`;
+}
+
+const CARBON_TOOLS_TEXT =
+  '`list_carbon_components`, `get_carbon_component(name)` (rules, attributes, canonical snippet), `validate_carbon(html)`, `list_carbon_templates`, `get_carbon_template(name)`';
+
+/** Design-system section shared by AGENTS.md, the IBM Bob skill and llms.txt. */
+function carbonSection(config, heading = '##') {
+  const on = config.designSystem === 'carbon';
+  const enforcement = on ? config.designEnforcement || 'report' : 'off';
+  const assets = `<link rel="stylesheet" href="/_carbon/${CARBON_VERSION}/carbon.css" /> + <script type="module" src="/_carbon/${CARBON_VERSION}/carbon.js"></script>`;
+  if (!on) {
+    return `${heading} Design System
+- Design system mode is off (\`design_system = none\`): HTML writes are not design-checked.
+- Carbon Design System v${CARBON_VERSION} (Carbon Web Components) is still vendored at /_carbon/${CARBON_VERSION}/ and the Carbon MCP tools work: ${CARBON_TOOLS_TEXT}.
+`;
+  }
+  const effect =
+    enforcement === 'enforce'
+      ? 'writes with any error are REJECTED (HTTP 422 / MCP error) with the violation list, and nothing is saved'
+      : enforcement === 'report'
+        ? 'writes are saved and the response includes a `designReport` with violations to fix'
+        : 'checks are turned off (`design_enforcement = off`), but generated UI should still follow Carbon';
+  return `${heading} Design System: IBM Carbon (enforcement: ${enforcement})
+This studio builds UIs with the **Carbon Design System v${CARBON_VERSION}** (Carbon Web Components, \`cds-*\` tags). Every HTML write (REST, MCP \`write_file\`/\`upload_bundle\`, studio, AI) is validated: ${effect}.
+1. Before building UI, call ${CARBON_TOOLS_TEXT}. Use the right component for the job (e.g. data table for tabular data, modal for confirmations), compose families exactly as their cards show, and set required labels (\`label\`, \`label-text\`, \`title-text\`, \`legend-text\`, \`aria-label\`).
+2. Every page loads Carbon from the studio (root-absolute, works under share links): \`${assets}\`. Never use a CDN copy.
+3. Use cds-* components instead of raw button/input/select/textarea/table/dialog; Carbon CSS grid classes for layout; Carbon tokens (\`var(--cds-…)\`) and IBM Plex Sans for styling; no inline styles that restyle cds-* components.
+4. Run \`validate_carbon\` (or \`POST /api/carbon/validate\` with \`{"html": "..."}\`) before writing, then fix every error it reports.
+`;
+}
+
 export function buildMcpClientConfig(baseUrl, tokenPlaceholder = '<YOUR_AGENT_TOKEN>') {
-  const origin = String(baseUrl || '').replace(/\/+$/, '');
+  const origin = trimOrigin(baseUrl);
   return {
     mcpServers: {
       'enterprise-vibes': {
@@ -14,7 +75,7 @@ export function buildMcpClientConfig(baseUrl, tokenPlaceholder = '<YOUR_AGENT_TO
 }
 
 export function buildBobSkillMarkdown(config, baseUrl, posture = null) {
-  const origin = String(baseUrl || '').replace(/\/+$/, '');
+  const origin = trimOrigin(baseUrl);
   const projectUrl =
     posture?.managementPlane?.consoleUrl ||
     (config.projectId ? `https://cloud.ibm.com/projects/${config.projectId}` : 'https://cloud.ibm.com/projects');
@@ -31,7 +92,8 @@ Use this skill when connecting **IBM Bob** to your live Enterprise Vibes Clubhou
 
 ## Live Deployment Coordinates
 - **Studio UI:** ${origin}/studio
-- **Hosted Static Site:** ${origin}/site/
+- **Hosted Static Site (separate origin):** ${hostedSiteLine(config, origin)}
+- **Share mode:** ${shareModeText(config)}
 - **Streamable HTTP MCP Endpoint:** ${origin}/api/mcp
 - **Storage Backend:** ${(posture?.storage?.mode || config.storageMode || 'local').toUpperCase()} (${cosBucket})
 - **Management Plane (IBM Cloud Projects):** ${projectUrl}
@@ -45,33 +107,43 @@ ${JSON.stringify(buildMcpClientConfig(origin), null, 2)}
 
 ## MCP Tools Available
 - \`list_files\` / \`read_file\` — inspect live HTML, CSS, JS, and static assets.
-- \`write_file\` / \`upload_bundle\` / \`delete_file\` — publish updates directly to \`${origin}/site/\` with automatic snapshot versioning.
+- \`write_file\` / \`upload_bundle\` / \`delete_file\` — publish updates to the hosted site with automatic snapshot versioning (responses include a 2-hour owner preview URL).
 - \`list_versions\` / \`restore_version\` — roll back across up to 15 snapshots.
-- \`get_posture\` — inspect IAM Trusted Profile, CBR mode, storage, and watsonx.ai quota.
+- \`get_posture\` — inspect IAM Trusted Profile, CBR mode, share mode, storage, and watsonx.ai quota.
+- ${CARBON_TOOLS_TEXT} — Carbon Design System component cards, validator and starter templates.
 
+${carbonSection(config)}
 ## Static & Security Guardrails
-- Keep \`index.html\` as the root entry point; assets must be strictly static/client-side (max 20 MB JSON payload, 200 ZIP files).
+- Keep \`index.html\` as the root entry point; assets must be strictly static/client-side (${LIMITS_TEXT}).
+- Use relative asset paths (\`app.css\`, not \`/app.css\`) so pages work under share links (\`/s/<token>/\`).
+- Agent tokens cannot create or revoke share links, mint tokens, or spend the watsonx.ai allowance.
 - Never commit or echo \`ev_agent_...\` tokens inside hosted site files or git commits.
 - Apply infrastructure/config changes through IBM Cloud Projects (${projectUrl}), not manual console edits.
 `;
 }
 
 export function buildLlmsTxt(config, baseUrl) {
-  const origin = String(baseUrl || '').replace(/\/+$/, '');
+  const origin = trimOrigin(baseUrl);
   return `# Enterprise Vibes Clubhouse
 
 > Deployed single-user vibe coding studio and static web host on IBM Cloud Code Engine, managed by IBM Cloud Projects.
 
 ## Live URLs
-- Hosted Static Site: ${origin}/site/
 - Vibe Coding Studio: ${origin}/studio
+- Hosted Static Site (served from its own origin, isolated from the studio): ${hostedSiteLine(config, origin)}
 - Personalized Agent Guide (auth required): ${origin}/api/agent-guide
 - HTTP MCP Endpoint (Bearer Agent Token required): ${origin}/api/mcp
 
+## Sharing
+- Share mode: ${shareModeText(config)}.
+- Site links look like <site-origin>/s/<token>/ ; Revibe links (${origin}/revibe/<token>) show the site with its source and a remix bundle.
+- Share links expire (1, 7, 30 or 90 days) and can be revoked by the owner at any time.
+
 ## Hosting Rules
-- Strictly static web assets served under /site/ (entry point: index.html).
-- Allowed extensions: .html, .htm, .css, .js, .mjs, .json, .svg, .png, .jpg, .jpeg, .webp, .gif, .ico, .txt, .md, .woff, .woff2, .xml.
-- Max upload JSON body: 20 MB; max ZIP files: 200; single wrapper directories are stripped automatically.
+- Strictly static web assets (entry point: index.html). Clean URLs: /about serves about.html.
+- Allowed extensions: ${EXTENSIONS_TEXT}.
+- Limits: ${LIMITS_TEXT}; a single wrapper directory in a ZIP is stripped automatically.
+- Use relative asset paths so pages also work under share links.
 - Up to 15 rollback snapshots are stored automatically.
 
 ## Connecting IBM Bob or Any AI Coding Agent
@@ -87,18 +159,21 @@ export function buildLlmsTxt(config, baseUrl) {
 - upload_bundle: Upload base64 .html, .zip, or static asset.
 - list_versions: List available rollback snapshots (up to 15).
 - restore_version: Restore a snapshot by versionId.
-- get_posture: Inspect IBM Cloud security posture, storage mode, and watsonx token meter.
+- get_posture: Inspect IBM Cloud security posture, storage mode, share mode, and watsonx token meter.
 - get_agent_guide: Retrieve this deployment's personalized AGENTS.md and MCP config snippet.
+- list_carbon_components / get_carbon_component / validate_carbon / list_carbon_templates / get_carbon_template: Carbon Design System cards, validator and starter pages.
 
+${carbonSection(config)}
 ## Security & Management Plane Notes
 - Agent tokens are disabled by default (0 active tokens), SHA-256 hashed at rest, capped at 5 active tokens, and revocable in one click.
-- Bearer agent tokens cannot manage tokens (/api/agent/tokens*) or spend the owner's watsonx.ai free token quota (/api/vibe).
+- Bearer agent tokens cannot manage tokens (/api/agent/tokens*), manage share links (/api/share*), or spend the owner's watsonx.ai free token quota (/api/vibe).
+- Browser requests that change data must be same-origin JSON requests.
 - Infrastructure changes must be applied through IBM Cloud Projects, not console edits.
 `;
 }
 
 export function buildAgentGuideMarkdown(config, baseUrl, posture = null) {
-  const origin = String(baseUrl || '').replace(/\/+$/, '');
+  const origin = trimOrigin(baseUrl);
   const mcpConfig = buildMcpClientConfig(origin);
   const projectUrl =
     posture?.managementPlane?.consoleUrl ||
@@ -114,7 +189,8 @@ This guide was generated dynamically for your deployed **Enterprise Vibes Clubho
 
 ## Live Deployment Coordinates
 - **Studio URL:** ${origin}/studio
-- **Hosted Site URL:** ${origin}/site/
+- **Hosted Site URL (separate origin):** ${hostedSiteLine(config, origin)}
+- **Share mode:** ${shareModeText(config)}
 - **Public Agent Discovery (\`llms.txt\`):** ${origin}/llms.txt
 - **HTTP MCP Endpoint:** ${origin}/api/mcp
 - **IBM Cloud Region:** ${config.region || 'us-south'}
@@ -124,11 +200,14 @@ This guide was generated dynamically for your deployed **Enterprise Vibes Clubho
 - **watsonx.ai Model:** ${wxModel} (${config.watsonxEnabled ? 'enabled' : 'disabled'})
 
 ## Static Hosting Rules
-1. Maintain \`index.html\` as the live site entry point served at \`${origin}/site/\`.
-2. Keep assets purely client-side/static (\`.html\`, \`.css\`, \`.js\`, \`.svg\`, \`.png\`, \`.json\`, fonts, etc.). No server runtime code.
-3. Maximum upload payload is 20 MB (max 200 files per ZIP; single top-level wrapper folders are auto-stripped).
-4. Every edit creates a version snapshot (up to 15 retained) so changes can always be rolled back cleanly.
+1. Maintain \`index.html\` as the live site entry point. Clean URLs work (\`/about\` serves \`about.html\`).
+2. Keep assets purely client-side/static (${EXTENSIONS_TEXT}). No server runtime code.
+3. Limits: ${LIMITS_TEXT}; single top-level wrapper folders are auto-stripped.
+4. Use relative asset paths (\`app.css\`, not \`/app.css\`) so pages work under share links (\`/s/<token>/\`).
+5. Every edit creates a version snapshot (up to 15 retained) so changes can always be rolled back cleanly.
+6. \`GET /api/site\` returns \`siteUrl\`, a 2-hour owner preview URL for checking your changes.
 
+${carbonSection(config)}
 ## Day-2 Infrastructure Rule
 Do **not** manually alter Code Engine env vars, Trusted Profiles, COS buckets, or CBR rules outside IBM Cloud Projects. Always update configuration inputs in IBM Cloud Projects (${projectUrl}) so Schematics validation and drift detection remain clean.
 
@@ -146,7 +225,7 @@ export EV_TOKEN="<YOUR_AGENT_TOKEN>"
 # Inspect live files
 curl -sS -H "Authorization: Bearer $EV_TOKEN" "${origin}/api/site"
 
-# Update index.html directly
+# Update index.html directly (JSON content type is required)
 curl -sS -X PUT -H "Authorization: Bearer $EV_TOKEN" \\
   -H "Content-Type: application/json" \\
   -d '{"path":"index.html","content":"<!doctype html><html><body><h1>Updated by Agent</h1></body></html>","summary":"Agent update"}' \\
@@ -155,5 +234,7 @@ curl -sS -X PUT -H "Authorization: Bearer $EV_TOKEN" \\
 # Inspect security posture
 curl -sS -H "Authorization: Bearer $EV_TOKEN" "${origin}/api/posture"
 \`\`\`
+
+Agent tokens cannot create or revoke share links (\`/api/share*\`), manage tokens, or use the watsonx.ai assistant.
 `;
 }

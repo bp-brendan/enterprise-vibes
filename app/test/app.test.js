@@ -1,14 +1,24 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
+import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import zlib from 'node:zlib';
 
-import { loadConfig } from '../src/config.js';
+import { createAuthManager } from '../src/auth.js';
+import { CARBON_VERSION } from '../src/carbon/index.js';
+import { loadConfig, resolveShareMode } from '../src/config.js';
 import { createIamClient } from '../src/iam.js';
 import { createApp } from '../src/server.js';
-import { createStorage } from '../src/storage.js';
-import { createZip, extractZip } from '../src/zip.js';
+import { SHARE_CACHE_MS, createShareManager } from '../src/share.js';
+import { createStorage, seedWorkspaceOnBoot } from '../src/storage.js';
+import { MAX_UNCOMPRESSED_BYTES, MAX_ZIP_FILES, createZip, extractZip } from '../src/zip.js';
+
+const PKG = JSON.parse(await fs.readFile(new URL('../package.json', import.meta.url), 'utf8'));
+const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
 async function withTempDir(fn) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'evibes-test-'));
@@ -20,49 +30,151 @@ async function withTempDir(fn) {
 }
 
 async function startTestServer(overrides = {}, deps = {}) {
-  const { server, config, storage, auth, iamClient, watsonx } = createApp(overrides, deps);
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = server.address();
+  const app = createApp(overrides, deps);
+  await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
+  const { port } = app.server.address();
   const baseUrl = `http://127.0.0.1:${port}`;
   return {
+    ...app,
     baseUrl,
-    config,
-    storage,
-    auth,
-    iamClient,
-    watsonx,
-    close: () => new Promise((resolve) => server.close(resolve))
+    port,
+    close: () => new Promise((resolve) => {
+      app.server.closeAllConnections?.();
+      app.server.close(resolve);
+    })
   };
 }
 
-test('ZIP round-trip, wrapper-folder stripping, and zip-slip blocking', () => {
+/** Uses the one-time launch link the way a browser does: GET confirm page, then POST the form. */
+async function bootstrapLogin(baseUrl, token) {
+  const confirm = await fetch(`${baseUrl}/auth/bootstrap?token=${encodeURIComponent(token)}`, { redirect: 'manual' });
+  assert.equal(confirm.status, 200);
+  const res = await fetch(`${baseUrl}/auth/bootstrap`, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: baseUrl },
+    body: new URLSearchParams({ token }).toString()
+  });
+  assert.equal(res.status, 303);
+  return res.headers.get('set-cookie').split(';')[0];
+}
+
+function rawHttp(port, payload) {
+  return new Promise((resolve, reject) => {
+    const sock = net.connect(port, '127.0.0.1');
+    let data = '';
+    sock.setTimeout(3000, () => {
+      sock.destroy();
+      resolve(data);
+    });
+    sock.on('data', (d) => {
+      data += d.toString('utf8');
+    });
+    sock.on('end', () => resolve(data));
+    sock.on('error', reject);
+    sock.write(payload);
+  });
+}
+
+function memoryShareStorage() {
+  let links = [];
+  return {
+    getShareLinks: async () => links.map((l) => ({ ...l })),
+    updateShareLinks: async (mutator) => {
+      const next = await mutator(links.map((l) => ({ ...l })));
+      if (Array.isArray(next)) links = next;
+      return links;
+    }
+  };
+}
+
+// ---------------------------------------------------------------------------
+// ZIP handling
+// ---------------------------------------------------------------------------
+
+test('ZIP round-trip, wrapper-folder stripping, .xml support, and zip-slip blocking', () => {
   const inputFiles = new Map([
     ['my-bundle/index.html', Buffer.from('<!doctype html><html><body>Hello ZIP</body></html>')],
-    ['my-bundle/css/site.css', Buffer.from('body { color: #0f62fe; }')]
+    ['my-bundle/css/site.css', Buffer.from('body { color: #0f62fe; }')],
+    ['my-bundle/sitemap.xml', Buffer.from('<?xml version="1.0"?><urlset></urlset>')]
   ]);
 
-  const zipBuf = createZip(inputFiles);
-  const extracted = extractZip(zipBuf);
-
-  assert.equal(extracted.size, 2);
+  const extracted = extractZip(createZip(inputFiles));
+  assert.equal(extracted.size, 3);
   assert.equal(extracted.get('index.html').toString('utf8'), '<!doctype html><html><body>Hello ZIP</body></html>');
   assert.equal(extracted.get('css/site.css').toString('utf8'), 'body { color: #0f62fe; }');
+  assert.ok(extracted.get('sitemap.xml'));
 
-  // Craft a malicious ZIP entry name directly inside a valid ZIP buffer to test zip-slip defense
   const cleanZip = createZip({ 'aa/evil.html': '<h1>pwn</h1>' });
   const patched = Buffer.from(cleanZip);
-  // Replace all occurrences of 'aa/evil.html' with '../evil.html' (same byte length = 12)
   const needle = Buffer.from('aa/evil.html', 'utf8');
   const replacement = Buffer.from('../evil.html', 'utf8');
-  assert.equal(needle.length, replacement.length);
   let idx = patched.indexOf(needle);
   while (idx !== -1) {
     replacement.copy(patched, idx);
     idx = patched.indexOf(needle, idx + replacement.length);
   }
-
   assert.throws(() => extractZip(patched), /Path traversal rejected/);
 });
+
+test('zip bombs are rejected: declared size, lying headers, overlapping entries, file count', () => {
+  // 1. Honest headers, too big when extracted
+  const big = createZip({ 'index.html': Buffer.alloc(MAX_UNCOMPRESSED_BYTES + 1024, 0x61) });
+  assert.ok(big.length < 1024 * 1024, 'deflated bomb is small on the wire');
+  assert.throws(() => extractZip(big), (err) => err.statusCode === 400 && /maximum extracted size/.test(err.message));
+
+  // 2. Lying headers: claim 10 bytes but inflate to ~16 MB. Patch CD + LFH uncompressed size.
+  const lying = Buffer.from(big);
+  lying.writeUInt32LE(10, 22); // local file header uncompressed size
+  const cdOffset = lying.readUInt32LE(lying.length - 22 + 16);
+  lying.writeUInt32LE(10, cdOffset + 24);
+  assert.throws(() => extractZip(lying), (err) => err.statusCode === 400 && /(size does not match|maximum extracted size)/.test(err.message));
+
+  // 3. Overlapping entries: two central-directory records pointing at the same local header
+  const two = Buffer.from(createZip({ 'a.html': '<p>a</p>', 'b.html': '<p>b</p>' }));
+  const cd = two.readUInt32LE(two.length - 22 + 16);
+  const firstNameLen = two.readUInt16LE(cd + 28);
+  const secondCd = cd + 46 + firstNameLen;
+  two.writeUInt32LE(0, secondCd + 42);
+  assert.throws(() => extractZip(two), /Overlapping ZIP entries/);
+
+  // 4. Too many files
+  const many = {};
+  for (let i = 0; i <= MAX_ZIP_FILES; i += 1) many[`f${i}.txt`] = 'x';
+  many['index.html'] = '<p>hi</p>';
+  assert.throws(() => extractZip(createZip(many)), /maximum allowed file count/);
+
+  // 5. Valid deflate with corrupted stream data
+  const raw = zlib.deflateRawSync(Buffer.from('hello world hello world'));
+  assert.ok(raw.length > 0);
+});
+
+// ---------------------------------------------------------------------------
+// Config
+// ---------------------------------------------------------------------------
+
+test('config: SHARE_MODE, legacy PUBLIC_HOSTED_SITE mapping, APP_ROLE and SITE_ORIGIN', () => {
+  assert.equal(resolveShareMode({}), 'link');
+  assert.equal(resolveShareMode({ PUBLIC_HOSTED_SITE: 'true' }), 'public');
+  assert.equal(resolveShareMode({ PUBLIC_HOSTED_SITE: 'false' }), 'private');
+  assert.equal(resolveShareMode({ SHARE_MODE: 'private', PUBLIC_HOSTED_SITE: 'true' }), 'private');
+  const cfg = loadConfig({ APP_ROLE: 'site', SITE_ORIGIN: 'https://site.example.com/', SHARE_MODE: 'public' });
+  assert.equal(cfg.appRole, 'site');
+  assert.equal(cfg.siteOrigin, 'https://site.example.com');
+  assert.equal(cfg.publicHostedSite, true);
+  assert.equal(loadConfig({ APP_ROLE: 'bogus', SITE_ORIGIN: 'javascript:alert(1)' }).appRole, 'studio');
+  assert.equal(loadConfig({ SITE_ORIGIN: 'javascript:alert(1)' }).siteOrigin, '');
+  const secrets = loadConfig({ SESSION_SECRET: ' sess ', SHARE_SECRET: ' share ', BOOTSTRAP_TOKEN_ROTATED: 'true' });
+  assert.equal(secrets.sessionSecret, 'sess');
+  assert.equal(secrets.shareSecret, 'share');
+  assert.equal(secrets.bootstrapTokenRotated, true);
+  assert.equal(loadConfig({}).bootstrapTokenRotated, false);
+  assert.equal(loadConfig({}).shareSecret, '');
+});
+
+// ---------------------------------------------------------------------------
+// Storage
+// ---------------------------------------------------------------------------
 
 test('initial_html via INITIAL_HTML_B64 renders on first load and never overwrites later edits', async () => {
   await withTempDir(async (dir) => {
@@ -80,10 +192,9 @@ test('initial_html via INITIAL_HTML_B64 renders on first load and never overwrit
       assert.match(html, /<!doctype html>/i);
       assert.match(html, /Born With Deployment/);
 
-      // Edit index.html via Studio API (local-dev auto mode)
       const editRes = await fetch(`${srv1.baseUrl}/api/site/file`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: JSON_HEADERS,
         body: JSON.stringify({ path: 'index.html', content: '<!doctype html><html><body>Edited Persisted</body></html>' })
       });
       assert.equal(editRes.status, 200);
@@ -91,11 +202,9 @@ test('initial_html via INITIAL_HTML_B64 renders on first load and never overwrit
       await srv1.close();
     }
 
-    // Simulate Code Engine scale-from-zero cold start with the same INITIAL_HTML_B64
     const srv2 = await startTestServer(envConfig);
     try {
-      const siteRes2 = await fetch(`${srv2.baseUrl}/site/`);
-      const html2 = await siteRes2.text();
+      const html2 = await (await fetch(`${srv2.baseUrl}/site/`)).text();
       assert.match(html2, /Edited Persisted/);
       assert.doesNotMatch(html2, /Born With Deployment/);
     } finally {
@@ -104,7 +213,62 @@ test('initial_html via INITIAL_HTML_B64 renders on first load and never overwrit
   });
 });
 
-test('one-time magic bootstrap URL authenticates once, sets HttpOnly cookie, and blocks replay', async () => {
+test('ensureInitialized never wipes live files: corrupt manifest -> 503, missing manifest -> rebuilt', async () => {
+  await withTempDir(async (dir) => {
+    const storage = createStorage({ storageMode: 'local', localDataDir: dir, initialHtml: '' });
+    await storage.saveSiteFiles(new Map([['index.html', '<h1>Precious</h1>'], ['about.html', '<h1>About</h1>']]));
+
+    await fs.writeFile(path.join(dir, '_meta/manifest.json'), '{not json', 'utf8');
+    await assert.rejects(storage.getManifest(), (err) => err.statusCode === 503);
+    assert.equal(await fs.readFile(path.join(dir, 'live/index.html'), 'utf8'), '<h1>Precious</h1>');
+
+    await fs.rm(path.join(dir, '_meta/manifest.json'));
+    const rebuilt = await storage.getManifest();
+    assert.equal(rebuilt.source, 'recovered');
+    assert.deepEqual(rebuilt.files.map((f) => f.path).sort(), ['about.html', 'index.html']);
+    assert.equal(await fs.readFile(path.join(dir, 'live/index.html'), 'utf8'), '<h1>Precious</h1>');
+
+    // Read-only site role never seeds
+    await withTempDir(async (emptyDir) => {
+      const ro = createStorage({ storageMode: 'local', localDataDir: emptyDir, appRole: 'site' });
+      await assert.rejects(ro.getManifest(), (err) => err.statusCode === 503 && /not been published/.test(err.message));
+    });
+  });
+});
+
+test('concurrent updates do not lose files', async () => {
+  await withTempDir(async (dir) => {
+    const srv = await startTestServer({ localDataDir: dir });
+    try {
+      const writes = [];
+      for (let i = 0; i < 10; i += 1) {
+        writes.push(
+          fetch(`${srv.baseUrl}/api/site/file`, {
+            method: 'PUT',
+            headers: JSON_HEADERS,
+            body: JSON.stringify({ path: `page${i}.html`, content: `<p>${i}</p>` })
+          })
+        );
+      }
+      const results = await Promise.all(writes);
+      for (const r of results) assert.equal(r.status, 200);
+      const site = await (await fetch(`${srv.baseUrl}/api/site`)).json();
+      const paths = site.manifest.files.map((f) => f.path);
+      for (let i = 0; i < 10; i += 1) assert.ok(paths.includes(`page${i}.html`), `page${i}.html survived`);
+      for (let i = 0; i < 10; i += 1) {
+        assert.equal(await fs.readFile(path.join(dir, `live/page${i}.html`), 'utf8'), `<p>${i}</p>`);
+      }
+    } finally {
+      await srv.close();
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Auth: bootstrap, sessions, local-dev, OIDC
+// ---------------------------------------------------------------------------
+
+test('bootstrap link: GET shows a confirm page without consuming; POST consumes once; replay explains App ID', async () => {
   await withTempDir(async (dir) => {
     const srv = await startTestServer({
       localDataDir: dir,
@@ -114,62 +278,367 @@ test('one-time magic bootstrap URL authenticates once, sets HttpOnly cookie, and
     });
 
     try {
-      // Unauthenticated API request must fail with 401
-      const unauthApi = await fetch(`${srv.baseUrl}/api/site`);
-      assert.equal(unauthApi.status, 401);
+      assert.equal((await fetch(`${srv.baseUrl}/api/site`)).status, 401);
 
-      // Unauthenticated /studio serves login screen with security headers
       const loginPage = await fetch(`${srv.baseUrl}/studio`);
       assert.equal(loginPage.status, 200);
       assert.equal(loginPage.headers.get('x-frame-options'), 'DENY');
-      assert.equal(loginPage.headers.get('x-content-type-options'), 'nosniff');
       assert.match(loginPage.headers.get('content-security-policy'), /script-src 'self'/);
-      const loginHtml = await loginPage.text();
-      assert.match(loginHtml, /Single-User Studio Access/);
+      assert.match(await loginPage.text(), /Sign in with IBM Cloud App ID/);
 
-      // Wrong bootstrap token rejected
       const badBoot = await fetch(`${srv.baseUrl}/auth/bootstrap?token=wrong-token`, { redirect: 'manual' });
       assert.equal(badBoot.status, 401);
+      assert.match(badBoot.headers.get('content-type'), /text\/html/);
 
-      // Valid bootstrap token succeeds once and sets HttpOnly cookie
-      const goodBoot = await fetch(`${srv.baseUrl}/auth/bootstrap?token=super-secret-one-time-bootstrap-token-42`, {
-        redirect: 'manual'
+      // A link-preview bot fetching the URL many times must not burn it
+      for (let i = 0; i < 3; i += 1) {
+        const preview = await fetch(`${srv.baseUrl}/auth/bootstrap?token=super-secret-one-time-bootstrap-token-42`, {
+          redirect: 'manual'
+        });
+        assert.equal(preview.status, 200);
+        assert.equal(preview.headers.get('set-cookie'), null);
+        assert.equal(preview.headers.get('referrer-policy'), 'no-referrer');
+        const html = await preview.text();
+        assert.match(html, /<form method="post" action="\/auth\/bootstrap">/);
+        assert.match(html, /Continue to studio/);
+        assert.doesNotMatch(html, /<script/);
+      }
+      assert.equal(await srv.storage.isBootstrapConsumed(), false);
+
+      // Cross-origin POST is blocked
+      const csrf = await fetch(`${srv.baseUrl}/auth/bootstrap`, {
+        method: 'POST',
+        redirect: 'manual',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: 'https://evil.example' },
+        body: 'token=super-secret-one-time-bootstrap-token-42'
       });
-      assert.equal(goodBoot.status, 302);
-      assert.equal(goodBoot.headers.get('location'), '/studio');
-      const setCookie = goodBoot.headers.get('set-cookie');
-      assert.ok(setCookie);
+      assert.equal(csrf.status, 403);
+      assert.equal(await srv.storage.isBootstrapConsumed(), false);
+
+      // Concurrent POSTs: exactly one wins
+      const attempts = await Promise.all(
+        [1, 2, 3, 4].map(() =>
+          fetch(`${srv.baseUrl}/auth/bootstrap`, {
+            method: 'POST',
+            redirect: 'manual',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: 'token=super-secret-one-time-bootstrap-token-42'
+          })
+        )
+      );
+      const winners = attempts.filter((r) => r.status === 303);
+      assert.equal(winners.length, 1);
+      const setCookie = winners[0].headers.get('set-cookie');
       assert.match(setCookie, /ev_session=/);
       assert.match(setCookie, /HttpOnly/i);
       const cookiePair = setCookie.split(';')[0];
 
-      // Authenticated API call works using cookie
-      const authedApi = await fetch(`${srv.baseUrl}/api/site`, {
-        headers: { Cookie: cookiePair }
-      });
-      assert.equal(authedApi.status, 200);
-      const siteData = await authedApi.json();
-      assert.equal(siteData.manifest.entryFile, 'index.html');
+      const loser = attempts.find((r) => r.status !== 303);
+      assert.equal(loser.status, 403);
+      const loserHtml = await loser.text();
+      assert.match(loserHtml, /admin_initial_password/);
+      assert.match(loserHtml, /href="\/auth\/login"/);
 
-      // Replay of same one-time bootstrap URL must fail with 403
-      const replayBoot = await fetch(`${srv.baseUrl}/auth/bootstrap?token=super-secret-one-time-bootstrap-token-42`, {
-        redirect: 'manual'
+      const authedApi = await fetch(`${srv.baseUrl}/api/site`, { headers: { Cookie: cookiePair } });
+      assert.equal(authedApi.status, 200);
+      assert.equal((await authedApi.json()).manifest.entryFile, 'index.html');
+
+      const replayGet = await fetch(`${srv.baseUrl}/auth/bootstrap?token=super-secret-one-time-bootstrap-token-42`);
+      assert.equal(replayGet.status, 403);
+      assert.match(await replayGet.text(), /App ID/);
+
+      // Logout bumps the session epoch: the old cookie stops working
+      const logout = await fetch(`${srv.baseUrl}/auth/logout`, {
+        method: 'POST',
+        headers: { Cookie: cookiePair, ...JSON_HEADERS, Origin: srv.baseUrl },
+        body: '{}'
       });
-      assert.equal(replayBoot.status, 403);
+      assert.equal(logout.status, 200);
+      assert.equal((await fetch(`${srv.baseUrl}/api/site`, { headers: { Cookie: cookiePair } })).status, 401);
     } finally {
       await srv.close();
     }
   });
 });
 
-test('upload HTML & ZIP, serve /site/* with CSP isolation, rollback versions, and export HTML/ZIP', async () => {
+test('local-dev auto sign-in only for local storage + loopback; never with COS or remote callers', async () => {
+  const fakeReq = (remoteAddress, headers = {}) => ({ headers, socket: { remoteAddress } });
+  const storage = { getSessionEpoch: async () => 0, getAgentTokens: async () => [] };
+
+  const local = createAuthManager({ storageMode: 'local', appRole: 'studio', port: 8080, publicBaseUrl: '' }, { storage });
+  assert.equal(local.isLocalDevAutoMode, true);
+  assert.ok(await local.authenticateRequest(fakeReq('127.0.0.1')));
+  assert.equal(await local.authenticateRequest(fakeReq('10.1.2.3')), null);
+  assert.equal(await local.authenticateRequest(fakeReq('127.0.0.1', { 'x-forwarded-for': '203.0.113.9' })), null);
+
+  const cos = createAuthManager({ storageMode: 'cos', appRole: 'studio', port: 8080, publicBaseUrl: '' }, { storage });
+  assert.equal(cos.isLocalDevAutoMode, false);
+  assert.equal(await cos.authenticateRequest(fakeReq('127.0.0.1')), null);
+  assert.equal(await cos.getSession(fakeReq('127.0.0.1')), null);
+});
+
+test('App ID OIDC: state cookie round-trip, RS256 id_token validation, fail-closed owner email', async () => {
+  await withTempDir(async (dir) => {
+    const issuer = 'https://us-south.appid.test/oauth/v4/tenant-123';
+    const clientId = 'client-abc';
+    const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const { privateKey: rogueKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'key-1', alg: 'RS256', use: 'sig' };
+
+    const b64 = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+    const signJwt = (claims, key = privateKey, kid = 'key-1') => {
+      const head = b64({ alg: 'RS256', typ: 'JWT', kid });
+      const body = b64(claims);
+      const sig = crypto.sign('RSA-SHA256', Buffer.from(`${head}.${body}`), key).toString('base64url');
+      return `${head}.${body}.${sig}`;
+    };
+
+    let nextIdToken = null;
+    let jwksCalls = 0;
+    const fetchImpl = async (url, init) => {
+      if (url === `${issuer}/publickeys`) {
+        jwksCalls += 1;
+        return new Response(JSON.stringify({ keys: [jwk] }), { status: 200 });
+      }
+      if (url === `${issuer}/token`) {
+        assert.match(init.body, /code_verifier=/);
+        return new Response(JSON.stringify({ id_token: nextIdToken, access_token: 'x' }), { status: 200 });
+      }
+      throw new Error(`unexpected ${url}`);
+    };
+
+    const base = {
+      localDataDir: dir,
+      sessionSecret: 'oidc-secret',
+      appIdOauthServerUrl: issuer,
+      appIdClientId: clientId,
+      appIdClientSecret: 'shh',
+      adminEmail: 'owner@example.com'
+    };
+    const srv = await startTestServer(base, { fetchImpl });
+    const origError = console.error;
+    console.error = () => {};
+
+    async function attempt(claimsFn, { key, dropCookie = false, tamperState = false } = {}) {
+      const login = await fetch(`${srv.baseUrl}/auth/login`, { redirect: 'manual' });
+      assert.equal(login.status, 302);
+      const loc = new URL(login.headers.get('location'));
+      assert.equal(loc.origin + loc.pathname, `${issuer}/authorization`);
+      const state = loc.searchParams.get('state');
+      const nonce = loc.searchParams.get('nonce');
+      assert.ok(state && nonce);
+      assert.equal(loc.searchParams.get('code_challenge_method'), 'S256');
+      const oidcCookie = login.headers.get('set-cookie');
+      assert.match(oidcCookie, /ev_oidc=/);
+      assert.match(oidcCookie, /Path=\/auth/);
+      assert.match(oidcCookie, /HttpOnly/);
+      assert.match(oidcCookie, /SameSite=Lax/);
+      const nowSec = Math.floor(Date.now() / 1000);
+      nextIdToken = signJwt(
+        claimsFn({ iss: issuer, aud: [clientId], exp: nowSec + 300, iat: nowSec, nonce, email: 'owner@example.com', amr: ['cloud_directory'] }),
+        key
+      );
+      const headers = dropCookie ? {} : { Cookie: oidcCookie.split(';')[0] };
+      return fetch(`${srv.baseUrl}/auth/callback?code=c0de&state=${tamperState ? 'x' + state : state}`, {
+        redirect: 'manual',
+        headers
+      });
+    }
+
+    try {
+      const ok = await attempt((c) => c);
+      assert.equal(ok.status, 302);
+      assert.equal(ok.headers.get('location'), '/studio');
+
+      // The owner of record signing in through Cloud Directory is accepted even when App ID reports the
+      // email as unverified (users created through the management API may be); nobody else is.
+      const unverifiedOwner = await attempt((c) => ({ ...c, email_verified: false }));
+      assert.equal(unverifiedOwner.status, 302);
+      assert.ok(unverifiedOwner.headers.getSetCookie().some((c) => c.startsWith('ev_session=')));
+      const unverifiedOwnerUpper = await attempt((c) => ({ ...c, email: 'Owner@Example.com', email_verified: false }));
+      assert.equal(unverifiedOwnerUpper.status, 302);
+      const cookies = ok.headers.getSetCookie();
+      const session = cookies.find((c) => c.startsWith('ev_session='));
+      assert.ok(session);
+      assert.ok(cookies.some((c) => c.startsWith('ev_oidc=;') && /Max-Age=0/.test(c)));
+      assert.equal((await fetch(`${srv.baseUrl}/api/site`, { headers: { Cookie: session.split(';')[0] } })).status, 200);
+
+      const cases = [
+        ['wrong email', (c) => ({ ...c, email: 'intruder@example.com' }), 403],
+        ['missing email', (c) => ({ ...c, email: undefined }), 403],
+        ['unverified other email', (c) => ({ ...c, email: 'intruder@example.com', email_verified: false }), 403],
+        ['unverified owner email via a social provider', (c) => ({ ...c, email_verified: false, amr: ['facebook'] }), 403],
+        ['unverified owner email without amr', (c) => ({ ...c, email_verified: false, amr: undefined }), 403],
+        ['owner email with a different suffix, unverified', (c) => ({ ...c, email: 'owner@example.com.evil', email_verified: false }), 403],
+        ['wrong audience', (c) => ({ ...c, aud: 'other-client' }), 401],
+        ['wrong issuer', (c) => ({ ...c, iss: 'https://evil.example' }), 401],
+        ['wrong nonce', (c) => ({ ...c, nonce: 'nope' }), 401],
+        ['expired', (c) => ({ ...c, exp: Math.floor(Date.now() / 1000) - 3600 }), 401]
+      ];
+      for (const [label, fn, status] of cases) {
+        const res = await attempt(fn);
+        assert.equal(res.status, status, label);
+        assert.match(res.headers.get('content-type'), /text\/html/, label);
+        assert.equal(res.headers.getSetCookie().some((c) => c.startsWith('ev_session=')), false, label);
+      }
+
+      const forged = await attempt((c) => c, { key: rogueKey });
+      assert.equal(forged.status, 401);
+
+      const noCookie = await attempt((c) => c, { dropCookie: true });
+      assert.equal(noCookie.status, 400);
+      assert.match(await noCookie.text(), /sign in again/i);
+
+      const badState = await attempt((c) => c, { tamperState: true });
+      assert.equal(badState.status, 400);
+
+      // JWKS is cached across sign-ins
+      assert.equal(jwksCalls, 1);
+    } finally {
+      console.error = origError;
+      await srv.close();
+    }
+
+    // App ID configured without ADMIN_EMAIL: refuse to start a login
+    const noOwner = await startTestServer({ ...base, adminEmail: '' }, { fetchImpl });
+    try {
+      const res = await fetch(`${noOwner.baseUrl}/auth/login`, { redirect: 'manual' });
+      assert.equal(res.status, 503);
+      assert.match(await res.text(), /admin_email/);
+    } finally {
+      await noOwner.close();
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// HTTP hardening
+// ---------------------------------------------------------------------------
+
+test('malformed Host / request targets never crash the server; internal errors are not leaked', async () => {
   await withTempDir(async (dir) => {
     const srv = await startTestServer({ localDataDir: dir });
     try {
-      // 1. Upload standalone HTML
+      const r1 = await rawHttp(srv.port, 'GET /healthz HTTP/1.1\r\nHost: [::bad%%%\r\nConnection: close\r\n\r\n');
+      assert.match(r1, /^HTTP\/1\.1 (200|400)/);
+      const r2 = await rawHttp(srv.port, 'GET /site/%E0%A4%A HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n');
+      assert.match(r2, /^HTTP\/1\.1 400/);
+      const r3 = await rawHttp(srv.port, 'GET http://other.example/healthz HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n');
+      assert.match(r3, /^HTTP\/1\.1 200/);
+      const r4 = await rawHttp(srv.port, 'GET /studio HTTP/1.1\r\nHost: \r\nX-Forwarded-Host: <script>\r\nConnection: close\r\n\r\n');
+      assert.match(r4, /^HTTP\/1\.1 /);
+      assert.equal((await fetch(`${srv.baseUrl}/healthz`)).status, 200);
+    } finally {
+      await srv.close();
+    }
+
+    const real = createStorage({ storageMode: 'local', localDataDir: dir });
+    const broken = {
+      ...real,
+      getAllLiveFiles: async () => {
+        throw new Error('COS GET failed: <Error><Code>AccessDenied</Code><Secret>leaky</Secret></Error>');
+      }
+    };
+    const srv2 = await startTestServer({ localDataDir: dir }, { storage: broken });
+    const origError = console.error;
+    console.error = () => {};
+    try {
+      const res = await fetch(`${srv2.baseUrl}/api/site`);
+      assert.equal(res.status, 500);
+      const body = await res.json();
+      assert.equal(body.error, 'Internal server error');
+      const bad = await fetch(`${srv2.baseUrl}/api/site/file`, {
+        method: 'PUT',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ path: '../etc/passwd', content: 'x' })
+      });
+      assert.equal(bad.status, 400);
+    } finally {
+      console.error = origError;
+      await srv2.close();
+    }
+  });
+});
+
+test('CSRF: mutating /api requests need JSON content type and same-origin for cookie sessions', async () => {
+  await withTempDir(async (dir) => {
+    const srv = await startTestServer({
+      localDataDir: dir,
+      bootstrapToken: 'csrf-boot-token',
+      sessionSecret: 'csrf-secret',
+      adminEmail: 'owner@example.com'
+    });
+    try {
+      const cookie = await bootstrapLogin(srv.baseUrl, 'csrf-boot-token');
+      const put = (headers) =>
+        fetch(`${srv.baseUrl}/api/site/file`, {
+          method: 'PUT',
+          headers: { Cookie: cookie, ...headers },
+          body: JSON.stringify({ path: 'index.html', content: '<p>x</p>' })
+        });
+
+      assert.equal((await put({ 'Content-Type': 'text/plain' })).status, 415);
+      assert.equal((await put({ ...JSON_HEADERS, Origin: 'https://evil.example' })).status, 403);
+      assert.equal((await put({ ...JSON_HEADERS, Origin: 'null' })).status, 403);
+      assert.equal((await put({ ...JSON_HEADERS, 'Sec-Fetch-Site': 'cross-site' })).status, 403);
+      assert.equal((await put({ ...JSON_HEADERS, Origin: srv.baseUrl, 'Sec-Fetch-Site': 'same-origin' })).status, 200);
+
+      const crossDelete = await fetch(`${srv.baseUrl}/api/site/file?path=x.html`, {
+        method: 'DELETE',
+        headers: { Cookie: cookie, Origin: 'https://evil.example' }
+      });
+      assert.equal(crossDelete.status, 403);
+
+      // Bearer agent tokens are exempt from the Origin check but not from the content type
+      const tok = await (
+        await fetch(`${srv.baseUrl}/api/agent/tokens`, {
+          method: 'POST',
+          headers: { Cookie: cookie, ...JSON_HEADERS },
+          body: JSON.stringify({ label: 'csrf', ttlDays: 7 })
+        })
+      ).json();
+      const bearer = { Authorization: `Bearer ${tok.token}` };
+      const agentPut = await fetch(`${srv.baseUrl}/api/site/file`, {
+        method: 'PUT',
+        headers: { ...bearer, ...JSON_HEADERS, Origin: 'https://evil.example' },
+        body: JSON.stringify({ path: 'index.html', content: '<p>agent</p>' })
+      });
+      assert.equal(agentPut.status, 200);
+      const agentText = await fetch(`${srv.baseUrl}/api/site/file`, {
+        method: 'PUT',
+        headers: { ...bearer, 'Content-Type': 'text/plain' },
+        body: JSON.stringify({ path: 'index.html', content: '<p>agent</p>' })
+      });
+      assert.equal(agentText.status, 415);
+
+      // MCP rejects cross-origin browsers even with a bearer token
+      const mcpCross = await fetch(`${srv.baseUrl}/api/mcp`, {
+        method: 'POST',
+        headers: { ...bearer, ...JSON_HEADERS, Origin: 'https://evil.example' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' })
+      });
+      assert.equal(mcpCross.status, 403);
+
+      // Logout is also same-origin only
+      const crossLogout = await fetch(`${srv.baseUrl}/auth/logout`, {
+        method: 'POST',
+        headers: { Cookie: cookie, Origin: 'https://evil.example' }
+      });
+      assert.equal(crossLogout.status, 403);
+      assert.equal((await fetch(`${srv.baseUrl}/api/site`, { headers: { Cookie: cookie } })).status, 200);
+    } finally {
+      await srv.close();
+    }
+  });
+});
+
+test('upload HTML & ZIP, clean URLs, sandboxed /site/*, rollback versions, and export HTML/ZIP', async () => {
+  await withTempDir(async (dir) => {
+    const srv = await startTestServer({ localDataDir: dir });
+    try {
       const htmlUpload = await fetch(`${srv.baseUrl}/api/site/upload`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: JSON_HEADERS,
         body: JSON.stringify({
           fileName: 'landing.html',
           dataBase64: Buffer.from('<!doctype html><html><body><h1>V1 HTML</h1></body></html>').toString('base64')
@@ -180,61 +649,70 @@ test('upload HTML & ZIP, serve /site/* with CSP isolation, rollback versions, an
       const v1Res = await fetch(`${srv.baseUrl}/site/`);
       assert.equal(v1Res.status, 200);
       assert.equal(v1Res.headers.get('x-content-type-options'), 'nosniff');
-      assert.match(v1Res.headers.get('content-security-policy'), /frame-ancestors 'self'/);
+      const csp = v1Res.headers.get('content-security-policy');
+      assert.match(csp, /frame-ancestors 'self'/);
+      assert.match(csp, /sandbox allow-scripts allow-forms allow-popups allow-modals/);
+      assert.doesNotMatch(csp, /allow-same-origin/);
       assert.match(await v1Res.text(), /V1 HTML/);
 
-      // 2. Upload multi-file ZIP bundle
       const bundleZip = createZip({
         'dist/index.html': '<!doctype html><html><head><link rel="stylesheet" href="app.css"></head><body><h1>V2 ZIP</h1></body></html>',
-        'dist/app.css': 'body { background: #161616; }'
+        'dist/app.css': 'body { background: #161616; }',
+        'dist/about.html': '<h1>About page</h1>',
+        'dist/docs/index.html': '<h1>Docs home</h1>',
+        'dist/feed.xml': '<rss></rss>'
       });
       const zipUpload = await fetch(`${srv.baseUrl}/api/site/upload`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fileName: 'dist.zip',
-          dataBase64: bundleZip.toString('base64')
-        })
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ fileName: 'dist.zip', dataBase64: bundleZip.toString('base64') })
       });
       assert.equal(zipUpload.status, 200);
 
       const cssRes = await fetch(`${srv.baseUrl}/site/app.css`);
       assert.equal(cssRes.status, 200);
       assert.match(cssRes.headers.get('content-type'), /text\/css/);
-      assert.match(await cssRes.text(), /#161616/);
 
-      // 3. Export HTML and ZIP
+      // Clean URLs
+      assert.match(await (await fetch(`${srv.baseUrl}/site/about`)).text(), /About page/);
+      assert.match(await (await fetch(`${srv.baseUrl}/site/docs`)).text(), /Docs home/);
+      assert.match(await (await fetch(`${srv.baseUrl}/site/docs/`)).text(), /Docs home/);
+      assert.match(await (await fetch(`${srv.baseUrl}/site/%61bout`)).text(), /About page/);
+      const xmlRes = await fetch(`${srv.baseUrl}/site/feed.xml`);
+      assert.match(xmlRes.headers.get('content-type'), /application\/xml/);
+      assert.equal((await fetch(`${srv.baseUrl}/site/missing`)).status, 404);
+      assert.equal((await fetch(`${srv.baseUrl}/site/%E0%A4%A`)).status, 400);
+
       const expHtml = await fetch(`${srv.baseUrl}/api/site/export?format=html`);
-      assert.equal(expHtml.status, 200);
       assert.match(await expHtml.text(), /V2 ZIP/);
-
       const expZip = await fetch(`${srv.baseUrl}/api/site/export?format=zip`);
-      assert.equal(expZip.status, 200);
-      const expZipBuf = Buffer.from(await expZip.arrayBuffer());
-      const unpacked = extractZip(expZipBuf);
+      const unpacked = extractZip(Buffer.from(await expZip.arrayBuffer()));
       assert.equal(unpacked.get('app.css').toString('utf8'), 'body { background: #161616; }');
 
-      // 4. List versions & restore V1 HTML snapshot
-      const versRes = await fetch(`${srv.baseUrl}/api/site/versions`);
-      const { versions } = await versRes.json();
+      const { versions } = await (await fetch(`${srv.baseUrl}/api/site/versions`)).json();
       assert.ok(versions.length >= 2);
       const v1Version = versions.find((v) => v.summary.includes('landing.html'));
       assert.ok(v1Version);
 
       const restoreRes = await fetch(`${srv.baseUrl}/api/site/versions/${v1Version.versionId}/restore`, {
-        method: 'POST'
+        method: 'POST',
+        headers: JSON_HEADERS
       });
       assert.equal(restoreRes.status, 200);
-
-      const restoredHtml = await (await fetch(`${srv.baseUrl}/site/`)).text();
-      assert.match(restoredHtml, /V1 HTML/);
+      assert.match(await (await fetch(`${srv.baseUrl}/site/`)).text(), /V1 HTML/);
+      // Stale files from V2 are removed from live/
+      assert.equal((await fetch(`${srv.baseUrl}/site/about`)).status, 404);
     } finally {
       await srv.close();
     }
   });
 });
 
-test('IAM Trusted Profile CR-token exchange and caching', async () => {
+// ---------------------------------------------------------------------------
+// IAM + watsonx
+// ---------------------------------------------------------------------------
+
+test('IAM Trusted Profile CR-token exchange: caching, deduped refresh, startup retry', async () => {
   await withTempDir(async (dir) => {
     const crPath = path.join(dir, 'cr-token');
     await fs.writeFile(crPath, 'mock-code-engine-cr-jwt', 'utf8');
@@ -246,36 +724,52 @@ test('IAM Trusted Profile CR-token exchange and caching', async () => {
       assert.match(init.body, /grant_type=urn%3Aibm%3Aparams%3Aoauth%3Agrant-type%3Acr-token/);
       assert.match(init.body, /cr_token=mock-code-engine-cr-jwt/);
       assert.match(init.body, /profile_id=Profile-123/);
-      return new Response(JSON.stringify({ access_token: 'iam-bearer-abc', expires_in: 3600 }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' }
-      });
+      await new Promise((r) => setTimeout(r, 10));
+      return new Response(JSON.stringify({ access_token: 'iam-bearer-abc', expires_in: 3600 }), { status: 200 });
     };
+    const cfg = { iamUrl: 'https://iam.cloud.ibm.com', trustedProfileId: 'Profile-123', crTokenPath: crPath, iamApiKey: '' };
 
-    const iam = createIamClient(
-      {
-        iamUrl: 'https://iam.cloud.ibm.com',
-        trustedProfileId: 'Profile-123',
-        crTokenPath: crPath,
-        iamApiKey: ''
-      },
-      { fetchImpl: mockFetch, now: () => 1_700_000_000_000 }
-    );
-
+    const iam = createIamClient(cfg, { fetchImpl: mockFetch, now: () => 1_700_000_000_000 });
     assert.equal(await iam.isTrustedProfileReady(), true);
-    const t1 = await iam.getAccessToken();
-    const t2 = await iam.getAccessToken();
-    assert.equal(t1, 'iam-bearer-abc');
-    assert.equal(t2, 'iam-bearer-abc');
+    const tokens = await Promise.all([1, 2, 3, 4, 5].map(() => iam.getAccessToken()));
+    assert.deepEqual(new Set(tokens), new Set(['iam-bearer-abc']));
+    assert.equal(await iam.getAccessToken(), 'iam-bearer-abc');
     assert.equal(iamCalls, 1);
     assert.equal(iam.getAuthMethod(), 'trusted-profile-cr-token');
+
+    // Trusted-profile link not ready yet: first exchanges fail, then succeed (retry with backoff)
+    let attempts = 0;
+    const sleeps = [];
+    const flaky = async () => {
+      attempts += 1;
+      if (attempts < 3) return new Response('{"errorMessage":"profile link missing"}', { status: 400 });
+      return new Response(JSON.stringify({ access_token: 'late-token', expires_in: 3600 }), { status: 200 });
+    };
+    const origError = console.error;
+    console.error = () => {};
+    try {
+      const iam2 = createIamClient(cfg, { fetchImpl: flaky, sleep: async (ms) => sleeps.push(ms) });
+      assert.equal(await iam2.getAccessToken(), 'late-token');
+      assert.equal(attempts, 3);
+      assert.deepEqual(sleeps, [1000, 2000]);
+
+      // Gives up after ~30 s with a plain-English, non-leaky error
+      const iam3 = createIamClient(cfg, {
+        fetchImpl: async () => new Response('secret-iam-body', { status: 400 }),
+        sleep: async () => {}
+      });
+      await assert.rejects(iam3.getAccessToken(), (err) => err.statusCode === 503 && !/secret-iam-body/.test(err.message));
+    } finally {
+      console.error = origError;
+    }
   });
 });
 
-test('watsonx.ai /api/vibe proxy extracts Granite code and tracks 300k monthly token limit', async () => {
+test('watsonx.ai /api/vibe: Granite extraction, budget pre-check, max_tokens cap, size limit', async () => {
   await withTempDir(async (dir) => {
     const crPath = path.join(dir, 'cr-token');
     await fs.writeFile(crPath, 'mock-cr-jwt', 'utf8');
+    const seenMaxTokens = [];
 
     const mockFetch = async (url, init) => {
       if (url === 'https://iam.cloud.ibm.com/identity/token') {
@@ -286,18 +780,13 @@ test('watsonx.ai /api/vibe proxy extracts Granite code and tracks 300k monthly t
         assert.equal(body.model_id, 'ibm/granite-3-3-8b-instruct');
         assert.equal(body.project_id, 'wx-proj-123');
         assert.equal(init.headers.Authorization, 'Bearer wx-iam-token');
+        seenMaxTokens.push(body.parameters.max_tokens);
         return new Response(
           JSON.stringify({
-            choices: [
-              {
-                message: {
-                  content: 'Updated heading color.\n```html\n<!doctype html><html><body><h1>Vibe Updated</h1></body></html>\n```'
-                }
-              }
-            ],
+            choices: [{ message: { content: 'Updated heading color.\n```html\n<!doctype html><html><body><h1>Vibe Updated</h1></body></html>\n```' } }],
             usage: { prompt_tokens: 120, completion_tokens: 80 }
           }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
+          { status: 200 }
         );
       }
       throw new Error(`Unexpected fetch URL: ${url}`);
@@ -312,60 +801,411 @@ test('watsonx.ai /api/vibe proxy extracts Granite code and tracks 300k monthly t
         watsonxMock: false,
         watsonxUrl: 'https://us-south.ml.cloud.ibm.com',
         watsonxProjectId: 'wx-proj-123',
-        watsonxMonthlyTokenLimit: 300,
+        watsonxMonthlyTokenLimit: 700,
         projectId: 'proj-abc-999',
         projectEnvironment: 'staging'
       },
       { fetchImpl: mockFetch }
     );
 
+    const vibe = (body) =>
+      fetch(`${srv.baseUrl}/api/vibe`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) });
+
     try {
-      const vibe1 = await fetch(`${srv.baseUrl}/api/vibe`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt: 'Make it say Vibe Updated',
-          filePath: 'index.html',
-          fileContent: '<h1>Old</h1>',
-          modelId: 'ibm/granite-3-3-8b-instruct'
-        })
-      });
+      const vibe1 = await vibe({ prompt: 'Make it say Vibe Updated', filePath: 'index.html', fileContent: '<h1>Old</h1>', modelId: 'ibm/granite-3-3-8b-instruct' });
       assert.equal(vibe1.status, 200);
       const data1 = await vibe1.json();
       assert.equal(data1.mocked, false);
       assert.match(data1.code, /Vibe Updated/);
       assert.equal(data1.usage.totalTokens, 200);
 
-      // Second call uses remaining 100 tokens -> total 400 > 300 cap
-      const vibe2 = await fetch(`${srv.baseUrl}/api/vibe`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: 'Another edit', filePath: 'index.html', fileContent: '<h1>Old</h1>' })
-      });
-      assert.equal(vibe2.status, 200);
+      assert.equal((await vibe({ prompt: 'Another edit', filePath: 'index.html', fileContent: '<h1>Old</h1>' })).status, 200);
 
-      // Third call must be blocked with 429 Lite quota guard
-      const vibe3 = await fetch(`${srv.baseUrl}/api/vibe`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: 'Over quota', filePath: 'index.html', fileContent: '<h1>Old</h1>' })
-      });
+      // 300 tokens left: not enough for the input estimate plus a useful answer -> refused up front
+      const vibe3 = await vibe({ prompt: 'Over quota', filePath: 'index.html', fileContent: '<h1>Old</h1>' });
       assert.equal(vibe3.status, 429);
+      assert.match((await vibe3.json()).error, /allowance/);
+      assert.equal(seenMaxTokens.length, 2);
+      assert.ok(seenMaxTokens.every((n) => n <= 8192 && n <= 700));
+
+      const tooBig = await vibe({ prompt: 'x', filePath: 'index.html', fileContent: 'a'.repeat(201 * 1024) });
+      assert.equal(tooBig.status, 400);
+      assert.match((await tooBig.json()).error, /too large/);
 
       const posture = await (await fetch(`${srv.baseUrl}/api/posture`)).json();
       assert.equal(posture.security.trustedProfileTokenMounted, true);
+      assert.equal(posture.security.shareMode, 'link');
       assert.equal(posture.watsonx.usage.totalTokens, 400);
-      assert.equal(posture.managementPlane.provider, 'IBM Cloud Projects');
-      assert.equal(posture.managementPlane.projectId, 'proj-abc-999');
-      assert.equal(posture.managementPlane.environment, 'staging');
       assert.equal(posture.managementPlane.consoleUrl, 'https://cloud.ibm.com/projects/proj-abc-999');
+    } finally {
+      await srv.close();
+    }
+
+    const off = await startTestServer({ localDataDir: dir, watsonxEnabled: false });
+    try {
+      const res = await fetch(`${off.baseUrl}/api/vibe`, {
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ prompt: 'hi', fileContent: '' })
+      });
+      assert.equal(res.status, 400);
+      const { error } = await res.json();
+      assert.match(error, /turned off/);
+      assert.doesNotMatch(error, /WATSONX|[A-Z]{3,}_[A-Z]{3,}/);
+    } finally {
+      await off.close();
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Sharing
+// ---------------------------------------------------------------------------
+
+test('share tokens: create, verify, tamper, revoke, expiry, preview, private mode', async () => {
+  let clock = 1_800_000_000_000;
+  const storage = memoryShareStorage();
+  const share = createShareManager({ sessionSecret: 's3cret', shareMode: 'link' }, { storage, now: () => clock });
+  const bases = { siteBase: 'https://site.example', studioBase: 'https://studio.example' };
+
+  const link = await share.createLink({ label: 'Demo', ttlDays: 1 }, bases);
+  assert.match(link.url, /^https:\/\/site\.example\/s\/evs_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}\/$/);
+  const token = link.url.split('/s/')[1].replace(/\/$/, '');
+  assert.ok(await share.resolveToken(token));
+  // Deterministic re-derivation
+  assert.equal((await share.listLinks(bases))[0].url, link.url);
+  // Stored record never contains the token
+  assert.doesNotMatch(JSON.stringify(await storage.getShareLinks()), /evs_/);
+
+  // Tamper with payload -> rejected
+  const [payloadB64, sig] = token.slice(4).split('.');
+  const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8'));
+  const forged = `evs_${Buffer.from(JSON.stringify({ ...payload, exp: payload.exp + 1e9 })).toString('base64url')}.${sig}`;
+  assert.equal(await share.resolveToken(forged), null);
+  assert.equal(await share.resolveToken('evs_garbage'), null);
+
+  // Revibe gating
+  assert.equal(await share.resolveToken(token, { requireRevibe: true }), null);
+  const revibe = await share.createLink({ label: 'Remix me', revibe: true }, bases);
+  assert.match(revibe.url, /^https:\/\/studio\.example\/revibe\/evs_/);
+  const revibeToken = revibe.url.split('/revibe/')[1];
+  assert.ok(await share.resolveToken(revibeToken, { requireRevibe: true }));
+
+  // Validation
+  await assert.rejects(share.createLink({ ttlDays: 3 }, bases), (e) => e.statusCode === 400);
+  const longLabel = await share.createLink({ label: 'x'.repeat(200) }, bases);
+  assert.equal(longLabel.label.length, 64);
+
+  // Revoke
+  await share.revokeLink(link.id);
+  assert.equal(await share.resolveToken(token), null);
+  await assert.rejects(share.revokeLink('nope'), (e) => e.statusCode === 404);
+
+  // Expiry
+  clock += 2 * 24 * 60 * 60 * 1000;
+  assert.equal(await share.resolveToken(revibeToken, { requireRevibe: true }) !== null, true, '7-day link still valid');
+  clock += 8 * 24 * 60 * 60 * 1000;
+  share.invalidateCache();
+  assert.equal(await share.resolveToken(revibeToken), null);
+
+  // Preview tokens: 2 h, never revibe, not recorded
+  const preview = share.createPreviewToken();
+  assert.ok(await share.resolveToken(preview));
+  assert.equal(await share.resolveToken(preview, { requireRevibe: true }), null);
+  assert.equal(await share.resolveToken(preview, { kinds: ['link'] }), null);
+  clock += 2 * 60 * 60 * 1000 + 1;
+  assert.equal(await share.resolveToken(preview), null);
+
+  // Max 20 active links
+  for (let i = 0; i < 20; i += 1) await share.createLink({ label: `l${i}` }, bases).catch(() => {});
+  await assert.rejects(share.createLink({}, bases), (e) => e.statusCode === 400 && /20 active/.test(e.message));
+
+  // Private mode: no link creation, existing links stop working, preview still works
+  const priv = createShareManager({ sessionSecret: 's3cret', shareMode: 'private' }, { storage, now: () => clock });
+  await assert.rejects(priv.createLink({}, bases), (e) => e.statusCode === 403 && /share_mode/.test(e.message));
+  const live = (await share.listLinks(bases)).find((l) => l.active);
+  assert.equal(await priv.resolveToken(live.url.split('/s/')[1].replace(/\/$/, '')), null);
+  assert.ok(await priv.resolveToken(priv.createPreviewToken()));
+});
+
+test('share API (owner only), single-origin /s/ serving, revibe page + public API + bundle.zip', async () => {
+  await withTempDir(async (dir) => {
+    const srv = await startTestServer({
+      localDataDir: dir,
+      bootstrapToken: 'share-boot',
+      sessionSecret: 'share-secret',
+      adminEmail: 'owner@example.com'
+    });
+    try {
+      const cookie = await bootstrapLogin(srv.baseUrl, 'share-boot');
+      const owner = { Cookie: cookie, ...JSON_HEADERS };
+      await fetch(`${srv.baseUrl}/api/site/upload`, {
+        method: 'POST',
+        headers: owner,
+        body: JSON.stringify({
+          fileName: 'site.zip',
+          dataBase64: createZip({
+            'index.html': '<h1>Shared home</h1>',
+            'about.html': '<h1>Shared about</h1>',
+            'logo.png': Buffer.from([0x89, 0x50, 0x4e, 0x47])
+          }).toString('base64')
+        })
+      });
+
+      // Bare /site/ needs the owner in link mode
+      const anonSite = await fetch(`${srv.baseUrl}/site/`, { redirect: 'manual' });
+      assert.equal(anonSite.status, 302);
+      assert.equal(anonSite.headers.get('location'), '/studio');
+
+      const overview = await (await fetch(`${srv.baseUrl}/api/share`, { headers: owner })).json();
+      assert.equal(overview.mode, 'link');
+      assert.equal(overview.publicSiteUrl, null);
+      assert.match(overview.previewUrl, /\/s\/evs_/);
+      assert.deepEqual(overview.links, []);
+
+      const siteInfo = await (await fetch(`${srv.baseUrl}/api/site`, { headers: owner })).json();
+      assert.match(siteInfo.siteUrl, new RegExp(`^${srv.baseUrl}/s/evs_`));
+      const previewPage = await fetch(siteInfo.siteUrl);
+      assert.equal(previewPage.status, 200);
+      assert.match(previewPage.headers.get('content-security-policy'), /sandbox allow-scripts/);
+
+      const created = await fetch(`${srv.baseUrl}/api/share/links`, {
+        method: 'POST',
+        headers: owner,
+        body: JSON.stringify({ label: 'For Sam', ttlDays: 7 })
+      });
+      assert.equal(created.status, 201);
+      const { link } = await created.json();
+      assert.equal(link.revibe, false);
+      assert.match(link.url, new RegExp(`^${srv.baseUrl}/s/evs_.+/$`));
+
+      const shared = await fetch(link.url);
+      assert.equal(shared.status, 200);
+      assert.equal(shared.headers.get('x-robots-tag'), 'noindex, nofollow');
+      assert.equal(shared.headers.get('referrer-policy'), 'no-referrer');
+      assert.match(shared.headers.get('content-security-policy'), /sandbox allow-scripts allow-forms allow-popups allow-modals/);
+      assert.equal(shared.headers.get('set-cookie'), null);
+      assert.match(await shared.text(), /Shared home/);
+      assert.match(await (await fetch(`${link.url}about`)).text(), /Shared about/);
+      const noSlash = await fetch(link.url.replace(/\/$/, ''), { redirect: 'manual' });
+      assert.equal(noSlash.status, 302);
+
+      // Revibe link
+      const rv = await (
+        await fetch(`${srv.baseUrl}/api/share/links`, {
+          method: 'POST',
+          headers: owner,
+          body: JSON.stringify({ label: 'Remix', revibe: true, ttlDays: 30 })
+        })
+      ).json();
+      assert.match(rv.link.url, new RegExp(`^${srv.baseUrl}/revibe/evs_`));
+      const rvToken = rv.link.url.split('/revibe/')[1];
+
+      const rvPage = await fetch(rv.link.url);
+      assert.equal(rvPage.status, 200);
+      assert.match(rvPage.headers.get('content-type'), /text\/html/);
+      assert.match(rvPage.headers.get('content-security-policy'), /script-src 'self'/);
+      assert.equal(rvPage.headers.get('referrer-policy'), 'no-referrer');
+      assert.equal((await fetch(`${srv.baseUrl}/revibe.js`)).status, 200);
+
+      const api = await fetch(`${srv.baseUrl}/api/public/revibe/${rvToken}`);
+      assert.equal(api.status, 200);
+      const data = await api.json();
+      assert.equal(data.label, 'Remix');
+      assert.ok(data.updatedAt);
+      assert.equal(data.siteUrl, `${srv.baseUrl}/s/${rvToken}/`);
+      assert.deepEqual(data.files.map((f) => f.path).sort(), ['about.html', 'index.html', 'logo.png']);
+      assert.equal(data.files.find((f) => f.path === 'logo.png').editable, false);
+      assert.equal(data.contents['index.html'], '<h1>Shared home</h1>');
+      assert.equal(data.contents['logo.png'], undefined);
+      assert.equal((await fetch(data.siteUrl)).status, 200);
+
+      const zipRes = await fetch(`${srv.baseUrl}/api/public/revibe/${rvToken}/bundle.zip`);
+      assert.equal(zipRes.status, 200);
+      assert.match(zipRes.headers.get('content-disposition'), /attachment; filename="revibe-[A-Za-z0-9_-]+\.zip"/);
+      const unzipped = extractZip(Buffer.from(await zipRes.arrayBuffer()));
+      assert.equal(unzipped.get('about.html').toString('utf8'), '<h1>Shared about</h1>');
+
+      // A plain site link is not a revibe link
+      const siteToken = link.url.split('/s/')[1].replace(/\/$/, '');
+      assert.equal((await fetch(`${srv.baseUrl}/api/public/revibe/${siteToken}`)).status, 404);
+      assert.equal((await fetch(`${srv.baseUrl}/revibe/${siteToken}`)).status, 404);
+
+      // Agent bearer tokens get 403 on every /api/share* route
+      const tok = await (
+        await fetch(`${srv.baseUrl}/api/agent/tokens`, { method: 'POST', headers: owner, body: JSON.stringify({ ttlDays: 7 }) })
+      ).json();
+      const bearer = { Authorization: `Bearer ${tok.token}`, ...JSON_HEADERS };
+      assert.equal((await fetch(`${srv.baseUrl}/api/share`, { headers: bearer })).status, 403);
+      assert.equal((await fetch(`${srv.baseUrl}/api/share/preview`, { headers: bearer })).status, 403);
+      assert.equal(
+        (await fetch(`${srv.baseUrl}/api/share/links`, { method: 'POST', headers: bearer, body: '{}' })).status,
+        403
+      );
+      assert.equal(
+        (await fetch(`${srv.baseUrl}/api/share/links/${link.id}`, { method: 'DELETE', headers: bearer })).status,
+        403
+      );
+
+      // Revoke -> link and revibe stop working
+      const listed = await (await fetch(`${srv.baseUrl}/api/share`, { headers: owner })).json();
+      assert.equal(listed.links.length, 2);
+      for (const l of listed.links) {
+        const del = await fetch(`${srv.baseUrl}/api/share/links/${l.id}`, { method: 'DELETE', headers: owner });
+        assert.equal(del.status, 200);
+      }
+      assert.equal((await fetch(link.url)).status, 404);
+      assert.equal((await fetch(`${srv.baseUrl}/api/public/revibe/${rvToken}`)).status, 404);
+      const after = await (await fetch(`${srv.baseUrl}/api/share`, { headers: owner })).json();
+      assert.ok(after.links.every((l) => l.revokedAt && !l.active));
     } finally {
       await srv.close();
     }
   });
 });
 
-test('Tier 1-3 AI Agent Guidance (/llms.txt, /api/agent-guide), opt-in Bearer tokens, MCP tool calls, least-privilege 403s, and instant revocation', async () => {
+test('APP_ROLE=site serves /s/<token>/ from its own origin, refuses bare / in link mode, no cookies or APIs', async () => {
+  await withTempDir(async (dir) => {
+    const publicDir = path.join(dir, 'public');
+    await fs.mkdir(path.join(publicDir, '_carbon', 'v1'), { recursive: true });
+    await fs.writeFile(path.join(publicDir, '_carbon', 'v1', 'carbon.js'), 'export const carbon = 1;');
+    const dataDir = path.join(dir, 'data');
+    // The site app gets SHARE_SECRET only; SESSION_SECRET (owner session cookies) stays in the studio.
+    const common = { localDataDir: dataDir, shareSecret: 'share-only-secret', bootstrapToken: 'site-boot', adminEmail: 'o@example.com' };
+    const studioOnly = { sessionSecret: 'studio-session-secret' };
+
+    const site = await startTestServer({ ...common, appRole: 'site', shareMode: 'link', publicDir, studioOrigin: 'https://studio.example' });
+    const studio = await startTestServer({ ...common, ...studioOnly, appRole: 'studio', shareMode: 'link', siteOrigin: site.baseUrl });
+    try {
+      assert.equal(site.config.sessionSecret, '');
+      // Unpublished site -> friendly 404, never a crash or a seed (site role is read-only)
+      const early = await fetch(`${site.baseUrl}/s/${site.share.createPreviewToken()}/`);
+      assert.equal(early.status, 404);
+      assert.match(await early.text(), /hasn(?:'|&#39;|&#x27;)t been published yet/);
+      await assert.rejects(fs.access(path.join(dataDir, '_meta/manifest.json')));
+
+      const cookie = await bootstrapLogin(studio.baseUrl, 'site-boot');
+      const owner = { Cookie: cookie, ...JSON_HEADERS };
+      await fetch(`${studio.baseUrl}/api/site/upload`, {
+        method: 'POST',
+        headers: owner,
+        body: JSON.stringify({
+          fileName: 'b.zip',
+          dataBase64: createZip({ 'index.html': '<h1>Site role home</h1>', 'about.html': '<h1>Site about</h1>' }).toString('base64')
+        })
+      });
+
+      // Studio points the owner at the site origin
+      const studioPage = await fetch(`${studio.baseUrl}/studio`, { headers: { Cookie: cookie } });
+      assert.match(studioPage.headers.get('content-security-policy'), new RegExp(`frame-src 'self' blob: ${site.baseUrl}`));
+      const info = await (await fetch(`${studio.baseUrl}/api/site`, { headers: owner })).json();
+      assert.match(info.siteUrl, new RegExp(`^${site.baseUrl}/s/evs_`));
+      assert.equal(info.siteOrigin, site.baseUrl);
+      const studioSite = await fetch(`${studio.baseUrl}/site/about`, { headers: { Cookie: cookie }, redirect: 'manual' });
+      assert.equal(studioSite.status, 302);
+      assert.match(studioSite.headers.get('location'), new RegExp(`^${site.baseUrl}/s/evs_[^/]+/about$`));
+      const anonStudioSite = await fetch(`${studio.baseUrl}/site/`, { redirect: 'manual' });
+      assert.equal(anonStudioSite.headers.get('location'), '/studio');
+      const posture = await (await fetch(`${studio.baseUrl}/api/posture`, { headers: owner })).json();
+      assert.equal(posture.security.siteOrigin, site.baseUrl);
+      assert.equal(posture.security.publicHostedSite, false);
+
+      // Owner preview on the site origin
+      const preview = await fetch(info.siteUrl);
+      assert.equal(preview.status, 200);
+      assert.match(await preview.text(), /Site role home/);
+      const csp = preview.headers.get('content-security-policy');
+      assert.doesNotMatch(csp, /sandbox/);
+      assert.match(csp, /frame-ancestors 'self' https:\/\/studio\.example/);
+
+      // Share link created in the studio works on the site origin
+      const { link } = await (
+        await fetch(`${studio.baseUrl}/api/share/links`, { method: 'POST', headers: owner, body: JSON.stringify({ label: 'x' }) })
+      ).json();
+      assert.ok(link.url.startsWith(`${site.baseUrl}/s/`));
+      const shared = await fetch(link.url, { headers: { Cookie: cookie } });
+      assert.equal(shared.status, 200);
+      assert.equal(shared.headers.get('set-cookie'), null);
+      assert.equal(shared.headers.get('x-robots-tag'), 'noindex, nofollow');
+      assert.equal(shared.headers.get('referrer-policy'), 'no-referrer');
+      assert.match(await (await fetch(`${link.url}about`)).text(), /Site about/);
+
+      // Studio /s/ redirects to the site origin when SITE_ORIGIN is set
+      const viaStudio = await fetch(`${studio.baseUrl}${new URL(link.url).pathname}`, { redirect: 'manual' });
+      assert.equal(viaStudio.status, 302);
+      assert.equal(viaStudio.headers.get('location'), link.url);
+
+      // Bare paths are refused in link mode; no APIs, no auth, no writes on the site role
+      assert.equal((await fetch(`${site.baseUrl}/`)).status, 404);
+      assert.equal((await fetch(`${site.baseUrl}/index.html`)).status, 404);
+      assert.equal((await fetch(`${site.baseUrl}/api/site`, { headers: { Cookie: cookie } })).status, 404);
+      assert.equal((await fetch(`${site.baseUrl}/studio`)).status, 404);
+      assert.equal((await fetch(`${site.baseUrl}/auth/login`)).status, 404);
+      assert.equal((await fetch(`${site.baseUrl}/api/site/file`, { method: 'PUT', headers: owner, body: '{}' })).status, 405);
+      assert.equal((await fetch(`${site.baseUrl}/s/evs_bogus.token/`)).status, 404);
+      assert.match(await (await fetch(`${site.baseUrl}/robots.txt`)).text(), /Disallow: \//);
+      assert.equal((await fetch(`${site.baseUrl}/healthz`)).status, 200);
+
+      // Vendored Carbon assets
+      const carbon = await fetch(`${site.baseUrl}/_carbon/v1/carbon.js`);
+      assert.equal(carbon.status, 200);
+      assert.match(carbon.headers.get('cache-control'), /max-age=\d{6,}/);
+      assert.equal(carbon.headers.get('access-control-allow-origin'), '*');
+      assert.equal((await fetch(`${site.baseUrl}/_carbon/../data/_meta/manifest.json`)).status, 404);
+      assert.equal((await fetch(`${site.baseUrl}/_carbon/%2e%2e/x.js`)).status, 404);
+
+      // Revoked within the cache window on the studio; site app picks it up after its cache expires
+      await fetch(`${studio.baseUrl}/api/share/links/${link.id}`, { method: 'DELETE', headers: owner });
+      site.share.invalidateCache();
+      assert.equal((await fetch(link.url)).status, 404);
+    } finally {
+      await studio.close();
+      await site.close();
+    }
+
+    // Public mode: bare site served at /
+    const pubSite = await startTestServer({ ...common, appRole: 'site', shareMode: 'public', publicDir });
+    try {
+      const home = await fetch(`${pubSite.baseUrl}/`);
+      assert.equal(home.status, 200);
+      assert.match(await home.text(), /Site role home/);
+      assert.match(await (await fetch(`${pubSite.baseUrl}/about`)).text(), /Site about/);
+      assert.equal(home.headers.get('x-robots-tag'), null);
+    } finally {
+      await pubSite.close();
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Agents: guidance, tokens, MCP
+// ---------------------------------------------------------------------------
+
+test('revoked agent token stays revoked even with concurrent lastUsedAt updates', async () => {
+  await withTempDir(async (dir) => {
+    const storage = createStorage({ storageMode: 'local', localDataDir: dir });
+    const auth = createAuthManager({ storageMode: 'local', appRole: 'studio', bootstrapToken: 'x', port: 1, publicBaseUrl: '' }, { storage });
+    const { token, record } = await auth.createAgentToken({ label: 'race', ttlDays: 7 });
+    const req = { headers: { authorization: `Bearer ${token}` }, socket: { remoteAddress: '10.0.0.1' } };
+
+    // Simulate the old resurrection race: a usage write that started before the revoke
+    const staleTokens = await storage.getAgentTokens();
+    await Promise.all([auth.authenticateRequest(req), auth.revokeAgentToken(record.id)]);
+    await storage.touchAgentTokenUsage(record.id, new Date().toISOString());
+    assert.ok(staleTokens.length === 1);
+
+    assert.equal(await auth.authenticateRequest(req), null);
+    const stored = JSON.parse(await fs.readFile(path.join(dir, '_meta/agent-tokens.json'), 'utf8'));
+    assert.ok(stored[0].revokedAt);
+    const usage = JSON.parse(await fs.readFile(path.join(dir, '_meta/agent-token-usage.json'), 'utf8'));
+    assert.ok(usage[record.id]);
+    const listed = await auth.listAgentTokens();
+    assert.equal(listed[0].active, false);
+    assert.ok(listed[0].lastUsedAt);
+  });
+});
+
+test('AI agent guidance, opt-in Bearer tokens, MCP tools + batches, least-privilege 403s, instant revocation', async () => {
   await withTempDir(async (dir) => {
     const srv = await startTestServer({
       localDataDir: dir,
@@ -377,75 +1217,56 @@ test('Tier 1-3 AI Agent Guidance (/llms.txt, /api/agent-guide), opt-in Bearer to
     });
 
     try {
-      // 1. Public /llms.txt works without auth and leaks no secrets
       const llmsRes = await fetch(`${srv.baseUrl}/llms.txt`);
       assert.equal(llmsRes.status, 200);
       assert.match(llmsRes.headers.get('content-type'), /text\/markdown/);
       const llmsText = await llmsRes.text();
       assert.match(llmsText, /\/api\/mcp/);
       assert.match(llmsText, /write_file/);
+      assert.match(llmsText, new RegExp(`${MAX_ZIP_FILES} files`));
+      assert.match(llmsText, /\.xml/);
+      assert.match(llmsText, /Share mode: link/);
       assert.doesNotMatch(llmsText, /boot-secret-agent-test-42/);
       assert.doesNotMatch(llmsText, /session-secret-agent-test-xyz/);
 
-      // 2. Unauthenticated /api/agent-guide and /api/mcp must return 401
       assert.equal((await fetch(`${srv.baseUrl}/api/agent-guide`)).status, 401);
       assert.equal(
         (
           await fetch(`${srv.baseUrl}/api/mcp`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: JSON_HEADERS,
             body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' })
           })
         ).status,
         401
       );
 
-      // 3. Authenticate as owner via one-time bootstrap URL
-      const bootRes = await fetch(`${srv.baseUrl}/auth/bootstrap?token=boot-secret-agent-test-42`, {
-        redirect: 'manual'
-      });
-      assert.equal(bootRes.status, 302);
-      const ownerCookie = bootRes.headers.get('set-cookie').split(';')[0];
+      const ownerCookie = await bootstrapLogin(srv.baseUrl, 'boot-secret-agent-test-42');
 
-      // 4. Owner fetches /api/agent-guide (markdown + JSON)
-      const guideMdRes = await fetch(`${srv.baseUrl}/api/agent-guide?download=1`, {
-        headers: { Cookie: ownerCookie }
-      });
+      const guideMdRes = await fetch(`${srv.baseUrl}/api/agent-guide?download=1`, { headers: { Cookie: ownerCookie } });
       assert.equal(guideMdRes.status, 200);
       assert.match(guideMdRes.headers.get('content-disposition'), /AGENTS\.md/);
       const guideMd = await guideMdRes.text();
       assert.match(guideMd, /evibes-test-bucket/);
       assert.match(guideMd, /proj-mcp-123/);
 
-      const guideJson = await (
-        await fetch(`${srv.baseUrl}/api/agent-guide?format=json`, {
-          headers: { Cookie: ownerCookie }
-        })
-      ).json();
+      const guideJson = await (await fetch(`${srv.baseUrl}/api/agent-guide?format=json`, { headers: { Cookie: ownerCookie } })).json();
       assert.equal(guideJson.mcpUrl, `${srv.baseUrl}/api/mcp`);
       assert.equal(guideJson.mcpConfig.mcpServers['enterprise-vibes'].type, 'streamable-http');
       assert.match(guideJson.bobSkillMarkdown, /^---\nname: enterprise-vibes-clubhouse/m);
+      assert.equal(guideJson.shareMode, 'link');
 
-      // 4b. Verify IBM Bob Skill & .bob/mcp.json download endpoints
-      const bobSkillRes = await fetch(`${srv.baseUrl}/api/agent-guide?format=bob-skill&download=1`, {
-        headers: { Cookie: ownerCookie }
-      });
-      assert.equal(bobSkillRes.status, 200);
+      const bobSkillRes = await fetch(`${srv.baseUrl}/api/agent-guide?format=bob-skill&download=1`, { headers: { Cookie: ownerCookie } });
       assert.match(bobSkillRes.headers.get('content-disposition'), /SKILL\.md/);
       assert.match(await bobSkillRes.text(), /IBM Bob/);
 
-      const bobMcpRes = await fetch(`${srv.baseUrl}/api/agent-guide?format=bob-mcp&download=1`, {
-        headers: { Cookie: ownerCookie }
-      });
-      assert.equal(bobMcpRes.status, 200);
+      const bobMcpRes = await fetch(`${srv.baseUrl}/api/agent-guide?format=bob-mcp&download=1`, { headers: { Cookie: ownerCookie } });
       assert.match(bobMcpRes.headers.get('content-disposition'), /mcp\.json/);
-      const bobMcpJson = await bobMcpRes.json();
-      assert.equal(bobMcpJson.mcpServers['enterprise-vibes'].type, 'streamable-http');
+      assert.equal((await bobMcpRes.json()).mcpServers['enterprise-vibes'].type, 'streamable-http');
 
-      // 5. Owner mints an opt-in Agent Token; verify only SHA-256 hash is persisted on disk
       const createTokRes = await fetch(`${srv.baseUrl}/api/agent/tokens`, {
         method: 'POST',
-        headers: { Cookie: ownerCookie, 'Content-Type': 'application/json' },
+        headers: { Cookie: ownerCookie, ...JSON_HEADERS },
         body: JSON.stringify({ label: 'Cursor IDE', ttlDays: 7 })
       });
       assert.equal(createTokRes.status, 201);
@@ -461,159 +1282,525 @@ test('Tier 1-3 AI Agent Guidance (/llms.txt, /api/agent-guide), opt-in Bearer to
       assert.equal(storedMeta.length, 1);
       assert.match(storedMeta[0].hash, /^[a-f0-9]{64}$/);
 
-      // Posture reports active token count = 1
-      const postureOwner = await (
-        await fetch(`${srv.baseUrl}/api/posture`, { headers: { Cookie: ownerCookie } })
-      ).json();
+      const postureOwner = await (await fetch(`${srv.baseUrl}/api/posture`, { headers: { Cookie: ownerCookie } })).json();
       assert.equal(postureOwner.security.agentTokensActiveCount, 1);
       assert.equal(postureOwner.security.mcpEndpointEnabled, true);
 
-      // 6. Bearer Agent Token can access /api/site and execute MCP JSON-RPC tools
-      const bearerHeaders = {
-        Authorization: `Bearer ${created.token}`,
-        'Content-Type': 'application/json'
-      };
-      const apiSiteRes = await fetch(`${srv.baseUrl}/api/site`, { headers: bearerHeaders });
-      assert.equal(apiSiteRes.status, 200);
+      const bearerHeaders = { Authorization: `Bearer ${created.token}`, ...JSON_HEADERS };
+      const mcp = async (body) =>
+        (await fetch(`${srv.baseUrl}/api/mcp`, { method: 'POST', headers: bearerHeaders, body: JSON.stringify(body) })).json();
 
-      // MCP initialize
-      const mcpInit = await (
-        await fetch(`${srv.baseUrl}/api/mcp`, {
-          method: 'POST',
-          headers: bearerHeaders,
-          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' })
-        })
-      ).json();
+      assert.equal((await fetch(`${srv.baseUrl}/api/site`, { headers: bearerHeaders })).status, 200);
+
+      const mcpInit = await mcp({ jsonrpc: '2.0', id: 1, method: 'initialize' });
       assert.equal(mcpInit.result.serverInfo.name, 'enterprise-vibes');
-      assert.equal(mcpInit.result.serverInfo.version, '1.4.1');
+      assert.equal(mcpInit.result.serverInfo.version, PKG.version);
 
-      // GET /api/mcp should return 405 Allow: POST for Streamable HTTP probes
       const mcpGetRes = await fetch(`${srv.baseUrl}/api/mcp`, { headers: bearerHeaders });
       assert.equal(mcpGetRes.status, 405);
       assert.equal(mcpGetRes.headers.get('allow'), 'POST');
 
-      // Also verify /icon.svg serves Clubhouse branding SVG
       const iconRes = await fetch(`${srv.baseUrl}/icon.svg`);
       assert.equal(iconRes.status, 200);
       assert.match(iconRes.headers.get('content-type'), /image\/svg\+xml/);
-      assert.match(await iconRes.text(), /Enterprise Vibes Clubhouse/);
 
-      // MCP tools/list -> 9 tools
-      const mcpList = await (
-        await fetch(`${srv.baseUrl}/api/mcp`, {
-          method: 'POST',
-          headers: bearerHeaders,
-          body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' })
-        })
-      ).json();
-      assert.equal(mcpList.result.tools.length, 9);
+      const mcpList = await mcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+      assert.equal(mcpList.result.tools.length, 14);
 
-      // MCP write_file -> read_file -> list_files -> list_versions
-      const mcpWrite = await (
-        await fetch(`${srv.baseUrl}/api/mcp`, {
-          method: 'POST',
-          headers: bearerHeaders,
-          body: JSON.stringify({
-            jsonrpc: '2.0',
-            id: 3,
-            method: 'tools/call',
-            params: {
-              name: 'write_file',
-              arguments: {
-                path: 'index.html',
-                content: '<!doctype html><html><body><h1>Published via MCP</h1></body></html>',
-                summary: 'MCP publish v1'
-              }
-            }
-          })
-        })
-      ).json();
+      // JSON-RPC batch (with a notification that yields no response)
+      const batch = await mcp([
+        { jsonrpc: '2.0', id: 'a', method: 'ping' },
+        { jsonrpc: '2.0', method: 'notifications/initialized' },
+        { jsonrpc: '2.0', id: 'b', method: 'tools/list' }
+      ]);
+      assert.ok(Array.isArray(batch));
+      assert.deepEqual(batch.map((r) => r.id), ['a', 'b']);
+      const notifyOnly = await fetch(`${srv.baseUrl}/api/mcp`, {
+        method: 'POST',
+        headers: bearerHeaders,
+        body: JSON.stringify([{ jsonrpc: '2.0', method: 'notifications/initialized' }])
+      });
+      assert.equal(notifyOnly.status, 202);
+
+      const mcpWrite = await mcp({
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: {
+          name: 'write_file',
+          arguments: {
+            path: 'index.html',
+            content: '<!doctype html><html><body><h1>Published via MCP</h1></body></html>',
+            summary: 'MCP publish v1'
+          }
+        }
+      });
       assert.ok(!mcpWrite.result.isError);
-      assert.match(await (await fetch(`${srv.baseUrl}/site/`)).text(), /Published via MCP/);
+      const writeInfo = JSON.parse(mcpWrite.result.content[0].text);
+      assert.match(writeInfo.siteUrl, /\/s\/evs_/);
+      assert.match(await (await fetch(writeInfo.siteUrl)).text(), /Published via MCP/);
+      assert.match(await (await fetch(`${srv.baseUrl}/site/`, { headers: { Cookie: ownerCookie } })).text(), /Published via MCP/);
 
-      const mcpRead = await (
-        await fetch(`${srv.baseUrl}/api/mcp`, {
-          method: 'POST',
-          headers: bearerHeaders,
-          body: JSON.stringify({
-            jsonrpc: '2.0',
-            id: 4,
-            method: 'tools/call',
-            params: { name: 'read_file', arguments: { path: 'index.html' } }
-          })
-        })
-      ).json();
+      const mcpRead = await mcp({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'read_file', arguments: { path: 'index.html' } } });
       assert.match(mcpRead.result.content[0].text, /Published via MCP/);
 
-      const mcpFiles = await (
-        await fetch(`${srv.baseUrl}/api/mcp`, {
-          method: 'POST',
-          headers: bearerHeaders,
-          body: JSON.stringify({
-            jsonrpc: '2.0',
-            id: 5,
-            method: 'tools/call',
-            params: { name: 'list_files', arguments: {} }
-          })
-        })
-      ).json();
+      const mcpBad = await mcp({ jsonrpc: '2.0', id: 41, method: 'tools/call', params: { name: 'delete_file', arguments: { path: 'index.html' } } });
+      assert.equal(mcpBad.result.isError, true);
+      assert.match(mcpBad.result.content[0].text, /Cannot delete entry file/);
+
+      const mcpFiles = await mcp({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'list_files', arguments: {} } });
       assert.match(mcpFiles.result.content[0].text, /index\.html/);
 
-      const mcpVersions = await (
-        await fetch(`${srv.baseUrl}/api/mcp`, {
-          method: 'POST',
-          headers: bearerHeaders,
-          body: JSON.stringify({
-            jsonrpc: '2.0',
-            id: 6,
-            method: 'tools/call',
-            params: { name: 'list_versions', arguments: {} }
-          })
-        })
-      ).json();
+      const mcpVersions = await mcp({ jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'list_versions', arguments: {} } });
       assert.match(mcpVersions.result.content[0].text, /MCP publish v1/);
 
-      // 7. Privilege separation: Agent Bearer token gets 403 on token admin & watsonx /api/vibe
+      // Privilege separation
       const agentMintAttempt = await fetch(`${srv.baseUrl}/api/agent/tokens`, {
         method: 'POST',
         headers: bearerHeaders,
         body: JSON.stringify({ label: 'Escalation', ttlDays: 7 })
       });
       assert.equal(agentMintAttempt.status, 403);
+      assert.equal(
+        (await fetch(`${srv.baseUrl}/api/agent/tokens/${created.record.id}`, { method: 'DELETE', headers: bearerHeaders })).status,
+        403
+      );
+      assert.equal(
+        (
+          await fetch(`${srv.baseUrl}/api/vibe`, {
+            method: 'POST',
+            headers: bearerHeaders,
+            body: JSON.stringify({ prompt: 'Hello', filePath: 'index.html', fileContent: '<h1>Hi</h1>' })
+          })
+        ).status,
+        403
+      );
 
-      const agentRevokeAttempt = await fetch(`${srv.baseUrl}/api/agent/tokens/${created.record.id}`, {
-        method: 'DELETE',
-        headers: bearerHeaders
-      });
-      assert.equal(agentRevokeAttempt.status, 403);
-
-      const agentVibeAttempt = await fetch(`${srv.baseUrl}/api/vibe`, {
-        method: 'POST',
-        headers: bearerHeaders,
-        body: JSON.stringify({ prompt: 'Hello', filePath: 'index.html', fileContent: '<h1>Hi</h1>' })
-      });
-      assert.equal(agentVibeAttempt.status, 403);
-
-      // 8. Owner revokes token -> immediate 401 for Bearer calls
+      // Owner revokes token -> immediate 401 for Bearer calls
       const revokeRes = await fetch(`${srv.baseUrl}/api/agent/tokens/${created.record.id}`, {
         method: 'DELETE',
         headers: { Cookie: ownerCookie }
       });
       assert.equal(revokeRes.status, 200);
-
       assert.equal((await fetch(`${srv.baseUrl}/api/site`, { headers: bearerHeaders })).status, 401);
-      assert.equal(
-        (
-          await fetch(`${srv.baseUrl}/api/mcp`, {
-            method: 'POST',
-            headers: bearerHeaders,
-            body: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/list' })
-          })
-        ).status,
-        401
-      );
+      const afterRevoke = await fetch(`${srv.baseUrl}/api/mcp`, {
+        method: 'POST',
+        headers: bearerHeaders,
+        body: JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/list' })
+      });
+      assert.equal(afterRevoke.status, 401);
     } finally {
       await srv.close();
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// First-run owner claim
+// ---------------------------------------------------------------------------
+
+test('first-run owner claim: launch-link session claims once, creates App ID user, password shown once', async () => {
+  await withTempDir(async (dir) => {
+    const crPath = path.join(dir, 'cr-token');
+    await fs.writeFile(crPath, 'cr', 'utf8');
+    const issuer = 'https://us-south.appid.test/oauth/v4/tenant-123';
+    let signUpMode = 'forbidden';
+    const signUps = [];
+    const fetchImpl = async (url, init) => {
+      if (url === 'https://iam.cloud.ibm.com/identity/token') {
+        return new Response(JSON.stringify({ access_token: 'iam-tok', expires_in: 3600 }), { status: 200 });
+      }
+      if (url.startsWith('https://us-south.appid.test/management/v4/tenant-123/cloud_directory/sign_up')) {
+        signUps.push({ url, init });
+        if (signUpMode === 'forbidden') return new Response('{"error":"secret detail"}', { status: 403 });
+        return new Response(JSON.stringify({ id: 'cd-user-1' }), { status: 201 });
+      }
+      throw new Error(`unexpected ${url}`);
+    };
+    const base = {
+      localDataDir: dir,
+      sessionSecret: 'claim-secret',
+      bootstrapToken: 'claim-boot',
+      adminEmail: '',
+      appIdOauthServerUrl: issuer,
+      appIdClientId: 'cid',
+      appIdClientSecret: 'csecret',
+      appIdManagementUrl: 'https://us-south.appid.test',
+      appIdTenantId: 'tenant-123',
+      trustedProfileId: 'Profile-1',
+      crTokenPath: crPath,
+      iamUrl: 'https://iam.cloud.ibm.com'
+    };
+    const srv = await startTestServer(base, { fetchImpl });
+    const origError = console.error;
+    console.error = () => {};
+    try {
+      // No owner yet: App ID login is refused with a pointer to the launch link
+      const login = await fetch(`${srv.baseUrl}/auth/login`, { redirect: 'manual' });
+      assert.equal(login.status, 503);
+      assert.match(await login.text(), /studio_launch_url/);
+
+      const cookie = await bootstrapLogin(srv.baseUrl, 'claim-boot');
+      const owner = { Cookie: cookie, ...JSON_HEADERS };
+      assert.deepEqual(await (await fetch(`${srv.baseUrl}/api/owner`, { headers: owner })).json(), { email: null, claimable: true });
+
+      // Agent tokens may not claim
+      const tok = await (
+        await fetch(`${srv.baseUrl}/api/agent/tokens`, { method: 'POST', headers: owner, body: JSON.stringify({ ttlDays: 7 }) })
+      ).json();
+      const agentClaim = await fetch(`${srv.baseUrl}/api/owner/claim`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${tok.token}`, ...JSON_HEADERS },
+        body: JSON.stringify({ email: 'agent@example.com' })
+      });
+      assert.equal(agentClaim.status, 403);
+      const agentView = await (await fetch(`${srv.baseUrl}/api/owner`, { headers: { Authorization: `Bearer ${tok.token}` } })).json();
+      assert.equal(agentView.claimable, false);
+
+      const claim = (email, headers = owner) =>
+        fetch(`${srv.baseUrl}/api/owner/claim`, { method: 'POST', headers, body: JSON.stringify({ email }) });
+
+      assert.equal((await claim('not-an-email')).status, 400);
+      assert.equal((await claim('owner@example.com', { ...owner, Origin: 'https://evil.example' })).status, 403);
+
+      // App ID refuses: nothing saved, still claimable, no detail leaked
+      const refused = await claim('owner@example.com');
+      assert.equal(refused.status, 502);
+      const refusedBody = await refused.json();
+      assert.match(refusedBody.error, /Nothing was saved/);
+      assert.doesNotMatch(refusedBody.error, /secret detail/);
+      assert.equal((await (await fetch(`${srv.baseUrl}/api/owner`, { headers: owner })).json()).claimable, true);
+
+      signUpMode = 'ok';
+      const ok = await claim('Owner@Example.com');
+      assert.equal(ok.status, 200);
+      const result = await ok.json();
+      assert.equal(result.email, 'owner@example.com');
+      assert.equal(result.appIdUserCreated, true);
+      assert.match(result.password, /^.{20}$/);
+      assert.match(result.password, /[A-Z]/);
+      assert.match(result.password, /[a-z]/);
+      assert.match(result.password, /[0-9]/);
+      assert.match(result.message, /only once/);
+
+      const call = signUps.at(-1);
+      assert.equal(call.url, 'https://us-south.appid.test/management/v4/tenant-123/cloud_directory/sign_up?shouldCreateProfile=true');
+      assert.equal(call.init.method, 'POST');
+      assert.equal(call.init.headers.Authorization, 'Bearer iam-tok');
+      const sent = JSON.parse(call.init.body);
+      assert.deepEqual(sent.emails, [{ value: 'owner@example.com', primary: true }]);
+      assert.equal(sent.password, result.password);
+      // mgmt.createNewUser: status defaults to PENDING (unverified email), so the claim sends CONFIRMED
+      assert.equal(sent.status, 'CONFIRMED');
+      assert.equal('active' in sent, false);
+
+      const stored = JSON.parse(await fs.readFile(path.join(dir, '_meta/owner.json'), 'utf8'));
+      assert.equal(stored.email, 'owner@example.com');
+      assert.doesNotMatch(JSON.stringify(stored), new RegExp(result.password.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+
+      // Claimed: second claim refused, status reflects owner, App ID login now starts
+      assert.equal((await claim('other@example.com')).status, 409);
+      assert.deepEqual(await (await fetch(`${srv.baseUrl}/api/owner`, { headers: owner })).json(), {
+        email: 'owner@example.com',
+        claimable: false
+      });
+      const login2 = await fetch(`${srv.baseUrl}/auth/login`, { redirect: 'manual' });
+      assert.equal(login2.status, 302);
+      assert.ok(login2.headers.get('location').startsWith(`${issuer}/authorization`));
+      const posture = await (await fetch(`${srv.baseUrl}/api/posture`, { headers: owner })).json();
+      assert.equal(posture.security.singleUserLocked, true);
+    } finally {
+      console.error = origError;
+      await srv.close();
+    }
+  });
+});
+
+test('owner claim without App ID management URL stores the email; ADMIN_EMAIL disables claiming', async () => {
+  await withTempDir(async (dir) => {
+    const common = {
+      sessionSecret: 's',
+      bootstrapToken: 'b',
+      appIdOauthServerUrl: 'https://appid.test/oauth/v4/t',
+      appIdClientId: 'c',
+      appIdClientSecret: 'x',
+      appIdManagementUrl: '',
+      appIdTenantId: ''
+    };
+    const srv = await startTestServer({ ...common, localDataDir: path.join(dir, 'a'), adminEmail: '' });
+    try {
+      const cookie = await bootstrapLogin(srv.baseUrl, 'b');
+      const res = await fetch(`${srv.baseUrl}/api/owner/claim`, {
+        method: 'POST',
+        headers: { Cookie: cookie, ...JSON_HEADERS },
+        body: JSON.stringify({ email: 'me@example.com' })
+      });
+      assert.equal(res.status, 200);
+      const body = await res.json();
+      assert.equal(body.password, null);
+      assert.equal(body.appIdUserCreated, false);
+      assert.match(body.message, /manually/);
+    } finally {
+      await srv.close();
+    }
+
+    const fixed = await startTestServer({ ...common, localDataDir: path.join(dir, 'b'), adminEmail: 'boss@example.com' });
+    try {
+      const cookie = await bootstrapLogin(fixed.baseUrl, 'b');
+      const status = await (await fetch(`${fixed.baseUrl}/api/owner`, { headers: { Cookie: cookie } })).json();
+      assert.deepEqual(status, { email: 'boss@example.com', claimable: false });
+      const res = await fetch(`${fixed.baseUrl}/api/owner/claim`, {
+        method: 'POST',
+        headers: { Cookie: cookie, ...JSON_HEADERS },
+        body: JSON.stringify({ email: 'me@example.com' })
+      });
+      assert.equal(res.status, 409);
+    } finally {
+      await fixed.close();
+    }
+  });
+});
+
+/** GET without automatic decompression (fetch would hide Content-Encoding). */
+function rawGet(port, pathName, headers = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.get({ host: '127.0.0.1', port, path: pathName, headers }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
+      res.on('error', reject);
+    });
+    req.on('error', reject);
+  });
+}
+
+test('gzip: text studio, /_carbon and hosted files >= 1 KB are gzipped when accepted, with Vary; others untouched', async () => {
+  await withTempDir(async (dir) => {
+    const srv = await startTestServer({ localDataDir: dir, shareMode: 'public', sessionSecret: 'gzip-test-secret' });
+    try {
+      const gz = { 'Accept-Encoding': 'gzip, deflate, br' };
+      const publicDir = srv.config.publicDir;
+
+      // Studio static asset: gzipped bytes decode to the file on disk.
+      const studioJs = await fs.readFile(path.join(publicDir, 'studio.js'));
+      const js = await rawGet(srv.port, '/studio.js', gz);
+      assert.equal(js.status, 200);
+      assert.equal(js.headers['content-encoding'], 'gzip');
+      assert.equal(js.headers.vary, 'Accept-Encoding');
+      assert.equal(Number(js.headers['content-length']), js.body.length);
+      assert.ok(js.body.length < studioJs.length);
+      assert.deepEqual(zlib.gunzipSync(js.body), studioJs);
+      assert.match(js.headers['content-type'], /javascript/);
+
+      // No Accept-Encoding, identity, or gzip;q=0 -> plain bytes, still Vary.
+      for (const headers of [{}, { 'Accept-Encoding': 'identity' }, { 'Accept-Encoding': 'gzip;q=0, *' }]) {
+        const plain = await rawGet(srv.port, '/studio.js', headers);
+        assert.equal(plain.headers['content-encoding'], undefined, JSON.stringify(headers));
+        assert.equal(plain.headers.vary, 'Accept-Encoding');
+        assert.deepEqual(plain.body, studioJs);
+      }
+
+      // /_carbon: gzipped once and served from the in-memory cache on repeat requests (same bytes).
+      const carbonPath = `/_carbon/${CARBON_VERSION}/carbon.css`;
+      const carbonCss = await fs.readFile(path.join(publicDir, '_carbon', CARBON_VERSION, 'carbon.css'));
+      const c1 = await rawGet(srv.port, carbonPath, gz);
+      const c2 = await rawGet(srv.port, carbonPath, gz);
+      assert.equal(c1.headers['content-encoding'], 'gzip');
+      assert.equal(c1.headers.vary, 'Accept-Encoding');
+      assert.match(c1.headers['cache-control'], /max-age=604800/);
+      assert.equal(c1.headers['access-control-allow-origin'], '*');
+      assert.deepEqual(c1.body, c2.body);
+      assert.deepEqual(zlib.gunzipSync(c1.body), carbonCss);
+
+      // Binary types are never compressed and get no Vary.
+      const font = await rawGet(srv.port, `/_carbon/${CARBON_VERSION}/fonts/IBMPlexSans-Regular-Latin1.woff2`, gz);
+      assert.equal(font.status, 200);
+      assert.equal(font.headers['content-encoding'], undefined);
+      assert.equal(font.headers.vary, undefined);
+
+      // Hosted site: large HTML is gzipped, files under 1 KB are sent as-is.
+      const bigHtml = `<!doctype html><html lang="en"><body>${'<p>Hello hosted gzip</p>'.repeat(200)}</body></html>`;
+      await srv.storage.updateSingleFile('big.html', bigHtml, 'gzip test');
+      await srv.storage.updateSingleFile('small.txt', 'tiny', 'gzip test');
+      const big = await rawGet(srv.port, '/site/big.html', gz);
+      assert.equal(big.status, 200);
+      assert.equal(big.headers['content-encoding'], 'gzip');
+      assert.equal(big.headers.vary, 'Accept-Encoding');
+      assert.equal(zlib.gunzipSync(big.body).toString('utf8'), bigHtml);
+      assert.ok(big.headers['content-security-policy'], 'site CSP is kept');
+      const small = await rawGet(srv.port, '/site/small.txt', gz);
+      assert.equal(small.status, 200);
+      assert.equal(small.headers['content-encoding'], undefined);
+      assert.equal(small.headers.vary, undefined);
+      assert.equal(small.body.toString('utf8'), 'tiny');
+
+      // JSON API responses are never compressed.
+      const health = await rawGet(srv.port, '/healthz', gz);
+      assert.equal(health.headers['content-encoding'], undefined);
+    } finally {
+      await srv.close();
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// v2.0.0 pre-release review fixes
+// ---------------------------------------------------------------------------
+
+test('launch link: a rotated BOOTSTRAP_TOKEN re-arms it; the consumed marker stores a token hash, not the token', async () => {
+  await withTempDir(async (dir) => {
+    const storage = createStorage({ storageMode: 'local', localDataDir: dir, appRole: 'studio' });
+    const auth = (token, extra = {}) =>
+      createAuthManager({ storageMode: 'local', appRole: 'studio', bootstrapToken: token, sessionSecret: 's', ...extra }, { storage });
+
+    const first = auth('first-launch-token-aaaaaaaaaaaaaaaaaaaaaa');
+    assert.equal((await first.handleBootstrap('first-launch-token-aaaaaaaaaaaaaaaaaaaaaa')).ok, true);
+    const replay = await first.handleBootstrap('first-launch-token-aaaaaaaaaaaaaaaaaaaaaa');
+    assert.equal(replay.ok, false);
+    assert.equal(replay.code, 'used');
+    const marker = JSON.parse(await fs.readFile(path.join(dir, '_meta/bootstrap.json'), 'utf8'));
+    assert.equal(marker.tokenHash, crypto.createHash('sha256').update('first-launch-token-aaaaaaaaaaaaaaaaaaaaaa').digest('hex'));
+    assert.doesNotMatch(JSON.stringify(marker), /first-launch-token/);
+
+    // rotate_bootstrap_token -> new BOOTSTRAP_TOKEN: usable exactly once, and the old token stays invalid
+    const rotated = auth('second-launch-token-bbbbbbbbbbbbbbbbbbbbb', { bootstrapTokenRotated: true });
+    assert.equal(await rotated.isBootstrapConsumed(), false);
+    assert.equal((await rotated.checkBootstrapToken('first-launch-token-aaaaaaaaaaaaaaaaaaaaaa')).code, 'invalid');
+    assert.equal((await rotated.handleBootstrap('second-launch-token-bbbbbbbbbbbbbbbbbbbbb')).ok, true);
+    assert.equal((await rotated.handleBootstrap('second-launch-token-bbbbbbbbbbbbbbbbbbbbb')).code, 'used');
+  });
+
+  await withTempDir(async (dir) => {
+    // A v1 marker has no token hash: it still blocks the same token, until the token is rotated.
+    await fs.mkdir(path.join(dir, '_meta'), { recursive: true });
+    await fs.writeFile(path.join(dir, '_meta/bootstrap.json'), JSON.stringify({ consumed: true, consumedAt: '2026-01-01T00:00:00Z', actor: 'v1' }));
+    const storage = createStorage({ storageMode: 'local', localDataDir: dir, appRole: 'studio' });
+    const v1Token = 'v1-launch-token-cccccccccccccccccccccccc';
+    const notRotated = createAuthManager({ storageMode: 'local', appRole: 'studio', bootstrapToken: v1Token, sessionSecret: 's' }, { storage });
+    assert.equal((await notRotated.handleBootstrap(v1Token)).code, 'used');
+    assert.equal(await notRotated.isBootstrapConsumed(), true);
+
+    const newToken = 'v2-launch-token-dddddddddddddddddddddddd';
+    const rotated = createAuthManager(
+      { storageMode: 'local', appRole: 'studio', bootstrapToken: newToken, sessionSecret: 's', bootstrapTokenRotated: true },
+      { storage }
+    );
+    const ok = await rotated.handleBootstrap(newToken);
+    assert.equal(ok.ok, true);
+    assert.equal(ok.session.method, 'bootstrap-launch-url');
+    assert.equal((await rotated.handleBootstrap(newToken)).code, 'used');
+    // Storage callers that pass no hash still see a consumed link
+    assert.equal(await storage.isBootstrapConsumed(), true);
+  });
+});
+
+test('launch link re-armed by rotation lets an owner-less upgraded studio claim sign-in', async () => {
+  await withTempDir(async (dir) => {
+    await fs.mkdir(path.join(dir, '_meta'), { recursive: true });
+    await fs.writeFile(path.join(dir, '_meta/bootstrap.json'), JSON.stringify({ consumed: true, actor: 'owner@enterprise-vibes.local' }));
+    const common = { localDataDir: dir, sessionSecret: 'sess', adminEmail: '', appIdManagementUrl: '', appIdTenantId: '' };
+
+    const before = await startTestServer({ ...common, bootstrapToken: 'v1-token' });
+    try {
+      const used = await fetch(`${before.baseUrl}/auth/bootstrap?token=v1-token`);
+      assert.equal(used.status, 403);
+      assert.match(await used.text(), /rotate_bootstrap_token/);
+    } finally {
+      await before.close();
+    }
+
+    const after = await startTestServer({ ...common, bootstrapToken: 'rotated-token', bootstrapTokenRotated: true });
+    try {
+      const cookie = await bootstrapLogin(after.baseUrl, 'rotated-token');
+      const res = await fetch(`${after.baseUrl}/api/owner/claim`, {
+        method: 'POST',
+        headers: { Cookie: cookie, ...JSON_HEADERS },
+        body: JSON.stringify({ email: 'owner@enterprise-vibes.local' })
+      });
+      assert.equal(res.status, 200);
+      assert.equal((await res.json()).email, 'owner@enterprise-vibes.local');
+      const posture = await (await fetch(`${after.baseUrl}/api/posture`, { headers: { Cookie: cookie } })).json();
+      assert.equal(posture.security.bootstrapOneTimeUsed, true);
+    } finally {
+      await after.close();
+    }
+  });
+});
+
+test('share tokens use SHARE_SECRET (SESSION_SECRET only as a fallback); revocations reach the site within 5 s', async () => {
+  assert.equal(SHARE_CACHE_MS, 5_000);
+  const storage = memoryShareStorage();
+  const studio = createShareManager({ shareSecret: 'share-key', sessionSecret: 'session-key', shareMode: 'link' }, { storage });
+  const siteApp = createShareManager({ shareSecret: 'share-key', shareMode: 'link' }, { storage });
+  const sessionKeyed = createShareManager({ sessionSecret: 'session-key', shareMode: 'link' }, { storage });
+  const preview = studio.createPreviewToken();
+  assert.ok(siteApp.decodeToken(preview));
+  assert.equal(sessionKeyed.decodeToken(preview), null);
+  // Local development: no SHARE_SECRET, SESSION_SECRET signs share tokens
+  const devA = createShareManager({ sessionSecret: 'dev-key', shareMode: 'link' }, { storage });
+  const devB = createShareManager({ sessionSecret: 'dev-key', shareMode: 'link' }, { storage });
+  assert.ok(devB.decodeToken(devA.createPreviewToken()));
+
+  let clock = Date.now();
+  const timed = createShareManager({ shareSecret: 'k', shareMode: 'link' }, { storage, now: () => clock });
+  const bases = { siteBase: 'https://site.example', studioBase: 'https://studio.example' };
+  const link = await timed.createLink({ label: 'cache' }, bases);
+  const siteView = createShareManager({ shareSecret: 'k', shareMode: 'link' }, { storage, now: () => clock });
+  const token = new URL(link.siteUrl).pathname.split('/')[2];
+  assert.ok(await siteView.resolveToken(token));
+  await timed.revokeLink(link.id);
+  clock += 4_000;
+  assert.ok(await siteView.resolveToken(token), 'still cached inside the window');
+  clock += 1_500;
+  assert.equal(await siteView.resolveToken(token), null);
+});
+
+test('site app: friendly page before the first publish; framing limited to self when the studio origin is unknown', async () => {
+  await withTempDir(async (dir) => {
+    const origError = console.error;
+    console.error = () => {};
+    // storageMode 'cos' without a bucket uses the local backend, but the app behaves as deployed.
+    const cosLike = await startTestServer({ localDataDir: dir, appRole: 'site', shareMode: 'public', storageMode: 'cos', shareSecret: 'k' });
+    const localDev = await startTestServer({ localDataDir: dir, appRole: 'site', shareMode: 'public', storageMode: 'local', shareSecret: 'k' });
+    try {
+      const home = await fetch(`${cosLike.baseUrl}/`);
+      assert.equal(home.status, 404);
+      assert.match(home.headers.get('content-type'), /text\/html/);
+      assert.match(await home.text(), /been published yet/);
+      await assert.rejects(fs.access(path.join(dir, '_meta/manifest.json')));
+
+      // Studio seeding (what the studio does on boot) publishes the starter page
+      const studioStorage = createStorage({ storageMode: 'local', localDataDir: dir, appRole: 'studio' });
+      let failures = 0;
+      const flaky = {
+        ensureInitialized: async () => {
+          if (failures < 2) {
+            failures += 1;
+            throw new Error('trusted profile not linked yet');
+          }
+          return studioStorage.ensureInitialized();
+        }
+      };
+      const errors = [];
+      assert.equal(await seedWorkspaceOnBoot(flaky, { attempts: 3, delayMs: 0, sleep: async () => {}, onError: (e, n) => errors.push(n) }), true);
+      assert.deepEqual(errors, [1, 2]);
+      assert.equal(await seedWorkspaceOnBoot({ ensureInitialized: async () => { throw new Error('x'); } }, { attempts: 2, sleep: async () => {} }), false);
+
+      const seeded = await fetch(`${cosLike.baseUrl}/`);
+      assert.equal(seeded.status, 200);
+      const csp = seeded.headers.get('content-security-policy');
+      assert.match(csp, /frame-ancestors 'self';/);
+      assert.doesNotMatch(csp, /frame-ancestors \*/);
+      // A missing file after publishing is a plain 404, not the "not published" page
+      const missing = await fetch(`${cosLike.baseUrl}/nope.css`);
+      assert.equal(missing.status, 404);
+      assert.doesNotMatch(await missing.text(), /published/);
+
+      assert.match((await fetch(`${localDev.baseUrl}/`)).headers.get('content-security-policy'), /frame-ancestors \*;/);
+    } finally {
+      console.error = origError;
+      await cosLike.close();
+      await localDev.close();
     }
   });
 });

@@ -4,11 +4,13 @@ provider "ibm" {
   visibility       = var.provider_visibility
 }
 
+# Configured here (not in this module's own resources) because the watsonx.ai module's
+# configure_project submodule inherits this provider configuration for its restapi_object calls.
 provider "restapi" {
   uri                  = "https:"
   write_returns_object = true
   headers = {
-    Authorization = data.ibm_iam_auth_token.deployer.iam_access_token
+    Authorization = local.deployer_iam_token
     Content-Type  = "application/json"
   }
 }

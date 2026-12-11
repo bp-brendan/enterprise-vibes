@@ -1,0 +1,15 @@
+<!-- expect: assets-relative-path:error, assets-version:error, assets-not-module:error, assets-external-carbon:warn -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bad assets</title>
+  <link rel="stylesheet" href="_carbon/2.69.0/carbon.css" />
+  <script src="/_carbon/2.60.0/carbon.js"></script>
+  <script type="module" src="https://1.www.s81c.com/common/carbon/web-components/version/v2.69.0/button.min.js"></script>
+</head>
+<body>
+  <cds-button>Save</cds-button>
+</body>
+</html>
