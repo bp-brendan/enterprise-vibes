@@ -8,6 +8,12 @@ import { getMimeType, isTextExtension, sanitizeRelativePath } from './zip.js';
 
 const MAX_VERSIONS = 15;
 
+/** Data backups (_vibes/data.json in an export ZIP) must never become public site files. */
+export const DATA_BACKUP_PREFIX = '_vibes/';
+export function isReservedSitePath(safePath) {
+  return String(safePath || '').toLowerCase().startsWith(DATA_BACKUP_PREFIX);
+}
+
 export function resolveInitialHtml(rawSnippet) {
   const trimmed = String(rawSnippet || '').trim();
   if (!trimmed) {
@@ -579,6 +585,9 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     const normalized = new Map();
     for (const [rawPath, rawBuf] of fileMap.entries()) {
       const safePath = sanitizeRelativePath(rawPath);
+      if (isReservedSitePath(safePath)) {
+        throw httpError(400, `"${safePath}" is reserved: _vibes/ holds data backups, which are never published as site files.`);
+      }
       const buf = Buffer.isBuffer(rawBuf) ? rawBuf : Buffer.from(String(rawBuf), 'utf8');
       normalized.set(safePath, buf);
     }
@@ -942,11 +951,62 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     });
   }
 
+  // ---------- Internal Tools: invited colleagues (_meta/users.json) ----------
+  // Strict reads: an unreadable list throws, so sign-in fails closed instead of treating it as empty.
+  async function getUsers() {
+    const res = await readJsonStrict('_meta/users.json');
+    if (!res.exists) return [];
+    const list = Array.isArray(res.value?.users) ? res.value.users : null;
+    if (!list) throw storageUnavailable(new Error('users.json has no users list'));
+    return list.filter((u) => u && typeof u.email === 'string');
+  }
+
+  async function updateUsers(mutator) {
+    assertWritable();
+    return lock.run(async () => {
+      const current = await getUsers();
+      const next = await mutator(current.map((u) => ({ ...u })));
+      if (Array.isArray(next)) {
+        await writeJson('_meta/users.json', { version: 1, updatedAt: new Date().toISOString(), users: next });
+        return next;
+      }
+      return current;
+    });
+  }
+
+  // ---------- Vibes Data: collection rules (_meta/data-rules.json) ----------
+  async function getDataRules() {
+    const res = await readJsonStrict('_meta/data-rules.json');
+    if (!res.exists) return {};
+    const rules = res.value?.collections;
+    if (!rules || typeof rules !== 'object' || Array.isArray(rules)) {
+      throw storageUnavailable(new Error('data-rules.json has no collections map'));
+    }
+    return rules;
+  }
+
+  async function updateDataRules(mutator) {
+    assertWritable();
+    return lock.run(async () => {
+      const current = await getDataRules();
+      const next = await mutator(JSON.parse(JSON.stringify(current)));
+      if (next && typeof next === 'object' && !Array.isArray(next)) {
+        await writeJson('_meta/data-rules.json', { version: 1, updatedAt: new Date().toISOString(), collections: next });
+        return next;
+      }
+      return current;
+    });
+  }
+
   return {
     mode: useCos ? 'cos' : 'local',
     designGate,
     getOwner,
     claimOwner,
+    getUsers,
+    updateUsers,
+    getDataRules,
+    updateDataRules,
     readOnly,
     getInitialHtml,
     getManifest,

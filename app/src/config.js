@@ -29,7 +29,8 @@ function normalizeOrigin(value) {
   }
 }
 
-export const SHARE_MODES = ['public', 'link', 'private'];
+export const SHARE_MODES = ['public', 'link', 'private', 'users'];
+export const COLLEAGUE_ACCESS_MODES = ['none', 'invite'];
 export const DESIGN_SYSTEMS = ['none', 'carbon'];
 export const DESIGN_ENFORCEMENTS = ['off', 'report', 'enforce'];
 // owner_signin in Terraform: which App ID providers may sign the owner in.
@@ -123,6 +124,12 @@ export function loadConfig(env = process.env) {
     // Deprecated compatibility flag; derived from shareMode.
     publicHostedSite: shareMode === 'public',
     cbrEnforcementMode: (env.CBR_ENFORCEMENT_MODE || 'report').trim(),
+    // Internal Tools (v2.1): colleagues invited by email sign in to USE hosted tools (never the studio).
+    colleagueAccess: oneOf(env.COLLEAGUE_ACCESS, COLLEAGUE_ACCESS_MODES, 'none'),
+    // Vibes Data: per-deployment Cloudant database behind the site app's /_data API (IAM only).
+    dataEnabled: parseBool(env.DATA_ENABLED, false),
+    cloudantUrl: normalizeOrigin(env.CLOUDANT_URL),
+    cloudantDb: (env.CLOUDANT_DB || '').trim(),
     // Design system mode: 'carbon' grounds the AI in Carbon Web Components and checks every HTML write.
     designSystem: oneOf(env.DESIGN_SYSTEM, DESIGN_SYSTEMS, 'none'),
     // off = no checks; report = save and return designReport; enforce = reject writes with errors (422).

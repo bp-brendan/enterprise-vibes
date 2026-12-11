@@ -82,7 +82,7 @@ export function signInProvider(claims) {
   return named.length === 1 ? named[0] : null;
 }
 
-export function createAuthManager(config, { storage, fetchImpl = globalThis.fetch, now = () => Date.now() } = {}) {
+export function createAuthManager(config, { storage, fetchImpl = globalThis.fetch, now = () => Date.now(), userDirectory = null } = {}) {
   const signingSecret = config.sessionSecret || crypto.randomBytes(32).toString('hex');
 
   const isAppIdConfigured = Boolean(config.appIdOauthServerUrl && config.appIdClientId && config.appIdClientSecret);
@@ -262,13 +262,23 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
     return null;
   }
 
-  async function createOidcLogin(req, isHttps) {
+  /**
+   * Starts App ID sign-in. `site` ({ h, ret }) marks a hosted-tool sign-in (share_mode "users" / invited
+   * colleagues): the callback then issues a site-user ticket instead of a studio session.
+   */
+  async function createOidcLogin(req, isHttps, { site = null } = {}) {
     if (await getOidcConfigProblem()) return null;
     const state = base64UrlEncode(crypto.randomBytes(24));
     const nonce = base64UrlEncode(crypto.randomBytes(24));
     const codeVerifier = base64UrlEncode(crypto.randomBytes(32));
     const codeChallenge = base64UrlEncode(crypto.createHash('sha256').update(codeVerifier).digest());
-    const cookieValue = signValue('oidc', { s: state, v: codeVerifier, n: nonce, exp: now() + OIDC_STATE_TTL_MS });
+    const cookieValue = signValue('oidc', {
+      s: state,
+      v: codeVerifier,
+      n: nonce,
+      ...(site ? { f: 'site', h: String(site.h), ret: String(site.ret || '/') } : {}),
+      exp: now() + OIDC_STATE_TTL_MS
+    });
 
     const redirectUri = `${getBaseUrl(req)}/auth/callback`;
     const qs = new URLSearchParams({
@@ -415,6 +425,8 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
 
     const userEmail = String(claims.email || '').trim().toLowerCase();
     const provider = signInProvider(claims);
+    // The same providers are accepted for the owner and for invited colleagues: a colleague can use any
+    // sign-in this studio allows, but only if their email is on the users list (checked below).
     if (!provider || !allowedProviders.has(provider)) {
       return {
         ok: false,
@@ -425,26 +437,48 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
           : 'This studio only accepts sign-in with Google or with your email and password.'
       };
     }
-    // Cloud Directory users created through the management API (Terraform or the first-run claim) may be
-    // unverified, and Cloud Directory's identity_confirm_access_mode is OFF, so an unverified email is
-    // accepted only for the exact owner of record signing in through Cloud Directory. Google must vouch for
-    // the email: an email_verified of false is refused (App ID passes Google's verified primary email).
+    const isOwner = Boolean(userEmail) && timingSafeEqualStr(userEmail, ownerEmail);
+    const forSite = stored.f === 'site' ? { h: String(stored.h || ''), ret: String(stored.ret || '/') } : null;
+    // Invited colleagues (fail-closed lookup in _meta/users.json; null when colleague access is off).
+    const invited = !isOwner && userEmail && userDirectory ? await userDirectory.lookup(userEmail, { fresh: true }) : null;
+    // Cloud Directory users created through the management API (Terraform, the first-run claim, or a colleague
+    // invite) may be unverified, and Cloud Directory's identity_confirm_access_mode is OFF, so an unverified email
+    // is accepted only through Cloud Directory and only for the exact owner of record, or for a colleague whose
+    // App ID account this studio created (they set their password from the reset email App ID sent to that
+    // address). Google and pre-existing App ID accounts must vouch for the email: an email_verified of false is
+    // refused (App ID passes Google's verified primary email).
     if (claims.email_verified === false) {
-      const isOwnerCloudDirectory = provider === 'cloud_directory' && Boolean(userEmail) && timingSafeEqualStr(userEmail, ownerEmail);
-      if (!isOwnerCloudDirectory) {
+      const viaCloudDirectory = provider === 'cloud_directory';
+      const ownerOk = isOwner && viaCloudDirectory;
+      const colleagueOk = Boolean(forSite && invited && invited.createdByStudio === true && viaCloudDirectory);
+      if (!ownerOk && !colleagueOk) {
         return { ok: false, status: 403, code: 'unverified', reason: 'Your email address is not verified yet.' };
       }
     }
-    if (!userEmail || !timingSafeEqualStr(userEmail, ownerEmail)) {
+
+    if (forSite) {
+      if (isOwner) return { ok: true, email: userEmail, role: 'owner', forSite };
+      if (invited) return { ok: true, email: userEmail, role: 'user', forSite };
+      return {
+        ok: false,
+        status: 403,
+        code: 'not_invited',
+        reason: "You don't have access to these tools yet. Ask the person who shared them to invite your email address."
+      };
+    }
+
+    if (!isOwner) {
       return {
         ok: false,
         status: 403,
         code: 'not_owner',
-        reason: 'This studio is locked to its owner. Sign in with the admin email used to deploy it.'
+        reason: invited
+          ? 'The studio is only for its owner. To use the tools you were invited to, open the tool link you were sent.'
+          : 'This studio is locked to its owner. Sign in with the admin email used to deploy it.'
       };
     }
 
-    return { ok: true, session: await createSessionPayload(userEmail, 'appid-oidc') };
+    return { ok: true, email: userEmail, role: 'owner', session: await createSessionPayload(userEmail, 'appid-oidc') };
   }
 
   // ---------- agent tokens ----------
