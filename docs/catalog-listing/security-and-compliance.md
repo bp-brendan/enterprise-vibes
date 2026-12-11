@@ -59,15 +59,18 @@ When Projects deploys with a trusted profile or service ID, there is no email to
 - **Error hygiene:** internal errors return a generic message; details go to the app log only.
 - **Share tokens:** HMAC-signed with `SHARE_SECRET` (a separate key from the `SESSION_SECRET` that signs owner sessions; the site app only ever receives `SHARE_SECRET`), carry their own expiry, checked against the stored link list (revocation applies within 5 seconds), and turned off entirely in `private` mode.
 
-## 8. Agent tokens
+## 8. Agent tokens and deploy keys
 
 - Off by default (0 tokens at deploy). The owner creates them in **Agent Connect**: shown once, stored only as SHA-256 hashes in `_meta/agent-tokens.json`, at most 5 active, 7/30/90-day expiry, revocable.
 - Agent tokens can read and edit site files, upload, restore versions, read posture and use the Carbon tools. They get `403` on token management, share links, owner claim, and the watsonx.ai assistant.
+- **Deploy keys** (`ev_deploy_…`, for CI; see [Deploy from a repo](../deploy-from-repo.md)) are a separate type: off by default, created and revoked only by the owner in the studio, shown once, stored as SHA-256 hashes in `_meta/deploy-keys.json`, at most 5 active, 30/90/180/365-day expiry. They can only `POST /api/site/upload` (a whole `.zip` or `.html` site) and `GET /api/site/versions`; every other route, including MCP, returns `403`. Deploys are rate-limited (1 a minute per key, 30 a day per studio) and go through the same path rules, snapshots and Carbon gate as any upload.
+- **Public-repo webhook** (optional): `POST /api/hooks/github` accepts only requests whose `X-Hub-Signature-256` matches the webhook secret (HMAC-SHA256, timing-safe). The secret is kept in `_meta/repo-watch.json` in the private bucket in plain form, because verifying an HMAC needs it; the owner can rotate it at any time. Only `push` events to the configured branch deploy, and the studio downloads the pushed commit by SHA. The tarball is unpacked by a built-in reader with size, file-count and path checks (no traversal, absolute paths or links).
 
 ## 9. Supply chain and what leaves your account
 
 - The app has **zero npm dependencies** and runs as non-root UID 1000 on a digest-pinned `node:22-alpine` base. Terraform providers are pinned to exact versions.
 - **The image is pulled from GitHub Container Registry** (`ghcr.io/bp-brendan/enterprise-vibes:v2.1.0`), outside your account. Tags can in principle be re-pointed, so for production set `app_image_reference` to the digest printed in the release notes. Build-from-source was removed in v2.0.0.
+- **Watching a public GitHub repo** (only if you set it up) makes the studio call GitHub without credentials: `api.github.com` once at setup to confirm the repo is public, and `codeload.github.com` to download each pushed commit. No GitHub token is stored.
 - **The app sends no telemetry.** Site files, versions, prompts and token counts stay in your bucket; AI prompts go to the watsonx.ai service in your account and region. Visitors' browsers fetch only what your pages link to.
 
 ## 10. Internal Tools: colleagues and saved data (optional)

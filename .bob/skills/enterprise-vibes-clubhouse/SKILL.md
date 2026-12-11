@@ -51,9 +51,16 @@ Use this skill to edit a live Enterprise Vibes Clubhouse site from IBM Bob, or t
 - The server sets `_id`, `_owner`, `_created`, `_updated`; filters are equality on top-level fields; items ≤ 64 KB. Handle `401` (sign in), `403`, `404` (collection not set up), `409`, `429`.
 - Start from `get_carbon_template` `request-form` or `team-tracker`.
 
+## 4c. Deploy from a repo
+
+- If the site is deployed from a repo (Versions show "Deployed from <repo>@<sha> (<ref>)"), change the repo and push; a live `write_file` is overwritten by the next deploy.
+- The owner sets it up in Studio → More → **Connect a repo**: a deploy key (`ev_deploy_…`) stored as the CI secret `CLUBHOUSE_DEPLOY_KEY` plus the generated `.github/workflows/deploy-to-clubhouse.yml`, or, for a public GitHub repo with no build, a webhook.
+- A deploy key can only `POST /api/site/upload` (whole site, `.zip` or `.html`) and `GET /api/site/versions`. 1 deploy a minute per key, 30 a day; Carbon `enforce` failures return `422` with `errors[]` (`path`, `line`, `rule`, `message`, `fix`).
+- Never write a deploy key into the workflow file or the site; it belongs in the CI secret store. Guide: `docs/deploy-from-repo.md`.
+
 ## 5. Sharing and limits of an agent token
 
-- Agent tokens **cannot** create or revoke share links, manage tokens, claim ownership, or use the studio's watsonx.ai assistant (`403`). To share, ask the owner to click **Share** in the studio and choose a **Site link** or a **Revibe link** (read-only source + remix ZIP), with an expiry of 1–90 days.
+- Agent tokens **cannot** create or revoke share links, manage tokens or deploy keys, connect a repo, claim ownership, or use the studio's watsonx.ai assistant (`403`). To share, ask the owner to click **Share** in the studio and choose a **Site link** or a **Revibe link** (read-only source + remix ZIP), with an expiry of 1–90 days.
 - Never place tokens, share links you were given, or IBM Cloud credentials in site files or commits.
 - Agent tokens can't invite or remove colleagues (People) or use the studio's Data panel API; colleagues the owner invites can use hosted tools only, never the studio or MCP.
 - Infrastructure settings (share mode, Carbon mode, Vibes Data, colleague invites, region, CBR) are hidden inputs in IBM Cloud Projects; the owner changes them there, then validates and deploys. Don't suggest console edits.

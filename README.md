@@ -21,6 +21,8 @@ Drop in an `.html` file or a `.zip` of a static site, edit it with a live previe
 - **Optional Carbon mode.** Build pages with IBM's Carbon Design System and get a design check on every save. See the [Carbon guide](docs/carbon.md).
 - **Works with coding agents.** IBM Bob, Claude Code, Cursor and other MCP clients can read, write, upload and roll back files once you create an agent token in the studio. See [`AGENTS.md`](AGENTS.md).
   <sub>Streamable HTTP MCP at `/api/mcp`, 14 tools (17 with Vibes Data)</sub>
+- **Deploy from a repo.** Push to GitHub (or GitLab, Bitbucket, any CI) and the site updates, with each deploy saved as a snapshot named after the commit. Private repos use a ready-made GitHub Actions workflow and a deploy key that can only upload; public repos can skip CI and use a webhook. See [Deploy from a repo](docs/deploy-from-repo.md).
+  <sub>Studio → More → Connect a repo · deploy keys hashed in the bucket · 1 deploy a minute per key, 30 a day</sub>
 - **No stored cloud API keys.** Each app gets a short-lived identity from IBM Cloud instead of a key. The studio can write only its own bucket; the site app can only read it.
   <sub>IAM Trusted Profiles · bucket-scoped access</sub>
 
