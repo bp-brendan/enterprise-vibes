@@ -171,11 +171,11 @@
             "diagrams": [
               {
                 "diagram": {
-                  "caption": "Enterprise Vibes Clubhouse — Architecture Overview",
-                  "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-architecture.svg",
+                  "caption": "Enterprise Vibes Clubhouse Quickstart: what you get",
+                  "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-quickstart.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "Two apps from one image: the studio where you build, and a separate site that serves your pages. Free storage keeps every version, App ID signs you in, watsonx.ai Granite powers the assistant, and trusted profiles mean no stored keys."
+                "description": "A studio to build in, a site people can visit, every version kept, sign-in only you can use and an AI helper. All on free plans."
               }
             ]
           },
@@ -1040,11 +1040,11 @@
             "diagrams": [
               {
                 "diagram": {
-                  "caption": "Enterprise Vibes Clubhouse — Carbon Design System Studio",
-                  "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-architecture.svg",
+                  "caption": "Enterprise Vibes Clubhouse Carbon: what you get",
+                  "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-carbon.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "Same setup as Quickstart with Carbon switched on: the studio serves Carbon, steers the AI and your agents to Carbon components, and checks every save before it goes live."
+                "description": "Everything in Quickstart, with IBM's Carbon design system built in: pages, the AI helper and every save follow Carbon."
               }
             ]
           },
@@ -1909,11 +1909,11 @@
             "diagrams": [
               {
                 "diagram": {
-                  "caption": "Enterprise Vibes Clubhouse — Internal Tools Studio",
-                  "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-architecture.svg",
+                  "caption": "Enterprise Vibes Clubhouse Internal Tools: what you get",
+                  "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-internal-tools.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "Same setup as Quickstart plus a free Cloudant database. You build and invite in the studio; colleagues sign in on the site, where tools read and write data under your rules. Every database call uses IBM Cloud sign-in, so there are no database passwords."
+                "description": "Everything in Quickstart, plus tools that save data and sign-in for the colleagues you invite. All on free plans."
               }
             ]
           },
