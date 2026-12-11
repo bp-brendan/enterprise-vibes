@@ -1658,3 +1658,11 @@ body[data-flyout="code"] { --flyout-w: min(640px, 100vw); }
 .preview-toolbar .toolbar-title { flex-wrap: wrap; overflow: visible; min-width: 0; gap: 6px; }
 .preview-toolbar .toolbar-actions { margin-left: auto; }
 @media (max-width: 1500px) { body[data-flyout]:not([data-flyout=""]) .device-dims { display: none; } }
+
+/* No left column: the canvas takes the full width; uploading is a top-right panel. */
+.workspace-grid { grid-template-columns: minmax(0, 1fr); }
+.upload-body { padding: 16px; display: flex; flex-direction: column; gap: 12px; overflow: auto; }
+.upload-flyout .dropzone { padding: 36px 16px; }
+.upload-flyout .dropzone-title { font-size: 14px; }
+.upload-reset { border-top: 1px solid var(--cds-border-subtle); padding-top: 12px; }
+.upload-progress { position: fixed; left: 16px; bottom: 16px; z-index: 80; width: min(360px, calc(100vw - 32px)); margin: 0; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45); }

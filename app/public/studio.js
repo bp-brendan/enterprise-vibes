@@ -55,6 +55,8 @@
     statusMsg: $('statusMsg'),
     codeEditor: $('codeEditor'),
     centerSplit: $('centerSplit'),
+    uploadToggle: $('uploadToggle'),
+    uploadPanel: $('uploadPanel'),
     historyToggle: $('historyToggle'),
     codeToggle: $('codeToggle'),
     aiToggle: $('aiToggle'),
@@ -2264,6 +2266,7 @@
   // ---------------------------------------------------------------------------
   const FLYOUT_KEY = 'ev.flyout';
   const flyouts = {
+    upload: { panel: els.uploadPanel, toggle: els.uploadToggle },
     history: { panel: els.historyPanel, toggle: els.historyToggle },
     code: { panel: els.codePanel, toggle: els.codeToggle },
     ai: { panel: els.aiPanel, toggle: els.aiToggle }
@@ -2289,7 +2292,8 @@
     }
     if (next === 'history') refreshVersions().catch(() => {});
     if (next && focus) {
-      const target = next === 'code' ? els.codeEditor : next === 'ai' ? els.wxPrompt : flyouts[next].panel.querySelector('.flyout-title');
+      const target =
+        next === 'code' ? els.codeEditor : next === 'ai' ? els.wxPrompt : next === 'upload' ? els.dropzone : flyouts[next].panel.querySelector('.flyout-title');
       setTimeout(() => (target.disabled ? flyouts[next].panel.querySelector('.flyout-title') : target).focus(), 0);
     }
   }
