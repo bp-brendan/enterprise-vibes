@@ -1577,8 +1577,7 @@ input:disabled {
 .is-dragging .wx-composer { position: relative; z-index: 101; border-color: var(--cds-interactive, #0f62fe); border-style: dashed; }
 
 /* ===== v2.0.12 layout: preview-first canvas, top-right flyouts ===== */
-:root { --flyout-w: 400px; }
-body[data-flyout="code"] { --flyout-w: min(640px, 100vw); }
+:root { --flyout-w: min(440px, 100vw); }
 .workspace-grid { grid-template-columns: 248px minmax(0, 1fr); }
 .center-split, .center-split.code-hidden { display: flex; flex-direction: column; grid-template-columns: none; grid-template-rows: none; }
 .center-split .preview-pane, .center-split.code-hidden .preview-pane { flex: 1; min-height: 0; }
@@ -1693,3 +1692,45 @@ body[data-flyout="code"] { --flyout-w: min(640px, 100vw); }
 .preview-toolbar .toolbar-title, .preview-toolbar .toolbar-actions { display: flex; align-items: center; align-self: stretch; }
 .preview-toolbar .device-toggles { align-self: stretch; border-top: 0; border-bottom: 0; }
 .preview-toolbar .device-btn { height: auto; min-height: 44px; padding: 0 12px; }
+
+/* Switching between panels swaps the content in place: no slide, and the canvas doesn't move. */
+body.flyout-switching .flyout, body.flyout-switching .flyout.is-open, body.flyout-switching .workspace-grid { transition: none; }
+
+/* Agent Connect panel */
+.agent-body { flex: 1; overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 18px; }
+.agent-intro { margin: 0; font-size: 14px; line-height: 1.45; }
+.agent-step { display: flex; flex-direction: column; gap: 8px; }
+.agent-step-title { margin: 0; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.agent-step-num { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--cds-layer-selected, #393939); font-size: 12px; }
+.agent-flyout .agent-help { margin: 0; font-size: 13px; line-height: 1.45; color: var(--cds-text-secondary); }
+.agent-client-picker { display: flex; flex-wrap: wrap; gap: 6px; }
+.agent-client { border: 1px solid var(--cds-border-subtle); background: transparent; color: var(--cds-text-primary); padding: 6px 12px; font: 13px var(--font-sans, 'IBM Plex Sans', sans-serif); cursor: pointer; border-radius: 16px; }
+.agent-client:hover { background: var(--cds-layer-hover, #333); }
+.agent-client[aria-checked="true"] { background: var(--cds-interactive, #0f62fe); border-color: var(--cds-interactive, #0f62fe); color: #fff; }
+.agent-client:focus-visible { outline: 2px solid var(--cds-focus, #fff); outline-offset: 1px; }
+.agent-flyout .agent-token-form { display: flex; flex-wrap: wrap; gap: 6px; }
+.agent-flyout .agent-token-form input { flex: 1 1 160px; min-width: 0; }
+.agent-flyout .code-snippet-box { margin: 0; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-all; font-size: 12px; }
+.agent-flyout .agent-btn-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.agent-flyout .token-code { word-break: break-all; }
+.agent-more { font-size: 12px; }
+
+/* The open panel's button joins the panel below it: same surface, no line between them. */
+@media (min-width: 721px) {
+  .shell-header { border-bottom: 0; box-shadow: inset 0 -1px 0 var(--cds-border-subtle); }
+  .shell-actions { align-self: stretch; }
+  .flyout-toggles { align-self: stretch; }
+  .flyout-toggle { height: auto; border-left: 1px solid transparent; border-right: 1px solid transparent; }
+  .flyout-toggle.is-active { background: var(--cds-layer-01); border-color: var(--cds-border-subtle); box-shadow: none; }
+}
+/* The panel's name is already on its button, so its header keeps only what belongs to it (and Close). */
+.flyout-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.flyout-header { min-height: 40px; height: auto; }
+
+/* Get your own Clubhouse */
+.get-own-card { max-width: 560px; }
+.get-own-lead { margin: 0 0 16px; font-size: 14px; line-height: 1.5; }
+.get-own-option { border-top: 1px solid var(--cds-border-subtle); padding: 14px 0 4px; display: flex; flex-direction: column; gap: 8px; }
+.get-own-option h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.get-own-option p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--cds-text-secondary); }
+.get-own-message { margin: 0; white-space: pre-wrap; font-family: var(--font-sans, 'IBM Plex Sans', sans-serif); font-size: 13px; line-height: 1.5; }

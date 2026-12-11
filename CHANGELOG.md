@@ -2,6 +2,12 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## v2.0.19
+
+- **Agent Connect is a panel, and it opens instantly.** Pick your agent (IBM Bob, Claude Code, Cursor, Codex CLI, Gemini CLI, Antigravity or another) and the panel shows just what that agent needs: create an access key, the exact setup to paste (a command for Claude Code, a config file for the others), and the house rules (AGENTS.md, plus the IBM Bob skill for Bob). Access keys (agent tokens) are explained by what they're for: one per agent or computer, revoke any time, and they can only edit and publish the site.
+- **Get your own Clubhouse.** A new item in the **⋮** menu points people to the IBM Cloud catalog, or gives them a ready-made message to send to whoever looks after AI or IBM Cloud (or to paste into their AI agent).
+- **Calmer panels.** Every panel is the same width; switching between panels swaps the content in place instead of sliding; the open panel's button joins the panel visually; and panels no longer repeat their name under the button.
+
 ## v2.0.18
 
 - **Tidier preview toolbar.** Export sits with Share, Open and Save & Deploy at the right; the device size buttons fill the toolbar's height; the "Enterprise Vibe Preview" heading is lighter.

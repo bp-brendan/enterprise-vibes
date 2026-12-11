@@ -84,8 +84,10 @@
     postureBtn: $('postureBtn'),
     postureModal: $('postureModal'),
     postureGrid: $('postureGrid'),
-    agentBtn: $('agentBtn'),
-    agentModal: $('agentModal'),
+    agentToggle: $('agentToggle'),
+    agentPanel: $('agentPanel'),
+    agentClientPicker: $('agentClientPicker'),
+    agentConnectWhere: $('agentConnectWhere'),
     copyAgentGuideBtn: $('copyAgentGuideBtn'),
     downloadAgentGuideBtn: $('downloadAgentGuideBtn'),
     downloadBobSkillBtn: $('downloadBobSkillBtn'),
@@ -1960,6 +1962,13 @@
     if (files.length) uploadFiles(files).catch((err) => setStatus(err.message, true));
   });
 
+  // "Get your own Clubhouse": the catalog link, or a ready-made note for whoever handles AI or IBM Cloud.
+  const getOwnModal = $('getOwnModal');
+  const getOwnMessage = $('getOwnMessage');
+  $('emailGetOwnLink').href = `mailto:?subject=${encodeURIComponent('Could I get my own Enterprise Vibes Clubhouse?')}&body=${encodeURIComponent(getOwnMessage.textContent)}`;
+  $('copyGetOwnBtn').addEventListener('click', () => copyText(getOwnMessage.textContent, 'Copied the message'));
+  $('getOwnBtn').addEventListener('click', () => openModal(getOwnModal, null, els.moreMenuBtn));
+
   els.postureBtn.addEventListener('click', () => {
     refreshPosture()
       .then(() => openModal(els.postureModal, null, els.moreMenuBtn))
@@ -1974,6 +1983,7 @@
     state.newlyMintedToken = null;
     els.newTokenValue.textContent = '';
     els.tokenRevealBox.classList.add('hidden');
+    renderAgentClient();
   }
 
   function renderTokenList(tokens) {
@@ -1981,7 +1991,7 @@
     if (!tokens || tokens.length === 0) {
       const empty = document.createElement('li');
       empty.className = 'token-meta';
-      empty.textContent = 'No agent tokens created yet (external API/MCP publishing disabled by default).';
+      empty.textContent = 'No access keys yet. No agent can reach your site until you create one.';
       els.tokenList.appendChild(empty);
       return;
     }
@@ -2010,14 +2020,14 @@
         revokeBtn.className = 'bx-btn bx-btn--ghost bx-btn--sm';
         revokeBtn.type = 'button';
         revokeBtn.textContent = 'Revoke';
-        revokeBtn.setAttribute('aria-label', `Revoke agent token ${tok.label}`);
+        revokeBtn.setAttribute('aria-label', `Revoke access key ${tok.label}`);
         revokeBtn.addEventListener('click', async () => {
-          if (!window.confirm(`Revoke agent token "${tok.label}"? Any agent using it loses access straight away.`)) return;
+          if (!window.confirm(`Revoke the access key "${tok.label}"? The agent using it loses access straight away.`)) return;
           try {
             await apiJson(`/api/agent/tokens/${encodeURIComponent(tok.id)}`, { method: 'DELETE' });
             await refreshAgentPanel();
             await refreshPosture();
-            setStatus(`Revoked token ${tok.label}`);
+            setStatus(`Revoked access key ${tok.label}`);
           } catch (err) {
             setStatus(err.message, true);
           }
@@ -2029,37 +2039,145 @@
     }
   }
 
-  async function refreshAgentPanel() {
-    const [guideData, tokensData] = await Promise.all([
-      apiJson('/api/agent-guide?format=json'),
-      apiJson('/api/agent/tokens')
-    ]);
-    state.agentGuide = guideData;
-    const mcpSnippet = {
-      mcpServers: {
-        'enterprise-vibes': {
-          type: 'streamable-http',
-          url: guideData.mcpUrl,
-          headers: {
-            Authorization: `Bearer ${state.newlyMintedToken || '<YOUR_AGENT_TOKEN>'}`
-          }
-        }
+  // Per-agent setup. The panel opens straight away: the connection details are built here from this studio's
+  // address, and only the key list is fetched. The full guide is fetched when it is copied.
+  const MCP_URL = `${window.location.origin}/api/mcp`;
+  const KEY_PLACEHOLDER = '<YOUR_ACCESS_KEY>';
+  const mcpJson = (entry) => JSON.stringify({ mcpServers: { 'enterprise-vibes': entry } }, null, 2);
+  const AGENT_CLIENTS = [
+    {
+      id: 'bob',
+      name: 'IBM Bob',
+      where: 'Save this as <code>.bob/mcp.json</code> in your project, then reload Bob.',
+      file: 'mcp.json',
+      skill: true,
+      config: (key) => mcpJson({ type: 'streamable-http', url: MCP_URL, headers: { Authorization: `Bearer ${key}` } })
+    },
+    {
+      id: 'claude',
+      name: 'Claude Code',
+      where: 'Run this in your project folder. Claude Code adds the connection for you.',
+      config: (key) => `claude mcp add --transport http enterprise-vibes ${MCP_URL} \\\n  --header "Authorization: Bearer ${key}"`
+    },
+    {
+      id: 'cursor',
+      name: 'Cursor',
+      where: 'Save this as <code>.cursor/mcp.json</code> in your project (or add it under Settings → MCP).',
+      file: 'mcp.json',
+      config: (key) => mcpJson({ url: MCP_URL, headers: { Authorization: `Bearer ${key}` } })
+    },
+    {
+      id: 'codex',
+      name: 'Codex CLI',
+      where: 'Add this to <code>~/.codex/config.toml</code>, and set <code>EV_ACCESS_KEY</code> to your key in your shell.',
+      config: (key) =>
+        `[mcp_servers.enterprise-vibes]\nurl = "${MCP_URL}"\nbearer_token_env_var = "EV_ACCESS_KEY"\n\n# In your shell:\n# export EV_ACCESS_KEY="${key}"`
+    },
+    {
+      id: 'gemini',
+      name: 'Gemini CLI',
+      where: 'Add this to <code>.gemini/settings.json</code> in your project (or <code>~/.gemini/settings.json</code>).',
+      file: 'settings.json',
+      config: (key) => mcpJson({ httpUrl: MCP_URL, headers: { Authorization: `Bearer ${key}` } })
+    },
+    {
+      id: 'antigravity',
+      name: 'Antigravity',
+      where: 'In the agent panel open ⋯ → MCP Servers → Manage MCP Servers → View raw config, and add this.',
+      config: (key) => mcpJson({ serverUrl: MCP_URL, headers: { Authorization: `Bearer ${key}` } })
+    },
+    {
+      id: 'other',
+      name: 'Other',
+      where: 'Any agent that supports MCP over Streamable HTTP: use this address with the key as a Bearer token.',
+      file: 'mcp.json',
+      config: (key) => mcpJson({ type: 'streamable-http', url: MCP_URL, headers: { Authorization: `Bearer ${key}` } })
+    }
+  ];
+  const AGENT_CLIENT_KEY = 'ev.agentClient';
+  let agentClientId = 'bob';
+  try {
+    const saved = localStorage.getItem(AGENT_CLIENT_KEY);
+    if (AGENT_CLIENTS.some((c) => c.id === saved)) agentClientId = saved;
+  } catch {
+    // ignore
+  }
+  function currentAgentClient() {
+    return AGENT_CLIENTS.find((c) => c.id === agentClientId) || AGENT_CLIENTS[0];
+  }
+
+  function renderAgentClient() {
+    if (!els.agentClientPicker) return;
+    const client = currentAgentClient();
+    for (const btn of els.agentClientPicker.querySelectorAll('.agent-client')) {
+      const on = btn.dataset.client === client.id;
+      btn.setAttribute('aria-checked', on ? 'true' : 'false');
+      btn.tabIndex = on ? 0 : -1;
+    }
+    for (const el of els.agentPanel.querySelectorAll('.agent-client-name')) {
+      el.textContent = client.id === 'other' ? 'your agent' : client.name;
+    }
+    // Fixed text from AGENT_CLIENTS; only <code>…</code> is turned into markup, built as DOM nodes.
+    els.agentConnectWhere.replaceChildren(
+      ...client.where.split(/(<code>[^<]*<\/code>)/).filter(Boolean).map((part) => {
+        const m = /^<code>([^<]*)<\/code>$/.exec(part);
+        if (!m) return document.createTextNode(part);
+        const code = document.createElement('code');
+        code.textContent = m[1];
+        return code;
+      })
+    );
+    els.mcpConfigCode.textContent = client.config(state.newlyMintedToken || KEY_PLACEHOLDER);
+    els.downloadBobMcpBtn.classList.toggle('hidden', !client.file);
+    els.downloadBobMcpBtn.textContent = client.file ? `Download ${client.file}` : 'Download';
+    els.downloadBobSkillBtn.classList.toggle('hidden', !client.skill);
+    els.tokenLabelInput.placeholder = `Name, e.g. ${client.id === 'other' ? 'My agent' : client.name} on my laptop`;
+  }
+
+  for (const client of AGENT_CLIENTS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'agent-client';
+    btn.dataset.client = client.id;
+    btn.setAttribute('role', 'radio');
+    btn.textContent = client.name;
+    btn.addEventListener('click', () => {
+      agentClientId = client.id;
+      try {
+        localStorage.setItem(AGENT_CLIENT_KEY, client.id);
+      } catch {
+        // ignore
       }
-    };
-    els.mcpConfigCode.textContent = JSON.stringify(mcpSnippet, null, 2);
+      renderAgentClient();
+    });
+    els.agentClientPicker.appendChild(btn);
+  }
+  els.agentClientPicker.addEventListener('keydown', (e) => {
+    if (!['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(e.key)) return;
+    e.preventDefault();
+    const i = AGENT_CLIENTS.findIndex((c) => c.id === agentClientId);
+    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : AGENT_CLIENTS.length - 1;
+    const next = els.agentClientPicker.querySelector(`[data-client="${AGENT_CLIENTS[(i + step) % AGENT_CLIENTS.length].id}"]`);
+    next.click();
+    next.focus();
+  });
+  renderAgentClient();
+
+  async function refreshAgentPanel() {
+    renderAgentClient();
+    const tokensData = await apiJson('/api/agent/tokens');
     renderTokenList(tokensData.tokens || []);
   }
 
-  els.agentBtn.addEventListener('click', () => {
-    refreshAgentPanel()
-      .then(() => openModal(els.agentModal, clearNewlyMintedToken, els.agentBtn))
-      .catch((err) => setStatus(err.message, true));
-  });
+  async function loadAgentGuide() {
+    if (!state.agentGuide) state.agentGuide = await apiJson('/api/agent-guide?format=json');
+    return state.agentGuide;
+  }
 
   els.copyAgentGuideBtn.addEventListener('click', async () => {
     try {
-      if (!state.agentGuide) await refreshAgentPanel();
-      await copyText(state.agentGuide.markdown, 'Copied AGENTS.md to clipboard');
+      const guide = await loadAgentGuide();
+      await copyText(guide.markdown, 'Copied AGENTS.md');
     } catch (err) {
       setStatus(err.message, true);
     }
@@ -2072,24 +2190,25 @@
 
   els.downloadBobMcpBtn.addEventListener('click', () => {
     const content = els.mcpConfigCode.textContent || '{}';
+    const fileName = currentAgentClient().file || 'mcp.json';
     const blob = new Blob([`${content}\n`], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'mcp.json';
+    a.download = fileName;
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-    setStatus('Downloaded .bob/mcp.json');
+    setStatus(`Downloaded ${fileName}`);
   });
 
   els.copyNewTokenBtn.addEventListener('click', () => {
-    if (state.newlyMintedToken) copyText(state.newlyMintedToken, 'Copied Agent Token');
+    if (state.newlyMintedToken) copyText(state.newlyMintedToken, 'Copied access key');
   });
 
   els.copyMcpConfigBtn.addEventListener('click', () => {
-    copyText(els.mcpConfigCode.textContent, 'Copied MCP client JSON');
+    copyText(els.mcpConfigCode.textContent, `Copied the ${currentAgentClient().name} setup`);
   });
 
   els.createTokenForm.addEventListener('submit', async (e) => {
@@ -2099,7 +2218,7 @@
       const created = await apiJson('/api/agent/tokens', {
         method: 'POST',
         body: JSON.stringify({
-          label: els.tokenLabelInput.value.trim() || 'AI Agent',
+          label: els.tokenLabelInput.value.trim() || (currentAgentClient().id === 'other' ? 'AI agent' : currentAgentClient().name),
           ttlDays: Number(els.tokenTtlSelect.value) || 30
         })
       });
@@ -2108,7 +2227,7 @@
       els.tokenRevealBox.classList.remove('hidden');
       els.tokenLabelInput.value = '';
       await Promise.all([refreshAgentPanel(), refreshPosture()]);
-      setStatus(`Generated agent token ${created.record.label}`);
+      setStatus(`Created access key ${created.record.label}`);
     } catch (err) {
       setStatus(err.message, true);
     } finally {
@@ -2309,6 +2428,7 @@
   // Flyout panels (History, Code, AI builder) opened from the top-right of the header, one at a time.
   // ---------------------------------------------------------------------------
   const flyouts = {
+    agent: { panel: els.agentPanel, toggle: els.agentToggle },
     upload: { panel: els.uploadPanel, toggle: els.uploadToggle },
     history: { panel: els.historyPanel, toggle: els.historyToggle },
     code: { panel: els.codePanel, toggle: els.codeToggle },
@@ -2318,6 +2438,14 @@
 
   function setFlyout(name, { focus = true } = {}) {
     const next = name && flyouts[name] ? name : null;
+    const previous = openFlyoutName;
+    // Going from one panel to another swaps the content in place; only opening and closing slide.
+    if (previous && next && previous !== next) {
+      document.body.classList.add('flyout-switching');
+      requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.remove('flyout-switching')));
+    }
+    if (previous === 'agent' && next !== 'agent') clearNewlyMintedToken();
+    if (next === 'agent' && previous !== 'agent') refreshAgentPanel().catch((err) => setStatus(err.message, true));
     openFlyoutName = next;
     for (const [key, f] of Object.entries(flyouts)) {
       const on = key === next;
