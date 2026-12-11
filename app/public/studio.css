@@ -1683,3 +1683,7 @@ body[data-flyout="code"] { --flyout-w: min(640px, 100vw); }
 .preview-stage.mobile-mode .preview-frame { border-radius: 32px; }
 .preview-stage.is-resizing .preview-frame { transition: none; }
 @media (prefers-reduced-motion: reduce) { .preview-stage .preview-frame { transition: none; } }
+
+/* Export sits with the actions at the right of the preview toolbar; its menu opens toward the left. */
+.export-menu--end .export-menu-list { left: auto; right: 0; }
+.toolbar-actions { display: flex; align-items: center; gap: 4px; }
