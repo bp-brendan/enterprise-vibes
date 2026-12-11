@@ -617,10 +617,10 @@ test('/_carbon assets: served by both roles with module-friendly MIME types, COR
   });
 });
 
-test('studio UI: Carbon mode badge, template picker and report list are wired without inline scripts', async () => {
+test('studio UI: Carbon template picker and report list are wired without inline scripts', async () => {
   const html = await fs.readFile(new URL('public/studio.html', APP_ROOT), 'utf8');
   const js = await fs.readFile(new URL('public/studio.js', APP_ROOT), 'utf8');
-  for (const id of ['designBadge', 'carbonTemplateBtn', 'carbonTemplateModal', 'designReportBox', 'designReportList', 'wxDesignReport', 'wxTemplateSelect']) {
+  for (const id of ['carbonTemplateBtn', 'carbonTemplateModal', 'designReportBox', 'designReportList', 'wxDesignReport', 'wxTemplateSelect']) {
     assert.match(html, new RegExp(`id="${id}"`));
     assert.match(js, new RegExp(`\\$\\('${id}'\\)`));
   }

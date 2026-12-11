@@ -2,6 +2,16 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## v2.1.2
+
+A tidier studio.
+
+- **Header:** the edition (Quickstart, Carbon or Internal Tools) sits next to the product name; the Carbon-mode and sharing badges are gone. Utilities read Upload, Connect a repo, AI builder, Agent Connect (and People); Code, History and Data always live in the ⋮ menu. The saved drag order resets once to the new default.
+- **Preview toolbar:** Export, Share and Open turn into icons first; Save & Deploy keeps its label until even that doesn't fit.
+- **AI builder:** no "watsonx.ai Live" tag; simpler, cheaper Quick Vibes (Bigger headline, Dark mode, Rounder buttons, Add a footer); a full-width Starting point picker; "Apply changes automatically" is a switch. When the month's free tokens are used up, the panel says so and offers **Connect an agent** (Agent Connect) or upgrading watsonx.ai.
+- **Sign-in page:** no "IBM Cloud" brand.
+- The app image default moves to `ghcr.io/bp-brendan/enterprise-vibes:v2.1.2`.
+
 ## v2.1.1
 
 - **Livelier catalog listing.** The listing and the Quickstart, Carbon and Internal Tools descriptions now lead with what you can make and get, with fewer file types and acronyms. Product copy fits Partner Center's limits (130-character summary, 5 features).
