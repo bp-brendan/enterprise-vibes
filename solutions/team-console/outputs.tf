@@ -1,0 +1,81 @@
+output "console_url" {
+  description = "URL of the deployed Team Console launchpad."
+  value       = module.team_console_core.console_url
+}
+
+output "console_launch_url" {
+  description = "One-time launch URL granting instant Admin sign-in on first visit."
+  value       = module.team_console_core.console_launch_url
+  sensitive   = true
+}
+
+output "team_catalog_id" {
+  description = "ID of the dedicated Private Team Catalog."
+  value       = module.team_console_core.team_catalog_id
+}
+
+output "team_catalog_url" {
+  description = "Direct IBM Cloud Console URL for administering the Team Catalog."
+  value       = module.team_console_core.team_catalog_url
+}
+
+output "users_access_group_id" {
+  description = "IAM Access Group ID for Team Console Users."
+  value       = module.team_console_core.users_access_group_id
+}
+
+output "admins_access_group_id" {
+  description = "IAM Access Group ID for Team Console Admins."
+  value       = module.team_console_core.admins_access_group_id
+}
+
+output "mcp_endpoint_url" {
+  description = "Shared Team MCP Server endpoint (Streamable HTTP)."
+  value       = module.team_console_core.mcp_endpoint_url
+}
+
+output "mcp_api_token" {
+  description = "Bearer token for external AI agents connecting to the shared Team MCP Server."
+  value       = module.team_console_core.mcp_api_token
+  sensitive   = true
+}
+
+output "skills_bundle_url" {
+  description = "Download URL for the Team Skills ZIP bundle (.bob/skills/)."
+  value       = module.team_console_core.skills_bundle_url
+}
+
+output "resource_group_id" {
+  description = "ID of the Resource Group hosting Team Console resources."
+  value       = module.team_console_core.resource_group_id
+}
+
+output "cos_bucket_name" {
+  description = "Cloud Object Storage bucket holding console configuration, Team Notes, and Team Skills."
+  value       = module.team_console_core.cos_bucket_name
+}
+
+output "appid_tenant_id" {
+  description = "App ID tenant GUID for Team Console authentication."
+  value       = module.team_console_core.appid_tenant_id
+}
+
+output "sso_sp_entity_id" {
+  description = "App ID SAML service provider entity ID (empty when Company SSO is disabled)."
+  value       = module.team_console_core.sso_sp_entity_id
+}
+
+output "sso_acs_url" {
+  description = "App ID SAML assertion consumer service URL (empty when Company SSO is disabled)."
+  value       = module.team_console_core.sso_acs_url
+}
+
+output "sso_sp_metadata" {
+  description = "App ID SAML service provider metadata XML (empty when Company SSO is disabled)."
+  value       = module.team_console_core.sso_sp_metadata
+}
+
+output "cbr_enforcement_mode" {
+  description = "Active Context-Based Restrictions (CBR) enforcement mode on the Team Console COS bucket."
+  value       = module.team_console_core.cbr_enforcement_mode
+}

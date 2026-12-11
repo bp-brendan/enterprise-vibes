@@ -1,0 +1,260 @@
+import { isExposable, logError } from './errors.js';
+
+export const MCP_SERVER_VERSION = '1.0.0';
+const PROTOCOL_VERSION = '2024-11-05';
+const MAX_BATCH = 20;
+
+const TOOL_DEFINITIONS = [
+  {
+    name: 'list_projects_and_exports',
+    description: 'List active IBM Cloud Projects for the team, including region, deployment status, config counts, and key outputs.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'get_project_outputs',
+    description: 'Get full Terraform/deployment outputs and pinned output keys for a specific project by ID or name.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project_id: { type: 'string', description: 'Project ID or project name.' }
+      },
+      required: ['project_id'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'list_team_catalog',
+    description: 'List private offerings in the Team Catalog plus curated IBM Cloud Deployable Architectures.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'list_team_apps_and_shortcuts',
+    description: 'List registered cloud apps and team navigation shortcuts configured in Team Console.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'list_team_skills',
+    description: 'List all shared Team Skills (SKILL.md documents) with summaries.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'get_team_skill',
+    description: 'Read the full Markdown instructions of a specific Team Skill by name.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Skill folder name (e.g., team-da-architect).' }
+      },
+      required: ['name'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'get_team_notes',
+    description: 'Read the shared Team Notes editable by the team on the Team Console home screen.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'get_urgent_status',
+    description: 'Get the Urgent Status Pulse across team Projects and Apps (Red urgent failures, Yellow attention/drift, Green operational summary).',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  }
+];
+
+function jsonRpcSuccess(id, result) {
+  return { jsonrpc: '2.0', id, result };
+}
+
+function jsonRpcError(id, code, message) {
+  return { jsonrpc: '2.0', id: id ?? null, error: { code, message } };
+}
+
+function toolResult(data) {
+  return {
+    content: [{ type: 'text', text: typeof data === 'string' ? data : JSON.stringify(data, null, 2) }],
+    isError: false
+  };
+}
+
+export function buildLlmsTxt(baseUrl, config) {
+  const origin = String(baseUrl || '').replace(/\/+$/, '');
+  return [
+    `# ${config.teamName || 'Team Console'} — AI Agent Discovery`,
+    '',
+    '## Shared Team MCP Server',
+    `- Endpoint: ${origin}/mcp`,
+    '- Transport: streamable-http (JSON-RPC 2.0 POST)',
+    `- Auth: ${config.demoMode ? 'Open in DEMO_MODE on localhost (use Authorization: Bearer <token> in production)' : 'Authorization: Bearer <MCP_API_TOKEN>'}`,
+    '',
+    '## MCP Tools',
+    ...TOOL_DEFINITIONS.map((t) => `- ${t.name}: ${t.description}`),
+    '',
+    '## MCP Resources',
+    '- team://config — Brand title, design tokens, apps, shortcuts, and pinned output keys',
+    '- team://projects — Active IBM Cloud Projects and their outputs',
+    '- team://notes — Shared Team Notes (Markdown)',
+    '- team://skills/<name> — Individual shared Team Skill SKILL.md instructions',
+    '',
+    '## Team Skills Bundle',
+    `- ZIP download: ${origin}/api/skills/bundle.zip`,
+    `- List JSON: ${origin}/api/skills`
+  ].join('\n');
+}
+
+export function createMcpHandler({ store, projectsService, catalogService, statusService, config }) {
+  async function executeTool(name, args = {}) {
+    if (typeof name !== 'string' || !name) {
+      throw Object.assign(new Error('Tool name is required'), { rpcCode: -32602 });
+    }
+    if (!args || typeof args !== 'object' || Array.isArray(args)) {
+      throw Object.assign(new Error('Tool arguments must be an object'), { rpcCode: -32602 });
+    }
+
+    switch (name) {
+      case 'list_projects_and_exports': {
+        const [projects, cfg] = await Promise.all([projectsService.listProjects(), store.getConfig()]);
+        return {
+          projects: projects.map((p) => ({
+            ...p,
+            pinnedKeys: cfg.pinnedOutputs?.[p.id] || []
+          }))
+        };
+      }
+      case 'get_project_outputs': {
+        const projectId = String(args.project_id || '').trim();
+        if (!projectId) throw Object.assign(new Error('project_id is required'), { rpcCode: -32602 });
+        const [proj, cfg] = await Promise.all([projectsService.getProjectOutputs(projectId), store.getConfig()]);
+        return {
+          ...proj,
+          pinnedKeys: cfg.pinnedOutputs?.[proj.id] || []
+        };
+      }
+      case 'list_team_catalog':
+        return catalogService.getTeamCatalog();
+      case 'list_team_apps_and_shortcuts': {
+        const cfg = await store.getConfig();
+        return {
+          title: cfg.title,
+          apps: cfg.apps,
+          shortcuts: cfg.shortcuts.filter((s) => !s.adminOnly)
+        };
+      }
+      case 'list_team_skills':
+        return { skills: await store.listSkills() };
+      case 'get_team_skill': {
+        const skillName = String(args.name || '').trim();
+        if (!skillName) throw Object.assign(new Error('name is required'), { rpcCode: -32602 });
+        return store.getSkill(skillName);
+      }
+      case 'get_team_notes':
+        return store.getNotes();
+      case 'get_urgent_status': {
+        const cfg = await store.getConfig();
+        return statusService.getStatusPulse({ appsCount: cfg.apps.length });
+      }
+      default:
+        throw Object.assign(new Error(`Unknown MCP tool: ${name}`), { rpcCode: -32601 });
+    }
+  }
+
+  async function listResources() {
+    const skills = await store.listSkills();
+    return [
+      { uri: 'team://config', name: 'Team Console Config', mimeType: 'application/json', description: 'Apps, shortcuts, branding, tokens, and pinned outputs.' },
+      { uri: 'team://projects', name: 'Team Projects & Outputs', mimeType: 'application/json', description: 'Active IBM Cloud Projects and exported outputs.' },
+      { uri: 'team://notes', name: 'Team Notes', mimeType: 'application/json', description: 'Shared Team Notes visible on the console home.' },
+      ...skills.map((s) => ({
+        uri: `team://skills/${s.name}`,
+        name: `Skill: ${s.name}`,
+        mimeType: 'text/markdown',
+        description: s.summary
+      }))
+    ];
+  }
+
+  async function readResource(uri) {
+    const target = String(uri || '').trim();
+    if (target === 'team://config') {
+      const cfg = await store.getConfig();
+      return { contents: [{ uri: target, mimeType: 'application/json', text: JSON.stringify(cfg, null, 2) }] };
+    }
+    if (target === 'team://projects') {
+      const projects = await projectsService.listProjects();
+      return { contents: [{ uri: target, mimeType: 'application/json', text: JSON.stringify(projects, null, 2) }] };
+    }
+    if (target === 'team://notes') {
+      const notes = await store.getNotes();
+      return { contents: [{ uri: target, mimeType: 'application/json', text: JSON.stringify(notes, null, 2) }] };
+    }
+    if (target.startsWith('team://skills/')) {
+      const skillName = target.slice('team://skills/'.length);
+      const skill = await store.getSkill(skillName);
+      return { contents: [{ uri: target, mimeType: 'text/markdown', text: skill.content }] };
+    }
+    throw Object.assign(new Error(`Unknown resource URI: ${target}`), { rpcCode: -32602 });
+  }
+
+  async function handleOne(message) {
+    if (!message || typeof message !== 'object' || Array.isArray(message)) {
+      return jsonRpcError(null, -32600, 'Invalid JSON-RPC request object.');
+    }
+    const { jsonrpc, id, method, params } = message;
+    if (jsonrpc !== '2.0' || typeof method !== 'string') {
+      return jsonRpcError(id ?? null, -32600, 'Invalid Request: expected jsonrpc="2.0" and method.');
+    }
+    if (method === 'notifications/initialized' || (id === undefined && method.startsWith('notifications/'))) {
+      return null;
+    }
+
+    try {
+      switch (method) {
+        case 'initialize':
+          return jsonRpcSuccess(id, {
+            protocolVersion: PROTOCOL_VERSION,
+            capabilities: { tools: {}, resources: {} },
+            serverInfo: { name: config.teamName || 'Team Console', version: MCP_SERVER_VERSION }
+          });
+        case 'ping':
+          return jsonRpcSuccess(id, {});
+        case 'tools/list':
+          return jsonRpcSuccess(id, { tools: TOOL_DEFINITIONS });
+        case 'tools/call': {
+          const toolName = params?.name;
+          const result = await executeTool(toolName, params?.arguments || {});
+          return jsonRpcSuccess(id, toolResult(result));
+        }
+        case 'resources/list':
+          return jsonRpcSuccess(id, { resources: await listResources() });
+        case 'resources/read':
+          return jsonRpcSuccess(id, await readResource(params?.uri));
+        default:
+          return jsonRpcError(id, -32601, `Method not found: ${method}`);
+      }
+    } catch (err) {
+      if (Number.isInteger(err?.rpcCode)) {
+        return jsonRpcError(id, err.rpcCode, err.message);
+      }
+      if (isExposable(err)) {
+        return jsonRpcSuccess(id, { content: [{ type: 'text', text: `Error: ${err.message}` }], isError: true });
+      }
+      logError(`MCP ${method} failed`, err);
+      return jsonRpcError(id, -32603, 'Internal error executing MCP request.');
+    }
+  }
+
+  async function handlePayload(payload) {
+    if (Array.isArray(payload)) {
+      if (payload.length === 0) return jsonRpcError(null, -32600, 'Empty batch request');
+      if (payload.length > MAX_BATCH) return jsonRpcError(null, -32600, `Batch size exceeds max ${MAX_BATCH}`);
+      const results = [];
+      for (const item of payload) {
+        const res = await handleOne(item);
+        if (res !== null) results.push(res);
+      }
+      return results.length > 0 ? results : null;
+    }
+    return handleOne(payload);
+  }
+
+  return { handlePayload, TOOL_DEFINITIONS };
+}

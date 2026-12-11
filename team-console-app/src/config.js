@@ -1,0 +1,97 @@
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const APP_ROOT = path.resolve(__dirname, '..');
+
+function parseBool(value, fallback) {
+  if (value === undefined || value === null || value === '') return fallback;
+  const normalized = String(value).trim().toLowerCase();
+  if (['true', '1', 'yes', 'on'].includes(normalized)) return true;
+  if (['false', '0', 'no', 'off'].includes(normalized)) return false;
+  return fallback;
+}
+
+function parseIntOr(value, fallback) {
+  const n = Number.parseInt(String(value ?? ''), 10);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+export const OWNER_SIGNIN_MODES = ['password', 'google', 'both'];
+
+function oneOf(value, allowed, fallback) {
+  const v = String(value ?? '').trim().toLowerCase();
+  return allowed.includes(v) ? v : fallback;
+}
+
+export function loadConfig(env = process.env) {
+  const cosBucket = (env.COS_BUCKET || '').trim();
+  const storageMode = (env.STORAGE_MODE || (cosBucket ? 'cos' : 'local')).trim().toLowerCase();
+  const appIdOauthServerUrl = (env.APPID_OAUTH_SERVER_URL || '').trim().replace(/\/+$/, '');
+  const appIdClientId = (env.APPID_CLIENT_ID || '').trim();
+  const appIdClientSecret = (env.APPID_CLIENT_SECRET || '').trim();
+  const iamApiKey = (env.IBMCLOUD_API_KEY || env.IAM_API_KEY || '').trim();
+  const trustedProfileId = (env.TRUSTED_PROFILE_ID || '').trim();
+
+  const hasAppId = Boolean(appIdOauthServerUrl && appIdClientId && appIdClientSecret);
+  const demoMode = parseBool(env.DEMO_MODE, storageMode === 'local' && !hasAppId && !trustedProfileId && !iamApiKey);
+
+  const adminEmailsRaw = (env.ADMIN_EMAILS || env.ADMIN_EMAIL || '').trim();
+  const adminEmails = adminEmailsRaw
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+
+  return {
+    port: parseIntOr(env.PORT, 8080),
+    publicBaseUrl: (env.PUBLIC_BASE_URL || '').trim().replace(/\/+$/, ''),
+    demoMode,
+    storageMode,
+    dataDir: path.resolve(env.DATA_DIR || env.LOCAL_DATA_DIR || path.join(APP_ROOT, 'data')),
+    defaultSkillsDir: path.join(APP_ROOT, 'default-skills'),
+    publicDir: path.join(APP_ROOT, 'public'),
+
+    cosEndpoint: (env.COS_ENDPOINT || 'https://s3.us-south.cloud-object-storage.appdomain.cloud').trim().replace(/\/+$/, ''),
+    cosBucket,
+    cosInstanceId: (env.COS_INSTANCE_ID || '').trim(),
+
+    iamUrl: (env.IAM_URL || 'https://iam.cloud.ibm.com').trim().replace(/\/+$/, ''),
+    trustedProfileId,
+    crTokenPath: (env.CR_TOKEN_PATH || '/var/run/secrets/codeengine.cloud.ibm.com/compute-resource-token/token').trim(),
+    iamApiKey,
+
+    region: (env.IBM_REGION || 'us-south').trim(),
+    accountId: (env.ACCOUNT_ID || '').trim(),
+    resourceGroupId: (env.RESOURCE_GROUP_ID || '').trim(),
+    teamName: (env.TEAM_NAME || 'Team Console').trim() || 'Team Console',
+    teamCatalogId: (env.TEAM_CATALOG_ID || '').trim(),
+    usersAccessGroupId: (env.USERS_ACCESS_GROUP_ID || '').trim(),
+    adminsAccessGroupId: (env.ADMINS_ACCESS_GROUP_ID || '').trim(),
+
+    projectsApiUrl: (env.IBM_PROJECTS_API_URL || 'https://projects.api.cloud.ibm.com').trim().replace(/\/+$/, ''),
+    catalogApiUrl: (env.IBM_CATALOG_API_URL || 'https://cm.globalcatalog.cloud.ibm.com').trim().replace(/\/+$/, ''),
+    iamGroupsApiUrl: (env.IBM_IAM_GROUPS_API_URL || 'https://iam.cloud.ibm.com').trim().replace(/\/+$/, ''),
+    userManagementApiUrl: (env.IBM_USER_MANAGEMENT_API_URL || 'https://user-management.cloud.ibm.com').trim().replace(/\/+$/, ''),
+
+    watsonxEnabled: parseBool(env.WATSONX_ENABLED, true),
+    watsonxMock: parseBool(env.WATSONX_MOCK, demoMode),
+    watsonxUrl: (env.WATSONX_URL || 'https://us-south.ml.cloud.ibm.com').trim().replace(/\/+$/, ''),
+    watsonxProjectId: (env.WATSONX_PROJECT_ID || '').trim(),
+    watsonxModelId: (env.WATSONX_MODEL_ID || 'ibm/granite-4-h-small').trim(),
+    watsonxMonthlyTokenLimit: parseIntOr(env.WATSONX_MONTHLY_TOKEN_LIMIT, 300000),
+
+    appIdOauthServerUrl,
+    appIdClientId,
+    appIdClientSecret,
+    appIdManagementUrl: (env.APPID_MANAGEMENT_URL || '').trim().replace(/\/+$/, ''),
+    appIdTenantId: (env.APPID_TENANT_ID || '').trim(),
+    adminEmail: adminEmails[0] || '',
+    adminEmails,
+    ownerSignin: oneOf(env.OWNER_SIGNIN, OWNER_SIGNIN_MODES, 'both'),
+
+    sessionSecret: (env.SESSION_SECRET || '').trim(),
+    bootstrapToken: (env.BOOTSTRAP_TOKEN || '').trim(),
+    mcpApiToken: (env.MCP_API_TOKEN || '').trim(),
+    cbrEnforcementMode: (env.CBR_ENFORCEMENT_MODE || 'disabled').trim().toLowerCase()
+  };
+}

@@ -1,0 +1,15 @@
+{
+  "name": "team-console",
+  "version": "1.0.0",
+  "description": "Team Console — self-contained, AI-ready IBM Cloud team launchpad, project orchestrator, shared MCP server, and team skills registry.",
+  "type": "module",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "license": "Apache-2.0"
+}

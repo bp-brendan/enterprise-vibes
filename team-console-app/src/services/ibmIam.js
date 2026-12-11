@@ -1,0 +1,227 @@
+import { httpError, logError } from '../errors.js';
+
+const DEMO_MEMBERS = [
+  { iamId: 'IBMid-6620001BF', email: 'brendan@team-console.demo', name: 'Brendan F.', role: 'admin', status: 'ACTIVE' },
+  { iamId: 'IBMid-6620002MK', email: 'maya@team-console.demo', name: 'Maya K.', role: 'admin', status: 'ACTIVE' },
+  { iamId: 'IBMid-6620003PR', email: 'priya@team-console.demo', name: 'Priya R.', role: 'user', status: 'ACTIVE' },
+  { iamId: 'IBMid-6620004MD', email: 'marcus@team-console.demo', name: 'Marcus D.', role: 'user', status: 'ACTIVE' },
+  { iamId: 'IBMid-6620005EV', email: 'elena@team-console.demo', name: 'Elena V.', role: 'user', status: 'ACTIVE' },
+  { iamId: 'IBMid-6620006DT', email: 'devon@team-console.demo', name: 'Devon T.', role: 'user', status: 'ACTIVE' }
+];
+
+const DEMO_ACCOUNT_USERS = [
+  ...DEMO_MEMBERS,
+  { iamId: 'IBMid-6620007SL', email: 'samira@team-console.demo', name: 'Samira L.', role: 'none', status: 'ACTIVE' },
+  { iamId: 'IBMid-6620008JW', email: 'jordan@team-console.demo', name: 'Jordan W.', role: 'none', status: 'ACTIVE' }
+];
+
+export function createIamService(config, { iamClient, fetchImpl = globalThis.fetch } = {}) {
+  const demoMembers = structuredClone(DEMO_MEMBERS);
+
+  async function iamFetch(url, options = {}) {
+    const token = await iamClient.getAccessToken();
+    const res = await fetchImpl(url, {
+      ...options,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(options.headers || {})
+      }
+    });
+    return res;
+  }
+
+  async function listAccountUsers() {
+    if (config.demoMode || !iamClient?.isConfigured() || !config.accountId) {
+      return structuredClone(DEMO_ACCOUNT_USERS);
+    }
+    try {
+      const res = await iamFetch(`${config.userManagementApiUrl}/v2/accounts/${encodeURIComponent(config.accountId)}/users?limit=100`);
+      if (!res.ok) return [];
+      const data = await res.json();
+      const resources = Array.isArray(data?.resources) ? data.resources : [];
+      return resources.map((u) => ({
+        iamId: u.iam_id,
+        email: String(u.email || u.user_id || '').toLowerCase(),
+        name: [u.firstname, u.lastname].filter(Boolean).join(' ') || u.email || u.iam_id,
+        status: u.state || 'ACTIVE'
+      }));
+    } catch (err) {
+      logError('User Management listAccountUsers failed', err);
+      return [];
+    }
+  }
+
+  async function listGroupMembers(groupId) {
+    if (!groupId) return [];
+    const res = await iamFetch(`${config.iamGroupsApiUrl}/v2/groups/${encodeURIComponent(groupId)}/members?type=user&limit=100`);
+    if (!res.ok) {
+      throw new Error(`IAM listGroupMembers failed (${res.status})`);
+    }
+    const data = await res.json();
+    return Array.isArray(data?.members) ? data.members : [];
+  }
+
+  async function listTeam() {
+    if (config.demoMode || !iamClient?.isConfigured() || !config.usersAccessGroupId) {
+      return {
+        usersGroupId: config.usersAccessGroupId || 'AccessGroupId-demo-users',
+        adminsGroupId: config.adminsAccessGroupId || 'AccessGroupId-demo-admins',
+        members: structuredClone(demoMembers)
+      };
+    }
+
+    const [usersRaw, adminsRaw, accountUsers] = await Promise.all([
+      listGroupMembers(config.usersAccessGroupId),
+      listGroupMembers(config.adminsAccessGroupId),
+      listAccountUsers()
+    ]);
+
+    const userMap = new Map(accountUsers.map((u) => [u.iamId, u]));
+    const adminIds = new Set(adminsRaw.map((m) => m.iam_id));
+    const mergedIds = new Set([...usersRaw.map((m) => m.iam_id), ...adminsRaw.map((m) => m.iam_id)]);
+
+    const members = Array.from(mergedIds).map((iamId) => {
+      const acct = userMap.get(iamId);
+      const raw = adminsRaw.find((m) => m.iam_id === iamId) || usersRaw.find((m) => m.iam_id === iamId);
+      return {
+        iamId,
+        email: acct?.email || raw?.email || iamId,
+        name: acct?.name || raw?.name || iamId,
+        role: adminIds.has(iamId) ? 'admin' : 'user',
+        status: acct?.status || 'ACTIVE'
+      };
+    });
+
+    return {
+      usersGroupId: config.usersAccessGroupId,
+      adminsGroupId: config.adminsAccessGroupId,
+      members
+    };
+  }
+
+  async function resolveRole(email) {
+    const target = String(email || '').trim().toLowerCase();
+    if (!target) return 'user';
+    if (config.adminEmails.includes(target)) return 'admin';
+    if (config.demoMode || !iamClient?.isConfigured() || !config.adminsAccessGroupId) {
+      const m = demoMembers.find((x) => x.email.toLowerCase() === target);
+      return m?.role === 'admin' ? 'admin' : 'user';
+    }
+    const team = await listTeam();
+    const match = team.members.find((m) => String(m.email || '').toLowerCase() === target);
+    return match?.role === 'admin' ? 'admin' : 'user';
+  }
+
+  async function addMember({ iamId, email, name, role = 'user' }) {
+    const cleanRole = role === 'admin' ? 'admin' : 'user';
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanId = String(iamId || '').trim();
+    if (!cleanId && !cleanEmail) throw httpError(400, 'iamId or email is required.');
+
+    if (config.demoMode || !iamClient?.isConfigured() || !config.usersAccessGroupId) {
+      const existing = demoMembers.find((m) => (cleanId && m.iamId === cleanId) || (cleanEmail && m.email === cleanEmail));
+      if (existing) {
+        existing.role = cleanRole;
+        return existing;
+      }
+      const acct = DEMO_ACCOUNT_USERS.find((u) => (cleanId && u.iamId === cleanId) || (cleanEmail && u.email === cleanEmail));
+      const added = {
+        iamId: acct?.iamId || cleanId || `IBMid-${Math.random().toString(36).slice(2, 10).toUpperCase()}`,
+        email: acct?.email || cleanEmail || `${cleanId}@team-console.demo`,
+        name: acct?.name || name || cleanEmail.split('@')[0] || 'New Member',
+        role: cleanRole,
+        status: 'ACTIVE'
+      };
+      demoMembers.push(added);
+      return added;
+    }
+
+    let resolvedId = cleanId;
+    if (!resolvedId && cleanEmail) {
+      const users = await listAccountUsers();
+      const found = users.find((u) => u.email === cleanEmail);
+      if (!found) {
+        throw httpError(404, `No IBM Cloud account user found for ${cleanEmail}. Invite them to the account first.`);
+      }
+      resolvedId = found.iamId;
+    }
+
+    const putUsers = await iamFetch(
+      `${config.iamGroupsApiUrl}/v2/groups/${encodeURIComponent(config.usersAccessGroupId)}/members`,
+      { method: 'PUT', body: JSON.stringify({ members: [{ iam_id: resolvedId, type: 'user' }] }) }
+    );
+    if (!putUsers.ok) throw httpError(502, `Could not add member to Users group (${putUsers.status}).`);
+
+    if (cleanRole === 'admin' && config.adminsAccessGroupId) {
+      const putAdmins = await iamFetch(
+        `${config.iamGroupsApiUrl}/v2/groups/${encodeURIComponent(config.adminsAccessGroupId)}/members`,
+        { method: 'PUT', body: JSON.stringify({ members: [{ iam_id: resolvedId, type: 'user' }] }) }
+      );
+      if (!putAdmins.ok) throw httpError(502, `Could not add member to Admins group (${putAdmins.status}).`);
+    }
+
+    return { iamId: resolvedId, email: cleanEmail, name: name || cleanEmail, role: cleanRole, status: 'ACTIVE' };
+  }
+
+  async function setMemberRole(iamId, role) {
+    const cleanId = String(iamId || '').trim();
+    const targetRole = role === 'admin' ? 'admin' : 'user';
+    if (!cleanId) throw httpError(400, 'iamId is required.');
+
+    if (config.demoMode || !iamClient?.isConfigured() || !config.adminsAccessGroupId) {
+      const member = demoMembers.find((m) => m.iamId === cleanId);
+      if (!member) throw httpError(404, `Member not found: ${cleanId}`);
+      member.role = targetRole;
+      return member;
+    }
+
+    if (targetRole === 'admin') {
+      const res = await iamFetch(
+        `${config.iamGroupsApiUrl}/v2/groups/${encodeURIComponent(config.adminsAccessGroupId)}/members`,
+        { method: 'PUT', body: JSON.stringify({ members: [{ iam_id: cleanId, type: 'user' }] }) }
+      );
+      if (!res.ok) throw httpError(502, `Failed to promote member (${res.status}).`);
+    } else {
+      const res = await iamFetch(
+        `${config.iamGroupsApiUrl}/v2/groups/${encodeURIComponent(config.adminsAccessGroupId)}/members/${encodeURIComponent(cleanId)}`,
+        { method: 'DELETE' }
+      );
+      if (!res.ok && res.status !== 404) throw httpError(502, `Failed to demote member (${res.status}).`);
+    }
+    return { iamId: cleanId, role: targetRole };
+  }
+
+  async function removeMember(iamId) {
+    const cleanId = String(iamId || '').trim();
+    if (!cleanId) throw httpError(400, 'iamId is required.');
+
+    if (config.demoMode || !iamClient?.isConfigured() || !config.usersAccessGroupId) {
+      const idx = demoMembers.findIndex((m) => m.iamId === cleanId);
+      if (idx === -1) throw httpError(404, `Member not found: ${cleanId}`);
+      demoMembers.splice(idx, 1);
+      return { ok: true, iamId: cleanId };
+    }
+
+    for (const gid of [config.adminsAccessGroupId, config.usersAccessGroupId].filter(Boolean)) {
+      const res = await iamFetch(
+        `${config.iamGroupsApiUrl}/v2/groups/${encodeURIComponent(gid)}/members/${encodeURIComponent(cleanId)}`,
+        { method: 'DELETE' }
+      );
+      if (!res.ok && res.status !== 404) {
+        throw httpError(502, `Failed removing member from group (${res.status}).`);
+      }
+    }
+    return { ok: true, iamId: cleanId };
+  }
+
+  return {
+    listTeam,
+    listAccountUsers,
+    resolveRole,
+    addMember,
+    setMemberRole,
+    removeMember
+  };
+}

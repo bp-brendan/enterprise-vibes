@@ -1,0 +1,771 @@
+resource "random_string" "suffix" {
+  length  = 4
+  special = false
+  upper   = false
+}
+
+# =============================================================================
+# Resource Group
+# =============================================================================
+data "ibm_resource_group" "existing" {
+  count = var.existing_resource_group_name != null && trimspace(var.existing_resource_group_name) != "" ? 1 : 0
+  name  = var.existing_resource_group_name
+}
+
+resource "ibm_resource_group" "new" {
+  count = var.existing_resource_group_name == null || trimspace(var.existing_resource_group_name) == "" ? 1 : 0
+  name  = "${local.name_prefix}-rg"
+  tags  = local.effective_tags
+}
+
+# =============================================================================
+# Private Team Catalog ($0)
+# =============================================================================
+resource "ibm_cm_catalog" "team_catalog" {
+  label             = "${local.clean_team_name} Catalog"
+  kind              = "offering"
+  resource_group_id = local.resource_group_id
+  short_description = "Private team catalog of approved Deployable Architectures for ${local.clean_team_name}."
+  tags              = local.effective_tags
+}
+
+# =============================================================================
+# Dual Additive IAM Access Groups (Users & Admins)
+# =============================================================================
+resource "ibm_iam_access_group" "team_users" {
+  name        = "${local.clean_team_name} - Users"
+  description = "Baseline team access for ${local.clean_team_name}: launch apps, view/edit Team Notes, view Projects/outputs, and run AI assistant."
+  tags        = local.effective_tags
+}
+
+resource "ibm_iam_access_group" "team_admins" {
+  name        = "${local.clean_team_name} - Admins"
+  description = "Additive admin privileges for ${local.clean_team_name}: manage team members, Private Catalog offerings, console branding, and Team Skills."
+  tags        = local.effective_tags
+}
+
+# Seed deployer / initial admins into both Users and Admins groups
+resource "ibm_iam_access_group_members" "seed_users" {
+  count           = length(local.seed_admin_emails) > 0 ? 1 : 0
+  access_group_id = ibm_iam_access_group.team_users.id
+  ibm_ids         = local.seed_admin_emails
+}
+
+resource "ibm_iam_access_group_members" "seed_admins" {
+  count           = length(local.seed_admin_emails) > 0 ? 1 : 0
+  access_group_id = ibm_iam_access_group.team_admins.id
+  ibm_ids         = local.seed_admin_emails
+}
+
+# Users Access Group policies
+resource "ibm_iam_access_group_policy" "users_rg" {
+  access_group_id = ibm_iam_access_group.team_users.id
+  roles           = ["Viewer"]
+  resources {
+    resource_group_id = local.resource_group_id
+  }
+}
+
+resource "ibm_iam_access_group_policy" "users_catalog" {
+  access_group_id = ibm_iam_access_group.team_users.id
+  roles           = ["Viewer"]
+  resources {
+    service              = "globalcatalog-collection"
+    resource_instance_id = ibm_cm_catalog.team_catalog.id
+  }
+}
+
+resource "ibm_iam_access_group_policy" "users_projects" {
+  access_group_id = ibm_iam_access_group.team_users.id
+  roles           = ["Viewer", "Editor"]
+  resources {
+    service           = "project"
+    resource_group_id = local.resource_group_id
+  }
+}
+
+resource "ibm_iam_access_group_policy" "users_iam_groups" {
+  access_group_id = ibm_iam_access_group.team_users.id
+  roles           = ["Viewer"]
+  resources {
+    service              = "iam-groups"
+    resource_instance_id = ibm_iam_access_group.team_users.id
+  }
+}
+
+resource "ibm_iam_access_group_policy" "users_codeengine" {
+  access_group_id = ibm_iam_access_group.team_users.id
+  roles           = ["Viewer"]
+  resources {
+    service              = "codeengine"
+    resource_instance_id = ibm_code_engine_project.this.project_id
+  }
+}
+
+resource "ibm_iam_access_group_policy" "users_cos" {
+  access_group_id = ibm_iam_access_group.team_users.id
+  roles           = ["Object Reader"]
+  resources {
+    service              = "cloud-object-storage"
+    resource_instance_id = local.cos_guid
+    resource_type        = "bucket"
+    resource             = ibm_cos_bucket.config.bucket_name
+  }
+}
+
+resource "ibm_iam_access_group_policy" "users_watsonx" {
+  count           = local.watsonx_runtime_bound ? 1 : 0
+  access_group_id = ibm_iam_access_group.team_users.id
+  roles           = ["Viewer", "Writer"]
+  resources {
+    service              = "pm-20"
+    region               = var.region
+    resource_instance_id = local.watsonx_runtime_guid
+  }
+}
+
+# Admins Access Group additive policies
+resource "ibm_iam_access_group_policy" "admins_catalog" {
+  access_group_id = ibm_iam_access_group.team_admins.id
+  roles           = ["Administrator"]
+  resources {
+    service              = "globalcatalog-collection"
+    resource_instance_id = ibm_cm_catalog.team_catalog.id
+  }
+}
+
+resource "ibm_iam_access_group_policy" "admins_projects" {
+  access_group_id = ibm_iam_access_group.team_admins.id
+  roles           = ["Administrator"]
+  resources {
+    service           = "project"
+    resource_group_id = local.resource_group_id
+  }
+}
+
+resource "ibm_iam_access_group_policy" "admins_iam_groups_users" {
+  access_group_id = ibm_iam_access_group.team_admins.id
+  roles           = ["Administrator"]
+  resources {
+    service              = "iam-groups"
+    resource_instance_id = ibm_iam_access_group.team_users.id
+  }
+}
+
+resource "ibm_iam_access_group_policy" "admins_iam_groups_admins" {
+  access_group_id = ibm_iam_access_group.team_admins.id
+  roles           = ["Administrator"]
+  resources {
+    service              = "iam-groups"
+    resource_instance_id = ibm_iam_access_group.team_admins.id
+  }
+}
+
+resource "ibm_iam_access_group_policy" "admins_codeengine" {
+  access_group_id = ibm_iam_access_group.team_admins.id
+  roles           = ["Editor", "Administrator"]
+  resources {
+    service              = "codeengine"
+    resource_instance_id = ibm_code_engine_project.this.project_id
+  }
+}
+
+resource "ibm_iam_access_group_policy" "admins_cos" {
+  access_group_id = ibm_iam_access_group.team_admins.id
+  roles           = ["Object Writer", "Manager"]
+  resources {
+    service              = "cloud-object-storage"
+    resource_instance_id = local.cos_guid
+    resource_type        = "bucket"
+    resource             = ibm_cos_bucket.config.bucket_name
+  }
+}
+
+resource "ibm_iam_access_group_policy" "admins_watsonx" {
+  count           = local.watsonx_runtime_bound ? 1 : 0
+  access_group_id = ibm_iam_access_group.team_admins.id
+  roles           = ["Editor", "Administrator"]
+  resources {
+    service              = "pm-20"
+    region               = var.region
+    resource_instance_id = local.watsonx_runtime_guid
+  }
+}
+
+# =============================================================================
+# Cloud Object Storage (Lite - 25 GB/month free, auto-reused) + Config Bucket
+# =============================================================================
+data "http" "lite_instances" {
+  for_each = local.lite_lookups
+  url      = "${local.resource_controller_api}/v2/resource_instances?resource_plan_id=${each.value}&type=service_instance&limit=100"
+
+  request_headers = {
+    Accept        = "application/json"
+    Authorization = local.deployer_iam_token
+  }
+
+  retry {
+    attempts     = 3
+    min_delay_ms = 1000
+  }
+
+  lifecycle {
+    postcondition {
+      condition     = self.status_code == 200
+      error_message = "Could not list existing Lite instances (Resource Controller HTTP ${self.status_code})."
+    }
+  }
+}
+
+resource "terraform_data" "lite_reuse" {
+  for_each = local.lite_lookups
+  input    = length(local.lite_candidates[each.key]) > 0 ? local.lite_candidates[each.key][0].crn : ""
+
+  lifecycle {
+    ignore_changes = [input]
+  }
+}
+
+resource "ibm_resource_instance" "cos" {
+  count             = local.create_cos_instance ? 1 : 0
+  name              = "${local.name_prefix}-cos"
+  service           = "cloud-object-storage"
+  plan              = "lite"
+  location          = "global"
+  resource_group_id = local.resource_group_id
+  tags              = local.effective_tags
+}
+
+resource "ibm_cos_bucket" "config" {
+  bucket_name          = "${local.name_prefix}-console"
+  resource_instance_id = local.cos_crn
+  region_location      = var.region
+  storage_class        = "smart"
+  endpoint_type        = "public"
+}
+
+# =============================================================================
+# watsonx.ai (Runtime Lite + Studio Free-v1 = 300k tokens/month free)
+# =============================================================================
+module "watsonx_ai" {
+  count   = local.create_watsonx_ai ? 1 : 0
+  source  = "terraform-ibm-modules/watsonx-ai/ibm"
+  version = "2.17.17"
+
+  region                                   = var.region
+  resource_group_id                        = local.resource_group_id
+  resource_tags                            = local.effective_tags
+  watsonx_ai_studio_plan                   = "free-v1"
+  watsonx_ai_runtime_plan                  = "lite"
+  watsonx_ai_runtime_service_endpoints     = "public"
+  existing_watsonx_ai_runtime_instance_crn = local.module_wx_runtime_crn
+  existing_watsonx_ai_studio_instance_crn  = local.module_wx_studio_crn
+  enable_cos_kms_encryption                = false
+  project_name                             = "${local.name_prefix}-watsonx"
+  cos_instance_crn                         = local.cos_crn
+}
+
+resource "terraform_data" "watsonx_project_member" {
+  count = local.create_watsonx_ai ? 1 : 0
+
+  triggers_replace = {
+    project_id = local.watsonx_project_id
+    iam_id     = ibm_iam_trusted_profile.console.iam_id
+  }
+
+  provisioner "local-exec" {
+    command = <<-EOT
+      set -u
+      body=$(mktemp)
+      for attempt in 1 2 3 4 5 6; do
+        code=$(curl -sS -o "$body" -w '%%{http_code}' -X POST "$DATAPLATFORM_API/v2/projects/$PROJECT_ID/members" \
+          -H "Authorization: $IAM_TOKEN" -H "Content-Type: application/json" --data "$MEMBERS_JSON") || code=000
+        case "$code" in
+          2*|409) echo "watsonx.ai project collaborator ready (HTTP $code)"; rm -f "$body"; exit 0 ;;
+        esac
+        sleep 15
+      done
+      rm -f "$body"
+      echo "WARNING: could not add Team Console trusted profile to watsonx.ai project $PROJECT_ID."
+      exit 0
+    EOT
+    environment = {
+      DATAPLATFORM_API = local.dataplatform_api
+      PROJECT_ID       = local.watsonx_project_id
+      IAM_TOKEN        = nonsensitive(local.deployer_iam_token)
+      MEMBERS_JSON = jsonencode({
+        members = [{
+          id        = ibm_iam_trusted_profile.console.id
+          user_name = ibm_iam_trusted_profile.console.id
+          role      = "editor"
+          state     = "ACTIVE"
+          type      = "profile"
+        }]
+      })
+    }
+  }
+}
+
+# =============================================================================
+# IBM Cloud App ID (Graduated Tier - 1,000 events & 1,000 users/month free)
+# =============================================================================
+resource "ibm_resource_instance" "appid" {
+  count             = local.create_appid_instance ? 1 : 0
+  name              = "${local.name_prefix}-appid"
+  service           = "appid"
+  plan              = "graduated-tier"
+  location          = var.region
+  resource_group_id = local.resource_group_id
+  tags              = local.effective_tags
+}
+
+resource "ibm_appid_application" "console" {
+  tenant_id = local.appid_guid
+  name      = "${local.name_prefix}-console-app"
+  type      = "regularwebapp"
+}
+
+resource "ibm_appid_idp_cloud_directory" "team" {
+  count                               = local.create_appid_instance ? 1 : 0
+  tenant_id                           = local.appid_guid
+  is_active                           = true
+  identity_field                      = "email"
+  identity_confirm_access_mode        = "OFF"
+  self_service_enabled                = true
+  signup_enabled                      = false
+  welcome_enabled                     = false
+  reset_password_enabled              = true
+  reset_password_notification_enabled = false
+}
+
+resource "ibm_appid_idp_google" "team" {
+  count     = local.create_appid_instance ? 1 : 0
+  tenant_id = local.appid_guid
+  is_active = local.google_signin_enabled
+}
+
+resource "ibm_appid_idp_facebook" "disabled" {
+  count     = local.create_appid_instance ? 1 : 0
+  tenant_id = local.appid_guid
+  is_active = false
+}
+
+resource "ibm_appid_redirect_urls" "console" {
+  count     = local.create_appid_instance ? 1 : 0
+  tenant_id = local.appid_guid
+  urls      = ["${ibm_code_engine_app.console.endpoint}/auth/callback"]
+}
+
+resource "ibm_appid_theme_color" "console" {
+  count        = local.create_appid_instance ? 1 : 0
+  tenant_id    = local.appid_guid
+  header_color = "#161616"
+}
+
+resource "ibm_appid_theme_text" "console" {
+  count     = local.create_appid_instance ? 1 : 0
+  tenant_id = local.appid_guid
+  tab_title = "${local.clean_team_name} — Sign In"
+  footnote  = "${local.clean_team_name} · Powered by IBM Cloud App ID"
+}
+
+module "saml_sso" {
+  source = "../saml-sso"
+  count  = local.sso_enabled ? 1 : 0
+
+  appid_tenant_id         = local.appid_guid
+  region                  = local.appid_region
+  display_name            = trimspace(var.sso_display_name) != "" ? trimspace(var.sso_display_name) : "Company SSO"
+  idp_metadata_xml        = var.sso_idp_metadata_xml
+  idp_entity_id           = var.sso_idp_entity_id
+  idp_sign_in_url         = var.sso_idp_sign_in_url
+  idp_signing_certificate = var.sso_idp_signing_certificate
+}
+
+# =============================================================================
+# IAM Trusted Profile (Zero Static API Keys)
+# =============================================================================
+resource "ibm_iam_trusted_profile" "console" {
+  name        = "${local.name_prefix}-console-profile"
+  description = "Zero-secret Trusted Profile assumed by the ${local.clean_team_name} Code Engine app."
+}
+
+resource "ibm_iam_trusted_profile_policy" "console_cos" {
+  profile_id  = ibm_iam_trusted_profile.console.id
+  description = "Read and write Team Console config, notes, and skills in the console COS bucket."
+  roles       = ["Writer"]
+
+  resources {
+    service              = "cloud-object-storage"
+    resource_instance_id = local.cos_guid
+    resource_type        = "bucket"
+    resource             = ibm_cos_bucket.config.bucket_name
+  }
+}
+
+resource "ibm_iam_trusted_profile_policy" "console_watsonx" {
+  count       = local.watsonx_runtime_bound ? 1 : 0
+  profile_id  = ibm_iam_trusted_profile.console.id
+  description = "Allow Team Console to invoke watsonx.ai Runtime."
+  roles       = ["Viewer", "Editor"]
+
+  resources {
+    service              = "pm-20"
+    region               = var.region
+    resource_instance_id = local.watsonx_runtime_guid
+  }
+}
+
+resource "ibm_iam_trusted_profile_policy" "console_appid" {
+  profile_id  = ibm_iam_trusted_profile.console.id
+  description = "Read App ID SAML configuration for Company SSO sign-ins."
+  roles       = ["Reader"]
+
+  resources {
+    service              = "appid"
+    resource_instance_id = local.appid_guid
+  }
+}
+
+resource "ibm_iam_trusted_profile_policy" "console_catalog" {
+  profile_id  = ibm_iam_trusted_profile.console.id
+  description = "Read offerings from the Team Private Catalog."
+  roles       = ["Viewer"]
+
+  resources {
+    service              = "globalcatalog-collection"
+    resource_instance_id = ibm_cm_catalog.team_catalog.id
+  }
+}
+
+resource "ibm_iam_trusted_profile_policy" "console_projects" {
+  profile_id  = ibm_iam_trusted_profile.console.id
+  description = "List, inspect outputs, and create projects in the Team Console resource group."
+  roles       = ["Viewer", "Editor", "Administrator"]
+
+  resources {
+    service           = "project"
+    resource_group_id = local.resource_group_id
+  }
+}
+
+resource "ibm_iam_trusted_profile_policy" "console_users_group" {
+  profile_id  = ibm_iam_trusted_profile.console.id
+  description = "Administer membership in the Team Console Users access group."
+  roles       = ["Administrator"]
+
+  resources {
+    service              = "iam-groups"
+    resource_instance_id = ibm_iam_access_group.team_users.id
+  }
+}
+
+resource "ibm_iam_trusted_profile_policy" "console_admins_group" {
+  profile_id  = ibm_iam_trusted_profile.console.id
+  description = "Administer membership in the Team Console Admins access group."
+  roles       = ["Administrator"]
+
+  resources {
+    service              = "iam-groups"
+    resource_instance_id = ibm_iam_access_group.team_admins.id
+  }
+}
+
+resource "ibm_iam_trusted_profile_policy" "console_user_mgmt" {
+  profile_id  = ibm_iam_trusted_profile.console.id
+  description = "Look up account users for Team Console member onboarding."
+  roles       = ["Viewer"]
+
+  resources {
+    service = "user-management"
+  }
+}
+
+# =============================================================================
+# IBM Cloud Code Engine (Always-Free Tier, Scale-to-Zero, Non-Root UID 1000)
+# =============================================================================
+resource "ibm_code_engine_project" "this" {
+  name              = "${local.name_prefix}-ce"
+  resource_group_id = local.resource_group_id
+}
+
+resource "random_password" "bootstrap_token" {
+  length  = 40
+  special = false
+}
+
+resource "random_password" "session_secret" {
+  length  = 48
+  special = false
+}
+
+resource "random_password" "mcp_api_token" {
+  length  = 40
+  special = false
+}
+
+resource "ibm_code_engine_secret" "app_secrets" {
+  project_id = ibm_code_engine_project.this.project_id
+  name       = "${local.name_prefix}-secrets"
+  format     = "generic"
+
+  data = {
+    APPID_CLIENT_SECRET = ibm_appid_application.console.secret
+    BOOTSTRAP_TOKEN     = random_password.bootstrap_token.result
+    SESSION_SECRET      = random_password.session_secret.result
+    MCP_API_TOKEN       = random_password.mcp_api_token.result
+  }
+}
+
+resource "ibm_code_engine_app" "console" {
+  project_id                         = ibm_code_engine_project.this.project_id
+  name                               = local.console_app_name
+  image_reference                    = var.app_image_reference
+  image_port                         = 8080
+  run_as_user                        = 1000
+  run_compute_resource_token_enabled = true
+  scale_min_instances                = 0
+  scale_max_instances                = 2
+  scale_cpu_limit                    = "0.25"
+  scale_memory_limit                 = "0.5G"
+  scale_concurrency                  = 50
+  scale_concurrency_target           = 50
+  scale_request_timeout              = 120
+
+  probe_readiness {
+    type              = "http"
+    path              = "/healthz"
+    port              = 8080
+    interval          = 10
+    timeout           = 2
+    failure_threshold = 3
+  }
+
+  probe_liveness {
+    type              = "http"
+    path              = "/healthz"
+    port              = 8080
+    initial_delay     = 5
+    interval          = 30
+    timeout           = 2
+    failure_threshold = 3
+  }
+
+  run_env_variables {
+    type  = "literal"
+    name  = "TEAM_NAME"
+    value = local.clean_team_name
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "IBM_REGION"
+    value = var.region
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "ACCOUNT_ID"
+    value = local.deployer_account_id
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "RESOURCE_GROUP_ID"
+    value = local.resource_group_id
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "TEAM_CATALOG_ID"
+    value = ibm_cm_catalog.team_catalog.id
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "USERS_ACCESS_GROUP_ID"
+    value = ibm_iam_access_group.team_users.id
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "ADMINS_ACCESS_GROUP_ID"
+    value = ibm_iam_access_group.team_admins.id
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "STORAGE_MODE"
+    value = "cos"
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "COS_ENDPOINT"
+    value = local.cos_endpoint
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "COS_BUCKET"
+    value = ibm_cos_bucket.config.bucket_name
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "COS_INSTANCE_ID"
+    value = local.cos_guid
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "TRUSTED_PROFILE_ID"
+    value = ibm_iam_trusted_profile.console.id
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "WATSONX_ENABLED"
+    value = tostring(var.enable_watsonx_ai)
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "WATSONX_URL"
+    value = local.watsonx_url
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "WATSONX_PROJECT_ID"
+    value = local.watsonx_project_id
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "WATSONX_MODEL_ID"
+    value = var.watsonx_ai_model_id
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "APPID_OAUTH_SERVER_URL"
+    value = ibm_appid_application.console.oauth_server_url
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "APPID_CLIENT_ID"
+    value = ibm_appid_application.console.client_id
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "APPID_MANAGEMENT_URL"
+    value = local.appid_management_url
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "APPID_TENANT_ID"
+    value = local.appid_guid
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "ADMIN_EMAILS"
+    value = join(",", local.seed_admin_emails)
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "OWNER_SIGNIN"
+    value = var.owner_signin
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "CBR_ENFORCEMENT_MODE"
+    value = var.cbr_enforcement_mode
+  }
+  run_env_variables {
+    type      = "secret_key_reference"
+    name      = "APPID_CLIENT_SECRET"
+    reference = ibm_code_engine_secret.app_secrets.name
+    key       = "APPID_CLIENT_SECRET"
+  }
+  run_env_variables {
+    type      = "secret_key_reference"
+    name      = "BOOTSTRAP_TOKEN"
+    reference = ibm_code_engine_secret.app_secrets.name
+    key       = "BOOTSTRAP_TOKEN"
+  }
+  run_env_variables {
+    type      = "secret_key_reference"
+    name      = "SESSION_SECRET"
+    reference = ibm_code_engine_secret.app_secrets.name
+    key       = "SESSION_SECRET"
+  }
+  run_env_variables {
+    type      = "secret_key_reference"
+    name      = "MCP_API_TOKEN"
+    reference = ibm_code_engine_secret.app_secrets.name
+    key       = "MCP_API_TOKEN"
+  }
+}
+
+resource "ibm_iam_trusted_profile_link" "console_ce" {
+  profile_id = ibm_iam_trusted_profile.console.id
+  cr_type    = "CE"
+
+  link {
+    crn            = ibm_code_engine_project.this.crn
+    component_name = ibm_code_engine_app.console.name
+    component_type = "application"
+  }
+}
+
+# =============================================================================
+# Context-Based Restrictions (CBR - $0 Network Guardrails)
+# =============================================================================
+resource "ibm_cbr_zone" "console" {
+  count       = var.cbr_enforcement_mode != "disabled" ? 1 : 0
+  account_id  = local.deployer_account_id
+  name        = "${local.name_prefix}-ce-zone"
+  description = "Team Console Code Engine project, Schematics, and optional admin IPs allowed to reach the config bucket."
+
+  addresses {
+    type = "serviceRef"
+    ref {
+      account_id       = local.deployer_account_id
+      service_name     = "codeengine"
+      service_instance = ibm_code_engine_project.this.project_id
+    }
+  }
+
+  addresses {
+    type = "serviceRef"
+    ref {
+      account_id   = local.deployer_account_id
+      service_name = "schematics"
+    }
+  }
+
+  dynamic "addresses" {
+    for_each = var.allowed_admin_ips
+    content {
+      type  = can(regex("-", addresses.value)) ? "ipRange" : (can(regex("/", addresses.value)) ? "subnet" : "ipAddress")
+      value = addresses.value
+    }
+  }
+}
+
+resource "ibm_cbr_rule" "cos_guard" {
+  count            = var.cbr_enforcement_mode != "disabled" ? 1 : 0
+  description      = "Restrict the Team Console config bucket to the Code Engine / Schematics / admin zone."
+  enforcement_mode = var.cbr_enforcement_mode
+
+  contexts {
+    attributes {
+      name  = "networkZoneId"
+      value = ibm_cbr_zone.console[0].id
+    }
+  }
+
+  resources {
+    attributes {
+      name  = "accountId"
+      value = local.deployer_account_id
+    }
+    attributes {
+      name  = "serviceName"
+      value = "cloud-object-storage"
+    }
+    attributes {
+      name  = "serviceInstance"
+      value = local.cos_guid
+    }
+    attributes {
+      name  = "resource"
+      value = ibm_cos_bucket.config.bucket_name
+    }
+  }
+}

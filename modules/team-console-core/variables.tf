@@ -1,0 +1,189 @@
+variable "prefix" {
+  type        = string
+  description = "Short prefix applied to provisioned Team Console resources (a 4-character suffix is appended automatically)."
+  default     = "teamcon"
+
+  validation {
+    condition     = can(regex("^[a-z][a-z0-9-]{0,14}[a-z0-9]$", var.prefix)) && !can(regex("--", var.prefix))
+    error_message = "prefix must begin with a lowercase letter, contain only lowercase letters, digits, or single hyphens '-', and be 2-16 characters long."
+  }
+}
+
+variable "team_name" {
+  type        = string
+  description = "Display name of the team workspace (used in the console title, Private Catalog label, and Access Group names)."
+  default     = "Team Console"
+
+  validation {
+    condition     = length(trimspace(var.team_name)) >= 2 && length(trimspace(var.team_name)) <= 48
+    error_message = "team_name must be 2 to 48 characters."
+  }
+}
+
+variable "region" {
+  type        = string
+  description = "IBM Cloud region for regional resources (Code Engine, App ID, COS bucket, watsonx.ai Lite)."
+  default     = "us-south"
+
+  validation {
+    condition     = contains(["us-south", "eu-de", "eu-gb", "jp-tok", "au-syd"], var.region)
+    error_message = "region must be one of: us-south, eu-de, eu-gb, jp-tok, au-syd."
+  }
+}
+
+variable "admin_emails" {
+  type        = list(string)
+  description = "Optional list of Admin email addresses seeded into both Users and Admins IAM Access Groups (deployer IAM token email is also included when present)."
+  default     = []
+}
+
+variable "existing_resource_group_name" {
+  type        = string
+  description = "Optional existing IBM Cloud Resource Group name. Leave null to create a dedicated resource group."
+  default     = null
+}
+
+variable "resource_tags" {
+  type        = list(string)
+  description = "IBM Cloud resource tags applied to provisioned resources."
+  default     = ["app:team-console", "managed-by:ibm-cloud-projects"]
+}
+
+variable "app_image_reference" {
+  type        = string
+  description = "Container image for the Team Console Code Engine app."
+  default     = "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.2.0"
+}
+
+variable "enable_watsonx_ai" {
+  type        = bool
+  description = "Provision or reuse IBM watsonx.ai (Lite Runtime + Free Studio, 300k tokens/month) for the Team Assistant."
+  default     = true
+}
+
+variable "watsonx_ai_model_id" {
+  type        = string
+  description = "Default watsonx.ai chat model for Team Assistant."
+  default     = "ibm/granite-4-h-small"
+}
+
+variable "auto_reuse_lite_instances" {
+  type        = bool
+  description = "When true (default), reuses an existing active Lite COS instance and Lite watsonx.ai Runtime/Studio in the account so deploys do not fail on the one-Lite-instance limit."
+  default     = true
+}
+
+variable "existing_cos_instance_crn" {
+  type        = string
+  description = "Optional CRN of an existing Cloud Object Storage instance to store team configuration, notes, and skills."
+  default     = null
+}
+
+variable "existing_appid_instance_crn" {
+  type        = string
+  description = "Optional CRN of an existing App ID instance. Leave null to provision a free Graduated Tier App ID instance."
+  default     = null
+}
+
+variable "existing_watsonx_ai_project_id" {
+  type        = string
+  description = "Optional existing watsonx.ai project ID to reuse instead of creating a new project."
+  default     = null
+}
+
+variable "existing_watsonx_ai_runtime_crn" {
+  type        = string
+  description = "Optional CRN of an existing watsonx.ai Runtime instance (use together with existing_watsonx_ai_project_id)."
+  default     = null
+}
+
+variable "owner_signin" {
+  type        = string
+  description = "Sign-in providers enabled in App ID: 'both' (Google + email/password), 'google', or 'password'."
+  default     = "both"
+
+  validation {
+    condition     = contains(["password", "google", "both"], var.owner_signin)
+    error_message = "owner_signin must be one of: password, google, both."
+  }
+}
+
+variable "sso_display_name" {
+  type        = string
+  description = "Label for the Company SSO (SAML 2.0) sign-in button on App ID."
+  default     = "Company SSO"
+  nullable    = false
+}
+
+variable "sso_idp_metadata_xml" {
+  type        = string
+  description = "Optional SAML 2.0 identity provider metadata XML. Leave empty to disable Company SSO."
+  default     = ""
+  nullable    = false
+}
+
+variable "sso_idp_entity_id" {
+  type        = string
+  description = "Optional SAML identity provider entity ID (alternative/override to sso_idp_metadata_xml)."
+  default     = ""
+  nullable    = false
+}
+
+variable "sso_idp_sign_in_url" {
+  type        = string
+  description = "Optional SAML identity provider HTTPS single sign-on URL."
+  default     = ""
+  nullable    = false
+}
+
+variable "sso_idp_signing_certificate" {
+  type        = string
+  description = "Optional SAML identity provider PEM signing certificate."
+  default     = ""
+  nullable    = false
+}
+
+variable "cbr_enforcement_mode" {
+  type        = string
+  description = "Context-Based Restrictions (CBR) rule mode for the console COS bucket: 'disabled', 'report', or 'enabled'."
+  default     = "disabled"
+
+  validation {
+    condition     = contains(["disabled", "report", "enabled"], var.cbr_enforcement_mode)
+    error_message = "cbr_enforcement_mode must be one of: disabled, report, enabled."
+  }
+}
+
+variable "allowed_admin_ips" {
+  type        = list(string)
+  description = "Optional IPv4 addresses, CIDR subnets, or ranges allowed in the CBR network zone alongside Code Engine and Schematics."
+  default     = []
+}
+
+variable "project_environment" {
+  type        = string
+  description = "Target environment tag applied to provisioned resources."
+  default     = "production"
+
+  validation {
+    condition     = contains(["development", "staging", "production"], var.project_environment)
+    error_message = "project_environment must be one of: development, staging, production."
+  }
+}
+
+variable "project_id" {
+  type        = string
+  description = "Optional IBM Cloud Project ID managing this deployment."
+  default     = null
+}
+
+variable "provider_visibility" {
+  type        = string
+  description = "IBM Cloud provider API endpoint visibility ('public' or 'private')."
+  default     = "public"
+
+  validation {
+    condition     = contains(["public", "private"], var.provider_visibility)
+    error_message = "provider_visibility must be one of: public, private."
+  }
+}
