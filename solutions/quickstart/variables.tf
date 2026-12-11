@@ -133,8 +133,8 @@ variable "icr_namespace" {
 
 variable "watsonx_ai_model_id" {
   type        = string
-  description = "Default IBM Granite foundation model ID used by the Vibe Coding Assistant."
-  default     = "ibm/granite-3-3-8b-instruct"
+  description = "Default watsonx.ai chat model for the AI assistant. If the region no longer offers it, the studio switches to the best supported model it does offer."
+  default     = "ibm/granite-4-h-small"
 }
 
 variable "auto_reuse_lite_instances" {

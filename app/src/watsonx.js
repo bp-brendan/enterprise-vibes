@@ -4,29 +4,29 @@ import { buildCarbonSystemPrompt, buildRepairPrompt, pickTemplateForPrompt, sele
 import { httpError, logError } from './errors.js';
 import { createMutex } from './mutex.js';
 
+// Chat models offered to the studio, best first. IBM withdraws models over time (Granite 3.x was withdrawn in
+// 2026 and watsonx.ai then answers 404), so a 404 makes the studio ask its region which of these it still offers.
 export const SUPPORTED_GRANITE_MODELS = [
   {
-    id: 'ibm/granite-3-3-8b-instruct',
-    label: 'Granite 3.3 8B Instruct (Recommended)'
-  },
-  {
-    id: 'ibm/granite-3-8b-instruct',
-    label: 'Granite 3.0 8B Instruct'
-  },
-  {
-    id: 'ibm/granite-3-2b-instruct',
-    label: 'Granite 3.0 2B Instruct (Fast)'
-  },
-  {
     id: 'ibm/granite-4-h-small',
-    label: 'Granite 4.0 H Small'
+    label: 'Granite 4.0 H Small (Recommended)'
+  },
+  {
+    id: 'meta-llama/llama-3-3-70b-instruct',
+    label: 'Llama 3.3 70B Instruct (every region)'
+  },
+  {
+    id: 'mistralai/mistral-small-3-1-24b-instruct-2503',
+    label: 'Mistral Small 3.1 24B'
   }
 ];
+export const DEFAULT_MODEL_ID = SUPPORTED_GRANITE_MODELS[0].id;
 
 const ALLOWED_MODEL_SET = new Set(SUPPORTED_GRANITE_MODELS.map((m) => m.id));
 
 /**
- * Extracts updated file contents from Granite markdown/code responses.
+ * Extracts updated file contents from a model's markdown/code reply. Handles a closed code fence, a fence the
+ * model never closed (reply cut off or sloppy), and a bare document with explanation text in front of it.
  */
 export function extractCodeFromReply(replyText, currentContent) {
   const text = String(replyText || '').trim();
@@ -34,20 +34,33 @@ export function extractCodeFromReply(replyText, currentContent) {
     return { code: currentContent, summary: 'No changes returned by model.' };
   }
 
-  const fenceMatch = text.match(/```[a-zA-Z0-9_-]*\s*\n([\s\S]*?)```/);
+  const fenceMatch = text.match(/```[a-zA-Z0-9_-]*[ \t]*\n([\s\S]*?)```/);
   if (fenceMatch && fenceMatch[1]) {
     const code = fenceMatch[1].trimEnd();
     const summaryText = text.replace(fenceMatch[0], '').trim();
     return {
       code,
-      summary: summaryText || 'Applied watsonx.ai Granite code update.'
+      summary: summaryText || 'Applied the watsonx.ai code update.'
     };
   }
 
-  if (text.includes('<!doctype') || text.includes('<html') || text.includes('<style') || text.includes('<script')) {
+  // An opening fence with no closing one: the code is everything after the fence line.
+  const openFence = text.match(/```[a-zA-Z0-9_-]*[ \t]*\n/);
+  if (openFence) {
+    const code = text.slice(openFence.index + openFence[0].length).trimEnd();
+    const summaryText = text.slice(0, openFence.index).trim();
+    if (code) {
+      return { code, summary: summaryText || 'Applied the watsonx.ai code update.', unclosedFence: true };
+    }
+  }
+
+  // A bare document, possibly with explanation text in front: start at the document.
+  const docStart = text.search(/<!doctype|<html[\s>]|<head[\s>]|<body[\s>]|<style[\s>]|<script[\s>]/i);
+  if (docStart !== -1) {
+    const summaryText = text.slice(0, docStart).trim();
     return {
-      code: text,
-      summary: 'Generated updated file with watsonx.ai Granite.'
+      code: text.slice(docStart),
+      summary: summaryText || 'Generated the updated file with watsonx.ai.'
     };
   }
 
@@ -57,7 +70,57 @@ export function extractCodeFromReply(replyText, currentContent) {
   };
 }
 
+/**
+ * True when a proposed edit is evidently incomplete: the model stopped at its output limit, or the current
+ * file is a full HTML document and the proposal lost its closing </html>.
+ */
+export function looksTruncated(code, currentContent, finishReason) {
+  if (finishReason === 'length' || finishReason === 'max_tokens') return true;
+  const closes = (t) => /<\/html\s*>\s*$/i.test(String(t || '').trim());
+  return closes(currentContent) && !/<\/(?:html|body)\s*>/i.test(String(code || ''));
+}
+
 export const MAX_VIBE_FILE_BYTES = 200 * 1024; // 200 KB
+/** Times a reply cut off at the output limit is continued before giving up. */
+export const MAX_CONTINUATIONS = 2;
+const CONTINUE_PROMPT =
+  'Your reply was cut off. Continue exactly where it stopped: no repeated text, no explanation, no new code fence. Finish the file and close the code block.';
+
+/** Joins a continuation onto a cut-off reply: drops a re-opened fence or prose before it, and any repeated overlap. */
+export function joinContinuation(previous, next) {
+  let more = String(next || '');
+  const reopened = more.match(/^[\s\S]{0,200}?```[a-zA-Z0-9_-]*[ \t]*\n/);
+  if (reopened && !/```/.test(more.slice(reopened[0].length, reopened[0].length + 1))) more = more.slice(reopened[0].length);
+  const tail = previous.slice(-300);
+  for (let n = Math.min(tail.length, more.length); n >= 12; n -= 1) {
+    if (tail.endsWith(more.slice(0, n))) {
+      more = more.slice(n);
+      break;
+    }
+  }
+  return previous + more;
+}
+export const MAX_REFERENCE_FILES = 5;
+export const MAX_REFERENCE_BYTES = 60 * 1024; // all reference files together
+
+/** Reference files sent with a request: text only, at most 5 and 60 KB together. */
+export function normalizeAttachments(attachments) {
+  if (attachments === undefined || attachments === null) return [];
+  if (!Array.isArray(attachments)) throw httpError(400, 'attachments must be a list of { name, content }.');
+  if (attachments.length > MAX_REFERENCE_FILES) {
+    throw httpError(400, `Send at most ${MAX_REFERENCE_FILES} reference files with a request.`);
+  }
+  let total = 0;
+  return attachments.map((a, i) => {
+    if (!a || typeof a.content !== 'string') throw httpError(400, 'Each reference file needs text content.');
+    const name = String(a.name || `reference-${i + 1}.txt`).replace(/[\r\n`]/g, '').slice(0, 120) || `reference-${i + 1}.txt`;
+    total += Buffer.byteLength(a.content, 'utf8');
+    if (total > MAX_REFERENCE_BYTES) {
+      throw httpError(400, `Reference files are too large together (max ${MAX_REFERENCE_BYTES / 1024} KB).`);
+    }
+    return { name, content: a.content.replace(/```/g, '`\u200b``') };
+  });
+}
 export const MAX_OUTPUT_TOKENS = 8192;
 const MIN_OUTPUT_TOKENS = 256;
 
@@ -98,33 +161,67 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
     });
   }
 
+  // Models this region no longer serves, mapped to the replacement found for them (kept for the process).
+  const replacedModels = new Map();
+
+  /** Asks the region which chat models it offers and returns the best supported one other than `missing`. */
+  async function findAvailableModel(missing) {
+    try {
+      const res = await fetchImpl(
+        `${config.watsonxUrl}/ml/v1/foundation_model_specs?version=2025-02-11&filters=function_text_chat&limit=200`,
+        { headers: { Accept: 'application/json' } }
+      );
+      if (!res.ok) return null;
+      const data = await res.json();
+      const offered = new Set((data?.resources || []).map((r) => r?.model_id).filter(Boolean));
+      const pick = SUPPORTED_GRANITE_MODELS.find((m) => m.id !== missing && offered.has(m.id));
+      return pick ? pick.id : null;
+    } catch (err) {
+      logError('watsonx.ai model list request failed', err);
+      return null;
+    }
+  }
+
   async function callModel(selectedModel, messages, maxTokens) {
     const token = await iamClient.getAccessToken();
     const endpoint = `${config.watsonxUrl}/ml/v1/text/chat?version=2025-02-11`;
-    const payload = {
-      model_id: selectedModel,
-      project_id: config.watsonxProjectId,
-      messages,
-      parameters: {
-        max_tokens: maxTokens,
-        temperature: 0.2
+    const post = async (modelId) => {
+      try {
+        return await fetchImpl(endpoint, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+            Accept: 'application/json'
+          },
+          body: JSON.stringify({
+            model_id: modelId,
+            project_id: config.watsonxProjectId,
+            messages,
+            parameters: {
+              max_tokens: maxTokens,
+              temperature: 0.2
+            }
+          })
+        });
+      } catch (err) {
+        logError('watsonx.ai request failed', err);
+        throw httpError(502, 'watsonx.ai could not be reached. Try again in a moment.', { expose: true });
       }
     };
 
-    let res;
-    try {
-      res = await fetchImpl(endpoint, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json',
-          Accept: 'application/json'
-        },
-        body: JSON.stringify(payload)
-      });
-    } catch (err) {
-      logError('watsonx.ai request failed', err);
-      throw httpError(502, 'watsonx.ai could not be reached. Try again in a moment.', { expose: true });
+    let modelUsed = replacedModels.get(selectedModel) || selectedModel;
+    let res = await post(modelUsed);
+    // 404: this region no longer offers the model (withdrawn, or never offered here). Retry once with the best
+    // model the region does offer, and remember the swap.
+    if (res.status === 404) {
+      const alternative = await findAvailableModel(modelUsed);
+      if (alternative) {
+        logError(`watsonx.ai model ${modelUsed} is not available here; using ${alternative}`, new Error('model not available'));
+        replacedModels.set(selectedModel, alternative);
+        modelUsed = alternative;
+        res = await post(modelUsed);
+      }
     }
 
     if (!res.ok) {
@@ -150,14 +247,44 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
 
     const data = await res.json();
     const contentText = data?.choices?.[0]?.message?.content || data?.results?.[0]?.generated_text || '';
+    const finishReason = data?.choices?.[0]?.finish_reason || data?.results?.[0]?.stop_reason || '';
     const inputEstimate = messages.reduce((n, m) => n + estimateTokens(m.content), 16);
     const inputTokens = data?.usage?.prompt_tokens ?? data?.results?.[0]?.input_token_count ?? inputEstimate;
     const outputTokens = data?.usage?.completion_tokens ?? data?.results?.[0]?.generated_token_count ?? estimateTokens(contentText);
     const usage = await storage.addTokenUsage(inputTokens, outputTokens);
-    return { contentText, usage };
+    return { contentText, usage, modelUsed, finishReason };
   }
 
-  async function generateEdit({ prompt, filePath, fileContent, modelId, template }) {
+  /**
+   * Calls the model and, when the reply stops at the output limit, asks it to continue (up to
+   * MAX_CONTINUATIONS times, each counted against the monthly allowance), joining the parts.
+   */
+  async function callModelToEnd(selectedModel, messages, maxTokens) {
+    const first = await callModel(selectedModel, messages, maxTokens);
+    let { contentText, usage, finishReason } = first;
+    const { modelUsed } = first;
+    for (let i = 0; i < MAX_CONTINUATIONS && (finishReason === 'length' || finishReason === 'max_tokens'); i += 1) {
+      const more = [...messages, { role: 'assistant', content: contentText }, { role: 'user', content: CONTINUE_PROMPT }];
+      const estimate = more.reduce((n, m) => n + estimateTokens(m.content), 16);
+      let reservation = 0;
+      try {
+        const r = await reserveBudget(estimate);
+        reservation = r.reservation;
+        const next = await callModel(modelUsed, more, r.maxTokens);
+        contentText = joinContinuation(contentText, next.contentText);
+        usage = next.usage;
+        finishReason = next.finishReason;
+      } catch (err) {
+        logError('watsonx.ai continuation stopped', err);
+        break;
+      } finally {
+        reservedTokens = Math.max(0, reservedTokens - reservation);
+      }
+    }
+    return { contentText, usage, modelUsed, finishReason };
+  }
+
+  async function generateEdit({ prompt, filePath, fileContent, modelId, template, attachments }) {
     if (!config.watsonxEnabled) {
       throw httpError(400, 'The AI assistant is turned off for this studio. The owner can turn it on in IBM Cloud Projects.');
     }
@@ -192,7 +319,9 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
       );
     }
 
-    const selectedModel = ALLOWED_MODEL_SET.has(modelId) ? modelId : (ALLOWED_MODEL_SET.has(config.watsonxModelId) ? config.watsonxModelId : 'ibm/granite-3-3-8b-instruct');
+    const references = normalizeAttachments(attachments);
+
+    const selectedModel = ALLOWED_MODEL_SET.has(modelId) ? modelId : (ALLOWED_MODEL_SET.has(config.watsonxModelId) ? config.watsonxModelId : DEFAULT_MODEL_ID);
 
     const families = carbonMode ? selectFamilies(trimmedPrompt, content) : [];
     const systemInstruction = carbonMode
@@ -204,7 +333,12 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
           'Do not omit existing working sections unless asked.',
           ...(/\.html?$/i.test(targetPath) ? [RESPONSIVE_PROMPT_SHORT] : [])
         ].join(' ');
-    const userMessage = `Current file (${targetPath}):\n\`\`\`\n${content}\n\`\`\`\n\nRequested change: ${trimmedPrompt}`;
+    const referenceText = references.length
+      ? `Reference files from the user (read them for context; do not return them):\n${references
+          .map((r) => `--- ${r.name} ---\n\`\`\`\n${r.content}\n\`\`\``)
+          .join('\n')}\n\n`
+      : '';
+    const userMessage = `${referenceText}Current file (${targetPath}):\n\`\`\`\n${content}\n\`\`\`\n\nRequested change: ${trimmedPrompt}`;
     const inputEstimate = estimateTokens(systemInstruction) + estimateTokens(userMessage) + 16;
     const carbonInfo = (report, repaired) =>
       carbonMode
@@ -251,12 +385,19 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
         { role: 'system', content: systemInstruction },
         { role: 'user', content: userMessage }
       ];
-      const { contentText, usage } = await callModel(selectedModel, messages, maxTokens);
+      const { contentText, usage, modelUsed, finishReason } = await callModelToEnd(selectedModel, messages, maxTokens);
       const extracted = extractCodeFromReply(contentText, content);
-      firstReply = { messages, contentText, usage, extracted };
+      if (extracted.code !== content && looksTruncated(extracted.code, content, finishReason)) {
+        throw httpError(
+          502,
+          `${modelUsed} still hadn't finished the file after ${MAX_CONTINUATIONS + 1} tries, so nothing was changed. Ask for one section at a time, or try another model.`,
+          { expose: true }
+        );
+      }
+      firstReply = { messages, contentText, usage, extracted, modelUsed };
       if (!carbonMode) {
         return {
-          modelId: selectedModel,
+          modelId: modelUsed,
           mocked: false,
           code: extracted.code,
           summary: extracted.summary,
@@ -268,7 +409,7 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
     }
 
     // Carbon mode: validate; on errors, one repair round with the violations (counted against the budget).
-    const { messages, contentText, extracted } = firstReply;
+    const { messages, contentText, extracted, modelUsed } = firstReply;
     let { usage } = firstReply;
     let code = extracted.code;
     let summary = extracted.summary;
@@ -285,11 +426,11 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
       try {
         const r = await reserveBudget(repairEstimate);
         repairReservation = r.reservation;
-        const second = await callModel(selectedModel, repairMessages, r.maxTokens);
+        const second = await callModelToEnd(selectedModel, repairMessages, r.maxTokens);
         usage = second.usage;
         const fixed = extractCodeFromReply(second.contentText, code);
         const fixedReport = designGate.evaluate([[targetPath, fixed.code]]);
-        if (fixed.code !== code && fixedReport && fixedReport.errors <= report.errors) {
+        if (fixed.code !== code && !looksTruncated(fixed.code, content, second.finishReason) && fixedReport && fixedReport.errors <= report.errors) {
           code = fixed.code;
           report = fixedReport;
           repaired = true;
@@ -307,7 +448,7 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
       }
     }
     return {
-      modelId: selectedModel,
+      modelId: modelUsed,
       mocked: false,
       code,
       summary,

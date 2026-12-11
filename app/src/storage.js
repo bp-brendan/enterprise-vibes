@@ -7,6 +7,18 @@ import { createMutex } from './mutex.js';
 import { getMimeType, isTextExtension, sanitizeRelativePath } from './zip.js';
 
 const MAX_VERSIONS = 15;
+/** Pinned versions are kept on top of the newest MAX_VERSIONS. */
+export const MAX_PINNED_VERSIONS = 10;
+const VERSION_ID_RE = /^[a-zA-Z0-9_-]+$/;
+
+/** Who made a change, as stored with each version: { kind: 'owner' | 'agent' | 'ai' | 'system', name? }. */
+function cleanActor(actor) {
+  if (!actor || typeof actor !== 'object') return null;
+  const kind = ['owner', 'agent', 'ai', 'system'].includes(actor.kind) ? actor.kind : null;
+  if (!kind) return null;
+  const name = typeof actor.name === 'string' ? actor.name.replace(/[\u0000-\u001f]/g, '').slice(0, 80) : '';
+  return name ? { kind, name } : { kind };
+}
 
 /** Data backups (_vibes/data.json in an export ZIP) must never become public site files. */
 export const DATA_BACKUP_PREFIX = '_vibes/';
@@ -37,21 +49,21 @@ ${trimmed}
 }
 
 export const STARTER_HTML = `<!doctype html>
-<html lang="en">
+<html lang="en" data-ev-starter>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Enterprise Vibes Clubhouse — Starter Site</title>
+  <title>Your new site</title>
   <style>
     :root {
       --bg: #161616;
       --surface: #262626;
-      --border: #393939;
+      --border: #525252;
       --text: #f4f4f4;
       --muted: #c6c6c6;
       --blue: #0f62fe;
-      --purple: #a56eff;
-      --green: #42be65;
+      --blue-hover: #0353e9;
+      --focus: #ffffff;
     }
     * { box-sizing: border-box; }
     body {
@@ -61,99 +73,128 @@ export const STARTER_HTML = `<!doctype html>
       background: radial-gradient(circle at top right, #001d6c 0%, var(--bg) 52%);
       color: var(--text);
       display: grid;
-      place-items: center;
-      padding: 2rem;
+      justify-items: center;
+      align-content: start;
+      padding: clamp(2rem, 10vh, 5rem) 2rem 2rem;
+      box-sizing: border-box;
     }
-    .card {
-      width: min(760px, 100%);
-      background: rgba(38, 38, 38, 0.92);
-      border: 1px solid var(--border);
-      border-top: 3px solid var(--blue);
-      padding: 2.5rem;
-    }
-    .eyebrow {
-      font-size: 0.75rem;
-      letter-spacing: 0.1em;
-      text-transform: uppercase;
-      color: var(--purple);
-      font-weight: 600;
-      margin-bottom: 0.75rem;
-    }
+    main { width: min(720px, 100%); }
     h1 {
       margin: 0 0 0.75rem;
-      font-size: clamp(1.75rem, 3vw, 2.5rem);
+      font-size: clamp(2rem, 4vw, 3rem);
       font-weight: 600;
-      line-height: 1.15;
+      line-height: 1.1;
     }
-    p {
-      margin: 0 0 1.5rem;
-      color: var(--muted);
-      line-height: 1.6;
-    }
-    .badges {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.5rem;
-      margin-bottom: 1.75rem;
-    }
-    .badge {
-      padding: 0.35rem 0.65rem;
-      background: #161616;
-      border: 1px solid var(--border);
-      font-size: 0.8rem;
-      color: var(--text);
-    }
-    .badge strong { color: var(--green); }
-    .cta-row {
-      display: flex;
+    p { margin: 0 0 1.5rem; color: var(--muted); line-height: 1.6; }
+    .studio-only { display: none; }
+    .in-studio .studio-only { display: block; }
+    .in-studio .visitor-only { display: none; }
+    .drop {
+      display: grid;
+      place-items: center;
       gap: 0.75rem;
-      flex-wrap: wrap;
+      min-height: 260px;
+      padding: 2rem;
+      border: 2px dashed var(--border);
+      background: rgba(38, 38, 38, 0.85);
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 120ms, background-color 120ms;
     }
-    button {
+    .drop:hover, .drag-over .drop { border-color: var(--blue); background: rgba(15, 98, 254, 0.12); }
+    .drop:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .drop-title { font-size: 1.25rem; font-weight: 600; }
+    .drop-sub { color: var(--muted); font-size: 0.9rem; }
+    .drop button {
       border: 0;
       background: var(--blue);
       color: #fff;
-      padding: 0.85rem 1.25rem;
+      padding: 0.8rem 1.25rem;
+      font: inherit;
       font-size: 0.9rem;
-      font-weight: 500;
       cursor: pointer;
     }
-    button:hover { background: #0353e9; }
-    .counter {
-      padding: 0.85rem 1rem;
-      background: #161616;
-      border: 1px solid var(--border);
-      font-family: 'IBM Plex Mono', monospace;
-      font-size: 0.85rem;
-    }
+    .drop button:hover { background: var(--blue-hover); }
+    .drop button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    kbd { font-family: 'IBM Plex Mono', monospace; font-size: 0.8rem; padding: 0 0.3rem; border: 1px solid var(--border); }
+    #note { min-height: 1.5rem; margin-top: 1rem; font-size: 0.9rem; }
+    @media (prefers-reduced-motion: reduce) { .drop { transition: none; } }
   </style>
 </head>
 <body>
-  <main class="card">
-    <div class="eyebrow">IBM Cloud · Code Engine + COS Lite + watsonx.ai</div>
-    <h1>Welcome to Enterprise Vibes Clubhouse</h1>
-    <p>
-      This live page is hosted from your Enterprise Vibes Clubhouse workspace. Drag and drop any
-      <code>.html</code> file or <code>.zip</code> bundle into the Studio, edit code directly,
-      or ask IBM watsonx.ai Granite to restyle and extend this page in seconds.
-    </p>
-    <div class="badges">
-      <span class="badge"><strong>●</strong> Trusted Profile IAM</span>
-      <span class="badge"><strong>●</strong> App ID Single-User Lock</span>
-      <span class="badge"><strong>●</strong> Context-Based Restrictions</span>
-      <span class="badge"><strong>●</strong> $0/mo Free-Tier Stack</span>
-    </div>
-    <div class="cta-row">
-      <button id="pulseBtn" type="button">Test Interactive Script</button>
-      <div class="counter" id="status">Interactive state: 0 clicks</div>
+  <main>
+    <h1>Your site goes here</h1>
+    <p class="visitor-only">This site is being set up. Check back soon.</p>
+    <div class="studio-only">
+      <p>Drop your site onto this page to publish it: an <code>.html</code> file, a <code>.zip</code> of your site, or a page with its CSS, scripts and images.</p>
+      <div id="drop" class="drop" role="button" tabindex="0" aria-describedby="dropHint">
+        <div class="drop-title">Drop vibes here</div>
+        <div id="dropHint" class="drop-sub">or paste with <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>V</kbd> (files or HTML code)</div>
+        <button id="pick" type="button" tabindex="-1">Choose files</button>
+      </div>
+      <input id="files" type="file" multiple hidden accept=".html,.htm,.zip,.css,.js,.mjs,.json,.svg,.png,.jpg,.jpeg,.gif,.webp,.ico,.txt,.md,.woff,.woff2,.xml" />
+      <div id="note" role="status" aria-live="polite"></div>
     </div>
   </main>
   <script>
-    let clicks = 0;
-    document.getElementById('pulseBtn').addEventListener('click', () => {
-      clicks += 1;
-      document.getElementById('status').textContent = 'Interactive state: ' + clicks + ' click' + (clicks === 1 ? '' : 's');
-    });
+    // Starter page only. Inside the studio preview it hands dropped, chosen or pasted files to the studio,
+    // which uploads them. Anywhere else it is a plain placeholder page.
+    (() => {
+      const drop = document.getElementById('drop');
+      const input = document.getElementById('files');
+      const note = document.getElementById('note');
+      let studio = null;
+      let studioOrigin = '';
+
+      window.addEventListener('message', (e) => {
+        if (window.parent === window || e.source !== window.parent) return;
+        if (!e.data || e.data.type !== 'ev-studio-hello') return;
+        studio = e.source;
+        studioOrigin = e.origin;
+        document.documentElement.classList.add('in-studio');
+      });
+
+      async function send(fileList) {
+        const files = Array.from(fileList || []);
+        if (!studio || !files.length) return;
+        note.textContent = 'Uploading ' + files.length + ' file' + (files.length === 1 ? '' : 's') + '…';
+        const items = await Promise.all(files.map(async (f) => ({ name: f.name, type: f.type, data: await f.arrayBuffer() })));
+        studio.postMessage({ type: 'ev-starter-files', files: items }, studioOrigin, items.map((i) => i.data));
+      }
+
+      drop.addEventListener('click', () => input.click());
+      drop.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); }
+      });
+      input.addEventListener('change', () => { send(input.files); input.value = ''; });
+
+      let depth = 0;
+      document.addEventListener('dragenter', (e) => { e.preventDefault(); depth += 1; document.body.classList.add('drag-over'); });
+      document.addEventListener('dragleave', () => { depth = Math.max(0, depth - 1); if (!depth) document.body.classList.remove('drag-over'); });
+      document.addEventListener('dragover', (e) => e.preventDefault());
+      document.addEventListener('drop', (e) => {
+        e.preventDefault();
+        depth = 0;
+        document.body.classList.remove('drag-over');
+        send(e.dataTransfer && e.dataTransfer.files);
+      });
+
+      document.addEventListener('paste', (e) => {
+        if (!studio || !e.clipboardData) return;
+        if (e.clipboardData.files && e.clipboardData.files.length) {
+          e.preventDefault();
+          send(e.clipboardData.files);
+          return;
+        }
+        const text = e.clipboardData.getData('text/plain').trim();
+        if (/^</.test(text) && /<\\/?[a-z][\\s\\S]*>/i.test(text)) {
+          e.preventDefault();
+          send([new File([text], 'index.html', { type: 'text/html' })]);
+        } else {
+          note.textContent = 'Paste HTML code, or copy files and paste them here.';
+        }
+      });
+    })();
   </script>
 </body>
 </html>
@@ -615,6 +656,7 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
       fileMetaList.push({
         path: safePath,
         size: buf.length,
+        sha: crypto.createHash('sha256').update(buf).digest('hex'),
         mime,
         editable: isTextExtension(safePath)
       });
@@ -632,6 +674,7 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
       source: meta.source || 'editor',
       summary: String(meta.summary || 'Workspace updated').slice(0, 200),
       ...(meta.deploy ? { deploy: meta.deploy } : {}),
+      actor: cleanActor(meta.actor),
       entryFile: 'index.html',
       files: fileMetaList
     };
@@ -671,12 +714,22 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
           source: manifest.source,
           summary: manifest.summary,
           ...(manifest.deploy ? { deploy: manifest.deploy } : {}),
+          actor: manifest.actor,
           fileCount: fileMetaList.length
         },
         ...(Array.isArray(history) ? history : [])
       ];
-      const pruned = nextHistory.slice(0, MAX_VERSIONS);
-      const removed = nextHistory.slice(MAX_VERSIONS);
+      // Keep every pinned version plus the newest MAX_VERSIONS unpinned ones.
+      const pruned = [];
+      const removed = [];
+      let unpinned = 0;
+      for (const entry of nextHistory) {
+        if (entry.pinned) pruned.push(entry);
+        else if (unpinned < MAX_VERSIONS) {
+          pruned.push(entry);
+          unpinned += 1;
+        } else removed.push(entry);
+      }
       await writeJson('_meta/versions.json', pruned);
       for (const oldVer of removed) {
         try {
@@ -703,7 +756,7 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     return attachDesignReport(manifest, designReport);
   }
 
-  async function updateSingleFile(relPath, contentBuffer, summary) {
+  async function updateSingleFile(relPath, contentBuffer, summary, { actor } = {}) {
     assertWritable();
     const safePath = sanitizeRelativePath(relPath);
     const buf = Buffer.isBuffer(contentBuffer) ? contentBuffer : Buffer.from(String(contentBuffer), 'utf8');
@@ -716,13 +769,14 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
       files.set(safePath, buf);
       return saveUnlocked(files, {
         source: 'editor',
-        summary: summary || `Updated ${safePath}`
+        summary: summary || `Updated ${safePath}`,
+        actor
       });
     });
     return attachDesignReport(manifest, designReport);
   }
 
-  async function deleteSingleFile(relPath) {
+  async function deleteSingleFile(relPath, { actor } = {}) {
     assertWritable();
     const safePath = sanitizeRelativePath(relPath);
     if (safePath === 'index.html') {
@@ -739,7 +793,8 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
       files.delete(safePath);
       return saveUnlocked(files, {
         source: 'editor',
-        summary: `Deleted ${safePath}`
+        summary: `Deleted ${safePath}`,
+        actor
       });
     });
   }
@@ -750,15 +805,51 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     return Array.isArray(list) ? list : [];
   }
 
-  async function restoreVersion(versionId) {
-    assertWritable();
-    if (!/^[a-zA-Z0-9_-]+$/.test(String(versionId || ''))) {
+  function assertVersionId(versionId) {
+    if (!VERSION_ID_RE.test(String(versionId || ''))) {
       throw httpError(400, 'Invalid version ID');
     }
+  }
+
+  /** A version's manifest: its files with sizes and (for versions saved since v2.0.12) content hashes. */
+  async function getVersion(versionId) {
+    assertVersionId(versionId);
     const snapshotManifest = await readJson(`versions/${versionId}/manifest.json`, null);
     if (!snapshotManifest || !Array.isArray(snapshotManifest.files)) {
       throw httpError(404, `Version snapshot not found: ${versionId}`);
     }
+    return snapshotManifest;
+  }
+
+  /** One file's bytes as it was in a version. */
+  async function readVersionFile(versionId, relPath) {
+    const snapshotManifest = await getVersion(versionId);
+    const safePath = sanitizeRelativePath(relPath);
+    const meta = snapshotManifest.files.find((f) => f.path === safePath);
+    const buf = meta ? await backend.getObject(`versions/${versionId}/files/${safePath}`) : null;
+    if (!buf) throw httpError(404, `${safePath} is not in this version`);
+    return { meta, buf };
+  }
+
+  async function describeVersion(versionId) {
+    const history = (await readJson('_meta/versions.json', [])) || [];
+    const entry = Array.isArray(history) ? history.find((v) => v.versionId === versionId) : null;
+    return entry?.summary ? `"${String(entry.summary).slice(0, 80)}"` : `version ${versionId}`;
+  }
+
+  /**
+   * Makes a version live again. With `path`, restores only that file from the version and keeps the rest
+   * of the current site.
+   */
+  async function restoreVersion(versionId, { path: relPath, actor } = {}) {
+    assertWritable();
+    if (relPath) {
+      const { buf } = await readVersionFile(versionId, relPath);
+      const safePath = sanitizeRelativePath(relPath);
+      const label = await describeVersion(versionId);
+      return updateSingleFile(safePath, buf, `Restored ${safePath} from ${label}`, { actor });
+    }
+    const snapshotManifest = await getVersion(versionId);
     const restoredMap = new Map();
     for (const f of snapshotManifest.files) {
       const buf = await backend.getObject(`versions/${versionId}/files/${f.path}`);
@@ -771,7 +862,28 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     }
     return saveSiteFiles(restoredMap, {
       source: 'restore',
-      summary: `Restored snapshot ${versionId}`
+      summary: `Restored ${await describeVersion(versionId)}`,
+      actor
+    });
+  }
+
+  /** Pins a version so it is kept beyond the newest MAX_VERSIONS, or unpins it. */
+  async function setVersionPinned(versionId, pinned) {
+    assertWritable();
+    assertVersionId(versionId);
+    await ensureInitialized();
+    return lock.run(async () => {
+      const history = (await readJson('_meta/versions.json', [])) || [];
+      const list = Array.isArray(history) ? history : [];
+      const entry = list.find((v) => v.versionId === versionId);
+      if (!entry) throw httpError(404, `Version not found: ${versionId}`);
+      if (pinned && !entry.pinned && list.filter((v) => v.pinned).length >= MAX_PINNED_VERSIONS) {
+        throw httpError(409, `You can pin up to ${MAX_PINNED_VERSIONS} versions. Unpin one first.`, { expose: true });
+      }
+      if (pinned) entry.pinned = true;
+      else delete entry.pinned;
+      await writeJson('_meta/versions.json', list);
+      return list;
     });
   }
 
@@ -1081,7 +1193,10 @@ export function createStorage(config, { iamClient, fetchImpl = globalThis.fetch,
     updateSingleFile,
     deleteSingleFile,
     listVersions,
+    getVersion,
+    readVersionFile,
     restoreVersion,
+    setVersionPinned,
     isBootstrapConsumed,
     consumeBootstrap,
     markBootstrapConsumed,

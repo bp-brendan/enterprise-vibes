@@ -12,10 +12,11 @@ import { createAuthManager } from '../src/auth.js';
 import { CARBON_VERSION } from '../src/carbon/index.js';
 import { loadConfig, resolveShareMode } from '../src/config.js';
 import { createIamClient } from '../src/iam.js';
-import { PASSWORD_EMAIL_MAX_PER_DAY, PASSWORD_EMAIL_MIN_INTERVAL_MS, createOwnerManager } from '../src/owner.js';
+import { PASSWORD_EMAIL_MAX_PER_DAY, PASSWORD_EMAIL_MIN_INTERVAL_MS, SET_PASSWORD_MAX_ATTEMPTS, createOwnerManager } from '../src/owner.js';
 import { createApp } from '../src/server.js';
 import { SHARE_CACHE_MS, createShareManager } from '../src/share.js';
 import { createStorage, seedWorkspaceOnBoot } from '../src/storage.js';
+import { MAX_REFERENCE_BYTES, extractCodeFromReply, joinContinuation, looksTruncated, normalizeAttachments } from '../src/watsonx.js';
 import { MAX_UNCOMPRESSED_BYTES, MAX_ZIP_FILES, createZip, extractZip } from '../src/zip.js';
 
 const PKG = JSON.parse(await fs.readFile(new URL('../package.json', import.meta.url), 'utf8'));
@@ -714,6 +715,8 @@ test('upload HTML & ZIP, clean URLs, sandboxed /site/*, rollback versions, and e
       assert.match(csp, /frame-ancestors 'self'/);
       assert.match(csp, /sandbox allow-scripts allow-forms allow-popups allow-modals/);
       assert.doesNotMatch(csp, /allow-same-origin/);
+      assert.match(v1Res.headers.get('permissions-policy'), /microphone=\(\)/);
+      assert.match((await fetch(`${srv.baseUrl}/studio`)).headers.get('permissions-policy'), /microphone=\(self\)/);
       assert.match(await v1Res.text(), /V1 HTML/);
 
       const bundleZip = createZip({
@@ -773,6 +776,86 @@ test('upload HTML & ZIP, clean URLs, sandboxed /site/*, rollback versions, and e
 // IAM + watsonx
 // ---------------------------------------------------------------------------
 
+test('versions: who made each change, content hashes, pins outlive pruning, compare reads, single-file restore', async () => {
+  await withTempDir(async (dir) => {
+    const srv = await startTestServer({
+      localDataDir: dir,
+      bootstrapToken: 'boot-secret-versions-7',
+      sessionSecret: 'session-secret-versions-abc',
+      adminEmail: 'owner@example.com'
+    });
+    try {
+      const ownerCookie = await bootstrapLogin(srv.baseUrl, 'boot-secret-versions-7');
+      const owner = { Cookie: ownerCookie, Origin: srv.baseUrl, ...JSON_HEADERS };
+      const put = (p, content, extra = {}) =>
+        fetch(`${srv.baseUrl}/api/site/file`, { method: 'PUT', headers: owner, body: JSON.stringify({ path: p, content, ...extra }) });
+      const versions = async () => (await (await fetch(`${srv.baseUrl}/api/site/versions`, { headers: { Cookie: ownerCookie } })).json()).versions;
+
+      assert.equal((await put('index.html', '<!doctype html><h1>One</h1>')).status, 200);
+      assert.equal((await put('styles.css', 'h1{color:red}')).status, 200);
+      assert.equal((await put('index.html', '<!doctype html><h1>Two</h1>', { via: 'ai', model: 'ibm/granite-4-h-small', summary: 'AI edit' })).status, 200);
+
+      let list = await versions();
+      assert.deepEqual(list[0].actor, { kind: 'ai', name: 'ibm/granite-4-h-small' });
+      assert.deepEqual(list[1].actor, { kind: 'owner' });
+      const cssVersion = list[1];
+
+      // The version manifest carries content hashes; a version's text file can be read for comparing.
+      const v = (await (await fetch(`${srv.baseUrl}/api/site/versions/${cssVersion.versionId}`, { headers: { Cookie: ownerCookie } })).json()).version;
+      const idx = v.files.find((f) => f.path === 'index.html');
+      assert.match(idx.sha, /^[0-9a-f]{64}$/);
+      const fileRes = await fetch(`${srv.baseUrl}/api/site/versions/${cssVersion.versionId}/file?path=index.html`, { headers: { Cookie: ownerCookie } });
+      assert.equal((await fileRes.json()).content, '<!doctype html><h1>One</h1>');
+      assert.equal((await fetch(`${srv.baseUrl}/api/site/versions/${cssVersion.versionId}/file?path=nope.html`, { headers: { Cookie: ownerCookie } })).status, 404);
+      assert.equal((await fetch(`${srv.baseUrl}/api/site/versions/..%2Fx/file?path=index.html`, { headers: { Cookie: ownerCookie } })).status, 404);
+
+      // Restore one file: index.html goes back, styles.css (added later) stays.
+      const restoreFile = await fetch(`${srv.baseUrl}/api/site/versions/${cssVersion.versionId}/restore`, {
+        method: 'POST',
+        headers: owner,
+        body: JSON.stringify({ path: 'index.html' })
+      });
+      assert.equal(restoreFile.status, 200);
+      const site = await (await fetch(`${srv.baseUrl}/api/site`, { headers: { Cookie: ownerCookie } })).json();
+      assert.equal(site.contents['index.html'], '<!doctype html><h1>One</h1>');
+      assert.equal(site.contents['styles.css'], 'h1{color:red}');
+      list = await versions();
+      assert.match(list[0].summary, /^Restored index\.html from /);
+
+      // Pins survive pruning past 15; unpinned old versions don't. Pins are capped.
+      const pinRes = await fetch(`${srv.baseUrl}/api/site/versions/${cssVersion.versionId}/pin`, { method: 'POST', headers: owner, body: JSON.stringify({ pinned: true }) });
+      assert.equal(pinRes.status, 200);
+      const unpinnedOld = list[list.length - 1].versionId;
+      for (let i = 0; i < 16; i += 1) assert.equal((await put('notes.txt', `edit ${i}`)).status, 200);
+      list = await versions();
+      assert.ok(list.some((x) => x.versionId === cssVersion.versionId && x.pinned));
+      assert.ok(!list.some((x) => x.versionId === unpinnedOld));
+      assert.equal(list.filter((x) => !x.pinned).length, 15);
+      // The pinned version's files are still there to restore.
+      assert.equal((await fetch(`${srv.baseUrl}/api/site/versions/${cssVersion.versionId}/file?path=styles.css`, { headers: { Cookie: ownerCookie } })).status, 200);
+      const unpinnable = list.filter((x) => !x.pinned).slice(0, 10);
+      for (const x of unpinnable.slice(0, 9)) {
+        assert.equal((await fetch(`${srv.baseUrl}/api/site/versions/${x.versionId}/pin`, { method: 'POST', headers: owner, body: '{"pinned":true}' })).status, 200);
+      }
+      const overCap = await fetch(`${srv.baseUrl}/api/site/versions/${unpinnable[9].versionId}/pin`, { method: 'POST', headers: owner, body: '{"pinned":true}' });
+      assert.equal(overCap.status, 409);
+      assert.match((await overCap.json()).error, /up to 10/);
+
+      // An agent's changes are recorded under its token label; agents can't pass themselves off as the AI.
+      const tok = await (await fetch(`${srv.baseUrl}/api/agent/tokens`, { method: 'POST', headers: owner, body: JSON.stringify({ label: 'Cursor IDE', ttlDays: 7 }) })).json();
+      const agentPut = await fetch(`${srv.baseUrl}/api/site/file`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${tok.token}`, ...JSON_HEADERS },
+        body: JSON.stringify({ path: 'agent.txt', content: 'hi', via: 'ai', model: 'fake' })
+      });
+      assert.equal(agentPut.status, 200);
+      assert.deepEqual((await versions())[0].actor, { kind: 'agent', name: 'Cursor IDE' });
+    } finally {
+      await srv.close();
+    }
+  });
+});
+
 test('IAM Trusted Profile CR-token exchange: caching, deduped refresh, startup retry', async () => {
   await withTempDir(async (dir) => {
     const crPath = path.join(dir, 'cr-token');
@@ -826,6 +909,174 @@ test('IAM Trusted Profile CR-token exchange: caching, deduped refresh, startup r
   });
 });
 
+test('model replies: prose and an unclosed fence never end up in the page; cut-off replies are detected', () => {
+  const page = '<!doctype html><html><body><h1>New</h1></body></html>';
+  const current = '<!doctype html><html><body><h1>Old</h1></body></html>';
+
+  // Closed fence
+  const closed = extractCodeFromReply(`Here you go:\n\`\`\`html\n${page}\n\`\`\`\nDone.`, current);
+  assert.equal(closed.code, page);
+  assert.match(closed.summary, /Here you go/);
+
+  // The live bug: prose, an opening fence, a complete page, and no closing fence
+  const unclosed = extractCodeFromReply(`Here is the updated HTML file with a sticky header: \`\`\`html\n${page}`, current);
+  assert.equal(unclosed.code, page);
+  assert.doesNotMatch(unclosed.code, /Here is|```/);
+  assert.match(unclosed.summary, /sticky header/);
+
+  // Prose in front of a bare document
+  const bare = extractCodeFromReply(`Updated the heading.\n${page}`, current);
+  assert.equal(bare.code, page);
+  assert.equal(bare.summary, 'Updated the heading.');
+
+  // No code at all: the file is left alone
+  assert.equal(extractCodeFromReply('I cannot do that.', current).code, current);
+
+  // Truncation
+  assert.equal(looksTruncated(page, current, 'length'), true);
+  assert.equal(looksTruncated('<!doctype html><html><body><h1>Cut', current, 'stop'), true);
+  assert.equal(looksTruncated(page, current, 'stop'), false);
+  assert.equal(looksTruncated('h1{color:red}', 'body{}', 'stop'), false);
+});
+
+test('AI reference files: text only, at most 5 and 60 KB together, names and fences neutralised', () => {
+  assert.deepEqual(normalizeAttachments(undefined), []);
+  const refs = normalizeAttachments([{ name: 'brand\n.md', content: 'Use ```blue``` everywhere' }]);
+  assert.equal(refs[0].name, 'brand.md');
+  assert.doesNotMatch(refs[0].content, /```/);
+  assert.throws(() => normalizeAttachments('x'), /list/);
+  assert.throws(() => normalizeAttachments([{ name: 'a.png' }]), /text content/);
+  assert.throws(() => normalizeAttachments(Array.from({ length: 6 }, () => ({ name: 'a.txt', content: 'a' }))), /at most 5/);
+  assert.throws(() => normalizeAttachments([{ name: 'big.txt', content: 'x'.repeat(MAX_REFERENCE_BYTES + 1) }]), /too large/);
+});
+
+test('watsonx.ai: a reply cut off at the output limit is continued and joined; endless replies are refused', async () => {
+  assert.equal(joinContinuation('<section><p>Hello wor', '```html\n<section><p>Hello world</p>'), '<section><p>Hello world</p>');
+  assert.equal(joinContinuation('abc', 'def'), 'abcdef');
+  await withTempDir(async (dir) => {
+    const crPath = path.join(dir, 'cr-token');
+    await fs.writeFile(crPath, 'mock-cr-jwt', 'utf8');
+    const parts = [];
+    let mode = 'finishes';
+    const page1 = '<!doctype html>\n<html><body>\n<h1>Carbon dark landing</h1>\n<section class="features">';
+    const page2 = '\n<div>Feature</div>\n</section>\n</body></html>\n```';
+    const mockFetch = async (url, init) => {
+      if (url === 'https://iam.cloud.ibm.com/identity/token') {
+        return new Response(JSON.stringify({ access_token: 'wx-iam-token', expires_in: 3600 }), { status: 200 });
+      }
+      if (url.startsWith('https://us-south.ml.cloud.ibm.com/ml/v1/text/chat')) {
+        const body = JSON.parse(init.body);
+        parts.push(body.messages.length);
+        const cont = body.messages.length > 2;
+        const finished = mode === 'finishes' && cont;
+        const content = !cont ? `New landing page:\n\`\`\`html\n${page1}` : mode === 'finishes' ? page2 : '\n<div>more</div>';
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content }, finish_reason: finished ? 'stop' : 'length' }], usage: { prompt_tokens: 10, completion_tokens: 10 } }),
+          { status: 200 }
+        );
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    };
+    const origError = console.error;
+    console.error = () => {};
+    const srv = await startTestServer(
+      {
+        localDataDir: dir,
+        trustedProfileId: 'Profile-wx',
+        crTokenPath: crPath,
+        watsonxEnabled: true,
+        watsonxMock: false,
+        watsonxUrl: 'https://us-south.ml.cloud.ibm.com',
+        watsonxProjectId: 'wx-proj-123',
+        watsonxMonthlyTokenLimit: 100000
+      },
+      { fetchImpl: mockFetch }
+    );
+    const vibe = (body) => fetch(`${srv.baseUrl}/api/vibe`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) });
+    const current = '<!doctype html>\n<html><body><h1>Old</h1></body></html>';
+    try {
+      const ok = await vibe({ prompt: 'Carbon dark landing', filePath: 'index.html', fileContent: current });
+      assert.equal(ok.status, 200);
+      const data = await ok.json();
+      assert.equal(data.code, `${page1}${page2.replace(/\n```$/, '')}`);
+      assert.deepEqual(parts, [2, 4]);
+
+      mode = 'never';
+      parts.length = 0;
+      const cut = await vibe({ prompt: 'Carbon dark landing', filePath: 'index.html', fileContent: current });
+      assert.equal(cut.status, 502);
+      assert.match((await cut.json()).error, /after 3 tries/);
+      assert.deepEqual(parts, [2, 4, 4]);
+    } finally {
+      console.error = origError;
+      await srv.close();
+    }
+  });
+});
+
+test('watsonx.ai: a withdrawn model (404) switches once to the best model the region offers, and stays switched', async () => {
+  await withTempDir(async (dir) => {
+    const crPath = path.join(dir, 'cr-token');
+    await fs.writeFile(crPath, 'mock-cr-jwt', 'utf8');
+    const chatModels = [];
+    let specCalls = 0;
+    const mockFetch = async (url, init) => {
+      if (url === 'https://iam.cloud.ibm.com/identity/token') {
+        return new Response(JSON.stringify({ access_token: 'wx-iam-token', expires_in: 3600 }), { status: 200 });
+      }
+      if (url.startsWith('https://jp-tok.ml.cloud.ibm.com/ml/v1/foundation_model_specs')) {
+        specCalls += 1;
+        assert.match(url, /filters=function_text_chat/);
+        return new Response(JSON.stringify({ resources: [{ model_id: 'meta-llama/llama-3-3-70b-instruct' }, { model_id: 'other/model' }] }), { status: 200 });
+      }
+      if (url.startsWith('https://jp-tok.ml.cloud.ibm.com/ml/v1/text/chat')) {
+        const { model_id: model } = JSON.parse(init.body);
+        chatModels.push(model);
+        if (model === 'ibm/granite-4-h-small') {
+          return new Response('{"errors":[{"code":"model_not_supported"}]}', { status: 404 });
+        }
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: '```html\n<h1>Hi</h1>\n```' } }], usage: { prompt_tokens: 10, completion_tokens: 10 } }),
+          { status: 200 }
+        );
+      }
+      throw new Error(`Unexpected fetch URL: ${url}`);
+    };
+    const origError = console.error;
+    console.error = () => {};
+    const srv = await startTestServer(
+      {
+        localDataDir: dir,
+        trustedProfileId: 'Profile-wx',
+        crTokenPath: crPath,
+        watsonxEnabled: true,
+        watsonxMock: false,
+        watsonxUrl: 'https://jp-tok.ml.cloud.ibm.com',
+        watsonxProjectId: 'wx-proj-123',
+        watsonxModelId: 'ibm/granite-3-3-8b-instruct', // an old deployment's setting: no longer supported
+        watsonxMonthlyTokenLimit: 100000
+      },
+      { fetchImpl: mockFetch }
+    );
+    const vibe = (body) => fetch(`${srv.baseUrl}/api/vibe`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) });
+    try {
+      const first = await vibe({ prompt: 'Say hi', filePath: 'index.html', fileContent: '<h1>Old</h1>' });
+      assert.equal(first.status, 200);
+      const data = await first.json();
+      assert.equal(data.modelId, 'meta-llama/llama-3-3-70b-instruct');
+      assert.deepEqual(chatModels, ['ibm/granite-4-h-small', 'meta-llama/llama-3-3-70b-instruct']);
+
+      const second = await vibe({ prompt: 'Say hi again', filePath: 'index.html', fileContent: '<h1>Hi</h1>' });
+      assert.equal(second.status, 200);
+      assert.deepEqual(chatModels.slice(2), ['meta-llama/llama-3-3-70b-instruct']);
+      assert.equal(specCalls, 1);
+    } finally {
+      console.error = origError;
+      await srv.close();
+    }
+  });
+});
+
 test('watsonx.ai /api/vibe: Granite extraction, budget pre-check, max_tokens cap, size limit', async () => {
   await withTempDir(async (dir) => {
     const crPath = path.join(dir, 'cr-token');
@@ -838,7 +1089,7 @@ test('watsonx.ai /api/vibe: Granite extraction, budget pre-check, max_tokens cap
       }
       if (url.startsWith('https://us-south.ml.cloud.ibm.com/ml/v1/text/chat')) {
         const body = JSON.parse(init.body);
-        assert.equal(body.model_id, 'ibm/granite-3-3-8b-instruct');
+        assert.equal(body.model_id, 'ibm/granite-4-h-small');
         assert.equal(body.project_id, 'wx-proj-123');
         assert.equal(init.headers.Authorization, 'Bearer wx-iam-token');
         seenMaxTokens.push(body.parameters.max_tokens);
@@ -873,7 +1124,7 @@ test('watsonx.ai /api/vibe: Granite extraction, budget pre-check, max_tokens cap
       fetch(`${srv.baseUrl}/api/vibe`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) });
 
     try {
-      const vibe1 = await vibe({ prompt: 'Make it say Vibe Updated', filePath: 'index.html', fileContent: '<h1>Old</h1>', modelId: 'ibm/granite-3-3-8b-instruct' });
+      const vibe1 = await vibe({ prompt: 'Make it say Vibe Updated', filePath: 'index.html', fileContent: '<h1>Old</h1>', modelId: 'ibm/granite-4-h-small' });
       assert.equal(vibe1.status, 200);
       const data1 = await vibe1.json();
       assert.equal(data1.mocked, false);
@@ -1677,6 +1928,145 @@ test('set-password email: only ever emails the owner, same answer every time, sa
       await noOwner.close();
     }
   });
+});
+
+test('set-password page: App ID reset context checked server-side, password set, uuid never exposed', async () => {
+  await withTempDir(async (dir) => {
+    const crPath = path.join(dir, 'cr-token');
+    await fs.writeFile(crPath, 'cr', 'utf8');
+    const changes = [];
+    const confirms = [];
+    let changeStatus = 200;
+    const MGMT = 'https://us-south.appid.test/management/v4/tenant-123';
+    const fetchImpl = async (url, init) => {
+      if (url === 'https://iam.cloud.ibm.com/identity/token') {
+        return new Response(JSON.stringify({ access_token: 'iam-tok', expires_in: 3600 }), { status: 200 });
+      }
+      if (url === `${MGMT}/cloud_directory/forgot_password/confirmation_result`) {
+        const { context } = JSON.parse(init.body);
+        confirms.push(context);
+        if (context === 'good-context-123') return new Response('{"success":true,"uuid":"secret-uuid-9"}', { status: 200 });
+        return new Response('{"error":"expired"}', { status: 400 });
+      }
+      if (url === `${MGMT}/cloud_directory/change_password?language=en`) {
+        changes.push({ headers: init.headers, body: JSON.parse(init.body) });
+        if (changeStatus === 400) return new Response('{"detail":"Password does not meet the policy"}', { status: 400 });
+        return new Response('{"id":"secret-uuid-9"}', { status: 200 });
+      }
+      throw new Error(`unexpected ${url}`);
+    };
+    const origError = console.error;
+    console.error = () => {};
+    const srv = await startTestServer(
+      {
+        localDataDir: dir,
+        sessionSecret: 'sp-secret',
+        adminEmail: 'owner@example.com',
+        appIdOauthServerUrl: 'https://us-south.appid.test/oauth/v4/tenant-123',
+        appIdClientId: 'cid',
+        appIdClientSecret: 'csecret',
+        appIdManagementUrl: 'https://us-south.appid.test',
+        appIdTenantId: 'tenant-123',
+        trustedProfileId: 'Profile-1',
+        crTokenPath: crPath,
+        iamUrl: 'https://iam.cloud.ibm.com'
+      },
+      { fetchImpl }
+    );
+    const post = (fields, headers = {}) =>
+      fetch(`${srv.baseUrl}/auth/set-password`, {
+        method: 'POST',
+        redirect: 'manual',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: srv.baseUrl, ...headers },
+        body: new URLSearchParams(fields).toString()
+      });
+    try {
+      // Valid link: a form that carries the context, never the user's uuid, and leaks nothing via Referer
+      const page = await fetch(`${srv.baseUrl}/auth/set-password?context=good-context-123`);
+      assert.equal(page.status, 200);
+      assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
+      assert.match(page.headers.get('cache-control'), /no-store/);
+      const html = await page.text();
+      assert.match(html, /Set your password/);
+      assert.match(html, /name="context" value="good-context-123"/);
+      assert.match(html, /autocomplete="new-password"/);
+      assert.doesNotMatch(html, /secret-uuid-9/);
+
+      // Expired or unknown link, and junk contexts never reach App ID
+      const expired = await fetch(`${srv.baseUrl}/auth/set-password?context=old-context-456`);
+      assert.equal(expired.status, 400);
+      assert.match(await expired.text(), /expired/);
+      const before = confirms.length;
+      assert.equal((await fetch(`${srv.baseUrl}/auth/set-password?context=%3Cscript%3E`)).status, 400);
+      assert.equal((await fetch(`${srv.baseUrl}/auth/set-password`)).status, 400);
+      assert.equal(confirms.length, before);
+
+      // Mismatch, too short, cross-site: nothing changed
+      assert.equal((await post({ context: 'good-context-123', password: 'longenough1', confirm: 'different11' })).status, 400);
+      assert.equal((await post({ context: 'good-context-123', password: 'short', confirm: 'short' })).status, 400);
+      assert.equal((await post({ context: 'good-context-123', password: 'longenough1', confirm: 'longenough1' }, { Origin: 'https://evil.example' })).status, 403);
+      assert.equal(changes.length, 0);
+
+      // App ID's password policy refusal is shown, and the form stays usable
+      changeStatus = 400;
+      const refused = await post({ context: 'good-context-123', password: 'longenough1', confirm: 'longenough1' });
+      assert.equal(refused.status, 400);
+      const refusedHtml = await refused.text();
+      assert.match(refusedHtml, /did not accept that password: Password does not meet the policy/);
+      assert.match(refusedHtml, /name="context" value="good-context-123"/);
+
+      // Success: the context is rechecked, App ID gets the uuid it gave us, and the page leads to sign-in
+      changeStatus = 200;
+      const ok = await post({ context: 'good-context-123', password: 'correct horse battery', confirm: 'correct horse battery' });
+      assert.equal(ok.status, 200);
+      const okHtml = await ok.text();
+      assert.match(okHtml, /Password set/);
+      assert.match(okHtml, /href="\/auth\/login"/);
+      const last = changes[changes.length - 1];
+      assert.deepEqual(last.body, { uuid: 'secret-uuid-9', newPassword: 'correct horse battery' });
+      assert.equal(last.headers.Authorization, 'Bearer iam-tok');
+
+      // Expired context on submit: no password change
+      const n = changes.length;
+      assert.equal((await post({ context: 'old-context-456', password: 'longenough1', confirm: 'longenough1' })).status, 400);
+      assert.equal(changes.length, n);
+    } finally {
+      console.error = origError;
+      await srv.close();
+    }
+  });
+});
+
+test('set-password submissions are rate-limited and refused when password sign-in is off', async () => {
+  let clock = 5_000_000;
+  const calls = [];
+  const make = (ownerSignin) =>
+    createOwnerManager(
+      { appIdManagementUrl: 'https://us-south.appid.test', appIdTenantId: 't1', ownerSignin },
+      {
+        auth: { getOwnerEmail: async () => 'owner@example.com' },
+        iamClient: { getAccessToken: async () => 'tok' },
+        fetchImpl: async (url) => {
+          calls.push(url);
+          if (url.endsWith('/confirmation_result')) return new Response('{"success":true,"uuid":"u1"}', { status: 200 });
+          return new Response('{}', { status: 200 });
+        },
+        now: () => clock
+      }
+    );
+  const mgr = make('both');
+  for (let i = 0; i < SET_PASSWORD_MAX_ATTEMPTS; i += 1) {
+    assert.equal((await mgr.setPasswordWithContext('ctx-abcdefgh', 'longenough1')).ok, true);
+  }
+  assert.equal((await mgr.setPasswordWithContext('ctx-abcdefgh', 'longenough1')).reason, 'rate-limited');
+  clock += 10 * 60 * 1000;
+  assert.equal((await mgr.setPasswordWithContext('ctx-abcdefgh', 'longenough1')).ok, true);
+
+  const google = make('google');
+  const n = calls.length;
+  assert.equal((await google.checkResetContext('ctx-abcdefgh')).reason, 'disabled');
+  assert.equal((await google.setPasswordWithContext('ctx-abcdefgh', 'longenough1')).reason, 'disabled');
+  assert.equal(calls.length, n);
 });
 
 test('set-password email rate limit: one per interval, a daily cap, v1 placeholder never emailed', async () => {

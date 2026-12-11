@@ -13,7 +13,7 @@ A private studio and a separate site host, both scale-to-zero, in the customer's
 | Deploy, validate, estimate cost, change settings, detect drift | IBM Cloud Projects (Schematics underneath) |
 | The studio: editor, preview, versions, sharing, AI, MCP | Code Engine app `<prefix>-studio` (`APP_ROLE=studio`) |
 | Serves your pages on their own web address | Code Engine app `<prefix>-site` (`APP_ROLE=site`), read-only |
-| Stores the live site, 15 versions and app state | Cloud Object Storage (Lite) bucket: `live/*`, `versions/*`, `_meta/*` |
+| Stores the live site, versions (last 15 plus pinned) and app state | Cloud Object Storage (Lite) bucket: `live/*`, `versions/*`, `_meta/*` |
 | Owner sign-in | App ID `graduated-tier` (Google and/or Cloud Directory email and password per `owner_signin`, sign-up off) |
 | Identity without stored keys | Two IAM Trusted Profiles (studio: bucket `Writer` + watsonx.ai; site: bucket `Content Reader`) |
 | Network rule on the bucket | Context-Based Restrictions, **report-only** by default |

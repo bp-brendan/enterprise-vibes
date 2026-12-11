@@ -220,10 +220,21 @@ resource "ibm_appid_cloud_directory_template" "reset_password" {
   template_name   = "RESET_PASSWORD"
   language        = "en"
   subject         = "Set your password for your Enterprise Vibes Clubhouse studio"
-  html_body       = "<p>Set your password for your Enterprise Vibes Clubhouse studio:</p><p><a href=\"%%{resetPassword.link}\">Set my password</a></p><p>The link works once and expires in %%{linkExpiration.hours} hours. Then open your studio and sign in with this email address and your new password, or with Google if you use Google for IBM Cloud:</p><p><a href=\"${local.studio_signin_url}\">Open my studio</a> (${local.studio_signin_url})</p><p>Didn't ask for this? You can ignore this email: your password only changes if you use the link.</p>"
-  plain_text_body = "Set your password for your Enterprise Vibes Clubhouse studio: %%{resetPassword.link}\n\nThe link works once and expires in %%{linkExpiration.hours} hours. Then open your studio and sign in with this email address and your new password, or with Google if you use Google for IBM Cloud:\n${local.studio_signin_url}\n\nDidn't ask for this? You can ignore this email: your password only changes if you use the link."
+  html_body       = "<p>Set your password for your Enterprise Vibes Clubhouse studio:</p><p><a href=\"%%{resetPassword.link}\">Set my password</a></p><p>The link works once and expires in %%{linkExpiration.hours} hours. After you set it, sign in with this email address and your new password, or with Google if you use Google for IBM Cloud. Your studio: <a href=\"${local.studio_signin_url}\">${local.studio_signin_url}</a></p><p>Didn't ask for this? You can ignore this email: your password only changes if you use the link.</p>"
+  plain_text_body = "Set your password for your Enterprise Vibes Clubhouse studio: %%{resetPassword.link}\n\nThe link works once and expires in %%{linkExpiration.hours} hours. After you set it, sign in with this email address and your new password, or with Google if you use Google for IBM Cloud. Your studio:\n${local.studio_signin_url}\n\nDidn't ask for this? You can ignore this email: your password only changes if you use the link."
 
   depends_on = [ibm_appid_idp_cloud_directory.single_user]
+}
+
+# App ID's reset link sends the user to the studio's own set-password page (/auth/set-password) instead of App
+# ID's page, whose "password changed" screen has no way back to the studio. The studio checks App ID's one-time
+# context and sets the password through the management API (its App ID Writer policy), then offers sign-in.
+# Removing this resource (owner_signin = "google") puts App ID's own page back.
+resource "ibm_appid_action_url" "reset_password" {
+  count     = local.manage_appid_owner_signin && local.password_email_enabled ? 1 : 0
+  tenant_id = local.appid_guid
+  action    = "on_reset_password"
+  url       = "${ibm_code_engine_app.studio.endpoint}/auth/set-password"
 }
 
 # Emails the owner a set-your-password link once, when the owner's App ID user is created (and again whenever
@@ -271,6 +282,7 @@ resource "terraform_data" "owner_password_email" {
   depends_on = [
     ibm_appid_idp_cloud_directory.single_user,
     ibm_appid_cloud_directory_template.reset_password,
+    ibm_appid_action_url.reset_password,
   ]
 }
 
@@ -963,11 +975,12 @@ resource "ibm_appid_theme_text" "clubhouse" {
 resource "terraform_data" "appid_theme_logo" {
   count = local.manage_appid_settings ? 1 : 0
 
-  # `upload` was added in v2.0.6 so a deployment whose logo upload failed tries again.
+  # `upload` was added in v2.0.6 so a deployment whose logo upload failed tries again; v2.0.14 changed it so
+  # every deployment uploads once more, after the theme text and color are saved.
   triggers_replace = {
     tenant_id = local.appid_guid
     logo_sha  = filesha256("${path.module}/logo.png")
-    upload    = "nonfatal-retry"
+    upload    = "after-theme-verified"
   }
 
   # Never fails the deploy: retries, logs App ID's answer and leaves the default logo on failure.
@@ -979,8 +992,17 @@ resource "terraform_data" "appid_theme_logo" {
       for attempt in 1 2 3 4 5; do
         code=$(curl -sS -o "$body" -w '%%{http_code}' -X POST "$MEDIA_URL" \
           -H "Authorization: $IAM_TOKEN" -F "file=@$LOGO_FILE;type=image/png") || code=000
-        case "$code" in 2*) echo "App ID sign-in logo uploaded (HTTP $code)"; rm -f "$body"; exit 0 ;; esac
-        echo "App ID sign-in logo upload attempt $attempt: HTTP $code $(head -c 400 "$body" | tr -d '\n')"
+        case "$code" in
+          2*)
+            # App ID answers 2xx even when the logo is not kept, so read it back before calling it done.
+            sleep 5
+            if curl -sS -f -H "Authorization: $IAM_TOKEN" "$READ_URL" | grep -q '"image"[[:space:]]*:[[:space:]]*"http'; then
+              echo "App ID sign-in logo uploaded and confirmed (HTTP $code)"; rm -f "$body"; exit 0
+            fi
+            echo "App ID sign-in logo upload attempt $attempt: HTTP $code, but App ID does not list the logo yet"
+            ;;
+        esac
+        case "$code" in 2*) ;; *) echo "App ID sign-in logo upload attempt $attempt: HTTP $code $(head -c 400 "$body" | tr -d '\n')" ;; esac
         sleep 20
       done
       rm -f "$body"
@@ -989,12 +1011,14 @@ resource "terraform_data" "appid_theme_logo" {
     EOT
     environment = {
       MEDIA_URL = "${local.appid_management_url}/config/ui/media?mediaType=logo"
+      READ_URL  = "${local.appid_management_url}/config/ui/media"
       LOGO_FILE = "${path.module}/logo.png"
       IAM_TOKEN = nonsensitive(local.deployer_iam_token)
     }
   }
 
-  depends_on = [ibm_appid_theme_color.clubhouse]
+  # After both theme resources: saving the theme text after the logo left the default logo on the page.
+  depends_on = [ibm_appid_theme_color.clubhouse, ibm_appid_theme_text.clubhouse]
 }
 
 # v1 -> v2 upgrade: these resources gained `count`, keep their state at index 0. Their count stays 1 on an

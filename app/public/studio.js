@@ -35,6 +35,14 @@
     fileInput: $('fileInput'),
     fileList: $('fileList'),
     versionList: $('versionList'),
+    versionModal: $('versionModal'),
+    versionModalTitle: $('versionModalTitle'),
+    versionModalMeta: $('versionModalMeta'),
+    versionChangeList: $('versionChangeList'),
+    versionDiff: $('versionDiff'),
+    versionDiffStats: $('versionDiffStats'),
+    versionRestoreFileBtn: $('versionRestoreFileBtn'),
+    versionRestoreAllBtn: $('versionRestoreAllBtn'),
     tabFiles: $('tabFiles'),
     tabVersions: $('tabVersions'),
     filesPane: $('filesPane'),
@@ -42,9 +50,27 @@
     newFileName: $('newFileName'),
     addFileBtn: $('addFileBtn'),
     activeFileLabel: $('activeFileLabel'),
+    activeFileSelect: $('activeFileSelect'),
+    uploadProgress: $('uploadProgress'),
+    uploadProgressTitle: $('uploadProgressTitle'),
+    uploadProgressList: $('uploadProgressList'),
     dirtyBadge: $('dirtyBadge'),
     statusMsg: $('statusMsg'),
     codeEditor: $('codeEditor'),
+    centerSplit: $('centerSplit'),
+    uploadToggle: $('uploadToggle'),
+    uploadPanel: $('uploadPanel'),
+    historyToggle: $('historyToggle'),
+    codeToggle: $('codeToggle'),
+    aiToggle: $('aiToggle'),
+    historyPanel: $('historyPanel'),
+    codePanel: $('codePanel'),
+    aiPanel: $('aiPanel'),
+    viewportTablet: $('viewportTablet'),
+    exportMenuBtn: $('exportMenuBtn'),
+    exportMenu: $('exportMenu'),
+    moreMenuBtn: $('moreMenuBtn'),
+    moreMenu: $('moreMenu'),
     saveBtn: $('saveBtn'),
     previewStage: $('previewStage'),
     previewFrame: $('previewFrame'),
@@ -61,8 +87,10 @@
     postureBtn: $('postureBtn'),
     postureModal: $('postureModal'),
     postureGrid: $('postureGrid'),
-    agentBtn: $('agentBtn'),
-    agentModal: $('agentModal'),
+    agentToggle: $('agentToggle'),
+    agentPanel: $('agentPanel'),
+    agentClientPicker: $('agentClientPicker'),
+    agentConnectWhere: $('agentConnectWhere'),
     copyAgentGuideBtn: $('copyAgentGuideBtn'),
     downloadAgentGuideBtn: $('downloadAgentGuideBtn'),
     downloadBobSkillBtn: $('downloadBobSkillBtn'),
@@ -105,10 +133,16 @@
     wxDiffStats: $('wxDiffStats'),
     wxDiff: $('wxDiff'),
     wxApplyBtn: $('wxApplyBtn'),
+    wxAutoApply: $('wxAutoApply'),
     wxRejectBtn: $('wxRejectBtn'),
     wxForm: $('wxForm'),
     wxPrompt: $('wxPrompt'),
     wxSendBtn: $('wxSendBtn'),
+    wxComposer: $('wxComposer'),
+    wxAttachBtn: $('wxAttachBtn'),
+    wxAttachInput: $('wxAttachInput'),
+    wxAttachments: $('wxAttachments'),
+    wxMicBtn: $('wxMicBtn'),
     designBadge: $('designBadge'),
     designReportBox: $('designReportBox'),
     designReportTitle: $('designReportTitle'),
@@ -127,20 +161,13 @@
     carbonTemplateMsg: $('carbonTemplateMsg'),
     viewportTablet: $('viewportTablet'),
     moreMenuBtn: $('moreMenuBtn'),
-    headerMenu: $('headerMenu'),
     shareModeBadge: $('shareModeBadge'),
     shareModeTag: $('shareModeTag'),
     shareTeamBox: $('shareTeamBox'),
     shareTeamUrl: $('shareTeamUrl'),
     copyShareTeamUrlBtn: $('copyShareTeamUrlBtn'),
-    paneTabEditor: $('paneTabEditor'),
-    paneTabPreview: $('paneTabPreview'),
-    paneTabAssistant: $('paneTabAssistant'),
-    editorPane: $('editorPane'),
-    previewPane: $('previewPane'),
-    assistantPane: $('assistantPane'),
-    peopleBtn: $('peopleBtn'),
-    peopleModal: $('peopleModal'),
+    peopleBtn: $('peopleToggle'),
+    peoplePanel: $('peoplePanel'),
     peopleAppIdNote: $('peopleAppIdNote'),
     peopleTeamBox: $('peopleTeamBox'),
     peopleTeamUrl: $('peopleTeamUrl'),
@@ -152,8 +179,8 @@
     peopleListTitle: $('peopleListTitle'),
     peopleRemovalNote: $('peopleRemovalNote'),
     peopleList: $('peopleList'),
-    dataBtn: $('dataBtn'),
-    dataModal: $('dataModal'),
+    dataBtn: $('dataToggle'),
+    dataPanel: $('dataPanel'),
     dataEndpoint: $('dataEndpoint'),
     dataExportBtn: $('dataExportBtn'),
     dataImportBtn: $('dataImportBtn'),
@@ -175,7 +202,6 @@
     dataLoadMoreBtn: $('dataLoadMoreBtn')
   };
 
-  const NARROW_QUERY = window.matchMedia('(max-width: 960px)');
 
   // ---------------------------------------------------------------------------
   // Status + errors
@@ -383,7 +409,7 @@
     refreshPreviewUrl(true)
       .then((url) => {
         const w = window.open(url, '_blank', 'noopener,noreferrer');
-        if (!w) setStatus('Preview link refreshed. Press "Open site" again to open it.');
+        if (!w) setStatus('Preview link refreshed. Press "Open" again to open it.');
       })
       .catch((err) => setStatus(err.message, true));
   });
@@ -419,10 +445,8 @@
     if (cb) cb();
     let back = modalReturnFocus.get(modal);
     modalReturnFocus.delete(modal);
-    // A trigger inside the collapsed header menu is hidden by now: return focus to the menu button instead.
-    if (back && back.offsetParent === null && els.headerMenu.contains(back) && els.moreMenuBtn.offsetParent !== null) {
-      back = els.moreMenuBtn;
-    }
+    // A trigger that moved into the ⋮ menu is hidden by now: return focus to the menu button instead.
+    if (back && back.offsetParent === null && els.moreMenuBtn.offsetParent !== null) back = els.moreMenuBtn;
     if (back && typeof back.focus === 'function') back.focus();
   }
 
@@ -481,9 +505,22 @@
     }
   }
 
+  function renderFileMenu(files) {
+    if (!els.activeFileSelect) return; // no file menu: edits happen in the preview, the AI and the Code panel
+    els.activeFileSelect.replaceChildren();
+    for (const file of files) {
+      const opt = document.createElement('option');
+      opt.value = file.path;
+      opt.textContent = file.editable ? file.path : `${file.path} (binary)`;
+      els.activeFileSelect.appendChild(opt);
+    }
+    els.activeFileSelect.value = state.activePath;
+  }
+
   function renderFiles() {
     els.fileList.replaceChildren();
     const files = state.manifest?.files || [];
+    renderFileMenu(files);
     for (const file of files) {
       const li = document.createElement('li');
       li.className = `file-item ${file.path === state.activePath ? 'active' : ''}`;
@@ -535,6 +572,35 @@
     renderFiles();
   }
 
+  els.activeFileSelect?.addEventListener('change', () => {
+    const wanted = els.activeFileSelect.value;
+    if (!selectFile(wanted)) els.activeFileSelect.value = state.activePath;
+  });
+
+  // Upload progress: shown only while an upload runs and briefly after, then dismissed.
+  let uploadProgressTimer = null;
+  function showUploadProgress(phase, title, paths = []) {
+    clearTimeout(uploadProgressTimer);
+    els.uploadProgress.classList.remove('hidden', 'is-done', 'is-error');
+    if (phase !== 'running') els.uploadProgress.classList.add(phase === 'error' ? 'is-error' : 'is-done');
+    els.uploadProgressTitle.textContent = title;
+    els.uploadProgressList.replaceChildren();
+    const shown = paths.slice(0, 12);
+    for (const p of shown) {
+      const li = document.createElement('li');
+      li.textContent = `${phase === 'done' ? '✓ ' : ''}${p}`;
+      els.uploadProgressList.appendChild(li);
+    }
+    if (paths.length > shown.length) {
+      const li = document.createElement('li');
+      li.textContent = `…and ${paths.length - shown.length} more`;
+      els.uploadProgressList.appendChild(li);
+    }
+    if (phase !== 'running') {
+      uploadProgressTimer = setTimeout(() => els.uploadProgress.classList.add('hidden'), phase === 'error' ? 8000 : 4000);
+    }
+  }
+
   // User-initiated file switch: guard unsaved edits.
   function selectFile(filePath) {
     if (filePath === state.activePath) return true;
@@ -560,13 +626,166 @@
       `Restore the snapshot from ${when}?\n\nThis replaces your whole live site with that version. Your current site is kept as a snapshot, so you can switch back.` +
         dirtyWarning()
     );
-    if (!ok) return;
+    if (!ok) return false;
     try {
-      await apiJson(`/api/site/versions/${encodeURIComponent(ver.versionId)}/restore`, { method: 'POST' });
+      await apiJson(`/api/site/versions/${encodeURIComponent(ver.versionId)}/restore`, { method: 'POST', body: '{}' });
       setDirty(false);
       await refreshWorkspace();
       reloadPreview();
-      setStatus(`Restored snapshot from ${when}`);
+      setStatus(`Restored the version from ${when}`);
+      return true;
+    } catch (err) {
+      setStatus(err.message, true);
+      return false;
+    }
+  }
+
+  async function restoreVersionFile(ver, filePath) {
+    const when = ver.updatedAt ? new Date(ver.updatedAt).toLocaleString() : ver.versionId;
+    const ok = window.confirm(
+      `Restore ${filePath} as it was on ${when}?\n\nOnly this file changes; the rest of your site stays as it is. The current site is kept in Versions.` +
+        (state.dirty && state.activePath === filePath ? dirtyWarning() : '')
+    );
+    if (!ok) return false;
+    try {
+      await apiJson(`/api/site/versions/${encodeURIComponent(ver.versionId)}/restore`, {
+        method: 'POST',
+        body: JSON.stringify({ path: filePath })
+      });
+      if (state.activePath === filePath) setDirty(false);
+      await refreshWorkspace();
+      reloadPreview();
+      setStatus(`Restored ${filePath} from ${when}`);
+      return true;
+    } catch (err) {
+      setStatus(err.message, true);
+      return false;
+    }
+  }
+
+  function actorText(actor) {
+    if (!actor) return '';
+    if (actor.kind === 'owner') return 'You';
+    if (actor.kind === 'agent') return `Agent: ${actor.name || 'agent'}`;
+    if (actor.kind === 'ai') return `AI: ${(actor.name || 'watsonx.ai').replace(/^[^/]+\//, '')}`;
+    return '';
+  }
+
+  // ---- Compare a version with the one before it ----
+  const versionManifestCache = new Map();
+  async function getVersionManifest(versionId) {
+    if (!versionManifestCache.has(versionId)) {
+      const data = await apiJson(`/api/site/versions/${encodeURIComponent(versionId)}`);
+      versionManifestCache.set(versionId, data.version);
+    }
+    return versionManifestCache.get(versionId);
+  }
+
+  async function getVersionText(versionId, filePath) {
+    const data = await apiJson(`/api/site/versions/${encodeURIComponent(versionId)}/file?path=${encodeURIComponent(filePath)}`);
+    return data.content;
+  }
+
+  /** Files that differ between two version manifests: added, removed or changed. */
+  async function changedFiles(newer, older, newerId, olderId) {
+    const before = new Map((older?.files || []).map((f) => [f.path, f]));
+    const after = new Map((newer?.files || []).map((f) => [f.path, f]));
+    const out = [];
+    for (const [path, f] of after) {
+      const prev = before.get(path);
+      if (!prev) out.push({ path, change: 'added', editable: f.editable, after: f });
+      else if (f.sha && prev.sha) {
+        if (f.sha !== prev.sha) out.push({ path, change: 'changed', editable: f.editable, before: prev, after: f });
+      } else if (f.size !== prev.size) out.push({ path, change: 'changed', editable: f.editable, before: prev, after: f });
+      else if (f.editable && olderId) {
+        // Versions saved before content hashes: compare the text itself.
+        const [a, b] = await Promise.all([getVersionText(olderId, path), getVersionText(newerId, path)]);
+        if (a !== b) out.push({ path, change: 'changed', editable: true, before: prev, after: f });
+      }
+    }
+    for (const [path, f] of before) {
+      if (!after.has(path)) out.push({ path, change: 'removed', editable: f.editable, before: f });
+    }
+    return out.sort((x, y) => x.path.localeCompare(y.path));
+  }
+
+  async function showVersionFileDiff(ver, older, item) {
+    els.versionRestoreFileBtn.classList.toggle('hidden', item.change === 'removed');
+    els.versionRestoreFileBtn.onclick = async () => {
+      if (await restoreVersionFile(ver, item.path)) closeModal(els.versionModal);
+    };
+    if (!item.editable) {
+      els.versionDiff.replaceChildren();
+      els.versionDiff.classList.add('hidden');
+      const size = (f) => (f ? `${f.size.toLocaleString()} bytes` : 'none');
+      els.versionDiffStats.textContent = `${item.path} ${item.change} (${size(item.before)} → ${size(item.after)}). It isn't a text file, so there are no lines to compare.`;
+      return;
+    }
+    els.versionDiffStats.textContent = `Loading ${item.path}…`;
+    const [oldText, newText] = await Promise.all([
+      item.change === 'added' || !older ? '' : getVersionText(older.versionId, item.path),
+      item.change === 'removed' ? '' : getVersionText(ver.versionId, item.path)
+    ]);
+    renderDiff(oldText, newText, { box: els.versionDiff, stats: els.versionDiffStats });
+  }
+
+  async function openVersionCompare(ver, older, trigger) {
+    versionManifestCache.clear();
+    const when = ver.updatedAt ? new Date(ver.updatedAt).toLocaleString() : ver.versionId;
+    els.versionModalTitle.textContent = ver.summary || 'Changes in this version';
+    els.versionModalMeta.textContent = [when, actorText(ver.actor), older ? 'Compared with the version before it.' : 'The oldest saved version: every file is shown as added.']
+      .filter(Boolean)
+      .join(' · ');
+    els.versionChangeList.replaceChildren();
+    els.versionDiff.replaceChildren();
+    els.versionDiffStats.textContent = 'Comparing…';
+    els.versionRestoreFileBtn.classList.add('hidden');
+    els.versionRestoreAllBtn.onclick = async () => {
+      if (await restoreVersion(ver)) closeModal(els.versionModal);
+    };
+    openModal(els.versionModal, null, trigger);
+    try {
+      const [newer, olderManifest] = await Promise.all([
+        getVersionManifest(ver.versionId),
+        older ? getVersionManifest(older.versionId) : Promise.resolve(null)
+      ]);
+      const items = await changedFiles(newer, olderManifest, ver.versionId, older?.versionId);
+      if (!items.length) {
+        els.versionDiffStats.textContent = 'No file changed in this version (it may be a restore of identical content).';
+        return;
+      }
+      const buttons = items.map((item) => {
+        const li = document.createElement('li');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `version-change version-change--${item.change}`;
+        btn.textContent = `${item.change === 'added' ? '+' : item.change === 'removed' ? '−' : '~'} ${item.path}`;
+        btn.setAttribute('aria-label', `${item.path}, ${item.change}`);
+        btn.addEventListener('click', () => {
+          buttons.forEach((b) => b.setAttribute('aria-current', 'false'));
+          btn.setAttribute('aria-current', 'true');
+          showVersionFileDiff(ver, older, item).catch((err) => {
+            els.versionDiffStats.textContent = err.message;
+          });
+        });
+        li.appendChild(btn);
+        els.versionChangeList.appendChild(li);
+        return btn;
+      });
+      buttons[0].click();
+    } catch (err) {
+      els.versionDiffStats.textContent = err.message;
+    }
+  }
+
+  async function togglePin(ver) {
+    try {
+      await apiJson(`/api/site/versions/${encodeURIComponent(ver.versionId)}/pin`, {
+        method: 'POST',
+        body: JSON.stringify({ pinned: !ver.pinned })
+      });
+      await refreshVersions();
+      setStatus(ver.pinned ? 'Unpinned. It will drop out after 15 newer versions.' : 'Pinned. This version is kept until you unpin it.');
     } catch (err) {
       setStatus(err.message, true);
     }
@@ -574,10 +793,13 @@
 
   async function refreshVersions() {
     const data = await apiJson('/api/site/versions');
+    const versions = data.versions || [];
     els.versionList.replaceChildren();
-    for (const ver of data.versions || []) {
+    versions.forEach((ver, idx) => {
+      const older = versions[idx + 1] || null;
+      const when = new Date(ver.updatedAt).toLocaleString();
       const li = document.createElement('li');
-      li.className = 'version-item';
+      li.className = `version-item${ver.pinned ? ' version-item--pinned' : ''}`;
 
       const sum = document.createElement('div');
       sum.className = 'version-summary';
@@ -593,18 +815,39 @@
 
       const time = document.createElement('div');
       time.className = 'version-time';
-      time.textContent = `${new Date(ver.updatedAt).toLocaleString()} · ${ver.fileCount} file(s)`;
+      time.textContent = [when, `${ver.fileCount} file(s)`, actorText(ver.actor), ver.pinned ? 'Pinned' : '']
+        .filter(Boolean)
+        .join(' · ');
+
+      const row = document.createElement('div');
+      row.className = 'version-actions';
+
+      const changes = document.createElement('button');
+      changes.className = 'bx-btn bx-btn--ghost bx-btn--sm';
+      changes.type = 'button';
+      changes.textContent = 'Changes';
+      changes.setAttribute('aria-label', `Show what changed in the version from ${when}`);
+      changes.addEventListener('click', () => openVersionCompare(ver, older, changes));
+
+      const pin = document.createElement('button');
+      pin.className = 'bx-btn bx-btn--ghost bx-btn--sm';
+      pin.type = 'button';
+      pin.textContent = ver.pinned ? 'Unpin' : 'Pin';
+      pin.setAttribute('aria-pressed', ver.pinned ? 'true' : 'false');
+      pin.setAttribute('aria-label', `${ver.pinned ? 'Unpin' : 'Pin'} the version from ${when}`);
+      pin.addEventListener('click', () => togglePin(ver));
 
       const btn = document.createElement('button');
       btn.className = 'bx-btn bx-btn--secondary bx-btn--sm';
       btn.type = 'button';
-      btn.textContent = 'Restore snapshot';
-      btn.setAttribute('aria-label', `Restore snapshot from ${new Date(ver.updatedAt).toLocaleString()}`);
+      btn.textContent = 'Restore';
+      btn.setAttribute('aria-label', `Restore the whole site from ${when}`);
       btn.addEventListener('click', () => restoreVersion(ver));
 
-      li.append(sum, time, btn);
+      row.append(changes, pin, btn);
+      li.append(sum, time, row);
       els.versionList.appendChild(li);
-    }
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -627,7 +870,7 @@
       els.wxDisabledNotice.textContent =
         'ⓘ The AI assistant is turned off for this deployment, so it can\'t suggest changes. You can still edit, save and share your site. To turn it on, set enable_watsonx_ai to true in IBM Cloud Projects, then validate and deploy.';
     }
-    for (const el of [els.wxPrompt, els.wxSendBtn, els.wxModelSelect, ...document.querySelectorAll('.chip-btn')]) {
+    for (const el of [els.wxPrompt, els.wxSendBtn, els.wxModelSelect, els.wxAttachBtn, els.wxMicBtn, ...document.querySelectorAll('.chip-btn')]) {
       el.disabled = Boolean(disabled);
     }
     els.wxForm.setAttribute('aria-disabled', disabled ? 'true' : 'false');
@@ -662,6 +905,9 @@
     const dataEnabled = Boolean(posture?.data?.enabled);
     els.peopleBtn.classList.toggle('hidden', !inviteEnabled);
     els.dataBtn.classList.toggle('hidden', !dataEnabled);
+    if (!inviteEnabled && openFlyoutName === 'people') setFlyout(null, { focus: false });
+    if (!dataEnabled && openFlyoutName === 'data') setFlyout(null, { focus: false });
+    layoutHeaderUtils();
   }
 
   async function refreshPosture() {
@@ -671,14 +917,16 @@
     const sec = posture.security || {};
     const wx = posture.watsonx || {};
     const mp = posture.managementPlane || { provider: 'IBM Cloud Projects', environment: 'production' };
-    els.envBadge.textContent = `${mp.environment} · ${String(posture.storage?.mode || '').toUpperCase()} · CBR:${sec.cbrEnforcementMode}`;
+    if (els.envBadge) els.envBadge.textContent = `${mp.environment} · ${String(posture.storage?.mode || '').toUpperCase()} · CBR:${sec.cbrEnforcementMode}`;
     els.wxModeTag.textContent = wx.enabled === false ? 'Off' : wx.mockMode ? 'Mock Mode' : 'watsonx.ai Live';
 
     if (els.wxModelSelect.options.length === 0) {
       for (const m of wx.supportedModels || []) {
         const opt = document.createElement('option');
         opt.value = m.id;
-        opt.textContent = m.label;
+        // Short name in the composer; the full label stays as the tooltip.
+        opt.textContent = String(m.label).replace(/\s*\(.*\)\s*$/, '');
+        opt.title = m.label;
         if (m.id === wx.defaultModelId) opt.selected = true;
         els.wxModelSelect.appendChild(opt);
       }
@@ -731,7 +979,7 @@
   // Save + upload
   // ---------------------------------------------------------------------------
 
-  async function saveFile(filePath, content, summary) {
+  async function saveFile(filePath, content, summary, { via, model } = {}) {
     let result;
     try {
       result = await apiJson('/api/site/file', {
@@ -739,7 +987,8 @@
         body: JSON.stringify({
           path: filePath,
           content,
-          summary: summary || `Edited ${filePath}`
+          summary: summary || `Edited ${filePath}`,
+          ...(via ? { via, model } : {})
         })
       });
     } catch (err) {
@@ -774,7 +1023,15 @@
     return lower.endsWith('.html') || lower.endsWith('.htm') || lower.endsWith('.zip');
   }
 
-  async function fileToBase64(file) {
+  const TEXT_EXT_RE = /\.(?:html?|css|m?js|json|svg|txt|md|xml)$/i;
+
+  /** True while the site is still the untouched starter page: uploading over it needs no warning. */
+  function isStarterSite() {
+    const files = state.manifest?.files || [];
+    return files.length === 1 && files[0].path === 'index.html' && /data-ev-starter/.test(state.contents['index.html'] || '');
+  }
+
+  async function toBase64(file) {
     const bytes = new Uint8Array(await file.arrayBuffer());
     let binary = '';
     const chunk = 0x8000;
@@ -784,44 +1041,87 @@
     return btoa(binary);
   }
 
-  async function handleFileUpload(file) {
-    if (!file) return;
-    if (replacesWholeSite(file.name)) {
-      const isZip = file.name.toLowerCase().endsWith('.zip');
+  /**
+   * Uploads one or more files. An .html or .zip replaces the whole site (a file named index.html wins when
+   * several are given); the other files are then added next to it under their own names.
+   */
+  async function uploadFiles(fileList) {
+    const files = Array.from(fileList || []).filter(Boolean);
+    if (!files.length) return;
+    const byName = (f) => f.name.toLowerCase();
+    const main =
+      files.find((f) => byName(f) === 'index.html') ||
+      files.find((f) => byName(f).endsWith('.zip')) ||
+      files.find((f) => replacesWholeSite(f.name)) ||
+      null;
+    const extras = files.filter((f) => f !== main && !byName(f).endsWith('.zip'));
+    const skippedZips = files.filter((f) => f !== main && byName(f).endsWith('.zip'));
+    const names = files.map((f) => f.name);
+
+    if (main && !isStarterSite()) {
+      const isZip = byName(main).endsWith('.zip');
+      const what = files.length > 1 ? `${files.length} files` : main.name;
       const ok = window.confirm(
-        isZip
-          ? `Upload ${file.name}?\n\nThis replaces your WHOLE site with the files in this ZIP. Every current file is removed. Your current site is kept as a snapshot in Versions, so you can restore it.` +
-              dirtyWarning()
-          : `Upload ${file.name}?\n\nA single .html file replaces your WHOLE site: every current file (CSS, scripts, images, other pages) is removed and this page becomes index.html. Your current site is kept as a snapshot in Versions, so you can restore it.` +
-              dirtyWarning()
+        `Upload ${what}?\n\n` +
+          (isZip
+            ? `${main.name} replaces your WHOLE site with the files in this ZIP. Every current file is removed.`
+            : `${main.name} replaces your WHOLE site: every current file (CSS, scripts, images, other pages) is removed and it becomes index.html.`) +
+          (extras.length ? ` The other ${extras.length} file${extras.length === 1 ? ' is' : 's are'} added next to it.` : '') +
+          ' Your current site is kept as a snapshot in Versions, so you can restore it.' +
+          dirtyWarning()
       );
       if (!ok) {
         setStatus('Upload cancelled');
         return;
       }
-    } else if (state.dirty && state.activePath === file.name && !confirmDiscard()) {
+    } else if (!main && state.dirty && files.some((f) => f.name === state.activePath) && !confirmDiscard()) {
       return;
     }
-    setStatus(`Uploading ${file.name}…`);
-    const dataBase64 = await fileToBase64(file);
-    let uploadResult;
+
+    const label = files.length === 1 ? files[0].name : `${files.length} files`;
+    setStatus(`Uploading ${label}…`);
+    showUploadProgress('running', `Uploading ${label}…`, names);
+    let mainResult = null;
+    const hosted = [];
     try {
-      uploadResult = await apiJson('/api/site/upload', {
-        method: 'POST',
-        body: JSON.stringify({ fileName: file.name, dataBase64 })
-      });
+      if (main) {
+        mainResult = await apiJson('/api/site/upload', {
+          method: 'POST',
+          body: JSON.stringify({ fileName: main.name, dataBase64: await toBase64(main) })
+        });
+        hosted.push(...(mainResult?.manifest?.files || []).map((f) => f.path));
+      }
+      for (const f of extras) {
+        // A second .html would replace the site again, so pages and other text files are written in place.
+        if (main && TEXT_EXT_RE.test(f.name)) {
+          await apiJson('/api/site/file', {
+            method: 'PUT',
+            body: JSON.stringify({ path: f.name, content: await f.text(), summary: `Added ${f.name}` })
+          });
+        } else {
+          await apiJson('/api/site/upload', {
+            method: 'POST',
+            body: JSON.stringify({ fileName: f.name, dataBase64: await toBase64(f) })
+          });
+        }
+        if (!hosted.includes(f.name)) hosted.push(f.name);
+      }
     } catch (err) {
+      showUploadProgress('error', hosted.length ? `Stopped after ${hosted.length} file${hosted.length === 1 ? '' : 's'}` : `Not uploaded: ${label}`, [err.message || 'Upload failed']);
+      if (hosted.length) {
+        await refreshWorkspace().catch(() => {});
+        reloadPreview();
+      }
       if (err.status === 422 && err.data?.designReport) {
         renderDesignReport(err.data.designReport, { rejected: true });
-        throw new Error(`Not uploaded: ${file.name} failed the Carbon check. See the list above the editor.`);
+        throw new Error(`Not uploaded: a file failed the Carbon check. See the list above the editor.`);
       }
       throw err;
     }
-    if (replacesWholeSite(file.name)) {
+
+    if (main) {
       state.activePath = 'index.html';
       setDirty(false);
-    } else if (!state.dirty) {
-      state.activePath = file.name;
     }
     if (state.dirty) {
       // Keep the user's unsaved editor text while refreshing the file list.
@@ -833,12 +1133,14 @@
       await refreshWorkspace();
     }
     reloadPreview();
-    const dataNote = uploadResult?.dataBackupFound && typeof uploadResult.dataNote === 'string' ? ` · ${uploadResult.dataNote}` : '';
-    if (uploadResult?.designReport) {
-      renderDesignReport(uploadResult.designReport);
-      setStatus(`Hosted ${file.name} · ${designCountsText(uploadResult.designReport)}${dataNote}`);
+    showUploadProgress('done', `Hosted ${hosted.length} file${hosted.length === 1 ? '' : 's'}`, hosted);
+    const dataNote = mainResult?.dataBackupFound && typeof mainResult.dataNote === 'string' ? ` · ${mainResult.dataNote}` : '';
+    const skipped = (skippedZips.length ? ` · skipped ${skippedZips.map((f) => f.name).join(', ')} (one .zip at a time)` : '') + dataNote;
+    if (mainResult?.designReport) {
+      renderDesignReport(mainResult.designReport);
+      setStatus(`Hosted ${label} · ${designCountsText(mainResult.designReport)}${skipped}`);
     } else {
-      setStatus(`Hosted ${file.name}${dataNote}`);
+      setStatus(`Hosted ${label}${skipped}`);
     }
   }
 
@@ -912,18 +1214,18 @@
     return { ops, added, removed, tooLarge: false };
   }
 
-  function renderDiff(oldText, newText) {
+  function renderDiff(oldText, newText, { box = els.wxDiff, stats = els.wxDiffStats } = {}) {
     const diff = lineDiff(oldText, newText);
-    els.wxDiff.replaceChildren();
+    box.replaceChildren();
     if (diff.tooLarge) {
-      els.wxDiffStats.textContent = `This edit is too large to compare line by line (${diff.removed} lines changed into ${diff.added}). Review it in the editor after applying, or restore from Versions if needed.`;
-      els.wxDiff.classList.add('hidden');
+      stats.textContent = `This edit is too large to compare line by line (${diff.removed} lines changed into ${diff.added}). ${box === els.wxDiff ? 'Review it in the editor after applying, or restore from Versions if needed.' : ''}`;
+      box.classList.add('hidden');
       return;
     }
-    els.wxDiff.classList.remove('hidden');
-    els.wxDiffStats.textContent =
+    box.classList.remove('hidden');
+    stats.textContent =
       diff.added === 0 && diff.removed === 0
-        ? 'No line changes: the proposed file is identical to the current one.'
+        ? (box === els.wxDiff ? 'No line changes: the proposed file is identical to the current one.' : 'No line changes.')
         : `${diff.added} line(s) added (+), ${diff.removed} line(s) removed (−)`;
 
     // Show changes with 3 lines of context; collapse the rest.
@@ -954,7 +1256,7 @@
       if (rendered >= DIFF_MAX_RENDERED_LINES) {
         const s = document.createElement('span');
         s.className = 'diff-line diff-skip';
-        s.textContent = '  … diff truncated; apply to see the full file in the editor …\n';
+        s.textContent = `  … diff truncated${box === els.wxDiff ? '; apply to see the full file in the editor' : ''} …\n`;
         frag.appendChild(s);
         skipped = 0;
         break;
@@ -967,7 +1269,7 @@
       rendered += 1;
     }
     flushSkip();
-    els.wxDiff.appendChild(frag);
+    box.appendChild(frag);
   }
 
   // ---------------------------------------------------------------------------
@@ -988,6 +1290,22 @@
     return div;
   }
 
+  // "Apply changes automatically" (on by default, remembered in this browser). Every save keeps a snapshot in
+  // Versions, and each applied change offers Undo.
+  const AUTO_APPLY_KEY = 'ev.autoApply';
+  try {
+    els.wxAutoApply.checked = localStorage.getItem(AUTO_APPLY_KEY) !== '0';
+  } catch {
+    // keep the default
+  }
+  els.wxAutoApply.addEventListener('change', () => {
+    try {
+      localStorage.setItem(AUTO_APPLY_KEY, els.wxAutoApply.checked ? '1' : '0');
+    } catch {
+      // ignore
+    }
+  });
+
   function clearPending() {
     state.pendingVibe = null;
     els.wxPendingBox.classList.add('hidden');
@@ -999,7 +1317,8 @@
 
   function setGenerating(busy) {
     els.wxSendBtn.disabled = busy || state.wxDisabled;
-    els.wxSendBtn.textContent = busy ? 'Generating…' : 'Generate with watsonx.ai';
+    els.wxSendBtn.setAttribute('aria-label', busy ? 'Generating…' : 'Generate with watsonx.ai');
+    els.wxSendBtn.classList.toggle('is-busy', busy);
     els.wxForm.setAttribute('aria-busy', busy ? 'true' : 'false');
     els.wxMessages.setAttribute('aria-busy', busy ? 'true' : 'false');
   }
@@ -1017,10 +1336,11 @@
     const filePath = state.activePath;
     const baseContent = els.codeEditor.value;
     const template = state.design.system === 'carbon' ? els.wxTemplateSelect.value : '';
-    if (template && baseContent.trim() && !window.confirm(`Start from the "${template}" Carbon template?\n\nThe suggestion will replace ${filePath} with the template plus your requested change. Nothing changes until you click Apply & Deploy.`)) {
+    const autoApply = els.wxAutoApply.checked;
+    if (template && baseContent.trim() && !window.confirm(`Start from the "${template}" Carbon template?\n\nThe suggestion will replace ${filePath} with the template plus your requested change. ${autoApply ? 'It is applied as soon as it is ready (you can undo it).' : 'Nothing changes until you click Apply & Deploy.'}`)) {
       return;
     }
-    appendWxMessage(prompt, 'user');
+    appendWxMessage(state.attachments.length ? `${prompt}\n📎 ${state.attachments.map((a) => a.name).join(', ')}` : prompt, 'user');
     els.wxPrompt.value = '';
     setGenerating(true);
     const waiting = appendWxMessage(`Generating a change to ${filePath}…`, 'pending');
@@ -1033,22 +1353,38 @@
           filePath,
           fileContent: baseContent,
           modelId: els.wxModelSelect.value,
+          ...(state.attachments.length ? { attachments: state.attachments.map(({ name, content }) => ({ name, content })) } : {}),
           ...(template ? { template } : {})
         })
       });
       waiting.remove();
+      clearAttachments();
       if (template) els.wxTemplateSelect.value = '';
       state.pendingVibe = { ...result, filePath, baseContent };
       appendWxMessage(result.summary || 'Edit generated.', 'assistant');
+      if (state.posture && result.usage) {
+        state.posture.watsonx.usage = result.usage;
+        updateTokenMeter(state.posture.watsonx);
+      }
+      if (result.code === baseContent) {
+        state.pendingVibe = null;
+        appendWxMessage('No change to apply. Try describing the change differently.', 'assistant');
+        return;
+      }
+      if (autoApply && !result.mocked) {
+        const pending = state.pendingVibe;
+        if (await applyPending(pending, { auto: true })) {
+          appendUndo(pending);
+          return;
+        }
+        // Not applied (for example the Carbon check refused it): show it for review instead.
+        state.pendingVibe = pending;
+      }
       renderWxDesignReport(result.designReport, result.carbon);
       els.wxPendingFile.textContent = `For ${filePath}`;
       els.wxPendingSummary.textContent = result.summary || '';
       renderDiff(baseContent, result.code);
       els.wxPendingBox.classList.remove('hidden');
-      if (state.posture && result.usage) {
-        state.posture.watsonx.usage = result.usage;
-        updateTokenMeter(state.posture.watsonx);
-      }
     } catch (err) {
       waiting.remove();
       appendWxMessage(err.message, 'error');
@@ -1057,41 +1393,243 @@
     }
   });
 
-  els.wxApplyBtn.addEventListener('click', async () => {
-    const pending = state.pendingVibe;
-    if (!pending) return;
+  /** Saves a watsonx.ai edit and deploys it. Returns true when it was saved. */
+  async function applyPending(pending, { auto = false } = {}) {
+    if (!pending) return false;
     const target = pending.filePath;
     const meta = state.manifest?.files.find((f) => f.path === target);
     if (!meta || !meta.editable) {
-      appendWxMessage(`Can't apply: ${target} no longer exists in your site. Reject this suggestion and ask again.`, 'error');
-      return;
+      appendWxMessage(`Can't apply: ${target} no longer exists in your site. Ask again.`, 'error');
+      return false;
     }
     if (state.activePath !== target) {
-      if (!selectFile(target)) return; // user kept their unsaved work elsewhere
-      setStatus(`Switched to ${target} to apply the suggestion`);
+      if (!selectFile(target)) return false; // user kept their unsaved work elsewhere
+      setStatus(`Switched to ${target} to apply the change`);
     }
     const current = els.codeEditor.value;
     if (current !== pending.baseContent) {
+      if (auto) {
+        appendWxMessage(`${target} changed while watsonx.ai was working, so the change was not applied automatically. Review it below.`, 'assistant');
+        return false;
+      }
       const ok = window.confirm(
         `${target} has changed since watsonx.ai wrote this suggestion.\n\nApplying it will overwrite those newer changes. Apply anyway?`
       );
-      if (!ok) return;
+      if (!ok) return false;
     }
     const summary = `watsonx.ai (${pending.modelId}): ${pending.summary}`;
     els.wxApplyBtn.disabled = true;
     try {
       els.codeEditor.value = pending.code;
       setDirty(true);
-      const saved = await saveFile(target, pending.code, summary);
+      const saved = await saveFile(target, pending.code, summary, { via: 'ai', model: pending.modelId });
       const tplMeta = pending.carbon?.template ? (state.carbonTemplates || []).find((t) => t.name === pending.carbon.template) : null;
       const dataNote = await ensureTemplateCollection(tplMeta?.data);
       if (dataNote) setStatus(`${saved}. ${dataNote}`);
       clearPending();
+      return true;
     } catch (err) {
+      // Put the editor back so a refused change doesn't linger as unsaved text.
+      els.codeEditor.value = current;
+      setDirty(current !== (state.contents[target] ?? current));
       setStatus(err.message, true);
+      if (auto) appendWxMessage(err.message, 'error');
+      return false;
     } finally {
       els.wxApplyBtn.disabled = false;
     }
+  }
+
+  /** "Applied to x · Undo": puts the file back as it was before this change (saved as a new version). */
+  function appendUndo(pending) {
+    const msg = appendWxMessage(`Applied to ${pending.filePath} and deployed. `, 'applied');
+    const undo = document.createElement('button');
+    undo.type = 'button';
+    undo.className = 'link-btn wx-undo';
+    undo.textContent = 'Undo';
+    undo.addEventListener('click', async () => {
+      undo.disabled = true;
+      const target = pending.filePath;
+      if (state.activePath !== target && !selectFile(target)) {
+        undo.disabled = false;
+        return;
+      }
+      if (els.codeEditor.value !== pending.code &&
+          !window.confirm(`${target} has changed since this edit. Undo anyway? Later changes to ${target} would be lost (they stay in Versions).`)) {
+        undo.disabled = false;
+        return;
+      }
+      try {
+        els.codeEditor.value = pending.baseContent;
+        setDirty(true);
+        await saveFile(target, pending.baseContent, `Undid watsonx.ai change: ${pending.summary}`);
+        undo.replaceWith(document.createTextNode('Undone.'));
+      } catch (err) {
+        setStatus(err.message, true);
+        undo.disabled = false;
+      }
+    });
+    msg.appendChild(undo);
+  }
+
+
+  // ---------------------------------------------------------------------------
+  // Composer: reference files (+) and dictation (mic)
+  // ---------------------------------------------------------------------------
+
+  state.attachments = [];
+  const MAX_ATTACHMENTS = 5;
+  const MAX_ATTACHMENT_BYTES = 40 * 1024;
+  const ATTACHABLE_RE = /\.(?:html?|css|m?js|json|svg|txt|md|xml|csv)$/i;
+
+  function renderAttachments() {
+    els.wxAttachments.replaceChildren();
+    els.wxAttachments.classList.toggle('hidden', state.attachments.length === 0);
+    state.attachments.forEach((a, idx) => {
+      const li = document.createElement('li');
+      li.className = 'wx-attachment';
+      const name = document.createElement('span');
+      name.className = 'mono';
+      name.textContent = a.name;
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'wx-attachment-remove';
+      remove.textContent = '×';
+      remove.setAttribute('aria-label', `Remove ${a.name}`);
+      remove.addEventListener('click', () => {
+        state.attachments.splice(idx, 1);
+        renderAttachments();
+        els.wxPrompt.focus();
+      });
+      li.append(name, remove);
+      els.wxAttachments.appendChild(li);
+    });
+  }
+
+  function clearAttachments() {
+    state.attachments = [];
+    renderAttachments();
+  }
+
+  async function addAttachments(fileList) {
+    for (const f of Array.from(fileList || [])) {
+      if (state.attachments.length >= MAX_ATTACHMENTS) {
+        setStatus(`Up to ${MAX_ATTACHMENTS} reference files per request.`, true);
+        break;
+      }
+      if (!ATTACHABLE_RE.test(f.name)) {
+        setStatus(`${f.name}: the AI can read text files (HTML, CSS, JS, JSON, SVG, Markdown, text, CSV). To put images on your site, upload them instead.`, true);
+        continue;
+      }
+      if (f.size > MAX_ATTACHMENT_BYTES) {
+        setStatus(`${f.name} is too large to send to the AI (max ${MAX_ATTACHMENT_BYTES / 1024} KB).`, true);
+        continue;
+      }
+      state.attachments.push({ name: f.name, content: await f.text() });
+    }
+    renderAttachments();
+  }
+
+  els.wxAttachBtn.addEventListener('click', () => els.wxAttachInput.click());
+  els.wxAttachInput.addEventListener('change', () => {
+    const files = Array.from(els.wxAttachInput.files || []);
+    els.wxAttachInput.value = '';
+    addAttachments(files).catch((err) => setStatus(err.message, true));
+    els.wxPrompt.focus();
+  });
+  // Files dropped or pasted on the composer are references for the AI, not site uploads.
+  els.wxComposer.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    els.wxComposer.classList.add('is-drag');
+  });
+  els.wxComposer.addEventListener('dragleave', () => els.wxComposer.classList.remove('is-drag'));
+  els.wxComposer.addEventListener('drop', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    els.wxComposer.classList.remove('is-drag');
+    dragDepth = 0;
+    els.dropOverlay.classList.add('hidden');
+    document.body.classList.remove('is-dragging');
+    addAttachments(e.dataTransfer?.files).catch((err) => setStatus(err.message, true));
+  });
+  els.wxPrompt.addEventListener('paste', (e) => {
+    const files = Array.from(e.clipboardData?.files || []);
+    if (!files.length) return; // plain text pastes into the box as usual
+    e.preventDefault();
+    e.stopPropagation();
+    addAttachments(files).catch((err) => setStatus(err.message, true));
+  });
+  // Enter sends; Shift+Enter starts a new line.
+  els.wxPrompt.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      if (!els.wxSendBtn.disabled) els.wxForm.requestSubmit();
+    }
+  });
+
+  // Dictation through the browser's own speech recognition, shown only where the browser has it.
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const VOICE_NOTICE_KEY = 'ev.voiceNoticeSeen';
+  let recognizer = null;
+  if (Recognition) {
+    els.wxMicBtn.classList.remove('hidden');
+    els.wxMicBtn.addEventListener('click', () => {
+      if (recognizer) {
+        recognizer.stop();
+        return;
+      }
+      let seen = false;
+      try {
+        seen = localStorage.getItem(VOICE_NOTICE_KEY) === '1';
+      } catch {
+        // ignore
+      }
+      if (!seen) {
+        appendWxMessage(
+          "Voice input uses your browser's speech recognition. Some browsers, Chrome included, send the audio to their own speech service to turn it into text. Press the mic again to start.",
+          'assistant'
+        );
+        try {
+          localStorage.setItem(VOICE_NOTICE_KEY, '1');
+        } catch {
+          // ignore
+        }
+        return;
+      }
+      const base = els.wxPrompt.value.trim();
+      recognizer = new Recognition();
+      recognizer.lang = document.documentElement.lang || navigator.language || 'en-US';
+      recognizer.interimResults = true;
+      recognizer.continuous = true;
+      recognizer.onresult = (ev) => {
+        let text = '';
+        for (let i = 0; i < ev.results.length; i += 1) text += ev.results[i][0].transcript;
+        els.wxPrompt.value = [base, text.trim()].filter(Boolean).join(' ');
+      };
+      recognizer.onerror = (ev) => {
+        if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+          setStatus('Microphone access was blocked. Allow it for this site in your browser to dictate.', true);
+        } else if (ev.error !== 'aborted' && ev.error !== 'no-speech') {
+          setStatus(`Dictation stopped (${ev.error}).`, true);
+        }
+      };
+      recognizer.onend = () => {
+        recognizer = null;
+        els.wxMicBtn.setAttribute('aria-pressed', 'false');
+        els.wxMicBtn.classList.remove('is-recording');
+        els.wxMicBtn.setAttribute('aria-label', 'Dictate your request');
+        els.wxPrompt.focus();
+      };
+      els.wxMicBtn.setAttribute('aria-pressed', 'true');
+      els.wxMicBtn.classList.add('is-recording');
+      els.wxMicBtn.setAttribute('aria-label', 'Stop dictation');
+      recognizer.start();
+    });
+  }
+
+  els.wxApplyBtn.addEventListener('click', () => {
+    applyPending(state.pendingVibe).catch((err) => setStatus(err.message, true));
   });
 
   els.wxRejectBtn.addEventListener('click', () => {
@@ -1392,111 +1930,101 @@
   els.exportHtmlBtn.addEventListener('click', () => navigateDownload('/api/site/export?format=html'));
   els.exportZipBtn.addEventListener('click', () => navigateDownload('/api/site/export?format=zip'));
 
-  // Preview width: Mobile (375 px) / Tablet (768 px) / Desktop (full width). A toggle group of pressed buttons.
-  const deviceButtons = [els.viewportMobile, els.viewportTablet, els.viewportDesktop];
-  function setPreviewDevice(device) {
-    els.previewStage.dataset.device = device;
-    for (const btn of deviceButtons) {
-      const on = btn.dataset.device === device;
-      btn.classList.toggle('active-toggle', on);
-      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  // Preview sizes. Desktop fills the stage; tablet and phone keep their real size and are zoomed to fit, so a
+  // page lays out as it would on the device. Everything is set in pixels so size and zoom animate together.
+  const DEVICE_SIZES = { tablet: [768, 1024], mobile: [390, 844] };
+  const DEVICE_PAD = 16;
+  let viewportMode = 'desktop';
+  function layoutPreview() {
+    const stage = els.previewStage;
+    const W = stage.clientWidth;
+    const H = stage.clientHeight;
+    if (!W || !H) return;
+    let w = W;
+    let h = H;
+    let scale = 1;
+    let top = 0;
+    const size = DEVICE_SIZES[viewportMode];
+    if (size) {
+      [w, h] = size;
+      scale = Math.min(1, (W - DEVICE_PAD * 2) / w, (H - DEVICE_PAD * 2) / h);
+      top = DEVICE_PAD;
     }
+    stage.style.setProperty('--pv-w', `${w}px`);
+    stage.style.setProperty('--pv-h', `${h}px`);
+    stage.style.setProperty('--pv-scale', String(Math.max(0.1, scale)));
+    stage.style.setProperty('--pv-top', `${top}px`);
   }
-  for (const btn of deviceButtons) {
-    btn.addEventListener('click', () => setPreviewDevice(btn.dataset.device));
-  }
-  setPreviewDevice('desktop');
-  els.reloadPreviewBtn.addEventListener('click', reloadPreview);
+  // Follow the stage while the window or a panel changes its size, without lagging behind it.
+  let resizeTimer = null;
+  new ResizeObserver(() => {
+    els.previewStage.classList.add('is-resizing');
+    layoutPreview();
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => els.previewStage.classList.remove('is-resizing'), 120);
+  }).observe(els.previewStage);
+  layoutPreview();
 
-  // ---------------------------------------------------------------------------
-  // Narrow screens: one pane at a time (Editor / Preview / Assistant tabs)
-  // ---------------------------------------------------------------------------
-
-  const paneTabs = [
-    { name: 'editor', tab: els.paneTabEditor, pane: els.editorPane },
-    { name: 'preview', tab: els.paneTabPreview, pane: els.previewPane },
-    { name: 'assistant', tab: els.paneTabAssistant, pane: els.assistantPane }
-  ];
-
-  function selectPane(name, focus = false) {
-    document.body.dataset.pane = name;
-    for (const p of paneTabs) {
-      const on = p.name === name;
-      p.tab.classList.toggle('active', on);
-      p.tab.setAttribute('aria-selected', on ? 'true' : 'false');
-      p.tab.tabIndex = on ? 0 : -1;
-      if (on && focus) p.tab.focus();
-    }
-  }
-
-  // Tab/tabpanel roles only while the tab bar is visible; on wide screens all panes show side by side.
-  function applyPaneSemantics() {
-    const narrow = NARROW_QUERY.matches;
-    for (const p of paneTabs) {
-      if (narrow) {
-        p.pane.setAttribute('role', 'tabpanel');
-        p.pane.setAttribute('aria-labelledby', p.tab.id);
-      } else {
-        p.pane.removeAttribute('role');
-        p.pane.removeAttribute('aria-labelledby');
+  const viewportButtons = [els.viewportDesktop, els.viewportTablet, els.viewportMobile];
+  for (const btn of viewportButtons) {
+    btn.addEventListener('click', () => {
+      const mode = btn.dataset.viewport;
+      viewportMode = DEVICE_SIZES[mode] ? mode : 'desktop';
+      els.previewStage.classList.remove('is-resizing');
+      els.previewStage.classList.toggle('mobile-mode', mode === 'mobile');
+      els.previewStage.classList.toggle('tablet-mode', mode === 'tablet');
+      layoutPreview();
+      for (const other of viewportButtons) {
+        const on = other === btn;
+        other.classList.toggle('active-toggle', on);
+        other.setAttribute('aria-pressed', on ? 'true' : 'false');
       }
-    }
-    if (!narrow) setMenuOpen(false);
-  }
-
-  paneTabs.forEach((p, i) => {
-    p.tab.addEventListener('click', () => selectPane(p.name));
-    p.tab.addEventListener('keydown', (e) => {
-      let next = null;
-      if (e.key === 'ArrowRight') next = (i + 1) % paneTabs.length;
-      else if (e.key === 'ArrowLeft') next = (i - 1 + paneTabs.length) % paneTabs.length;
-      else if (e.key === 'Home') next = 0;
-      else if (e.key === 'End') next = paneTabs.length - 1;
-      if (next === null) return;
-      e.preventDefault();
-      selectPane(paneTabs[next].name, true);
     });
-  });
-
-  // ---------------------------------------------------------------------------
-  // Header "More" menu (narrow screens): a disclosure that holds the secondary actions
-  // ---------------------------------------------------------------------------
-
-  function setMenuOpen(open, focusButton = false) {
-    const wasOpen = els.headerMenu.classList.contains('open');
-    els.headerMenu.classList.toggle('open', open);
-    els.moreMenuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (open && !wasOpen) {
-      const first = Array.from(els.headerMenu.querySelectorAll('a[href], button:not([disabled])')).find((el) => el.offsetParent !== null);
-      first?.focus();
-    } else if (!open && wasOpen && focusButton) {
-      els.moreMenuBtn.focus();
-    }
   }
 
-  els.moreMenuBtn.addEventListener('click', () => setMenuOpen(!els.headerMenu.classList.contains('open')));
-  els.headerMenu.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && els.headerMenu.classList.contains('open')) {
-      e.preventDefault();
-      setMenuOpen(false, true);
-    }
-  });
-  els.headerMenu.addEventListener('click', (e) => {
-    if (e.target.closest('a, button')) setMenuOpen(false);
-  });
-  els.headerMenu.addEventListener('focusout', (e) => {
-    const to = e.relatedTarget;
-    if (to && !els.headerMenu.contains(to) && to !== els.moreMenuBtn) setMenuOpen(false);
-  });
-  document.addEventListener('pointerdown', (e) => {
-    if (!els.headerMenu.classList.contains('open')) return;
-    if (els.headerMenu.contains(e.target) || els.moreMenuBtn.contains(e.target)) return;
-    setMenuOpen(false);
-  });
+  // Small dropdown menus: Export (HTML / ZIP) on the preview toolbar, and More (⋮) at the right of the header.
+  function wireMenu(btn, menu) {
+    const set = (open) => {
+      menu.classList.toggle('hidden', !open);
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (open) menu.querySelector('[role="menuitem"]')?.focus();
+    };
+    btn.addEventListener('click', () => set(menu.classList.contains('hidden')));
+    menu.addEventListener('click', () => set(false));
+    menu.addEventListener('keydown', (e) => {
+      const items = [...menu.querySelectorAll('[role="menuitem"]')];
+      const i = items.indexOf(document.activeElement);
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        set(false);
+        btn.focus();
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
+      }
+    });
+    document.addEventListener('click', (e) => {
+      if (!menu.classList.contains('hidden') && !btn.parentElement.contains(e.target)) set(false);
+    });
+  }
+  wireMenu(els.exportMenuBtn, els.exportMenu);
 
-  NARROW_QUERY.addEventListener('change', applyPaneSemantics);
-  applyPaneSemantics();
-  selectPane('editor');
+  // Preview toolbar: labelled buttons while they fit, icons only once the row runs out of room.
+  const previewToolbar = document.querySelector('.preview-toolbar');
+  function layoutPreviewToolbar() {
+    previewToolbar.classList.remove('tb-compact');
+    // Sum the parts' natural widths: overflow in a right-aligned row spills leftward and isn't in scrollWidth.
+    const title = previewToolbar.querySelector('.toolbar-title');
+    const actions = [...previewToolbar.querySelectorAll('.toolbar-actions > :not(.status-msg)')];
+    const cs = getComputedStyle(previewToolbar);
+    const needed =
+      title.scrollWidth + actions.reduce((sum, el) => sum + el.getBoundingClientRect().width, 0) + parseFloat(cs.paddingLeft) + parseFloat(cs.columnGap || '0');
+    if (needed > previewToolbar.clientWidth) previewToolbar.classList.add('tb-compact');
+  }
+  new ResizeObserver(layoutPreviewToolbar).observe(previewToolbar);
+  layoutPreviewToolbar();
+  wireMenu(els.moreMenuBtn, els.moreMenu);
+  els.reloadPreviewBtn.addEventListener('click', reloadPreview);
 
   els.dropzone.addEventListener('click', () => els.fileInput.click());
   els.dropzone.addEventListener('keydown', (e) => {
@@ -1506,11 +2034,9 @@
     }
   });
   els.fileInput.addEventListener('change', (e) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      handleFileUpload(file).catch((err) => setStatus(err.message, true));
-    }
+    const files = Array.from(e.target.files || []);
     els.fileInput.value = '';
+    uploadFiles(files).catch((err) => setStatus(err.message, true));
   });
 
   let dragDepth = 0;
@@ -1518,26 +2044,66 @@
     e.preventDefault();
     dragDepth += 1;
     els.dropOverlay.classList.remove('hidden');
+    document.body.classList.add('is-dragging');
   });
   window.addEventListener('dragleave', (e) => {
     e.preventDefault();
     dragDepth = Math.max(0, dragDepth - 1);
-    if (dragDepth === 0) els.dropOverlay.classList.add('hidden');
+    if (dragDepth === 0) {
+      els.dropOverlay.classList.add('hidden');
+      document.body.classList.remove('is-dragging');
+    }
   });
   window.addEventListener('dragover', (e) => e.preventDefault());
   window.addEventListener('drop', (e) => {
     e.preventDefault();
     dragDepth = 0;
     els.dropOverlay.classList.add('hidden');
-    const file = e.dataTransfer?.files?.[0];
-    if (file) {
-      handleFileUpload(file).catch((err) => setStatus(err.message, true));
+    document.body.classList.remove('is-dragging');
+    const files = Array.from(e.dataTransfer?.files || []);
+    if (files.length) uploadFiles(files).catch((err) => setStatus(err.message, true));
+  });
+
+  // Paste files, or HTML code, anywhere in the studio that isn't a text field.
+  document.addEventListener('paste', (e) => {
+    const t = e.target;
+    if (t && (t.closest?.('input, textarea, select, [contenteditable=""], [contenteditable="true"]'))) return;
+    const files = Array.from(e.clipboardData?.files || []);
+    if (files.length) {
+      e.preventDefault();
+      uploadFiles(files).catch((err) => setStatus(err.message, true));
+      return;
     }
+    const text = (e.clipboardData?.getData('text/plain') || '').trim();
+    if (/^</.test(text) && /<\/?[a-z][\s\S]*>/i.test(text)) {
+      e.preventDefault();
+      uploadFiles([new File([text], 'index.html', { type: 'text/html' })]).catch((err) => setStatus(err.message, true));
+    }
+  });
+
+  // The starter page in the preview takes drops, picks and pastes and hands the files here. It is sandboxed
+  // (opaque origin), so it is recognised by being the preview frame's own window.
+  els.previewFrame.addEventListener('load', () => {
+    try {
+      els.previewFrame.contentWindow?.postMessage({ type: 'ev-studio-hello' }, '*');
+    } catch {
+      // the frame navigated away
+    }
+  });
+  window.addEventListener('message', (e) => {
+    if (!e.source || e.source !== els.previewFrame.contentWindow) return;
+    const d = e.data;
+    if (!d || d.type !== 'ev-starter-files' || !Array.isArray(d.files)) return;
+    const files = d.files
+      .slice(0, 100)
+      .filter((f) => f && typeof f.name === 'string' && f.data instanceof ArrayBuffer)
+      .map((f) => new File([f.data], f.name.split(/[\\/]/).pop(), { type: typeof f.type === 'string' ? f.type : '' }));
+    if (files.length) uploadFiles(files).catch((err) => setStatus(err.message, true));
   });
 
   els.postureBtn.addEventListener('click', () => {
     refreshPosture()
-      .then(() => openModal(els.postureModal, null, els.postureBtn))
+      .then(() => openModal(els.postureModal, null, els.moreMenuBtn))
       .catch((err) => setStatus(err.message, true));
   });
 
@@ -1549,6 +2115,7 @@
     state.newlyMintedToken = null;
     els.newTokenValue.textContent = '';
     els.tokenRevealBox.classList.add('hidden');
+    renderAgentClient();
   }
 
   function renderTokenList(tokens) {
@@ -1556,7 +2123,7 @@
     if (!tokens || tokens.length === 0) {
       const empty = document.createElement('li');
       empty.className = 'token-meta';
-      empty.textContent = 'No agent tokens created yet (external API/MCP publishing disabled by default).';
+      empty.textContent = 'No access keys yet. No agent can reach your site until you create one.';
       els.tokenList.appendChild(empty);
       return;
     }
@@ -1585,14 +2152,14 @@
         revokeBtn.className = 'bx-btn bx-btn--ghost bx-btn--sm';
         revokeBtn.type = 'button';
         revokeBtn.textContent = 'Revoke';
-        revokeBtn.setAttribute('aria-label', `Revoke agent token ${tok.label}`);
+        revokeBtn.setAttribute('aria-label', `Revoke access key ${tok.label}`);
         revokeBtn.addEventListener('click', async () => {
-          if (!window.confirm(`Revoke agent token "${tok.label}"? Any agent using it loses access straight away.`)) return;
+          if (!window.confirm(`Revoke the access key "${tok.label}"? The agent using it loses access straight away.`)) return;
           try {
             await apiJson(`/api/agent/tokens/${encodeURIComponent(tok.id)}`, { method: 'DELETE' });
             await refreshAgentPanel();
             await refreshPosture();
-            setStatus(`Revoked token ${tok.label}`);
+            setStatus(`Revoked access key ${tok.label}`);
           } catch (err) {
             setStatus(err.message, true);
           }
@@ -1604,37 +2171,145 @@
     }
   }
 
-  async function refreshAgentPanel() {
-    const [guideData, tokensData] = await Promise.all([
-      apiJson('/api/agent-guide?format=json'),
-      apiJson('/api/agent/tokens')
-    ]);
-    state.agentGuide = guideData;
-    const mcpSnippet = {
-      mcpServers: {
-        'enterprise-vibes': {
-          type: 'streamable-http',
-          url: guideData.mcpUrl,
-          headers: {
-            Authorization: `Bearer ${state.newlyMintedToken || '<YOUR_AGENT_TOKEN>'}`
-          }
-        }
+  // Per-agent setup. The panel opens straight away: the connection details are built here from this studio's
+  // address, and only the key list is fetched. The full guide is fetched when it is copied.
+  const MCP_URL = `${window.location.origin}/api/mcp`;
+  const KEY_PLACEHOLDER = '<YOUR_ACCESS_KEY>';
+  const mcpJson = (entry) => JSON.stringify({ mcpServers: { 'enterprise-vibes': entry } }, null, 2);
+  const AGENT_CLIENTS = [
+    {
+      id: 'bob',
+      name: 'IBM Bob',
+      where: 'Save this as <code>.bob/mcp.json</code> in your project, then reload Bob.',
+      file: 'mcp.json',
+      skill: true,
+      config: (key) => mcpJson({ type: 'streamable-http', url: MCP_URL, headers: { Authorization: `Bearer ${key}` } })
+    },
+    {
+      id: 'claude',
+      name: 'Claude Code',
+      where: 'Run this in your project folder. Claude Code adds the connection for you.',
+      config: (key) => `claude mcp add --transport http enterprise-vibes ${MCP_URL} \\\n  --header "Authorization: Bearer ${key}"`
+    },
+    {
+      id: 'cursor',
+      name: 'Cursor',
+      where: 'Save this as <code>.cursor/mcp.json</code> in your project (or add it under Settings → MCP).',
+      file: 'mcp.json',
+      config: (key) => mcpJson({ url: MCP_URL, headers: { Authorization: `Bearer ${key}` } })
+    },
+    {
+      id: 'codex',
+      name: 'Codex CLI',
+      where: 'Add this to <code>~/.codex/config.toml</code>, and set <code>EV_ACCESS_KEY</code> to your key in your shell.',
+      config: (key) =>
+        `[mcp_servers.enterprise-vibes]\nurl = "${MCP_URL}"\nbearer_token_env_var = "EV_ACCESS_KEY"\n\n# In your shell:\n# export EV_ACCESS_KEY="${key}"`
+    },
+    {
+      id: 'gemini',
+      name: 'Gemini CLI',
+      where: 'Add this to <code>.gemini/settings.json</code> in your project (or <code>~/.gemini/settings.json</code>).',
+      file: 'settings.json',
+      config: (key) => mcpJson({ httpUrl: MCP_URL, headers: { Authorization: `Bearer ${key}` } })
+    },
+    {
+      id: 'antigravity',
+      name: 'Antigravity',
+      where: 'In the agent panel open ⋯ → MCP Servers → Manage MCP Servers → View raw config, and add this.',
+      config: (key) => mcpJson({ serverUrl: MCP_URL, headers: { Authorization: `Bearer ${key}` } })
+    },
+    {
+      id: 'other',
+      name: 'Other',
+      where: 'Any agent that supports MCP over Streamable HTTP: use this address with the key as a Bearer token.',
+      file: 'mcp.json',
+      config: (key) => mcpJson({ type: 'streamable-http', url: MCP_URL, headers: { Authorization: `Bearer ${key}` } })
+    }
+  ];
+  const AGENT_CLIENT_KEY = 'ev.agentClient';
+  let agentClientId = 'bob';
+  try {
+    const saved = localStorage.getItem(AGENT_CLIENT_KEY);
+    if (AGENT_CLIENTS.some((c) => c.id === saved)) agentClientId = saved;
+  } catch {
+    // ignore
+  }
+  function currentAgentClient() {
+    return AGENT_CLIENTS.find((c) => c.id === agentClientId) || AGENT_CLIENTS[0];
+  }
+
+  function renderAgentClient() {
+    if (!els.agentClientPicker) return;
+    const client = currentAgentClient();
+    for (const btn of els.agentClientPicker.querySelectorAll('.agent-client')) {
+      const on = btn.dataset.client === client.id;
+      btn.setAttribute('aria-checked', on ? 'true' : 'false');
+      btn.tabIndex = on ? 0 : -1;
+    }
+    for (const el of els.agentPanel.querySelectorAll('.agent-client-name')) {
+      el.textContent = client.id === 'other' ? 'your agent' : client.name;
+    }
+    // Fixed text from AGENT_CLIENTS; only <code>…</code> is turned into markup, built as DOM nodes.
+    els.agentConnectWhere.replaceChildren(
+      ...client.where.split(/(<code>[^<]*<\/code>)/).filter(Boolean).map((part) => {
+        const m = /^<code>([^<]*)<\/code>$/.exec(part);
+        if (!m) return document.createTextNode(part);
+        const code = document.createElement('code');
+        code.textContent = m[1];
+        return code;
+      })
+    );
+    els.mcpConfigCode.textContent = client.config(state.newlyMintedToken || KEY_PLACEHOLDER);
+    els.downloadBobMcpBtn.classList.toggle('hidden', !client.file);
+    els.downloadBobMcpBtn.textContent = client.file ? `Download ${client.file}` : 'Download';
+    els.downloadBobSkillBtn.classList.toggle('hidden', !client.skill);
+    els.tokenLabelInput.placeholder = `Name, e.g. ${client.id === 'other' ? 'My agent' : client.name} on my laptop`;
+  }
+
+  for (const client of AGENT_CLIENTS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'agent-client';
+    btn.dataset.client = client.id;
+    btn.setAttribute('role', 'radio');
+    btn.textContent = client.name;
+    btn.addEventListener('click', () => {
+      agentClientId = client.id;
+      try {
+        localStorage.setItem(AGENT_CLIENT_KEY, client.id);
+      } catch {
+        // ignore
       }
-    };
-    els.mcpConfigCode.textContent = JSON.stringify(mcpSnippet, null, 2);
+      renderAgentClient();
+    });
+    els.agentClientPicker.appendChild(btn);
+  }
+  els.agentClientPicker.addEventListener('keydown', (e) => {
+    if (!['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'].includes(e.key)) return;
+    e.preventDefault();
+    const i = AGENT_CLIENTS.findIndex((c) => c.id === agentClientId);
+    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : AGENT_CLIENTS.length - 1;
+    const next = els.agentClientPicker.querySelector(`[data-client="${AGENT_CLIENTS[(i + step) % AGENT_CLIENTS.length].id}"]`);
+    next.click();
+    next.focus();
+  });
+  renderAgentClient();
+
+  async function refreshAgentPanel() {
+    renderAgentClient();
+    const tokensData = await apiJson('/api/agent/tokens');
     renderTokenList(tokensData.tokens || []);
   }
 
-  els.agentBtn.addEventListener('click', () => {
-    refreshAgentPanel()
-      .then(() => openModal(els.agentModal, clearNewlyMintedToken, els.agentBtn))
-      .catch((err) => setStatus(err.message, true));
-  });
+  async function loadAgentGuide() {
+    if (!state.agentGuide) state.agentGuide = await apiJson('/api/agent-guide?format=json');
+    return state.agentGuide;
+  }
 
   els.copyAgentGuideBtn.addEventListener('click', async () => {
     try {
-      if (!state.agentGuide) await refreshAgentPanel();
-      await copyText(state.agentGuide.markdown, 'Copied AGENTS.md to clipboard');
+      const guide = await loadAgentGuide();
+      await copyText(guide.markdown, 'Copied AGENTS.md');
     } catch (err) {
       setStatus(err.message, true);
     }
@@ -1647,24 +2322,25 @@
 
   els.downloadBobMcpBtn.addEventListener('click', () => {
     const content = els.mcpConfigCode.textContent || '{}';
+    const fileName = currentAgentClient().file || 'mcp.json';
     const blob = new Blob([`${content}\n`], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'mcp.json';
+    a.download = fileName;
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-    setStatus('Downloaded .bob/mcp.json');
+    setStatus(`Downloaded ${fileName}`);
   });
 
   els.copyNewTokenBtn.addEventListener('click', () => {
-    if (state.newlyMintedToken) copyText(state.newlyMintedToken, 'Copied Agent Token');
+    if (state.newlyMintedToken) copyText(state.newlyMintedToken, 'Copied access key');
   });
 
   els.copyMcpConfigBtn.addEventListener('click', () => {
-    copyText(els.mcpConfigCode.textContent, 'Copied MCP client JSON');
+    copyText(els.mcpConfigCode.textContent, `Copied the ${currentAgentClient().name} setup`);
   });
 
   els.createTokenForm.addEventListener('submit', async (e) => {
@@ -1674,7 +2350,7 @@
       const created = await apiJson('/api/agent/tokens', {
         method: 'POST',
         body: JSON.stringify({
-          label: els.tokenLabelInput.value.trim() || 'AI Agent',
+          label: els.tokenLabelInput.value.trim() || (currentAgentClient().id === 'other' ? 'AI agent' : currentAgentClient().name),
           ttlDays: Number(els.tokenTtlSelect.value) || 30
         })
       });
@@ -1683,7 +2359,7 @@
       els.tokenRevealBox.classList.remove('hidden');
       els.tokenLabelInput.value = '';
       await Promise.all([refreshAgentPanel(), refreshPosture()]);
-      setStatus(`Generated agent token ${created.record.label}`);
+      setStatus(`Created access key ${created.record.label}`);
     } catch (err) {
       setStatus(err.message, true);
     } finally {
@@ -1696,8 +2372,8 @@
   // ---------------------------------------------------------------------------
 
   const repoEls = {
-    btn: $('repoBtn'),
-    modal: $('repoModal'),
+    btn: $('repoToggle'),
+    panel: $('repoPanel'),
     dailyLimit: $('repoDailyLimit'),
     usage: $('repoUsage'),
     keyForm: $('repoKeyForm'),
@@ -1827,12 +2503,6 @@
     renderDeployKeys(info.keys || []);
     renderWatch(info.watch, info.hookUrl);
   }
-
-  repoEls.btn.addEventListener('click', () => {
-    refreshRepoPanel()
-      .then(() => openModal(repoEls.modal, clearRepoSecrets, repoEls.btn))
-      .catch((err) => setStatus(err.message, true));
-  });
 
   repoEls.keyForm.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -2133,12 +2803,194 @@
     els.designReportList.replaceChildren();
   }
 
+  // Preview-first: the code editor stays hidden unless the owner opens the Code panel.
+  // ---------------------------------------------------------------------------
+  // Flyout panels (History, Code, AI builder) opened from the top-right of the header, one at a time.
+  // ---------------------------------------------------------------------------
+  const flyouts = {
+    agent: { panel: els.agentPanel, toggle: els.agentToggle },
+    upload: { panel: els.uploadPanel, toggle: els.uploadToggle },
+    history: { panel: els.historyPanel, toggle: els.historyToggle },
+    code: { panel: els.codePanel, toggle: els.codeToggle },
+    ai: { panel: els.aiPanel, toggle: els.aiToggle },
+    people: { panel: els.peoplePanel, toggle: els.peopleBtn },
+    data: { panel: els.dataPanel, toggle: els.dataBtn },
+    repo: { panel: repoEls.panel, toggle: repoEls.btn }
+  };
+  let openFlyoutName = null;
+
+  function setFlyout(name, { focus = true } = {}) {
+    const next = name && flyouts[name] ? name : null;
+    const previous = openFlyoutName;
+    // Going from one panel to another swaps the content in place; only opening and closing slide.
+    if (previous && next && previous !== next) {
+      document.body.classList.add('flyout-switching');
+      requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.remove('flyout-switching')));
+    }
+    if (previous === 'agent' && next !== 'agent') clearNewlyMintedToken();
+    if (next === 'agent' && previous !== 'agent') refreshAgentPanel().catch((err) => setStatus(err.message, true));
+    if (previous === 'repo' && next !== 'repo') clearRepoSecrets();
+    if (previous === 'data' && next !== 'data') closeDocs();
+    if (next === 'repo' && previous !== 'repo') refreshRepoPanel().catch((err) => setStatus(err.message, true));
+    if (next === 'people' && previous !== 'people') {
+      setPanelMsg(els.peopleMsg, '');
+      refreshPeople().catch((err) => setStatus(err.message, true));
+    }
+    if (next === 'data' && previous !== 'data') {
+      setPanelMsg(els.dataMsg, '');
+      refreshDataPanel().catch((err) => setStatus(err.message, true));
+    }
+    openFlyoutName = next;
+    for (const [key, f] of Object.entries(flyouts)) {
+      const on = key === next;
+      f.panel.classList.toggle('is-open', on);
+      f.toggle.setAttribute('aria-expanded', on ? 'true' : 'false');
+      f.toggle.classList.toggle('is-active', on);
+    }
+    document.body.dataset.flyout = next || '';
+    if (next === 'history') refreshVersions().catch(() => {});
+    renderOverflowUtils();
+    if (next && focus) {
+      const target =
+        next === 'code' ? els.codeEditor : next === 'ai' ? els.wxPrompt : next === 'upload' ? els.dropzone : flyouts[next].panel.querySelector('.flyout-title');
+      setTimeout(() => (target.disabled ? flyouts[next].panel.querySelector('.flyout-title') : target).focus(), 0);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Header utilities: owner's order (drag to reorder), labels → icons → ⋮ menu as the header narrows.
+  // ---------------------------------------------------------------------------
+  const UTIL_ORDER_KEY = 'ev.utilOrder';
+  const shellHeader = document.querySelector('.shell-header');
+  const shellActions = document.querySelector('.shell-actions');
+  const togglesBox = document.querySelector('.flyout-toggles');
+  const moreUtils = $('moreUtils');
+  const utilToggles = () => [...togglesBox.querySelectorAll('.flyout-toggle')];
+
+  function saveUtilOrder() {
+    try {
+      localStorage.setItem(UTIL_ORDER_KEY, JSON.stringify(utilToggles().map((t) => t.dataset.util)));
+    } catch {
+      // ignore
+    }
+  }
+  try {
+    const saved = JSON.parse(localStorage.getItem(UTIL_ORDER_KEY) || 'null');
+    if (Array.isArray(saved)) {
+      for (const id of saved) {
+        const t = togglesBox.querySelector(`[data-util="${CSS.escape(String(id))}"]`);
+        if (t) togglesBox.appendChild(t);
+      }
+    }
+  } catch {
+    // ignore
+  }
+
+  function renderOverflowUtils() {
+    const hidden = utilToggles().filter((t) => t.classList.contains('is-overflow') && !t.classList.contains('hidden'));
+    moreUtils.replaceChildren(
+      ...hidden.map((t) => {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.setAttribute('role', 'menuitem');
+        const active = t.classList.contains('is-active');
+        item.classList.toggle('is-active', active);
+        if (active) item.setAttribute('aria-current', 'true');
+        const icon = t.querySelector('svg')?.cloneNode(true);
+        if (icon) item.appendChild(icon);
+        item.append(t.querySelector('span')?.textContent || t.dataset.util);
+        item.addEventListener('click', () => t.click());
+        return item;
+      })
+    );
+  }
+
+  function layoutHeaderUtils() {
+    shellHeader.classList.remove('utils-icons');
+    for (const t of utilToggles()) t.classList.remove('is-overflow');
+    const fits = () => togglesBox.getBoundingClientRect().width + ($('ownerSetupBtn')?.offsetWidth || 0) <= shellActions.clientWidth + 0.5;
+    if (!fits()) shellHeader.classList.add('utils-icons');
+    const toggles = utilToggles().filter((t) => !t.classList.contains('hidden'));
+    for (let i = toggles.length - 1; i >= 0 && !fits(); i -= 1) toggles[i].classList.add('is-overflow');
+    renderOverflowUtils();
+  }
+  new ResizeObserver(() => layoutHeaderUtils()).observe(shellHeader);
+
+  // Drag a utility to reorder it (the ⋮ menu stays last); Alt+←/→ does the same from the keyboard.
+  let draggedUtil = null;
+  const clearDropMarks = () => utilToggles().forEach((t) => t.classList.remove('drop-before', 'drop-after'));
+  for (const t of utilToggles()) {
+    t.addEventListener('dragstart', (e) => {
+      draggedUtil = t;
+      t.classList.add('is-dragging');
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', t.dataset.util);
+    });
+    t.addEventListener('dragend', () => {
+      t.classList.remove('is-dragging');
+      draggedUtil = null;
+      clearDropMarks();
+    });
+    t.addEventListener('dragover', (e) => {
+      if (!draggedUtil || draggedUtil === t) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const r = t.getBoundingClientRect();
+      const before = e.clientX < r.left + r.width / 2;
+      clearDropMarks();
+      t.classList.add(before ? 'drop-before' : 'drop-after');
+    });
+    t.addEventListener('drop', (e) => {
+      if (!draggedUtil || draggedUtil === t) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const before = t.classList.contains('drop-before');
+      clearDropMarks();
+      t.parentNode.insertBefore(draggedUtil, before ? t : t.nextSibling);
+      saveUtilOrder();
+      layoutHeaderUtils();
+    });
+    t.addEventListener('keydown', (e) => {
+      if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+      e.preventDefault();
+      if (e.key === 'ArrowLeft' && t.previousElementSibling) t.parentNode.insertBefore(t, t.previousElementSibling);
+      if (e.key === 'ArrowRight' && t.nextElementSibling) t.parentNode.insertBefore(t.nextElementSibling, t);
+      saveUtilOrder();
+      layoutHeaderUtils();
+      t.focus();
+    });
+    t.title = `${t.querySelector('span')?.textContent || ''} (drag to reorder)`;
+  }
+  layoutHeaderUtils();
+
+  function setCodeVisible(visible) {
+    if (visible) setFlyout('code', { focus: false });
+    else if (openFlyoutName === 'code') setFlyout(null);
+  }
+
+  for (const [key, f] of Object.entries(flyouts)) {
+    f.toggle.addEventListener('click', () => setFlyout(openFlyoutName === key ? null : key));
+    f.panel.querySelector('[data-close-flyout]')?.addEventListener('click', () => {
+      setFlyout(null);
+      f.toggle.focus();
+    });
+    f.panel.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('.modal-backdrop:not(.hidden)')) {
+        e.preventDefault();
+        setFlyout(null);
+        f.toggle.focus();
+      }
+    });
+  }
+  // The studio always opens with every panel closed, so the preview has the whole width.
+  setFlyout(null, { focus: false });
+
   function jumpToLine(line) {
+    setCodeVisible(true);
     const lines = els.codeEditor.value.split('\n');
     const target = Math.max(1, Math.min(lines.length, Number(line) || 1));
     let pos = 0;
     for (let i = 0; i < target - 1; i += 1) pos += lines[i].length + 1;
-    if (NARROW_QUERY.matches) selectPane('editor');
     els.codeEditor.focus();
     els.codeEditor.setSelectionRange(pos, pos + (lines[target - 1] || '').length);
     const lineHeight = parseFloat(getComputedStyle(els.codeEditor).lineHeight) || 18;
@@ -2235,7 +3087,8 @@
 
   els.designReportCloseBtn.addEventListener('click', () => {
     hideDesignReport();
-    els.codeEditor.focus();
+    if (openFlyoutName === 'code') els.codeEditor.focus();
+    else els.codeToggle.focus();
   });
 
   function renderTemplateChoices() {
@@ -2453,13 +3306,6 @@
     els.peopleTeamUrl.value = teamUrl;
     renderPeople(data);
   }
-
-  els.peopleBtn.addEventListener('click', () => {
-    setPanelMsg(els.peopleMsg, '');
-    refreshPeople()
-      .then(() => openModal(els.peopleModal, null, els.peopleBtn))
-      .catch((err) => setStatus(err.message, true));
-  });
 
   els.peopleInviteForm.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -2744,14 +3590,6 @@
     els.dataCollectionsTitle.focus();
   });
 
-  els.dataBtn.addEventListener('click', () => {
-    setPanelMsg(els.dataMsg, '');
-    closeDocs();
-    refreshDataPanel()
-      .then(() => openModal(els.dataModal, closeDocs, els.dataBtn))
-      .catch((err) => setStatus(err.message, true));
-  });
-
   els.dataNewAccess.addEventListener('change', syncNewAccess);
 
   els.dataCreateForm.addEventListener('submit', async (e) => {
@@ -2800,7 +3638,7 @@
     try {
       const r = await apiJson('/api/data/import', {
         method: 'POST',
-        body: JSON.stringify({ fileName: file.name, dataBase64: await fileToBase64(file) })
+        body: JSON.stringify({ fileName: file.name, dataBase64: await toBase64(file) })
       });
       closeDocs();
       await refreshDataPanel();

@@ -268,7 +268,7 @@
   <text x="980" y="724" class="font card-body">pm-20 (lite) + data-science-experience (free-v1)</text>
   <line x1="980" y1="734" x2="1352" y2="734" stroke="#c6c6c6" stroke-width="1"/>
   <text x="980" y="752" class="mono card-body">POST /ml/v1/text/chat?version=2025-02-11</text>
-  <text x="980" y="769" class="font card-body">• Models: granite-3-3-8b-instruct, granite-4-h-small</text>
+  <text x="980" y="769" class="font card-body">• Models: granite-4-h-small, llama-3-3-70b-instruct</text>
   <text x="980" y="786" class="font card-body">• Allowance: 300,000 tokens/mo · 20 CUH/mo · 2 req/s</text>
   <rect x="980" y="798" width="372" height="20" fill="#f6f2ff"/>
   <text x="1166" y="811" text-anchor="middle" class="font pill-text" fill="#491d8b">OPTIONAL TOGGLE · SERVER-SIDE PROXY</text>

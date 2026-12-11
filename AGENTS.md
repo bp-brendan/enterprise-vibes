@@ -13,7 +13,7 @@ A live deployment gives you its own personalized guide: Studio → **Agent Conne
 - **Two Code Engine apps from one image** (`ghcr.io/bp-brendan/enterprise-vibes:v2.1.0`):
   - **studio** (`APP_ROLE=studio`): `/studio`, `/api/*`, `/api/mcp`, sign-in, `/revibe/<token>`.
   - **site** (`APP_ROLE=site`): serves hosted pages only, on its **own origin**, with no cookies, no API and read-only bucket access.
-- **Storage:** one Cloud Object Storage bucket: `live/*` (current site), `versions/*` (last 15 snapshots), `_meta/*` (state).
+- **Storage:** one Cloud Object Storage bucket: `live/*` (current site), `versions/*` (last 15 versions plus up to 10 pinned), `_meta/*` (state).
 - **Sign-in:** App ID (`graduated-tier`, first 1,000 authentication events and 1,000 users free each month), locked to one owner email, plus a one-time launch link.
 - **No stored cloud keys:** each app swaps a Code Engine compute-resource token for its own IAM Trusted Profile.
 - **AI:** watsonx.ai Lite (300,000 tokens a month), owner only.
@@ -31,7 +31,7 @@ A live deployment gives you its own personalized guide: Studio → **Agent Conne
 - **Allowed extensions:** `.html .htm .css .js .mjs .json .svg .png .jpg .jpeg .gif .webp .ico .txt .md .woff .woff2 .xml`.
 - **Upload limits:** 20 MB per upload request (base64 JSON); per ZIP at most **100 files** and **15 MB** unpacked. Rejected: `..` paths, absolute paths, backslashes, dotfiles, symlinks, encrypted entries. A single wrapper folder (`dist/…`) is stripped.
 - **Use relative links for your own files** (`styles.css`, `img/logo.png`). Shared pages live under `/s/<token>/`, so `/styles.css` breaks there. Exception: Carbon assets must be root-absolute (`/_carbon/<version>/…`).
-- **Every write saves a snapshot.** Only 15 are kept; tell the user to **Export ZIP** before big changes.
+- **Every write saves a version.** The last 15 are kept, plus up to 10 the owner pins; tell the user to **Export ZIP** (or pin a version) before big changes.
 - **Make every page responsive** (phone 360 px, tablet 768 px, desktop): include `<meta name="viewport" content="width=device-width, initial-scale=1">`, use fluid grid/flexbox layouts that stack on narrow screens, never give `body`, `main` or page containers a fixed width over 480 px, let wide tables scroll inside their own container, and keep touch targets at least 44 px. Saves flag a missing viewport or a fixed-width frame (errors in Carbon enforce mode, warnings otherwise).
 - **Saved data (Vibes Data):** load `<script src="_data/client.js"></script>` with a relative path and use `vibesData.list/get/create/update/remove`; render items with `textContent`, never `innerHTML`. A collection needs a rule first (`data_put_rules`): `private`, `users-read`, `users-write`, `submit-only` or `public-read`. The server sets `_id`, `_owner`, `_created`, `_updated`; items are at most 64 KB; queries are equality-only on top-level fields. `_vibes/` is reserved for data backups and never published.
 - **Never put** `ev_agent_…` tokens, share tokens, `BOOTSTRAP_TOKEN`, `SESSION_SECRET`, `APPID_CLIENT_SECRET` or IBM Cloud API keys in site files or commits.
@@ -51,7 +51,7 @@ A live deployment gives you its own personalized guide: Studio → **Agent Conne
 | `write_file` | Create or update a text file; saves a snapshot |
 | `delete_file` | Remove a file other than `index.html` |
 | `upload_bundle` | Upload base64 `.html` (replaces site), `.zip` (replaces site) or a single asset |
-| `list_versions` / `restore_version` | List the 15 snapshots / restore one by `versionId` |
+| `list_versions` / `restore_version` | List versions (last 15 plus pinned) / restore one by `versionId`, or one file with `path` |
 | `get_posture` | Read sign-in, share mode, CBR mode, storage, Carbon mode and watsonx.ai usage |
 | `list_carbon_components` / `get_carbon_component` | Browse the vendored Carbon components and their rules |
 | `validate_carbon` | Check HTML against the same Carbon rules used on save |
@@ -67,7 +67,7 @@ Carbon tools work in any mode; saves are only checked when `design_system = carb
 
 - `GET /api/site` · `PUT /api/site/file` `{ "path", "content", "summary" }` · `DELETE /api/site/file?path=…`
 - `POST /api/site/upload` `{ "fileName", "dataBase64" }` · `GET /api/site/export?format=zip|html`
-- `GET /api/site/versions` · `POST /api/site/versions/<versionId>/restore`
+- `GET /api/site/versions` · `GET /api/site/versions/<versionId>` · `GET /api/site/versions/<versionId>/file?path=…` · `POST /api/site/versions/<versionId>/restore` `{ "path"? }` · `POST /api/site/versions/<versionId>/pin` `{ "pinned" }`
 - `GET /api/posture` · `GET /api/agent-guide` · `GET /api/carbon/templates[/<name>]` · `POST /api/carbon/validate`
 
 Write requests must send `Content-Type: application/json` (DELETE excepted).

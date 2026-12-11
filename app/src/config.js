@@ -100,7 +100,7 @@ export function loadConfig(env = process.env) {
     watsonxMock: parseBool(env.WATSONX_MOCK, false),
     watsonxUrl: (env.WATSONX_URL || 'https://us-south.ml.cloud.ibm.com').trim().replace(/\/+$/, ''),
     watsonxProjectId: (env.WATSONX_PROJECT_ID || '').trim(),
-    watsonxModelId: (env.WATSONX_MODEL_ID || 'ibm/granite-3-3-8b-instruct').trim(),
+    watsonxModelId: (env.WATSONX_MODEL_ID || 'ibm/granite-4-h-small').trim(),
     watsonxMonthlyTokenLimit: parseIntOr(env.WATSONX_MONTHLY_TOKEN_LIMIT, 300000),
     appIdOauthServerUrl: (env.APPID_OAUTH_SERVER_URL || '').trim().replace(/\/+$/, ''),
     appIdClientId: (env.APPID_CLIENT_ID || '').trim(),

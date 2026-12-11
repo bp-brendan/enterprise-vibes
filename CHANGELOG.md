@@ -40,12 +40,95 @@ Build small internal tools your team signs in to use, with saved data, and get p
 
 ### Upgrade notes
 
-- **Nothing changes unless you turn something on.** With the new inputs at their defaults, a v2.0.7 Quickstart or Carbon deployment plans no new resources and no environment changes (one exception: the App ID `Reader` policy below, only with `owner_signin = "google"`); only the app image moves to v2.1.0, and the new outputs appear. (Upgrading straight from v2.0.4 or earlier also brings the v2.0.5 to v2.0.7 changes below.)
+- **Nothing changes unless you turn something on.** With the new inputs at their defaults, a v2.0.21 Quickstart or Carbon deployment plans no new resources and no environment changes (one exception: the App ID `Reader` policy below, only with `owner_signin = "google"`); only the app image moves to v2.1.0, and the new outputs appear. (Upgrading from an earlier v2.0.x release also brings the changes in the entries below.)
 - **Carbon `enforce` users:** pages without `<meta name="viewport" content="width=device-width, initial-scale=1">` (or with `body`/`main`/container widths over 480 px) are refused on the next save. Add the tag before editing.
 - **`owner_signin = "google"` deployments** with a known owner and no invites get one new IAM policy: App ID `Reader` for the studio, scoped to its instance, so it can check whether company SSO is on. Every other deployment already has App ID `Writer`, which includes it.
 - **Company SSO add-on:** undeploy it before the main deployment; its undeploy needs the App ID instance.
 - **Turning on Vibes Data** needs Cloudant **Administrator** and **Manager** for the deployer. If the account already has a Lite Cloudant instance, it is reused (a database is added). Back up with Export ZIP: IBM may delete Lite instances after 30 days without activity.
 - **Turning on invites on an existing App ID instance** that this deployment doesn't manage: make sure Cloud Directory is on with password-reset emails enabled (the plan warns).
+## v2.0.21
+
+- **Preview actions match.** Export, Share, Open and Save & Deploy each have an icon and a label, and every button in the preview toolbar fills the row's full height, so its click area and hover do too. When the row runs out of room, the labels give way to icons (and the device sizes to their icons).
+
+## v2.0.20
+
+- **Header utilities stay on one row, at the top right.** In order: Upload, AI builder, Agent Connect, Code, History, then **⋮**. As the window narrows, the labels give way to icons, then the rightmost utilities move into **⋮**; the header no longer wraps onto two lines. Drag a utility to reorder it (or Alt+←/→); the order is remembered in this browser.
+- **Panels sit beside the preview** on the same plane, at every width above phone size, instead of floating over it. All panels share one style (the AI builder loses its purple accent line).
+- **"Get your own Clubhouse" is for visitors.** It now appears on Revibe pages, where people see someone else's site, with the catalog link and a ready-made message to send; it's no longer in the owner's ⋮ menu.
+
+## v2.0.19
+
+- **Agent Connect is a panel, and it opens instantly.** Pick your agent (IBM Bob, Claude Code, Cursor, Codex CLI, Gemini CLI, Antigravity or another) and the panel shows just what that agent needs: create an access key, the exact setup to paste (a command for Claude Code, a config file for the others), and the house rules (AGENTS.md, plus the IBM Bob skill for Bob). Access keys (agent tokens) are explained by what they're for: one per agent or computer, revoke any time, and they can only edit and publish the site.
+- **Get your own Clubhouse.** A new item in the **⋮** menu points people to the IBM Cloud catalog, or gives them a ready-made message to send to whoever looks after AI or IBM Cloud (or to paste into their AI agent).
+- **Calmer panels.** Every panel is the same width; switching between panels swaps the content in place instead of sliding; the open panel's button joins the panel visually; and panels no longer repeat their name under the button.
+
+## v2.0.18
+
+- **Tidier preview toolbar.** Export sits with Share, Open and Save & Deploy at the right; the device size buttons fill the toolbar's height; the "Enterprise Vibe Preview" heading is lighter.
+
+## v2.0.17
+
+- The preview has rounded, device-like corners at the tablet and phone sizes.
+
+## v2.0.16
+
+- **Smooth, true-to-size device previews.** Switching between Full, 768×1024 and 390×844 now animates size and zoom together. Tablet and phone sizes keep their real dimensions and zoom out evenly to fit the preview, so a page lays out exactly as it would on the device, and the zoom follows the window and panels as they open and close.
+
+## v2.0.15
+
+- **Fixed: a large empty space above the starter page's content** in tall previews (such as the 768×1024 size). The content now starts near the top instead of being centred in the frame.
+
+## v2.0.14
+
+- **Fixed: the sign-in page showed "Your logo here".** The logo is now uploaded after the sign-in page's title and footnote are saved, and the deploy reads it back from App ID (retrying if needed) before calling it done. Existing deployments upload it again on their next deploy.
+- **A calmer studio.** It opens with every panel closed. **Share** sits in the preview toolbar left of **Open** (renamed from "Open site"); **Security Posture** and **Sign Out** move into a **⋮** menu at the far right of the header.
+
+## v2.0.13
+
+- The starter page's drop area now says **Drop vibes here**.
+
+## v2.0.12
+
+A preview-first studio, an AI box like the ones you already use, and real version history.
+
+- **Preview-first layout.** The preview, now "Enterprise Vibe Preview", takes the whole width. **Upload**, **History**, **Code** and **AI builder** open as panels from the top-right corner, one at a time; on wide screens the preview makes room instead of being covered. The preview toolbar has device sizes (Full, 768×1024, 390×844), Reload and Export (HTML or ZIP) as icons, and Open site next to Save & Deploy. The file menu, the status badge and the "IBM Cloud" label are gone.
+- **One AI box.** The prompt, a **+** for reference files (up to 5 text files the AI reads with your request), the model picker, dictation (the browser's own speech recognition, shown only where available, with a one-time note about where audio goes) and Send sit together. Enter sends; Shift+Enter adds a line. The microphone is allowed on studio pages only, never on hosted sites.
+- **Fixed: big AI rewrites stopped with "stopped before finishing the file".** A reply cut off at the output limit is now continued (up to two more rounds, each counted against the monthly allowance) and joined, instead of being refused.
+- **Version history.** Each version shows who made it (you, the AI and model, or an agent by its token name). **Pin** keeps a version beyond the last 15 (up to 10 pins). **Changes** compares a version with the one before it, file by file, and can restore a single file or the whole version. Agents can restore one file with `restore_version` and `path`; new REST endpoints read a version's files and pin versions.
+
+## v2.0.11
+
+The starter page is now the place to drop your site.
+
+- **Drop, choose or paste straight onto the starter page.** In the studio preview, the starter page takes an `.html` file, a `.zip`, or a page together with its CSS, scripts and images, and publishes them. Pasting HTML code works too. While the site is still the starter, there is no "replace your whole site" warning. Visitors who open the starter page outside the studio see a plain "being set up" page.
+- **Simpler starter page.** The service badges and the click-counter demo are gone. The page leads with your site, not with the IBM Cloud services behind it.
+- **Studio uploads take several files at once** (drop, browse or paste). An `.html` or `.zip` sets up the site and the other files are added next to it. You can also paste files or HTML code anywhere in the studio outside a text field.
+
+Existing deployments keep the site they have. To get the new starter page, use **Reset Starter**.
+
+## v2.0.10
+
+AI changes apply themselves, and a chatty model reply can no longer end up on your page.
+
+- **Apply changes automatically** (on by default, in the AI panel). A finished change is saved and deployed straight away, with **Undo** in the conversation; every change is also a snapshot in Versions. Turn it off to review each change as a line diff first. Demo-mode edits and changes refused by the Carbon check are always shown for review.
+- **Fixed: the model's explanation appeared on the page.** Granite sometimes writes a sentence, opens a code block and never closes it; the studio saved the whole reply. It now takes only the code, also when a reply starts with prose before a bare page.
+- **Cut-off replies are refused.** If the model stops at its output limit, or a full HTML page loses its closing `</html>`, nothing is changed and the studio suggests a smaller request.
+
+If an earlier AI change left text like "Here is the updated HTML file…" at the top of your page, restore the snapshot before it from **Versions**.
+
+## v2.0.9
+
+The AI assistant works again, and the studio puts your site first.
+
+- **AI assistant fixed.** IBM withdrew Granite 3.3 8B, the old default, so watsonx.ai answered every request with 404. The default is now **Granite 4.0 H Small**, and the model menu offers Granite 4.0 H Small, Llama 3.3 70B (offered in every watsonx.ai region) and Mistral Small 3.1. If watsonx.ai ever answers 404 for a model, the studio asks its region which of these it offers, switches once to the best one and says which model answered. Existing deployments pick this up on upgrade with no input change.
+- **Bigger preview.** The code editor is hidden until you press **Show code**, so the preview fills the centre. The studio remembers your choice, and clicking a Carbon check issue opens the code at that line.
+- **No always-on file list.** Pick the file to edit (or to point the AI at) from the menu above the preview. Uploads show their files as a progress panel that closes itself a few seconds after the upload finishes.
+
+## v2.0.8
+
+Setting your password now happens on your studio's own page and ends at your studio's sign-in.
+
+- **Studio set-password page.** The set-your-password email's link now opens `/auth/set-password` on your studio (App ID's `on_reset_password` action URL) instead of App ID's page, whose "password changed" screen had no way back. The studio checks App ID's one-time link, App ID enforces its password policy, and the page ends with **Sign in to your studio**. The user's App ID ID never reaches the browser; submissions are same-origin only and limited to 20 per 10 minutes. With `owner_signin = "google"` the page is off and App ID's own page is used.
 
 ## v2.0.7
 

@@ -240,7 +240,11 @@ function siteCsp(config, { sandbox }) {
 function applySecurityHeaders(res, config, routeKind = 'studio', { sandbox = false } = {}) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  // The studio may use the microphone for dictation into the AI box; hosted sites never get it.
+  res.setHeader(
+    'Permissions-Policy',
+    routeKind === 'studio' ? 'camera=(), microphone=(self), geolocation=()' : 'camera=(), microphone=(), geolocation=()'
+  );
 
   if (routeKind === 'site') {
     // Hosted user sites never share an origin (or, in the single-origin fallback, never share a
@@ -1131,6 +1135,88 @@ export function createApp(overrides = {}, deps = {}) {
       });
     }
 
+    // Our own set-password page. App ID's reset email link goes to App ID, which sends the user here (its
+    // on_reset_password action URL, set by Terraform) with a one-time `context`. The page posts the new password
+    // back here; the studio rechecks the context with App ID and sets the password, so the flow ends on the
+    // studio's sign-in instead of App ID's dead-end "password changed" page.
+    if (pathname === '/auth/set-password' && (method === 'GET' || method === 'POST')) {
+      const noRef = { 'Referrer-Policy': 'no-referrer' };
+      const askAgain = [{ href: '/auth/login', label: 'Go to sign-in' }];
+      const failurePage = (reason) => {
+        const pages = {
+          invalid: {
+            title: 'This link has expired',
+            messageHtml:
+              'This set-password link has expired or was already used. On the sign-in page, use <em>Email me a link to set my password</em> to get a new one.'
+          },
+          'rate-limited': {
+            title: 'Too many attempts',
+            messageHtml: 'Too many password attempts in the last few minutes. Wait 10 minutes, then try again.'
+          },
+          disabled: {
+            title: 'Password sign-in is off',
+            messageHtml: 'This studio uses Google sign-in only. Sign in with Google instead.'
+          }
+        };
+        return (
+          pages[reason] || {
+            title: 'Could not set your password',
+            messageHtml: 'IBM Cloud App ID could not be reached to set your password. Try the link again in a minute.'
+          }
+        );
+      };
+      const formPage = (context, problem = '') => ({
+        title: 'Set your password',
+        messageHtml:
+          (problem ? `<strong>${escapeHtml(problem)}</strong><br /><br />` : '') +
+          'Choose a password for your Enterprise Vibes Clubhouse studio. Use at least 8 characters; a long passphrase is best.',
+        formHtml:
+          '<form method="post" action="/auth/set-password" style="display:grid;gap:.75rem;margin-bottom:1.25rem">' +
+          `<input type="hidden" name="context" value="${escapeHtml(context)}" />` +
+          '<label style="display:grid;gap:.35rem;color:#c6c6c6;font-size:.85rem">New password' +
+          '<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="256" required style="padding:.7rem;background:#161616;color:#f4f4f4;border:1px solid #6f6f6f;font-size:1rem" /></label>' +
+          '<label style="display:grid;gap:.35rem;color:#c6c6c6;font-size:.85rem">Confirm password' +
+          '<input name="confirm" type="password" autocomplete="new-password" minlength="8" maxlength="256" required style="padding:.7rem;background:#161616;color:#f4f4f4;border:1px solid #6f6f6f;font-size:1rem" /></label>' +
+          '<div><button class="btn" type="submit">Set password</button></div></form>'
+      });
+
+      if (method === 'GET') {
+        const context = url.searchParams.get('context') || '';
+        const check = await owner.checkResetContext(context);
+        if (!check.ok) return sendPage(res, check.reason === 'invalid' ? 400 : 503, { ...failurePage(check.reason), actions: askAgain }, noRef);
+        return sendPage(res, 200, formPage(context), noRef);
+      }
+
+      if (!isSameOriginRequest(req)) {
+        return sendPage(res, 403, {
+          title: 'Request blocked',
+          messageHtml: 'This request did not come from the studio set-password page. Open the link in your email again.'
+        }, noRef);
+      }
+      const form = await readFormBody(req);
+      const context = form.get('context') || '';
+      const password = form.get('password') || '';
+      if (password !== (form.get('confirm') || '')) {
+        return sendPage(res, 400, formPage(context, 'The two passwords do not match.'), noRef);
+      }
+      const result = await owner.setPasswordWithContext(context, password);
+      if (result.ok) {
+        return sendPage(res, 200, {
+          title: 'Password set',
+          messageHtml: 'Your password is set. Sign in to your studio with your email address and your new password.',
+          actions: [{ href: '/auth/login', label: 'Sign in to your studio' }]
+        }, noRef);
+      }
+      if (result.reason === 'weak') {
+        return sendPage(res, 400, formPage(context, 'Use at least 8 characters.'), noRef);
+      }
+      if (result.reason === 'rejected') {
+        const why = result.detail ? `IBM Cloud App ID did not accept that password: ${result.detail}` : 'IBM Cloud App ID did not accept that password. Try a longer one.';
+        return sendPage(res, 400, formPage(context, why), noRef);
+      }
+      return sendPage(res, result.reason === 'invalid' ? 400 : 503, { ...failurePage(result.reason), actions: askAgain }, noRef);
+    }
+
     if (pathname === '/auth/logout' && method === 'POST') {
       if (!isSameOriginRequest(req)) {
         return sendJson(res, 403, { error: 'Cross-origin request blocked' });
@@ -1360,6 +1446,9 @@ export function createApp(overrides = {}, deps = {}) {
       }
     }
 
+    // Who is making this change, recorded with the version it creates.
+    const actor = session.method === 'agent-token' ? { kind: 'agent', name: session.tokenLabel || 'Agent' } : { kind: 'owner' };
+
     const ownerOnly = (what) =>
       sendJson(res, 403, { error: `${what} can only be managed by the owner in the studio (agent tokens are not allowed).` });
 
@@ -1557,15 +1646,17 @@ export function createApp(overrides = {}, deps = {}) {
         dataBackupFound = stripDataBackup(extracted);
         manifest = await storage.saveSiteFiles(extracted, {
           source: 'zip-upload',
-          summary: `Uploaded ZIP bundle (${fileName})`
+          summary: `Uploaded ZIP bundle (${fileName})`,
+          actor
         });
       } else if (lower.endsWith('.html') || lower.endsWith('.htm')) {
         manifest = await storage.saveSiteFiles(new Map([['index.html', rawBuf]]), {
           source: 'html-upload',
-          summary: `Uploaded ${fileName}`
+          summary: `Uploaded ${fileName}`,
+          actor
         });
       } else {
-        manifest = await storage.updateSingleFile(fileName, rawBuf, `Uploaded asset ${fileName}`);
+        manifest = await storage.updateSingleFile(fileName, rawBuf, `Uploaded asset ${fileName}`, { actor });
       }
 
       return sendJson(res, 200, {
@@ -1584,20 +1675,25 @@ export function createApp(overrides = {}, deps = {}) {
       if (!filePath || typeof body.content !== 'string') {
         return sendJson(res, 400, { error: 'path and string content are required' });
       }
-      const manifest = await storage.updateSingleFile(filePath, Buffer.from(body.content, 'utf8'), body.summary);
+      // The studio marks edits it applied from the AI assistant (owner only; agents are always "agent").
+      const editActor =
+        session.isOwnerBrowser && body.via === 'ai'
+          ? { kind: 'ai', name: typeof body.model === 'string' ? body.model : 'watsonx.ai' }
+          : actor;
+      const manifest = await storage.updateSingleFile(filePath, Buffer.from(body.content, 'utf8'), body.summary, { actor: editActor });
       return sendJson(res, 200, { ok: true, manifest, ...designFields(manifest) });
     }
 
     if (pathname === '/api/site/file' && method === 'DELETE') {
       const targetPath = url.searchParams.get('path') || '';
-      const manifest = await storage.deleteSingleFile(targetPath);
+      const manifest = await storage.deleteSingleFile(targetPath, { actor });
       return sendJson(res, 200, { ok: true, manifest });
     }
 
     if (pathname === '/api/site/reset' && method === 'POST') {
       const manifest = await storage.saveSiteFiles(
         new Map([['index.html', Buffer.from(storage.getInitialHtml(), 'utf8')]]),
-        { source: 'starter-reset', summary: 'Reset workspace to initial template' }
+        { source: 'starter-reset', summary: 'Reset workspace to initial template', actor }
       );
       return sendJson(res, 200, { ok: true, manifest });
     }
@@ -1697,9 +1793,32 @@ export function createApp(overrides = {}, deps = {}) {
       return sendJson(res, 200, { versions: await storage.listVersions() });
     }
 
+    const versionMatch = pathname.match(/^\/api\/site\/versions\/([a-zA-Z0-9_-]+)$/);
+    if (versionMatch && method === 'GET') {
+      return sendJson(res, 200, { version: await storage.getVersion(versionMatch[1]) });
+    }
+
+    const versionFileMatch = pathname.match(/^\/api\/site\/versions\/([a-zA-Z0-9_-]+)\/file$/);
+    if (versionFileMatch && method === 'GET') {
+      const { meta, buf } = await storage.readVersionFile(versionFileMatch[1], url.searchParams.get('path') || '');
+      if (!meta.editable) {
+        return sendJson(res, 415, { error: `${meta.path} is not a text file, so it can't be compared line by line.` });
+      }
+      return sendJson(res, 200, { path: meta.path, content: buf.toString('utf8') });
+    }
+
+    const pinMatch = pathname.match(/^\/api\/site\/versions\/([a-zA-Z0-9_-]+)\/pin$/);
+    if (pinMatch && method === 'POST') {
+      const body = await readJsonBody(req);
+      const versions = await storage.setVersionPinned(pinMatch[1], body.pinned !== false);
+      return sendJson(res, 200, { ok: true, versions });
+    }
+
     const restoreMatch = pathname.match(/^\/api\/site\/versions\/([a-zA-Z0-9_-]+)\/restore$/);
     if (restoreMatch && method === 'POST') {
-      const manifest = await storage.restoreVersion(restoreMatch[1]);
+      const body = await readJsonBody(req);
+      const restorePath = typeof body.path === 'string' && body.path.trim() ? body.path.trim() : undefined;
+      const manifest = await storage.restoreVersion(restoreMatch[1], { path: restorePath, actor });
       return sendJson(res, 200, { ok: true, manifest });
     }
 
@@ -1713,7 +1832,8 @@ export function createApp(overrides = {}, deps = {}) {
         filePath: typeof body.filePath === 'string' && body.filePath ? body.filePath : 'index.html',
         fileContent: typeof body.fileContent === 'string' ? body.fileContent : '',
         modelId: body.modelId,
-        template: typeof body.template === 'string' ? body.template : undefined
+        template: typeof body.template === 'string' ? body.template : undefined,
+        attachments: body.attachments
       });
       return sendJson(res, 200, result);
     }
