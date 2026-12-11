@@ -220,10 +220,21 @@ resource "ibm_appid_cloud_directory_template" "reset_password" {
   template_name   = "RESET_PASSWORD"
   language        = "en"
   subject         = "Set your password for your Enterprise Vibes Clubhouse studio"
-  html_body       = "<p>Set your password for your Enterprise Vibes Clubhouse studio:</p><p><a href=\"%%{resetPassword.link}\">Set my password</a></p><p>The link works once and expires in %%{linkExpiration.hours} hours. Then open your studio and sign in with this email address and your new password, or with Google if you use Google for IBM Cloud:</p><p><a href=\"${local.studio_signin_url}\">Open my studio</a> (${local.studio_signin_url})</p><p>Didn't ask for this? You can ignore this email: your password only changes if you use the link.</p>"
-  plain_text_body = "Set your password for your Enterprise Vibes Clubhouse studio: %%{resetPassword.link}\n\nThe link works once and expires in %%{linkExpiration.hours} hours. Then open your studio and sign in with this email address and your new password, or with Google if you use Google for IBM Cloud:\n${local.studio_signin_url}\n\nDidn't ask for this? You can ignore this email: your password only changes if you use the link."
+  html_body       = "<p>Set your password for your Enterprise Vibes Clubhouse studio:</p><p><a href=\"%%{resetPassword.link}\">Set my password</a></p><p>The link works once and expires in %%{linkExpiration.hours} hours. After you set it, sign in with this email address and your new password, or with Google if you use Google for IBM Cloud. Your studio: <a href=\"${local.studio_signin_url}\">${local.studio_signin_url}</a></p><p>Didn't ask for this? You can ignore this email: your password only changes if you use the link.</p>"
+  plain_text_body = "Set your password for your Enterprise Vibes Clubhouse studio: %%{resetPassword.link}\n\nThe link works once and expires in %%{linkExpiration.hours} hours. After you set it, sign in with this email address and your new password, or with Google if you use Google for IBM Cloud. Your studio:\n${local.studio_signin_url}\n\nDidn't ask for this? You can ignore this email: your password only changes if you use the link."
 
   depends_on = [ibm_appid_idp_cloud_directory.single_user]
+}
+
+# App ID's reset link sends the user to the studio's own set-password page (/auth/set-password) instead of App
+# ID's page, whose "password changed" screen has no way back to the studio. The studio checks App ID's one-time
+# context and sets the password through the management API (its App ID Writer policy), then offers sign-in.
+# Removing this resource (owner_signin = "google") puts App ID's own page back.
+resource "ibm_appid_action_url" "reset_password" {
+  count     = local.manage_appid_owner_signin && local.password_email_enabled ? 1 : 0
+  tenant_id = local.appid_guid
+  action    = "on_reset_password"
+  url       = "${ibm_code_engine_app.studio.endpoint}/auth/set-password"
 }
 
 # Emails the owner a set-your-password link once, when the owner's App ID user is created (and again whenever
@@ -271,6 +282,7 @@ resource "terraform_data" "owner_password_email" {
   depends_on = [
     ibm_appid_idp_cloud_directory.single_user,
     ibm_appid_cloud_directory_template.reset_password,
+    ibm_appid_action_url.reset_password,
   ]
 }
 

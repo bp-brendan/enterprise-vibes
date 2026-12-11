@@ -12,7 +12,7 @@ import { createAuthManager } from '../src/auth.js';
 import { CARBON_VERSION } from '../src/carbon/index.js';
 import { loadConfig, resolveShareMode } from '../src/config.js';
 import { createIamClient } from '../src/iam.js';
-import { PASSWORD_EMAIL_MAX_PER_DAY, PASSWORD_EMAIL_MIN_INTERVAL_MS, createOwnerManager } from '../src/owner.js';
+import { PASSWORD_EMAIL_MAX_PER_DAY, PASSWORD_EMAIL_MIN_INTERVAL_MS, SET_PASSWORD_MAX_ATTEMPTS, createOwnerManager } from '../src/owner.js';
 import { createApp } from '../src/server.js';
 import { SHARE_CACHE_MS, createShareManager } from '../src/share.js';
 import { createStorage, seedWorkspaceOnBoot } from '../src/storage.js';
@@ -1677,6 +1677,145 @@ test('set-password email: only ever emails the owner, same answer every time, sa
       await noOwner.close();
     }
   });
+});
+
+test('set-password page: App ID reset context checked server-side, password set, uuid never exposed', async () => {
+  await withTempDir(async (dir) => {
+    const crPath = path.join(dir, 'cr-token');
+    await fs.writeFile(crPath, 'cr', 'utf8');
+    const changes = [];
+    const confirms = [];
+    let changeStatus = 200;
+    const MGMT = 'https://us-south.appid.test/management/v4/tenant-123';
+    const fetchImpl = async (url, init) => {
+      if (url === 'https://iam.cloud.ibm.com/identity/token') {
+        return new Response(JSON.stringify({ access_token: 'iam-tok', expires_in: 3600 }), { status: 200 });
+      }
+      if (url === `${MGMT}/cloud_directory/forgot_password/confirmation_result`) {
+        const { context } = JSON.parse(init.body);
+        confirms.push(context);
+        if (context === 'good-context-123') return new Response('{"success":true,"uuid":"secret-uuid-9"}', { status: 200 });
+        return new Response('{"error":"expired"}', { status: 400 });
+      }
+      if (url === `${MGMT}/cloud_directory/change_password?language=en`) {
+        changes.push({ headers: init.headers, body: JSON.parse(init.body) });
+        if (changeStatus === 400) return new Response('{"detail":"Password does not meet the policy"}', { status: 400 });
+        return new Response('{"id":"secret-uuid-9"}', { status: 200 });
+      }
+      throw new Error(`unexpected ${url}`);
+    };
+    const origError = console.error;
+    console.error = () => {};
+    const srv = await startTestServer(
+      {
+        localDataDir: dir,
+        sessionSecret: 'sp-secret',
+        adminEmail: 'owner@example.com',
+        appIdOauthServerUrl: 'https://us-south.appid.test/oauth/v4/tenant-123',
+        appIdClientId: 'cid',
+        appIdClientSecret: 'csecret',
+        appIdManagementUrl: 'https://us-south.appid.test',
+        appIdTenantId: 'tenant-123',
+        trustedProfileId: 'Profile-1',
+        crTokenPath: crPath,
+        iamUrl: 'https://iam.cloud.ibm.com'
+      },
+      { fetchImpl }
+    );
+    const post = (fields, headers = {}) =>
+      fetch(`${srv.baseUrl}/auth/set-password`, {
+        method: 'POST',
+        redirect: 'manual',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: srv.baseUrl, ...headers },
+        body: new URLSearchParams(fields).toString()
+      });
+    try {
+      // Valid link: a form that carries the context, never the user's uuid, and leaks nothing via Referer
+      const page = await fetch(`${srv.baseUrl}/auth/set-password?context=good-context-123`);
+      assert.equal(page.status, 200);
+      assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
+      assert.match(page.headers.get('cache-control'), /no-store/);
+      const html = await page.text();
+      assert.match(html, /Set your password/);
+      assert.match(html, /name="context" value="good-context-123"/);
+      assert.match(html, /autocomplete="new-password"/);
+      assert.doesNotMatch(html, /secret-uuid-9/);
+
+      // Expired or unknown link, and junk contexts never reach App ID
+      const expired = await fetch(`${srv.baseUrl}/auth/set-password?context=old-context-456`);
+      assert.equal(expired.status, 400);
+      assert.match(await expired.text(), /expired/);
+      const before = confirms.length;
+      assert.equal((await fetch(`${srv.baseUrl}/auth/set-password?context=%3Cscript%3E`)).status, 400);
+      assert.equal((await fetch(`${srv.baseUrl}/auth/set-password`)).status, 400);
+      assert.equal(confirms.length, before);
+
+      // Mismatch, too short, cross-site: nothing changed
+      assert.equal((await post({ context: 'good-context-123', password: 'longenough1', confirm: 'different11' })).status, 400);
+      assert.equal((await post({ context: 'good-context-123', password: 'short', confirm: 'short' })).status, 400);
+      assert.equal((await post({ context: 'good-context-123', password: 'longenough1', confirm: 'longenough1' }, { Origin: 'https://evil.example' })).status, 403);
+      assert.equal(changes.length, 0);
+
+      // App ID's password policy refusal is shown, and the form stays usable
+      changeStatus = 400;
+      const refused = await post({ context: 'good-context-123', password: 'longenough1', confirm: 'longenough1' });
+      assert.equal(refused.status, 400);
+      const refusedHtml = await refused.text();
+      assert.match(refusedHtml, /did not accept that password: Password does not meet the policy/);
+      assert.match(refusedHtml, /name="context" value="good-context-123"/);
+
+      // Success: the context is rechecked, App ID gets the uuid it gave us, and the page leads to sign-in
+      changeStatus = 200;
+      const ok = await post({ context: 'good-context-123', password: 'correct horse battery', confirm: 'correct horse battery' });
+      assert.equal(ok.status, 200);
+      const okHtml = await ok.text();
+      assert.match(okHtml, /Password set/);
+      assert.match(okHtml, /href="\/auth\/login"/);
+      const last = changes[changes.length - 1];
+      assert.deepEqual(last.body, { uuid: 'secret-uuid-9', newPassword: 'correct horse battery' });
+      assert.equal(last.headers.Authorization, 'Bearer iam-tok');
+
+      // Expired context on submit: no password change
+      const n = changes.length;
+      assert.equal((await post({ context: 'old-context-456', password: 'longenough1', confirm: 'longenough1' })).status, 400);
+      assert.equal(changes.length, n);
+    } finally {
+      console.error = origError;
+      await srv.close();
+    }
+  });
+});
+
+test('set-password submissions are rate-limited and refused when password sign-in is off', async () => {
+  let clock = 5_000_000;
+  const calls = [];
+  const make = (ownerSignin) =>
+    createOwnerManager(
+      { appIdManagementUrl: 'https://us-south.appid.test', appIdTenantId: 't1', ownerSignin },
+      {
+        auth: { getOwnerEmail: async () => 'owner@example.com' },
+        iamClient: { getAccessToken: async () => 'tok' },
+        fetchImpl: async (url) => {
+          calls.push(url);
+          if (url.endsWith('/confirmation_result')) return new Response('{"success":true,"uuid":"u1"}', { status: 200 });
+          return new Response('{}', { status: 200 });
+        },
+        now: () => clock
+      }
+    );
+  const mgr = make('both');
+  for (let i = 0; i < SET_PASSWORD_MAX_ATTEMPTS; i += 1) {
+    assert.equal((await mgr.setPasswordWithContext('ctx-abcdefgh', 'longenough1')).ok, true);
+  }
+  assert.equal((await mgr.setPasswordWithContext('ctx-abcdefgh', 'longenough1')).reason, 'rate-limited');
+  clock += 10 * 60 * 1000;
+  assert.equal((await mgr.setPasswordWithContext('ctx-abcdefgh', 'longenough1')).ok, true);
+
+  const google = make('google');
+  const n = calls.length;
+  assert.equal((await google.checkResetContext('ctx-abcdefgh')).reason, 'disabled');
+  assert.equal((await google.setPasswordWithContext('ctx-abcdefgh', 'longenough1')).reason, 'disabled');
+  assert.equal(calls.length, n);
 });
 
 test('set-password email rate limit: one per interval, a daily cap, v1 placeholder never emailed', async () => {

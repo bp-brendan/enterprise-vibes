@@ -2,6 +2,12 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## v2.0.8
+
+Setting your password now happens on your studio's own page and ends at your studio's sign-in.
+
+- **Studio set-password page.** The set-your-password email's link now opens `/auth/set-password` on your studio (App ID's `on_reset_password` action URL) instead of App ID's page, whose "password changed" screen had no way back. The studio checks App ID's one-time link, App ID enforces its password policy, and the page ends with **Sign in to your studio**. The user's App ID ID never reaches the browser; submissions are same-origin only and limited to 20 per 10 minutes. With `owner_signin = "google"` the page is off and App ID's own page is used.
+
 ## v2.0.7
 
 The set-your-password email now takes you straight to your studio, and the sign-in page shows the Clubhouse logo again.

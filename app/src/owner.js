@@ -6,6 +6,11 @@ import { createMutex } from './mutex.js';
 export const PASSWORD_EMAIL_MIN_INTERVAL_MS = 2 * 60 * 1000;
 export const PASSWORD_EMAIL_MAX_PER_DAY = 5;
 const DAY_MS = 24 * 60 * 60 * 1000;
+// Our set-password page (App ID's on_reset_password action URL): at most 20 password submissions per 10 minutes.
+export const SET_PASSWORD_MAX_ATTEMPTS = 20;
+const SET_PASSWORD_WINDOW_MS = 10 * 60 * 1000;
+// App ID's reset contexts are opaque strings; refuse anything implausible before calling App ID.
+const RESET_CONTEXT_RE = /^[A-Za-z0-9._~+/=-]{8,4096}$/;
 // v1's placeholder owner on upgraded deployments: not a real mailbox, so never emailed.
 const V1_PLACEHOLDER_EMAIL = 'owner@enterprise-vibes.local';
 
@@ -100,6 +105,79 @@ export function createOwnerManager(config, { storage, auth, iamClient, fetchImpl
     }
     logError(`App ID forgot_password failed (${res.status})`, new Error(detail));
     return { sent: false, reason: res.status === 401 || res.status === 403 ? 'forbidden' : 'failed' };
+  }
+
+  async function appIdPost(pathAndQuery, body) {
+    const token = await iamClient.getAccessToken();
+    const res = await fetchImpl(`${managementBase}${pathAndQuery}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(body)
+    });
+    let json = null;
+    let text = '';
+    try {
+      text = await res.text();
+      json = text ? JSON.parse(text) : null;
+    } catch {
+      // not JSON
+    }
+    return { res, json, text };
+  }
+
+  /**
+   * App ID's reset link lands on our set-password page with a `context`. Asks App ID whether it is still valid
+   * and which Cloud Directory user it belongs to. The user's uuid never leaves the server.
+   */
+  async function checkResetContext(context) {
+    if (!passwordEmailEnabled) return { ok: false, reason: 'disabled' };
+    if (!managementBase || !iamClient) return { ok: false, reason: 'not-configured' };
+    if (!RESET_CONTEXT_RE.test(String(context || ''))) return { ok: false, reason: 'invalid' };
+    try {
+      const { res, json, text } = await appIdPost('/cloud_directory/forgot_password/confirmation_result', { context });
+      if (res.ok && json && json.success === true && typeof json.uuid === 'string' && json.uuid) {
+        return { ok: true, uuid: json.uuid };
+      }
+      if (!res.ok && res.status !== 400 && res.status !== 404) {
+        logError(`App ID forgot_password/confirmation_result failed (${res.status})`, new Error(text.slice(0, 300)));
+        return { ok: false, reason: res.status === 401 || res.status === 403 ? 'forbidden' : 'failed' };
+      }
+      return { ok: false, reason: 'invalid' };
+    } catch (err) {
+      logError('App ID forgot_password/confirmation_result request failed', err);
+      return { ok: false, reason: 'unreachable' };
+    }
+  }
+
+  let setPasswordAttempts = [];
+
+  /**
+   * Sets a new Cloud Directory password for the user behind a still-valid reset context. Rechecks the context
+   * with App ID on every submission (App ID's recommendation) and lets App ID enforce its password policy.
+   */
+  async function setPasswordWithContext(context, newPassword, { ipAddress } = {}) {
+    const at = now();
+    setPasswordAttempts = setPasswordAttempts.filter((t) => at - t < SET_PASSWORD_WINDOW_MS);
+    if (setPasswordAttempts.length >= SET_PASSWORD_MAX_ATTEMPTS) return { ok: false, reason: 'rate-limited' };
+    setPasswordAttempts.push(at);
+
+    const password = String(newPassword || '');
+    if (password.length < 8 || password.length > 256) return { ok: false, reason: 'weak' };
+    const check = await checkResetContext(context);
+    if (!check.ok) return check;
+    try {
+      const body = { uuid: check.uuid, newPassword: password };
+      if (ipAddress) body.changedIpAddress = ipAddress;
+      const { res, json, text } = await appIdPost('/cloud_directory/change_password?language=en', body);
+      if (res.ok) return { ok: true };
+      const detail = String((json && (json.detail || json.message || json.error)) || '').slice(0, 300);
+      if (res.status === 400) return { ok: false, reason: 'rejected', detail };
+      logError(`App ID change_password failed (${res.status})`, new Error(text.slice(0, 300)));
+      return { ok: false, reason: res.status === 401 || res.status === 403 ? 'forbidden' : 'failed' };
+    } catch (err) {
+      logError('App ID change_password request failed', err);
+      return { ok: false, reason: 'unreachable' };
+    }
   }
 
   async function getStatus() {
@@ -207,5 +285,13 @@ export function createOwnerManager(config, { storage, auth, iamClient, fetchImpl
     });
   }
 
-  return { getStatus, claim, sendPasswordEmail, passwordEmailEnabled, managementConfigured: Boolean(managementBase) };
+  return {
+    getStatus,
+    claim,
+    sendPasswordEmail,
+    checkResetContext,
+    setPasswordWithContext,
+    passwordEmailEnabled,
+    managementConfigured: Boolean(managementBase)
+  };
 }

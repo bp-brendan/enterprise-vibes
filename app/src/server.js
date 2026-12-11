@@ -830,6 +830,88 @@ export function createApp(overrides = {}, deps = {}) {
       });
     }
 
+    // Our own set-password page. App ID's reset email link goes to App ID, which sends the user here (its
+    // on_reset_password action URL, set by Terraform) with a one-time `context`. The page posts the new password
+    // back here; the studio rechecks the context with App ID and sets the password, so the flow ends on the
+    // studio's sign-in instead of App ID's dead-end "password changed" page.
+    if (pathname === '/auth/set-password' && (method === 'GET' || method === 'POST')) {
+      const noRef = { 'Referrer-Policy': 'no-referrer' };
+      const askAgain = [{ href: '/auth/login', label: 'Go to sign-in' }];
+      const failurePage = (reason) => {
+        const pages = {
+          invalid: {
+            title: 'This link has expired',
+            messageHtml:
+              'This set-password link has expired or was already used. On the sign-in page, use <em>Email me a link to set my password</em> to get a new one.'
+          },
+          'rate-limited': {
+            title: 'Too many attempts',
+            messageHtml: 'Too many password attempts in the last few minutes. Wait 10 minutes, then try again.'
+          },
+          disabled: {
+            title: 'Password sign-in is off',
+            messageHtml: 'This studio uses Google sign-in only. Sign in with Google instead.'
+          }
+        };
+        return (
+          pages[reason] || {
+            title: 'Could not set your password',
+            messageHtml: 'IBM Cloud App ID could not be reached to set your password. Try the link again in a minute.'
+          }
+        );
+      };
+      const formPage = (context, problem = '') => ({
+        title: 'Set your password',
+        messageHtml:
+          (problem ? `<strong>${escapeHtml(problem)}</strong><br /><br />` : '') +
+          'Choose a password for your Enterprise Vibes Clubhouse studio. Use at least 8 characters; a long passphrase is best.',
+        formHtml:
+          '<form method="post" action="/auth/set-password" style="display:grid;gap:.75rem;margin-bottom:1.25rem">' +
+          `<input type="hidden" name="context" value="${escapeHtml(context)}" />` +
+          '<label style="display:grid;gap:.35rem;color:#c6c6c6;font-size:.85rem">New password' +
+          '<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="256" required style="padding:.7rem;background:#161616;color:#f4f4f4;border:1px solid #6f6f6f;font-size:1rem" /></label>' +
+          '<label style="display:grid;gap:.35rem;color:#c6c6c6;font-size:.85rem">Confirm password' +
+          '<input name="confirm" type="password" autocomplete="new-password" minlength="8" maxlength="256" required style="padding:.7rem;background:#161616;color:#f4f4f4;border:1px solid #6f6f6f;font-size:1rem" /></label>' +
+          '<div><button class="btn" type="submit">Set password</button></div></form>'
+      });
+
+      if (method === 'GET') {
+        const context = url.searchParams.get('context') || '';
+        const check = await owner.checkResetContext(context);
+        if (!check.ok) return sendPage(res, check.reason === 'invalid' ? 400 : 503, { ...failurePage(check.reason), actions: askAgain }, noRef);
+        return sendPage(res, 200, formPage(context), noRef);
+      }
+
+      if (!isSameOriginRequest(req)) {
+        return sendPage(res, 403, {
+          title: 'Request blocked',
+          messageHtml: 'This request did not come from the studio set-password page. Open the link in your email again.'
+        }, noRef);
+      }
+      const form = await readFormBody(req);
+      const context = form.get('context') || '';
+      const password = form.get('password') || '';
+      if (password !== (form.get('confirm') || '')) {
+        return sendPage(res, 400, formPage(context, 'The two passwords do not match.'), noRef);
+      }
+      const result = await owner.setPasswordWithContext(context, password);
+      if (result.ok) {
+        return sendPage(res, 200, {
+          title: 'Password set',
+          messageHtml: 'Your password is set. Sign in to your studio with your email address and your new password.',
+          actions: [{ href: '/auth/login', label: 'Sign in to your studio' }]
+        }, noRef);
+      }
+      if (result.reason === 'weak') {
+        return sendPage(res, 400, formPage(context, 'Use at least 8 characters.'), noRef);
+      }
+      if (result.reason === 'rejected') {
+        const why = result.detail ? `IBM Cloud App ID did not accept that password: ${result.detail}` : 'IBM Cloud App ID did not accept that password. Try a longer one.';
+        return sendPage(res, 400, formPage(context, why), noRef);
+      }
+      return sendPage(res, result.reason === 'invalid' ? 400 : 503, { ...failurePage(result.reason), actions: askAgain }, noRef);
+    }
+
     if (pathname === '/auth/logout' && method === 'POST') {
       if (!isSameOriginRequest(req)) {
         return sendJson(res, 403, { error: 'Cross-origin request blocked' });
