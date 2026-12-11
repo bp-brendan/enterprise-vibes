@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { assertSafeRuntimeMode, loadConfig } from '../src/config.js';
 import { createTeamConsoleServer } from '../src/server.js';
+import { createIamService } from '../src/services/ibmIam.js';
+import { createStatusService } from '../src/services/ibmStatus.js';
 
 async function startServer(envOverrides = {}, overrides = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'tc-hard-'));
@@ -12,6 +14,7 @@ async function startServer(envOverrides = {}, overrides = {}) {
     STORAGE_MODE: 'local',
     DATA_DIR: dir,
     PORT: '0',
+    DISABLE_LIVE_STATUS_FETCH: 'true',
     ...envOverrides
   });
   const { server, auth, store } = createTeamConsoleServer(cfg, { env: envOverrides, ...overrides });
@@ -162,12 +165,78 @@ test('DEMO_MODE=false fails closed: 401 unauthenticated on /api/* and /mcp, 403 
     assert.deepEqual(userVisAfter.userAppOrder, ['opt-app', 'req-app']);
     assert.deepEqual(userVisAfter.userProjectOrder, ['proj-lake', 'proj-radio']);
 
-    const chatDisabled = await fetch(`${srv.baseUrl}/api/chat`, {
+    const userChatRes = await fetch(`${srv.baseUrl}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: userCookie },
       body: JSON.stringify({ prompt: 'Hello' })
     });
-    assert.equal(chatDisabled.status, 403);
+    assert.equal(userChatRes.status, 403);
+
+    // Non-admin blocked from /api/login-ui and /api/catalog/team-das; Admin succeeds
+    const userLoginUi = await fetch(`${srv.baseUrl}/api/login-ui`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: userCookie },
+      body: JSON.stringify({ headerColor: '#123456' })
+    });
+    assert.equal(userLoginUi.status, 403);
+
+    const badHex = await fetch(`${srv.baseUrl}/api/login-ui`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ headerColor: 'not-hex' })
+    });
+    assert.equal(badHex.status, 400);
+
+    const okLoginUi = await fetch(`${srv.baseUrl}/api/login-ui`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ headerColor: '#0043ce', tabTitle: 'ACME Sign In', footnote: 'Authorized staff only' })
+    });
+    assert.equal(okLoginUi.status, 200);
+    const loginUiData = await okLoginUi.json();
+    assert.equal(loginUiData.loginUi.headerColor, '#0043ce');
+
+    const userAddDa = await fetch(`${srv.baseUrl}/api/catalog/team-das`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: userCookie },
+      body: JSON.stringify({ id: 'da-vpc-landing-zone', name: 'deploy-arch-ibm-slz-vpc', label: 'VPC Landing Zone' })
+    });
+    assert.equal(userAddDa.status, 403);
+
+    const adminAddDa = await fetch(`${srv.baseUrl}/api/catalog/team-das`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ id: 'da-vpc-landing-zone', name: 'deploy-arch-ibm-slz-vpc', label: 'VPC Landing Zone' })
+    });
+    assert.equal(adminAddDa.status, 201);
+
+    const pubDas = await (await fetch(`${srv.baseUrl}/api/catalog/public-das`, { headers: { Cookie: userCookie } })).json();
+    const vpcDa = pubDas.architectures.find((a) => a.id === 'da-vpc-landing-zone');
+    assert.equal(vpcDa?.inTeamCatalog, true);
+
+    const adminDelDa = await fetch(`${srv.baseUrl}/api/catalog/team-das/da-vpc-landing-zone`, {
+      method: 'DELETE',
+      headers: { Cookie: adminCookie }
+    });
+    assert.equal(adminDelDa.status, 200);
+
+    // Authenticated regular user can upload their own avatar data URL (invalid MIME rejected 400)
+    const badAvatar = await fetch(`${srv.baseUrl}/api/me/avatar`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: userCookie },
+      body: JSON.stringify({ avatarDataUrl: 'https://evil.example.com/p.png' })
+    });
+    assert.equal(badAvatar.status, 400);
+
+    const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const okAvatar = await fetch(`${srv.baseUrl}/api/me/avatar`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', Cookie: userCookie },
+      body: JSON.stringify({ avatarDataUrl: tinyPng })
+    });
+    assert.equal(okAvatar.status, 200);
+    const meWithAvatar = await (await fetch(`${srv.baseUrl}/api/me`, { headers: { Cookie: userCookie } })).json();
+    assert.equal(meWithAvatar.user.avatarUrl, tinyPng);
 
     // Revoke token -> 401 on /mcp
     const revRes = await fetch(`${srv.baseUrl}/api/mcp-tokens/${encodeURIComponent(record.id)}`, {
@@ -236,4 +305,105 @@ test('Terraform contains zero static API keys (ibm_iam_api_key, ibm_iam_service_
     const src = await fs.readFile(file, 'utf8');
     assert.equal(/ibm_iam_api_key|ibm_iam_service_id|IBMCLOUD_API_KEY/.test(src), false, `Found static key reference in ${file}`);
   }
+});
+
+test('direct team invite sends access_groups and parses IBM Cloud avatar photo URLs', async () => {
+  const calls = [];
+  const cfg = loadConfig({
+    DEMO_MODE: 'false',
+    ACCOUNT_ID: 'acct-123',
+    USERS_ACCESS_GROUP_ID: 'AccessGroupId-users',
+    ADMINS_ACCESS_GROUP_ID: 'AccessGroupId-admins'
+  });
+  const iamClient = {
+    isConfigured: () => true,
+    getAccessToken: async () => 'iam-tok'
+  };
+  const fetchImpl = async (url, opts = {}) => {
+    calls.push({ url, method: opts.method || 'GET', body: opts.body ? JSON.parse(opts.body) : null });
+    if (url.includes('/users?limit=100')) {
+      return new Response(
+        JSON.stringify({
+          resources: [{ iam_id: 'IBMid-1', email: 'alice@corp.example', firstname: 'Alice', photo: 'https://cloud.ibm.com/avatar/alice.png', state: 'ACTIVE' }]
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    if (url.endsWith('/users') && opts.method === 'POST') {
+      return new Response(
+        JSON.stringify({ resources: [{ id: 'IBMid-invited-99', email: 'newbie@corp.example' }] }),
+        { status: 202, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+    if (url.includes('/groups/AccessGroupId-users/members')) {
+      return new Response(JSON.stringify({ members: [{ iam_id: 'IBMid-1' }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url.includes('/groups/AccessGroupId-admins/members')) {
+      return new Response(JSON.stringify({ members: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response('{}', { status: 200 });
+  };
+
+  const iamService = createIamService(cfg, { iamClient, fetchImpl });
+  const invited = await iamService.addMember({ email: 'newbie@corp.example', role: 'admin' });
+  assert.equal(invited.invited, true);
+  assert.equal(invited.status, 'PENDING');
+  const postCall = calls.find((c) => c.method === 'POST' && c.url.includes('/v2/accounts/acct-123/users'));
+  assert.ok(postCall, 'Expected POST /v2/accounts/{id}/users invite call');
+  assert.deepEqual(postCall.body.access_groups, ['AccessGroupId-users', 'AccessGroupId-admins']);
+  assert.equal(postCall.body.users[0].email, 'newbie@corp.example');
+
+  const team = await iamService.listTeam({});
+  assert.equal(team.members[0].avatarUrl, 'https://cloud.ibm.com/avatar/alice.png');
+});
+
+test('status service parses live IBM Cloud RSS and external Statuspage v2 feeds into appStatuses & urgency tones', async () => {
+  const cfg = loadConfig({ DEMO_MODE: 'false', DISABLE_LIVE_STATUS_FETCH: 'false' });
+  const nowRssDate = new Date().toUTCString();
+  const sampleRss = `<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel>
+      <item>
+        <title>Code Engine deployment delays in us-south</title>
+        <description>SERVICES/COMPONENTS AFFECTED: - Code Engine</description>
+        <category>incident</category>
+        <link>https://cloud.ibm.com/status?query=INC999</link>
+        <pubDate>${nowRssDate}</pubDate>
+      </item>
+      <item>
+        <title>RESOLVED: Object Storage intermittent 503</title>
+        <description>SERVICES/COMPONENTS AFFECTED: - Cloud Object Storage</description>
+        <category>incident</category>
+        <link>https://cloud.ibm.com/status?query=INC888</link>
+        <pubDate>${nowRssDate}</pubDate>
+      </item>
+    </channel></rss>`;
+  const sampleStatuspage = JSON.stringify({
+    page: { url: 'https://status.hashicorp.com' },
+    status: { indicator: 'minor', description: 'Degraded HCP Terraform runs' },
+    incidents: [{ name: 'Elevated queue times', status: 'investigating', shortlink: 'https://stspg.io/123' }]
+  });
+
+  const statusSvc = createStatusService(cfg, {
+    projectsService: { listProjects: async () => [] },
+    fetchImpl: async (url) => {
+      if (url.includes('feed.rss')) {
+        return new Response(sampleRss, { status: 200, headers: { 'Content-Type': 'application/rss+xml' } });
+      }
+      return new Response(sampleStatuspage, { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+  });
+
+  const pulse = await statusSvc.getStatusPulse({
+    apps: [
+      { id: 'code-engine', name: 'Code Engine', visibility: 'included', statusKeywords: ['code engine'] },
+      { id: 'object-storage', name: 'Cloud Object Storage', visibility: 'available', statusKeywords: ['cloud object storage'] },
+      { id: 'hashicorp-cloud', name: 'HashiCorp Cloud Platform', visibility: 'available', statusUrl: 'https://status.hashicorp.com/api/v2/summary.json' }
+    ]
+  });
+
+  assert.equal(pulse.appStatuses['code-engine']?.tone, 'red');
+  assert.equal(pulse.appStatuses['object-storage'], undefined);
+  assert.equal(pulse.appStatuses['hashicorp-cloud']?.tone, 'yellow');
+  assert.equal(pulse.counts.urgent, 1);
+  assert.equal(pulse.counts.attention, 1);
 });

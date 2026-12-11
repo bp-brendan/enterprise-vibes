@@ -320,17 +320,22 @@ export function createAuthManager(
     return demoUserFromRequest(req);
   }
 
-  async function createSessionPayload(email, name, method, roleOverride = null) {
+  async function createSessionPayload(email, name, method, roleOverride = null, avatarUrl = '') {
     const resolved = await resolveMembershipForEmail(email, 'user');
     const role = roleOverride || (resolved === 'none' ? 'user' : resolved);
     const parts = String(name || email || 'User').trim().split(/[\s@._-]+/).filter(Boolean);
     const initials = parts.length >= 2
       ? `${parts[0][0]}${parts[1][0]}`.toUpperCase()
       : String(parts[0] || 'TC').slice(0, 2).toUpperCase();
+    const safePicture =
+      typeof avatarUrl === 'string' && /^https:\/\/[^\s<>"]{1,300}$/.test(avatarUrl.trim())
+        ? avatarUrl.trim()
+        : '';
     return {
       email,
       name: name || email,
       initials,
+      ...(safePicture ? { avatarUrl: safePicture } : {}),
       role,
       method,
       ep: await getEpoch()
@@ -505,9 +510,10 @@ export function createAuthManager(
       }
     }
     const displayName = String(claims.name || email.split('@')[0]).trim();
+    const claimPicture = String(claims.picture || '').trim();
     return {
       ok: true,
-      session: await createSessionPayload(email, displayName, provider === 'saml' ? 'saml-sso' : 'appid-oidc')
+      session: await createSessionPayload(email, displayName, provider === 'saml' ? 'saml-sso' : 'appid-oidc', null, claimPicture)
     };
   }
 

@@ -18,14 +18,24 @@ test('seeds config, notes, and 4 starter Team Skills on first boot', async () =>
   try {
     const cfg = await store.getConfig();
     assert.equal(cfg.title, 'Team Console');
-    assert.equal(cfg.apps.length, 12);
+    assert.equal(cfg.apps.length, 35);
+    assert.equal(cfg.apps.filter((a) => a.visibility === 'included').length, 12);
+    assert.equal(cfg.apps.filter((a) => a.visibility === 'available').length, 23);
+    assert.equal(cfg.apps.some((a) => String(a.url).includes('/catalog/')), false);
     assert.equal(cfg.shortcuts.length, 5);
     assert.equal(cfg.aiEnabled, true);
     assert.equal(cfg.assistantName, 'Team Console');
     assert.equal(cfg.assistantIcon, 'spark');
+    assert.equal(cfg.loginUi?.headerColor, '#0f62fe');
     assert.deepEqual(cfg.enabledSkills, ['project-export-lookup', 'team-da-architect']);
     assert.equal(cfg.tokens.light['--tc-canvas'], '#F4F5F7');
     assert.equal(cfg.tokens.dark['--tc-canvas'], '#161616');
+
+    for (const appItem of cfg.apps) {
+      const svgPath = path.resolve('public', 'icons', 'apps', `${appItem.id}.svg`);
+      const svg = await fs.readFile(svgPath, 'utf8');
+      assert.ok(svg.includes('<svg'), `Missing valid SVG icon for ${appItem.id}`);
+    }
 
     const skillFiles = await store.getAllSkillFiles();
     assert.deepEqual(Array.from(skillFiles.keys()).sort(), [
@@ -71,10 +81,36 @@ test('persists Team Notes, custom config, pinned outputs, and skill CRUD', async
     assert.equal(updatedCfg.aiEnabled, false);
     assert.equal(updatedCfg.assistantName, 'Nova AI');
     assert.equal(updatedCfg.assistantIcon, 'bot');
-    assert.deepEqual(updatedCfg.apps.map((a) => a.visibility), ['required', 'optional', 'hidden']);
+    assert.deepEqual(updatedCfg.apps.map((a) => a.visibility), ['included', 'available', 'excluded']);
+
+    await assert.rejects(
+      () =>
+        store.updateConfig({
+          apps: [
+            { id: 'dup-1', name: 'One', url: 'https://cloud.ibm.com/codeengine/overview', visibility: 'included' },
+            { id: 'dup-2', name: 'Two', url: 'https://cloud.ibm.com/codeengine/overview/', visibility: 'available' }
+          ]
+        }),
+      /Duplicate app/
+    );
+
+    await assert.rejects(
+      () =>
+        store.updateConfig({
+          apps: [
+            { id: 'bad-status', name: 'One', url: 'https://cloud.ibm.com/codeengine/overview', statusUrl: 'http://insecure.example.com/status.json' }
+          ]
+        }),
+      /must use https:\/\//
+    );
 
     await store.setUserAppPrefs('user@corp.example', ['opt-app']);
     assert.deepEqual(await store.getUserAppPrefs('user@corp.example'), ['opt-app']);
+
+    const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    await store.setUserAvatar('user@corp.example', tinyPng);
+    assert.equal((await store.getAllUserAvatars())['user@corp.example'], tinyPng);
+    await assert.rejects(() => store.setUserAvatar('user@corp.example', 'https://evil.example.com/a.png'), /PNG, JPEG, or WebP/);
 
     await store.setSkillEnabled('onboard-teammate', true);
     assert.ok((await store.getAllSkillFiles()).has('onboard-teammate/SKILL.md'));

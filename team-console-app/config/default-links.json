@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0",
+  "version": "1.2.0",
   "apps": [
     {
       "id": "ibm-paver",
@@ -7,7 +7,9 @@
       "description": "Agentic cloud ops & insights",
       "url": "https://paver.cloud.ibm.com/",
       "icon": "paver",
-      "badge": "New"
+      "badge": "New",
+      "visibility": "included",
+      "statusKeywords": ["paver"]
     },
     {
       "id": "watsonx-ai",
@@ -15,7 +17,9 @@
       "description": "Prompt Lab, studio & Granite models",
       "url": "https://dataplatform.cloud.ibm.com/wx/home",
       "icon": "watsonx",
-      "badge": ""
+      "badge": "",
+      "visibility": "included",
+      "statusKeywords": ["watsonx.ai", "watson machine learning", "watson studio"]
     },
     {
       "id": "watsonx-orchestrate",
@@ -23,7 +27,9 @@
       "description": "AI agents & workflow automation",
       "url": "https://cloud.ibm.com/watsonx/orchestrate",
       "icon": "orchestrate",
-      "badge": ""
+      "badge": "",
+      "visibility": "included",
+      "statusKeywords": ["orchestrate"]
     },
     {
       "id": "ibm-quantum",
@@ -31,7 +37,9 @@
       "description": "Quantum systems & Qiskit Runtime",
       "url": "https://quantum.cloud.ibm.com/",
       "icon": "quantum",
-      "badge": ""
+      "badge": "",
+      "visibility": "included",
+      "statusKeywords": ["quantum"]
     },
     {
       "id": "openshift",
@@ -39,7 +47,11 @@
       "description": "Managed ROKS enterprise cluster hub",
       "url": "https://cloud.ibm.com/kubernetes/overview?platformType=openshift",
       "icon": "openshift",
-      "badge": ""
+      "badge": "",
+      "visibility": "included",
+      "statusUrl": "https://status.redhat.com/api/v2/summary.json",
+      "statusComponent": "OpenShift",
+      "statusKeywords": ["openshift", "roks", "kubernetes"]
     },
     {
       "id": "code-engine",
@@ -47,7 +59,9 @@
       "description": "Serverless apps, jobs & containers",
       "url": "https://cloud.ibm.com/codeengine/overview",
       "icon": "codeengine",
-      "badge": ""
+      "badge": "",
+      "visibility": "included",
+      "statusKeywords": ["code engine"]
     },
     {
       "id": "infrastructure",
@@ -55,7 +69,9 @@
       "description": "VPC, Virtual Servers & networking",
       "url": "https://cloud.ibm.com/infrastructure/overview",
       "icon": "infrastructure",
-      "badge": ""
+      "badge": "",
+      "visibility": "included",
+      "statusKeywords": ["vpc", "virtual server", "classic infrastructure"]
     },
     {
       "id": "observability",
@@ -63,7 +79,9 @@
       "description": "Logs, metrics & monitoring hub",
       "url": "https://cloud.ibm.com/observability/overview",
       "icon": "observability",
-      "badge": ""
+      "badge": "",
+      "visibility": "included",
+      "statusKeywords": ["cloud logs", "monitoring", "log analysis", "activity tracker"]
     },
     {
       "id": "security-compliance",
@@ -71,7 +89,9 @@
       "description": "SCC posture & governance",
       "url": "https://cloud.ibm.com/security-compliance/overview",
       "icon": "security",
-      "badge": ""
+      "badge": "",
+      "visibility": "included",
+      "statusKeywords": ["security and compliance"]
     },
     {
       "id": "cloudability",
@@ -79,7 +99,11 @@
       "description": "FinOps & cloud spend optimization",
       "url": "https://app.cloudability.com/",
       "icon": "cloudability",
-      "badge": ""
+      "badge": "",
+      "visibility": "included",
+      "statusUrl": "https://status.apptio.com/api/v2/summary.json",
+      "statusComponent": "Cloudability",
+      "statusKeywords": ["cloudability", "apptio"]
     },
     {
       "id": "schematics",
@@ -87,7 +111,9 @@
       "description": "Terraform workspaces & IaC automation",
       "url": "https://cloud.ibm.com/automation/schematics/terraform",
       "icon": "schematics",
-      "badge": ""
+      "badge": "",
+      "visibility": "included",
+      "statusKeywords": ["schematics"]
     },
     {
       "id": "power-vs",
@@ -95,7 +121,240 @@
       "description": "IBM Power cloud compute hub",
       "url": "https://cloud.ibm.com/power/overview",
       "icon": "power",
-      "badge": ""
+      "badge": "",
+      "visibility": "included",
+      "statusKeywords": ["power virtual server", "power systems"]
+    },
+    {
+      "id": "watsonx-governance",
+      "name": "IBM watsonx.governance",
+      "description": "AI governance, model risk & compliance",
+      "url": "https://cloud.ibm.com/watsonx/governance",
+      "icon": "security",
+      "badge": "",
+      "visibility": "available",
+      "statusKeywords": ["watsonx.governance", "openscale"]
+    },
+    {
+      "id": "watsonx-data",
+      "name": "IBM watsonx.data",
+      "description": "Open data lakehouse & analytics hub",
+      "url": "https://cloud.ibm.com/watsonx/data",
+      "icon": "watsonx",
+      "badge": "",
+      "visibility": "available",
+      "statusKeywords": ["watsonx.data"]
+    },
+    {
+      "id": "watsonx-code-assistant",
+      "name": "IBM watsonx Code Assistant",
+      "description": "Generative AI coding & modernization",
+      "url": "https://cloud.ibm.com/watsonx/code-assistant",
+      "icon": "orchestrate",
+      "badge": "",
+      "visibility": "available",
+      "statusKeywords": ["code assistant"]
+    },
+    {
+      "id": "satellite",
+      "name": "IBM Cloud Satellite",
+      "description": "Hybrid & edge cluster locations",
+      "url": "https://cloud.ibm.com/satellite/overview",
+      "icon": "satellite",
+      "badge": "",
+      "visibility": "available",
+      "statusKeywords": ["satellite"]
+    },
+    {
+      "id": "container-registry",
+      "name": "Container Registry",
+      "description": "Private container images & scanning",
+      "url": "https://cloud.ibm.com/containers/registry/overview",
+      "icon": "registry",
+      "badge": "",
+      "visibility": "available",
+      "statusKeywords": ["container registry"]
+    },
+    {
+      "id": "vmware",
+      "name": "VMware Solutions",
+      "description": "Managed VMware clouds & SDDCs",
+      "url": "https://cloud.ibm.com/vmware/overview",
+      "icon": "infrastructure",
+      "badge": "",
+      "visibility": "available",
+      "statusKeywords": ["vmware"]
+    },
+    {
+      "id": "devops-toolchains",
+      "name": "DevOps Toolchains",
+      "description": "Continuous delivery pipelines & repos",
+      "url": "https://cloud.ibm.com/devops/toolchains",
+      "icon": "schematics",
+      "badge": "",
+      "visibility": "available",
+      "statusKeywords": ["continuous delivery", "toolchain"]
+    },
+    {
+      "id": "object-storage",
+      "name": "Cloud Object Storage",
+      "description": "Buckets, archival & S3 storage hub",
+      "url": "https://cloud.ibm.com/objectstorage/overview",
+      "icon": "storage",
+      "badge": "",
+      "visibility": "available",
+      "statusKeywords": ["cloud object storage", "object storage"]
+    },
+    {
+      "id": "secrets-manager",
+      "name": "Secrets Manager",
+      "description": "Centralized secrets & certificates",
+      "url": "https://cloud.ibm.com/secrets-manager",
+      "icon": "security",
+      "badge": "",
+      "visibility": "available",
+      "statusKeywords": ["secrets manager"]
+    },
+    {
+      "id": "app-id",
+      "name": "App ID",
+      "description": "Authentication, SSO & user profiles",
+      "url": "https://cloud.ibm.com/appid",
+      "icon": "security",
+      "badge": "",
+      "visibility": "available",
+      "statusKeywords": ["app id"]
+    },
+    {
+      "id": "hashicorp-cloud",
+      "name": "HashiCorp Cloud Platform",
+      "description": "HCP Terraform, Vault & Consul SaaS",
+      "url": "https://portal.cloud.hashicorp.com/",
+      "icon": "schematics",
+      "badge": "",
+      "visibility": "available",
+      "statusUrl": "https://status.hashicorp.com/api/v2/summary.json",
+      "statusKeywords": ["hashicorp", "terraform cloud", "hcp"]
+    },
+    {
+      "id": "partner-center",
+      "name": "IBM Cloud Partner Center",
+      "description": "Build, onboard & sell IBM Cloud products",
+      "url": "https://cloud.ibm.com/partner-center/sell",
+      "icon": "partner",
+      "badge": "",
+      "visibility": "available",
+      "statusKeywords": ["partner center", "catalog"]
+    },
+    {
+      "id": "kubernetes",
+      "name": "Kubernetes Service",
+      "description": "Managed IBM Cloud Kubernetes clusters",
+      "url": "https://cloud.ibm.com/kubernetes/overview?platformType=kubernetes",
+      "icon": "kubernetes",
+      "badge": "",
+      "visibility": "available",
+      "statusKeywords": ["kubernetes", "iks"]
+    },
+    {
+      "id": "classic-infrastructure",
+      "name": "Classic Infrastructure",
+      "description": "Bare metal, classic VSIs & legacy network",
+      "url": "https://cloud.ibm.com/classic",
+      "icon": "classic",
+      "badge": "",
+      "visibility": "available",
+      "statusKeywords": ["classic infrastructure", "bare metal", "softlayer"]
+    },
+    {
+      "id": "storage",
+      "name": "Storage",
+      "description": "Block, File, Backup & Object Storage hub",
+      "url": "https://cloud.ibm.com/storage/overview",
+      "icon": "storage",
+      "badge": "",
+      "visibility": "available",
+      "statusKeywords": ["block storage", "file storage", "storage"]
+    },
+    {
+      "id": "interconnectivity",
+      "name": "Interconnectivity",
+      "description": "Transit Gateway, Direct Link & VPNs",
+      "url": "https://cloud.ibm.com/interconnectivity/overview",
+      "icon": "transit",
+      "badge": "",
+      "visibility": "available",
+      "statusKeywords": ["transit gateway", "direct link", "vpn"]
+    },
+    {
+      "id": "ibm-projects",
+      "name": "IBM Cloud Projects",
+      "description": "Deployable architectures & IaC stacks",
+      "url": "https://cloud.ibm.com/projects",
+      "icon": "projects",
+      "badge": "",
+      "visibility": "available",
+      "statusKeywords": ["projects"]
+    },
+    {
+      "id": "automation",
+      "name": "Automation",
+      "description": "IaC, Schematics & cloud operations hub",
+      "url": "https://cloud.ibm.com/automation/overview",
+      "icon": "automation",
+      "badge": "",
+      "visibility": "available",
+      "statusKeywords": ["automation", "schematics"]
+    },
+    {
+      "id": "sap",
+      "name": "SAP on IBM Cloud",
+      "description": "SAP-certified VPC & Power workloads",
+      "url": "https://cloud.ibm.com/sap/overview",
+      "icon": "sap",
+      "badge": "",
+      "visibility": "available",
+      "statusKeywords": ["sap"]
+    },
+    {
+      "id": "financial-services",
+      "name": "Financial Services",
+      "description": "Regulated framework controls & posture",
+      "url": "https://cloud.ibm.com/financial-services",
+      "icon": "finance",
+      "badge": "",
+      "visibility": "available",
+      "statusKeywords": ["financial services"]
+    },
+    {
+      "id": "sustainability",
+      "name": "Sustainability",
+      "description": "Cloud carbon footprint & emissions hub",
+      "url": "https://cloud.ibm.com/sustainability",
+      "icon": "sustainability",
+      "badge": "",
+      "visibility": "available",
+      "statusKeywords": ["sustainability", "carbon calculator"]
+    },
+    {
+      "id": "event-notifications",
+      "name": "Event Notifications",
+      "description": "Alert routing to Slack, PagerDuty & email",
+      "url": "https://cloud.ibm.com/event-notifications",
+      "icon": "events",
+      "badge": "",
+      "visibility": "available",
+      "statusKeywords": ["event notifications"]
+    },
+    {
+      "id": "internet-services",
+      "name": "Internet Services (CIS)",
+      "description": "DNS, WAF, DDoS protection & edge CDN",
+      "url": "https://cloud.ibm.com/internet-services",
+      "icon": "internet",
+      "badge": "",
+      "visibility": "available",
+      "statusKeywords": ["internet services", "cis", "dns"]
     }
   ],
   "recommendedSaas": [
