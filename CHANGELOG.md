@@ -2,6 +2,13 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## v2.0.1
+
+Deploys no longer fail when the studio can't be added to its new watsonx.ai project.
+
+- The project-collaborator step retries for up to two minutes and logs IBM's response. If it still can't add the studio, the deploy finishes with a warning, and the AI assistant is the only thing affected.
+- If watsonx.ai refuses a request because the studio isn't a project collaborator, the studio now says how to fix it.
+
 ## v2.0.0
 
 Your pages now run on their own web address, sharing is private by default with expiring links, and sign-in is much harder to get around. There is an optional Carbon mode for IBM-style pages.
