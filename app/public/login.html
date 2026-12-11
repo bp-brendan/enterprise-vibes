@@ -6,6 +6,7 @@
   <title>Sign In — Enterprise Vibes Clubhouse | IBM Cloud</title>
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="stylesheet" href="/studio.css" />
+  <script src="/login.js" defer></script>
 </head>
 <body class="login-body">
   <main class="login-card">
@@ -16,16 +17,18 @@
       <span class="brand-app">Enterprise Vibes Clubhouse</span>
     </div>
     <h1>Sign in to your studio</h1>
-    <p class="login-desc">
-      This Enterprise Vibes Clubhouse studio is locked to the person who deployed it. Sign-in uses
-      <strong>IBM Cloud App ID</strong>, and nobody else can create an account.
+    <p class="login-desc" id="loginHow">
+      Sign in with Google if you use Google for IBM Cloud, or with your email and password.
+      Only the studio's owner can get in.
     </p>
 
     <div class="login-actions">
-      <a class="bx-btn bx-btn--primary bx-btn--lg" href="/auth/login">
-        Sign in with IBM Cloud App ID
-      </a>
+      <a class="bx-btn bx-btn--primary bx-btn--lg" href="/auth/login">Sign in</a>
     </div>
+
+    <form class="login-password-email" id="passwordEmailForm" method="post" action="/auth/password-email">
+      <button class="bx-btn bx-btn--ghost" type="submit">Email me a link to set my password</button>
+    </form>
 
     <p class="login-wait">
       <span aria-hidden="true">⏱</span>
@@ -35,12 +38,12 @@
 
     <div class="login-note">
       <strong>First time here?</strong>
-      In IBM Cloud Projects, open your deployment's outputs and use the <code>studio_launch_url</code> link.
-      It signs you in straight away, but it works <strong>only once</strong>.
+      Open the <code>studio_launch_url</code> output of your deployment in IBM Cloud Projects. It signs you in
+      once, without a password.
       <br /><br />
-      <strong>Every time after that</strong>, choose <em>Sign in with IBM Cloud App ID</em> above and use your
-      <code>admin_email</code> with the password from the <code>admin_initial_password</code> output
-      (also in IBM Cloud Projects). You can change that password in App ID afterwards.
+      <strong>No password yet?</strong>
+      Use <em>Email me a link to set my password</em> above, or the <code>admin_initial_password</code> output
+      in IBM Cloud Projects.
     </div>
   </main>
 </body>

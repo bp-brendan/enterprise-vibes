@@ -12,6 +12,7 @@ import { createAuthManager } from '../src/auth.js';
 import { CARBON_VERSION } from '../src/carbon/index.js';
 import { loadConfig, resolveShareMode } from '../src/config.js';
 import { createIamClient } from '../src/iam.js';
+import { PASSWORD_EMAIL_MAX_PER_DAY, PASSWORD_EMAIL_MIN_INTERVAL_MS, createOwnerManager } from '../src/owner.js';
 import { createApp } from '../src/server.js';
 import { SHARE_CACHE_MS, createShareManager } from '../src/share.js';
 import { createStorage, seedWorkspaceOnBoot } from '../src/storage.js';
@@ -272,7 +273,7 @@ test('concurrent updates do not lose files', async () => {
 // Auth: bootstrap, sessions, local-dev, OIDC
 // ---------------------------------------------------------------------------
 
-test('bootstrap link: GET shows a confirm page without consuming; POST consumes once; replay explains App ID', async () => {
+test('bootstrap link: GET shows a confirm page without consuming; POST consumes once; replay explains how to sign in', async () => {
   await withTempDir(async (dir) => {
     const srv = await startTestServer({
       localDataDir: dir,
@@ -288,7 +289,7 @@ test('bootstrap link: GET shows a confirm page without consuming; POST consumes 
       assert.equal(loginPage.status, 200);
       assert.equal(loginPage.headers.get('x-frame-options'), 'DENY');
       assert.match(loginPage.headers.get('content-security-policy'), /script-src 'self'/);
-      assert.match(await loginPage.text(), /Sign in with IBM Cloud App ID/);
+      assert.match(await loginPage.text(), /Sign in with Google if you use Google for IBM Cloud, or with your email and password/);
 
       const badBoot = await fetch(`${srv.baseUrl}/auth/bootstrap?token=wrong-token`, { redirect: 'manual' });
       assert.equal(badBoot.status, 401);
@@ -358,7 +359,7 @@ test('bootstrap link: GET shows a confirm page without consuming; POST consumes 
 
       const replayGet = await fetch(`${srv.baseUrl}/auth/bootstrap?token=super-secret-one-time-bootstrap-token-42`);
       assert.equal(replayGet.status, 403);
-      assert.match(await replayGet.text(), /App ID/);
+      assert.match(await replayGet.text(), /Email me a link to set my password/);
 
       // Logout bumps the session epoch: the old cookie stops working
       const logout = await fetch(`${srv.baseUrl}/auth/logout`, {
@@ -1574,6 +1575,149 @@ test('first-run owner claim: launch-link session claims once, creates App ID use
       await srv.close();
     }
   });
+});
+
+test('set-password email: only ever emails the owner, same answer every time, same-origin and rate-limited', async () => {
+  await withTempDir(async (dir) => {
+    const crPath = path.join(dir, 'cr-token');
+    await fs.writeFile(crPath, 'cr', 'utf8');
+    const forgot = [];
+    let appIdStatus = 200;
+    const fetchImpl = async (url, init) => {
+      if (url === 'https://iam.cloud.ibm.com/identity/token') {
+        return new Response(JSON.stringify({ access_token: 'iam-tok', expires_in: 3600 }), { status: 200 });
+      }
+      if (url === 'https://us-south.appid.test/management/v4/tenant-123/cloud_directory/forgot_password') {
+        forgot.push(init);
+        return new Response(appIdStatus === 200 ? '{"success":true,"uuid":"u1"}' : 'nope', { status: appIdStatus });
+      }
+      throw new Error(`unexpected ${url}`);
+    };
+    const base = {
+      localDataDir: dir,
+      sessionSecret: 'pw-secret',
+      adminEmail: 'owner@example.com',
+      appIdOauthServerUrl: 'https://us-south.appid.test/oauth/v4/tenant-123',
+      appIdClientId: 'cid',
+      appIdClientSecret: 'csecret',
+      appIdManagementUrl: 'https://us-south.appid.test',
+      appIdTenantId: 'tenant-123',
+      trustedProfileId: 'Profile-1',
+      crTokenPath: crPath,
+      iamUrl: 'https://iam.cloud.ibm.com'
+    };
+    const origError = console.error;
+    console.error = () => {};
+    const post = (srv, body = '', headers = {}) =>
+      fetch(`${srv.baseUrl}/auth/password-email`, {
+        method: 'POST',
+        redirect: 'manual',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: srv.baseUrl, ...headers },
+        body
+      });
+    const srv = await startTestServer(base, { fetchImpl });
+    try {
+      const status = await (await fetch(`${srv.baseUrl}/api/auth/status`)).json();
+      assert.equal(status.ownerSignin, 'both');
+      assert.equal(status.passwordEmail, true);
+
+      // A caller-supplied address is ignored: App ID is only ever asked to email the owner of record.
+      const first = await post(srv, new URLSearchParams({ user: 'attacker@evil.example', email: 'attacker@evil.example' }).toString());
+      assert.equal(first.status, 200);
+      const answer = await first.text();
+      assert.match(answer, /Check your email/);
+      assert.equal(forgot.length, 1);
+      assert.equal(forgot[0].method, 'POST');
+      assert.equal(forgot[0].headers.Authorization, 'Bearer iam-tok');
+      assert.match(forgot[0].headers['Content-Type'], /x-www-form-urlencoded/);
+      assert.equal(forgot[0].body, 'user=owner%40example.com');
+
+      // Rate-limited, with the same answer
+      const second = await post(srv);
+      assert.equal(second.status, 200);
+      assert.equal(await second.text(), answer);
+      assert.equal(forgot.length, 1);
+
+      // Cross-site posts are refused and send nothing
+      const cross = await post(srv, '', { Origin: 'https://evil.example' });
+      assert.equal(cross.status, 403);
+      const crossNull = await post(srv, '', { Origin: 'null', 'Sec-Fetch-Site': 'cross-site' });
+      assert.equal(crossNull.status, 403);
+      assert.equal(forgot.length, 1);
+      assert.equal((await fetch(`${srv.baseUrl}/auth/password-email`)).status, 404);
+    } finally {
+      await srv.close();
+    }
+
+    // App ID failures and owner_signin = "google" give the same answer
+    appIdStatus = 403;
+    const failing = await startTestServer(base, { fetchImpl });
+    const googleOnly = await startTestServer({ ...base, ownerSignin: 'google' }, { fetchImpl });
+    const noOwner = await startTestServer({ ...base, adminEmail: '' }, { fetchImpl });
+    try {
+      const before = forgot.length;
+      const failed = await post(failing);
+      assert.equal(failed.status, 200);
+      assert.match(await failed.text(), /Check your email/);
+      assert.equal(forgot.length, before + 1);
+
+      const g = await post(googleOnly);
+      assert.equal(g.status, 200);
+      assert.match(await g.text(), /Check your email/);
+      assert.equal((await (await fetch(`${googleOnly.baseUrl}/api/auth/status`)).json()).passwordEmail, false);
+
+      const n = await post(noOwner);
+      assert.equal(n.status, 200);
+      assert.match(await n.text(), /Check your email/);
+      assert.equal(forgot.length, before + 1);
+    } finally {
+      console.error = origError;
+      await failing.close();
+      await googleOnly.close();
+      await noOwner.close();
+    }
+  });
+});
+
+test('set-password email rate limit: one per interval, a daily cap, v1 placeholder never emailed', async () => {
+  let clock = 1_000_000;
+  const calls = [];
+  let ownerEmail = 'owner@example.com';
+  const make = () =>
+    createOwnerManager(
+      { appIdManagementUrl: 'https://us-south.appid.test', appIdTenantId: 't1', ownerSignin: 'both' },
+      {
+        auth: { getOwnerEmail: async () => ownerEmail },
+        iamClient: { getAccessToken: async () => 'tok' },
+        fetchImpl: async (url, init) => {
+          calls.push({ url, body: init.body });
+          return new Response('{}', { status: 200 });
+        },
+        now: () => clock
+      }
+    );
+  const mgr = make();
+  assert.deepEqual(await mgr.sendPasswordEmail(), { sent: true });
+  assert.equal(calls[0].url, 'https://us-south.appid.test/management/v4/t1/cloud_directory/forgot_password');
+  assert.equal((await mgr.sendPasswordEmail()).reason, 'rate-limited');
+  // Concurrent requests cannot slip past the limit
+  clock += PASSWORD_EMAIL_MIN_INTERVAL_MS;
+  const both = await Promise.all([mgr.sendPasswordEmail(), mgr.sendPasswordEmail()]);
+  assert.equal(both.filter((r) => r.sent).length, 1);
+  for (let i = 2; i < PASSWORD_EMAIL_MAX_PER_DAY; i += 1) {
+    clock += PASSWORD_EMAIL_MIN_INTERVAL_MS;
+    assert.equal((await mgr.sendPasswordEmail()).sent, true);
+  }
+  clock += PASSWORD_EMAIL_MIN_INTERVAL_MS;
+  assert.equal((await mgr.sendPasswordEmail()).reason, 'rate-limited');
+  assert.equal(calls.length, PASSWORD_EMAIL_MAX_PER_DAY);
+  clock += 24 * 60 * 60 * 1000;
+  assert.equal((await mgr.sendPasswordEmail()).sent, true);
+
+  ownerEmail = 'owner@enterprise-vibes.local';
+  const placeholder = make();
+  assert.equal((await placeholder.sendPasswordEmail()).reason, 'no-owner');
+  assert.equal(calls.length, PASSWORD_EMAIL_MAX_PER_DAY + 1);
 });
 
 test('owner claim without App ID management URL stores the email; ADMIN_EMAIL disables claiming', async () => {

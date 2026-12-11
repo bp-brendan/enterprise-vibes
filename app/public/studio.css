@@ -1103,6 +1103,9 @@ input:disabled {
 }
 
 /* Login extras */
+.login-password-email {
+  margin: -6px 0 16px;
+}
 .login-wait {
   font-size: 12px;
   line-height: 1.5;

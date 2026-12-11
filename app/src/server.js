@@ -615,7 +615,8 @@ export function createApp(overrides = {}, deps = {}) {
 
   function bootstrapUsedMessage() {
     return 'This one-time launch link has already been used, so it cannot sign you in again. ' +
-      'Sign in with IBM Cloud App ID instead: use your <code>admin_email</code> and the ' +
+      'Sign in instead: with Google if you use Google for IBM Cloud, or with your email and password. ' +
+      'No password yet? Use <em>Email me a link to set my password</em> on the sign-in page, or the ' +
       '<code>admin_initial_password</code> output from your IBM Cloud Projects deployment. ' +
       'If sign-in was never set up (no owner email), set <code>rotate_bootstrap_token</code> to a new value in ' +
       'IBM Cloud Projects and deploy: that issues a fresh <code>studio_launch_url</code>.';
@@ -630,11 +631,11 @@ export function createApp(overrides = {}, deps = {}) {
       },
       disabled: {
         title: 'Launch link not enabled',
-        messageHtml: 'The one-time launch link is not enabled for this studio. Sign in with IBM Cloud App ID.'
+        messageHtml: 'The one-time launch link is not enabled for this studio. Sign in instead.'
       }
     };
     const page = map[result.code] || { title: 'Sign-in failed', messageHtml: escapeHtml(result.reason) };
-    sendPage(res, result.status || 400, { ...page, actions: [{ href: '/auth/login', label: 'Sign in with App ID' }] }, {
+    sendPage(res, result.status || 400, { ...page, actions: [{ href: '/auth/login', label: 'Sign in' }] }, {
       'Referrer-Policy': 'no-referrer'
     });
   }
@@ -804,6 +805,31 @@ export function createApp(overrides = {}, deps = {}) {
       return sendRedirect(res, '/studio', { 'Set-Cookie': [cookie, clearOidc] });
     }
 
+    // "Email me a link to set my password" on the sign-in page. Unauthenticated by design (the owner is signed
+    // out), so it takes no address: App ID's reset email only ever goes to the owner of record, rate-limited,
+    // and the answer is the same whether or not an email was sent.
+    if (pathname === '/auth/password-email' && method === 'POST') {
+      if (!isSameOriginRequest(req)) {
+        return sendPage(res, 403, {
+          title: 'Request blocked',
+          messageHtml: 'This request did not come from the studio sign-in page. Open your studio and try again.'
+        });
+      }
+      await readFormBody(req);
+      try {
+        await owner.sendPasswordEmail();
+      } catch (err) {
+        logError('Password email failed', err);
+      }
+      return sendPage(res, 200, {
+        title: 'Check your email',
+        messageHtml:
+          "If this studio uses password sign-in, we've emailed its owner a link to set a new password. " +
+          'Check your inbox and spam folder. The link works once and expires; you can ask for another in a few minutes.',
+        actions: [{ href: '/auth/login', label: 'Sign in' }]
+      });
+    }
+
     if (pathname === '/auth/logout' && method === 'POST') {
       if (!isSameOriginRequest(req)) {
         return sendJson(res, 403, { error: 'Cross-origin request blocked' });
@@ -822,7 +848,9 @@ export function createApp(overrides = {}, deps = {}) {
         authenticated: Boolean(session),
         session: session ? { email: session.email, method: session.method } : null,
         appIdConfigured: auth.isAppIdConfigured,
-        bootstrapConfigured: auth.isBootstrapConfigured
+        bootstrapConfigured: auth.isBootstrapConfigured,
+        ownerSignin: auth.ownerSignin,
+        passwordEmail: auth.isAppIdConfigured && owner.passwordEmailEnabled && owner.managementConfigured
       });
     }
 
@@ -832,6 +860,7 @@ export function createApp(overrides = {}, deps = {}) {
         '/studio.css': ['studio.css', 'text/css; charset=utf-8'],
         '/studio.js': ['studio.js', 'application/javascript; charset=utf-8'],
         '/revibe.js': ['revibe.js', 'application/javascript; charset=utf-8'],
+        '/login.js': ['login.js', 'application/javascript; charset=utf-8'],
         '/icon.svg': ['icon.svg', 'image/svg+xml; charset=utf-8']
       };
       const asset = staticAssets[pathname];

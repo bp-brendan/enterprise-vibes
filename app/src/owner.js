@@ -2,6 +2,13 @@ import crypto from 'node:crypto';
 import { httpError, logError } from './errors.js';
 import { createMutex } from './mutex.js';
 
+// "Email me a link to set my password": at most one email every 2 minutes and 5 a day per studio instance.
+export const PASSWORD_EMAIL_MIN_INTERVAL_MS = 2 * 60 * 1000;
+export const PASSWORD_EMAIL_MAX_PER_DAY = 5;
+const DAY_MS = 24 * 60 * 60 * 1000;
+// v1's placeholder owner on upgraded deployments: not a real mailbox, so never emailed.
+const V1_PLACEHOLDER_EMAIL = 'owner@enterprise-vibes.local';
+
 const EMAIL_RE = /^[^\s@<>()[\]\\,;:"]{1,64}@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$/;
 
 export function normalizeEmail(raw) {
@@ -42,9 +49,58 @@ export function resolveManagementBase(managementUrl, tenantId) {
  * _meta/owner.json. While neither exists, the signed-in launch-link owner may claim it once;
  * we then create the App ID Cloud Directory user and return its generated password ONCE.
  */
-export function createOwnerManager(config, { storage, auth, iamClient, fetchImpl = globalThis.fetch } = {}) {
+export function createOwnerManager(config, { storage, auth, iamClient, fetchImpl = globalThis.fetch, now = () => Date.now() } = {}) {
   const claimLock = createMutex();
   const managementBase = resolveManagementBase(config.appIdManagementUrl, config.appIdTenantId);
+  const passwordEmailEnabled = config.ownerSignin !== 'google';
+  let passwordEmailSends = []; // timestamps (ms) of attempts in the last day
+
+  /**
+   * Asks App ID to email the owner of record a link to set (reset) their Cloud Directory password.
+   * Unauthenticated callers reach this, so it takes no address: it only ever emails the owner, at most
+   * once every 2 minutes and 5 times a day. Callers must give the same answer whatever this returns.
+   * Needs the studio's App ID Writer policy (Terraform grants it unless owner_signin is "google").
+   */
+  async function sendPasswordEmail() {
+    if (!passwordEmailEnabled) return { sent: false, reason: 'disabled' };
+    if (!managementBase || !iamClient) return { sent: false, reason: 'not-configured' };
+    const at = now();
+    passwordEmailSends = passwordEmailSends.filter((t) => at - t < DAY_MS);
+    const last = passwordEmailSends[passwordEmailSends.length - 1];
+    if (passwordEmailSends.length >= PASSWORD_EMAIL_MAX_PER_DAY || (last !== undefined && at - last < PASSWORD_EMAIL_MIN_INTERVAL_MS)) {
+      return { sent: false, reason: 'rate-limited' };
+    }
+    // Reserve the slot before any await, so concurrent requests cannot slip past the limit.
+    passwordEmailSends.push(at);
+
+    const email = await auth.getOwnerEmail();
+    if (!email || email === V1_PLACEHOLDER_EMAIL) return { sent: false, reason: 'no-owner' };
+    let res;
+    try {
+      const token = await iamClient.getAccessToken();
+      res = await fetchImpl(`${managementBase}/cloud_directory/forgot_password`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Accept: 'application/json'
+        },
+        body: new URLSearchParams({ user: email }).toString()
+      });
+    } catch (err) {
+      logError('App ID forgot_password request failed', err);
+      return { sent: false, reason: 'unreachable' };
+    }
+    if (res.ok) return { sent: true };
+    let detail = '';
+    try {
+      detail = (await res.text()).slice(0, 300);
+    } catch {
+      // ignore
+    }
+    logError(`App ID forgot_password failed (${res.status})`, new Error(detail));
+    return { sent: false, reason: res.status === 401 || res.status === 403 ? 'forbidden' : 'failed' };
+  }
 
   async function getStatus() {
     const email = await auth.getOwnerEmail();
@@ -151,5 +207,5 @@ export function createOwnerManager(config, { storage, auth, iamClient, fetchImpl
     });
   }
 
-  return { getStatus, claim, managementConfigured: Boolean(managementBase) };
+  return { getStatus, claim, sendPasswordEmail, passwordEmailEnabled, managementConfigured: Boolean(managementBase) };
 }
