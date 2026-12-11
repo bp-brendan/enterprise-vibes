@@ -1,0 +1,93 @@
+# Deploy this repo to Enterprise Vibes Clubhouse on every push to main.
+#
+# Setup (once):
+#   1. Studio > More > Connect a repo > Create deploy key. Copy the ev_deploy_... key (it's shown once).
+#   2. GitHub: Settings > Secrets and variables > Actions > New repository secret
+#      Name: CLUBHOUSE_DEPLOY_KEY   Secret: the ev_deploy_... key
+#   3. Commit this file as .github/workflows/deploy-to-clubhouse.yml
+#
+# Each deploy replaces the whole site (index.html required; at most 100 files and 15 MB unpacked) and saves
+# a snapshot labelled "Deployed from <repo>@<sha> (<branch>)". Limits: 1 deploy a minute per key, 30 a day.
+name: Deploy to Clubhouse
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-to-clubhouse
+  cancel-in-progress: false
+
+env:
+  CLUBHOUSE_URL: https://studio.example.appdomain.cloud
+  # Folder to publish, relative to the repo root. It must contain index.html. Use dist or build after a build step.
+  OUTPUT_DIR: .
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Optional build step: uncomment these lines and set OUTPUT_DIR above (for example dist).
+      # - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      #   with:
+      #     node-version: '22'
+      # - run: npm ci && npm run build
+
+      - name: Zip the site
+        run: |
+          cd "$OUTPUT_DIR"
+          # Web files only; never .git, .github, node_modules or other dotfiles.
+          zip -r -q "$RUNNER_TEMP/site.zip" . \
+            -i '*.html' '*.htm' '*.css' '*.js' '*.mjs' '*.json' '*.svg' '*.png' '*.jpg' '*.jpeg' '*.gif' '*.webp' '*.ico' '*.txt' '*.md' '*.woff' '*.woff2' '*.xml' \
+            -x '.*' '*/.*' '.git/*' '.github/*' 'node_modules/*' '*/node_modules/*'
+          unzip -Z1 "$RUNNER_TEMP/site.zip" | grep -qx 'index.html' || { echo "::error::$OUTPUT_DIR has no index.html"; exit 1; }
+          echo "Zipped $(unzip -Z1 "$RUNNER_TEMP/site.zip" | grep -vc '/$') files ($(stat -c %s "$RUNNER_TEMP/site.zip") bytes)"
+
+      - name: Build the request body
+        run: |
+          # The base64 payload goes through files, never the command line (it can be several MB).
+          base64 -w0 "$RUNNER_TEMP/site.zip" > "$RUNNER_TEMP/site.b64"
+          jq -n --rawfile data "$RUNNER_TEMP/site.b64" \
+            --arg commit "$GITHUB_SHA" --arg ref "$GITHUB_REF_NAME" --arg repo "$GITHUB_REPOSITORY" \
+            '{fileName: "site.zip", dataBase64: $data, commit: $commit, ref: $ref, repo: $repo}' > "$RUNNER_TEMP/body.json"
+
+      - name: Deploy
+        env:
+          CLUBHOUSE_DEPLOY_KEY: ${{ secrets.CLUBHOUSE_DEPLOY_KEY }}
+        run: |
+          if [ -z "$CLUBHOUSE_DEPLOY_KEY" ]; then
+            echo "::error::Add the CLUBHOUSE_DEPLOY_KEY secret (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          set +e
+          code=$(curl -sS --fail-with-body -X POST "$CLUBHOUSE_URL/api/site/upload" \
+            -H "Authorization: Bearer $CLUBHOUSE_DEPLOY_KEY" \
+            -H "Content-Type: application/json" \
+            --data-binary "@$RUNNER_TEMP/body.json" \
+            -D "$RUNNER_TEMP/headers.txt" -o "$RUNNER_TEMP/response.json" -w '%{http_code}')
+          rc=$?
+          set -e
+          if [ "$rc" -eq 0 ]; then
+            jq -r '"Deployed: \(.summary) (\(.files) files, snapshot \(.versionId))"' "$RUNNER_TEMP/response.json" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "Deploy failed (HTTP $code)."
+          if [ "$code" = "422" ]; then
+            echo "Carbon design check failed. Nothing was published. Fix these and push again:"
+            jq -r '.errors[] | "::error file=\(.path // "index.html"),line=\(.line // 1)::\(.rule // "carbon"): \(.message)"' "$RUNNER_TEMP/response.json" || true
+            jq '{error, errors}' "$RUNNER_TEMP/response.json" || cat "$RUNNER_TEMP/response.json"
+          elif [ "$code" = "429" ]; then
+            echo "::error::Rate limited. Retry after $(grep -i '^retry-after:' "$RUNNER_TEMP/headers.txt" | tr -dc '0-9') seconds."
+          else
+            jq -r '"::error::\(.error // "Deploy failed")"' "$RUNNER_TEMP/response.json" 2>/dev/null || cat "$RUNNER_TEMP/response.json"
+          fi
+          exit 1
