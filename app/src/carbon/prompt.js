@@ -1,4 +1,5 @@
 // Retrieval + prompt building for Carbon-grounded AI edits (watsonx.ai Granite) and agent tools.
+import { CARBON_RESPONSIVE_PROMPT_RULE, RESPONSIVE_PROMPT_RULES } from '../responsive.js';
 import { ASSET_BASE, CARBON_VERSION, TAGS, entryScript } from './manifest.js';
 import { CORE_RULES, FAMILIES, findFamily } from './rules.js';
 import { CARBON_TEMPLATES } from './templates.js';
@@ -152,6 +153,8 @@ export function buildCarbonSystemPrompt({ targetPath, families }) {
     'Carbon rules (a validator checks every save):',
     ...CORE_RULES.map((r, i) => `${i + 1}. ${r}`),
     `Use the Carbon components in the cards below (${allowed.join(', ')}), components already in the file, and plain semantic HTML (main, section, h1-h6, p, ul, form, div with Carbon grid classes). Never invent cds-* tags or attributes.`,
+    'Responsive layout (also checked on save):',
+    ...[...RESPONSIVE_PROMPT_RULES, CARBON_RESPONSIVE_PROMPT_RULE].map((r) => `- ${r}`),
     'Keep existing working sections and the Carbon <link>/<script> tags unless the user asks otherwise.',
     `Available templates if the user wants a fresh page: ${CARBON_TEMPLATES.map((t) => t.name).join(', ')}.`,
     '',

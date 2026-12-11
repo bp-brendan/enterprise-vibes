@@ -1,6 +1,7 @@
 // Carbon design-system mode: the single write gate shared by every HTML write path
 // (studio PUT, HTML/ZIP upload, MCP write_file/upload_bundle, AI apply — all go through storage).
 import { httpError } from '../errors.js';
+import { responsiveViolations } from '../responsive.js';
 import { CARBON_VERSION } from './manifest.js';
 import { validateCarbon } from './validate.js';
 
@@ -58,7 +59,10 @@ export function createDesignGate(config = {}) {
    * Returns null when the gate is off, the source is ungated, or no HTML file is written.
    */
   function check(entries, { source } = {}) {
-    if (!active || UNGATED_SOURCES.has(source)) return null;
+    if (UNGATED_SOURCES.has(source)) return null;
+    // Without a design system, pages still get a report-only responsive check (warnings, never blocking).
+    if (system === 'none') return responsiveReport(entries);
+    if (!active) return null;
     const report = evaluate(entries);
     if (report && enforcement === 'enforce' && report.errors > 0) {
       const first = report.violations.find((v) => v.severity === 'error');
@@ -103,6 +107,21 @@ export function createDesignGate(config = {}) {
       files,
       violations
     };
+  }
+
+  /** Non-Carbon pages: viewport + fixed-width warnings. Null when every HTML file is fine. */
+  function responsiveReport(entries) {
+    const files = [];
+    const violations = [];
+    for (const [p, data] of entries) {
+      if (!HTML_RE.test(String(p))) continue;
+      const text = Buffer.isBuffer(data) ? data.toString('utf8') : String(data ?? '');
+      const found = responsiveViolations(text, { path: String(p) });
+      files.push({ path: String(p), ok: true, errors: 0, warnings: found.length, components: 0 });
+      for (const v of found) if (violations.length < 300) violations.push(v);
+    }
+    if (violations.length === 0) return null;
+    return { designSystem: 'none', check: 'responsive', enforcement: 'report', ok: true, errors: 0, warnings: violations.length, files, violations };
   }
 
   return { system, enforcement, active, check, evaluate };

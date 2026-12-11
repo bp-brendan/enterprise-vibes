@@ -10,7 +10,8 @@
     body { margin: 0; min-height: 100vh; }
     .page { padding: calc(3rem + var(--cds-spacing-07)) 0 var(--cds-spacing-10); }
     .page-title { margin: var(--cds-spacing-05) 0 var(--cds-spacing-07); }
-    .table-area { margin-block-end: var(--cds-spacing-05); }
+    /* Wide tables scroll inside their own box on phones instead of widening the page. */
+    .table-area { margin-block-end: var(--cds-spacing-05); overflow-x: auto; max-width: 100%; }
     cds-form-item { margin-block-end: var(--cds-spacing-06); }
   </style>
 </head>

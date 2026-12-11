@@ -1,6 +1,7 @@
 // Carbon design-system validator: checks that HTML uses Carbon Web Components properly
 // (right component, valid tags/attributes, correct composition, labels, assets, tokens).
 // Zero dependencies, linear time, never throws.
+import { checkResponsive } from '../responsive.js';
 import { descendants, parseHtml, textContent } from './html.js';
 import { CARBON_VERSION, HEX_COLORS, OTHER_TAGS, TAGS, hasTag } from './manifest.js';
 import { GLOBAL_ATTRIBUTES, LAYOUT_PROPERTIES, RAW_ELEMENT_ALTERNATIVES, familyForTag, ruleFor } from './rules.js';
@@ -299,6 +300,9 @@ function runChecks(source, { mode, fragment, add, stats }) {
 
   stats.distinctComponents = [...distinct].sort();
 
+  // Responsive layout: viewport tag (pages only) and fixed-width page frames. Errors in enforce mode.
+  checkResponsive(source, (rule, message, line, fix) => add(rule, mode === 'enforce' ? 'error' : 'warn', message, line, fix), { fragment });
+
   // cds-button type="submit" cannot submit a light-DOM <form> from inside its shadow root.
   const scriptsText = elements.filter((e) => e.name === 'script').map((e) => e.raw || '').join('\n');
   if (!/requestSubmit|\.submit\(\)/.test(scriptsText) && !elements.some((e) => e.name === 'script' && e.attrs.has('src') && !/_carbon\//.test(e.attrs.get('src')))) {
@@ -311,9 +315,6 @@ function runChecks(source, { mode, fragment, add, stats }) {
   if (!fragment) {
     const htmlEl = elements.find((e) => e.name === 'html');
     if (htmlEl && !htmlEl.attrs.get('lang')) add('html-lang', 'warn', '<html> has no lang attribute.', htmlEl.line, 'Add lang="en" (or the page language).');
-    if (!elements.some((e) => e.name === 'meta' && String(e.attrs.get('name') || '').toLowerCase() === 'viewport')) {
-      add('viewport', 'warn', 'No <meta name="viewport"> tag, so the page will not be responsive on phones.', 1, 'Add <meta name="viewport" content="width=device-width, initial-scale=1" /> to <head>.');
-    }
     if (!hasCarbonCss) {
       add('assets-missing-css', 'error', `Carbon styles are not loaded (fonts, theme tokens and grid).`, headLine(elements), `Add <link rel="stylesheet" href="/_carbon/${CARBON_VERSION}/carbon.css" /> to <head>.`);
     }

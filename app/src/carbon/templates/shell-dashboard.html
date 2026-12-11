@@ -16,6 +16,8 @@
     .kpi-value { font-size: 2rem; line-height: 1.25; font-weight: 300; margin: 0 0 var(--cds-spacing-05); }
     .section { margin-block-end: var(--cds-spacing-07); }
     .section-title { margin: 0 0 var(--cds-spacing-05); }
+    /* Wide tables scroll inside their own box on phones instead of widening the page. */
+    .table-wrap { overflow-x: auto; max-width: 100%; }
   </style>
 </head>
 <body class="cds--g100">
@@ -88,6 +90,7 @@
       </div>
 
       <section class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-11 section" aria-label="Services">
+        <div class="table-wrap">
         <cds-table aria-label="Services" size="md" is-sortable use-zebra-styles>
           <cds-table-header-title slot="title">Services</cds-table-header-title>
           <cds-table-header-description slot="description">Health of production services</cds-table-header-description>
@@ -121,6 +124,7 @@
             </cds-table-row>
           </cds-table-body>
         </cds-table>
+        </div>
       </section>
 
       <section class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-5 section" aria-labelledby="rollout-title">

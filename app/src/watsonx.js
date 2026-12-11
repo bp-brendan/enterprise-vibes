@@ -1,3 +1,4 @@
+import { RESPONSIVE_PROMPT_SHORT } from './responsive.js';
 import { createDesignGate, getCarbonTemplate } from './carbon/index.js';
 import { buildCarbonSystemPrompt, buildRepairPrompt, pickTemplateForPrompt, selectFamilies } from './carbon/prompt.js';
 import { httpError, logError } from './errors.js';
@@ -200,7 +201,8 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
           'You are Enterprise Vibes AI, an expert front-end web assistant running on IBM watsonx.ai.',
           `The user is editing "${targetPath}".`,
           'Return a brief 1-sentence summary of the change followed by a single fenced code block containing the complete updated file.',
-          'Do not omit existing working sections unless asked.'
+          'Do not omit existing working sections unless asked.',
+          ...(/\.html?$/i.test(targetPath) ? [RESPONSIVE_PROMPT_SHORT] : [])
         ].join(' ');
     const userMessage = `Current file (${targetPath}):\n\`\`\`\n${content}\n\`\`\`\n\nRequested change: ${trimmedPrompt}`;
     const inputEstimate = estimateTokens(systemInstruction) + estimateTokens(userMessage) + 16;
@@ -222,7 +224,7 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
         if (targetPath.endsWith('.html') || targetPath.endsWith('.htm')) {
           const footer = carbonMode
             ? `  ${mockBanner}\n  <cds-inline-notification kind="info" title="Vibe prompt applied" subtitle="${escapeHtml(trimmedPrompt)}" low-contrast></cds-inline-notification>\n</body>`
-            : `  <footer style="margin-top:2rem;padding:0.75rem 1rem;border-top:1px solid #393939;font:12px/1.4 monospace;color:#c6c6c6;">${mockBanner} ✨ Vibe prompt applied: ${escapeHtml(trimmedPrompt)}</footer>\n</body>`;
+            : `  <footer style="box-sizing:border-box;max-width:100%;margin-top:2rem;padding:0.75rem 1rem;border-top:1px solid #393939;font:14px/1.4 monospace;color:#c6c6c6;overflow-wrap:anywhere;">${mockBanner} ✨ Vibe prompt applied: ${escapeHtml(trimmedPrompt)}</footer>\n</body>`;
           if (updated.includes('</body>')) {
             updated = updated.replace('</body>', footer);
           } else {
