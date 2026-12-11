@@ -33,17 +33,13 @@
         "website builder",
         "free hosting"
       ],
-      "short_description": "Turn ideas into live pages in minutes, for $0 a month: build with AI or your favorite coding agent, share with a link, all inside your own IBM Cloud account.",
+      "short_description": "Turn ideas into live pages in minutes for $0 a month. Build with AI or your favorite coding agent, then share it with a link.",
       "long_description": "Got an idea? Ship it before lunch. Enterprise Vibes Clubhouse is your own private studio and website host, running free inside your IBM Cloud account: no new vendor, no new contract. Make launch pages, event sites, product demos, pitch prototypes, portfolios and team dashboards. Describe what you want to the built-in AI assistant (IBM Granite, 300,000 free tokens a month), drag in something you already made, or let your favorite coding agent publish for you: IBM Bob, Claude Code, Cursor, Gemini CLI, Codex and Antigravity all plug right in. Share it your way: a link that expires when you say, open to everyone, or just for you. Send a Revibe link and friends can see how it's made and remix it. Every save is a version, so you can compare, roll back and pin the keepers. Safe by default: only you can get into the studio, your pages live on their own separate address, and no cloud keys are stored anywhere. Launch in one click: everything is prefilled, and IBM Cloud Projects shows a $0/month estimate before you deploy. Good to know: you need a Pay-As-You-Go or Subscription IBM Cloud account with admin access (or the listed permissions). IBM can delete free Lite services after 30 days with no activity, taking your site with them, so hit Export in the studio now and then (upload the export to restore). Already have your free storage or watsonx.ai instance? The Clubhouse finds it and reuses it without touching what's inside.",
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/README.md",
       "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/enterprise-vibes-icon.svg",
       "provider_name": "Enterprise Vibes Clubhouse",
       "support_details": "Underlying IBM Cloud infrastructure services (Code Engine, Cloud Object Storage, App ID, watsonx.ai) run under your existing IBM Cloud account terms and SLAs. The open-source Enterprise Vibes Clubhouse Studio UI is community-supported via [GitHub Issues](https://github.com/bp-brendan/enterprise-vibes/issues) with no separate support contract or fee.",
       "features": [
-        {
-          "title": "Live in one click",
-          "description": "Everything's prefilled. Check the $0/month estimate, hit deploy, and open your studio a few minutes later."
-        },
         {
           "title": "Drop it in, it's live",
           "description": "Drag in a page or a whole site and it's online instantly. Every change is saved, so you can compare, roll back or pin your favorites."
@@ -63,10 +59,6 @@
         {
           "title": "Yours and only yours",
           "description": "Only you can sign in to the studio, your pages run on their own address, and there are no stored cloud keys to leak."
-        },
-        {
-          "title": "Carbon on tap",
-          "description": "Pick the Carbon flavor and every page uses IBM's design system the right way, checked on each save."
         }
       ],
       "flavors": [
