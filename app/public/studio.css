@@ -127,6 +127,8 @@ input:disabled {
   padding: 12px 20px;
   font-size: 14px;
   width: 100%;
+  white-space: normal;
+  text-align: center;
 }
 
 .bx-btn--primary {
@@ -206,20 +208,24 @@ input:disabled {
 
 /* Shell Header */
 .shell-header {
-  height: 48px;
+  position: relative;
+  min-height: 48px;
   background: var(--cds-bg);
   border-bottom: 1px solid var(--cds-border-subtle);
-  padding: 0 16px;
+  padding: 6px 16px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 6px 12px;
 }
 
 .shell-left {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 6px 10px;
+  min-width: 0;
 }
 
 .brand-ibm {
@@ -242,16 +248,43 @@ input:disabled {
 
 .shell-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
-  overflow-x: auto;
+  min-width: 0;
+}
+.header-menu {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.more-menu-btn {
+  display: none;
+}
+.share-mode-badge {
+  white-space: nowrap;
 }
 
-/* Workspace Layout */
+/* Narrow-screen pane tabs (hidden on wide screens) */
+.pane-tabs {
+  display: none;
+}
+
+/* Workspace Layout: the header sizes to its content and the workspace fills the rest */
+.studio-body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+}
 .workspace-grid {
-  height: calc(100vh - 48px);
+  flex: 1 1 auto;
+  min-height: 0;
   display: grid;
-  grid-template-columns: 248px 1fr 330px;
+  grid-template-columns: 248px minmax(0, 1fr) 330px;
 }
 
 .rail-left {
@@ -454,21 +487,24 @@ input:disabled {
 }
 
 .pane-toolbar {
-  height: 40px;
+  min-height: 40px;
   background: var(--cds-layer-01);
   border-bottom: 1px solid var(--cds-border-subtle);
-  padding: 0 12px;
+  padding: 4px 12px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 4px 8px;
 }
 
 .toolbar-title,
 .toolbar-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
+  min-width: 0;
 }
 
 .status-msg {
@@ -506,27 +542,40 @@ input:disabled {
 
 .preview-stage {
   flex: 1;
+  min-height: 0;
   background: #0b0b0b;
   display: flex;
-  justify-content: center;
+  justify-content: flex-start;
   padding: 0;
   overflow: auto;
 }
 
 .preview-frame {
+  flex: 0 0 auto;
   width: 100%;
   height: 100%;
+  margin: 0 auto; /* auto margins centre the frame but never push it off the left edge */
   border: 0;
   background: #ffffff;
   transition: width 0.2s ease;
 }
 
-.preview-stage.mobile-mode {
+/* Device widths: wider than the pane scrolls inside the preview, never the page */
+.preview-stage[data-device="mobile"],
+.preview-stage[data-device="tablet"] {
   padding: 16px;
 }
-.preview-stage.mobile-mode .preview-frame {
-  width: 390px;
+.preview-stage[data-device="mobile"] .preview-frame {
+  width: 375px;
   border: 1px solid var(--cds-border-strong);
+}
+.preview-stage[data-device="tablet"] .preview-frame {
+  width: 768px;
+  border: 1px solid var(--cds-border-strong);
+}
+.device-toggle {
+  display: inline-flex;
+  gap: 2px;
 }
 
 /* Right Rail: watsonx.ai */
@@ -767,20 +816,33 @@ input:disabled {
 }
 .modal-card {
   width: min(720px, 100%);
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--cds-layer-01);
   border: 1px solid var(--cds-border-strong);
   border-top: 3px solid var(--cds-blue-60);
-  padding: 20px;
+  padding: 0 20px 20px;
 }
+/* The header (with Close) stays in view while the dialog scrolls */
 .modal-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--cds-layer-01);
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 16px;
+  gap: 12px;
+  padding: 20px 0 12px;
+  margin-bottom: 4px;
 }
 .modal-header h2 {
   margin: 0;
   font-size: 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .posture-grid {
   display: grid;
@@ -801,14 +863,12 @@ input:disabled {
   font-family: var(--font-mono);
   font-size: 12px;
   color: var(--cds-text-primary);
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 /* Agent Connect Modal */
 .agent-modal-card {
   width: min(820px, 100%);
-  max-height: 90vh;
-  overflow-y: auto;
   border-top-color: var(--cds-purple-60);
 }
 .agent-section {
@@ -829,7 +889,9 @@ input:disabled {
 .agent-help {
   margin: 0;
   font-size: 12px;
+  line-height: 1.5;
   color: var(--cds-text-secondary);
+  overflow-wrap: anywhere;
 }
 .agent-btn-row {
   display: flex;
@@ -952,20 +1014,13 @@ input:disabled {
 }
 
 @media (max-width: 1120px) {
-  .shell-header {
+  .studio-body {
     height: auto;
-    min-height: 48px;
-    flex-wrap: wrap;
-    padding-top: 6px;
-    padding-bottom: 6px;
-  }
-  .shell-actions {
-    flex-wrap: wrap;
+    min-height: 100vh;
+    min-height: 100dvh;
   }
   .workspace-grid {
-    grid-template-columns: 220px 1fr;
-    height: auto;
-    min-height: calc(100vh - 48px);
+    grid-template-columns: 220px minmax(0, 1fr);
   }
   .rail-right {
     grid-column: 1 / -1;
@@ -988,8 +1043,6 @@ input:disabled {
 /* Share Modal */
 .share-modal-card {
   width: min(760px, 100%);
-  max-height: 90vh;
-  overflow-y: auto;
 }
 .share-mode {
   margin: 0 0 12px;
@@ -1295,77 +1348,8 @@ input:disabled {
   }
 }
 
-/* Narrow screens (phones, small tablets) */
+/* Narrow screens (phones, small tablets): revibe page and dialogs */
 @media (max-width: 720px) {
-  .shell-header {
-    height: auto;
-    min-height: 48px;
-    flex-wrap: wrap;
-    padding: 8px 12px;
-  }
-  .shell-left {
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .brand-ibm,
-  .brand-sep,
-  .env-badge {
-    display: none;
-  }
-  .shell-actions {
-    width: 100%;
-    flex-wrap: wrap;
-    overflow-x: visible;
-  }
-  .shell-actions .bx-btn {
-    padding: 6px 10px;
-    font-size: 12px;
-  }
-  .workspace-grid {
-    grid-template-columns: 1fr;
-    height: auto;
-  }
-  .rail-left {
-    border-right: 0;
-    border-bottom: 1px solid var(--cds-border-subtle);
-  }
-  .rail-left .rail-scroll {
-    max-height: 260px;
-  }
-  .pane-toolbar {
-    height: auto;
-    min-height: 40px;
-    flex-wrap: wrap;
-    padding: 6px 12px;
-  }
-  .toolbar-actions {
-    flex-wrap: wrap;
-  }
-  .status-msg {
-    max-width: 100%;
-    white-space: normal;
-  }
-  .editor-pane {
-    min-height: 300px;
-  }
-  .preview-pane {
-    min-height: 360px;
-  }
-  .preview-stage.mobile-mode .preview-frame {
-    width: 100%;
-  }
-  .modal-backdrop {
-    padding: 8px;
-    place-items: start center;
-    overflow-y: auto;
-  }
-  .modal-card {
-    padding: 14px;
-  }
-  .modal-header {
-    gap: 8px;
-    align-items: flex-start;
-  }
   .share-url-row,
   .token-row,
   .token-reveal-row {
@@ -1487,4 +1471,346 @@ input:disabled {
 .carbon-template-list {
   display: grid;
   gap: 8px;
+}
+
+/* ---------------------------------------------------------------------------
+   Internal Tools: People and Data dialogs
+   --------------------------------------------------------------------------- */
+.wrap-anywhere {
+  overflow-wrap: anywhere;
+}
+.modal-note {
+  margin-bottom: 12px;
+}
+.share-mode-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+}
+.share-mode-label {
+  margin: 0;
+}
+.share-box--team {
+  border-left: 3px solid var(--cds-green-40);
+}
+.share-row-info {
+  flex: 1 1 auto;
+}
+.people-row {
+  flex-wrap: wrap;
+}
+.data-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--cds-text-secondary);
+  cursor: pointer;
+}
+.data-check input {
+  accent-color: var(--cds-blue-60);
+}
+.data-backup-row {
+  align-items: center;
+  margin-top: 8px;
+}
+.data-collection-row,
+.data-doc-row {
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+.data-collection-row .share-row-info {
+  flex: 1 1 140px;
+}
+.data-rule {
+  flex: 2 1 240px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.data-rule .field-label {
+  margin: 0;
+}
+.data-doc-info {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.data-doc-json {
+  margin: 6px 0 0;
+  padding: 8px;
+  max-height: 220px;
+  overflow: auto;
+  background: #121212;
+  border: 1px solid var(--cds-border-subtle);
+  font-size: 11.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.data-danger:hover {
+  color: var(--cds-red-40);
+}
+#dataLoadMoreBtn {
+  margin-top: 10px;
+}
+
+/* ---------------------------------------------------------------------------
+   Phones and tablets (<= 960px): one pane at a time, header actions in "More"
+   --------------------------------------------------------------------------- */
+@media (max-width: 960px) {
+  .studio-body {
+    height: auto;
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+  .shell-header {
+    flex-wrap: nowrap;
+    padding: 6px 12px;
+  }
+  .shell-left {
+    flex: 1 1 auto;
+    gap: 4px 8px;
+  }
+  .brand-ibm,
+  .brand-sep,
+  .env-badge {
+    display: none;
+  }
+  .brand-app {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .shell-actions {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+  }
+  .more-menu-btn {
+    display: inline-flex;
+  }
+  .header-menu {
+    display: none;
+    position: absolute;
+    top: 100%;
+    right: 8px;
+    z-index: 85;
+    width: min(300px, calc(100vw - 16px));
+    max-height: calc(100vh - 72px);
+    max-height: calc(100dvh - 72px);
+    overflow-y: auto;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 2px;
+    padding: 6px;
+    background: var(--cds-layer-01);
+    border: 1px solid var(--cds-border-strong);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  }
+  .header-menu.open {
+    display: flex;
+  }
+  .header-menu .bx-btn {
+    justify-content: flex-start;
+    width: 100%;
+  }
+
+  .pane-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    background: var(--cds-layer-01);
+    border-bottom: 1px solid var(--cds-border-subtle);
+  }
+  .pane-tab-btn {
+    border: 0;
+    border-bottom: 3px solid transparent;
+    background: transparent;
+    color: var(--cds-text-secondary);
+    padding: 10px 6px;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .pane-tab-btn.active {
+    color: var(--cds-text-primary);
+    border-bottom-color: var(--cds-blue-60);
+    background: var(--cds-bg);
+  }
+  .pane-tab-btn:focus-visible {
+    outline: 2px solid var(--cds-focus);
+    outline-offset: -2px;
+  }
+
+  .workspace-grid,
+  .center-split {
+    display: block;
+  }
+  .rail-left,
+  .editor-pane,
+  .preview-pane,
+  .rail-right {
+    display: none;
+  }
+  .studio-body[data-pane="editor"] .rail-left,
+  .studio-body[data-pane="editor"] .editor-pane,
+  .studio-body[data-pane="preview"] .preview-pane,
+  .studio-body[data-pane="assistant"] .rail-right {
+    display: flex;
+  }
+  .rail-left {
+    border-right: 0;
+    border-bottom: 1px solid var(--cds-border-subtle);
+  }
+  .rail-left .rail-scroll {
+    max-height: 240px;
+  }
+  .editor-pane {
+    border-right: 0;
+    height: 70vh;
+    height: 70dvh;
+    min-height: 320px;
+  }
+  .preview-pane {
+    height: calc(100vh - 120px);
+    height: calc(100dvh - 120px);
+    min-height: 360px;
+  }
+  .rail-right {
+    border-left: 0;
+    border-top: 0;
+    grid-column: auto;
+  }
+  .wx-messages {
+    min-height: 160px;
+    max-height: 45vh;
+    max-height: 45dvh;
+  }
+  .preview-sandbox-tag {
+    display: none;
+  }
+  .status-msg {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .design-report {
+    max-height: 40vh;
+  }
+  .preview-stage[data-device="mobile"],
+  .preview-stage[data-device="tablet"] {
+    padding: 8px;
+  }
+  /* 16px text stops phones from zooming into fields on focus */
+  .bx-select,
+  .share-text-input,
+  .share-url-input,
+  .new-file-row input,
+  .agent-token-form input,
+  .wx-input,
+  .code-editor {
+    font-size: 16px;
+  }
+  .agent-token-form input {
+    min-width: 0;
+    flex-basis: 100%;
+  }
+}
+
+/* Touch targets: at least 44 x 44 px on small screens and touch-first devices */
+@media (max-width: 960px), (pointer: coarse) {
+  .bx-btn,
+  .bx-btn--sm,
+  .tab-btn,
+  .pane-tab-btn,
+  .chip-btn,
+  .file-open,
+  .revibe-file-btn,
+  .design-violation,
+  .share-radio,
+  .data-check {
+    min-height: 44px;
+  }
+  .file-del {
+    min-width: 44px;
+    min-height: 44px;
+    margin-right: 0;
+  }
+  .link-btn {
+    min-height: 44px;
+    padding: 0 8px;
+  }
+  .bx-select,
+  .share-text-input,
+  .share-url-input,
+  .new-file-row input,
+  .agent-token-form input {
+    min-height: 44px;
+  }
+  .share-radio input,
+  .data-check input {
+    width: 20px;
+    height: 20px;
+    flex: 0 0 auto;
+  }
+  .dropzone {
+    min-height: 44px;
+  }
+}
+
+/* Phones: dialogs become full-screen sheets */
+@media (max-width: 600px) {
+  .modal-backdrop {
+    padding: 0;
+    place-items: stretch;
+  }
+  .modal-card,
+  .share-modal-card,
+  .agent-modal-card {
+    width: 100%;
+    max-width: 100%;
+    height: 100%;
+    max-height: 100vh;
+    max-height: 100dvh;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+    padding: 0 14px 20px;
+  }
+  .modal-header {
+    padding-top: 12px;
+  }
+  .share-field,
+  .share-field--grow {
+    min-width: 0;
+    flex: 1 1 100%;
+  }
+  .share-form-row > .bx-btn {
+    width: 100%;
+  }
+  .drop-overlay-box {
+    margin: 16px;
+    padding: 24px 16px;
+  }
+  .login-body {
+    padding: 12px;
+  }
+  .login-card {
+    padding: 20px 16px;
+  }
+  .login-note code,
+  .login-desc {
+    overflow-wrap: anywhere;
+  }
+  .revibe-main {
+    padding: 14px 12px 20px;
+  }
+  .revibe-state {
+    margin-top: 4vh;
+    padding: 18px 16px;
+  }
 }

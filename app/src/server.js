@@ -119,12 +119,17 @@ function escapeHtml(str) {
 const PAGE_STYLE = `
   body{margin:0;min-height:100vh;display:grid;place-items:center;background:#161616;color:#f4f4f4;
   font-family:'IBM Plex Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;padding:2rem;box-sizing:border-box}
+  *,*::before,*::after{box-sizing:inherit}
   main{width:min(520px,100%);background:#262626;border:1px solid #393939;border-top:3px solid #0f62fe;padding:2rem}
   .brand{font-size:.75rem;letter-spacing:.08em;text-transform:uppercase;color:#a56eff;font-weight:600;margin-bottom:.75rem}
-  h1{font-size:1.5rem;font-weight:500;margin:0 0 .75rem} p{color:#c6c6c6;line-height:1.55;margin:0 0 1.25rem}
-  code{font-family:'IBM Plex Mono',monospace;background:#161616;padding:.1rem .3rem}
-  .btn{display:inline-block;border:0;background:#0f62fe;color:#fff;padding:.8rem 1.2rem;font-size:.9rem;text-decoration:none;cursor:pointer;font-family:inherit}
-  .btn:hover{background:#0353e9} .actions{display:flex;gap:.75rem;flex-wrap:wrap}`;
+  h1{font-size:1.5rem;font-weight:500;margin:0 0 .75rem;overflow-wrap:anywhere}
+  p{color:#c6c6c6;line-height:1.55;margin:0 0 1.25rem;overflow-wrap:anywhere}
+  code{font-family:'IBM Plex Mono',monospace;background:#161616;padding:.1rem .3rem;overflow-wrap:anywhere}
+  .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border:0;background:#0f62fe;color:#fff;padding:.8rem 1.2rem;font-size:.9rem;text-decoration:none;cursor:pointer;font-family:inherit;text-align:center}
+  .btn:hover{background:#0353e9} .btn:focus-visible{outline:2px solid #fff;outline-offset:2px}
+  .actions{display:flex;gap:.75rem;flex-wrap:wrap}
+  @media (max-width:480px){body{padding:.75rem;place-items:start center}main{padding:1.25rem 1rem}h1{font-size:1.25rem}
+  .btn,form .btn{width:100%}.actions{flex-direction:column}}`;
 
 /** Small self-contained HTML page (no script) for browser-facing errors and confirmations. */
 function renderPage({ title, heading, messageHtml, actions = [], formHtml = '' }) {

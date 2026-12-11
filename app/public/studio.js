@@ -22,7 +22,10 @@
     share: null,
     wxDisabled: false,
     design: { system: 'none', enforcement: 'off' },
-    carbonTemplates: null
+    carbonTemplates: null,
+    people: null,
+    data: null,
+    docs: null
   };
 
   const $ = (id) => document.getElementById(id);
@@ -121,8 +124,58 @@
     carbonTemplateList: $('carbonTemplateList'),
     carbonTemplateFile: $('carbonTemplateFile'),
     carbonTemplateCreateBtn: $('carbonTemplateCreateBtn'),
-    carbonTemplateMsg: $('carbonTemplateMsg')
+    carbonTemplateMsg: $('carbonTemplateMsg'),
+    viewportTablet: $('viewportTablet'),
+    moreMenuBtn: $('moreMenuBtn'),
+    headerMenu: $('headerMenu'),
+    shareModeBadge: $('shareModeBadge'),
+    shareModeTag: $('shareModeTag'),
+    shareTeamBox: $('shareTeamBox'),
+    shareTeamUrl: $('shareTeamUrl'),
+    copyShareTeamUrlBtn: $('copyShareTeamUrlBtn'),
+    paneTabEditor: $('paneTabEditor'),
+    paneTabPreview: $('paneTabPreview'),
+    paneTabAssistant: $('paneTabAssistant'),
+    editorPane: $('editorPane'),
+    previewPane: $('previewPane'),
+    assistantPane: $('assistantPane'),
+    peopleBtn: $('peopleBtn'),
+    peopleModal: $('peopleModal'),
+    peopleAppIdNote: $('peopleAppIdNote'),
+    peopleTeamBox: $('peopleTeamBox'),
+    peopleTeamUrl: $('peopleTeamUrl'),
+    copyPeopleTeamUrlBtn: $('copyPeopleTeamUrlBtn'),
+    peopleInviteForm: $('peopleInviteForm'),
+    peopleEmailInput: $('peopleEmailInput'),
+    peopleInviteBtn: $('peopleInviteBtn'),
+    peopleMsg: $('peopleMsg'),
+    peopleListTitle: $('peopleListTitle'),
+    peopleRemovalNote: $('peopleRemovalNote'),
+    peopleList: $('peopleList'),
+    dataBtn: $('dataBtn'),
+    dataModal: $('dataModal'),
+    dataEndpoint: $('dataEndpoint'),
+    dataExportBtn: $('dataExportBtn'),
+    dataImportBtn: $('dataImportBtn'),
+    dataImportInput: $('dataImportInput'),
+    dataCreateForm: $('dataCreateForm'),
+    dataNewName: $('dataNewName'),
+    dataNewAccess: $('dataNewAccess'),
+    dataNewAccessHint: $('dataNewAccessHint'),
+    dataNewEditOthersRow: $('dataNewEditOthersRow'),
+    dataNewEditOthers: $('dataNewEditOthers'),
+    dataCreateBtn: $('dataCreateBtn'),
+    dataMsg: $('dataMsg'),
+    dataCollectionsTitle: $('dataCollectionsTitle'),
+    dataCollectionList: $('dataCollectionList'),
+    dataDocsSection: $('dataDocsSection'),
+    dataDocsTitle: $('dataDocsTitle'),
+    dataDocsCloseBtn: $('dataDocsCloseBtn'),
+    dataDocList: $('dataDocList'),
+    dataLoadMoreBtn: $('dataLoadMoreBtn')
   };
+
+  const NARROW_QUERY = window.matchMedia('(max-width: 960px)');
 
   // ---------------------------------------------------------------------------
   // Status + errors
@@ -130,6 +183,7 @@
 
   function setStatus(msg, isError = false) {
     els.statusMsg.textContent = msg ? `${isError ? '⚠ Error: ' : '✓ '}${msg}` : '';
+    els.statusMsg.title = els.statusMsg.textContent; // the line is truncated on narrow toolbars
     els.statusMsg.classList.toggle('status-msg--error', Boolean(isError));
   }
 
@@ -291,8 +345,29 @@
     return u.toString();
   }
 
+  const PREVIEW_SANDBOX = 'allow-scripts allow-forms allow-popups';
+
+  /**
+   * Preview pages that use Vibes Data call /_data on the site origin, which needs allow-same-origin. That is only
+   * added when the preview is on a different origin from the studio, so the page can never reach studio cookies.
+   */
+  function previewSandboxFor(url) {
+    if (!state.posture?.data?.enabled || !url) return PREVIEW_SANDBOX;
+    let origin;
+    try {
+      origin = new URL(url, window.location.href).origin;
+    } catch {
+      return PREVIEW_SANDBOX;
+    }
+    return origin && origin !== 'null' && origin !== window.location.origin ? `${PREVIEW_SANDBOX} allow-same-origin` : PREVIEW_SANDBOX;
+  }
+
   function setPreviewFrame() {
-    if (state.previewUrl) els.previewFrame.src = cacheBusted(state.previewUrl);
+    if (!state.previewUrl) return;
+    // Set the sandbox before src: flags apply to the next navigation.
+    const sandbox = previewSandboxFor(state.previewUrl);
+    if (els.previewFrame.getAttribute('sandbox') !== sandbox) els.previewFrame.setAttribute('sandbox', sandbox);
+    els.previewFrame.src = cacheBusted(state.previewUrl);
   }
 
   function reloadPreview() {
@@ -342,8 +417,12 @@
     modal.classList.add('hidden');
     const cb = modalOnClose.get(modal);
     if (cb) cb();
-    const back = modalReturnFocus.get(modal);
+    let back = modalReturnFocus.get(modal);
     modalReturnFocus.delete(modal);
+    // A trigger inside the collapsed header menu is hidden by now: return focus to the menu button instead.
+    if (back && back.offsetParent === null && els.headerMenu.contains(back) && els.moreMenuBtn.offsetParent !== null) {
+      back = els.moreMenuBtn;
+    }
     if (back && typeof back.focus === 'function') back.focus();
   }
 
@@ -550,7 +629,31 @@
     if (mode === 'public') return 'Public (anyone with the address)';
     if (mode === 'private') return 'Private (sharing off)';
     if (mode === 'link') return 'Share links only (expiring)';
+    if (mode === 'users') return 'Team sign-in (invited colleagues) + share links';
     return null;
+  }
+
+  const SHARE_BADGES = {
+    users: { text: 'Sharing: team sign-in', title: 'Invited colleagues (and you) open the site after signing in. Share links also work.' },
+    link: { text: 'Sharing: links', title: 'Only people you send an expiring share link to can see the site.' },
+    public: { text: 'Sharing: public', title: 'Anyone with the site address can see it.' },
+    private: { text: 'Sharing: private', title: 'Only you can see the site, in the studio preview.' }
+  };
+
+  function applyShareBadge(mode) {
+    const badge = SHARE_BADGES[mode];
+    els.shareModeBadge.classList.toggle('hidden', !badge);
+    if (!badge) return;
+    els.shareModeBadge.textContent = badge.text;
+    els.shareModeBadge.title = badge.title;
+    els.shareModeTag.textContent = badge.text.replace(/^Sharing: /, '');
+  }
+
+  function applyInternalTools(posture) {
+    const inviteEnabled = Boolean(posture?.colleagues?.inviteEnabled);
+    const dataEnabled = Boolean(posture?.data?.enabled);
+    els.peopleBtn.classList.toggle('hidden', !inviteEnabled);
+    els.dataBtn.classList.toggle('hidden', !dataEnabled);
   }
 
   async function refreshPosture() {
@@ -575,8 +678,10 @@
     updateTokenMeter(wx);
     applyWatsonxAvailability(wx);
     applyDesignMode(posture);
+    applyInternalTools(posture);
 
     const shareMode = sec.shareMode || posture.share?.mode || state.share?.mode;
+    applyShareBadge(shareMode);
     const visibility =
       shareModeLabel(shareMode) || (sec.publicHostedSite ? 'Public' : 'Private (Owner Only)');
 
@@ -593,6 +698,8 @@
       ['watsonx.ai Assistant', wx.enabled === false ? 'Turned off' : wx.mockMode ? 'Mock mode' : 'Live'],
       ['Agent API Tokens', sec.agentTokensActiveCount > 0 ? `${sec.agentTokensActiveCount} active (opt-in)` : '0 active (disabled by default)'],
       ['HTTP MCP Endpoint', sec.mcpEndpointEnabled ? 'POST /api/mcp (Bearer required)' : 'Disabled'],
+      ['Invited Colleagues', posture.colleagues?.inviteEnabled ? 'On (People panel)' : 'Off (colleague_access = none)'],
+      ['Vibes Data', posture.data?.enabled ? `On · ${posture.data.backend === 'cloudant' ? `Cloudant${posture.data.database ? ` (${posture.data.database})` : ''}` : 'Local Dev Store'}` : 'Off (enable_vibes_data = false)'],
       ['Design System', posture.designSystem === 'carbon' ? `IBM Carbon v${posture.carbon?.version || ''} · checks: ${posture.designEnforcement}` : 'None (design_system = none)'],
       ['Container Runtime', `Non-root UID ${sec.nonRootContainerUid} · Zero npm deps`]
     ];
@@ -638,13 +745,15 @@
     state.activePath = filePath;
     await refreshWorkspace();
     reloadPreview();
+    let message = `Saved and deployed ${filePath}`;
     if (result?.designReport) {
       renderDesignReport(result.designReport);
-      setStatus(`Saved and deployed ${filePath} · ${designCountsText(result.designReport)}`);
+      message += ` · ${designCountsText(result.designReport)}`;
     } else {
       hideDesignReport();
-      setStatus(`Saved and deployed ${filePath}`);
     }
+    setStatus(message);
+    return message;
   }
 
   async function saveActiveFile(summary) {
@@ -655,6 +764,16 @@
   function replacesWholeSite(name) {
     const lower = name.toLowerCase();
     return lower.endsWith('.html') || lower.endsWith('.htm') || lower.endsWith('.zip');
+  }
+
+  async function fileToBase64(file) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
   }
 
   async function handleFileUpload(file) {
@@ -676,14 +795,7 @@
       return;
     }
     setStatus(`Uploading ${file.name}…`);
-    const buf = await file.arrayBuffer();
-    const bytes = new Uint8Array(buf);
-    let binary = '';
-    const chunk = 0x8000;
-    for (let i = 0; i < bytes.length; i += chunk) {
-      binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
-    }
-    const dataBase64 = btoa(binary);
+    const dataBase64 = await fileToBase64(file);
     let uploadResult;
     try {
       uploadResult = await apiJson('/api/site/upload', {
@@ -713,11 +825,12 @@
       await refreshWorkspace();
     }
     reloadPreview();
+    const dataNote = uploadResult?.dataBackupFound && typeof uploadResult.dataNote === 'string' ? ` · ${uploadResult.dataNote}` : '';
     if (uploadResult?.designReport) {
       renderDesignReport(uploadResult.designReport);
-      setStatus(`Hosted ${file.name} · ${designCountsText(uploadResult.designReport)}`);
+      setStatus(`Hosted ${file.name} · ${designCountsText(uploadResult.designReport)}${dataNote}`);
     } else {
-      setStatus(`Hosted ${file.name}`);
+      setStatus(`Hosted ${file.name}${dataNote}`);
     }
   }
 
@@ -961,7 +1074,10 @@
     try {
       els.codeEditor.value = pending.code;
       setDirty(true);
-      await saveFile(target, pending.code, summary);
+      const saved = await saveFile(target, pending.code, summary);
+      const tplMeta = pending.carbon?.template ? (state.carbonTemplates || []).find((t) => t.name === pending.carbon.template) : null;
+      const dataNote = await ensureTemplateCollection(tplMeta?.data);
+      if (dataNote) setStatus(`${saved}. ${dataNote}`);
       clearPending();
     } catch (err) {
       setStatus(err.message, true);
@@ -1103,10 +1219,17 @@
         'Your site is public: anyone with its address can view it. You can also create expiring links below, for example a Revibe link that shows your source.';
     } else if (mode === 'private') {
       els.shareModeText.textContent = 'Your site is private: only you can see it, in the studio preview.';
+    } else if (mode === 'users') {
+      els.shareModeText.textContent =
+        'Your site is open to your team: colleagues you invite in People (and you) can open it after signing in. Anyone else needs a share link from you.';
     } else {
       els.shareModeText.textContent =
         'Your site is private, except to people you send a share link to. Links expire on their own, and you can revoke them at any time.';
     }
+    applyShareBadge(mode);
+    const teamUrl = mode === 'users' ? data.teamSiteUrl || state.posture?.security?.teamSiteUrl || '' : '';
+    els.shareTeamBox.classList.toggle('hidden', !teamUrl);
+    els.shareTeamUrl.value = teamUrl;
     const isPublic = mode === 'public' && Boolean(data.publicSiteUrl);
     els.sharePublicBox.classList.toggle('hidden', !isPublic);
     if (isPublic) els.publicSiteUrl.value = data.publicSiteUrl;
@@ -1166,6 +1289,9 @@
   });
   els.copyPublicUrlBtn.addEventListener('click', () => {
     if (els.publicSiteUrl.value) copyText(els.publicSiteUrl.value, 'Copied public site address', els.publicSiteUrl);
+  });
+  els.copyShareTeamUrlBtn.addEventListener('click', () => {
+    if (els.shareTeamUrl.value) copyText(els.shareTeamUrl.value, 'Copied team address', els.shareTeamUrl);
   });
 
   // ---------------------------------------------------------------------------
@@ -1258,23 +1384,111 @@
   els.exportHtmlBtn.addEventListener('click', () => navigateDownload('/api/site/export?format=html'));
   els.exportZipBtn.addEventListener('click', () => navigateDownload('/api/site/export?format=zip'));
 
-  els.viewportDesktop.addEventListener('click', () => {
-    els.previewStage.classList.remove('mobile-mode');
-    els.viewportDesktop.classList.add('active-toggle');
-    els.viewportMobile.classList.remove('active-toggle');
-    els.viewportDesktop.setAttribute('aria-pressed', 'true');
-    els.viewportMobile.setAttribute('aria-pressed', 'false');
-  });
-  els.viewportMobile.addEventListener('click', () => {
-    els.previewStage.classList.add('mobile-mode');
-    els.viewportMobile.classList.add('active-toggle');
-    els.viewportDesktop.classList.remove('active-toggle');
-    els.viewportMobile.setAttribute('aria-pressed', 'true');
-    els.viewportDesktop.setAttribute('aria-pressed', 'false');
-  });
-  els.viewportDesktop.setAttribute('aria-pressed', 'true');
-  els.viewportMobile.setAttribute('aria-pressed', 'false');
+  // Preview width: Mobile (375 px) / Tablet (768 px) / Desktop (full width). A toggle group of pressed buttons.
+  const deviceButtons = [els.viewportMobile, els.viewportTablet, els.viewportDesktop];
+  function setPreviewDevice(device) {
+    els.previewStage.dataset.device = device;
+    for (const btn of deviceButtons) {
+      const on = btn.dataset.device === device;
+      btn.classList.toggle('active-toggle', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+  }
+  for (const btn of deviceButtons) {
+    btn.addEventListener('click', () => setPreviewDevice(btn.dataset.device));
+  }
+  setPreviewDevice('desktop');
   els.reloadPreviewBtn.addEventListener('click', reloadPreview);
+
+  // ---------------------------------------------------------------------------
+  // Narrow screens: one pane at a time (Editor / Preview / Assistant tabs)
+  // ---------------------------------------------------------------------------
+
+  const paneTabs = [
+    { name: 'editor', tab: els.paneTabEditor, pane: els.editorPane },
+    { name: 'preview', tab: els.paneTabPreview, pane: els.previewPane },
+    { name: 'assistant', tab: els.paneTabAssistant, pane: els.assistantPane }
+  ];
+
+  function selectPane(name, focus = false) {
+    document.body.dataset.pane = name;
+    for (const p of paneTabs) {
+      const on = p.name === name;
+      p.tab.classList.toggle('active', on);
+      p.tab.setAttribute('aria-selected', on ? 'true' : 'false');
+      p.tab.tabIndex = on ? 0 : -1;
+      if (on && focus) p.tab.focus();
+    }
+  }
+
+  // Tab/tabpanel roles only while the tab bar is visible; on wide screens all panes show side by side.
+  function applyPaneSemantics() {
+    const narrow = NARROW_QUERY.matches;
+    for (const p of paneTabs) {
+      if (narrow) {
+        p.pane.setAttribute('role', 'tabpanel');
+        p.pane.setAttribute('aria-labelledby', p.tab.id);
+      } else {
+        p.pane.removeAttribute('role');
+        p.pane.removeAttribute('aria-labelledby');
+      }
+    }
+    if (!narrow) setMenuOpen(false);
+  }
+
+  paneTabs.forEach((p, i) => {
+    p.tab.addEventListener('click', () => selectPane(p.name));
+    p.tab.addEventListener('keydown', (e) => {
+      let next = null;
+      if (e.key === 'ArrowRight') next = (i + 1) % paneTabs.length;
+      else if (e.key === 'ArrowLeft') next = (i - 1 + paneTabs.length) % paneTabs.length;
+      else if (e.key === 'Home') next = 0;
+      else if (e.key === 'End') next = paneTabs.length - 1;
+      if (next === null) return;
+      e.preventDefault();
+      selectPane(paneTabs[next].name, true);
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Header "More" menu (narrow screens): a disclosure that holds the secondary actions
+  // ---------------------------------------------------------------------------
+
+  function setMenuOpen(open, focusButton = false) {
+    const wasOpen = els.headerMenu.classList.contains('open');
+    els.headerMenu.classList.toggle('open', open);
+    els.moreMenuBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open && !wasOpen) {
+      const first = Array.from(els.headerMenu.querySelectorAll('a[href], button:not([disabled])')).find((el) => el.offsetParent !== null);
+      first?.focus();
+    } else if (!open && wasOpen && focusButton) {
+      els.moreMenuBtn.focus();
+    }
+  }
+
+  els.moreMenuBtn.addEventListener('click', () => setMenuOpen(!els.headerMenu.classList.contains('open')));
+  els.headerMenu.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && els.headerMenu.classList.contains('open')) {
+      e.preventDefault();
+      setMenuOpen(false, true);
+    }
+  });
+  els.headerMenu.addEventListener('click', (e) => {
+    if (e.target.closest('a, button')) setMenuOpen(false);
+  });
+  els.headerMenu.addEventListener('focusout', (e) => {
+    const to = e.relatedTarget;
+    if (to && !els.headerMenu.contains(to) && to !== els.moreMenuBtn) setMenuOpen(false);
+  });
+  document.addEventListener('pointerdown', (e) => {
+    if (!els.headerMenu.classList.contains('open')) return;
+    if (els.headerMenu.contains(e.target) || els.moreMenuBtn.contains(e.target)) return;
+    setMenuOpen(false);
+  });
+
+  NARROW_QUERY.addEventListener('change', applyPaneSemantics);
+  applyPaneSemantics();
+  selectPane('editor');
 
   els.dropzone.addEventListener('click', () => els.fileInput.click());
   els.dropzone.addEventListener('keydown', (e) => {
@@ -1582,7 +1796,9 @@
     'shell-dashboard': 'dashboard.html',
     'form-page': 'form.html',
     'data-table': 'table.html',
-    landing: 'landing.html'
+    landing: 'landing.html',
+    'request-form': 'requests.html',
+    'team-tracker': 'tracker.html'
   };
 
   function applyDesignMode(posture) {
@@ -1646,10 +1862,20 @@
     ].join('\n');
   }
 
+  function isResponsiveReport(report) {
+    return report?.designSystem === 'none';
+  }
+
+  function checkName(report) {
+    return isResponsiveReport(report) ? 'Responsive check' : 'Carbon check';
+  }
+
   function designCountsText(report) {
     if (!report) return '';
-    if (report.errors === 0 && report.warnings === 0) return 'Carbon check passed';
-    return `Carbon check: ${report.errors} error(s), ${report.warnings} warning(s)`;
+    const name = checkName(report);
+    if (report.errors === 0 && report.warnings === 0) return `${name} passed`;
+    if (isResponsiveReport(report) && !report.errors) return `${name}: ${report.warnings} warning(s)`;
+    return `${name}: ${report.errors} error(s), ${report.warnings} warning(s)`;
   }
 
   function hideDesignReport() {
@@ -1662,6 +1888,7 @@
     const target = Math.max(1, Math.min(lines.length, Number(line) || 1));
     let pos = 0;
     for (let i = 0; i < target - 1; i += 1) pos += lines[i].length + 1;
+    if (NARROW_QUERY.matches) selectPane('editor');
     els.codeEditor.focus();
     els.codeEditor.setSelectionRange(pos, pos + (lines[target - 1] || '').length);
     const lineHeight = parseFloat(getComputedStyle(els.codeEditor).lineHeight) || 18;
@@ -1703,12 +1930,20 @@
     els.designReportBox.classList.remove('hidden');
     els.designReportBox.classList.toggle('design-report--error', rejected || report.errors > 0);
     els.designReportBox.classList.toggle('design-report--ok', !rejected && report.errors === 0);
-    els.designReportTitle.textContent = rejected ? 'Carbon check failed: not saved' : 'Carbon check';
-    els.designReportSummary.textContent = rejected
-      ? `This studio enforces Carbon rules. Fix the ${report.errors} error(s) below and save again${report.warnings ? ` (${report.warnings} warning(s) are optional)` : ''}.`
-      : report.errors === 0 && report.warnings === 0
-        ? 'Saved. The page uses Carbon components correctly.'
-        : `Saved with ${report.errors} error(s) and ${report.warnings} warning(s). Select an item to go to its line.`;
+    const responsive = isResponsiveReport(report);
+    els.designReportTitle.textContent = rejected ? `${checkName(report)} failed: not saved` : checkName(report);
+    els.designReportList.setAttribute('aria-label', responsive ? 'Responsive check findings' : 'Carbon check findings');
+    if (rejected) {
+      els.designReportSummary.textContent = `This studio enforces Carbon rules. Fix the ${report.errors} error(s) below and save again${report.warnings ? ` (${report.warnings} warning(s) are optional)` : ''}.`;
+    } else if (report.errors === 0 && report.warnings === 0) {
+      els.designReportSummary.textContent = responsive
+        ? 'Saved. The page has a viewport tag and no fixed-width page frames, so it should fit phones and tablets.'
+        : 'Saved. The page uses Carbon components correctly.';
+    } else if (responsive && !report.errors) {
+      els.designReportSummary.textContent = `Saved with ${report.warnings} warning(s) that may make the page hard to use on phones or tablets. They don't block saving. Select an item to go to its line.`;
+    } else {
+      els.designReportSummary.textContent = `Saved with ${report.errors} error(s) and ${report.warnings} warning(s). Select an item to go to its line.`;
+    }
     els.designReportList.replaceChildren();
     for (const v of list) {
       const li = document.createElement('li');
@@ -1813,7 +2048,10 @@
     els.carbonTemplateMsg.textContent = 'Creating…';
     try {
       const tpl = await apiJson(`/api/carbon/templates/${encodeURIComponent(chosen.value)}`);
-      await saveFile(fileName, tpl.html, `New page from Carbon template ${chosen.value}`);
+      const saved = await saveFile(fileName, tpl.html, `New page from Carbon template ${chosen.value}`);
+      const meta = tpl.data ? tpl : (state.carbonTemplates || []).find((t) => t.name === chosen.value);
+      const dataNote = await ensureTemplateCollection(meta?.data);
+      if (dataNote) setStatus(`${saved}. ${dataNote}`);
       closeModal(els.carbonTemplateModal);
     } catch (err) {
       els.carbonTemplateMsg.textContent = err.message;
@@ -1822,11 +2060,523 @@
     }
   });
 
+
+  // ---------------------------------------------------------------------------
+  // Vibes Data templates: make sure the collection a template saves to exists
+  // ---------------------------------------------------------------------------
+
+  /** Returns a status note ('' when the template uses no data). Notes starting with ⚠ are warnings. */
+  async function ensureTemplateCollection(dataSpec) {
+    if (!dataSpec || typeof dataSpec.collection !== 'string') return '';
+    const name = dataSpec.collection;
+    if (!state.posture?.data?.enabled) {
+      return `⚠ This page saves to Vibes Data, which is off for this studio, so it can't save anything yet. Turn on enable_vibes_data in IBM Cloud Projects, then validate and deploy.`;
+    }
+    try {
+      const info = await apiJson('/api/data');
+      if ((info.collections || []).some((c) => c.name === name)) return `It uses your existing "${name}" collection.`;
+      await apiJson(`/api/data/rules/${encodeURIComponent(name)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ access: dataSpec.access || 'private' })
+      });
+      if (state.data) refreshDataPanel().catch(() => {});
+      return `Created the "${name}" collection (${dataSpec.access || 'private'}) so the page can save. Change who can use it in Data.`;
+    } catch (err) {
+      return `⚠ Couldn't create the "${name}" collection: ${err.message} Create it in Data before using the page.`;
+    }
+  }
+
+  function formatWhen(iso, withTime = true) {
+    const d = iso ? new Date(iso) : null;
+    if (!d || Number.isNaN(d.getTime())) return '';
+    return withTime ? d.toLocaleString() : d.toLocaleDateString();
+  }
+
+  function setPanelMsg(el, msg, isError = false) {
+    el.textContent = msg ? `${isError ? '⚠ ' : ''}${msg}` : '';
+    el.classList.toggle('share-msg--error', Boolean(isError));
+  }
+
+  function makeButton(text, className, ariaLabel) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = className;
+    btn.textContent = text;
+    if (ariaLabel) btn.setAttribute('aria-label', ariaLabel);
+    return btn;
+  }
+
+  // ---------------------------------------------------------------------------
+  // People (invited colleagues)
+  // ---------------------------------------------------------------------------
+
+  function renderPeople(data) {
+    const users = Array.isArray(data?.users) ? data.users : [];
+    const max = Number(data?.maxUsers) || 0;
+    els.peopleListTitle.textContent = max ? `Invited people (${users.length} of ${max})` : `Invited people (${users.length})`;
+    const seconds = Number(data?.cacheSeconds) || Number(state.posture?.colleagues?.removalTakesEffectSeconds) || 0;
+    els.peopleRemovalNote.textContent = seconds
+      ? `Removing someone stops their sign-in within ${seconds} seconds.`
+      : 'Removing someone stops their sign-in within a few minutes.';
+    els.peopleAppIdNote.textContent = data?.appIdManaged === false
+      ? "This studio doesn't manage your App ID instance, so it can't send invite emails. After you invite someone here, add them as a Cloud Directory user in App ID yourself."
+      : "IBM Cloud App ID emails each new person a link to set their password. It comes from IBM's sender, not from you, so ask them to check their spam folder if it doesn't arrive.";
+
+    els.peopleList.replaceChildren();
+    if (users.length === 0) {
+      const empty = document.createElement('li');
+      empty.className = 'token-meta';
+      empty.textContent = 'Nobody invited yet.';
+      els.peopleList.appendChild(empty);
+      return;
+    }
+    for (const user of users) {
+      const li = document.createElement('li');
+      li.className = 'token-row people-row';
+      const info = document.createElement('div');
+      info.className = 'share-row-info';
+      const title = document.createElement('div');
+      title.className = 'share-row-title';
+      const badge = document.createElement('span');
+      const active = user.status === 'active';
+      badge.className = `tag ${active ? 'tag--green' : 'tag--gray'}`;
+      badge.textContent = active ? 'Active' : 'Invited';
+      const email = document.createElement('span');
+      email.className = 'wrap-anywhere';
+      email.textContent = user.email;
+      title.append(badge, email);
+      const meta = document.createElement('div');
+      meta.className = 'token-meta';
+      const parts = [];
+      if (user.lastSignInAt) parts.push(`last sign-in ${formatWhen(user.lastSignInAt)}`);
+      else parts.push('has not signed in yet');
+      if (user.invitedAt) parts.push(`invited ${formatWhen(user.invitedAt, false)}`);
+      if (user.lastInviteSentAt) parts.push(`email sent ${formatWhen(user.lastInviteSentAt)}`);
+      if (user.appIdAccount === 'existing') parts.push('already had an App ID account');
+      if (user.appIdAccount === 'none' && data?.appIdManaged) parts.push('no App ID account yet');
+      meta.textContent = parts.join(' · ');
+      info.append(title, meta);
+
+      const actions = document.createElement('div');
+      actions.className = 'agent-btn-row';
+      if (data?.appIdManaged && !active) {
+        const resend = makeButton('Resend invite', 'bx-btn bx-btn--secondary bx-btn--sm', `Resend invite to ${user.email}`);
+        resend.addEventListener('click', async () => {
+          resend.disabled = true;
+          try {
+            const r = await apiJson('/api/users/resend', { method: 'POST', body: JSON.stringify({ email: user.email }) });
+            setPanelMsg(els.peopleMsg, r.message || `Sent a new invite to ${user.email}.`);
+            await refreshPeople();
+          } catch (err) {
+            setPanelMsg(els.peopleMsg, err.message, true);
+            resend.disabled = false;
+          }
+        });
+        actions.appendChild(resend);
+      }
+      const remove = makeButton('Remove', 'bx-btn bx-btn--ghost bx-btn--sm', `Remove ${user.email}`);
+      remove.addEventListener('click', async () => {
+        const ok = window.confirm(
+          `Remove ${user.email}?\n\nThey won't be able to sign in to your site any more (within ${seconds || 'a few'} seconds). Anything they saved in your tools stays.`
+        );
+        if (!ok) return;
+        try {
+          const r = await apiJson(`/api/users?email=${encodeURIComponent(user.email)}`, { method: 'DELETE' });
+          await refreshPeople();
+          setPanelMsg(els.peopleMsg, r.message || `Removed ${user.email}.`);
+          els.peopleListTitle.focus();
+        } catch (err) {
+          setPanelMsg(els.peopleMsg, err.message, true);
+        }
+      });
+      actions.appendChild(remove);
+      li.append(info, actions);
+      els.peopleList.appendChild(li);
+    }
+  }
+
+  async function refreshPeople() {
+    const data = await apiJson('/api/users');
+    state.people = data;
+    const teamUrl = state.posture?.security?.teamSiteUrl || '';
+    els.peopleTeamBox.classList.toggle('hidden', !teamUrl);
+    els.peopleTeamUrl.value = teamUrl;
+    renderPeople(data);
+  }
+
+  els.peopleBtn.addEventListener('click', () => {
+    setPanelMsg(els.peopleMsg, '');
+    refreshPeople()
+      .then(() => openModal(els.peopleModal, null, els.peopleBtn))
+      .catch((err) => setStatus(err.message, true));
+  });
+
+  els.peopleInviteForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const email = els.peopleEmailInput.value.trim();
+    if (!email || !els.peopleEmailInput.checkValidity()) {
+      setPanelMsg(els.peopleMsg, 'Enter a valid email address.', true);
+      els.peopleEmailInput.focus();
+      return;
+    }
+    els.peopleInviteBtn.disabled = true;
+    els.peopleInviteBtn.textContent = 'Inviting…';
+    setPanelMsg(els.peopleMsg, '');
+    try {
+      const r = await apiJson('/api/users', { method: 'POST', body: JSON.stringify({ email }) });
+      els.peopleEmailInput.value = '';
+      await refreshPeople();
+      setPanelMsg(els.peopleMsg, r.message || `Invited ${email}.`, r.emailSent === false && Boolean(state.people?.appIdManaged));
+    } catch (err) {
+      setPanelMsg(els.peopleMsg, err.message, true);
+    } finally {
+      els.peopleInviteBtn.disabled = false;
+      els.peopleInviteBtn.textContent = 'Send invite';
+    }
+  });
+
+  els.copyPeopleTeamUrlBtn.addEventListener('click', () => {
+    if (els.peopleTeamUrl.value) copyText(els.peopleTeamUrl.value, 'Copied team address', els.peopleTeamUrl);
+  });
+
+  // ---------------------------------------------------------------------------
+  // Data (Vibes Data collections)
+  // ---------------------------------------------------------------------------
+
+  const COLLECTION_NAME_RE = /^[a-z][a-z0-9-]{0,39}$/;
+  const DOCS_PAGE_SIZE = 20;
+
+  function accessModes() {
+    return Array.isArray(state.data?.accessModes) ? state.data.accessModes : [];
+  }
+
+  function accessDescription(name) {
+    return accessModes().find((m) => m.name === name)?.description || '';
+  }
+
+  function fillAccessSelect(select, selected) {
+    select.replaceChildren();
+    for (const m of accessModes()) {
+      const opt = document.createElement('option');
+      opt.value = m.name;
+      opt.textContent = m.name;
+      opt.title = m.description;
+      if (m.name === selected) opt.selected = true;
+      select.appendChild(opt);
+    }
+  }
+
+  function confirmPublicRead(name) {
+    return window.confirm(
+      `Make "${name}" public-read?\n\nAnyone who can open your tools, including people with a share link, will be able to read every item in it.`
+    );
+  }
+
+  function collectionRow(col) {
+    const li = document.createElement('li');
+    li.className = 'token-row data-collection-row';
+    const safeId = `dataRule-${col.name}`;
+
+    const info = document.createElement('div');
+    info.className = 'share-row-info';
+    const title = document.createElement('div');
+    title.className = 'share-row-title mono';
+    title.textContent = col.name;
+    const meta = document.createElement('div');
+    meta.className = 'token-meta';
+    meta.textContent = col.updatedAt ? `Rule changed ${formatWhen(col.updatedAt)}` : '';
+    info.append(title, meta);
+
+    const ruleBox = document.createElement('div');
+    ruleBox.className = 'data-rule';
+    const label = document.createElement('label');
+    label.className = 'field-label';
+    label.htmlFor = safeId;
+    label.textContent = `Who can use ${col.name}`;
+    const select = document.createElement('select');
+    select.id = safeId;
+    select.className = 'bx-select';
+    fillAccessSelect(select, col.access);
+    const hint = document.createElement('span');
+    hint.id = `${safeId}-hint`;
+    hint.className = 'share-radio-hint';
+    select.setAttribute('aria-describedby', hint.id);
+    const checkLabel = document.createElement('label');
+    checkLabel.className = 'data-check';
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.id = `${safeId}-edit`;
+    check.checked = col.editOthers === true;
+    checkLabel.htmlFor = check.id;
+    const checkText = document.createElement('span');
+    checkText.textContent = "Colleagues can edit each other's items";
+    checkLabel.append(check, checkText);
+
+    const save = makeButton('Save rule', 'bx-btn bx-btn--primary bx-btn--sm', `Save rule for ${col.name}`);
+    const sync = () => {
+      hint.textContent = accessDescription(select.value);
+      checkLabel.classList.toggle('hidden', select.value !== 'users-write');
+      const changed = select.value !== col.access || (select.value === 'users-write' && check.checked !== (col.editOthers === true));
+      save.disabled = !changed;
+    };
+    select.addEventListener('change', sync);
+    check.addEventListener('change', sync);
+    sync();
+    save.addEventListener('click', async () => {
+      const access = select.value;
+      if (access === 'public-read' && col.access !== 'public-read' && !confirmPublicRead(col.name)) return;
+      save.disabled = true;
+      try {
+        await apiJson(`/api/data/rules/${encodeURIComponent(col.name)}`, {
+          method: 'PUT',
+          body: JSON.stringify(access === 'users-write' ? { access, editOthers: check.checked } : { access })
+        });
+        await refreshDataPanel();
+        setPanelMsg(els.dataMsg, `Saved the rule for "${col.name}": ${access}.`);
+        document.getElementById(safeId)?.focus();
+      } catch (err) {
+        setPanelMsg(els.dataMsg, err.message, true);
+        sync();
+      }
+    });
+    ruleBox.append(label, select, hint, checkLabel);
+
+    const actions = document.createElement('div');
+    actions.className = 'agent-btn-row';
+    const browse = makeButton('Browse items', 'bx-btn bx-btn--secondary bx-btn--sm', `Browse items in ${col.name}`);
+    browse.addEventListener('click', () => openDocs(col.name));
+    const del = makeButton('Delete', 'bx-btn bx-btn--ghost bx-btn--sm data-danger', `Delete collection ${col.name}`);
+    del.addEventListener('click', async () => {
+      const ok = window.confirm(
+        `Delete the "${col.name}" collection?\n\nThis deletes its rule and ALL of its items for everyone. It can't be undone. Use Export data first if you might need them.`
+      );
+      if (!ok) return;
+      try {
+        await apiJson(`/api/data/collections/${encodeURIComponent(col.name)}`, { method: 'DELETE' });
+        if (state.docs?.collection === col.name) closeDocs();
+        await refreshDataPanel();
+        setPanelMsg(els.dataMsg, `Deleted the "${col.name}" collection and its items.`);
+        els.dataCollectionsTitle.focus();
+      } catch (err) {
+        setPanelMsg(els.dataMsg, err.message, true);
+      }
+    });
+    actions.append(save, browse, del);
+
+    li.append(info, ruleBox, actions);
+    return li;
+  }
+
+  function renderCollections() {
+    const cols = Array.isArray(state.data?.collections) ? state.data.collections : [];
+    const max = Number(state.data?.maxCollections) || 0;
+    els.dataCollectionsTitle.textContent = max ? `Collections (${cols.length} of ${max})` : `Collections (${cols.length})`;
+    els.dataCollectionList.replaceChildren();
+    if (cols.length === 0) {
+      const empty = document.createElement('li');
+      empty.className = 'token-meta';
+      empty.textContent = 'No collections yet. Pages can only save to a collection you have created here.';
+      els.dataCollectionList.appendChild(empty);
+      return;
+    }
+    for (const col of cols) els.dataCollectionList.appendChild(collectionRow(col));
+  }
+
+  function syncNewAccess() {
+    els.dataNewAccessHint.textContent = accessDescription(els.dataNewAccess.value);
+    els.dataNewEditOthersRow.classList.toggle('hidden', els.dataNewAccess.value !== 'users-write');
+  }
+
+  async function refreshDataPanel() {
+    const data = await apiJson('/api/data');
+    state.data = data;
+    els.dataEndpoint.textContent = data.endpoint || state.posture?.data?.endpoint || '/_data/';
+    const current = els.dataNewAccess.value || 'private';
+    fillAccessSelect(els.dataNewAccess, accessModes().some((m) => m.name === current) ? current : accessModes()[0]?.name);
+    syncNewAccess();
+    renderCollections();
+  }
+
+  function closeDocs() {
+    state.docs = null;
+    els.dataDocsSection.classList.add('hidden');
+    els.dataDocList.replaceChildren();
+    els.dataLoadMoreBtn.classList.add('hidden');
+  }
+
+  function docRow(collection, doc) {
+    const li = document.createElement('li');
+    li.className = 'token-row data-doc-row';
+    const info = document.createElement('div');
+    info.className = 'share-row-info data-doc-info';
+    const title = document.createElement('div');
+    title.className = 'share-row-title mono wrap-anywhere';
+    title.textContent = doc._id || '(no id)';
+    const meta = document.createElement('div');
+    meta.className = 'token-meta wrap-anywhere';
+    const parts = [];
+    if (doc._owner) parts.push(`by ${doc._owner}`);
+    if (doc._updated) parts.push(`updated ${formatWhen(doc._updated)}`);
+    else if (doc._created) parts.push(`added ${formatWhen(doc._created)}`);
+    meta.textContent = parts.join(' · ');
+    const pre = document.createElement('pre');
+    pre.className = 'data-doc-json mono';
+    pre.tabIndex = 0;
+    pre.setAttribute('aria-label', `Item ${doc._id || ''} contents`);
+    const fields = Object.fromEntries(Object.entries(doc).filter(([k]) => !k.startsWith('_')));
+    pre.textContent = JSON.stringify(fields, null, 2);
+    info.append(title, meta, pre);
+
+    const del = makeButton('Delete item', 'bx-btn bx-btn--ghost bx-btn--sm data-danger', `Delete item ${doc._id}`);
+    del.addEventListener('click', async () => {
+      if (!window.confirm(`Delete item ${doc._id} from "${collection}"?\n\nThis can't be undone.`)) return;
+      try {
+        await apiJson(`/api/data/collections/${encodeURIComponent(collection)}/docs/${encodeURIComponent(doc._id)}`, { method: 'DELETE' });
+        const next = li.nextElementSibling || li.previousElementSibling;
+        li.remove();
+        setPanelMsg(els.dataMsg, `Deleted item ${doc._id}.`);
+        (next?.querySelector('button') || els.dataDocsTitle).focus();
+        if (!els.dataDocList.children.length) showNoDocs();
+      } catch (err) {
+        setPanelMsg(els.dataMsg, err.message, true);
+      }
+    });
+    li.append(info, del);
+    return li;
+  }
+
+  function showNoDocs() {
+    const empty = document.createElement('li');
+    empty.className = 'token-meta';
+    empty.textContent = 'No items in this collection yet.';
+    els.dataDocList.appendChild(empty);
+  }
+
+  async function loadDocs() {
+    const docs = state.docs;
+    if (!docs) return;
+    const params = new URLSearchParams({ limit: String(DOCS_PAGE_SIZE) });
+    if (docs.bookmark) params.set('bookmark', docs.bookmark);
+    els.dataLoadMoreBtn.disabled = true;
+    try {
+      const res = await apiJson(`/api/data/collections/${encodeURIComponent(docs.collection)}/docs?${params}`);
+      if (state.docs !== docs) return; // switched collections meanwhile
+      const items = Array.isArray(res.items) ? res.items : [];
+      if (!docs.bookmark && items.length === 0) showNoDocs();
+      for (const doc of items) els.dataDocList.appendChild(docRow(docs.collection, doc));
+      docs.count += items.length;
+      docs.bookmark = items.length > 0 && res.bookmark ? res.bookmark : null;
+      els.dataLoadMoreBtn.classList.toggle('hidden', !docs.bookmark);
+      els.dataDocsTitle.textContent = `Items in ${docs.collection} (${docs.count}${docs.bookmark ? '+' : ''})`;
+    } finally {
+      els.dataLoadMoreBtn.disabled = false;
+    }
+  }
+
+  function openDocs(collection) {
+    state.docs = { collection, bookmark: null, count: 0 };
+    els.dataDocList.replaceChildren();
+    els.dataDocsTitle.textContent = `Items in ${collection}`;
+    els.dataDocsSection.classList.remove('hidden');
+    loadDocs()
+      .then(() => {
+        els.dataDocsTitle.focus();
+        els.dataDocsSection.scrollIntoView({ block: 'nearest' });
+      })
+      .catch((err) => setPanelMsg(els.dataMsg, err.message, true));
+  }
+
+  els.dataLoadMoreBtn.addEventListener('click', () => {
+    loadDocs().catch((err) => setPanelMsg(els.dataMsg, err.message, true));
+  });
+  els.dataDocsCloseBtn.addEventListener('click', () => {
+    closeDocs();
+    els.dataCollectionsTitle.focus();
+  });
+
+  els.dataBtn.addEventListener('click', () => {
+    setPanelMsg(els.dataMsg, '');
+    closeDocs();
+    refreshDataPanel()
+      .then(() => openModal(els.dataModal, closeDocs, els.dataBtn))
+      .catch((err) => setStatus(err.message, true));
+  });
+
+  els.dataNewAccess.addEventListener('change', syncNewAccess);
+
+  els.dataCreateForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = els.dataNewName.value.trim();
+    if (!COLLECTION_NAME_RE.test(name)) {
+      setPanelMsg(els.dataMsg, 'Collection names use 1-40 lowercase letters, digits and hyphens, starting with a letter (for example "requests").', true);
+      els.dataNewName.focus();
+      return;
+    }
+    if ((state.data?.collections || []).some((c) => c.name === name)) {
+      setPanelMsg(els.dataMsg, `"${name}" already exists. Change its rule in the list below.`, true);
+      return;
+    }
+    const access = els.dataNewAccess.value;
+    if (access === 'public-read' && !confirmPublicRead(name)) return;
+    els.dataCreateBtn.disabled = true;
+    try {
+      await apiJson(`/api/data/rules/${encodeURIComponent(name)}`, {
+        method: 'PUT',
+        body: JSON.stringify(access === 'users-write' ? { access, editOthers: els.dataNewEditOthers.checked } : { access })
+      });
+      els.dataNewName.value = '';
+      els.dataNewEditOthers.checked = false;
+      await refreshDataPanel();
+      setPanelMsg(els.dataMsg, `Created the "${name}" collection (${access}).`);
+    } catch (err) {
+      setPanelMsg(els.dataMsg, err.message, true);
+    } finally {
+      els.dataCreateBtn.disabled = false;
+    }
+  });
+
+  els.dataExportBtn.addEventListener('click', () => navigateDownload('/api/data/export'));
+  els.dataImportBtn.addEventListener('click', () => els.dataImportInput.click());
+  els.dataImportInput.addEventListener('change', async () => {
+    const file = els.dataImportInput.files?.[0];
+    els.dataImportInput.value = '';
+    if (!file) return;
+    const ok = window.confirm(
+      `Restore data from ${file.name}?\n\nCollection rules are set from the backup. Items in it are added back, and items with the same id are overwritten. Items added since the backup are kept.`
+    );
+    if (!ok) return;
+    els.dataImportBtn.disabled = true;
+    setPanelMsg(els.dataMsg, `Restoring from ${file.name}…`);
+    try {
+      const r = await apiJson('/api/data/import', {
+        method: 'POST',
+        body: JSON.stringify({ fileName: file.name, dataBase64: await fileToBase64(file) })
+      });
+      closeDocs();
+      await refreshDataPanel();
+      setPanelMsg(
+        els.dataMsg,
+        `Restored ${r.documents ?? 0} item(s) in ${r.collections ?? 0} collection(s)${r.failed ? `; ${r.failed} item(s) could not be written, try restoring again` : ''}.`,
+        Boolean(r.failed)
+      );
+    } catch (err) {
+      setPanelMsg(els.dataMsg, err.message, true);
+    } finally {
+      els.dataImportBtn.disabled = false;
+    }
+  });
+
   // ---------------------------------------------------------------------------
   // Boot
   // ---------------------------------------------------------------------------
 
-  Promise.all([refreshWorkspace(), refreshPosture(), refreshPreviewUrl().then(setPreviewFrame)]).catch((err) => {
+  // The preview waits for the posture: whether Vibes Data is on decides the iframe's sandbox flags.
+  const posturePromise = refreshPosture();
+  const previewPromise = posturePromise
+    .catch(() => {})
+    .then(() => refreshPreviewUrl())
+    .then(setPreviewFrame);
+  Promise.all([refreshWorkspace(), posturePromise, previewPromise]).catch((err) => {
     setStatus(err.message, true);
   });
   checkOwnerClaim();

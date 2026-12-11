@@ -7,7 +7,7 @@
   <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   <link rel="stylesheet" href="/studio.css" />
 </head>
-<body>
+<body class="studio-body" data-pane="editor">
   <div id="dropOverlay" class="drop-overlay hidden" aria-hidden="true">
     <div class="drop-overlay-box">
       <div class="drop-overlay-title">Drop .html or .zip bundle to host &amp; preview</div>
@@ -19,31 +19,46 @@
   <header class="shell-header">
     <div class="shell-left">
       <span class="brand-ibm">IBM Cloud</span>
-      <span class="brand-sep">|</span>
+      <span class="brand-sep" aria-hidden="true">|</span>
       <img class="brand-icon" src="/icon.svg" alt="" width="20" height="20" />
       <span class="brand-app">Enterprise Vibes Clubhouse</span>
       <span id="envBadge" class="tag tag--green env-badge">Loading posture…</span>
+      <span id="shareModeBadge" class="tag tag--blue share-mode-badge hidden"></span>
       <span id="designBadge" class="tag tag--purple design-badge hidden"></span>
     </div>
 
     <div class="shell-actions">
       <button id="shareBtn" class="bx-btn bx-btn--primary" type="button" aria-haspopup="dialog">Share</button>
-      <a id="openSiteBtn" class="bx-btn bx-btn--ghost" href="/site/" target="_blank" rel="noopener noreferrer">
-        Open site ↗<span class="visually-hidden"> (opens a private preview in a new tab)</span>
-      </a>
-      <button id="exportHtmlBtn" class="bx-btn bx-btn--secondary" type="button">Export HTML</button>
-      <button id="exportZipBtn" class="bx-btn bx-btn--secondary" type="button">Export ZIP</button>
-      <button id="agentBtn" class="bx-btn bx-btn--ghost" type="button" aria-haspopup="dialog">Agent Connect</button>
-      <button id="postureBtn" class="bx-btn bx-btn--ghost" type="button" aria-haspopup="dialog">Security Posture</button>
-      <button id="ownerSetupBtn" class="bx-btn bx-btn--primary hidden" type="button" aria-haspopup="dialog">Set up sign-in</button>
-      <button id="logoutBtn" class="bx-btn bx-btn--ghost" type="button">Sign Out</button>
+      <button id="moreMenuBtn" class="bx-btn bx-btn--ghost more-menu-btn" type="button" aria-expanded="false" aria-controls="headerMenu">
+        More<span class="visually-hidden"> studio actions</span> <span aria-hidden="true">▾</span>
+      </button>
+      <div id="headerMenu" class="header-menu">
+        <a id="openSiteBtn" class="bx-btn bx-btn--ghost" href="/site/" target="_blank" rel="noopener noreferrer">
+          Open site ↗<span class="visually-hidden"> (opens a private preview in a new tab)</span>
+        </a>
+        <button id="peopleBtn" class="bx-btn bx-btn--ghost hidden" type="button" aria-haspopup="dialog">People</button>
+        <button id="dataBtn" class="bx-btn bx-btn--ghost hidden" type="button" aria-haspopup="dialog">Data</button>
+        <button id="exportHtmlBtn" class="bx-btn bx-btn--secondary" type="button">Export HTML</button>
+        <button id="exportZipBtn" class="bx-btn bx-btn--secondary" type="button">Export ZIP</button>
+        <button id="agentBtn" class="bx-btn bx-btn--ghost" type="button" aria-haspopup="dialog">Agent Connect</button>
+        <button id="postureBtn" class="bx-btn bx-btn--ghost" type="button" aria-haspopup="dialog">Security Posture</button>
+        <button id="ownerSetupBtn" class="bx-btn bx-btn--primary hidden" type="button" aria-haspopup="dialog">Set up sign-in</button>
+        <button id="logoutBtn" class="bx-btn bx-btn--ghost" type="button">Sign Out</button>
+      </div>
     </div>
   </header>
 
+  <!-- Narrow screens: one pane at a time -->
+  <div id="paneTabs" class="pane-tabs" role="tablist" aria-label="Studio panes">
+    <button id="paneTabEditor" class="pane-tab-btn active" type="button" role="tab" aria-selected="true" aria-controls="editorPane" tabindex="0">Editor</button>
+    <button id="paneTabPreview" class="pane-tab-btn" type="button" role="tab" aria-selected="false" aria-controls="previewPane" tabindex="-1">Preview</button>
+    <button id="paneTabAssistant" class="pane-tab-btn" type="button" role="tab" aria-selected="false" aria-controls="assistantPane" tabindex="-1">Assistant</button>
+  </div>
+
   <!-- Main Workspace Grid -->
-  <div class="workspace-grid">
+  <div id="workspaceGrid" class="workspace-grid">
     <!-- Left Rail: Dropzone, Files, Versions -->
-    <aside class="rail-left">
+    <aside id="filesRail" class="rail-left" aria-label="Files and versions">
       <section class="panel-section">
         <div class="section-header">
           <span>Deploy Bundle</span>
@@ -79,7 +94,7 @@
     <!-- Center Split: Code Editor + Live Sandboxed Preview -->
     <main class="center-split">
       <!-- Code Editor Pane -->
-      <section class="pane editor-pane">
+      <section id="editorPane" class="pane editor-pane" aria-label="Editor">
         <div class="pane-toolbar">
           <div class="toolbar-title">
             <span id="activeFileLabel" class="mono">index.html</span>
@@ -93,28 +108,31 @@
         <section id="designReportBox" class="design-report hidden" role="region" aria-labelledby="designReportTitle">
           <div class="design-report-head">
             <h2 id="designReportTitle" class="design-report-title" tabindex="-1">Carbon check</h2>
-            <button id="designReportCloseBtn" class="bx-btn bx-btn--ghost bx-btn--sm" type="button">Hide<span class="visually-hidden"> Carbon check results</span></button>
+            <button id="designReportCloseBtn" class="bx-btn bx-btn--ghost bx-btn--sm" type="button">Hide<span class="visually-hidden"> check results</span></button>
           </div>
           <p id="designReportSummary" class="design-report-summary" role="status" aria-live="polite"></p>
-          <ul id="designReportList" class="design-report-list" aria-label="Carbon design violations"></ul>
+          <ul id="designReportList" class="design-report-list" aria-label="Check findings"></ul>
         </section>
         <textarea id="codeEditor" class="code-editor" spellcheck="false" aria-label="Source code editor"></textarea>
       </section>
 
       <!-- Live Preview Pane -->
-      <section class="pane preview-pane">
+      <section id="previewPane" class="pane preview-pane" aria-label="Preview">
         <div class="pane-toolbar">
           <div class="toolbar-title">
             <span>Sandboxed Live Preview</span>
-            <span class="tag tag--gray">iframe sandbox</span>
+            <span class="tag tag--gray preview-sandbox-tag">iframe sandbox</span>
           </div>
           <div class="toolbar-actions">
-            <button id="viewportDesktop" class="bx-btn bx-btn--ghost bx-btn--sm active-toggle" type="button">Desktop</button>
-            <button id="viewportMobile" class="bx-btn bx-btn--ghost bx-btn--sm" type="button">Mobile</button>
+            <div id="viewportGroup" class="device-toggle" role="group" aria-label="Preview width">
+              <button id="viewportMobile" class="bx-btn bx-btn--ghost bx-btn--sm" type="button" aria-pressed="false" data-device="mobile" title="375 pixels wide">Mobile<span class="visually-hidden"> (375 pixels)</span></button>
+              <button id="viewportTablet" class="bx-btn bx-btn--ghost bx-btn--sm" type="button" aria-pressed="false" data-device="tablet" title="768 pixels wide">Tablet<span class="visually-hidden"> (768 pixels)</span></button>
+              <button id="viewportDesktop" class="bx-btn bx-btn--ghost bx-btn--sm active-toggle" type="button" aria-pressed="true" data-device="desktop" title="Full width">Desktop<span class="visually-hidden"> (full width)</span></button>
+            </div>
             <button id="reloadPreviewBtn" class="bx-btn bx-btn--secondary bx-btn--sm" type="button">Reload</button>
           </div>
         </div>
-        <div id="previewStage" class="preview-stage">
+        <div id="previewStage" class="preview-stage" data-device="desktop">
           <iframe
             id="previewFrame"
             class="preview-frame"
@@ -127,7 +145,7 @@
     </main>
 
     <!-- Right Rail: watsonx.ai Vibe Coding Assistant -->
-    <aside class="rail-right">
+    <aside id="assistantPane" class="rail-right" aria-label="watsonx.ai assistant">
       <div class="pane-toolbar watsonx-header">
         <div class="toolbar-title">
           <span class="wx-dot" aria-hidden="true"></span>
@@ -203,6 +221,7 @@
         <button id="closeShareBtn" class="bx-btn bx-btn--ghost bx-btn--sm" type="button" data-close-modal>Close ✕</button>
       </div>
 
+      <p class="share-mode-line"><span class="field-label share-mode-label">Sharing mode</span> <span id="shareModeTag" class="tag tag--blue">…</span></p>
       <p id="shareModeText" class="share-mode">Checking how sharing is set up…</p>
 
       <section id="sharePublicBox" class="share-box hidden" aria-labelledby="sharePublicTitle">
@@ -214,12 +233,24 @@
         </div>
       </section>
 
+      <section id="shareTeamBox" class="share-box share-box--team hidden" aria-labelledby="shareTeamTitle">
+        <h3 id="shareTeamTitle">Team address</h3>
+        <p class="agent-help">
+          Only colleagues you invite in <strong>People</strong> (and you) can open this address, after signing in with
+          their email. Share links you create below still work for anyone who has one, without signing in.
+        </p>
+        <div class="share-url-row">
+          <input id="shareTeamUrl" class="share-url-input mono" type="text" readonly aria-label="Team site address" />
+          <button id="copyShareTeamUrlBtn" class="bx-btn bx-btn--secondary bx-btn--sm" type="button">Copy<span class="visually-hidden"> team address</span></button>
+        </div>
+      </section>
+
       <section id="sharePrivateBox" class="share-box share-box--off hidden" aria-labelledby="sharePrivateTitle">
         <h3 id="sharePrivateTitle">ⓘ Sharing is off</h3>
         <p class="agent-help">
           This deployment keeps the site private: only you can see it, in the studio preview. To share it, open your
-          project in IBM Cloud Projects, set the <code>share_mode</code> setting to <code>link</code> (expiring links)
-          or <code>public</code> (anyone with the address), then validate and deploy.
+          project in IBM Cloud Projects, set the <code>share_mode</code> setting to <code>link</code> (expiring links),
+          <code>users</code> (invited colleagues sign in) or <code>public</code> (anyone with the address), then validate and deploy.
         </p>
       </section>
 
@@ -331,6 +362,121 @@
         </div>
         <p id="carbonTemplateMsg" class="share-msg" role="status" aria-live="polite"></p>
       </form>
+    </div>
+  </div>
+
+  <!-- People: invited colleagues (colleague_access = invite) -->
+  <div id="peopleModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="peopleModalTitle" aria-describedby="peopleIntro">
+    <div class="modal-card share-modal-card">
+      <div class="modal-header">
+        <h2 id="peopleModalTitle" tabindex="-1">People</h2>
+        <button id="closePeopleBtn" class="bx-btn bx-btn--ghost bx-btn--sm" type="button" data-close-modal>Close ✕</button>
+      </div>
+      <p id="peopleIntro" class="share-mode">
+        Invite colleagues to use the tools you host. They sign in with their email to open your site; they can't open
+        this studio or change anything in it.
+      </p>
+      <p id="peopleAppIdNote" class="agent-help modal-note">
+        IBM Cloud App ID emails each new person a link to set their password. It comes from IBM's sender, not from you,
+        so ask them to check their spam folder if it doesn't arrive.
+      </p>
+
+      <section id="peopleTeamBox" class="share-box hidden" aria-labelledby="peopleTeamTitle">
+        <h3 id="peopleTeamTitle">Team address</h3>
+        <p class="agent-help">Send this to the people you invite. They sign in, then see your site.</p>
+        <div class="share-url-row">
+          <input id="peopleTeamUrl" class="share-url-input mono" type="text" readonly aria-label="Team site address" />
+          <button id="copyPeopleTeamUrlBtn" class="bx-btn bx-btn--secondary bx-btn--sm" type="button">Copy<span class="visually-hidden"> team address</span></button>
+        </div>
+      </section>
+
+      <form id="peopleInviteForm" class="share-form" novalidate>
+        <div class="share-form-row">
+          <div class="share-field share-field--grow">
+            <label class="field-label" for="peopleEmailInput">Colleague's email</label>
+            <input id="peopleEmailInput" class="share-text-input" type="email" maxlength="254" autocomplete="off" placeholder="name@example.com" required />
+          </div>
+          <button id="peopleInviteBtn" class="bx-btn bx-btn--primary" type="submit">Send invite</button>
+        </div>
+      </form>
+      <p id="peopleMsg" class="share-msg" role="status" aria-live="polite"></p>
+
+      <section class="agent-section" aria-labelledby="peopleListTitle">
+        <h3 id="peopleListTitle" tabindex="-1">Invited people</h3>
+        <p id="peopleRemovalNote" class="agent-help">Removing someone stops their sign-in within a few minutes.</p>
+        <ul id="peopleList" class="token-list"></ul>
+      </section>
+    </div>
+  </div>
+
+  <!-- Data: Vibes Data collections (enable_vibes_data) -->
+  <div id="dataModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="dataModalTitle" aria-describedby="dataIntro">
+    <div class="modal-card agent-modal-card data-modal-card">
+      <div class="modal-header">
+        <h2 id="dataModalTitle" tabindex="-1">Data</h2>
+        <button id="closeDataBtn" class="bx-btn bx-btn--ghost bx-btn--sm" type="button" data-close-modal>Close ✕</button>
+      </div>
+      <p id="dataIntro" class="share-mode">
+        Vibes Data keeps what your hosted tools save (requests, tasks, sign-ups) in collections. Each collection has a
+        rule that decides who can read and add items.
+      </p>
+      <p class="agent-help modal-note">
+        Pages call <code id="dataEndpoint" class="wrap-anywhere">/_data/</code>. Load the helper with a relative path,
+        <code>&lt;script src="_data/client.js"&gt;&lt;/script&gt;</code>, so it also works under share links.
+      </p>
+
+      <section class="agent-section" aria-labelledby="dataBackupTitle">
+        <h3 id="dataBackupTitle">Backup</h3>
+        <p class="agent-help">Export ZIP of your site also includes the data (<code>_vibes/data.json</code>). Restoring adds items back and overwrites items with the same id; newer items are kept.</p>
+        <div class="agent-btn-row data-backup-row">
+          <button id="dataExportBtn" class="bx-btn bx-btn--secondary bx-btn--sm" type="button">Export data</button>
+          <button id="dataImportBtn" class="bx-btn bx-btn--secondary bx-btn--sm" type="button" aria-describedby="dataImportHint">Restore from file…</button>
+          <input id="dataImportInput" type="file" accept=".json,.zip,application/json,application/zip" hidden />
+          <span id="dataImportHint" class="share-radio-hint">data.json, or an Export ZIP</span>
+        </div>
+      </section>
+
+      <section class="agent-section" aria-labelledby="dataCreateTitle">
+        <h3 id="dataCreateTitle">New collection</h3>
+        <form id="dataCreateForm" class="share-form" novalidate>
+          <div class="share-form-row">
+            <div class="share-field share-field--grow">
+              <label class="field-label" for="dataNewName">Name</label>
+              <input id="dataNewName" class="share-text-input mono" type="text" maxlength="40" pattern="[a-z][a-z0-9\-]{0,39}" placeholder="requests" autocomplete="off" aria-describedby="dataNewNameHint" />
+              <span id="dataNewNameHint" class="share-radio-hint">Lowercase letters, digits and hyphens, starting with a letter.</span>
+            </div>
+            <div class="share-field share-field--grow">
+              <label class="field-label" for="dataNewAccess">Who can use it</label>
+              <select id="dataNewAccess" class="bx-select" aria-describedby="dataNewAccessHint"></select>
+              <span id="dataNewAccessHint" class="share-radio-hint"></span>
+            </div>
+          </div>
+          <label id="dataNewEditOthersRow" class="data-check hidden" for="dataNewEditOthers">
+            <input id="dataNewEditOthers" type="checkbox" />
+            <span>Colleagues can edit each other's items</span>
+          </label>
+          <div>
+            <button id="dataCreateBtn" class="bx-btn bx-btn--primary" type="submit">Create collection</button>
+          </div>
+        </form>
+      </section>
+
+      <p id="dataMsg" class="share-msg" role="status" aria-live="polite"></p>
+
+      <section class="agent-section" aria-labelledby="dataCollectionsTitle">
+        <h3 id="dataCollectionsTitle" tabindex="-1">Collections</h3>
+        <ul id="dataCollectionList" class="token-list data-collection-list"></ul>
+      </section>
+
+      <section id="dataDocsSection" class="agent-section hidden" aria-labelledby="dataDocsTitle">
+        <div class="agent-section-head">
+          <h3 id="dataDocsTitle" tabindex="-1">Items</h3>
+          <button id="dataDocsCloseBtn" class="bx-btn bx-btn--ghost bx-btn--sm" type="button">Hide items</button>
+        </div>
+        <p class="agent-help">Read-only. Items show who added them (<code>_owner</code>) and when.</p>
+        <ul id="dataDocList" class="token-list data-doc-list" aria-labelledby="dataDocsTitle"></ul>
+        <button id="dataLoadMoreBtn" class="bx-btn bx-btn--secondary bx-btn--sm hidden" type="button">Load more</button>
+      </section>
     </div>
   </div>
 
