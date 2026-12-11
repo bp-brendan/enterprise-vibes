@@ -2,6 +2,15 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## v2.0.12
+
+A preview-first studio, an AI box like the ones you already use, and real version history.
+
+- **Preview-first layout.** The preview, now "Enterprise Vibe Preview", takes the whole width. **Upload**, **History**, **Code** and **AI builder** open as panels from the top-right corner, one at a time; on wide screens the preview makes room instead of being covered. The preview toolbar has device sizes (Full, 768×1024, 390×844), Reload and Export (HTML or ZIP) as icons, and Open site next to Save & Deploy. The file menu, the status badge and the "IBM Cloud" label are gone.
+- **One AI box.** The prompt, a **+** for reference files (up to 5 text files the AI reads with your request), the model picker, dictation (the browser's own speech recognition, shown only where available, with a one-time note about where audio goes) and Send sit together. Enter sends; Shift+Enter adds a line. The microphone is allowed on studio pages only, never on hosted sites.
+- **Fixed: big AI rewrites stopped with "stopped before finishing the file".** A reply cut off at the output limit is now continued (up to two more rounds, each counted against the monthly allowance) and joined, instead of being refused.
+- **Version history.** Each version shows who made it (you, the AI and model, or an agent by its token name). **Pin** keeps a version beyond the last 15 (up to 10 pins). **Changes** compares a version with the one before it, file by file, and can restore a single file or the whole version. Agents can restore one file with `restore_version` and `path`; new REST endpoints read a version's files and pin versions.
+
 ## v2.0.11
 
 The starter page is now the place to drop your site.

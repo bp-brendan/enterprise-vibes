@@ -4,7 +4,7 @@
       "name": "enterprise-vibes",
       "label": "Enterprise Vibes Clubhouse",
       "product_kind": "solution",
-      "version": "2.0.11",
+      "version": "2.0.12",
       "tags": [
         "ai",
         "code-engine",
@@ -30,7 +30,7 @@
         "carbon design system"
       ],
       "short_description": "$0/mo personal vibe coding studio & static host on IBM Cloud: drop HTML/ZIP, share by expiring link or Revibe, code with watsonx.ai, or publish from IBM Bob.",
-      "long_description": "Enterprise Vibes Clubhouse gives solo developers and vibe coders a free, private studio and static website host inside your own IBM Cloud account, with no new vendor contract or separate SaaS account. Launch in one click through IBM Cloud Projects: every input is prefilled (Dallas region by default), and Projects shows a $0/month cost estimate before you deploy. IMPORTANT, Lite plans: IBM may delete Lite service instances (Object Storage and watsonx.ai) after 30 days without development activity, and your site files go with them. Back up regularly with Export ZIP in the studio (an exported ZIP can be uploaded again to restore) and use the Versions list for rollbacks. Open your one-time studio link (or the dark-themed App ID login), drag in any .html file or .zip bundle (or paste starter HTML/CSS at deploy time), vibe code edits with free IBM watsonx.ai Granite models (300,000 tokens/month) or connect IBM Bob (.bob/mcp.json + .bob/skills), Antigravity, Cursor, Claude Code, Gemini CLI or Codex over Streamable HTTP MCP, roll back across 15 snapshots, and export your HTML or ZIP at any time. Hosted pages are served from a separate site origin that never sees your studio session. Share them with expiring, revocable links (just the site, or a Revibe link that shows the site inside the Clubhouse UI with its source and a remix bundle), make the site public, or keep it private. Security: keyless IAM Trusted Profiles scoped to the site bucket (read-only for the site app), a single-user App ID tenant (graduated tier: 1,000 auth events and 1,000 users free each month) with self sign-up off and owner sign-in by Google or email and password, and a zero-dependency Node 22 container. A Context-Based Restrictions rule on the bucket ships in report-only mode by default (it logs what would be blocked); switch it to enabled when you are ready. Prerequisites: a Pay-As-You-Go or Subscription IBM Cloud account, and account administrator access or the IAM permissions listed for this deployable architecture. Accounts get one free Lite instance each of Cloud Object Storage and watsonx.ai: if yours already has them, they are detected and reused automatically (a new bucket and project are added; nothing in them is changed). Hidden advanced inputs (existing_cos_instance_crn, existing_watsonx_ai_runtime_crn, existing_watsonx_ai_project_id, existing_appid_instance_crn) let you choose specific instances instead; they are not on the install form, so set them on the project configuration's inputs or when deploying the Terraform directly. Everything runs in your own account under your existing IBM Cloud platform terms.",
+      "long_description": "Enterprise Vibes Clubhouse gives solo developers and vibe coders a free, private studio and static website host inside your own IBM Cloud account, with no new vendor contract or separate SaaS account. Launch in one click through IBM Cloud Projects: every input is prefilled (Dallas region by default), and Projects shows a $0/month cost estimate before you deploy. IMPORTANT, Lite plans: IBM may delete Lite service instances (Object Storage and watsonx.ai) after 30 days without development activity, and your site files go with them. Back up regularly with Export ZIP in the studio (an exported ZIP can be uploaded again to restore) and use the Versions list for rollbacks. Open your one-time studio link (or the dark-themed App ID login), drag in any .html file or .zip bundle (or paste starter HTML/CSS at deploy time), vibe code edits with free IBM watsonx.ai Granite models (300,000 tokens/month) or connect IBM Bob (.bob/mcp.json + .bob/skills), Antigravity, Cursor, Claude Code, Gemini CLI or Codex over Streamable HTTP MCP, roll back across the last 15 versions (plus any you pin), compare what changed and restore single files, and export your HTML or ZIP at any time. Hosted pages are served from a separate site origin that never sees your studio session. Share them with expiring, revocable links (just the site, or a Revibe link that shows the site inside the Clubhouse UI with its source and a remix bundle), make the site public, or keep it private. Security: keyless IAM Trusted Profiles scoped to the site bucket (read-only for the site app), a single-user App ID tenant (graduated tier: 1,000 auth events and 1,000 users free each month) with self sign-up off and owner sign-in by Google or email and password, and a zero-dependency Node 22 container. A Context-Based Restrictions rule on the bucket ships in report-only mode by default (it logs what would be blocked); switch it to enabled when you are ready. Prerequisites: a Pay-As-You-Go or Subscription IBM Cloud account, and account administrator access or the IAM permissions listed for this deployable architecture. Accounts get one free Lite instance each of Cloud Object Storage and watsonx.ai: if yours already has them, they are detected and reused automatically (a new bucket and project are added; nothing in them is changed). Hidden advanced inputs (existing_cos_instance_crn, existing_watsonx_ai_runtime_crn, existing_watsonx_ai_project_id, existing_appid_instance_crn) let you choose specific instances instead; they are not on the install form, so set them on the project configuration's inputs or when deploying the Terraform directly. Everything runs in your own account under your existing IBM Cloud platform terms.",
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/README.md",
       "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/enterprise-vibes-icon.svg",
       "provider_name": "Enterprise Vibes Clubhouse",
@@ -42,7 +42,7 @@
         },
         {
           "title": "Drop HTML or ZIP and go live immediately",
-          "description": "Drag in a single .html file or multi-file .zip bundle, preview it on its own sandboxed site origin, roll back 15 snapshots, or export anytime."
+          "description": "Drag in a single .html file or multi-file .zip bundle, preview it on its own sandboxed site origin, roll back or pin versions, compare changes, or export anytime."
         },
         {
           "title": "Share by link or Revibe",
@@ -75,7 +75,7 @@
           "ignore_readme": true,
           "terraform_version": "1.12.2",
           "working_directory": "solutions/quickstart",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.0.11",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.0.12",
           "short_description": "$0/mo personal studio with a separate site origin, share links & Revibe, pre-themed App ID login, watsonx.ai Granite, and native IBM Bob MCP support.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
@@ -464,7 +464,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.0.11",
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.0.12",
               "description": "Container image for both apps. Pin by digest for production (ghcr.io/bp-brendan/enterprise-vibes@sha256:...)."
             },
             {
@@ -817,7 +817,7 @@
           "ignore_readme": true,
           "terraform_version": "1.12.2",
           "working_directory": "solutions/quickstart",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.0.11",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.0.12",
           "short_description": "Generate UIs that use IBM Carbon components correctly; every save is checked. Same $0/mo studio, share links and watsonx.ai Granite, preset for Carbon.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
@@ -1206,7 +1206,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.0.11",
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.0.12",
               "description": "Container image for both apps. Pin by digest for production (ghcr.io/bp-brendan/enterprise-vibes@sha256:...)."
             },
             {

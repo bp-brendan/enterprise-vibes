@@ -103,8 +103,8 @@ variable "resource_tags" {
 
 variable "app_image_reference" {
   type        = string
-  description = "Container image for both Enterprise Vibes Code Engine apps (studio and site). Defaults to the v2.0.11 release tag (tags can be re-pointed, so for production pin by digest (ghcr.io/bp-brendan/enterprise-vibes@sha256:...), which the release CI job prints). Avoid mutable tags such as :main."
-  default     = "ghcr.io/bp-brendan/enterprise-vibes:v2.0.11"
+  description = "Container image for both Enterprise Vibes Code Engine apps (studio and site). Defaults to the v2.0.12 release tag (tags can be re-pointed, so for production pin by digest (ghcr.io/bp-brendan/enterprise-vibes@sha256:...), which the release CI job prints). Avoid mutable tags such as :main."
+  default     = "ghcr.io/bp-brendan/enterprise-vibes:v2.0.12"
 }
 
 variable "enable_build_from_source" {
