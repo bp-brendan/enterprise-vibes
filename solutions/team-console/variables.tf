@@ -59,7 +59,7 @@ variable "resource_tags" {
 variable "app_image_reference" {
   type        = string
   description = "Container image for the Team Console Code Engine app."
-  default     = "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.2.4"
+  default     = "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.2.5"
 }
 
 variable "enable_watsonx_ai" {

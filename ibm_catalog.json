@@ -3853,7 +3853,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.2.4",
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.2.5",
               "description": "Container image reference for the Team Console Code Engine app."
             },
             {
@@ -4382,7 +4382,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.2.4",
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.2.5",
               "description": "Container image reference for the Team Console Code Engine app."
             },
             {

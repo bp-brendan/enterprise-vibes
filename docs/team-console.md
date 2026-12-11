@@ -34,7 +34,7 @@ Both cost $0 on free plans.
 
 | Variation | What it sets up |
 | --- | --- |
-| **Quickstart** (`quickstart`) | Everything above: a scale-to-zero Code Engine app, App ID sign-in, `Users` and `Admins` access groups, a Team Catalog, and reused Lite Object Storage and watsonx.ai instances. |
+| **Quickstart** (`quickstart`) | Everything above: a scale-to-zero Code Engine app, App ID sign-in, `Users` and `Admins` access groups (named after the team with a short unique suffix, such as `Team Console - Users (a1b2)`, so one account can hold more than one console), a Team Catalog, and reused Lite Object Storage and watsonx.ai instances. |
 | **Company SSO and Network Guardrails** (`sso-cbr`) | Everything in Quickstart, plus company sign-in (SAML 2.0) and context-based restrictions turned on (`cbr_enforcement_mode = "enabled"`), so only your Code Engine project, Schematics and optional admin IPs can reach the console's storage. |
 
 ## Connect your AI coding agents
