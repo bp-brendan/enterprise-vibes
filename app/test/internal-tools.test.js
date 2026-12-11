@@ -8,6 +8,7 @@ import test from 'node:test';
 import { ACCESS_MODES, decide } from '../src/data/rules.js';
 import { createDataService, createRateLimiter, parseQuery } from '../src/data/service.js';
 import { createCloudantDataStore, createLocalDataStore } from '../src/data/store.js';
+import { createSamlStatus } from '../src/saml.js';
 import { createApp } from '../src/server.js';
 import { createSiteAuth, hashNonce, sanitizeReturnPath } from '../src/site-auth.js';
 import { createZip, extractZip } from '../src/zip.js';
@@ -908,3 +909,119 @@ test('share modes: links keep working in users mode; private mode refuses collea
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// Company SSO (SAML): runtime discovery, fail-closed
+// ---------------------------------------------------------------------------
+
+/** A fake App ID SAML settings endpoint: mode is 'active' | 'inactive' | 'error' | 'throw'. */
+function samlEndpoint(state) {
+  return async (url, init) => {
+    if (url !== `${MGMT}/config/idps/saml`) return null;
+    state.calls += 1;
+    assert.equal(init.headers.Authorization, 'Bearer iam-test-token');
+    if (state.mode === 'throw') throw new Error('network down');
+    if (state.mode === 'error') return new Response('{"message":"forbidden"}', { status: 403 });
+    return new Response(JSON.stringify({
+      isActive: state.mode === 'active',
+      config: { entityID: 'https://idp.example/', signInUrl: 'https://idp.example/sso', displayName: 'Acme SSO', certificates: ['x'] }
+    }), { status: 200 });
+  };
+}
+
+test('SAML discovery: cached 60 s, failures fail closed and are retried sooner', async () => {
+  const restore = quietErrors();
+  try {
+    let clock = 1_000;
+    const state = { mode: 'active', calls: 0 };
+    const iamClient = { getAccessToken: async () => 'iam-test-token' };
+    const st = createSamlStatus({ appIdManagementUrl: MGMT }, { iamClient, fetchImpl: samlEndpoint(state), now: () => clock });
+    assert.deepEqual(await st.getStatus(), { active: true, displayName: 'Acme SSO', error: false });
+    clock += 59_000;
+    await st.getStatus();
+    assert.equal(state.calls, 1, 'cached for 60 s');
+    clock += 2_000;
+    state.mode = 'error';
+    const failed = await st.getStatus();
+    assert.equal(failed.active, false);
+    assert.equal(failed.error, true);
+    assert.equal(state.calls, 2);
+    clock += 11_000;
+    state.mode = 'inactive';
+    assert.deepEqual(await st.getStatus(), { active: false, displayName: null, error: false });
+    assert.equal(state.calls, 3, 'a failure is cached for at most 10 s');
+    state.mode = 'throw';
+    clock += 61_000;
+    assert.equal((await st.getStatus()).active, false);
+    // Not configured (no management URL or no IAM client): never active.
+    assert.equal((await createSamlStatus({}, { iamClient }).getStatus()).active, false);
+    assert.equal((await createSamlStatus({ appIdManagementUrl: MGMT }, {}).getStatus()).active, false);
+  } finally {
+    restore();
+  }
+});
+
+test('SAML sign-in: accepted only while App ID SAML is active, with an email that is the owner or invited', async () => {
+  await withTempDir(async (dir) => {
+    const restore = quietErrors();
+    const state = { mode: 'active', calls: 0 };
+    const t = await startPair(dir, { studioOverrides: { samlStatusCacheMs: 0 }, extraFetch: samlEndpoint(state) });
+    try {
+      // App ID passes no email_verified for SAML: the company identity provider asserts the email.
+      const saml = (c) => ({ ...c, amr: ['saml'], email_verified: undefined });
+
+      // Studio (Quickstart / Carbon rules): owner only.
+      const ok = await t.studioOidc(OWNER, saml);
+      assert.equal(ok.status, 302, 'active SAML + owner email');
+      assert.ok(cookieOf(ok, 'ev_session'));
+      const unverifiedFlag = await t.studioOidc(OWNER, (c) => ({ ...saml(c), email_verified: false }));
+      assert.equal(unverifiedFlag.status, 302, 'the company IdP vouches for the email');
+
+      const other = await t.studioOidc('someone@example.com', saml);
+      assert.equal(other.status, 403, 'other email');
+      assert.equal(cookieOf(other, 'ev_session'), null);
+      const noEmail = await t.studioOidc(OWNER, (c) => ({ ...saml(c), email: undefined }));
+      assert.equal(noEmail.status, 403, 'missing email');
+      assert.match(await noEmail.text(), /did not include an email/);
+      assert.equal((await t.studioOidc(OWNER, (c) => ({ ...saml(c), email: '' }))).status, 403, 'empty email');
+      assert.equal((await t.studioOidc(OWNER, (c) => ({ ...c, amr: ['saml', 'cloud_directory'] }))).status, 403, 'ambiguous amr');
+      assert.equal((await t.studioOidc(OWNER, (c) => ({ ...c, amr: ['saml', 'facebook'] }))).status, 403, 'refused provider named too');
+
+      state.mode = 'inactive';
+      const inactive = await t.studioOidc(OWNER, saml);
+      assert.equal(inactive.status, 403, 'inactive');
+      assert.equal(cookieOf(inactive, 'ev_session'), null);
+      assert.match(await inactive.text(), /turned off/);
+
+      for (const mode of ['error', 'throw']) {
+        state.mode = mode;
+        const failed = await t.studioOidc(OWNER, saml);
+        assert.equal(failed.status, 403, `management API failure (${mode})`);
+        assert.equal(cookieOf(failed, 'ev_session'), null);
+      }
+      // Password sign-in is unaffected by a failed SAML lookup.
+      assert.equal((await t.studioOidc(OWNER)).status, 302);
+
+      // Internal Tools: an invited colleague signs in to the tools with company SSO; the studio stays owner-only.
+      state.mode = 'active';
+      const owner = await t.ownerLogin();
+      await t.publish(owner, { 'index.html': '<h1>x</h1>' });
+      assert.equal((await t.studioApi(owner, 'POST', '/api/users', { email: 'pat@example.com' })).status, 201);
+      const colleague = await t.siteSignIn({ email: 'pat@example.com', claims: saml });
+      assert.ok(colleague.siteCookie, 'Internal Tools colleague via SAML');
+      assert.equal((await t.siteSignIn({ email: 'stranger@example.com', claims: saml })).siteCookie, null, 'uninvited');
+      assert.equal((await t.studioOidc('pat@example.com', saml)).status, 403, 'colleague never gets the studio');
+      state.mode = 'inactive';
+      assert.equal((await t.siteSignIn({ email: 'pat@example.com', claims: saml })).siteCookie, null, 'colleague refused once SAML is off');
+
+      // Sign-in page status: the company button name while SAML is active, nothing otherwise.
+      assert.equal((await (await fetch(`${t.studio.baseUrl}/api/auth/status`)).json()).sso, null);
+      state.mode = 'active';
+      assert.deepEqual((await (await fetch(`${t.studio.baseUrl}/api/auth/status`)).json()).sso, { displayName: 'Acme SSO' });
+    } finally {
+      restore();
+      await t.close();
+    }
+  });
+});
+

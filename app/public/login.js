@@ -17,4 +17,10 @@
     how.textContent = "Sign in with Google, using the account you use for IBM Cloud. Only the studio's owner can get in.";
   }
   if (!status.passwordEmail && emailForm) emailForm.classList.add('hidden');
+  // Company SSO (SAML) is on in App ID: point people at its button on the App ID sign-in page.
+  const sso = document.getElementById('loginSso');
+  if (status.sso && typeof status.sso.displayName === 'string' && sso) {
+    sso.textContent = `Sign in with ${status.sso.displayName}: press Sign in, then choose ${status.sso.displayName} on the next page and use your work email.`;
+    sso.classList.remove('hidden');
+  }
 })();

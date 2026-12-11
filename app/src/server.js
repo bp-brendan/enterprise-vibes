@@ -16,6 +16,7 @@ import { DEPLOY_KEY_PREFIX, MAX_HOOK_BODY_BYTES, createDeployManager, deployErro
 import { buildCurlSnippet, buildWorkflowYaml } from './deploy-templates.js';
 import { createMcpHandler } from './mcp.js';
 import { createOwnerManager } from './owner.js';
+import { createSamlStatus } from './saml.js';
 import { createShareManager } from './share.js';
 import { createSiteAuth, isValidNonceHash, sanitizeReturnPath } from './site-auth.js';
 import { DATA_BACKUP_PREFIX, createStorage, isReservedSitePath } from './storage.js';
@@ -279,7 +280,9 @@ export function createApp(overrides = {}, deps = {}) {
   const storage = deps.storage || createStorage(config, { iamClient, fetchImpl });
   const watsonx = deps.watsonx || createWatsonxClient(config, { iamClient, storage, fetchImpl });
   const userDirectory = deps.userDirectory || createUserDirectory(config, { storage });
-  const auth = deps.auth || createAuthManager(config, { storage, fetchImpl, userDirectory });
+  // Company SSO (SAML) discovery: only the studio handles App ID callbacks, so only it reads App ID's SAML settings.
+  const samlStatus = deps.samlStatus || (config.appRole === 'studio' ? createSamlStatus(config, { iamClient, fetchImpl, cacheMs: config.samlStatusCacheMs }) : null);
+  const auth = deps.auth || createAuthManager(config, { storage, fetchImpl, userDirectory, samlStatus });
   const share = deps.share || createShareManager(config, { storage });
   const owner = deps.owner || createOwnerManager(config, { storage, auth, iamClient, fetchImpl });
   // Site-user tickets and cookies are signed with SHARE_SECRET: the only secret the site app holds.
@@ -1148,6 +1151,11 @@ export function createApp(overrides = {}, deps = {}) {
         appIdConfigured: auth.isAppIdConfigured,
         bootstrapConfigured: auth.isBootstrapConfigured,
         ownerSignin: auth.ownerSignin,
+        sso: await (async () => {
+          if (!auth.isAppIdConfigured || !samlStatus) return null;
+          const st = await samlStatus.getStatus();
+          return st.active ? { displayName: st.displayName } : null;
+        })(),
         passwordEmail: auth.isAppIdConfigured && owner.passwordEmailEnabled && owner.managementConfigured
       });
     }

@@ -64,14 +64,15 @@ export function isLoopbackRequest(req) {
 
 class IdTokenError extends Error {}
 
-const OWNER_IDPS = ['cloud_directory', 'google'];
+const OWNER_IDPS = ['cloud_directory', 'google', 'saml'];
 // App ID identity providers the studio never accepts. A token naming any of them is refused even if it also
-// names an accepted provider.
-const REFUSED_IDPS = new Set(['facebook', 'saml', 'appid_anon', 'ibmid', 'appid_custom', 'custom']);
+// names an accepted provider. SAML (company SSO) is accepted only while App ID's SAML provider is active
+// (checked at sign-in, fail-closed).
+const REFUSED_IDPS = new Set(['facebook', 'appid_anon', 'ibmid', 'appid_custom', 'custom']);
 
 /**
  * The App ID identity provider that signed the user in, from the id_token's `amr` claim
- * (["cloud_directory"] or ["google"]). Returns null unless exactly one accepted provider is named and no
+ * (["cloud_directory"], ["google"] or ["saml"]). Returns null unless exactly one accepted provider is named and no
  * refused one is, so a missing, empty or ambiguous amr fails closed. Other entries (such as an MFA factor)
  * are ignored.
  */
@@ -82,7 +83,7 @@ export function signInProvider(claims) {
   return named.length === 1 ? named[0] : null;
 }
 
-export function createAuthManager(config, { storage, fetchImpl = globalThis.fetch, now = () => Date.now(), userDirectory = null } = {}) {
+export function createAuthManager(config, { storage, fetchImpl = globalThis.fetch, now = () => Date.now(), userDirectory = null, samlStatus = null } = {}) {
   const signingSecret = config.sessionSecret || crypto.randomBytes(32).toString('hex');
 
   const isAppIdConfigured = Boolean(config.appIdOauthServerUrl && config.appIdClientId && config.appIdClientSecret);
@@ -96,7 +97,8 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
   const configuredOwner = String(config.adminEmail || '').trim().toLowerCase();
   // Which App ID identity providers may sign the owner in (owner_signin in Terraform). Cloud Directory
   // (email and password) is always accepted: it is the break-glass path even when owner_signin is "google".
-  // Every other provider (Facebook, SAML, anonymous, IBMid, custom) is refused, whatever the tenant allows.
+  // Company SSO (SAML) is accepted only while App ID's SAML provider is active (samlStatus, read at sign-in and
+  // fail-closed). Every other provider (Facebook, anonymous, IBMid, custom) is refused, whatever the tenant allows.
   const ownerSignin = OWNER_SIGNIN_MODES.includes(config.ownerSignin) ? config.ownerSignin : 'both';
   const allowedProviders = new Set(ownerSignin === 'password' ? ['cloud_directory'] : ['cloud_directory', 'google']);
   const OWNER_CACHE_MS = 30 * 1000;
@@ -427,7 +429,7 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
     const provider = signInProvider(claims);
     // The same providers are accepted for the owner and for invited colleagues: a colleague can use any
     // sign-in this studio allows, but only if their email is on the users list (checked below).
-    if (!provider || !allowedProviders.has(provider)) {
+    if (!provider || (provider !== 'saml' && !allowedProviders.has(provider))) {
       return {
         ok: false,
         status: 403,
@@ -436,6 +438,31 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
           ? 'This studio only accepts sign-in with your email and password.'
           : 'This studio only accepts sign-in with Google or with your email and password.'
       };
+    }
+    // Company SSO (SAML): only while App ID's SAML provider is active, which the studio reads from App ID's
+    // management API (cached 60 s). If that read fails, SAML sign-ins are refused. The company identity provider
+    // asserts the email (NameID emailAddress); App ID may not pass email_verified for SAML, so a SAML sign-in
+    // counts as verified, but it must carry an email and still has to match the owner or the invite list below.
+    if (provider === 'saml') {
+      const sso = samlStatus ? await samlStatus.getStatus() : { active: false, error: true };
+      if (!sso.active) {
+        return {
+          ok: false,
+          status: 403,
+          code: 'sso_off',
+          reason: sso.error
+            ? "Company sign-in can't be checked right now, so it is refused. Try again in a minute, or sign in another way."
+            : 'Company sign-in is turned off for this studio.'
+        };
+      }
+      if (!userEmail) {
+        return {
+          ok: false,
+          status: 403,
+          code: 'sso_no_email',
+          reason: 'Your company sign-in did not include an email address. Ask your IT team to send the email as the NameID (emailAddress format) or as the email attribute.'
+        };
+      }
     }
     const isOwner = Boolean(userEmail) && timingSafeEqualStr(userEmail, ownerEmail);
     const forSite = stored.f === 'site' ? { h: String(stored.h || ''), ret: String(stored.ret || '/') } : null;
@@ -447,7 +474,7 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
     // App ID account this studio created (they set their password from the reset email App ID sent to that
     // address). Google and pre-existing App ID accounts must vouch for the email: an email_verified of false is
     // refused (App ID passes Google's verified primary email).
-    if (claims.email_verified === false) {
+    if (claims.email_verified === false && provider !== 'saml') {
       const viaCloudDirectory = provider === 'cloud_directory';
       const ownerOk = isOwner && viaCloudDirectory;
       const colleagueOk = Boolean(forSite && invited && invited.createdByStudio === true && viaCloudDirectory);
