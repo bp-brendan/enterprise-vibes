@@ -505,17 +505,27 @@ resource "random_password" "mcp_api_token" {
   special = false
 }
 
+# Signs GitHub webhook deliveries for configuration as code (POST /hooks/github).
+resource "random_password" "repo_webhook_secret" {
+  length  = 40
+  special = false
+}
+
 resource "ibm_code_engine_secret" "app_secrets" {
   project_id = ibm_code_engine_project.this.project_id
   name       = "${local.name_prefix}-secrets"
   format     = "generic"
 
-  data = {
-    APPID_CLIENT_SECRET = ibm_appid_application.console.secret
-    BOOTSTRAP_TOKEN     = random_password.bootstrap_token.result
-    SESSION_SECRET      = random_password.session_secret.result
-    MCP_API_TOKEN       = random_password.mcp_api_token.result
-  }
+  data = merge(
+    {
+      APPID_CLIENT_SECRET = ibm_appid_application.console.secret
+      BOOTSTRAP_TOKEN     = random_password.bootstrap_token.result
+      SESSION_SECRET      = random_password.session_secret.result
+      MCP_API_TOKEN       = random_password.mcp_api_token.result
+      REPO_WEBHOOK_SECRET = random_password.repo_webhook_secret.result
+    },
+    local.github_token_set ? { GITHUB_TOKEN = var.github_token } : {}
+  )
 }
 
 resource "ibm_code_engine_app" "console" {
@@ -695,6 +705,41 @@ resource "ibm_code_engine_app" "console" {
     name      = "MCP_API_TOKEN"
     reference = ibm_code_engine_secret.app_secrets.name
     key       = "MCP_API_TOKEN"
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "TEAM_REPO"
+    value = var.team_repo
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "TEAM_REPO_BRANCH"
+    value = var.team_repo_branch
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "TEAM_REPO_PATH"
+    value = var.team_repo_path
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "REPO_SYNC_MODE"
+    value = var.repo_sync_mode
+  }
+  run_env_variables {
+    type      = "secret_key_reference"
+    name      = "REPO_WEBHOOK_SECRET"
+    reference = ibm_code_engine_secret.app_secrets.name
+    key       = "REPO_WEBHOOK_SECRET"
+  }
+  dynamic "run_env_variables" {
+    for_each = local.github_token_set ? ["GITHUB_TOKEN"] : []
+    content {
+      type      = "secret_key_reference"
+      name      = run_env_variables.value
+      reference = ibm_code_engine_secret.app_secrets.name
+      key       = run_env_variables.value
+    }
   }
 }
 

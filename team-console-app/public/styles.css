@@ -1436,3 +1436,18 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   gap: 0.6rem;
 }
 .tc-empty-state p { margin: 0; }
+
+/* Configuration as code (GitHub) */
+.tc-repo-badge { text-decoration: none; white-space: nowrap; font-size: 0.72rem; }
+.tc-repo-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; min-width: 0; }
+.tc-repo-link { color: var(--tc-accent-blue); text-decoration: none; font-size: 0.82rem; }
+.tc-repo-link:hover { text-decoration: underline; }
+.tc-repo-ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tc-repo-list { display: flex; flex-direction: column; gap: 0.45rem; }
+.tc-repo-commit { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; min-width: 0; padding: 0.35rem 0; border-bottom: 1px solid var(--tc-border); }
+.tc-repo-commit:last-child { border-bottom: 0; }
+.tc-repo-commit-main { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+.tc-repo-error { border-left-color: var(--tc-status-yellow-border); }
+.tc-repo-error-line { font-size: 0.74rem; overflow-wrap: anywhere; }
+.tc-project-repo { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.25rem; flex-wrap: wrap; }
+#tc-notes-repo-badge:empty { display: none; }

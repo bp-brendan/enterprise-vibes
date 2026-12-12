@@ -23,6 +23,11 @@ module "team_console_core" {
   sso_idp_signing_certificate     = var.sso_idp_signing_certificate
   cbr_enforcement_mode            = var.cbr_enforcement_mode
   enable_invites                  = var.enable_invites
+  team_repo                       = var.team_repo
+  team_repo_branch                = var.team_repo_branch
+  team_repo_path                  = var.team_repo_path
+  github_token                    = var.github_token
+  repo_sync_mode                  = var.repo_sync_mode
   allowed_admin_ips               = var.allowed_admin_ips
   project_environment             = var.project_environment
   project_id                      = var.project_id

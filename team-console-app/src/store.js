@@ -4,6 +4,7 @@ import path from 'node:path';
 import { buildDefaultConfig, buildDefaultNotes, DEFAULT_DESIGN_TOKENS, resolveDefaultLinks } from './defaults.js';
 import { httpError, logError } from './errors.js';
 import { createMutex } from './mutex.js';
+import { REPO_NAME_RE } from './repo/schemas.js';
 import { sanitizeLoginUi } from './services/ibmAppId.js';
 
 const SKILL_NAME_RE = /^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]?$/;
@@ -508,7 +509,46 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
     next.teamCatalogDAs = cleanedDAs;
   }
 
+  if (incoming.statusPulse && typeof incoming.statusPulse === 'object' && !Array.isArray(incoming.statusPulse)) {
+    next.statusPulse = {
+      ciAlerts: incoming.statusPulse.ciAlerts !== false,
+      repoAlerts: incoming.statusPulse.repoAlerts !== false
+    };
+  }
+
+  if (incoming.projectRepos && typeof incoming.projectRepos === 'object' && !Array.isArray(incoming.projectRepos)) {
+    const cleaned = {};
+    for (const [key, repo] of Object.entries(incoming.projectRepos).slice(0, 100)) {
+      const k = String(key || '').trim().slice(0, 80);
+      const r = String(repo || '').trim();
+      if (k && REPO_NAME_RE.test(r)) {
+        cleaned[k] = r;
+      } else if (strictUrls && k) {
+        throw httpError(400, `Project repo for "${k}" must look like "owner/name".`);
+      }
+    }
+    next.projectRepos = cleaned;
+  }
+
   return next;
+}
+
+/** Pure helper: pin or unpin one output key for a project. */
+export function togglePinnedOutput(pinnedOutputs, projectId, outputKey, pinned) {
+  const projId = String(projectId || '').trim().slice(0, 80);
+  const keyName = String(outputKey || '').trim().slice(0, 120);
+  if (!projId || !keyName) throw httpError(400, 'projectId and outputKey are required');
+  const pins = { ...(pinnedOutputs || {}) };
+  const list = Array.isArray(pins[projId]) ? [...pins[projId]] : [];
+  const exists = list.includes(keyName);
+  const shouldPin = pinned === undefined ? !exists : Boolean(pinned);
+  if (shouldPin && !exists) {
+    list.unshift(keyName);
+  } else if (!shouldPin && exists) {
+    pins[projId] = list.filter((k) => k !== keyName);
+  }
+  if (shouldPin) pins[projId] = list.slice(0, 30);
+  return pins;
 }
 
 const CONFIG_KEY = 'console-config.json';
@@ -519,6 +559,10 @@ const SESSION_EPOCH_KEY = '_meta/session-epoch.json';
 const BOOTSTRAP_KEY = '_meta/bootstrap.json';
 const MCP_TOKENS_KEY = '_meta/mcp-tokens.json';
 const USER_PREFS_KEY = '_meta/user-prefs.json';
+const CATALOG_SPEC_KEY = 'team-catalog-spec.json';
+const REPO_STATE_KEY = '_meta/repo-state.json';
+const AUDIT_LOG_KEY = '_meta/audit-log.json';
+const MAX_AUDIT_ENTRIES = 200;
 
 export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, backend: injectedBackend } = {}) {
   const backend =
@@ -631,25 +675,23 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
 
   async function updatePinnedOutputs(projectId, outputKey, pinned) {
     await ensureInitialized();
-    const projId = String(projectId || '').trim().slice(0, 80);
-    const keyName = String(outputKey || '').trim().slice(0, 120);
-    if (!projId || !keyName) throw httpError(400, 'projectId and outputKey are required');
+    togglePinnedOutput({}, projectId, outputKey, true); // validates the arguments
     return writeLock.run(async () => {
       const current = await getConfig();
-      const pins = { ...(current.pinnedOutputs || {}) };
-      const list = Array.isArray(pins[projId]) ? [...pins[projId]] : [];
-      const exists = list.includes(keyName);
-      const shouldPin = pinned === undefined ? !exists : Boolean(pinned);
-      if (shouldPin && !exists) {
-        list.unshift(keyName);
-      } else if (!shouldPin && exists) {
-        pins[projId] = list.filter((k) => k !== keyName);
-      }
-      if (shouldPin) pins[projId] = list.slice(0, 30);
+      const pins = togglePinnedOutput(current.pinnedOutputs, projectId, outputKey, pinned);
       const updated = sanitizeConsoleConfig({ ...current, pinnedOutputs: pins }, buildDefaultConfig(config));
       await writeJson(CONFIG_KEY, updated);
       return updated.pinnedOutputs;
     });
+  }
+
+  /** What the config would be after `patch`, without saving it (validates like updateConfig). */
+  async function previewConfig(patch) {
+    await ensureInitialized();
+    const linksManifest = await getResolvedLinks();
+    const current = await getConfig();
+    const chosen = typeof patch?.brandIcon === 'string' ? { brandIconChosen: true } : {};
+    return sanitizeConsoleConfig({ ...current, ...patch, ...chosen }, buildDefaultConfig(config, linksManifest), { strictUrls: true });
   }
 
   async function getNotes() {
@@ -1004,9 +1046,126 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     return (await updateUserPrefs(email, { optionalAppIds })).optionalAppIds;
   }
 
+  /** Every skill (enabled or not) with its full content, for the repo export. */
+  async function getAllSkillsForRepo() {
+    const skills = await listSkills();
+    const out = {};
+    for (const s of skills) {
+      const buf = await backend.getObject(`${SKILLS_PREFIX}${s.name}/SKILL.md`);
+      out[s.name] = { content: buf ? buf.toString('utf8') : '', enabled: Boolean(s.enabled) };
+    }
+    return out;
+  }
+
+  /** Team Catalog offerings declared in the repo's catalog.json (tarball sources). */
+  async function getCatalogSpec() {
+    const rec = await readJson(CATALOG_SPEC_KEY, null);
+    return {
+      prune: Boolean(rec?.prune),
+      offerings: Array.isArray(rec?.offerings) ? rec.offerings : [],
+      lastSync: rec?.lastSync && typeof rec.lastSync === 'object' ? rec.lastSync : null
+    };
+  }
+
+  async function saveCatalogSpec(spec) {
+    return writeLock.run(async () => {
+      const current = await getCatalogSpec();
+      const next = {
+        prune: spec.prune !== undefined ? Boolean(spec.prune) : current.prune,
+        offerings: Array.isArray(spec.offerings) ? spec.offerings : current.offerings,
+        lastSync: spec.lastSync !== undefined ? spec.lastSync : current.lastSync
+      };
+      await writeJson(CATALOG_SPEC_KEY, next);
+      return next;
+    });
+  }
+
+  /**
+   * Replace the repo-managed parts of the console (config fields, notes, skills, catalog spec) in one go.
+   * Anything not in the repo (login view, uploaded images, per-person preferences) is kept.
+   */
+  async function applyRepoModel({ configPatch, notes, skills, catalogSpec, notesAuthor = 'GitHub', appliedAt = new Date().toISOString() }) {
+    await ensureInitialized();
+    const linksManifest = await getResolvedLinks();
+    return writeLock.run(async () => {
+      const keys = await backend.listKeys(SKILLS_PREFIX);
+      const existingNames = new Set(keys.map((k) => k.slice(SKILLS_PREFIX.length).split('/')[0]).filter((n) => SKILL_NAME_RE.test(n)));
+      for (const [name, s] of Object.entries(skills)) {
+        await backend.putObject(`${SKILLS_PREFIX}${name}/SKILL.md`, Buffer.from(s.content, 'utf8'), 'text/markdown; charset=utf-8');
+      }
+      for (const name of existingNames) {
+        if (!(name in skills)) await backend.deleteObject(`${SKILLS_PREFIX}${name}/SKILL.md`);
+      }
+      const current = await getConfig();
+      const enabledSkills = Object.entries(skills).filter(([, s]) => s.enabled).map(([n]) => n).sort();
+      const updated = sanitizeConsoleConfig({ ...current, ...configPatch, enabledSkills }, buildDefaultConfig(config, linksManifest));
+      await writeJson(CONFIG_KEY, updated);
+
+      const currentNotes = await getNotes();
+      if (currentNotes.title !== notes.title || currentNotes.markdown !== notes.markdown) {
+        await writeJson(NOTES_KEY, {
+          title: String(notes.title || 'Team Notes').slice(0, 120),
+          markdown: String(notes.markdown || '').slice(0, 50_000),
+          updatedBy: String(notesAuthor).slice(0, 80),
+          updatedAt: appliedAt
+        });
+      }
+      const prevSpec = await readJson(CATALOG_SPEC_KEY, null);
+      await writeJson(CATALOG_SPEC_KEY, { prune: Boolean(catalogSpec.prune), offerings: catalogSpec.offerings || [], lastSync: prevSpec?.lastSync || null });
+      return updated;
+    });
+  }
+
+  async function getRepoState() {
+    const rec = await readJson(REPO_STATE_KEY, null);
+    return rec && typeof rec === 'object' ? rec : {};
+  }
+
+  async function updateRepoState(mutator) {
+    return writeLock.run(async () => {
+      const current = await getRepoState();
+      const next = (await mutator(structuredClone(current))) || current;
+      await writeJson(REPO_STATE_KEY, next);
+      return next;
+    });
+  }
+
+  /** The console's own audit log of repo applies, exports and rollbacks (newest first). */
+  async function getAuditLog(limit = 50) {
+    const rec = await readJson(AUDIT_LOG_KEY, null);
+    const entries = Array.isArray(rec?.entries) ? rec.entries : [];
+    return entries.slice(0, limit);
+  }
+
+  async function appendAudit(entry) {
+    return writeLock.run(async () => {
+      const rec = await readJson(AUDIT_LOG_KEY, null);
+      const entries = Array.isArray(rec?.entries) ? rec.entries : [];
+      const clean = {
+        at: new Date().toISOString(),
+        action: String(entry.action || 'event').slice(0, 40),
+        actor: String(entry.actor || 'Teamspace').slice(0, 120),
+        commitSha: String(entry.commitSha || '').slice(0, 64),
+        ...(entry.pr ? { pr: Number(entry.pr) } : {}),
+        detail: String(entry.detail || '').slice(0, 300)
+      };
+      await writeJson(AUDIT_LOG_KEY, { entries: [clean, ...entries].slice(0, MAX_AUDIT_ENTRIES) });
+      return clean;
+    });
+  }
+
   return {
     backend,
     ensureInitialized,
+    previewConfig,
+    getAllSkillsForRepo,
+    getCatalogSpec,
+    saveCatalogSpec,
+    applyRepoModel,
+    getRepoState,
+    updateRepoState,
+    getAuditLog,
+    appendAudit,
     getConfig,
     updateConfig,
     getRecommendedSaas,

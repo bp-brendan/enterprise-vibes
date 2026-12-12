@@ -63,6 +63,8 @@ A token can only call `/mcp`, `/api/docs/*`, `/api/agent-kit.zip` and `/api/skil
 | `list_team_skills` / `get_team_skill` | List Team Skills, or read one skill's instructions |
 | `get_team_notes` | Read the shared Team Notes |
 | `get_urgent_status` | Read the Status Pulse: urgent, needs attention, and healthy |
+| `get_team_repo` | See the linked GitHub repo, branch, folder, sync mode, last applied commit and pull requests waiting for review |
+| `list_config_history` | List recent commits to the configuration folder |
 
 **MCP resources:**
 - `team://docs/AGENTS.md`, `team://docs/DESIGN.md` and `team://docs/WORKSPACE.md`;
@@ -81,6 +83,100 @@ Shared `SKILL.md` instructions that every agent on the team follows. The console
 - `pr-and-release-check`
 - `onboard-teammate`
 
+## Configuration as code (GitHub)
+
+Link a GitHub repo and the Teamspace configuration lives in a folder there. Your team gets:
+- **one place for AI context:** Team Notes and Team Skills sync with the repo, so agents and people read the same files;
+- **Team Catalog offerings listed in code:** the private Team Catalog follows `catalog.json`;
+- **a full audit trail:** every change is a commit with an author;
+- **rollback through version control:** restore any earlier version from **Settings → Repo**;
+- **redeploy from code:** a new deployment pointed at the same repo comes up with the same setup.
+
+### What's in the folder
+
+The folder is `teamspace/` by default. [`examples/teamspace-repo/teamspace/`](../examples/teamspace-repo/teamspace/) is a complete sample.
+
+| File | What it holds |
+| --- | --- |
+| `console.json` | Title, brand (logo and colours), the apps with their visibility (`included`, `available`, `excluded`) and order, shortcuts, `aiMonthlyTokensPerPerson`, Status Pulse preferences (`ciAlerts`, `repoAlerts`), `pinnedOutputs` and `projectRepos` (project name or ID → `owner/name`) |
+| `notes.md` | Team Notes; the first `#` heading is the title |
+| `skills/<name>/SKILL.md` | One folder per Team Skill, with `name`, `description` and `enabled` in the frontmatter (`enabled: false` keeps it as a template) |
+| `catalog.json` | `offerings`: Team Catalog offerings, each `{ name, label, source, version, flavors?, repo? }`. `ibmArchitectures`: IBM Cloud deployable architectures added from the console. `prune`: see below |
+| `README.md` | Written on export; explains the folder |
+
+The files never hold secrets, tokens, member emails, AI usage or anyone's personal preferences. Team membership stays in the IAM access groups. Uploaded logos stay in the console; use an `https://` image URL to keep a logo in the repo.
+
+Every read is validated against a schema (`team-console-app/src/repo/schemas.js`):
+- every URL in `console.json` must be `https://`;
+- each file can be at most 256 KB, and `skills/` can hold at most 200 files;
+- catalog `source` URLs must be `https://` tarballs on `github.com` (`/archive/…` or `/releases/download/…`), on `codeload.github.com`, or on IBM Cloud (Object Storage or `*.cloud.ibm.com`).
+
+If anything fails, Teamspace applies nothing and keeps the last good configuration. The errors show in **Settings → Repo** and as a yellow item in the Status Pulse.
+
+**Team Catalog sync.** After each apply, Teamspace imports any new offering or version from `catalog.json` into the deployment's private Team Catalog. It uses its own trusted profile, which already has `globalcatalog-collection` Editor. The sync only adds by default. To remove offerings that are no longer listed, set `"prune": true`; architectures added from the console's catalog picker are kept.
+
+### Connect a repo
+
+1. **Create a fine-grained GitHub token** for the one repo, with **Contents: read and write** and **Pull requests: read and write**. Skip this for a public repo you only want to read.
+2. **Set the hidden inputs** in the project configuration in IBM Cloud Projects, then **Validate** and **Deploy**:
+
+   | Input | Default | What it does |
+   | --- | --- | --- |
+   | `team_repo` | `""` | The repo, as `owner/name` |
+   | `team_repo_branch` | `"main"` | The branch Teamspace reads |
+   | `team_repo_path` | `"teamspace"` | The folder in the repo |
+   | `github_token` | `""` | The token. It's sensitive, kept in the Code Engine secret, and never sent to the browser or logged |
+   | `repo_sync_mode` | `"pull-request"` | `pull-request`, `direct` or `read-only` |
+
+3. **Add the webhook.** In the repo: **Settings → Webhooks → Add webhook**:
+   - **Payload URL:** the `repo_webhook_url` output (`<console URL>/hooks/github`);
+   - **Content type:** `application/json`;
+   - **Secret:** the `repo_webhook_secret` output;
+   - **Events:** pushes and pull requests.
+
+   Teamspace checks each delivery's `X-Hub-Signature-256` signature with a constant-time compare. The `repo_next_steps` output repeats these steps.
+4. **Export, if the folder is empty.** Open **Settings → Repo** and click **Export current console to repo**. That opens one pull request with every file; merge it. Until the folder has been exported, edits stay in the console.
+
+Admins can also link or change the repo, branch, folder and mode in **Settings → Repo** at runtime; that's stored in the config bucket. The token can only come from the `github_token` deploy input, so no secret is ever typed into the UI. The Repo card shows whether a token is configured and whether it can read and write the repo.
+
+### When Teamspace reads the repo
+
+- on every start;
+- when a push to the branch reaches the webhook;
+- when an Admin clicks **Sync now**.
+
+Each apply records the commit SHA, author, message and time.
+
+### The three sync modes
+
+| Mode | What an edit in Teamspace does |
+| --- | --- |
+| `pull-request` (default) | Commits to a new branch `teamspace/<change>-<id>` and opens a pull request titled `Teamspace: <what> (by <name>)`. The edited section shows **Pending review: PR #N**, and Teamspace keeps using the repo's current configuration until the PR merges and the webhook arrives. |
+| `direct` | Commits straight to the branch with the message `Teamspace: <what> (by <name>)` and applies the change at once. |
+| `read-only` | Repo-managed sections can't be edited in Teamspace; they show **Managed in repo** and link to the folder. Without a token, any mode behaves as `read-only`. |
+
+Repo-managed sections are console settings, apps, shortcuts, pinned outputs, Team Notes, Team Skills and the Team Catalog. The sign-in page look, uploaded images and each person's own app choices stay in the console.
+
+### Audit and roll back
+
+**Settings → Repo → History** lists the last 20 commits that touched the folder, with author, date, message and a link. Each earlier commit has **Roll back to this version**:
+- in `pull-request` mode it opens a pull request that restores the folder exactly as it was at that commit;
+- in `direct` mode it commits that restore and applies it.
+
+Teamspace also keeps its own audit log (**Settings → Repo → Audit log**). It records every apply, failed apply, export and rollback, with the commit SHA and who did it.
+
+### Redeploy or move a Teamspace from the repo
+
+Deploy a new Teamspace with the same `team_repo`, `team_repo_branch` and `team_repo_path`. On first boot it imports the whole folder, so you get the same apps, notes, skills and Team Catalog offerings. Add the people to the new access groups; membership is never stored in the repo. Then point the webhook at the new `repo_webhook_url` and secret. This is the way to recreate a Teamspace, or to move one to another account or region.
+
+### Projects and repos
+
+Give a project a repo in `console.json` (`"projectRepos": { "<project name or ID>": "owner/name" }`). Catalog offerings can carry a `repo` field too. The project card then shows the repo's latest release tag and the CI status of its default branch, from the GitHub Actions API. Results are cached for 2 minutes. A failing CI run adds a yellow item to the Status Pulse unless `statusPulse.ciAlerts` is `false`.
+
+### Agents and the repo
+
+The Agent Kit's `AGENTS.md` and `/.well-known/llms.txt` name the repo and say that changes go through pull requests. The `get_team_repo` and `list_config_history` MCP tools are read-only; MCP tokens still can't write anything, to Teamspace or to GitHub.
+
 ## What Team Console can do in your account
 
 The console runs as its own identity (an IBM Cloud trusted profile), not as you. That identity can only:
@@ -91,6 +187,8 @@ The console runs as its own identity (an IBM Cloud trusted profile), not as you.
 - **read and write its own config bucket** (settings, notes and skills);
 - **use watsonx.ai** for Ask;
 - **manage the Team Catalog** it created.
+
+When you link a GitHub repo, the console also uses the `github_token` you give it. That token should reach only that one repo, and every GitHub call goes to `api.github.com`.
 
 It can't change other access groups, other buckets, other projects or anything else in the account.
 
@@ -116,6 +214,7 @@ Set it back to `true` and deploy again to turn invites on.
   - App ID Manager;
   - `user-management` Editor, to invite people into the account (Viewer when `enable_invites = false`).
 - **Read-only agent tokens**, as described above.
+- **Configuration as code:** the GitHub token and webhook secret live in the Code Engine secret and never reach the browser or the logs. The webhook is HMAC-checked. Export, sync, rollback and relinking are Admin-only. Nothing secret or personal is ever written to the repo.
 - **`https://` only** for every custom app and shortcut URL. The default apps and shortcuts are in `team-console-app/config/default-links.json`; set `DEFAULT_LINKS_URL` to load them from elsewhere at boot.
 - **Demo mode is local only:** the app refuses to start with `DEMO_MODE=true` inside Code Engine.
 
@@ -134,6 +233,7 @@ Check current prices on IBM's App ID catalog page: <https://cloud.ibm.com/catalo
 ```bash
 cd team-console-app
 DEMO_MODE=true npm start     # http://localhost:8080 with sample team data
+DEMO_MODE=true DEMO_REPO=true npm start   # adds a built-in practice repo for Settings → Repo
 npm test
 ```
 

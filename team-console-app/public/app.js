@@ -21,7 +21,9 @@ const state = {
   userProjectOrder: [],
   notesEditing: false,
   activeDrawer: null,
-  chatHistory: []
+  chatHistory: [],
+  repo: null,
+  repoInsights: null
 };
 
 const $ = (id) => document.getElementById(id);
@@ -111,6 +113,67 @@ async function api(url, opts = {}) {
 
 function isAdmin() {
   return state.me?.user?.role === 'admin';
+}
+
+/* Configuration as code (GitHub): badges and helpers */
+function repoManaged() {
+  return Boolean(state.repo?.connected && !state.repo.emptyFolder);
+}
+
+function repoReadOnly() {
+  return repoManaged() && state.repo.effectiveMode === 'read-only';
+}
+
+function pendingPrFor(section) {
+  return (state.repo?.pendingPrs || []).find((p) => (p.sections || []).includes(section)) || null;
+}
+
+/** "Pending review: PR #N" when a PR touches the section, else "Managed in repo" (nothing when no repo). */
+function repoBadge(section) {
+  if (!repoManaged()) return null;
+  const pr = pendingPrFor(section);
+  if (pr) {
+    return createExternalLink(pr.url, `Pending review: PR #${pr.number}`, { className: 'tc-state-pill tone-yellow tc-repo-badge', title: pr.title });
+  }
+  return createExternalLink(state.repo.folderUrl, 'Managed in repo', {
+    className: 'tc-state-pill tone-neutral tc-repo-badge',
+    title: `${state.repo.repo} · ${state.repo.path}/ on ${state.repo.branch}`
+  });
+}
+
+function repoReadOnlyNotice() {
+  if (!repoReadOnly()) return null;
+  return el('div', { class: 'tc-info-callout' }, [
+    el('strong', { style: 'font-size:0.84rem;', text: 'Managed in repo' }),
+    el('p', {
+      class: 'tc-muted-sm',
+      style: 'margin:0;',
+      text: state.repo.tokenConfigured
+        ? `This Teamspace is in read-only sync mode. Change ${state.repo.path}/ in ${state.repo.repo} on GitHub; Teamspace applies it after the push.`
+        : `No GitHub token is configured, so Teamspace can only read ${state.repo.repo}. Change ${state.repo.path}/ on GitHub.`
+    }),
+    createExternalLink(state.repo.folderUrl, `Open ${state.repo.path}/ on GitHub ↗`, { className: 'tc-btn-subtle tc-btn-xs' })
+  ]);
+}
+
+async function refreshRepo() {
+  try {
+    state.repo = await api('/api/repo');
+  } catch {
+    state.repo = null;
+  }
+}
+
+/** After a save: in pull-request mode the change waits for review, so say so instead of "Saved". */
+async function afterRepoEdit(data, savedMsg) {
+  if (data?.pendingReview) {
+    await refreshRepo();
+    renderAll();
+    showToast(`Opened PR #${data.pendingReview.number} for review. It applies after merge.`);
+    return true;
+  }
+  if (savedMsg) showToast(savedMsg);
+  return false;
 }
 
 function formatRelativeTime(iso) {
@@ -272,6 +335,14 @@ function renderNotes() {
   const notes = state.notes;
   const view = $('tc-notes-view');
   view.textContent = '';
+  const badgeSlot = $('tc-notes-repo-badge');
+  if (badgeSlot) {
+    badgeSlot.textContent = '';
+    const badge = repoBadge('notes');
+    if (badge) badgeSlot.appendChild(badge);
+  }
+  const editBtnEl = $('tc-notes-edit-btn');
+  if (editBtnEl && !state.notesEditing) editBtnEl.hidden = repoReadOnly();
   const hasNotes = Boolean(String(notes?.markdown || '').trim());
   if (notes?.title && hasNotes) {
     view.appendChild(el('h3', { text: notes.title }));
@@ -281,12 +352,14 @@ function renderNotes() {
     view.appendChild(
       el('div', { class: 'tc-empty-state' }, [
         el('p', { class: 'tc-muted-sm', text: 'No Team Notes yet. Share release dates, sandboxes, runbooks and reminders with everyone here.' }),
-        el('button', {
-          type: 'button',
-          class: 'tc-pill-cta tc-btn-sm',
-          text: 'Add the first Team Note',
-          onClick: () => $('tc-notes-edit-btn').click()
-        })
+        repoReadOnly()
+          ? null
+          : el('button', {
+              type: 'button',
+              class: 'tc-pill-cta tc-btn-sm',
+              text: 'Add the first Team Note',
+              onClick: () => $('tc-notes-edit-btn').click()
+            })
       ])
     );
     footer.textContent = '';
@@ -735,6 +808,7 @@ async function togglePinOutput(projectId, outputKey) {
   });
   state.config.pinnedOutputs = resp.pinnedOutputs;
   renderProjects();
+  await afterRepoEdit(resp);
   if (state.activeDrawer === `outputs:${projectId}`) {
     openProjectOutputsDrawer(projectId);
   }
@@ -818,7 +892,8 @@ function renderProjects() {
       el('div', { class: 'tc-project-head' }, [
         el('div', {}, [
           el('h3', { class: 'tc-project-name', text: proj.name }),
-          el('div', { class: 'tc-project-sub', text: `${proj.region} · ${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'}` })
+          el('div', { class: 'tc-project-sub', text: `${proj.region} · ${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'}` }),
+          projectRepoLine(proj.id)
         ]),
         el('span', { class: `tc-state-pill tone-${proj.statusTone || 'neutral'}`, text: proj.statusLabel || 'Draft' })
       ]),
@@ -847,6 +922,39 @@ function renderProjects() {
   }
 }
 
+/** "v1.4.0 · CI passing" for a project with a repo (latest release and default-branch CI). */
+function projectRepoLine(projectId) {
+  const info = state.repoInsights?.projects?.[projectId];
+  if (!info) return null;
+  const line = el('div', { class: 'tc-project-repo' });
+  if (info.error) {
+    line.appendChild(createExternalLink(info.url, `${info.repo} ↗`, { className: 'tc-repo-link' }));
+    return line;
+  }
+  line.appendChild(createExternalLink(info.release?.url || info.url, info.release ? info.release.tag : info.repo, { className: 'tc-repo-link', title: info.repo }));
+  if (info.ci) {
+    const c = info.ci;
+    const failing = ['failure', 'timed_out', 'startup_failure'].includes(c.conclusion);
+    const label = c.status !== 'completed' ? 'CI running' : failing ? 'CI failing' : c.conclusion === 'success' ? 'CI passing' : `CI ${c.conclusion || c.status}`;
+    line.appendChild(
+      createExternalLink(c.url, label, { className: `tc-state-pill ${failing ? 'tone-yellow' : c.conclusion === 'success' ? 'tone-green' : 'tone-neutral'} tc-repo-badge`, title: `${c.name} on ${c.branch}` })
+    );
+  }
+  return line;
+}
+
+async function loadRepoInsights() {
+  if (!Object.keys(state.config?.projectRepos || {}).length) {
+    state.repoInsights = null;
+    return;
+  }
+  try {
+    state.repoInsights = await api('/api/repo/insights');
+  } catch {
+    state.repoInsights = null;
+  }
+}
+
 function renderShortcuts() {
   const row = $('tc-shortcuts-row');
   row.textContent = '';
@@ -872,7 +980,7 @@ async function saveConfigPatch(patch) {
   const updated = await api('/api/config', { method: 'PUT', body: JSON.stringify(patch) });
   state.config = updated;
   renderAll();
-  showToast('Saved console configuration');
+  await afterRepoEdit(updated, 'Saved console configuration');
 }
 
 /* Unified Right-Hand Drawers (strictly one active at a time) */
@@ -1227,9 +1335,9 @@ function openNewProjectDrawer() {
                   const btn = ev.currentTarget;
                   btn.disabled = true;
                   try {
-                    await api(`/api/catalog/team-das/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
+                    const removed = await api(`/api/catalog/team-das/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
                     await refreshCatalogData();
-                    showToast(`Removed ${item.label} from Team Catalog`);
+                    await afterRepoEdit(removed, `Removed ${item.label} from Team Catalog`);
                   } catch (err) {
                     btn.disabled = false;
                     showToast(err.message);
@@ -1249,12 +1357,12 @@ function openNewProjectDrawer() {
                   const btn = ev.currentTarget;
                   btn.disabled = true;
                   try {
-                    await api('/api/catalog/team-das', {
+                    const added = await api('/api/catalog/team-das', {
                       method: 'POST',
                       body: JSON.stringify(item)
                     });
                     await refreshCatalogData();
-                    showToast(`Added ${item.label} to Team Catalog`);
+                    await afterRepoEdit(added, `Added ${item.label} to Team Catalog`);
                   } catch (err) {
                     btn.disabled = false;
                     showToast(err.message);
@@ -1573,7 +1681,25 @@ function openSettingsDrawer() {
     const tLogin = el('button', { type: 'button', class: 'tc-tab', text: 'Login View' });
     const tSkills = el('button', { type: 'button', class: 'tc-tab', text: 'Team Skills' });
     const tTokens = el('button', { type: 'button', class: 'tc-tab', text: 'MCP Tokens' });
-    tabs.append(tBrand, tLogin, tSkills, tTokens);
+    const tRepo = el('button', { type: 'button', class: 'tc-tab', text: 'Repo' });
+    tabs.append(tBrand, tLogin, tSkills, tTokens, tRepo);
+
+    /** Badge row for a repo-managed tab, plus the read-only notice when edits are locked. */
+    function repoSectionHead(section) {
+      const badge = repoBadge(section);
+      const out = [];
+      if (badge) {
+        out.push(
+          el('div', { class: 'tc-repo-head' }, [
+            el('span', { class: 'tc-muted-sm', text: `Saved to ${state.repo.repo} (${state.repo.effectiveMode === 'direct' ? 'direct commits' : state.repo.effectiveMode === 'read-only' ? 'read-only' : 'pull requests'})` }),
+            badge
+          ])
+        );
+      }
+      const notice = repoReadOnlyNotice();
+      if (notice) out.push(notice);
+      return out;
+    }
     const panel = el('div', { class: 'tc-settings-panel' });
 
     function createColorTokenControl(initialValue) {
@@ -1897,8 +2023,10 @@ function openSettingsDrawer() {
           }).then(() => renderPanel())
       });
 
+      saveBtn.disabled = repoReadOnly();
+      resetBtn.disabled = repoReadOnly();
       const stickyFooter = el('div', { class: 'tc-drawer-sticky-footer' }, [saveBtn, resetBtn]);
-      panel.append(identitySection, aiSection, tokenDetails, stickyFooter);
+      panel.append(...repoSectionHead('config'), identitySection, aiSection, tokenDetails, stickyFooter);
     }
 
     async function renderSkillsTab() {
@@ -1924,14 +2052,15 @@ function openSettingsDrawer() {
           class: `tc-state-pill ${s.enabled ? 'tone-green' : 'tone-neutral'}`,
           text: s.enabled ? 'On' : 'Template'
         });
+        chk.disabled = repoReadOnly();
         chk.addEventListener('change', async () => {
           try {
-            await api(`/api/skills/${encodeURIComponent(s.name)}/enabled`, {
+            const toggled = await api(`/api/skills/${encodeURIComponent(s.name)}/enabled`, {
               method: 'PUT',
               body: JSON.stringify({ enabled: chk.checked })
             });
             state.me = await api('/api/me');
-            showToast(`${s.name} ${chk.checked ? 'enabled' : 'turned off'}`);
+            await afterRepoEdit(toggled, `${s.name} ${chk.checked ? 'enabled' : 'turned off'}`);
             renderPanel();
           } catch (err) {
             chk.checked = !chk.checked;
@@ -1967,10 +2096,14 @@ function openSettingsDrawer() {
         hidden: true,
         onClick: async () => {
           if (!selector.value) return;
-          await api(`/api/skills/${encodeURIComponent(selector.value)}`, { method: 'DELETE' });
-          state.me = await api('/api/me');
-          showToast(`Deleted skill ${selector.value}`);
-          renderPanel();
+          try {
+            const deleted = await api(`/api/skills/${encodeURIComponent(selector.value)}`, { method: 'DELETE' });
+            state.me = await api('/api/me');
+            await afterRepoEdit(deleted, `Deleted skill ${selector.value}`);
+            renderPanel();
+          } catch (err) {
+            showToast(err.message);
+          }
         }
       });
 
@@ -2002,12 +2135,12 @@ function openSettingsDrawer() {
         text: 'Save SKILL.md',
         onClick: async () => {
           try {
-            await api(`/api/skills/${encodeURIComponent(nameIn.value)}`, {
+            const savedSkill = await api(`/api/skills/${encodeURIComponent(nameIn.value)}`, {
               method: 'PUT',
               body: JSON.stringify({ content: contentArea.value })
             });
             state.me = await api('/api/me');
-            showToast(`Saved skill ${nameIn.value}`);
+            await afterRepoEdit(savedSkill, `Saved skill ${nameIn.value}`);
             renderPanel();
           } catch (err) {
             showToast(err.message);
@@ -2015,8 +2148,10 @@ function openSettingsDrawer() {
         }
       });
 
+      saveSkillBtn.disabled = repoReadOnly();
+      delSkillBtn.disabled = repoReadOnly();
       const stickyFooter = el('div', { class: 'tc-drawer-sticky-footer' }, [saveSkillBtn, delSkillBtn]);
-      panel.append(explainBox, toggleList, editorSection, stickyFooter);
+      panel.append(...repoSectionHead('skills'), explainBox, toggleList, editorSection, stickyFooter);
     }
 
     async function renderTokensTab() {
@@ -2256,17 +2391,343 @@ function openSettingsDrawer() {
       tLogin.classList.toggle('is-active', tab === 'login');
       tSkills.classList.toggle('is-active', tab === 'skills');
       tTokens.classList.toggle('is-active', tab === 'tokens');
+      tRepo.classList.toggle('is-active', tab === 'repo');
       panel.textContent = '';
       if (tab === 'brand') renderBrandTab();
       else if (tab === 'login') renderLoginUiTab();
       else if (tab === 'skills') renderSkillsTab().catch((e) => showToast(e.message));
+      else if (tab === 'repo') renderRepoTab().catch((e) => showToast(e.message));
       else renderTokensTab().catch((e) => showToast(e.message));
+    }
+
+    async function renderRepoTab() {
+      const repo = await api('/api/repo');
+      state.repo = repo;
+      const readOnly = repo.connected && repo.effectiveMode === 'read-only';
+
+      const explainBox = el('div', { class: 'tc-info-callout' }, [
+        el('strong', { style: 'font-size:0.84rem;', text: 'Configuration as code' }),
+        el('p', {
+          class: 'tc-muted-sm',
+          style: 'margin:0;',
+          text: 'Link a GitHub repo and Teamspace keeps its settings, apps, Team Notes, Team Skills and Team Catalog in a folder there. Every change is a commit you can review, audit and roll back, and a new deployment pointed at the same repo starts with the same setup.'
+        })
+      ]);
+
+      // Connection
+      const defaults = repo.deployDefaults || {};
+      const repoIn = el('input', { type: 'text', class: 'tc-input', placeholder: 'owner/name', value: repo.repo || defaults.repo || '' });
+      const branchIn = el('input', { type: 'text', class: 'tc-input', value: repo.branch || defaults.branch || 'main' });
+      const pathIn = el('input', { type: 'text', class: 'tc-input', value: repo.path || defaults.path || 'teamspace' });
+      const modeSel = el('select', { class: 'tc-select' }, [
+        el('option', { value: 'pull-request', text: 'Pull requests (review every change)' }),
+        el('option', { value: 'direct', text: 'Direct commits' }),
+        el('option', { value: 'read-only', text: 'Read-only (edit on GitHub only)' })
+      ]);
+      modeSel.value = repo.mode || defaults.mode || 'pull-request';
+
+      const cap = repo.capability;
+      let tokenText;
+      if (!repo.tokenConfigured) {
+        tokenText = 'No GitHub token: Teamspace can only read a public repo. Set the github_token deploy input to save changes.';
+      } else if (!repo.connected) {
+        tokenText = 'A GitHub token is configured.';
+      } else if (cap?.canWrite) {
+        tokenText = `GitHub token: can read and write ${repo.repo}.`;
+      } else if (cap?.canRead) {
+        tokenText = `GitHub token: can read ${repo.repo} but not write to it.`;
+      } else {
+        tokenText = `GitHub token can't reach ${repo.repo}${cap?.error ? `: ${cap.error}` : '.'}`;
+      }
+
+      const connectBtn = el('button', {
+        type: 'button',
+        class: 'tc-pill-cta tc-btn-sm',
+        text: repo.connected ? 'Save and sync' : 'Link repo',
+        onClick: async (ev) => {
+          ev.currentTarget.disabled = true;
+          try {
+            await api('/api/repo', {
+              method: 'PUT',
+              body: JSON.stringify({ repo: repoIn.value, branch: branchIn.value, path: pathIn.value, mode: modeSel.value })
+            });
+            await loadWorkspace();
+            showToast('Repo linked');
+          } catch (err) {
+            showToast(err.message);
+          }
+          renderPanel();
+        }
+      });
+      const unlinkBtn = repo.connected
+        ? el('button', {
+            type: 'button',
+            class: 'tc-btn-subtle tc-btn-sm tc-btn-danger',
+            text: 'Unlink',
+            onClick: async (ev) => {
+              const btn = ev.currentTarget;
+              if (btn.dataset.confirm !== '1') {
+                btn.dataset.confirm = '1';
+                btn.textContent = 'Click again to unlink';
+                return;
+              }
+              await api('/api/repo', { method: 'PUT', body: JSON.stringify({ disconnect: true }) }).catch((err) => showToast(err.message));
+              await loadWorkspace();
+              renderPanel();
+            }
+          })
+        : null;
+
+      const connectSection = el('div', { class: 'tc-settings-section' }, [
+        el('h3', { class: 'tc-settings-section-title', text: 'Repo' }),
+        el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'GitHub repo' }), repoIn]),
+        el('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:0.5rem;' }, [
+          el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Branch' }), branchIn]),
+          el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Folder' }), pathIn])
+        ]),
+        el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Sync mode' }), modeSel]),
+        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: tokenText }),
+        el('p', {
+          class: 'tc-muted-sm',
+          style: 'margin:0;',
+          text: 'The token comes only from the github_token deploy input (Contents and Pull requests, read and write, on this one repo). It is never entered or shown here.'
+        }),
+        el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [connectBtn, unlinkBtn])
+      ]);
+
+      const parts = [explainBox, connectSection];
+
+      if (repo.connected) {
+        const syncBtn = el('button', {
+          type: 'button',
+          class: 'tc-btn-subtle tc-btn-sm',
+          text: 'Sync now',
+          onClick: async (ev) => {
+            ev.currentTarget.disabled = true;
+            try {
+              const r = await api('/api/repo/sync', { method: 'POST', body: '{}' });
+              await loadWorkspace();
+              showToast(r.result?.ok === false ? 'The repo has problems; nothing was applied.' : r.result?.empty ? 'The repo folder is empty.' : 'Synced from GitHub');
+            } catch (err) {
+              showToast(err.message);
+            }
+            renderPanel();
+          }
+        });
+        const exportBtn = el('button', {
+          type: 'button',
+          class: repo.emptyFolder ? 'tc-pill-cta tc-btn-sm' : 'tc-btn-subtle tc-btn-sm',
+          text: 'Export current console to repo',
+          disabled: readOnly,
+          onClick: async (ev) => {
+            ev.currentTarget.disabled = true;
+            try {
+              const r = await api('/api/repo/export', { method: 'POST', body: '{}' });
+              if (r.noChange) showToast('The repo already matches this console.');
+              else await afterRepoEdit(r);
+            } catch (err) {
+              showToast(err.message);
+            }
+            renderPanel();
+          }
+        });
+
+        const statusRows = [
+          el('div', { class: 'tc-repo-head' }, [
+            createExternalLink(repo.folderUrl, `${repo.repo} · ${repo.path}/ on ${repo.branch} ↗`, { className: 'tc-repo-link' }),
+            el('span', {
+              class: `tc-state-pill ${readOnly ? 'tone-neutral' : 'tone-green'}`,
+              text: repo.effectiveMode === 'direct' ? 'Direct commits' : readOnly ? 'Read-only' : 'Pull requests'
+            })
+          ])
+        ];
+        if (repo.demo) statusRows.push(el('span', { class: 'tc-muted-sm', text: 'Demo: a built-in practice repo stands in for GitHub.' }));
+        if (repo.lastApplied) {
+          statusRows.push(
+            el('span', { class: 'tc-muted-sm' }, [
+              'Applied ',
+              createExternalLink(repo.lastApplied.url, repo.lastApplied.shortSha, { className: 'tc-repo-link' }),
+              ` · ${repo.lastApplied.message} · ${repo.lastApplied.author} · ${formatRelativeTime(repo.lastApplied.appliedAt)}`
+            ])
+          );
+        }
+        if (repo.emptyFolder) {
+          statusRows.push(
+            el('div', { class: 'tc-info-callout' }, [
+              el('strong', { style: 'font-size:0.84rem;', text: `${repo.path}/ is empty` }),
+              el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Export this console to open a pull request with every file. Until then, edits stay in Teamspace.' })
+            ])
+          );
+        }
+        if (repo.lastError) {
+          const errs = (repo.lastError.errors || []).slice(0, 6);
+          statusRows.push(
+            el('div', { class: 'tc-info-callout tc-repo-error' }, [
+              el('strong', { style: 'font-size:0.84rem;', text: 'Not applied' }),
+              el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: repo.lastError.message }),
+              ...errs.map((e) => el('code', { class: 'tc-repo-error-line', text: `${e.file}${e.path === '/' ? '' : e.path}: ${e.message}` }))
+            ])
+          );
+        }
+        for (const pr of repo.pendingPrs || []) {
+          statusRows.push(
+            el('div', { class: 'tc-repo-head' }, [
+              createExternalLink(pr.url, `Pending review: PR #${pr.number}`, { className: 'tc-state-pill tone-yellow tc-repo-badge', title: pr.title }),
+              el('span', { class: 'tc-muted-sm tc-repo-ellipsis', text: pr.title }),
+              repo.demo
+                ? el('button', {
+                    type: 'button',
+                    class: 'tc-btn-subtle tc-btn-xs',
+                    text: 'Merge (demo)',
+                    onClick: async () => {
+                      await api('/api/demo/repo/merge', { method: 'POST', body: JSON.stringify({ number: pr.number }) }).catch((err) => showToast(err.message));
+                      await loadWorkspace();
+                      showToast(`Merged PR #${pr.number} and applied it`);
+                      renderPanel();
+                    }
+                  })
+                : null
+            ])
+          );
+        }
+        parts.push(
+          el('div', { class: 'tc-settings-section' }, [
+            el('h3', { class: 'tc-settings-section-title', text: 'Sync' }),
+            ...statusRows,
+            el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [syncBtn, exportBtn])
+          ])
+        );
+
+        // History and rollback
+        const historyList = el('div', { class: 'tc-repo-list' }, [el('span', { class: 'tc-muted-sm', text: 'Loading history…' })]);
+        parts.push(el('div', { class: 'tc-settings-section' }, [el('h3', { class: 'tc-settings-section-title', text: 'History' }), historyList]));
+        api('/api/repo/history')
+          .then(({ commits }) => {
+            historyList.textContent = '';
+            if (!commits.length) {
+              historyList.appendChild(el('span', { class: 'tc-muted-sm', text: `No commits touch ${repo.path}/ yet.` }));
+              return;
+            }
+            commits.forEach((c, idx) => {
+              const rollbackBtn =
+                idx === 0
+                  ? null
+                  : el('button', {
+                      type: 'button',
+                      class: 'tc-btn-subtle tc-btn-xs',
+                      text: 'Roll back to this version',
+                      disabled: readOnly,
+                      onClick: async (ev) => {
+                        const btn = ev.currentTarget;
+                        if (btn.dataset.confirm !== '1') {
+                          btn.dataset.confirm = '1';
+                          btn.textContent = repo.effectiveMode === 'direct' ? 'Click again to restore now' : 'Click again to open a PR';
+                          return;
+                        }
+                        btn.disabled = true;
+                        try {
+                          const r = await api('/api/repo/rollback', { method: 'POST', body: JSON.stringify({ sha: c.sha }) });
+                          if (r.noChange) showToast('The folder already matches that version.');
+                          else if (r.pendingReview) await afterRepoEdit(r);
+                          else {
+                            await loadWorkspace();
+                            showToast(`Restored ${c.shortSha}`);
+                          }
+                        } catch (err) {
+                          showToast(err.message);
+                        }
+                        renderPanel();
+                      }
+                    });
+              historyList.appendChild(
+                el('div', { class: 'tc-repo-commit' }, [
+                  el('div', { class: 'tc-repo-commit-main' }, [
+                    createExternalLink(c.url, c.message || c.shortSha, { className: 'tc-repo-link tc-repo-ellipsis', title: c.message }),
+                    el('span', { class: 'tc-muted-sm', text: `${c.shortSha} · ${c.author} · ${formatRelativeTime(c.date)}` })
+                  ]),
+                  c.applied ? el('span', { class: 'tc-state-pill tone-green', text: 'Applied' }) : rollbackBtn
+                ])
+              );
+            });
+          })
+          .catch((err) => {
+            historyList.textContent = '';
+            historyList.appendChild(el('span', { class: 'tc-muted-sm', text: err.message }));
+          });
+
+        // Team Catalog from catalog.json
+        const offerings = repo.catalog?.offerings || [];
+        const syncResults = new Map((repo.catalog?.lastSync?.results || []).map((r) => [r.name, r]));
+        const catalogRows = offerings.length
+          ? offerings.map((o) => {
+              const r = syncResults.get(o.name);
+              const insight = state.repoInsights?.offerings?.[o.name];
+              return el('div', { class: 'tc-repo-commit' }, [
+                el('div', { class: 'tc-repo-commit-main' }, [
+                  el('strong', { style: 'font-size:0.84rem;', text: `${o.label} ${o.version}` }),
+                  el('span', { class: 'tc-muted-sm tc-repo-ellipsis', text: insight?.release ? `${o.name} · latest release ${insight.release.tag}` : o.name })
+                ]),
+                el('span', {
+                  class: `tc-state-pill ${r?.action === 'failed' ? 'tone-yellow' : r && r.action !== 'skipped' ? 'tone-green' : 'tone-neutral'}`,
+                  text: r ? r.action : 'listed'
+                })
+              ]);
+            })
+          : [el('span', { class: 'tc-muted-sm', text: 'catalog.json lists no offerings yet.' })];
+        parts.push(
+          el('div', { class: 'tc-settings-section' }, [
+            el('h3', { class: 'tc-settings-section-title', text: 'Team Catalog from catalog.json' }),
+            el('span', { class: 'tc-muted-sm', text: repo.catalog?.prune ? 'prune: true. Offerings missing from the file are removed.' : 'Additive: offerings are only added or updated. Set "prune": true to remove the rest.' }),
+            ...catalogRows
+          ])
+        );
+      }
+
+      // Webhook
+      const webhook = repo.webhook || {};
+      parts.push(
+        el('div', { class: 'tc-settings-section' }, [
+          el('h3', { class: 'tc-settings-section-title', text: 'Webhook' }),
+          el('div', { class: 'tc-repo-head' }, [
+            el('code', { class: 'tc-repo-ellipsis', text: webhook.url || '' }),
+            el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Copy', onClick: () => copyText(webhook.url, 'Copied webhook URL') })
+          ]),
+          el('p', {
+            class: 'tc-muted-sm',
+            style: 'margin:0;',
+            text: webhook.secretConfigured
+              ? 'In the repo on GitHub: Settings → Webhooks → Add webhook. Use this URL, content type application/json, the repo_webhook_secret deploy output as the secret, and the push and pull request events.'
+              : webhook.demoSecret
+                ? `Demo mode accepts the test secret "${webhook.demoSecret}".`
+                : 'No webhook secret is configured, so pushes are picked up on start and with Sync now only.'
+          })
+        ])
+      );
+
+      // Audit
+      const audit = repo.audit || [];
+      if (audit.length) {
+        parts.push(
+          el('details', { class: 'tc-settings-section' }, [
+            el('summary', { class: 'tc-settings-section-title', text: 'Audit log' }),
+            ...audit.map((a) =>
+              el('span', {
+                class: 'tc-muted-sm',
+                text: `${formatRelativeTime(a.at)} · ${a.action}${a.pr ? ` #${a.pr}` : ''}${a.commitSha ? ` · ${a.commitSha.slice(0, 7)}` : ''} · ${a.actor}${a.detail ? ` · ${a.detail}` : ''}`
+              })
+            )
+          ])
+        );
+      }
+
+      panel.append(...parts);
     }
 
     tBrand.addEventListener('click', () => { tab = 'brand'; renderPanel(); });
     tLogin.addEventListener('click', () => { tab = 'login'; renderPanel(); });
     tSkills.addEventListener('click', () => { tab = 'skills'; renderPanel(); });
     tTokens.addEventListener('click', () => { tab = 'tokens'; renderPanel(); });
+    tRepo.addEventListener('click', () => { tab = 'repo'; renderPanel(); });
     body.append(tabs, panel);
     renderPanel();
   });
@@ -2766,7 +3227,7 @@ function setupNotesEditor() {
     } else {
       view.hidden = false;
       footer.hidden = false;
-      editBtn.hidden = false;
+      editBtn.hidden = repoReadOnly();
       form.hidden = true;
     }
   }
@@ -2789,9 +3250,9 @@ function setupNotesEditor() {
         body: JSON.stringify({ title: titleIn.value, markdown: area.value })
       });
       state.notes = saved;
-      renderNotes();
       setEditing(false);
-      showToast('Team Notes saved');
+      renderNotes();
+      await afterRepoEdit(saved, 'Team Notes saved');
     } catch (err) {
       showToast(err.message);
     }
@@ -2849,7 +3310,8 @@ async function loadWorkspace() {
     loadProjects(),
     api('/api/catalog').catch(() => null),
     loadTeam(),
-    refreshAiUsage()
+    refreshAiUsage(),
+    refreshRepo()
   ]);
   state.config = config;
   state.userOptionalApps = Array.isArray(config?.userOptionalApps) ? config.userOptionalApps : [];
@@ -2859,6 +3321,9 @@ async function loadWorkspace() {
   state.status = status;
   state.catalog = catalog;
   renderAll();
+  loadRepoInsights().then(() => {
+    if (state.repoInsights) renderProjects();
+  });
 }
 
 function wireEvents() {

@@ -2,7 +2,7 @@ function cleanOrigin(baseUrl) {
   return String(baseUrl || '').replace(/\/+$/, '');
 }
 
-export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSkills = [] }) {
+export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSkills = [], repo = null }) {
   const origin = cleanOrigin(baseUrl);
   const title = consoleConfig?.title || config?.teamName || 'Team Console';
   const assistantName = consoleConfig?.assistantName || 'Team Console';
@@ -35,6 +35,8 @@ export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSk
     '- `get_team_skill` — Full Markdown instructions for a skill',
     '- `get_team_notes` — Live Shared Team Notes',
     '- `get_urgent_status` — Urgent Status Pulse across projects',
+    '- `get_team_repo` — The GitHub repo holding this Teamspace configuration as code, its sync mode and pending pull requests',
+    '- `list_config_history` — Recent commits to the Teamspace configuration folder',
     '',
     '### Available MCP Resources',
     '- `team://docs/AGENTS.md` — This guide',
@@ -42,6 +44,15 @@ export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSk
     '- `team://docs/WORKSPACE.md` — Live workspace projects, outputs & CLI quick reference',
     '- `team://notes` · `team://projects` · `team://config` · `team://skills/<name>`',
     '',
+    ...(repo?.connected
+      ? [
+          '### Configuration as code',
+          `- Teamspace configuration (apps, shortcuts, Team Notes, Team Skills, Team Catalog) lives in \`${repo.repo}\` on branch \`${repo.branch}\`, folder \`${repo.path}/\` (${repo.folderUrl}).`,
+          '- To change it, open a pull request to that folder; Teamspace applies it after merge. Never commit secrets, tokens or member emails there.',
+          '- MCP tokens are read-only and cannot write to Teamspace or the repo.',
+          ''
+        ]
+      : []),
     '## 3. Enabled Team Skills',
     '',
     ...(skillNames.length

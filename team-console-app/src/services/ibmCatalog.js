@@ -377,7 +377,95 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     return { removed: target, remaining, synced };
   }
 
+  /**
+   * Make the private Team Catalog match the repo's catalog.json offerings, using the trusted profile.
+   * Additive by default: an offering missing from the file is only removed when `prune` is true
+   * (offerings named in `keepNames`, such as IBM Cloud architectures added in the console, are always kept).
+   * Returns { synced, skipped?, results: [{ name, action, error? }] }.
+   */
+  async function syncRepoOfferings({ offerings = [], prune = false, keepNames = [] } = {}) {
+    if (config.demoMode || !config.teamCatalogId || !iamClient?.isConfigured()) {
+      return {
+        synced: false,
+        skipped: config.demoMode ? 'demo' : 'not-configured',
+        results: offerings.map((o) => ({ name: o.name, action: 'skipped' }))
+      };
+    }
+    const cid = encodeURIComponent(config.teamCatalogId);
+    const root = `${config.catalogApiUrl}/api/v1-beta/catalogs/${cid}`;
+    const token = await iamClient.getAccessToken();
+    const headers = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
+    const listRes = await fetchImpl(`${root}/offerings?limit=200`, { headers });
+    if (!listRes.ok) {
+      return { synced: false, error: "Can't read the Team Catalog right now.", results: offerings.map((o) => ({ name: o.name, action: 'failed' })) };
+    }
+    const listData = await listRes.json().catch(() => ({}));
+    const existing = Array.isArray(listData?.resources) ? listData.resources : [];
+    const byName = new Map(existing.map((o) => [String(o.name || '').toLowerCase(), o]));
+    const results = [];
+
+    async function importVersion(offeringId, o, flavor) {
+      const qs = new URLSearchParams({ zipurl: o.source, targetVersion: String(o.version).replace(/^v/, '') });
+      const body = {
+        name: o.name,
+        label: o.label,
+        product_kind: 'solution',
+        format_kind: 'terraform',
+        install_type: 'fullstack',
+        ...(flavor ? { flavor: { name: flavor, label: flavor } } : {})
+      };
+      const url = offeringId ? `${root}/offerings/${encodeURIComponent(offeringId)}/version?${qs}` : `${root}/import/offerings?${qs}`;
+      const res = await fetchImpl(url, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!res.ok) throw new Error(`Catalog import returned ${res.status}`);
+      return res.json().catch(() => ({}));
+    }
+
+    for (const o of offerings) {
+      const version = String(o.version).replace(/^v/, '');
+      const flavors = Array.isArray(o.flavors) && o.flavors.length ? o.flavors : [null];
+      const found = byName.get(o.name.toLowerCase());
+      try {
+        if (!found) {
+          const created = await importVersion(null, o, flavors[0]);
+          for (const f of flavors.slice(1)) await importVersion(created?.id, o, f);
+          results.push({ name: o.name, action: 'created', version });
+          continue;
+        }
+        const versions = (found.kinds || []).flatMap((k) => (k.versions || []).map((v) => `${v.version}|${v.flavor?.name || ''}`));
+        let added = 0;
+        for (const f of flavors) {
+          const key = `${version}|${f || ''}`;
+          const hasIt = versions.includes(key) || (!f && versions.some((v) => v.startsWith(`${version}|`)));
+          if (!hasIt) {
+            await importVersion(found.id, o, f);
+            added += 1;
+          }
+        }
+        results.push({ name: o.name, action: added ? 'version-added' : 'unchanged', version });
+      } catch (err) {
+        logError(`Team Catalog sync failed for ${o.name}`, err);
+        results.push({ name: o.name, action: 'failed', error: "IBM Cloud didn't accept this offering; check its source URL and version." });
+      }
+    }
+
+    if (prune) {
+      const wanted = new Set([...offerings.map((o) => o.name.toLowerCase()), ...keepNames.map((n) => String(n).toLowerCase())]);
+      for (const o of existing) {
+        if (wanted.has(String(o.name || '').toLowerCase())) continue;
+        try {
+          const res = await fetchImpl(`${root}/offerings/${encodeURIComponent(o.id)}`, { method: 'DELETE', headers });
+          results.push({ name: o.name, action: res.ok || res.status === 404 ? 'removed' : 'failed' });
+        } catch (err) {
+          logError(`Team Catalog prune failed for ${o.name}`, err);
+          results.push({ name: o.name, action: 'failed' });
+        }
+      }
+    }
+    return { synced: true, results };
+  }
+
   return {
+    syncRepoOfferings,
     getTeamCatalog,
     listPublicCatalogDAs,
     addDaToTeamCatalog,

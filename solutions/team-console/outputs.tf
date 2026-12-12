@@ -79,3 +79,19 @@ output "cbr_enforcement_mode" {
   description = "Active Context-Based Restrictions (CBR) enforcement mode on the Team Console COS bucket."
   value       = module.team_console_core.cbr_enforcement_mode
 }
+
+output "repo_webhook_url" {
+  description = "GitHub webhook URL for configuration as code (POST, application/json, push and pull request events)."
+  value       = module.team_console_core.repo_webhook_url
+}
+
+output "repo_webhook_secret" {
+  description = "Secret to enter in the GitHub webhook so Teamspace can verify each delivery."
+  value       = module.team_console_core.repo_webhook_secret
+  sensitive   = true
+}
+
+output "repo_next_steps" {
+  description = "How to finish linking the GitHub repo that holds the Teamspace configuration."
+  value       = module.team_console_core.repo_next_steps
+}

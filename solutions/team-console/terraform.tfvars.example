@@ -11,3 +11,10 @@ region    = "us-south"
 
 # Optional: stop Team Console inviting people into the account (user-management Viewer only)
 # enable_invites = false
+
+# Optional: keep the Teamspace configuration as code in a GitHub repo folder
+# team_repo        = "my-org/teamspace-config"
+# team_repo_branch = "main"
+# team_repo_path   = "teamspace"
+# repo_sync_mode   = "pull-request" # or "direct" or "read-only"
+# github_token     = "" # fine-grained: Contents + Pull requests read/write on that repo; set it in the project, never commit it

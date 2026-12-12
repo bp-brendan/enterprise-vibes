@@ -10,7 +10,7 @@ import { createProjectsService } from '../src/services/ibmProjects.js';
 import { createStatusService } from '../src/services/ibmStatus.js';
 import { createStore } from '../src/store.js';
 
-test('MCP exposes all 8 tools and 4 resource families', async () => {
+test('MCP exposes all 10 tools and 4 resource families', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'tc-mcp-'));
   try {
     const config = loadConfig({ STORAGE_MODE: 'local', DATA_DIR: dir, DEMO_MODE: 'true' });
@@ -30,7 +30,9 @@ test('MCP exposes all 8 tools and 4 resource families', async () => {
       'list_team_skills',
       'get_team_skill',
       'get_team_notes',
-      'get_urgent_status'
+      'get_urgent_status',
+      'get_team_repo',
+      'list_config_history'
     ]);
 
     for (const [id, name, args] of [

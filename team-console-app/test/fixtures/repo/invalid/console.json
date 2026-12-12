@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "title": "Broken",
+  "apps": [
+    { "id": "bad", "name": "Plain HTTP", "url": "http://insecure.example.com" }
+  ],
+  "unknownField": true
+}

@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "title": "Data Platform Teamspace",
+  "brand": {
+    "icon": "team",
+    "customIconUrl": "",
+    "tokens": {
+      "light": { "--tc-accent-blue": "#0F62FE", "--tc-cta-bg": "#262626" },
+      "dark": { "--tc-accent-blue": "#78A9FF", "--tc-cta-bg": "#F4F4F4" },
+      "shared": { "--tc-radius-card": "20px" }
+    }
+  },
+  "assistant": { "enabled": true, "name": "Teamspace", "icon": "spark", "customIconUrl": "" },
+  "aiMonthlyTokensPerPerson": 30000,
+  "apps": [
+    {
+      "id": "ibm-cloud",
+      "name": "IBM Cloud",
+      "description": "Account, resources and billing",
+      "url": "https://cloud.ibm.com",
+      "icon": "cloud",
+      "visibility": "included"
+    },
+    {
+      "id": "projects",
+      "name": "IBM Cloud Projects",
+      "description": "Deployable architectures and configs",
+      "url": "https://cloud.ibm.com/projects",
+      "icon": "deploy",
+      "visibility": "included"
+    },
+    {
+      "id": "github",
+      "name": "GitHub",
+      "description": "Source and pull requests",
+      "url": "https://github.com",
+      "icon": "code",
+      "visibility": "available",
+      "statusUrl": "https://www.githubstatus.com/api/v2/summary.json"
+    }
+  ],
+  "shortcuts": [
+    { "id": "runbook", "label": "On-call runbook", "url": "https://github.com/example-org/runbooks", "adminOnly": false },
+    { "id": "billing", "label": "Billing", "url": "https://cloud.ibm.com/billing", "adminOnly": true }
+  ],
+  "statusPulse": { "ciAlerts": true, "repoAlerts": true },
+  "pinnedOutputs": {},
+  "projectRepos": { "data-lake": "example-org/data-lake" }
+}

@@ -1,0 +1,22 @@
+{
+  "prune": false,
+  "offerings": [
+    {
+      "name": "data-lake",
+      "label": "Data Lake",
+      "description": "Object Storage buckets and a query engine for the team's analytics.",
+      "source": "https://github.com/example-org/data-lake/archive/refs/tags/v1.2.0.tar.gz",
+      "version": "v1.2.0",
+      "flavors": ["quickstart", "standard"],
+      "repo": "example-org/data-lake"
+    }
+  ],
+  "ibmArchitectures": [
+    {
+      "id": "da-vpc-landing-zone",
+      "name": "deploy-arch-ibm-slz-vpc",
+      "label": "VPC Landing Zone",
+      "consoleUrl": "https://cloud.ibm.com/catalog/architecture/deploy-arch-ibm-slz-vpc"
+    }
+  ]
+}

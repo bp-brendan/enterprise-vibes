@@ -2,6 +2,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { loadConfig } from '../src/config.js';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { createFakeGithub } from '../src/repo/fakeGithub.js';
 import { createTeamConsoleServer } from '../src/server.js';
 import { createCatalogService } from '../src/services/ibmCatalog.js';
 
@@ -44,7 +47,7 @@ export async function startServer(envOverrides = {}, overrides = {}) {
     ...envOverrides
   };
   const cfg = loadConfig(env);
-  const { server, auth, store, config } = createTeamConsoleServer(cfg, {
+  const { server, auth, store, config, repoSync, mcp } = createTeamConsoleServer(cfg, {
     env: envOverrides,
     catalogService: createCatalogService(cfg, { fetchImpl: offlineFetch }),
     ...overrides
@@ -56,6 +59,8 @@ export async function startServer(envOverrides = {}, overrides = {}) {
     config,
     auth,
     store,
+    repoSync,
+    mcp,
     baseUrl: `http://127.0.0.1:${port}`,
     cookieFor(email, role = 'user') {
       return auth
@@ -79,4 +84,47 @@ export const PROD_ENV = {
 
 export function jsonResponse(body, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+/* ---------- Fake GitHub (configuration as code) ---------- */
+
+const FIXTURES_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'repo');
+export const FAKE_GITHUB_TOKEN = 'ghp_teamspaceTestToken0123456789abcdef'; // pragma: allowlist secret
+export const TEST_WEBHOOK_SECRET = 'teamspace-webhook-test-secret'; // pragma: allowlist secret
+
+/** Read a fixture folder (test/fixtures/repo/<name>) as `{ '<folder>/<rel>': content }`. */
+export async function loadRepoFixture(name, folder = 'teamspace') {
+  const root = path.join(FIXTURES_DIR, name);
+  const out = {};
+  async function walk(dir) {
+    for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) await walk(full);
+      else out[`${folder}/${path.relative(root, full).split(path.sep).join('/')}`] = await fs.readFile(full, 'utf8');
+    }
+  }
+  await walk(root);
+  return out;
+}
+
+/** A fetch stub that behaves like api.github.com for one repo (see src/repo/fakeGithub.js). */
+export function fakeGithub(opts = {}) {
+  return createFakeGithub({ repo: 'acme/teamspace-config', token: FAKE_GITHUB_TOKEN, ...opts });
+}
+
+/** Env for a non-demo deployment linked to the fake repo. */
+export function repoEnv(extra = {}) {
+  return {
+    ...PROD_ENV,
+    TEAM_REPO: 'acme/teamspace-config',
+    TEAM_REPO_BRANCH: 'main',
+    TEAM_REPO_PATH: 'teamspace',
+    GITHUB_TOKEN: FAKE_GITHUB_TOKEN,
+    REPO_WEBHOOK_SECRET: TEST_WEBHOOK_SECRET,
+    ...extra
+  };
+}
+
+export function signWebhook(body, secret = TEST_WEBHOOK_SECRET) {
+  return `sha256=${crypto.createHmac('sha256', secret).update(body).digest('hex')}`;
 }

@@ -38,6 +38,7 @@ function sanitizeHttpsUrl(raw) {
 }
 
 export const OWNER_SIGNIN_MODES = ['password', 'google', 'both'];
+export const REPO_SYNC_MODES = ['pull-request', 'direct', 'read-only'];
 
 function oneOf(value, allowed, fallback) {
   const v = String(value ?? '').trim().toLowerCase();
@@ -126,6 +127,16 @@ export function loadConfig(env = process.env) {
     bootstrapToken: (env.BOOTSTRAP_TOKEN || '').trim(),
     mcpApiToken: (env.MCP_API_TOKEN || '').trim(),
     cbrEnforcementMode: (env.CBR_ENFORCEMENT_MODE || 'disabled').trim().toLowerCase(),
+
+    // Configuration as code: the team's GitHub repo folder. The token and webhook secret come only from the
+    // deploy inputs (Code Engine secret) and are never sent to the browser or logged.
+    teamRepo: (env.TEAM_REPO || '').trim().replace(/^https:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/\/+$/, ''),
+    teamRepoBranch: (env.TEAM_REPO_BRANCH || 'main').trim() || 'main',
+    teamRepoPath: (env.TEAM_REPO_PATH || 'teamspace').trim().replace(/^\/+|\/+$/g, '') || 'teamspace',
+    repoSyncMode: oneOf(env.REPO_SYNC_MODE, REPO_SYNC_MODES, 'pull-request'),
+    githubToken: (env.GITHUB_TOKEN || '').trim(),
+    repoWebhookSecret: (env.REPO_WEBHOOK_SECRET || '').trim(),
+    demoRepo: parseBool(env.DEMO_REPO, false),
     disableLiveStatusFetch: parseBool(env.DISABLE_LIVE_STATUS_FETCH, false)
   };
 }

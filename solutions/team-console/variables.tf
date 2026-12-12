@@ -59,7 +59,7 @@ variable "resource_tags" {
 variable "app_image_reference" {
   type        = string
   description = "Container image for the Team Console Code Engine app."
-  default     = "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.2.5"
+  default     = "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.3.0"
 }
 
 variable "enable_watsonx_ai" {
@@ -148,6 +148,56 @@ variable "sso_idp_signing_certificate" {
   description = "Optional SAML identity provider PEM signing certificate."
   default     = ""
   nullable    = false
+}
+
+variable "team_repo" {
+  type        = string
+  description = "GitHub repo (\"owner/name\") that holds this Teamspace's configuration as code. Leave empty to keep the configuration in the console only."
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = var.team_repo == "" || can(regex("^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$", var.team_repo))
+    error_message = "team_repo must be empty or look like \"owner/name\"."
+  }
+}
+
+variable "team_repo_branch" {
+  type        = string
+  description = "Branch of team_repo that Teamspace reads its configuration from."
+  default     = "main"
+  nullable    = false
+}
+
+variable "team_repo_path" {
+  type        = string
+  description = "Folder in team_repo that holds the Teamspace configuration (console.json, notes.md, skills/, catalog.json)."
+  default     = "teamspace"
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$", var.team_repo_path)) && !can(regex("(^|/)\\.\\.?(/|$)", var.team_repo_path))
+    error_message = "team_repo_path must be a relative folder such as \"teamspace\"."
+  }
+}
+
+variable "github_token" {
+  type        = string
+  description = "Optional fine-grained GitHub token with Contents (read and write) and Pull requests (read and write) on team_repo only. Stored in the Code Engine secret, never in a plain environment variable. Without it Teamspace can only read a public repo."
+  default     = ""
+  sensitive   = true
+  nullable    = false
+}
+
+variable "repo_sync_mode" {
+  type        = string
+  description = "How console edits reach team_repo: 'pull-request' (default; every change is a PR), 'direct' (commit to the branch) or 'read-only' (edit on GitHub only)."
+  default     = "pull-request"
+
+  validation {
+    condition     = contains(["pull-request", "direct", "read-only"], var.repo_sync_mode)
+    error_message = "repo_sync_mode must be one of: pull-request, direct, read-only."
+  }
 }
 
 variable "cbr_enforcement_mode" {

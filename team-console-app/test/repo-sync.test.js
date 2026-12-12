@@ -1,0 +1,525 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  FAKE_GITHUB_TOKEN,
+  PROD_ENV,
+  TEST_SESSION_SECRET,
+  TEST_WEBHOOK_SECRET,
+  fakeGithub,
+  fakeIamService,
+  loadRepoFixture,
+  repoEnv,
+  signWebhook,
+  startServer
+} from './helpers.js';
+import { DEMO_WEBHOOK_SECRET } from '../src/repo/sync.js';
+
+const ADMIN = 'admin@corp.example';
+
+async function startRepoServer({ files, env = {}, gh = {}, overrides = {} } = {}) {
+  const github = fakeGithub({ files: files ?? (await loadRepoFixture('valid')), ...gh });
+  const srv = await startServer(repoEnv(env), { iamService: fakeIamService(), githubFetch: github.fetch, ...overrides });
+  const cookie = srv.cookieFor(ADMIN, 'admin');
+  const call = async (pathname, { method = 'GET', body, headers = {} } = {}) => {
+    const res = await fetch(`${srv.baseUrl}${pathname}`, {
+      method,
+      headers: { Cookie: cookie, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...headers },
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
+    const text = await res.text();
+    let data = null;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = text;
+    }
+    return { status: res.status, data, text };
+  };
+  return { srv, github, call };
+}
+
+async function sendWebhook(srv, event, payload, signature) {
+  const body = JSON.stringify(payload);
+  return fetch(`${srv.baseUrl}/hooks/github`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-GitHub-Event': event, 'X-Hub-Signature-256': signature ?? signWebhook(body) },
+    body
+  });
+}
+
+const pushPayload = (ref = 'refs/heads/main') => ({ ref, repository: { full_name: 'acme/teamspace-config' }, pusher: { name: 'octo-admin' } });
+
+test('import applies a valid repo folder all at once and records the commit', async () => {
+  const { srv, github, call } = await startRepoServer();
+  try {
+    const result = await srv.repoSync.importNow({ reason: 'test' });
+    assert.equal(result.ok, true);
+    assert.equal(result.commitSha, github.head());
+
+    const cfg = (await call('/api/config')).data;
+    assert.equal(cfg.title, 'Platform Team');
+    assert.equal(cfg.brandIcon, 'shield');
+    assert.equal(cfg.assistantName, 'Platform Helper');
+    assert.equal(cfg.aiMonthlyTokensPerPerson, 20000);
+    assert.deepEqual(cfg.apps.map((a) => [a.id, a.visibility]), [['ibm-cloud', 'included'], ['github', 'available']]);
+    assert.deepEqual(cfg.projectRepos, { 'prod-internal-radio': 'acme/radio-app' });
+
+    const notes = (await call('/api/notes')).data;
+    assert.equal(notes.title, 'Sprint 42 notes');
+    assert.match(notes.markdown, /Release train/);
+
+    const skills = (await call('/api/skills')).data.skills;
+    assert.deepEqual(skills.map((s) => [s.name, s.enabled]), [['release-checklist', true]], 'the repo replaces the default skills');
+
+    const repo = (await call('/api/repo')).data;
+    assert.equal(repo.connected, true);
+    assert.equal(repo.lastApplied.commitSha, github.head());
+    assert.equal(repo.lastApplied.author, 'octo-admin');
+    assert.equal(repo.lastError, null);
+    assert.ok(repo.audit.some((e) => e.action === 'apply' && e.commitSha === github.head()));
+    assert.deepEqual(repo.catalog.offerings.map((o) => o.name), ['radio-app']);
+
+    for (const r of github.requests) assert.ok(r.url.startsWith('https://api.github.com/'), `unexpected host in ${r.url}`);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('an invalid repo folder applies nothing, keeps the last good config and shows the errors', async () => {
+  const { srv, github, call } = await startRepoServer();
+  try {
+    await srv.repoSync.importNow();
+    const good = github.head();
+    const invalid = await loadRepoFixture('invalid');
+    github.pushFiles({ ...invalid, 'teamspace/notes.md': '# Changed\n\nThis must not be applied.\n' }, { message: 'Break things' });
+
+    const result = await srv.repoSync.importNow();
+    assert.equal(result.ok, false);
+    const paths = result.errors.map((e) => `${e.file}${e.path}`);
+    assert.ok(paths.includes('console.json/apps/0/url'), paths.join(', '));
+    assert.ok(paths.includes('console.json/unknownField'));
+
+    assert.equal((await call('/api/config')).data.title, 'Platform Team');
+    assert.equal((await call('/api/notes')).data.title, 'Sprint 42 notes');
+
+    const repo = (await call('/api/repo')).data;
+    assert.equal(repo.lastApplied.commitSha, good);
+    assert.equal(repo.lastError.kind, 'invalid');
+    assert.ok(repo.lastError.errors.length >= 2);
+    assert.ok(repo.audit.some((e) => e.action === 'apply-failed'));
+
+    const status = (await call('/api/status')).data;
+    const block = status.blocks.find((b) => b.id === 'repo-config');
+    assert.ok(block, 'Status Pulse shows the repo problem');
+    assert.equal(block.tone, 'yellow');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('the webhook checks the HMAC signature in constant time and imports pushes to the branch', async () => {
+  const { srv, github, call } = await startRepoServer();
+  try {
+    await srv.repoSync.importNow();
+    github.pushFiles({ 'teamspace/notes.md': '# From GitHub\n\nPushed.\n' }, { message: 'Edit notes on GitHub' });
+
+    const bad = await sendWebhook(srv, 'push', pushPayload(), signWebhook('{}', 'wrong-secret'));
+    assert.equal(bad.status, 401);
+    const missing = await sendWebhook(srv, 'push', pushPayload(), '');
+    assert.equal(missing.status, 401);
+    assert.equal((await call('/api/notes')).data.title, 'Sprint 42 notes');
+
+    const otherBranch = await sendWebhook(srv, 'push', pushPayload('refs/heads/feature'));
+    assert.equal(otherBranch.status, 200);
+    assert.equal((await otherBranch.json()).ignored, 'different branch');
+
+    const good = await sendWebhook(srv, 'push', pushPayload());
+    assert.equal(good.status, 202);
+    await srv.repoSync.whenIdle();
+    assert.equal((await call('/api/notes')).data.title, 'From GitHub');
+
+    const ping = await sendWebhook(srv, 'ping', { zen: 'hi' });
+    assert.equal(ping.status, 200);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('without a webhook secret the hook is refused outside demo mode, and demo mode accepts the test secret', async () => {
+  const { srv } = await startRepoServer({ env: { REPO_WEBHOOK_SECRET: '' } });
+  try {
+    const res = await sendWebhook(srv, 'ping', {}, signWebhook('{}', 'anything'));
+    assert.equal(res.status, 503);
+  } finally {
+    await srv.close();
+  }
+
+  const demo = await startServer({ DEMO_MODE: 'true' });
+  try {
+    const body = JSON.stringify({ zen: 'demo' });
+    const res = await fetch(`${demo.baseUrl}/hooks/github`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-GitHub-Event': 'ping', 'X-Hub-Signature-256': signWebhook(body, DEMO_WEBHOOK_SECRET) },
+      body
+    });
+    assert.equal(res.status, 200);
+  } finally {
+    await demo.close();
+  }
+});
+
+test('pull-request mode opens a PR, keeps the current config until merge, then applies it', async () => {
+  const { srv, github, call } = await startRepoServer();
+  try {
+    await srv.repoSync.importNow();
+    const before = github.head();
+    const res = await call('/api/notes', { method: 'PUT', body: { title: 'Sprint 43 notes', markdown: '- New sprint' } });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.pendingReview.number, 1);
+    assert.equal(res.data.title, 'Sprint 42 notes', 'the console keeps the repo config until the PR merges');
+    assert.equal(github.head(), before, 'nothing was committed to main');
+
+    const pr = github.pulls[0];
+    assert.equal(pr.title, 'Teamspace: update Team Notes (by admin)');
+    assert.match(pr.head, /^teamspace\/update-team-notes-[0-9a-f]{6}$/);
+    assert.match(pr.body, /\*\*admin\*\* made this change in Teamspace: update Team Notes\./);
+    const changed = [...github.filesAt(github.branches.get(pr.head))].filter(([p, c]) => github.headFiles().get(p) !== c).map(([p]) => p);
+    assert.deepEqual(changed, ['teamspace/notes.md']);
+
+    const repo = (await call('/api/repo')).data;
+    assert.deepEqual(repo.pendingPrs.map((p) => [p.number, p.sections]), [[1, ['notes']]]);
+    assert.equal((await call('/api/notes')).data.title, 'Sprint 42 notes');
+
+    github.merge(1);
+    assert.equal((await sendWebhook(srv, 'push', pushPayload())).status, 202);
+    await srv.repoSync.whenIdle();
+    assert.equal((await call('/api/notes')).data.title, 'Sprint 43 notes');
+    assert.deepEqual((await call('/api/repo')).data.pendingPrs, []);
+    assert.ok((await call('/api/repo')).data.audit.some((e) => e.action === 'export-pr' && e.pr === 1));
+  } finally {
+    await srv.close();
+  }
+});
+
+test('direct mode commits to the branch and applies the change at once', async () => {
+  const { srv, github, call } = await startRepoServer({ env: { REPO_SYNC_MODE: 'direct' } });
+  try {
+    await srv.repoSync.importNow();
+    const res = await call('/api/config', { method: 'PUT', body: { title: 'Renamed Team' } });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.title, 'Renamed Team');
+    assert.equal(res.data.repoCommit, github.head());
+    assert.equal(github.commit(github.head()).message, 'Teamspace: update title (by admin)');
+    assert.equal(JSON.parse(github.headFiles().get('teamspace/console.json')).title, 'Renamed Team');
+    assert.equal(github.pulls.length, 0);
+
+    const skill = await call('/api/skills/release-checklist/enabled', { method: 'PUT', body: { enabled: false } });
+    assert.equal(skill.data.enabled, false);
+    assert.match(github.headFiles().get('teamspace/skills/release-checklist/SKILL.md'), /enabled: false/);
+
+    // The webhook for our own commit is a no-op.
+    await sendWebhook(srv, 'push', pushPayload());
+    await srv.repoSync.whenIdle();
+    const repo = (await call('/api/repo')).data;
+    assert.equal(repo.lastApplied.commitSha, github.head());
+    assert.ok(repo.audit.some((e) => e.action === 'export'));
+  } finally {
+    await srv.close();
+  }
+});
+
+test('read-only mode, or no token, locks repo-managed sections in the console', async () => {
+  for (const env of [{ REPO_SYNC_MODE: 'read-only' }, { GITHUB_TOKEN: '' }]) {
+    const { srv, github, call } = await startRepoServer({ env });
+    try {
+      await srv.repoSync.importNow();
+      const before = github.head();
+      for (const [pathname, method, body] of [
+        ['/api/notes', 'PUT', { title: 'x', markdown: 'y' }],
+        ['/api/config', 'PUT', { title: 'x' }],
+        ['/api/skills/release-checklist', 'PUT', { content: '---\nname: release-checklist\ndescription: x\n---\n\nBody' }],
+        ['/api/skills/release-checklist', 'DELETE', undefined],
+        ['/api/config/pinned-outputs', 'PUT', { projectId: 'p', outputKey: 'k' }]
+      ]) {
+        const res = await call(pathname, { method, body });
+        assert.equal(res.status, 403, `${method} ${pathname}`);
+        assert.match(res.data.error, /Managed in repo/);
+      }
+      assert.equal(github.head(), before);
+      assert.equal(github.pulls.length, 0);
+      const repo = (await call('/api/repo')).data;
+      assert.equal(repo.effectiveMode, 'read-only');
+      const exp = await call('/api/repo/export', { method: 'POST', body: {} });
+      assert.equal(exp.status, 403);
+    } finally {
+      await srv.close();
+    }
+  }
+});
+
+test('rollback in pull-request mode opens a PR restoring the folder exactly', async () => {
+  const { srv, github, call } = await startRepoServer();
+  try {
+    await srv.repoSync.importNow();
+    const original = github.head();
+    github.pushFiles(
+      {
+        'teamspace/notes.md': '# Later notes\n\nChanged.\n',
+        'teamspace/skills/extra/SKILL.md': '---\nname: extra\ndescription: Added later\n---\n\nExtra skill.\n'
+      },
+      { message: 'Later change' }
+    );
+    await srv.repoSync.importNow();
+
+    const history = (await call('/api/repo/history')).data.commits;
+    assert.equal(history[0].message, 'Later change');
+    assert.equal(history[0].applied, true);
+    assert.equal(history.at(-1).sha, original);
+
+    const res = await call('/api/repo/rollback', { method: 'POST', body: { sha: original } });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.mode, 'pull-request');
+    const pr = github.pulls[0];
+    assert.equal(pr.title, `Teamspace: roll back to ${original.slice(0, 7)} (by admin)`);
+    assert.match(pr.head, /^teamspace\/rollback-/);
+    const prFiles = github.filesAt(github.branches.get(pr.head));
+    const originalFiles = github.filesAt(original);
+    assert.deepEqual([...prFiles.entries()].sort(), [...originalFiles.entries()].sort());
+
+    const audit = (await call('/api/repo')).data.audit;
+    assert.ok(audit.some((e) => e.action === 'rollback-pr' && e.pr === 1));
+  } finally {
+    await srv.close();
+  }
+});
+
+test('rollback in direct mode commits the restore and imports it', async () => {
+  const { srv, github, call } = await startRepoServer({ env: { REPO_SYNC_MODE: 'direct' } });
+  try {
+    await srv.repoSync.importNow();
+    const original = github.head();
+    github.pushFiles({ 'teamspace/notes.md': '# Later notes\n\nChanged.\n' }, { message: 'Later change' });
+    await srv.repoSync.importNow();
+    assert.equal((await call('/api/notes')).data.title, 'Later notes');
+
+    const res = await call('/api/repo/rollback', { method: 'POST', body: { sha: original } });
+    assert.equal(res.data.mode, 'direct');
+    assert.equal(github.commit(github.head()).message, `Teamspace: roll back to ${original.slice(0, 7)} (by admin)`);
+    assert.equal((await call('/api/notes')).data.title, 'Sprint 42 notes');
+    assert.ok((await call('/api/repo')).data.audit.some((e) => e.action === 'rollback'));
+  } finally {
+    await srv.close();
+  }
+});
+
+test('an empty folder offers export, which opens one PR with every file and no secrets or emails', async () => {
+  const { srv, github, call } = await startRepoServer({
+    files: { 'README.md': '# Some repo\n' },
+    env: { SESSION_SECRET: TEST_SESSION_SECRET }
+  });
+  try {
+    const first = await srv.repoSync.importNow();
+    assert.equal(first.empty, true);
+    assert.equal((await call('/api/repo')).data.emptyFolder, true);
+
+    // Put personal data in places that must not leak: notes, an AI usage record and user prefs.
+    await call('/api/notes', { method: 'PUT', body: { title: 'Notes', markdown: 'Ask user@corp.example for access.' } });
+    await srv.store.addTokenUsage(10, 10, { email: 'user@corp.example' });
+    await srv.store.updateUserPrefs('user@corp.example', { optionalAppIds: ['x'] });
+    const minted = (await call('/api/mcp-tokens', { method: 'POST', body: { label: 'agent', ttlDays: 7 } })).data.token;
+
+    const res = await call('/api/repo/export', { method: 'POST', body: {} });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.pendingReview.number, 1);
+    const pr = github.pulls[0];
+    assert.equal(pr.title, 'Teamspace: export the current console (by admin)');
+    const files = github.filesAt(github.branches.get(pr.head));
+    const exported = [...files.keys()].filter((p) => p.startsWith('teamspace/'));
+    for (const f of ['teamspace/console.json', 'teamspace/notes.md', 'teamspace/catalog.json', 'teamspace/README.md']) {
+      assert.ok(exported.includes(f), `${f} exported`);
+    }
+    assert.ok(exported.some((p) => p.startsWith('teamspace/skills/') && p.endsWith('/SKILL.md')));
+
+    const everything = [...files.values()].join('\n') + pr.body + pr.title;
+    for (const secret of [FAKE_GITHUB_TOKEN, TEST_SESSION_SECRET, TEST_WEBHOOK_SECRET, minted, 'user@corp.example', ADMIN]) {
+      assert.ok(!everything.includes(secret), `leaked ${secret.slice(0, 8)}…`);
+    }
+    assert.match(files.get('teamspace/notes.md'), /\[email removed\]/);
+    assert.match(files.get('teamspace/README.md'), /Teamspace/);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('the GitHub token never reaches the browser', async () => {
+  const { srv, call } = await startRepoServer();
+  try {
+    await srv.repoSync.importNow();
+    for (const pathname of ['/api/me', '/api/config', '/api/repo', '/api/repo/history', '/AGENTS.md', '/.well-known/llms.txt']) {
+      const res = await call(pathname);
+      assert.equal(res.status, 200, pathname);
+      assert.ok(!res.text.includes(FAKE_GITHUB_TOKEN), `${pathname} leaks the token`);
+      assert.ok(!res.text.includes(TEST_WEBHOOK_SECRET), `${pathname} leaks the webhook secret`);
+    }
+    const repo = (await call('/api/repo')).data;
+    assert.equal(repo.tokenConfigured, true);
+    assert.equal(repo.capability.canWrite, true);
+    assert.equal(repo.webhook.url.endsWith('/hooks/github'), true);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('only Admins can sync, export, roll back or relink; MCP tokens cannot call repo routes', async () => {
+  const { srv, call } = await startRepoServer();
+  try {
+    const userCookie = srv.cookieFor('user@corp.example', 'user');
+    for (const [pathname, method] of [
+      ['/api/repo/sync', 'POST'],
+      ['/api/repo/export', 'POST'],
+      ['/api/repo/rollback', 'POST'],
+      ['/api/repo', 'PUT'],
+      ['/api/repo/history', 'GET']
+    ]) {
+      const res = await fetch(`${srv.baseUrl}${pathname}`, {
+        method,
+        headers: { Cookie: userCookie, 'Content-Type': 'application/json' },
+        body: method === 'GET' ? undefined : '{}'
+      });
+      assert.equal(res.status, 403, `${method} ${pathname}`);
+    }
+    const minted = (await call('/api/mcp-tokens', { method: 'POST', body: { label: 'agent', ttlDays: 7 } })).data.token;
+    const res = await fetch(`${srv.baseUrl}/api/repo/sync`, { method: 'POST', headers: { Authorization: `Bearer ${minted}` } });
+    assert.equal(res.status, 403);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('Admins can link a repo at runtime in Settings; the token still comes only from the deploy input', async () => {
+  const github = fakeGithub({ files: await loadRepoFixture('valid') });
+  const srv = await startServer({ ...PROD_ENV, GITHUB_TOKEN: FAKE_GITHUB_TOKEN }, { iamService: fakeIamService(), githubFetch: github.fetch });
+  try {
+    const cookie = srv.cookieFor(ADMIN, 'admin');
+    const put = (body) =>
+      fetch(`${srv.baseUrl}/api/repo`, { method: 'PUT', headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    assert.equal((await put({ repo: 'not a repo' })).status, 400);
+    assert.equal((await put({ repo: 'acme/teamspace-config', path: '../etc' })).status, 400);
+    const ok = await put({ repo: 'https://github.com/acme/teamspace-config', branch: 'main', path: 'teamspace', mode: 'direct', token: 'ignored' });
+    assert.equal(ok.status, 200);
+    const data = await ok.json();
+    assert.equal(data.repo.repo, 'acme/teamspace-config');
+    assert.equal(data.repo.source, 'settings');
+    assert.equal(data.repo.lastApplied.commitSha, github.head());
+    assert.ok(!JSON.stringify(data).includes('ignored'));
+
+    const off = await put({ disconnect: true });
+    assert.equal((await off.json()).repo.connected, false);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('MCP get_team_repo and list_config_history are read-only views of the repo', async () => {
+  const { srv, call } = await startRepoServer();
+  try {
+    await srv.repoSync.importNow();
+    await call('/api/notes', { method: 'PUT', body: { title: 'Pending', markdown: 'x' } });
+    const minted = (await call('/api/mcp-tokens', { method: 'POST', body: { label: 'agent', ttlDays: 7 } })).data.token;
+    const rpc = async (name) => {
+      const res = await fetch(`${srv.baseUrl}/mcp`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${minted}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {} } })
+      });
+      const data = await res.json();
+      assert.equal(data.result.isError, false);
+      return JSON.parse(data.result.content[0].text);
+    };
+    const repo = await rpc('get_team_repo');
+    assert.equal(repo.connected, true);
+    assert.equal(repo.repo, 'acme/teamspace-config');
+    assert.equal(repo.path, 'teamspace');
+    assert.equal(repo.syncMode, 'pull-request');
+    assert.equal(repo.pendingPullRequests[0].number, 1);
+    assert.ok(repo.lastAppliedCommit.commitSha);
+    assert.ok(!JSON.stringify(repo).includes(FAKE_GITHUB_TOKEN));
+
+    const hist = await rpc('list_config_history');
+    assert.equal(hist.commits.length, 1);
+    assert.equal(hist.commits[0].message, 'Initial commit');
+
+    const llms = await (await fetch(`${srv.baseUrl}/.well-known/llms.txt`)).text();
+    assert.match(llms, /Configuration as code/);
+    assert.match(llms, /pull requests/);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('project cards get the latest release and CI status, and failing CI adds a yellow Status Pulse item', async () => {
+  const projectsService = {
+    listProjects: async () => [
+      { id: 'p1', name: 'prod-internal-radio', region: 'us-south', configCount: 1, status: 'deployed', statusLabel: 'Deployed', statusTone: 'green', outputs: [] }
+    ],
+    getProjectOutputs: async () => ({})
+  };
+  const { srv, github, call } = await startRepoServer({
+    gh: { otherRepos: { 'acme/radio-app': { release: 'v1.4.0', ci: 'failure' } } },
+    overrides: { projectsService }
+  });
+  try {
+    await srv.repoSync.importNow();
+    const insights = (await call('/api/repo/insights')).data;
+    assert.equal(insights.projects.p1.release.tag, 'v1.4.0');
+    assert.equal(insights.projects.p1.ci.conclusion, 'failure');
+    assert.equal(insights.offerings['radio-app'].repo, 'acme/radio-app');
+
+    const calls = github.requests.length;
+    await call('/api/repo/insights');
+    assert.equal(github.requests.length, calls, 'insights are cached');
+
+    const status = (await call('/api/status')).data;
+    const ci = status.blocks.find((b) => b.id === 'ci-p1');
+    assert.equal(ci.tone, 'yellow');
+    assert.match(ci.text, /prod-internal-radio/);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('demo mode can run against a built-in fake repo, including merge', async () => {
+  const demo = await startServer({ DEMO_MODE: 'true', DEMO_REPO: 'true' });
+  try {
+    const get = async (p, opts = {}) => (await fetch(`${demo.baseUrl}${p}`, opts)).json();
+    await demo.repoSync.importNow();
+    let repo = await get('/api/repo');
+    assert.equal(repo.demo, true);
+    assert.equal(repo.emptyFolder, true);
+    const exp = await get('/api/repo/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(exp.pendingReview.number, 1);
+    await get('/api/demo/repo/merge', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number: 1 }) });
+    repo = await get('/api/repo');
+    assert.equal(repo.emptyFolder, false);
+    assert.ok(repo.lastApplied.commitSha);
+    assert.deepEqual(repo.pendingPrs, []);
+  } finally {
+    await demo.close();
+  }
+});
+
+test('a folder without notes.md or catalog.json leaves the console notes and Team Catalog alone', async () => {
+  const fixture = await loadRepoFixture('valid');
+  const { srv, call } = await startRepoServer({ files: { 'teamspace/console.json': fixture['teamspace/console.json'] } });
+  try {
+    await srv.store.updateConfig({ teamCatalogDAs: [{ id: 'da-vpc-landing-zone', name: 'deploy-arch-ibm-slz-vpc', label: 'VPC Landing Zone' }] });
+    const notesBefore = (await call('/api/notes')).data;
+    const result = await srv.repoSync.importNow();
+    assert.equal(result.ok, true);
+    assert.equal((await call('/api/config')).data.title, 'Platform Team');
+    assert.equal((await call('/api/notes')).data.markdown, notesBefore.markdown);
+    assert.deepEqual((await call('/api/config')).data.teamCatalogDAs.map((d) => d.id), ['da-vpc-landing-zone']);
+  } finally {
+    await srv.close();
+  }
+});

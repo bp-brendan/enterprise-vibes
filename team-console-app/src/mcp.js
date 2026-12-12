@@ -64,6 +64,16 @@ const TOOL_DEFINITIONS = [
     name: 'get_urgent_status',
     description: 'Get the Urgent Status Pulse across team Projects and Apps (Red urgent failures, Yellow attention/drift, Green operational summary).',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'get_team_repo',
+    description: "Get the GitHub repo that holds this Teamspace's configuration as code: repo, branch, folder, sync mode, last applied commit and pull requests waiting for review.",
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'list_config_history',
+    description: "List recent commits to the Teamspace configuration folder in the team's GitHub repo (author, date, message, link).",
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   }
 ];
 
@@ -82,8 +92,17 @@ function toolResult(data) {
   };
 }
 
-export function buildLlmsTxt(baseUrl, config) {
+export function buildLlmsTxt(baseUrl, config, repo = null) {
   const origin = String(baseUrl || '').replace(/\/+$/, '');
+  const repoLines = repo?.connected
+    ? [
+        '',
+        '## Configuration as code',
+        `- Teamspace configuration lives in https://github.com/${repo.repo} (branch \`${repo.branch}\`, folder \`${repo.path}/\`, sync mode \`${repo.syncMode}\`).`,
+        '- Propose changes to apps, shortcuts, Team Notes, Team Skills and the Team Catalog as pull requests to that folder; Teamspace applies them after merge.',
+        '- MCP tokens are read-only: use get_team_repo and list_config_history to inspect it.'
+      ]
+    : [];
   return [
     `# ${config.teamName || 'Team Console'} — AI Agent Discovery`,
     '',
@@ -112,11 +131,12 @@ export function buildLlmsTxt(baseUrl, config) {
     '',
     '## Team Skills Bundle',
     `- ZIP download: ${origin}/api/skills/bundle.zip`,
-    `- List JSON: ${origin}/api/skills`
+    `- List JSON: ${origin}/api/skills`,
+    ...repoLines
   ].join('\n');
 }
 
-export function createMcpHandler({ store, projectsService, catalogService, statusService, config, docsBuilder = null }) {
+export function createMcpHandler({ store, projectsService, catalogService, statusService, config, docsBuilder = null, repoSync = null }) {
   async function executeTool(name, args = {}) {
     if (typeof name !== 'string' || !name) {
       throw Object.assign(new Error('Tool name is required'), { rpcCode: -32602 });
@@ -168,7 +188,17 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
         return store.getNotes();
       case 'get_urgent_status': {
         const cfg = await store.getConfig();
-        return statusService.getStatusPulse({ appsCount: cfg.apps.length });
+        const pulse = await statusService.getStatusPulse({ appsCount: cfg.apps.length });
+        if (!repoSync) return pulse;
+        const blocks = await repoSync.pulseBlocks({ projects: [], consoleConfig: cfg }).catch(() => []);
+        return repoSync.mergePulse(pulse, blocks);
+      }
+      case 'get_team_repo':
+        return repoSync ? repoSync.describeForAgents() : { connected: false };
+      case 'list_config_history': {
+        if (!repoSync || !(await repoSync.getConnection())) return { connected: false, commits: [] };
+        const st = await repoSync.describeForAgents();
+        return { connected: true, repo: st.repo, path: st.path, commits: await repoSync.history() };
       }
       default:
         throw Object.assign(new Error(`Unknown MCP tool: ${name}`), { rpcCode: -32601 });

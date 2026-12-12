@@ -3776,6 +3776,65 @@
               "description": "Let Admins invite people into the IBM Cloud account from Team Console. Set to false to add only people already in the account (the app's user-management access drops from Editor to Viewer)."
             },
             {
+              "key": "team_repo",
+              "display_name": "Configuration Repo (owner/name)",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "GitHub repo that holds the Teamspace configuration as code: settings, apps, Team Notes, Team Skills and Team Catalog offerings. A new deployment with the same repo starts with the same setup. Leave empty to keep the configuration in the console."
+            },
+            {
+              "key": "team_repo_branch",
+              "display_name": "Configuration Repo Branch",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "main",
+              "description": "Branch Teamspace reads its configuration from."
+            },
+            {
+              "key": "team_repo_path",
+              "display_name": "Configuration Repo Folder",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "teamspace",
+              "description": "Folder in the repo that holds console.json, notes.md, skills/ and catalog.json."
+            },
+            {
+              "key": "github_token",
+              "display_name": "GitHub Token",
+              "type": "password",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Optional fine-grained GitHub token with Contents and Pull requests (read and write) on the configuration repo only. Kept in the Code Engine secret. Without it Teamspace can only read a public repo."
+            },
+            {
+              "key": "repo_sync_mode",
+              "display_name": "Configuration Repo Sync Mode",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "pull-request",
+              "description": "How edits made in Teamspace reach the repo.",
+              "options": [
+                {
+                  "displayname": "Pull requests (review every change)",
+                  "value": "pull-request"
+                },
+                {
+                  "displayname": "Direct commits",
+                  "value": "direct"
+                },
+                {
+                  "displayname": "Read-only (edit on GitHub only)",
+                  "value": "read-only"
+                }
+              ]
+            },
+            {
               "key": "enable_watsonx_ai",
               "display_name": "Enable watsonx.ai Assistant",
               "type": "boolean",
@@ -3853,7 +3912,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.2.5",
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.3.0",
               "description": "Container image reference for the Team Console Code Engine app."
             },
             {
@@ -3984,6 +4043,18 @@
             {
               "key": "cbr_enforcement_mode",
               "description": "Active CBR enforcement mode on the Team Console COS bucket."
+            },
+            {
+              "key": "repo_webhook_url",
+              "description": "GitHub webhook URL for configuration as code (push and pull request events)."
+            },
+            {
+              "key": "repo_webhook_secret",
+              "description": "Secret to enter in the GitHub webhook so Teamspace can verify each delivery."
+            },
+            {
+              "key": "repo_next_steps",
+              "description": "How to finish linking the GitHub repo that holds the Teamspace configuration."
             }
           ],
           "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.2.3"
@@ -4305,6 +4376,65 @@
               "description": "Let Admins invite people into the IBM Cloud account from Team Console. Set to false to add only people already in the account (the app's user-management access drops from Editor to Viewer)."
             },
             {
+              "key": "team_repo",
+              "display_name": "Configuration Repo (owner/name)",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "GitHub repo that holds the Teamspace configuration as code: settings, apps, Team Notes, Team Skills and Team Catalog offerings. A new deployment with the same repo starts with the same setup. Leave empty to keep the configuration in the console."
+            },
+            {
+              "key": "team_repo_branch",
+              "display_name": "Configuration Repo Branch",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "main",
+              "description": "Branch Teamspace reads its configuration from."
+            },
+            {
+              "key": "team_repo_path",
+              "display_name": "Configuration Repo Folder",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "teamspace",
+              "description": "Folder in the repo that holds console.json, notes.md, skills/ and catalog.json."
+            },
+            {
+              "key": "github_token",
+              "display_name": "GitHub Token",
+              "type": "password",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Optional fine-grained GitHub token with Contents and Pull requests (read and write) on the configuration repo only. Kept in the Code Engine secret. Without it Teamspace can only read a public repo."
+            },
+            {
+              "key": "repo_sync_mode",
+              "display_name": "Configuration Repo Sync Mode",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "pull-request",
+              "description": "How edits made in Teamspace reach the repo.",
+              "options": [
+                {
+                  "displayname": "Pull requests (review every change)",
+                  "value": "pull-request"
+                },
+                {
+                  "displayname": "Direct commits",
+                  "value": "direct"
+                },
+                {
+                  "displayname": "Read-only (edit on GitHub only)",
+                  "value": "read-only"
+                }
+              ]
+            },
+            {
               "key": "enable_watsonx_ai",
               "display_name": "Enable watsonx.ai Assistant",
               "type": "boolean",
@@ -4382,7 +4512,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.2.5",
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.3.0",
               "description": "Container image reference for the Team Console Code Engine app."
             },
             {
@@ -4513,6 +4643,18 @@
             {
               "key": "cbr_enforcement_mode",
               "description": "Active CBR enforcement mode on the Team Console COS bucket."
+            },
+            {
+              "key": "repo_webhook_url",
+              "description": "GitHub webhook URL for configuration as code (push and pull request events)."
+            },
+            {
+              "key": "repo_webhook_secret",
+              "description": "Secret to enter in the GitHub webhook so Teamspace can verify each delivery."
+            },
+            {
+              "key": "repo_next_steps",
+              "description": "How to finish linking the GitHub repo that holds the Teamspace configuration."
             }
           ],
           "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.2.3"

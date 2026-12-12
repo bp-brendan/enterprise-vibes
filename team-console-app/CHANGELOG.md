@@ -2,6 +2,18 @@
 
 Team Console has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
+## Unreleased (tc-v2.3.0)
+
+- **Configuration as code (GitHub).** Link a repo and the Teamspace configuration lives in a folder there (`teamspace/` by default): `console.json`, `notes.md`, `skills/<name>/SKILL.md` and `catalog.json`, plus a generated `README.md`. Every file is validated against a schema before anything is applied, and a bad push changes nothing: the last good configuration stays in place and the errors show in Settings → Repo and the Status Pulse.
+- **Three sync modes.** Pull requests (the default; edits open a `teamspace/…` PR and show "Pending review: PR #N"), direct commits, or read-only ("Managed in repo"). New hidden inputs: `team_repo`, `team_repo_branch`, `team_repo_path`, `github_token` (sensitive, kept in the Code Engine secret) and `repo_sync_mode`. New outputs: `repo_webhook_url`, `repo_webhook_secret` and `repo_next_steps`.
+- **Imports on start, on an HMAC-checked webhook (`POST /hooks/github`) and on Sync now,** so a new deployment with the same repo comes up with the same setup.
+- **Audit and rollback.** Settings → Repo lists the last 20 commits to the folder. Roll back to any of them, as a PR or a direct commit. The console's own audit log records every apply, export and rollback.
+- **Team Catalog from `catalog.json`.** Offerings (https tarballs on GitHub or IBM Cloud) are imported into the private Team Catalog through the trusted profile. The sync only adds unless `"prune": true` is set.
+- **Project repos.** Map a project to a repo with `projectRepos`, and its card shows the latest release and default-branch CI. Failing CI adds a yellow Status Pulse item.
+- **Agents:** new read-only MCP tools `get_team_repo` and `list_config_history`. `AGENTS.md` and `llms.txt` say that changes go through pull requests.
+- **Demo:** `DEMO_MODE=true DEMO_REPO=true` adds a built-in practice repo with a "Merge (demo)" button.
+- **Tests:** 94, up from 69.
+
 ## v2.2.5
 
 - **More than one Team Console per account.** The two access groups now end with a short unique suffix (for example `Team Console - Users (a1b2)`), so a second deployment no longer fails with "An access group with the name … already exists". Found by catalog validation.
