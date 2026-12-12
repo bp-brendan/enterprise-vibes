@@ -21,19 +21,20 @@
     </div>
   </div>
 
-  <!-- Studio header: brand, preview size, the two direct actions, then the panel utilities and ⋮. One row at every width. -->
+  <!-- Studio header: brand and preview controls on the left; actions right-aligned, then ⋮, with Save & Deploy pinned
+       at the far right. header-layout.js decides what fits: labels drop to icons first, then the lowest-priority
+       actions move into ⋮. -->
   <header class="shell-header">
     <div class="shell-left">
       <img class="brand-icon" src="/icon.svg" alt="" width="20" height="20" />
       <span class="brand-app">Enterprise Vibes Clubhouse</span>
-      <span id="editionLabel" class="brand-edition hidden"></span>
     </div>
 
     <div class="preview-controls" role="group" aria-label="Preview">
       <div class="device-toggles" role="group" aria-label="Preview size">
-        <button id="viewportDesktop" class="device-btn active-toggle" type="button" data-viewport="desktop" aria-pressed="true" title="Desktop: fills the preview"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><rect x="2.5" y="3.5" width="15" height="10" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 17h6M10 13.5V17" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span class="device-dims">Full</span><span class="visually-hidden"> width (desktop)</span></button>
-        <button id="viewportTablet" class="device-btn" type="button" data-viewport="tablet" aria-pressed="false" title="Tablet: 768 × 1024"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><rect x="4" y="2.5" width="12" height="15" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M9 15h2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span class="device-dims">768×1024</span><span class="visually-hidden"> (tablet)</span></button>
-        <button id="viewportMobile" class="device-btn" type="button" data-viewport="mobile" aria-pressed="false" title="Phone: 390 × 844"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><rect x="6" y="2.5" width="8" height="15" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M9.25 15h1.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg><span class="device-dims">390×844</span><span class="visually-hidden"> (phone)</span></button>
+        <button id="viewportDesktop" class="device-btn active-toggle" type="button" aria-label="Desktop preview: fills the preview" data-viewport="desktop" aria-pressed="true" title="Desktop: fills the preview"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><rect x="2.5" y="3.5" width="15" height="10" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M7 17h6M10 13.5V17" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button>
+        <button id="viewportTablet" class="device-btn" type="button" aria-label="Tablet preview: 768 × 1024" data-viewport="tablet" aria-pressed="false" title="Tablet: 768 × 1024"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><rect x="4" y="2.5" width="12" height="15" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M9 15h2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button>
+        <button id="viewportMobile" class="device-btn" type="button" aria-label="Phone preview: 390 × 844" data-viewport="mobile" aria-pressed="false" title="Phone: 390 × 844"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><rect x="6" y="2.5" width="8" height="15" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M9.25 15h1.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></button>
       </div>
       <button id="reloadPreviewBtn" class="icon-btn" type="button" aria-label="Reload preview" title="Reload preview"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M16 10a6 6 0 1 1-1.8-4.3M16 3.5V7h-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       <button id="screenshotBtn" class="icon-btn" type="button" aria-label="Screenshot the preview (your browser asks to share this tab)" title="Screenshot the preview as a PNG. Your browser will ask to share this tab; only the preview is kept."><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M3 6.5h3l1.5-2h5L14 6.5h3v9H3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="10" cy="10.75" r="2.75" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></button>
@@ -41,25 +42,24 @@
 
     <div class="shell-actions">
       <button id="ownerSetupBtn" class="bx-btn bx-btn--primary hidden" type="button" aria-haspopup="dialog">Set up sign-in</button>
-      <div class="site-actions">
-        <a id="openSiteBtn" class="tb-btn" href="/site/" target="_blank" rel="noopener noreferrer" title="Open your site in a new tab"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M11 3.5h5.5V9M16.5 3.5 9 11M14 12v4.5H3.5V6H8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="tb-label">Open</span><span class="visually-hidden"> your site (opens a private preview in a new tab)</span></a>
-        <button id="saveBtn" class="tb-btn tb-btn--primary" type="button" title="Save &amp; Deploy (⌘S)"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M10 13V4M6.5 7.5 10 4l3.5 3.5M4.5 12.5v4h11v-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="tb-label">Save &amp; Deploy</span><span class="tb-kbd" aria-hidden="true">⌘S</span></button>
+      <div class="flyout-toggles" role="group" aria-label="Studio actions">
+        <button id="uploadToggle" class="flyout-toggle" draggable="false" data-util="upload" type="button" aria-label="Upload" aria-expanded="false" aria-controls="uploadPanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M10 13V3.5M6.5 7 10 3.5 13.5 7M4 13.5v3h12v-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="hdr-label">Upload</span></button>
+        <button id="codeToggle" class="flyout-toggle" draggable="false" data-util="code" type="button" aria-label="Code" aria-expanded="false" aria-controls="codeFlyout"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M7 6l-4 4 4 4M13 6l4 4-4 4M11.5 4l-3 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="hdr-label">Code</span></button>
+        <button id="aiToggle" class="flyout-toggle" draggable="false" data-util="ai" type="button" aria-label="AI builder" aria-expanded="false" aria-controls="aiFlyout"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M10 2.5l1.6 4.3 4.4 1.7-4.4 1.7L10 14.5l-1.6-4.3L4 8.5l4.4-1.7zM15.5 13l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" fill="currentColor"/></svg><span class="hdr-label">AI builder</span></button>
+        <button id="shareToggle" class="flyout-toggle" draggable="false" data-util="share" type="button" aria-label="Share &amp; export" aria-expanded="false" aria-controls="sharePanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M7.5 9 12.5 6.5M7.5 11l5 2.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="5.5" cy="10" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="14.5" cy="5.5" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="14.5" cy="14.5" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span class="hdr-label">Share &amp; export</span></button>
+        <button id="peopleToggle" class="flyout-toggle hidden" draggable="false" data-util="people" type="button" aria-label="People" aria-expanded="false" aria-controls="peopleFlyout"><svg class="util-icon-people" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M7.5 9a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM2.5 16c.4-2.8 2.4-4.5 5-4.5s4.6 1.7 5 4.5M13 4.2a2.5 2.5 0 0 1 0 4.6M14.5 11.8c1.6.5 2.7 2 3 4.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><svg class="util-icon-data hidden" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M3.5 5c0-1.1 2.9-2 6.5-2s6.5.9 6.5 2-2.9 2-6.5 2-6.5-.9-6.5-2zM3.5 5v10c0 1.1 2.9 2 6.5 2s6.5-.9 6.5-2V5M3.5 10c0 1.1 2.9 2 6.5 2s6.5-.9 6.5-2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="hdr-label" id="peopleToggleLabel">People</span></button>
+        <a id="openSiteBtn" class="flyout-toggle hdr-action--icon" draggable="false" data-util="open" data-label="Open site" href="/site/" target="_blank" rel="noopener noreferrer" aria-label="Open your site in a new tab (a private preview)" title="Open your site in a new tab"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M11 3.5h5.5V9M16.5 3.5 9 11M14 12v4.5H3.5V6H8" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="visually-hidden">Open</span></a>
       </div>
-      <div class="flyout-toggles" role="group" aria-label="Studio panels">
-        <button id="uploadToggle" class="flyout-toggle" draggable="true" data-util="upload" type="button" aria-expanded="false" aria-controls="uploadPanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M10 13V3.5M6.5 7 10 3.5 13.5 7M4 13.5v3h12v-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Upload</span></button>
-        <button id="codeToggle" class="flyout-toggle" draggable="true" data-util="code" type="button" aria-expanded="false" aria-controls="codeFlyout"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M7 6l-4 4 4 4M13 6l4 4-4 4M11.5 4l-3 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Code</span></button>
-        <button id="aiToggle" class="flyout-toggle" draggable="true" data-util="ai" type="button" aria-expanded="false" aria-controls="aiFlyout"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M10 2.5l1.6 4.3 4.4 1.7-4.4 1.7L10 14.5l-1.6-4.3L4 8.5l4.4-1.7zM15.5 13l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z" fill="currentColor"/></svg><span>AI builder</span></button>
-        <button id="shareToggle" class="flyout-toggle" draggable="true" data-util="share" type="button" aria-expanded="false" aria-controls="sharePanel"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M7.5 9 12.5 6.5M7.5 11l5 2.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="5.5" cy="10" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="14.5" cy="5.5" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="14.5" cy="14.5" r="2" fill="none" stroke="currentColor" stroke-width="1.5"/></svg><span>Share &amp; export</span></button>
-        <button id="peopleToggle" class="flyout-toggle hidden" draggable="true" data-util="people" type="button" aria-expanded="false" aria-controls="peopleFlyout"><svg class="util-icon-people" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M7.5 9a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM2.5 16c.4-2.8 2.4-4.5 5-4.5s4.6 1.7 5 4.5M13 4.2a2.5 2.5 0 0 1 0 4.6M14.5 11.8c1.6.5 2.7 2 3 4.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><svg class="util-icon-data hidden" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M3.5 5c0-1.1 2.9-2 6.5-2s6.5.9 6.5 2-2.9 2-6.5 2-6.5-.9-6.5-2zM3.5 5v10c0 1.1 2.9 2 6.5 2s6.5-.9 6.5-2V5M3.5 10c0 1.1 2.9 2 6.5 2s6.5-.9 6.5-2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="peopleToggleLabel">People</span></button>
+      <div class="export-menu more-menu">
+        <button id="moreMenuBtn" class="icon-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="moreMenu" aria-label="More" title="More"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="10" cy="4.5" r="1.5" fill="currentColor"/><circle cx="10" cy="10" r="1.5" fill="currentColor"/><circle cx="10" cy="15.5" r="1.5" fill="currentColor"/></svg></button>
+        <div id="moreMenu" class="export-menu-list hidden" role="menu" aria-label="More">
+          <div id="moreUtils" class="more-utils" role="none"></div>
+          <p id="editionLabel" class="more-edition hidden" role="none"></p>
+          <button id="postureBtn" type="button" role="menuitem" aria-haspopup="dialog">Security Posture</button>
+          <button id="logoutBtn" type="button" role="menuitem">Sign Out</button>
+        </div>
       </div>
-    </div>
-    <div class="export-menu more-menu">
-      <button id="moreMenuBtn" class="icon-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="moreMenu" aria-label="More" title="More"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><circle cx="10" cy="4.5" r="1.5" fill="currentColor"/><circle cx="10" cy="10" r="1.5" fill="currentColor"/><circle cx="10" cy="15.5" r="1.5" fill="currentColor"/></svg></button>
-      <div id="moreMenu" class="export-menu-list hidden" role="menu" aria-label="More">
-        <div id="moreUtils" class="more-utils" role="none"></div>
-        <button id="postureBtn" type="button" role="menuitem" aria-haspopup="dialog">Security Posture</button>
-        <button id="logoutBtn" type="button" role="menuitem">Sign Out</button>
-      </div>
+      <button id="saveBtn" class="tb-btn tb-btn--primary" type="button" aria-label="Save &amp; Deploy" title="Save &amp; Deploy (⌘S)"><svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M10 13V4M6.5 7.5 10 4l3.5 3.5M4.5 12.5v4h11v-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="tb-label"><span class="save-long">Save &amp; </span>Deploy</span><span class="tb-kbd" aria-hidden="true">⌘S</span></button>
     </div>
   </header>
 
@@ -106,12 +106,15 @@
         <button class="flyout-close" type="button" data-close-flyout aria-label="Close upload">✕</button>
       </div>
       <div class="upload-body">
-        <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload a file: an .html or .zip replaces the whole site, other files are added" aria-describedby="dropzoneHint">
-          <div class="dropzone-title">Drag &amp; drop .html or .zip</div>
-          <div id="dropzoneHint" class="dropzone-sub">or press to browse, or paste · .html/.zip replaces the site</div>
+        <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload: drop an HTML file or a ZIP of your site, or press to choose a file" aria-describedby="dropzoneHint">
+          <div class="dropzone-title">Drop an HTML file or a ZIP of your site.</div>
           <input id="fileInput" type="file" multiple accept=".html,.htm,.zip,.css,.js,.mjs,.json,.svg,.png,.jpg,.jpeg,.gif,.webp,.ico,.txt,.md,.woff,.woff2,.xml" hidden />
         </div>
-        <p class="rail-help">You can also drop files anywhere on the studio or the starter page, or paste files or HTML code. An <code>.html</code> or <code>.zip</code> replaces the site; other files are added next to it.</p>
+        <div class="upload-ctas">
+          <button id="chooseFileBtn" class="bx-btn bx-btn--primary" type="button">Choose file</button>
+          <button id="workingWithAiBtn" class="bx-btn bx-btn--secondary" type="button" aria-controls="aiFlyout">Working with AI?</button>
+        </div>
+        <p id="dropzoneHint" class="field-helper">Up to 20 MB. A ZIP replaces your whole site; every upload saves a version.</p>
         <button id="carbonTemplateBtn" class="bx-btn bx-btn--secondary bx-btn--sm carbon-template-btn hidden" type="button" aria-haspopup="dialog">New page from Carbon template</button>
         <div class="upload-reset">
           <button id="resetBtn" class="bx-btn bx-btn--ghost bx-btn--sm" type="button">Reset to the starter page</button>
@@ -383,59 +386,63 @@
       <section id="agentPanel" class="flyout-view agent-flyout" role="tabpanel" aria-labelledby="agentTab" hidden>
         <h2 id="agentPanelTitle" class="flyout-title" tabindex="-1">Agent Connect</h2>
         <div class="agent-body">
-          <p class="agent-intro">Let an AI coding agent on your computer edit and publish this site for you, while you keep control.</p>
+          <p class="agent-intro">One prompt connects IBM Bob, Claude Code, Cursor or any MCP agent to your studio. It can read and edit your site, upload files, check Carbon and restore versions, but it can't share your site or manage keys.</p>
 
-          <div class="agent-step">
-            <h3 id="agentClientLabel" class="agent-step-title">Which agent do you use?</h3>
-            <div id="agentClientPicker" class="agent-client-picker" role="radiogroup" aria-labelledby="agentClientLabel"></div>
-          </div>
-
-          <div class="agent-step">
-            <h3 class="agent-step-title"><span class="agent-step-num">1</span> Create an access key</h3>
-            <p class="agent-help">An access key lets <strong class="agent-client-name">your agent</strong> work on this site without your sign-in. Make one for each agent or computer and name it so you'll recognise it. Stop using a tool, or lose a laptop? Revoke its key below and it's locked out straight away. Keys also expire on their own, and they can only edit and publish your site: they can't share it, make more keys or use your watsonx.ai allowance.</p>
-            <form id="createTokenForm" class="agent-token-form">
-              <input id="tokenLabelInput" type="text" maxlength="64" placeholder="Name, e.g. Claude Code on my laptop" aria-label="Access key name" />
-              <select id="tokenTtlSelect" class="bx-select token-ttl-select" aria-label="Key lasts for">
-                <option value="7">7 days</option>
-                <option value="30" selected>30 days</option>
-                <option value="90">90 days</option>
-              </select>
-              <button id="createTokenBtn" class="bx-btn bx-btn--primary bx-btn--sm" type="submit">Create key</button>
-            </form>
-            <div id="tokenRevealBox" class="token-reveal-box hidden">
-              <div class="token-reveal-warn">Copy this key now. For your safety it won't be shown again. It's already filled in below.</div>
-              <div class="token-reveal-row">
-                <code id="newTokenValue" class="mono token-code"></code>
-                <button id="copyNewTokenBtn" class="bx-btn bx-btn--primary bx-btn--sm" type="button">Copy key</button>
+          <section class="agent-prompt-section" aria-labelledby="agentPromptHeading">
+            <h3 id="agentPromptHeading" class="panel-heading">Generate prompt</h3>
+            <form id="createTokenForm" class="panel-form">
+              <div class="form-field">
+                <label class="field-label" for="tokenLabelInput">Key name</label>
+                <input id="tokenLabelInput" class="share-text-input" type="text" maxlength="64" autocomplete="off" />
               </div>
+              <div class="form-row">
+                <div class="form-field">
+                  <label class="field-label" for="tokenTtlSelect">Expires after</label>
+                  <select id="tokenTtlSelect" class="bx-select">
+                    <option value="7">7 days</option>
+                    <option value="30" selected>30 days</option>
+                    <option value="90">90 days</option>
+                  </select>
+                </div>
+                <button id="createTokenBtn" class="bx-btn bx-btn--primary" type="submit">Generate prompt</button>
+              </div>
+            </form>
+            <div id="tokenRevealBox" class="agent-prompt-box hidden">
+              <label class="field-label" for="agentPromptText">Your prompt</label>
+              <textarea id="agentPromptText" class="agent-prompt mono" readonly rows="14" spellcheck="false"></textarea>
+              <div class="agent-btn-row">
+                <button id="copyAgentPromptBtn" class="bx-btn bx-btn--primary" type="button">Copy prompt</button>
+              </div>
+              <p class="field-helper">Shown once. Revoke anytime below.</p>
             </div>
-          </div>
+          </section>
 
-          <div class="agent-step">
-            <h3 class="agent-step-title"><span class="agent-step-num">2</span><span>Connect <span class="agent-client-name">your agent</span></span></h3>
-            <p id="agentConnectWhere" class="agent-help"></p>
-            <pre id="mcpConfigCode" class="code-snippet-box mono"></pre>
-            <div class="agent-btn-row">
-              <button id="copyMcpConfigBtn" class="bx-btn bx-btn--secondary bx-btn--sm" type="button">Copy</button>
-              <button id="downloadBobMcpBtn" class="bx-btn bx-btn--ghost bx-btn--sm hidden" type="button">Download</button>
-            </div>
-          </div>
-
-          <div class="agent-step">
-            <h3 class="agent-step-title"><span class="agent-step-num">3</span> Give it the house rules</h3>
-            <p id="agentRulesHelp" class="agent-help">Save <code>AGENTS.md</code> in your project so your agent knows how this site works: what it can upload, how versions are kept and what to avoid.</p>
-            <div class="agent-btn-row">
-              <button id="downloadAgentGuideBtn" class="bx-btn bx-btn--secondary bx-btn--sm" type="button">Download AGENTS.md</button>
-              <button id="copyAgentGuideBtn" class="bx-btn bx-btn--ghost bx-btn--sm" type="button">Copy</button>
-              <button id="downloadBobSkillBtn" class="bx-btn bx-btn--ghost bx-btn--sm hidden" type="button">Download IBM Bob skill</button>
-            </div>
-          </div>
-
-          <div class="agent-step">
-            <h3 class="agent-step-title">Your access keys</h3>
+          <details id="agentKeysDetails" class="panel-details">
+            <summary>Active keys (<span id="activeKeyCount">0</span>)</summary>
             <ul id="tokenList" class="token-list"><li class="token-meta">Loading…</li></ul>
-            <p class="agent-help agent-more"><a id="llmsTxtLink" href="/llms.txt" target="_blank" rel="noopener noreferrer">Site summary for AI tools (llms.txt) ↗</a></p>
-          </div>
+          </details>
+
+          <details class="panel-details">
+            <summary>Advanced</summary>
+            <div class="panel-details-body">
+              <h4 id="agentClientLabel" class="panel-subheading">Setup for a specific agent</h4>
+              <div id="agentClientPicker" class="agent-client-picker" role="radiogroup" aria-labelledby="agentClientLabel"></div>
+              <p id="agentConnectWhere" class="field-helper"></p>
+              <pre id="mcpConfigCode" class="code-snippet-box mono"></pre>
+              <div class="agent-btn-row">
+                <button id="copyMcpConfigBtn" class="bx-btn bx-btn--secondary bx-btn--sm" type="button">Copy</button>
+                <button id="downloadBobMcpBtn" class="bx-btn bx-btn--ghost bx-btn--sm hidden" type="button">Download</button>
+              </div>
+              <h4 class="panel-subheading">House rules</h4>
+              <p id="agentRulesHelp" class="field-helper"><code>AGENTS.md</code> tells your agent how this site works. The prompt already asks it to fetch the live copy.</p>
+              <div class="agent-btn-row">
+                <button id="downloadAgentGuideBtn" class="bx-btn bx-btn--secondary bx-btn--sm" type="button">Download AGENTS.md</button>
+                <button id="copyAgentGuideBtn" class="bx-btn bx-btn--ghost bx-btn--sm" type="button">Copy</button>
+                <button id="downloadBobSkillBtn" class="bx-btn bx-btn--ghost bx-btn--sm hidden" type="button">Download IBM Bob skill</button>
+              </div>
+              <p class="field-helper"><a id="llmsTxtLink" href="/llms.txt" target="_blank" rel="noopener noreferrer">Site summary for AI tools (llms.txt) ↗</a></p>
+            </div>
+          </details>
         </div>
       </section>
     </aside>
@@ -761,6 +768,8 @@
 
   <!-- AI Agent Connect & MCP Modal -->
 
+  <script src="/header-layout.js" defer></script>
+  <script src="/agent-prompt.js" defer></script>
   <script src="/studio.js" defer></script>
 </body>
 </html>

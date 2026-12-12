@@ -76,7 +76,7 @@ A rule change reaches the tools within 5 seconds.
 
 ## Build a tool with IBM Bob, Claude Code or another agent
 
-1. **Connect the agent:** studio → **AI builder** → **Agent Connect** → create an agent token → copy the MCP config (see [AGENTS.md](../AGENTS.md)). With Vibes Data on, the agent gets three more tools: `data_list_collections`, `data_query` and `data_put_rules`.
+1. **Connect the agent:** studio → **AI builder** → **Agent Connect** → **Generate prompt** → paste the prompt into your agent (see [AGENTS.md](../AGENTS.md)). With Vibes Data on, the agent gets three more tools: `data_list_collections`, `data_query` and `data_put_rules`.
 2. **Ask for the tool,** for example: *"Build an equipment-loan tracker as `loans.html`: a Carbon form (item, borrower, due date) and a table of open loans with a Returned button. Store loans in a `loans` collection with the users-write rule."*
 3. The agent should:
    - call `data_put_rules` with `{ "collection": "loans", "access": "users-write" }` (agent tokens can set every rule except `public-read`, which stays your decision in the studio);

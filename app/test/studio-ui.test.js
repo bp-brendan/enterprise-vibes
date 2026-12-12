@@ -50,7 +50,7 @@ test('studio UI: viewport meta on studio, login, revibe and server-rendered page
   }
 });
 
-test('studio UI: People, Data, edition label and team address are wired as panels', async () => {
+test('studio UI: People, Data, edition (in the ⋮ menu) and team address are wired as panels', async () => {
   const html = await read('studio.html');
   const js = await read('studio.js');
   const ids = [
@@ -65,7 +65,7 @@ test('studio UI: People, Data, edition label and team address are wired as panel
     assert.match(js, new RegExp(`\\$\\('${id}'\\)`), `${id} looked up in studio.js`);
   }
   // People and Data share one header utility and panel (People | Data sub-views), hidden until either is on.
-  assert.match(html, /<button id="peopleToggle" class="flyout-toggle hidden" draggable="true" data-util="people"[^>]*aria-controls="peopleFlyout"/);
+  assert.match(html, /<button id="peopleToggle" class="flyout-toggle hidden" draggable="false" data-util="people"[^>]*aria-controls="peopleFlyout"/);
   assert.doesNotMatch(html, /id="dataToggle"/);
   assert.match(html, /<aside id="peopleFlyout" class="flyout [\w-]+"[^>]*>[\s\S]*?role="tablist"[\s\S]*?data-subview="people"[\s\S]*?data-subview="data"/);
   for (const name of ['people', 'data']) {
@@ -127,7 +127,7 @@ test('studio UI: Connect a repo panel is wired (keys shown once, workflow, curl,
   assert.match(css, /\.repo-code \{[^}]*overflow: auto/);
 });
 
-test('studio UI: one header — preview controls, Open and Save & Deploy, utilities, ⋮; no preview toolbar', async () => {
+test('studio UI: one header — brand, preview controls, actions, ⋮, Save & Deploy last; no flavor label', async () => {
   const html = await read('studio.html');
   const js = await read('studio.js');
   const css = await read('studio.css');
@@ -135,31 +135,54 @@ test('studio UI: one header — preview controls, Open and Save & Deploy, utilit
   // The preview toolbar and its title are gone; its controls live in the header.
   assert.doesNotMatch(html, /preview-toolbar|Enterprise Vibe Preview<\/h1>|id="exportMenuBtn"|id="shareBtn"|id="shareModal"/);
   assert.doesNotMatch(js, /previewToolbar|exportMenuBtn|els\.shareModal/);
-  const order = ['shell-left', 'viewportDesktop', 'viewportTablet', 'viewportMobile', 'reloadPreviewBtn', 'screenshotBtn', 'openSiteBtn', 'saveBtn', 'flyout-toggles', 'moreMenuBtn'];
-  const at = order.map((k) => header.indexOf(k));
+  // No flavor label or divider in the header bar; the edition lives in the ⋮ menu only.
+  const bar = header.slice(0, header.indexOf('<div id="moreMenu"')) + header.slice(header.indexOf('<button id="saveBtn"'));
+  assert.doesNotMatch(bar, /editionLabel|brand-edition|shell-divider|Quickstart/);
+  assert.match(header, /<div id="moreMenu"[\s\S]*?<p id="editionLabel" class="more-edition hidden" role="none"><\/p>/);
+  assert.match(js, /els\.editionLabel\.textContent = `Edition: \$\{edition\}`/);
+  const order = ['shell-left', 'viewportDesktop', 'viewportTablet', 'viewportMobile', 'reloadPreviewBtn', 'screenshotBtn',
+    'uploadToggle', 'codeToggle', 'aiToggle', 'shareToggle', 'peopleToggle', 'openSiteBtn', 'moreMenuBtn', 'saveBtn'];
+  const at = order.map((k) => header.indexOf(`"${k}"`));
   assert.ok(at.every((i) => i >= 0), `all in header: ${order.filter((_, i) => at[i] < 0)}`);
-  assert.deepEqual([...at].sort((x, y) => x - y), at, 'brand, preview size, Reload, Screenshot, Open, Save & Deploy, utilities, ⋮');
+  assert.deepEqual([...at].sort((x, y) => x - y), at, 'brand, preview controls, Upload … Open, ⋮, Save & Deploy');
+  // Save & Deploy is the last control in the header.
+  const controls = [...header.matchAll(/<(?:button|a) id="(\w+)"/g)].map((m) => m[1]);
+  assert.equal(controls.at(-1), 'saveBtn');
   assert.match(header, /<button id="saveBtn" class="tb-btn tb-btn--primary"/);
+  // Every icon-only control is a square with an aria-label; actions keep labels until they all drop at once.
+  for (const id of ['viewportDesktop', 'viewportTablet', 'viewportMobile', 'reloadPreviewBtn', 'screenshotBtn', 'openSiteBtn', 'moreMenuBtn', 'saveBtn',
+    'uploadToggle', 'codeToggle', 'aiToggle', 'shareToggle', 'peopleToggle']) {
+    assert.match(header, new RegExp(`id="${id}"[^>]*aria-label="[^"]+"`), `${id} has an aria-label`);
+  }
+  assert.doesNotMatch(header, /device-dims/);
+  assert.match(css, /aspect-ratio: 1/);
+  assert.match(css, /\.studio-body \.shell-header\.hdr-compact \.flyout-toggle \.hdr-label/);
+  // Overflow: header-layout.js decides; studio.js measures with a ResizeObserver and moves whole items into ⋮.
+  assert.match(html, /<script src="\/header-layout\.js" defer><\/script>\s*<script src="\/agent-prompt\.js" defer><\/script>\s*<script src="\/studio\.js" defer><\/script>/);
+  assert.match(js, /HL\.planActions\(items, togglesBox\.clientWidth \+ 0\.5\)/);
+  assert.match(js, /new ResizeObserver\(\(\) => layoutHeaderUtils\(\)\)\.observe\(shellHeader\)/);
+  assert.match(js, /item\.addEventListener\('click', \(\) => source\.click\(\)\)/);
+  assert.match(js, /\[role\^="menuitem"\]/, '⋮ keyboard navigation covers menuitem and menuitemradio');
+  // Drag order: stored order wins, new actions slot back in; only while Alt is held (no grab cursor otherwise).
+  assert.match(js, /const UTIL_ORDER_KEY = 'ev\.utilOrder\.v3'/);
+  assert.match(js, /HL\.mergeOrder\(saved, DEFAULT_UTIL_ORDER\)/);
+  assert.doesNotMatch(css, /\[draggable="true"\] \{ cursor: grab/);
+  assert.match(css, /\.flyout-toggles\.is-reordering \.flyout-toggle \{ cursor: grab; \}/);
+  assert.match(css, /\.shell-header \{ flex-wrap: nowrap; height: 48px;/);
   // The preview takes the full height under the header.
   assert.match(html, /<section class="pane preview-pane">\s*<p id="statusMsg"[^>]*><\/p>\s*<div id="previewStage"/);
   // Utilities: Upload, Code, AI builder, Share & export, People. Code, History and Data aren't in ⋮ any more.
   const utils = [...html.matchAll(/<button id="(\w+)Toggle" class="flyout-toggle/g)].map((m) => m[1]);
   assert.deepEqual(utils, ['upload', 'code', 'ai', 'share', 'people']);
-  for (const u of utils) assert.match(html, new RegExp(`id="${u}Toggle" class="flyout-toggle[^"]*" draggable="true"`), `${u} can be dragged`);
+  for (const u of utils) assert.match(html, new RegExp(`id="${u}Toggle" class="flyout-toggle[^"]*" draggable="false"`), `${u} is reorderable`);
+  assert.match(html, /<a id="openSiteBtn" class="flyout-toggle hdr-action--icon" draggable="false" data-util="open"/);
   assert.doesNotMatch(html + js, /always-overflow/);
-  // The saved drag order resets once, because the set of utilities changed.
-  assert.match(js, /const UTIL_ORDER_KEY = 'ev\.utilOrder\.v3'/);
-  // The header never wraps: compact steps, then the rightmost utilities into ⋮, then Save & Deploy's label last.
-  assert.match(js, /const HEADER_STEPS = \['hdr-no-dims', 'hdr-compact-actions', 'utils-icons', 'hdr-no-brand'\]/);
-  assert.match(js, /toggles\[i\]\.classList\.add\('is-overflow'\)[\s\S]*?shellHeader\.classList\.add\('hdr-compact-save'\)/);
-  assert.match(css, /\.shell-header \{ flex-wrap: nowrap; height: 48px;/);
-  assert.match(css, /\.shell-header\.hdr-compact-save #saveBtn \.tb-label/);
   // The open panel is at least as wide as the utility row; Upload opens by default on wide screens.
   assert.match(js, /Math\.max\(440, Math\.ceil\(vw - rowLeft\(\)\)\)/);
   assert.match(js, /setFlyout\(window\.matchMedia\('\(min-width: 721px\)'\)\.matches \? 'upload' : null/);
   assert.match(html, /<body class="studio-body">/);
   // Phones keep bottom sheets.
-  assert.match(css, /@media \(max-width: 720px\) \{\n[^\n]*\n  \.flyout, \.rail-right\.flyout \{ top: auto; height: 85vh;/);
+  assert.match(css, /@media \(max-width: 720px\) \{\n  \.flyout, \.rail-right\.flyout \{ top: auto; height: 85vh;/);
   // Reload has the same button shape as the device sizes, its icon centred.
   assert.match(css, /\.preview-controls \.icon-btn \{\s*display: inline-grid; place-items: center; align-self: stretch;/);
   assert.doesNotMatch(html, /id="(?:designBadge|shareModeBadge)"/);
@@ -207,7 +230,7 @@ test('studio UI: Share & export is one panel with share links and the ZIP/HTML e
   const start = html.indexOf('<aside id="sharePanel"');
   assert.ok(start > 0);
   const panel = html.slice(start, html.indexOf('</aside>', start));
-  assert.match(html, /<button id="shareToggle" class="flyout-toggle" draggable="true" data-util="share"[^>]*aria-controls="sharePanel"><svg[\s\S]*?<span>Share &amp; export<\/span>/);
+  assert.match(html, /<button id="shareToggle" class="flyout-toggle" draggable="false" data-util="share"[^>]*aria-label="Share &amp; export"[^>]*aria-controls="sharePanel"><svg[\s\S]*?<span class="hdr-label">Share &amp; export<\/span>/);
   // Share: the existing site link and Revibe link choices, links list and mode boxes.
   for (const id of ['shareModeTag', 'shareModeText', 'sharePublicBox', 'shareTeamBox', 'sharePrivateBox', 'shareForm', 'shareTypeSite', 'shareTypeRevibe',
     'shareLabelInput', 'shareTtlSelect', 'createShareBtn', 'shareResultBox', 'shareResultUrl', 'shareLinkList', 'shareMsg']) {

@@ -1887,7 +1887,6 @@ input:disabled {
 }
 @media (prefers-reduced-motion: reduce) { .flyout, .flyout.is-open, .workspace-grid { transition: none; } }
 @media (max-width: 720px) {
-  .flyout-toggle span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .flyout, .rail-right.flyout { top: auto; height: 85vh; width: 100vw; border-left: 0; border-top: 1px solid var(--cds-border-subtle); transform: translateY(100%); }
   .flyout.is-open { transform: none; }
 }
@@ -1906,7 +1905,6 @@ input:disabled {
 .export-menu-list button { display: flex; justify-content: space-between; gap: 12px; border: 0; background: transparent; color: var(--cds-text-primary); text-align: left; padding: 8px 14px; font: 13px var(--font-sans, 'IBM Plex Sans', sans-serif); cursor: pointer; }
 .export-menu-list button:hover { background: var(--cds-layer-hover, #4c4c4c); }
 .export-hint { color: var(--cds-text-helper, #8d8d8d); font-size: 12px; }
-@media (max-width: 720px) { .device-dims { display: none; } }
 
 /* No left column: the canvas takes the full width; uploading is a top-right panel. */
 .workspace-grid { grid-template-columns: minmax(0, 1fr); }
@@ -1999,10 +1997,11 @@ body.flyout-switching .flyout, body.flyout-switching .flyout.is-open, body.flyou
 .shell-left { flex: 0 1 auto; min-width: 0; }
 .shell-left .brand-app { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .shell-actions { flex: 1 1 auto; min-width: 0; width: auto; justify-content: flex-end; flex-wrap: nowrap; overflow: hidden; }
-.shell-header.utils-icons .flyout-toggle > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.shell-header.utils-icons .flyout-toggle { padding: 0 12px; }
 .flyout-toggle.is-overflow { display: none; }
-.flyout-toggle[draggable="true"] { cursor: grab; }
+.flyout-toggle { cursor: pointer; }
+/* Reorder only while Alt (Option) is held: then, and only then, the actions show the grab cursor. */
+.flyout-toggles.is-reordering .flyout-toggle { cursor: grab; }
+.flyout-toggles.is-reordering .flyout-toggle:active, .flyout-toggle.is-dragging { cursor: grabbing; }
 .flyout-toggle.is-dragging { opacity: 0.45; }
 .flyout-toggle.drop-before { box-shadow: inset 2px 0 0 var(--cds-interactive, #0f62fe); }
 .flyout-toggle.drop-after { box-shadow: inset -2px 0 0 var(--cds-interactive, #0f62fe); }
@@ -2045,8 +2044,6 @@ body.flyout-switching .flyout, body.flyout-switching .flyout.is-open, body.flyou
 }
 
 /* Edition next to the product name */
-.brand-edition { font-size: 13px; color: var(--cds-text-secondary, #c6c6c6); white-space: nowrap; padding-left: 10px; border-left: 1px solid var(--cds-border-subtle, #393939); }
-@media (max-width: 720px) { .brand-edition { display: none; } }
 
 /* Out of free AI tokens */
 .wx-limit { margin: 10px 12px 0; padding: 12px 14px; background: var(--cds-layer-01, #262626); border-left: 3px solid var(--cds-interactive, #0f62fe); display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
@@ -2081,11 +2078,6 @@ body.flyout-switching .flyout, body.flyout-switching .flyout.is-open, body.flyou
 .site-actions { display: flex; align-items: stretch; align-self: stretch; }
 .site-actions .tb-btn { min-height: 0; height: 100%; }
 .shell-actions .flyout-toggles { margin-left: 4px; }
-.shell-header.hdr-no-dims .device-dims { display: none; }
-.shell-header.hdr-compact-actions #openSiteBtn .tb-label, .shell-header.hdr-compact-actions .tb-kbd,
-.shell-header.hdr-compact-save #saveBtn .tb-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.shell-header.hdr-compact-actions #openSiteBtn, .shell-header.hdr-compact-save #saveBtn { padding: 0 14px; }
-.shell-header.hdr-no-brand .brand-app, .shell-header.hdr-no-brand .brand-edition { display: none; }
 
 /* Status floats over the bottom of the preview and clears itself. */
 .preview-pane { position: relative; }
@@ -2139,3 +2131,170 @@ body.is-capturing .preview-pane > .status-msg, body.is-capturing .upload-progres
   .shell-header .flyout-toggle { padding: 0 10px; }
 }
 @media (max-width: 400px) { .shell-header .brand-icon { display: none; } .preview-controls { margin-left: 0; } }
+
+/* ===== Studio header (v2.3.1): brand · preview controls ··· actions · ⋮ · Save & Deploy =====
+   header-layout.js decides what fits. Rule: all action labels drop at once to square icons, then the
+   lowest-priority actions move into ⋮. Every icon-only control is a square of at least 44 px. */
+.studio-body { --hdr-h: 48px; --hdr-sq: 48px; }
+.studio-body .shell-header { display: flex; align-items: stretch; gap: 0; height: var(--hdr-h); min-height: var(--hdr-h); padding: 0 0 0 16px; overflow: visible; }
+.studio-body .shell-header > * { flex: none; }
+.studio-body .shell-left { display: flex; align-items: center; gap: 10px; min-width: 0; padding-right: 16px; }
+.studio-body .preview-controls { display: flex; align-items: stretch; margin: 0; }
+.studio-body .preview-controls .device-toggles { display: flex; border: 0; border-left: 1px solid var(--cds-border-subtle); }
+.studio-body .shell-actions { flex: 1 1 0; min-width: 0; display: flex; align-items: stretch; justify-content: flex-end; gap: 0; margin: 0; overflow: visible; }
+.studio-body .shell-actions > #ownerSetupBtn { align-self: center; margin-right: 8px; }
+.studio-body .flyout-toggles { flex: 1 1 0; min-width: 0; display: flex; align-items: stretch; justify-content: flex-end; gap: 0; margin: 0; overflow: hidden; }
+.studio-body .flyout-toggle { flex: none; height: auto; min-height: 44px; padding: 0 14px; gap: 8px; justify-content: center; text-decoration: none; }
+/* Squares: device sizes, Reload, Screenshot, Open, ⋮, and every action once labels drop. */
+.studio-body .preview-controls .device-btn,
+.studio-body .preview-controls .icon-btn,
+.studio-body .flyout-toggle.hdr-action--icon,
+.studio-body .shell-header.hdr-compact .flyout-toggle,
+.studio-body .more-menu .icon-btn,
+.studio-body .shell-header.hdr-save-icon #saveBtn {
+  width: var(--hdr-sq); min-width: 44px; height: var(--hdr-sq); min-height: 44px; aspect-ratio: 1; padding: 0;
+  display: inline-grid; place-items: center; flex: none; align-self: center;
+}
+.studio-body .shell-header .flyout-toggle.is-overflow, .studio-body .shell-header .flyout-toggle.hidden { display: none; }
+.studio-body .preview-controls .device-btn + .device-btn { border-left: 1px solid var(--cds-border-subtle); }
+.studio-body .preview-controls .icon-btn { border: 0; border-right: 1px solid var(--cds-border-subtle); }
+.studio-body .preview-controls .device-btn:first-child { border-left: 0; }
+.studio-body .preview-controls .icon-btn:first-of-type { border-left: 1px solid var(--cds-border-subtle); }
+.studio-body .shell-header.hdr-compact .flyout-toggle .hdr-label,
+.studio-body .shell-header .flyout-toggle.hdr-action--icon .visually-hidden,
+.studio-body .shell-header.hdr-save-short #saveBtn .save-long,
+.studio-body .shell-header.hdr-save-short #saveBtn .tb-kbd,
+.studio-body .shell-header.hdr-save-icon #saveBtn .tb-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.studio-body .shell-header.hdr-no-brand .brand-app { display: none; }
+.studio-body .shell-header.hdr-no-preview .preview-controls { display: none; }
+.studio-body .more-menu { position: relative; flex: none; display: flex; align-items: center; margin: 0; }
+.studio-body .shell-header > .shell-actions > .more-menu { margin-left: 0; }
+.studio-body #saveBtn { flex: none; align-self: stretch; height: auto; min-height: 44px; padding: 0 18px; }
+.studio-body .shell-header svg { display: block; flex: none; }
+.more-edition { margin: 0; padding: 8px 14px; font-size: 12px; color: var(--cds-text-helper, #a8a8a8); border-bottom: 1px solid var(--cds-border-subtle); }
+.more-utils button[role="menuitemradio"][aria-checked="true"] { background: var(--cds-layer-selected, #393939); }
+@media (max-width: 720px) {
+  .studio-body .shell-header { padding-left: 12px; }
+  .studio-body .shell-left { padding-right: 8px; }
+  .studio-body { --hdr-sq: 44px; }
+}
+@media (max-width: 400px) { .studio-body .shell-header .brand-icon { display: inline; } }
+
+/* ===== Read-only values (v2.3.1): plain text, not outlined boxes ===== */
+.tag, .tag--green, .tag--blue, .tag--purple, .tag--gray, .design-badge--enforce, .version-deploy-tag {
+  display: inline; padding: 0; border: 0; border-radius: 0; background: none;
+  font-size: inherit; font-weight: 500; color: var(--cds-text-primary); vertical-align: baseline;
+}
+.tag--gray { color: var(--cds-text-secondary); }
+
+/* ===== Panels (v2.3.1): one type scale and spacing for every flyout ===== */
+:root {
+  --panel-pad: 24px;
+  --panel-section-gap: 28px;
+  --panel-group-gap: 20px;
+  --label-gap: 6px;
+  --helper-gap: 4px;
+  --field-h: 44px;
+  --field-pad-x: 14px;
+  --field-radius: 4px;
+  --field-border: var(--cds-border-strong, #6f6f6f);
+  --field-bg: var(--cds-bg, #161616);
+  --fs-panel-title: 21px; --lh-panel-title: 1.3;
+  --fs-section: 16px; --lh-section: 1.4;
+  --fs-body: 14px; --lh-body: 1.55;
+  --fs-helper: 13px; --lh-helper: 1.45;
+  --fs-field: 15px;
+  --measure: 68ch;
+}
+@media (max-width: 480px) { :root { --panel-pad: 20px; --panel-section-gap: 24px; } }
+
+.flyout .agent-body, .flyout .upload-body {
+  padding: var(--panel-pad); gap: var(--panel-section-gap);
+  font-size: var(--fs-body); line-height: var(--lh-body);
+}
+.flyout .agent-body > *, .flyout .upload-body > * { max-width: var(--measure); }
+.flyout .agent-body p, .flyout .upload-body p { margin: 0; }
+.flyout .agent-body p + p { margin-top: 0.75em; }
+.flyout .agent-intro, .flyout .modal-note { font-size: var(--fs-body); line-height: var(--lh-body); color: var(--cds-text-primary); }
+.flyout .share-section-title, .flyout .panel-heading, .flyout .agent-section h3, .flyout .share-box h3 {
+  margin: 0 0 8px; font-size: var(--fs-section); line-height: var(--lh-section); font-weight: 600; color: var(--cds-text-primary);
+}
+.flyout .panel-subheading { margin: 8px 0 0; font-size: var(--fs-body); line-height: var(--lh-section); font-weight: 600; }
+.flyout .agent-section { padding: var(--panel-section-gap) 0 0; display: flex; flex-direction: column; gap: 12px; }
+.flyout .agent-section:first-of-type { border-top: 0; padding-top: 0; }
+.flyout .share-section, .flyout .agent-prompt-section { display: flex; flex-direction: column; gap: var(--panel-group-gap); }
+.flyout .share-section + .share-section { padding-top: var(--panel-section-gap); }
+.flyout .agent-help, .flyout .share-radio-hint, .flyout .rail-help, .flyout .field-helper, .flyout .token-meta {
+  font-size: var(--fs-helper); line-height: var(--lh-helper); color: var(--cds-text-helper, #a8a8a8);
+}
+.flyout .field-helper { margin: var(--helper-gap) 0 0; }
+
+/* Fields: label above, full width, 44 px tall, one radius and border. */
+.flyout .field-label, .flyout legend.field-label {
+  display: block; margin: 0 0 var(--label-gap); padding: 0;
+  font-size: var(--fs-helper); line-height: var(--lh-helper); font-weight: 600; color: var(--cds-text-secondary);
+}
+.flyout input[type="text"], .flyout input[type="email"], .flyout input[type="url"], .flyout input[type="search"],
+.flyout input[type="number"], .flyout input:not([type]), .flyout select, .flyout textarea,
+.flyout .share-text-input, .flyout .share-url-input, .flyout .bx-select {
+  width: 100%; min-width: 0; min-height: var(--field-h); padding: 10px var(--field-pad-x);
+  background: var(--field-bg); color: var(--cds-text-primary);
+  border: 1px solid var(--field-border); border-radius: var(--field-radius);
+  font: var(--fs-field)/1.4 var(--font-sans); box-sizing: border-box;
+}
+.flyout .share-url-input.mono, .flyout textarea.mono { font-family: var(--font-mono); font-size: 13px; }
+.flyout select, .flyout .bx-select {
+  appearance: none; -webkit-appearance: none; padding-right: 40px; cursor: pointer;
+  background: var(--field-bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%23c6c6c6' stroke-width='1.4' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 14px center;
+}
+.flyout textarea { line-height: 1.5; resize: vertical; }
+.flyout input:focus-visible, .flyout select:focus-visible, .flyout textarea:focus-visible,
+.flyout .share-text-input:focus-visible, .flyout .bx-select:focus-visible {
+  outline: 2px solid var(--cds-focus, #fff); outline-offset: 0; border-color: var(--cds-focus, #fff);
+}
+.flyout .share-field, .flyout .form-field { display: flex; flex-direction: column; min-width: 0; flex: 1 1 100%; }
+.flyout .share-form, .flyout .panel-form { display: flex; flex-direction: column; gap: var(--panel-group-gap); margin: 0; }
+.flyout .share-form-row, .flyout .form-row { display: flex; flex-wrap: wrap; gap: 12px var(--panel-group-gap); align-items: flex-end; }
+.flyout .form-row .form-field { flex: 1 1 160px; }
+.flyout .share-url-row { gap: 8px; margin-top: 0; }
+/* Buttons beside a field line up with its height. */
+.flyout .share-form-row > .bx-btn, .flyout .form-row > .bx-btn, .flyout .share-url-row > .bx-btn,
+.flyout .token-reveal-row > .bx-btn { min-height: var(--field-h); padding: 0 18px; font-size: var(--fs-body); }
+.flyout .share-radio { padding: 12px 14px; border-radius: var(--field-radius); gap: 12px; line-height: var(--lh-body); }
+.flyout .share-radio-hint { margin-top: var(--helper-gap); }
+.flyout .share-box { padding: 16px; border-radius: var(--field-radius); display: flex; flex-direction: column; gap: 8px; margin: 0; }
+.flyout .code-snippet-box { border-radius: var(--field-radius); }
+
+/* Collapsed sections */
+.flyout .panel-details { border-top: 1px solid var(--cds-border-subtle); padding-top: 16px; }
+.flyout .panel-details > summary {
+  cursor: pointer; font-size: var(--fs-section); line-height: var(--lh-section); font-weight: 600; min-height: 44px;
+  display: flex; align-items: center; list-style-position: inside;
+}
+.flyout .panel-details > summary:focus-visible { outline: 2px solid var(--cds-focus, #fff); outline-offset: 2px; }
+.flyout .panel-details-body, .flyout .panel-details > .token-list { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+
+/* Agent Connect prompt */
+.flyout .agent-prompt-box { display: flex; flex-direction: column; gap: 8px; }
+.flyout .agent-prompt { white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; }
+.flyout .share-mode-line { display: flex; align-items: baseline; gap: 8px; }
+.flyout .share-mode-line .field-label { display: inline; margin: 0; }
+
+/* Upload: one line, two equal buttons side by side that stack on phones. */
+.upload-flyout .dropzone { padding: 32px var(--panel-pad); border-radius: var(--field-radius); }
+.upload-flyout .dropzone-title { font-size: var(--fs-section); line-height: var(--lh-section); font-weight: 600; }
+.upload-ctas { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.upload-ctas .bx-btn { min-height: var(--field-h); font-size: var(--fs-body); }
+.flyout .upload-body { gap: 16px; }
+.upload-flyout .upload-body #dropzoneHint { margin-top: calc(var(--helper-gap) - 16px); }
+@media (max-width: 400px) { .upload-ctas { grid-template-columns: 1fr; } }
+
+/* ===== Preview (v2.3.1): fill the stage edge to edge, even mid-resize ===== */
+/* The stage and the frame element share the studio background, so a site that is still re-laying out after a
+   resize shows dark, not white. color-scheme: dark on the element makes Chrome paint a light site's own (white)
+   canvas itself, so unstyled pages still look as they will to visitors. */
+.preview-stage { background: var(--cds-bg, #161616); }
+.preview-stage .preview-frame { background: var(--cds-bg, #161616); color-scheme: dark; }
+.preview-stage:not(.tablet-mode):not(.mobile-mode) .preview-frame {
+  inset: 0; left: 0; top: 0; width: 100%; height: 100%; transform: none; transition: none;
+}
