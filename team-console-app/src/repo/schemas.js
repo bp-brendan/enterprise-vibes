@@ -49,6 +49,9 @@ const httpsUrl = { type: 'string', format: 'https-url', maxLength: 500 };
  */
 export const GOVERNANCE_CATEGORIES = ['catalog', 'skills-content', 'rollback', 'project-config', 'look', 'apps', 'shortcuts', 'notes', 'pins', 'skills-toggle', 'ai'];
 export const DEFAULT_PR_REQUIRED_FOR = ['catalog', 'skills-content', 'rollback', 'project-config'];
+/** Use-case tags for apps (the filter chips in the apps panel). */
+export const APP_CATEGORIES = ['developer', 'ai-data', 'infra-ops', 'security', 'finops', 'admin', 'partner'];
+
 export const EVERYDAY_CATEGORIES = ['look', 'apps', 'shortcuts', 'notes', 'pins', 'skills-toggle', 'ai'];
 const tokenMap = { type: 'object', propertyNames: { pattern: TOKEN_KEY_PATTERN }, additionalProperties: { type: 'string', pattern: TOKEN_VALUE_PATTERN }, maxProperties: 60 };
 
@@ -102,7 +105,8 @@ export const CONSOLE_SCHEMA = {
           visibility: { enum: ['included', 'available', 'excluded'] },
           statusUrl: httpsUrl,
           statusComponent: { type: 'string', maxLength: 80 },
-          statusKeywords: { type: 'array', maxItems: 10, items: { type: 'string', maxLength: 48 } }
+          statusKeywords: { type: 'array', maxItems: 10, items: { type: 'string', maxLength: 48 } },
+          categories: { type: 'array', maxItems: APP_CATEGORIES.length, items: { enum: APP_CATEGORIES } }
         }
       }
     },

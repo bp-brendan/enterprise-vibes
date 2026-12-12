@@ -4,7 +4,7 @@ import path from 'node:path';
 import { buildDefaultConfig, buildDefaultNotes, DEFAULT_DESIGN_TOKENS, resolveDefaultLinks } from './defaults.js';
 import { httpError, logError } from './errors.js';
 import { createMutex } from './mutex.js';
-import { REPO_NAME_RE } from './repo/schemas.js';
+import { APP_CATEGORIES, REPO_NAME_RE } from './repo/schemas.js';
 import { ACCENT_TOKEN, fitsConsoleLogo, isValidHexColor, sanitizeLoginUi } from './services/ibmAppId.js';
 
 const SKILL_NAME_RE = /^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]?$/;
@@ -405,6 +405,10 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
       const statusKeywords = Array.isArray(a.statusKeywords)
         ? a.statusKeywords.map((kw) => String(kw || '').trim().toLowerCase().slice(0, 48)).filter(Boolean).slice(0, 10)
         : [];
+      // Use-case tags: known values only; a default app saved before tags existed takes the default's.
+      const fallbackCats = (base?.apps || []).find((d) => d.id === id)?.categories;
+      const rawCats = Array.isArray(a.categories) ? a.categories : Array.isArray(fallbackCats) ? fallbackCats : [];
+      const categories = [...new Set(rawCats.map((c) => String(c || '').trim()))].filter((c) => APP_CATEGORIES.includes(c));
       cleanedApps.push({
         id,
         name,
@@ -415,7 +419,8 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
         visibility: normalizeVis(a.visibility),
         ...(statusUrl ? { statusUrl } : {}),
         ...(statusComponent ? { statusComponent } : {}),
-        ...(statusKeywords.length ? { statusKeywords } : {})
+        ...(statusKeywords.length ? { statusKeywords } : {}),
+        ...(categories.length ? { categories } : {})
       });
     }
     next.apps = cleanedApps;

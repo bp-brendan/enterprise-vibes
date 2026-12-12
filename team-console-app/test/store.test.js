@@ -132,3 +132,32 @@ test('persists Team Notes, custom config, pinned outputs, and skill CRUD', async
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test('every default app has at least one valid use-case category, and categories survive saves and the repo schema', async () => {
+  const { APP_CATEGORIES, CONSOLE_SCHEMA, validate } = await import('../src/repo/schemas.js');
+  const { consoleJsonFromConfig } = await import('../src/repo/export.js');
+  const links = JSON.parse(await fs.readFile(new URL('../config/default-links.json', import.meta.url), 'utf8'));
+  for (const app of links.apps) {
+    assert.ok(Array.isArray(app.categories) && app.categories.length > 0, `${app.id} has no categories`);
+    for (const c of app.categories) assert.ok(APP_CATEGORIES.includes(c), `${app.id}: unknown category ${c}`);
+  }
+  const { dir, store } = await makeTempStore();
+  try {
+    const cfg = await store.getConfig();
+    assert.deepEqual(cfg.apps.find((a) => a.id === 'code-engine').categories, ['developer', 'infra-ops']);
+    // A default app saved without tags takes the default's; unknown tags are dropped.
+    const apps = cfg.apps.map((a) => {
+      const { categories, ...rest } = a;
+      return a.id === 'cloudability' ? rest : a;
+    });
+    apps.push({ id: 'custom-wiki', name: 'Wiki', url: 'https://example.com/wiki', visibility: 'available', categories: ['developer', 'bogus'] });
+    const saved = await store.updateConfig({ apps });
+    assert.deepEqual(saved.apps.find((a) => a.id === 'cloudability').categories, ['finops']);
+    assert.deepEqual(saved.apps.find((a) => a.id === 'custom-wiki').categories, ['developer']);
+    const json = consoleJsonFromConfig(saved);
+    assert.deepEqual(validate(CONSOLE_SCHEMA, json), []);
+    assert.deepEqual(validate(CONSOLE_SCHEMA, { ...json, apps: [{ ...json.apps[0], categories: ['nope'] }] }).length, 1);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

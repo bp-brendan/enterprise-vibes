@@ -99,7 +99,7 @@ The folder is `teamspace/` by default. [`examples/teamspace-repo/teamspace/`](..
 
 | File | What it holds |
 | --- | --- |
-| `console.json` | Title, brand (logo and colours), the apps with their visibility (`included`, `available`, `excluded`) and order, shortcuts, `aiMonthlyTokensPerPerson`, Status Pulse preferences (`ciAlerts`, `repoAlerts`), `pinnedOutputs`, `projectRepos` (project name or ID → `owner/name`) and an optional `governance` section (`prRequiredFor`) |
+| `console.json` | Title, brand (logo and colours), the apps with their visibility (`included`, `available`, `excluded`), order and optional use-case `categories` (`developer`, `ai-data`, `infra-ops`, `security`, `finops`, `admin`, `partner`), shortcuts, `aiMonthlyTokensPerPerson`, Status Pulse preferences (`ciAlerts`, `repoAlerts`), `pinnedOutputs`, `projectRepos` (project name or ID → `owner/name`) and an optional `governance` section (`prRequiredFor`) |
 | `notes.md` | Team Notes; the first `#` heading is the title |
 | `skills/<name>/SKILL.md` | One folder per Team Skill, with `name`, `description` and `enabled` in the frontmatter (`enabled: false` keeps it as a template) |
 | `catalog.json` | `offerings`: Team Catalog offerings, each `{ name, label, source, version, flavors?, repo? }`. `ibmArchitectures`: IBM Cloud deployable architectures added from the console. `prune`: see below |

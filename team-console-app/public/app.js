@@ -44,6 +44,71 @@ function el(tag, attrs = {}, children = []) {
   return node;
 }
 
+/** Use-case tags for apps and catalog entries, in chip order (matches APP_CATEGORIES on the server). */
+const APP_CATEGORY_LABELS = {
+  developer: 'Developer',
+  'ai-data': 'AI & data',
+  'infra-ops': 'Infrastructure & ops',
+  security: 'Security & compliance',
+  finops: 'FinOps & billing',
+  admin: 'Admin & account',
+  partner: 'Partner & seller'
+};
+
+/**
+ * A single-select, horizontally scrolling row of filter chips ("All" first). Only categories with at least
+ * one item are shown. Arrow keys, Home and End move between chips (roving tabindex).
+ */
+function createFilterChips({ items = [], value = 'all', onChange, label = 'Filter by use case' }) {
+  const present = new Set(items.flatMap((i) => (Array.isArray(i.categories) ? i.categories : [])));
+  const options = [['all', 'All'], ...Object.entries(APP_CATEGORY_LABELS).filter(([id]) => present.has(id))];
+  let current = options.some(([id]) => id === value) ? value : 'all';
+  const row = el('div', { class: 'tc-chip-row', role: 'radiogroup', 'aria-label': label });
+  const chips = options.map(([id, text]) =>
+    el('button', { type: 'button', class: 'tc-filter-chip', role: 'radio', 'data-value': id, text, onClick: () => select(id, false) })
+  );
+  function paint() {
+    for (const chip of chips) {
+      const on = chip.dataset.value === current;
+      chip.classList.toggle('is-active', on);
+      chip.setAttribute('aria-checked', String(on));
+      chip.tabIndex = on ? 0 : -1;
+    }
+  }
+  function select(id, focus) {
+    const chip = chips.find((c) => c.dataset.value === id);
+    if (focus && chip) {
+      chip.focus();
+      chip.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    if (id === current) return;
+    current = id;
+    paint();
+    if (onChange) onChange(id);
+  }
+  row.addEventListener('keydown', (ev) => {
+    const idx = chips.findIndex((c) => c.dataset.value === current);
+    let next = null;
+    if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') next = (idx + 1) % chips.length;
+    else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp') next = (idx - 1 + chips.length) % chips.length;
+    else if (ev.key === 'Home') next = 0;
+    else if (ev.key === 'End') next = chips.length - 1;
+    if (next === null) return;
+    ev.preventDefault();
+    select(chips[next].dataset.value, true);
+  });
+  row.append(...chips);
+  paint();
+  const wrap = el('div', { class: 'tc-chip-scroller' }, [row]);
+  wrap.hidden = options.length <= 1;
+  return { element: wrap, get value() { return current; } };
+}
+
+/** True when an item matches a chip value ('all' matches everything). */
+function matchesCategory(item, value) {
+  return value === 'all' || (Array.isArray(item.categories) && item.categories.includes(value));
+}
+
 function safeExternalUrl(raw) {
   try {
     const u = new URL(String(raw || '').trim());
@@ -3057,7 +3122,23 @@ function openAppsDrawer() {
     460,
     (body) => {
       let query = '';
+      let category = 'all';
       const searchIn = el('input', { type: 'search', class: 'tc-input', placeholder: 'Search IBM Cloud & SaaS apps...' });
+      const chipSlot = el('div');
+      function drawChips() {
+        const visible = (state.config?.apps || []).filter((a) => admin || normalizeVisibility(a.visibility) !== 'excluded');
+        const chips = createFilterChips({
+          items: visible,
+          value: category,
+          label: 'Filter apps by use case or role',
+          onChange: (v) => {
+            category = v;
+            drawList();
+          }
+        });
+        category = chips.value;
+        chipSlot.replaceChildren(chips.element);
+      }
       const infoBanner = el('div', {
         class: 'tc-muted-sm',
         text: 'Checkmarks pin apps to your Team Console Home grid. All app tiles open directly in IBM Cloud.'
@@ -3113,6 +3194,7 @@ function openAppsDrawer() {
         const pinnedSet = new Set(state.userOptionalApps || []);
         const apps = (state.config?.apps || []).filter((a) => {
           if (!admin && normalizeVisibility(a.visibility) === 'excluded') return false;
+          if (!matchesCategory(a, category)) return false;
           if (!q) return true;
           return `${a.name} ${a.description} ${a.url}`.toLowerCase().includes(q);
         });
@@ -3230,6 +3312,10 @@ function openAppsDrawer() {
           el('option', { value: 'excluded', text: 'Excluded (Hidden)' })
         ]);
         const badgeIn = el('input', { type: 'text', class: 'tc-input', placeholder: 'Optional badge (e.g. New)' });
+        const catBoxes = Object.entries(APP_CATEGORY_LABELS).map(([id, text]) =>
+          el('label', { class: 'tc-cat-check' }, [el('input', { type: 'checkbox', value: id }), el('span', { text })])
+        );
+        const catField = el('fieldset', { class: 'tc-cat-fieldset' }, [el('legend', { class: 'tc-muted-sm', text: 'Use cases (optional)' }), ...catBoxes]);
         const cancelCustomBtn = el('button', {
           type: 'button',
           class: 'tc-btn-subtle tc-btn-sm',
@@ -3259,6 +3345,7 @@ function openAppsDrawer() {
           iconIn,
           visIn,
           badgeIn,
+          catField,
           el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm', text: 'Add app' })
         );
         customForm.addEventListener('submit', (e) => {
@@ -3276,11 +3363,12 @@ function openAppsDrawer() {
                   statusUrl: statusUrlIn.value.trim(),
                   icon: iconIn.value || 'paver',
                   badge: badgeIn.value,
-                  visibility: visIn.value
+                  visibility: visIn.value,
+                  categories: catBoxes.map((b) => b.querySelector('input')).filter((i) => i.checked).map((i) => i.value)
                 }
               ]
             },
-            { redraw: drawList, control: submitBtn, key: 'app-add', saved: `Added ${nameIn.value}` }
+            { redraw: () => (drawChips(), drawList()), control: submitBtn, key: 'app-add', saved: `Added ${nameIn.value}` }
           ).then((r) => {
             // The form stays filled in if the save failed, so the Admin can fix it and retry.
             if (!r.ok) return;
@@ -3290,11 +3378,12 @@ function openAppsDrawer() {
           });
         });
         customSection.append(toggleCustomBtn, customForm);
-        body.append(infoBanner, customSection, searchIn, listWrap);
+        body.append(infoBanner, customSection, chipSlot, searchIn, listWrap);
       } else {
-        body.append(infoBanner, searchIn, listWrap);
+        body.append(infoBanner, chipSlot, searchIn, listWrap);
       }
 
+      drawChips();
       drawList();
     }
   );

@@ -87,3 +87,21 @@ test('nothing awaits a slow save before updating the page, and the repo badges s
   // Team Notes follow the console, so read-only repo mode no longer hides the editor.
   assert.doesNotMatch(blockAfter('function renderNotes('), /repoReadOnly\(\)/);
 });
+
+test('the apps panel has single-select filter chips that scroll, take arrow keys and grow to 44 px on touch', () => {
+  const chips = blockAfter('function createFilterChips(');
+  assert.match(chips, /role: 'radiogroup'/);
+  assert.match(chips, /ArrowRight/);
+  assert.match(chips, /ArrowLeft/);
+  assert.match(chips, /present\.has\(id\)/, 'only categories with at least one app are shown');
+  for (const label of ['Developer', 'AI & data', 'Infrastructure & ops', 'Security & compliance', 'FinOps & billing', 'Admin & account', 'Partner & seller']) {
+    assert.ok(appJs.includes(`'${label}'`), label);
+  }
+  const drawer = blockAfter('function openAppsDrawer(');
+  assert.match(drawer, /createFilterChips\(/);
+  assert.match(drawer, /matchesCategory\(a, category\)/, 'chips and search combine');
+  assert.match(stylesCss, /\.tc-chip-row::-webkit-scrollbar \{\s*display: none;/);
+  assert.match(stylesCss, /scrollbar-width: none/);
+  assert.match(stylesCss, /mask-image: linear-gradient/);
+  assert.match(stylesCss, /@media \(pointer: coarse\) \{\s*\.tc-filter-chip \{\s*min-height: 44px;/);
+});
