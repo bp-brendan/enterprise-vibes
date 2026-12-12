@@ -10,7 +10,7 @@ Text for the Partner Center listing and the catalog tile. Keep it in step with `
 - **Programmatic name (`name`):** `enterprise-vibes`
 - **Provider (`provider_name`):** currently "Enterprise Vibes Clubhouse". Partner Center may require the registered company name; check before submitting.
 - **Kind:** Deployable architecture (`solution`), flavors **Quickstart** and **Carbon**
-- **Icon:** [`assets/enterprise-vibes-icon.svg`](../../assets/enterprise-vibes-icon.svg) (32×32 SVG)
+- **Icon:** [`assets/enterprise-vibes-icon.png`](../../assets/enterprise-vibes-icon.png) (128×128 PNG, the master; `offering_icon_url` points here). An SVG redraw for in-app use is [`assets/enterprise-vibes-icon.svg`](../../assets/enterprise-vibes-icon.svg).
 - **Pricing:** Free. Runs on free plans in the customer's Pay-As-You-Go account by default.
 - **Categories:** Developer Tools · AI / Machine Learning · Web & Application Hosting · Security & Identity
 - **Keywords:** vibe coding, static hosting, share links, code engine, watsonx.ai, granite, carbon design system, ibm-bob, mcp, ai-agent, free-tier

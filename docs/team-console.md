@@ -1,6 +1,6 @@
 # Teamspace: owner and developer guide
 
-Teamspace gives every teammate's AI coding agent (IBM Bob, Claude, Cursor and others) the same view of your team's work: your projects and their outputs, Team Notes and the practices your team follows. Agents read it through a shared, read-only MCP server, Team Skills and a downloadable Agent Kit. Your team also gets one home page for its IBM Cloud work: the apps you use, your projects, what needs attention right now, shared notes, and an AI assistant. It runs in your own IBM Cloud account on free plans, and links out to `cloud.ibm.com` rather than replacing it.
+Teamspace is your team's home page for IBM Cloud work, and it gives every teammate's AI coding agent (IBM Bob, Claude, Cursor and others) the same view of that work. Home shows the apps you use (with role filters), your projects with their outputs and architecture diagrams, Team Notes and a Status Pulse of what needs attention. **Connect AI** gives any coding agent the Agent Kit, your Team Skills and a shared, read-only MCP server from one setup prompt. An AI assistant answers questions about your apps, projects and Team Catalog. You can keep the configuration as code in a GitHub repo, with history and rollback: everyday edits sync in the background, and catalog, skill and project changes go through pull requests. It runs in your own IBM Cloud account on free plans, and links out to `cloud.ibm.com` rather than replacing it.
 
 ## What your team gets
 

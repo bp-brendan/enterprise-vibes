@@ -2,7 +2,7 @@
 
 **Your own private vibe-coding studio and website host, in your IBM Cloud account, at \$0 a month on free plans.**
 
-Drop in an `.html` file or a `.zip` of a static site, edit it with a live preview (by hand or with an AI assistant), and share it with an expiring link. Every save is versioned, and you can export everything at any time.
+Drop in an `.html` file or a `.zip` of a static site, edit it with a live preview (by hand, with the built-in AI assistant, or with your own coding agent from one Agent Connect prompt), deploy from a repo on every push, and share it with an expiring link. Every save is versioned, and you can export everything at any time.
 
 [![Architecture diagram](reference-architectures/enterprise-vibes-architecture.svg)](reference-architectures/enterprise-vibes-architecture.md)
 

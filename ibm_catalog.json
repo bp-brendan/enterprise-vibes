@@ -33,32 +33,44 @@
         "website builder",
         "free hosting"
       ],
-      "short_description": "Your own studio and website host in IBM Cloud for $0 a month. Drop in pages or describe them to AI, then share with a link.",
-      "long_description": "Got an idea? Ship it before lunch. Enterprise Vibes Clubhouse is your own private studio and website host, running free inside your IBM Cloud account: no new vendor, no new contract. Make launch pages, event sites, product demos, pitch prototypes, portfolios and team dashboards. Describe what you want to the built-in AI assistant (IBM Granite, 300,000 free tokens a month), drag in something you already made, or let your favorite coding agent publish for you: IBM Bob, Claude Code, Cursor, Gemini CLI, Codex and Antigravity all plug right in. Share it your way: a link that expires when you say, open to everyone, or just for you. Send a Revibe link and friends can see how it's made and remix it. Every save is a version, so you can compare, roll back and pin the keepers. Safe by default: only you can get into the studio, your pages live on their own separate address, and no cloud keys are stored anywhere. Launch in one click: everything is prefilled, and IBM Cloud Projects shows a $0/month estimate before you deploy. Good to know: you need a Pay-As-You-Go or Subscription IBM Cloud account with admin access (or the listed permissions). IBM can delete free Lite services after 30 days with no activity, taking your site with them, so hit Export in the studio now and then (upload the export to restore). Already have your free storage or watsonx.ai instance? The Clubhouse finds it and reuses it without touching what's inside.",
+      "short_description": "Your own studio and website host in IBM Cloud, $0 on free plans. Build with AI or any MCP agent, deploy from a repo, share with a link.",
+      "long_description": "Enterprise Vibes Clubhouse is your own private studio and website host, running in your IBM Cloud account on free plans: no new vendor, no new contract. Make launch pages, event sites, product demos, prototypes, portfolios and team dashboards. Drop in an HTML file or a ZIP, describe a change to the built-in AI assistant (IBM Granite on watsonx.ai, 300,000 free tokens a month), or use your own coding agent: Agent Connect generates one prompt with a fresh, expiring access key that you paste into IBM Bob, Claude Code, Cursor, Gemini CLI, Codex or any MCP agent. Everything sits in one studio header: preview sizes, Reload and a Screenshot button, then Upload, Code (with history and Connect a repo, to publish on every push), AI builder and Share & export (share links, Revibe links and export in one panel). Share with a link that expires when you say, open to everyone, or just for you; a Revibe link lets people see how it's made and remix it. Every save is a version, so you can compare, roll back and pin the keepers. The Carbon flavor checks every save for correct Carbon components; the Internal Tools flavor lets colleagues you invite sign in to your tools and save data. Safe by default: only you can get into the studio, your pages live on their own separate address, and no cloud keys are stored anywhere. Launch in one click: everything is prefilled, and IBM Cloud Projects shows a $0/month estimate before you deploy. Good to know: you need a Pay-As-You-Go or Subscription IBM Cloud account with admin access (or the listed permissions). IBM can delete free Lite services after 30 days with no activity, taking your site with them, so hit Export in the studio now and then (upload the export to restore). Already have your free storage or watsonx.ai instance? The Clubhouse finds it and reuses it without touching what's inside.",
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/README.md",
-      "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/enterprise-vibes-icon.svg",
+      "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/enterprise-vibes-icon.png",
       "provider_name": "Enterprise Vibes Clubhouse",
       "support_details": "Underlying IBM Cloud infrastructure services (Code Engine, Cloud Object Storage, App ID, watsonx.ai) run under your existing IBM Cloud account terms and SLAs. The open-source Enterprise Vibes Clubhouse Studio UI is community-supported via [GitHub Issues](https://github.com/bp-brendan/enterprise-vibes/issues) with no separate support contract or fee.",
       "features": [
         {
           "title": "Drop it in, it's live",
-          "description": "Drag in a page or a whole site and it's online instantly. Every change is saved, so you can compare, roll back or pin your favorites."
+          "description": "Drag in a page or a ZIP of a site and it's online. Every save is a version you can compare, roll back or pin."
+        },
+        {
+          "title": "One studio header",
+          "description": "Preview sizes, Reload and Screenshot, then Upload, Code, AI builder and Share & export, with Save & Deploy at the end."
         },
         {
           "title": "Share your way",
-          "description": "Send a link that expires when you choose, go public, or keep it private. Revibe links let people see how it's built and remix it."
+          "description": "Share & export holds expiring share links, Revibe links for remixing, and ZIP or HTML export in one panel."
+        },
+        {
+          "title": "Deploy from a repo",
+          "description": "Code > Connect a repo publishes on every push: from GitHub Actions, other CI, or a watched public GitHub repo."
+        },
+        {
+          "title": "One prompt for any agent",
+          "description": "Agent Connect makes one prompt with a fresh, expiring access key. Paste it into IBM Bob, Claude Code, Cursor or any MCP agent."
         },
         {
           "title": "Vibe code with free AI",
           "description": "Describe the change, preview it, keep it or toss it. Comes with 300,000 free IBM Granite tokens a month."
         },
         {
-          "title": "Bring your own agent",
-          "description": "IBM Bob, Claude Code, Cursor, Gemini CLI, Codex and friends can build and publish for you, with access you can revoke anytime."
+          "title": "Carbon checks and internal tools",
+          "description": "Carbon flavors check every save for correct components. Internal Tools adds invited colleagues and saved data."
         },
         {
-          "title": "Yours and only yours",
-          "description": "Only you can sign in to the studio, your pages run on their own address, and there are no stored cloud keys to leak."
+          "title": "Yours, for $0",
+          "description": "$0 on free plans. Only you can sign in to the studio, your pages run on their own address, and no cloud keys are stored."
         }
       ],
       "flavors": [
@@ -72,7 +84,7 @@
           "terraform_version": "1.12.2",
           "working_directory": "solutions/quickstart",
           "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.3.1",
-          "short_description": "Dream it, vibe it, ship it, share it. Your free personal studio: build with AI or your favorite agent and go live in minutes.",
+          "short_description": "Your free personal studio: build with AI or any MCP agent from one prompt, deploy from a repo, and share with a link.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
           },
@@ -171,11 +183,11 @@
             "diagrams": [
               {
                 "diagram": {
-                  "caption": "Enterprise Vibes Clubhouse Quickstart: what you get",
+                  "caption": "Enterprise Vibes Clubhouse Quickstart: what happens",
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-quickstart.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "A studio to build in, a site people can visit, every version kept, sign-in only you can use and an AI helper. All on free plans."
+                "description": "1 You sign in (only you). 2 Build in your studio, ask the AI helper or use your own AI agent. 3 Save & Deploy stores your site and its versions. 4 Visitors open your website. $0 on free plans."
               }
             ]
           },
@@ -1040,11 +1052,11 @@
             "diagrams": [
               {
                 "diagram": {
-                  "caption": "Enterprise Vibes Clubhouse Carbon: what you get",
+                  "caption": "Enterprise Vibes Clubhouse Carbon: how it works",
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-carbon.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "Everything in Quickstart, with IBM's Carbon design system built in: pages, the AI helper and every save follow Carbon."
+                "description": "Owner sign-in through App ID, a studio app that checks Carbon on every save and offers MCP to your agent, a separate read-only site app, Object Storage versions and watsonx.ai Lite. $0 on free plans."
               }
             ]
           },
@@ -1936,11 +1948,11 @@
             "diagrams": [
               {
                 "diagram": {
-                  "caption": "Enterprise Vibes Clubhouse Internal Tools: what you get",
+                  "caption": "Enterprise Vibes Clubhouse Internal Tools: how it works",
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-internal-tools.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "Everything in Quickstart, plus tools that save data and sign-in for the colleagues you invite. All on free plans."
+                "description": "The studio as in Carbon, plus colleagues you invite signing in to the site, and pages saving data through Vibes Data into Cloudant Lite under a rule per collection. $0 on free plans."
               }
             ]
           },
@@ -2749,7 +2761,7 @@
       "short_description": "Add company sign-in (SAML 2.0) to an Enterprise Vibes Clubhouse deployment: Okta, Microsoft Entra ID, Google Workspace, ADFS and more.",
       "long_description": "Let you (and, with Internal Tools, the colleagues you invite) sign in to Enterprise Vibes Clubhouse with your company account. This add-on configures the SAML 2.0 identity provider of the App ID instance your Clubhouse deployment created: paste your identity provider's metadata XML (or its entity ID, sign-in URL and signing certificate) and deploy, then give your IT team the sp_metadata output. Company sign-in never widens access: the studio still admits only its owner, and Internal Tools only the emails you invited. The studio checks every minute whether company sign-in is on and refuses SAML sign-ins whenever it cannot tell. Deploy it as a second configuration in the same IBM Cloud project as your Clubhouse deployment (v2.1.0 or later), and undeploy it before the main deployment. Alternatively, the main deployment's hidden sso_* inputs do the same thing; use one or the other. App ID's first 1,000 authentication events a month are free, and SAML sign-ins count as ordinary authentication events.",
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/sso.md",
-      "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/enterprise-vibes-icon.svg",
+      "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/enterprise-vibes-icon.png",
       "provider_name": "Enterprise Vibes Clubhouse",
       "support_details": "Underlying IBM Cloud infrastructure services (Code Engine, Cloud Object Storage, App ID, watsonx.ai) run under your existing IBM Cloud account terms and SLAs. The open-source Enterprise Vibes Clubhouse Studio UI is community-supported via [GitHub Issues](https://github.com/bp-brendan/enterprise-vibes/issues) with no separate support contract or fee.",
       "features": [
@@ -2830,7 +2842,7 @@
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-architecture.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "The Clubhouse studio signs people in through App ID. This add-on adds your company identity provider to App ID as a SAML 2.0 provider; App ID passes the person's email to the studio, which still admits only the owner (and invited colleagues for Internal Tools)."
+                "description": "Reference architecture: IBM Cloud Projects deploys the studio and site apps, the bucket, App ID and trusted profiles; agents connect over MCP, repos deploy on push; optional Cloudant, SAML and paid DevSecOps add-ons."
               }
             ]
           },
@@ -2998,7 +3010,7 @@
       "short_description": "Paid add-on: IBM DevSecOps pipelines that build, scan and deploy your Vibes site or app repo to Code Engine.",
       "long_description": "This add-on costs money; the Clubhouse itself stays $0. While it is deployed IBM bills, on your own account: the Continuous Delivery professional plan, the Secrets Manager instance the pipelines read their keys from, the Object Storage bucket that keeps compliance evidence, Container Registry and the Code Engine projects your builds run in (roughly $40 to $420 a month for one owner; see the docs for the estimate and its assumptions). What you get: IBM's own DevSecOps Application Lifecycle Management architecture, set up for the repository you give it. Every push is built from your Dockerfile, scanned for vulnerable dependencies, secrets and code issues, and test-deployed to Code Engine; passing builds are promoted to production with an evidence trail, and a scheduled compliance pipeline re-scans what is running. Offered as an optional add-on on the Carbon and Internal Tools flavors (never on Quickstart), or on its own. You need an existing Secrets Manager instance and an evidence bucket (IBM's DevSecOps Solution For Apps stack can create them). Undeploy it to stop the charges.",
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/devsecops-addon.md",
-      "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/enterprise-vibes-icon.svg",
+      "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/enterprise-vibes-icon.png",
       "provider_name": "Enterprise Vibes Clubhouse",
       "support_details": "The DevSecOps toolchains are IBM's DevSecOps Application Lifecycle Management deployable architecture, supported by IBM under your IBM Cloud account terms; the services it uses are billed on their own plans. This thin Enterprise Vibes Clubhouse wrapper is community-supported via [GitHub Issues](https://github.com/bp-brendan/enterprise-vibes/issues) with no separate support contract or fee.",
       "features": [
@@ -3183,7 +3195,7 @@
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-architecture.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "IBM's DevSecOps Application Lifecycle Management architecture builds your repository's Dockerfile, scans it, and deploys it to two Code Engine projects of its own (CI and CD), next to your Clubhouse. It costs money while deployed."
+                "description": "Reference architecture: IBM Cloud Projects deploys the studio and site apps, the bucket, App ID and trusted profiles; agents connect over MCP, repos deploy on push; optional Cloudant, SAML and paid DevSecOps add-ons."
               }
             ]
           },
@@ -3430,24 +3442,32 @@
         "cbr",
         "free-tier"
       ],
-      "short_description": "Every teammate's AI agent shares your team's projects, outputs, notes and practices, plus one team home page. $0 on free plans.",
-      "long_description": "Give every teammate's AI coding agent (IBM Bob, Claude, Cursor and others) the same view of your team's work. A read-only MCP server, shared Team Skills and a downloadable Agent Kit let agents read your projects and their outputs, Team Notes and practices, so every agent follows how your team works. Your team also gets one home page: the IBM Cloud apps you use, every project with its outputs, what needs attention now, shared notes, and an AI assistant with a monthly allowance per person. Roles are IBM Cloud access groups, sign-in uses App ID, and no cloud keys are stored. The app itself can only manage its own two team groups, App ID, config bucket and Team Catalog, create projects in its resource group, use watsonx.ai, and invite people into the account (you can switch invites off). It runs in your own account on free plans and links into cloud.ibm.com rather than replacing it.",
+      "short_description": "A team home page for IBM Cloud, plus one prompt that gives every coding agent your projects, skills and notes. $0 on free plans.",
+      "long_description": "Teamspace is your team's home page for IBM Cloud work, and it gives every teammate's AI coding agent (IBM Bob, Claude, Cursor and others) the same view of that work. Home has app tiles with role filters and shortcuts into the Manage area, every project with its outputs and architecture diagram, Team Notes, and a Status Pulse of what needs attention now. Connect AI gives any coding agent everything in one prompt: the Agent Kit, your Team Skills and a read-only MCP server. The AI assistant knows which apps you include or exclude, your projects, Team Catalog and diagrams, answers briefly, and has a monthly allowance per person. Keep the configuration as code in a GitHub repo, with history and rollback: everyday edits sync in the background, while catalog, skill and project changes go through pull requests. Admins pick approved deployable architectures for the Team Catalog with live search, cost badges and IBM-verified badges, so teammates start new projects in a few clicks. Roles are IBM Cloud access groups, sign-in uses App ID, and no cloud keys are stored. The app itself can only manage its own two team groups, App ID, config bucket and Team Catalog, create projects in its resource group, use watsonx.ai, and invite people into the account (you can switch invites off). The Company SSO & Network Guardrails flavor adds SAML 2.0 sign-in and enforced context-based restrictions. It runs in your own account on free plans and links into cloud.ibm.com rather than replacing it.",
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/team-console.md",
       "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/team-console-icon.svg",
       "provider_name": "Best Practice",
       "support_details": "Underlying IBM Cloud services (Code Engine, Cloud Object Storage, App ID, watsonx.ai, Private Catalog, IAM Access Groups, CBR) run under your existing IBM Cloud account terms. Teamspace is community-supported via GitHub Issues.",
       "features": [
         {
-          "title": "Shared context for every AI agent",
-          "description": "IBM Bob, Claude, Cursor and others share your projects, outputs, notes and practices via a read-only MCP server, Team Skills and Agent Kit."
+          "title": "One prompt for every AI agent",
+          "description": "Connect AI gives any coding agent the Agent Kit, Team Skills and a read-only MCP server with your projects and notes."
         },
         {
           "title": "Your team's home page",
-          "description": "App tiles for the IBM Cloud consoles you use, every project and its outputs, Team Notes and what needs attention now."
+          "description": "App tiles with role filters, Manage-area shortcuts, every project with outputs and diagrams, Team Notes and Status Pulse."
+        },
+        {
+          "title": "An assistant that knows your setup",
+          "description": "Ask knows your included and excluded apps, projects, Team Catalog and diagrams, and answers briefly."
+        },
+        {
+          "title": "Configuration as code",
+          "description": "Keep the setup in GitHub with history and rollback. Everyday edits sync in the background; catalog, skill and project changes use PRs."
         },
         {
           "title": "Governed self-service projects",
-          "description": "A private Team Catalog holds your approved deployable architectures, so teammates start new projects in a few clicks."
+          "description": "Pick approved architectures for the Team Catalog with live search, cost and IBM-verified badges. Teammates start projects in a few clicks."
         },
         {
           "title": "Roles that stay in IAM",
@@ -3468,7 +3488,7 @@
           "ignore_readme": true,
           "terraform_version": "1.12.2",
           "working_directory": "solutions/team-console",
-          "short_description": "Shared team context for every AI coding agent, plus a team home page with projects, outputs and notes. $0 on free plans.",
+          "short_description": "A team home page and shared context for every AI coding agent, with optional configuration in GitHub. $0 on free plans.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
           },
@@ -3587,11 +3607,11 @@
             "diagrams": [
               {
                 "diagram": {
-                  "caption": "Teamspace Quickstart ($0 on free plans)",
+                  "caption": "Teamspace Quickstart: what happens",
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/team-console-quickstart.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "Five functional blocks running on $0 Lite and free-tier IBM Cloud plans."
+                "description": "1 Your team opens Teamspace. 2 Everyone sees apps, projects, Team Notes and Skills. 3 Ask the AI assistant. 4 Your coding agent connects through Connect AI. Optional GitHub repo for settings as code. $0 on free plans."
               }
             ]
           },
@@ -4068,7 +4088,7 @@
           "ignore_readme": true,
           "terraform_version": "1.12.2",
           "working_directory": "solutions/team-console",
-          "short_description": "Free Teamspace with SAML 2.0 Company SSO and enforced CBR storage guardrails.",
+          "short_description": "Teamspace with company sign-in (SAML 2.0) and enforced network guardrails on storage. $0 on free plans.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
           },
@@ -4187,11 +4207,11 @@
             "diagrams": [
               {
                 "diagram": {
-                  "caption": "Teamspace Company SSO & Network Guardrails ($0)",
+                  "caption": "Teamspace Company SSO & Network Guardrails: how it works",
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/team-console-sso-cbr.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "All five Teamspace functional blocks protected by SAML Company SSO and CBR network guardrails on free IBM Cloud plans."
+                "description": "Company sign-in (SAML 2.0) through App ID, roles in IAM access groups, Connect AI with a read-only MCP server, optional GitHub repo sync, and a config bucket only Code Engine, Schematics and admin IPs can reach. $0."
               }
             ]
           },
