@@ -9,14 +9,16 @@ Team Console has its own release line, separate from Enterprise Vibes Clubhouse:
 - **Richer, smaller AI context.** The Ask assistant, AGENTS.md, WORKSPACE.md, the Agent Kit and MCP describe apps as Included, Available or Excluded, projects with pinned outputs, linked repos and CI, the Team Catalog and each deployable architecture's diagram (cached 15 minutes). Personal pins and Home order appear only for a signed-in person, never over MCP.
 - **Shorter Ask answers.** Brief by default with a 400-token limit; a **More detail** chip asks again with a higher limit. Project, catalog and skill detail is sent only when the question needs it.
 - **Configuration as code (GitHub).** Link a repo and the Teamspace configuration lives in a folder there (`teamspace/` by default): `console.json`, `notes.md`, `skills/<name>/SKILL.md` and `catalog.json`, plus a generated `README.md`. Every file is validated against a schema before anything is applied, and a bad push changes nothing: the last good configuration stays in place and the errors show in Customize → Workspace and the Status Pulse.
-- **Three sync modes.** Pull requests (the default; edits open a `teamspace/…` PR and show "Pending review: PR #N"), direct commits, or read-only ("Managed in repo"). New hidden inputs: `team_repo`, `team_repo_branch`, `team_repo_path`, `github_token` (sensitive, kept in the Code Engine secret) and `repo_sync_mode`. New outputs: `repo_webhook_url`, `repo_webhook_secret` and `repo_next_steps`.
+- **Two-tier sync, decided by your team.** Everyday edits (apps, shortcuts, look, AI settings, Team Notes, pins, `projectRepos` and skill switches) save at once, show "Saved · syncing to repo" and commit in the background, writing only the changed fields. Governed changes (Team Catalog, Team Skill content, rollback and project configuration) open a `teamspace/…` PR and show "Pending review: PR #N". Add `governance.prRequiredFor` to `console.json` to choose the list; Customize → Workspace → Repo shows it.
+- **Imports don't undo your edits.** A value changed in Teamspace since the last sync is kept and written back; untouched values follow the repo, so editing notes or apps on GitHub updates a running Teamspace.
+- **Sync modes.** `pull-request` (the default governed list), `direct` (no pull requests) or `read-only` ("Managed in repo"). New hidden inputs: `team_repo`, `team_repo_branch`, `team_repo_path`, `github_token` (sensitive, kept in the Code Engine secret) and `repo_sync_mode`. New outputs: `repo_webhook_url`, `repo_webhook_secret` and `repo_next_steps`.
 - **Imports on start, on an HMAC-checked webhook (`POST /hooks/github`) and on Sync now,** so a new deployment with the same repo comes up with the same setup.
 - **Audit and rollback.** Customize → Workspace lists the last 20 commits to the folder. Roll back to any of them, as a PR or a direct commit. The console's own audit log records every apply, export and rollback.
 - **Team Catalog from `catalog.json`.** Offerings (https tarballs on GitHub or IBM Cloud) are imported into the private Team Catalog through the trusted profile. The sync only adds unless `"prune": true` is set.
 - **Project repos.** Map a project to a repo with `projectRepos`, and its card shows the latest release and default-branch CI. Failing CI adds a yellow Status Pulse item.
 - **Agents:** new read-only MCP tools `get_team_repo` and `list_config_history`. `AGENTS.md` and `llms.txt` say that changes go through pull requests.
 - **Demo:** `DEMO_MODE=true DEMO_REPO=true` adds a built-in practice repo with a "Merge (demo)" button.
-- **Tests:** 94, up from 69.
+- **Tests:** 112, up from 69.
 
 ## v2.2.5
 

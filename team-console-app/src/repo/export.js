@@ -20,6 +20,28 @@ import {
 } from './schemas.js';
 
 export const REPO_FILES = ['console.json', 'notes.md', 'catalog.json', 'README.md'];
+
+/** Which change category each synced console.json field belongs to (see GOVERNANCE_CATEGORIES). */
+export const CONSOLE_FIELD_CATEGORY = {
+  title: 'look',
+  brand: 'look',
+  statusPulse: 'look',
+  assistant: 'ai',
+  aiMonthlyTokensPerPerson: 'ai',
+  apps: 'apps',
+  shortcuts: 'shortcuts',
+  pinnedOutputs: 'pins',
+  projectRepos: 'pins'
+};
+
+/** JSON with object keys sorted, so two values compare equal whatever their key order. */
+export function canonical(value) {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${canonical(value[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 
 function httpsOrEmpty(raw) {
@@ -148,8 +170,9 @@ export function buildReadme({ repoPath = 'teamspace', title = 'Teamspace' } = {}
     '',
     '## How changes flow',
     '',
-    '- Edits made in Teamspace arrive here as pull requests (or direct commits, depending on the sync mode).',
-    '- Team Notes and pinned outputs follow Teamspace: edits there are committed here directly, and edits to them here only take effect on a Teamspace with none.',
+    '- Everyday edits made in Teamspace (look, apps, shortcuts, AI settings, Team Notes, pins and skill switches) are committed here directly in the background, changing only the edited fields.',
+    '- Governed changes arrive as pull requests: by default Team Catalog changes, Team Skill content and rollbacks. Set `governance.prRequiredFor` in `console.json` to choose the list.',
+    '- Edits made here apply to Teamspace on the next push, except for a value someone changed in Teamspace since the last sync: Teamspace keeps that one and writes it back.',
     '- Merge a pull request to apply it. Teamspace keeps using this branch until then.',
     '- To roll back, use **Settings → Repo → Roll back to this version** in Teamspace, or revert the commit here.',
     '- If a file fails validation, Teamspace applies nothing and keeps the last good configuration.',
@@ -231,7 +254,8 @@ export function modelFromFiles(files) {
   }
 
   for (const file of files.keys()) {
-    if (!REPO_FILES.includes(file) && !file.startsWith('skills/')) warnings.push(`${file} is not a Teamspace file and was ignored`);
+    // projects/ is reserved for project configuration that Teamspace proposes through governedChange.
+    if (!REPO_FILES.includes(file) && !file.startsWith('skills/') && !file.startsWith('projects/')) warnings.push(`${file} is not a Teamspace file and was ignored`);
   }
 
   if (errors.length) return { model: null, errors, warnings };
@@ -260,4 +284,49 @@ export function sectionsForChanges(changes) {
     else if (c.path.startsWith('skills/')) sections.add('skills');
   }
   return [...sections].sort();
+}
+
+/** notes.md text for a notes record (what the repo holds). */
+export function notesText(notes) {
+  return scrubEmails(notesToMarkdown(notes));
+}
+
+/**
+ * The change categories between two models: console.json fields by CONSOLE_FIELD_CATEGORY, `notes`,
+ * `catalog`, `skills-content` (a skill added, removed or rewritten) and `skills-toggle` (only `enabled`).
+ */
+export function changedCategories(before, after) {
+  const out = new Set();
+  for (const [field, cat] of Object.entries(CONSOLE_FIELD_CATEGORY)) {
+    if (canonical(before.console?.[field]) !== canonical(after.console?.[field])) out.add(cat);
+  }
+  if (notesText(before.notes) !== notesText(after.notes)) out.add('notes');
+  if (canonical(before.catalog) !== canonical(after.catalog)) out.add('catalog');
+  const a = before.skills || {};
+  const b = after.skills || {};
+  for (const name of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    if (!a[name] || !b[name] || stripEnabledFlag(a[name].content) !== stripEnabledFlag(b[name].content)) out.add('skills-content');
+    else if (Boolean(a[name].enabled) !== Boolean(b[name].enabled)) out.add('skills-toggle');
+  }
+  return [...out].sort();
+}
+
+/**
+ * console.json text with only the fields that differ between `before` and `after` written onto the repo's
+ * current file, so unrelated edits made on GitHub are kept. An unreadable repo file is replaced.
+ */
+export function mergeConsoleJson(repoText, before, after) {
+  let json = null;
+  try {
+    json = repoText ? JSON.parse(repoText) : null;
+  } catch {
+    json = null;
+  }
+  if (!json || typeof json !== 'object' || Array.isArray(json)) return `${JSON.stringify(after, null, 2)}\n`;
+  for (const key of new Set([...Object.keys(before || {}), ...Object.keys(after || {})])) {
+    if (key === 'governance' || canonical(before?.[key]) === canonical(after?.[key])) continue;
+    if (after[key] === undefined) delete json[key];
+    else json[key] = structuredClone(after[key]);
+  }
+  return `${JSON.stringify(json, null, 2)}\n`;
 }

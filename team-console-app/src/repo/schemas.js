@@ -42,6 +42,14 @@ export function isAllowedCatalogSource(raw) {
 }
 
 const httpsUrl = { type: 'string', format: 'https-url', maxLength: 500 };
+
+/**
+ * Change categories a team can require pull requests for (console.json `governance.prRequiredFor`).
+ * The first four are governed by default; the rest are everyday edits that commit in the background.
+ */
+export const GOVERNANCE_CATEGORIES = ['catalog', 'skills-content', 'rollback', 'project-config', 'look', 'apps', 'shortcuts', 'notes', 'pins', 'skills-toggle', 'ai'];
+export const DEFAULT_PR_REQUIRED_FOR = ['catalog', 'skills-content', 'rollback', 'project-config'];
+export const EVERYDAY_CATEGORIES = ['look', 'apps', 'shortcuts', 'notes', 'pins', 'skills-toggle', 'ai'];
 const tokenMap = { type: 'object', propertyNames: { pattern: TOKEN_KEY_PATTERN }, additionalProperties: { type: 'string', pattern: TOKEN_VALUE_PATTERN }, maxProperties: 60 };
 
 export const CONSOLE_SCHEMA = {
@@ -132,6 +140,13 @@ export const CONSOLE_SCHEMA = {
       maxProperties: 100,
       propertyNames: { minLength: 1, maxLength: 80 },
       additionalProperties: { type: 'string', pattern: REPO_PATTERN }
+    },
+    governance: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        prRequiredFor: { type: 'array', maxItems: GOVERNANCE_CATEGORIES.length, items: { enum: GOVERNANCE_CATEGORIES } }
+      }
     }
   }
 };

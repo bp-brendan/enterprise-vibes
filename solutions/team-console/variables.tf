@@ -191,7 +191,7 @@ variable "github_token" {
 
 variable "repo_sync_mode" {
   type        = string
-  description = "How console edits reach team_repo: 'pull-request' (default; every change is a PR), 'direct' (commit to the branch) or 'read-only' (edit on GitHub only)."
+  description = "How console edits reach team_repo: 'pull-request' (default; Team Catalog, Team Skill content, rollback and project-config changes open a PR, everyday edits such as apps, look, notes and pins commit straight to the branch in the background), 'direct' (every change commits straight to the branch) or 'read-only' (edit on GitHub only). A governance.prRequiredFor list in the repo's console.json overrides the PR list."
   default     = "pull-request"
 
   validation {

@@ -86,7 +86,8 @@ Shared `SKILL.md` instructions that every agent on the team follows. Admins turn
 ## Configuration as code (GitHub)
 
 Link a GitHub repo and the Teamspace configuration lives in a folder there. Your team gets:
-- **one place for AI context:** Team Notes and Team Skills sync with the repo, so agents and people read the same files (notes save in Teamspace at once and reach the repo in the background);
+- **one place for AI context:** Team Notes and Team Skills sync with the repo, so agents and people read the same files;
+- **instant everyday edits, reviewed governed changes:** apps, look, notes and pins save at once and reach the repo in the background, while Team Catalog, Team Skill content and rollbacks go through pull requests (your team picks the list);
 - **Team Catalog offerings listed in code:** the private Team Catalog follows `catalog.json`;
 - **a full audit trail:** every change is a commit with an author;
 - **rollback through version control:** restore any earlier version from **Customize → Workspace**;
@@ -98,7 +99,7 @@ The folder is `teamspace/` by default. [`examples/teamspace-repo/teamspace/`](..
 
 | File | What it holds |
 | --- | --- |
-| `console.json` | Title, brand (logo and colours), the apps with their visibility (`included`, `available`, `excluded`) and order, shortcuts, `aiMonthlyTokensPerPerson`, Status Pulse preferences (`ciAlerts`, `repoAlerts`), `pinnedOutputs` and `projectRepos` (project name or ID → `owner/name`) |
+| `console.json` | Title, brand (logo and colours), the apps with their visibility (`included`, `available`, `excluded`) and order, shortcuts, `aiMonthlyTokensPerPerson`, Status Pulse preferences (`ciAlerts`, `repoAlerts`), `pinnedOutputs`, `projectRepos` (project name or ID → `owner/name`) and an optional `governance` section (`prRequiredFor`) |
 | `notes.md` | Team Notes; the first `#` heading is the title |
 | `skills/<name>/SKILL.md` | One folder per Team Skill, with `name`, `description` and `enabled` in the frontmatter (`enabled: false` keeps it as a template) |
 | `catalog.json` | `offerings`: Team Catalog offerings, each `{ name, label, source, version, flavors?, repo? }`. `ibmArchitectures`: IBM Cloud deployable architectures added from the console. `prune`: see below |
@@ -126,7 +127,7 @@ If anything fails, Teamspace applies nothing and keeps the last good configurati
    | `team_repo_branch` | `"main"` | The branch Teamspace reads |
    | `team_repo_path` | `"teamspace"` | The folder in the repo |
    | `github_token` | `""` | The token. It's sensitive, kept in the Code Engine secret, and never sent to the browser or logged |
-   | `repo_sync_mode` | `"pull-request"` | `pull-request`, `direct` or `read-only` |
+   | `repo_sync_mode` | `"pull-request"` | `pull-request` (governed changes by pull request), `direct` (no pull requests) or `read-only`. See [Sync modes](#sync-modes) |
 
 3. **Add the webhook.** In the repo: **Settings → Webhooks → Add webhook**:
    - **Payload URL:** the `repo_webhook_url` output (`<console URL>/hooks/github`);
@@ -147,32 +148,62 @@ Admins can also link or change the repo, branch, folder and mode in **Customize 
 
 Each apply records the commit SHA, author, message and time.
 
-### The three sync modes
+### Two kinds of edits: everyday and governed
 
-| Mode | What an edit in Teamspace does |
+Your team decides which changes need review. Everything else saves at once.
+
+**Everyday edits save instantly.** They save in Teamspace at once, show **Saved · syncing to repo**, and about 15 seconds after the last edit Teamspace commits them straight to the branch as `Teamspace: sync <areas> (by <name>)`. A burst of edits becomes one commit, credited to whoever made the latest one. Everyday edits are:
+
+| Category | What it covers |
 | --- | --- |
-| `pull-request` (default) | Commits to a new branch `teamspace/<change>-<id>` and opens a pull request titled `Teamspace: <what> (by <name>)`. The edited section shows **Pending review: PR #N**, and Teamspace keeps using the repo's current configuration until the PR merges and the webhook arrives. |
-| `direct` | Commits straight to the branch with the message `Teamspace: <what> (by <name>)` and applies the change at once. |
-| `read-only` | Repo-managed sections can't be edited in Teamspace; they show **Managed in repo** and link to the folder. Without a token, any mode behaves as `read-only`. |
+| `look` | Title, logo, colours and Status Pulse preferences |
+| `apps` | App visibility, order and custom apps |
+| `shortcuts` | Shortcuts |
+| `ai` | The AI switch, assistant name and icon, and the monthly allowance |
+| `notes` | Team Notes |
+| `pins` | Pinned outputs and `projectRepos` links |
+| `skills-toggle` | Turning a Team Skill on or off |
 
-Repo-managed sections are console settings, apps, shortcuts, Team Skills and the Team Catalog. The sign-in page look, uploaded images and each person's own app choices stay in the console.
+The background commit writes only the fields that changed in Teamspace, onto the repo's current `console.json`, `notes.md` and `SKILL.md` files, so edits made on GitHub at the same time are kept.
 
-### Team Notes and pinned outputs follow the console
+**Governed changes open a pull request** on a branch `teamspace/<change>-<id>`, titled `Teamspace: <what> (by <name>)`. The section shows **Pending review: PR #N**, and Teamspace keeps the current configuration until the PR merges and the webhook arrives. By default these are:
 
-Team Notes and pinned outputs change often, so they never wait for review. In every mode:
-- an edit saves in Teamspace at once;
-- about 15 seconds after the last edit, Teamspace commits them straight to the branch with the message `Teamspace: sync Team Notes and pins (by <name>)`, even in `pull-request` mode. A burst of edits becomes one commit, credited to whoever made the latest one;
-- the commit writes `notes.md` and replaces only `pinnedOutputs` in `console.json`; everything else in the folder stays exactly as it is in the repo.
+| Category | What it covers |
+| --- | --- |
+| `catalog` | Adding or removing Team Catalog offerings or IBM Cloud architectures, and `prune` |
+| `skills-content` | Creating, editing or deleting a Team Skill |
+| `rollback` | Restoring the whole folder to an earlier commit |
+| `project-config` | Project deploys and configuration-input changes that Teamspace makes (reserved for an upcoming feature) |
 
-Teamspace skips the sync in `read-only` mode, without a token that can push, and while the folder is waiting for its first export; the edit still saves in the console. If a sync fails (for example, GitHub is down), the edit stays saved in Teamspace, **Customize → Workspace** shows why, a quiet grey item appears in the Status Pulse, and the next edit tries again.
+**Choose your own list** with an optional `governance` section in `console.json`. To require pull requests for app changes too:
 
-Because notes and pins follow the console, an import only fills them when the console has none: empty Team Notes, or no pinned outputs. That's the redeploy and restore case. Otherwise the console's copies win, so editing `notes.md` or `pinnedOutputs` on GitHub doesn't change a running Teamspace. A rollback doesn't change them either: it restores the folder, the console keeps its own notes and pins, and the next background sync writes them back to the repo.
+```json
+"governance": { "prRequiredFor": ["catalog", "skills-content", "rollback", "project-config", "apps"] }
+```
+
+Any category above can go in the list. **Customize → Workspace → Repo** shows the list in force, read-only; change it in `console.json`.
+
+### Sync modes
+
+| Mode | What it means |
+| --- | --- |
+| `pull-request` (default) | Governed changes open pull requests and everyday edits commit in the background. A `governance` section in `console.json` replaces the default list. |
+| `direct` | No pull requests: every change commits straight to the branch (everyday edits in the background, the rest at once). A `governance` section in `console.json` still applies when present. |
+| `read-only` | Repo-managed sections can't be edited in Teamspace; they show **Managed in repo** and link to the folder. Team Notes and pins still save in Teamspace, but nothing reaches the repo. Without a token, any mode behaves as `read-only`. |
+
+Repo-managed sections are console settings, apps, shortcuts, Team Notes, Team Skills and the Team Catalog. The sign-in page look, uploaded images and each person's own app choices stay in the console.
+
+Teamspace skips the background sync in `read-only` mode, without a token that can push, and while the folder is waiting for its first export; the edit still saves in Teamspace. If a sync fails (for example, GitHub is down), the edit stays saved, **Customize → Workspace** shows why, a quiet grey item appears in the Status Pulse, and the next edit tries again.
+
+### When the repo and Teamspace both change
+
+Teamspace remembers the values it last synced with the repo. On import, a value you changed in Teamspace since then is kept, and the next background commit writes it to the repo. Every value you didn't touch follows the repo, so editing `console.json`, `notes.md` or a skill's `enabled` flag on GitHub updates a running Teamspace. Governed categories always follow the repo. Empty Team Notes or no pinned outputs (a redeploy or restore) are always filled from the repo.
 
 ### Audit and roll back
 
 **Customize → Workspace → History** lists the last 20 commits that touched the folder, with author, date, message and a link. Each earlier commit has **Roll back to this version**:
-- in `pull-request` mode it opens a pull request that restores the folder exactly as it was at that commit;
-- in `direct` mode it commits that restore and applies it.
+- when `rollback` is governed (the default), it opens a pull request that restores the folder exactly as it was at that commit;
+- otherwise (for example in `direct` mode) it commits that restore and applies it.
 
 Teamspace also keeps its own audit log (**Customize → Workspace → Audit log**). It records every apply, failed apply, export, background sync of notes and pins, and rollback, with the commit SHA and who did it.
 

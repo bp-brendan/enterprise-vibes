@@ -17,7 +17,7 @@ import { createWatsonxService } from './services/watsonx.js';
 import { catalogJsonFromState, consoleJsonFromConfig } from './repo/export.js';
 import { stripEnabledFlag, validateSkillFile, withEnabledFlag } from './repo/schemas.js';
 import { createRepoSync, displayName } from './repo/sync.js';
-import { createStore, sanitizeSkillName } from './store.js';
+import { createStore, sanitizeSkillName, togglePinnedOutput } from './store.js';
 import { createZip } from './zip.js';
 
 const MAX_JSON_BODY_BYTES = 1024 * 1024; // 1 MB
@@ -174,8 +174,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
   /**
    * Run a console edit to a repo-managed section. With no linked repo it is saved as before. With a repo:
-   * read-only mode refuses it, direct mode commits then saves, pull-request mode opens a PR and keeps the
-   * current state until the PR merges (the response then carries `pendingReview`).
+   * read-only mode refuses it; an everyday edit saves at once and commits in the background
+   * (`repoSyncing`); a governed change opens a PR and keeps the current state until it merges
+   * (`pendingReview`); any other change commits directly, then saves (`repoCommit`).
    */
   async function managedEdit({ session, what, buildNext, applyLocally, unchanged }) {
     const conn = await repoSync.getConnection();
@@ -184,6 +185,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     await repoSync.assertWritable(conn);
     const next = await buildNext(await repoSync.currentModel());
     const outcome = await repoSync.proposeChange({ next, what, actor: session, applyLocally });
+    if (outcome.mode === 'background') return { result: outcome.result, repoSyncing: true };
     if (outcome.mode === 'direct' || outcome.noChange) return { result: outcome.result, commitSha: outcome.commitSha };
     return { result: await unchanged(), pendingReview: outcome.pendingReview };
   }
@@ -191,6 +193,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   function withRepo(payload, edit) {
     if (edit.pendingReview) return { ...payload, pendingReview: edit.pendingReview };
     if (edit.commitSha) return { ...payload, repoCommit: edit.commitSha };
+    if (edit.repoSyncing) return { ...payload, repoSyncing: true };
     return payload;
   }
 
@@ -656,8 +659,24 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
 
         if (pathname === '/api/config/pinned-outputs' && method === 'PUT') {
-          // Pins follow the console: save now, then sync to the repo in the background (never a PR).
+          // Pins follow the console: save now, then sync to the repo in the background, unless the team
+          // requires pull requests for pins (governance.prRequiredFor in console.json).
           const body = await readJsonBody(req);
+          if (await repoSync.isGoverned('pins')) {
+            auth.requireAdmin(session);
+            const edit = await managedEdit({
+              session,
+              what: `${body.pinned === false ? 'unpin' : 'pin'} ${String(body.outputKey || 'an output').slice(0, 40)}`,
+              buildNext: async (model) => {
+                const preview = await store.previewConfig({ pinnedOutputs: togglePinnedOutput(model.console.pinnedOutputs, body.projectId, body.outputKey, body.pinned) });
+                model.console = { ...model.console, pinnedOutputs: consoleJsonFromConfig(preview).pinnedOutputs };
+                return model;
+              },
+              applyLocally: async () => (await store.updatePinnedOutputs(body.projectId, body.outputKey, body.pinned)),
+              unchanged: async () => (await store.getConfig()).pinnedOutputs || {}
+            });
+            return sendJson(res, 200, withRepo({ pinnedOutputs: edit.result }, edit));
+          }
           const pinnedOutputs = await store.updatePinnedOutputs(body.projectId, body.outputKey, body.pinned);
           repoSync.scheduleBackgroundSync({ actor: session });
           return sendJson(res, 200, { pinnedOutputs });
@@ -691,8 +710,19 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
 
         if (pathname === '/api/notes' && method === 'PUT') {
-          // Team Notes follow the console: save now, then sync to the repo in the background (never a PR).
+          // Team Notes follow the console: save now, then sync to the repo in the background, unless the
+          // team requires pull requests for notes (governance.prRequiredFor in console.json).
           const body = await readJsonBody(req);
+          if (await repoSync.isGoverned('notes')) {
+            const edit = await managedEdit({
+              session,
+              what: 'update Team Notes',
+              buildNext: async (model) => ({ ...model, notes: { title: String(body?.title ?? model.notes.title), markdown: String(body?.markdown ?? '') } }),
+              applyLocally: () => store.saveNotes(body, session.name || session.email),
+              unchanged: () => store.getNotes()
+            });
+            return sendJson(res, 200, withRepo(edit.result, edit));
+          }
           const saved = await store.saveNotes(body, session.name || session.email);
           repoSync.scheduleBackgroundSync({ actor: session });
           return sendJson(res, 200, saved);

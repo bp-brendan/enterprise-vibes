@@ -68,6 +68,8 @@ export async function startServer(envOverrides = {}, overrides = {}) {
         .split(';')[0];
     },
     async close() {
+      repoSync?.cancelBackgroundSync?.();
+      await repoSync?.whenIdle?.().catch(() => {});
       await new Promise((resolve) => server.close(resolve));
       await fs.rm(dir, { recursive: true, force: true });
     }

@@ -174,32 +174,28 @@ test('without a webhook secret the hook is refused outside demo mode, and demo m
   }
 });
 
-test('pull-request mode opens a PR, keeps the current config until merge, then applies it', async () => {
+test('a Team Catalog add opens a PR in the default mode, keeps the catalog until merge, then applies it', async () => {
   const { srv, github, call } = await startRepoServer();
   try {
     await srv.repoSync.importNow();
     const before = github.head();
-    const res = await call('/api/config', { method: 'PUT', body: { title: 'Renamed Team' } });
-    assert.equal(res.status, 200);
+    const res = await call('/api/catalog/team-das', { method: 'POST', body: { id: 'da-vpc', name: 'deploy-arch-vpc', label: 'VPC' } });
+    assert.equal(res.status, 201);
     assert.equal(res.data.pendingReview.number, 1);
-    assert.equal(res.data.title, 'Platform Team', 'the console keeps the repo config until the PR merges');
     assert.equal(github.head(), before, 'nothing was committed to main');
+    assert.deepEqual((await call('/api/config')).data.teamCatalogDAs || [], [], 'the console keeps the catalog until the PR merges');
 
     const pr = github.pulls[0];
-    assert.equal(pr.title, 'Teamspace: update title (by admin)');
-    assert.match(pr.head, /^teamspace\/update-title-[0-9a-f]{6}$/);
-    assert.match(pr.body, /\*\*admin\*\* made this change in Teamspace: update title\./);
+    assert.equal(pr.title, 'Teamspace: add VPC to the Team Catalog (by admin)');
+    assert.match(pr.body, /\*\*admin\*\* made this change in Teamspace: add VPC to the Team Catalog\./);
     const changed = [...github.filesAt(github.branches.get(pr.head))].filter(([p, c]) => github.headFiles().get(p) !== c).map(([p]) => p);
-    assert.deepEqual(changed.sort(), ['teamspace/README.md', 'teamspace/console.json'], 'the README carries the title');
-
-    const repo = (await call('/api/repo')).data;
-    assert.deepEqual(repo.pendingPrs.map((p) => [p.number, p.sections]), [[1, ['config']]]);
-    assert.equal((await call('/api/config')).data.title, 'Platform Team');
+    assert.deepEqual(changed, ['teamspace/catalog.json']);
+    assert.deepEqual((await call('/api/repo')).data.pendingPrs.map((p) => [p.number, p.sections]), [[1, ['catalog']]]);
 
     github.merge(1);
     assert.equal((await sendWebhook(srv, 'push', pushPayload())).status, 202);
     await srv.repoSync.whenIdle();
-    assert.equal((await call('/api/config')).data.title, 'Renamed Team');
+    assert.deepEqual((await call('/api/config')).data.teamCatalogDAs.map((d) => d.id), ['da-vpc']);
     assert.deepEqual((await call('/api/repo')).data.pendingPrs, []);
     assert.ok((await call('/api/repo')).data.audit.some((e) => e.action === 'export-pr' && e.pr === 1));
   } finally {
@@ -207,7 +203,125 @@ test('pull-request mode opens a PR, keeps the current config until merge, then a
   }
 });
 
-test('Team Notes and pin edits save at once and commit straight to the branch, even in pull-request mode', async () => {
+test('a Team Skill content edit opens a PR in the default mode', async () => {
+  const { srv, github, call } = await startRepoServer();
+  try {
+    await srv.repoSync.importNow();
+    const before = github.head();
+    const content = '---\nname: release-checklist\ndescription: Updated checklist\n---\n\nNew steps.\n';
+    const res = await call('/api/skills/release-checklist', { method: 'PUT', body: { content } });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.pendingReview.number, 1);
+    assert.equal(github.head(), before);
+    assert.deepEqual(github.pulls[0].title, 'Teamspace: update the release-checklist skill (by admin)');
+    assert.doesNotMatch((await call('/api/skills/release-checklist')).data.content, /New steps/, 'the console keeps the skill until merge');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('app visibility and shortcut edits save at once and commit straight to the branch in the default mode', async () => {
+  const { srv, github, call } = await startRepoServer({ overrides: { repoSyncDelayMs: 80 } });
+  try {
+    await srv.repoSync.importNow();
+    // Someone renames the team on GitHub; the console hasn't imported it yet.
+    github.pushFiles({ 'teamspace/console.json': await consoleJsonWith({ title: 'Renamed on GitHub' }) }, { message: 'Rename' });
+    const apps = (await call('/api/config')).data.apps.map((a) => (a.id === 'github' ? { ...a, visibility: 'included' } : a));
+    const res = await call('/api/config', { method: 'PUT', body: { apps } });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.repoSyncing, true);
+    assert.equal(res.data.pendingReview, undefined);
+    assert.equal(res.data.apps.find((a) => a.id === 'github').visibility, 'included', 'the console saves at once');
+
+    const shortcuts = [...res.data.shortcuts, { id: 'wiki', label: 'Wiki', url: 'https://example.com/wiki', adminOnly: false }];
+    const res2 = await call('/api/config', { method: 'PUT', body: { shortcuts } });
+    assert.equal(res2.data.repoSyncing, true);
+    await srv.repoSync.whenIdle();
+
+    assert.equal(github.pulls.length, 0, 'no pull request');
+    assert.equal(github.commit(github.head()).message, 'Teamspace: sync apps and shortcuts (by admin)');
+    const json = JSON.parse(github.headFiles().get('teamspace/console.json'));
+    assert.equal(json.apps.find((a) => a.id === 'github').visibility, 'included');
+    assert.ok(json.shortcuts.some((s) => s.id === 'wiki'));
+    assert.equal(json.title, 'Renamed on GitHub', 'unrelated repo edits are kept');
+
+    // The import of both commits takes the untouched title and keeps the console's apps and shortcuts.
+    await sendWebhook(srv, 'push', pushPayload());
+    await srv.repoSync.whenIdle();
+    const cfg = (await call('/api/config')).data;
+    assert.equal(cfg.title, 'Renamed on GitHub');
+    assert.equal(cfg.apps.find((a) => a.id === 'github').visibility, 'included');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('an import keeps a locally changed field and updates untouched fields from the repo', async () => {
+  const { srv, github, call } = await startRepoServer({ overrides: { repoSyncDelayMs: 60_000 } });
+  try {
+    await srv.repoSync.importNow();
+    // The local edit is still waiting for its background commit when a push arrives.
+    assert.equal((await call('/api/config', { method: 'PUT', body: { title: 'Local title' } })).data.repoSyncing, true);
+    github.pushFiles({ 'teamspace/console.json': await consoleJsonWith({ title: 'Repo title', aiMonthlyTokensPerPerson: 12345 }) });
+    await srv.repoSync.importNow();
+    let cfg = (await call('/api/config')).data;
+    assert.equal(cfg.title, 'Local title', 'the console wins for a field changed since the last sync');
+    assert.equal(cfg.aiMonthlyTokensPerPerson, 12345, 'an untouched field follows the repo');
+
+  } finally {
+    await srv.close();
+  }
+});
+
+test('a team can require pull requests for app edits with governance.prRequiredFor', async () => {
+  const fixture = await loadRepoFixture('valid');
+  const json = JSON.parse(fixture['teamspace/console.json']);
+  const files = { ...fixture, 'teamspace/console.json': `${JSON.stringify({ ...json, governance: { prRequiredFor: ['apps'] } }, null, 2)}\n` };
+  const { srv, github, call } = await startRepoServer({ files });
+  try {
+    await srv.repoSync.importNow();
+    const repo = (await call('/api/repo')).data;
+    assert.deepEqual(repo.governance, { prRequiredFor: ['apps'], source: 'console.json' });
+
+    const apps = (await call('/api/config')).data.apps.map((a) => (a.id === 'github' ? { ...a, visibility: 'excluded' } : a));
+    const res = await call('/api/config', { method: 'PUT', body: { apps } });
+    assert.equal(res.data.pendingReview.number, 1);
+    assert.equal(res.data.apps.find((a) => a.id === 'github').visibility, 'available', 'the console waits for the merge');
+    const prJson = JSON.parse(github.filesAt(github.branches.get(github.pulls[0].head)).get('teamspace/console.json'));
+    assert.deepEqual(prJson.governance, { prRequiredFor: ['apps'] }, 'the PR keeps the governance section');
+
+    // Only apps are governed here: a catalog add commits directly.
+    const cat = await call('/api/catalog/team-das', { method: 'POST', body: { id: 'da-vpc', name: 'deploy-arch-vpc', label: 'VPC' } });
+    assert.equal(cat.data.repoCommit, github.head());
+    assert.equal(github.pulls.length, 1);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('governedChange opens a PR for project-config changes in the default mode', async () => {
+  const { srv, github } = await startRepoServer();
+  try {
+    await srv.repoSync.importNow();
+    let applied = false;
+    const out = await srv.repoSync.governedChange({
+      kind: 'project-config',
+      what: 'deploy prod-internal-radio',
+      actor: { name: 'admin' },
+      changes: [{ path: 'projects/prod-internal-radio.json', content: '{ "inputs": {} }\n' }],
+      apply: async () => (applied = true)
+    });
+    assert.equal(out.mode, 'pull-request');
+    assert.deepEqual(out.pendingReview.sections, ['project-config']);
+    assert.equal(applied, false);
+    assert.ok(github.filesAt(github.branches.get(github.pulls[0].head)).has('teamspace/projects/prod-internal-radio.json'));
+    await assert.rejects(srv.repoSync.governedChange({ kind: 'nope' }), /Unknown change kind/);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('Team Notes and pin edits save at once and commit straight to the branch in the default mode', async () => {
   const { srv, github, call } = await startRepoServer();
   try {
     await srv.repoSync.importNow();
@@ -218,7 +332,7 @@ test('Team Notes and pin edits save at once and commit straight to the branch, e
     await srv.repoSync.whenIdle();
 
     assert.equal(github.pulls.length, 0, 'no pull request');
-    assert.equal(github.commit(github.head()).message, 'Teamspace: sync Team Notes and pins (by admin)');
+    assert.equal(github.commit(github.head()).message, 'Teamspace: sync Team Notes (by admin)');
     assert.equal(github.headFiles().get('teamspace/notes.md'), '# Sprint 43 notes\n\n- New sprint\n');
 
     const pin = await call('/api/config/pinned-outputs', { method: 'PUT', body: { projectId: 'proj-radio', outputKey: 'health_url', pinned: true } });
@@ -290,7 +404,7 @@ test('a background sync that loses a race for the branch reads it again once and
     await srv.repoSync.whenIdle();
     assert.equal(raced, true);
     const head = github.commit(github.head());
-    assert.equal(head.message, 'Teamspace: sync Team Notes and pins (by admin)');
+    assert.equal(head.message, 'Teamspace: sync Team Notes (by admin)');
     assert.equal(github.commit(head.parents[0]).message, 'Meanwhile');
     assert.ok(github.headFiles().has('teamspace/skills/extra/SKILL.md'), 'the other push is kept');
     assert.match(github.headFiles().get('teamspace/notes.md'), /still lands/);
@@ -366,21 +480,26 @@ test('read-only mode and a folder awaiting its first export save notes and pins 
   }
 });
 
-test('direct mode commits to the branch and applies the change at once', async () => {
+test('direct mode commits a catalog edit to the branch and applies it at once', async () => {
   const { srv, github, call } = await startRepoServer({ env: { REPO_SYNC_MODE: 'direct' } });
   try {
     await srv.repoSync.importNow();
-    const res = await call('/api/config', { method: 'PUT', body: { title: 'Renamed Team' } });
-    assert.equal(res.status, 200);
-    assert.equal(res.data.title, 'Renamed Team');
+    assert.deepEqual((await call('/api/repo')).data.governance, { prRequiredFor: [], source: 'mode' });
+    const res = await call('/api/catalog/team-das', { method: 'POST', body: { id: 'da-vpc', name: 'deploy-arch-vpc', label: 'VPC' } });
+    assert.equal(res.status, 201);
     assert.equal(res.data.repoCommit, github.head());
-    assert.equal(github.commit(github.head()).message, 'Teamspace: update title (by admin)');
-    assert.equal(JSON.parse(github.headFiles().get('teamspace/console.json')).title, 'Renamed Team');
+    assert.equal(github.commit(github.head()).message, 'Teamspace: add VPC to the Team Catalog (by admin)');
+    assert.deepEqual(JSON.parse(github.headFiles().get('teamspace/catalog.json')).ibmArchitectures.map((d) => d.id), ['da-vpc']);
+    assert.deepEqual((await call('/api/config')).data.teamCatalogDAs.map((d) => d.id), ['da-vpc']);
     assert.equal(github.pulls.length, 0);
 
+    // A skill switch is an everyday edit: it saves at once and syncs in the background.
     const skill = await call('/api/skills/release-checklist/enabled', { method: 'PUT', body: { enabled: false } });
     assert.equal(skill.data.enabled, false);
+    assert.equal(skill.data.repoSyncing, true);
+    await srv.repoSync.whenIdle();
     assert.match(github.headFiles().get('teamspace/skills/release-checklist/SKILL.md'), /enabled: false/);
+    assert.equal(github.commit(github.head()).message, 'Teamspace: sync skill switches (by admin)');
 
     // The webhook for our own commit is a no-op.
     await sendWebhook(srv, 'push', pushPayload());
@@ -388,6 +507,7 @@ test('direct mode commits to the branch and applies the change at once', async (
     const repo = (await call('/api/repo')).data;
     assert.equal(repo.lastApplied.commitSha, github.head());
     assert.ok(repo.audit.some((e) => e.action === 'export'));
+    assert.equal((await call('/api/skills')).data.skills.find((s) => s.name === 'release-checklist').enabled, false);
   } finally {
     await srv.close();
   }
@@ -474,7 +594,7 @@ test('rollback in direct mode commits the restore and imports it', async () => {
     );
     await srv.repoSync.importNow();
     assert.equal((await call('/api/config')).data.title, 'Later Team');
-    assert.equal((await call('/api/notes')).data.title, 'Sprint 42 notes', 'notes follow the console once it has some');
+    assert.equal((await call('/api/notes')).data.title, 'Later notes', 'notes unchanged in the console follow the repo');
 
     await srv.store.saveNotes({ title: 'Console notes', markdown: 'Kept' }, 'admin');
     const res = await call('/api/repo/rollback', { method: 'POST', body: { sha: original } });
@@ -600,7 +720,7 @@ test('MCP get_team_repo and list_config_history are read-only views of the repo'
   const { srv, call } = await startRepoServer();
   try {
     await srv.repoSync.importNow();
-    await call('/api/config', { method: 'PUT', body: { title: 'Pending' } });
+    await call('/api/catalog/team-das', { method: 'POST', body: { id: 'da-vpc', name: 'deploy-arch-vpc', label: 'VPC' } });
     const minted = (await call('/api/mcp-tokens', { method: 'POST', body: { label: 'agent', ttlDays: 7 } })).data.token;
     const rpc = async (name) => {
       const res = await fetch(`${srv.baseUrl}/mcp`, {

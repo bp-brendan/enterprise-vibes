@@ -196,7 +196,9 @@ async function optimistic({ key = '', apply, request, reconcile, rollback, contr
     if (reconcile) await reconcile(data);
     if (data?.pendingReview) {
       await afterRepoEdit(data);
-      setSaveState('synced', `Syncing to repo… PR #${data.pendingReview.number} is waiting for review`);
+      setSaveState('synced', `Pending review: PR #${data.pendingReview.number}`);
+    } else if (data?.repoSyncing) {
+      setSaveState('saved', 'Saved · syncing to repo');
     } else {
       setSaveState('saved', typeof saved === 'function' ? saved(data) : saved);
     }
@@ -219,7 +221,7 @@ async function optimistic({ key = '', apply, request, reconcile, rollback, contr
   }
 }
 
-/** "Saved", or "Saved · syncing to repo" for Team Notes and pins when a writable repo is linked. */
+/** "Saved", or "Saved · syncing to repo" for everyday edits when a writable repo is linked. */
 function savedWithRepoSync() {
   return repoManaged() && !repoReadOnly() ? 'Saved · syncing to repo' : 'Saved';
 }
@@ -1196,7 +1198,7 @@ function saveConfigPatch(patch, { redraw = null, control = null, key = 'config',
     },
     request: () => api('/api/config', { method: 'PUT', body: JSON.stringify(extra ? { ...patch, ...extra } : patch) }),
     reconcile: (updated) => {
-      const { pendingReview, repoCommit, loginUiSync, ...cfg } = updated || {};
+      const { pendingReview, repoCommit, repoSyncing, loginUiSync, ...cfg } = updated || {};
       if (loginUiSync && !loginUiSync.synced && loginUiSync.mode !== 'demo') showToast(loginUiSync.message);
       // /api/config PUT returns the stored config; keep the per-person fields that only GET adds.
       state.config = { ...state.config, ...cfg };
@@ -2397,8 +2399,8 @@ function openSettingsDrawer() {
       const branchIn = el('input', { type: 'text', class: 'tc-input', value: repo.branch || defaults.branch || 'main' });
       const pathIn = el('input', { type: 'text', class: 'tc-input', value: repo.path || defaults.path || 'teamspace' });
       const modeSel = el('select', { class: 'tc-select' }, [
-        el('option', { value: 'pull-request', text: 'Pull requests (review every change)' }),
-        el('option', { value: 'direct', text: 'Direct commits' }),
+        el('option', { value: 'pull-request', text: 'Pull requests for governed changes (default)' }),
+        el('option', { value: 'direct', text: 'Direct commits for everything' }),
         el('option', { value: 'read-only', text: 'Read-only (edit on GitHub only)' })
       ]);
       modeSel.value = repo.mode || defaults.mode || 'pull-request';
@@ -2526,10 +2528,21 @@ function openSettingsDrawer() {
             createExternalLink(repo.folderUrl, `${repo.repo} · ${repo.path}/ on ${repo.branch} ↗`, { className: 'tc-repo-link' }),
             el('span', {
               class: `tc-state-pill ${readOnly ? 'tone-neutral' : 'tone-green'}`,
-              text: repo.effectiveMode === 'direct' ? 'Direct commits' : readOnly ? 'Read-only' : 'Pull requests'
+              text: readOnly ? 'Read-only' : repo.governance?.prRequiredFor?.length ? 'Governed changes by PR' : 'Direct commits'
             })
           ])
         ];
+        if (!readOnly && repo.governance) {
+          const list = repo.governance.prRequiredFor || [];
+          statusRows.push(
+            el('span', {
+              class: 'tc-muted-sm',
+              text: `${list.length ? `Pull requests required for: ${list.join(', ')}.` : 'No pull requests required: every change commits directly.'} Everyday edits save at once and commit in the background. ${
+                repo.governance.source === 'console.json' ? 'Set by' : 'Change it with'
+              } governance.prRequiredFor in ${repo.path}/console.json.`
+            })
+          );
+        }
         if (repo.demo) statusRows.push(el('span', { class: 'tc-muted-sm', text: 'Demo: a built-in practice repo stands in for GitHub.' }));
         if (repo.lastApplied) {
           statusRows.push(
@@ -2610,7 +2623,7 @@ function openSettingsDrawer() {
                         const btn = ev.currentTarget;
                         if (btn.dataset.confirm !== '1') {
                           btn.dataset.confirm = '1';
-                          btn.textContent = repo.effectiveMode === 'direct' ? 'Click again to restore now' : 'Click again to open a PR';
+                          btn.textContent = repo.governance?.prRequiredFor?.includes('rollback') ? 'Click again to open a PR' : 'Click again to restore now';
                           return;
                         }
                         btn.disabled = true;
@@ -2719,6 +2732,14 @@ function openSettingsDrawer() {
   });
 }
 
+const SECTION_CATEGORIES = { config: ['look', 'ai', 'apps', 'shortcuts'], skills: ['skills-content', 'skills-toggle'], catalog: ['catalog'], notes: ['notes'] };
+
+/** True when any change category shown in this section needs a pull request. */
+function sectionGoverned(section) {
+  const list = state.repo?.governance?.prRequiredFor || [];
+  return (SECTION_CATEGORIES[section] || [section]).some((c) => list.includes(c));
+}
+
 /** Badge row for a repo-managed tab, plus the read-only notice when edits are locked. */
 function repoSectionHead(section) {
   const badge = repoBadge(section);
@@ -2726,7 +2747,12 @@ function repoSectionHead(section) {
   if (badge) {
     out.push(
       el('div', { class: 'tc-repo-head' }, [
-        el('span', { class: 'tc-muted-sm', text: `Saved to ${state.repo.repo} (${state.repo.effectiveMode === 'direct' ? 'direct commits' : state.repo.effectiveMode === 'read-only' ? 'read-only' : 'pull requests'})` }),
+        el('span', {
+          class: 'tc-muted-sm',
+          text: `Saved to ${state.repo.repo} (${
+            state.repo.effectiveMode === 'read-only' ? 'read-only' : sectionGoverned(section) ? 'governed changes by pull request' : 'syncs in the background'
+          })`
+        }),
         badge
       ])
     );

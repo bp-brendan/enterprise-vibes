@@ -2,19 +2,28 @@
  * Teamspace configuration as code: keeps the console in step with a folder in the team's GitHub repo.
  *
  * - Import (on start, on a webhook push to the branch, on "Sync now"): read the folder at the branch head,
- *   validate every file, and apply it all or nothing.
- * - Export (on console edits): a pull request (`pull-request` mode) or a direct commit (`direct` mode).
+ *   validate every file, and apply it all or nothing. A console value changed since the last sync is kept
+ *   (the console wins and the next background commit writes it); everything else follows the repo.
+ * - Two tiers of console edits, decided per category by the team (console.json `governance.prRequiredFor`,
+ *   or the mode's default: `pull-request` governs catalog, skills-content, rollback and project-config;
+ *   `direct` governs nothing):
+ *   - everyday edits (look, apps, shortcuts, ai, notes, pins, skills-toggle) save at once and a debounced
+ *     background sync commits only the changed fields straight to the branch;
+ *   - governed changes open a pull request and take effect when it merges. Ungoverned non-everyday changes
+ *     (a catalog edit in `direct` mode) commit directly and apply at once.
  *   In `read-only` mode, or with no token, repo-managed sections can't be edited in the console.
- * - Team Notes and pinned outputs follow the console: they save at once and a debounced background sync
- *   commits them straight to the branch in any writable mode (never a pull request). An import only fills
- *   them when the console has none (a redeploy or restore).
  * - History and rollback through the GitHub API, with every apply/export/rollback in the audit log.
  */
 import crypto from 'node:crypto';
 import { httpError, logError } from '../errors.js';
 import { createMutex } from '../mutex.js';
 import {
+  CONSOLE_FIELD_CATEGORY,
+  canonical,
   catalogJsonFromState,
+  changedCategories,
+  mergeConsoleJson,
+  notesText,
   configPatchFromConsoleJson,
   consoleJsonFromConfig,
   diffFiles,
@@ -26,6 +35,7 @@ import {
   scrubEmails,
   sectionsForChanges
 } from './export.js';
+import { DEFAULT_PR_REQUIRED_FOR, EVERYDAY_CATEGORIES, GOVERNANCE_CATEGORIES, parseFrontmatter, stripEnabledFlag, withEnabledFlag } from './schemas.js';
 import { createFakeGithub } from './fakeGithub.js';
 import { createGithubClient, isValidBranch, isValidFolder, isValidRepoName } from './github.js';
 import { architectureFromIbmCatalogJson } from '../services/ibmCatalog.js';
@@ -61,13 +71,25 @@ function isTeamspaceFile(rel) {
   return REPO_FILES.includes(rel) || /^skills\/[^/]+\/SKILL\.md$/.test(rel);
 }
 
-/** JSON with object keys sorted, so two values compare equal whatever their key order. */
-function canonical(value) {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
-  if (value && typeof value === 'object') {
-    return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${canonical(value[k])}`).join(',')}}`;
-  }
-  return JSON.stringify(value ?? null);
+const CATEGORY_LABELS = {
+  look: 'look',
+  apps: 'apps',
+  shortcuts: 'shortcuts',
+  ai: 'AI settings',
+  notes: 'Team Notes',
+  pins: 'pins',
+  'skills-toggle': 'skill switches'
+};
+
+function listText(items) {
+  if (items.length <= 1) return items.join('');
+  return `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
+}
+
+/** True when `value` differs from the last-synced copy in `synced[key]`; `fallback` when there is none. */
+function changedSinceSync(synced, key, value, fallback = false) {
+  if (synced && typeof synced === 'object' && key in synced) return canonical(value) !== canonical(synced[key]);
+  return fallback;
 }
 
 /** True when a pinnedOutputs map pins at least one output. */
@@ -128,6 +150,19 @@ export function createRepoSync({
     };
   }
 
+  /** The categories that need a pull request: console.json `governance`, else the mode's default. */
+  function governedList(conn, st) {
+    if (Array.isArray(st?.governance?.prRequiredFor)) return [...new Set(st.governance.prRequiredFor)];
+    return conn?.mode === 'direct' ? [] : [...DEFAULT_PR_REQUIRED_FOR];
+  }
+
+  /** True when an edit in `category` must go through a pull request right now. */
+  async function isGoverned(category) {
+    const conn = await getConnection();
+    if (!conn || effectiveMode(conn) === 'read-only' || (await isAwaitingExport())) return false;
+    return governedList(conn, await store.getRepoState()).includes(category);
+  }
+
   function effectiveMode(conn) {
     if (!conn) return null;
     if (conn.mode !== 'read-only' && !token) return 'read-only';
@@ -184,26 +219,64 @@ export function createRepoSync({
       store.getAllSkillsForRepo(),
       store.getCatalogSpec()
     ]);
+    const st = await store.getRepoState();
+    const consoleJson = consoleJsonFromConfig(cfg);
+    // The repo's governance section has no console setting; carry it so exports keep it.
+    if (st.governance) consoleJson.governance = structuredClone(st.governance);
     return {
-      console: consoleJsonFromConfig(cfg),
+      console: consoleJson,
       notes: { title: notes.title, markdown: notes.markdown },
       skills,
       catalog: catalogJsonFromState(spec, cfg.teamCatalogDAs)
     };
   }
 
+  /**
+   * Apply a validated repo model. For everyday categories that aren't governed, a console value that changed
+   * since the last sync is kept (the next background commit writes it); untouched values follow the repo.
+   * Team Notes and pins in an empty console (a redeploy or restore) always take the repo's.
+   * Returns { catalogSync, synced } where `synced` is the new last-synced snapshot.
+   */
   async function applyModel(parsed, meta) {
+    const governed = meta.governed || [];
+    const st = await store.getRepoState();
+    const synced = st.synced || {};
     const cfg = await store.getConfig();
+    const local = await currentModel();
+    const model = { ...parsed, skills: structuredClone(parsed.skills || {}) };
+    const kept = { console: new Set(), notes: false, skills: new Set() };
+
+    const effective = { ...model.console };
+    for (const [field, cat] of Object.entries(CONSOLE_FIELD_CATEGORY)) {
+      if (governed.includes(cat)) continue;
+      const value = local.console[field];
+      const isPins = field === 'pinnedOutputs';
+      if (isPins && !hasPins(value)) continue;
+      if (changedSinceSync(synced.console, field, value, isPins)) {
+        effective[field] = structuredClone(value);
+        kept.console.add(field);
+      }
+    }
+    model.console = effective;
+
     // Optional files that are missing from the repo leave the console's own copy in place.
-    const model = { ...parsed };
-    // Team Notes and pins follow the console: the repo's copies only fill a console that has none.
-    const notes = await store.getNotes();
-    if (!model.notes || String(notes.markdown || '').trim()) {
-      model.notes = { title: notes.title, markdown: notes.markdown };
+    const hasLocalNotes = Boolean(String(local.notes.markdown || '').trim());
+    const notesChanged = hasLocalNotes && changedSinceSync(synced, 'notes', notesText(local.notes), true);
+    if (!model.notes || (!governed.includes('notes') && notesChanged)) {
+      model.notes = { ...local.notes };
+      kept.notes = true;
+    }
+    if (!governed.includes('skills-toggle')) {
+      for (const [name, s] of Object.entries(model.skills)) {
+        const mine = local.skills[name];
+        if (mine && changedSinceSync(synced.skills, name, Boolean(mine.enabled))) {
+          s.enabled = Boolean(mine.enabled);
+          kept.skills.add(name);
+        }
+      }
     }
     if (!model.catalog) model.catalog = catalogJsonFromState(await store.getCatalogSpec(), cfg.teamCatalogDAs);
     const configPatch = configPatchFromConsoleJson(model.console, cfg);
-    if (hasPins(cfg.pinnedOutputs)) configPatch.pinnedOutputs = structuredClone(cfg.pinnedOutputs);
 
     // IBM Cloud architectures listed in catalog.json become the console's Team Catalog entries.
     let teamDAs = Array.isArray(cfg.teamCatalogDAs) ? [...cfg.teamCatalogDAs] : [];
@@ -242,7 +315,36 @@ export function createRepoSync({
       catalogSync = { synced: false, error: "Can't update the Team Catalog right now.", results: [] };
     }
     await store.saveCatalogSpec({ lastSync: { ...catalogSync, at: new Date(now()).toISOString(), commitSha: meta.sha } });
-    return catalogSync;
+
+    const after = await currentModel();
+    const nextSynced = { console: { ...(synced.console || {}) }, notes: synced.notes, skills: {} };
+    for (const field of Object.keys(CONSOLE_FIELD_CATEGORY)) {
+      if (!kept.console.has(field)) nextSynced.console[field] = structuredClone(after.console[field]);
+    }
+    if (!kept.notes) nextSynced.notes = notesText(after.notes);
+    for (const [name, s] of Object.entries(after.skills)) {
+      nextSynced.skills[name] = kept.skills.has(name) ? synced.skills[name] : Boolean(s.enabled);
+    }
+    return { catalogSync, synced: nextSynced };
+  }
+
+  /** Record that the repo now holds the console's values for `categories` (after a commit of ours). */
+  async function markSynced(categories, committed = null) {
+    const model = committed || (await currentModel());
+    await store.updateRepoState((s) => {
+      const synced = { console: { ...(s.synced?.console || {}) }, notes: s.synced?.notes, skills: { ...(s.synced?.skills || {}) } };
+      for (const [field, cat] of Object.entries(CONSOLE_FIELD_CATEGORY)) {
+        if (categories.includes(cat)) synced.console[field] = structuredClone(model.console[field]);
+      }
+      if (categories.includes('notes')) synced.notes = notesText(model.notes);
+      if (categories.includes('skills-toggle') || categories.includes('skills-content')) {
+        synced.skills = {};
+        for (const [name, sk] of Object.entries(model.skills)) {
+          synced.skills[name] = categories.includes('skills-toggle') || !(name in (s.synced?.skills || {})) ? Boolean(sk.enabled) : s.synced.skills[name];
+        }
+      }
+      return { ...s, synced };
+    });
   }
 
   async function refreshPending(conn, { force = false } = {}) {
@@ -287,7 +389,7 @@ export function createRepoSync({
     }
 
     const st = await store.getRepoState();
-    if (!force && st.lastApplied?.commitSha === commit.sha) {
+    if (!force && st.lastApplied?.commitSha === commit.sha && st.synced) {
       await store.updateRepoState((s) => ({ ...s, emptyFolder: false, headSha: commit.sha, lastSyncAt: stamp }));
       await refreshPending(conn).catch(() => {});
       return { ok: true, unchanged: true, commitSha: commit.sha };
@@ -308,9 +410,13 @@ export function createRepoSync({
       return { ok: false, commitSha: commit.sha, errors };
     }
 
-    const catalogSync = await applyModel(model, { author: commit.author, sha: commit.sha });
+    const governance = model.console.governance ? { prRequiredFor: [...new Set(model.console.governance.prRequiredFor || [])] } : null;
+    const governed = governedList(conn, { governance });
+    const { catalogSync, synced } = await applyModel(model, { author: commit.author, sha: commit.sha, governed });
     await store.updateRepoState((s) => ({
       ...s,
+      governance,
+      synced,
       emptyFolder: false,
       headSha: commit.sha,
       lastSyncAt: stamp,
@@ -361,65 +467,110 @@ export function createRepoSync({
   }
 
   /**
-   * Send a console edit to the repo. `next` is the model after the edit; `applyLocally` runs the
-   * console's own save (only in direct mode, after the commit lands).
-   * Returns { mode, pendingReview? , commitSha? , noChange? , result? }.
+   * Commit `changes` straight to the branch (then run `applyLocally`), or open a pull request when `review`.
+   * Caller holds the lock. `head` is the branch head the changes were computed against.
+   */
+  async function submitChange({ conn, gh, head, changes, what, actor, review, sections, applyLocally, categories = [] }) {
+    const who = displayName(actor);
+    const message = `Teamspace: ${what} (by ${who})`;
+    if (!review) {
+      const sha = await gh.createCommit({ parent: head, changes, message });
+      await gh.updateBranch(conn.branch, sha);
+      const result = applyLocally ? await applyLocally() : undefined;
+      const stamp = new Date(now()).toISOString();
+      await store.updateRepoState((s) => {
+        const out = { ...s, emptyFolder: false, headSha: sha, lastError: null };
+        // When the console was in step with the branch, our own commit needs no re-import.
+        if (!s.lastApplied || s.lastApplied.commitSha === head.sha) {
+          out.lastApplied = { commitSha: sha, shortSha: sha.slice(0, 7), author: who, message, url: `https://github.com/${conn.repo}/commit/${sha}`, appliedAt: stamp };
+        }
+        return out;
+      });
+      if (categories.length) await markSynced(categories);
+      await store.appendAudit({ action: 'export', actor: who, commitSha: sha, detail: `direct commit: ${what}` });
+      return { mode: 'direct', commitSha: sha, result };
+    }
+    const { record, sha } = await openPullRequest({
+      conn,
+      gh,
+      head,
+      changes,
+      message,
+      branchSlug: slugify(what),
+      body: prBody({ who, what, changes, conn }),
+      sections,
+      who
+    });
+    await store.appendAudit({ action: 'export-pr', actor: who, commitSha: sha, pr: record.number, detail: what });
+    return { mode: 'pull-request', pendingReview: { number: record.number, url: record.url, title: record.title, sections } };
+  }
+
+  /**
+   * Send a console edit to the repo. `next` is the model after the edit; `applyLocally` runs the console's
+   * own save. Everyday edits that aren't governed save at once and sync in the background; governed
+   * edits open a pull request (the console keeps its state until merge); others commit directly.
+   * Returns { mode: 'background'|'direct'|'pull-request', pendingReview?, commitSha?, noChange?, result? }.
    */
   async function proposeChange({ next, what, actor, applyLocally }) {
     const conn = await requireConnection();
     await assertWritable(conn);
+    const governed = governedList(conn, await store.getRepoState());
+    const categories = changedCategories(await currentModel(), next);
+    const review = categories.some((c) => governed.includes(c));
+    if (!review && categories.length && categories.every((c) => EVERYDAY_CATEGORIES.includes(c))) {
+      const result = applyLocally ? await applyLocally() : undefined;
+      scheduleBackgroundSync({ actor });
+      return { mode: 'background', syncing: true, categories, result };
+    }
     return lock.run(async () => {
       const gh = client(conn);
       const current = await currentModel();
-      const before = filesFromModel(current, { repoPath: conn.path });
-      const after = filesFromModel(next, { repoPath: conn.path });
-      const rel = diffFiles(before, after);
+      const rel = diffFiles(filesFromModel(current, { repoPath: conn.path }), filesFromModel(next, { repoPath: conn.path }));
       if (!rel.length) {
         // Nothing the repo manages changed (for example an uploaded logo): save it in the console only.
         return { mode: effectiveMode(conn), noChange: true, result: applyLocally ? await applyLocally() : undefined };
       }
-      const changes = rel.map((c) => ({ path: `${conn.path}/${c.path}`, content: c.content }));
-      const sections = sectionsForChanges(rel);
-      const who = displayName(actor);
-      const message = `Teamspace: ${what} (by ${who})`;
-      const head = await gh.getCommit(conn.branch);
-
-      if (conn.mode === 'direct') {
-        const sha = await gh.createCommit({ parent: head, changes, message });
-        await gh.updateBranch(conn.branch, sha);
-        const result = applyLocally ? await applyLocally() : undefined;
-        const stamp = new Date(now()).toISOString();
-        await store.updateRepoState((s) => ({
-          ...s,
-          emptyFolder: false,
-          headSha: sha,
-          lastError: null,
-          lastApplied: { commitSha: sha, shortSha: sha.slice(0, 7), author: who, message, url: `https://github.com/${conn.repo}/commit/${sha}`, appliedAt: stamp }
-        }));
-        await store.appendAudit({ action: 'export', actor: who, commitSha: sha, detail: `direct commit: ${what}` });
-        return { mode: 'direct', commitSha: sha, result };
-      }
-
-      const { record, sha } = await openPullRequest({
-        conn,
-        gh,
-        head,
-        changes,
-        message,
-        branchSlug: slugify(what),
-        body: prBody({ who, what, changes, conn }),
-        sections,
-        who
-      });
-      await store.appendAudit({ action: 'export-pr', actor: who, commitSha: sha, pr: record.number, detail: what });
-      return { mode: 'pull-request', pendingReview: { number: record.number, url: record.url, title: record.title, sections } };
+      const { commit: head, files: repoFiles } = await gh.readFolder(conn.branch, conn.path);
+      // console.json gets only the changed fields, written onto the repo's current file.
+      const changes = rel.map((c) => ({
+        path: `${conn.path}/${c.path}`,
+        content: c.path === 'console.json' && c.content !== null ? mergeConsoleJson(repoFiles.get('console.json'), current.console, next.console) : c.content
+      }));
+      return submitChange({ conn, gh, head, changes, what, actor, review, sections: sectionsForChanges(rel), applyLocally, categories });
     });
   }
 
   /**
-   * Commit the console's Team Notes and pinned outputs straight to the branch (in every writable mode).
-   * Only notes.md and the `pinnedOutputs` field of console.json change; the rest of the folder is left
-   * exactly as it is in the repo. Never throws: the outcome is kept in repo state as `lastBackgroundSync`.
+   * A governed change that isn't a console field edit, such as a project deploy or config-input change
+   * (`kind: 'project-config'`). `changes` are `[{ path, content|null }]` relative to the repo folder.
+   * Opens a pull request when `kind` is governed; otherwise commits directly and runs `apply`.
+   * With no repo (or a folder awaiting its first export) it only runs `apply`.
+   */
+  async function governedChange({ kind, what, actor, changes = [], apply } = {}) {
+    if (!GOVERNANCE_CATEGORIES.includes(kind)) throw httpError(400, `Unknown change kind: ${kind}`);
+    const conn = await getConnection();
+    if (!conn || (await isAwaitingExport())) return { mode: 'local', result: apply ? await apply() : undefined };
+    await assertWritable(conn);
+    const review = governedList(conn, await store.getRepoState()).includes(kind);
+    for (const c of changes) {
+      const rel = String(c?.path || '');
+      if (!rel || rel.startsWith('/') || rel.split('/').some((part) => !part || part === '..' || part === '.')) {
+        throw httpError(400, 'Change paths must be relative to the repo folder.');
+      }
+    }
+    if (!changes.length) return { mode: 'local', noChange: true, result: apply ? await apply() : undefined };
+    return lock.run(async () => {
+      const gh = client(conn);
+      const head = await gh.getCommit(conn.branch);
+      const full = changes.map((c) => ({ path: `${conn.path}/${c.path}`, content: c.content ?? null }));
+      return submitChange({ conn, gh, head, changes: full, what: String(what || kind).slice(0, 80), actor, review, sections: [kind], applyLocally: apply });
+    });
+  }
+
+  /**
+   * Commit the console's everyday edits straight to the branch (in every writable mode). Only fields that
+   * changed since the last sync and aren't governed are written, onto the repo's current files, so other
+   * edits on GitHub are kept. Never throws: the outcome is kept in repo state as `lastBackgroundSync`.
    */
   async function backgroundSyncLocked({ actor }) {
     const who = displayName(actor);
@@ -442,12 +593,22 @@ export function createRepoSync({
       try {
         const gh = client(conn);
         const { commit: head, files } = await gh.readFolder(conn.branch, conn.path);
-        const [cfg, notes] = await Promise.all([store.getConfig(), store.getNotes()]);
+        const st = await store.getRepoState();
+        const governed = governedList(conn, st);
+        const synced = st.synced || {};
+        const model = await currentModel();
         const changes = [];
+        const touched = new Set();
 
-        const notesText = scrubEmails(notesToMarkdown(notes));
-        const repoNotes = files.has('notes.md') ? scrubEmails(notesToMarkdown(notesFromMarkdown(files.get('notes.md')))) : null;
-        if (repoNotes !== notesText) changes.push({ path: `${conn.path}/notes.md`, content: notesText });
+        if (!governed.includes('notes')) {
+          const text = notesText(model.notes);
+          const changed = changedSinceSync(synced, 'notes', text, Boolean(String(model.notes.markdown || '').trim()));
+          const repoNotes = files.has('notes.md') ? notesText(notesFromMarkdown(files.get('notes.md'))) : null;
+          if (changed) {
+            touched.add('notes');
+            if (repoNotes !== text) changes.push({ path: `${conn.path}/notes.md`, content: text });
+          }
+        }
 
         if (files.has('console.json')) {
           let json = null;
@@ -456,18 +617,41 @@ export function createRepoSync({
           } catch {
             json = null; // An invalid console.json is reported by the import; leave it alone here.
           }
-          const pins = cfg.pinnedOutputs || {};
-          if (json && typeof json === 'object' && !Array.isArray(json) && canonical(json.pinnedOutputs || {}) !== canonical(pins)) {
-            const next = { ...json, pinnedOutputs: structuredClone(pins) };
-            changes.push({ path: `${conn.path}/console.json`, content: `${JSON.stringify(next, null, 2)}\n` });
+          if (json && typeof json === 'object' && !Array.isArray(json)) {
+            let dirty = false;
+            for (const [field, cat] of Object.entries(CONSOLE_FIELD_CATEGORY)) {
+              if (governed.includes(cat)) continue;
+              const value = model.console[field];
+              if (!changedSinceSync(synced.console, field, value, field === 'pinnedOutputs' && hasPins(value))) continue;
+              touched.add(cat);
+              if (canonical(json[field]) !== canonical(value)) {
+                json[field] = structuredClone(value);
+                dirty = true;
+              }
+            }
+            if (dirty) changes.push({ path: `${conn.path}/console.json`, content: `${JSON.stringify(json, null, 2)}\n` });
+          }
+        }
+
+        if (!governed.includes('skills-toggle')) {
+          for (const [name, sk] of Object.entries(model.skills)) {
+            const file = `skills/${name}/SKILL.md`;
+            if (!files.has(file) || !changedSinceSync(synced.skills, name, Boolean(sk.enabled))) continue;
+            touched.add('skills-toggle');
+            const repoText = files.get(file);
+            if ((parseFrontmatter(repoText)?.enabled !== false) !== Boolean(sk.enabled)) {
+              changes.push({ path: `${conn.path}/${file}`, content: withEnabledFlag(stripEnabledFlag(repoText), name, sk.enabled) });
+            }
           }
         }
 
         if (!changes.length) {
           await store.updateRepoState((s) => ({ ...s, headSha: head.sha }));
+          if (touched.size) await markSynced([...touched], model);
           return record({ ok: true, commitSha: null });
         }
-        const message = `Teamspace: sync Team Notes and pins (by ${who})`;
+        const labels = EVERYDAY_CATEGORIES.filter((c) => touched.has(c)).map((c) => CATEGORY_LABELS[c]);
+        const message = `Teamspace: sync ${listText(labels)} (by ${who})`;
         const sha = await gh.createCommit({ parent: head, changes, message });
         await gh.updateBranch(conn.branch, sha);
         await store.updateRepoState((s) => {
@@ -478,18 +662,19 @@ export function createRepoSync({
           }
           return out;
         });
+        await markSynced([...touched], model);
         await store.appendAudit({ action: 'background-sync', actor: who, commitSha: sha, detail: `synced ${changes.map((c) => c.path.slice(conn.path.length + 1)).join(' and ')}` });
         return record({ ok: true, commitSha: sha });
       } catch (err) {
         lastErr = err; // Most likely the branch moved under us: read it again once.
       }
     }
-    logError('Background sync of Team Notes and pins failed', lastErr);
-    return record({ ok: false, error: lastErr?.message || "Couldn't sync Team Notes and pins to the repo." });
+    logError('Background sync to the repo failed', lastErr);
+    return record({ ok: false, error: lastErr?.message || "Couldn't sync console edits to the repo." });
   }
 
   /**
-   * Queue a background sync of Team Notes and pins. Bursts of edits within the delay become one commit,
+   * Queue a background sync of everyday edits. Bursts of edits within the delay become one commit,
    * credited to whoever made the latest edit. Fire and forget: `whenIdle()` waits for it.
    */
   function scheduleBackgroundSync({ actor } = {}) {
@@ -549,7 +734,7 @@ export function createRepoSync({
     return commits.map((c) => ({ ...c, applied: c.sha === st.lastApplied?.commitSha }));
   }
 
-  /** Restore the folder to its contents at `sha`: a pull request, or a direct commit plus import. */
+  /** Restore the folder to its contents at `sha`: a pull request (when `rollback` is governed), or a direct commit plus import. */
   async function rollback({ sha, actor }) {
     const target = String(sha || '').trim();
     if (!/^[0-9a-f]{7,40}$/i.test(target)) throw httpError(400, 'Pick a commit to roll back to.');
@@ -570,7 +755,7 @@ export function createRepoSync({
       const changes = rel.map((c) => ({ path: `${conn.path}/${c.path}`, content: c.content }));
       const short = old.commit.sha.slice(0, 7);
       const message = `Teamspace: roll back to ${short} (by ${who})`;
-      if (conn.mode === 'direct') {
+      if (!governedList(conn, await store.getRepoState()).includes('rollback')) {
         const newSha = await gh.createCommit({ parent: current.commit, changes, message });
         await gh.updateBranch(conn.branch, newSha);
         await store.appendAudit({ action: 'rollback', actor: who, commitSha: newSha, detail: `restored ${conn.path}/ to ${short}` });
@@ -605,7 +790,7 @@ export function createRepoSync({
   async function setConnection(input, actor) {
     const who = displayName(actor);
     if (input?.disconnect === true) {
-      await store.updateRepoState((s) => ({ ...s, connection: { disconnected: true }, pendingPrs: [], lastError: null, lastApplied: null, emptyFolder: false }));
+      await store.updateRepoState((s) => ({ ...s, connection: { disconnected: true }, pendingPrs: [], lastError: null, lastApplied: null, emptyFolder: false, synced: null, governance: null }));
       await store.appendAudit({ action: 'disconnect', actor: who, detail: 'unlinked the repo' });
       return { connected: false };
     }
@@ -622,7 +807,7 @@ export function createRepoSync({
     await store.updateRepoState((s) => ({
       ...s,
       connection: { repo, branch, path, mode },
-      ...(sameRepo ? {} : { pendingPrs: [], lastApplied: null, lastError: null, emptyFolder: false })
+      ...(sameRepo ? {} : { pendingPrs: [], lastApplied: null, lastError: null, emptyFolder: false, synced: null, governance: null })
     }));
     capabilityCache = null;
     await store.appendAudit({ action: 'connect', actor: who, detail: `${repo}@${branch}:${path} (${mode})` });
@@ -691,7 +876,8 @@ export function createRepoSync({
       lastSyncAt: st.lastSyncAt || null,
       emptyFolder: Boolean(st.emptyFolder),
       lastError: st.lastError ? { message: st.lastError.message, at: st.lastError.at, url: st.lastError.url || '' } : null,
-      lastBackgroundSync: st.lastBackgroundSync || null
+      lastBackgroundSync: st.lastBackgroundSync || null,
+      governance: { prRequiredFor: governedList(conn, st), source: st.governance ? 'console.json' : 'mode' }
     };
     if (admin) {
       const spec = await store.getCatalogSpec();
@@ -792,7 +978,7 @@ export function createRepoSync({
           id: 'repo-background-sync',
           tone: 'neutral',
           badge: 'Teamspace repo',
-          text: "Team Notes and pins are saved here but haven't reached the repo yet; Teamspace retries on the next edit.",
+          text: "Recent edits are saved here but haven't reached the repo yet; Teamspace retries on the next edit.",
           actionType: 'external',
           url: folderUrl(conn)
         });
@@ -848,11 +1034,13 @@ export function createRepoSync({
       branch: conn.branch,
       path: conn.path,
       syncMode: effectiveMode(conn),
+      prRequiredFor: governedList(conn, st),
       folderUrl: folderUrl(conn),
       lastAppliedCommit: st.lastApplied || null,
       lastError: st.lastError ? st.lastError.message : null,
       pendingPullRequests: (st.pendingPrs || []).map((p) => ({ number: p.number, url: p.url, title: p.title, sections: p.sections })),
-      howToChange: 'Propose changes as pull requests to this folder; Teamspace applies them after merge. MCP tokens are read-only.'
+      howToChange:
+        'Propose changes as pull requests to this folder; Teamspace applies them after merge. Everyday console edits (look, apps, shortcuts, AI settings, notes, pins, skill switches) commit straight to the branch unless listed in prRequiredFor. MCP tokens are read-only.'
     };
   }
 
@@ -877,6 +1065,8 @@ export function createRepoSync({
     currentModel,
     importNow,
     proposeChange,
+    governedChange,
+    isGoverned,
     scheduleBackgroundSync,
     cancelBackgroundSync,
     exportAll,

@@ -3818,14 +3818,14 @@
               "required": false,
               "hidden": true,
               "default_value": "pull-request",
-              "description": "How edits made in Teamspace reach the repo.",
+              "description": "How edits made in Teamspace reach the repo. Pull requests (default): Team Catalog, Team Skill content, rollback and project configuration changes open a pull request; everyday edits (apps, look, notes, pins, AI settings) save at once and commit to the branch in the background. Direct: every change commits to the branch. Read-only: edit on GitHub only. A governance.prRequiredFor list in console.json overrides the pull request list.",
               "options": [
                 {
-                  "displayname": "Pull requests (review every change)",
+                  "displayname": "Pull requests for governed changes",
                   "value": "pull-request"
                 },
                 {
-                  "displayname": "Direct commits",
+                  "displayname": "Direct commits for everything",
                   "value": "direct"
                 },
                 {
@@ -4418,14 +4418,14 @@
               "required": false,
               "hidden": true,
               "default_value": "pull-request",
-              "description": "How edits made in Teamspace reach the repo.",
+              "description": "How edits made in Teamspace reach the repo. Pull requests (default): Team Catalog, Team Skill content, rollback and project configuration changes open a pull request; everyday edits (apps, look, notes, pins, AI settings) save at once and commit to the branch in the background. Direct: every change commits to the branch. Read-only: edit on GitHub only. A governance.prRequiredFor list in console.json overrides the pull request list.",
               "options": [
                 {
-                  "displayname": "Pull requests (review every change)",
+                  "displayname": "Pull requests for governed changes",
                   "value": "pull-request"
                 },
                 {
-                  "displayname": "Direct commits",
+                  "displayname": "Direct commits for everything",
                   "value": "direct"
                 },
                 {
