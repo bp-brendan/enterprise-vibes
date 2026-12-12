@@ -30,7 +30,7 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'list_team_apps_and_shortcuts',
-    description: 'List registered cloud apps and team navigation shortcuts configured in Team Console.',
+    description: 'List registered cloud apps and team navigation shortcuts configured in Teamspace.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {
@@ -58,7 +58,7 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'get_team_notes',
-    description: 'Read the shared Team Notes editable by the team on the Team Console home screen.',
+    description: 'Read the shared Team Notes editable by the team on the Teamspace home screen.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {
@@ -106,7 +106,7 @@ export function buildLlmsTxt(baseUrl, config, repo = null) {
       ]
     : [];
   return [
-    `# ${config.teamName || 'Team Console'} — AI Agent Discovery`,
+    `# ${config.teamName || 'Teamspace'} — AI Agent Discovery`,
     '',
     '## Single-Prompt Agent Kit',
     `- Unified ZIP bundle (AGENTS.md, DESIGN.md, WORKSPACE.md, mcp.json, enabled skills): ${origin}/api/agent-kit.zip`,
@@ -123,7 +123,7 @@ export function buildLlmsTxt(baseUrl, config, repo = null) {
     ...TOOL_DEFINITIONS.map((t) => `- ${t.name}: ${t.description}`),
     '',
     '## MCP Resources',
-    '- team://docs/AGENTS.md — Personalized Team Console AGENTS.md',
+    '- team://docs/AGENTS.md — Personalized Teamspace AGENTS.md',
     '- team://docs/DESIGN.md — Auto-generated DESIGN.md from live design tokens',
     '- team://docs/WORKSPACE.md — Live Projects, Outputs, Status Pulse & CLI quick reference',
     '- team://config — Brand title, design tokens, apps, shortcuts, and pinned output keys',
@@ -219,10 +219,10 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
   async function listResources() {
     const skills = await store.listSkills();
     return [
-      { uri: 'team://docs/AGENTS.md', name: 'AGENTS.md', mimeType: 'text/markdown', description: 'Personalized Team Console guide, Team Notes, MCP setup, and guardrails.' },
+      { uri: 'team://docs/AGENTS.md', name: 'AGENTS.md', mimeType: 'text/markdown', description: 'Personalized Teamspace guide, Team Notes, MCP setup, and guardrails.' },
       { uri: 'team://docs/DESIGN.md', name: 'DESIGN.md', mimeType: 'text/markdown', description: 'Auto-generated UI design system and token specification.' },
       { uri: 'team://docs/WORKSPACE.md', name: 'WORKSPACE.md', mimeType: 'text/markdown', description: 'Live snapshot of Projects, Outputs, Status Pulse, and CLI commands.' },
-      { uri: 'team://config', name: 'Team Console Config', mimeType: 'application/json', description: 'Apps, shortcuts, branding, tokens, and pinned outputs.' },
+      { uri: 'team://config', name: 'Teamspace Config', mimeType: 'application/json', description: 'Apps, shortcuts, branding, tokens, and pinned outputs.' },
       { uri: 'team://projects', name: 'Team Projects & Outputs', mimeType: 'application/json', description: 'Active IBM Cloud Projects and exported outputs.' },
       { uri: 'team://notes', name: 'Team Notes', mimeType: 'application/json', description: 'Shared Team Notes visible on the console home.' },
       ...skills.map((s) => ({
@@ -282,7 +282,7 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
           return jsonRpcSuccess(id, {
             protocolVersion: PROTOCOL_VERSION,
             capabilities: { tools: {}, resources: {} },
-            serverInfo: { name: config.teamName || 'Team Console', version: MCP_SERVER_VERSION }
+            serverInfo: { name: config.teamName || 'Teamspace', version: MCP_SERVER_VERSION }
           });
         case 'ping':
           return jsonRpcSuccess(id, {});

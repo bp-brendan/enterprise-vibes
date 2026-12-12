@@ -62,7 +62,7 @@ const TOPIC_RE = {
 export async function buildWorkspaceContext(config, contextData = {}, prompt = '') {
   const { projects = [], catalog, consoleConfig, skills = [], notes, statusPulse, repo, projectCi, prefs } = contextData;
   const consoleTitle = consoleConfig?.title || config.teamName;
-  const assistantName = consoleConfig?.assistantName || 'Team Console';
+  const assistantName = consoleConfig?.assistantName || 'Teamspace';
   const q = String(prompt || '');
   const asks = (topic) => TOPIC_RE[topic].test(q);
   const base = { consoleConfig: consoleConfig || {}, projects, catalog, statusPulse, skills, notes, repo, projectCi, prefs };
@@ -81,7 +81,7 @@ export async function buildWorkspaceContext(config, contextData = {}, prompt = '
   const notesMd = String(notes?.markdown || '').trim();
 
   return [
-    `You are "${assistantName}", the Team Console AI Assistant for the "${consoleTitle}" workspace.`,
+    `You are "${assistantName}", the Teamspace AI Assistant for the "${consoleTitle}" workspace.`,
     BREVITY_INSTRUCTION,
     'Use the workspace state below. Heed the Shared Team Notes as authoritative team guidance. Never recommend Excluded apps.',
     '',
@@ -152,7 +152,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
     if (q.includes('mcp') || q.includes('bob') || q.includes('claude') || q.includes('cursor')) {
       return {
         reply: [
-          'Your shared **Team Console MCP Server** is ready at `/mcp` (Streamable HTTP) with 8 tools including `list_projects_and_exports`, `get_project_outputs`, `get_team_notes`, `get_urgent_status`, and `get_team_skill`.',
+          'Your shared **Teamspace MCP Server** is ready at `/mcp` (Streamable HTTP) with 8 tools including `list_projects_and_exports`, `get_project_outputs`, `get_team_notes`, `get_urgent_status`, and `get_team_skill`.',
           '',
           '1. Click **Connect AI** in the top header to copy the JSON config for IBM Bob, Claude Code/Desktop, or Cursor.',
           '2. Download the `.bob/skills/` bundle zip (4 starter skills: `team-da-architect`, `project-export-lookup`, `pr-and-release-check`, and `onboard-teammate`).',
@@ -288,7 +288,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
     const resets = new Date(`${allowance.resetsOn}T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
     const message =
       allowance.blocked === 'team'
-        ? `Your team has used this month's shared AI allowance (${allowance.team.limit.toLocaleString('en-US')} tokens). Ask Team Console will be back on ${resets}.`
+        ? `Your team has used this month's shared AI allowance (${allowance.team.limit.toLocaleString('en-US')} tokens). Ask Teamspace will be back on ${resets}.`
         : `You've used your AI allowance for this month (${allowance.person.cap.toLocaleString('en-US')} tokens). It resets on ${resets}; an Admin can raise it in Settings.`;
     const err = httpError(429, message);
     err.code = allowance.blocked === 'team' ? 'ai_team_cap' : 'ai_person_cap';
@@ -316,7 +316,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
     }
 
     if (!iamClient?.isConfigured() || !config.watsonxProjectId) {
-      const err = httpError(503, "Ask Team Console can't reach watsonx.ai right now: this deployment has no watsonx.ai project or IAM access configured.", { expose: true });
+      const err = httpError(503, "Ask Teamspace can't reach watsonx.ai right now: this deployment has no watsonx.ai project or IAM access configured.", { expose: true });
       err.code = 'watsonx_unavailable';
       throw err;
     }

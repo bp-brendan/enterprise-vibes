@@ -137,7 +137,7 @@ function isHttpsRequest(req) {
 export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   const config = customConfig || loadConfig();
   assertSafeRuntimeMode(config, overrides.env || process.env);
-  const iamClient = overrides.iamClient || createIamClient(config, { productLabel: 'Team Console' });
+  const iamClient = overrides.iamClient || createIamClient(config, { productLabel: 'Teamspace' });
   const store = overrides.store || createStore(config, { iamClient });
   const projectsService = overrides.projectsService || createProjectsService(config, { iamClient });
   const iamService = overrides.iamService || createIamService(config, { iamClient });
@@ -984,7 +984,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           const body = await readJsonBody(req);
           const consoleConfig = await store.getConfig();
           if (consoleConfig.aiEnabled === false) {
-            return sendJson(res, 403, { error: 'AI features are disabled by your Team Console admin.' });
+            return sendJson(res, 403, { error: 'AI features are disabled by your Teamspace admin.' });
           }
           const ctx = await gatherAgentContext({ prefs: await personalPrefs(session) });
           const result = await watsonxService.chat({

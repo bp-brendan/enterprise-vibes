@@ -14,4 +14,4 @@ Before approving a pull request or cutting a release:
 3. **Resource & Cost Guardrails**:
    - Verify scale-to-zero and Lite-tier defaults remain intact in Quickstart configurations.
    - Confirm any new external links in UI code use `target="_blank"` with `rel="noopener noreferrer"`.
-4. **Release Notes**: Update shared Team Notes in Team Console with release version, affected project(s), and rollback instructions.
+4. **Release Notes**: Update shared Team Notes in Teamspace with release version, affected project(s), and rollback instructions.

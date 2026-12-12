@@ -3404,7 +3404,7 @@
     },
     {
       "name": "team-console",
-      "label": "Team Console",
+      "label": "Teamspace",
       "product_kind": "solution",
       "version": "1.0.0",
       "tags": [
@@ -3435,7 +3435,7 @@
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/team-console.md",
       "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/team-console-icon.svg",
       "provider_name": "Best Practice",
-      "support_details": "Underlying IBM Cloud services (Code Engine, Cloud Object Storage, App ID, watsonx.ai, Private Catalog, IAM Access Groups, CBR) run under your existing IBM Cloud account terms. Team Console is community-supported via GitHub Issues.",
+      "support_details": "Underlying IBM Cloud services (Code Engine, Cloud Object Storage, App ID, watsonx.ai, Private Catalog, IAM Access Groups, CBR) run under your existing IBM Cloud account terms. Teamspace is community-supported via GitHub Issues.",
       "features": [
         {
           "title": "Shared context for every AI agent",
@@ -3499,21 +3499,21 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Team Console Trusted Profile and link it to the Code Engine app."
+              "notes": "Create the Teamspace Trusted Profile and link it to the Code Engine app."
             },
             {
               "service_name": "user-management",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Grant the Team Console trusted profile user-management Editor (to invite people) or Viewer when enable_invites = false."
+              "notes": "Grant the Teamspace trusted profile user-management Editor (to invite people) or Viewer when enable_invites = false."
             },
             {
               "service_name": "project",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Grant the Users and Admins access groups and the trusted profile access to projects in the Team Console resource group."
+              "notes": "Grant the Users and Admins access groups and the trusted profile access to projects in the Teamspace resource group."
             },
             {
               "service_name": "cloud-object-storage",
@@ -3521,7 +3521,7 @@
                 "crn:v1:bluemix:public:iam::::role:Administrator",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "Create or reuse the COS Lite instance and bucket for Team Console config, notes, and skills."
+              "notes": "Create or reuse the COS Lite instance and bucket for Teamspace config, notes, and skills."
             },
             {
               "service_name": "pm-20",
@@ -3551,7 +3551,7 @@
                 "crn:v1:bluemix:public:iam::::role:Editor",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "Create the Code Engine project, secrets, and Team Console app."
+              "notes": "Create the Code Engine project, secrets, and Teamspace app."
             },
             {
               "service_name": "context-based-restrictions",
@@ -3587,7 +3587,7 @@
             "diagrams": [
               {
                 "diagram": {
-                  "caption": "Team Console Quickstart ($0 on free plans)",
+                  "caption": "Teamspace Quickstart ($0 on free plans)",
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/team-console-quickstart.svg",
                   "type": "image/svg+xml"
                 },
@@ -3632,7 +3632,7 @@
               "type": "string",
               "required": false,
               "hidden": false,
-              "default_value": "Team Console",
+              "default_value": "Teamspace",
               "description": "Display name for your console header, Private Team Catalog, and Users/Admins IAM Access Groups."
             },
             {
@@ -3741,7 +3741,7 @@
               "required": false,
               "hidden": true,
               "default_value": "disabled",
-              "description": "Context-Based Restrictions (CBR) rule mode for the Team Console storage bucket ($0).",
+              "description": "Context-Based Restrictions (CBR) rule mode for the Teamspace storage bucket ($0).",
               "options": [
                 {
                   "displayname": "Enabled (Enforce Code Engine + Admin IPs)",
@@ -3773,7 +3773,7 @@
               "required": false,
               "hidden": true,
               "default_value": true,
-              "description": "Let Admins invite people into the IBM Cloud account from Team Console. Set to false to add only people already in the account (the app's user-management access drops from Editor to Viewer)."
+              "description": "Let Admins invite people into the IBM Cloud account from Teamspace. Set to false to add only people already in the account (the app's user-management access drops from Editor to Viewer)."
             },
             {
               "key": "team_repo",
@@ -3908,12 +3908,12 @@
             },
             {
               "key": "app_image_reference",
-              "display_name": "Team Console Container Image",
+              "display_name": "Teamspace Container Image",
               "type": "string",
               "required": false,
               "hidden": true,
               "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.3.0",
-              "description": "Container image reference for the Team Console Code Engine app."
+              "description": "Container image reference for the Teamspace Code Engine app."
             },
             {
               "key": "resource_tags",
@@ -3982,7 +3982,7 @@
           "outputs": [
             {
               "key": "console_url",
-              "description": "URL of the deployed Team Console launchpad."
+              "description": "URL of the deployed Teamspace launchpad."
             },
             {
               "key": "console_launch_url",
@@ -3998,11 +3998,11 @@
             },
             {
               "key": "users_access_group_id",
-              "description": "IAM Access Group ID for Team Console Users."
+              "description": "IAM Access Group ID for Teamspace Users."
             },
             {
               "key": "admins_access_group_id",
-              "description": "IAM Access Group ID for Team Console Admins."
+              "description": "IAM Access Group ID for Teamspace Admins."
             },
             {
               "key": "mcp_endpoint_url",
@@ -4018,7 +4018,7 @@
             },
             {
               "key": "resource_group_id",
-              "description": "ID of the Resource Group hosting Team Console resources."
+              "description": "ID of the Resource Group hosting Teamspace resources."
             },
             {
               "key": "cos_bucket_name",
@@ -4026,7 +4026,7 @@
             },
             {
               "key": "appid_tenant_id",
-              "description": "App ID tenant GUID for Team Console authentication."
+              "description": "App ID tenant GUID for Teamspace authentication."
             },
             {
               "key": "sso_sp_entity_id",
@@ -4042,7 +4042,7 @@
             },
             {
               "key": "cbr_enforcement_mode",
-              "description": "Active CBR enforcement mode on the Team Console COS bucket."
+              "description": "Active CBR enforcement mode on the Teamspace COS bucket."
             },
             {
               "key": "repo_webhook_url",
@@ -4068,7 +4068,7 @@
           "ignore_readme": true,
           "terraform_version": "1.12.2",
           "working_directory": "solutions/team-console",
-          "short_description": "Free Team Console with SAML 2.0 Company SSO and enforced CBR storage guardrails.",
+          "short_description": "Free Teamspace with SAML 2.0 Company SSO and enforced CBR storage guardrails.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
           },
@@ -4099,21 +4099,21 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Team Console Trusted Profile and link it to the Code Engine app."
+              "notes": "Create the Teamspace Trusted Profile and link it to the Code Engine app."
             },
             {
               "service_name": "user-management",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Grant the Team Console trusted profile user-management Editor (to invite people) or Viewer when enable_invites = false."
+              "notes": "Grant the Teamspace trusted profile user-management Editor (to invite people) or Viewer when enable_invites = false."
             },
             {
               "service_name": "project",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Grant the Users and Admins access groups and the trusted profile access to projects in the Team Console resource group."
+              "notes": "Grant the Users and Admins access groups and the trusted profile access to projects in the Teamspace resource group."
             },
             {
               "service_name": "cloud-object-storage",
@@ -4121,7 +4121,7 @@
                 "crn:v1:bluemix:public:iam::::role:Administrator",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "Create or reuse the COS Lite instance and bucket for Team Console config, notes, and skills."
+              "notes": "Create or reuse the COS Lite instance and bucket for Teamspace config, notes, and skills."
             },
             {
               "service_name": "pm-20",
@@ -4151,7 +4151,7 @@
                 "crn:v1:bluemix:public:iam::::role:Editor",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "Create the Code Engine project, secrets, and Team Console app."
+              "notes": "Create the Code Engine project, secrets, and Teamspace app."
             },
             {
               "service_name": "context-based-restrictions",
@@ -4187,11 +4187,11 @@
             "diagrams": [
               {
                 "diagram": {
-                  "caption": "Team Console Company SSO & Network Guardrails ($0)",
+                  "caption": "Teamspace Company SSO & Network Guardrails ($0)",
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/team-console-sso-cbr.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "All five Team Console functional blocks protected by SAML Company SSO and CBR network guardrails on free IBM Cloud plans."
+                "description": "All five Teamspace functional blocks protected by SAML Company SSO and CBR network guardrails on free IBM Cloud plans."
               }
             ]
           },
@@ -4232,7 +4232,7 @@
               "type": "string",
               "required": false,
               "hidden": false,
-              "default_value": "Team Console",
+              "default_value": "Teamspace",
               "description": "Display name for your console header, Private Team Catalog, and Users/Admins IAM Access Groups."
             },
             {
@@ -4341,7 +4341,7 @@
               "required": false,
               "hidden": false,
               "default_value": "enabled",
-              "description": "Context-Based Restrictions (CBR) rule mode for the Team Console storage bucket ($0).",
+              "description": "Context-Based Restrictions (CBR) rule mode for the Teamspace storage bucket ($0).",
               "options": [
                 {
                   "displayname": "Enabled (Enforce Code Engine + Admin IPs)",
@@ -4373,7 +4373,7 @@
               "required": false,
               "hidden": true,
               "default_value": true,
-              "description": "Let Admins invite people into the IBM Cloud account from Team Console. Set to false to add only people already in the account (the app's user-management access drops from Editor to Viewer)."
+              "description": "Let Admins invite people into the IBM Cloud account from Teamspace. Set to false to add only people already in the account (the app's user-management access drops from Editor to Viewer)."
             },
             {
               "key": "team_repo",
@@ -4508,12 +4508,12 @@
             },
             {
               "key": "app_image_reference",
-              "display_name": "Team Console Container Image",
+              "display_name": "Teamspace Container Image",
               "type": "string",
               "required": false,
               "hidden": true,
               "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.3.0",
-              "description": "Container image reference for the Team Console Code Engine app."
+              "description": "Container image reference for the Teamspace Code Engine app."
             },
             {
               "key": "resource_tags",
@@ -4582,7 +4582,7 @@
           "outputs": [
             {
               "key": "console_url",
-              "description": "URL of the deployed Team Console launchpad."
+              "description": "URL of the deployed Teamspace launchpad."
             },
             {
               "key": "console_launch_url",
@@ -4598,11 +4598,11 @@
             },
             {
               "key": "users_access_group_id",
-              "description": "IAM Access Group ID for Team Console Users."
+              "description": "IAM Access Group ID for Teamspace Users."
             },
             {
               "key": "admins_access_group_id",
-              "description": "IAM Access Group ID for Team Console Admins."
+              "description": "IAM Access Group ID for Teamspace Admins."
             },
             {
               "key": "mcp_endpoint_url",
@@ -4618,7 +4618,7 @@
             },
             {
               "key": "resource_group_id",
-              "description": "ID of the Resource Group hosting Team Console resources."
+              "description": "ID of the Resource Group hosting Teamspace resources."
             },
             {
               "key": "cos_bucket_name",
@@ -4626,7 +4626,7 @@
             },
             {
               "key": "appid_tenant_id",
-              "description": "App ID tenant GUID for Team Console authentication."
+              "description": "App ID tenant GUID for Teamspace authentication."
             },
             {
               "key": "sso_sp_entity_id",
@@ -4642,7 +4642,7 @@
             },
             {
               "key": "cbr_enforcement_mode",
-              "description": "Active CBR enforcement mode on the Team Console COS bucket."
+              "description": "Active CBR enforcement mode on the Teamspace COS bucket."
             },
             {
               "key": "repo_webhook_url",

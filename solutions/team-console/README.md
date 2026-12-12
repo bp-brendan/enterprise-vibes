@@ -1,6 +1,6 @@
-# Team Console: IBM Cloud deployable architecture
+# Teamspace: IBM Cloud deployable architecture
 
-Team Console gives your team one home page for its IBM Cloud work, and gives every teammate's AI coding agent the same team context:
+Teamspace gives your team one home page for its IBM Cloud work, and gives every teammate's AI coding agent the same team context:
 - **Apps:** tiles for the IBM Cloud consoles your team uses.
 - **Projects:** each project with its outputs.
 - **What needs attention:** failed deploys, drift and IBM Cloud status notices.

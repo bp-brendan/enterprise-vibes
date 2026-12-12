@@ -569,6 +569,8 @@ const REPO_STATE_KEY = '_meta/repo-state.json';
 const AUDIT_LOG_KEY = '_meta/audit-log.json';
 const MAX_AUDIT_ENTRIES = 200;
 
+const LEGACY_DEFAULT_NAME = 'Team Console';
+
 export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, backend: injectedBackend } = {}) {
   const backend =
     injectedBackend ||
@@ -658,6 +660,16 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     const saved = await readJson(CONFIG_KEY, fallback);
     // 'grid' was the default logo before v2.2.4; anyone who never picked a logo gets the new team mark.
     if (saved && saved.brandIcon === 'grid' && !saved.brandIconChosen) saved.brandIcon = 'team';
+    // "Team Console" was the default name before the Teamspace rename. A title, assistant name or sign-in
+    // tab title still equal to that old default was never changed, so it follows the new default, unless
+    // the deployment's team_name is still "Team Console" on purpose. Any other value is kept.
+    if (saved && config.teamName !== LEGACY_DEFAULT_NAME) {
+      if (saved.title === LEGACY_DEFAULT_NAME) saved.title = fallback.title;
+      if (saved.assistantName === LEGACY_DEFAULT_NAME) saved.assistantName = fallback.assistantName;
+      if (saved.loginUi && typeof saved.loginUi === 'object' && saved.loginUi.tabTitle === LEGACY_DEFAULT_NAME) {
+        saved.loginUi.tabTitle = fallback.loginUi.tabTitle;
+      }
+    }
     // One logo and one accent colour since Customize: the console's values win; the older, separate
     // sign-in logo and header colour fill in only where the console has none set.
     const oldLogin = saved?.loginUi;

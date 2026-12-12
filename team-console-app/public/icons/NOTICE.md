@@ -5,4 +5,4 @@ The app and UI icons in this folder (and the inline SVGs in `../icons.js`) are f
 
 Copyright IBM Corp. Licensed under the Apache License, Version 2.0 (<https://www.apache.org/licenses/LICENSE-2.0>), the same licence as this repository (see the repository's `LICENSE`).
 
-Team Console draws some of them as masks tinted in IBM Design Language palette colours. No IBM product logos or IBM coloured app icons are included.
+Teamspace draws some of them as masks tinted in IBM Design Language palette colours. No IBM product logos or IBM coloured app icons are included.

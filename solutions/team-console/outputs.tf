@@ -1,5 +1,5 @@
 output "console_url" {
-  description = "URL of the deployed Team Console launchpad."
+  description = "URL of the deployed Teamspace launchpad."
   value       = module.team_console_core.console_url
 }
 
@@ -20,12 +20,12 @@ output "team_catalog_url" {
 }
 
 output "users_access_group_id" {
-  description = "IAM Access Group ID for Team Console Users."
+  description = "IAM Access Group ID for Teamspace Users."
   value       = module.team_console_core.users_access_group_id
 }
 
 output "admins_access_group_id" {
-  description = "IAM Access Group ID for Team Console Admins."
+  description = "IAM Access Group ID for Teamspace Admins."
   value       = module.team_console_core.admins_access_group_id
 }
 
@@ -46,7 +46,7 @@ output "skills_bundle_url" {
 }
 
 output "resource_group_id" {
-  description = "ID of the Resource Group hosting Team Console resources."
+  description = "ID of the Resource Group hosting Teamspace resources."
   value       = module.team_console_core.resource_group_id
 }
 
@@ -56,7 +56,7 @@ output "cos_bucket_name" {
 }
 
 output "appid_tenant_id" {
-  description = "App ID tenant GUID for Team Console authentication."
+  description = "App ID tenant GUID for Teamspace authentication."
   value       = module.team_console_core.appid_tenant_id
 }
 
@@ -76,7 +76,7 @@ output "sso_sp_metadata" {
 }
 
 output "cbr_enforcement_mode" {
-  description = "Active Context-Based Restrictions (CBR) enforcement mode on the Team Console COS bucket."
+  description = "Active Context-Based Restrictions (CBR) enforcement mode on the Teamspace COS bucket."
   value       = module.team_console_core.cbr_enforcement_mode
 }
 

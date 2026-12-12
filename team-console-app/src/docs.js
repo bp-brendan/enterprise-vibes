@@ -6,8 +6,8 @@ function cleanOrigin(baseUrl) {
 
 export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSkills = [], repo = null, context = null }) {
   const origin = cleanOrigin(baseUrl);
-  const title = consoleConfig?.title || config?.teamName || 'Team Console';
-  const assistantName = consoleConfig?.assistantName || 'Team Console';
+  const title = consoleConfig?.title || config?.teamName || 'Teamspace';
+  const assistantName = consoleConfig?.assistantName || 'Teamspace';
   const skillNames = enabledSkills.map((s) => s.name);
 
   return [
@@ -73,7 +73,7 @@ export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSk
     config?.usersAccessGroupId ? `- **Users Access Group ID:** \`${config.usersAccessGroupId}\`` : '',
     config?.adminsAccessGroupId ? `- **Admins Access Group ID:** \`${config.adminsAccessGroupId}\`` : '',
     `- **CBR Enforcement:** \`${config?.cbrEnforcementMode || 'disabled'}\``,
-    '- **Zero Static API Keys:** Team Console authenticates via a least-privilege Code Engine Trusted Profile (`cr-token` exchange). Never commit API keys, App ID secrets, session secrets, or MCP tokens.',
+    '- **Zero Static API Keys:** Teamspace authenticates via a least-privilege Code Engine Trusted Profile (`cr-token` exchange). Never commit API keys, App ID secrets, session secrets, or MCP tokens.',
     '- **Direct UIs Only:** App tiles and links must point to verified `https://` service/SaaS UIs, never `javascript:`/`data:` URLs.',
     ...(context
       ? [
@@ -89,7 +89,7 @@ export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSk
 }
 
 export function buildDesignMd({ consoleConfig }) {
-  const title = consoleConfig?.title || 'Team Console';
+  const title = consoleConfig?.title || 'Teamspace';
   const tokens = consoleConfig?.tokens || {};
   const light = tokens.light || {};
   const dark = tokens.dark || {};
@@ -145,7 +145,7 @@ export function buildWorkspaceMd({ baseUrl, config, projects = [], catalog = {},
 
   if (context) {
     return [
-      `# ${context.consoleConfig?.title || config?.teamName || 'Team Console'} — WORKSPACE.md`,
+      `# ${context.consoleConfig?.title || config?.teamName || 'Teamspace'} — WORKSPACE.md`,
       '',
       `Live workspace snapshot from \`${origin}\`.`,
       '',
@@ -161,7 +161,7 @@ export function buildWorkspaceMd({ baseUrl, config, projects = [], catalog = {},
   }
 
   return [
-    `# ${config?.teamName || 'Team Console'} — WORKSPACE.md`,
+    `# ${config?.teamName || 'Teamspace'} — WORKSPACE.md`,
     '',
     `Live workspace snapshot from \`${origin}\`.`,
     '',
@@ -187,7 +187,7 @@ export function buildWorkspaceMd({ baseUrl, config, projects = [], catalog = {},
 
 export function buildAgentSetupPrompt({ baseUrl, config, consoleConfig, enabledSkills = [], token = '' }) {
   const origin = cleanOrigin(baseUrl);
-  const title = consoleConfig?.title || config?.teamName || 'Team Console';
+  const title = consoleConfig?.title || config?.teamName || 'Teamspace';
   const authHeader = token
     ? `Bearer ${token}`
     : config?.demoMode

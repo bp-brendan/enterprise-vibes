@@ -1,4 +1,4 @@
-# tflint configuration for the Team Console deployable architecture.
+# tflint configuration for the Teamspace deployable architecture.
 config {
   call_module_type = "none"
 }
