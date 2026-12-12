@@ -105,3 +105,15 @@ test('the apps panel has single-select filter chips that scroll, take arrow keys
   assert.match(stylesCss, /mask-image: linear-gradient/);
   assert.match(stylesCss, /@media \(pointer: coarse\) \{\s*\.tc-filter-chip \{\s*min-height: 44px;/);
 });
+
+test('the Team Catalog picker searches live with a debounce, pages with Load more, and previews the diagram before adding', () => {
+  const drawer = blockAfter('function openNewProjectDrawer(');
+  assert.match(drawer, /setTimeout\(\(\) => loadPublic\(\), 300\)/);
+  assert.match(drawer, /\/api\/catalog\/public-das\?q=\$\{encodeURIComponent\(q\)\}&offset=/);
+  assert.match(drawer, /'Load more'/);
+  assert.match(drawer, /'Recommended'/);
+  assert.match(drawer, /createFilterChips\(/);
+  assert.match(drawer, /\/api\/catalog\/architecture-preview\?id=/);
+  assert.match(drawer, /previewBox\(item, isAdmin\(\) && !item\.inTeamCatalog \? addToTeam : null\)/, 'Admins add from the preview');
+  assert.match(drawer, /'IBM-verified'/);
+});

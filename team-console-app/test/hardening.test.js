@@ -5,7 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { assertSafeRuntimeMode, loadConfig } from '../src/config.js';
 import { createTeamConsoleServer } from '../src/server.js';
+import { createCatalogService } from '../src/services/ibmCatalog.js';
 import { createIamService } from '../src/services/ibmIam.js';
+import { offlineFetch } from './helpers.js';
 import { createStatusService } from '../src/services/ibmStatus.js';
 
 async function startServer(envOverrides = {}, overrides = {}) {
@@ -17,7 +19,9 @@ async function startServer(envOverrides = {}, overrides = {}) {
     DISABLE_LIVE_STATUS_FETCH: 'true',
     ...envOverrides
   });
-  const { server, auth, store } = createTeamConsoleServer(cfg, { env: envOverrides, ...overrides });
+  // The catalog never reaches the network in tests: it falls back to the curated set.
+  const catalogService = createCatalogService(cfg, { fetchImpl: offlineFetch });
+  const { server, auth, store } = createTeamConsoleServer(cfg, { env: envOverrides, catalogService, ...overrides });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
   return {

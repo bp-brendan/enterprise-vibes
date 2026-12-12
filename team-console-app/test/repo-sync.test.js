@@ -179,6 +179,12 @@ test('a Team Catalog add opens a PR in the default mode, keeps the catalog until
   try {
     await srv.repoSync.importNow();
     const before = github.head();
+    const asUser = await fetch(`${srv.baseUrl}/api/catalog/team-das`, {
+      method: 'POST',
+      headers: { Cookie: srv.cookieFor('user@corp.example', 'user'), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: 'da-vpc', name: 'deploy-arch-vpc', label: 'VPC' })
+    });
+    assert.equal(asUser.status, 403, 'adding to the Team Catalog is Admin-only');
     const res = await call('/api/catalog/team-das', { method: 'POST', body: { id: 'da-vpc', name: 'deploy-arch-vpc', label: 'VPC' } });
     assert.equal(res.status, 201);
     assert.equal(res.data.pendingReview.number, 1);

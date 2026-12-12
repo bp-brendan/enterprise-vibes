@@ -811,10 +811,17 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
 
         if (pathname === '/api/catalog/public-das' && method === 'GET') {
+          // Live, paginated search over public deployable architectures; the Recommended set on the first page.
           const consoleConfig = await store.getConfig();
-          return sendJson(res, 200, {
-            architectures: await catalogService.listPublicCatalogDAs(consoleConfig)
-          });
+          const q = url.searchParams.get('q') || '';
+          const offset = url.searchParams.get('offset') || 0;
+          const page = await catalogService.searchPublicDAs({ q, offset, limit: url.searchParams.get('limit') || 20, consoleConfig });
+          return sendJson(res, 200, page.offset === 0 && !q.trim() ? { ...page, recommended: await catalogService.recommendedDAs(consoleConfig) } : page);
+        }
+
+        if (pathname === '/api/catalog/architecture-preview' && method === 'GET') {
+          const arch = await catalogService.previewArchitecture(url.searchParams.get('id'));
+          return sendJson(res, 200, { architecture: arch || null });
         }
 
         if (pathname === '/api/catalog/team-das' && method === 'POST') {

@@ -11,6 +11,8 @@ const CURATED_IBM_ARCHITECTURES = [
     flavor: 'Quickstart ($0)',
     region: 'us-south',
     costTier: '$0 Lite',
+    // Evidence for the cost badge: every service in the Quickstart is on a free plan (see ibm_catalog.json).
+    pricing: 'free',
     consoleUrl: 'https://cloud.ibm.com/catalog/architecture/deployable-architectures',
     // From this repo's ibm_catalog.json.
     version: 'v2.1.2',
@@ -142,6 +144,56 @@ const CURATED_IBM_ARCHITECTURES = [
 ];
 
 const ARCH_CACHE_MS = 15 * 60 * 1000;
+const SEARCH_CACHE_MS = 15 * 60 * 1000;
+const GLOBAL_CATALOG_API = 'https://globalcatalog.cloud.ibm.com/api/v1';
+const ESTIMATOR_URL = 'https://cloud.ibm.com/estimator';
+const VERIFIED_TAGS = ['ibm_created', 'ibm_verified', 'ibm_certified', 'ibm_badge_verified', 'verified'];
+
+/**
+ * The Recommended set in the Team Catalog picker, resolved at runtime by name or ID (first candidate found
+ * wins; an entry with none found is skipped). `categories` are the apps panel's role chips.
+ */
+export const RECOMMENDED_ARCHITECTURES = [
+  { key: 'vpc-landing-zone', candidates: ['deploy-arch-ibm-slz-vpc', 'da-vpc-landing-zone'], categories: ['infra-ops'] },
+  { key: 'code-engine', candidates: ['deploy-arch-ibm-code-engine', 'da-code-engine-platform'], categories: ['developer', 'infra-ops'] },
+  { key: 'watsonx-ai', candidates: ['deploy-arch-ibm-watsonx-ai-saas', 'deploy-arch-ibm-watsonx-ai', 'da-watsonx-starter'], categories: ['ai-data'] },
+  { key: 'secrets-manager', candidates: ['deploy-arch-ibm-secrets-manager', 'da-secrets-manager'], categories: ['security'] },
+  { key: 'logs-monitoring', candidates: ['deploy-arch-ibm-observability', 'deploy-arch-ibm-cloud-logs', 'da-cloud-logs'], categories: ['infra-ops'] },
+  { key: 'event-notifications', candidates: ['deploy-arch-ibm-event-notifications'], categories: ['developer', 'infra-ops'] },
+  { key: 'openshift-vpc', candidates: ['deploy-arch-ibm-ocp-vpc', 'deploy-arch-ibm-slz-ocp', 'da-roks-quickstart'], categories: ['developer', 'infra-ops'] },
+  { key: 'scc', candidates: ['deploy-arch-ibm-scc', 'deploy-arch-ibm-security-compliance-center'], categories: ['security'] },
+  { key: 'enterprise-vibes', candidates: ['enterprise-vibes', 'da-enterprise-vibes'], categories: ['developer', 'ai-data'] }
+];
+
+function lowerTags(entry) {
+  return (Array.isArray(entry?.tags) ? entry.tags : []).map((t) => String(t || '').trim().toLowerCase());
+}
+
+/**
+ * The cost badge. "$0 on free plans" only with evidence: a `free` or `lite` pricing type, or a `free` or
+ * `lite` catalog tag. Anything else is "Paid, see estimate", linking to the offering's estimate or the
+ * IBM Cloud cost estimator.
+ */
+export function costBadge(entry) {
+  const pricing = String(entry?.pricing || entry?.metadata?.pricing?.type || entry?.pricing_type || '').trim().toLowerCase();
+  const tags = lowerTags(entry);
+  const free = ['free', 'lite'].includes(pricing) || tags.includes('free') || tags.includes('lite');
+  const estimate = [entry?.estimateUrl, entry?.metadata?.pricing?.url].find((u) => typeof u === 'string' && /^https:\/\//i.test(u));
+  return free ? { free: true, label: '$0 on free plans' } : { free: false, label: 'Paid, see estimate', url: estimate || ESTIMATOR_URL };
+}
+
+/** True when the catalog marks the offering as IBM's: provider IBM, or a verified badge or tag. */
+export function isIbmVerified(entry) {
+  const provider = String(entry?.provider?.name || entry?.provider || '').trim();
+  if (/^IBM\b/i.test(provider)) return true;
+  if (lowerTags(entry).some((t) => VERIFIED_TAGS.includes(t))) return true;
+  const badges = Array.isArray(entry?.badges) ? entry.badges : [];
+  return badges.some((b) => /verified|ibm/i.test(String(b?.label || b?.id || b || '')));
+}
+
+function cleanQuery(raw) {
+  return String(raw || '').replace(/[^\w\s.-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+}
 
 /** Diagrams (URL, caption, description) from a Catalog Management version or an ibm_catalog.json flavor. */
 export function diagramsFrom(holder) {
@@ -195,6 +247,13 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
   function curatedFor(key) {
     const k = String(key || '').toLowerCase();
     return CURATED_IBM_ARCHITECTURES.find((c) => c.id.toLowerCase() === k || c.name.toLowerCase() === k) || null;
+  }
+
+  /** A curated entry with its badges (IBM's own deploy-arch-ibm-* architectures are IBM-provided). */
+  function withBadges(item) {
+    const provider = item.provider || (String(item.name || '').startsWith('deploy-arch-ibm-') ? 'IBM' : '');
+    const out = { ...item, provider };
+    return { ...out, cost: costBadge(out), verified: isIbmVerified(out) };
   }
 
   function curatedArchitecture(c) {
@@ -302,57 +361,135 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     }
   }
 
-  async function listPublicCatalogDAs(consoleConfig = null) {
+  function markInTeam(items, consoleConfig) {
     const savedList = Array.isArray(consoleConfig?.teamCatalogDAs) ? consoleConfig.teamCatalogDAs : [];
     const savedIds = new Set(savedList.map((d) => String(d.id || d.name || '').toLowerCase()));
     const savedNames = new Set(savedList.map((d) => String(d.name || '').toLowerCase()));
+    return items.map((item) => ({
+      ...item,
+      inTeamCatalog: savedIds.has(String(item.id || '').toLowerCase()) || savedNames.has(String(item.name || '').toLowerCase())
+    }));
+  }
 
-    const byKey = new Map();
-    for (const item of CURATED_IBM_ARCHITECTURES) {
-      byKey.set(item.name.toLowerCase(), { ...item });
+  /** A Global Catalog `kind:solution` entry as a picker item. */
+  function fromGlobalCatalog(entry) {
+    const name = String(entry?.name || '').trim();
+    const en = entry?.overview_ui?.en || {};
+    const item = {
+      id: `gc-${String(entry.id || name).replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 60)}`,
+      catalogId: 'ibm-cloud-public',
+      name,
+      label: String(en.display_name || name).slice(0, 90),
+      category: Array.isArray(entry?.tags) && entry.tags.length ? String(entry.tags[0]).slice(0, 48) : 'Architecture',
+      description: String(en.description || 'IBM Cloud deployable architecture.').slice(0, 220),
+      flavor: 'Deployable Architecture',
+      region: config.region || 'us-south',
+      provider: String(entry?.provider?.name || '').slice(0, 60),
+      consoleUrl: `https://cloud.ibm.com/catalog/architecture/${encodeURIComponent(name)}`,
+      diagrams: diagramsFrom(entry?.metadata?.other?.solution || entry?.metadata || {}),
+      variables: [
+        { key: 'prefix', label: 'Prefix', default: 'team', required: false },
+        { key: 'region', label: 'Region', default: config.region || 'us-south', required: false }
+      ]
+    };
+    return { ...item, cost: costBadge(entry), verified: isIbmVerified(entry) };
+  }
+
+  const searchCache = new Map();
+  const gcItems = new Map();
+
+  /** One page of Global Catalog deployable architectures (cached 15 minutes; null when unreachable). */
+  async function globalCatalogPage({ q = '', offset = 0, limit = 20 } = {}) {
+    if (config.demoMode) return null;
+    const query = `kind:solution active:true${q ? ` ${q}` : ''}`;
+    const url = `${GLOBAL_CATALOG_API}?q=${encodeURIComponent(query)}&languages=en&_offset=${offset}&_limit=${limit}`;
+    const hit = searchCache.get(url);
+    if (hit && Date.now() - hit.at < SEARCH_CACHE_MS) return hit.value;
+    let value = null;
+    try {
+      const res = await fetchImpl(url, { headers: { Accept: 'application/json' } });
+      if (res.ok) {
+        const data = await res.json();
+        const resources = (Array.isArray(data?.resources) ? data.resources : []).filter((e) => String(e?.name || '').trim());
+        const items = resources.map(fromGlobalCatalog);
+        for (const it of items) gcItems.set(it.id, it);
+        const total = Number.isFinite(data?.resource_count) ? data.resource_count : Number.isFinite(data?.count) ? data.count : offset + items.length;
+        value = { items, total, entries: resources };
+      }
+    } catch (err) {
+      logError('Public catalog search failed', err);
     }
+    // Failures are cached too (briefly the same 15 minutes), so a slow catalog isn't hammered by typing.
+    searchCache.set(url, { at: Date.now(), value });
+    return value;
+  }
 
-    if (!config.demoMode) {
-      try {
-        const res = await fetchImpl(
-          'https://globalcatalog.cloud.ibm.com/api/v1?q=kind:solution%20active:true&languages=en&limit=24',
-          { headers: { Accept: 'application/json' } }
-        );
-        if (res.ok) {
-          const data = await res.json();
-          const resources = Array.isArray(data?.resources) ? data.resources : [];
-          for (const entry of resources) {
-            const name = String(entry?.name || '').trim();
-            if (!name || byKey.has(name.toLowerCase())) continue;
-            byKey.set(name.toLowerCase(), {
-              id: `gc-${String(entry.id || name).replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 60)}`,
-              catalogId: 'ibm-cloud-public',
-              name,
-              label: entry?.overview_ui?.en?.display_name || name,
-              category: Array.isArray(entry?.tags) && entry.tags.length ? String(entry.tags[0]) : 'Architecture',
-              description: entry?.overview_ui?.en?.description || 'IBM Cloud public Deployable Architecture.',
-              flavor: 'Deployable Architecture',
-              region: config.region || 'us-south',
-              costTier: 'Usage-based',
-              consoleUrl: `https://cloud.ibm.com/catalog/architecture/${encodeURIComponent(name)}`,
-              variables: [
-                { key: 'prefix', label: 'Prefix', default: 'team', required: false },
-                { key: 'region', label: 'Region', default: config.region || 'us-south', required: false }
-              ]
-            });
+  /**
+   * Live search over public IBM Cloud deployable architectures: `{ architectures, total, offset, limit,
+   * nextOffset, live }`. When the Global Catalog can't be reached (or in demo mode) it searches the curated
+   * set instead, so the picker still works.
+   */
+  async function searchPublicDAs({ q = '', offset = 0, limit = 20, consoleConfig = null } = {}) {
+    const query = cleanQuery(q);
+    const off = Math.max(0, Math.min(5000, Number.parseInt(offset, 10) || 0));
+    const lim = Math.max(1, Math.min(50, Number.parseInt(limit, 10) || 20));
+    const page = await globalCatalogPage({ q: query, offset: off, limit: lim });
+    if (page) {
+      const nextOffset = off + page.items.length < page.total && page.items.length ? off + page.items.length : null;
+      return { architectures: markInTeam(page.items, consoleConfig), total: page.total, offset: off, limit: lim, nextOffset, live: true };
+    }
+    const words = query.toLowerCase().split(' ').filter(Boolean);
+    const all = CURATED_IBM_ARCHITECTURES.map(withBadges).filter((c) => {
+      const text = `${c.label} ${c.name} ${c.description} ${c.category}`.toLowerCase();
+      return words.every((w) => text.includes(w));
+    });
+    const items = all.slice(off, off + lim);
+    return { architectures: markInTeam(items, consoleConfig), total: all.length, offset: off, limit: lim, nextOffset: off + lim < all.length ? off + lim : null, live: false };
+  }
+
+  let recommendedCache = null;
+
+  /** The Recommended set, each resolved by name or ID (curated data, else the live catalog); misses are skipped. */
+  async function recommendedDAs(consoleConfig = null) {
+    if (!recommendedCache || Date.now() - recommendedCache.at >= SEARCH_CACHE_MS) {
+      const out = [];
+      for (const rec of RECOMMENDED_ARCHITECTURES) {
+        let found = null;
+        for (const candidate of rec.candidates) {
+          const curated = curatedFor(candidate);
+          if (curated) {
+            found = withBadges(curated);
+            break;
+          }
+          const page = await globalCatalogPage({ q: candidate, offset: 0, limit: 10 });
+          const entry = page?.items.find((i) => i.name.toLowerCase() === candidate.toLowerCase() || i.id.toLowerCase() === `gc-${candidate}`.toLowerCase());
+          if (entry) {
+            found = entry;
+            break;
           }
         }
-      } catch (err) {
-        logError('Public catalog DA lookup failed', err);
+        if (found && !out.some((o) => o.name === found.name)) out.push({ ...found, categories: rec.categories, recommended: true });
       }
+      recommendedCache = { at: Date.now(), value: out };
     }
+    return markInTeam(recommendedCache.value, consoleConfig);
+  }
 
-    return Array.from(byKey.values()).map((item) => ({
-      ...item,
-      inTeamCatalog:
-        savedIds.has(String(item.id || '').toLowerCase()) ||
-        savedNames.has(String(item.name || '').toLowerCase())
-    }));
+  /** Diagrams for the picker preview: curated or catalog data first, then the shared architecture lookup. */
+  async function previewArchitecture(id) {
+    const key = String(id || '').trim();
+    if (!key) return null;
+    const curated = curatedFor(key);
+    if (curated) return curatedArchitecture(curated);
+    const gc = gcItems.get(key);
+    if (gc?.diagrams?.length) return { name: gc.label, version: '', variations: [], diagrams: gc.diagrams, catalogUrl: gc.consoleUrl };
+    const arch = await getArchitecture(key).catch(() => null);
+    return arch || (gc ? { name: gc.label, version: '', variations: [], diagrams: [], catalogUrl: gc.consoleUrl } : null);
+  }
+
+  /** The curated set with badges (the picker's offline list and getTeamCatalog's curatedOfferings). */
+  async function listPublicCatalogDAs(consoleConfig = null) {
+    return markInTeam(CURATED_IBM_ARCHITECTURES.map(withBadges), consoleConfig);
   }
 
   async function getTeamCatalog(consoleConfig = null) {
@@ -593,6 +730,9 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     syncRepoOfferings,
     getTeamCatalog,
     listPublicCatalogDAs,
+    searchPublicDAs,
+    recommendedDAs,
+    previewArchitecture,
     addDaToTeamCatalog,
     removeDaFromTeamCatalog
   };

@@ -1488,6 +1488,15 @@ function openNewProjectDrawer() {
     let publicDAs = Array.isArray(state.publicCatalogDAs) && state.publicCatalogDAs.length
       ? state.publicCatalogDAs
       : (cat.curatedOfferings || []);
+    let recommended = Array.isArray(state.recommendedDAs) ? state.recommendedDAs : [];
+    let pubTotal = publicDAs.length;
+    let nextOffset = null;
+    let loadingPublic = false;
+    let searchSeq = 0;
+    let searchTimer = null;
+    let recCategory = 'all';
+    const previewOpen = new Set();
+    const previews = new Map();
     let activeTab = 'team';
     let selectedOffering = null;
     let searchQuery = '';
@@ -1502,23 +1511,89 @@ function openNewProjectDrawer() {
 
     function updateTabCounts() {
       tabTeam.textContent = `Team Catalog (${(cat.privateOfferings || []).length})`;
-      tabIbm.textContent = `IBM Cloud Catalog (${publicDAs.length})`;
+      tabIbm.textContent = `IBM Cloud Catalog (${pubTotal})`;
     }
     updateTabCounts();
 
+    /** One page of the live public search (debounced by the search box; "Load more" appends). */
+    async function loadPublic({ append = false } = {}) {
+      const seq = ++searchSeq;
+      const q = searchQuery.trim();
+      const offset = append ? nextOffset || 0 : 0;
+      loadingPublic = true;
+      if (!append && activeTab === 'ibm') renderTab();
+      try {
+        const page = await api(`/api/catalog/public-das?q=${encodeURIComponent(q)}&offset=${offset}&limit=20`);
+        if (seq !== searchSeq) return;
+        publicDAs = append ? [...publicDAs, ...(page.architectures || [])] : page.architectures || [];
+        if (page.recommended) recommended = state.recommendedDAs = page.recommended;
+        pubTotal = Number.isFinite(page.total) ? page.total : publicDAs.length;
+        nextOffset = Number.isFinite(page.nextOffset) ? page.nextOffset : null;
+        if (!q) state.publicCatalogDAs = publicDAs;
+      } catch (err) {
+        if (seq === searchSeq) showToast(err.message);
+      } finally {
+        if (seq === searchSeq) {
+          loadingPublic = false;
+          updateTabCounts();
+          renderTab();
+        }
+      }
+    }
+
     async function refreshCatalogData() {
-      const [nextCat, nextPub] = await Promise.all([
-        api('/api/catalog'),
-        api('/api/catalog/public-das')
-      ]);
+      const nextCat = await api('/api/catalog');
       state.catalog = nextCat;
       cat.privateOfferings = nextCat.privateOfferings || [];
       cat.curatedOfferings = nextCat.curatedOfferings || [];
       cat.teamCatalogUrl = nextCat.teamCatalogUrl || cat.teamCatalogUrl;
-      publicDAs = nextPub.architectures || cat.curatedOfferings || [];
-      state.publicCatalogDAs = publicDAs;
       updateTabCounts();
       renderTab();
+      await loadPublic();
+    }
+
+    /** Cost and IBM-verified badges from the catalog metadata. */
+    function daBadges(item) {
+      const out = [];
+      if (item.cost?.free) out.push(el('span', { class: 'tc-state-pill tone-green', text: item.cost.label }));
+      else if (item.cost) out.push(createExternalLink(item.cost.url, item.cost.label, { className: 'tc-state-pill tone-neutral' }));
+      if (item.verified) out.push(el('span', { class: 'tc-state-pill tone-neutral', text: 'IBM-verified' }));
+      return out.length ? el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;gap:0.35rem;' }, out) : null;
+    }
+
+    /** The architecture diagram (URL, caption, description), with an Add button for Admins. */
+    function previewBox(item, onConfirm) {
+      const box = el('div', { class: 'tc-da-preview' }, [el('span', { class: 'tc-muted-sm', text: 'Loading the architecture diagram…' })]);
+      const show = (arch) => {
+        const d = arch?.diagrams?.[0];
+        const parts = d
+          ? [
+              el('img', { class: 'tc-da-diagram', src: d.url, alt: d.caption || `${item.label} architecture diagram`, loading: 'lazy' }),
+              d.caption ? el('strong', { style: 'font-size:0.82rem;', text: d.caption }) : null,
+              d.description ? el('span', { class: 'tc-muted-sm', text: d.description }) : null
+            ]
+          : [el('span', { class: 'tc-muted-sm', text: 'No architecture diagram is published for this one.' })];
+        if (onConfirm) {
+          parts.push(
+            el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
+              el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Add to Team Catalog', disabled: isInFlight(`team-da:${item.id}`), onClick: onConfirm }),
+              el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Cancel', onClick: () => { previewOpen.delete(item.id); renderTab(); } })
+            ])
+          );
+        }
+        box.replaceChildren(...parts.filter(Boolean));
+      };
+      if (previews.has(item.id)) show(previews.get(item.id));
+      else {
+        api(`/api/catalog/architecture-preview?id=${encodeURIComponent(item.id)}`)
+          .then((r) => {
+            const arch = r.architecture || (item.diagrams?.length ? { diagrams: item.diagrams } : null);
+            previews.set(item.id, arch);
+            show(arch);
+          })
+          .catch(() => show(item.diagrams?.length ? { diagrams: item.diagrams } : null));
+      }
+      return box;
     }
 
     refreshCatalogData().catch(() => {});
@@ -1603,7 +1678,40 @@ function openNewProjectDrawer() {
         return;
       }
 
-      const rawList = activeTab === 'team' ? (cat.privateOfferings || []) : publicDAs;
+      if (activeTab === 'ibm') {
+        // The public catalog is searched live on the server; Recommended leads when there's no query.
+        const q = searchQuery.trim();
+        const recNames = new Set();
+        if (!q && recommended.length) {
+          const recList = el('div', { style: 'display:flex;flex-direction:column;gap:0.85rem;' });
+          const drawRec = () => recList.replaceChildren(...recommended.filter((r) => matchesCategory(r, recCategory)).map(daCard));
+          const chips = createFilterChips({
+            items: recommended,
+            value: recCategory,
+            label: 'Filter recommended architectures by role',
+            onChange: (v) => {
+              recCategory = v;
+              drawRec();
+            }
+          });
+          recCategory = chips.value;
+          for (const r of recommended) recNames.add(r.name);
+          drawRec();
+          content.append(el('h3', { class: 'tc-settings-section-title', text: 'Recommended' }), chips.element, recList, el('h3', { class: 'tc-settings-section-title', text: 'All deployable architectures' }));
+        }
+        const rest = publicDAs.filter((d) => !recNames.has(d.name));
+        if (loadingPublic && !publicDAs.length) content.appendChild(el('p', { class: 'tc-muted-sm', text: 'Searching IBM Cloud…' }));
+        else if (!rest.length) content.appendChild(el('p', { class: 'tc-muted-sm', text: q ? 'No matching Deployable Architectures found.' : 'Nothing else to show.' }));
+        for (const item of rest) content.appendChild(daCard(item));
+        if (nextOffset !== null) {
+          content.appendChild(
+            el('button', { type: 'button', class: 'tc-btn-subtle', style: 'align-self:center;', text: loadingPublic ? 'Loading…' : 'Load more', disabled: loadingPublic, onClick: () => loadPublic({ append: true }) })
+          );
+        }
+        return;
+      }
+
+      const rawList = cat.privateOfferings || [];
       const q = searchQuery.trim().toLowerCase();
       const list = rawList.filter((item) => {
         if (!q) return true;
@@ -1629,98 +1737,139 @@ function openNewProjectDrawer() {
         return;
       }
 
-      for (const item of list) {
-        const actions = el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
-          el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Configure & launch', onClick: () => { selectedOffering = item; renderTab(); } })
-        ]);
+      for (const item of list) content.appendChild(daCard(item));
+    }
 
-        if (isAdmin()) {
-          if (activeTab === 'team') {
-            actions.appendChild(
-              el('button', {
-                type: 'button',
-                class: 'tc-btn-subtle tc-btn-xs tc-btn-danger',
-                text: 'Remove',
-                disabled: isInFlight(`team-da:${item.id}`),
-                onClick: () =>
-                  optimistic({
-                    key: `team-da:${item.id}`,
-                    apply: () => {
-                      const before = { team: cat.privateOfferings, pub: publicDAs };
-                      const same = (d) => d.id === item.id || (item.name && d.name === item.name);
-                      cat.privateOfferings = (cat.privateOfferings || []).filter((d) => !same(d));
-                      publicDAs = publicDAs.map((d) => (same(d) ? { ...d, inTeamCatalog: false } : d));
+    function daCard(item) {
+      const actions = el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
+        el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Configure & launch', onClick: () => { selectedOffering = item; renderTab(); } })
+      ]);
+
+      if (isAdmin()) {
+        if (activeTab === 'team') {
+          actions.appendChild(
+            el('button', {
+              type: 'button',
+              class: 'tc-btn-subtle tc-btn-xs tc-btn-danger',
+              text: 'Remove',
+              disabled: isInFlight(`team-da:${item.id}`),
+              onClick: () =>
+                optimistic({
+                  key: `team-da:${item.id}`,
+                  apply: () => {
+                    const before = { team: cat.privateOfferings, pub: publicDAs };
+                    const same = (d) => d.id === item.id || (item.name && d.name === item.name);
+                    cat.privateOfferings = (cat.privateOfferings || []).filter((d) => !same(d));
+                    publicDAs = publicDAs.map((d) => (same(d) ? { ...d, inTeamCatalog: false } : d));
+                    updateTabCounts();
+                    renderTab();
+                    return () => {
+                      cat.privateOfferings = before.team;
+                      publicDAs = before.pub;
                       updateTabCounts();
                       renderTab();
-                      return () => {
-                        cat.privateOfferings = before.team;
-                        publicDAs = before.pub;
-                        updateTabCounts();
-                        renderTab();
-                      };
-                    },
-                    request: () => api(`/api/catalog/team-das/${encodeURIComponent(item.id)}`, { method: 'DELETE' }),
-                    reconcile: () => refreshCatalogData().catch(() => {}),
-                    saved: `Removed ${item.label} from Team Catalog`
-                  })
-              })
-            );
-          } else if (item.inTeamCatalog) {
-            actions.appendChild(el('span', { class: 'tc-state-pill tone-green', text: '✓ In Team Catalog' }));
-          } else {
-            actions.appendChild(
-              el('button', {
-                type: 'button',
-                class: 'tc-btn-subtle tc-btn-xs',
-                text: '+ Add to Team Catalog',
-                disabled: isInFlight(`team-da:${item.id}`),
-                onClick: () =>
-                  optimistic({
-                    key: `team-da:${item.id}`,
-                    apply: () => {
-                      const before = { team: cat.privateOfferings, pub: publicDAs };
-                      cat.privateOfferings = [...(cat.privateOfferings || []), { ...item, inTeamCatalog: true }];
-                      publicDAs = publicDAs.map((d) => (d.id === item.id ? { ...d, inTeamCatalog: true } : d));
-                      updateTabCounts();
-                      renderTab();
-                      return () => {
-                        cat.privateOfferings = before.team;
-                        publicDAs = before.pub;
-                        updateTabCounts();
-                        renderTab();
-                      };
-                    },
-                    request: () => api('/api/catalog/team-das', { method: 'POST', body: JSON.stringify(item) }),
-                    reconcile: () => refreshCatalogData().catch(() => {}),
-                    saved: `Added ${item.label} to Team Catalog`
-                  })
-              })
-            );
-          }
+                    };
+                  },
+                  request: () => api(`/api/catalog/team-das/${encodeURIComponent(item.id)}`, { method: 'DELETE' }),
+                  reconcile: () => refreshCatalogData().catch(() => {}),
+                  saved: `Removed ${item.label} from Team Catalog`
+                })
+            })
+          );
+        } else if (item.inTeamCatalog) {
+          actions.appendChild(el('span', { class: 'tc-state-pill tone-green', text: '✓ In Team Catalog' }));
+        } else {
+          // Adding shows the diagram first; with a linked repo it's a governed change (a PR by default).
+          actions.appendChild(
+            el('button', {
+              type: 'button',
+              class: 'tc-btn-subtle tc-btn-xs',
+              text: previewOpen.has(item.id) ? 'Hide preview' : '+ Add to Team Catalog',
+              'aria-expanded': String(previewOpen.has(item.id)),
+              disabled: isInFlight(`team-da:${item.id}`),
+              onClick: () => {
+                if (previewOpen.has(item.id)) previewOpen.delete(item.id);
+                else previewOpen.add(item.id);
+                renderTab();
+              }
+            })
+          );
         }
-
-        actions.appendChild(createExternalLink(item.consoleUrl, 'Open in IBM Cloud Console ↗', { className: 'tc-btn-subtle tc-btn-xs' }));
-
-        content.appendChild(
-          el('div', { class: 'tc-list-box' }, [
-            el('div', { style: 'display:flex;justify-content:space-between;gap:0.5rem;align-items:center;' }, [
-              el('strong', { text: item.label }),
-              el('span', { class: 'tc-badge-new', text: item.costTier || item.flavor || 'Architecture' })
-            ]),
-            item.category ? el('span', { class: 'tc-muted-sm', style: 'font-weight:600;', text: item.category }) : null,
-            el('span', { class: 'tc-muted-sm', text: item.description }),
-            actions
-          ])
+      } else if (activeTab === 'ibm') {
+        actions.appendChild(
+          el('button', {
+            type: 'button',
+            class: 'tc-btn-subtle tc-btn-xs',
+            text: previewOpen.has(item.id) ? 'Hide diagram' : 'Preview diagram',
+            'aria-expanded': String(previewOpen.has(item.id)),
+            onClick: () => {
+              if (previewOpen.has(item.id)) previewOpen.delete(item.id);
+              else previewOpen.add(item.id);
+              renderTab();
+            }
+          })
         );
       }
+
+      const addToTeam = () => {
+        const { cost, verified, recommended: _rec, categories, inTeamCatalog, ...payload } = item;
+        return optimistic({
+          key: `team-da:${item.id}`,
+          apply: () => {
+            const before = { team: cat.privateOfferings, pub: publicDAs, rec: recommended };
+            const mark = (d) => (d.id === item.id ? { ...d, inTeamCatalog: true } : d);
+            cat.privateOfferings = [...(cat.privateOfferings || []), { ...item, inTeamCatalog: true }];
+            publicDAs = publicDAs.map(mark);
+            recommended = recommended.map(mark);
+            previewOpen.delete(item.id);
+            updateTabCounts();
+            renderTab();
+            return () => {
+              cat.privateOfferings = before.team;
+              publicDAs = before.pub;
+              recommended = before.rec;
+              updateTabCounts();
+              renderTab();
+            };
+          },
+          request: () => api('/api/catalog/team-das', { method: 'POST', body: JSON.stringify(payload) }),
+          reconcile: () => refreshCatalogData().catch(() => {}),
+          saved: `Added ${item.label} to Team Catalog`
+        });
+      };
+
+      actions.appendChild(createExternalLink(item.consoleUrl, 'Open in IBM Cloud Console ↗', { className: 'tc-btn-subtle tc-btn-xs' }));
+
+      const showPreview = activeTab === 'ibm' && previewOpen.has(item.id);
+      return el('div', { class: 'tc-list-box' }, [
+        el('div', { style: 'display:flex;justify-content:space-between;gap:0.5rem;align-items:center;' }, [
+          el('strong', { text: item.label }),
+          item.cost ? null : el('span', { class: 'tc-badge-new', text: item.flavor || 'Architecture' })
+        ]),
+        item.category ? el('span', { class: 'tc-muted-sm', style: 'font-weight:600;', text: item.category }) : null,
+        el('span', { class: 'tc-muted-sm', text: item.description }),
+        daBadges(item),
+        showPreview ? previewBox(item, isAdmin() && !item.inTeamCatalog ? addToTeam : null) : null,
+        actions
+      ]);
     }
 
     searchIn.addEventListener('input', () => {
       searchQuery = searchIn.value;
-      renderTab();
+      if (activeTab !== 'ibm') {
+        renderTab();
+        return;
+      }
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => loadPublic(), 300);
     });
     tabTeam.addEventListener('click', () => { activeTab = 'team'; selectedOffering = null; renderTab(); });
-    tabIbm.addEventListener('click', () => { activeTab = 'ibm'; selectedOffering = null; renderTab(); });
+    tabIbm.addEventListener('click', () => {
+      activeTab = 'ibm';
+      selectedOffering = null;
+      // The search box filters whichever tab is open: re-run the live search for this query.
+      loadPublic();
+    });
     body.append(tabs, searchIn, content);
     renderTab();
   });

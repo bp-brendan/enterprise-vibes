@@ -1573,3 +1573,21 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   font-size: 0.8rem;
   min-height: 32px;
 }
+
+/* Team Catalog picker: diagram preview before adding */
+.tc-da-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.65rem;
+  border: 1px solid var(--tc-border);
+  border-radius: 12px;
+  background: var(--tc-canvas);
+}
+.tc-da-diagram {
+  width: 100%;
+  max-height: 260px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: var(--tc-surface);
+}
