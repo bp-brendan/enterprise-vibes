@@ -32,7 +32,7 @@ Change any of them in IBM Cloud Projects (the configuration's hidden inputs, the
 1. **Deploy** the Internal Tools flavor and open the studio with `studio_launch_url` (as for any flavor).
 2. **Start a tool.** Files → **New page from Carbon template** → *Request form (Vibes Data)* or *Team tracker (Vibes Data)*. The studio creates the page and its collection (`requests`, submit-only, or `tasks`, colleagues write).
 3. **Check it.** The preview acts as you (the owner), so you can add test items. Saved items are real: delete them in **Data** afterwards. Use the preview's phone and tablet widths to check the layout.
-4. **Invite people.** **People** → enter an email → **Invite**. App ID sends the "reset your password" email from IBM's sender; ask colleagues to check spam. Then send them the **Team address** shown in **People** (or **Share**).
+4. **Invite people.** **People** → enter an email → **Invite**. App ID sends the "reset your password" email from IBM's sender; ask colleagues to check spam. Then send them the **Team address** shown in **People** (or **Share & export**).
 5. **They sign in** on the team address with their email and new password (or with Google, when `owner_signin` allows it and their Google email is the invited one), and land on the tool.
 
 ---
@@ -76,7 +76,7 @@ A rule change reaches the tools within 5 seconds.
 
 ## Build a tool with IBM Bob, Claude Code or another agent
 
-1. **Connect the agent:** studio → **Agent Connect** → create an agent token → copy the MCP config (see [AGENTS.md](../AGENTS.md)). With Vibes Data on, the agent gets three more tools: `data_list_collections`, `data_query` and `data_put_rules`.
+1. **Connect the agent:** studio → **AI builder** → **Agent Connect** → create an agent token → copy the MCP config (see [AGENTS.md](../AGENTS.md)). With Vibes Data on, the agent gets three more tools: `data_list_collections`, `data_query` and `data_put_rules`.
 2. **Ask for the tool,** for example: *"Build an equipment-loan tracker as `loans.html`: a Carbon form (item, borrower, due date) and a table of open loans with a Returned button. Store loans in a `loans` collection with the users-write rule."*
 3. The agent should:
    - call `data_put_rules` with `{ "collection": "loans", "access": "users-write" }` (agent tokens can set every rule except `public-read`, which stays your decision in the studio);

@@ -23,7 +23,7 @@ export function buildWorkflowYaml(studioUrl) {
   return `# Deploy this repo to Enterprise Vibes Clubhouse on every push to main.
 #
 # Setup (once):
-#   1. Studio > More > Connect a repo > Create deploy key. Copy the ev_deploy_... key (it's shown once).
+#   1. Studio > Code > Connect a repo > Create deploy key. Copy the ev_deploy_... key (it's shown once).
 #   2. GitHub: Settings > Secrets and variables > Actions > New repository secret
 #      Name: CLUBHOUSE_DEPLOY_KEY   Secret: the ev_deploy_... key
 #   3. Commit this file as .github/workflows/deploy-to-clubhouse.yml
