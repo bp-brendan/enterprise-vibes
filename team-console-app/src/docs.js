@@ -38,7 +38,7 @@ export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSk
     '- `list_team_skills` — Enabled Team Skills (`SKILL.md` summaries)',
     '- `get_team_skill` — Full Markdown instructions for a skill',
     '- `get_team_notes` — Live Shared Team Notes',
-    '- `get_urgent_status` — Urgent Status Pulse across projects',
+    '- `get_urgent_status` — Urgent Status Pulse across team projects, IBM Cloud notices, and custom app status feeds',
     '- `get_team_repo` — The GitHub repo holding this Teamspace configuration as code, its sync mode and pending pull requests',
     '- `list_config_history` — Recent commits to the Teamspace configuration folder',
     '',
@@ -46,7 +46,7 @@ export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSk
     '- `team://docs/AGENTS.md` — This guide',
     '- `team://docs/DESIGN.md` — Team UI design system & token specification',
     '- `team://docs/WORKSPACE.md` — Live workspace projects, outputs & CLI quick reference',
-    '- `team://notes` · `team://projects` · `team://config` · `team://skills/<name>`',
+    '- `team://notes` · `team://projects` · `team://status` · `team://config` · `team://skills/<name>`',
     '',
     ...(repo?.connected
       ? [

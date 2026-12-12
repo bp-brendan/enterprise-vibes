@@ -96,6 +96,30 @@ export async function buildWorkspaceContext(config, contextData = {}, prompt = '
   ].filter((line) => line !== '').join('\n');
 }
 
+/** Demo-mode reply for a skill run: the skill's own steps, so the flow can be tried without watsonx.ai. */
+export function mockSkillReply(skill, contextData = {}) {
+  const body = String(skill?.content || '').replace(/^---[\s\S]*?---\s*/, '');
+  const steps = body
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => /^(\d+\.|[-*])\s+/.test(l))
+    .slice(0, 6)
+    .map((l) => l.replace(/^[-*]\s+/, '- '));
+  const projects = Array.isArray(contextData.projects) ? contextData.projects : [];
+  return {
+    reply: [
+      `Running **${skill.name}**${skill.summary ? `: ${skill.summary}` : ''}`,
+      '',
+      ...(steps.length ? steps : ['- This skill has no numbered steps; read it in Connect AI → Team Skills.']),
+      '',
+      projects.length ? `Workspace now: ${projects.length} project${projects.length === 1 ? '' : 's'}.` : 'Workspace now: no projects yet.',
+      'Demo mode: a deployed Teamspace runs these steps with watsonx.ai.'
+    ].join('\n'),
+    actions: [{ type: 'open-connect-ai', label: 'Open Team Skills' }],
+    modelUsed: 'demo-mock'
+  };
+}
+
 export function createWatsonxService(config, { iamClient, store, fetchImpl = globalThis.fetch } = {}) {
   const budgetLock = createMutex();
   const replacedModels = new Map();
@@ -155,7 +179,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
           'Your shared **Teamspace MCP Server** is ready at `/mcp` (Streamable HTTP) with 8 tools including `list_projects_and_exports`, `get_project_outputs`, `get_team_notes`, `get_urgent_status`, and `get_team_skill`.',
           '',
           '1. Click **Connect AI** in the top header to copy the JSON config for IBM Bob, Claude Code/Desktop, or Cursor.',
-          '2. Download the `.bob/skills/` bundle zip (4 starter skills: `team-da-architect`, `project-export-lookup`, `pr-and-release-check`, and `onboard-teammate`).',
+          '2. Download the `.bob/skills/` bundle zip (your enabled skills, such as `what-needs-attention`, `project-export-lookup` and `team-da-architect`).',
           noteHeedFooter ? `\n${noteHeedFooter}` : ''
         ].filter(Boolean).join('\n'),
         actions: [
@@ -296,8 +320,8 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
     return err;
   }
 
-  async function chat({ prompt, history = [], contextData, email = '', detail = false }) {
-    const cleanPrompt = String(prompt || '').trim();
+  async function chat({ prompt, history = [], contextData, email = '', detail = false, skill = null }) {
+    const cleanPrompt = String(prompt || '').trim() || (skill ? `Run the ${skill.name} skill for our workspace.` : '');
     if (!cleanPrompt) throw httpError(400, 'Prompt is required.');
     if (cleanPrompt.length > 4000) throw httpError(400, 'Prompt is too long (max 4,000 characters).');
     if (!config.watsonxEnabled) throw httpError(400, 'watsonx.ai assistant is disabled.');
@@ -309,7 +333,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
     });
 
     if (config.watsonxMock) {
-      const mocked = mockChatReply(cleanPrompt, contextData);
+      const mocked = skill ? mockSkillReply(skill, contextData) : mockChatReply(cleanPrompt, contextData);
       const usage = await store.addTokenUsage(estimateTokens(cleanPrompt), estimateTokens(mocked.reply), { email });
       const actions = detail ? mocked.actions || [] : [...(mocked.actions || []), MORE_DETAIL_ACTION];
       return { ...mocked, actions, maxTokens: detail ? DETAIL_MAX_TOKENS : DEFAULT_MAX_TOKENS, usage, allowance: await getAllowance(email, contextData?.consoleConfig) };
@@ -321,7 +345,10 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
       throw err;
     }
 
-    const systemPrompt = await buildWorkspaceContext(config, contextData, cleanPrompt);
+    const systemPrompt = [
+      await buildWorkspaceContext(config, contextData, cleanPrompt),
+      ...(skill ? ['', `## Running team skill: ${skill.name}`, 'The user ran this skill. Follow its steps for their request, using the workspace state above in place of MCP tool calls. Where a step needs something you cannot see, say what to check and where.', String(skill.content || '').slice(0, 6000)] : [])
+    ].join('\n');
     const maxTokens = detail ? DETAIL_MAX_TOKENS : DEFAULT_MAX_TOKENS;
     const messages = [
       { role: 'system', content: systemPrompt },

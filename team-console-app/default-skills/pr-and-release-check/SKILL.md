@@ -7,7 +7,7 @@ description: Verify pull requests and releases against team security standards, 
 
 Before approving a pull request or cutting a release:
 
-1. **Review Team Notes & Status**: Call `get_team_notes` and `get_urgent_status` via MCP to confirm there are no active release freezes, failing project deployments, or unresolved drift alerts affecting the target environment.
+1. **Review Team Notes & Status**: Call `get_team_notes` and `get_urgent_status` (or read `team://status`) via MCP to confirm there are no active release freezes, failing project deployments, IBM Cloud notices, custom app outages, or unresolved drift alerts affecting the target environment.
 2. **Security & Zero-Secret Hygiene**:
    - Confirm no IBM Cloud API keys, App ID client secrets, session secrets, or share/MCP bearer tokens appear in diffs.
    - Verify Code Engine workloads use non-root UIDs and Trusted Profile CR-token auth rather than static credentials.

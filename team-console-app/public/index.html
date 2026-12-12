@@ -4,6 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Teamspace</title>
+  <link rel="icon" id="tc-favicon" href="" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -18,10 +19,14 @@
         <span class="tc-brand-title" id="tc-brand-title">Teamspace</span>
       </a>
       <div class="tc-header-actions">
-        <button type="button" class="tc-role-chip" id="tc-role-chip" title="Active role">
-          <span class="tc-role-dot"></span>
-          <span id="tc-role-label">Admin</span>
-        </button>
+        <div class="tc-view-switch" id="tc-view-switch">
+          <button type="button" class="tc-role-chip" id="tc-role-chip" title="Switch view" aria-haspopup="menu" aria-expanded="false" aria-controls="tc-view-menu">
+            <span class="tc-role-dot"></span>
+            <span id="tc-role-label">Admin view</span>
+            <svg class="tc-role-caret" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="tc-view-menu" id="tc-view-menu" role="menu" hidden></div>
+        </div>
         <button type="button" class="tc-nav-btn" id="tc-btn-team">
           <span class="tc-nav-icon" id="tc-icon-team"></span>
           <span>Team (<span id="tc-team-count">0</span>)</span>
@@ -40,16 +45,22 @@
 
   <main class="tc-main" id="top">
     <!-- 1. Hero AI Chatbox -->
-    <section class="tc-hero-card" id="tc-hero-card" aria-label="Ask Teamspace">
+    <section class="tc-hero-card" id="tc-hero-card" data-home-section="ask" aria-label="Ask Teamspace">
       <div class="tc-hero-accent" aria-hidden="true"></div>
       <div class="tc-hero-header">
-        <span class="tc-hero-spark" id="tc-icon-spark" aria-hidden="true"></span>
-        <div>
-          <h1 class="tc-hero-title" id="tc-hero-heading">Ask Teamspace</h1>
-          <p class="tc-hero-sub">How can I help your team today?</p>
+        <div class="tc-hero-header-main">
+          <span class="tc-hero-spark" id="tc-icon-spark" aria-hidden="true"></span>
+          <div>
+            <h1 class="tc-hero-title" id="tc-hero-heading">Ask Teamspace</h1>
+            <p class="tc-hero-sub">How can I help your team today?</p>
+          </div>
+        </div>
+        <div class="tc-ai-usage-wrap" id="tc-ai-usage-wrap" hidden>
+          <button type="button" class="tc-ai-pill" id="tc-ai-meter-btn" aria-expanded="false" aria-haspopup="dialog"></button>
+          <div class="tc-ai-popover" id="tc-ai-popover" role="dialog" aria-label="AI usage" hidden></div>
         </div>
       </div>
-      <form class="tc-hero-form" id="tc-hero-form">
+      <form class="tc-hero-form tc-skill-picker-host" id="tc-hero-form">
         <input
           type="text"
           id="tc-hero-input"
@@ -65,14 +76,11 @@
       </form>
       <p class="tc-ai-meter" id="tc-ai-meter" aria-live="polite" hidden></p>
       <div class="tc-chip-row" id="tc-hero-chips">
-        <button type="button" class="tc-suggest-chip" data-prompt="Summarize project outputs">Summarize project outputs</button>
-        <button type="button" class="tc-suggest-chip" data-prompt="Tell me about my team's practices">Tell me about my team's practices</button>
-        <button type="button" class="tc-suggest-chip" data-prompt="Connect IBM Bob / Claude">Connect IBM Bob / Claude</button>
       </div>
     </section>
 
     <!-- 2. At a Glance: Team Notes (58%) + Status Pulse (42%) -->
-    <section class="tc-glance-grid" aria-label="At a Glance">
+    <section class="tc-glance-grid" data-home-section="glance" aria-label="At a Glance">
       <article class="tc-card tc-notes-card">
         <div class="tc-card-head">
           <h2 class="tc-section-title">Team Notes</h2>
@@ -108,21 +116,18 @@
       <article class="tc-card tc-status-card">
         <div class="tc-card-head">
           <h2 class="tc-section-title">Status Pulse</h2>
-          <button type="button" class="tc-btn-subtle tc-btn-xs" id="tc-demo-scenario-btn" hidden>Preview: Alerts</button>
+          <button type="button" class="tc-btn-subtle tc-btn-xs" id="tc-status-scope-btn" aria-pressed="false" hidden>Show all IBM Cloud notices</button>
         </div>
         <div class="tc-status-stack" id="tc-status-stack"></div>
-        <div class="tc-status-scope" id="tc-status-scope" hidden>
-          <span class="tc-muted-sm" id="tc-status-scope-text"></span>
-          <button type="button" class="tc-btn-subtle tc-btn-xs" id="tc-status-scope-btn" aria-pressed="false">Show all IBM Cloud notices</button>
-        </div>
       </article>
     </section>
 
     <!-- 3. Apps Grid -->
-    <section class="tc-section" aria-label="Apps">
+    <section class="tc-section" data-home-section="apps" aria-label="Apps">
       <div class="tc-section-head">
         <h2 class="tc-section-title">Apps</h2>
         <div class="tc-section-actions">
+          <button type="button" class="tc-btn-subtle" id="tc-btn-apps-toggle" aria-expanded="false" aria-controls="tc-apps-grid" hidden>Show all</button>
           <button type="button" class="tc-btn-subtle" id="tc-btn-apps-picker">Manage Apps</button>
         </div>
       </div>
@@ -130,7 +135,7 @@
     </section>
 
     <!-- 4. Projects Grid -->
-    <section class="tc-section" aria-label="Projects">
+    <section class="tc-section" data-home-section="projects" aria-label="Projects">
       <div class="tc-section-head">
         <h2 class="tc-section-title">Projects</h2>
         <div class="tc-section-actions">
@@ -142,7 +147,7 @@
     </section>
 
     <!-- 5. Shortcuts Bar -->
-    <section class="tc-section tc-shortcuts-section" aria-label="Shortcuts">
+    <section class="tc-section tc-shortcuts-section" data-home-section="shortcuts" aria-label="Shortcuts">
       <div class="tc-section-head">
         <h2 class="tc-section-title">Shortcuts</h2>
         <button type="button" class="tc-btn-subtle" id="tc-btn-edit-shortcuts" hidden>Edit Shortcuts</button>

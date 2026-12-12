@@ -27,6 +27,7 @@ export function describeApps(apps = [], prefs = null) {
     const visibility = appVisibility(a);
     const item = { id: a.id, name: a.name, url: a.url, visibility, teamVisibility: VISIBILITY_LABELS[visibility] };
     if (a.description) item.description = a.description;
+    if (a.statusUrl) item.statusUrl = a.statusUrl;
     if (prefs && visibility === 'available') item.pinnedByYou = pinned.has(a.id);
     return item;
   });
@@ -145,7 +146,15 @@ export function buildTeamContextMd({
 
   if (want.has('attention')) {
     const blocks = (statusPulse?.blocks || []).filter((b) => b.tone && b.tone !== 'green');
-    out.push('## Needs attention (Status Pulse)', ...(blocks.length ? blocks.map((b) => `- [${String(b.tone).toUpperCase()}] ${b.badge}: ${b.text}`) : ['- Nothing pending; all healthy.']), '');
+    const lines = blocks.map((b) => `- [${String(b.tone).toUpperCase()}] ${b.badge}: ${b.text}`);
+    const seenText = new Set(blocks.map((b) => b.text));
+    for (const st of Object.values(statusPulse?.appStatuses || {})) {
+      if (st?.title && !seenText.has(st.title)) {
+        seenText.add(st.title);
+        lines.push(`- [${String(st.tone || 'yellow').toUpperCase()}] ${st.label || 'App Status'}: ${st.title}`);
+      }
+    }
+    out.push('## Needs attention (Status Pulse)', ...(lines.length ? lines : ['- Nothing pending; all healthy.']), '');
   }
 
   if (want.has('catalog')) {

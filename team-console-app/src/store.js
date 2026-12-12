@@ -271,6 +271,17 @@ function sanitizeColorOrToken(val, fallback) {
   return s;
 }
 
+/** Home page sections an admin can reorder or hide. */
+export const HOME_SECTIONS = ['ask', 'glance', 'apps', 'projects', 'shortcuts'];
+
+/** { order, hidden } with known section ids only; missing sections keep their default place at the end. */
+export function sanitizeHomeLayout(raw = {}) {
+  const known = (list) => [...new Set((Array.isArray(list) ? list : []).map((s) => String(s || '').trim()))].filter((s) => HOME_SECTIONS.includes(s));
+  const order = known(raw.order);
+  for (const id of HOME_SECTIONS) if (!order.includes(id)) order.push(id);
+  return { order, hidden: known(raw.hidden) };
+}
+
 export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {}) {
   const next = structuredClone(base);
   if (!incoming || typeof incoming !== 'object') return next;
@@ -512,6 +523,21 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
       });
     }
     next.teamCatalogDAs = cleanedDAs;
+  }
+
+  if (incoming.skillLabels && typeof incoming.skillLabels === 'object' && !Array.isArray(incoming.skillLabels)) {
+    // Button text for a skill's pill in Ask; the skill keeps its slash name.
+    const labels = {};
+    for (const [rawName, rawLabel] of Object.entries(incoming.skillLabels).slice(0, 100)) {
+      const name = String(rawName || '').trim().toLowerCase();
+      const label = String(rawLabel || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 40);
+      if (SKILL_NAME_RE.test(name) && label) labels[name] = label;
+    }
+    next.skillLabels = labels;
+  }
+
+  if (incoming.homeLayout && typeof incoming.homeLayout === 'object' && !Array.isArray(incoming.homeLayout)) {
+    next.homeLayout = sanitizeHomeLayout(incoming.homeLayout);
   }
 
   if (incoming.statusPulse && typeof incoming.statusPulse === 'object' && !Array.isArray(incoming.statusPulse)) {

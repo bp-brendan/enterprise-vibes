@@ -156,7 +156,7 @@
       "id": "cloudability",
       "name": "IBM Cloudability",
       "description": "FinOps & cloud spend optimization",
-      "url": "https://app.cloudability.com/",
+      "url": "https://frontdoor.apptio.com/",
       "icon": "cloudability",
       "badge": "",
       "visibility": "included",

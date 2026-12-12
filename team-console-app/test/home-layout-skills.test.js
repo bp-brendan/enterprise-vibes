@@ -1,0 +1,70 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { sanitizeHomeLayout } from '../src/store.js';
+import { consoleJsonFromConfig, configPatchFromConsoleJson } from '../src/repo/export.js';
+import { validate, CONSOLE_SCHEMA } from '../src/repo/schemas.js';
+import { mockSkillReply } from '../src/services/watsonx.js';
+import { startServer } from './helpers.js';
+
+test('home layout keeps known sections only and fills in the rest in default order', () => {
+  assert.deepEqual(sanitizeHomeLayout({ order: ['projects', 'bogus', 'ask', 'projects'], hidden: ['glance', 'nope'] }), {
+    order: ['projects', 'ask', 'glance', 'apps', 'shortcuts'],
+    hidden: ['glance']
+  });
+  assert.deepEqual(sanitizeHomeLayout({}), { order: ['ask', 'glance', 'apps', 'projects', 'shortcuts'], hidden: [] });
+});
+
+test('home layout round-trips through console.json and passes its schema', () => {
+  const cfg = { title: 'T', apps: [], shortcuts: [], homeLayout: { order: ['apps', 'ask', 'glance', 'projects', 'shortcuts'], hidden: ['shortcuts'] } };
+  const json = consoleJsonFromConfig(cfg);
+  assert.deepEqual(json.homeLayout, cfg.homeLayout);
+  const errors = validate(CONSOLE_SCHEMA, json);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(configPatchFromConsoleJson(json).homeLayout, cfg.homeLayout);
+  assert.ok(validate(CONSOLE_SCHEMA, { ...json, homeLayout: { order: ['hero'] } }).length > 0);
+});
+
+test('only admins change the home layout; everyone gets it back', async () => {
+  const srv = await startServer({ DEMO_MODE: 'true' });
+  try {
+    const put = (role) => fetch(`${srv.baseUrl}/api/config`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', 'x-demo-role': role },
+      body: JSON.stringify({ homeLayout: { order: ['projects'], hidden: ['ask'] } })
+    });
+    assert.equal((await put('user')).status, 403);
+    assert.equal((await put('admin')).status, 200);
+    const cfg = await (await fetch(`${srv.baseUrl}/api/config`, { headers: { 'x-demo-role': 'user' } })).json();
+    assert.deepEqual(cfg.homeLayout, { order: ['projects', 'ask', 'glance', 'apps', 'shortcuts'], hidden: ['ask'] });
+  } finally {
+    await srv.close();
+  }
+});
+
+test('chat runs an enabled team skill and refuses unknown or turned-off ones', async () => {
+  const srv = await startServer({ DEMO_MODE: 'true', WATSONX_MOCK: 'true' });
+  try {
+    const skills = (await (await fetch(`${srv.baseUrl}/api/skills`, { headers: { 'x-demo-role': 'user' } })).json()).skills;
+    const on = skills.find((s) => s.enabled);
+    const off = skills.find((s) => !s.enabled);
+    assert.ok(on, 'demo has an enabled skill');
+    const chat = (body) => fetch(`${srv.baseUrl}/api/chat`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-demo-role': 'user' },
+      body: JSON.stringify(body)
+    });
+    const ok = await chat({ prompt: '', skill: on.name });
+    assert.equal(ok.status, 200);
+    assert.match((await ok.json()).reply, new RegExp(`Running \\*\\*${on.name}\\*\\*`));
+    assert.equal((await chat({ prompt: 'x', skill: 'no-such-skill' })).status, 404);
+    if (off) assert.equal((await chat({ prompt: 'x', skill: off.name })).status, 404);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('demo skill reply lists the skill steps', () => {
+  const r = mockSkillReply({ name: 'demo', summary: 'S', content: '---\nname: demo\n---\n1. **First** step\n2. Second\n' }, { projects: [] });
+  assert.match(r.reply, /1\. \*\*First\*\* step/);
+  assert.match(r.reply, /no projects yet/);
+});

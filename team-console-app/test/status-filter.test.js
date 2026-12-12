@@ -145,3 +145,40 @@ test('out-of-region notices do not mark an app tile, and excluded apps never get
   assert.equal(pulse.appStatuses.power, undefined);
   assert.equal(pulse.blocks.at(-1).badge, 'All clear');
 });
+
+test('custom app JSON status API feeds Status Pulse and project attention pluralizes cleanly', async () => {
+  const cfg = loadConfig({ DEMO_MODE: 'false', DISABLE_LIVE_STATUS_FETCH: 'false', IBM_REGION: 'us-south' });
+  const customApps = [
+    {
+      id: 'custom-billing',
+      name: 'Billing Portal',
+      url: 'https://billing.example.com/',
+      statusUrl: 'https://billing.example.com/health.json',
+      visibility: 'included'
+    }
+  ];
+  const svc = createStatusService(cfg, {
+    projectsService: {
+      listProjects: async () => [
+        { id: 'p1', name: 'One Issue', region: 'us-south', statusTone: 'yellow', needsAttentionState: [{ message: 'drift' }] },
+        { id: 'p2', name: 'Two Issues', region: 'us-south', statusTone: 'yellow', needsAttentionState: [{ message: 'drift' }, { message: 'approval' }] }
+      ]
+    },
+    fetchImpl: async (url) => {
+      if (String(url).includes('billing.example.com')) {
+        return new Response(JSON.stringify({ status: 'degraded', message: 'Queue latency elevated' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' }
+        });
+      }
+      return new Response(rss([]), { status: 200, headers: { 'Content-Type': 'application/rss+xml' } });
+    }
+  });
+
+  const pulse = await svc.getStatusPulse({ apps: customApps, appsCount: 1 });
+  assert.equal(pulse.blocks.find((b) => b.projectId === 'p1')?.badge, '1 needs attention');
+  assert.equal(pulse.blocks.find((b) => b.projectId === 'p2')?.badge, '2 need attention');
+  assert.equal(pulse.appStatuses['custom-billing']?.tone, 'yellow');
+  assert.equal(pulse.appStatuses['custom-billing']?.title, 'Queue latency elevated');
+  assert.ok(pulse.blocks.some((b) => b.badge === 'Billing Portal Degraded' && b.text === 'Queue latency elevated'));
+});

@@ -91,7 +91,7 @@ Link a GitHub repo and the Teamspace configuration lives in a folder there. Your
 - **instant everyday edits, reviewed governed changes:** apps, look, notes and pins save at once and reach the repo in the background, while Team Catalog, Team Skill content and rollbacks go through pull requests (your team picks the list);
 - **Team Catalog offerings listed in code:** the private Team Catalog follows `catalog.json`;
 - **a full audit trail:** every change is a commit with an author;
-- **rollback through version control:** restore any earlier version from **Customize → Workspace**;
+- **rollback through version control:** restore any earlier version from **Customize → Repo**;
 - **redeploy from code:** a new deployment pointed at the same repo comes up with the same setup.
 
 ### What's in the folder
@@ -113,7 +113,7 @@ Every read is validated against a schema (`team-console-app/src/repo/schemas.js`
 - each file can be at most 256 KB, and `skills/` can hold at most 200 files;
 - catalog `source` URLs must be `https://` tarballs on `github.com` (`/archive/…` or `/releases/download/…`), on `codeload.github.com`, or on IBM Cloud (Object Storage or `*.cloud.ibm.com`).
 
-If anything fails, Teamspace applies nothing and keeps the last good configuration. The errors show in **Customize → Workspace** and as a yellow item in the Status Pulse.
+If anything fails, Teamspace applies nothing and keeps the last good configuration. The errors show in **Customize → Repo** and as a yellow item in the Status Pulse.
 
 **Team Catalog sync.** After each apply, Teamspace imports any new offering or version from `catalog.json` into the deployment's private Team Catalog. It uses its own trusted profile, which already has `globalcatalog-collection` Editor. The sync only adds by default. To remove offerings that are no longer listed, set `"prune": true`; architectures added from the console's catalog picker are kept.
 
@@ -137,9 +137,9 @@ If anything fails, Teamspace applies nothing and keeps the last good configurati
    - **Events:** pushes and pull requests.
 
    Teamspace checks each delivery's `X-Hub-Signature-256` signature with a constant-time compare. The `repo_next_steps` output repeats these steps.
-4. **Export, if the folder is empty.** Open **Customize → Workspace** and click **Export current console to repo**. That opens one pull request with every file; merge it. Until the folder has been exported, edits stay in the console.
+4. **Export, if the folder is empty.** Open **Customize → Repo** and click **Export current console to repo**. That opens one pull request with every file; merge it. Until the folder has been exported, edits stay in the console.
 
-Admins can also link or change the repo, branch, folder and mode in **Customize → Workspace** at runtime; that's stored in the config bucket. The token can only come from the `github_token` deploy input, so no secret is ever typed into the UI. The Repo card shows whether a token is configured and whether it can read and write the repo.
+Admins can also link or change the repo, branch, folder and mode in **Customize → Repo** at runtime; that's stored in the config bucket. The token can only come from the `github_token` deploy input, so no secret is ever typed into the UI. The Repo card shows whether a token is configured and whether it can read and write the repo.
 
 ### When Teamspace reads the repo
 
@@ -182,7 +182,7 @@ The background commit writes only the fields that changed in Teamspace, onto the
 "governance": { "prRequiredFor": ["catalog", "skills-content", "rollback", "project-config", "apps"] }
 ```
 
-Any category above can go in the list. **Customize → Workspace → Repo** shows the list in force, read-only; change it in `console.json`.
+Any category above can go in the list. **Customize → Repo** shows the list in force, read-only; change it in `console.json`.
 
 ### Sync modes
 
@@ -194,7 +194,7 @@ Any category above can go in the list. **Customize → Workspace → Repo** show
 
 Repo-managed sections are console settings, apps, shortcuts, Team Notes, Team Skills and the Team Catalog. The sign-in page look, uploaded images and each person's own app choices stay in the console.
 
-Teamspace skips the background sync in `read-only` mode, without a token that can push, and while the folder is waiting for its first export; the edit still saves in Teamspace. If a sync fails (for example, GitHub is down), the edit stays saved, **Customize → Workspace** shows why, a quiet grey item appears in the Status Pulse, and the next edit tries again.
+Teamspace skips the background sync in `read-only` mode, without a token that can push, and while the folder is waiting for its first export; the edit still saves in Teamspace. If a sync fails (for example, GitHub is down), the edit stays saved, **Customize → Repo** shows why, a quiet grey item appears in the Status Pulse, and the next edit tries again.
 
 ### When the repo and Teamspace both change
 
@@ -202,11 +202,11 @@ Teamspace remembers the values it last synced with the repo. On import, a value 
 
 ### Audit and roll back
 
-**Customize → Workspace → History** lists the last 20 commits that touched the folder, with author, date, message and a link. Each earlier commit has **Roll back to this version**:
+**Customize → Repo → History** lists the last 20 commits that touched the folder, with author, date, message and a link. Each earlier commit has **Roll back to this version**:
 - when `rollback` is governed (the default), it opens a pull request that restores the folder exactly as it was at that commit;
 - otherwise (for example in `direct` mode) it commits that restore and applies it.
 
-Teamspace also keeps its own audit log (**Customize → Workspace → Audit log**). It records every apply, failed apply, export, background sync of notes and pins, and rollback, with the commit SHA and who did it.
+Teamspace also keeps its own audit log (**Customize → Repo → Audit log**). It records every apply, failed apply, export, background sync of notes and pins, and rollback, with the commit SHA and who did it.
 
 ### Redeploy or move a Teamspace from the repo
 
@@ -276,7 +276,7 @@ Check current prices on IBM's App ID catalog page: <https://cloud.ibm.com/catalo
 ```bash
 cd team-console-app
 DEMO_MODE=true npm start     # http://localhost:8080 with sample team data
-DEMO_MODE=true DEMO_REPO=true npm start   # adds a built-in practice repo for Customize → Workspace
+DEMO_MODE=true DEMO_REPO=true npm start   # adds a built-in practice repo for Customize → Repo
 npm test
 ```
 

@@ -26,6 +26,8 @@ export const CONSOLE_FIELD_CATEGORY = {
   title: 'look',
   brand: 'look',
   statusPulse: 'look',
+  homeLayout: 'look',
+  skillLabels: 'skills-toggle',
   assistant: 'ai',
   aiMonthlyTokensPerPerson: 'ai',
   apps: 'apps',
@@ -90,6 +92,11 @@ export function consoleJsonFromConfig(cfg) {
       ciAlerts: cfg.statusPulse?.ciAlerts !== false,
       repoAlerts: cfg.statusPulse?.repoAlerts !== false
     },
+    skillLabels: { ...(cfg.skillLabels || {}) },
+    homeLayout: {
+      order: [...(cfg.homeLayout?.order || [])],
+      hidden: [...(cfg.homeLayout?.hidden || [])]
+    },
     pinnedOutputs: structuredClone(cfg.pinnedOutputs || {}),
     projectRepos: { ...(cfg.projectRepos || {}) }
   };
@@ -118,6 +125,8 @@ export function configPatchFromConsoleJson(json, currentCfg = {}) {
   if (json.apps) patch.apps = json.apps;
   if (json.shortcuts) patch.shortcuts = json.shortcuts;
   patch.statusPulse = { ciAlerts: json.statusPulse?.ciAlerts !== false, repoAlerts: json.statusPulse?.repoAlerts !== false };
+  if (json.homeLayout) patch.homeLayout = json.homeLayout;
+  if (json.skillLabels) patch.skillLabels = json.skillLabels;
   patch.pinnedOutputs = json.pinnedOutputs || {};
   patch.projectRepos = json.projectRepos || {};
   return patch;

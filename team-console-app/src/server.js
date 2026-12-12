@@ -118,6 +118,8 @@ const CONFIG_FIELD_LABELS = {
   pinnedOutputs: 'pinned outputs',
   projectRepos: 'project repos',
   statusPulse: 'Status Pulse preferences',
+  homeLayout: 'home page layout',
+  skillLabels: 'skill button text',
   enabledSkills: 'Team Skills',
   teamCatalogDAs: 'Team Catalog'
 };
@@ -247,7 +249,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       : projectsResult.projects;
     await addRepoOfferingDiagrams(catalog);
     const [statusPulse, ci] = await Promise.all([
-      statusWithRepo(consoleConfig, { apps: consoleConfig.apps, appsCount: consoleConfig.apps.length, scenario: config.demoMode ? 'alerts' : 'live' }).catch(() => ({ blocks: [] })),
+      statusWithRepo(consoleConfig, {
+        apps: consoleConfig.apps,
+        appsCount: consoleConfig.apps.length,
+        pinnedAppIds: prefs?.optionalAppIds || [],
+        scenario: config.demoMode ? 'alerts' : 'live'
+      }).catch(() => ({ blocks: [] })),
       Object.keys(consoleConfig.projectRepos || {}).length
         ? repoSync.insights({ projects, consoleConfig }).catch(() => ({ projects: {} }))
         : { projects: {} }
@@ -295,6 +302,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     return repoSync.mergePulse(pulse, blocks);
   }
 
+  function escapeHtmlText(str) {
+    return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
   async function serveStatic(res, relPath) {
     const clean = relPath === '/' ? 'index.html' : relPath.replace(/^\/+/, '');
     if (clean.includes('..') || clean.includes('\0')) return sendText(res, 404, 'Not found');
@@ -303,8 +314,13 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       return sendText(res, 404, 'Not found');
     }
     try {
-      const content = await fs.readFile(full);
+      let content = await fs.readFile(full);
       const ext = path.extname(full).toLowerCase();
+      if (clean === 'index.html') {
+        const cfg = await store.getConfig().catch(() => null);
+        const pageTitle = escapeHtmlText(cfg?.title || config.teamName || 'Teamspace');
+        content = Buffer.from(content.toString('utf8').replace(/<title>[^<]*<\/title>/i, `<title>${pageTitle}</title>`), 'utf8');
+      }
       res.writeHead(200, {
         'Content-Type': MIME_MAP[ext] || 'application/octet-stream',
         'Cache-Control': ext === '.html' ? 'no-store' : 'public, max-age=300'
@@ -987,11 +1003,19 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             return sendJson(res, 403, { error: 'AI features are disabled by your Teamspace admin.' });
           }
           const ctx = await gatherAgentContext({ prefs: await personalPrefs(session) });
+          // "/skill-name" runs one of the team's enabled skills; turned-off or unknown skills are refused.
+          let skill = null;
+          if (typeof body.skill === 'string' && body.skill.trim()) {
+            const name = body.skill.trim().toLowerCase();
+            skill = (ctx.skills || []).find((s) => s.name === name) || null;
+            if (!skill) throw httpError(404, `There's no team skill called "${name}" turned on in this Teamspace.`);
+          }
           const result = await watsonxService.chat({
             prompt: body.prompt,
             history: body.history,
             email: session.email,
             detail: body.detail === true,
+            skill,
             contextData: ctx
           });
           return sendJson(res, 200, result);
