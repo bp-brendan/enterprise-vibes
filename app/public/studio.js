@@ -60,15 +60,18 @@
     centerSplit: $('centerSplit'),
     uploadToggle: $('uploadToggle'),
     uploadPanel: $('uploadPanel'),
-    historyToggle: $('historyToggle'),
     codeToggle: $('codeToggle'),
+    shareToggle: $('shareToggle'),
+    sharePanel: $('sharePanel'),
+    codeFlyout: $('codeFlyout'),
+    aiFlyout: $('aiFlyout'),
+    peopleFlyout: $('peopleFlyout'),
+    exportZipDataNote: $('exportZipDataNote'),
     aiToggle: $('aiToggle'),
     historyPanel: $('historyPanel'),
     codePanel: $('codePanel'),
     aiPanel: $('aiPanel'),
     viewportTablet: $('viewportTablet'),
-    exportMenuBtn: $('exportMenuBtn'),
-    exportMenu: $('exportMenu'),
     moreMenuBtn: $('moreMenuBtn'),
     moreMenu: $('moreMenu'),
     saveBtn: $('saveBtn'),
@@ -77,8 +80,8 @@
     viewportDesktop: $('viewportDesktop'),
     viewportMobile: $('viewportMobile'),
     reloadPreviewBtn: $('reloadPreviewBtn'),
+    screenshotBtn: $('screenshotBtn'),
     openSiteBtn: $('openSiteBtn'),
-    shareBtn: $('shareBtn'),
     exportHtmlBtn: $('exportHtmlBtn'),
     exportZipBtn: $('exportZipBtn'),
     resetBtn: $('resetBtn'),
@@ -87,7 +90,6 @@
     postureBtn: $('postureBtn'),
     postureModal: $('postureModal'),
     postureGrid: $('postureGrid'),
-    agentToggle: $('agentToggle'),
     agentPanel: $('agentPanel'),
     agentClientPicker: $('agentClientPicker'),
     agentConnectWhere: $('agentConnectWhere'),
@@ -105,7 +107,6 @@
     tokenList: $('tokenList'),
     mcpConfigCode: $('mcpConfigCode'),
     copyMcpConfigBtn: $('copyMcpConfigBtn'),
-    shareModal: $('shareModal'),
     shareModeText: $('shareModeText'),
     sharePublicBox: $('sharePublicBox'),
     publicSiteUrl: $('publicSiteUrl'),
@@ -168,6 +169,9 @@
     shareTeamUrl: $('shareTeamUrl'),
     copyShareTeamUrlBtn: $('copyShareTeamUrlBtn'),
     peopleBtn: $('peopleToggle'),
+    peopleToggleLabel: $('peopleToggleLabel'),
+    peopleTab: $('peopleTab'),
+    dataTab: $('dataTab'),
     peoplePanel: $('peoplePanel'),
     peopleAppIdNote: $('peopleAppIdNote'),
     peopleTeamBox: $('peopleTeamBox'),
@@ -180,7 +184,6 @@
     peopleListTitle: $('peopleListTitle'),
     peopleRemovalNote: $('peopleRemovalNote'),
     peopleList: $('peopleList'),
-    dataBtn: $('dataToggle'),
     dataPanel: $('dataPanel'),
     dataEndpoint: $('dataEndpoint'),
     dataExportBtn: $('dataExportBtn'),
@@ -208,10 +211,14 @@
   // Status + errors
   // ---------------------------------------------------------------------------
 
+  // Status floats over the bottom of the preview and clears itself: a few seconds for news, longer for errors.
+  let statusTimer = 0;
   function setStatus(msg, isError = false) {
     els.statusMsg.textContent = msg ? `${isError ? '⚠ Error: ' : '✓ '}${msg}` : '';
-    els.statusMsg.title = els.statusMsg.textContent; // the line is truncated on narrow toolbars
+    els.statusMsg.title = els.statusMsg.textContent;
     els.statusMsg.classList.toggle('status-msg--error', Boolean(isError));
+    clearTimeout(statusTimer);
+    if (msg) statusTimer = setTimeout(() => setStatus(''), isError ? 15000 : 6000);
   }
 
   function friendlyStatusMessage(status) {
@@ -911,10 +918,18 @@
   function applyInternalTools(posture) {
     const inviteEnabled = Boolean(posture?.colleagues?.inviteEnabled);
     const dataEnabled = Boolean(posture?.data?.enabled);
-    els.peopleBtn.classList.toggle('hidden', !inviteEnabled);
-    els.dataBtn.classList.toggle('hidden', !dataEnabled);
-    if (!inviteEnabled && openFlyoutName === 'people') setFlyout(null, { focus: false });
-    if (!dataEnabled && openFlyoutName === 'data') setFlyout(null, { focus: false });
+    // People and Data share one header button and panel; each sub-view shows only when its feature is on.
+    els.peopleBtn.classList.toggle('hidden', !inviteEnabled && !dataEnabled);
+    els.peopleToggleLabel.textContent = inviteEnabled ? 'People' : 'Data';
+    els.peopleBtn.querySelector('.util-icon-people').classList.toggle('hidden', !inviteEnabled);
+    els.peopleBtn.querySelector('.util-icon-data').classList.toggle('hidden', inviteEnabled);
+    els.peopleTab.classList.toggle('hidden', !inviteEnabled);
+    els.dataTab.classList.toggle('hidden', !dataEnabled);
+    els.peopleFlyout.querySelector('.subview-tabs').classList.toggle('hidden', !(inviteEnabled && dataEnabled));
+    els.peopleFlyout.setAttribute('aria-label', inviteEnabled && dataEnabled ? 'People and data' : inviteEnabled ? 'People' : 'Data');
+    els.exportZipDataNote.classList.toggle('hidden', !dataEnabled);
+    if (!inviteEnabled && openFlyoutName === 'people') setFlyout(dataEnabled ? 'data' : null, { focus: false });
+    if (!dataEnabled && openFlyoutName === 'data') setFlyout(inviteEnabled ? 'people' : null, { focus: false });
     applyEdition(posture);
     layoutHeaderUtils();
   }
@@ -1817,13 +1832,12 @@
     }
   }
 
-  els.shareBtn.addEventListener('click', () => {
+  // Share & export panel: links are read fresh each time it opens.
+  function openSharePanel() {
     setShareMsg('');
     els.shareResultBox.classList.add('hidden');
-    refreshShare()
-      .then(() => openModal(els.shareModal, null, els.shareBtn))
-      .catch((err) => setStatus(err.status === 404 ? 'Sharing is not available on this server yet.' : err.message, true));
-  });
+    refreshShare().catch((err) => setShareMsg(err.status === 404 ? 'Sharing is not available on this server yet.' : err.message, true));
+  }
 
   els.shareForm.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -2007,7 +2021,7 @@
     });
   }
 
-  // Small dropdown menus: Export (HTML / ZIP) on the preview toolbar, and More (⋮) at the right of the header.
+  // The More (⋮) dropdown at the right of the header.
   function wireMenu(btn, menu) {
     const set = (open) => {
       menu.classList.toggle('hidden', !open);
@@ -2032,26 +2046,97 @@
       if (!menu.classList.contains('hidden') && !btn.parentElement.contains(e.target)) set(false);
     });
   }
-  wireMenu(els.exportMenuBtn, els.exportMenu);
-
-  // Preview toolbar: labelled buttons while they fit, icons only once the row runs out of room.
-  const previewToolbar = document.querySelector('.preview-toolbar');
-  function layoutPreviewToolbar() {
-    previewToolbar.classList.remove('tb-compact', 'tb-compact-save');
-    // Sum the parts' natural widths: overflow in a right-aligned row spills leftward and isn't in scrollWidth.
-    const title = previewToolbar.querySelector('.toolbar-title');
-    const actions = [...previewToolbar.querySelectorAll('.toolbar-actions > :not(.status-msg)')];
-    const cs = getComputedStyle(previewToolbar);
-    const needed = () =>
-      title.scrollWidth + actions.reduce((sum, el) => sum + el.getBoundingClientRect().width, 0) + parseFloat(cs.paddingLeft) + parseFloat(cs.columnGap || '0');
-    if (needed() > previewToolbar.clientWidth) previewToolbar.classList.add('tb-compact');
-    if (needed() > previewToolbar.clientWidth) previewToolbar.classList.add('tb-compact-save');
-  }
-  new ResizeObserver(layoutPreviewToolbar).observe(previewToolbar);
-  layoutPreviewToolbar();
   wireMenu(els.moreMenuBtn, els.moreMenu);
   els.wxLimitAgentBtn.addEventListener('click', () => setFlyout('agent'));
   els.reloadPreviewBtn.addEventListener('click', reloadPreview);
+
+  // Screenshot: the preview is on the site's own origin, so its pixels can't be read from here. The Screen Capture
+  // API grabs one frame of this tab instead (the browser asks first), cropped to the preview frame as it is shown.
+  const pad2 = (n) => String(n).padStart(2, '0');
+  function screenshotName(date = new Date()) {
+    const stamp = `${date.getFullYear()}${pad2(date.getMonth() + 1)}${pad2(date.getDate())}-${pad2(date.getHours())}${pad2(date.getMinutes())}${pad2(date.getSeconds())}`;
+    return `vibes-preview-${viewportMode}-${stamp}.png`;
+  }
+  async function grabFrame(track) {
+    if (typeof ImageCapture === 'function') {
+      try {
+        return await new ImageCapture(track).grabFrame();
+      } catch {
+        // fall back to a <video>
+      }
+    }
+    const video = document.createElement('video');
+    video.muted = true;
+    video.srcObject = new MediaStream([track]);
+    await video.play();
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return video;
+  }
+  async function screenshotPreview() {
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      setStatus("This browser can't take screenshots of the preview. Try Chrome, Edge or Firefox.", true);
+      return;
+    }
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        // Ask for the tab at full device resolution; browsers otherwise may send a scaled-down frame.
+        video: {
+          displaySurface: 'browser',
+          width: { ideal: Math.round(window.innerWidth * (window.devicePixelRatio || 1)) },
+          height: { ideal: Math.round(window.innerHeight * (window.devicePixelRatio || 1)) }
+        },
+        audio: false,
+        preferCurrentTab: true,
+        selfBrowserSurface: 'include'
+      });
+    } catch (err) {
+      setStatus(err?.name === 'NotAllowedError' ? 'Screenshot cancelled.' : "Couldn't start the screenshot.", err?.name !== 'NotAllowedError');
+      return;
+    }
+    const [track] = stream.getVideoTracks();
+    document.body.classList.add('is-capturing'); // hides the status line and upload toast from the shot
+    try {
+      // Wait for the sharing prompt to go and the page to repaint without the capture UI.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const rect = els.previewFrame.getBoundingClientRect();
+      const frame = await grabFrame(track);
+      const srcW = frame.videoWidth || frame.width;
+      const srcH = frame.videoHeight || frame.height;
+      // The captured frame may be scaled from the viewport (zoom, display scaling): map CSS pixels to frame pixels.
+      const sx = srcW / window.innerWidth;
+      const sy = srcH / window.innerHeight;
+      const stage = els.previewStage.getBoundingClientRect();
+      const left = Math.max(rect.left, stage.left);
+      const top = Math.max(rect.top, stage.top);
+      const right = Math.min(rect.right, stage.right);
+      const bottom = Math.min(rect.bottom, stage.bottom);
+      const w = Math.max(1, Math.round((right - left) * sx));
+      const h = Math.max(1, Math.round((bottom - top) * sy));
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext('2d').drawImage(frame, Math.round(left * sx), Math.round(top * sy), w, h, 0, 0, w, h);
+      track.stop();
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+      if (!blob) throw new Error('empty');
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = screenshotName();
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      setStatus(`Saved ${a.download}`);
+    } catch {
+      setStatus("Couldn't take the screenshot. Try again.", true);
+    } finally {
+      for (const t of stream.getTracks()) t.stop();
+      document.body.classList.remove('is-capturing');
+    }
+  }
+  els.screenshotBtn.addEventListener('click', () => screenshotPreview());
 
   els.dropzone.addEventListener('click', () => els.fileInput.click());
   els.dropzone.addEventListener('keydown', (e) => {
@@ -2399,7 +2484,6 @@
   // ---------------------------------------------------------------------------
 
   const repoEls = {
-    btn: $('repoToggle'),
     panel: $('repoPanel'),
     dailyLimit: $('repoDailyLimit'),
     usage: $('repoUsage'),
@@ -2821,25 +2905,45 @@
 
   // Preview-first: the code editor stays hidden unless the owner opens the Code panel.
   // ---------------------------------------------------------------------------
-  // Flyout panels (History, Code, AI builder) opened from the top-right of the header, one at a time.
+  // Panels beside the preview, opened from the header utilities, one at a time. Some panels hold sub-views with
+  // tabs at the top: Code | History | Connect a repo, AI builder | Agent Connect, and People | Data.
   // ---------------------------------------------------------------------------
   const flyouts = {
-    agent: { panel: els.agentPanel, toggle: els.agentToggle },
     upload: { panel: els.uploadPanel, toggle: els.uploadToggle },
-    history: { panel: els.historyPanel, toggle: els.historyToggle },
-    code: { panel: els.codePanel, toggle: els.codeToggle },
-    ai: { panel: els.aiPanel, toggle: els.aiToggle },
-    people: { panel: els.peoplePanel, toggle: els.peopleBtn },
-    data: { panel: els.dataPanel, toggle: els.dataBtn },
-    repo: { panel: repoEls.panel, toggle: repoEls.btn }
+    code: { panel: els.codeFlyout, view: els.codePanel, toggle: els.codeToggle },
+    history: { panel: els.codeFlyout, view: els.historyPanel, toggle: els.codeToggle },
+    repo: { panel: els.codeFlyout, view: repoEls.panel, toggle: els.codeToggle },
+    ai: { panel: els.aiFlyout, view: els.aiPanel, toggle: els.aiToggle },
+    agent: { panel: els.aiFlyout, view: els.agentPanel, toggle: els.aiToggle },
+    share: { panel: els.sharePanel, toggle: els.shareToggle },
+    people: { panel: els.peopleFlyout, view: els.peoplePanel, toggle: els.peopleBtn },
+    data: { panel: els.peopleFlyout, view: els.dataPanel, toggle: els.peopleBtn }
   };
+  const flyoutPanels = [...new Set(Object.values(flyouts).map((f) => f.panel))];
+  const flyoutToggles = [...new Set(Object.values(flyouts).map((f) => f.toggle))];
+  const lastView = new Map(); // header button → the sub-view it last showed
   let openFlyoutName = null;
+
+  const subviewTab = (key) => flyouts[key].panel.querySelector(`.subview-tab[data-subview="${key}"]`);
+  const viewAvailable = (key) => !subviewTab(key)?.classList.contains('hidden');
+  /** The sub-view a header button opens: the one used last, else the first that's turned on. */
+  function viewForToggle(toggle) {
+    const keys = Object.keys(flyouts).filter((k) => flyouts[k].toggle === toggle && viewAvailable(k));
+    const last = lastView.get(toggle);
+    return keys.includes(last) ? last : keys[0] || null;
+  }
+  /** Focus a header button, or ⋮ when the button has moved into the menu. */
+  function focusToggle(toggle) {
+    if (toggle && toggle.offsetParent !== null) toggle.focus();
+    else els.moreMenuBtn.focus();
+  }
 
   function setFlyout(name, { focus = true } = {}) {
     const next = name && flyouts[name] ? name : null;
     const previous = openFlyoutName;
+    const nextPanel = next ? flyouts[next].panel : null;
     // Going from one panel to another swaps the content in place; only opening and closing slide.
-    if (previous && next && previous !== next) {
+    if (previous && next && flyouts[previous].panel !== nextPanel) {
       document.body.classList.add('flyout-switching');
       requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.remove('flyout-switching')));
     }
@@ -2848,6 +2952,7 @@
     if (previous === 'repo' && next !== 'repo') clearRepoSecrets();
     if (previous === 'data' && next !== 'data') closeDocs();
     if (next === 'repo' && previous !== 'repo') refreshRepoPanel().catch((err) => setStatus(err.message, true));
+    if (next === 'share' && previous !== 'share') openSharePanel();
     if (next === 'people' && previous !== 'people') {
       setPanelMsg(els.peopleMsg, '');
       refreshPeople().catch((err) => setStatus(err.message, true));
@@ -2857,28 +2962,40 @@
       refreshDataPanel().catch((err) => setStatus(err.message, true));
     }
     openFlyoutName = next;
-    for (const [key, f] of Object.entries(flyouts)) {
-      const on = key === next;
-      f.panel.classList.toggle('is-open', on);
-      f.toggle.setAttribute('aria-expanded', on ? 'true' : 'false');
-      f.toggle.classList.toggle('is-active', on);
+    const activeToggle = next ? flyouts[next].toggle : null;
+    if (next) lastView.set(activeToggle, next);
+    for (const panel of flyoutPanels) panel.classList.toggle('is-open', panel === nextPanel);
+    for (const toggle of flyoutToggles) {
+      toggle.setAttribute('aria-expanded', toggle === activeToggle ? 'true' : 'false');
+      toggle.classList.toggle('is-active', toggle === activeToggle);
+    }
+    if (nextPanel) {
+      // A closing panel keeps its last view while it slides away.
+      for (const [key, f] of Object.entries(flyouts)) if (f.view && f.panel === nextPanel) f.view.hidden = key !== next;
+      for (const tab of nextPanel.querySelectorAll('.subview-tab')) {
+        const on = tab.dataset.subview === next;
+        tab.setAttribute('aria-selected', on ? 'true' : 'false');
+        tab.tabIndex = on ? 0 : -1;
+      }
     }
     document.body.dataset.flyout = next || '';
     if (next === 'history') refreshVersions().catch(() => {});
     renderOverflowUtils();
     if (next && focus) {
-      const target =
-        next === 'code' ? els.codeEditor : next === 'ai' ? els.wxPrompt : next === 'upload' ? els.dropzone : flyouts[next].panel.querySelector('.flyout-title');
-      setTimeout(() => (target.disabled ? flyouts[next].panel.querySelector('.flyout-title') : target).focus(), 0);
+      const f = flyouts[next];
+      const title = (f.view || f.panel).querySelector('.flyout-title');
+      const target = next === 'code' ? els.codeEditor : next === 'ai' ? els.wxPrompt : next === 'upload' ? els.dropzone : title;
+      setTimeout(() => (target.disabled ? title : target).focus(), 0);
     }
   }
 
   // ---------------------------------------------------------------------------
-  // Header utilities: owner's order (drag to reorder), labels → icons → ⋮ menu as the header narrows.
+  // Header: one row at every width. As it narrows: device sizes lose their dimensions, Open loses its label,
+  // utilities lose their labels, the product name goes, then the rightmost utilities move into ⋮ and, only when
+  // nothing else is left, Save & Deploy becomes an icon. Utilities keep the owner's order (drag to reorder).
   // ---------------------------------------------------------------------------
-  const UTIL_ORDER_KEY = 'ev.utilOrder.v2'; // v2: Upload, Connect a repo first; Code, History, Data in ⋮
+  const UTIL_ORDER_KEY = 'ev.utilOrder.v3'; // v3: one header; Upload, Code, AI builder, Share & export, People
   const shellHeader = document.querySelector('.shell-header');
-  const shellActions = document.querySelector('.shell-actions');
   const togglesBox = document.querySelector('.flyout-toggles');
   const moreUtils = $('moreUtils');
   const utilToggles = () => [...togglesBox.querySelectorAll('.flyout-toggle')];
@@ -2912,7 +3029,7 @@
         const active = t.classList.contains('is-active');
         item.classList.toggle('is-active', active);
         if (active) item.setAttribute('aria-current', 'true');
-        const icon = t.querySelector('svg')?.cloneNode(true);
+        const icon = t.querySelector('svg:not(.hidden)')?.cloneNode(true);
         if (icon) item.appendChild(icon);
         item.append(t.querySelector('span')?.textContent || t.dataset.util);
         item.addEventListener('click', () => t.click());
@@ -2921,17 +3038,55 @@
     );
   }
 
+  const HEADER_STEPS = ['hdr-no-dims', 'hdr-compact-actions', 'utils-icons', 'hdr-no-brand'];
   function layoutHeaderUtils() {
-    shellHeader.classList.remove('utils-icons');
-    // Code, History and Data always live in the ⋮ menu.
-    for (const t of utilToggles()) t.classList.toggle('is-overflow', t.classList.contains('always-overflow'));
-    const fits = () => togglesBox.getBoundingClientRect().width + ($('ownerSetupBtn')?.offsetWidth || 0) <= shellActions.clientWidth + 0.5;
-    if (!fits()) shellHeader.classList.add('utils-icons');
-    const toggles = utilToggles().filter((t) => !t.classList.contains('hidden') && !t.classList.contains('always-overflow'));
+    shellHeader.classList.remove(...HEADER_STEPS, 'hdr-compact-save');
+    for (const t of utilToggles()) t.classList.remove('is-overflow');
+    // Every part of the header keeps its natural width, so anything that doesn't fit shows up in scrollWidth.
+    const fits = () => shellHeader.scrollWidth <= shellHeader.clientWidth + 0.5;
+    for (const step of HEADER_STEPS) {
+      if (fits()) break;
+      shellHeader.classList.add(step);
+    }
+    const toggles = utilToggles().filter((t) => !t.classList.contains('hidden'));
     for (let i = toggles.length - 1; i >= 0 && !fits(); i -= 1) toggles[i].classList.add('is-overflow');
+    if (!fits()) {
+      // Out of room with every utility in ⋮: Save & Deploy becomes an icon, and utilities come back if they now fit.
+      shellHeader.classList.add('hdr-compact-save');
+      for (const t of toggles) {
+        if (!t.classList.contains('is-overflow')) continue;
+        t.classList.remove('is-overflow');
+        if (!fits()) {
+          t.classList.add('is-overflow');
+          break;
+        }
+      }
+    }
+    // Labels that would make the row wider than half the screen give way to icons, so the panel below stays modest.
+    if (!shellHeader.classList.contains('utils-icons') && window.innerWidth - rowLeft() > window.innerWidth / 2) {
+      shellHeader.classList.add('utils-icons');
+    }
     renderOverflowUtils();
+    matchFlyoutToRow();
+  }
+
+  // The open panel is never narrower than the utility row above it, so the active tab always sits over its panel.
+  function rowLeft() {
+    const shown = utilToggles().filter((t) => !t.classList.contains('hidden') && !t.classList.contains('is-overflow'));
+    const lefts = shown.map((t) => t.getBoundingClientRect().left).filter((x) => x > 0);
+    return lefts.length ? Math.min(...lefts) : window.innerWidth;
+  }
+  function matchFlyoutToRow() {
+    const vw = window.innerWidth;
+    if (vw <= 720) {
+      document.documentElement.style.removeProperty('--flyout-w');
+      return;
+    }
+    const width = Math.min(vw, Math.max(440, Math.ceil(vw - rowLeft())));
+    document.documentElement.style.setProperty('--flyout-w', `${width}px`);
   }
   new ResizeObserver(() => layoutHeaderUtils()).observe(shellHeader);
+  document.fonts?.ready.then(() => layoutHeaderUtils()).catch(() => {});
 
   // Drag a utility to reorder it (the ⋮ menu stays last); Alt+←/→ does the same from the keyboard.
   let draggedUtil = null;
@@ -2985,22 +3140,41 @@
     else if (openFlyoutName === 'code') setFlyout(null);
   }
 
-  for (const [key, f] of Object.entries(flyouts)) {
-    f.toggle.addEventListener('click', () => setFlyout(openFlyoutName === key ? null : key));
-    f.panel.querySelector('[data-close-flyout]')?.addEventListener('click', () => {
-      setFlyout(null);
-      f.toggle.focus();
+  // Sub-view tabs: select to switch; ←/→ (and Home/End) move between the tabs that are turned on.
+  for (const tab of document.querySelectorAll('.subview-tab')) {
+    tab.addEventListener('click', () => setFlyout(tab.dataset.subview, { focus: false }));
+    tab.addEventListener('keydown', (e) => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+      e.preventDefault();
+      const tabs = [...tab.parentElement.querySelectorAll('.subview-tab:not(.hidden)')];
+      const i = tabs.indexOf(tab);
+      const j =
+        e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length;
+      setFlyout(tabs[j].dataset.subview, { focus: false });
+      tabs[j].focus();
     });
-    f.panel.addEventListener('keydown', (e) => {
+  }
+  for (const toggle of flyoutToggles) {
+    toggle.addEventListener('click', () =>
+      setFlyout(openFlyoutName && flyouts[openFlyoutName].toggle === toggle ? null : viewForToggle(toggle))
+    );
+  }
+  for (const panel of flyoutPanels) {
+    const toggle = Object.values(flyouts).find((f) => f.panel === panel).toggle;
+    panel.querySelector('[data-close-flyout]')?.addEventListener('click', () => {
+      setFlyout(null);
+      focusToggle(toggle);
+    });
+    panel.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('.modal-backdrop:not(.hidden)')) {
         e.preventDefault();
         setFlyout(null);
-        f.toggle.focus();
+        focusToggle(toggle);
       }
     });
   }
-  // The studio always opens with every panel closed, so the preview has the whole width.
-  setFlyout(null, { focus: false });
+  // The studio opens with Upload ready beside the preview on wider screens; on phones panels start closed.
+  setFlyout(window.matchMedia('(min-width: 721px)').matches ? 'upload' : null, { focus: false });
 
   function jumpToLine(line) {
     setCodeVisible(true);
@@ -3105,7 +3279,7 @@
   els.designReportCloseBtn.addEventListener('click', () => {
     hideDesignReport();
     if (openFlyoutName === 'code') els.codeEditor.focus();
-    else els.codeToggle.focus();
+    else focusToggle(els.codeToggle);
   });
 
   function renderTemplateChoices() {

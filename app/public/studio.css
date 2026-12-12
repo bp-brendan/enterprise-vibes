@@ -1892,9 +1892,6 @@ input:disabled {
   .flyout.is-open { transform: none; }
 }
 
-/* Preview toolbar */
-.preview-toolbar { height: auto; min-height: 44px; flex-wrap: wrap; padding-top: 4px; padding-bottom: 4px; }
-.preview-title { margin: 0 8px 0 0; font-size: 14px; font-weight: 400; color: var(--cds-text-secondary, #c6c6c6); white-space: nowrap; }
 .device-toggles { display: inline-flex; border: 1px solid var(--cds-border-subtle); }
 .device-btn { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 0; background: transparent; color: var(--cds-text-secondary); font: 12px var(--font-mono, monospace); cursor: pointer; }
 .device-btn + .device-btn { border-left: 1px solid var(--cds-border-subtle); }
@@ -1910,9 +1907,6 @@ input:disabled {
 .export-menu-list button:hover { background: var(--cds-layer-hover, #4c4c4c); }
 .export-hint { color: var(--cds-text-helper, #8d8d8d); font-size: 12px; }
 @media (max-width: 720px) { .device-dims { display: none; } }
-.preview-toolbar .toolbar-title { flex-wrap: wrap; overflow: visible; min-width: 0; gap: 6px; }
-.preview-toolbar .toolbar-actions { margin-left: auto; }
-@media (max-width: 1500px) { body[data-flyout]:not([data-flyout=""]) .device-dims { display: none; } }
 
 /* No left column: the canvas takes the full width; uploading is a top-right panel. */
 .workspace-grid { grid-template-columns: minmax(0, 1fr); }
@@ -1956,11 +1950,6 @@ input:disabled {
 .export-menu--end .export-menu-list { left: auto; right: 0; }
 .toolbar-actions { display: flex; align-items: center; gap: 4px; }
 
-/* Device size buttons fill the preview toolbar's full height, edge to edge. */
-.preview-toolbar { padding-top: 0; padding-bottom: 0; align-items: stretch; }
-.preview-toolbar .toolbar-title, .preview-toolbar .toolbar-actions { display: flex; align-items: center; align-self: stretch; }
-.preview-toolbar .device-toggles { align-self: stretch; border-top: 0; border-bottom: 0; }
-.preview-toolbar .device-btn { height: auto; min-height: 44px; padding: 0 12px; }
 
 /* Switching between panels swaps the content in place: no slide, and the canvas doesn't move. */
 body.flyout-switching .flyout, body.flyout-switching .flyout.is-open, body.flyout-switching .workspace-grid { transition: none; }
@@ -2032,15 +2021,7 @@ body.flyout-switching .flyout, body.flyout-switching .flyout.is-open, body.flyou
 /* Very narrow: the brand keeps its icon so the utilities get the room first. */
 @media (max-width: 560px) { .shell-left .brand-app { display: none; } }
 
-/* Preview toolbar: one row; every button fills the row's height (hit area and hover). Labels give way to
-   icons when the row runs out of room (studio.js measures). */
-.preview-toolbar { flex-wrap: nowrap; overflow: hidden; padding-right: 0; }
-.preview-toolbar .toolbar-title { flex-wrap: nowrap; align-self: stretch; }
-.preview-toolbar .toolbar-actions { align-self: stretch; gap: 0; min-width: 0; flex: 1 1 auto; justify-content: flex-end; }
-.preview-toolbar .status-msg { flex: 0 1 auto; min-width: 0; margin-right: 8px; }
-.preview-toolbar .icon-btn, .preview-toolbar .export-menu { align-self: stretch; }
-.preview-toolbar .icon-btn { height: auto; min-height: 44px; width: 44px; }
-.preview-toolbar .export-menu { display: flex; }
+/* Direct actions in the header: Open and Save & Deploy. */
 .tb-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 0; background: transparent; color: var(--cds-text-primary); font: 13px var(--font-sans, 'IBM Plex Sans', sans-serif); text-decoration: none; white-space: nowrap; cursor: pointer; flex: none; }
 .tb-btn:hover { background: var(--cds-layer-hover, #333); }
 .tb-btn[aria-expanded="true"] { background: var(--cds-layer-selected, #393939); }
@@ -2049,11 +2030,6 @@ body.flyout-switching .flyout, body.flyout-switching .flyout.is-open, body.flyou
 .tb-btn--primary:hover { background: #0050e6; }
 .tb-btn--primary:disabled { background: var(--cds-layer-selected, #393939); color: var(--cds-text-secondary); cursor: not-allowed; }
 .tb-kbd { font-size: 11px; opacity: 0.75; }
-.preview-toolbar.tb-compact .tb-btn:not(.tb-btn--primary) .tb-label, .preview-toolbar.tb-compact .tb-kbd,
-.preview-toolbar.tb-compact-save .tb-btn--primary .tb-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.preview-toolbar.tb-compact .tb-btn:not(.tb-btn--primary), .preview-toolbar.tb-compact-save .tb-btn--primary { padding: 0 14px; }
-.preview-toolbar.tb-compact .device-dims { display: none; }
-@media (max-width: 560px) { .preview-toolbar .preview-title { display: none; } }
 
 /* People, Data and Connect a repo panels: the forms stack inside the panel width. */
 .people-body .share-field,
@@ -2076,3 +2052,90 @@ body.flyout-switching .flyout, body.flyout-switching .flyout.is-open, body.flyou
 .wx-limit { margin: 10px 12px 0; padding: 12px 14px; background: var(--cds-layer-01, #262626); border-left: 3px solid var(--cds-interactive, #0f62fe); display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .wx-limit-title { font-size: 14px; font-weight: 600; color: var(--cds-text-primary, #f4f4f4); }
 .wx-limit-text { margin: 0; font-size: 13px; line-height: 1.5; color: var(--cds-text-secondary, #c6c6c6); }
+
+/* AI builder sub-views: AI builder | Agent Connect, at the top of the panel. */
+.subview-tabs { display: flex; gap: 0; padding: 0 16px; border-bottom: 1px solid var(--cds-border-subtle); flex: none; }
+.subview-tab { min-height: 44px; padding: 0 14px; border: 0; background: transparent; color: var(--cds-text-secondary); font: 14px var(--font-sans, 'IBM Plex Sans', sans-serif); cursor: pointer; box-shadow: inset 0 -2px 0 transparent; }
+.subview-tab:hover { color: var(--cds-text-primary); background: var(--cds-layer-hover, #333); }
+.subview-tab[aria-selected="true"] { color: var(--cds-text-primary); box-shadow: inset 0 -2px 0 var(--cds-interactive, #0f62fe); font-weight: 600; }
+.subview-tab:focus-visible { outline: 2px solid var(--cds-focus, #fff); outline-offset: -2px; }
+
+/* ===== One header: brand · preview size, Reload, Screenshot · Open, Save & Deploy · panel utilities · ⋮ =====
+   Every part keeps its natural width; studio.js steps through compact modes (hdr-*) until the row fits. */
+.studio-body, .studio-body.studio-body { height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
+.shell-header { gap: 0 8px; padding-right: 0; }
+.shell-header > * { flex: none; }
+.shell-left { flex-wrap: nowrap; }
+.shell-actions { margin-left: auto; overflow: visible; align-self: stretch; gap: 8px; }
+.preview-controls { display: flex; align-items: stretch; align-self: stretch; margin-left: 8px; }
+.preview-controls .device-toggles { align-self: stretch; border-top: 0; border-bottom: 0; }
+.preview-controls .device-btn { height: auto; min-height: 47px; padding: 0 12px; }
+/* Reload and Screenshot: the same button shape as the device sizes, icon centred. */
+.preview-controls .icon-btn {
+  display: inline-grid; place-items: center; align-self: stretch; height: auto; min-height: 47px; width: 44px; padding: 0;
+  border: 1px solid var(--cds-border-subtle); border-top: 0; border-bottom: 0; border-left: 0;
+  background: transparent; color: var(--cds-text-secondary);
+}
+.preview-controls .icon-btn svg { display: block; }
+.preview-controls .icon-btn:hover { background: var(--cds-layer-hover, #333); color: var(--cds-text-primary); }
+.site-actions { display: flex; align-items: stretch; align-self: stretch; }
+.site-actions .tb-btn { min-height: 0; height: 100%; }
+.shell-actions .flyout-toggles { margin-left: 4px; }
+.shell-header.hdr-no-dims .device-dims { display: none; }
+.shell-header.hdr-compact-actions #openSiteBtn .tb-label, .shell-header.hdr-compact-actions .tb-kbd,
+.shell-header.hdr-compact-save #saveBtn .tb-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.shell-header.hdr-compact-actions #openSiteBtn, .shell-header.hdr-compact-save #saveBtn { padding: 0 14px; }
+.shell-header.hdr-no-brand .brand-app, .shell-header.hdr-no-brand .brand-edition { display: none; }
+
+/* Status floats over the bottom of the preview and clears itself. */
+.preview-pane { position: relative; }
+.preview-pane > .status-msg {
+  position: absolute; left: 50%; bottom: 16px; z-index: 5; transform: translateX(-50%);
+  max-width: min(560px, calc(100% - 32px)); padding: 8px 14px; font-size: 13px; white-space: normal;
+  background: var(--cds-layer-02, #393939); color: var(--cds-text-primary); border-left: 3px solid var(--cds-green-40);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4); pointer-events: none;
+}
+.preview-pane > .status-msg--error { border-left-color: var(--cds-red-40); }
+.preview-pane > .status-msg:empty { display: none; }
+body.is-capturing .preview-pane > .status-msg, body.is-capturing .upload-progress { visibility: hidden; }
+
+/* Panels with sub-views: the tabs sit in the panel's top row, next to Close. */
+.flyout-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.flyout-view[hidden] { display: none; }
+.flyout-header { padding: 0 0 0 4px; align-items: stretch; }
+.flyout-header .subview-tabs { padding: 0; border-bottom: 0; flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.flyout-header .subview-tab { white-space: nowrap; }
+.flyout-header .flyout-close { align-self: center; margin-right: 4px; width: 44px; height: 40px; }
+.code-file-bar { display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-bottom: 1px solid var(--cds-border-subtle); }
+.wx-mode-tag { align-self: flex-start; margin: 8px 12px 0; }
+.agent-flyout { overflow: hidden; }
+
+/* Share & export */
+.share-body { gap: 24px; }
+.share-section { display: flex; flex-direction: column; gap: 12px; }
+.share-section + .share-section { border-top: 1px solid var(--cds-border-subtle); padding-top: 20px; }
+.share-section-title { margin: 0; font-size: 16px; font-weight: 600; color: var(--cds-text-primary); }
+.share-section .share-mode-line, .share-section .share-mode { margin: 0; }
+.share-body .share-field { min-width: 0; flex: 1 1 100%; }
+.share-body .share-form-row { flex-wrap: wrap; }
+.export-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }
+.export-option {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-height: 64px; padding: 12px 14px;
+  border: 1px solid var(--cds-border-subtle); background: var(--cds-layer-02, #393939); color: var(--cds-text-primary);
+  font: 14px var(--font-sans, 'IBM Plex Sans', sans-serif); text-align: left; cursor: pointer;
+}
+.export-option:hover { background: var(--cds-layer-hover, #4c4c4c); }
+.export-option:focus-visible { outline: 2px solid var(--cds-focus, #fff); outline-offset: -2px; }
+.export-option-name { font-weight: 600; }
+
+/* Phones: panels are bottom sheets; the header packs into icons. */
+@media (max-width: 720px) {
+  .shell-header { padding-left: 12px; gap: 0 4px; }
+  .preview-controls { margin-left: 4px; }
+  .preview-controls .device-btn { padding: 0 10px; }
+  .preview-controls .icon-btn, .more-menu .icon-btn { width: 40px; }
+  .shell-actions { gap: 4px; }
+  .shell-actions .flyout-toggles { margin-left: 0; }
+  .shell-header .flyout-toggle { padding: 0 10px; }
+}
+@media (max-width: 400px) { .shell-header .brand-icon { display: none; } .preview-controls { margin-left: 0; } }

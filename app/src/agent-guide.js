@@ -98,7 +98,7 @@ Hosted pages can store JSON documents in **collections**, served by the site its
 /** Deploy from a repo (deploy keys + public-repo webhook), shared by AGENTS.md, the IBM Bob skill and llms.txt. */
 function deploySection(origin, heading = '##') {
   return `${heading} Deploy from a repo (CI)
-Publish on every push instead of editing live. The owner opens **Studio → More → Connect a repo**:
+Publish on every push instead of editing live. The owner opens **Studio → Code → Connect a repo**:
 1. **Private or public repos, any build:** create a deploy key (\`ev_deploy_…\`, ${DEPLOY_KEY_TTL_DAYS.join('/')} days, at most ${MAX_ACTIVE_DEPLOY_KEYS} active), store it as the CI secret \`CLUBHOUSE_DEPLOY_KEY\`, and commit the generated \`.github/workflows/deploy-to-clubhouse.yml\` (set \`OUTPUT_DIR\` and uncomment the build step if the site is built).
 2. **Public GitHub repos without a build:** "Watch a public GitHub repo" gives a webhook payload URL (${origin}/api/hooks/github) and secret; each push to the branch publishes that exact commit.
 - A deploy key may ONLY \`POST ${origin}/api/site/upload\` (\`{"fileName":"site.zip","dataBase64":"…","commit":"<sha>","ref":"main","repo":"owner/name"}\`) and \`GET ${origin}/api/site/versions\`; everything else (MCP included) is 403. Snapshots are labelled "Deployed from <repo>@<sha7> (<ref>)".
@@ -147,7 +147,7 @@ Use this skill when connecting **IBM Bob** to your live Enterprise Vibes Clubhou
 - **Management Plane (IBM Cloud Projects):** ${projectUrl}
 
 ## Quick Setup in \`.bob/mcp.json\`
-Place a \`ev_agent_...\` token minted inside **Studio → Agent Connect** into \`.bob/mcp.json\` (or \`~/.bob/settings/mcp.json\`):
+Place a \`ev_agent_...\` token minted inside **Studio → AI builder → Agent Connect** into \`.bob/mcp.json\` (or \`~/.bob/settings/mcp.json\`):
 
 \`\`\`json
 ${JSON.stringify(buildMcpClientConfig(origin), null, 2)}
@@ -199,7 +199,7 @@ export function buildLlmsTxt(config, baseUrl) {
 
 ## Connecting IBM Bob or Any AI Coding Agent
 1. Open ${origin}/studio and sign in as the deploying owner.
-2. Click "Agent Connect" in the header to download the personalized AGENTS.md, IBM Bob Skill (.bob/skills/enterprise-vibes-clubhouse/SKILL.md), or .bob/mcp.json config, and optionally mint a revocable Bearer token (off by default).
+2. Open "AI builder" → "Agent Connect" in the studio header to download the personalized AGENTS.md, IBM Bob Skill (.bob/skills/enterprise-vibes-clubhouse/SKILL.md), or .bob/mcp.json config, and optionally mint a revocable Bearer token (off by default).
 3. Configure IBM Bob (.bob/mcp.json) or any MCP client with "type": "streamable-http", URL ${origin}/api/mcp, and header "Authorization: Bearer <YOUR_AGENT_TOKEN>".
 
 ## MCP Tools Exposed by /api/mcp
@@ -270,7 +270,7 @@ ${deploySection(origin)}
 Do **not** manually alter Code Engine env vars, Trusted Profiles, COS buckets, or CBR rules outside IBM Cloud Projects. Always update configuration inputs in IBM Cloud Projects (${projectUrl}) so Schematics validation and drift detection remain clean.
 
 ## Direct MCP Configuration (IBM Bob / IDE / CLI)
-Generate an opt-in Bearer token inside **Studio → Agent Connect** (or save this directly to \`.bob/mcp.json\` for IBM Bob):
+Generate an opt-in Bearer token inside **Studio → AI builder → Agent Connect** (or save this directly to \`.bob/mcp.json\` for IBM Bob):
 
 \`\`\`json
 ${JSON.stringify(mcpConfig, null, 2)}

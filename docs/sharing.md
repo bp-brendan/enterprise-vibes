@@ -6,14 +6,14 @@ Send someone a link and they see your site, without making it public. Links expi
 
 ## Share in four steps
 
-1. In the studio, click **Share**.
+1. In the studio, click **Share & export**.
 2. Pick what to share:
    - **Site link**: just the site, exactly as a visitor would see it. This is the default.
    - **Revibe link**: your site inside a read-only Clubhouse page, with the source code of each file and a **Download bundle (.zip)** button so people can remix it in their own Enterprise Vibes Clubhouse.
 3. Optionally add a label (only you see it, for example "Design review with Sam") and choose when the link expires: **1, 7 (default), 30 or 90 days**.
 4. Click **Create link** and copy it.
 
-Your links are listed under **Your links**, where you can copy or revoke them. You can have up to 20 active links.
+Your links are listed under **Your share links**, where you can copy or revoke them. You can have up to 20 active links.
 
 ## What people with a link can and can't do
 

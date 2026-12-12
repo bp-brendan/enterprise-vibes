@@ -15,7 +15,7 @@ There are two ways to connect:
 
 ## Option 1: GitHub Actions with a deploy key (private or public repos)
 
-1. In the studio, open **More → Connect a repo**.
+1. In the studio, open **Code → Connect a repo**.
 2. Under **Deploy keys**, enter the repo name (for example `my-org/my-site`), pick an expiry (30, 90, 180 or 365 days) and click **Create deploy key**. Copy the key (`ev_deploy_…`): it's shown once.
 3. In GitHub, open the repo's **Settings → Secrets and variables → Actions → New repository secret**. Name it `CLUBHOUSE_DEPLOY_KEY` and paste the key.
 4. Back in the studio, click **Copy workflow** (or **Download workflow**) and commit it as `.github/workflows/deploy-to-clubhouse.yml`. Your studio's address is already filled in. The same file, with a placeholder address, is in [`examples/github-actions/deploy-to-clubhouse.yml`](../examples/github-actions/deploy-to-clubhouse.yml).

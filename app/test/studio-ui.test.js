@@ -54,7 +54,7 @@ test('studio UI: People, Data, edition label and team address are wired as panel
   const html = await read('studio.html');
   const js = await read('studio.js');
   const ids = [
-    'editionLabel', 'peopleToggle', 'dataToggle',
+    'editionLabel', 'peopleToggle', 'peopleToggleLabel', 'peopleTab', 'dataTab', 'peopleFlyout',
     'peoplePanel', 'peopleInviteForm', 'peopleEmailInput', 'peopleList', 'peopleTeamUrl', 'copyPeopleTeamUrlBtn', 'peopleRemovalNote',
     'dataPanel', 'dataCreateForm', 'dataNewName', 'dataNewAccess', 'dataNewEditOthers', 'dataCollectionList', 'dataDocList',
     'dataLoadMoreBtn', 'dataExportBtn', 'dataImportBtn', 'dataImportInput', 'dataEndpoint',
@@ -64,14 +64,19 @@ test('studio UI: People, Data, edition label and team address are wired as panel
     assert.match(html, new RegExp(`id="${id}"`), `${id} in studio.html`);
     assert.match(js, new RegExp(`\\$\\('${id}'\\)`), `${id} looked up in studio.js`);
   }
-  // People and Data are header utilities with a panel beside the preview, hidden until the feature is on.
-  // People is a header utility; Data always sits in the ⋮ menu.
-  assert.match(html, /<button id="peopleToggle" class="flyout-toggle hidden" draggable="true" data-util="people"[^>]*aria-controls="peoplePanel"/);
-  assert.match(html, /<button id="dataToggle" class="flyout-toggle always-overflow hidden" data-util="data"[^>]*aria-controls="dataPanel"/);
+  // People and Data share one header utility and panel (People | Data sub-views), hidden until either is on.
+  assert.match(html, /<button id="peopleToggle" class="flyout-toggle hidden" draggable="true" data-util="people"[^>]*aria-controls="peopleFlyout"/);
+  assert.doesNotMatch(html, /id="dataToggle"/);
+  assert.match(html, /<aside id="peopleFlyout" class="flyout [\w-]+"[^>]*>[\s\S]*?role="tablist"[\s\S]*?data-subview="people"[\s\S]*?data-subview="data"/);
   for (const name of ['people', 'data']) {
-    assert.match(html, new RegExp(`<aside id="${name}Panel" class="flyout [\\w-]+" aria-labelledby="${name}PanelTitle">`));
-    assert.match(js, new RegExp(`${name}: \\{ panel: els\\.${name}Panel, toggle: els\\.${name}Btn \\}`));
+    assert.match(html, new RegExp(`<section id="${name}Panel" class="flyout-view [\\w-]+" role="tabpanel" aria-labelledby="${name}Tab"`));
+    assert.match(js, new RegExp(`${name}: \\{ panel: els\\.peopleFlyout, view: els\\.${name}Panel, toggle: els\\.peopleBtn \\}`));
   }
+  // The enable flags still decide what shows: the button needs either feature, each tab its own.
+  assert.match(js, /els\.peopleBtn\.classList\.toggle\('hidden', !inviteEnabled && !dataEnabled\)/);
+  assert.match(js, /els\.peopleTab\.classList\.toggle\('hidden', !inviteEnabled\)/);
+  assert.match(js, /els\.dataTab\.classList\.toggle\('hidden', !dataEnabled\)/);
+  assert.match(js, /els\.peopleToggleLabel\.textContent = inviteEnabled \? 'People' : 'Data'/);
   assert.match(js, /next === 'people' && previous !== 'people'[\s\S]*?refreshPeople\(\)/);
   assert.match(js, /next === 'data' && previous !== 'data'[\s\S]*?refreshDataPanel\(\)/);
   assert.match(js, /previous === 'data' && next !== 'data'\) closeDocs\(\)/);
@@ -100,7 +105,7 @@ test('studio UI: Connect a repo panel is wired (keys shown once, workflow, curl,
   const js = await read('studio.js');
   const css = await read('studio.css');
   const ids = [
-    'repoToggle', 'repoPanel', 'repoKeyForm', 'repoKeyLabel', 'repoKeyTtl', 'repoKeyCreateBtn', 'repoKeyReveal', 'repoKeyValue',
+    'repoPanel', 'repoKeyForm', 'repoKeyLabel', 'repoKeyTtl', 'repoKeyCreateBtn', 'repoKeyReveal', 'repoKeyValue',
     'repoKeyCopyBtn', 'repoKeyList', 'repoWorkflowCode', 'repoCopyWorkflowBtn', 'repoDownloadWorkflowBtn', 'repoCurlCode',
     'repoCopyCurlBtn', 'repoWatchForm', 'repoWatchRepo', 'repoWatchBranch', 'repoWatchSubfolder', 'repoWatchNote',
     'repoHookUrl', 'repoSecretReveal', 'repoSecretValue', 'repoRegenSecretBtn', 'repoStopWatchBtn'
@@ -109,9 +114,9 @@ test('studio UI: Connect a repo panel is wired (keys shown once, workflow, curl,
     assert.match(html, new RegExp(`id="${id}"`), `${id} in studio.html`);
     assert.match(js, new RegExp(`\\$\\('${id}'\\)`), `${id} looked up in studio.js`);
   }
-  // Second header utility, right after Upload, with a panel beside the preview like the others.
-  assert.match(html, /<button id="uploadToggle"[^\n]*\n\s*<button id="repoToggle" class="flyout-toggle" draggable="true" data-util="repo"/);
-  assert.match(html, /<aside id="repoPanel" class="flyout [\w-]+" aria-labelledby="repoPanelTitle">/);
+  // A sub-view of the Code panel (Code | History | Connect a repo), not a header utility of its own.
+  assert.doesNotMatch(html, /id="repoToggle"/);
+  assert.match(html, /<section id="repoPanel" class="flyout-view [\w-]+" role="tabpanel" aria-labelledby="repoTab"/);
   assert.match(html, /<h2 id="repoPanelTitle" class="flyout-title" tabindex="-1">Connect a repo<\/h2>/);
   for (const ttl of [30, 90, 180, 365]) assert.match(html, new RegExp(`<option value="${ttl}"`));
   assert.match(html, /Settings &gt; Secrets and variables &gt; Actions/);
@@ -122,18 +127,118 @@ test('studio UI: Connect a repo panel is wired (keys shown once, workflow, curl,
   assert.match(css, /\.repo-code \{[^}]*overflow: auto/);
 });
 
-test('studio UI: header order, ⋮-only utilities, no status badges, and the out-of-tokens notice', async () => {
+test('studio UI: one header — preview controls, Open and Save & Deploy, utilities, ⋮; no preview toolbar', async () => {
   const html = await read('studio.html');
   const js = await read('studio.js');
-  const order = [...html.matchAll(/<button id="(\w+)Toggle" class="flyout-toggle/g)].map((m) => m[1]);
-  assert.deepEqual(order, ['upload', 'repo', 'ai', 'agent', 'people', 'code', 'history', 'data']);
-  for (const name of ['code', 'history', 'data']) assert.match(html, new RegExp(`id="${name}Toggle" class="flyout-toggle always-overflow`));
-  assert.match(js, /t\.classList\.toggle\('is-overflow', t\.classList\.contains\('always-overflow'\)\)/);
+  const css = await read('studio.css');
+  const header = html.slice(html.indexOf('<header class="shell-header">'), html.indexOf('</header>'));
+  // The preview toolbar and its title are gone; its controls live in the header.
+  assert.doesNotMatch(html, /preview-toolbar|Enterprise Vibe Preview<\/h1>|id="exportMenuBtn"|id="shareBtn"|id="shareModal"/);
+  assert.doesNotMatch(js, /previewToolbar|exportMenuBtn|els\.shareModal/);
+  const order = ['shell-left', 'viewportDesktop', 'viewportTablet', 'viewportMobile', 'reloadPreviewBtn', 'screenshotBtn', 'openSiteBtn', 'saveBtn', 'flyout-toggles', 'moreMenuBtn'];
+  const at = order.map((k) => header.indexOf(k));
+  assert.ok(at.every((i) => i >= 0), `all in header: ${order.filter((_, i) => at[i] < 0)}`);
+  assert.deepEqual([...at].sort((x, y) => x - y), at, 'brand, preview size, Reload, Screenshot, Open, Save & Deploy, utilities, ⋮');
+  assert.match(header, /<button id="saveBtn" class="tb-btn tb-btn--primary"/);
+  // The preview takes the full height under the header.
+  assert.match(html, /<section class="pane preview-pane">\s*<p id="statusMsg"[^>]*><\/p>\s*<div id="previewStage"/);
+  // Utilities: Upload, Code, AI builder, Share & export, People. Code, History and Data aren't in ⋮ any more.
+  const utils = [...html.matchAll(/<button id="(\w+)Toggle" class="flyout-toggle/g)].map((m) => m[1]);
+  assert.deepEqual(utils, ['upload', 'code', 'ai', 'share', 'people']);
+  for (const u of utils) assert.match(html, new RegExp(`id="${u}Toggle" class="flyout-toggle[^"]*" draggable="true"`), `${u} can be dragged`);
+  assert.doesNotMatch(html + js, /always-overflow/);
+  // The saved drag order resets once, because the set of utilities changed.
+  assert.match(js, /const UTIL_ORDER_KEY = 'ev\.utilOrder\.v3'/);
+  // The header never wraps: compact steps, then the rightmost utilities into ⋮, then Save & Deploy's label last.
+  assert.match(js, /const HEADER_STEPS = \['hdr-no-dims', 'hdr-compact-actions', 'utils-icons', 'hdr-no-brand'\]/);
+  assert.match(js, /toggles\[i\]\.classList\.add\('is-overflow'\)[\s\S]*?shellHeader\.classList\.add\('hdr-compact-save'\)/);
+  assert.match(css, /\.shell-header \{ flex-wrap: nowrap; height: 48px;/);
+  assert.match(css, /\.shell-header\.hdr-compact-save #saveBtn \.tb-label/);
+  // The open panel is at least as wide as the utility row; Upload opens by default on wide screens.
+  assert.match(js, /Math\.max\(440, Math\.ceil\(vw - rowLeft\(\)\)\)/);
+  assert.match(js, /setFlyout\(window\.matchMedia\('\(min-width: 721px\)'\)\.matches \? 'upload' : null/);
+  assert.match(html, /<body class="studio-body">/);
+  // Phones keep bottom sheets.
+  assert.match(css, /@media \(max-width: 720px\) \{\n[^\n]*\n  \.flyout, \.rail-right\.flyout \{ top: auto; height: 85vh;/);
+  // Reload has the same button shape as the device sizes, its icon centred.
+  assert.match(css, /\.preview-controls \.icon-btn \{\s*display: inline-grid; place-items: center; align-self: stretch;/);
   assert.doesNotMatch(html, /id="(?:designBadge|shareModeBadge)"/);
   assert.doesNotMatch(js, /watsonx\.ai Live/);
   assert.match(html, /id="wxLimitNotice"[\s\S]*?id="wxLimitAgentBtn"/);
   assert.match(js, /els\.wxLimitAgentBtn\.addEventListener\('click', \(\) => setFlyout\('agent'\)\)/);
   assert.match(js, /showTokenLimit\(used >= limit\)/);
-  // Export, Share and Open go to icons before Save & Deploy loses its label.
-  assert.match(js, /classList\.add\('tb-compact'\)[\s\S]*?classList\.add\('tb-compact-save'\)/);
+});
+
+test('studio UI: combined panels — Code | History | Connect a repo, AI builder | Agent Connect', async () => {
+  const html = await read('studio.html');
+  const js = await read('studio.js');
+  const groups = {
+    codeFlyout: [['code', 'Code'], ['history', 'History'], ['repo', 'Connect a repo']],
+    aiFlyout: [['ai', 'AI builder'], ['agent', 'Agent Connect']]
+  };
+  for (const [flyout, views] of Object.entries(groups)) {
+    const start = html.indexOf(`<aside id="${flyout}"`);
+    assert.ok(start > 0, flyout);
+    const aside = html.slice(start, html.indexOf('</aside>', start));
+    assert.match(aside, /<div class="subview-tabs" role="tablist" aria-label="[^"]+ views">/);
+    for (const [key, label] of views) {
+      assert.match(aside, new RegExp(`<button id="${key}Tab" type="button" role="tab" class="subview-tab" data-subview="${key}" aria-selected="false" aria-controls="${key}Panel" tabindex="-1">${label}</button>`));
+      assert.match(aside, new RegExp(`<section id="${key}Panel" class="flyout-view [\\w-]+" role="tabpanel" aria-labelledby="${key}Tab"`));
+      assert.match(js, new RegExp(`${key}: \\{ panel: els\\.${flyout}, view: (?:els\\.${key}Panel|repoEls\\.panel), toggle: els\\.${key === 'code' || key === 'history' || key === 'repo' ? 'code' : 'ai'}Toggle \\}`));
+    }
+  }
+  assert.match(html, /id="codeToggle"[^>]*aria-controls="codeFlyout"/);
+  assert.match(html, /id="aiToggle"[^>]*aria-controls="aiFlyout"/);
+  // A header button reopens the sub-view last used in its panel, skipping tabs that are turned off.
+  assert.match(js, /function viewForToggle\(toggle\)/);
+  assert.match(js, /lastView\.set\(activeToggle, next\)/);
+  // Keyboard: ←/→, Home and End move between visible tabs; Escape closes and returns focus (or to ⋮).
+  assert.match(js, /\['ArrowLeft', 'ArrowRight', 'Home', 'End'\]\.includes\(e\.key\)/);
+  assert.match(js, /\.subview-tab:not\(\.hidden\)/);
+  assert.match(js, /e\.key === 'Escape' && !e\.defaultPrevented[\s\S]*?focusToggle\(toggle\)/);
+  assert.match(js, /function focusToggle\(toggle\)[\s\S]*?els\.moreMenuBtn\.focus\(\)/);
+  assert.match(js, /flyouts\[name\] \? name : null/);
+  assert.match(js, /next === 'history'\) refreshVersions\(\)/);
+});
+
+test('studio UI: Share & export is one panel with share links and the ZIP/HTML export', async () => {
+  const html = await read('studio.html');
+  const js = await read('studio.js');
+  const start = html.indexOf('<aside id="sharePanel"');
+  assert.ok(start > 0);
+  const panel = html.slice(start, html.indexOf('</aside>', start));
+  assert.match(html, /<button id="shareToggle" class="flyout-toggle" draggable="true" data-util="share"[^>]*aria-controls="sharePanel"><svg[\s\S]*?<span>Share &amp; export<\/span>/);
+  // Share: the existing site link and Revibe link choices, links list and mode boxes.
+  for (const id of ['shareModeTag', 'shareModeText', 'sharePublicBox', 'shareTeamBox', 'sharePrivateBox', 'shareForm', 'shareTypeSite', 'shareTypeRevibe',
+    'shareLabelInput', 'shareTtlSelect', 'createShareBtn', 'shareResultBox', 'shareResultUrl', 'shareLinkList', 'shareMsg']) {
+    assert.match(panel, new RegExp(`id="${id}"`), `${id} in the Share & export panel`);
+  }
+  // Export: ZIP and HTML, same endpoints as before.
+  assert.match(panel, /<h3 id="exportSectionTitle"[^>]*>Export<\/h3>/);
+  assert.match(panel, /id="exportZipBtn"[\s\S]*?id="exportHtmlBtn"/);
+  assert.match(js, /els\.exportHtmlBtn\.addEventListener\('click', \(\) => navigateDownload\('\/api\/site\/export\?format=html'\)\)/);
+  assert.match(js, /els\.exportZipBtn\.addEventListener\('click', \(\) => navigateDownload\('\/api\/site\/export\?format=zip'\)\)/);
+  assert.match(js, /els\.exportZipDataNote\.classList\.toggle\('hidden', !dataEnabled\)/);
+  // Opening the panel reloads the links; sharing stays owner-only on the server.
+  assert.match(js, /share: \{ panel: els\.sharePanel, toggle: els\.shareToggle \}/);
+  assert.match(js, /next === 'share' && previous !== 'share'\) openSharePanel\(\)/);
+  assert.match(js, /\/api\/share\/links/);
+  assert.match(js, /Sharing is not available on this server yet\./);
+});
+
+test('studio UI: Screenshot captures the preview through the Screen Capture API', async () => {
+  const html = await read('studio.html');
+  const js = await read('studio.js');
+  const css = await read('studio.css');
+  assert.match(html, /<button id="reloadPreviewBtn"[^\n]*\n\s*<button id="screenshotBtn" class="icon-btn" type="button" aria-label="Screenshot the preview[^"]*" title="[^"]*share this tab[^"]*">/);
+  assert.match(js, /els\.screenshotBtn\.addEventListener\('click', \(\) => screenshotPreview\(\)\)/);
+  assert.match(js, /async function screenshotPreview\(\)/);
+  assert.match(js, /getDisplayMedia\(\{[\s\S]*?displaySurface: 'browser'[\s\S]*?preferCurrentTab: true,[\s\S]*?selfBrowserSurface: 'include'/);
+  assert.match(js, /els\.previewFrame\.getBoundingClientRect\(\)/);
+  assert.match(js, /`vibes-preview-\$\{viewportMode\}-\$\{stamp\}\.png`/);
+  assert.match(js, /for \(const t of stream\.getTracks\(\)\) t\.stop\(\)/);
+  assert.match(js, /if \(!navigator\.mediaDevices\?\.getDisplayMedia\) \{\s*setStatus\(/);
+  assert.match(js, /'Screenshot cancelled\.'/);
+  assert.doesNotMatch(js.slice(js.indexOf('async function screenshotPreview'), js.indexOf("els.screenshotBtn.addEventListener")), /alert\(/);
+  assert.match(css, /body\.is-capturing \.preview-pane > \.status-msg, body\.is-capturing \.upload-progress \{ visibility: hidden; \}/);
 });

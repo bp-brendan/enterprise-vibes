@@ -4,6 +4,7 @@ All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic ver
 
 ## Unreleased
 
+- **Studio: one header.** The preview toolbar is gone and the preview gets the full height. The header holds the preview sizes, **Reload** and a new **Screenshot** button (saves the preview, as shown, as a PNG; the browser asks to share the tab), then **Open** and **Save & Deploy**, then the panels: Upload, **Code** (Code | History | Connect a repo), AI builder (AI builder | Agent Connect), **Share & export** (share links, Revibe links and the ZIP or HTML export in one panel) and **People** (People | Data, each shown when it's on). The header still never wraps: labels turn into icons, then the rightmost panels move into ⋮. The saved drag order resets once. Status messages float over the preview and clear themselves.
 - **Team Console** now has its own changelog ([team-console-app/CHANGELOG.md](team-console-app/CHANGELOG.md)) and release line (`tc-vX.Y.Z` tags).
 - **Vibes listing:** a clearer short description.
 - **Shared code:** `app/src/errors.js`, `mutex.js` and `iam.js` now come from the shared da-kit (v0.1.0), also used by Team Console and the Meeting Toolbox. CI fails if a kit file is edited by hand (`ci/check-da-kit.mjs`). No behaviour change for the studio.
