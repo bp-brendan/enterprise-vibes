@@ -352,6 +352,33 @@
         "automation",
         "schematics"
       ]
+    },
+    {
+      "id": "ibm-support",
+      "name": "IBM Support",
+      "description": "Cases, downloads and product support (IBMid)",
+      "url": "https://www.ibm.com/mysupport",
+      "icon": "partner",
+      "visibility": "available",
+      "statusKeywords": []
+    },
+    {
+      "id": "my-ibm",
+      "name": "My IBM",
+      "description": "Your IBM products, trials and orders (IBMid)",
+      "url": "https://myibm.ibm.com/",
+      "icon": "partner",
+      "visibility": "available",
+      "statusKeywords": []
+    },
+    {
+      "id": "partner-plus",
+      "name": "IBM Partner Plus",
+      "description": "Partner benefits, enablement and deals (IBMid)",
+      "url": "https://www.ibm.com/partnerplus",
+      "icon": "partner",
+      "visibility": "available",
+      "statusKeywords": []
     }
   ],
   "recommendedSaas": [
@@ -443,14 +470,14 @@
     },
     {
       "id": "iam-access",
-      "label": "IAM Access",
+      "label": "Access (IAM)",
       "url": "https://cloud.ibm.com/iam/overview",
       "adminOnly": false
     },
     {
       "id": "team-catalog",
-      "label": "Team Catalog",
-      "url": "https://cloud.ibm.com/content-mgmt/catalogs",
+      "label": "Catalogs",
+      "url": "https://cloud.ibm.com/content-mgmt/overview",
       "adminOnly": false
     },
     {
@@ -482,6 +509,24 @@
       "adminOnly": false,
       "label": "Docs",
       "id": "docs"
+    },
+    {
+      "id": "account",
+      "label": "Account",
+      "url": "https://cloud.ibm.com/account",
+      "adminOnly": false
+    },
+    {
+      "id": "enterprise",
+      "label": "Enterprise",
+      "url": "https://cloud.ibm.com/enterprise",
+      "adminOnly": false
+    },
+    {
+      "id": "cbr",
+      "label": "Context-based restrictions",
+      "url": "https://cloud.ibm.com/context-based-restrictions",
+      "adminOnly": false
     }
   ]
 }
