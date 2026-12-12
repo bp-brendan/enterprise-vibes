@@ -2,7 +2,7 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
-## Unreleased
+## v2.3.1
 
 - **Studio header:** brand and preview controls on the left; Upload, Code, AI builder, Share & export, Open and ⋮ right-aligned, with **Save & Deploy** pinned at the far right. Icon-only controls are 44 px+ squares. As the window narrows, every action label drops to an icon at once, then the lowest-priority actions move into ⋮ (same icon, label and panel); Save & Deploy shortens to "Deploy", then an icon, and on phones the preview controls move into ⋮. The edition label moved from the header into ⋮. Drag to reorder now needs Alt (Option) held, so the grab cursor only shows then.
 - **Agent Connect is one prompt:** pick a key name and expiry (30 days by default), click **Generate prompt** and paste it into your agent. The key appears once, inside the prompt. Keys are listed under *Active keys*; per-agent configs and AGENTS.md moved under *Advanced*.
