@@ -952,7 +952,7 @@
           "ignore_readme": true,
           "terraform_version": "1.12.2",
           "working_directory": "solutions/quickstart",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.3.1",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.3.2",
           "short_description": "Polished IBM Carbon pages from the very first prompt, checked on every save. Same free studio, sharing and AI.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
@@ -1179,7 +1179,7 @@
               "display_name": "Company SSO button name",
               "type": "string",
               "required": false,
-              "hidden": true,
+              "hidden": false,
               "default_value": "",
               "description": "The name your colleagues see on the company sign-in button, for example \"Acme SSO\". Empty uses \"Company SSO\". Only used when company SSO is on."
             },
@@ -1188,7 +1188,7 @@
               "display_name": "Company SSO: identity provider metadata (XML)",
               "type": "string",
               "required": false,
-              "hidden": true,
+              "hidden": false,
               "default_value": "",
               "custom_config": {
                 "type": "code_editor",
@@ -1207,7 +1207,7 @@
               "display_name": "Company SSO: identity provider entity ID",
               "type": "string",
               "required": false,
-              "hidden": true,
+              "hidden": false,
               "default_value": "",
               "description": "Instead of the metadata XML (or to override it): your identity provider's entity ID (issuer). Setting it turns on company sign-in; also set sso_idp_sign_in_url and sso_idp_signing_certificate."
             },
@@ -1216,7 +1216,7 @@
               "display_name": "Company SSO: identity provider sign-in URL",
               "type": "string",
               "required": false,
-              "hidden": true,
+              "hidden": false,
               "default_value": "",
               "description": "Your identity provider's SAML single sign-on URL (https). Overrides the one in the metadata XML."
             },
@@ -1225,7 +1225,7 @@
               "display_name": "Company SSO: identity provider signing certificate",
               "type": "string",
               "required": false,
-              "hidden": true,
+              "hidden": false,
               "default_value": "",
               "description": "Your identity provider's signing certificate (PEM). Overrides the certificates in the metadata XML."
             },
@@ -1848,7 +1848,7 @@
           "ignore_readme": true,
           "terraform_version": "1.12.2",
           "working_directory": "solutions/quickstart",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.3.1",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.3.2",
           "short_description": "Forms, trackers and dashboards your team signs in to use, with data that sticks around. Invite colleagues by email; $0 on Lite plans.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
@@ -2075,7 +2075,7 @@
               "display_name": "Company SSO button name",
               "type": "string",
               "required": false,
-              "hidden": true,
+              "hidden": false,
               "default_value": "",
               "description": "The name your colleagues see on the company sign-in button, for example \"Acme SSO\". Empty uses \"Company SSO\". Only used when company SSO is on."
             },
@@ -2084,7 +2084,7 @@
               "display_name": "Company SSO: identity provider metadata (XML)",
               "type": "string",
               "required": false,
-              "hidden": true,
+              "hidden": false,
               "default_value": "",
               "custom_config": {
                 "type": "code_editor",
@@ -2103,7 +2103,7 @@
               "display_name": "Company SSO: identity provider entity ID",
               "type": "string",
               "required": false,
-              "hidden": true,
+              "hidden": false,
               "default_value": "",
               "description": "Instead of the metadata XML (or to override it): your identity provider's entity ID (issuer). Setting it turns on company sign-in; also set sso_idp_sign_in_url and sso_idp_signing_certificate."
             },
@@ -2112,7 +2112,7 @@
               "display_name": "Company SSO: identity provider sign-in URL",
               "type": "string",
               "required": false,
-              "hidden": true,
+              "hidden": false,
               "default_value": "",
               "description": "Your identity provider's SAML single sign-on URL (https). Overrides the one in the metadata XML."
             },
@@ -2121,7 +2121,7 @@
               "display_name": "Company SSO: identity provider signing certificate",
               "type": "string",
               "required": false,
-              "hidden": true,
+              "hidden": false,
               "default_value": "",
               "description": "Your identity provider's signing certificate (PEM). Overrides the certificates in the metadata XML."
             },
