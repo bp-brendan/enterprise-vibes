@@ -565,7 +565,10 @@ export const VENDORED_APP_ICONS = {
   'financial-services': 'icons/apps/financial-services.svg',
   sustainability: 'icons/apps/sustainability.svg',
   'event-notifications': 'icons/apps/event-notifications.svg',
-  'internet-services': 'icons/apps/internet-services.svg'
+  'internet-services': 'icons/apps/internet-services.svg',
+  'ibm-support': 'icons/apps/ibm-support.svg',
+  'my-ibm': 'icons/apps/my-ibm.svg',
+  'partner-plus': 'icons/apps/partner-plus.svg'
 };
 
 export function renderAppIconSvg(key) {
@@ -584,7 +587,8 @@ const APP_ICON_COLORS = {
   'secrets-manager': '#d02670', 'app-id': '#0f62fe', 'hashicorp-cloud': '#393939', 'partner-center': '#4589ff',
   kubernetes: '#0f62fe', 'classic-infrastructure': '#525252', storage: '#007d79', interconnectivity: '#0072c3',
   'ibm-projects': '#0f62fe', automation: '#8a3ffc', sap: '#0043ce', 'financial-services': '#198038',
-  sustainability: '#24a148', 'event-notifications': '#ba4e00', 'internet-services': '#0072c3'
+  sustainability: '#24a148', 'event-notifications': '#ba4e00', 'internet-services': '#0072c3',
+  'ibm-support': '#0f62fe', 'my-ibm': '#0043ce', 'partner-plus': '#8a3ffc'
 };
 export function createAppIconElement(appItem) {
   const vendoredPath = appItem?.id ? VENDORED_APP_ICONS[appItem.id] : null;
