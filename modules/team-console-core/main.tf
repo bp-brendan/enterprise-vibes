@@ -248,6 +248,20 @@ resource "ibm_cos_bucket" "config" {
 # =============================================================================
 # watsonx.ai (Runtime Lite + Studio Free-v1 = 300k tokens/month free)
 # =============================================================================
+# Destroy-order anchor. terraform_data.watsonx_project_member adds the console's trusted profile to the
+# watsonx.ai project as a collaborator, and with non-delegated storage watsonx.ai grants each collaborator
+# access to the project's COS bucket. When the project is deleted, watsonx.ai removes those grants through
+# IAM; if the trusted profile is already gone, IAM answers 400 and the delete fails with
+# "Error cleaning up project storage" (projects_api_delete_storage). Nothing ordered the project before the
+# profile, so on destroy the two were deleted in parallel. The module depends on this anchor, and the anchor
+# on the profile, so the project is deleted first and the profile only after it. The anchor's input is the
+# profile ID, which changes only if the profile is replaced, so the module's data sources are not deferred
+# on ordinary plans.
+resource "terraform_data" "watsonx_destroy_order" {
+  count = local.create_watsonx_ai ? 1 : 0
+  input = ibm_iam_trusted_profile.console.id
+}
+
 module "watsonx_ai" {
   count   = local.create_watsonx_ai ? 1 : 0
   source  = "terraform-ibm-modules/watsonx-ai/ibm"
@@ -264,6 +278,9 @@ module "watsonx_ai" {
   enable_cos_kms_encryption                = false
   project_name                             = "${local.name_prefix}-watsonx"
   cos_instance_crn                         = local.cos_crn
+
+  # Delete the project before the trusted profile it has as a collaborator (see the anchor above).
+  depends_on = [terraform_data.watsonx_destroy_order]
 }
 
 resource "terraform_data" "watsonx_project_member" {

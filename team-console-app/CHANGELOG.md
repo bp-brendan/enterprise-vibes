@@ -21,6 +21,7 @@ Team Console has its own release line, separate from Enterprise Vibes Clubhouse:
 - **Agents:** new read-only MCP tools `get_team_repo` and `list_config_history`. `AGENTS.md` and `llms.txt` say that changes go through pull requests.
 - **Demo:** `DEMO_MODE=true DEMO_REPO=true` adds a built-in practice repo with a "Merge (demo)" button.
 - **Tests:** 120, up from 69.
+- **Fix: destroy no longer fails on the watsonx.ai project.** The project is now deleted before the console's trusted profile, which is one of its collaborators. Before, the two could be deleted at the same time and watsonx.ai failed with "Error cleaning up project storage" (HTTP 400 from IAM), leaving the project and resource group behind. Found by catalog validation.
 
 ## v2.2.5
 
