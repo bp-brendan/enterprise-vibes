@@ -177,9 +177,10 @@ export function createAuthManager(
     const roleRaw = headerRole || cookies[DEMO_ROLE_COOKIE] || 'admin';
     const role = roleRaw === 'user' ? 'user' : 'admin';
     return {
-      email: role === 'admin' ? 'brendan@team-console.demo' : 'maya@team-console.demo',
-      name: role === 'admin' ? 'Brendan F.' : 'Maya K.',
-      initials: role === 'admin' ? 'BF' : 'MK',
+      // The User view is a stand-in, not one of the demo team members.
+      email: role === 'admin' ? 'brendan@team-console.demo' : 'user@team-console.demo',
+      name: role === 'admin' ? 'Brendan F.' : 'Artificial User',
+      initials: role === 'admin' ? 'BF' : 'AU',
       role,
       method: 'demo-mode',
       isBrowser: true

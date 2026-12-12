@@ -13,7 +13,7 @@ async function makeTempStore() {
   return { dir, store };
 }
 
-test('seeds config, notes, and 4 starter Team Skills on first boot', async () => {
+test('seeds config, notes, and the starter Team Skills on first boot', async () => {
   const { dir, store } = await makeTempStore();
   try {
     const cfg = await store.getConfig();
@@ -27,7 +27,7 @@ test('seeds config, notes, and 4 starter Team Skills on first boot', async () =>
     assert.equal(cfg.assistantName, 'Teamspace');
     assert.equal(cfg.assistantIcon, 'spark');
     assert.equal(cfg.loginUi?.headerColor, '#0f62fe');
-    assert.deepEqual(cfg.enabledSkills, ['project-export-lookup', 'team-da-architect']);
+    assert.deepEqual(cfg.enabledSkills, ['connect-coding-agent', 'deploy-first-project', 'project-export-lookup', 'set-up-workspace', 'summarize-projects', 'team-da-architect', 'what-needs-attention']);
     assert.equal(cfg.tokens.light['--tc-canvas'], '#F4F5F7');
     assert.equal(cfg.tokens.dark['--tc-canvas'], '#161616');
 
@@ -39,8 +39,13 @@ test('seeds config, notes, and 4 starter Team Skills on first boot', async () =>
 
     const skillFiles = await store.getAllSkillFiles();
     assert.deepEqual(Array.from(skillFiles.keys()).sort(), [
+      'connect-coding-agent/SKILL.md',
+      'deploy-first-project/SKILL.md',
       'project-export-lookup/SKILL.md',
-      'team-da-architect/SKILL.md'
+      'set-up-workspace/SKILL.md',
+      'summarize-projects/SKILL.md',
+      'team-da-architect/SKILL.md',
+      'what-needs-attention/SKILL.md'
     ]);
 
     const notes = await store.getNotes();
@@ -50,7 +55,7 @@ test('seeds config, notes, and 4 starter Team Skills on first boot', async () =>
     const skills = await store.listSkills();
     assert.deepEqual(
       skills.map((s) => s.name),
-      ['onboard-teammate', 'pr-and-release-check', 'project-export-lookup', 'team-da-architect']
+      ['connect-coding-agent', 'deploy-first-project', 'onboard-teammate', 'pr-and-release-check', 'project-export-lookup', 'set-up-workspace', 'summarize-projects', 'team-da-architect', 'what-needs-attention']
     );
   } finally {
     await fs.rm(dir, { recursive: true, force: true });

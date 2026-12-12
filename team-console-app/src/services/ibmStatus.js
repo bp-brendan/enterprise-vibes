@@ -285,6 +285,31 @@ function classifyStatuspageJson(data, appItem) {
       source: 'statuspage'
     };
   }
+
+  // Simple custom app status JSON: { status: "ok|degraded|down", message?: "...", url?: "https://..." } or { ok: false, message?: "..." }
+  const customStatus = typeof data.status === 'string'
+    ? data.status.trim().toLowerCase()
+    : (typeof data.state === 'string' ? data.state.trim().toLowerCase() : '');
+  const customMsg = String(data.message || data.title || data.description || '').trim().slice(0, 140);
+  const customUrl = /^https:\/\//i.test(String(data.url || '')) ? String(data.url) : (appItem.url || baseUrl);
+  if (data.ok === false || ['down', 'outage', 'critical', 'error', 'major', 'major_outage', 'unhealthy', 'failed'].includes(customStatus)) {
+    return {
+      tone: 'red',
+      label: `${appItem.name} Outage`,
+      title: customMsg || `${appItem.name} reported ${customStatus || 'an outage'}`,
+      url: customUrl,
+      source: 'custom-status'
+    };
+  }
+  if (['degraded', 'warning', 'warn', 'minor', 'maintenance', 'partial_outage', 'degraded_performance', 'under_maintenance'].includes(customStatus)) {
+    return {
+      tone: 'yellow',
+      label: `${appItem.name} Degraded`,
+      title: customMsg || `${appItem.name} reported ${customStatus.replace(/_/g, ' ')}`,
+      url: customUrl,
+      source: 'custom-status'
+    };
+  }
   return null;
 }
 
@@ -306,7 +331,11 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
         },
         signal: controller.signal
       });
-      if (!res.ok) return null;
+      if (!res.ok) {
+        const errResult = { kind: 'http-error', statusCode: res.status };
+        feedCache.set(url, { value: errResult, expiresAt: Date.now() + CACHE_TTL_MS });
+        return errResult;
+      }
       const contentType = String(res.headers?.get?.('content-type') || '').toLowerCase();
       const bodyText = await res.text();
       let parsed;
@@ -401,7 +430,20 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
       const feed = customByUrl.get(appItem.statusUrl);
       if (!feed) continue;
       const listIt = showAll || relevantIds.has(appItem.id);
-      if (feed.kind === 'json') {
+      if (feed.kind === 'http-error' && String(appItem.id || '').startsWith('custom-')) {
+        const tone = feed.statusCode >= 500 ? 'red' : 'yellow';
+        const hit = {
+          tone,
+          label: tone === 'red' ? `${appItem.name} Outage` : `${appItem.name} Degraded`,
+          title: `Status endpoint returned HTTP ${feed.statusCode}`,
+          url: appItem.url || appItem.statusUrl,
+          source: 'custom-status'
+        };
+        appStatuses[appItem.id] = hit;
+        if (listIt) {
+          notices.push({ tone: hit.tone, badge: hit.label, title: hit.title, url: hit.url });
+        }
+      } else if (feed.kind === 'json') {
         const hit = classifyStatuspageJson(feed.data, appItem);
         if (hit) {
           appStatuses[appItem.id] = hit;
@@ -510,12 +552,15 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
       } else if (p.statusTone === 'yellow') {
         attentionCount += 1;
         const msg = p.needsAttentionState?.[0]?.message || 'needs attention';
+        const attnN = Array.isArray(p.needsAttentionState) && p.needsAttentionState.length > 0
+          ? p.needsAttentionState.length
+          : 1;
         blocks.push({
           id: `attention-${p.id}`,
           tone: 'yellow',
           projectId: p.id,
           projectName: p.name,
-          badge: `${config.demoMode ? 2 : attentionCount} Needs Attention`,
+          badge: attnN === 1 ? '1 needs attention' : `${attnN} need attention`,
           text: `${p.name}: ${msg}`,
           actionType: 'outputs',
           url: p.consoleUrl

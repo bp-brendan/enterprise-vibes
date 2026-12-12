@@ -65,7 +65,28 @@ export function loadDefaultLinksSync(customPath = BUNDLED_DEFAULT_LINKS_PATH) {
 const BUNDLED_LINKS = loadDefaultLinksSync();
 export const DEFAULT_APPS = BUNDLED_LINKS.apps;
 export const RECOMMENDED_IBM_SAAS = BUNDLED_LINKS.recommendedSaas;
-export const DEFAULT_ENABLED_SKILLS = ['project-export-lookup', 'team-da-architect'];
+export const DEFAULT_ENABLED_SKILLS = [
+  'connect-coding-agent',
+  'deploy-first-project',
+  'project-export-lookup',
+  'set-up-workspace',
+  'summarize-projects',
+  'team-da-architect',
+  'what-needs-attention'
+];
+
+/** Button text for the starter skills' pills in Ask. */
+export const DEFAULT_SKILL_LABELS = {
+  'what-needs-attention': 'What needs attention?',
+  'summarize-projects': 'Summarize our projects',
+  'deploy-first-project': 'Deploy our first project',
+  'set-up-workspace': 'Set up this workspace',
+  'connect-coding-agent': 'Connect IBM Bob / Claude',
+  'project-export-lookup': 'Look up project outputs',
+  'team-da-architect': 'Plan new infrastructure',
+  'pr-and-release-check': 'Check a PR or release',
+  'onboard-teammate': 'Onboard a teammate'
+};
 
 export async function resolveDefaultLinks(config, { fetchImpl = globalThis.fetch } = {}) {
   let manifest = loadDefaultLinksSync(config?.defaultLinksPath);
@@ -126,6 +147,8 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
     },
     teamCatalogDAs: [],
     statusPulse: { ciAlerts: true, repoAlerts: true },
+    skillLabels: { ...DEFAULT_SKILL_LABELS },
+    homeLayout: { order: ['ask', 'glance', 'apps', 'projects', 'shortcuts'], hidden: [] },
     projectRepos: {},
     tokens: {
       light: { ...DEFAULT_DESIGN_TOKENS.light },

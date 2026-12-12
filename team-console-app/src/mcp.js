@@ -128,6 +128,7 @@ export function buildLlmsTxt(baseUrl, config, repo = null) {
     '- team://docs/WORKSPACE.md — Live Projects, Outputs, Status Pulse & CLI quick reference',
     '- team://config — Brand title, design tokens, apps, shortcuts, and pinned output keys',
     '- team://projects — Active IBM Cloud Projects and their outputs',
+    '- team://status — Live Status Pulse (project alerts, IBM Cloud notices, and custom app status feeds)',
     '- team://notes — Shared Team Notes (Markdown)',
     '- team://skills/<name> — Individual shared Team Skill SKILL.md instructions',
     '',
@@ -199,7 +200,7 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
         return store.getNotes();
       case 'get_urgent_status': {
         const cfg = await store.getConfig();
-        const pulse = await statusService.getStatusPulse({ appsCount: cfg.apps.length });
+        const pulse = await statusService.getStatusPulse({ apps: cfg.apps, appsCount: cfg.apps.length });
         if (!repoSync) return pulse;
         const blocks = await repoSync.pulseBlocks({ projects: [], consoleConfig: cfg }).catch(() => []);
         return repoSync.mergePulse(pulse, blocks);
@@ -224,6 +225,7 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
       { uri: 'team://docs/WORKSPACE.md', name: 'WORKSPACE.md', mimeType: 'text/markdown', description: 'Live snapshot of Projects, Outputs, Status Pulse, and CLI commands.' },
       { uri: 'team://config', name: 'Teamspace Config', mimeType: 'application/json', description: 'Apps, shortcuts, branding, tokens, and pinned outputs.' },
       { uri: 'team://projects', name: 'Team Projects & Outputs', mimeType: 'application/json', description: 'Active IBM Cloud Projects and exported outputs.' },
+      { uri: 'team://status', name: 'Live Status Pulse', mimeType: 'application/json', description: 'Live project alerts, IBM Cloud notices, and custom app status feeds.' },
       { uri: 'team://notes', name: 'Team Notes', mimeType: 'application/json', description: 'Shared Team Notes visible on the console home.' },
       ...skills.map((s) => ({
         uri: `team://skills/${s.name}`,
@@ -251,6 +253,15 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
     if (target === 'team://projects') {
       const projects = await projectsForAgents();
       return { contents: [{ uri: target, mimeType: 'application/json', text: JSON.stringify(projects, null, 2) }] };
+    }
+    if (target === 'team://status') {
+      const cfg = await store.getConfig();
+      let pulse = await statusService.getStatusPulse({ apps: cfg.apps, appsCount: cfg.apps.length });
+      if (repoSync) {
+        const blocks = await repoSync.pulseBlocks({ projects: [], consoleConfig: cfg }).catch(() => []);
+        pulse = repoSync.mergePulse(pulse, blocks);
+      }
+      return { contents: [{ uri: target, mimeType: 'application/json', text: JSON.stringify(pulse, null, 2) }] };
     }
     if (target === 'team://notes') {
       const notes = await store.getNotes();

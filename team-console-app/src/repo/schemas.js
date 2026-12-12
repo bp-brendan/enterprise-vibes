@@ -125,6 +125,20 @@ export const CONSOLE_SCHEMA = {
         }
       }
     },
+    skillLabels: {
+      type: 'object',
+      propertyNames: { pattern: '^[a-z0-9][a-z0-9-]{0,63}$' },
+      additionalProperties: { type: 'string', minLength: 1, maxLength: 40 },
+      maxProperties: 100
+    },
+    homeLayout: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        order: { type: 'array', maxItems: 10, items: { enum: ['ask', 'glance', 'apps', 'projects', 'shortcuts'] } },
+        hidden: { type: 'array', maxItems: 10, items: { enum: ['ask', 'glance', 'apps', 'projects', 'shortcuts'] } }
+      }
+    },
     statusPulse: {
       type: 'object',
       additionalProperties: false,
