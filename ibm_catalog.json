@@ -358,7 +358,12 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "Your identity provider's signing certificate (PEM). Overrides the certificates in the metadata XML."
+              "description": "Your identity provider's signing certificate (PEM). Overrides the certificates in the metadata XML.",
+              "custom_config": {
+                "type": "text_area",
+                "grouping": "deployment",
+                "original_grouping": "deployment"
+              }
             },
             {
               "key": "share_mode",
@@ -1227,7 +1232,12 @@
               "required": false,
               "hidden": false,
               "default_value": "",
-              "description": "Your identity provider's signing certificate (PEM). Overrides the certificates in the metadata XML."
+              "description": "Your identity provider's signing certificate (PEM). Overrides the certificates in the metadata XML.",
+              "custom_config": {
+                "type": "text_area",
+                "grouping": "deployment",
+                "original_grouping": "deployment"
+              }
             },
             {
               "key": "share_mode",
@@ -2123,7 +2133,12 @@
               "required": false,
               "hidden": false,
               "default_value": "",
-              "description": "Your identity provider's signing certificate (PEM). Overrides the certificates in the metadata XML."
+              "description": "Your identity provider's signing certificate (PEM). Overrides the certificates in the metadata XML.",
+              "custom_config": {
+                "type": "text_area",
+                "grouping": "deployment",
+                "original_grouping": "deployment"
+              }
             },
             {
               "key": "share_mode",
@@ -3755,7 +3770,12 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "Alternative or override: SAML IdP PEM X.509 signing certificate."
+              "description": "Alternative or override: SAML IdP PEM X.509 signing certificate.",
+              "custom_config": {
+                "type": "text_area",
+                "grouping": "deployment",
+                "original_grouping": "deployment"
+              }
             },
             {
               "key": "cbr_enforcement_mode",
@@ -3787,7 +3807,15 @@
               "required": false,
               "hidden": true,
               "default_value": [],
-              "description": "Optional IPv4 addresses, CIDRs, or IP ranges allowed in the CBR zone alongside Code Engine and Schematics."
+              "description": "Optional IPv4 addresses, CIDRs, or IP ranges allowed in the CBR zone alongside Code Engine and Schematics.",
+              "custom_config": {
+                "type": "array",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "type": "string"
+                }
+              }
             },
             {
               "key": "enable_invites",
@@ -3891,7 +3919,15 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Optional existing Resource Group name."
+              "description": "Optional existing Resource Group name.",
+              "custom_config": {
+                "type": "resource_group",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "identifier": "rg_name"
+                }
+              }
             },
             {
               "key": "existing_cos_instance_crn",
@@ -3900,7 +3936,17 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Optional CRN of an existing Cloud Object Storage instance."
+              "description": "Optional CRN of an existing Cloud Object Storage instance.",
+              "custom_config": {
+                "type": "platform_resource",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "resourceType": "cloud-object-storage",
+                  "selection": "single_select",
+                  "valueType": "crn"
+                }
+              }
             },
             {
               "key": "existing_appid_instance_crn",
@@ -3909,7 +3955,17 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Optional CRN of an existing App ID instance."
+              "description": "Optional CRN of an existing App ID instance.",
+              "custom_config": {
+                "type": "platform_resource",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "resourceType": "appid",
+                  "selection": "single_select",
+                  "valueType": "crn"
+                }
+              }
             },
             {
               "key": "existing_watsonx_ai_project_id",
@@ -3927,7 +3983,17 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Optional CRN of an existing Lite watsonx.ai Runtime instance."
+              "description": "Optional CRN of an existing Lite watsonx.ai Runtime instance.",
+              "custom_config": {
+                "type": "platform_resource",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "resourceType": "pm-20",
+                  "selection": "single_select",
+                  "valueType": "crn"
+                }
+              }
             },
             {
               "key": "app_image_reference",
@@ -3948,7 +4014,15 @@
                 "app:team-console",
                 "managed-by:ibm-cloud-projects"
               ],
-              "description": "Tags applied to provisioned resources."
+              "description": "Tags applied to provisioned resources.",
+              "custom_config": {
+                "type": "array",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "type": "string"
+                }
+              }
             },
             {
               "key": "project_environment",
@@ -4080,7 +4154,7 @@
               "description": "How to finish linking the GitHub repo that holds the Teamspace configuration."
             }
           ],
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.3.0"
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.3.2"
         },
         {
           "name": "sso-cbr",
@@ -4355,7 +4429,12 @@
               "required": false,
               "hidden": false,
               "default_value": "",
-              "description": "Alternative or override: SAML IdP PEM X.509 signing certificate."
+              "description": "Alternative or override: SAML IdP PEM X.509 signing certificate.",
+              "custom_config": {
+                "type": "text_area",
+                "grouping": "deployment",
+                "original_grouping": "deployment"
+              }
             },
             {
               "key": "cbr_enforcement_mode",
@@ -4387,7 +4466,15 @@
               "required": false,
               "hidden": false,
               "default_value": [],
-              "description": "Optional IPv4 addresses, CIDRs, or IP ranges allowed in the CBR zone alongside Code Engine and Schematics."
+              "description": "Optional IPv4 addresses, CIDRs, or IP ranges allowed in the CBR zone alongside Code Engine and Schematics.",
+              "custom_config": {
+                "type": "array",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "type": "string"
+                }
+              }
             },
             {
               "key": "enable_invites",
@@ -4491,7 +4578,15 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Optional existing Resource Group name."
+              "description": "Optional existing Resource Group name.",
+              "custom_config": {
+                "type": "resource_group",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "identifier": "rg_name"
+                }
+              }
             },
             {
               "key": "existing_cos_instance_crn",
@@ -4500,7 +4595,17 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Optional CRN of an existing Cloud Object Storage instance."
+              "description": "Optional CRN of an existing Cloud Object Storage instance.",
+              "custom_config": {
+                "type": "platform_resource",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "resourceType": "cloud-object-storage",
+                  "selection": "single_select",
+                  "valueType": "crn"
+                }
+              }
             },
             {
               "key": "existing_appid_instance_crn",
@@ -4509,7 +4614,17 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Optional CRN of an existing App ID instance."
+              "description": "Optional CRN of an existing App ID instance.",
+              "custom_config": {
+                "type": "platform_resource",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "resourceType": "appid",
+                  "selection": "single_select",
+                  "valueType": "crn"
+                }
+              }
             },
             {
               "key": "existing_watsonx_ai_project_id",
@@ -4527,7 +4642,17 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Optional CRN of an existing Lite watsonx.ai Runtime instance."
+              "description": "Optional CRN of an existing Lite watsonx.ai Runtime instance.",
+              "custom_config": {
+                "type": "platform_resource",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "resourceType": "pm-20",
+                  "selection": "single_select",
+                  "valueType": "crn"
+                }
+              }
             },
             {
               "key": "app_image_reference",
@@ -4548,7 +4673,15 @@
                 "app:team-console",
                 "managed-by:ibm-cloud-projects"
               ],
-              "description": "Tags applied to provisioned resources."
+              "description": "Tags applied to provisioned resources.",
+              "custom_config": {
+                "type": "array",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "type": "string"
+                }
+              }
             },
             {
               "key": "project_environment",
@@ -4680,7 +4813,7 @@
               "description": "How to finish linking the GitHub repo that holds the Teamspace configuration."
             }
           ],
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.3.0"
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.3.2"
         }
       ]
     }
