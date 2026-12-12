@@ -109,18 +109,18 @@ export function buildDefaultShortcuts(config, manifest = BUNDLED_LINKS) {
 export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
   return {
     version: 1,
-    title: config.teamName || 'Team Console',
+    title: config.teamName || 'Teamspace',
     brandIcon: 'team',
     customBrandIconUrl: '',
     aiEnabled: config.watsonxEnabled !== false,
     aiMonthlyTokensPerPerson: Number.isInteger(config.aiMonthlyTokensPerPerson) ? config.aiMonthlyTokensPerPerson : 30000,
-    assistantName: 'Team Console',
+    assistantName: 'Teamspace',
     assistantIcon: 'spark',
     customAssistantIconUrl: '',
     enabledSkills: [...DEFAULT_ENABLED_SKILLS],
     loginUi: {
       headerColor: '#0f62fe',
-      tabTitle: config.teamName || 'Team Console',
+      tabTitle: config.teamName || 'Teamspace',
       footnote: 'Sign in with your team credentials to access your IBM Cloud workspace.',
       logoDataUrl: ''
     },

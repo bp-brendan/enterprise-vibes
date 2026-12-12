@@ -17,14 +17,14 @@ test('seeds config, notes, and 4 starter Team Skills on first boot', async () =>
   const { dir, store } = await makeTempStore();
   try {
     const cfg = await store.getConfig();
-    assert.equal(cfg.title, 'Team Console');
+    assert.equal(cfg.title, 'Teamspace');
     assert.equal(cfg.apps.length, 27);
     assert.equal(cfg.apps.filter((a) => a.visibility === 'included').length, 12);
     assert.equal(cfg.apps.filter((a) => a.visibility === 'available').length, 15);
     assert.equal(cfg.apps.some((a) => String(a.url).includes('/catalog/')), false);
     assert.equal(cfg.shortcuts.length, 12);
     assert.equal(cfg.aiEnabled, true);
-    assert.equal(cfg.assistantName, 'Team Console');
+    assert.equal(cfg.assistantName, 'Teamspace');
     assert.equal(cfg.assistantIcon, 'spark');
     assert.equal(cfg.loginUi?.headerColor, '#0f62fe');
     assert.deepEqual(cfg.enabledSkills, ['project-export-lookup', 'team-da-architect']);
@@ -157,6 +157,30 @@ test('every default app has at least one valid use-case category, and categories
     const json = consoleJsonFromConfig(saved);
     assert.deepEqual(validate(CONSOLE_SCHEMA, json), []);
     assert.deepEqual(validate(CONSOLE_SCHEMA, { ...json, apps: [{ ...json.apps[0], categories: ['nope'] }] }).length, 1);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('migrates the old "Team Console" default names to Teamspace and keeps custom ones', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'tc-store-'));
+  try {
+    const store = createStore(loadConfig({ STORAGE_MODE: 'local', DATA_DIR: dir, DEMO_MODE: 'true' }));
+    await store.updateConfig({ title: 'Team Console', assistantName: 'Team Console', loginUi: { tabTitle: 'Team Console' } });
+    let cfg = await store.getConfig();
+    assert.equal(cfg.title, 'Teamspace');
+    assert.equal(cfg.assistantName, 'Teamspace');
+    assert.equal(cfg.loginUi.tabTitle, 'Teamspace');
+
+    await store.updateConfig({ title: 'Platform Crew', assistantName: 'Crew Bot' });
+    cfg = await store.getConfig();
+    assert.equal(cfg.title, 'Platform Crew');
+    assert.equal(cfg.assistantName, 'Crew Bot');
+
+    // A deployment that still sets team_name = "Team Console" keeps that name.
+    const kept = createStore(loadConfig({ STORAGE_MODE: 'local', DATA_DIR: dir, DEMO_MODE: 'true', TEAM_NAME: 'Team Console' }));
+    await kept.updateConfig({ title: 'Team Console' });
+    assert.equal((await kept.getConfig()).title, 'Team Console');
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }

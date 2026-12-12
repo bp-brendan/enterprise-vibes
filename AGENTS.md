@@ -96,11 +96,11 @@ To publish on every push, the owner opens Studio → **Code** → **Connect a re
 - Keep the app dependency-free. Keep `ibm_catalog.json` inputs in step with `solutions/quickstart/variables.tf` for every flavor (CI checks parity).
 - Doc style: lead with what the user gets; IBM service names come second. The product name is "Enterprise Vibes Clubhouse".
 
-## 8. Team Console (sibling deployable architecture)
+## 8. Teamspace (sibling deployable architecture)
 
-This repo also holds **Team Console**: a team home page for IBM Cloud work with a shared, read-only MCP server and Team Skills. App: `team-console-app/` (zero-dependency Node.js 22). Terraform: `solutions/team-console/` and `modules/team-console-core/`. Catalog product: `team-console` (flavors `quickstart` and `sso-cbr`). Guide: [docs/team-console.md](docs/team-console.md).
+This repo also holds **Teamspace**: a team home page for IBM Cloud work with a shared, read-only MCP server and Team Skills. App: `team-console-app/` (zero-dependency Node.js 22). Terraform: `solutions/team-console/` and `modules/team-console-core/`. Catalog product: `team-console` (flavors `quickstart` and `sso-cbr`). Guide: [docs/team-console.md](docs/team-console.md).
 
-- Releases: Team Console has its own line. Tag `tc-vX.Y.Z` (CI publishes `team-console:vX.Y.Z`) and update `team-console-app/CHANGELOG.md`; plain `vX.Y.Z` tags release Enterprise Vibes Clubhouse only.
+- Releases: Teamspace has its own line. Tag `tc-vX.Y.Z` (CI publishes `team-console:vX.Y.Z`) and update `team-console-app/CHANGELOG.md`; plain `vX.Y.Z` tags release Enterprise Vibes Clubhouse only.
 - Tests: `cd team-console-app && npm test`. Local preview: `DEMO_MODE=true npm start` (refused inside Code Engine).
 - MCP: `POST <console>/mcp` with a `tc_mcp_…` token (Admin-created in Connect AI → MCP tokens; Team Skills are in Connect AI → Team Skills; read-only, 7/30/90 days, at most 10 active). Tokens may only call `/mcp`, `/api/docs/*`, `/api/agent-kit.zip` and `/api/skills/bundle.zip`.
 - Tools: `list_projects_and_exports`, `get_project_outputs`, `list_team_catalog`, `list_team_apps_and_shortcuts`, `list_team_skills`, `get_team_skill`, `get_team_notes`, `get_urgent_status`, `get_team_repo`, `list_config_history`. Resources: `team://docs/AGENTS.md`, `team://docs/DESIGN.md`, `team://docs/WORKSPACE.md`, `team://config`, `team://projects`, `team://notes`, `team://skills/<name>`.

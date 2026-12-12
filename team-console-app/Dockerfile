@@ -2,8 +2,8 @@
 # node:22-alpine multi-arch index digest (pinned 2026-12-10; bump deliberately)
 FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS runtime
 
-LABEL org.opencontainers.image.title="Team Console" \
-      org.opencontainers.image.description="IBM Cloud Team Console launchpad, project outputs inspector, watsonx.ai assistant, and shared team MCP server" \
+LABEL org.opencontainers.image.title="Teamspace" \
+      org.opencontainers.image.description="IBM Cloud Teamspace launchpad, project outputs inspector, watsonx.ai assistant, and shared team MCP server" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.version="1.0.0"
 

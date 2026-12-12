@@ -30,7 +30,7 @@ test('HTTP server serves UI, enforces User vs Admin permissions, and streams ski
     const htmlRes = await fetch(`${srv.baseUrl}/`);
     assert.equal(htmlRes.status, 200);
     const html = await htmlRes.text();
-    assert.match(html, /Team Console/);
+    assert.match(html, /Teamspace/);
     // No light/dark theme switcher anywhere in UI
     assert.equal(/dark.?mode.?toggle|theme.?switch/i.test(html), false);
 

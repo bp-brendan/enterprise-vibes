@@ -26,7 +26,7 @@ server.listen(config.port, '0.0.0.0', () => {
   console.log(
     JSON.stringify({
       level: 'info',
-      msg: 'Team Console listening',
+      msg: 'Teamspace listening',
       port: config.port,
       demoMode: config.demoMode,
       storageMode: config.storageMode

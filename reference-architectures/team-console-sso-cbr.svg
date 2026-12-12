@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 820" width="1440" height="820" role="img" aria-labelledby="t d">
-<title id="t">Team Console · Company SSO &amp; Network Guardrails</title>
+<title id="t">Teamspace · Company SSO &amp; Network Guardrails</title>
 <desc id="d">Company SSO &amp; Network Guardrails organized into 5 functional blocks on free IBM Cloud plans.</desc>
 <defs><style>text{font-family:'IBM Plex Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif}.h1{font-size:32px;font-weight:600;fill:#161616}.lead{font-size:18px;fill:#525252}.t{font-size:20px;font-weight:600;fill:#161616}.b{font-size:16px;fill:#393939}.svc{font-size:14px;font-weight:600;fill:#525252}.free{font-size:13px;fill:#0e6027}.pill{font-size:14px;font-weight:600;letter-spacing:.4px}.note{font-size:15px;fill:#525252}</style></defs>
 <rect width="1440" height="820" fill="#ffffff"/>
 <rect x="40" y="36" width="6" height="64" rx="3" fill="#0f62fe"/>
-<text x="64" y="66" class="h1">Team Console · Company SSO &amp; Network Guardrails</text>
+<text x="64" y="66" class="h1">Teamspace · Company SSO &amp; Network Guardrails</text>
 <text x="64" y="94" class="lead">Shared team context for every AI coding agent, plus a team home page, on IBM Cloud free plans.</text>
 <rect x="1150" y="48" width="250" height="38" rx="19" fill="#defbe6" stroke="#42be65"/>
 <text x="1275" y="72" text-anchor="middle" class="pill" fill="#0e6027">$0 A MONTH ON FREE PLANS</text>
@@ -17,7 +17,7 @@
 <text x="24" y="88" class="b">Read-only MCP server, Team Skills &amp;</text>
 <text x="24" y="112" class="b">Agent Kit for Bob, Claude &amp; Cursor.</text>
 <line x1="24" y1="146" x2="396" y2="146" stroke="#e8ecef"/>
-<text x="24" y="176" class="svc">Built into Team Console</text>
+<text x="24" y="176" class="svc">Built into Teamspace</text>
 <text x="24" y="196" class="free">$0 · read-only agent tokens</text>
 </g>
 <g transform="translate(510,178)">

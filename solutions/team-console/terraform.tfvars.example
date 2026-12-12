@@ -1,6 +1,6 @@
 # Copy to terraform.tfvars for local CLI testing (never commit terraform.tfvars).
 prefix    = "teamcon"
-team_name = "Platform Team Console"
+team_name = "Platform Teamspace"
 region    = "us-south"
 
 # Optional: enable Company SSO (SAML 2.0) and CBR network guardrails ($0)
@@ -9,7 +9,7 @@ region    = "us-south"
 # sso_display_name     = "Acme SSO"
 # sso_idp_metadata_xml = "<EntityDescriptor ...>...</EntityDescriptor>"
 
-# Optional: stop Team Console inviting people into the account (user-management Viewer only)
+# Optional: stop Teamspace inviting people into the account (user-management Viewer only)
 # enable_invites = false
 
 # Optional: keep the Teamspace configuration as code in a GitHub repo folder

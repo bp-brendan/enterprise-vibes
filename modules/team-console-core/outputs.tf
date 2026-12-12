@@ -1,5 +1,5 @@
 output "console_url" {
-  description = "URL of the deployed Team Console Code Engine application."
+  description = "URL of the deployed Teamspace Code Engine application."
   value       = ibm_code_engine_app.console.endpoint
 }
 
@@ -20,12 +20,12 @@ output "team_catalog_url" {
 }
 
 output "users_access_group_id" {
-  description = "IAM Access Group ID for Team Console Users."
+  description = "IAM Access Group ID for Teamspace Users."
   value       = ibm_iam_access_group.team_users.id
 }
 
 output "admins_access_group_id" {
-  description = "IAM Access Group ID for Team Console Admins."
+  description = "IAM Access Group ID for Teamspace Admins."
   value       = ibm_iam_access_group.team_admins.id
 }
 
@@ -46,17 +46,17 @@ output "skills_bundle_url" {
 }
 
 output "resource_group_id" {
-  description = "ID of the IBM Cloud Resource Group hosting Team Console resources."
+  description = "ID of the IBM Cloud Resource Group hosting Teamspace resources."
   value       = local.resource_group_id
 }
 
 output "cos_bucket_name" {
-  description = "Name of the Cloud Object Storage bucket persisting Team Console config, notes, and skills."
+  description = "Name of the Cloud Object Storage bucket persisting Teamspace config, notes, and skills."
   value       = ibm_cos_bucket.config.bucket_name
 }
 
 output "appid_tenant_id" {
-  description = "App ID tenant GUID used for Team Console authentication."
+  description = "App ID tenant GUID used for Teamspace authentication."
   value       = local.appid_guid
 }
 
@@ -76,7 +76,7 @@ output "sso_sp_metadata" {
 }
 
 output "cbr_enforcement_mode" {
-  description = "Active Context-Based Restrictions (CBR) enforcement mode for the Team Console COS bucket."
+  description = "Active Context-Based Restrictions (CBR) enforcement mode for the Teamspace COS bucket."
   value       = var.cbr_enforcement_mode
 }
 

@@ -33,7 +33,7 @@ resource "ibm_cm_catalog" "team_catalog" {
 # Dual Additive IAM Access Groups (Users & Admins)
 # =============================================================================
 resource "ibm_iam_access_group" "team_users" {
-  # The suffix keeps names unique, so more than one Team Console can live in an account.
+  # The suffix keeps names unique, so more than one Teamspace can live in an account.
   name        = "${local.clean_team_name} - Users (${random_string.suffix.result})"
   description = "Baseline team access for ${local.clean_team_name}: launch apps, view/edit Team Notes, view Projects/outputs, and run AI assistant."
   tags        = local.effective_tags
@@ -287,7 +287,7 @@ resource "terraform_data" "watsonx_project_member" {
         sleep 15
       done
       rm -f "$body"
-      echo "WARNING: could not add Team Console trusted profile to watsonx.ai project $PROJECT_ID."
+      echo "WARNING: could not add Teamspace trusted profile to watsonx.ai project $PROJECT_ID."
       exit 0
     EOT
     environment = {
@@ -393,7 +393,7 @@ resource "ibm_iam_trusted_profile" "console" {
 
 resource "ibm_iam_trusted_profile_policy" "console_cos" {
   profile_id  = ibm_iam_trusted_profile.console.id
-  description = "Read and write Team Console config, notes, and skills in the console COS bucket."
+  description = "Read and write Teamspace config, notes, and skills in the console COS bucket."
   roles       = ["Writer"]
 
   resources {
@@ -407,7 +407,7 @@ resource "ibm_iam_trusted_profile_policy" "console_cos" {
 resource "ibm_iam_trusted_profile_policy" "console_watsonx" {
   count       = local.watsonx_runtime_bound ? 1 : 0
   profile_id  = ibm_iam_trusted_profile.console.id
-  description = "Allow Team Console to invoke watsonx.ai Runtime."
+  description = "Allow Teamspace to invoke watsonx.ai Runtime."
   roles       = ["Viewer", "Writer"]
 
   resources {
@@ -441,7 +441,7 @@ resource "ibm_iam_trusted_profile_policy" "console_catalog" {
 
 resource "ibm_iam_trusted_profile_policy" "console_projects" {
   profile_id  = ibm_iam_trusted_profile.console.id
-  description = "List, inspect outputs, and create projects in the Team Console resource group."
+  description = "List, inspect outputs, and create projects in the Teamspace resource group."
   roles       = ["Viewer", "Editor"]
 
   resources {
@@ -452,7 +452,7 @@ resource "ibm_iam_trusted_profile_policy" "console_projects" {
 
 resource "ibm_iam_trusted_profile_policy" "console_users_group" {
   profile_id  = ibm_iam_trusted_profile.console.id
-  description = "Manage membership in the Team Console Users access group."
+  description = "Manage membership in the Teamspace Users access group."
   roles       = ["Editor"]
 
   resources {
@@ -463,7 +463,7 @@ resource "ibm_iam_trusted_profile_policy" "console_users_group" {
 
 resource "ibm_iam_trusted_profile_policy" "console_admins_group" {
   profile_id  = ibm_iam_trusted_profile.console.id
-  description = "Manage membership in the Team Console Admins access group."
+  description = "Manage membership in the Teamspace Admins access group."
   roles       = ["Editor"]
 
   resources {
@@ -474,7 +474,7 @@ resource "ibm_iam_trusted_profile_policy" "console_admins_group" {
 
 resource "ibm_iam_trusted_profile_policy" "console_user_mgmt" {
   profile_id  = ibm_iam_trusted_profile.console.id
-  description = var.enable_invites ? "Look up and invite account users for Team Console member onboarding." : "Look up people already in the account (invites are off)."
+  description = var.enable_invites ? "Look up and invite account users for Teamspace member onboarding." : "Look up people already in the account (invites are off)."
   roles       = var.enable_invites ? ["Editor"] : ["Viewer"]
 
   resources {
@@ -761,7 +761,7 @@ resource "ibm_cbr_zone" "console" {
   count       = var.cbr_enforcement_mode != "disabled" ? 1 : 0
   account_id  = local.deployer_account_id
   name        = "${local.name_prefix}-ce-zone"
-  description = "Team Console Code Engine project, Schematics, and optional admin IPs allowed to reach the config bucket."
+  description = "Teamspace Code Engine project, Schematics, and optional admin IPs allowed to reach the config bucket."
 
   addresses {
     type = "serviceRef"
@@ -791,7 +791,7 @@ resource "ibm_cbr_zone" "console" {
 
 resource "ibm_cbr_rule" "cos_guard" {
   count            = var.cbr_enforcement_mode != "disabled" ? 1 : 0
-  description      = "Restrict the Team Console config bucket to the Code Engine / Schematics / admin zone."
+  description      = "Restrict the Teamspace config bucket to the Code Engine / Schematics / admin zone."
   enforcement_mode = var.cbr_enforcement_mode
 
   contexts {

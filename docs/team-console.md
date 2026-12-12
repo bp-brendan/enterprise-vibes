@@ -1,6 +1,6 @@
-# Team Console: owner and developer guide
+# Teamspace: owner and developer guide
 
-Team Console gives every teammate's AI coding agent (IBM Bob, Claude, Cursor and others) the same view of your team's work: your projects and their outputs, Team Notes and the practices your team follows. Agents read it through a shared, read-only MCP server, Team Skills and a downloadable Agent Kit. Your team also gets one home page for its IBM Cloud work: the apps you use, your projects, what needs attention right now, shared notes, and an AI assistant. It runs in your own IBM Cloud account on free plans, and links out to `cloud.ibm.com` rather than replacing it.
+Teamspace gives every teammate's AI coding agent (IBM Bob, Claude, Cursor and others) the same view of your team's work: your projects and their outputs, Team Notes and the practices your team follows. Agents read it through a shared, read-only MCP server, Team Skills and a downloadable Agent Kit. Your team also gets one home page for its IBM Cloud work: the apps you use, your projects, what needs attention right now, shared notes, and an AI assistant. It runs in your own IBM Cloud account on free plans, and links out to `cloud.ibm.com` rather than replacing it.
 
 ## What your team gets
 
@@ -12,7 +12,7 @@ Team Console gives every teammate's AI coding agent (IBM Bob, Claude, Cursor and
 | **Team Catalog picker** | Admins search every public IBM Cloud deployable architecture live, starting from a Recommended set grouped by role. Each result shows a cost badge ("$0 on free plans" only when the catalog says so, otherwise "Paid, see estimate") and **IBM-verified** when the catalog marks it, and the architecture diagram shows before you add it. With a linked repo, adding is a governed change (a pull request by default). |
 | **Status Pulse** | What needs attention: failed deploys and drift across your projects, plus IBM Cloud status notices from the last 14 days. Notices are filtered to the regions and services your team uses; turn on **Show all** to see every notice. |
 | **Team Notes** | One shared, editable note on Home for releases, sandboxes and reminders. |
-| **Ask Team Console** | An AI assistant (IBM Granite on watsonx.ai Lite) that knows your projects, outputs, notes and skills. Each person has a monthly allowance, shown as a meter under Ask. See [AI allowance](#ai-allowance). |
+| **Ask Teamspace** | An AI assistant (IBM Granite on watsonx.ai Lite) that knows your projects, outputs, notes and skills. Each person has a monthly allowance, shown as a meter under Ask. See [AI allowance](#ai-allowance). |
 | **Team** | Invite people by email and set them as User or Admin. Roles are IBM Cloud access groups, so access stays governed in IAM. With invites off, Admins can still add people who are already in the account. |
 | **Shortcuts and branding** | Quick links, the console's title and logo (preset or your own), and the sign-in page's look. |
 
@@ -22,7 +22,7 @@ A new console shows only what's really in your account: no sample projects, note
 
 ### AI allowance
 
-watsonx.ai Lite gives the account 300,000 tokens a month. Team Console shares them fairly:
+watsonx.ai Lite gives the account 300,000 tokens a month. Teamspace shares them fairly:
 - **Per person:** each teammate can use up to 30,000 tokens a month by default. Admins change this in the console's settings (config key `aiMonthlyTokensPerPerson`); `0` means no per-person cap.
 - **Team-wide stop:** Ask stops for everyone when the team reaches 300,000 tokens in the month, so the Lite plan is never exceeded. It starts again the next month.
 - **Meter:** a meter under Ask shows how much of your own allowance you've used this month.
@@ -35,7 +35,7 @@ Both cost $0 on free plans.
 
 | Variation | What it sets up |
 | --- | --- |
-| **Quickstart** (`quickstart`) | Everything above: a scale-to-zero Code Engine app, App ID sign-in, `Users` and `Admins` access groups (named after the team with a short unique suffix, such as `Team Console - Users (a1b2)`, so one account can hold more than one console), a Team Catalog, and reused Lite Object Storage and watsonx.ai instances. |
+| **Quickstart** (`quickstart`) | Everything above: a scale-to-zero Code Engine app, App ID sign-in, `Users` and `Admins` access groups (named after the team with a short unique suffix, such as `Teamspace - Users (a1b2)`, so one account can hold more than one console), a Team Catalog, and reused Lite Object Storage and watsonx.ai instances. |
 | **Company SSO and Network Guardrails** (`sso-cbr`) | Everything in Quickstart, plus company sign-in (SAML 2.0) and context-based restrictions turned on (`cbr_enforcement_mode = "enabled"`), so only your Code Engine project, Schematics and optional admin IPs can reach the console's storage. |
 
 ## Connect your AI coding agents
@@ -220,7 +220,7 @@ Give a project a repo in `console.json` (`"projectRepos": { "<project name or ID
 
 The Agent Kit's `AGENTS.md` and `/.well-known/llms.txt` name the repo and say that changes go through pull requests. The `get_team_repo` and `list_config_history` MCP tools are read-only; MCP tokens still can't write anything, to Teamspace or to GitHub.
 
-## What Team Console can do in your account
+## What Teamspace can do in your account
 
 The console runs as its own identity (an IBM Cloud trusted profile), not as you. That identity can only:
 - **manage its two team access groups** (`Users` and `Admins`), adding and removing members;

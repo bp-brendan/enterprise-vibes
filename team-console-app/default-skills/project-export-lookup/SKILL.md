@@ -1,6 +1,6 @@
 ---
 name: project-export-lookup
-description: Resolve live IBM Cloud service hostnames, catalog IDs, VPC subnets, and connection endpoints from Team Console MCP instead of guessing or hardcoding.
+description: Resolve live IBM Cloud service hostnames, catalog IDs, VPC subnets, and connection endpoints from Teamspace MCP instead of guessing or hardcoding.
 ---
 
 # Project Export Lookup

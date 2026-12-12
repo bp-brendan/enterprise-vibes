@@ -7,7 +7,7 @@ variable "ibmcloud_api_key" {
 
 variable "prefix" {
   type        = string
-  description = "Short prefix applied to provisioned Team Console resources (a unique 4-character suffix is appended automatically)."
+  description = "Short prefix applied to provisioned Teamspace resources (a unique 4-character suffix is appended automatically)."
   default     = "teamcon"
 
   validation {
@@ -19,7 +19,7 @@ variable "prefix" {
 variable "team_name" {
   type        = string
   description = "Display name of the team workspace (used for the console header, Private Catalog label, and Users/Admins IAM Access Groups)."
-  default     = "Team Console"
+  default     = "Teamspace"
 
   validation {
     condition     = length(trimspace(var.team_name)) >= 2 && length(trimspace(var.team_name)) <= 48
@@ -58,7 +58,7 @@ variable "resource_tags" {
 
 variable "app_image_reference" {
   type        = string
-  description = "Container image for the Team Console Code Engine app."
+  description = "Container image for the Teamspace Code Engine app."
   default     = "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.3.0"
 }
 
@@ -202,7 +202,7 @@ variable "repo_sync_mode" {
 
 variable "cbr_enforcement_mode" {
   type        = string
-  description = "Context-Based Restrictions (CBR) rule enforcement mode on the Team Console COS bucket: 'disabled', 'report', or 'enabled'."
+  description = "Context-Based Restrictions (CBR) rule enforcement mode on the Teamspace COS bucket: 'disabled', 'report', or 'enabled'."
   default     = "disabled"
 
   validation {
@@ -213,7 +213,7 @@ variable "cbr_enforcement_mode" {
 
 variable "enable_invites" {
   type        = bool
-  description = "When true (default), Admins can invite people into the IBM Cloud account from Team Console. When false, the console can only add people already in the account, and its user-management access drops from Editor to Viewer."
+  description = "When true (default), Admins can invite people into the IBM Cloud account from Teamspace. When false, the console can only add people already in the account, and its user-management access drops from Editor to Viewer."
   default     = true
 }
 

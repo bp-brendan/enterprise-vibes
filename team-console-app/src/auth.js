@@ -505,7 +505,7 @@ export function createAuthManager(
         return {
           ok: false,
           status: 403,
-          reason: "Your account is not a member of this Team Console's IAM Access Group."
+          reason: "Your account is not a member of this Teamspace's IAM Access Group."
         };
       }
     }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate clean functional-block SVG architectural diagrams for Team Console free flavors."""
+"""Generate clean functional-block SVG architectural diagrams for Teamspace free flavors."""
 import os
 import sys
 from xml.sax.saxutils import escape as e
@@ -9,7 +9,7 @@ OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(__file__) or "."
 BLOCKS = [
     ("1. Shared Context for AI Agents", "#8a3ffc",
      ["Read-only MCP server, Team Skills &", "Agent Kit for Bob, Claude & Cursor."],
-     [("Built into Team Console", "$0 \u00b7 read-only agent tokens")]),
+     [("Built into Teamspace", "$0 \u00b7 read-only agent tokens")]),
     ("2. Identity & Access Control", "#da1e28",
      ["Team membership, Admin & User roles,", "App ID sign-in, optional Company SSO."],
      [("IAM Access Groups + App ID", "Free: 1,000 sign-ins / mo")]),
@@ -30,7 +30,7 @@ W, H = 1440, 820
 def render_diagram(filename, subtitle, badge_text, boundary_label=None):
     parts = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-labelledby="t d">',
-        f'<title id="t">Team Console · {e(subtitle)}</title>',
+        f'<title id="t">Teamspace · {e(subtitle)}</title>',
         f'<desc id="d">{e(subtitle)} organized into 5 functional blocks on free IBM Cloud plans.</desc>',
         '<defs><style>'
         "text{font-family:'IBM Plex Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif}"
@@ -41,7 +41,7 @@ def render_diagram(filename, subtitle, badge_text, boundary_label=None):
         '</style></defs>',
         f'<rect width="{W}" height="{H}" fill="#ffffff"/>',
         '<rect x="40" y="36" width="6" height="64" rx="3" fill="#0f62fe"/>',
-        f'<text x="64" y="66" class="h1">Team Console · {e(subtitle)}</text>',
+        f'<text x="64" y="66" class="h1">Teamspace · {e(subtitle)}</text>',
         '<text x="64" y="94" class="lead">Shared team context for every AI coding agent, plus a team home page, on IBM Cloud free plans.</text>',
         '<rect x="1150" y="48" width="250" height="38" rx="19" fill="#defbe6" stroke="#42be65"/>',
         f'<text x="1275" y="72" text-anchor="middle" class="pill" fill="#0e6027">{e(badge_text)}</text>',

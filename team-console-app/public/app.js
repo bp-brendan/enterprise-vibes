@@ -379,9 +379,9 @@ function applyDesignTokens(cfg) {
 function renderBrandAndHeader() {
   const cfg = state.config;
   const user = state.me?.user;
-  const title = cfg?.title || 'Team Console';
+  const title = cfg?.title || 'Teamspace';
   const aiEnabled = cfg?.aiEnabled !== false;
-  const assistantName = cfg?.assistantName || 'Team Console';
+  const assistantName = cfg?.assistantName || 'Teamspace';
 
   $('tc-brand-title').textContent = title;
   document.title = title;
@@ -765,7 +765,7 @@ function renderInlineAvatarEditor(hostEl, currentAvatarUrl, onSaved) {
         await api('/api/me/avatar', { method: 'PUT', body: JSON.stringify({ avatarDataUrl: String(reader.result || '') }) });
         hostEl.hidden = true;
         await onSaved();
-        showToast('Saved Team Console avatar');
+        showToast('Saved Teamspace avatar');
       } catch (err) {
         showToast(err.message);
       }
@@ -781,7 +781,7 @@ function renderInlineAvatarEditor(hostEl, currentAvatarUrl, onSaved) {
     el('p', {
       class: 'tc-muted-sm',
       style: 'margin:0;',
-      text: 'Upload a photo for Team Console right here (max 150 KB), or update your global IBMid photo in IBM Cloud Profile.'
+      text: 'Upload a photo for Teamspace right here (max 150 KB), or update your global IBMid photo in IBM Cloud Profile.'
     }),
     fileIn,
     el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
@@ -2317,7 +2317,7 @@ function openSettingsDrawer() {
       const cfg = state.config;
       const ui = cfg.loginUi || {};
       let previewReady = false;
-      const titleIn = el('input', { type: 'text', class: 'tc-input', value: cfg.title || 'Team Console', maxlength: 60 });
+      const titleIn = el('input', { type: 'text', class: 'tc-input', value: cfg.title || 'Teamspace', maxlength: 60 });
       const brandPicker = createLogoPicker({
         presetsMap: BRAND_ICONS,
         initialKey: cfg.brandIcon || 'team',
@@ -2385,7 +2385,7 @@ function openSettingsDrawer() {
       ]);
 
       // The sign-in page uses the logo and accent above; only its wording is set here.
-      const tabTitleIn = el('input', { type: 'text', class: 'tc-input', value: ui.tabTitle || cfg.title || 'Team Console', maxlength: 80 });
+      const tabTitleIn = el('input', { type: 'text', class: 'tc-input', value: ui.tabTitle || cfg.title || 'Teamspace', maxlength: 80 });
       const footnoteIn = el('textarea', { class: 'tc-textarea', rows: 2, maxlength: 240 });
       footnoteIn.value = ui.footnote || '';
       const previewHead = el('div', { class: 'tc-login-preview-head' });
@@ -2407,7 +2407,7 @@ function openSettingsDrawer() {
         const logo = el('span', { class: 'tc-login-preview-logo' });
         if (brandPicker.getKey() === 'custom' && brandPicker.getCustomUrl()) logo.appendChild(el('img', { src: brandPicker.getCustomUrl(), alt: 'Logo preview' }));
         else logo.innerHTML = BRAND_ICONS[brandPicker.getKey()] || BRAND_ICONS.team;
-        previewHead.append(logo, el('span', { text: tabTitleIn.value.trim() || 'Team Console' }));
+        previewHead.append(logo, el('span', { text: tabTitleIn.value.trim() || 'Teamspace' }));
         previewFootnote.textContent = footnoteIn.value.trim() || 'Sign in with your team credentials.';
       }
       accentCtrl.node.addEventListener('input', updatePreview);
@@ -2451,7 +2451,7 @@ function openSettingsDrawer() {
         text: 'Reset defaults',
         onClick: (ev) =>
           saveLook({
-            title: 'Team Console',
+            title: 'Teamspace',
             brandIcon: 'team',
             customBrandIconUrl: '',
             tokens: { light: state.me.defaultTokens.light, dark: state.me.defaultTokens.dark, shared: state.me.defaultTokens.shared }
@@ -2471,7 +2471,7 @@ function openSettingsDrawer() {
       const cfg = state.config;
       const aiEnabledChk = el('input', { type: 'checkbox' });
       aiEnabledChk.checked = cfg.aiEnabled !== false;
-      const assistantNameIn = el('input', { type: 'text', class: 'tc-input', value: cfg.assistantName || 'Team Console', maxlength: 60, placeholder: 'Team Console' });
+      const assistantNameIn = el('input', { type: 'text', class: 'tc-input', value: cfg.assistantName || 'Teamspace', maxlength: 60, placeholder: 'Teamspace' });
       const assistantPicker = createLogoPicker({
         presetsMap: ASSISTANT_ICONS,
         initialKey: cfg.assistantIcon || 'spark',
@@ -3267,7 +3267,7 @@ function openAppsDrawer() {
     admin ? 'Manage Team Apps' : 'Customize Your Apps',
     admin
       ? 'Set Included, Available, or Excluded for the team and pin apps to your Home grid'
-      : 'Pin available direct IBM Cloud UIs to your Team Console Home grid',
+      : 'Pin available direct IBM Cloud UIs to your Teamspace Home grid',
     460,
     (body) => {
       let query = '';
@@ -3290,7 +3290,7 @@ function openAppsDrawer() {
       }
       const infoBanner = el('div', {
         class: 'tc-muted-sm',
-        text: 'Checkmarks pin apps to your Team Console Home grid. All app tiles open directly in IBM Cloud.'
+        text: 'Checkmarks pin apps to your Teamspace Home grid. All app tiles open directly in IBM Cloud.'
       });
       const listWrap = el('div', { style: 'display:flex;flex-direction:column;gap:0.65rem;' });
 

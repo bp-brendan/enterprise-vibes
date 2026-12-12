@@ -34,7 +34,7 @@ export function fakeIamService(extra = {}) {
 }
 
 /**
- * Start a Team Console on a random port. Defaults to a production-like (non-demo) config with
+ * Start a Teamspace on a random port. Defaults to a production-like (non-demo) config with
  * access groups set, no IAM credentials and no live status fetches.
  */
 export async function startServer(envOverrides = {}, overrides = {}) {

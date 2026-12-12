@@ -93,7 +93,7 @@ export function loadConfig(env = process.env) {
     region: (env.IBM_REGION || 'us-south').trim(),
     accountId: (env.ACCOUNT_ID || '').trim(),
     resourceGroupId: (env.RESOURCE_GROUP_ID || '').trim(),
-    teamName: (env.TEAM_NAME || 'Team Console').trim() || 'Team Console',
+    teamName: (env.TEAM_NAME || 'Teamspace').trim() || 'Teamspace',
     teamCatalogId: (env.TEAM_CATALOG_ID || '').trim(),
     usersAccessGroupId: (env.USERS_ACCESS_GROUP_ID || '').trim(),
     adminsAccessGroupId: (env.ADMINS_ACCESS_GROUP_ID || '').trim(),
