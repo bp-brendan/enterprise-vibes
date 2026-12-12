@@ -1,65 +1,152 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 820" width="1440" height="820" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 1048" width="1440" height="1048" role="img" aria-labelledby="t d">
 <title id="t">Teamspace · Company SSO &amp; Network Guardrails</title>
-<desc id="d">Company SSO &amp; Network Guardrails organized into 5 functional blocks on free IBM Cloud plans.</desc>
-<defs><style>text{font-family:'IBM Plex Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif}.h1{font-size:32px;font-weight:600;fill:#161616}.lead{font-size:18px;fill:#525252}.t{font-size:20px;font-weight:600;fill:#161616}.b{font-size:16px;fill:#393939}.svc{font-size:14px;font-weight:600;fill:#525252}.free{font-size:13px;fill:#0e6027}.pill{font-size:14px;font-weight:600;letter-spacing:.4px}.note{font-size:15px;fill:#525252}</style></defs>
-<rect width="1440" height="820" fill="#ffffff"/>
-<rect x="40" y="36" width="6" height="64" rx="3" fill="#0f62fe"/>
-<text x="64" y="66" class="h1">Teamspace · Company SSO &amp; Network Guardrails</text>
-<text x="64" y="94" class="lead">Shared team context for every AI coding agent, plus a team home page, on IBM Cloud free plans.</text>
-<rect x="1150" y="48" width="250" height="38" rx="19" fill="#defbe6" stroke="#42be65"/>
-<text x="1275" y="72" text-anchor="middle" class="pill" fill="#0e6027">$0 A MONTH ON FREE PLANS</text>
-<rect x="36" y="126" width="1368" height="584" rx="22" fill="#f7f9fc" stroke="#0f62fe" stroke-width="2" stroke-dasharray="8 6"/>
-<text x="64" y="156" class="svc" fill="#0f62fe">Company SSO (SAML 2.0) + Context-Based Restrictions (CBR) Guardrail Boundary</text>
-<g transform="translate(60,178)">
-<rect width="420" height="235" rx="18" fill="#f6f2ff" stroke="#8a3ffc" stroke-width="2"/>
-<rect width="420" height="6" rx="3" fill="#8a3ffc"/>
-<text x="24" y="46" class="t">1. Shared Context for AI Agents</text>
-<text x="24" y="88" class="b">Read-only MCP server, Team Skills &amp;</text>
-<text x="24" y="112" class="b">Agent Kit for Bob, Claude &amp; Cursor.</text>
-<line x1="24" y1="146" x2="396" y2="146" stroke="#e8ecef"/>
-<text x="24" y="176" class="svc">Built into Teamspace</text>
-<text x="24" y="196" class="free">$0 · read-only agent tokens</text>
+<desc id="d">Teamspace with company SSO and network guardrails. Teammates sign in through App ID with your company identity provider (SAML 2.0); roles are IAM access groups (Users, Admins). Coding agents use the read-only MCP server at /mcp with tc_mcp_ tokens, plus the Agent Kit and Team Skills from Connect AI. An optional GitHub repo holds the teamspace/ settings folder: an HMAC-checked webhook imports pushes, everyday edits commit in the background and governed changes open pull requests. The config bucket sits behind enforced context-based restrictions: only the Code Engine project, Schematics and optional admin IPs can reach it. Projects, the Team Catalog (private catalog) and watsonx.ai Lite complete it. $0 on free plans.</desc>
+<defs><style>text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif}.h1{font-size:30px;font-weight:700;fill:#161616}.lead{font-size:19px;fill:#525252}.t{font-size:20px;font-weight:700;fill:#161616}.b{font-size:17px;fill:#393939}.s{font-size:16px;fill:#525252}.who{font-size:19px;font-weight:700;fill:#161616}.zone{font-size:18px;font-weight:700;fill:#0f62fe}.lab{font-size:16px;font-weight:700;fill:#161616;paint-order:stroke;stroke:#fff;stroke-width:6px;stroke-linejoin:round}.labd{font-size:16px;font-weight:600;fill:#525252;paint-order:stroke;stroke:#fff;stroke-width:6px;stroke-linejoin:round}.num{font-size:15px;font-weight:700;fill:#fff}.leg{font-size:16px;fill:#393939}.tag{font-size:14px;font-weight:700;fill:#525252;letter-spacing:.5px}.pill{font-size:16px;font-weight:700;fill:#0e6027}</style>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#161616"/></marker>
+<marker id="as" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10 0 L0 5 L10 10 z" fill="#161616"/></marker>
+<marker id="ad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#6f6f6f"/></marker>
+<marker id="ads" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10 0 L0 5 L10 10 z" fill="#6f6f6f"/></marker>
+</defs>
+<rect width="1440" height="1048" fill="#fff"/>
+<rect x="40" y="34" width="6" height="66" rx="3" fill="#0f62fe"/>
+<text x="64" y="64" class="h1">Teamspace · Company SSO &amp; Network Guardrails</text>
+<text x="64" y="94" class="lead">Quickstart plus company sign-in (SAML 2.0) and enforced network rules on storage.</text>
+<rect x="1230" y="44" width="170" height="40" rx="20" fill="#defbe6" stroke="#24a148" stroke-width="2"/>
+<text x="1315.0" y="70" text-anchor="middle" class="pill">$0 on free plans</text>
+<g transform="translate(40,180)">
+<rect width="250" height="120" rx="12" fill="#f4f4f4" stroke="#c6c6c6" stroke-width="1.5"/>
+<g transform="translate(36,38)"><circle r="21" fill="#8a3ffc"/><circle cx="-6" cy="-6" r="5" fill="#fff"/><circle cx="7" cy="-6" r="5" fill="#fff"/><path d="M-15 11 a9 8 0 0 1 18 0 z" fill="#fff"/><path d="M-2 11 a9 8 0 0 1 18 0 z" fill="#fff"/></g>
+<text x="68" y="45" class="who">Your team</text>
+<text x="20" y="84" class="s">company sign-in</text>
 </g>
-<g transform="translate(510,178)">
-<rect width="420" height="235" rx="18" fill="#ffffff" stroke="#d0d7de"/>
-<rect width="420" height="6" rx="3" fill="#da1e28"/>
-<text x="24" y="46" class="t">2. Identity &amp; Access Control</text>
-<text x="24" y="88" class="b">Team membership, Admin &amp; User roles,</text>
-<text x="24" y="112" class="b">App ID sign-in, optional Company SSO.</text>
-<line x1="24" y1="146" x2="396" y2="146" stroke="#e8ecef"/>
-<text x="24" y="176" class="svc">IAM Access Groups + App ID</text>
-<text x="24" y="196" class="free">Free: 1,000 sign-ins / mo</text>
+<g transform="translate(40,330)">
+<rect width="250" height="120" rx="12" fill="#f4f4f4" stroke="#c6c6c6" stroke-width="1.5"/>
+<g transform="translate(36,38)"><circle r="21" fill="#da1e28"/><path d="M-11 7 a6 6 0 0 1 0 -12 a8 8 0 0 1 15 -2 a6 6 0 0 1 7 7 a4 4 0 0 1 -2 7 z" fill="#fff"/></g>
+<text x="68" y="45" class="who">Company IdP</text>
+<text x="20" y="84" class="s">Okta, Entra ID, ADFS</text>
 </g>
-<g transform="translate(960,178)">
-<rect width="420" height="235" rx="18" fill="#ffffff" stroke="#d0d7de"/>
-<rect width="420" height="6" rx="3" fill="#0072c3"/>
-<text x="24" y="46" class="t">3. Team Home Page &amp; AI Assistant</text>
-<text x="24" y="88" class="b">Apps, projects, Team Notes, Status</text>
-<text x="24" y="112" class="b">Pulse, Ask with a per-person allowance.</text>
-<line x1="24" y1="146" x2="396" y2="146" stroke="#e8ecef"/>
-<text x="24" y="176" class="svc">Code Engine + watsonx.ai Lite</text>
-<text x="24" y="196" class="free">Free: 300k tokens / mo</text>
+<g transform="translate(40,500)">
+<rect width="250" height="140" rx="12" fill="#f4f4f4" stroke="#c6c6c6" stroke-width="1.5"/>
+<g transform="translate(36,38)"><circle r="21" fill="#6f6f6f"/><path d="M-10 -7 L-3 0 L-10 7" fill="none" stroke="#fff" stroke-width="3"/><line x1="1" y1="8" x2="11" y2="8" stroke="#fff" stroke-width="3"/></g>
+<text x="68" y="45" class="who">Your coding agent</text>
+<text x="20" y="84" class="s">MCP · tc_mcp_ token</text>
+<text x="20" y="107" class="s">read-only</text>
 </g>
-<g transform="translate(285,445)">
-<rect width="420" height="235" rx="18" fill="#ffffff" stroke="#d0d7de"/>
-<rect width="420" height="6" rx="3" fill="#009d9a"/>
-<text x="24" y="46" class="t">4. Shared State &amp; Configuration</text>
-<text x="24" y="88" class="b">Branding, tokens, apps, shortcuts,</text>
-<text x="24" y="112" class="b">Team Notes, pinned outputs, Team Skills.</text>
-<line x1="24" y1="146" x2="396" y2="146" stroke="#e8ecef"/>
-<text x="24" y="176" class="svc">Object Storage (Lite)</text>
-<text x="24" y="196" class="free">Free: 25 GB / mo</text>
+<g transform="translate(40,700)">
+<rect width="250" height="140" rx="12" fill="#f4f4f4" stroke="#c6c6c6" stroke-width="1.5" stroke-dasharray="6 5"/>
+<g transform="translate(36,38)"><circle r="21" fill="#6f6f6f"/><circle cx="-6" cy="-8" r="3.5" fill="none" stroke="#fff" stroke-width="2.5"/><circle cx="-6" cy="9" r="3.5" fill="none" stroke="#fff" stroke-width="2.5"/><circle cx="7" cy="-2" r="3.5" fill="none" stroke="#fff" stroke-width="2.5"/><path d="M-6 -4.5 V5.5 M7 1.5 C7 5 -6 3 -6 5.5" fill="none" stroke="#fff" stroke-width="2.5"/></g>
+<text x="68" y="45" class="who">GitHub repo</text>
+<text x="20" y="84" class="s">optional · teamspace/</text>
+<text x="20" y="107" class="s">/hooks/github</text>
 </g>
-<g transform="translate(735,445)">
-<rect width="420" height="235" rx="18" fill="#ffffff" stroke="#d0d7de"/>
-<rect width="420" height="6" rx="3" fill="#0f62fe"/>
-<text x="24" y="46" class="t">5. Catalog &amp; Project Orchestration</text>
-<text x="24" y="88" class="b">Private Team Catalog, template-driven</text>
-<text x="24" y="112" class="b">project creation, live output exports.</text>
-<line x1="24" y1="146" x2="396" y2="146" stroke="#e8ecef"/>
-<text x="24" y="176" class="svc">Private Catalog + IBM Projects</text>
-<text x="24" y="196" class="free">$0</text>
+<rect x="330" y="130" width="1070" height="750" rx="16" fill="#f2f6ff" stroke="#0f62fe" stroke-width="2" stroke-dasharray="10 6"/>
+<text x="352" y="162" class="zone" style="fill:#0f62fe">Your IBM Cloud account</text>
+<g transform="translate(370,180)">
+<rect width="320" height="150" rx="12" fill="#fff" stroke="#8d8d8d" stroke-width="1.5"/>
+<path d="M0 12 a12 12 0 0 1 12 -12 h296 a12 12 0 0 1 12 12 v-5 h-320 z" fill="#da1e28"/>
+<text x="20" y="38" class="t">Sign-in</text>
+<text x="20" y="66" class="b">SAML 2.0 company SSO</text>
+<line x1="20" y1="109" x2="300" y2="109" stroke="#e0e0e0"/>
+<text x="20" y="134" class="s">App ID</text>
 </g>
-<rect x="40" y="730" width="1360" height="56" rx="14" fill="#f4f5f7"/>
-<text x="64" y="763" class="note">Zero static API keys: Code Engine uses an IAM Trusted Profile. Reuses existing Lite COS &amp; watsonx.ai instances automatically.</text>
+<g transform="translate(370,380)">
+<rect width="320" height="130" rx="12" fill="#fff" stroke="#8d8d8d" stroke-width="1.5"/>
+<path d="M0 12 a12 12 0 0 1 12 -12 h296 a12 12 0 0 1 12 12 v-5 h-320 z" fill="#da1e28"/>
+<text x="20" y="38" class="t">Roles</text>
+<text x="20" y="66" class="b">Users and Admins</text>
+<line x1="20" y1="89" x2="300" y2="89" stroke="#e0e0e0"/>
+<text x="20" y="114" class="s">IAM access groups</text>
+</g>
+<g transform="translate(370,640)">
+<rect width="320" height="170" rx="12" fill="#fff" stroke="#8d8d8d" stroke-width="1.5"/>
+<path d="M0 12 a12 12 0 0 1 12 -12 h296 a12 12 0 0 1 12 12 v-5 h-320 z" fill="#0f62fe"/>
+<text x="20" y="38" class="t">Projects &amp; Team Catalog</text>
+<text x="20" y="66" class="b">Approved architectures,</text>
+<text x="20" y="89" class="b">new projects in clicks</text>
+<line x1="20" y1="129" x2="300" y2="129" stroke="#e0e0e0"/>
+<text x="20" y="154" class="s">IBM Cloud Projects · catalog</text>
+</g>
+<g transform="translate(740,180)">
+<rect width="340" height="640" rx="12" fill="#fff" stroke="#8d8d8d" stroke-width="1.5"/>
+<path d="M0 12 a12 12 0 0 1 12 -12 h316 a12 12 0 0 1 12 12 v-5 h-340 z" fill="#0f62fe"/>
+<text x="20" y="38" class="t">Teamspace app</text>
+<text x="20" y="66" class="b">Home: apps, projects,</text>
+<text x="20" y="89" class="b">notes, Status Pulse</text>
+<text x="20" y="112" class="b"></text>
+<text x="20" y="135" class="b">Ask, the AI assistant</text>
+<text x="20" y="158" class="b"></text>
+<text x="20" y="181" class="b">Team Catalog picker</text>
+<text x="20" y="204" class="b">with live search</text>
+<line x1="20" y1="578" x2="320" y2="578" stroke="#e0e0e0"/>
+<text x="20" y="603" class="s">Code Engine · trusted profile</text>
+<text x="20" y="624" class="s">no stored cloud keys</text>
+</g>
+<rect x="760" y="520" width="300" height="120" rx="8" fill="#f2f6ff" stroke="#0f62fe" stroke-width="1.5"/>
+<text x="776" y="550" class="t" style="font-size:18px">Connect AI</text>
+<text x="776" y="576" class="b" style="font-size:16px">Agent Kit, Team Skills,</text>
+<text x="776" y="598" class="b" style="font-size:16px">MCP at /mcp (read-only)</text>
+<rect x="760" y="660" width="300" height="85" rx="8" fill="#f2f6ff" stroke="#0f62fe" stroke-width="1.5" stroke-dasharray="6 5"/>
+<text x="776" y="690" class="t" style="font-size:18px">Repo sync</text>
+<text x="776" y="716" class="b" style="font-size:16px">Edits commit; governed = PRs</text>
+<g transform="translate(1130,180)">
+<rect width="240" height="150" rx="12" fill="#fff" stroke="#8d8d8d" stroke-width="1.5"/>
+<path d="M0 12 a12 12 0 0 1 12 -12 h216 a12 12 0 0 1 12 12 v-5 h-240 z" fill="#d02670"/>
+<text x="20" y="38" class="t">AI assistant</text>
+<text x="20" y="66" class="b">Allowance each</text>
+<line x1="20" y1="109" x2="220" y2="109" stroke="#e0e0e0"/>
+<text x="20" y="134" class="s">watsonx.ai Lite</text>
+</g>
+<rect x="1110" y="380" width="280" height="340" rx="16" fill="#fff1f1" stroke="#da1e28" stroke-width="2" stroke-dasharray="6 5"/>
+<text x="1132" y="412" class="zone" style="fill:#da1e28">CBR: enforced</text>
+<g transform="translate(1130,430)">
+<rect width="240" height="270" rx="12" fill="#fff" stroke="#8d8d8d" stroke-width="1.5"/>
+<path d="M0 12 a12 12 0 0 1 12 -12 h216 a12 12 0 0 1 12 12 v-5 h-240 z" fill="#007d79"/>
+<text x="20" y="38" class="t">Config bucket</text>
+<text x="20" y="66" class="b">Settings, notes,</text>
+<text x="20" y="89" class="b">skills. Reachable</text>
+<text x="20" y="112" class="b">only from Code</text>
+<text x="20" y="135" class="b">Engine, Schematics,</text>
+<text x="20" y="158" class="b">admin IPs</text>
+<line x1="20" y1="229" x2="220" y2="229" stroke="#e0e0e0"/>
+<text x="20" y="254" class="s">Object Storage (Lite)</text>
+</g>
+<path d="M290 240 L370 245" fill="none" stroke="#161616" stroke-width="2.5" marker-end="url(#a)"/>
+<circle cx="320" cy="223" r="14" fill="#0f62fe" stroke="#fff" stroke-width="3"/>
+<text x="320" y="228" text-anchor="middle" class="num">1</text>
+<path d="M290 390 L370 300" fill="none" stroke="#6f6f6f" stroke-width="2" stroke-dasharray="7 6" marker-end="url(#ad)" marker-start="url(#ads)"/>
+<path d="M690 255 L740 255" fill="none" stroke="#161616" stroke-width="2.5" marker-end="url(#a)"/>
+<circle cx="715" cy="235" r="14" fill="#0f62fe" stroke="#fff" stroke-width="3"/>
+<text x="715" y="240" text-anchor="middle" class="num">1</text>
+<path d="M690 445 L740 445" fill="none" stroke="#6f6f6f" stroke-width="2" stroke-dasharray="7 6" marker-end="url(#ad)"/>
+<path d="M1080 255 L1130 255" fill="none" stroke="#161616" stroke-width="2.5" marker-end="url(#a)"/>
+<circle cx="1105" cy="235" r="14" fill="#0f62fe" stroke="#fff" stroke-width="3"/>
+<text x="1105" y="240" text-anchor="middle" class="num">3</text>
+<path d="M1080 600 L1130 600" fill="none" stroke="#6f6f6f" stroke-width="2" stroke-dasharray="7 6" marker-end="url(#ad)"/>
+<path d="M740 725 L690 725" fill="none" stroke="#161616" stroke-width="2.5" marker-end="url(#a)"/>
+<circle cx="715" cy="707" r="14" fill="#0f62fe" stroke="#fff" stroke-width="3"/>
+<text x="715" y="712" text-anchor="middle" class="num">2</text>
+<path d="M290 570 L760 570" fill="none" stroke="#161616" stroke-width="2.5" marker-end="url(#a)"/>
+<circle cx="400" cy="555" r="14" fill="#0f62fe" stroke="#fff" stroke-width="3"/>
+<text x="400" y="560" text-anchor="middle" class="num">4</text>
+<text x="420" y="560" text-anchor="start" class="lab">Read-only MCP</text>
+<path d="M290 770 L330 770 L330 850 L1040 850 L1040 745" fill="none" stroke="#6f6f6f" stroke-width="2" stroke-dasharray="7 6" marker-end="url(#ad)" marker-start="url(#ads)"/>
+<text x="400" y="842" text-anchor="start" class="labd">Webhook, commits, PRs</text>
+<rect x="40" y="900" width="1360" height="124" rx="12" fill="#f4f4f4"/>
+<circle cx="70" cy="929" r="12" fill="#0f62fe"/>
+<text x="70" y="934" text-anchor="middle" class="num" style="font-size:13px">1</text>
+<text x="92" y="934" class="leg">Sign in with company SSO; roles from IAM</text>
+<circle cx="590" cy="929" r="12" fill="#0f62fe"/>
+<text x="590" y="934" text-anchor="middle" class="num" style="font-size:13px">2</text>
+<text x="612" y="934" class="leg">See and start projects from the Team Catalog</text>
+<circle cx="70" cy="959" r="12" fill="#0f62fe"/>
+<text x="70" y="964" text-anchor="middle" class="num" style="font-size:13px">3</text>
+<text x="92" y="964" class="leg">Ask the AI assistant</text>
+<circle cx="590" cy="959" r="12" fill="#0f62fe"/>
+<text x="590" y="964" text-anchor="middle" class="num" style="font-size:13px">4</text>
+<text x="612" y="964" class="leg">Agents connect through Connect AI</text>
+<line x1="1150" y1="929" x2="1194" y2="929" stroke="#161616" stroke-width="2.5" marker-end="url(#a)"/>
+<text x="1206" y="934" class="leg">people and agents</text>
+<line x1="1150" y1="959" x2="1194" y2="959" stroke="#6f6f6f" stroke-width="2" stroke-dasharray="7 6" marker-end="url(#ad)"/>
+<text x="1206" y="964" class="leg">behind the scenes</text>
+<text x="70" y="998" class="s">Only the Code Engine project, Schematics and optional admin IPs can reach the bucket. $0 on free plans.</text>
 </svg>
