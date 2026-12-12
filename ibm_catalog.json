@@ -2787,7 +2787,7 @@
           "ignore_readme": true,
           "terraform_version": "1.12.2",
           "working_directory": "solutions/saml-sso",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/saml-v2.3.2",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/saml-v2.3.3",
           "short_description": "Company sign-in (SAML 2.0) for an existing Enterprise Vibes Clubhouse deployment.",
           "description": "Configures the SAML identity provider of your Enterprise Vibes Clubhouse App ID instance. The App ID instance ID and region come from the Clubhouse deployment in the same project.",
           "schematics_env_values": {

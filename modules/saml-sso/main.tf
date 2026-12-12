@@ -82,7 +82,7 @@ resource "ibm_appid_idp_saml" "company" {
       error_message = "No signing certificate: idp_metadata_xml has no signing X509Certificate and idp_signing_certificate is empty. Set idp_signing_certificate to your identity provider's signing certificate (PEM)."
     }
     precondition {
-      condition     = alltrue([for b in local.cert_bodies : can(base64decode(b))])
+      condition     = alltrue([for b in local.cert_bodies : length(b) % 4 == 0 && can(regex("^[A-Za-z0-9+/]+={0,2}$", b))])
       error_message = "A signing certificate is not valid base64. Paste the certificate exactly as your identity provider shows it (PEM)."
     }
   }
