@@ -70,7 +70,7 @@ When Projects deploys with a trusted profile or service ID, there is no email to
 ## 9. Supply chain and what leaves your account
 
 - The app has **zero npm dependencies** and runs as non-root UID 1000 on a digest-pinned `node:22-alpine` base. Terraform providers are pinned to exact versions.
-- **The image is pulled from GitHub Container Registry** (`ghcr.io/bp-brendan/enterprise-vibes:v2.1.2`), outside your account. Tags can in principle be re-pointed, so for production set `app_image_reference` to the digest printed in the release notes. Build-from-source was removed in v2.0.0.
+- **The image is pulled from GitHub Container Registry** (`ghcr.io/bp-brendan/enterprise-vibes:v2.3.0`), outside your account. Tags can in principle be re-pointed, so for production set `app_image_reference` to the digest printed in the release notes. Build-from-source was removed in v2.0.0.
 - **Watching a public GitHub repo** (only if you set it up) makes the studio call GitHub without credentials: `api.github.com` once at setup to confirm the repo is public, and `codeload.github.com` to download each pushed commit. No GitHub token is stored.
 - **The app sends no telemetry.** Site files, versions, prompts and token counts stay in your bucket; AI prompts go to the watsonx.ai service in your account and region. Visitors' browsers fetch only what your pages link to.
 
