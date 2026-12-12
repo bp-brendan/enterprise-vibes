@@ -23,6 +23,7 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 - **Tests:** 121, up from 69.
 - **Team Console is now Teamspace.** Every name you see (console title, assistant, sign-in page, catalog tile, docs, Agent Kit and MCP server) says Teamspace. The default `team_name` is now "Teamspace". Internal names stay the same: the catalog product `team-console`, `tc_mcp_` tokens, `tc-v` tags, the `team-console` image and storage keys.
 - **Existing deployments:** a title, assistant name or sign-in tab title still set to the old default "Team Console" becomes "Teamspace"; any name you chose is kept. If you never set `team_name`, the next deploy renames the two access groups in place, from `Team Console - Users (xxxx)` and `Team Console - Admins (xxxx)` to `Teamspace - Users (xxxx)` and `Teamspace - Admins (xxxx)`. Their IDs, members and policies don't change, and the IAM policy descriptions and Private Catalog label are updated too. To keep the old names, set `team_name = "Team Console"`.
+- **Fix: destroy no longer fails on the watsonx.ai project.** The project is now deleted before the console's trusted profile, which is one of its collaborators. Before, the two could be deleted at the same time and watsonx.ai failed with "Error cleaning up project storage" (HTTP 400 from IAM), leaving the project and resource group behind. Found by catalog validation.
 
 ## v2.2.5
 
