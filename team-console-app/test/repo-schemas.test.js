@@ -66,7 +66,7 @@ test('catalog sources must be https tarballs on GitHub or IBM Cloud', () => {
     'https://evil.example.com/app.tar.gz',
     'https://github.com/acme/app',
     'https://github.com.evil.example/acme/app/archive/v1.tar.gz',
-    'https://user:pass@github.com/acme/app/archive/refs/tags/v1.tar.gz'
+    'https://user:pass@github.com/acme/app/archive/refs/tags/v1.tar.gz' // pragma: allowlist secret
   ]) {
     assert.equal(isAllowedCatalogSource(bad), false, bad);
   }

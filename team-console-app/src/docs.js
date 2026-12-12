@@ -49,6 +49,7 @@ export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSk
           '### Configuration as code',
           `- Teamspace configuration (apps, shortcuts, Team Notes, Team Skills, Team Catalog) lives in \`${repo.repo}\` on branch \`${repo.branch}\`, folder \`${repo.path}/\` (${repo.folderUrl}).`,
           '- To change it, open a pull request to that folder; Teamspace applies it after merge. Never commit secrets, tokens or member emails there.',
+          '- Team Notes and pinned outputs are the exception: they are edited in Teamspace and synced to the repo in the background.',
           '- MCP tokens are read-only and cannot write to Teamspace or the repo.',
           ''
         ]

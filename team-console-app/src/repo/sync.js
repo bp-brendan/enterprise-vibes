@@ -5,6 +5,9 @@
  *   validate every file, and apply it all or nothing.
  * - Export (on console edits): a pull request (`pull-request` mode) or a direct commit (`direct` mode).
  *   In `read-only` mode, or with no token, repo-managed sections can't be edited in the console.
+ * - Team Notes and pinned outputs follow the console: they save at once and a debounced background sync
+ *   commits them straight to the branch in any writable mode (never a pull request). An import only fills
+ *   them when the console has none (a redeploy or restore).
  * - History and rollback through the GitHub API, with every apply/export/rollback in the audit log.
  */
 import crypto from 'node:crypto';
@@ -17,7 +20,10 @@ import {
   diffFiles,
   filesFromModel,
   modelFromFiles,
+  notesFromMarkdown,
+  notesToMarkdown,
   REPO_FILES,
+  scrubEmails,
   sectionsForChanges
 } from './export.js';
 import { createFakeGithub } from './fakeGithub.js';
@@ -28,6 +34,7 @@ export const DEMO_REPO_NAME = 'demo-team/teamspace-config';
 const INSIGHTS_TTL_MS = 2 * 60 * 1000;
 const CAPABILITY_TTL_MS = 5 * 60 * 1000;
 const PENDING_REFRESH_MS = 2 * 60 * 1000;
+const BACKGROUND_SYNC_DELAY_MS = 15 * 1000;
 const SECTION_LABELS = { config: 'console settings', notes: 'Team Notes', skills: 'Team Skills', catalog: 'Team Catalog' };
 
 /** A display name that never carries an email address into GitHub. */
@@ -53,13 +60,34 @@ function isTeamspaceFile(rel) {
   return REPO_FILES.includes(rel) || /^skills\/[^/]+\/SKILL\.md$/.test(rel);
 }
 
+/** JSON with object keys sorted, so two values compare equal whatever their key order. */
+function canonical(value) {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value && typeof value === 'object') {
+    return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${canonical(value[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(value ?? null);
+}
+
+/** True when a pinnedOutputs map pins at least one output. */
+export function hasPins(pins) {
+  return Boolean(pins) && typeof pins === 'object' && Object.values(pins).some((list) => Array.isArray(list) && list.length > 0);
+}
+
 function repoError(statusCode, message, code) {
   const err = httpError(statusCode, message);
   err.code = code;
   return err;
 }
 
-export function createRepoSync({ config, store, catalogService, fetchImpl = globalThis.fetch, now = () => Date.now() } = {}) {
+export function createRepoSync({
+  config,
+  store,
+  catalogService,
+  fetchImpl = globalThis.fetch,
+  now = () => Date.now(),
+  backgroundSyncDelayMs = BACKGROUND_SYNC_DELAY_MS
+} = {}) {
   const demoGithub = config.demoMode && config.demoRepo && !config.teamRepo ? createFakeGithub({ repo: DEMO_REPO_NAME, files: {} }) : null;
   const githubFetch = demoGithub ? demoGithub.fetch : fetchImpl;
   const token = demoGithub ? demoGithub.token : config.githubToken || '';
@@ -67,6 +95,7 @@ export function createRepoSync({ config, store, catalogService, fetchImpl = glob
   const background = new Set();
   const insightsCache = new Map();
   let capabilityCache = null;
+  const backgroundJob = { timer: null, resolve: null, actor: null };
 
   function webhookSecret() {
     return config.repoWebhookSecret || (config.demoMode ? DEMO_WEBHOOK_SECRET : '');
@@ -166,12 +195,14 @@ export function createRepoSync({ config, store, catalogService, fetchImpl = glob
     const cfg = await store.getConfig();
     // Optional files that are missing from the repo leave the console's own copy in place.
     const model = { ...parsed };
-    if (!model.notes) {
-      const notes = await store.getNotes();
+    // Team Notes and pins follow the console: the repo's copies only fill a console that has none.
+    const notes = await store.getNotes();
+    if (!model.notes || String(notes.markdown || '').trim()) {
       model.notes = { title: notes.title, markdown: notes.markdown };
     }
     if (!model.catalog) model.catalog = catalogJsonFromState(await store.getCatalogSpec(), cfg.teamCatalogDAs);
     const configPatch = configPatchFromConsoleJson(model.console, cfg);
+    if (hasPins(cfg.pinnedOutputs)) configPatch.pinnedOutputs = structuredClone(cfg.pinnedOutputs);
 
     // IBM Cloud architectures listed in catalog.json become the console's Team Catalog entries.
     let teamDAs = Array.isArray(cfg.teamCatalogDAs) ? [...cfg.teamCatalogDAs] : [];
@@ -384,6 +415,103 @@ export function createRepoSync({ config, store, catalogService, fetchImpl = glob
     });
   }
 
+  /**
+   * Commit the console's Team Notes and pinned outputs straight to the branch (in every writable mode).
+   * Only notes.md and the `pinnedOutputs` field of console.json change; the rest of the folder is left
+   * exactly as it is in the repo. Never throws: the outcome is kept in repo state as `lastBackgroundSync`.
+   */
+  async function backgroundSyncLocked({ actor }) {
+    const who = displayName(actor);
+    const stamp = new Date(now()).toISOString();
+    const record = async (entry) => {
+      await store.updateRepoState((s) => ({ ...s, lastBackgroundSync: { at: stamp, by: who, commitSha: null, error: null, skipped: null, ...entry } }));
+      return entry;
+    };
+    const conn = await getConnection();
+    if (!conn) return record({ ok: true, skipped: 'No repo is linked.' });
+    if (await isAwaitingExport()) return record({ ok: true, skipped: 'The repo folder is waiting for its first export.' });
+    if (effectiveMode(conn) === 'read-only') {
+      return record({ ok: true, skipped: token ? 'This console is in read-only sync mode.' : 'No GitHub token is configured.' });
+    }
+    const cap = await capability(conn);
+    if (!cap?.canWrite) return record({ ok: true, skipped: "The GitHub token can't push to this repo." });
+
+    let lastErr = null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        const gh = client(conn);
+        const { commit: head, files } = await gh.readFolder(conn.branch, conn.path);
+        const [cfg, notes] = await Promise.all([store.getConfig(), store.getNotes()]);
+        const changes = [];
+
+        const notesText = scrubEmails(notesToMarkdown(notes));
+        const repoNotes = files.has('notes.md') ? scrubEmails(notesToMarkdown(notesFromMarkdown(files.get('notes.md')))) : null;
+        if (repoNotes !== notesText) changes.push({ path: `${conn.path}/notes.md`, content: notesText });
+
+        if (files.has('console.json')) {
+          let json = null;
+          try {
+            json = JSON.parse(files.get('console.json'));
+          } catch {
+            json = null; // An invalid console.json is reported by the import; leave it alone here.
+          }
+          const pins = cfg.pinnedOutputs || {};
+          if (json && typeof json === 'object' && !Array.isArray(json) && canonical(json.pinnedOutputs || {}) !== canonical(pins)) {
+            const next = { ...json, pinnedOutputs: structuredClone(pins) };
+            changes.push({ path: `${conn.path}/console.json`, content: `${JSON.stringify(next, null, 2)}\n` });
+          }
+        }
+
+        if (!changes.length) {
+          await store.updateRepoState((s) => ({ ...s, headSha: head.sha }));
+          return record({ ok: true, commitSha: null });
+        }
+        const message = `Teamspace: sync Team Notes and pins (by ${who})`;
+        const sha = await gh.createCommit({ parent: head, changes, message });
+        await gh.updateBranch(conn.branch, sha);
+        await store.updateRepoState((s) => {
+          const out = { ...s, headSha: sha };
+          // When the console was in step with the branch, our own commit needs no re-import.
+          if (s.lastApplied?.commitSha === head.sha) {
+            out.lastApplied = { commitSha: sha, shortSha: sha.slice(0, 7), author: who, message, url: `https://github.com/${conn.repo}/commit/${sha}`, appliedAt: stamp };
+          }
+          return out;
+        });
+        await store.appendAudit({ action: 'background-sync', actor: who, commitSha: sha, detail: `synced ${changes.map((c) => c.path.slice(conn.path.length + 1)).join(' and ')}` });
+        return record({ ok: true, commitSha: sha });
+      } catch (err) {
+        lastErr = err; // Most likely the branch moved under us: read it again once.
+      }
+    }
+    logError('Background sync of Team Notes and pins failed', lastErr);
+    return record({ ok: false, error: lastErr?.message || "Couldn't sync Team Notes and pins to the repo." });
+  }
+
+  /**
+   * Queue a background sync of Team Notes and pins. Bursts of edits within the delay become one commit,
+   * credited to whoever made the latest edit. Fire and forget: `whenIdle()` waits for it.
+   */
+  function scheduleBackgroundSync({ actor } = {}) {
+    backgroundJob.actor = actor;
+    if (backgroundJob.timer) clearTimeout(backgroundJob.timer);
+    if (!backgroundJob.resolve) track(new Promise((resolve) => (backgroundJob.resolve = resolve)));
+    backgroundJob.timer = setTimeout(() => {
+      const { resolve, actor: who } = backgroundJob;
+      backgroundJob.timer = null;
+      backgroundJob.resolve = null;
+      resolve(lock.run(() => backgroundSyncLocked({ actor: who })));
+    }, Math.max(0, backgroundSyncDelayMs));
+    backgroundJob.timer.unref?.();
+  }
+
+  /** Drop a queued background sync (on shutdown). */
+  function cancelBackgroundSync() {
+    if (backgroundJob.timer) clearTimeout(backgroundJob.timer);
+    backgroundJob.timer = null;
+    backgroundJob.resolve?.({ cancelled: true });
+    backgroundJob.resolve = null;
+  }
+
   /** Open a pull request with the whole current console (used when the folder is empty or out of date). */
   async function exportAll({ actor }) {
     const conn = await requireConnection();
@@ -561,7 +689,8 @@ export function createRepoSync({ config, store, catalogService, fetchImpl = glob
       lastApplied: st.lastApplied || null,
       lastSyncAt: st.lastSyncAt || null,
       emptyFolder: Boolean(st.emptyFolder),
-      lastError: st.lastError ? { message: st.lastError.message, at: st.lastError.at, url: st.lastError.url || '' } : null
+      lastError: st.lastError ? { message: st.lastError.message, at: st.lastError.at, url: st.lastError.url || '' } : null,
+      lastBackgroundSync: st.lastBackgroundSync || null
     };
     if (admin) {
       const spec = await store.getCatalogSpec();
@@ -635,6 +764,17 @@ export function createRepoSync({ config, store, catalogService, fetchImpl = glob
           url: st.lastError.url || folderUrl(conn)
         });
       }
+      const bg = st.lastBackgroundSync;
+      if (conn && bg && bg.ok === false) {
+        blocks.push({
+          id: 'repo-background-sync',
+          tone: 'neutral',
+          badge: 'Teamspace repo',
+          text: "Team Notes and pins are saved here but haven't reached the repo yet; Teamspace retries on the next edit.",
+          actionType: 'external',
+          url: folderUrl(conn)
+        });
+      }
     }
     if (prefs.ciAlerts !== false) {
       for (const p of projects) {
@@ -671,7 +811,7 @@ export function createRepoSync({ config, store, catalogService, fetchImpl = glob
     return {
       ...pulse,
       blocks: [...nonGreen, ...blocks, ...green],
-      counts: { ...pulse.counts, attention: (pulse.counts?.attention || 0) + blocks.length }
+      counts: { ...pulse.counts, attention: (pulse.counts?.attention || 0) + blocks.filter((b) => b.tone !== 'neutral').length }
     };
   }
 
@@ -715,6 +855,8 @@ export function createRepoSync({ config, store, catalogService, fetchImpl = glob
     currentModel,
     importNow,
     proposeChange,
+    scheduleBackgroundSync,
+    cancelBackgroundSync,
     exportAll,
     history,
     rollback,

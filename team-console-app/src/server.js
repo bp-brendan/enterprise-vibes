@@ -17,7 +17,7 @@ import { createWatsonxService } from './services/watsonx.js';
 import { catalogJsonFromState, consoleJsonFromConfig } from './repo/export.js';
 import { stripEnabledFlag, validateSkillFile, withEnabledFlag } from './repo/schemas.js';
 import { createRepoSync, displayName } from './repo/sync.js';
-import { createStore, sanitizeSkillName, togglePinnedOutput } from './store.js';
+import { createStore, sanitizeSkillName } from './store.js';
 import { createZip } from './zip.js';
 
 const MAX_JSON_BODY_BYTES = 1024 * 1024; // 1 MB
@@ -149,7 +149,13 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   const auth = overrides.auth || createAuthManager(config, { store, iamService, samlStatus });
   const repoSync =
     overrides.repoSync ||
-    createRepoSync({ config, store, catalogService, fetchImpl: overrides.githubFetch || globalThis.fetch });
+    createRepoSync({
+      config,
+      store,
+      catalogService,
+      fetchImpl: overrides.githubFetch || globalThis.fetch,
+      ...(overrides.repoSyncDelayMs !== undefined ? { backgroundSyncDelayMs: overrides.repoSyncDelayMs } : {})
+    });
 
   /**
    * Run a console edit to a repo-managed section. With no linked repo it is saved as before. With a repo:
@@ -577,19 +583,11 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
 
         if (pathname === '/api/config/pinned-outputs' && method === 'PUT') {
+          // Pins follow the console: save now, then sync to the repo in the background (never a PR).
           const body = await readJsonBody(req);
-          const edit = await managedEdit({
-            session,
-            what: 'update pinned outputs',
-            buildNext: async (model) => {
-              const cfg = await store.getConfig();
-              model.console.pinnedOutputs = togglePinnedOutput(cfg.pinnedOutputs, body.projectId, body.outputKey, body.pinned);
-              return model;
-            },
-            applyLocally: () => store.updatePinnedOutputs(body.projectId, body.outputKey, body.pinned),
-            unchanged: async () => (await store.getConfig()).pinnedOutputs
-          });
-          return sendJson(res, 200, withRepo({ pinnedOutputs: edit.result }, edit));
+          const pinnedOutputs = await store.updatePinnedOutputs(body.projectId, body.outputKey, body.pinned);
+          repoSync.scheduleBackgroundSync({ actor: session });
+          return sendJson(res, 200, { pinnedOutputs });
         }
 
         if (pathname === '/api/login-ui' && method === 'PUT') {
@@ -608,21 +606,11 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
 
         if (pathname === '/api/notes' && method === 'PUT') {
+          // Team Notes follow the console: save now, then sync to the repo in the background (never a PR).
           const body = await readJsonBody(req);
-          const edit = await managedEdit({
-            session,
-            what: 'update Team Notes',
-            buildNext: async (model) => {
-              model.notes = {
-                title: typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 120) : model.notes.title,
-                markdown: typeof body.markdown === 'string' ? body.markdown.slice(0, 50_000) : model.notes.markdown
-              };
-              return model;
-            },
-            applyLocally: () => store.saveNotes(body, session.name || session.email),
-            unchanged: () => store.getNotes()
-          });
-          return sendJson(res, 200, withRepo(edit.result, edit));
+          const saved = await store.saveNotes(body, session.name || session.email);
+          repoSync.scheduleBackgroundSync({ actor: session });
+          return sendJson(res, 200, saved);
         }
 
         // Configuration as code (GitHub)
@@ -934,6 +922,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       if (!res.headersSent) sendJson(res, 500, { error: 'Internal server error' });
     });
   });
+  server.on('close', () => repoSync.cancelBackgroundSync?.());
 
   return { server, config, store, auth, mcp, repoSync };
 }

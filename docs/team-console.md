@@ -86,7 +86,7 @@ Shared `SKILL.md` instructions that every agent on the team follows. The console
 ## Configuration as code (GitHub)
 
 Link a GitHub repo and the Teamspace configuration lives in a folder there. Your team gets:
-- **one place for AI context:** Team Notes and Team Skills sync with the repo, so agents and people read the same files;
+- **one place for AI context:** Team Notes and Team Skills sync with the repo, so agents and people read the same files (notes save in Teamspace at once and reach the repo in the background);
 - **Team Catalog offerings listed in code:** the private Team Catalog follows `catalog.json`;
 - **a full audit trail:** every change is a commit with an author;
 - **rollback through version control:** restore any earlier version from **Settings → Repo**;
@@ -131,7 +131,7 @@ If anything fails, Teamspace applies nothing and keeps the last good configurati
 3. **Add the webhook.** In the repo: **Settings → Webhooks → Add webhook**:
    - **Payload URL:** the `repo_webhook_url` output (`<console URL>/hooks/github`);
    - **Content type:** `application/json`;
-   - **Secret:** the `repo_webhook_secret` output;
+   - **Secret:** the `repo_webhook_secret` output; <!-- pragma: allowlist secret -->
    - **Events:** pushes and pull requests.
 
    Teamspace checks each delivery's `X-Hub-Signature-256` signature with a constant-time compare. The `repo_next_steps` output repeats these steps.
@@ -155,7 +155,18 @@ Each apply records the commit SHA, author, message and time.
 | `direct` | Commits straight to the branch with the message `Teamspace: <what> (by <name>)` and applies the change at once. |
 | `read-only` | Repo-managed sections can't be edited in Teamspace; they show **Managed in repo** and link to the folder. Without a token, any mode behaves as `read-only`. |
 
-Repo-managed sections are console settings, apps, shortcuts, pinned outputs, Team Notes, Team Skills and the Team Catalog. The sign-in page look, uploaded images and each person's own app choices stay in the console.
+Repo-managed sections are console settings, apps, shortcuts, Team Skills and the Team Catalog. The sign-in page look, uploaded images and each person's own app choices stay in the console.
+
+### Team Notes and pinned outputs follow the console
+
+Team Notes and pinned outputs change often, so they never wait for review. In every mode:
+- an edit saves in Teamspace at once;
+- about 15 seconds after the last edit, Teamspace commits them straight to the branch with the message `Teamspace: sync Team Notes and pins (by <name>)`, even in `pull-request` mode. A burst of edits becomes one commit, credited to whoever made the latest one;
+- the commit writes `notes.md` and replaces only `pinnedOutputs` in `console.json`; everything else in the folder stays exactly as it is in the repo.
+
+Teamspace skips the sync in `read-only` mode, without a token that can push, and while the folder is waiting for its first export; the edit still saves in the console. If a sync fails (for example, GitHub is down), the edit stays saved in Teamspace, **Settings → Repo** shows why, a quiet grey item appears in the Status Pulse, and the next edit tries again.
+
+Because notes and pins follow the console, an import only fills them when the console has none: empty Team Notes, or no pinned outputs. That's the redeploy and restore case. Otherwise the console's copies win, so editing `notes.md` or `pinnedOutputs` on GitHub doesn't change a running Teamspace. A rollback doesn't change them either: it restores the folder, the console keeps its own notes and pins, and the next background sync writes them back to the repo.
 
 ### Audit and roll back
 
@@ -163,7 +174,7 @@ Repo-managed sections are console settings, apps, shortcuts, pinned outputs, Tea
 - in `pull-request` mode it opens a pull request that restores the folder exactly as it was at that commit;
 - in `direct` mode it commits that restore and applies it.
 
-Teamspace also keeps its own audit log (**Settings → Repo → Audit log**). It records every apply, failed apply, export and rollback, with the commit SHA and who did it.
+Teamspace also keeps its own audit log (**Settings → Repo → Audit log**). It records every apply, failed apply, export, background sync of notes and pins, and rollback, with the commit SHA and who did it.
 
 ### Redeploy or move a Teamspace from the repo
 

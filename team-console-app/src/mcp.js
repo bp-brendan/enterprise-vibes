@@ -99,7 +99,8 @@ export function buildLlmsTxt(baseUrl, config, repo = null) {
         '',
         '## Configuration as code',
         `- Teamspace configuration lives in https://github.com/${repo.repo} (branch \`${repo.branch}\`, folder \`${repo.path}/\`, sync mode \`${repo.syncMode}\`).`,
-        '- Propose changes to apps, shortcuts, Team Notes, Team Skills and the Team Catalog as pull requests to that folder; Teamspace applies them after merge.',
+        '- Propose changes to apps, shortcuts, Team Skills and the Team Catalog as pull requests to that folder; Teamspace applies them after merge.',
+        '- Team Notes and pinned outputs follow the console: people edit them in Teamspace, which commits them to the repo in the background.',
         '- MCP tokens are read-only: use get_team_repo and list_config_history to inspect it.'
       ]
     : [];

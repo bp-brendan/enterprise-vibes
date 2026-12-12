@@ -72,19 +72,38 @@ function createExternalLink(url, content, { className = '', title = '' } = {}) {
 
 let toastTimer = null;
 let toastHideTimer = null;
-function showToast(msg) {
+function hideToast() {
   const t = $('tc-toast');
-  t.textContent = msg;
+  clearTimeout(toastTimer);
+  t.classList.remove('is-open');
+  toastHideTimer = setTimeout(() => {
+    t.hidden = true;
+  }, 160);
+}
+
+/** A short message at the bottom of the page; `action` adds one button (for example Retry). */
+function showToast(msg, { action = null } = {}) {
+  const t = $('tc-toast');
+  t.textContent = '';
+  t.appendChild(el('span', { text: msg }));
+  if (action?.label && typeof action.onClick === 'function') {
+    t.appendChild(
+      el('button', {
+        type: 'button',
+        class: 'tc-toast-action',
+        text: action.label,
+        onClick: () => {
+          hideToast();
+          action.onClick();
+        }
+      })
+    );
+  }
   clearTimeout(toastTimer);
   clearTimeout(toastHideTimer);
   t.hidden = false;
   requestAnimationFrame(() => t.classList.add('is-open'));
-  toastTimer = setTimeout(() => {
-    t.classList.remove('is-open');
-    toastHideTimer = setTimeout(() => {
-      t.hidden = true;
-    }, 160);
-  }, 2200);
+  toastTimer = setTimeout(hideToast, action ? 6000 : 2200);
 }
 
 async function copyText(text, label = 'Copied to clipboard') {
@@ -109,6 +128,100 @@ async function api(url, opts = {}) {
     throw err;
   }
   return data;
+}
+
+/* Optimistic saves: the page changes at once, the request runs behind it, and a failure puts it back. */
+const inFlight = new Set();
+let savingCount = 0;
+let saveStateTimer = null;
+
+/** True while a save with this key is on its way (renders use it to keep that one control disabled). */
+function isInFlight(key) {
+  return Boolean(key) && inFlight.has(key);
+}
+
+/** The small "Saving…" / "Saved" note in the corner. No spinner, no overlay. */
+function setSaveState(mode, text) {
+  const node = $('tc-save-state');
+  if (!node) return;
+  clearTimeout(saveStateTimer);
+  node.dataset.state = mode;
+  node.textContent = text;
+  node.hidden = false;
+  if (mode !== 'saving') {
+    saveStateTimer = setTimeout(() => {
+      if (!savingCount) node.hidden = true;
+    }, 2400);
+  }
+}
+
+function setControlBusy(control, busy) {
+  const node = typeof control === 'function' ? control() : control;
+  if (!node || !('disabled' in node)) return;
+  if (busy) {
+    node.dataset.wasDisabled = node.disabled ? '1' : '';
+    node.disabled = true;
+    node.setAttribute('aria-busy', 'true');
+  } else {
+    node.disabled = node.dataset.wasDisabled === '1';
+    node.removeAttribute('aria-busy');
+  }
+}
+
+/**
+ * Run one optimistic save:
+ * - `apply()` changes local state and re-renders at once; it may return an undo function;
+ * - `request()` sends the change (an `api()` call);
+ * - `reconcile(data)` takes the server's answer on success;
+ * - on failure the undo (or `rollback()`) runs and a toast shows the server's message with Retry.
+ * Only `control` (and any control whose render checks `isInFlight(key)`) is disabled meanwhile.
+ * Resolves to `{ ok, data }` or `{ ok: false, error }`; it never throws.
+ */
+async function optimistic({ key = '', apply, request, reconcile, rollback, control = null, saved = 'Saved', onFailure = null }) {
+  if (key && inFlight.has(key)) return { ok: false, busy: true };
+  const run = () => optimistic({ key, apply, request, reconcile, rollback, control, saved, onFailure });
+  let undo = null;
+  try {
+    undo = apply ? apply() : null;
+  } catch (err) {
+    showToast(err.message);
+    return { ok: false, error: err };
+  }
+  if (key) inFlight.add(key);
+  savingCount += 1;
+  setControlBusy(control, true);
+  setSaveState('saving', 'Saving…');
+  try {
+    const data = await request();
+    if (reconcile) await reconcile(data);
+    if (data?.pendingReview) {
+      await afterRepoEdit(data);
+      setSaveState('synced', `Syncing to repo… PR #${data.pendingReview.number} is waiting for review`);
+    } else {
+      setSaveState('saved', typeof saved === 'function' ? saved(data) : saved);
+    }
+    return { ok: true, data };
+  } catch (err) {
+    try {
+      if (typeof undo === 'function') undo();
+      else if (rollback) rollback();
+    } catch {
+      // the toast below still tells the person what happened
+    }
+    if (onFailure) onFailure(err);
+    setSaveState('error', 'Not saved');
+    showToast(err.message || 'Not saved', { action: { label: 'Retry', onClick: run } });
+    return { ok: false, error: err };
+  } finally {
+    if (key) inFlight.delete(key);
+    savingCount = Math.max(0, savingCount - 1);
+    setControlBusy(control, false);
+  }
+}
+
+/** "Saved", or "Saved · syncing to repo" for Team Notes and pins when a writable repo is linked. */
+function savedWithRepoSync() {
+  return repoManaged() && !repoReadOnly() ? 'Saved · syncing to repo' : 'Saved';
 }
 
 function isAdmin() {
@@ -342,7 +455,7 @@ function renderNotes() {
     if (badge) badgeSlot.appendChild(badge);
   }
   const editBtnEl = $('tc-notes-edit-btn');
-  if (editBtnEl && !state.notesEditing) editBtnEl.hidden = repoReadOnly();
+  if (editBtnEl && !state.notesEditing) editBtnEl.hidden = false;
   const hasNotes = Boolean(String(notes?.markdown || '').trim());
   if (notes?.title && hasNotes) {
     view.appendChild(el('h3', { text: notes.title }));
@@ -352,14 +465,12 @@ function renderNotes() {
     view.appendChild(
       el('div', { class: 'tc-empty-state' }, [
         el('p', { class: 'tc-muted-sm', text: 'No Team Notes yet. Share release dates, sandboxes, runbooks and reminders with everyone here.' }),
-        repoReadOnly()
-          ? null
-          : el('button', {
-              type: 'button',
-              class: 'tc-pill-cta tc-btn-sm',
-              text: 'Add the first Team Note',
-              onClick: () => $('tc-notes-edit-btn').click()
-            })
+        el('button', {
+          type: 'button',
+          class: 'tc-pill-cta tc-btn-sm',
+          text: 'Add the first Team Note',
+          onClick: () => $('tc-notes-edit-btn').click()
+        })
       ])
     );
     footer.textContent = '';
@@ -779,11 +890,19 @@ function renderApps() {
       appItem.id,
       () => visibleApps.map((a) => a.id),
       (nextIds) => {
-        state.userAppOrder = nextIds;
-        renderApps();
-        api('/api/me/app-prefs', { method: 'PUT', body: JSON.stringify({ appOrder: nextIds }) }).catch((err) =>
-          showToast(err.message)
-        );
+        optimistic({
+          key: 'app-order',
+          apply: () => {
+            const before = state.userAppOrder;
+            state.userAppOrder = nextIds;
+            renderApps();
+            return () => {
+              state.userAppOrder = before;
+              renderApps();
+            };
+          },
+          request: () => api('/api/me/app-prefs', { method: 'PUT', body: JSON.stringify({ appOrder: nextIds }) })
+        });
       }
     );
     grid.appendChild(link);
@@ -801,17 +920,39 @@ function getOrderedOutputs(project) {
   return { pinned, unpinned, ordered: [...pinned, ...unpinned], pinSet };
 }
 
-async function togglePinOutput(projectId, outputKey) {
-  const resp = await api('/api/config/pinned-outputs', {
-    method: 'PUT',
-    body: JSON.stringify({ projectId, outputKey })
-  });
-  state.config.pinnedOutputs = resp.pinnedOutputs;
+/** Same rule as the server: pinning puts the key first; unpinning removes it. */
+function toggledPins(pins, projectId, outputKey) {
+  const next = structuredClone(pins || {});
+  const list = Array.isArray(next[projectId]) ? next[projectId] : [];
+  next[projectId] = list.includes(outputKey) ? list.filter((k) => k !== outputKey) : [outputKey, ...list].slice(0, 30);
+  return next;
+}
+
+function redrawPins(projectId) {
   renderProjects();
-  await afterRepoEdit(resp);
-  if (state.activeDrawer === `outputs:${projectId}`) {
-    openProjectOutputsDrawer(projectId);
-  }
+  if (state.activeDrawer === `outputs:${projectId}`) openProjectOutputsDrawer(projectId);
+}
+
+/** Pin or unpin an output: the card changes at once; the save (and the repo sync) runs behind it. */
+function togglePinOutput(projectId, outputKey) {
+  return optimistic({
+    key: `pin:${projectId}:${outputKey}`,
+    apply: () => {
+      const before = state.config.pinnedOutputs;
+      state.config.pinnedOutputs = toggledPins(before, projectId, outputKey);
+      redrawPins(projectId);
+      return () => {
+        state.config.pinnedOutputs = before;
+        redrawPins(projectId);
+      };
+    },
+    request: () => api('/api/config/pinned-outputs', { method: 'PUT', body: JSON.stringify({ projectId, outputKey }) }),
+    reconcile: (resp) => {
+      state.config.pinnedOutputs = resp.pinnedOutputs;
+      redrawPins(projectId);
+    },
+    saved: savedWithRepoSync
+  });
 }
 
 function makeMiniIconButton(svgHtml, title, active, onClick) {
@@ -823,7 +964,9 @@ function makeMiniIconButton(svgHtml, title, active, onClick) {
 function renderProjects() {
   const grid = $('tc-projects-grid');
   grid.textContent = '';
-  const projects = sortByOrder(state.projects || [], state.userProjectOrder);
+  // Projects still being created come first, so the "Creating…" card is in view.
+  const all = state.projects || [];
+  const projects = [...all.filter((p) => p.pending), ...sortByOrder(all.filter((p) => !p.pending), state.userProjectOrder)];
   grid.classList.toggle('is-expanded', state.projectsExpanded);
 
   const toggleBtn = $('tc-btn-projects-toggle');
@@ -901,21 +1044,36 @@ function renderProjects() {
       el('button', {
         type: 'button',
         class: 'tc-view-outputs-link',
-        text: `${(proj.outputs || []).length} total outputs →`,
+        text: proj.pending ? 'Creating in IBM Cloud Projects…' : `${(proj.outputs || []).length} total outputs →`,
+        disabled: proj.pending ? true : undefined,
         onClick: () => openProjectOutputsDrawer(proj.id)
       })
     ]);
+    if (proj.pending) {
+      card.classList.add('is-pending');
+      card.setAttribute('aria-busy', 'true');
+      grid.appendChild(card);
+      continue;
+    }
     attachDragReorder(
       card,
       'application/x-tc-project',
       proj.id,
-      () => projects.map((p) => p.id),
+      () => projects.filter((p) => !p.pending).map((p) => p.id),
       (nextIds) => {
-        state.userProjectOrder = nextIds;
-        renderProjects();
-        api('/api/me/app-prefs', { method: 'PUT', body: JSON.stringify({ projectOrder: nextIds }) }).catch((err) =>
-          showToast(err.message)
-        );
+        optimistic({
+          key: 'project-order',
+          apply: () => {
+            const before = state.userProjectOrder;
+            state.userProjectOrder = nextIds;
+            renderProjects();
+            return () => {
+              state.userProjectOrder = before;
+              renderProjects();
+            };
+          },
+          request: () => api('/api/me/app-prefs', { method: 'PUT', body: JSON.stringify({ projectOrder: nextIds }) })
+        });
       }
     );
     grid.appendChild(card);
@@ -976,11 +1134,38 @@ function renderAll() {
   renderShortcuts();
 }
 
-async function saveConfigPatch(patch) {
-  const updated = await api('/api/config', { method: 'PUT', body: JSON.stringify(patch) });
-  state.config = updated;
-  renderAll();
-  await afterRepoEdit(updated, 'Saved console configuration');
+/**
+ * Save console settings optimistically: the page shows the patch at once and takes the server's config
+ * when it answers. In pull-request mode the server keeps the current config until the PR merges, so the
+ * answer puts the old values back and the section shows "Pending review: PR #N".
+ * `redraw` re-renders an open drawer or panel after each step; `control` is the one button to disable.
+ */
+function saveConfigPatch(patch, { redraw = null, control = null, key = 'config', saved = 'Saved' } = {}) {
+  const draw = () => {
+    renderAll();
+    if (redraw) redraw();
+  };
+  return optimistic({
+    key,
+    control,
+    apply: () => {
+      const before = state.config;
+      state.config = { ...before, ...structuredClone(patch) };
+      draw();
+      return () => {
+        state.config = before;
+        draw();
+      };
+    },
+    request: () => api('/api/config', { method: 'PUT', body: JSON.stringify(patch) }),
+    reconcile: (updated) => {
+      const { pendingReview, repoCommit, ...cfg } = updated || {};
+      // /api/config PUT returns the stored config; keep the per-person fields that only GET adds.
+      state.config = { ...state.config, ...cfg };
+      draw();
+    },
+    saved
+  });
 }
 
 /* Unified Right-Hand Drawers (strictly one active at a time) */
@@ -1068,9 +1253,13 @@ function openProjectOutputsDrawer(projectId) {
                 el('strong', { style: 'font-size:0.84rem;', text: o.key }),
                 el('div', { class: 'tc-output-actions' }, [
                   makeMiniIconButton(UI_ICONS.copy, `Copy ${o.key}`, false, () => copyText(o.value, `Copied ${o.key}`)),
-                  makeMiniIconButton(isPinned ? UI_ICONS.pinFilled : UI_ICONS.pin, isPinned ? 'Unpin' : 'Pin to project card', isPinned, () =>
-                    togglePinOutput(proj.id, o.key).catch((e) => showToast(e.message))
-                  )
+                  (() => {
+                    const pinBtn = makeMiniIconButton(isPinned ? UI_ICONS.pinFilled : UI_ICONS.pin, isPinned ? 'Unpin' : 'Pin to project card', isPinned, () =>
+                      togglePinOutput(proj.id, o.key)
+                    );
+                    pinBtn.disabled = isInFlight(`pin:${proj.id}:${o.key}`);
+                    return pinBtn;
+                  })()
                 ])
               ]),
               el('div', { class: 'tc-mono-val', text: o.value })
@@ -1253,41 +1442,54 @@ function openNewProjectDrawer() {
         }
         const submitBtn = el('button', { type: 'submit', class: 'tc-pill-cta', text: 'Create project' });
         form.appendChild(submitBtn);
-        form.addEventListener('submit', async (e) => {
+        form.addEventListener('submit', (e) => {
           e.preventDefault();
-          submitBtn.disabled = true;
-          try {
-            const inputs = {};
-            for (const [k, inp] of Object.entries(varInputs)) inputs[k] = inp.value;
-            const resp = await api('/api/projects', {
-              method: 'POST',
-              body: JSON.stringify({
-                name: nameIn.value,
-                region: regIn.value,
-                offeringName: selectedOffering.label,
-                catalogId: selectedOffering.catalogId,
-                offeringId: selectedOffering.id,
-                flavorName: selectedOffering.flavor,
-                inputs
-              })
-            });
-            state.projects.unshift(resp.project);
-            renderProjects();
-            selectedOffering = null;
-            searchIn.hidden = true;
-            content.textContent = '';
-            content.appendChild(
-              el('div', { class: 'tc-list-box' }, [
-                el('strong', { text: `Created "${resp.project.name}"` }),
-                el('span', { class: 'tc-muted-sm', text: `Region: ${resp.project.region} · Status: ${resp.project.statusLabel}` }),
-                createExternalLink(resp.project.consoleUrl, 'Open in IBM Cloud Console ↗', { className: 'tc-btn-subtle' })
-              ])
-            );
-            showToast('Project created');
-          } catch (err) {
-            showToast(err.message);
-            submitBtn.disabled = false;
-          }
+          const offering = selectedOffering;
+          const inputs = {};
+          for (const [k, inp] of Object.entries(varInputs)) inputs[k] = inp.value;
+          const payload = {
+            name: nameIn.value,
+            region: regIn.value,
+            offeringName: offering.label,
+            catalogId: offering.catalogId,
+            offeringId: offering.id,
+            flavorName: offering.flavor,
+            inputs
+          };
+          // A "Creating…" card shows on Home at once; it becomes the real project when IBM Cloud answers.
+          const pendingId = `pending-${Date.now()}`;
+          optimistic({
+            key: `create-project:${payload.name}`,
+            control: submitBtn,
+            apply: () => {
+              state.projects = [
+                { id: pendingId, name: payload.name, region: payload.region, configCount: 1, statusLabel: 'Creating…', statusTone: 'neutral', outputs: [], pending: true },
+                ...(state.projects || [])
+              ];
+              renderProjects();
+              return () => {
+                state.projects = (state.projects || []).filter((p) => p.id !== pendingId);
+                renderProjects();
+              };
+            },
+            request: () => api('/api/projects', { method: 'POST', body: JSON.stringify(payload) }),
+            reconcile: (resp) => {
+              state.projects = (state.projects || []).map((p) => (p.id === pendingId ? resp.project : p));
+              renderProjects();
+              if (state.activeDrawer !== 'new-project' || selectedOffering !== offering) return;
+              selectedOffering = null;
+              searchIn.hidden = true;
+              content.textContent = '';
+              content.appendChild(
+                el('div', { class: 'tc-list-box' }, [
+                  el('strong', { text: `Created "${resp.project.name}"` }),
+                  el('span', { class: 'tc-muted-sm', text: `Region: ${resp.project.region} · Status: ${resp.project.statusLabel}` }),
+                  createExternalLink(resp.project.consoleUrl, 'Open in IBM Cloud Console ↗', { className: 'tc-btn-subtle' })
+                ])
+              );
+            },
+            saved: 'Project created'
+          });
         });
         content.appendChild(form);
         return;
@@ -1331,18 +1533,28 @@ function openNewProjectDrawer() {
                 type: 'button',
                 class: 'tc-btn-subtle tc-btn-xs tc-btn-danger',
                 text: 'Remove',
-                onClick: async (ev) => {
-                  const btn = ev.currentTarget;
-                  btn.disabled = true;
-                  try {
-                    const removed = await api(`/api/catalog/team-das/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
-                    await refreshCatalogData();
-                    await afterRepoEdit(removed, `Removed ${item.label} from Team Catalog`);
-                  } catch (err) {
-                    btn.disabled = false;
-                    showToast(err.message);
-                  }
-                }
+                disabled: isInFlight(`team-da:${item.id}`),
+                onClick: () =>
+                  optimistic({
+                    key: `team-da:${item.id}`,
+                    apply: () => {
+                      const before = { team: cat.privateOfferings, pub: publicDAs };
+                      const same = (d) => d.id === item.id || (item.name && d.name === item.name);
+                      cat.privateOfferings = (cat.privateOfferings || []).filter((d) => !same(d));
+                      publicDAs = publicDAs.map((d) => (same(d) ? { ...d, inTeamCatalog: false } : d));
+                      updateTabCounts();
+                      renderTab();
+                      return () => {
+                        cat.privateOfferings = before.team;
+                        publicDAs = before.pub;
+                        updateTabCounts();
+                        renderTab();
+                      };
+                    },
+                    request: () => api(`/api/catalog/team-das/${encodeURIComponent(item.id)}`, { method: 'DELETE' }),
+                    reconcile: () => refreshCatalogData().catch(() => {}),
+                    saved: `Removed ${item.label} from Team Catalog`
+                  })
               })
             );
           } else if (item.inTeamCatalog) {
@@ -1353,21 +1565,27 @@ function openNewProjectDrawer() {
                 type: 'button',
                 class: 'tc-btn-subtle tc-btn-xs',
                 text: '+ Add to Team Catalog',
-                onClick: async (ev) => {
-                  const btn = ev.currentTarget;
-                  btn.disabled = true;
-                  try {
-                    const added = await api('/api/catalog/team-das', {
-                      method: 'POST',
-                      body: JSON.stringify(item)
-                    });
-                    await refreshCatalogData();
-                    await afterRepoEdit(added, `Added ${item.label} to Team Catalog`);
-                  } catch (err) {
-                    btn.disabled = false;
-                    showToast(err.message);
-                  }
-                }
+                disabled: isInFlight(`team-da:${item.id}`),
+                onClick: () =>
+                  optimistic({
+                    key: `team-da:${item.id}`,
+                    apply: () => {
+                      const before = { team: cat.privateOfferings, pub: publicDAs };
+                      cat.privateOfferings = [...(cat.privateOfferings || []), { ...item, inTeamCatalog: true }];
+                      publicDAs = publicDAs.map((d) => (d.id === item.id ? { ...d, inTeamCatalog: true } : d));
+                      updateTabCounts();
+                      renderTab();
+                      return () => {
+                        cat.privateOfferings = before.team;
+                        publicDAs = before.pub;
+                        updateTabCounts();
+                        renderTab();
+                      };
+                    },
+                    request: () => api('/api/catalog/team-das', { method: 'POST', body: JSON.stringify(item) }),
+                    reconcile: () => refreshCatalogData().catch(() => {}),
+                    saved: `Added ${item.label} to Team Catalog`
+                  })
               })
             );
           }
@@ -1407,6 +1625,29 @@ function openTeamDrawer() {
     const selfEmail = String(state.me?.user?.email || '').toLowerCase();
     const avatarEditorBox = el('div', { class: 'tc-list-box', hidden: true });
     const listWrap = el('div', { style: 'display:flex;flex-direction:column;gap:0.65rem;' });
+
+    /** Change the member list at once, call IAM behind it, then reload the list (or put it back). */
+    function optimisticTeamEdit({ key, change, request, saved, control = null }) {
+      return optimistic({
+        key,
+        control,
+        apply: () => {
+          const before = state.team;
+          state.team = { ...(before || {}), members: change([...(before?.members || [])]) };
+          drawMembers();
+          return () => {
+            state.team = before;
+            drawMembers();
+          };
+        },
+        request,
+        reconcile: async () => {
+          await loadTeam();
+          drawMembers();
+        },
+        saved
+      });
+    }
 
     function drawMembers() {
       listWrap.textContent = '';
@@ -1464,23 +1705,22 @@ function openTeamDrawer() {
           : null;
 
         const actions = el('div', { class: 'tc-btn-group' });
-        if (admin) {
+        if (admin && !m.pending) {
           const nextRole = m.role === 'admin' ? 'user' : 'admin';
+          const busy = isInFlight(`member:${m.iamId}`);
           actions.appendChild(
             el('button', {
               type: 'button',
               class: 'tc-btn-subtle tc-btn-xs',
               text: m.role === 'admin' ? 'Demote' : 'Promote',
-              onClick: async () => {
-                try {
-                  await api(`/api/team/members/${encodeURIComponent(m.iamId)}`, { method: 'PATCH', body: JSON.stringify({ role: nextRole }) });
-                  await loadTeam();
-                  drawMembers();
-                  showToast(`Updated ${m.name} to ${nextRole}`);
-                } catch (err) {
-                  showToast(err.message);
-                }
-              }
+              disabled: busy,
+              onClick: () =>
+                optimisticTeamEdit({
+                  key: `member:${m.iamId}`,
+                  change: (members) => members.map((x) => (x.iamId === m.iamId ? { ...x, role: nextRole } : x)),
+                  request: () => api(`/api/team/members/${encodeURIComponent(m.iamId)}`, { method: 'PATCH', body: JSON.stringify({ role: nextRole }) }),
+                  saved: `${m.name} is now ${nextRole === 'admin' ? 'an Admin' : 'a User'}`
+                })
             })
           );
           actions.appendChild(
@@ -1488,16 +1728,14 @@ function openTeamDrawer() {
               type: 'button',
               class: 'tc-btn-subtle tc-btn-xs tc-btn-danger',
               text: 'Remove',
-              onClick: async () => {
-                try {
-                  await api(`/api/team/members/${encodeURIComponent(m.iamId)}`, { method: 'DELETE' });
-                  await loadTeam();
-                  drawMembers();
-                  showToast(`Removed ${m.name}`);
-                } catch (err) {
-                  showToast(err.message);
-                }
-              }
+              disabled: busy,
+              onClick: () =>
+                optimisticTeamEdit({
+                  key: `member:${m.iamId}`,
+                  change: (members) => members.filter((x) => x.iamId !== m.iamId),
+                  request: () => api(`/api/team/members/${encodeURIComponent(m.iamId)}`, { method: 'DELETE' }),
+                  saved: `Removed ${m.name}`
+                })
             })
           );
         }
@@ -1626,33 +1864,43 @@ function openTeamDrawer() {
         lookupHint,
         el('div', { class: 'tc-btn-group' }, [submitBtn])
       );
-      addBox.addEventListener('submit', async (e) => {
+      addBox.addEventListener('submit', (e) => {
         e.preventDefault();
-        submitBtn.disabled = true;
-        try {
-          const submittedEmail = emailIn.value.trim();
-          const selectedRole = roleSel.value;
-          const resp = await api('/api/team/members', {
-            method: 'POST',
-            body: JSON.stringify({ email: submittedEmail, role: selectedRole })
-          });
-          await loadTeam();
-          emailIn.value = '';
-          suggestSelect.value = '';
+        const submittedEmail = emailIn.value.trim();
+        const selectedRole = roleSel.value;
+        const group = selectedRole === 'admin' ? 'Admin' : 'User';
+        // The person shows in the list at once as "Pending invite"; the list reloads when IAM answers.
+        emailIn.value = '';
+        suggestSelect.value = '';
+        updateLookupHint();
+        addBox.hidden = true;
+        toggleAddBtn.hidden = false;
+        optimisticTeamEdit({
+          key: `invite:${submittedEmail.toLowerCase()}`,
+          control: submitBtn,
+          change: (members) => [
+            ...members,
+            {
+              iamId: `pending-${submittedEmail}`,
+              name: submittedEmail,
+              email: submittedEmail,
+              initials: computeInitialsFrom('', submittedEmail),
+              role: selectedRole,
+              status: 'PENDING',
+              pending: true
+            }
+          ],
+          request: () => api('/api/team/members', { method: 'POST', body: JSON.stringify({ email: submittedEmail, role: selectedRole }) }),
+          saved: (resp) => (resp?.member?.invited ? `Invited ${submittedEmail} (${group} Access Group)` : `Added ${submittedEmail} to the ${group} Access Group`)
+        }).then((r) => {
+          if (r.ok || r.busy) return;
+          // Put the form back as it was so the Admin can fix the address.
+          emailIn.value = submittedEmail;
+          roleSel.value = selectedRole;
           updateLookupHint();
-          addBox.hidden = true;
-          toggleAddBtn.hidden = false;
-          drawMembers();
-          showToast(
-            resp.member?.invited
-              ? `Invited ${submittedEmail} and assigned ${selectedRole === 'admin' ? 'Admin' : 'User'} Access Group`
-              : `Added ${submittedEmail} to ${selectedRole === 'admin' ? 'Admin' : 'User'} Access Group`
-          );
-        } catch (err) {
-          showToast(err.message);
-        } finally {
-          submitBtn.disabled = false;
-        }
+          addBox.hidden = false;
+          toggleAddBtn.hidden = true;
+        });
       });
 
       addSection.append(toggleAddBtn, addBox);
@@ -1979,14 +2227,15 @@ function openSettingsDrawer() {
         type: 'button',
         class: 'tc-pill-cta tc-btn-sm',
         text: 'Save settings',
-        onClick: async () => {
-          try {
-            const nextTokens = structuredClone(cfg.tokens);
-            for (const [k, ctrl] of Object.entries(lightControls)) nextTokens.light[k] = ctrl.getValue();
-            for (const [k, ctrl] of Object.entries(darkControls)) nextTokens.dark[k] = ctrl.getValue();
-            nextTokens.shared['--tc-radius-card'] = radiusCardIn.value;
-            nextTokens.shared['--tc-radius-tile'] = radiusTileIn.value;
-            await saveConfigPatch({
+        onClick: (ev) => {
+          const nextTokens = structuredClone(cfg.tokens);
+          for (const [k, ctrl] of Object.entries(lightControls)) nextTokens.light[k] = ctrl.getValue();
+          for (const [k, ctrl] of Object.entries(darkControls)) nextTokens.dark[k] = ctrl.getValue();
+          nextTokens.shared['--tc-radius-card'] = radiusCardIn.value;
+          nextTokens.shared['--tc-radius-tile'] = radiusTileIn.value;
+          // The header, colours and AI meter change at once; the form keeps what was typed if the save fails.
+          saveConfigPatch(
+            {
               title: titleIn.value,
               brandIcon: brandPicker.getKey(),
               customBrandIconUrl: brandPicker.getCustomUrl(),
@@ -1996,12 +2245,13 @@ function openSettingsDrawer() {
               assistantIcon: assistantPicker.getKey(),
               customAssistantIconUrl: assistantPicker.getCustomUrl(),
               tokens: nextTokens
-            });
-            state.me = await api('/api/me');
+            },
+            { control: ev.currentTarget, saved: 'Settings saved' }
+          ).then(async (r) => {
+            if (!r.ok) return;
+            state.me = await api('/api/me').catch(() => state.me);
             await refreshAiUsage();
-          } catch (err) {
-            showToast(err.message);
-          }
+          });
         }
       });
 
@@ -2009,7 +2259,7 @@ function openSettingsDrawer() {
         type: 'button',
         class: 'tc-btn-subtle tc-btn-sm',
         text: 'Reset defaults',
-        onClick: () =>
+        onClick: (ev) =>
           saveConfigPatch({
             title: 'Team Console',
             brandIcon: 'team',
@@ -2020,7 +2270,7 @@ function openSettingsDrawer() {
             assistantIcon: 'spark',
             customAssistantIconUrl: '',
             tokens: { light: state.me.defaultTokens.light, dark: state.me.defaultTokens.dark, shared: state.me.defaultTokens.shared }
-          }).then(() => renderPanel())
+          }, { redraw: renderPanel, control: ev.currentTarget, saved: 'Defaults restored' })
       });
 
       saveBtn.disabled = repoReadOnly();
@@ -2053,19 +2303,27 @@ function openSettingsDrawer() {
           text: s.enabled ? 'On' : 'Template'
         });
         chk.disabled = repoReadOnly();
-        chk.addEventListener('change', async () => {
-          try {
-            const toggled = await api(`/api/skills/${encodeURIComponent(s.name)}/enabled`, {
-              method: 'PUT',
-              body: JSON.stringify({ enabled: chk.checked })
-            });
-            state.me = await api('/api/me');
-            await afterRepoEdit(toggled, `${s.name} ${chk.checked ? 'enabled' : 'turned off'}`);
-            renderPanel();
-          } catch (err) {
-            chk.checked = !chk.checked;
-            showToast(err.message);
-          }
+        chk.addEventListener('change', () => {
+          const enabled = chk.checked;
+          optimistic({
+            key: `skill:${s.name}`,
+            control: chk,
+            apply: () => {
+              statusPill.className = `tc-state-pill ${enabled ? 'tone-green' : 'tone-neutral'}`;
+              statusPill.textContent = enabled ? 'On' : 'Template';
+              return () => {
+                chk.checked = !enabled;
+                statusPill.className = `tc-state-pill ${!enabled ? 'tone-green' : 'tone-neutral'}`;
+                statusPill.textContent = !enabled ? 'On' : 'Template';
+              };
+            },
+            request: () => api(`/api/skills/${encodeURIComponent(s.name)}/enabled`, { method: 'PUT', body: JSON.stringify({ enabled }) }),
+            reconcile: async () => {
+              state.me = await api('/api/me').catch(() => state.me);
+              if (state.activeDrawer === 'settings' && tab === 'skills') renderPanel();
+            },
+            saved: `${s.name} ${enabled ? 'turned on' : 'turned off'}`
+          });
         });
         toggleList.appendChild(
           el('label', { style: 'display:flex;align-items:flex-start;justify-content:space-between;gap:0.6rem;cursor:pointer;' }, [
@@ -2501,18 +2759,30 @@ function openSettingsDrawer() {
         const syncBtn = el('button', {
           type: 'button',
           class: 'tc-btn-subtle tc-btn-sm',
-          text: 'Sync now',
-          onClick: async (ev) => {
-            ev.currentTarget.disabled = true;
-            try {
-              const r = await api('/api/repo/sync', { method: 'POST', body: '{}' });
-              await loadWorkspace();
-              showToast(r.result?.ok === false ? 'The repo has problems; nothing was applied.' : r.result?.empty ? 'The repo folder is empty.' : 'Synced from GitHub');
-            } catch (err) {
-              showToast(err.message);
-            }
-            renderPanel();
-          }
+          text: isInFlight('repo-sync') ? 'Syncing…' : 'Sync now',
+          disabled: isInFlight('repo-sync'),
+          onClick: () =>
+            optimistic({
+              key: 'repo-sync',
+              control: syncBtn,
+              apply: () => {
+                syncBtn.textContent = 'Syncing…';
+                return () => {
+                  syncBtn.textContent = 'Sync now';
+                };
+              },
+              request: () => api('/api/repo/sync', { method: 'POST', body: '{}' }),
+              // Only the repo-managed parts can change: reload config and notes, not every IBM Cloud call.
+              reconcile: async (r) => {
+                state.repo = r.repo || state.repo;
+                const [config, notes] = await Promise.all([api('/api/config'), api('/api/notes')]);
+                state.config = config;
+                state.notes = notes;
+                renderAll();
+                if (state.activeDrawer === 'settings' && tab === 'repo') renderPanel();
+              },
+              saved: (r) => (r.result?.ok === false ? 'The repo has problems; nothing was applied.' : r.result?.empty ? 'The repo folder is empty.' : 'Synced from GitHub')
+            })
         });
         const exportBtn = el('button', {
           type: 'button',
@@ -2797,25 +3067,40 @@ function openAppsDrawer() {
         return false;
       }
 
-      async function setPersonalPin(appItem, pinned) {
+      /** Pin an Available app to your own Home: the tile shows at once; the save runs behind it. */
+      function setPersonalPin(appItem, pinned) {
         const nextSet = new Set(state.userOptionalApps || []);
         if (pinned) nextSet.add(appItem.id);
         else nextSet.delete(appItem.id);
-        const resp = await api('/api/me/app-prefs', {
-          method: 'PUT',
-          body: JSON.stringify({ optionalAppIds: Array.from(nextSet) })
+        const draw = () => {
+          renderApps();
+          drawList();
+        };
+        return optimistic({
+          key: `app-pin:${appItem.id}`,
+          apply: () => {
+            const before = state.userOptionalApps;
+            state.userOptionalApps = Array.from(nextSet);
+            draw();
+            return () => {
+              state.userOptionalApps = before;
+              draw();
+            };
+          },
+          request: () => api('/api/me/app-prefs', { method: 'PUT', body: JSON.stringify({ optionalAppIds: Array.from(nextSet) }) }),
+          reconcile: (resp) => {
+            state.userOptionalApps = resp.optionalAppIds || [];
+            draw();
+          }
         });
-        state.userOptionalApps = resp.optionalAppIds || [];
-        renderApps();
-        drawList();
       }
 
-      async function setTeamVisibility(appItem, nextVis) {
+      /** Included / Available / Excluded for the whole team (a console setting, so it may go to the repo). */
+      function setTeamVisibility(appItem, nextVis) {
         const nextApps = (state.config?.apps || []).map((a) =>
           a.id === appItem.id ? { ...a, visibility: nextVis } : a
         );
-        await saveConfigPatch({ apps: nextApps });
-        drawList();
+        return saveConfigPatch({ apps: nextApps }, { redraw: drawList, key: `app-vis:${appItem.id}` });
       }
 
       function drawList() {
@@ -2855,9 +3140,8 @@ function openAppsDrawer() {
           pinBtn.appendChild(el('span', { text: pinText }));
 
           if (vis === 'available') {
-            pinBtn.addEventListener('click', () => {
-              setPersonalPin(appItem, !onHome).catch((err) => showToast(err.message));
-            });
+            pinBtn.disabled = isInFlight(`app-pin:${appItem.id}`);
+            pinBtn.addEventListener('click', () => setPersonalPin(appItem, !onHome));
           }
 
           const card = el('div', {
@@ -2886,9 +3170,10 @@ function openAppsDrawer() {
                   type: 'button',
                   class: `tc-seg-btn ${vis === val ? 'is-active' : ''}`,
                   text: lbl,
+                  disabled: isInFlight(`app-vis:${appItem.id}`),
                   onClick: () => {
                     if (vis === val) return;
-                    setTeamVisibility(appItem, val).catch((err) => showToast(err.message));
+                    setTeamVisibility(appItem, val);
                   }
                 })
               );
@@ -2900,10 +3185,10 @@ function openAppsDrawer() {
                     type: 'button',
                     class: 'tc-btn-subtle tc-btn-xs tc-btn-danger',
                     text: 'Remove',
-                    onClick: async () => {
+                    disabled: isInFlight(`app-vis:${appItem.id}`),
+                    onClick: () => {
                       const nextApps = (state.config?.apps || []).filter((a) => a.id !== appItem.id);
-                      await saveConfigPatch({ apps: nextApps });
-                      drawList();
+                      saveConfigPatch({ apps: nextApps }, { redraw: drawList, key: `app-vis:${appItem.id}`, saved: `Removed ${appItem.name}` });
                     }
                   })
                 : null
@@ -2972,10 +3257,11 @@ function openAppsDrawer() {
           badgeIn,
           el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm', text: 'Add app' })
         );
-        customForm.addEventListener('submit', async (e) => {
+        customForm.addEventListener('submit', (e) => {
           e.preventDefault();
-          try {
-            await saveConfigPatch({
+          const submitBtn = customForm.querySelector('button[type="submit"]');
+          saveConfigPatch(
+            {
               apps: [
                 ...(state.config?.apps || []),
                 {
@@ -2989,14 +3275,15 @@ function openAppsDrawer() {
                   visibility: visIn.value
                 }
               ]
-            });
+            },
+            { redraw: drawList, control: submitBtn, key: 'app-add', saved: `Added ${nameIn.value}` }
+          ).then((r) => {
+            // The form stays filled in if the save failed, so the Admin can fix it and retry.
+            if (!r.ok) return;
             customForm.reset();
             customForm.hidden = true;
             toggleCustomBtn.hidden = false;
-            drawList();
-          } catch (err) {
-            showToast(err.message);
-          }
+          });
         });
         customSection.append(toggleCustomBtn, customForm);
         body.append(infoBanner, customSection, searchIn, listWrap);
@@ -3197,7 +3484,11 @@ function openEditShortcutsDrawer() {
           type: 'button',
           class: 'tc-pill-cta tc-btn-sm',
           text: 'Save shortcuts',
-          onClick: async () => { await saveConfigPatch({ shortcuts: draft }); closeOverlays(); }
+          onClick: () => {
+            // The shortcut row on Home updates at once; a failed save puts it back and offers Retry.
+            saveConfigPatch({ shortcuts: structuredClone(draft) }, { key: 'shortcuts', saved: 'Shortcuts saved' });
+            closeOverlays();
+          }
         })
       ])
     );
@@ -3227,7 +3518,7 @@ function setupNotesEditor() {
     } else {
       view.hidden = false;
       footer.hidden = false;
-      editBtn.hidden = repoReadOnly();
+      editBtn.hidden = false; // Team Notes follow the console, so they stay editable in every repo mode.
       form.hidden = true;
     }
   }
@@ -3242,20 +3533,42 @@ function setupNotesEditor() {
     }
   });
 
-  form.addEventListener('submit', async (e) => {
+  // Team Notes save in the console at once (the repo, if any, catches up in the background).
+  form.addEventListener('submit', (e) => {
     e.preventDefault();
-    try {
-      const saved = await api('/api/notes', {
-        method: 'PUT',
-        body: JSON.stringify({ title: titleIn.value, markdown: area.value })
-      });
-      state.notes = saved;
-      setEditing(false);
-      renderNotes();
-      await afterRepoEdit(saved, 'Team Notes saved');
-    } catch (err) {
-      showToast(err.message);
-    }
+    const draft = { title: titleIn.value, markdown: area.value };
+    optimistic({
+      key: 'notes',
+      control: form.querySelector('button[type="submit"]'),
+      apply: () => {
+        const before = state.notes;
+        state.notes = {
+          ...before,
+          title: draft.title.trim() || before?.title || 'Team Notes',
+          markdown: draft.markdown,
+          updatedBy: state.me?.user?.name || 'You',
+          updatedAt: new Date().toISOString()
+        };
+        setEditing(false);
+        renderNotes();
+        return () => {
+          state.notes = before;
+          renderNotes();
+        };
+      },
+      request: () => api('/api/notes', { method: 'PUT', body: JSON.stringify(draft) }),
+      reconcile: (saved) => {
+        state.notes = saved;
+        if (!state.notesEditing) renderNotes();
+      },
+      onFailure: () => {
+        // Nothing typed is lost: reopen the editor with the draft.
+        setEditing(true);
+        titleIn.value = draft.title;
+        area.value = draft.markdown;
+      },
+      saved: savedWithRepoSync
+    });
   });
 
   form.querySelectorAll('.tc-rich-toolbar button').forEach((btn) => {

@@ -550,6 +550,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   color: var(--tc-status-green-ink);
 }
 .tc-status-block.tone-green .tc-status-dot { background: var(--tc-status-green-border); }
+.tc-status-block.tone-neutral {
+  background: var(--tc-surface-subtle);
+  border-color: var(--tc-border);
+  color: var(--tc-ink-secondary);
+}
+.tc-status-block.tone-neutral .tc-status-dot { background: var(--tc-ink-secondary); }
 
 /* Sections */
 .tc-section {
@@ -1173,6 +1179,37 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   opacity: 1;
   transform: translateX(-50%) translateY(0);
 }
+.tc-toast { display: inline-flex; align-items: center; gap: 0.75rem; max-width: calc(100vw - 2rem); }
+.tc-toast-action {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 0.35rem 0.25rem;
+  min-height: 32px;
+}
+
+/* Quiet "Saving… / Saved" note for optimistic saves (no spinner, no overlay) */
+.tc-save-state {
+  position: fixed;
+  right: 1rem;
+  bottom: 1rem;
+  z-index: 70;
+  padding: 0.3rem 0.75rem;
+  border-radius: var(--tc-radius-pill);
+  border: 1px solid var(--tc-border);
+  background: var(--tc-surface);
+  color: var(--tc-ink-secondary);
+  font-size: 0.76rem;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  pointer-events: none;
+}
+.tc-save-state[hidden] { display: none; }
+.tc-save-state[data-state="error"] { color: var(--tc-status-red-ink); border-color: var(--tc-status-red-border); }
+.tc-save-state[data-state="synced"] { color: var(--tc-status-yellow-ink); border-color: var(--tc-status-yellow-border); }
 
 /* Console Settings layout, logo picker swatches, color token swatches & sticky footer */
 .tc-settings-panel {
@@ -1451,3 +1488,7 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 .tc-repo-error-line { font-size: 0.74rem; overflow-wrap: anywhere; }
 .tc-project-repo { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.25rem; flex-wrap: wrap; }
 #tc-notes-repo-badge:empty { display: none; }
+@media (max-width: 600px) {
+  .tc-save-state { bottom: auto; top: 0.75rem; }
+}
+.tc-project-card.is-pending { opacity: 0.72; border-style: dashed; }

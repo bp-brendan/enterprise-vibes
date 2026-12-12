@@ -149,6 +149,7 @@ export function buildReadme({ repoPath = 'teamspace', title = 'Teamspace' } = {}
     '## How changes flow',
     '',
     '- Edits made in Teamspace arrive here as pull requests (or direct commits, depending on the sync mode).',
+    '- Team Notes and pinned outputs follow Teamspace: edits there are committed here directly, and edits to them here only take effect on a Teamspace with none.',
     '- Merge a pull request to apply it. Teamspace keeps using this branch until then.',
     '- To roll back, use **Settings → Repo → Roll back to this version** in Teamspace, or revert the commit here.',
     '- If a file fails validation, Teamspace applies nothing and keeps the last good configuration.',

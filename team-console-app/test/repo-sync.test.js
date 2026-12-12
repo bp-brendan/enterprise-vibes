@@ -18,7 +18,7 @@ const ADMIN = 'admin@corp.example';
 
 async function startRepoServer({ files, env = {}, gh = {}, overrides = {} } = {}) {
   const github = fakeGithub({ files: files ?? (await loadRepoFixture('valid')), ...gh });
-  const srv = await startServer(repoEnv(env), { iamService: fakeIamService(), githubFetch: github.fetch, ...overrides });
+  const srv = await startServer(repoEnv(env), { iamService: fakeIamService(), githubFetch: github.fetch, repoSyncDelayMs: 0, ...overrides });
   const cookie = srv.cookieFor(ADMIN, 'admin');
   const call = async (pathname, { method = 'GET', body, headers = {} } = {}) => {
     const res = await fetch(`${srv.baseUrl}${pathname}`, {
@@ -45,6 +45,12 @@ async function sendWebhook(srv, event, payload, signature) {
     headers: { 'Content-Type': 'application/json', 'X-GitHub-Event': event, 'X-Hub-Signature-256': signature ?? signWebhook(body) },
     body
   });
+}
+
+/** The fixture's console.json with some fields changed, as the text a person would push. */
+async function consoleJsonWith(patch) {
+  const fixture = await loadRepoFixture('valid');
+  return `${JSON.stringify({ ...JSON.parse(fixture['teamspace/console.json']), ...patch }, null, 2)}\n`;
 }
 
 const pushPayload = (ref = 'refs/heads/main') => ({ ref, repository: { full_name: 'acme/teamspace-config' }, pusher: { name: 'octo-admin' } });
@@ -121,13 +127,13 @@ test('the webhook checks the HMAC signature in constant time and imports pushes 
   const { srv, github, call } = await startRepoServer();
   try {
     await srv.repoSync.importNow();
-    github.pushFiles({ 'teamspace/notes.md': '# From GitHub\n\nPushed.\n' }, { message: 'Edit notes on GitHub' });
+    github.pushFiles({ 'teamspace/console.json': await consoleJsonWith({ title: 'From GitHub' }) }, { message: 'Rename on GitHub' });
 
     const bad = await sendWebhook(srv, 'push', pushPayload(), signWebhook('{}', 'wrong-secret'));
     assert.equal(bad.status, 401);
     const missing = await sendWebhook(srv, 'push', pushPayload(), '');
     assert.equal(missing.status, 401);
-    assert.equal((await call('/api/notes')).data.title, 'Sprint 42 notes');
+    assert.equal((await call('/api/config')).data.title, 'Platform Team');
 
     const otherBranch = await sendWebhook(srv, 'push', pushPayload('refs/heads/feature'));
     assert.equal(otherBranch.status, 200);
@@ -136,7 +142,7 @@ test('the webhook checks the HMAC signature in constant time and imports pushes 
     const good = await sendWebhook(srv, 'push', pushPayload());
     assert.equal(good.status, 202);
     await srv.repoSync.whenIdle();
-    assert.equal((await call('/api/notes')).data.title, 'From GitHub');
+    assert.equal((await call('/api/config')).data.title, 'From GitHub');
 
     const ping = await sendWebhook(srv, 'ping', { zen: 'hi' });
     assert.equal(ping.status, 200);
@@ -173,29 +179,188 @@ test('pull-request mode opens a PR, keeps the current config until merge, then a
   try {
     await srv.repoSync.importNow();
     const before = github.head();
-    const res = await call('/api/notes', { method: 'PUT', body: { title: 'Sprint 43 notes', markdown: '- New sprint' } });
+    const res = await call('/api/config', { method: 'PUT', body: { title: 'Renamed Team' } });
     assert.equal(res.status, 200);
     assert.equal(res.data.pendingReview.number, 1);
-    assert.equal(res.data.title, 'Sprint 42 notes', 'the console keeps the repo config until the PR merges');
+    assert.equal(res.data.title, 'Platform Team', 'the console keeps the repo config until the PR merges');
     assert.equal(github.head(), before, 'nothing was committed to main');
 
     const pr = github.pulls[0];
-    assert.equal(pr.title, 'Teamspace: update Team Notes (by admin)');
-    assert.match(pr.head, /^teamspace\/update-team-notes-[0-9a-f]{6}$/);
-    assert.match(pr.body, /\*\*admin\*\* made this change in Teamspace: update Team Notes\./);
+    assert.equal(pr.title, 'Teamspace: update title (by admin)');
+    assert.match(pr.head, /^teamspace\/update-title-[0-9a-f]{6}$/);
+    assert.match(pr.body, /\*\*admin\*\* made this change in Teamspace: update title\./);
     const changed = [...github.filesAt(github.branches.get(pr.head))].filter(([p, c]) => github.headFiles().get(p) !== c).map(([p]) => p);
-    assert.deepEqual(changed, ['teamspace/notes.md']);
+    assert.deepEqual(changed.sort(), ['teamspace/README.md', 'teamspace/console.json'], 'the README carries the title');
 
     const repo = (await call('/api/repo')).data;
-    assert.deepEqual(repo.pendingPrs.map((p) => [p.number, p.sections]), [[1, ['notes']]]);
-    assert.equal((await call('/api/notes')).data.title, 'Sprint 42 notes');
+    assert.deepEqual(repo.pendingPrs.map((p) => [p.number, p.sections]), [[1, ['config']]]);
+    assert.equal((await call('/api/config')).data.title, 'Platform Team');
 
     github.merge(1);
     assert.equal((await sendWebhook(srv, 'push', pushPayload())).status, 202);
     await srv.repoSync.whenIdle();
-    assert.equal((await call('/api/notes')).data.title, 'Sprint 43 notes');
+    assert.equal((await call('/api/config')).data.title, 'Renamed Team');
     assert.deepEqual((await call('/api/repo')).data.pendingPrs, []);
     assert.ok((await call('/api/repo')).data.audit.some((e) => e.action === 'export-pr' && e.pr === 1));
+  } finally {
+    await srv.close();
+  }
+});
+
+test('Team Notes and pin edits save at once and commit straight to the branch, even in pull-request mode', async () => {
+  const { srv, github, call } = await startRepoServer();
+  try {
+    await srv.repoSync.importNow();
+    const res = await call('/api/notes', { method: 'PUT', body: { title: 'Sprint 43 notes', markdown: '- New sprint' } });
+    assert.equal(res.status, 200);
+    assert.equal(res.data.title, 'Sprint 43 notes', 'the console saves the notes at once');
+    assert.equal(res.data.pendingReview, undefined);
+    await srv.repoSync.whenIdle();
+
+    assert.equal(github.pulls.length, 0, 'no pull request');
+    assert.equal(github.commit(github.head()).message, 'Teamspace: sync Team Notes and pins (by admin)');
+    assert.equal(github.headFiles().get('teamspace/notes.md'), '# Sprint 43 notes\n\n- New sprint\n');
+
+    const pin = await call('/api/config/pinned-outputs', { method: 'PUT', body: { projectId: 'proj-radio', outputKey: 'health_url', pinned: true } });
+    assert.equal(pin.status, 200);
+    assert.deepEqual(pin.data.pinnedOutputs['proj-radio'], ['health_url', 'app_url']);
+    assert.equal(pin.data.pendingReview, undefined);
+    await srv.repoSync.whenIdle();
+    assert.equal(github.pulls.length, 0);
+    assert.deepEqual(JSON.parse(github.headFiles().get('teamspace/console.json')).pinnedOutputs, { 'proj-radio': ['health_url', 'app_url'] });
+
+    const repo = (await call('/api/repo')).data;
+    assert.equal(repo.lastBackgroundSync.ok, true);
+    assert.equal(repo.lastBackgroundSync.commitSha, github.head());
+    assert.equal(repo.lastApplied.commitSha, github.head(), 'our own commit needs no re-import');
+    assert.equal(repo.audit.filter((e) => e.action === 'background-sync').length, 2);
+
+    // The webhook for our own commit changes nothing in the console.
+    await sendWebhook(srv, 'push', pushPayload());
+    await srv.repoSync.whenIdle();
+    assert.equal((await call('/api/notes')).data.title, 'Sprint 43 notes');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('a burst of quick edits becomes one background commit, credited to the latest editor', async () => {
+  const { srv, github, call } = await startRepoServer({ overrides: { repoSyncDelayMs: 80 } });
+  try {
+    await srv.repoSync.importNow();
+    const before = github.head();
+    const userCookie = srv.cookieFor('user@corp.example', 'user');
+    await call('/api/notes', { method: 'PUT', body: { markdown: 'one' } });
+    await call('/api/config/pinned-outputs', { method: 'PUT', body: { projectId: 'proj-radio', outputKey: 'health_url' } });
+    const last = await fetch(`${srv.baseUrl}/api/notes`, {
+      method: 'PUT',
+      headers: { Cookie: userCookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ markdown: 'three' })
+    });
+    assert.equal(last.status, 200);
+    assert.equal(github.head(), before, 'nothing is committed before the debounce');
+    await srv.repoSync.whenIdle();
+
+    const head = github.commit(github.head());
+    assert.equal(head.parents[0], before, 'exactly one commit');
+    assert.equal(head.message, 'Teamspace: sync Team Notes and pins (by user)');
+    assert.match(github.headFiles().get('teamspace/notes.md'), /\nthree\n$/);
+    assert.deepEqual(JSON.parse(github.headFiles().get('teamspace/console.json')).pinnedOutputs['proj-radio'], ['health_url', 'app_url']);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('a background sync that loses a race for the branch reads it again once and still commits', async () => {
+  const fixture = await loadRepoFixture('valid');
+  const github = fakeGithub({ files: fixture });
+  let raced = false;
+  const racingFetch = async (url, init = {}) => {
+    if (!raced && String(init.method).toUpperCase() === 'PATCH' && String(url).includes('/git/refs/heads/main')) {
+      raced = true;
+      github.pushFiles({ 'teamspace/skills/extra/SKILL.md': '---\nname: extra\ndescription: Pushed meanwhile\n---\n\nExtra.\n' }, { message: 'Meanwhile' });
+    }
+    return github.fetch(url, init);
+  };
+  const srv = await startServer(repoEnv(), { iamService: fakeIamService(), githubFetch: racingFetch, repoSyncDelayMs: 0 });
+  try {
+    await srv.repoSync.importNow();
+    await srv.store.saveNotes({ title: 'Raced', markdown: 'still lands' }, 'admin');
+    srv.repoSync.scheduleBackgroundSync({ actor: { name: 'admin' } });
+    await srv.repoSync.whenIdle();
+    assert.equal(raced, true);
+    const head = github.commit(github.head());
+    assert.equal(head.message, 'Teamspace: sync Team Notes and pins (by admin)');
+    assert.equal(github.commit(head.parents[0]).message, 'Meanwhile');
+    assert.ok(github.headFiles().has('teamspace/skills/extra/SKILL.md'), 'the other push is kept');
+    assert.match(github.headFiles().get('teamspace/notes.md'), /still lands/);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('the background commit to console.json changes only pinnedOutputs', async () => {
+  const { srv, github, call } = await startRepoServer();
+  try {
+    await srv.repoSync.importNow();
+    // Someone edits console.json on GitHub, and the console hasn't imported it yet.
+    github.pushFiles({ 'teamspace/console.json': await consoleJsonWith({ title: 'Renamed on GitHub', aiMonthlyTokensPerPerson: 12345 }) });
+    const before = JSON.parse(github.headFiles().get('teamspace/console.json'));
+    await call('/api/config/pinned-outputs', { method: 'PUT', body: { projectId: 'proj-radio', outputKey: 'app_url', pinned: false } });
+    await srv.repoSync.whenIdle();
+
+    const text = github.headFiles().get('teamspace/console.json');
+    const after = JSON.parse(text);
+    assert.deepEqual(after.pinnedOutputs, { 'proj-radio': [] });
+    const { pinnedOutputs: _a, ...restAfter } = after;
+    const { pinnedOutputs: _b, ...restBefore } = before;
+    assert.deepEqual(restAfter, restBefore, 'everything but pinnedOutputs is kept exactly as in the repo');
+    assert.equal(text, `${JSON.stringify(after, null, 2)}\n`);
+    assert.equal(after.title, 'Renamed on GitHub');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('an import keeps non-empty console notes and pins, and fills empty ones from the repo', async () => {
+  const { srv, github, call } = await startRepoServer();
+  try {
+    await srv.repoSync.importNow();
+    await srv.store.saveNotes({ title: 'Console notes', markdown: 'Ours' }, 'admin');
+    await srv.store.updatePinnedOutputs('proj-other', 'url', true);
+    github.pushFiles({
+      'teamspace/notes.md': '# Repo notes\n\nTheirs\n',
+      'teamspace/console.json': await consoleJsonWith({ title: 'Repo title', pinnedOutputs: { 'proj-repo': ['x'] } })
+    });
+    await srv.repoSync.importNow();
+    assert.equal((await call('/api/config')).data.title, 'Repo title', 'the rest of console.json still applies');
+    assert.equal((await call('/api/notes')).data.markdown, 'Ours');
+    assert.deepEqual((await call('/api/config')).data.pinnedOutputs, { 'proj-radio': ['app_url'], 'proj-other': ['url'] });
+
+    // A console with no notes or pins (a redeploy or restore) takes the repo's.
+    await srv.store.saveNotes({ title: 'Team Notes', markdown: '' }, 'admin');
+    await srv.store.updateConfig({ pinnedOutputs: {} });
+    await srv.repoSync.importNow({ force: true });
+    const notes = (await call('/api/notes')).data;
+    assert.equal(notes.title, 'Repo notes');
+    assert.equal(notes.markdown, 'Theirs');
+    assert.deepEqual((await call('/api/config')).data.pinnedOutputs, { 'proj-repo': ['x'] });
+  } finally {
+    await srv.close();
+  }
+});
+
+test('read-only mode and a folder awaiting its first export save notes and pins locally with no commit', async () => {
+  const { srv, github, call } = await startRepoServer({ files: { 'README.md': '# Some repo\n' } });
+  try {
+    assert.equal((await srv.repoSync.importNow()).empty, true);
+    const before = github.head();
+    assert.equal((await call('/api/notes', { method: 'PUT', body: { markdown: 'Local only' } })).status, 200);
+    assert.equal((await call('/api/config/pinned-outputs', { method: 'PUT', body: { projectId: 'p', outputKey: 'k' } })).status, 200);
+    await srv.repoSync.whenIdle();
+    assert.equal(github.head(), before);
+    assert.equal(github.pulls.length, 0);
+    assert.match((await call('/api/repo')).data.lastBackgroundSync.skipped, /first export/);
   } finally {
     await srv.close();
   }
@@ -235,16 +400,21 @@ test('read-only mode, or no token, locks repo-managed sections in the console', 
       await srv.repoSync.importNow();
       const before = github.head();
       for (const [pathname, method, body] of [
-        ['/api/notes', 'PUT', { title: 'x', markdown: 'y' }],
         ['/api/config', 'PUT', { title: 'x' }],
         ['/api/skills/release-checklist', 'PUT', { content: '---\nname: release-checklist\ndescription: x\n---\n\nBody' }],
-        ['/api/skills/release-checklist', 'DELETE', undefined],
-        ['/api/config/pinned-outputs', 'PUT', { projectId: 'p', outputKey: 'k' }]
+        ['/api/skills/release-checklist', 'DELETE', undefined]
       ]) {
         const res = await call(pathname, { method, body });
         assert.equal(res.status, 403, `${method} ${pathname}`);
         assert.match(res.data.error, /Managed in repo/);
       }
+      // Team Notes and pins follow the console: they still save, and nothing is written to the repo.
+      const notes = await call('/api/notes', { method: 'PUT', body: { title: 'x', markdown: 'y' } });
+      assert.equal(notes.status, 200);
+      assert.equal(notes.data.markdown, 'y');
+      assert.equal((await call('/api/config/pinned-outputs', { method: 'PUT', body: { projectId: 'p', outputKey: 'k' } })).status, 200);
+      await srv.repoSync.whenIdle();
+      assert.match((await call('/api/repo')).data.lastBackgroundSync.skipped, /read-only|No GitHub token/);
       assert.equal(github.head(), before);
       assert.equal(github.pulls.length, 0);
       const repo = (await call('/api/repo')).data;
@@ -298,14 +468,20 @@ test('rollback in direct mode commits the restore and imports it', async () => {
   try {
     await srv.repoSync.importNow();
     const original = github.head();
-    github.pushFiles({ 'teamspace/notes.md': '# Later notes\n\nChanged.\n' }, { message: 'Later change' });
+    github.pushFiles(
+      { 'teamspace/console.json': await consoleJsonWith({ title: 'Later Team' }), 'teamspace/notes.md': '# Later notes\n\nChanged.\n' },
+      { message: 'Later change' }
+    );
     await srv.repoSync.importNow();
-    assert.equal((await call('/api/notes')).data.title, 'Later notes');
+    assert.equal((await call('/api/config')).data.title, 'Later Team');
+    assert.equal((await call('/api/notes')).data.title, 'Sprint 42 notes', 'notes follow the console once it has some');
 
+    await srv.store.saveNotes({ title: 'Console notes', markdown: 'Kept' }, 'admin');
     const res = await call('/api/repo/rollback', { method: 'POST', body: { sha: original } });
     assert.equal(res.data.mode, 'direct');
     assert.equal(github.commit(github.head()).message, `Teamspace: roll back to ${original.slice(0, 7)} (by admin)`);
-    assert.equal((await call('/api/notes')).data.title, 'Sprint 42 notes');
+    assert.equal((await call('/api/config')).data.title, 'Platform Team');
+    assert.equal((await call('/api/notes')).data.title, 'Console notes', 'a rollback leaves the console notes alone');
     assert.ok((await call('/api/repo')).data.audit.some((e) => e.action === 'rollback'));
   } finally {
     await srv.close();
@@ -424,7 +600,7 @@ test('MCP get_team_repo and list_config_history are read-only views of the repo'
   const { srv, call } = await startRepoServer();
   try {
     await srv.repoSync.importNow();
-    await call('/api/notes', { method: 'PUT', body: { title: 'Pending', markdown: 'x' } });
+    await call('/api/config', { method: 'PUT', body: { title: 'Pending' } });
     const minted = (await call('/api/mcp-tokens', { method: 'POST', body: { label: 'agent', ttlDays: 7 } })).data.token;
     const rpc = async (name) => {
       const res = await fetch(`${srv.baseUrl}/mcp`, {
