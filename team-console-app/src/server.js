@@ -8,7 +8,7 @@ import { buildAgentsMd, buildAgentSetupPrompt, buildDesignMd, buildWorkspaceMd }
 import { createIamClient } from './iam.js';
 import { httpError, isExposable, logError, publicErrorInfo } from './errors.js';
 import { buildLlmsTxt, createMcpHandler } from './mcp.js';
-import { createAppIdUiService } from './services/ibmAppId.js';
+import { ACCENT_TOKEN, createAppIdUiService, fitsConsoleLogo, isValidHexColor, loginUiFromStyles } from './services/ibmAppId.js';
 import { createCatalogService } from './services/ibmCatalog.js';
 import { createIamService } from './services/ibmIam.js';
 import { createProjectsService, safeListProjects } from './services/ibmProjects.js';
@@ -143,6 +143,21 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   const iamService = overrides.iamService || createIamService(config, { iamClient });
   const catalogService = overrides.catalogService || createCatalogService(config, { iamClient });
   const appIdUiService = overrides.appIdUiService || createAppIdUiService(config, { iamClient });
+
+  /** Bring the sign-in page (stored loginUi and App ID) in step with the console's logo and accent colour. */
+  async function syncLoginUiToConsole(cfg, { logoPng, loginText } = {}) {
+    const next = loginUiFromStyles(cfg, { logoPng, loginText });
+    const prev = cfg.loginUi || {};
+    if (['headerColor', 'logoDataUrl', 'tabTitle', 'footnote'].every((k) => (next[k] || '') === (prev[k] || ''))) return { config: cfg };
+    const saved = await store.updateConfig({ loginUi: next });
+    let loginUiSync;
+    try {
+      loginUiSync = await appIdUiService.applyLoginUi(saved.loginUi);
+    } catch (err) {
+      loginUiSync = { synced: false, mode: 'error', message: `Saved. The sign-in page wasn't updated: ${err.message}` };
+    }
+    return { config: saved, loginUiSync };
+  }
   const statusService = overrides.statusService || createStatusService(config, { projectsService });
   const watsonxService = overrides.watsonxService || createWatsonxService(config, { iamClient, store });
   const samlStatus = overrides.samlStatus || createSamlStatus(config, { iamClient });
@@ -195,33 +210,79 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     return result;
   }
 
+  /** Team Catalog offerings sourced from a repo get their diagrams from that repo's ibm_catalog.json. */
+  async function addRepoOfferingDiagrams(catalog) {
+    const spec = await store.getCatalogSpec().catch(() => ({ offerings: [] }));
+    const list = catalog.privateOfferings || (catalog.privateOfferings = []);
+    for (const o of (spec.offerings || []).slice(0, 20)) {
+      if (!o.repo) continue;
+      const arch = await repoSync.repoArchitecture(o.repo, o.name).catch(() => null);
+      const existing = list.find((x) => String(x.name || '').toLowerCase() === o.name.toLowerCase());
+      const extra = {
+        version: existing?.version || o.version,
+        variations: existing?.variations?.length ? existing.variations : arch?.variations?.length ? arch.variations : o.flavors || [],
+        diagrams: existing?.diagrams?.length ? existing.diagrams : arch?.diagrams || []
+      };
+      if (existing) Object.assign(existing, extra);
+      else list.push({ id: o.name, name: o.name, label: o.label, description: o.description || '', consoleUrl: catalog.teamCatalogUrl, inTeamCatalog: true, ...extra });
+    }
+    return catalog;
+  }
+
+  /** Everything the AI context needs, gathered once; `prefs` (a signed-in person's app prefs) adds their pins. */
+  async function gatherAgentContext({ prefs = null } = {}) {
+    const consoleConfig = await store.getConfig();
+    const [notes, skills, projectsResult, catalog, repo] = await Promise.all([
+      store.getNotes(),
+      store.listEnabledSkills(),
+      safeListProjects(projectsService),
+      catalogService.getTeamCatalog(consoleConfig),
+      repoSync.describeForAgents()
+    ]);
+    const projects = catalogService.resolveProjectArchitectures
+      ? await catalogService.resolveProjectArchitectures(projectsResult.projects).catch(() => projectsResult.projects)
+      : projectsResult.projects;
+    await addRepoOfferingDiagrams(catalog);
+    const [statusPulse, ci] = await Promise.all([
+      statusWithRepo(consoleConfig, { apps: consoleConfig.apps, appsCount: consoleConfig.apps.length, scenario: config.demoMode ? 'alerts' : 'live' }).catch(() => ({ blocks: [] })),
+      Object.keys(consoleConfig.projectRepos || {}).length
+        ? repoSync.insights({ projects, consoleConfig }).catch(() => ({ projects: {} }))
+        : { projects: {} }
+    ]);
+    return { consoleConfig, notes, skills, projects, catalog, repo, statusPulse, projectCi: ci.projects || {}, prefs };
+  }
+
+  /** A signed-in person's app prefs for session-based docs; MCP tokens are team-level and get none. */
+  async function personalPrefs(session) {
+    if (!session || session.scope === 'mcp-readonly' || !session.email) return null;
+    return store.getUserPrefs(session.email).catch(() => null);
+  }
+
   const docsBuilder = {
-    async renderDoc(rawName, baseUrl = config.publicBaseUrl || 'http://localhost:8080') {
+    async renderDoc(rawName, baseUrl = config.publicBaseUrl || 'http://localhost:8080', { prefs = null } = {}) {
       const name = String(rawName || '').trim();
-      const [consoleConfig, notes, enabledSkills, projectsResult, catalog, repo] = await Promise.all([
-        store.getConfig(),
-        store.getNotes(),
-        store.listEnabledSkills(),
-        safeListProjects(projectsService),
-        catalogService.getTeamCatalog(),
-        repoSync.describeForAgents()
-      ]);
-      const projects = projectsResult.projects;
-      if (name === 'AGENTS.md') {
-        return buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSkills, repo });
-      }
       if (name === 'DESIGN.md') {
-        return buildDesignMd({ consoleConfig });
+        return buildDesignMd({ consoleConfig: await store.getConfig() });
       }
-      if (name === 'WORKSPACE.md') {
-        const statusPulse = await statusService.getStatusPulse({ appsCount: consoleConfig.apps.length });
-        return buildWorkspaceMd({ baseUrl, config, projects, catalog, statusPulse });
+      if (name !== 'AGENTS.md' && name !== 'WORKSPACE.md') return null;
+      const ctx = await gatherAgentContext({ prefs });
+      if (name === 'AGENTS.md') {
+        return buildAgentsMd({ baseUrl, config, consoleConfig: ctx.consoleConfig, notes: ctx.notes, enabledSkills: ctx.skills, repo: ctx.repo, context: ctx });
       }
-      return null;
+      return buildWorkspaceMd({ baseUrl, config, projects: ctx.projects, catalog: ctx.catalog, statusPulse: ctx.statusPulse, context: ctx });
     }
   };
 
-  const mcp = createMcpHandler({ store, projectsService, catalogService, statusService, config, docsBuilder, repoSync });
+  const mcp = createMcpHandler({
+    store,
+    projectsService,
+    catalogService,
+    statusService,
+    config,
+    docsBuilder,
+    repoSync,
+    getCatalog: async () => addRepoOfferingDiagrams(await catalogService.getTeamCatalog(await store.getConfig()))
+  });
 
   async function statusWithRepo(cfg, options) {
     const pulse = await statusService.getStatusPulse(options);
@@ -280,7 +341,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 401, { error: 'Authentication required.' });
         }
         const base = auth.getBaseUrl(req);
-        const md = await docsBuilder.renderDoc(docRouteMatch[1], base);
+        const md = await docsBuilder.renderDoc(docRouteMatch[1], base, { prefs: await personalPrefs(session) });
         return sendText(res, 200, md || '', 'text/markdown; charset=utf-8');
       }
 
@@ -290,10 +351,11 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 401, { error: 'Authentication required.' });
         }
         const base = auth.getBaseUrl(req);
+        const prefs = await personalPrefs(session);
         const [agentsMd, designMd, workspaceMd, skillFiles] = await Promise.all([
-          docsBuilder.renderDoc('AGENTS.md', base),
+          docsBuilder.renderDoc('AGENTS.md', base, { prefs }),
           docsBuilder.renderDoc('DESIGN.md', base),
-          docsBuilder.renderDoc('WORKSPACE.md', base),
+          docsBuilder.renderDoc('WORKSPACE.md', base, { prefs }),
           store.getAllSkillFiles()
         ]);
         const mcpJson = JSON.stringify(
@@ -560,7 +622,13 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
         if (pathname === '/api/config' && method === 'PUT') {
           auth.requireAdmin(session);
-          const body = await readJsonBody(req);
+          // Customize keeps one logo and one accent colour: the sign-in page follows the console.
+          const { loginLogoDataUrl, loginUi: loginText, ...body } = (await readJsonBody(req)) || {};
+          const styleTouched = ['brandIcon', 'customBrandIconUrl', 'tokens'].some((k) => k in body) || loginLogoDataUrl !== undefined || loginText !== undefined;
+          if (!Object.keys(body).length) {
+            const { config: cfg, loginUiSync } = await syncLoginUiToConsole(await store.getConfig(), { logoPng: loginLogoDataUrl, loginText });
+            return sendJson(res, 200, loginUiSync ? { ...cfg, loginUiSync } : cfg);
+          }
           const edit = await managedEdit({
             session,
             what: describeConfigPatch(body),
@@ -579,7 +647,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
               return Object.keys(localOnly).length ? store.updateConfig(localOnly) : store.getConfig();
             }
           });
-          return sendJson(res, 200, withRepo(edit.result, edit));
+          let result = edit.result;
+          let loginUiSync;
+          // While a pull request waits for review the console keeps its old look, so the sign-in logo waits too.
+          if (styleTouched) ({ config: result, loginUiSync } = await syncLoginUiToConsole(result, { logoPng: edit.pendingReview ? undefined : loginLogoDataUrl, loginText }));
+          const payload = withRepo(result, edit);
+          return sendJson(res, 200, loginUiSync ? { ...payload, loginUiSync } : payload);
         }
 
         if (pathname === '/api/config/pinned-outputs' && method === 'PUT') {
@@ -593,7 +666,19 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (pathname === '/api/login-ui' && method === 'PUT') {
           auth.requireAdmin(session);
           const body = await readJsonBody(req);
-          const updated = await store.updateConfig({ loginUi: body });
+          // The sign-in colour and logo are the console's accent and logo: keep both in step.
+          const current = await store.getConfig();
+          const patch = { loginUi: body };
+          if (isValidHexColor(body?.headerColor)) {
+            const tokens = structuredClone(current.tokens);
+            tokens.light[ACCENT_TOKEN] = body.headerColor.trim().toLowerCase();
+            patch.tokens = tokens;
+          }
+          if (body?.clearLogo !== true && fitsConsoleLogo(body?.logoDataUrl)) {
+            patch.brandIcon = 'custom';
+            patch.customBrandIconUrl = body.logoDataUrl.trim();
+          }
+          const updated = await store.updateConfig(patch);
           const sync = await appIdUiService.applyLoginUi({
             ...updated.loginUi,
             clearLogo: body.clearLogo === true
@@ -864,18 +949,13 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           if (consoleConfig.aiEnabled === false) {
             return sendJson(res, 403, { error: 'AI features are disabled by your Team Console admin.' });
           }
-          const [projectsResult, catalog, skills, notes, statusPulse] = await Promise.all([
-            safeListProjects(projectsService),
-            catalogService.getTeamCatalog(consoleConfig),
-            store.listEnabledSkills(),
-            store.getNotes(),
-            statusService.getStatusPulse({ apps: consoleConfig.apps, appsCount: consoleConfig.apps.length, scenario: body.scenario || 'alerts' })
-          ]);
+          const ctx = await gatherAgentContext({ prefs: await personalPrefs(session) });
           const result = await watsonxService.chat({
             prompt: body.prompt,
             history: body.history,
             email: session.email,
-            contextData: { projects: projectsResult.projects, catalog, consoleConfig, skills, notes, statusPulse }
+            detail: body.detail === true,
+            contextData: ctx
           });
           return sendJson(res, 200, result);
         }

@@ -125,6 +125,16 @@ export function createGithubClient({ repo, token = '', fetchImpl = globalThis.fe
     return { commit, files, oversize };
   }
 
+  /** One file's text at `ref`, or null when the repo has no such file (256 KB at most). */
+  async function readFile(ref, filePath) {
+    const commit = await getCommit(ref);
+    const tree = await call('GET', `${base}/git/trees/${encodeURIComponent(commit.treeSha)}`, { query: { recursive: 1 }, what: 'the repo tree' });
+    const entry = (tree.tree || []).find((e) => e.type === 'blob' && e.path === filePath);
+    if (!entry || Number(entry.size) > MAX_REPO_FILE_BYTES) return null;
+    const blob = await call('GET', `${base}/git/blobs/${encodeURIComponent(entry.sha)}`, { what: filePath });
+    return Buffer.from(String(blob.content || ''), blob.encoding === 'base64' ? 'base64' : 'utf8').toString('utf8');
+  }
+
   /**
    * Create a commit on top of `parent` that writes/deletes the given files (paths are repo-relative).
    * Returns the new commit sha. Does not move any branch.
@@ -205,6 +215,7 @@ export function createGithubClient({ repo, token = '', fetchImpl = globalThis.fe
     getRepo,
     getCommit,
     readFolder,
+    readFile,
     createCommit,
     updateBranch,
     createBranch,

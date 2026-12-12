@@ -1,3 +1,4 @@
+import { VISIBILITY_LABELS, describeApps } from './context.js';
 import { isExposable, logError } from './errors.js';
 
 export const MCP_SERVER_VERSION = '1.0.0';
@@ -137,7 +138,21 @@ export function buildLlmsTxt(baseUrl, config, repo = null) {
   ].join('\n');
 }
 
-export function createMcpHandler({ store, projectsService, catalogService, statusService, config, docsBuilder = null, repoSync = null }) {
+export function createMcpHandler({ store, projectsService, catalogService, statusService, config, docsBuilder = null, repoSync = null, getCatalog = null }) {
+  /** Projects with pinned output keys, linked repo and each configuration's deployable architecture (diagrams included). */
+  async function projectsForAgents() {
+    const [raw, cfg] = await Promise.all([projectsService.listProjects(), store.getConfig()]);
+    const projects = catalogService.resolveProjectArchitectures ? await catalogService.resolveProjectArchitectures(raw).catch(() => raw) : raw;
+    return projects.map((p) => {
+      const repo = cfg.projectRepos?.[p.id] || cfg.projectRepos?.[p.name] || p.repo || '';
+      return { ...p, pinnedKeys: cfg.pinnedOutputs?.[p.id] || [], ...(repo ? { repo } : {}) };
+    });
+  }
+  async function teamCatalog() {
+    if (getCatalog) return getCatalog();
+    return catalogService.getTeamCatalog(await store.getConfig());
+  }
+
   async function executeTool(name, args = {}) {
     if (typeof name !== 'string' || !name) {
       throw Object.assign(new Error('Tool name is required'), { rpcCode: -32602 });
@@ -147,15 +162,8 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
     }
 
     switch (name) {
-      case 'list_projects_and_exports': {
-        const [projects, cfg] = await Promise.all([projectsService.listProjects(), store.getConfig()]);
-        return {
-          projects: projects.map((p) => ({
-            ...p,
-            pinnedKeys: cfg.pinnedOutputs?.[p.id] || []
-          }))
-        };
-      }
+      case 'list_projects_and_exports':
+        return { projects: await projectsForAgents() };
       case 'get_project_outputs': {
         const projectId = String(args.project_id || '').trim();
         if (!projectId) throw Object.assign(new Error('project_id is required'), { rpcCode: -32602 });
@@ -166,12 +174,14 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
         };
       }
       case 'list_team_catalog':
-        return catalogService.getTeamCatalog();
+        return teamCatalog();
       case 'list_team_apps_and_shortcuts': {
+        // Team-level only: MCP tokens never see anyone's personal pins.
         const cfg = await store.getConfig();
         return {
           title: cfg.title,
-          apps: cfg.apps,
+          visibilityKey: VISIBILITY_LABELS,
+          apps: describeApps(cfg.apps).apps,
           shortcuts: cfg.shortcuts.filter((s) => !s.adminOnly)
         };
       }
@@ -235,10 +245,11 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
     }
     if (target === 'team://config') {
       const cfg = await store.getConfig();
-      return { contents: [{ uri: target, mimeType: 'application/json', text: JSON.stringify(cfg, null, 2) }] };
+      const view = { ...cfg, apps: describeApps(cfg.apps).apps, appVisibilityKey: VISIBILITY_LABELS };
+      return { contents: [{ uri: target, mimeType: 'application/json', text: JSON.stringify(view, null, 2) }] };
     }
     if (target === 'team://projects') {
-      const projects = await projectsService.listProjects();
+      const projects = await projectsForAgents();
       return { contents: [{ uri: target, mimeType: 'application/json', text: JSON.stringify(projects, null, 2) }] };
     }
     if (target === 'team://notes') {

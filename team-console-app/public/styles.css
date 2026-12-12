@@ -1018,6 +1018,18 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   font-weight: 600;
   font-size: 0.85rem;
 }
+.tc-login-preview-logo {
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+}
+
+.tc-login-preview-logo svg {
+  width: 24px;
+  height: 24px;
+}
+
 .tc-login-preview-head img {
   width: 24px;
   height: 24px;

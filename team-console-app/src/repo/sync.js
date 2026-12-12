@@ -28,6 +28,7 @@ import {
 } from './export.js';
 import { createFakeGithub } from './fakeGithub.js';
 import { createGithubClient, isValidBranch, isValidFolder, isValidRepoName } from './github.js';
+import { architectureFromIbmCatalogJson } from '../services/ibmCatalog.js';
 
 export const DEMO_WEBHOOK_SECRET = 'teamspace-demo-webhook-secret'; // pragma: allowlist secret
 export const DEMO_REPO_NAME = 'demo-team/teamspace-config';
@@ -727,6 +728,27 @@ export function createRepoSync({
     return value;
   }
 
+  const archCache = new Map();
+
+  /** Diagrams and variations from a repo's ibm_catalog.json (cached 15 minutes; null if unreadable). */
+  async function repoArchitecture(repo, productName = '') {
+    if (!isValidRepoName(repo)) return null;
+    const key = `${repo}#${productName}`;
+    const hit = archCache.get(key);
+    if (hit && now() - hit.at < 15 * 60 * 1000) return hit.value;
+    let value = null;
+    try {
+      const gh = createGithubClient({ repo, token, fetchImpl: githubFetch });
+      const info = await gh.getRepo();
+      const text = await gh.readFile(info.defaultBranch, 'ibm_catalog.json');
+      if (text) value = architectureFromIbmCatalogJson(JSON.parse(text), productName);
+    } catch {
+      value = null;
+    }
+    archCache.set(key, { at: now(), value });
+    return value;
+  }
+
   function repoForProject(project, consoleConfig) {
     const map = consoleConfig?.projectRepos || {};
     return map[project.id] || map[project.name] || project.repo || '';
@@ -865,6 +887,7 @@ export function createRepoSync({
     handleWebhook,
     status,
     insights,
+    repoArchitecture,
     pulseBlocks,
     mergePulse,
     describeForAgents,

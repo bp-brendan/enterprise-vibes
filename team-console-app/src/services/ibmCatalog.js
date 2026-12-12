@@ -12,6 +12,16 @@ const CURATED_IBM_ARCHITECTURES = [
     region: 'us-south',
     costTier: '$0 Lite',
     consoleUrl: 'https://cloud.ibm.com/catalog/architecture/deployable-architectures',
+    // From this repo's ibm_catalog.json.
+    version: 'v2.1.2',
+    variations: ['quickstart', 'carbon', 'internal-tools'],
+    diagrams: [
+      {
+        caption: 'Enterprise Vibes Clubhouse Quickstart: what you get',
+        url: 'https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-quickstart.svg',
+        description: 'A studio to build in, a site people can visit, every version kept, sign-in only you can use and an AI helper. All on free plans.'
+      }
+    ],
     variables: [
       { key: 'prefix', label: 'Deployment Prefix', default: 'evibes', required: false },
       { key: 'region', label: 'Region', default: 'us-south', required: false }
@@ -131,11 +141,118 @@ const CURATED_IBM_ARCHITECTURES = [
   }
 ];
 
+const ARCH_CACHE_MS = 15 * 60 * 1000;
+
+/** Diagrams (URL, caption, description) from a Catalog Management version or an ibm_catalog.json flavor. */
+export function diagramsFrom(holder) {
+  const list = holder?.solution_info?.architecture?.diagrams || holder?.architecture?.diagrams || [];
+  return (Array.isArray(list) ? list : [])
+    .map((d) => ({
+      url: String(d?.diagram?.url || d?.diagram?.url_proxy?.url || d?.url || '').trim(),
+      caption: String(d?.diagram?.caption || d?.caption || '').trim().slice(0, 200),
+      description: String(d?.description || '').trim().slice(0, 400)
+    }))
+    .filter((d) => /^https:\/\//i.test(d.url))
+    .slice(0, 3);
+}
+
+/** Name, latest version, variations and diagrams of a Catalog Management offering. */
+export function architectureFromOffering(o) {
+  const versions = (o?.kinds || []).flatMap((k) => k?.versions || []);
+  const latest = versions[versions.length - 1] || null;
+  const variations = [...new Set(versions.map((v) => v?.flavor?.label || v?.flavor?.name).filter(Boolean))];
+  const diagrams = latest ? diagramsFrom(latest) : [];
+  return {
+    name: o?.label || o?.name || '',
+    version: latest?.version || '',
+    variations,
+    diagrams
+  };
+}
+
+/** Diagrams for each product and flavor in an ibm_catalog.json (repo-sourced offerings). */
+export function architectureFromIbmCatalogJson(json, productName = '') {
+  const products = Array.isArray(json?.products) ? json.products : [];
+  const product = products.find((p) => p?.name === productName) || products[0];
+  if (!product) return null;
+  const flavors = Array.isArray(product.flavors) ? product.flavors : [];
+  return {
+    name: product.label || product.name,
+    variations: flavors.map((f) => f.label || f.name).filter(Boolean),
+    diagrams: flavors.flatMap((f) => diagramsFrom(f)).slice(0, 3)
+  };
+}
+
 export function createCatalogService(config, { iamClient, fetchImpl = globalThis.fetch } = {}) {
   function getTeamCatalogUrl() {
     return config.teamCatalogId
       ? `https://cloud.ibm.com/catalog#private_catalog?catalogId=${encodeURIComponent(config.teamCatalogId)}`
       : 'https://cloud.ibm.com/admin/catalogs/private';
+  }
+
+  const archCache = new Map();
+
+  function curatedFor(key) {
+    const k = String(key || '').toLowerCase();
+    return CURATED_IBM_ARCHITECTURES.find((c) => c.id.toLowerCase() === k || c.name.toLowerCase() === k) || null;
+  }
+
+  function curatedArchitecture(c) {
+    return c ? { name: c.label, version: c.version || '', variations: c.variations || [], diagrams: c.diagrams || [], catalogUrl: c.consoleUrl } : null;
+  }
+
+  /**
+   * The deployable architecture behind a project configuration's `locator_id` (`<catalog>.<version>`)
+   * or an offering ID: name, version, variations and diagrams. Cached 15 minutes; null when unknown.
+   */
+  async function getArchitecture(locatorId) {
+    const key = String(locatorId || '').trim();
+    if (!key) return null;
+    const hit = archCache.get(key);
+    if (hit && Date.now() - hit.at < ARCH_CACHE_MS) return hit.value;
+    let value = null;
+    const [catalogPart, ...rest] = key.split('.');
+    const curated = curatedFor(rest.join('.')) || curatedFor(key);
+    if (curated) {
+      value = curatedArchitecture(curated);
+    } else if (!config.demoMode && iamClient?.isConfigured?.()) {
+      try {
+        const token = await iamClient.getAccessToken();
+        const res = await fetchImpl(`${config.catalogApiUrl}/api/v1-beta/versions/${encodeURIComponent(key)}`, {
+          headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }
+        });
+        if (res.ok) {
+          const offering = await res.json();
+          value = {
+            ...architectureFromOffering(offering),
+            catalogUrl: `https://cloud.ibm.com/catalog/${encodeURIComponent(catalogPart)}/architecture/${encodeURIComponent(offering?.name || '')}`
+          };
+        }
+      } catch (err) {
+        logError('Architecture lookup failed', err);
+      }
+    }
+    archCache.set(key, { at: Date.now(), value });
+    return value;
+  }
+
+  /** Projects with each configuration's deployable architecture (name, version, diagrams) resolved. */
+  async function resolveProjectArchitectures(projects = []) {
+    const out = [];
+    for (const p of projects) {
+      const archs = Array.isArray(p.architectures) ? p.architectures : [];
+      if (!archs.length) {
+        out.push(p);
+        continue;
+      }
+      const resolved = [];
+      for (const a of archs.slice(0, 10)) {
+        const da = await getArchitecture(a.locatorId).catch(() => null);
+        resolved.push(da ? { ...a, da } : a);
+      }
+      out.push({ ...p, architectures: resolved });
+    }
+    return out;
   }
 
   const PRIVATE_CATALOG_UNAVAILABLE = "Can't reach your Team Catalog in IBM Cloud right now.";
@@ -172,6 +289,10 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
         flavor: o.kinds?.[0]?.flavors?.[0]?.label || 'Default',
         region: config.region,
         consoleUrl: teamCatalogUrl,
+        ...(() => {
+          const arch = architectureFromOffering(o);
+          return { version: arch.version, variations: arch.variations, diagrams: arch.diagrams };
+        })(),
         variables: [{ key: 'prefix', label: 'Prefix', default: 'team', required: false }]
       }));
     } catch (err) {
@@ -246,7 +367,9 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       const key = String(item.name || item.id || '').toLowerCase();
       if (!key || seen.has(key)) continue;
       seen.add(key);
+      const curated = curatedFor(item.id) || curatedFor(item.name);
       mergedPrivate.push({
+        ...(curated ? { version: curated.version, variations: curated.variations, diagrams: curated.diagrams } : {}),
         ...item,
         inTeamCatalog: true
       });
@@ -465,6 +588,8 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
   }
 
   return {
+    getArchitecture,
+    resolveProjectArchitectures,
     syncRepoOfferings,
     getTeamCatalog,
     listPublicCatalogDAs,

@@ -5,7 +5,7 @@ import { buildDefaultConfig, buildDefaultNotes, DEFAULT_DESIGN_TOKENS, resolveDe
 import { httpError, logError } from './errors.js';
 import { createMutex } from './mutex.js';
 import { REPO_NAME_RE } from './repo/schemas.js';
-import { sanitizeLoginUi } from './services/ibmAppId.js';
+import { ACCENT_TOKEN, fitsConsoleLogo, isValidHexColor, sanitizeLoginUi } from './services/ibmAppId.js';
 
 const SKILL_NAME_RE = /^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]?$/;
 
@@ -653,6 +653,18 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     const saved = await readJson(CONFIG_KEY, fallback);
     // 'grid' was the default logo before v2.2.4; anyone who never picked a logo gets the new team mark.
     if (saved && saved.brandIcon === 'grid' && !saved.brandIconChosen) saved.brandIcon = 'team';
+    // One logo and one accent colour since Customize: the console's values win; the older, separate
+    // sign-in logo and header colour fill in only where the console has none set.
+    const oldLogin = saved?.loginUi;
+    if (oldLogin && typeof oldLogin === 'object') {
+      if (!saved.brandIconChosen && !saved.customBrandIconUrl && fitsConsoleLogo(oldLogin.logoDataUrl)) {
+        saved.brandIcon = 'custom';
+        saved.customBrandIconUrl = oldLogin.logoDataUrl;
+      }
+      if (saved.tokens?.light && !saved.tokens.light[ACCENT_TOKEN] && isValidHexColor(oldLogin.headerColor)) {
+        saved.tokens.light[ACCENT_TOKEN] = oldLogin.headerColor.trim().toLowerCase();
+      }
+    }
     return sanitizeConsoleConfig(saved, fallback);
   }
 
