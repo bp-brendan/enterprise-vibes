@@ -199,7 +199,7 @@ export function buildLlmsTxt(config, baseUrl) {
 
 ## Connecting IBM Bob or Any AI Coding Agent
 1. Open ${origin}/studio and sign in as the deploying owner.
-2. Open "AI builder" → "Agent Connect" in the studio header to download the personalized AGENTS.md, IBM Bob Skill (.bob/skills/enterprise-vibes-clubhouse/SKILL.md), or .bob/mcp.json config, and optionally mint a revocable Bearer token (off by default).
+2. Open "AI builder" → "Agent Connect" in the studio header and click "Generate prompt" to mint a revocable Bearer token (off by default) inside a ready-to-paste prompt; "Advanced" there downloads the personalized AGENTS.md, IBM Bob Skill (.bob/skills/enterprise-vibes-clubhouse/SKILL.md) or .bob/mcp.json config.
 3. Configure IBM Bob (.bob/mcp.json) or any MCP client with "type": "streamable-http", URL ${origin}/api/mcp, and header "Authorization: Bearer <YOUR_AGENT_TOKEN>".
 
 ## MCP Tools Exposed by /api/mcp

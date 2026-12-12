@@ -15,7 +15,6 @@
     pendingVibe: null,
     posture: null,
     agentGuide: null,
-    newlyMintedToken: null,
     previewUrl: null,
     previewExpiresAt: 0,
     previewTimer: null,
@@ -32,6 +31,8 @@
   const els = {
     dropOverlay: $('dropOverlay'),
     dropzone: $('dropzone'),
+    chooseFileBtn: $('chooseFileBtn'),
+    workingWithAiBtn: $('workingWithAiBtn'),
     fileInput: $('fileInput'),
     fileList: $('fileList'),
     versionList: $('versionList'),
@@ -102,8 +103,9 @@
     tokenTtlSelect: $('tokenTtlSelect'),
     createTokenBtn: $('createTokenBtn'),
     tokenRevealBox: $('tokenRevealBox'),
-    newTokenValue: $('newTokenValue'),
-    copyNewTokenBtn: $('copyNewTokenBtn'),
+    agentPromptText: $('agentPromptText'),
+    copyAgentPromptBtn: $('copyAgentPromptBtn'),
+    activeKeyCount: $('activeKeyCount'),
     tokenList: $('tokenList'),
     mcpConfigCode: $('mcpConfigCode'),
     copyMcpConfigBtn: $('copyMcpConfigBtn'),
@@ -921,6 +923,7 @@
     // People and Data share one header button and panel; each sub-view shows only when its feature is on.
     els.peopleBtn.classList.toggle('hidden', !inviteEnabled && !dataEnabled);
     els.peopleToggleLabel.textContent = inviteEnabled ? 'People' : 'Data';
+    els.peopleBtn.setAttribute('aria-label', els.peopleToggleLabel.textContent);
     els.peopleBtn.querySelector('.util-icon-people').classList.toggle('hidden', !inviteEnabled);
     els.peopleBtn.querySelector('.util-icon-data').classList.toggle('hidden', inviteEnabled);
     els.peopleTab.classList.toggle('hidden', !inviteEnabled);
@@ -934,7 +937,7 @@
     layoutHeaderUtils();
   }
 
-  // The edition next to the product name: Internal Tools, Carbon or Quickstart, read from what's turned on.
+  // The edition, shown in the ⋮ menu: Internal Tools, Carbon or Quickstart, read from what's turned on.
   function applyEdition(posture) {
     const edition =
       posture?.colleagues?.inviteEnabled || posture?.data?.enabled
@@ -942,7 +945,7 @@
         : posture?.designSystem === 'carbon'
           ? 'Carbon'
           : 'Quickstart';
-    els.editionLabel.textContent = edition;
+    els.editionLabel.textContent = `Edition: ${edition}`;
     els.editionLabel.classList.remove('hidden');
   }
 
@@ -1989,12 +1992,18 @@
       scale = Math.min(1, (W - DEVICE_PAD * 2) / w, (H - DEVICE_PAD * 2) / h);
       top = DEVICE_PAD;
     }
+    if (!size) {
+      // Desktop: CSS sizes the frame (100% of the stage), so it tracks every resize with no script in the loop.
+      for (const prop of ['--pv-w', '--pv-h', '--pv-scale', '--pv-top']) stage.style.removeProperty(prop);
+      return;
+    }
     stage.style.setProperty('--pv-w', `${w}px`);
     stage.style.setProperty('--pv-h', `${h}px`);
     stage.style.setProperty('--pv-scale', String(Math.max(0.1, scale)));
     stage.style.setProperty('--pv-top', `${top}px`);
   }
-  // Follow the stage while the window or a panel changes its size, without lagging behind it.
+  // Device modes follow the stage while the window or a panel changes its size: ResizeObserver runs after layout and
+  // before paint, so the zoom is never a frame late, and size transitions are off while the resize lasts.
   let resizeTimer = null;
   new ResizeObserver(() => {
     els.previewStage.classList.add('is-resizing');
@@ -2026,12 +2035,12 @@
     const set = (open) => {
       menu.classList.toggle('hidden', !open);
       btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-      if (open) menu.querySelector('[role="menuitem"]')?.focus();
+      if (open) menu.querySelector('[role^="menuitem"]')?.focus();
     };
     btn.addEventListener('click', () => set(menu.classList.contains('hidden')));
     menu.addEventListener('click', () => set(false));
     menu.addEventListener('keydown', (e) => {
-      const items = [...menu.querySelectorAll('[role="menuitem"]')];
+      const items = [...menu.querySelectorAll('[role^="menuitem"]')];
       const i = items.indexOf(document.activeElement);
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -2139,6 +2148,9 @@
   els.screenshotBtn.addEventListener('click', () => screenshotPreview());
 
   els.dropzone.addEventListener('click', () => els.fileInput.click());
+  els.chooseFileBtn.addEventListener('click', () => els.fileInput.click());
+  // Upload's peer call to action: AI builder, straight to Agent Connect.
+  els.workingWithAiBtn.addEventListener('click', () => setFlyout('agent'));
   els.dropzone.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' || e.key === ' ' || e.key === 'Spacebar') {
       e.preventDefault();
@@ -2224,14 +2236,14 @@
   // ---------------------------------------------------------------------------
 
   function clearNewlyMintedToken() {
-    state.newlyMintedToken = null;
-    els.newTokenValue.textContent = '';
+    // The key lives only in this textarea until the panel closes: never in localStorage, a URL or the console.
+    els.agentPromptText.value = '';
     els.tokenRevealBox.classList.add('hidden');
-    renderAgentClient();
   }
 
   function renderTokenList(tokens) {
     els.tokenList.replaceChildren();
+    els.activeKeyCount.textContent = String((tokens || []).filter((t) => t.active).length);
     if (!tokens || tokens.length === 0) {
       const empty = document.createElement('li');
       empty.className = 'token-meta';
@@ -2371,11 +2383,10 @@
         return code;
       })
     );
-    els.mcpConfigCode.textContent = client.config(state.newlyMintedToken || KEY_PLACEHOLDER);
+    els.mcpConfigCode.textContent = client.config(KEY_PLACEHOLDER);
     els.downloadBobMcpBtn.classList.toggle('hidden', !client.file);
     els.downloadBobMcpBtn.textContent = client.file ? `Download ${client.file}` : 'Download';
     els.downloadBobSkillBtn.classList.toggle('hidden', !client.skill);
-    els.tokenLabelInput.placeholder = `Name, e.g. ${client.id === 'other' ? 'My agent' : client.name} on my laptop`;
   }
 
   for (const client of AGENT_CLIENTS) {
@@ -2409,6 +2420,7 @@
 
   async function refreshAgentPanel() {
     renderAgentClient();
+    if (!els.tokenLabelInput.value.trim()) els.tokenLabelInput.value = window.AgentPrompt.defaultKeyName();
     const tokensData = await apiJson('/api/agent/tokens');
     renderTokenList(tokensData.tokens || []);
   }
@@ -2447,8 +2459,8 @@
     setStatus(`Downloaded ${fileName}`);
   });
 
-  els.copyNewTokenBtn.addEventListener('click', () => {
-    if (state.newlyMintedToken) copyText(state.newlyMintedToken, 'Copied access key');
+  els.copyAgentPromptBtn.addEventListener('click', () => {
+    if (els.agentPromptText.value) copyText(els.agentPromptText.value, 'Copied the prompt');
   });
 
   els.copyMcpConfigBtn.addEventListener('click', () => {
@@ -2462,16 +2474,20 @@
       const created = await apiJson('/api/agent/tokens', {
         method: 'POST',
         body: JSON.stringify({
-          label: els.tokenLabelInput.value.trim() || (currentAgentClient().id === 'other' ? 'AI agent' : currentAgentClient().name),
-          ttlDays: Number(els.tokenTtlSelect.value) || 30
+          label: els.tokenLabelInput.value.trim() || window.AgentPrompt.defaultKeyName(),
+          ttlDays: Number(els.tokenTtlSelect.value) || window.AgentPrompt.DEFAULT_TTL_DAYS
         })
       });
-      state.newlyMintedToken = created.token;
-      els.newTokenValue.textContent = created.token;
+      // The key is shown once, inside the prompt only.
+      els.agentPromptText.value = window.AgentPrompt.buildAgentPrompt({
+        origin: window.location.origin,
+        token: created.token,
+        carbon: state.posture?.designSystem === 'carbon'
+      });
       els.tokenRevealBox.classList.remove('hidden');
       els.tokenLabelInput.value = '';
       await Promise.all([refreshAgentPanel(), refreshPosture()]);
-      setStatus(`Created access key ${created.record.label}`);
+      setStatus(`Prompt ready for ${created.record.label}. Copy it now: it's shown once.`);
     } catch (err) {
       setStatus(err.message, true);
     } finally {
@@ -2990,15 +3006,20 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Header: one row at every width. As it narrows: device sizes lose their dimensions, Open loses its label,
-  // utilities lose their labels, the product name goes, then the rightmost utilities move into ⋮ and, only when
-  // nothing else is left, Save & Deploy becomes an icon. Utilities keep the owner's order (drag to reorder).
+  // Header: one row at every width. Brand and preview controls on the left; the actions (Upload, Code, AI builder,
+  // Share & export, People, Open) right-aligned, then ⋮, then Save & Deploy pinned at the far right. As it narrows
+  // (header-layout.js decides): every action label drops at once to a square icon, the product name goes, the
+  // lowest-priority actions move into ⋮, Save & Deploy shortens to "Deploy", then to an icon, and on phones the
+  // preview controls move into ⋮ too. Actions keep the owner's order (drag to reorder).
   // ---------------------------------------------------------------------------
-  const UTIL_ORDER_KEY = 'ev.utilOrder.v3'; // v3: one header; Upload, Code, AI builder, Share & export, People
+  const HL = window.HeaderLayout;
+  const UTIL_ORDER_KEY = 'ev.utilOrder.v3'; // v3: one header; Upload, Code, AI builder, Share & export, People, Open
   const shellHeader = document.querySelector('.shell-header');
   const togglesBox = document.querySelector('.flyout-toggles');
   const moreUtils = $('moreUtils');
   const utilToggles = () => [...togglesBox.querySelectorAll('.flyout-toggle')];
+  const utilLabel = (t) => t.dataset.label || t.getAttribute('aria-label') || t.textContent.trim() || t.dataset.util;
+  const DEFAULT_UTIL_ORDER = utilToggles().map((t) => t.dataset.util);
 
   function saveUtilOrder() {
     try {
@@ -3009,62 +3030,91 @@
   }
   try {
     const saved = JSON.parse(localStorage.getItem(UTIL_ORDER_KEY) || 'null');
-    if (Array.isArray(saved)) {
-      for (const id of saved) {
-        const t = togglesBox.querySelector(`[data-util="${CSS.escape(String(id))}"]`);
-        if (t) togglesBox.appendChild(t);
-      }
+    for (const id of HL.mergeOrder(saved, DEFAULT_UTIL_ORDER)) {
+      togglesBox.appendChild(togglesBox.querySelector(`[data-util="${CSS.escape(id)}"]`));
     }
   } catch {
     // ignore
   }
 
+  // Preview controls in ⋮ (phones): short labels for the menu.
+  const PREVIEW_MENU = [
+    [els.viewportDesktop, 'Desktop preview'],
+    [els.viewportTablet, 'Tablet preview'],
+    [els.viewportMobile, 'Phone preview'],
+    [els.reloadPreviewBtn, 'Reload preview'],
+    [$('screenshotBtn'), 'Screenshot']
+  ];
+  function menuItem(source, label) {
+    const item = document.createElement('button');
+    item.type = 'button';
+    const pressed = source.getAttribute('aria-pressed');
+    item.setAttribute('role', pressed === null ? 'menuitem' : 'menuitemradio');
+    if (pressed !== null) item.setAttribute('aria-checked', pressed);
+    const active = source.classList.contains('is-active') || pressed === 'true';
+    item.classList.toggle('is-active', active);
+    if (source.classList.contains('is-active')) item.setAttribute('aria-current', 'true');
+    const icon = source.querySelector('svg:not(.hidden)')?.cloneNode(true);
+    if (icon) item.appendChild(icon);
+    item.append(label);
+    item.addEventListener('click', () => source.click());
+    return item;
+  }
   function renderOverflowUtils() {
     const hidden = utilToggles().filter((t) => t.classList.contains('is-overflow') && !t.classList.contains('hidden'));
-    moreUtils.replaceChildren(
-      ...hidden.map((t) => {
-        const item = document.createElement('button');
-        item.type = 'button';
-        item.setAttribute('role', 'menuitem');
-        const active = t.classList.contains('is-active');
-        item.classList.toggle('is-active', active);
-        if (active) item.setAttribute('aria-current', 'true');
-        const icon = t.querySelector('svg:not(.hidden)')?.cloneNode(true);
-        if (icon) item.appendChild(icon);
-        item.append(t.querySelector('span')?.textContent || t.dataset.util);
-        item.addEventListener('click', () => t.click());
-        return item;
-      })
-    );
+    const items = hidden.map((t) => menuItem(t, utilLabel(t)));
+    if (shellHeader.classList.contains('hdr-no-preview')) items.push(...PREVIEW_MENU.map(([b, label]) => menuItem(b, label)));
+    moreUtils.replaceChildren(...items);
   }
 
-  const HEADER_STEPS = ['hdr-no-dims', 'hdr-compact-actions', 'utils-icons', 'hdr-no-brand'];
+  // Measure every shown action with and without labels, then let header-layout.js decide what fits.
+  function planHeaderActions() {
+    const shown = utilToggles().filter((t) => !t.classList.contains('hidden'));
+    for (const t of shown) t.classList.remove('is-overflow');
+    const widths = (compact) => {
+      shellHeader.classList.toggle('hdr-compact', compact);
+      return shown.map((t) => t.getBoundingClientRect().width);
+    };
+    const full = widths(false);
+    const compact = widths(true);
+    shellHeader.classList.remove('hdr-compact');
+    const items = shown.map((t, i) => ({ id: t.dataset.util, full: full[i], compact: compact[i] }));
+    const plan = HL.planActions(items, togglesBox.clientWidth + 0.5);
+    shellHeader.classList.toggle('hdr-compact', plan.compact);
+    for (const t of shown) t.classList.toggle('is-overflow', plan.overflow.includes(t.dataset.util));
+    return plan;
+  }
+  // The actions box shrinks, so overflow there spills left, out of scrollWidth: compare its fixed parts instead.
+  const shellActions = document.querySelector('.shell-actions');
+  const headerFits = () => {
+    const fixed = [...shellActions.children].filter((c) => c !== togglesBox && c.offsetParent !== null);
+    const need = fixed.reduce((w, c) => w + c.getBoundingClientRect().width + parseFloat(getComputedStyle(c).marginRight || 0), 0);
+    return shellHeader.scrollWidth <= shellHeader.clientWidth + 0.5 && need <= shellActions.clientWidth + 0.5;
+  };
   function layoutHeaderUtils() {
-    shellHeader.classList.remove(...HEADER_STEPS, 'hdr-compact-save');
-    for (const t of utilToggles()) t.classList.remove('is-overflow');
-    // Every part of the header keeps its natural width, so anything that doesn't fit shows up in scrollWidth.
-    const fits = () => shellHeader.scrollWidth <= shellHeader.clientWidth + 0.5;
-    for (const step of HEADER_STEPS) {
-      if (fits()) break;
-      shellHeader.classList.add(step);
+    shellHeader.classList.remove('hdr-no-brand', 'hdr-save-short', 'hdr-save-icon', 'hdr-no-preview');
+    let plan = planHeaderActions();
+    if (plan.overflow.length) {
+      shellHeader.classList.add('hdr-no-brand');
+      plan = planHeaderActions();
     }
-    const toggles = utilToggles().filter((t) => !t.classList.contains('hidden'));
-    for (let i = toggles.length - 1; i >= 0 && !fits(); i -= 1) toggles[i].classList.add('is-overflow');
-    if (!fits()) {
-      // Out of room with every utility in ⋮: Save & Deploy becomes an icon, and utilities come back if they now fit.
-      shellHeader.classList.add('hdr-compact-save');
-      for (const t of toggles) {
-        if (!t.classList.contains('is-overflow')) continue;
-        t.classList.remove('is-overflow');
-        if (!fits()) {
-          t.classList.add('is-overflow');
-          break;
-        }
-      }
+    if (plan.overflow.length) {
+      shellHeader.classList.add('hdr-save-short');
+      plan = planHeaderActions();
     }
-    // Labels that would make the row wider than half the screen give way to icons, so the panel below stays modest.
-    if (!shellHeader.classList.contains('utils-icons') && window.innerWidth - rowLeft() > window.innerWidth / 2) {
-      shellHeader.classList.add('utils-icons');
+    // Phones: the preview controls move into ⋮ before the panel actions do.
+    if (plan.overflow.length && window.innerWidth <= 480) {
+      shellHeader.classList.add('hdr-no-preview');
+      plan = planHeaderActions();
+    }
+    // Only when even every action in ⋮ leaves no room: Save & Deploy becomes an icon, then the preview controls go.
+    if (!headerFits()) {
+      shellHeader.classList.add('hdr-save-icon');
+      plan = planHeaderActions();
+    }
+    if (!headerFits()) {
+      shellHeader.classList.add('hdr-no-preview');
+      planHeaderActions();
     }
     renderOverflowUtils();
     matchFlyoutToRow();
@@ -3088,7 +3138,17 @@
   new ResizeObserver(() => layoutHeaderUtils()).observe(shellHeader);
   document.fonts?.ready.then(() => layoutHeaderUtils()).catch(() => {});
 
-  // Drag a utility to reorder it (the ⋮ menu stays last); Alt+←/→ does the same from the keyboard.
+  // Alt-drag (Option-drag) an action to reorder it; Alt+←/→ does the same from the keyboard. Actions are only
+  // draggable while Alt is held, so a normal click never starts a drag and the grab cursor shows only then.
+  // ⋮ and Save & Deploy stay pinned at the right.
+  function setReordering(on) {
+    togglesBox.classList.toggle('is-reordering', on);
+    for (const t of utilToggles()) t.setAttribute('draggable', on ? 'true' : 'false');
+  }
+  window.addEventListener('keydown', (e) => { if (e.key === 'Alt') setReordering(true); });
+  window.addEventListener('keyup', (e) => { if (e.key === 'Alt') setReordering(false); });
+  window.addEventListener('blur', () => setReordering(false));
+  togglesBox.addEventListener('pointerdown', (e) => setReordering(e.altKey));
   let draggedUtil = null;
   const clearDropMarks = () => utilToggles().forEach((t) => t.classList.remove('drop-before', 'drop-after'));
   for (const t of utilToggles()) {
@@ -3131,7 +3191,7 @@
       layoutHeaderUtils();
       t.focus();
     });
-    t.title = `${t.querySelector('span')?.textContent || ''} (drag to reorder)`;
+    t.title = `${utilLabel(t)} (Alt-drag to reorder)`;
   }
   layoutHeaderUtils();
 

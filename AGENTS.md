@@ -4,7 +4,7 @@
 
 Enterprise Vibes Clubhouse is a single-owner studio and static website host that runs in the user's own IBM Cloud account on free plans. This repo holds the app (`app/`, zero-dependency Node.js 22), the Terraform deployable architecture (`solutions/quickstart/`) and the catalog manifest (`ibm_catalog.json`).
 
-A live deployment gives you its own personalized guide: Studio → **AI builder** → **Agent Connect** → *Download AGENTS.md*, or `GET /api/agent-guide`.
+A live deployment gives you its own personalized guide: Studio → **AI builder** → **Agent Connect** → **Advanced** → *Download AGENTS.md*, or `GET /api/agent-guide`.
 
 ---
 
@@ -38,8 +38,8 @@ A live deployment gives you its own personalized guide: Studio → **AI builder*
 
 ## 4. Connecting over MCP
 
-1. The owner opens the studio, opens **AI builder** → **Agent Connect** and creates an agent token (`ev_agent_…`; off by default, up to 5 active, expires in 7, 30 or 90 days, revocable).
-2. Add the MCP config from Agent Connect (or [`.bob/mcp.json.example`](.bob/mcp.json.example)): `"type": "streamable-http"`, `POST <studio origin>/api/mcp`, header `Authorization: Bearer <token>`.
+1. The owner opens the studio, opens **AI builder** → **Agent Connect** (or **Upload** → *Working with AI?*) and clicks **Generate prompt**. That creates an agent token (`ev_agent_…`; off by default, up to 5 active, expires in 7, 30 (default) or 90 days, revocable under *Active keys*) and shows it once, inside a ready-to-paste prompt for the agent.
+2. Paste the prompt into your agent, or add the MCP config yourself from Agent Connect → **Advanced** (or [`.bob/mcp.json.example`](.bob/mcp.json.example)): `"type": "streamable-http"`, `POST <studio origin>/api/mcp`, header `Authorization: Bearer <token>`.
 3. Browsers on other origins are refused; use the endpoint from a local agent or CLI.
 
 ### The 14 MCP tools (17 with Vibes Data)

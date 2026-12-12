@@ -126,11 +126,10 @@ export const STARTER_HTML = `<!doctype html>
     <h1>Your site goes here</h1>
     <p class="visitor-only">This site is being set up. Check back soon.</p>
     <div class="studio-only">
-      <p>Drop your site onto this page to publish it: an <code>.html</code> file, a <code>.zip</code> of your site, or a page with its CSS, scripts and images.</p>
       <div id="drop" class="drop" role="button" tabindex="0" aria-describedby="dropHint">
-        <div class="drop-title">Drop vibes here</div>
-        <div id="dropHint" class="drop-sub">or paste with <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>V</kbd> (files or HTML code)</div>
-        <button id="pick" type="button" tabindex="-1">Choose files</button>
+        <div class="drop-title">Drop an HTML file or a ZIP of your site.</div>
+        <button id="pick" type="button" tabindex="-1">Choose file</button>
+        <div id="dropHint" class="drop-sub">Up to 20 MB. A ZIP replaces your whole site; every upload saves a version.</div>
       </div>
       <input id="files" type="file" multiple hidden accept=".html,.htm,.zip,.css,.js,.mjs,.json,.svg,.png,.jpg,.jpeg,.gif,.webp,.ico,.txt,.md,.woff,.woff2,.xml" />
       <div id="note" role="status" aria-live="polite"></div>
