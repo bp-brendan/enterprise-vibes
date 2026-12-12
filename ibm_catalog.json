@@ -2787,7 +2787,7 @@
           "ignore_readme": true,
           "terraform_version": "1.12.2",
           "working_directory": "solutions/saml-sso",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.3.1",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/saml-v2.3.2",
           "short_description": "Company sign-in (SAML 2.0) for an existing Enterprise Vibes Clubhouse deployment.",
           "description": "Configures the SAML identity provider of your Enterprise Vibes Clubhouse App ID instance. The App ID instance ID and region come from the Clubhouse deployment in the same project.",
           "schematics_env_values": {
@@ -2805,7 +2805,7 @@
                 "carbon",
                 "internal-tools"
               ],
-              "optional": false,
+              "optional": true,
               "on_by_default": true,
               "input_mapping": [
                 {
@@ -2915,25 +2915,28 @@
             },
             {
               "key": "idp_entity_id",
+              "display_name": "Identity provider entity ID",
               "type": "string",
               "required": false,
-              "hidden": true,
+              "hidden": false,
               "default_value": "",
               "description": "Your identity provider's entity ID (issuer). Overrides the metadata."
             },
             {
               "key": "idp_sign_in_url",
+              "display_name": "Identity provider sign-in URL",
               "type": "string",
               "required": false,
-              "hidden": true,
+              "hidden": false,
               "default_value": "",
               "description": "Your identity provider's SAML sign-in URL (https). Overrides the metadata."
             },
             {
               "key": "idp_signing_certificate",
+              "display_name": "Identity provider signing certificate (PEM)",
               "type": "string",
               "required": false,
-              "hidden": true,
+              "hidden": false,
               "default_value": "",
               "description": "Your identity provider's signing certificate (PEM). Overrides the metadata."
             },
