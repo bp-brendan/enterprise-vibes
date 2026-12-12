@@ -126,7 +126,13 @@ test('studio UI: header order, ⋮-only utilities, no status badges, and the out
   const html = await read('studio.html');
   const js = await read('studio.js');
   const order = [...html.matchAll(/<button id="(\w+)Toggle" class="flyout-toggle/g)].map((m) => m[1]);
-  assert.deepEqual(order, ['upload', 'repo', 'ai', 'agent', 'people', 'code', 'history', 'data']);
+  assert.deepEqual(order, ['upload', 'repo', 'ai', 'people', 'code', 'history', 'data']);
+  // Agent Connect is a sub-view tab inside the AI builder panel, which opens with Upload on wide screens.
+  assert.match(html, /id="aiPanel"[\s\S]*?class="subview-tabs"[\s\S]*?data-subview="agent"/);
+  assert.match(html, /id="agentPanel"[\s\S]*?class="subview-tabs"/);
+  assert.match(js, /agent: \{ panel: els\.agentPanel, toggle: els\.aiToggle \}/);
+  assert.match(js, /setFlyout\(window\.matchMedia\('\(min-width: 721px\)'\)\.matches \? 'upload' : null/);
+  assert.match(await read('studio.html'), /<body class="studio-body">/);
   for (const name of ['code', 'history', 'data']) assert.match(html, new RegExp(`id="${name}Toggle" class="flyout-toggle always-overflow`));
   assert.match(js, /t\.classList\.toggle\('is-overflow', t\.classList\.contains\('always-overflow'\)\)/);
   assert.doesNotMatch(html, /id="(?:designBadge|shareModeBadge)"/);

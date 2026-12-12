@@ -87,7 +87,6 @@
     postureBtn: $('postureBtn'),
     postureModal: $('postureModal'),
     postureGrid: $('postureGrid'),
-    agentToggle: $('agentToggle'),
     agentPanel: $('agentPanel'),
     agentClientPicker: $('agentClientPicker'),
     agentConnectWhere: $('agentConnectWhere'),
@@ -2824,7 +2823,8 @@
   // Flyout panels (History, Code, AI builder) opened from the top-right of the header, one at a time.
   // ---------------------------------------------------------------------------
   const flyouts = {
-    agent: { panel: els.agentPanel, toggle: els.agentToggle },
+    // Agent Connect is a sub-view of the AI builder: it shares the AI builder's header button.
+    agent: { panel: els.agentPanel, toggle: els.aiToggle },
     upload: { panel: els.uploadPanel, toggle: els.uploadToggle },
     history: { panel: els.historyPanel, toggle: els.historyToggle },
     code: { panel: els.codePanel, toggle: els.codeToggle },
@@ -2857,11 +2857,16 @@
       refreshDataPanel().catch((err) => setStatus(err.message, true));
     }
     openFlyoutName = next;
+    const activeToggle = next ? flyouts[next].toggle : null;
     for (const [key, f] of Object.entries(flyouts)) {
-      const on = key === next;
-      f.panel.classList.toggle('is-open', on);
-      f.toggle.setAttribute('aria-expanded', on ? 'true' : 'false');
-      f.toggle.classList.toggle('is-active', on);
+      f.panel.classList.toggle('is-open', key === next);
+      f.toggle.setAttribute('aria-expanded', f.toggle === activeToggle ? 'true' : 'false');
+      f.toggle.classList.toggle('is-active', f.toggle === activeToggle);
+    }
+    for (const tab of document.querySelectorAll('.subview-tab')) {
+      const on = tab.dataset.subview === next;
+      tab.setAttribute('aria-selected', on ? 'true' : 'false');
+      tab.tabIndex = on ? 0 : -1;
     }
     document.body.dataset.flyout = next || '';
     if (next === 'history') refreshVersions().catch(() => {});
@@ -2929,7 +2934,28 @@
     if (!fits()) shellHeader.classList.add('utils-icons');
     const toggles = utilToggles().filter((t) => !t.classList.contains('hidden') && !t.classList.contains('always-overflow'));
     for (let i = toggles.length - 1; i >= 0 && !fits(); i -= 1) toggles[i].classList.add('is-overflow');
+    // Labels that would make the row wider than half the screen give way to icons, so the panel below stays modest.
+    if (!shellHeader.classList.contains('utils-icons') && window.innerWidth - rowLeft() > window.innerWidth / 2) {
+      shellHeader.classList.add('utils-icons');
+    }
     renderOverflowUtils();
+    matchFlyoutToRow();
+  }
+
+  // The open panel is never narrower than the utility row above it, so the active tab always sits over its panel.
+  function rowLeft() {
+    const shown = utilToggles().filter((t) => !t.classList.contains('hidden') && !t.classList.contains('is-overflow'));
+    const lefts = shown.map((t) => t.getBoundingClientRect().left).filter((x) => x > 0);
+    return lefts.length ? Math.min(...lefts) : window.innerWidth;
+  }
+  function matchFlyoutToRow() {
+    const vw = window.innerWidth;
+    if (vw <= 720) {
+      document.documentElement.style.removeProperty('--flyout-w');
+      return;
+    }
+    const width = Math.min(vw, Math.max(440, Math.ceil(vw - rowLeft())));
+    document.documentElement.style.setProperty('--flyout-w', `${width}px`);
   }
   new ResizeObserver(() => layoutHeaderUtils()).observe(shellHeader);
 
@@ -2985,8 +3011,21 @@
     else if (openFlyoutName === 'code') setFlyout(null);
   }
 
+  for (const tab of document.querySelectorAll('.subview-tab')) {
+    tab.addEventListener('click', () => setFlyout(tab.dataset.subview, { focus: false }));
+    tab.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      const other = tab.dataset.subview === 'ai' ? 'agent' : 'ai';
+      setFlyout(other, { focus: false });
+      flyouts[other].panel.querySelector(`.subview-tab[data-subview="${other}"]`)?.focus();
+    });
+  }
   for (const [key, f] of Object.entries(flyouts)) {
-    f.toggle.addEventListener('click', () => setFlyout(openFlyoutName === key ? null : key));
+    // Agent Connect has no header button of its own; the AI builder's button opens and closes both.
+    if (key !== 'agent') {
+      f.toggle.addEventListener('click', () => setFlyout(openFlyoutName && flyouts[openFlyoutName].toggle === f.toggle ? null : key));
+    }
     f.panel.querySelector('[data-close-flyout]')?.addEventListener('click', () => {
       setFlyout(null);
       f.toggle.focus();
@@ -2999,8 +3038,8 @@
       }
     });
   }
-  // The studio always opens with every panel closed, so the preview has the whole width.
-  setFlyout(null, { focus: false });
+  // The studio opens with Upload ready beside the preview on wider screens; on phones panels start closed.
+  setFlyout(window.matchMedia('(min-width: 721px)').matches ? 'upload' : null, { focus: false });
 
   function jumpToLine(line) {
     setCodeVisible(true);
