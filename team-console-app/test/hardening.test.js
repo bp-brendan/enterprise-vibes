@@ -257,17 +257,17 @@ test('DEMO_MODE=false fails closed: 401 unauthenticated on /api/* and /mcp, 403 
   }
 });
 
-test('externalized default-links.json and strict https:// URL validation reject javascript:, data:, and http://, with https-only default tiles', async () => {
+test('externalized default-links.json and strict https:// URL validation reject javascript:, data:, and http://, with zero /catalog/ URLs', async () => {
   const srv = await startServer({ DEMO_MODE: 'true' });
   try {
     const me = await (await fetch(`${srv.baseUrl}/api/me`)).json();
     const cfg = await (await fetch(`${srv.baseUrl}/api/config`)).json();
-    assert.ok(me.recommendedSaas.length >= 10);
+    assert.ok(me.recommendedSaas.length >= 8);
     assert.ok(me.agentSetupPrompt.includes('/api/agent-kit.zip'));
     assert.ok(me.docsUrls?.design?.endsWith('/DESIGN.md'));
     assert.equal(me.logoutUrl, '/auth/logout');
-    // Every default tile is an https IBM Cloud or partner address; catalog pages are allowed where a service has no console landing page.
-    for (const a of [...me.recommendedSaas, ...cfg.apps]) assert.match(String(a.url), /^https:\/\//);
+    assert.equal(me.recommendedSaas.some((a) => String(a.url).includes('/catalog')), false);
+    assert.equal(cfg.apps.some((a) => String(a.url).includes('/catalog')), false);
 
     for (const badUrl of ['javascript:alert(1)', 'data:text/html,<script>1</script>', 'http://insecure.example.com']) {
       const r1 = await fetch(`${srv.baseUrl}/api/config`, {

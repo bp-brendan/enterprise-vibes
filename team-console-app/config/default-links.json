@@ -31,7 +31,7 @@
       "id": "watsonx-orchestrate",
       "name": "watsonx Orchestrate",
       "description": "AI agents & workflow automation",
-      "url": "https://cloud.ibm.com/catalog/services/watsonx-orchestrate",
+      "url": "https://cloud.ibm.com/watsonx/overview",
       "icon": "orchestrate",
       "badge": "",
       "visibility": "included",
@@ -164,7 +164,7 @@
       "id": "watsonx-governance",
       "name": "IBM watsonx.governance",
       "description": "AI governance, model risk & compliance",
-      "url": "https://cloud.ibm.com/catalog/services/watsonxgovernance",
+      "url": "https://cloud.ibm.com/watsonx/overview",
       "icon": "security",
       "badge": "",
       "visibility": "available",
@@ -177,7 +177,7 @@
       "id": "watsonx-data",
       "name": "IBM watsonx.data",
       "description": "Open data lakehouse & analytics hub",
-      "url": "https://cloud.ibm.com/catalog?search=watsonx.data",
+      "url": "https://cloud.ibm.com/watsonx/overview",
       "icon": "watsonx",
       "badge": "",
       "visibility": "available",
@@ -189,7 +189,7 @@
       "id": "watsonx-code-assistant",
       "name": "IBM watsonx Code Assistant",
       "description": "Generative AI coding & modernization",
-      "url": "https://cloud.ibm.com/catalog/services/ibm-watsonx-code-assistant",
+      "url": "https://cloud.ibm.com/watsonx/overview",
       "icon": "orchestrate",
       "badge": "",
       "visibility": "available",
@@ -225,7 +225,7 @@
       "id": "vmware",
       "name": "VMware Solutions",
       "description": "Managed VMware clouds & SDDCs",
-      "url": "https://cloud.ibm.com/catalog?search=VMware",
+      "url": "https://cloud.ibm.com/vmware",
       "icon": "infrastructure",
       "badge": "",
       "visibility": "available",
@@ -257,30 +257,6 @@
       "statusKeywords": [
         "cloud object storage",
         "object storage"
-      ]
-    },
-    {
-      "id": "secrets-manager",
-      "name": "Secrets Manager",
-      "description": "Centralized secrets & certificates",
-      "url": "https://cloud.ibm.com/catalog/services/secrets-manager",
-      "icon": "security",
-      "badge": "",
-      "visibility": "available",
-      "statusKeywords": [
-        "secrets manager"
-      ]
-    },
-    {
-      "id": "app-id",
-      "name": "App ID",
-      "description": "Authentication, SSO & user profiles",
-      "url": "https://cloud.ibm.com/catalog/services/app-id",
-      "icon": "security",
-      "badge": "",
-      "visibility": "available",
-      "statusKeywords": [
-        "app id"
       ]
     },
     {
@@ -339,20 +315,6 @@
       ]
     },
     {
-      "id": "storage",
-      "name": "Storage",
-      "description": "Block, File, Backup & Object Storage hub",
-      "url": "https://cloud.ibm.com/catalog?category=storage",
-      "icon": "storage",
-      "badge": "",
-      "visibility": "available",
-      "statusKeywords": [
-        "block storage",
-        "file storage",
-        "storage"
-      ]
-    },
-    {
       "id": "interconnectivity",
       "name": "Interconnectivity",
       "description": "Transit Gateway, Direct Link & VPNs",
@@ -390,69 +352,6 @@
         "automation",
         "schematics"
       ]
-    },
-    {
-      "id": "sap",
-      "name": "SAP on IBM Cloud",
-      "description": "SAP-certified VPC & Power workloads",
-      "url": "https://cloud.ibm.com/catalog?search=SAP",
-      "icon": "sap",
-      "badge": "",
-      "visibility": "available",
-      "statusKeywords": [
-        "sap"
-      ]
-    },
-    {
-      "id": "financial-services",
-      "name": "Financial Services",
-      "description": "Regulated framework controls & posture",
-      "url": "https://cloud.ibm.com/catalog?search=financial%20services",
-      "icon": "finance",
-      "badge": "",
-      "visibility": "available",
-      "statusKeywords": [
-        "financial services"
-      ]
-    },
-    {
-      "id": "sustainability",
-      "name": "Sustainability",
-      "description": "Cloud carbon footprint & emissions hub",
-      "url": "https://cloud.ibm.com/catalog?search=sustainability",
-      "icon": "sustainability",
-      "badge": "",
-      "visibility": "available",
-      "statusKeywords": [
-        "sustainability",
-        "carbon calculator"
-      ]
-    },
-    {
-      "id": "event-notifications",
-      "name": "Event Notifications",
-      "description": "Alert routing to Slack, PagerDuty & email",
-      "url": "https://cloud.ibm.com/catalog/services/event-notifications",
-      "icon": "events",
-      "badge": "",
-      "visibility": "available",
-      "statusKeywords": [
-        "event notifications"
-      ]
-    },
-    {
-      "id": "internet-services",
-      "name": "Internet Services (CIS)",
-      "description": "DNS, WAF, DDoS protection & edge CDN",
-      "url": "https://cloud.ibm.com/catalog/services/internet-services",
-      "icon": "internet",
-      "badge": "",
-      "visibility": "available",
-      "statusKeywords": [
-        "internet services",
-        "cis",
-        "dns"
-      ]
     }
   ],
   "recommendedSaas": [
@@ -460,7 +359,7 @@
       "id": "watsonx-governance",
       "name": "IBM watsonx.governance",
       "description": "AI governance, model risk & compliance",
-      "url": "https://cloud.ibm.com/catalog/services/watsonxgovernance",
+      "url": "https://cloud.ibm.com/watsonx/overview",
       "icon": "security",
       "badge": ""
     },
@@ -468,7 +367,7 @@
       "id": "watsonx-data",
       "name": "IBM watsonx.data",
       "description": "Open data lakehouse & analytics hub",
-      "url": "https://cloud.ibm.com/catalog?search=watsonx.data",
+      "url": "https://cloud.ibm.com/watsonx/overview",
       "icon": "watsonx",
       "badge": ""
     },
@@ -476,7 +375,7 @@
       "id": "watsonx-code-assistant",
       "name": "IBM watsonx Code Assistant",
       "description": "Generative AI coding & modernization",
-      "url": "https://cloud.ibm.com/catalog/services/ibm-watsonx-code-assistant",
+      "url": "https://cloud.ibm.com/watsonx/overview",
       "icon": "orchestrate",
       "badge": ""
     },
@@ -500,7 +399,7 @@
       "id": "vmware",
       "name": "VMware Solutions",
       "description": "Managed VMware clouds & SDDCs",
-      "url": "https://cloud.ibm.com/catalog?search=VMware",
+      "url": "https://cloud.ibm.com/vmware",
       "icon": "infrastructure",
       "badge": ""
     },
@@ -518,22 +417,6 @@
       "description": "Buckets, archival & S3 storage hub",
       "url": "https://cloud.ibm.com/objectstorage/overview",
       "icon": "storage",
-      "badge": ""
-    },
-    {
-      "id": "secrets-manager",
-      "name": "Secrets Manager",
-      "description": "Centralized secrets & certificates",
-      "url": "https://cloud.ibm.com/catalog/services/secrets-manager",
-      "icon": "security",
-      "badge": ""
-    },
-    {
-      "id": "app-id",
-      "name": "App ID",
-      "description": "Authentication, SSO & user profiles",
-      "url": "https://cloud.ibm.com/catalog/services/app-id",
-      "icon": "security",
       "badge": ""
     },
     {
