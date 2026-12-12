@@ -22,7 +22,7 @@ test('seeds config, notes, and 4 starter Team Skills on first boot', async () =>
     assert.equal(cfg.apps.filter((a) => a.visibility === 'included').length, 12);
     assert.equal(cfg.apps.filter((a) => a.visibility === 'available').length, 23);
     assert.equal(cfg.apps.some((a) => String(a.url).includes('/catalog/')), false);
-    assert.equal(cfg.shortcuts.length, 5);
+    assert.equal(cfg.shortcuts.length, 9);
     assert.equal(cfg.aiEnabled, true);
     assert.equal(cfg.assistantName, 'Team Console');
     assert.equal(cfg.assistantIcon, 'spark');
