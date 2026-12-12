@@ -1018,7 +1018,7 @@
             "features": [
               {
                 "title": "What you build",
-                "description": "IBM-style pages built from real Carbon components, by you, the AI or your coding agent."
+                "description": "Pages and sites built from real Carbon components, by you, the AI or your coding agent."
               },
               {
                 "title": "Design system",
@@ -1914,11 +1914,11 @@
             "features": [
               {
                 "title": "What you build",
-                "description": "Small internal tools such as request forms and trackers, built by you, the AI or your coding agent."
+                "description": "Internal tools such as request forms and trackers, built from Carbon components, by you, the AI or your coding agent."
               },
               {
                 "title": "Design system",
-                "description": "Carbon built in, so every tool looks consistent, passes the save check and works on phones."
+                "description": "Carbon built in: templates, AI guidance, and a check for correct components on every save."
               },
               {
                 "title": "Who can use it",
