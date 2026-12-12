@@ -125,6 +125,8 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
       logoDataUrl: ''
     },
     teamCatalogDAs: [],
+    statusPulse: { ciAlerts: true, repoAlerts: true },
+    projectRepos: {},
     tokens: {
       light: { ...DEFAULT_DESIGN_TOKENS.light },
       dark: { ...DEFAULT_DESIGN_TOKENS.dark },

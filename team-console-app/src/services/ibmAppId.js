@@ -55,6 +55,45 @@ export function sanitizeLoginUi(input = {}, fallback = {}, { strict = false } = 
   };
 }
 
+export const ACCENT_TOKEN = '--tc-accent-blue';
+
+/** True for a PNG or JPEG data URL that App ID accepts as a sign-in logo (512 KB at most). */
+export function isLoginLogo(value) {
+  if (typeof value !== 'string') return false;
+  const match = value.trim().match(ALLOWED_LOGO_RE);
+  return Boolean(match) && Math.ceil((match[2].length * 3) / 4) <= MAX_LOGO_BYTES;
+}
+
+/** A sign-in logo small enough to be the console logo too (the console keeps uploads to 64K base64 characters). */
+export function fitsConsoleLogo(value) {
+  return isLoginLogo(value) && /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]{1,65536}$/.test(value.trim());
+}
+
+/**
+ * The sign-in page look that follows the console's Customize settings: one logo and one accent colour.
+ * The accent (light-mode `--tc-accent-blue`) is the sign-in header colour. The logo is `logoPng` (the
+ * console logo drawn as a PNG by the browser) or the console's own PNG/JPEG upload; otherwise the
+ * current sign-in logo stays. Tab title and footnote are kept from `loginText`, then the stored values.
+ */
+export function loginUiFromStyles(consoleConfig = {}, { logoPng, loginText } = {}) {
+  const current = consoleConfig.loginUi || {};
+  const accent = consoleConfig.tokens?.light?.[ACCENT_TOKEN];
+  const headerColor = isValidHexColor(accent) ? accent.trim().toLowerCase() : current.headerColor;
+  let logoDataUrl = current.logoDataUrl || '';
+  if (isLoginLogo(logoPng)) logoDataUrl = logoPng.trim();
+  else if (consoleConfig.brandIcon === 'custom' && isLoginLogo(consoleConfig.customBrandIconUrl)) logoDataUrl = consoleConfig.customBrandIconUrl.trim();
+  const text = loginText && typeof loginText === 'object' ? loginText : {};
+  return sanitizeLoginUi(
+    {
+      headerColor,
+      tabTitle: typeof text.tabTitle === 'string' ? text.tabTitle : current.tabTitle,
+      footnote: typeof text.footnote === 'string' ? text.footnote : current.footnote,
+      logoDataUrl
+    },
+    current
+  );
+}
+
 export function createAppIdUiService(config, { iamClient, fetchImpl = globalThis.fetch } = {}) {
   function getManagementBase() {
     if (config?.appIdManagementUrl) {

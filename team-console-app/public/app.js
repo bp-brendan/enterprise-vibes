@@ -21,7 +21,9 @@ const state = {
   userProjectOrder: [],
   notesEditing: false,
   activeDrawer: null,
-  chatHistory: []
+  chatHistory: [],
+  repo: null,
+  repoInsights: null
 };
 
 const $ = (id) => document.getElementById(id);
@@ -40,6 +42,71 @@ function el(tag, attrs = {}, children = []) {
     node.appendChild(typeof child === 'string' ? document.createTextNode(child) : child);
   }
   return node;
+}
+
+/** Use-case tags for apps and catalog entries, in chip order (matches APP_CATEGORIES on the server). */
+const APP_CATEGORY_LABELS = {
+  developer: 'Developer',
+  'ai-data': 'AI & data',
+  'infra-ops': 'Infrastructure & ops',
+  security: 'Security & compliance',
+  finops: 'FinOps & billing',
+  admin: 'Admin & account',
+  partner: 'Partner & seller'
+};
+
+/**
+ * A single-select, horizontally scrolling row of filter chips ("All" first). Only categories with at least
+ * one item are shown. Arrow keys, Home and End move between chips (roving tabindex).
+ */
+function createFilterChips({ items = [], value = 'all', onChange, label = 'Filter by use case' }) {
+  const present = new Set(items.flatMap((i) => (Array.isArray(i.categories) ? i.categories : [])));
+  const options = [['all', 'All'], ...Object.entries(APP_CATEGORY_LABELS).filter(([id]) => present.has(id))];
+  let current = options.some(([id]) => id === value) ? value : 'all';
+  const row = el('div', { class: 'tc-chip-row', role: 'radiogroup', 'aria-label': label });
+  const chips = options.map(([id, text]) =>
+    el('button', { type: 'button', class: 'tc-filter-chip', role: 'radio', 'data-value': id, text, onClick: () => select(id, false) })
+  );
+  function paint() {
+    for (const chip of chips) {
+      const on = chip.dataset.value === current;
+      chip.classList.toggle('is-active', on);
+      chip.setAttribute('aria-checked', String(on));
+      chip.tabIndex = on ? 0 : -1;
+    }
+  }
+  function select(id, focus) {
+    const chip = chips.find((c) => c.dataset.value === id);
+    if (focus && chip) {
+      chip.focus();
+      chip.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    if (id === current) return;
+    current = id;
+    paint();
+    if (onChange) onChange(id);
+  }
+  row.addEventListener('keydown', (ev) => {
+    const idx = chips.findIndex((c) => c.dataset.value === current);
+    let next = null;
+    if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') next = (idx + 1) % chips.length;
+    else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp') next = (idx - 1 + chips.length) % chips.length;
+    else if (ev.key === 'Home') next = 0;
+    else if (ev.key === 'End') next = chips.length - 1;
+    if (next === null) return;
+    ev.preventDefault();
+    select(chips[next].dataset.value, true);
+  });
+  row.append(...chips);
+  paint();
+  const wrap = el('div', { class: 'tc-chip-scroller' }, [row]);
+  wrap.hidden = options.length <= 1;
+  return { element: wrap, get value() { return current; } };
+}
+
+/** True when an item matches a chip value ('all' matches everything). */
+function matchesCategory(item, value) {
+  return value === 'all' || (Array.isArray(item.categories) && item.categories.includes(value));
 }
 
 function safeExternalUrl(raw) {
@@ -70,19 +137,38 @@ function createExternalLink(url, content, { className = '', title = '' } = {}) {
 
 let toastTimer = null;
 let toastHideTimer = null;
-function showToast(msg) {
+function hideToast() {
   const t = $('tc-toast');
-  t.textContent = msg;
+  clearTimeout(toastTimer);
+  t.classList.remove('is-open');
+  toastHideTimer = setTimeout(() => {
+    t.hidden = true;
+  }, 160);
+}
+
+/** A short message at the bottom of the page; `action` adds one button (for example Retry). */
+function showToast(msg, { action = null } = {}) {
+  const t = $('tc-toast');
+  t.textContent = '';
+  t.appendChild(el('span', { text: msg }));
+  if (action?.label && typeof action.onClick === 'function') {
+    t.appendChild(
+      el('button', {
+        type: 'button',
+        class: 'tc-toast-action',
+        text: action.label,
+        onClick: () => {
+          hideToast();
+          action.onClick();
+        }
+      })
+    );
+  }
   clearTimeout(toastTimer);
   clearTimeout(toastHideTimer);
   t.hidden = false;
   requestAnimationFrame(() => t.classList.add('is-open'));
-  toastTimer = setTimeout(() => {
-    t.classList.remove('is-open');
-    toastHideTimer = setTimeout(() => {
-      t.hidden = true;
-    }, 160);
-  }, 2200);
+  toastTimer = setTimeout(hideToast, action ? 6000 : 2200);
 }
 
 async function copyText(text, label = 'Copied to clipboard') {
@@ -109,8 +195,165 @@ async function api(url, opts = {}) {
   return data;
 }
 
+/* Optimistic saves: the page changes at once, the request runs behind it, and a failure puts it back. */
+const inFlight = new Set();
+let savingCount = 0;
+let saveStateTimer = null;
+
+/** True while a save with this key is on its way (renders use it to keep that one control disabled). */
+function isInFlight(key) {
+  return Boolean(key) && inFlight.has(key);
+}
+
+/** The small "Saving…" / "Saved" note in the corner. No spinner, no overlay. */
+function setSaveState(mode, text) {
+  const node = $('tc-save-state');
+  if (!node) return;
+  clearTimeout(saveStateTimer);
+  node.dataset.state = mode;
+  node.textContent = text;
+  node.hidden = false;
+  if (mode !== 'saving') {
+    saveStateTimer = setTimeout(() => {
+      if (!savingCount) node.hidden = true;
+    }, 2400);
+  }
+}
+
+function setControlBusy(control, busy) {
+  const node = typeof control === 'function' ? control() : control;
+  if (!node || !('disabled' in node)) return;
+  if (busy) {
+    node.dataset.wasDisabled = node.disabled ? '1' : '';
+    node.disabled = true;
+    node.setAttribute('aria-busy', 'true');
+  } else {
+    node.disabled = node.dataset.wasDisabled === '1';
+    node.removeAttribute('aria-busy');
+  }
+}
+
+/**
+ * Run one optimistic save:
+ * - `apply()` changes local state and re-renders at once; it may return an undo function;
+ * - `request()` sends the change (an `api()` call);
+ * - `reconcile(data)` takes the server's answer on success;
+ * - on failure the undo (or `rollback()`) runs and a toast shows the server's message with Retry.
+ * Only `control` (and any control whose render checks `isInFlight(key)`) is disabled meanwhile.
+ * Resolves to `{ ok, data }` or `{ ok: false, error }`; it never throws.
+ */
+async function optimistic({ key = '', apply, request, reconcile, rollback, control = null, saved = 'Saved', onFailure = null }) {
+  if (key && inFlight.has(key)) return { ok: false, busy: true };
+  const run = () => optimistic({ key, apply, request, reconcile, rollback, control, saved, onFailure });
+  let undo = null;
+  try {
+    undo = apply ? apply() : null;
+  } catch (err) {
+    showToast(err.message);
+    return { ok: false, error: err };
+  }
+  if (key) inFlight.add(key);
+  savingCount += 1;
+  setControlBusy(control, true);
+  setSaveState('saving', 'Saving…');
+  try {
+    const data = await request();
+    if (reconcile) await reconcile(data);
+    if (data?.pendingReview) {
+      await afterRepoEdit(data);
+      setSaveState('synced', `Pending review: PR #${data.pendingReview.number}`);
+    } else if (data?.repoSyncing) {
+      setSaveState('saved', 'Saved · syncing to repo');
+    } else {
+      setSaveState('saved', typeof saved === 'function' ? saved(data) : saved);
+    }
+    return { ok: true, data };
+  } catch (err) {
+    try {
+      if (typeof undo === 'function') undo();
+      else if (rollback) rollback();
+    } catch {
+      // the toast below still tells the person what happened
+    }
+    if (onFailure) onFailure(err);
+    setSaveState('error', 'Not saved');
+    showToast(err.message || 'Not saved', { action: { label: 'Retry', onClick: run } });
+    return { ok: false, error: err };
+  } finally {
+    if (key) inFlight.delete(key);
+    savingCount = Math.max(0, savingCount - 1);
+    setControlBusy(control, false);
+  }
+}
+
+/** "Saved", or "Saved · syncing to repo" for everyday edits when a writable repo is linked. */
+function savedWithRepoSync() {
+  return repoManaged() && !repoReadOnly() ? 'Saved · syncing to repo' : 'Saved';
+}
+
 function isAdmin() {
   return state.me?.user?.role === 'admin';
+}
+
+/* Configuration as code (GitHub): badges and helpers */
+function repoManaged() {
+  return Boolean(state.repo?.connected && !state.repo.emptyFolder);
+}
+
+function repoReadOnly() {
+  return repoManaged() && state.repo.effectiveMode === 'read-only';
+}
+
+function pendingPrFor(section) {
+  return (state.repo?.pendingPrs || []).find((p) => (p.sections || []).includes(section)) || null;
+}
+
+/** "Pending review: PR #N" when a PR touches the section, else "Managed in repo" (nothing when no repo). */
+function repoBadge(section) {
+  if (!repoManaged()) return null;
+  const pr = pendingPrFor(section);
+  if (pr) {
+    return createExternalLink(pr.url, `Pending review: PR #${pr.number}`, { className: 'tc-state-pill tone-yellow tc-repo-badge', title: pr.title });
+  }
+  return createExternalLink(state.repo.folderUrl, 'Managed in repo', {
+    className: 'tc-state-pill tone-neutral tc-repo-badge',
+    title: `${state.repo.repo} · ${state.repo.path}/ on ${state.repo.branch}`
+  });
+}
+
+function repoReadOnlyNotice() {
+  if (!repoReadOnly()) return null;
+  return el('div', { class: 'tc-info-callout' }, [
+    el('strong', { style: 'font-size:0.84rem;', text: 'Managed in repo' }),
+    el('p', {
+      class: 'tc-muted-sm',
+      style: 'margin:0;',
+      text: state.repo.tokenConfigured
+        ? `This Teamspace is in read-only sync mode. Change ${state.repo.path}/ in ${state.repo.repo} on GitHub; Teamspace applies it after the push.`
+        : `No GitHub token is configured, so Teamspace can only read ${state.repo.repo}. Change ${state.repo.path}/ on GitHub.`
+    }),
+    createExternalLink(state.repo.folderUrl, `Open ${state.repo.path}/ on GitHub ↗`, { className: 'tc-btn-subtle tc-btn-xs' })
+  ]);
+}
+
+async function refreshRepo() {
+  try {
+    state.repo = await api('/api/repo');
+  } catch {
+    state.repo = null;
+  }
+}
+
+/** After a save: in pull-request mode the change waits for review, so say so instead of "Saved". */
+async function afterRepoEdit(data, savedMsg) {
+  if (data?.pendingReview) {
+    await refreshRepo();
+    renderAll();
+    showToast(`Opened PR #${data.pendingReview.number} for review. It applies after merge.`);
+    return true;
+  }
+  if (savedMsg) showToast(savedMsg);
+  return false;
 }
 
 function formatRelativeTime(iso) {
@@ -153,7 +396,7 @@ function renderBrandAndHeader() {
   }
 
   $('tc-hero-card').hidden = !aiEnabled;
-  $('tc-btn-connect-ai').hidden = !aiEnabled;
+  $('tc-btn-connect-ai').hidden = !aiEnabled && !isAdmin();
   $('tc-hero-heading').textContent = `Ask ${assistantName}`;
 
   const sparkEl = $('tc-icon-spark');
@@ -272,6 +515,14 @@ function renderNotes() {
   const notes = state.notes;
   const view = $('tc-notes-view');
   view.textContent = '';
+  const badgeSlot = $('tc-notes-repo-badge');
+  if (badgeSlot) {
+    badgeSlot.textContent = '';
+    const badge = repoBadge('notes');
+    if (badge) badgeSlot.appendChild(badge);
+  }
+  const editBtnEl = $('tc-notes-edit-btn');
+  if (editBtnEl && !state.notesEditing) editBtnEl.hidden = false;
   const hasNotes = Boolean(String(notes?.markdown || '').trim());
   if (notes?.title && hasNotes) {
     view.appendChild(el('h3', { text: notes.title }));
@@ -706,11 +957,19 @@ function renderApps() {
       appItem.id,
       () => visibleApps.map((a) => a.id),
       (nextIds) => {
-        state.userAppOrder = nextIds;
-        renderApps();
-        api('/api/me/app-prefs', { method: 'PUT', body: JSON.stringify({ appOrder: nextIds }) }).catch((err) =>
-          showToast(err.message)
-        );
+        optimistic({
+          key: 'app-order',
+          apply: () => {
+            const before = state.userAppOrder;
+            state.userAppOrder = nextIds;
+            renderApps();
+            return () => {
+              state.userAppOrder = before;
+              renderApps();
+            };
+          },
+          request: () => api('/api/me/app-prefs', { method: 'PUT', body: JSON.stringify({ appOrder: nextIds }) })
+        });
       }
     );
     grid.appendChild(link);
@@ -728,16 +987,39 @@ function getOrderedOutputs(project) {
   return { pinned, unpinned, ordered: [...pinned, ...unpinned], pinSet };
 }
 
-async function togglePinOutput(projectId, outputKey) {
-  const resp = await api('/api/config/pinned-outputs', {
-    method: 'PUT',
-    body: JSON.stringify({ projectId, outputKey })
-  });
-  state.config.pinnedOutputs = resp.pinnedOutputs;
+/** Same rule as the server: pinning puts the key first; unpinning removes it. */
+function toggledPins(pins, projectId, outputKey) {
+  const next = structuredClone(pins || {});
+  const list = Array.isArray(next[projectId]) ? next[projectId] : [];
+  next[projectId] = list.includes(outputKey) ? list.filter((k) => k !== outputKey) : [outputKey, ...list].slice(0, 30);
+  return next;
+}
+
+function redrawPins(projectId) {
   renderProjects();
-  if (state.activeDrawer === `outputs:${projectId}`) {
-    openProjectOutputsDrawer(projectId);
-  }
+  if (state.activeDrawer === `outputs:${projectId}`) openProjectOutputsDrawer(projectId);
+}
+
+/** Pin or unpin an output: the card changes at once; the save (and the repo sync) runs behind it. */
+function togglePinOutput(projectId, outputKey) {
+  return optimistic({
+    key: `pin:${projectId}:${outputKey}`,
+    apply: () => {
+      const before = state.config.pinnedOutputs;
+      state.config.pinnedOutputs = toggledPins(before, projectId, outputKey);
+      redrawPins(projectId);
+      return () => {
+        state.config.pinnedOutputs = before;
+        redrawPins(projectId);
+      };
+    },
+    request: () => api('/api/config/pinned-outputs', { method: 'PUT', body: JSON.stringify({ projectId, outputKey }) }),
+    reconcile: (resp) => {
+      state.config.pinnedOutputs = resp.pinnedOutputs;
+      redrawPins(projectId);
+    },
+    saved: savedWithRepoSync
+  });
 }
 
 function makeMiniIconButton(svgHtml, title, active, onClick) {
@@ -749,7 +1031,9 @@ function makeMiniIconButton(svgHtml, title, active, onClick) {
 function renderProjects() {
   const grid = $('tc-projects-grid');
   grid.textContent = '';
-  const projects = sortByOrder(state.projects || [], state.userProjectOrder);
+  // Projects still being created come first, so the "Creating…" card is in view.
+  const all = state.projects || [];
+  const projects = [...all.filter((p) => p.pending), ...sortByOrder(all.filter((p) => !p.pending), state.userProjectOrder)];
   grid.classList.toggle('is-expanded', state.projectsExpanded);
 
   const toggleBtn = $('tc-btn-projects-toggle');
@@ -818,7 +1102,8 @@ function renderProjects() {
       el('div', { class: 'tc-project-head' }, [
         el('div', {}, [
           el('h3', { class: 'tc-project-name', text: proj.name }),
-          el('div', { class: 'tc-project-sub', text: `${proj.region} · ${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'}` })
+          el('div', { class: 'tc-project-sub', text: `${proj.region} · ${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'}` }),
+          projectRepoLine(proj.id)
         ]),
         el('span', { class: `tc-state-pill tone-${proj.statusTone || 'neutral'}`, text: proj.statusLabel || 'Draft' })
       ]),
@@ -826,24 +1111,72 @@ function renderProjects() {
       el('button', {
         type: 'button',
         class: 'tc-view-outputs-link',
-        text: `${(proj.outputs || []).length} total outputs →`,
+        text: proj.pending ? 'Creating in IBM Cloud Projects…' : `${(proj.outputs || []).length} total outputs →`,
+        disabled: proj.pending ? true : undefined,
         onClick: () => openProjectOutputsDrawer(proj.id)
       })
     ]);
+    if (proj.pending) {
+      card.classList.add('is-pending');
+      card.setAttribute('aria-busy', 'true');
+      grid.appendChild(card);
+      continue;
+    }
     attachDragReorder(
       card,
       'application/x-tc-project',
       proj.id,
-      () => projects.map((p) => p.id),
+      () => projects.filter((p) => !p.pending).map((p) => p.id),
       (nextIds) => {
-        state.userProjectOrder = nextIds;
-        renderProjects();
-        api('/api/me/app-prefs', { method: 'PUT', body: JSON.stringify({ projectOrder: nextIds }) }).catch((err) =>
-          showToast(err.message)
-        );
+        optimistic({
+          key: 'project-order',
+          apply: () => {
+            const before = state.userProjectOrder;
+            state.userProjectOrder = nextIds;
+            renderProjects();
+            return () => {
+              state.userProjectOrder = before;
+              renderProjects();
+            };
+          },
+          request: () => api('/api/me/app-prefs', { method: 'PUT', body: JSON.stringify({ projectOrder: nextIds }) })
+        });
       }
     );
     grid.appendChild(card);
+  }
+}
+
+/** "v1.4.0 · CI passing" for a project with a repo (latest release and default-branch CI). */
+function projectRepoLine(projectId) {
+  const info = state.repoInsights?.projects?.[projectId];
+  if (!info) return null;
+  const line = el('div', { class: 'tc-project-repo' });
+  if (info.error) {
+    line.appendChild(createExternalLink(info.url, `${info.repo} ↗`, { className: 'tc-repo-link' }));
+    return line;
+  }
+  line.appendChild(createExternalLink(info.release?.url || info.url, info.release ? info.release.tag : info.repo, { className: 'tc-repo-link', title: info.repo }));
+  if (info.ci) {
+    const c = info.ci;
+    const failing = ['failure', 'timed_out', 'startup_failure'].includes(c.conclusion);
+    const label = c.status !== 'completed' ? 'CI running' : failing ? 'CI failing' : c.conclusion === 'success' ? 'CI passing' : `CI ${c.conclusion || c.status}`;
+    line.appendChild(
+      createExternalLink(c.url, label, { className: `tc-state-pill ${failing ? 'tone-yellow' : c.conclusion === 'success' ? 'tone-green' : 'tone-neutral'} tc-repo-badge`, title: `${c.name} on ${c.branch}` })
+    );
+  }
+  return line;
+}
+
+async function loadRepoInsights() {
+  if (!Object.keys(state.config?.projectRepos || {}).length) {
+    state.repoInsights = null;
+    return;
+  }
+  try {
+    state.repoInsights = await api('/api/repo/insights');
+  } catch {
+    state.repoInsights = null;
   }
 }
 
@@ -868,11 +1201,76 @@ function renderAll() {
   renderShortcuts();
 }
 
-async function saveConfigPatch(patch) {
-  const updated = await api('/api/config', { method: 'PUT', body: JSON.stringify(patch) });
-  state.config = updated;
-  renderAll();
-  showToast('Saved console configuration');
+/**
+ * Save console settings optimistically: the page shows the patch at once and takes the server's config
+ * when it answers. In pull-request mode the server keeps the current config until the PR merges, so the
+ * answer puts the old values back and the section shows "Pending review: PR #N".
+ * `redraw` re-renders an open drawer or panel after each step; `control` is the one button to disable.
+ */
+const ACCENT_TOKEN = '--tc-accent-blue';
+
+/** The console logo as a PNG data URL for the App ID sign-in page ('' if the browser can't draw it). */
+async function logoToPng(key, customUrl, size = 256) {
+  let src;
+  if (key === 'custom' && customUrl) {
+    src = customUrl;
+  } else {
+    const svg = (BRAND_ICONS[key] || BRAND_ICONS.team)
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .trim()
+      .replace(/currentColor/g, '#ffffff')
+      .replace(/\swidth="\d+"/, ` width="${size}"`)
+      .replace(/\sheight="\d+"/, ` height="${size}"`);
+    src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  }
+  try {
+    const img = new Image();
+    if (/^https:/i.test(src)) img.crossOrigin = 'anonymous';
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = reject;
+      img.src = src;
+    });
+    const w = img.naturalWidth || size;
+    const h = img.naturalHeight || size;
+    const scale = Math.min(1, size / Math.max(w, h));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(w * scale));
+    canvas.height = Math.max(1, Math.round(h * scale));
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/png');
+  } catch {
+    return '';
+  }
+}
+
+function saveConfigPatch(patch, { redraw = null, control = null, key = 'config', saved = 'Saved', extra = null } = {}) {
+  const draw = () => {
+    renderAll();
+    if (redraw) redraw();
+  };
+  return optimistic({
+    key,
+    control,
+    apply: () => {
+      const before = state.config;
+      state.config = { ...before, ...structuredClone(patch) };
+      draw();
+      return () => {
+        state.config = before;
+        draw();
+      };
+    },
+    request: () => api('/api/config', { method: 'PUT', body: JSON.stringify(extra ? { ...patch, ...extra } : patch) }),
+    reconcile: (updated) => {
+      const { pendingReview, repoCommit, repoSyncing, loginUiSync, ...cfg } = updated || {};
+      if (loginUiSync && !loginUiSync.synced && loginUiSync.mode !== 'demo') showToast(loginUiSync.message);
+      // /api/config PUT returns the stored config; keep the per-person fields that only GET adds.
+      state.config = { ...state.config, ...cfg };
+      draw();
+    },
+    saved
+  });
 }
 
 /* Unified Right-Hand Drawers (strictly one active at a time) */
@@ -960,9 +1358,13 @@ function openProjectOutputsDrawer(projectId) {
                 el('strong', { style: 'font-size:0.84rem;', text: o.key }),
                 el('div', { class: 'tc-output-actions' }, [
                   makeMiniIconButton(UI_ICONS.copy, `Copy ${o.key}`, false, () => copyText(o.value, `Copied ${o.key}`)),
-                  makeMiniIconButton(isPinned ? UI_ICONS.pinFilled : UI_ICONS.pin, isPinned ? 'Unpin' : 'Pin to project card', isPinned, () =>
-                    togglePinOutput(proj.id, o.key).catch((e) => showToast(e.message))
-                  )
+                  (() => {
+                    const pinBtn = makeMiniIconButton(isPinned ? UI_ICONS.pinFilled : UI_ICONS.pin, isPinned ? 'Unpin' : 'Pin to project card', isPinned, () =>
+                      togglePinOutput(proj.id, o.key)
+                    );
+                    pinBtn.disabled = isInFlight(`pin:${proj.id}:${o.key}`);
+                    return pinBtn;
+                  })()
                 ])
               ]),
               el('div', { class: 'tc-mono-val', text: o.value })
@@ -1019,7 +1421,9 @@ function openChatDrawer(initialPrompt = '') {
               } else if (act.type === 'copy-mcp') {
                 actRow.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label, onClick: () => copyText(buildMcpSnippet('bob'), 'Copied MCP JSON') }));
               } else if (act.type === 'open-connect-ai') {
-                actRow.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label, onClick: openConnectAiDrawer }));
+                actRow.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label, onClick: () => openConnectAiDrawer() }));
+              } else if (act.type === 'more-detail' && msg.prompt) {
+                actRow.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label, onClick: () => sendPrompt(msg.prompt, { detail: true }) }));
               } else if (act.type === 'open-new-project') {
                 actRow.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label, onClick: openNewProjectDrawer }));
               }
@@ -1032,18 +1436,19 @@ function openChatDrawer(initialPrompt = '') {
       body.scrollTop = body.scrollHeight;
     }
 
-    async function sendPrompt(text) {
+    async function sendPrompt(text, { detail = false } = {}) {
       const q = String(text || '').trim();
       if (!q) return;
-      state.chatHistory.push({ role: 'user', content: q });
+      // "More detail" resends the question with a higher answer limit.
+      state.chatHistory.push({ role: 'user', content: detail ? `More detail: ${q}` : q });
       drawMessages();
       sendBtn.disabled = true;
       try {
         const resp = await api('/api/chat', {
           method: 'POST',
-          body: JSON.stringify({ prompt: q, history: state.chatHistory.slice(-6), scenario: state.demoScenario })
+          body: JSON.stringify({ prompt: q, detail, history: state.chatHistory.slice(-7, -1).map(({ role, content }) => ({ role, content })), scenario: state.demoScenario })
         });
-        state.chatHistory.push({ role: 'assistant', content: resp.reply, actions: resp.actions || [] });
+        state.chatHistory.push({ role: 'assistant', content: resp.reply, actions: resp.actions || [], prompt: q });
         if (resp.allowance) {
           state.aiUsage = { ...resp.allowance, aiEnabled: true };
           renderAiMeter();
@@ -1083,6 +1488,15 @@ function openNewProjectDrawer() {
     let publicDAs = Array.isArray(state.publicCatalogDAs) && state.publicCatalogDAs.length
       ? state.publicCatalogDAs
       : (cat.curatedOfferings || []);
+    let recommended = Array.isArray(state.recommendedDAs) ? state.recommendedDAs : [];
+    let pubTotal = publicDAs.length;
+    let nextOffset = null;
+    let loadingPublic = false;
+    let searchSeq = 0;
+    let searchTimer = null;
+    let recCategory = 'all';
+    const previewOpen = new Set();
+    const previews = new Map();
     let activeTab = 'team';
     let selectedOffering = null;
     let searchQuery = '';
@@ -1097,23 +1511,89 @@ function openNewProjectDrawer() {
 
     function updateTabCounts() {
       tabTeam.textContent = `Team Catalog (${(cat.privateOfferings || []).length})`;
-      tabIbm.textContent = `IBM Cloud Catalog (${publicDAs.length})`;
+      tabIbm.textContent = `IBM Cloud Catalog (${pubTotal})`;
     }
     updateTabCounts();
 
+    /** One page of the live public search (debounced by the search box; "Load more" appends). */
+    async function loadPublic({ append = false } = {}) {
+      const seq = ++searchSeq;
+      const q = searchQuery.trim();
+      const offset = append ? nextOffset || 0 : 0;
+      loadingPublic = true;
+      if (!append && activeTab === 'ibm') renderTab();
+      try {
+        const page = await api(`/api/catalog/public-das?q=${encodeURIComponent(q)}&offset=${offset}&limit=20`);
+        if (seq !== searchSeq) return;
+        publicDAs = append ? [...publicDAs, ...(page.architectures || [])] : page.architectures || [];
+        if (page.recommended) recommended = state.recommendedDAs = page.recommended;
+        pubTotal = Number.isFinite(page.total) ? page.total : publicDAs.length;
+        nextOffset = Number.isFinite(page.nextOffset) ? page.nextOffset : null;
+        if (!q) state.publicCatalogDAs = publicDAs;
+      } catch (err) {
+        if (seq === searchSeq) showToast(err.message);
+      } finally {
+        if (seq === searchSeq) {
+          loadingPublic = false;
+          updateTabCounts();
+          renderTab();
+        }
+      }
+    }
+
     async function refreshCatalogData() {
-      const [nextCat, nextPub] = await Promise.all([
-        api('/api/catalog'),
-        api('/api/catalog/public-das')
-      ]);
+      const nextCat = await api('/api/catalog');
       state.catalog = nextCat;
       cat.privateOfferings = nextCat.privateOfferings || [];
       cat.curatedOfferings = nextCat.curatedOfferings || [];
       cat.teamCatalogUrl = nextCat.teamCatalogUrl || cat.teamCatalogUrl;
-      publicDAs = nextPub.architectures || cat.curatedOfferings || [];
-      state.publicCatalogDAs = publicDAs;
       updateTabCounts();
       renderTab();
+      await loadPublic();
+    }
+
+    /** Cost and IBM-verified badges from the catalog metadata. */
+    function daBadges(item) {
+      const out = [];
+      if (item.cost?.free) out.push(el('span', { class: 'tc-state-pill tone-green', text: item.cost.label }));
+      else if (item.cost) out.push(createExternalLink(item.cost.url, item.cost.label, { className: 'tc-state-pill tone-neutral' }));
+      if (item.verified) out.push(el('span', { class: 'tc-state-pill tone-neutral', text: 'IBM-verified' }));
+      return out.length ? el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;gap:0.35rem;' }, out) : null;
+    }
+
+    /** The architecture diagram (URL, caption, description), with an Add button for Admins. */
+    function previewBox(item, onConfirm) {
+      const box = el('div', { class: 'tc-da-preview' }, [el('span', { class: 'tc-muted-sm', text: 'Loading the architecture diagram…' })]);
+      const show = (arch) => {
+        const d = arch?.diagrams?.[0];
+        const parts = d
+          ? [
+              el('img', { class: 'tc-da-diagram', src: d.url, alt: d.caption || `${item.label} architecture diagram`, loading: 'lazy' }),
+              d.caption ? el('strong', { style: 'font-size:0.82rem;', text: d.caption }) : null,
+              d.description ? el('span', { class: 'tc-muted-sm', text: d.description }) : null
+            ]
+          : [el('span', { class: 'tc-muted-sm', text: 'No architecture diagram is published for this one.' })];
+        if (onConfirm) {
+          parts.push(
+            el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
+              el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Add to Team Catalog', disabled: isInFlight(`team-da:${item.id}`), onClick: onConfirm }),
+              el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Cancel', onClick: () => { previewOpen.delete(item.id); renderTab(); } })
+            ])
+          );
+        }
+        box.replaceChildren(...parts.filter(Boolean));
+      };
+      if (previews.has(item.id)) show(previews.get(item.id));
+      else {
+        api(`/api/catalog/architecture-preview?id=${encodeURIComponent(item.id)}`)
+          .then((r) => {
+            const arch = r.architecture || (item.diagrams?.length ? { diagrams: item.diagrams } : null);
+            previews.set(item.id, arch);
+            show(arch);
+          })
+          .catch(() => show(item.diagrams?.length ? { diagrams: item.diagrams } : null));
+      }
+      return box;
     }
 
     refreshCatalogData().catch(() => {});
@@ -1145,47 +1625,93 @@ function openNewProjectDrawer() {
         }
         const submitBtn = el('button', { type: 'submit', class: 'tc-pill-cta', text: 'Create project' });
         form.appendChild(submitBtn);
-        form.addEventListener('submit', async (e) => {
+        form.addEventListener('submit', (e) => {
           e.preventDefault();
-          submitBtn.disabled = true;
-          try {
-            const inputs = {};
-            for (const [k, inp] of Object.entries(varInputs)) inputs[k] = inp.value;
-            const resp = await api('/api/projects', {
-              method: 'POST',
-              body: JSON.stringify({
-                name: nameIn.value,
-                region: regIn.value,
-                offeringName: selectedOffering.label,
-                catalogId: selectedOffering.catalogId,
-                offeringId: selectedOffering.id,
-                flavorName: selectedOffering.flavor,
-                inputs
-              })
-            });
-            state.projects.unshift(resp.project);
-            renderProjects();
-            selectedOffering = null;
-            searchIn.hidden = true;
-            content.textContent = '';
-            content.appendChild(
-              el('div', { class: 'tc-list-box' }, [
-                el('strong', { text: `Created "${resp.project.name}"` }),
-                el('span', { class: 'tc-muted-sm', text: `Region: ${resp.project.region} · Status: ${resp.project.statusLabel}` }),
-                createExternalLink(resp.project.consoleUrl, 'Open in IBM Cloud Console ↗', { className: 'tc-btn-subtle' })
-              ])
-            );
-            showToast('Project created');
-          } catch (err) {
-            showToast(err.message);
-            submitBtn.disabled = false;
-          }
+          const offering = selectedOffering;
+          const inputs = {};
+          for (const [k, inp] of Object.entries(varInputs)) inputs[k] = inp.value;
+          const payload = {
+            name: nameIn.value,
+            region: regIn.value,
+            offeringName: offering.label,
+            catalogId: offering.catalogId,
+            offeringId: offering.id,
+            flavorName: offering.flavor,
+            inputs
+          };
+          // A "Creating…" card shows on Home at once; it becomes the real project when IBM Cloud answers.
+          const pendingId = `pending-${Date.now()}`;
+          optimistic({
+            key: `create-project:${payload.name}`,
+            control: submitBtn,
+            apply: () => {
+              state.projects = [
+                { id: pendingId, name: payload.name, region: payload.region, configCount: 1, statusLabel: 'Creating…', statusTone: 'neutral', outputs: [], pending: true },
+                ...(state.projects || [])
+              ];
+              renderProjects();
+              return () => {
+                state.projects = (state.projects || []).filter((p) => p.id !== pendingId);
+                renderProjects();
+              };
+            },
+            request: () => api('/api/projects', { method: 'POST', body: JSON.stringify(payload) }),
+            reconcile: (resp) => {
+              state.projects = (state.projects || []).map((p) => (p.id === pendingId ? resp.project : p));
+              renderProjects();
+              if (state.activeDrawer !== 'new-project' || selectedOffering !== offering) return;
+              selectedOffering = null;
+              searchIn.hidden = true;
+              content.textContent = '';
+              content.appendChild(
+                el('div', { class: 'tc-list-box' }, [
+                  el('strong', { text: `Created "${resp.project.name}"` }),
+                  el('span', { class: 'tc-muted-sm', text: `Region: ${resp.project.region} · Status: ${resp.project.statusLabel}` }),
+                  createExternalLink(resp.project.consoleUrl, 'Open in IBM Cloud Console ↗', { className: 'tc-btn-subtle' })
+                ])
+              );
+            },
+            saved: 'Project created'
+          });
         });
         content.appendChild(form);
         return;
       }
 
-      const rawList = activeTab === 'team' ? (cat.privateOfferings || []) : publicDAs;
+      if (activeTab === 'ibm') {
+        // The public catalog is searched live on the server; Recommended leads when there's no query.
+        const q = searchQuery.trim();
+        const recNames = new Set();
+        if (!q && recommended.length) {
+          const recList = el('div', { style: 'display:flex;flex-direction:column;gap:0.85rem;' });
+          const drawRec = () => recList.replaceChildren(...recommended.filter((r) => matchesCategory(r, recCategory)).map(daCard));
+          const chips = createFilterChips({
+            items: recommended,
+            value: recCategory,
+            label: 'Filter recommended architectures by role',
+            onChange: (v) => {
+              recCategory = v;
+              drawRec();
+            }
+          });
+          recCategory = chips.value;
+          for (const r of recommended) recNames.add(r.name);
+          drawRec();
+          content.append(el('h3', { class: 'tc-settings-section-title', text: 'Recommended' }), chips.element, recList, el('h3', { class: 'tc-settings-section-title', text: 'All deployable architectures' }));
+        }
+        const rest = publicDAs.filter((d) => !recNames.has(d.name));
+        if (loadingPublic && !publicDAs.length) content.appendChild(el('p', { class: 'tc-muted-sm', text: 'Searching IBM Cloud…' }));
+        else if (!rest.length) content.appendChild(el('p', { class: 'tc-muted-sm', text: q ? 'No matching Deployable Architectures found.' : 'Nothing else to show.' }));
+        for (const item of rest) content.appendChild(daCard(item));
+        if (nextOffset !== null) {
+          content.appendChild(
+            el('button', { type: 'button', class: 'tc-btn-subtle', style: 'align-self:center;', text: loadingPublic ? 'Loading…' : 'Load more', disabled: loadingPublic, onClick: () => loadPublic({ append: true }) })
+          );
+        }
+        return;
+      }
+
+      const rawList = cat.privateOfferings || [];
       const q = searchQuery.trim().toLowerCase();
       const list = rawList.filter((item) => {
         if (!q) return true;
@@ -1211,82 +1737,139 @@ function openNewProjectDrawer() {
         return;
       }
 
-      for (const item of list) {
-        const actions = el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
-          el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Configure & launch', onClick: () => { selectedOffering = item; renderTab(); } })
-        ]);
+      for (const item of list) content.appendChild(daCard(item));
+    }
 
-        if (isAdmin()) {
-          if (activeTab === 'team') {
-            actions.appendChild(
-              el('button', {
-                type: 'button',
-                class: 'tc-btn-subtle tc-btn-xs tc-btn-danger',
-                text: 'Remove',
-                onClick: async (ev) => {
-                  const btn = ev.currentTarget;
-                  btn.disabled = true;
-                  try {
-                    await api(`/api/catalog/team-das/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
-                    await refreshCatalogData();
-                    showToast(`Removed ${item.label} from Team Catalog`);
-                  } catch (err) {
-                    btn.disabled = false;
-                    showToast(err.message);
-                  }
-                }
-              })
-            );
-          } else if (item.inTeamCatalog) {
-            actions.appendChild(el('span', { class: 'tc-state-pill tone-green', text: '✓ In Team Catalog' }));
-          } else {
-            actions.appendChild(
-              el('button', {
-                type: 'button',
-                class: 'tc-btn-subtle tc-btn-xs',
-                text: '+ Add to Team Catalog',
-                onClick: async (ev) => {
-                  const btn = ev.currentTarget;
-                  btn.disabled = true;
-                  try {
-                    await api('/api/catalog/team-das', {
-                      method: 'POST',
-                      body: JSON.stringify(item)
-                    });
-                    await refreshCatalogData();
-                    showToast(`Added ${item.label} to Team Catalog`);
-                  } catch (err) {
-                    btn.disabled = false;
-                    showToast(err.message);
-                  }
-                }
-              })
-            );
-          }
+    function daCard(item) {
+      const actions = el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
+        el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Configure & launch', onClick: () => { selectedOffering = item; renderTab(); } })
+      ]);
+
+      if (isAdmin()) {
+        if (activeTab === 'team') {
+          actions.appendChild(
+            el('button', {
+              type: 'button',
+              class: 'tc-btn-subtle tc-btn-xs tc-btn-danger',
+              text: 'Remove',
+              disabled: isInFlight(`team-da:${item.id}`),
+              onClick: () =>
+                optimistic({
+                  key: `team-da:${item.id}`,
+                  apply: () => {
+                    const before = { team: cat.privateOfferings, pub: publicDAs };
+                    const same = (d) => d.id === item.id || (item.name && d.name === item.name);
+                    cat.privateOfferings = (cat.privateOfferings || []).filter((d) => !same(d));
+                    publicDAs = publicDAs.map((d) => (same(d) ? { ...d, inTeamCatalog: false } : d));
+                    updateTabCounts();
+                    renderTab();
+                    return () => {
+                      cat.privateOfferings = before.team;
+                      publicDAs = before.pub;
+                      updateTabCounts();
+                      renderTab();
+                    };
+                  },
+                  request: () => api(`/api/catalog/team-das/${encodeURIComponent(item.id)}`, { method: 'DELETE' }),
+                  reconcile: () => refreshCatalogData().catch(() => {}),
+                  saved: `Removed ${item.label} from Team Catalog`
+                })
+            })
+          );
+        } else if (item.inTeamCatalog) {
+          actions.appendChild(el('span', { class: 'tc-state-pill tone-green', text: '✓ In Team Catalog' }));
+        } else {
+          // Adding shows the diagram first; with a linked repo it's a governed change (a PR by default).
+          actions.appendChild(
+            el('button', {
+              type: 'button',
+              class: 'tc-btn-subtle tc-btn-xs',
+              text: previewOpen.has(item.id) ? 'Hide preview' : '+ Add to Team Catalog',
+              'aria-expanded': String(previewOpen.has(item.id)),
+              disabled: isInFlight(`team-da:${item.id}`),
+              onClick: () => {
+                if (previewOpen.has(item.id)) previewOpen.delete(item.id);
+                else previewOpen.add(item.id);
+                renderTab();
+              }
+            })
+          );
         }
-
-        actions.appendChild(createExternalLink(item.consoleUrl, 'Open in IBM Cloud Console ↗', { className: 'tc-btn-subtle tc-btn-xs' }));
-
-        content.appendChild(
-          el('div', { class: 'tc-list-box' }, [
-            el('div', { style: 'display:flex;justify-content:space-between;gap:0.5rem;align-items:center;' }, [
-              el('strong', { text: item.label }),
-              el('span', { class: 'tc-badge-new', text: item.costTier || item.flavor || 'Architecture' })
-            ]),
-            item.category ? el('span', { class: 'tc-muted-sm', style: 'font-weight:600;', text: item.category }) : null,
-            el('span', { class: 'tc-muted-sm', text: item.description }),
-            actions
-          ])
+      } else if (activeTab === 'ibm') {
+        actions.appendChild(
+          el('button', {
+            type: 'button',
+            class: 'tc-btn-subtle tc-btn-xs',
+            text: previewOpen.has(item.id) ? 'Hide diagram' : 'Preview diagram',
+            'aria-expanded': String(previewOpen.has(item.id)),
+            onClick: () => {
+              if (previewOpen.has(item.id)) previewOpen.delete(item.id);
+              else previewOpen.add(item.id);
+              renderTab();
+            }
+          })
         );
       }
+
+      const addToTeam = () => {
+        const { cost, verified, recommended: _rec, categories, inTeamCatalog, ...payload } = item;
+        return optimistic({
+          key: `team-da:${item.id}`,
+          apply: () => {
+            const before = { team: cat.privateOfferings, pub: publicDAs, rec: recommended };
+            const mark = (d) => (d.id === item.id ? { ...d, inTeamCatalog: true } : d);
+            cat.privateOfferings = [...(cat.privateOfferings || []), { ...item, inTeamCatalog: true }];
+            publicDAs = publicDAs.map(mark);
+            recommended = recommended.map(mark);
+            previewOpen.delete(item.id);
+            updateTabCounts();
+            renderTab();
+            return () => {
+              cat.privateOfferings = before.team;
+              publicDAs = before.pub;
+              recommended = before.rec;
+              updateTabCounts();
+              renderTab();
+            };
+          },
+          request: () => api('/api/catalog/team-das', { method: 'POST', body: JSON.stringify(payload) }),
+          reconcile: () => refreshCatalogData().catch(() => {}),
+          saved: `Added ${item.label} to Team Catalog`
+        });
+      };
+
+      actions.appendChild(createExternalLink(item.consoleUrl, 'Open in IBM Cloud Console ↗', { className: 'tc-btn-subtle tc-btn-xs' }));
+
+      const showPreview = activeTab === 'ibm' && previewOpen.has(item.id);
+      return el('div', { class: 'tc-list-box' }, [
+        el('div', { style: 'display:flex;justify-content:space-between;gap:0.5rem;align-items:center;' }, [
+          el('strong', { text: item.label }),
+          item.cost ? null : el('span', { class: 'tc-badge-new', text: item.flavor || 'Architecture' })
+        ]),
+        item.category ? el('span', { class: 'tc-muted-sm', style: 'font-weight:600;', text: item.category }) : null,
+        el('span', { class: 'tc-muted-sm', text: item.description }),
+        daBadges(item),
+        showPreview ? previewBox(item, isAdmin() && !item.inTeamCatalog ? addToTeam : null) : null,
+        actions
+      ]);
     }
 
     searchIn.addEventListener('input', () => {
       searchQuery = searchIn.value;
-      renderTab();
+      if (activeTab !== 'ibm') {
+        renderTab();
+        return;
+      }
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => loadPublic(), 300);
     });
     tabTeam.addEventListener('click', () => { activeTab = 'team'; selectedOffering = null; renderTab(); });
-    tabIbm.addEventListener('click', () => { activeTab = 'ibm'; selectedOffering = null; renderTab(); });
+    tabIbm.addEventListener('click', () => {
+      activeTab = 'ibm';
+      selectedOffering = null;
+      // The search box filters whichever tab is open: re-run the live search for this query.
+      loadPublic();
+    });
     body.append(tabs, searchIn, content);
     renderTab();
   });
@@ -1299,6 +1882,29 @@ function openTeamDrawer() {
     const selfEmail = String(state.me?.user?.email || '').toLowerCase();
     const avatarEditorBox = el('div', { class: 'tc-list-box', hidden: true });
     const listWrap = el('div', { style: 'display:flex;flex-direction:column;gap:0.65rem;' });
+
+    /** Change the member list at once, call IAM behind it, then reload the list (or put it back). */
+    function optimisticTeamEdit({ key, change, request, saved, control = null }) {
+      return optimistic({
+        key,
+        control,
+        apply: () => {
+          const before = state.team;
+          state.team = { ...(before || {}), members: change([...(before?.members || [])]) };
+          drawMembers();
+          return () => {
+            state.team = before;
+            drawMembers();
+          };
+        },
+        request,
+        reconcile: async () => {
+          await loadTeam();
+          drawMembers();
+        },
+        saved
+      });
+    }
 
     function drawMembers() {
       listWrap.textContent = '';
@@ -1356,23 +1962,22 @@ function openTeamDrawer() {
           : null;
 
         const actions = el('div', { class: 'tc-btn-group' });
-        if (admin) {
+        if (admin && !m.pending) {
           const nextRole = m.role === 'admin' ? 'user' : 'admin';
+          const busy = isInFlight(`member:${m.iamId}`);
           actions.appendChild(
             el('button', {
               type: 'button',
               class: 'tc-btn-subtle tc-btn-xs',
               text: m.role === 'admin' ? 'Demote' : 'Promote',
-              onClick: async () => {
-                try {
-                  await api(`/api/team/members/${encodeURIComponent(m.iamId)}`, { method: 'PATCH', body: JSON.stringify({ role: nextRole }) });
-                  await loadTeam();
-                  drawMembers();
-                  showToast(`Updated ${m.name} to ${nextRole}`);
-                } catch (err) {
-                  showToast(err.message);
-                }
-              }
+              disabled: busy,
+              onClick: () =>
+                optimisticTeamEdit({
+                  key: `member:${m.iamId}`,
+                  change: (members) => members.map((x) => (x.iamId === m.iamId ? { ...x, role: nextRole } : x)),
+                  request: () => api(`/api/team/members/${encodeURIComponent(m.iamId)}`, { method: 'PATCH', body: JSON.stringify({ role: nextRole }) }),
+                  saved: `${m.name} is now ${nextRole === 'admin' ? 'an Admin' : 'a User'}`
+                })
             })
           );
           actions.appendChild(
@@ -1380,16 +1985,14 @@ function openTeamDrawer() {
               type: 'button',
               class: 'tc-btn-subtle tc-btn-xs tc-btn-danger',
               text: 'Remove',
-              onClick: async () => {
-                try {
-                  await api(`/api/team/members/${encodeURIComponent(m.iamId)}`, { method: 'DELETE' });
-                  await loadTeam();
-                  drawMembers();
-                  showToast(`Removed ${m.name}`);
-                } catch (err) {
-                  showToast(err.message);
-                }
-              }
+              disabled: busy,
+              onClick: () =>
+                optimisticTeamEdit({
+                  key: `member:${m.iamId}`,
+                  change: (members) => members.filter((x) => x.iamId !== m.iamId),
+                  request: () => api(`/api/team/members/${encodeURIComponent(m.iamId)}`, { method: 'DELETE' }),
+                  saved: `Removed ${m.name}`
+                })
             })
           );
         }
@@ -1518,33 +2121,43 @@ function openTeamDrawer() {
         lookupHint,
         el('div', { class: 'tc-btn-group' }, [submitBtn])
       );
-      addBox.addEventListener('submit', async (e) => {
+      addBox.addEventListener('submit', (e) => {
         e.preventDefault();
-        submitBtn.disabled = true;
-        try {
-          const submittedEmail = emailIn.value.trim();
-          const selectedRole = roleSel.value;
-          const resp = await api('/api/team/members', {
-            method: 'POST',
-            body: JSON.stringify({ email: submittedEmail, role: selectedRole })
-          });
-          await loadTeam();
-          emailIn.value = '';
-          suggestSelect.value = '';
+        const submittedEmail = emailIn.value.trim();
+        const selectedRole = roleSel.value;
+        const group = selectedRole === 'admin' ? 'Admin' : 'User';
+        // The person shows in the list at once as "Pending invite"; the list reloads when IAM answers.
+        emailIn.value = '';
+        suggestSelect.value = '';
+        updateLookupHint();
+        addBox.hidden = true;
+        toggleAddBtn.hidden = false;
+        optimisticTeamEdit({
+          key: `invite:${submittedEmail.toLowerCase()}`,
+          control: submitBtn,
+          change: (members) => [
+            ...members,
+            {
+              iamId: `pending-${submittedEmail}`,
+              name: submittedEmail,
+              email: submittedEmail,
+              initials: computeInitialsFrom('', submittedEmail),
+              role: selectedRole,
+              status: 'PENDING',
+              pending: true
+            }
+          ],
+          request: () => api('/api/team/members', { method: 'POST', body: JSON.stringify({ email: submittedEmail, role: selectedRole }) }),
+          saved: (resp) => (resp?.member?.invited ? `Invited ${submittedEmail} (${group} Access Group)` : `Added ${submittedEmail} to the ${group} Access Group`)
+        }).then((r) => {
+          if (r.ok || r.busy) return;
+          // Put the form back as it was so the Admin can fix the address.
+          emailIn.value = submittedEmail;
+          roleSel.value = selectedRole;
           updateLookupHint();
-          addBox.hidden = true;
-          toggleAddBtn.hidden = false;
-          drawMembers();
-          showToast(
-            resp.member?.invited
-              ? `Invited ${submittedEmail} and assigned ${selectedRole === 'admin' ? 'Admin' : 'User'} Access Group`
-              : `Added ${submittedEmail} to ${selectedRole === 'admin' ? 'Admin' : 'User'} Access Group`
-          );
-        } catch (err) {
-          showToast(err.message);
-        } finally {
-          submitBtn.disabled = false;
-        }
+          addBox.hidden = false;
+          toggleAddBtn.hidden = true;
+        });
       });
 
       addSection.append(toggleAddBtn, addBox);
@@ -1566,14 +2179,13 @@ function openTeamDrawer() {
 /* 5. SettingsDrawer (Admin-only, 460px — NO light/dark toggle anywhere) */
 function openSettingsDrawer() {
   if (!isAdmin()) return;
-  openDrawer('settings', 'Console Settings', 'Branding, App ID Login View, AI Assistant, Skills, and MCP tokens', 460, (body) => {
-    let tab = 'brand';
+  openDrawer('settings', 'Customize', 'Name, logo and colours for the console and sign-in page; AI and repo under Workspace', 460, (body) => {
+    let tab = 'look';
     const tabs = el('div', { class: 'tc-tabs' });
-    const tBrand = el('button', { type: 'button', class: 'tc-tab is-active', text: 'Brand & AI' });
-    const tLogin = el('button', { type: 'button', class: 'tc-tab', text: 'Login View' });
-    const tSkills = el('button', { type: 'button', class: 'tc-tab', text: 'Team Skills' });
-    const tTokens = el('button', { type: 'button', class: 'tc-tab', text: 'MCP Tokens' });
-    tabs.append(tBrand, tLogin, tSkills, tTokens);
+    const tLook = el('button', { type: 'button', class: 'tc-tab is-active', text: 'Look' });
+    const tWorkspace = el('button', { type: 'button', class: 'tc-tab', text: 'Workspace' });
+    tabs.append(tLook, tWorkspace);
+
     const panel = el('div', { class: 'tc-settings-panel' });
 
     function createColorTokenControl(initialValue) {
@@ -1600,7 +2212,7 @@ function openSettingsDrawer() {
       };
     }
 
-    function createLogoPicker({ presetsMap, initialKey, initialCustomUrl, fallbackKey, labelText }) {
+    function createLogoPicker({ presetsMap, initialKey, initialCustomUrl, fallbackKey, labelText, onChange = null }) {
       let currentKey = initialKey || fallbackKey;
       let currentCustomUrl = initialCustomUrl || '';
 
@@ -1645,6 +2257,7 @@ function openSettingsDrawer() {
         replaceBtn.textContent = isCustom ? 'Replace image' : 'Upload image';
         clearBtn.hidden = !currentCustomUrl && currentKey !== 'custom';
         urlWrap.hidden = currentKey !== 'custom' && !currentCustomUrl;
+        if (onChange) onChange();
       }
 
       for (const [k, svgMarkup] of Object.entries(presetsMap)) {
@@ -1700,26 +2313,162 @@ function openSettingsDrawer() {
       };
     }
 
-    function renderBrandTab() {
+    function renderLookTab() {
       const cfg = state.config;
+      const ui = cfg.loginUi || {};
+      let previewReady = false;
       const titleIn = el('input', { type: 'text', class: 'tc-input', value: cfg.title || 'Team Console', maxlength: 60 });
       const brandPicker = createLogoPicker({
         presetsMap: BRAND_ICONS,
         initialKey: cfg.brandIcon || 'team',
         initialCustomUrl: cfg.customBrandIconUrl || '',
         fallbackKey: 'team',
-        labelText: 'Header Logo (current preview left)'
+        labelText: 'Logo (console header and sign-in page)',
+        onChange: () => {
+          if (previewReady) updatePreview();
+        }
       });
 
       const identitySection = el('div', { class: 'tc-settings-section' }, [
-        el('h3', { class: 'tc-settings-section-title', text: 'Workspace Identity' }),
+        el('h3', { class: 'tc-settings-section-title', text: 'Name and logo' }),
         el('div', { class: 'tc-field' }, [
-          el('label', { class: 'tc-label', text: 'Console Title (header & browser tab)' }),
+          el('label', { class: 'tc-label', text: 'Console title (header and browser tab)' }),
           titleIn
         ]),
         brandPicker.node
       ]);
 
+      // One accent colour drives the console and the sign-in page header.
+      const accentCtrl = createColorTokenControl(cfg.tokens.light[ACCENT_TOKEN] || '#0f62fe');
+      const editableTokenKeys = [
+        ['--tc-canvas', 'Canvas'],
+        ['--tc-surface', 'Card Surface'],
+        ['--tc-border', 'Border'],
+        ['--tc-ink-primary', 'Primary Ink'],
+        ['--tc-cta-bg', 'Primary CTA']
+      ];
+      const lightControls = {};
+      const darkControls = {};
+      const tokenBody = el('div', { class: 'tc-settings-details-body' });
+      for (const [k, label] of editableTokenKeys) {
+        const lc = createColorTokenControl(cfg.tokens.light[k] || '');
+        const dc = createColorTokenControl(cfg.tokens.dark[k] || '');
+        lightControls[k] = lc;
+        darkControls[k] = dc;
+        tokenBody.appendChild(
+          el('div', { class: 'tc-field-row' }, [
+            el('div', { class: 'tc-field' }, [el('label', { class: 'tc-muted-sm', text: `${label} (Light)` }), lc.node]),
+            el('div', { class: 'tc-field' }, [el('label', { class: 'tc-muted-sm', text: `${label} (Dark)` }), dc.node])
+          ])
+        );
+      }
+      const darkAccentCtrl = createColorTokenControl(cfg.tokens.dark[ACCENT_TOKEN] || '');
+      darkControls[ACCENT_TOKEN] = darkAccentCtrl;
+      tokenBody.appendChild(el('div', { class: 'tc-field' }, [el('label', { class: 'tc-muted-sm', text: 'Accent in dark mode' }), darkAccentCtrl.node]));
+
+      const radiusCardIn = el('input', { type: 'text', class: 'tc-input', value: cfg.tokens.shared['--tc-radius-card'] || '20px' });
+      const radiusTileIn = el('input', { type: 'text', class: 'tc-input', value: cfg.tokens.shared['--tc-radius-tile'] || '16px' });
+      tokenBody.appendChild(
+        el('div', { class: 'tc-field-row' }, [
+          el('div', { class: 'tc-field' }, [el('label', { class: 'tc-muted-sm', text: 'Card Radius' }), radiusCardIn]),
+          el('div', { class: 'tc-field' }, [el('label', { class: 'tc-muted-sm', text: 'Tile Radius' }), radiusTileIn])
+        ])
+      );
+
+      const colourSection = el('div', { class: 'tc-settings-section' }, [
+        el('h3', { class: 'tc-settings-section-title', text: 'Colours' }),
+        el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Accent colour (console and sign-in header)' }), accentCtrl.node]),
+        el('details', { class: 'tc-settings-details' }, [
+          el('summary', {}, [el('span', { text: 'More colours and corner radius' }), el('span', { class: 'tc-muted-sm', text: 'Expand' })]),
+          tokenBody
+        ])
+      ]);
+
+      // The sign-in page uses the logo and accent above; only its wording is set here.
+      const tabTitleIn = el('input', { type: 'text', class: 'tc-input', value: ui.tabTitle || cfg.title || 'Team Console', maxlength: 80 });
+      const footnoteIn = el('textarea', { class: 'tc-textarea', rows: 2, maxlength: 240 });
+      footnoteIn.value = ui.footnote || '';
+      const previewHead = el('div', { class: 'tc-login-preview-head' });
+      const previewFootnote = el('p', { class: 'tc-muted-sm', style: 'margin:0.25rem 0 0;' });
+      const previewBox = el('div', { class: 'tc-login-preview' }, [
+        previewHead,
+        el('div', { class: 'tc-login-preview-body' }, [
+          el('div', { class: 'tc-muted-sm', style: 'font-weight:600;', text: 'Email / Username' }),
+          el('div', { class: 'tc-login-mock-field' }),
+          el('div', { class: 'tc-muted-sm', style: 'font-weight:600;', text: 'Password' }),
+          el('div', { class: 'tc-login-mock-field' }),
+          previewFootnote
+        ])
+      ]);
+      function updatePreview() {
+        const raw = accentCtrl.getValue().trim();
+        previewHead.style.background = /^#[0-9a-fA-F]{6}$/.test(raw) ? raw : '#0f62fe';
+        previewHead.textContent = '';
+        const logo = el('span', { class: 'tc-login-preview-logo' });
+        if (brandPicker.getKey() === 'custom' && brandPicker.getCustomUrl()) logo.appendChild(el('img', { src: brandPicker.getCustomUrl(), alt: 'Logo preview' }));
+        else logo.innerHTML = BRAND_ICONS[brandPicker.getKey()] || BRAND_ICONS.team;
+        previewHead.append(logo, el('span', { text: tabTitleIn.value.trim() || 'Team Console' }));
+        previewFootnote.textContent = footnoteIn.value.trim() || 'Sign in with your team credentials.';
+      }
+      accentCtrl.node.addEventListener('input', updatePreview);
+      tabTitleIn.addEventListener('input', updatePreview);
+      footnoteIn.addEventListener('input', updatePreview);
+
+      const loginSection = el('div', { class: 'tc-settings-section' }, [
+        el('h3', { class: 'tc-settings-section-title', text: 'Sign-in page' }),
+        el('span', { class: 'tc-muted-sm', text: 'Uses the logo and accent colour above.' }),
+        previewBox,
+        el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Sign-in page title' }), tabTitleIn]),
+        el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Footnote' }), footnoteIn])
+      ]);
+
+      async function saveLook(patch, ev, saved) {
+        const control = ev.currentTarget;
+        const loginLogoDataUrl = await logoToPng(patch.brandIcon, patch.customBrandIconUrl);
+        const extra = { loginUi: { tabTitle: tabTitleIn.value.trim(), footnote: footnoteIn.value.trim() } };
+        if (loginLogoDataUrl) extra.loginLogoDataUrl = loginLogoDataUrl;
+        return saveConfigPatch(patch, { control, saved, extra, redraw: renderPanel });
+      }
+
+      const saveBtn = el('button', {
+        type: 'button',
+        class: 'tc-pill-cta tc-btn-sm',
+        text: 'Save',
+        onClick: (ev) => {
+          const nextTokens = structuredClone(cfg.tokens);
+          for (const [k, ctrl] of Object.entries(lightControls)) nextTokens.light[k] = ctrl.getValue();
+          for (const [k, ctrl] of Object.entries(darkControls)) nextTokens.dark[k] = ctrl.getValue();
+          nextTokens.light[ACCENT_TOKEN] = accentCtrl.getValue().trim();
+          nextTokens.shared['--tc-radius-card'] = radiusCardIn.value;
+          nextTokens.shared['--tc-radius-tile'] = radiusTileIn.value;
+          saveLook({ title: titleIn.value, brandIcon: brandPicker.getKey(), customBrandIconUrl: brandPicker.getCustomUrl(), tokens: nextTokens }, ev, 'Saved');
+        }
+      });
+
+      const resetBtn = el('button', {
+        type: 'button',
+        class: 'tc-btn-subtle tc-btn-sm',
+        text: 'Reset defaults',
+        onClick: (ev) =>
+          saveLook({
+            title: 'Team Console',
+            brandIcon: 'team',
+            customBrandIconUrl: '',
+            tokens: { light: state.me.defaultTokens.light, dark: state.me.defaultTokens.dark, shared: state.me.defaultTokens.shared }
+          }, ev, 'Defaults restored')
+      });
+
+      saveBtn.disabled = repoReadOnly();
+      resetBtn.disabled = repoReadOnly();
+      previewReady = true;
+      updatePreview();
+      const stickyFooter = el('div', { class: 'tc-drawer-sticky-footer' }, [saveBtn, resetBtn]);
+      panel.append(...repoSectionHead('config'), identitySection, colourSection, loginSection, stickyFooter);
+    }
+
+    /** Workspace: the AI assistant switch and allowance, then the config repo. */
+    async function renderWorkspaceTab() {
+      const cfg = state.config;
       const aiEnabledChk = el('input', { type: 'checkbox' });
       aiEnabledChk.checked = cfg.aiEnabled !== false;
       const assistantNameIn = el('input', { type: 'text', class: 'tc-input', value: cfg.assistantName || 'Team Console', maxlength: 60, placeholder: 'Team Console' });
@@ -1807,506 +2556,706 @@ function openSettingsDrawer() {
         aiSubFields
       ]);
 
-      const editableTokenKeys = [
-        ['--tc-canvas', 'Canvas'],
-        ['--tc-surface', 'Card Surface'],
-        ['--tc-border', 'Border'],
-        ['--tc-ink-primary', 'Primary Ink'],
-        ['--tc-cta-bg', 'Primary CTA'],
-        ['--tc-accent-blue', 'Accent']
-      ];
-      const lightControls = {};
-      const darkControls = {};
-      const tokenBody = el('div', { class: 'tc-settings-details-body' });
-
-      for (const [k, label] of editableTokenKeys) {
-        const lc = createColorTokenControl(cfg.tokens.light[k] || '');
-        const dc = createColorTokenControl(cfg.tokens.dark[k] || '');
-        lightControls[k] = lc;
-        darkControls[k] = dc;
-        tokenBody.appendChild(
-          el('div', { class: 'tc-field-row' }, [
-            el('div', { class: 'tc-field' }, [el('label', { class: 'tc-muted-sm', text: `${label} (Light)` }), lc.node]),
-            el('div', { class: 'tc-field' }, [el('label', { class: 'tc-muted-sm', text: `${label} (Dark)` }), dc.node])
-          ])
-        );
-      }
-
-      const radiusCardIn = el('input', { type: 'text', class: 'tc-input', value: cfg.tokens.shared['--tc-radius-card'] || '20px' });
-      const radiusTileIn = el('input', { type: 'text', class: 'tc-input', value: cfg.tokens.shared['--tc-radius-tile'] || '16px' });
-      tokenBody.appendChild(
-        el('div', { class: 'tc-field-row' }, [
-          el('div', { class: 'tc-field' }, [el('label', { class: 'tc-muted-sm', text: 'Card Radius' }), radiusCardIn]),
-          el('div', { class: 'tc-field' }, [el('label', { class: 'tc-muted-sm', text: 'Tile Radius' }), radiusTileIn])
-        ])
-      );
-
-      const tokenDetails = el('details', { class: 'tc-settings-details' }, [
-        el('summary', {}, [
-          el('span', { text: 'Design Tokens & Radius (Light / Dark Swatches)' }),
-          el('span', { class: 'tc-muted-sm', text: 'Expand' })
-        ]),
-        tokenBody
-      ]);
-
-      const saveBtn = el('button', {
+      const aiSaveBtn = el('button', {
         type: 'button',
         class: 'tc-pill-cta tc-btn-sm',
-        text: 'Save settings',
-        onClick: async () => {
-          try {
-            const nextTokens = structuredClone(cfg.tokens);
-            for (const [k, ctrl] of Object.entries(lightControls)) nextTokens.light[k] = ctrl.getValue();
-            for (const [k, ctrl] of Object.entries(darkControls)) nextTokens.dark[k] = ctrl.getValue();
-            nextTokens.shared['--tc-radius-card'] = radiusCardIn.value;
-            nextTokens.shared['--tc-radius-tile'] = radiusTileIn.value;
-            await saveConfigPatch({
-              title: titleIn.value,
-              brandIcon: brandPicker.getKey(),
-              customBrandIconUrl: brandPicker.getCustomUrl(),
+        text: 'Save AI settings',
+        disabled: repoReadOnly(),
+        onClick: (ev) =>
+          saveConfigPatch(
+            {
               aiEnabled: aiEnabledChk.checked,
               aiMonthlyTokensPerPerson: Math.max(0, Math.floor(Number(capIn.value) || 0)),
               assistantName: assistantNameIn.value,
               assistantIcon: assistantPicker.getKey(),
-              customAssistantIconUrl: assistantPicker.getCustomUrl(),
-              tokens: nextTokens
-            });
-            state.me = await api('/api/me');
+              customAssistantIconUrl: assistantPicker.getCustomUrl()
+            },
+            { control: ev.currentTarget, saved: 'AI settings saved' }
+          ).then(async (r) => {
+            if (!r.ok) return;
+            state.me = await api('/api/me').catch(() => state.me);
             await refreshAiUsage();
-          } catch (err) {
-            showToast(err.message);
-          }
-        }
+          })
       });
-
-      const resetBtn = el('button', {
-        type: 'button',
-        class: 'tc-btn-subtle tc-btn-sm',
-        text: 'Reset defaults',
-        onClick: () =>
-          saveConfigPatch({
-            title: 'Team Console',
-            brandIcon: 'team',
-            customBrandIconUrl: '',
-            aiEnabled: true,
-            aiMonthlyTokensPerPerson: Number.isInteger(state.me?.aiMonthlyTokensPerPersonDefault) ? state.me.aiMonthlyTokensPerPersonDefault : 30000,
-            assistantName: 'Team Console',
-            assistantIcon: 'spark',
-            customAssistantIconUrl: '',
-            tokens: { light: state.me.defaultTokens.light, dark: state.me.defaultTokens.dark, shared: state.me.defaultTokens.shared }
-          }).then(() => renderPanel())
-      });
-
-      const stickyFooter = el('div', { class: 'tc-drawer-sticky-footer' }, [saveBtn, resetBtn]);
-      panel.append(identitySection, aiSection, tokenDetails, stickyFooter);
+      aiSection.appendChild(el('div', { class: 'tc-btn-group' }, [aiSaveBtn]));
+      const connectAiRow = el('div', { class: 'tc-btn-group' }, [
+        el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Team Skills and MCP tokens are in Connect AI', onClick: () => openConnectAiDrawer('skills') })
+      ]);
+      panel.append(...repoSectionHead('config'), aiSection, connectAiRow, el('h3', { class: 'tc-settings-section-title', text: 'Repo' }));
+      await renderRepoTab();
     }
 
-    async function renderSkillsTab() {
-      const skillsData = await api('/api/skills');
-      state.skills = skillsData.skills || [];
+    function renderPanel() {
+      tLook.classList.toggle('is-active', tab === 'look');
+      tWorkspace.classList.toggle('is-active', tab === 'workspace');
+      panel.textContent = '';
+      if (tab === 'look') renderLookTab();
+      else renderWorkspaceTab().catch((e) => showToast(e.message));
+    }
+
+    async function renderRepoTab() {
+      const repo = await api('/api/repo');
+      state.repo = repo;
+      const readOnly = repo.connected && repo.effectiveMode === 'read-only';
 
       const explainBox = el('div', { class: 'tc-info-callout' }, [
-        el('strong', { style: 'font-size:0.84rem;', text: 'What are Team Skills?' }),
+        el('strong', { style: 'font-size:0.84rem;', text: 'Configuration as code' }),
         el('p', {
           class: 'tc-muted-sm',
           style: 'margin:0;',
-          text: 'Reusable Markdown playbooks (SKILL.md) defining your architecture rules, deployment checks, and standards. Skills toggled On automatically guide the Team Assistant, /mcp, and your Agent Kit bundle; Off skills remain saved as ready templates.'
+          text: 'Link a GitHub repo and Teamspace keeps its settings, apps, Team Notes, Team Skills and Team Catalog in a folder there. Every change is a commit you can review, audit and roll back, and a new deployment pointed at the same repo starts with the same setup.'
         })
       ]);
 
-      const toggleList = el('div', { class: 'tc-settings-section' }, [
-        el('h3', { class: 'tc-settings-section-title', text: 'Active Playbooks' })
+      // Connection
+      const defaults = repo.deployDefaults || {};
+      const repoIn = el('input', { type: 'text', class: 'tc-input', placeholder: 'owner/name', value: repo.repo || defaults.repo || '' });
+      const branchIn = el('input', { type: 'text', class: 'tc-input', value: repo.branch || defaults.branch || 'main' });
+      const pathIn = el('input', { type: 'text', class: 'tc-input', value: repo.path || defaults.path || 'teamspace' });
+      const modeSel = el('select', { class: 'tc-select' }, [
+        el('option', { value: 'pull-request', text: 'Pull requests for governed changes (default)' }),
+        el('option', { value: 'direct', text: 'Direct commits for everything' }),
+        el('option', { value: 'read-only', text: 'Read-only (edit on GitHub only)' })
       ]);
-      for (const s of state.skills) {
-        const chk = el('input', { type: 'checkbox' });
-        chk.checked = Boolean(s.enabled);
-        const statusPill = el('span', {
-          class: `tc-state-pill ${s.enabled ? 'tone-green' : 'tone-neutral'}`,
-          text: s.enabled ? 'On' : 'Template'
-        });
-        chk.addEventListener('change', async () => {
-          try {
-            await api(`/api/skills/${encodeURIComponent(s.name)}/enabled`, {
-              method: 'PUT',
-              body: JSON.stringify({ enabled: chk.checked })
-            });
-            state.me = await api('/api/me');
-            showToast(`${s.name} ${chk.checked ? 'enabled' : 'turned off'}`);
-            renderPanel();
-          } catch (err) {
-            chk.checked = !chk.checked;
-            showToast(err.message);
-          }
-        });
-        toggleList.appendChild(
-          el('label', { style: 'display:flex;align-items:flex-start;justify-content:space-between;gap:0.6rem;cursor:pointer;' }, [
-            el('div', { style: 'display:flex;align-items:flex-start;gap:0.5rem;min-width:0;' }, [
-              chk,
-              el('div', { style: 'min-width:0;' }, [
-                el('div', { style: 'font-size:0.84rem;font-weight:600;', text: s.name }),
-                el('div', { class: 'tc-muted-sm', text: s.summary })
-              ])
-            ]),
-            statusPill
-          ])
-        );
+      modeSel.value = repo.mode || defaults.mode || 'pull-request';
+
+      const cap = repo.capability;
+      let tokenText;
+      if (!repo.tokenConfigured) {
+        tokenText = 'No GitHub token: Teamspace can only read a public repo. Set the github_token deploy input to save changes.';
+      } else if (!repo.connected) {
+        tokenText = 'A GitHub token is configured.';
+      } else if (cap?.canWrite) {
+        tokenText = `GitHub token: can read and write ${repo.repo}.`;
+      } else if (cap?.canRead) {
+        tokenText = `GitHub token: can read ${repo.repo} but not write to it.`;
+      } else {
+        tokenText = `GitHub token can't reach ${repo.repo}${cap?.error ? `: ${cap.error}` : '.'}`;
       }
 
-      const nameIn = el('input', { type: 'text', class: 'tc-input', placeholder: 'new-skill-name (lowercase-hyphens)' });
-      const contentArea = el('textarea', { class: 'tc-textarea', rows: 8, placeholder: '---\nname: my-skill\ndescription: When to apply this skill\n---\n\n# Guidelines' });
-
-      const selector = el('select', { class: 'tc-select' }, [
-        el('option', { value: '', text: '+ Create new Team Skill...' }),
-        ...state.skills.map((s) => el('option', { value: s.name, text: `${s.name}${s.enabled ? '' : ' (off)'}` }))
-      ]);
-
-      const delSkillBtn = el('button', {
+      const connectBtn = el('button', {
         type: 'button',
-        class: 'tc-btn-subtle tc-btn-sm tc-btn-danger',
-        text: 'Delete skill',
-        hidden: true,
-        onClick: async () => {
-          if (!selector.value) return;
-          await api(`/api/skills/${encodeURIComponent(selector.value)}`, { method: 'DELETE' });
-          state.me = await api('/api/me');
-          showToast(`Deleted skill ${selector.value}`);
+        class: 'tc-pill-cta tc-btn-sm',
+        text: repo.connected ? 'Save and sync' : 'Link repo',
+        onClick: async (ev) => {
+          ev.currentTarget.disabled = true;
+          try {
+            await api('/api/repo', {
+              method: 'PUT',
+              body: JSON.stringify({ repo: repoIn.value, branch: branchIn.value, path: pathIn.value, mode: modeSel.value })
+            });
+            await loadWorkspace();
+            showToast('Repo linked');
+          } catch (err) {
+            showToast(err.message);
+          }
           renderPanel();
         }
       });
+      const unlinkBtn = repo.connected
+        ? el('button', {
+            type: 'button',
+            class: 'tc-btn-subtle tc-btn-sm tc-btn-danger',
+            text: 'Unlink',
+            onClick: async (ev) => {
+              const btn = ev.currentTarget;
+              if (btn.dataset.confirm !== '1') {
+                btn.dataset.confirm = '1';
+                btn.textContent = 'Click again to unlink';
+                return;
+              }
+              await api('/api/repo', { method: 'PUT', body: JSON.stringify({ disconnect: true }) }).catch((err) => showToast(err.message));
+              await loadWorkspace();
+              renderPanel();
+            }
+          })
+        : null;
 
-      selector.addEventListener('change', async () => {
-        if (!selector.value) {
-          nameIn.value = '';
-          nameIn.disabled = false;
-          contentArea.value = '';
-          delSkillBtn.hidden = true;
-          return;
-        }
-        const sk = await api(`/api/skills/${encodeURIComponent(selector.value)}`);
-        nameIn.value = sk.name;
-        nameIn.disabled = true;
-        contentArea.value = sk.content;
-        delSkillBtn.hidden = false;
-      });
-
-      const editorSection = el('div', { class: 'tc-settings-section' }, [
-        el('h3', { class: 'tc-settings-section-title', text: 'Skill Editor' }),
-        el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Select Skill or Create New' }), selector]),
-        el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Folder Name' }), nameIn]),
-        el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'SKILL.md Markdown' }), contentArea])
-      ]);
-
-      const saveSkillBtn = el('button', {
-        type: 'button',
-        class: 'tc-pill-cta tc-btn-sm',
-        text: 'Save SKILL.md',
-        onClick: async () => {
-          try {
-            await api(`/api/skills/${encodeURIComponent(nameIn.value)}`, {
-              method: 'PUT',
-              body: JSON.stringify({ content: contentArea.value })
-            });
-            state.me = await api('/api/me');
-            showToast(`Saved skill ${nameIn.value}`);
-            renderPanel();
-          } catch (err) {
-            showToast(err.message);
-          }
-        }
-      });
-
-      const stickyFooter = el('div', { class: 'tc-drawer-sticky-footer' }, [saveSkillBtn, delSkillBtn]);
-      panel.append(explainBox, toggleList, editorSection, stickyFooter);
-    }
-
-    async function renderTokensTab() {
-      const explainBox = el('div', { class: 'tc-info-callout' }, [
-        el('strong', { style: 'font-size:0.84rem;', text: 'What are MCP Tokens?' }),
+      const connectSection = el('div', { class: 'tc-settings-section' }, [
+        el('h3', { class: 'tc-settings-section-title', text: 'Repo' }),
+        el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'GitHub repo' }), repoIn]),
+        el('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:0.5rem;' }, [
+          el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Branch' }), branchIn]),
+          el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Folder' }), pathIn])
+        ]),
+        el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Sync mode' }), modeSel]),
+        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: tokenText }),
         el('p', {
           class: 'tc-muted-sm',
           style: 'margin:0;',
-          text: 'Short-lived, revocable read-only bearer tokens (tc_mcp_…) letting local coding agents (IBM Bob, Claude Code, Cursor, Codex, Antigravity) read /mcp, project outputs, Team Notes, and skills without exposing IBM Cloud API keys or user cookies.'
-        })
+          text: 'The token comes only from the github_token deploy input (Contents and Pull requests, read and write, on this one repo). It is never entered or shown here.'
+        }),
+        el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [connectBtn, unlinkBtn])
       ]);
 
-      const labelIn = el('input', { type: 'text', class: 'tc-input', placeholder: 'Agent label (e.g. IBM Bob Laptop)' });
-      const ttlSel = el('select', { class: 'tc-select' }, [
-        el('option', { value: '7', text: '7 days' }),
-        el('option', { value: '30', selected: true, text: '30 days' }),
-        el('option', { value: '90', text: '90 days' })
-      ]);
-      const createdBanner = el('div', { class: 'tc-settings-section', hidden: true });
-      const listSection = el('div', { class: 'tc-settings-section' }, [
-        el('h3', { class: 'tc-settings-section-title', text: 'Issued Tokens' })
-      ]);
-      const listEl = el('div', { style: 'display:flex;flex-direction:column;gap:0.45rem;' });
-      listSection.appendChild(listEl);
+      const parts = [explainBox, connectSection];
 
-      async function refreshTokens() {
-        const res = await api('/api/mcp-tokens');
-        listEl.textContent = '';
-        if (!(res.tokens || []).length) {
-          listEl.appendChild(el('span', { class: 'tc-muted-sm', text: 'No scoped MCP tokens created yet.' }));
-          return;
+      if (repo.connected) {
+        const syncBtn = el('button', {
+          type: 'button',
+          class: 'tc-btn-subtle tc-btn-sm',
+          text: isInFlight('repo-sync') ? 'Syncing…' : 'Sync now',
+          disabled: isInFlight('repo-sync'),
+          onClick: () =>
+            optimistic({
+              key: 'repo-sync',
+              control: syncBtn,
+              apply: () => {
+                syncBtn.textContent = 'Syncing…';
+                return () => {
+                  syncBtn.textContent = 'Sync now';
+                };
+              },
+              request: () => api('/api/repo/sync', { method: 'POST', body: '{}' }),
+              // Only the repo-managed parts can change: reload config and notes, not every IBM Cloud call.
+              reconcile: async (r) => {
+                state.repo = r.repo || state.repo;
+                const [config, notes] = await Promise.all([api('/api/config'), api('/api/notes')]);
+                state.config = config;
+                state.notes = notes;
+                renderAll();
+                if (state.activeDrawer === 'settings' && tab === 'workspace') renderPanel();
+              },
+              saved: (r) => (r.result?.ok === false ? 'The repo has problems; nothing was applied.' : r.result?.empty ? 'The repo folder is empty.' : 'Synced from GitHub')
+            })
+        });
+        const exportBtn = el('button', {
+          type: 'button',
+          class: repo.emptyFolder ? 'tc-pill-cta tc-btn-sm' : 'tc-btn-subtle tc-btn-sm',
+          text: 'Export current console to repo',
+          disabled: readOnly,
+          onClick: async (ev) => {
+            ev.currentTarget.disabled = true;
+            try {
+              const r = await api('/api/repo/export', { method: 'POST', body: '{}' });
+              if (r.noChange) showToast('The repo already matches this console.');
+              else await afterRepoEdit(r);
+            } catch (err) {
+              showToast(err.message);
+            }
+            renderPanel();
+          }
+        });
+
+        const statusRows = [
+          el('div', { class: 'tc-repo-head' }, [
+            createExternalLink(repo.folderUrl, `${repo.repo} · ${repo.path}/ on ${repo.branch} ↗`, { className: 'tc-repo-link' }),
+            el('span', {
+              class: `tc-state-pill ${readOnly ? 'tone-neutral' : 'tone-green'}`,
+              text: readOnly ? 'Read-only' : repo.governance?.prRequiredFor?.length ? 'Governed changes by PR' : 'Direct commits'
+            })
+          ])
+        ];
+        if (!readOnly && repo.governance) {
+          const list = repo.governance.prRequiredFor || [];
+          statusRows.push(
+            el('span', {
+              class: 'tc-muted-sm',
+              text: `${list.length ? `Pull requests required for: ${list.join(', ')}.` : 'No pull requests required: every change commits directly.'} Everyday edits save at once and commit in the background. ${
+                repo.governance.source === 'console.json' ? 'Set by' : 'Change it with'
+              } governance.prRequiredFor in ${repo.path}/console.json.`
+            })
+          );
         }
-        for (const t of res.tokens || []) {
-          listEl.appendChild(
-            el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:0.5rem;' }, [
-              el('span', { class: 'tc-muted-sm', text: `${t.label} (${t.prefix}) · ${t.active ? 'Active' : 'Revoked'}` }),
-              t.active
+        if (repo.demo) statusRows.push(el('span', { class: 'tc-muted-sm', text: 'Demo: a built-in practice repo stands in for GitHub.' }));
+        if (repo.lastApplied) {
+          statusRows.push(
+            el('span', { class: 'tc-muted-sm' }, [
+              'Applied ',
+              createExternalLink(repo.lastApplied.url, repo.lastApplied.shortSha, { className: 'tc-repo-link' }),
+              ` · ${repo.lastApplied.message} · ${repo.lastApplied.author} · ${formatRelativeTime(repo.lastApplied.appliedAt)}`
+            ])
+          );
+        }
+        if (repo.emptyFolder) {
+          statusRows.push(
+            el('div', { class: 'tc-info-callout' }, [
+              el('strong', { style: 'font-size:0.84rem;', text: `${repo.path}/ is empty` }),
+              el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Export this console to open a pull request with every file. Until then, edits stay in Teamspace.' })
+            ])
+          );
+        }
+        if (repo.lastError) {
+          const errs = (repo.lastError.errors || []).slice(0, 6);
+          statusRows.push(
+            el('div', { class: 'tc-info-callout tc-repo-error' }, [
+              el('strong', { style: 'font-size:0.84rem;', text: 'Not applied' }),
+              el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: repo.lastError.message }),
+              ...errs.map((e) => el('code', { class: 'tc-repo-error-line', text: `${e.file}${e.path === '/' ? '' : e.path}: ${e.message}` }))
+            ])
+          );
+        }
+        for (const pr of repo.pendingPrs || []) {
+          statusRows.push(
+            el('div', { class: 'tc-repo-head' }, [
+              createExternalLink(pr.url, `Pending review: PR #${pr.number}`, { className: 'tc-state-pill tone-yellow tc-repo-badge', title: pr.title }),
+              el('span', { class: 'tc-muted-sm tc-repo-ellipsis', text: pr.title }),
+              repo.demo
                 ? el('button', {
                     type: 'button',
-                    class: 'tc-btn-subtle tc-btn-xs tc-btn-danger',
-                    text: 'Revoke',
+                    class: 'tc-btn-subtle tc-btn-xs',
+                    text: 'Merge (demo)',
                     onClick: async () => {
-                      await api(`/api/mcp-tokens/${encodeURIComponent(t.id)}`, { method: 'DELETE' });
-                      await refreshTokens();
-                      showToast('Revoked MCP token');
+                      await api('/api/demo/repo/merge', { method: 'POST', body: JSON.stringify({ number: pr.number }) }).catch((err) => showToast(err.message));
+                      await loadWorkspace();
+                      showToast(`Merged PR #${pr.number} and applied it`);
+                      renderPanel();
                     }
                   })
                 : null
             ])
           );
         }
-      }
+        parts.push(
+          el('div', { class: 'tc-settings-section' }, [
+            el('h3', { class: 'tc-settings-section-title', text: 'Sync' }),
+            ...statusRows,
+            el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [syncBtn, exportBtn])
+          ])
+        );
 
-      const mintSection = el('div', { class: 'tc-settings-section' }, [
-        el('h3', { class: 'tc-settings-section-title', text: 'Mint New Read-Only Token' }),
-        el('div', { style: 'display:grid;grid-template-columns:1.4fr 0.8fr;gap:0.5rem;' }, [
-          el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Label' }), labelIn]),
-          el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Expiration' }), ttlSel])
-        ])
-      ]);
-
-      const mintBtn = el('button', {
-        type: 'button',
-        class: 'tc-pill-cta tc-btn-sm',
-        text: 'Create scoped read-only MCP token',
-        onClick: async () => {
-          try {
-            const minted = await api('/api/mcp-tokens', {
-              method: 'POST',
-              body: JSON.stringify({ label: labelIn.value, ttlDays: Number(ttlSel.value) })
+        // History and rollback
+        const historyList = el('div', { class: 'tc-repo-list' }, [el('span', { class: 'tc-muted-sm', text: 'Loading history…' })]);
+        parts.push(el('div', { class: 'tc-settings-section' }, [el('h3', { class: 'tc-settings-section-title', text: 'History' }), historyList]));
+        api('/api/repo/history')
+          .then(({ commits }) => {
+            historyList.textContent = '';
+            if (!commits.length) {
+              historyList.appendChild(el('span', { class: 'tc-muted-sm', text: `No commits touch ${repo.path}/ yet.` }));
+              return;
+            }
+            commits.forEach((c, idx) => {
+              const rollbackBtn =
+                idx === 0
+                  ? null
+                  : el('button', {
+                      type: 'button',
+                      class: 'tc-btn-subtle tc-btn-xs',
+                      text: 'Roll back to this version',
+                      disabled: readOnly,
+                      onClick: async (ev) => {
+                        const btn = ev.currentTarget;
+                        if (btn.dataset.confirm !== '1') {
+                          btn.dataset.confirm = '1';
+                          btn.textContent = repo.governance?.prRequiredFor?.includes('rollback') ? 'Click again to open a PR' : 'Click again to restore now';
+                          return;
+                        }
+                        btn.disabled = true;
+                        try {
+                          const r = await api('/api/repo/rollback', { method: 'POST', body: JSON.stringify({ sha: c.sha }) });
+                          if (r.noChange) showToast('The folder already matches that version.');
+                          else if (r.pendingReview) await afterRepoEdit(r);
+                          else {
+                            await loadWorkspace();
+                            showToast(`Restored ${c.shortSha}`);
+                          }
+                        } catch (err) {
+                          showToast(err.message);
+                        }
+                        renderPanel();
+                      }
+                    });
+              historyList.appendChild(
+                el('div', { class: 'tc-repo-commit' }, [
+                  el('div', { class: 'tc-repo-commit-main' }, [
+                    createExternalLink(c.url, c.message || c.shortSha, { className: 'tc-repo-link tc-repo-ellipsis', title: c.message }),
+                    el('span', { class: 'tc-muted-sm', text: `${c.shortSha} · ${c.author} · ${formatRelativeTime(c.date)}` })
+                  ]),
+                  c.applied ? el('span', { class: 'tc-state-pill tone-green', text: 'Applied' }) : rollbackBtn
+                ])
+              );
             });
-            labelIn.value = '';
-            createdBanner.textContent = '';
-            createdBanner.hidden = false;
-            const customPrompt = (state.me?.agentSetupPrompt || '').replaceAll('<YOUR_SCOPED_MCP_TOKEN>', minted.token);
-            createdBanner.append(
-              el('strong', { style: 'font-size:0.82rem;', text: 'Copy this scoped token now (shown once):' }),
-              el('pre', { class: 'tc-code-pre', text: minted.token }),
-              el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
-                el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Copy token', onClick: () => copyText(minted.token, 'Copied MCP token') }),
-                el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Copy Agent Setup Prompt with this token', onClick: () => copyText(customPrompt, 'Copied setup prompt with token') })
-              ])
-            );
-            await refreshTokens();
-          } catch (err) {
-            showToast(err.message);
-          }
-        }
-      });
+          })
+          .catch((err) => {
+            historyList.textContent = '';
+            historyList.appendChild(el('span', { class: 'tc-muted-sm', text: err.message }));
+          });
 
-      const stickyFooter = el('div', { class: 'tc-drawer-sticky-footer' }, [mintBtn]);
-      panel.append(explainBox, mintSection, createdBanner, listSection, stickyFooter);
-      await refreshTokens();
-    }
-
-    function renderLoginUiTab() {
-      const ui = state.config?.loginUi || {
-        headerColor: '#0f62fe',
-        tabTitle: state.config?.title || 'Team Console',
-        footnote: 'Sign in with your team credentials to access your IBM Cloud workspace.',
-        logoDataUrl: ''
-      };
-      let draftLogo = ui.logoDataUrl || '';
-      let clearLogo = false;
-
-      const colorCtrl = createColorTokenControl(ui.headerColor || '#0f62fe');
-      const tabTitleIn = el('input', { type: 'text', class: 'tc-input', value: ui.tabTitle || 'Team Console', maxlength: 80 });
-      const footnoteIn = el('textarea', { class: 'tc-textarea', rows: 2, maxlength: 240 });
-      footnoteIn.value = ui.footnote || '';
-
-      const logoIn = el('input', { type: 'file', hidden: true, accept: 'image/png,image/jpeg' });
-      const logoThumb = el('div', { class: 'tc-logo-current' });
-      const replaceLogoBtn = el('button', {
-        type: 'button',
-        class: 'tc-btn-subtle tc-btn-xs',
-        text: draftLogo ? 'Replace logo' : 'Upload logo',
-        onClick: () => logoIn.click()
-      });
-      const clearLogoBtn = el('button', {
-        type: 'button',
-        class: 'tc-btn-subtle tc-btn-xs',
-        text: 'Remove logo',
-        hidden: !draftLogo,
-        onClick: () => {
-          draftLogo = '';
-          clearLogo = true;
-          logoIn.value = '';
-          updatePreview();
-        }
-      });
-
-      const previewHead = el('div', { class: 'tc-login-preview-head' });
-      const previewFootnote = el('p', { class: 'tc-muted-sm', style: 'margin:0.25rem 0 0;' });
-      const previewBox = el('div', { class: 'tc-login-preview' }, [
-        previewHead,
-        el('div', { class: 'tc-login-preview-body' }, [
-          el('div', { class: 'tc-muted-sm', style: 'font-weight:600;', text: 'Email / Username' }),
-          el('div', { class: 'tc-login-mock-field' }),
-          el('div', { class: 'tc-muted-sm', style: 'font-weight:600;', text: 'Password' }),
-          el('div', { class: 'tc-login-mock-field' }),
-          previewFootnote
-        ])
-      ]);
-
-      function updatePreview() {
-        const raw = colorCtrl.getValue().trim();
-        const c = /^#[0-9a-fA-F]{6}$/.test(raw) ? raw : '#0f62fe';
-        previewHead.style.background = c;
-        previewHead.textContent = '';
-        logoThumb.textContent = '';
-        if (draftLogo) {
-          previewHead.appendChild(el('img', { src: draftLogo, alt: 'Login logo preview' }));
-          logoThumb.appendChild(el('img', { src: draftLogo, alt: 'Current login logo' }));
-          replaceLogoBtn.textContent = 'Replace logo';
-          clearLogoBtn.hidden = false;
-        } else {
-          logoThumb.innerHTML = BRAND_ICONS.team;
-          replaceLogoBtn.textContent = 'Upload logo';
-          clearLogoBtn.hidden = true;
-        }
-        previewHead.appendChild(el('span', { text: tabTitleIn.value.trim() || 'Team Console' }));
-        previewFootnote.textContent = footnoteIn.value.trim() || 'Sign in with your team credentials.';
+        // Team Catalog from catalog.json
+        const offerings = repo.catalog?.offerings || [];
+        const syncResults = new Map((repo.catalog?.lastSync?.results || []).map((r) => [r.name, r]));
+        const catalogRows = offerings.length
+          ? offerings.map((o) => {
+              const r = syncResults.get(o.name);
+              const insight = state.repoInsights?.offerings?.[o.name];
+              return el('div', { class: 'tc-repo-commit' }, [
+                el('div', { class: 'tc-repo-commit-main' }, [
+                  el('strong', { style: 'font-size:0.84rem;', text: `${o.label} ${o.version}` }),
+                  el('span', { class: 'tc-muted-sm tc-repo-ellipsis', text: insight?.release ? `${o.name} · latest release ${insight.release.tag}` : o.name })
+                ]),
+                el('span', {
+                  class: `tc-state-pill ${r?.action === 'failed' ? 'tone-yellow' : r && r.action !== 'skipped' ? 'tone-green' : 'tone-neutral'}`,
+                  text: r ? r.action : 'listed'
+                })
+              ]);
+            })
+          : [el('span', { class: 'tc-muted-sm', text: 'catalog.json lists no offerings yet.' })];
+        parts.push(
+          el('div', { class: 'tc-settings-section' }, [
+            el('h3', { class: 'tc-settings-section-title', text: 'Team Catalog from catalog.json' }),
+            el('span', { class: 'tc-muted-sm', text: repo.catalog?.prune ? 'prune: true. Offerings missing from the file are removed.' : 'Additive: offerings are only added or updated. Set "prune": true to remove the rest.' }),
+            ...catalogRows
+          ])
+        );
       }
 
-      colorCtrl.node.addEventListener('input', updatePreview);
-      tabTitleIn.addEventListener('input', updatePreview);
-      footnoteIn.addEventListener('input', updatePreview);
-      logoIn.addEventListener('change', () => {
-        const f = logoIn.files?.[0];
-        if (!f) return;
-        if (f.size > 512 * 1024) {
-          showToast('Logo image must be 512 KB or smaller (PNG or JPEG)');
-          logoIn.value = '';
-          return;
-        }
-        const reader = new FileReader();
-        reader.onload = () => {
-          draftLogo = String(reader.result || '');
-          clearLogo = false;
-          updatePreview();
-        };
-        reader.readAsDataURL(f);
-      });
+      // Webhook
+      const webhook = repo.webhook || {};
+      parts.push(
+        el('div', { class: 'tc-settings-section' }, [
+          el('h3', { class: 'tc-settings-section-title', text: 'Webhook' }),
+          el('div', { class: 'tc-repo-head' }, [
+            el('code', { class: 'tc-repo-ellipsis', text: webhook.url || '' }),
+            el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Copy', onClick: () => copyText(webhook.url, 'Copied webhook URL') })
+          ]),
+          el('p', {
+            class: 'tc-muted-sm',
+            style: 'margin:0;',
+            text: webhook.secretConfigured
+              ? 'In the repo on GitHub: Settings → Webhooks → Add webhook. Use this URL, content type application/json, the repo_webhook_secret deploy output as the secret, and the push and pull request events.'
+              : webhook.demoSecret
+                ? `Demo mode accepts the test secret "${webhook.demoSecret}".`
+                : 'No webhook secret is configured, so pushes are picked up on start and with Sync now only.'
+          })
+        ])
+      );
 
-      const saveBtn = el('button', {
-        type: 'button',
-        class: 'tc-pill-cta tc-btn-sm',
-        text: 'Save Login View',
-        onClick: async (ev) => {
-          const btn = ev.currentTarget;
-          btn.disabled = true;
-          try {
-            const resp = await api('/api/login-ui', {
-              method: 'PUT',
-              body: JSON.stringify({
-                headerColor: colorCtrl.getValue().trim(),
-                tabTitle: tabTitleIn.value.trim(),
-                footnote: footnoteIn.value.trim(),
-                logoDataUrl: draftLogo,
-                clearLogo
+      // Audit
+      const audit = repo.audit || [];
+      if (audit.length) {
+        parts.push(
+          el('details', { class: 'tc-settings-section' }, [
+            el('summary', { class: 'tc-settings-section-title', text: 'Audit log' }),
+            ...audit.map((a) =>
+              el('span', {
+                class: 'tc-muted-sm',
+                text: `${formatRelativeTime(a.at)} · ${a.action}${a.pr ? ` #${a.pr}` : ''}${a.commitSha ? ` · ${a.commitSha.slice(0, 7)}` : ''} · ${a.actor}${a.detail ? ` · ${a.detail}` : ''}`
               })
-            });
-            state.config.loginUi = resp.loginUi;
-            clearLogo = false;
-            showToast(resp.sync?.message || 'Login view updated');
-          } catch (err) {
-            showToast(err.message);
-          } finally {
-            btn.disabled = false;
-          }
-        }
-      });
+            )
+          ])
+        );
+      }
 
-      updatePreview();
-      const previewSection = el('div', { class: 'tc-settings-section' }, [
-        el('h3', { class: 'tc-settings-section-title', text: 'IBM Cloud App ID Sign-In Screen' }),
-        el('span', { class: 'tc-muted-sm', text: 'Customizes the hosted App ID login banner, browser tab, footnote, and logo via the Console Trusted Profile.' }),
-        previewBox
-      ]);
-
-      const formSection = el('div', { class: 'tc-settings-section' }, [
-        el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Header Bar Color' }), colorCtrl.node]),
-        el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Browser Tab & Header Title' }), tabTitleIn]),
-        el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Footnote Message' }), footnoteIn]),
-        el('div', { class: 'tc-field' }, [
-          el('label', { class: 'tc-label', text: 'Login Logo (PNG or JPEG, max 512 KB)' }),
-          el('div', { class: 'tc-logo-picker' }, [logoThumb, replaceLogoBtn, clearLogoBtn, logoIn])
-        ])
-      ]);
-
-      const stickyFooter = el('div', { class: 'tc-drawer-sticky-footer' }, [saveBtn]);
-      panel.append(previewSection, formSection, stickyFooter);
+      panel.append(...parts);
     }
 
-    function renderPanel() {
-      tBrand.classList.toggle('is-active', tab === 'brand');
-      tLogin.classList.toggle('is-active', tab === 'login');
-      tSkills.classList.toggle('is-active', tab === 'skills');
-      tTokens.classList.toggle('is-active', tab === 'tokens');
-      panel.textContent = '';
-      if (tab === 'brand') renderBrandTab();
-      else if (tab === 'login') renderLoginUiTab();
-      else if (tab === 'skills') renderSkillsTab().catch((e) => showToast(e.message));
-      else renderTokensTab().catch((e) => showToast(e.message));
-    }
-
-    tBrand.addEventListener('click', () => { tab = 'brand'; renderPanel(); });
-    tLogin.addEventListener('click', () => { tab = 'login'; renderPanel(); });
-    tSkills.addEventListener('click', () => { tab = 'skills'; renderPanel(); });
-    tTokens.addEventListener('click', () => { tab = 'tokens'; renderPanel(); });
+    tLook.addEventListener('click', () => { tab = 'look'; renderPanel(); });
+    tWorkspace.addEventListener('click', () => { tab = 'workspace'; renderPanel(); });
     body.append(tabs, panel);
     renderPanel();
   });
 }
 
-/* 6. Connect AI Drawer (460px right panel) */
-function openConnectAiDrawer() {
-  if (state.config?.aiEnabled === false) {
+const SECTION_CATEGORIES = { config: ['look', 'ai', 'apps', 'shortcuts'], skills: ['skills-content', 'skills-toggle'], catalog: ['catalog'], notes: ['notes'] };
+
+/** True when any change category shown in this section needs a pull request. */
+function sectionGoverned(section) {
+  const list = state.repo?.governance?.prRequiredFor || [];
+  return (SECTION_CATEGORIES[section] || [section]).some((c) => list.includes(c));
+}
+
+/** Badge row for a repo-managed tab, plus the read-only notice when edits are locked. */
+function repoSectionHead(section) {
+  const badge = repoBadge(section);
+  const out = [];
+  if (badge) {
+    out.push(
+      el('div', { class: 'tc-repo-head' }, [
+        el('span', {
+          class: 'tc-muted-sm',
+          text: `Saved to ${state.repo.repo} (${
+            state.repo.effectiveMode === 'read-only' ? 'read-only' : sectionGoverned(section) ? 'governed changes by pull request' : 'syncs in the background'
+          })`
+        }),
+        badge
+      ])
+    );
+  }
+  const notice = repoReadOnlyNotice();
+  if (notice) out.push(notice);
+  return out;
+}
+
+/* Team Skills and MCP tokens panels (Connect AI drawer, Admin only) */
+async function renderSkillsTab(panel, renderPanel, isCurrent) {
+  const skillsData = await api('/api/skills');
+  state.skills = skillsData.skills || [];
+
+  const explainBox = el('div', { class: 'tc-info-callout' }, [
+    el('strong', { style: 'font-size:0.84rem;', text: 'What are Team Skills?' }),
+    el('p', {
+      class: 'tc-muted-sm',
+      style: 'margin:0;',
+      text: 'Markdown playbooks (SKILL.md) that guide the Team Assistant and connected agents when turned On.'
+    })
+  ]);
+
+  const toggleList = el('div', { class: 'tc-settings-section' }, [
+    el('h3', { class: 'tc-settings-section-title', text: 'Active Playbooks' })
+  ]);
+  for (const s of state.skills) {
+    const chk = el('input', { type: 'checkbox' });
+    chk.checked = Boolean(s.enabled);
+    const statusPill = el('span', {
+      class: `tc-state-pill ${s.enabled ? 'tone-green' : 'tone-neutral'}`,
+      text: s.enabled ? 'On' : 'Template'
+    });
+    chk.disabled = repoReadOnly();
+    chk.addEventListener('change', () => {
+      const enabled = chk.checked;
+      optimistic({
+        key: `skill:${s.name}`,
+        control: chk,
+        apply: () => {
+          statusPill.className = `tc-state-pill ${enabled ? 'tone-green' : 'tone-neutral'}`;
+          statusPill.textContent = enabled ? 'On' : 'Template';
+          return () => {
+            chk.checked = !enabled;
+            statusPill.className = `tc-state-pill ${!enabled ? 'tone-green' : 'tone-neutral'}`;
+            statusPill.textContent = !enabled ? 'On' : 'Template';
+          };
+        },
+        request: () => api(`/api/skills/${encodeURIComponent(s.name)}/enabled`, { method: 'PUT', body: JSON.stringify({ enabled }) }),
+        reconcile: async () => {
+          state.me = await api('/api/me').catch(() => state.me);
+          if (isCurrent()) renderPanel();
+        },
+        saved: `${s.name} ${enabled ? 'turned on' : 'turned off'}`
+      });
+    });
+    toggleList.appendChild(
+      el('label', { style: 'display:flex;align-items:flex-start;justify-content:space-between;gap:0.6rem;cursor:pointer;' }, [
+        el('div', { style: 'display:flex;align-items:flex-start;gap:0.5rem;min-width:0;' }, [
+          chk,
+          el('div', { style: 'min-width:0;' }, [
+            el('div', { style: 'font-size:0.84rem;font-weight:600;', text: s.name }),
+            el('div', { class: 'tc-muted-sm', text: s.summary })
+          ])
+        ]),
+        statusPill
+      ])
+    );
+  }
+
+  const nameIn = el('input', { type: 'text', class: 'tc-input', placeholder: 'new-skill-name (lowercase-hyphens)' });
+  const contentArea = el('textarea', { class: 'tc-textarea', rows: 8, placeholder: '---\nname: my-skill\ndescription: When to apply this skill\n---\n\n# Guidelines' });
+
+  const selector = el('select', { class: 'tc-select' }, [
+    el('option', { value: '', text: '+ Create new Team Skill...' }),
+    ...state.skills.map((s) => el('option', { value: s.name, text: `${s.name}${s.enabled ? '' : ' (off)'}` }))
+  ]);
+
+  const delSkillBtn = el('button', {
+    type: 'button',
+    class: 'tc-btn-subtle tc-btn-sm tc-btn-danger',
+    text: 'Delete skill',
+    hidden: true,
+    onClick: async () => {
+      if (!selector.value) return;
+      try {
+        const deleted = await api(`/api/skills/${encodeURIComponent(selector.value)}`, { method: 'DELETE' });
+        state.me = await api('/api/me');
+        await afterRepoEdit(deleted, `Deleted skill ${selector.value}`);
+        renderPanel();
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+  });
+
+  selector.addEventListener('change', async () => {
+    if (!selector.value) {
+      nameIn.value = '';
+      nameIn.disabled = false;
+      contentArea.value = '';
+      delSkillBtn.hidden = true;
+      return;
+    }
+    const sk = await api(`/api/skills/${encodeURIComponent(selector.value)}`);
+    nameIn.value = sk.name;
+    nameIn.disabled = true;
+    contentArea.value = sk.content;
+    delSkillBtn.hidden = false;
+  });
+
+  const editorSection = el('div', { class: 'tc-settings-section' }, [
+    el('h3', { class: 'tc-settings-section-title', text: 'Skill Editor' }),
+    el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Select Skill or Create New' }), selector]),
+    el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Folder Name' }), nameIn]),
+    el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'SKILL.md Markdown' }), contentArea])
+  ]);
+
+  const saveSkillBtn = el('button', {
+    type: 'button',
+    class: 'tc-pill-cta tc-btn-sm',
+    text: 'Save SKILL.md',
+    onClick: async () => {
+      try {
+        const savedSkill = await api(`/api/skills/${encodeURIComponent(nameIn.value)}`, {
+          method: 'PUT',
+          body: JSON.stringify({ content: contentArea.value })
+        });
+        state.me = await api('/api/me');
+        await afterRepoEdit(savedSkill, `Saved skill ${nameIn.value}`);
+        renderPanel();
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+  });
+
+  saveSkillBtn.disabled = repoReadOnly();
+  delSkillBtn.disabled = repoReadOnly();
+  const stickyFooter = el('div', { class: 'tc-drawer-sticky-footer' }, [saveSkillBtn, delSkillBtn]);
+  panel.append(...repoSectionHead('skills'), explainBox, toggleList, editorSection, stickyFooter);
+}
+
+async function renderTokensTab(panel) {
+  const explainBox = el('div', { class: 'tc-info-callout' }, [
+    el('strong', { style: 'font-size:0.84rem;', text: 'What are MCP Tokens?' }),
+    el('p', {
+      class: 'tc-muted-sm',
+      style: 'margin:0;',
+      text: 'Revocable read-only tokens (tc_mcp_…) for local agents, so no IBM Cloud API keys or cookies are shared.'
+    })
+  ]);
+
+  const labelIn = el('input', { type: 'text', class: 'tc-input', placeholder: 'Agent label (e.g. IBM Bob Laptop)' });
+  const ttlSel = el('select', { class: 'tc-select' }, [
+    el('option', { value: '7', text: '7 days' }),
+    el('option', { value: '30', selected: true, text: '30 days' }),
+    el('option', { value: '90', text: '90 days' })
+  ]);
+  const createdBanner = el('div', { class: 'tc-settings-section', hidden: true });
+  const listSection = el('div', { class: 'tc-settings-section' }, [
+    el('h3', { class: 'tc-settings-section-title', text: 'Issued Tokens' })
+  ]);
+  const listEl = el('div', { style: 'display:flex;flex-direction:column;gap:0.45rem;' });
+  listSection.appendChild(listEl);
+
+  async function refreshTokens() {
+    const res = await api('/api/mcp-tokens');
+    listEl.textContent = '';
+    if (!(res.tokens || []).length) {
+      listEl.appendChild(el('span', { class: 'tc-muted-sm', text: 'No scoped MCP tokens created yet.' }));
+      return;
+    }
+    for (const t of res.tokens || []) {
+      listEl.appendChild(
+        el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:0.5rem;' }, [
+          el('span', { class: 'tc-muted-sm', text: `${t.label} (${t.prefix}) · ${t.active ? 'Active' : 'Revoked'}` }),
+          t.active
+            ? el('button', {
+                type: 'button',
+                class: 'tc-btn-subtle tc-btn-xs tc-btn-danger',
+                text: 'Revoke',
+                onClick: async () => {
+                  await api(`/api/mcp-tokens/${encodeURIComponent(t.id)}`, { method: 'DELETE' });
+                  await refreshTokens();
+                  showToast('Revoked MCP token');
+                }
+              })
+            : null
+        ])
+      );
+    }
+  }
+
+  const mintSection = el('div', { class: 'tc-settings-section' }, [
+    el('h3', { class: 'tc-settings-section-title', text: 'Mint New Read-Only Token' }),
+    el('div', { style: 'display:grid;grid-template-columns:1.4fr 0.8fr;gap:0.5rem;' }, [
+      el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Label' }), labelIn]),
+      el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Expiration' }), ttlSel])
+    ])
+  ]);
+
+  const mintBtn = el('button', {
+    type: 'button',
+    class: 'tc-pill-cta tc-btn-sm',
+    text: 'Create scoped read-only MCP token',
+    onClick: async () => {
+      try {
+        const minted = await api('/api/mcp-tokens', {
+          method: 'POST',
+          body: JSON.stringify({ label: labelIn.value, ttlDays: Number(ttlSel.value) })
+        });
+        labelIn.value = '';
+        createdBanner.textContent = '';
+        createdBanner.hidden = false;
+        const customPrompt = (state.me?.agentSetupPrompt || '').replaceAll('<YOUR_SCOPED_MCP_TOKEN>', minted.token);
+        createdBanner.append(
+          el('strong', { style: 'font-size:0.82rem;', text: 'Copy this scoped token now (shown once):' }),
+          el('pre', { class: 'tc-code-pre', text: minted.token }),
+          el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
+            el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Copy token', onClick: () => copyText(minted.token, 'Copied MCP token') }),
+            el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Copy Agent Setup Prompt with this token', onClick: () => copyText(customPrompt, 'Copied setup prompt with token') })
+          ])
+        );
+        await refreshTokens();
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+  });
+
+  const stickyFooter = el('div', { class: 'tc-drawer-sticky-footer' }, [mintBtn]);
+  panel.append(explainBox, mintSection, createdBanner, listSection, stickyFooter);
+  await refreshTokens();
+}
+
+/* 6. Connect AI Drawer (460px right panel): Connect | Team Skills | MCP tokens (the last two Admin only) */
+function openConnectAiDrawer(initialTab) {
+  const aiOn = state.config?.aiEnabled !== false;
+  const admin = isAdmin();
+  if (!aiOn && !admin) {
     showToast('AI features are currently turned off by your Admin.');
     return;
   }
   const setupPrompt = state.me?.agentSetupPrompt || '';
-  openDrawer('connect-ai', 'Connect AI', 'One prompt connects your coding agent to everything in this workspace', 460, (body) => {
-    const whyBox = el('div', { class: 'tc-list-box' }, [
-      el('strong', { style: 'font-size:0.86rem;', text: 'Why connect?' }),
-      el('p', {
-        class: 'tc-muted-sm',
-        style: 'margin:0;',
-        text: 'Give IBM Bob, Claude Code, Cursor, Codex, or Antigravity live read-only access to your IBM Cloud Projects & outputs, Shared Team Notes, auto-generated AGENTS.md / DESIGN.md / WORKSPACE.md, and enabled Team Skills.'
-      })
-    ]);
+  const kitUrl = state.me?.agentKitUrl || '/api/agent-kit.zip';
+  openDrawer('connect-ai', 'Connect AI', 'Connect your coding agent to this workspace', 460, (body) => {
+    const available = [aiOn ? 'connect' : null, admin ? 'skills' : null, admin ? 'tokens' : null].filter(Boolean);
+    let tab = available.includes(initialTab) ? initialTab : available[0];
+    const labels = { connect: 'Connect', skills: 'Team Skills', tokens: 'MCP tokens' };
+    const tabBtns = {};
+    const tabs = el('div', { class: 'tc-tabs' });
+    for (const key of available) {
+      tabBtns[key] = el('button', { type: 'button', class: 'tc-tab', text: labels[key], onClick: () => { tab = key; renderPanel(); } });
+      tabs.appendChild(tabBtns[key]);
+    }
+    const panel = el('div', { class: 'tc-settings-panel' });
 
-    const whatBox = el('div', { class: 'tc-list-box' }, [
-      el('strong', { style: 'font-size:0.86rem;', text: 'What to do' }),
-      el('ol', { class: 'tc-muted-sm', style: 'margin:0;padding-left:1.2rem;display:flex;flex-direction:column;gap:0.25rem;' }, [
-        el('li', { text: 'Click "Copy Agent Setup Prompt" below.' }),
-        el('li', { text: 'Paste it straight into your AI coding agent chat.' }),
-        el('li', { text: 'Your agent saves the MCP config, pulls the Agent Kit docs & skills, and verifies the connection automatically.' })
-      ])
-    ]);
+    function renderConnectTab() {
+      const pre = el('pre', { class: 'tc-code-pre', text: setupPrompt });
+      const copyBtn = el('button', {
+        type: 'button',
+        class: 'tc-pill-cta',
+        text: 'Copy Agent Setup Prompt',
+        onClick: () => copyText(setupPrompt, 'Copied Agent Setup Prompt')
+      });
+      const kitLink = el('a', { class: 'tc-btn-subtle tc-btn-sm', href: kitUrl, download: 'team-console-agent-kit.zip', text: 'Download Agent Kit' });
+      panel.append(
+        el('p', {
+          class: 'tc-muted-sm',
+          style: 'margin:0;',
+          text: 'Paste this prompt into IBM Bob, Claude Code, Cursor or another coding agent.'
+        }),
+        el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [copyBtn, kitLink]),
+        pre
+      );
+    }
 
-    const pre = el('pre', { class: 'tc-code-pre', text: setupPrompt });
-    const copyBtn = el('button', {
-      type: 'button',
-      class: 'tc-pill-cta',
-      text: 'Copy Agent Setup Prompt',
-      onClick: () => copyText(setupPrompt, 'Copied Agent Setup Prompt')
-    });
+    function renderPanel() {
+      for (const [key, btn] of Object.entries(tabBtns)) btn.classList.toggle('is-active', key === tab);
+      panel.textContent = '';
+      if (tab === 'skills') renderSkillsTab(panel, renderPanel, () => state.activeDrawer === 'connect-ai' && tab === 'skills').catch((e) => showToast(e.message));
+      else if (tab === 'tokens') renderTokensTab(panel).catch((e) => showToast(e.message));
+      else renderConnectTab();
+    }
 
-    body.append(whyBox, whatBox, el('div', { class: 'tc-btn-group' }, [copyBtn]), pre);
+    if (available.length > 1) body.append(tabs);
+    body.append(panel);
+    renderPanel();
   });
 }
 
@@ -2322,7 +3271,23 @@ function openAppsDrawer() {
     460,
     (body) => {
       let query = '';
+      let category = 'all';
       const searchIn = el('input', { type: 'search', class: 'tc-input', placeholder: 'Search IBM Cloud & SaaS apps...' });
+      const chipSlot = el('div');
+      function drawChips() {
+        const visible = (state.config?.apps || []).filter((a) => admin || normalizeVisibility(a.visibility) !== 'excluded');
+        const chips = createFilterChips({
+          items: visible,
+          value: category,
+          label: 'Filter apps by use case or role',
+          onChange: (v) => {
+            category = v;
+            drawList();
+          }
+        });
+        category = chips.value;
+        chipSlot.replaceChildren(chips.element);
+      }
       const infoBanner = el('div', {
         class: 'tc-muted-sm',
         text: 'Checkmarks pin apps to your Team Console Home grid. All app tiles open directly in IBM Cloud.'
@@ -2336,25 +3301,40 @@ function openAppsDrawer() {
         return false;
       }
 
-      async function setPersonalPin(appItem, pinned) {
+      /** Pin an Available app to your own Home: the tile shows at once; the save runs behind it. */
+      function setPersonalPin(appItem, pinned) {
         const nextSet = new Set(state.userOptionalApps || []);
         if (pinned) nextSet.add(appItem.id);
         else nextSet.delete(appItem.id);
-        const resp = await api('/api/me/app-prefs', {
-          method: 'PUT',
-          body: JSON.stringify({ optionalAppIds: Array.from(nextSet) })
+        const draw = () => {
+          renderApps();
+          drawList();
+        };
+        return optimistic({
+          key: `app-pin:${appItem.id}`,
+          apply: () => {
+            const before = state.userOptionalApps;
+            state.userOptionalApps = Array.from(nextSet);
+            draw();
+            return () => {
+              state.userOptionalApps = before;
+              draw();
+            };
+          },
+          request: () => api('/api/me/app-prefs', { method: 'PUT', body: JSON.stringify({ optionalAppIds: Array.from(nextSet) }) }),
+          reconcile: (resp) => {
+            state.userOptionalApps = resp.optionalAppIds || [];
+            draw();
+          }
         });
-        state.userOptionalApps = resp.optionalAppIds || [];
-        renderApps();
-        drawList();
       }
 
-      async function setTeamVisibility(appItem, nextVis) {
+      /** Included / Available / Excluded for the whole team (a console setting, so it may go to the repo). */
+      function setTeamVisibility(appItem, nextVis) {
         const nextApps = (state.config?.apps || []).map((a) =>
           a.id === appItem.id ? { ...a, visibility: nextVis } : a
         );
-        await saveConfigPatch({ apps: nextApps });
-        drawList();
+        return saveConfigPatch({ apps: nextApps }, { redraw: drawList, key: `app-vis:${appItem.id}` });
       }
 
       function drawList() {
@@ -2363,6 +3343,7 @@ function openAppsDrawer() {
         const pinnedSet = new Set(state.userOptionalApps || []);
         const apps = (state.config?.apps || []).filter((a) => {
           if (!admin && normalizeVisibility(a.visibility) === 'excluded') return false;
+          if (!matchesCategory(a, category)) return false;
           if (!q) return true;
           return `${a.name} ${a.description} ${a.url}`.toLowerCase().includes(q);
         });
@@ -2394,9 +3375,8 @@ function openAppsDrawer() {
           pinBtn.appendChild(el('span', { text: pinText }));
 
           if (vis === 'available') {
-            pinBtn.addEventListener('click', () => {
-              setPersonalPin(appItem, !onHome).catch((err) => showToast(err.message));
-            });
+            pinBtn.disabled = isInFlight(`app-pin:${appItem.id}`);
+            pinBtn.addEventListener('click', () => setPersonalPin(appItem, !onHome));
           }
 
           const card = el('div', {
@@ -2425,9 +3405,10 @@ function openAppsDrawer() {
                   type: 'button',
                   class: `tc-seg-btn ${vis === val ? 'is-active' : ''}`,
                   text: lbl,
+                  disabled: isInFlight(`app-vis:${appItem.id}`),
                   onClick: () => {
                     if (vis === val) return;
-                    setTeamVisibility(appItem, val).catch((err) => showToast(err.message));
+                    setTeamVisibility(appItem, val);
                   }
                 })
               );
@@ -2439,10 +3420,10 @@ function openAppsDrawer() {
                     type: 'button',
                     class: 'tc-btn-subtle tc-btn-xs tc-btn-danger',
                     text: 'Remove',
-                    onClick: async () => {
+                    disabled: isInFlight(`app-vis:${appItem.id}`),
+                    onClick: () => {
                       const nextApps = (state.config?.apps || []).filter((a) => a.id !== appItem.id);
-                      await saveConfigPatch({ apps: nextApps });
-                      drawList();
+                      saveConfigPatch({ apps: nextApps }, { redraw: drawList, key: `app-vis:${appItem.id}`, saved: `Removed ${appItem.name}` });
                     }
                   })
                 : null
@@ -2480,6 +3461,10 @@ function openAppsDrawer() {
           el('option', { value: 'excluded', text: 'Excluded (Hidden)' })
         ]);
         const badgeIn = el('input', { type: 'text', class: 'tc-input', placeholder: 'Optional badge (e.g. New)' });
+        const catBoxes = Object.entries(APP_CATEGORY_LABELS).map(([id, text]) =>
+          el('label', { class: 'tc-cat-check' }, [el('input', { type: 'checkbox', value: id }), el('span', { text })])
+        );
+        const catField = el('fieldset', { class: 'tc-cat-fieldset' }, [el('legend', { class: 'tc-muted-sm', text: 'Use cases (optional)' }), ...catBoxes]);
         const cancelCustomBtn = el('button', {
           type: 'button',
           class: 'tc-btn-subtle tc-btn-sm',
@@ -2509,12 +3494,14 @@ function openAppsDrawer() {
           iconIn,
           visIn,
           badgeIn,
+          catField,
           el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm', text: 'Add app' })
         );
-        customForm.addEventListener('submit', async (e) => {
+        customForm.addEventListener('submit', (e) => {
           e.preventDefault();
-          try {
-            await saveConfigPatch({
+          const submitBtn = customForm.querySelector('button[type="submit"]');
+          saveConfigPatch(
+            {
               apps: [
                 ...(state.config?.apps || []),
                 {
@@ -2525,24 +3512,27 @@ function openAppsDrawer() {
                   statusUrl: statusUrlIn.value.trim(),
                   icon: iconIn.value || 'paver',
                   badge: badgeIn.value,
-                  visibility: visIn.value
+                  visibility: visIn.value,
+                  categories: catBoxes.map((b) => b.querySelector('input')).filter((i) => i.checked).map((i) => i.value)
                 }
               ]
-            });
+            },
+            { redraw: () => (drawChips(), drawList()), control: submitBtn, key: 'app-add', saved: `Added ${nameIn.value}` }
+          ).then((r) => {
+            // The form stays filled in if the save failed, so the Admin can fix it and retry.
+            if (!r.ok) return;
             customForm.reset();
             customForm.hidden = true;
             toggleCustomBtn.hidden = false;
-            drawList();
-          } catch (err) {
-            showToast(err.message);
-          }
+          });
         });
         customSection.append(toggleCustomBtn, customForm);
-        body.append(infoBanner, customSection, searchIn, listWrap);
+        body.append(infoBanner, customSection, chipSlot, searchIn, listWrap);
       } else {
-        body.append(infoBanner, searchIn, listWrap);
+        body.append(infoBanner, chipSlot, searchIn, listWrap);
       }
 
+      drawChips();
       drawList();
     }
   );
@@ -2736,7 +3726,11 @@ function openEditShortcutsDrawer() {
           type: 'button',
           class: 'tc-pill-cta tc-btn-sm',
           text: 'Save shortcuts',
-          onClick: async () => { await saveConfigPatch({ shortcuts: draft }); closeOverlays(); }
+          onClick: () => {
+            // The shortcut row on Home updates at once; a failed save puts it back and offers Retry.
+            saveConfigPatch({ shortcuts: structuredClone(draft) }, { key: 'shortcuts', saved: 'Shortcuts saved' });
+            closeOverlays();
+          }
         })
       ])
     );
@@ -2766,7 +3760,7 @@ function setupNotesEditor() {
     } else {
       view.hidden = false;
       footer.hidden = false;
-      editBtn.hidden = false;
+      editBtn.hidden = false; // Team Notes follow the console, so they stay editable in every repo mode.
       form.hidden = true;
     }
   }
@@ -2781,20 +3775,42 @@ function setupNotesEditor() {
     }
   });
 
-  form.addEventListener('submit', async (e) => {
+  // Team Notes save in the console at once (the repo, if any, catches up in the background).
+  form.addEventListener('submit', (e) => {
     e.preventDefault();
-    try {
-      const saved = await api('/api/notes', {
-        method: 'PUT',
-        body: JSON.stringify({ title: titleIn.value, markdown: area.value })
-      });
-      state.notes = saved;
-      renderNotes();
-      setEditing(false);
-      showToast('Team Notes saved');
-    } catch (err) {
-      showToast(err.message);
-    }
+    const draft = { title: titleIn.value, markdown: area.value };
+    optimistic({
+      key: 'notes',
+      control: form.querySelector('button[type="submit"]'),
+      apply: () => {
+        const before = state.notes;
+        state.notes = {
+          ...before,
+          title: draft.title.trim() || before?.title || 'Team Notes',
+          markdown: draft.markdown,
+          updatedBy: state.me?.user?.name || 'You',
+          updatedAt: new Date().toISOString()
+        };
+        setEditing(false);
+        renderNotes();
+        return () => {
+          state.notes = before;
+          renderNotes();
+        };
+      },
+      request: () => api('/api/notes', { method: 'PUT', body: JSON.stringify(draft) }),
+      reconcile: (saved) => {
+        state.notes = saved;
+        if (!state.notesEditing) renderNotes();
+      },
+      onFailure: () => {
+        // Nothing typed is lost: reopen the editor with the draft.
+        setEditing(true);
+        titleIn.value = draft.title;
+        area.value = draft.markdown;
+      },
+      saved: savedWithRepoSync
+    });
   });
 
   form.querySelectorAll('.tc-rich-toolbar button').forEach((btn) => {
@@ -2849,7 +3865,8 @@ async function loadWorkspace() {
     loadProjects(),
     api('/api/catalog').catch(() => null),
     loadTeam(),
-    refreshAiUsage()
+    refreshAiUsage(),
+    refreshRepo()
   ]);
   state.config = config;
   state.userOptionalApps = Array.isArray(config?.userOptionalApps) ? config.userOptionalApps : [];
@@ -2859,6 +3876,9 @@ async function loadWorkspace() {
   state.status = status;
   state.catalog = catalog;
   renderAll();
+  loadRepoInsights().then(() => {
+    if (state.repoInsights) renderProjects();
+  });
 }
 
 function wireEvents() {
@@ -2905,7 +3925,7 @@ function wireEvents() {
   });
 
   $('tc-btn-team').addEventListener('click', openTeamDrawer);
-  $('tc-btn-connect-ai').addEventListener('click', openConnectAiDrawer);
+  $('tc-btn-connect-ai').addEventListener('click', () => openConnectAiDrawer());
   $('tc-btn-settings').addEventListener('click', openSettingsDrawer);
   $('tc-user-avatar').addEventListener('click', openProfileDrawer);
   $('tc-btn-new-project').addEventListener('click', openNewProjectDrawer);

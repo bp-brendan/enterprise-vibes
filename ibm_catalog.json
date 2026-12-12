@@ -148,24 +148,24 @@
           "architecture": {
             "features": [
               {
-                "title": "One-click launch",
-                "description": "IBM Cloud Projects checks your setup, shows a $0/month estimate up front and keeps your settings in step."
+                "title": "What you build",
+                "description": "Websites and pages: drop in files, describe them to the AI, or let your coding agent build them."
               },
               {
-                "title": "Free when idle, free when busy",
-                "description": "Both apps sleep when nobody's around, wake on the first visit and stay inside the monthly free allowance."
+                "title": "Design system",
+                "description": "Any style you like. Nothing is enforced, and you can switch Carbon on later."
               },
               {
-                "title": "Locked to you",
-                "description": "Sign in with Google or your email and password; nobody else can sign up. A one-time launch link gets you in right after deploy."
+                "title": "Who can use it",
+                "description": "Only you can build. Anyone with your share link can view, or make the site public."
               },
               {
-                "title": "No keys to leak",
-                "description": "Each app borrows short-lived credentials through its own trusted profile. The studio can update your site; the site can only read it."
+                "title": "Saved data",
+                "description": "None: pages are static. Choose Internal Tools when your pages need to save data."
               },
               {
-                "title": "Pages can't touch your studio",
-                "description": "Hosted pages live on a separate address with read-only access. An optional network rule on your storage logs outside access until you switch it on."
+                "title": "Cost and security",
+                "description": "$0 on free plans. No stored keys, the studio is locked to you, and pages can't touch the studio."
               }
             ],
             "diagrams": [
@@ -1017,24 +1017,24 @@
           "architecture": {
             "features": [
               {
-                "title": "Carbon from the first prompt",
-                "description": "The assistant and your agents start from Carbon templates and build with real Carbon components and themes."
+                "title": "What you build",
+                "description": "Pages and sites built from real Carbon components, by you, the AI or your coding agent."
               },
               {
-                "title": "A second pair of eyes on every save",
-                "description": "Each page is checked for correct component use and accessibility basics, with fixes listed. Want it strict? Switch to enforce and pages with errors won't save."
+                "title": "Design system",
+                "description": "Carbon built in: templates, AI guidance, and a check for correct components on every save."
               },
               {
-                "title": "No outside CDN needed",
-                "description": "A pinned copy of Carbon is served from your own studio, so pages look the same everywhere."
+                "title": "Who can use it",
+                "description": "Only you can build. Anyone with your share link can view, or make the site public."
               },
               {
-                "title": "Everything in Quickstart",
-                "description": "Free hosting, share links and Revibe, 300,000 free AI tokens a month, and no stored keys."
+                "title": "Saved data",
+                "description": "None: pages are static. Choose Internal Tools when your pages need to save data."
               },
               {
-                "title": "Change your mind anytime",
-                "description": "Loosen Carbon, tighten it or switch it off later with a quick configuration change."
+                "title": "Cost and security",
+                "description": "$0 on free plans. No stored keys, the studio is locked to you, and pages can't touch the studio."
               }
             ],
             "diagrams": [
@@ -1913,24 +1913,24 @@
           "architecture": {
             "features": [
               {
-                "title": "Invite your team",
-                "description": "Add colleagues by email; they get a link to set a password and sign in to your tools. The studio stays yours alone."
+                "title": "What you build",
+                "description": "Internal tools such as request forms and trackers, built from Carbon components, by you, the AI or your coding agent."
               },
               {
-                "title": "Data that sticks",
-                "description": "Tools save and load data with a tiny built-in API. Pick who can do what: just you, everyone reads, everyone adds their own, submit-only, or public."
+                "title": "Design system",
+                "description": "Carbon built in: templates, AI guidance, and a check for correct components on every save."
               },
               {
-                "title": "Start from a template",
-                "description": "A request form with a review table and a team tracker with inline status, ready to use."
+                "title": "Who can use it",
+                "description": "Only you can build. Colleagues you invite sign in to use your tools, and nobody else gets in."
               },
               {
-                "title": "Consistent by design",
-                "description": "Every tool uses Carbon correctly and works on phones; anything that doesn't won't save."
+                "title": "Saved data",
+                "description": "Built in: tools save and load data on free Cloudant, with a rule per collection for who can read or write."
               },
               {
-                "title": "$0, with backups",
-                "description": "Runs on free Lite plans. Export now and then: it includes your data, and idle Lite services can be deleted after 30 days."
+                "title": "Cost and security",
+                "description": "$0 on free plans and no stored keys. Export now and then: idle free services can be deleted."
               }
             ],
             "diagrams": [
@@ -3564,24 +3564,24 @@
           "architecture": {
             "features": [
               {
-                "title": "Shared context for every AI agent",
+                "title": "Shared context for AI agents",
                 "description": "IBM Bob, Claude, Cursor and others share your projects, outputs, notes and practices via a read-only MCP server, Team Skills and Agent Kit."
               },
               {
-                "title": "Your team's home page",
-                "description": "App tiles for the IBM Cloud consoles you use, every project and its outputs, Team Notes and what needs attention now."
+                "title": "Team home page and assistant",
+                "description": "App tiles, every project and its outputs, Team Notes, what needs attention, and an AI assistant that knows it all."
               },
               {
-                "title": "Roles that stay in IAM",
+                "title": "Roles in IAM",
                 "description": "Invite people as Users or Admins; each role is an IBM Cloud access group. Switch invites off to add only people already in the account."
               },
               {
-                "title": "AI assistant included",
-                "description": "Ask about projects, outputs and notes with IBM Granite on watsonx.ai Lite, with a monthly allowance per person and a meter under Ask."
+                "title": "Sign-in",
+                "description": "Teammates sign in with email or Google through App ID, inside its free monthly allowance."
               },
               {
-                "title": "One click, $0, no stored keys",
-                "description": "No required inputs. The app's trusted profile reaches only its own groups, App ID, bucket, projects and Team Catalog, plus watsonx.ai."
+                "title": "Network guardrails",
+                "description": "Report-only to start: context-based restrictions log access to storage, so you can switch them on later."
               }
             ],
             "diagrams": [
@@ -3776,6 +3776,65 @@
               "description": "Let Admins invite people into the IBM Cloud account from Team Console. Set to false to add only people already in the account (the app's user-management access drops from Editor to Viewer)."
             },
             {
+              "key": "team_repo",
+              "display_name": "Configuration Repo (owner/name)",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "GitHub repo that holds the Teamspace configuration as code: settings, apps, Team Notes, Team Skills and Team Catalog offerings. A new deployment with the same repo starts with the same setup. Leave empty to keep the configuration in the console."
+            },
+            {
+              "key": "team_repo_branch",
+              "display_name": "Configuration Repo Branch",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "main",
+              "description": "Branch Teamspace reads its configuration from."
+            },
+            {
+              "key": "team_repo_path",
+              "display_name": "Configuration Repo Folder",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "teamspace",
+              "description": "Folder in the repo that holds console.json, notes.md, skills/ and catalog.json."
+            },
+            {
+              "key": "github_token",
+              "display_name": "GitHub Token",
+              "type": "password",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Optional fine-grained GitHub token with Contents and Pull requests (read and write) on the configuration repo only. Kept in the Code Engine secret. Without it Teamspace can only read a public repo."
+            },
+            {
+              "key": "repo_sync_mode",
+              "display_name": "Configuration Repo Sync Mode",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "pull-request",
+              "description": "How edits made in Teamspace reach the repo. Pull requests (default): Team Catalog, Team Skill content, rollback and project configuration changes open a pull request; everyday edits (apps, look, notes, pins, AI settings) save at once and commit to the branch in the background. Direct: every change commits to the branch. Read-only: edit on GitHub only. A governance.prRequiredFor list in console.json overrides the pull request list.",
+              "options": [
+                {
+                  "displayname": "Pull requests for governed changes",
+                  "value": "pull-request"
+                },
+                {
+                  "displayname": "Direct commits for everything",
+                  "value": "direct"
+                },
+                {
+                  "displayname": "Read-only (edit on GitHub only)",
+                  "value": "read-only"
+                }
+              ]
+            },
+            {
               "key": "enable_watsonx_ai",
               "display_name": "Enable watsonx.ai Assistant",
               "type": "boolean",
@@ -3853,7 +3912,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.2.5",
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.3.0",
               "description": "Container image reference for the Team Console Code Engine app."
             },
             {
@@ -3984,6 +4043,18 @@
             {
               "key": "cbr_enforcement_mode",
               "description": "Active CBR enforcement mode on the Team Console COS bucket."
+            },
+            {
+              "key": "repo_webhook_url",
+              "description": "GitHub webhook URL for configuration as code (push and pull request events)."
+            },
+            {
+              "key": "repo_webhook_secret",
+              "description": "Secret to enter in the GitHub webhook so Teamspace can verify each delivery."
+            },
+            {
+              "key": "repo_next_steps",
+              "description": "How to finish linking the GitHub repo that holds the Teamspace configuration."
             }
           ],
           "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.2.3"
@@ -4093,24 +4164,24 @@
           "architecture": {
             "features": [
               {
-                "title": "Shared context for every AI agent",
+                "title": "Shared context for AI agents",
                 "description": "IBM Bob, Claude, Cursor and others share your projects, outputs, notes and practices via a read-only MCP server, Team Skills and Agent Kit."
               },
               {
-                "title": "Your team's home page",
-                "description": "App tiles for the IBM Cloud consoles you use, every project and its outputs, Team Notes and what needs attention now."
+                "title": "Team home page and assistant",
+                "description": "App tiles, every project and its outputs, Team Notes, what needs attention, and an AI assistant that knows it all."
               },
               {
-                "title": "Roles that stay in IAM",
+                "title": "Roles in IAM",
                 "description": "Invite people as Users or Admins; each role is an IBM Cloud access group. Switch invites off to add only people already in the account."
               },
               {
-                "title": "Company sign-in (SAML 2.0)",
-                "description": "Connect Okta, Microsoft Entra ID, Google Workspace or ADFS through App ID, inside the free monthly allowance."
+                "title": "Sign-in",
+                "description": "Company sign-in (SAML 2.0) with Okta, Entra ID, Google Workspace or ADFS, inside App ID's free allowance."
               },
               {
-                "title": "Network guardrails on",
-                "description": "Context-based restrictions limit the console's storage to your Code Engine project, Schematics and optional admin IPs."
+                "title": "Network guardrails",
+                "description": "On: storage is reachable only from your Code Engine project, Schematics and optional admin IPs."
               }
             ],
             "diagrams": [
@@ -4305,6 +4376,65 @@
               "description": "Let Admins invite people into the IBM Cloud account from Team Console. Set to false to add only people already in the account (the app's user-management access drops from Editor to Viewer)."
             },
             {
+              "key": "team_repo",
+              "display_name": "Configuration Repo (owner/name)",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "GitHub repo that holds the Teamspace configuration as code: settings, apps, Team Notes, Team Skills and Team Catalog offerings. A new deployment with the same repo starts with the same setup. Leave empty to keep the configuration in the console."
+            },
+            {
+              "key": "team_repo_branch",
+              "display_name": "Configuration Repo Branch",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "main",
+              "description": "Branch Teamspace reads its configuration from."
+            },
+            {
+              "key": "team_repo_path",
+              "display_name": "Configuration Repo Folder",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "teamspace",
+              "description": "Folder in the repo that holds console.json, notes.md, skills/ and catalog.json."
+            },
+            {
+              "key": "github_token",
+              "display_name": "GitHub Token",
+              "type": "password",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Optional fine-grained GitHub token with Contents and Pull requests (read and write) on the configuration repo only. Kept in the Code Engine secret. Without it Teamspace can only read a public repo."
+            },
+            {
+              "key": "repo_sync_mode",
+              "display_name": "Configuration Repo Sync Mode",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "pull-request",
+              "description": "How edits made in Teamspace reach the repo. Pull requests (default): Team Catalog, Team Skill content, rollback and project configuration changes open a pull request; everyday edits (apps, look, notes, pins, AI settings) save at once and commit to the branch in the background. Direct: every change commits to the branch. Read-only: edit on GitHub only. A governance.prRequiredFor list in console.json overrides the pull request list.",
+              "options": [
+                {
+                  "displayname": "Pull requests for governed changes",
+                  "value": "pull-request"
+                },
+                {
+                  "displayname": "Direct commits for everything",
+                  "value": "direct"
+                },
+                {
+                  "displayname": "Read-only (edit on GitHub only)",
+                  "value": "read-only"
+                }
+              ]
+            },
+            {
               "key": "enable_watsonx_ai",
               "display_name": "Enable watsonx.ai Assistant",
               "type": "boolean",
@@ -4382,7 +4512,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.2.5",
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.3.0",
               "description": "Container image reference for the Team Console Code Engine app."
             },
             {
@@ -4513,6 +4643,18 @@
             {
               "key": "cbr_enforcement_mode",
               "description": "Active CBR enforcement mode on the Team Console COS bucket."
+            },
+            {
+              "key": "repo_webhook_url",
+              "description": "GitHub webhook URL for configuration as code (push and pull request events)."
+            },
+            {
+              "key": "repo_webhook_secret",
+              "description": "Secret to enter in the GitHub webhook so Teamspace can verify each delivery."
+            },
+            {
+              "key": "repo_next_steps",
+              "description": "How to finish linking the GitHub repo that holds the Teamspace configuration."
             }
           ],
           "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.2.3"

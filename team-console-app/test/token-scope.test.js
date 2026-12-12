@@ -88,7 +88,7 @@ test('mcp-readonly tokens can use /mcp, /api/docs/*, the Agent Kit and the skill
     const { token } = await mintToken(srv);
     const mcp = await postMcp(srv, token);
     assert.equal(mcp.status, 200);
-    assert.equal((await mcp.json()).result.tools.length, 8);
+    assert.equal((await mcp.json()).result.tools.length, 10);
     for (const route of ['/api/docs/AGENTS.md', '/api/docs/DESIGN.md', '/api/docs/WORKSPACE.md', '/api/agent-kit.zip', '/api/skills/bundle.zip']) {
       const res = await fetch(`${srv.baseUrl}${route}`, { headers: { Authorization: `Bearer ${token}` } });
       assert.equal(res.status, 200, `${route} must allow an MCP token`);

@@ -30,7 +30,7 @@
           <span class="tc-nav-icon" id="tc-icon-connect"></span>
           <span>Connect AI</span>
         </button>
-        <button type="button" class="tc-icon-btn" id="tc-btn-settings" aria-label="Settings" title="Settings" hidden>
+        <button type="button" class="tc-icon-btn" id="tc-btn-settings" aria-label="Customize" title="Customize" hidden>
           <span id="tc-icon-settings"></span>
         </button>
         <button type="button" class="tc-avatar tc-avatar-btn" id="tc-user-avatar" aria-label="Account, CLI and sign out" title="Account, CLI and sign out">TC</button>
@@ -77,6 +77,7 @@
         <div class="tc-card-head">
           <h2 class="tc-section-title">Team Notes</h2>
           <div class="tc-card-head-actions">
+            <span id="tc-notes-repo-badge"></span>
             <button type="button" class="tc-btn-subtle" id="tc-notes-edit-btn">Edit</button>
           </div>
         </div>
@@ -178,6 +179,7 @@
   </div>
 
   <div class="tc-toast" id="tc-toast" role="status" aria-live="polite" hidden></div>
+  <div class="tc-save-state" id="tc-save-state" role="status" aria-live="polite" hidden></div>
 
   <script type="module" src="app.js"></script>
 </body>

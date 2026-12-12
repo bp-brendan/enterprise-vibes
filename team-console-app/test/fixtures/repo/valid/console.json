@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "title": "Platform Team",
+  "brand": {
+    "icon": "shield",
+    "customIconUrl": "",
+    "tokens": {
+      "light": { "--tc-accent-blue": "#0F62FE" },
+      "dark": { "--tc-accent-blue": "#78A9FF" }
+    }
+  },
+  "assistant": { "enabled": true, "name": "Platform Helper", "icon": "bot" },
+  "aiMonthlyTokensPerPerson": 20000,
+  "apps": [
+    { "id": "ibm-cloud", "name": "IBM Cloud", "url": "https://cloud.ibm.com", "icon": "cloud", "visibility": "included" },
+    { "id": "github", "name": "GitHub", "url": "https://github.com", "icon": "code", "visibility": "available" }
+  ],
+  "shortcuts": [
+    { "id": "runbook", "label": "Runbook", "url": "https://example.com/runbook", "adminOnly": false }
+  ],
+  "statusPulse": { "ciAlerts": true, "repoAlerts": true },
+  "pinnedOutputs": { "proj-radio": ["app_url"] },
+  "projectRepos": { "prod-internal-radio": "acme/radio-app" }
+}

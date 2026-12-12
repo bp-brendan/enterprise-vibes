@@ -79,3 +79,24 @@ output "cbr_enforcement_mode" {
   description = "Active Context-Based Restrictions (CBR) enforcement mode for the Team Console COS bucket."
   value       = var.cbr_enforcement_mode
 }
+
+output "repo_webhook_url" {
+  description = "GitHub webhook URL for configuration as code (POST, application/json, push and pull request events)."
+  value       = local.repo_webhook_url
+}
+
+output "repo_webhook_secret" {
+  description = "Secret to enter in the GitHub webhook so Teamspace can verify each delivery."
+  value       = random_password.repo_webhook_secret.result
+  sensitive   = true
+}
+
+output "repo_next_steps" {
+  description = "How to finish linking the GitHub repo that holds the Teamspace configuration."
+  value = var.team_repo == "" ? "No repo linked. To keep Teamspace configuration as code, redeploy with team_repo (and github_token to save changes), or link a repo in Settings > Repo." : join(" ", [
+    "In github.com/${var.team_repo}: Settings > Webhooks > Add webhook.",
+    "Payload URL: ${local.repo_webhook_url}. Content type: application/json.",
+    "Secret: the repo_webhook_secret output. Events: pushes and pull requests.",
+    "Then open Teamspace > Settings > Repo; if ${var.team_repo_path}/ is empty, click Export current console to repo.",
+  ])
+}

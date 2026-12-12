@@ -1,0 +1,14 @@
+{
+  "prune": false,
+  "offerings": [
+    {
+      "name": "radio-app",
+      "label": "Radio App",
+      "source": "https://github.com/acme/radio-app/archive/refs/tags/v1.4.0.tar.gz",
+      "version": "v1.4.0",
+      "flavors": ["quickstart"],
+      "repo": "acme/radio-app"
+    }
+  ],
+  "ibmArchitectures": []
+}

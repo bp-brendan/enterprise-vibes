@@ -1,8 +1,10 @@
+import { buildTeamContextMd } from './context.js';
+
 function cleanOrigin(baseUrl) {
   return String(baseUrl || '').replace(/\/+$/, '');
 }
 
-export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSkills = [] }) {
+export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSkills = [], repo = null, context = null }) {
   const origin = cleanOrigin(baseUrl);
   const title = consoleConfig?.title || config?.teamName || 'Team Console';
   const assistantName = consoleConfig?.assistantName || 'Team Console';
@@ -16,13 +18,15 @@ export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSk
     '## 1. Shared Team Notes (Read & Heed First)',
     '',
     notes?.title ? `### ${notes.title}` : '',
-    notes?.markdown || '_No team notes yet._',
+    notes?.markdown
+      ? (notes.markdown.length > 4000 ? `${notes.markdown.slice(0, 4000).trimEnd()}…\n\n_(Truncated; the \`get_team_notes\` MCP tool has the full text.)_` : notes.markdown)
+      : '_No team notes yet._',
     notes?.updatedBy ? `_Last edited by ${notes.updatedBy}_` : '',
     '',
     '## 2. Connect via MCP',
     '',
     `- **Endpoint:** \`${origin}/mcp\` (transport: \`streamable-http\`, JSON-RPC 2.0 \`POST\`)`,
-    `- **Auth:** ${config?.demoMode ? 'Open locally in `DEMO_MODE=true`; in production pass `Authorization: Bearer <YOUR_SCOPED_MCP_TOKEN>`' : '`Authorization: Bearer <YOUR_SCOPED_MCP_TOKEN>` (minted by an Admin in Console Settings → MCP Tokens)'}`,
+    `- **Auth:** ${config?.demoMode ? 'Open locally in `DEMO_MODE=true`; in production pass `Authorization: Bearer <YOUR_SCOPED_MCP_TOKEN>`' : '`Authorization: Bearer <YOUR_SCOPED_MCP_TOKEN>` (created by an Admin in Connect AI → MCP tokens)'}`,
     `- **Agent Kit bundle:** \`GET ${origin}/api/agent-kit.zip\``,
     `- **Discovery:** \`${origin}/.well-known/llms.txt\``,
     '',
@@ -35,6 +39,8 @@ export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSk
     '- `get_team_skill` — Full Markdown instructions for a skill',
     '- `get_team_notes` — Live Shared Team Notes',
     '- `get_urgent_status` — Urgent Status Pulse across projects',
+    '- `get_team_repo` — The GitHub repo holding this Teamspace configuration as code, its sync mode and pending pull requests',
+    '- `list_config_history` — Recent commits to the Teamspace configuration folder',
     '',
     '### Available MCP Resources',
     '- `team://docs/AGENTS.md` — This guide',
@@ -42,6 +48,16 @@ export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSk
     '- `team://docs/WORKSPACE.md` — Live workspace projects, outputs & CLI quick reference',
     '- `team://notes` · `team://projects` · `team://config` · `team://skills/<name>`',
     '',
+    ...(repo?.connected
+      ? [
+          '### Configuration as code',
+          `- Teamspace configuration (apps, shortcuts, Team Notes, Team Skills, Team Catalog) lives in \`${repo.repo}\` on branch \`${repo.branch}\`, folder \`${repo.path}/\` (${repo.folderUrl}).`,
+          '- To change it, open a pull request to that folder; Teamspace applies it after merge. Never commit secrets, tokens or member emails there.',
+          '- Team Notes and pinned outputs are the exception: they are edited in Teamspace and synced to the repo in the background.',
+          '- MCP tokens are read-only and cannot write to Teamspace or the repo.',
+          ''
+        ]
+      : []),
     '## 3. Enabled Team Skills',
     '',
     ...(skillNames.length
@@ -58,7 +74,15 @@ export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSk
     config?.adminsAccessGroupId ? `- **Admins Access Group ID:** \`${config.adminsAccessGroupId}\`` : '',
     `- **CBR Enforcement:** \`${config?.cbrEnforcementMode || 'disabled'}\``,
     '- **Zero Static API Keys:** Team Console authenticates via a least-privilege Code Engine Trusted Profile (`cr-token` exchange). Never commit API keys, App ID secrets, session secrets, or MCP tokens.',
-    '- **Direct UIs Only:** App tiles and links must point to verified `https://` service/SaaS UIs, never `javascript:`/`data:` URLs.'
+    '- **Direct UIs Only:** App tiles and links must point to verified `https://` service/SaaS UIs, never `javascript:`/`data:` URLs.',
+    ...(context
+      ? [
+          '',
+          '## 5. Workspace context',
+          '',
+          buildTeamContextMd({ ...context, sections: ['apps', 'shortcuts', 'projects', 'attention', 'catalog', 'repo'] })
+        ]
+      : [])
   ]
     .filter((line) => line !== '')
     .join('\n');
@@ -76,7 +100,7 @@ export function buildDesignMd({ consoleConfig }) {
   return [
     `# ${title} — DESIGN.md`,
     '',
-    '> Auto-generated from the saved **Brand & Design Tokens** in Team Console Settings.',
+    '> Auto-generated from the colours saved in Teamspace **Customize**.',
     '',
     '## Visual System: Rounded Friendly Carbon',
     '',
@@ -102,7 +126,7 @@ export function buildDesignMd({ consoleConfig }) {
   ].join('\n');
 }
 
-export function buildWorkspaceMd({ baseUrl, config, projects = [], catalog = {}, statusPulse = {} }) {
+export function buildWorkspaceMd({ baseUrl, config, projects = [], catalog = {}, statusPulse = {}, context = null }) {
   const origin = cleanOrigin(baseUrl);
   const region = config?.region || 'us-south';
   const blocks = statusPulse?.blocks || [];
@@ -118,6 +142,23 @@ export function buildWorkspaceMd({ baseUrl, config, projects = [], catalog = {},
         ];
       })
     : ['- _No IBM Cloud Projects deployed yet._'];
+
+  if (context) {
+    return [
+      `# ${context.consoleConfig?.title || config?.teamName || 'Team Console'} — WORKSPACE.md`,
+      '',
+      `Live workspace snapshot from \`${origin}\`.`,
+      '',
+      buildTeamContextMd(context),
+      '',
+      '## IBM Cloud CLI Quick Reference',
+      '```bash',
+      `ibmcloud login --sso -r ${region}${config?.resourceGroupId ? ` -g ${config.resourceGroupId}` : ''}`,
+      `ibmcloud target -r ${region}`,
+      'ibmcloud project list',
+      '```'
+    ].join('\n');
+  }
 
   return [
     `# ${config?.teamName || 'Team Console'} — WORKSPACE.md`,
@@ -152,36 +193,20 @@ export function buildAgentSetupPrompt({ baseUrl, config, consoleConfig, enabledS
     : config?.demoMode
       ? 'Bearer demo-local-token'
       : 'Bearer <YOUR_SCOPED_MCP_TOKEN>';
-  const skillNames = enabledSkills.map((s) => s.name);
+  const skillCount = enabledSkills.length;
+  const tokenNote = token || config?.demoMode
+    ? ''
+    : ' Ask me to paste a token from Connect AI → MCP tokens in place of <YOUR_SCOPED_MCP_TOKEN>.';
 
   return [
-    `Connect to my "${title}" workspace on IBM Cloud so you have full context on our team's projects, exported outputs, Shared Team Notes, UI design tokens, and Team Skills.`,
-    '',
-    '1. Register this shared MCP server in your MCP config (`.bob/mcp.json`, Claude Code, or Cursor):',
-    '```json',
-    JSON.stringify(
-      {
-        mcpServers: {
-          'team-console': {
-            type: 'streamable-http',
-            url: `${origin}/mcp`,
-            headers: {
-              Authorization: authHeader
-            }
-          }
-        }
-      },
-      null,
-      2
-    ),
-    '```',
-    '',
-    `2. Download and unpack the Agent Kit bundle into this workspace (contains AGENTS.md, DESIGN.md, WORKSPACE.md, mcp.json, and ${skillNames.length} enabled skills: ${skillNames.join(', ') || 'none'}):`,
-    '```bash',
-    `curl -sSL -H "Authorization: ${authHeader}" "${origin}/api/agent-kit.zip" -o /tmp/team-console-kit.zip && unzip -o /tmp/team-console-kit.zip -d .team-console`,
-    '```',
-    `Or read the live Markdown docs directly: ${origin}/AGENTS.md · ${origin}/DESIGN.md · ${origin}/WORKSPACE.md`,
-    '',
-    '3. Verify the connection by calling `get_team_notes` and `list_projects_and_exports`, and read & heed `AGENTS.md` + `DESIGN.md` before making changes.'
+    `Set up this project to use my "${title}" Teamspace (read-only).`,
+    `1. Download the Agent Kit: curl -sSL -H "Authorization: ${authHeader}" "${origin}/api/agent-kit.zip" -o /tmp/teamspace-kit.zip`,
+    `   It holds AGENTS.md, DESIGN.md, WORKSPACE.md, mcp.json and the ${skillCount} enabled Team Skills under skills/.`,
+    '2. Unpack it here. Put the skills where your tooling expects them: .bob/skills/ for IBM Bob, .claude/skills/ for Claude Code; otherwise keep skills/ and reference them from AGENTS.md.',
+    `3. Add the MCP server from mcp.json: ${origin}/mcp, type streamable-http, header "Authorization: ${authHeader}".${tokenNote}`,
+    '   Never commit the token; keep it in local, git-ignored config.',
+    '4. Read AGENTS.md first, then follow the Team Skills.',
+    '5. Check the connection with the get_team_notes and list_projects_and_exports tools.',
+    `6. Optional: refresh the skills later from ${origin}/api/skills/bundle.zip (same header).`
   ].join('\n');
 }

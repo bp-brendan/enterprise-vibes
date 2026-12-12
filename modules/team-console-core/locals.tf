@@ -5,6 +5,10 @@ locals {
   console_app_name = "${local.name_prefix}-console"
   clean_team_name  = trimspace(var.team_name)
 
+  # Whether a GitHub token was given (the token itself stays sensitive; only this flag is not).
+  github_token_set = nonsensitive(trimspace(var.github_token) != "")
+  repo_webhook_url = "${ibm_code_engine_app.console.endpoint}/hooks/github"
+
   # Decode deploying IAM access token JWT payload to infer email & account_id automatically.
   jwt_parts       = split(".", data.ibm_iam_auth_token.deployer.iam_access_token)
   jwt_payload_b64 = length(local.jwt_parts) > 1 ? local.jwt_parts[1] : ""

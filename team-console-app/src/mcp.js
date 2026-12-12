@@ -1,3 +1,4 @@
+import { VISIBILITY_LABELS, describeApps } from './context.js';
 import { isExposable, logError } from './errors.js';
 
 export const MCP_SERVER_VERSION = '1.0.0';
@@ -64,6 +65,16 @@ const TOOL_DEFINITIONS = [
     name: 'get_urgent_status',
     description: 'Get the Urgent Status Pulse across team Projects and Apps (Red urgent failures, Yellow attention/drift, Green operational summary).',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'get_team_repo',
+    description: "Get the GitHub repo that holds this Teamspace's configuration as code: repo, branch, folder, sync mode, last applied commit and pull requests waiting for review.",
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'list_config_history',
+    description: "List recent commits to the Teamspace configuration folder in the team's GitHub repo (author, date, message, link).",
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   }
 ];
 
@@ -82,8 +93,18 @@ function toolResult(data) {
   };
 }
 
-export function buildLlmsTxt(baseUrl, config) {
+export function buildLlmsTxt(baseUrl, config, repo = null) {
   const origin = String(baseUrl || '').replace(/\/+$/, '');
+  const repoLines = repo?.connected
+    ? [
+        '',
+        '## Configuration as code',
+        `- Teamspace configuration lives in https://github.com/${repo.repo} (branch \`${repo.branch}\`, folder \`${repo.path}/\`, sync mode \`${repo.syncMode}\`).`,
+        '- Propose changes to apps, shortcuts, Team Skills and the Team Catalog as pull requests to that folder; Teamspace applies them after merge.',
+        '- Team Notes and pinned outputs follow the console: people edit them in Teamspace, which commits them to the repo in the background.',
+        '- MCP tokens are read-only: use get_team_repo and list_config_history to inspect it.'
+      ]
+    : [];
   return [
     `# ${config.teamName || 'Team Console'} — AI Agent Discovery`,
     '',
@@ -112,11 +133,26 @@ export function buildLlmsTxt(baseUrl, config) {
     '',
     '## Team Skills Bundle',
     `- ZIP download: ${origin}/api/skills/bundle.zip`,
-    `- List JSON: ${origin}/api/skills`
+    `- List JSON: ${origin}/api/skills`,
+    ...repoLines
   ].join('\n');
 }
 
-export function createMcpHandler({ store, projectsService, catalogService, statusService, config, docsBuilder = null }) {
+export function createMcpHandler({ store, projectsService, catalogService, statusService, config, docsBuilder = null, repoSync = null, getCatalog = null }) {
+  /** Projects with pinned output keys, linked repo and each configuration's deployable architecture (diagrams included). */
+  async function projectsForAgents() {
+    const [raw, cfg] = await Promise.all([projectsService.listProjects(), store.getConfig()]);
+    const projects = catalogService.resolveProjectArchitectures ? await catalogService.resolveProjectArchitectures(raw).catch(() => raw) : raw;
+    return projects.map((p) => {
+      const repo = cfg.projectRepos?.[p.id] || cfg.projectRepos?.[p.name] || p.repo || '';
+      return { ...p, pinnedKeys: cfg.pinnedOutputs?.[p.id] || [], ...(repo ? { repo } : {}) };
+    });
+  }
+  async function teamCatalog() {
+    if (getCatalog) return getCatalog();
+    return catalogService.getTeamCatalog(await store.getConfig());
+  }
+
   async function executeTool(name, args = {}) {
     if (typeof name !== 'string' || !name) {
       throw Object.assign(new Error('Tool name is required'), { rpcCode: -32602 });
@@ -126,15 +162,8 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
     }
 
     switch (name) {
-      case 'list_projects_and_exports': {
-        const [projects, cfg] = await Promise.all([projectsService.listProjects(), store.getConfig()]);
-        return {
-          projects: projects.map((p) => ({
-            ...p,
-            pinnedKeys: cfg.pinnedOutputs?.[p.id] || []
-          }))
-        };
-      }
+      case 'list_projects_and_exports':
+        return { projects: await projectsForAgents() };
       case 'get_project_outputs': {
         const projectId = String(args.project_id || '').trim();
         if (!projectId) throw Object.assign(new Error('project_id is required'), { rpcCode: -32602 });
@@ -145,12 +174,14 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
         };
       }
       case 'list_team_catalog':
-        return catalogService.getTeamCatalog();
+        return teamCatalog();
       case 'list_team_apps_and_shortcuts': {
+        // Team-level only: MCP tokens never see anyone's personal pins.
         const cfg = await store.getConfig();
         return {
           title: cfg.title,
-          apps: cfg.apps,
+          visibilityKey: VISIBILITY_LABELS,
+          apps: describeApps(cfg.apps).apps,
           shortcuts: cfg.shortcuts.filter((s) => !s.adminOnly)
         };
       }
@@ -168,7 +199,17 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
         return store.getNotes();
       case 'get_urgent_status': {
         const cfg = await store.getConfig();
-        return statusService.getStatusPulse({ appsCount: cfg.apps.length });
+        const pulse = await statusService.getStatusPulse({ appsCount: cfg.apps.length });
+        if (!repoSync) return pulse;
+        const blocks = await repoSync.pulseBlocks({ projects: [], consoleConfig: cfg }).catch(() => []);
+        return repoSync.mergePulse(pulse, blocks);
+      }
+      case 'get_team_repo':
+        return repoSync ? repoSync.describeForAgents() : { connected: false };
+      case 'list_config_history': {
+        if (!repoSync || !(await repoSync.getConnection())) return { connected: false, commits: [] };
+        const st = await repoSync.describeForAgents();
+        return { connected: true, repo: st.repo, path: st.path, commits: await repoSync.history() };
       }
       default:
         throw Object.assign(new Error(`Unknown MCP tool: ${name}`), { rpcCode: -32601 });
@@ -204,10 +245,11 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
     }
     if (target === 'team://config') {
       const cfg = await store.getConfig();
-      return { contents: [{ uri: target, mimeType: 'application/json', text: JSON.stringify(cfg, null, 2) }] };
+      const view = { ...cfg, apps: describeApps(cfg.apps).apps, appVisibilityKey: VISIBILITY_LABELS };
+      return { contents: [{ uri: target, mimeType: 'application/json', text: JSON.stringify(view, null, 2) }] };
     }
     if (target === 'team://projects') {
-      const projects = await projectsService.listProjects();
+      const projects = await projectsForAgents();
       return { contents: [{ uri: target, mimeType: 'application/json', text: JSON.stringify(projects, null, 2) }] };
     }
     if (target === 'team://notes') {

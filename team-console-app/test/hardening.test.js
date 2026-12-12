@@ -5,7 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { assertSafeRuntimeMode, loadConfig } from '../src/config.js';
 import { createTeamConsoleServer } from '../src/server.js';
+import { createCatalogService } from '../src/services/ibmCatalog.js';
 import { createIamService } from '../src/services/ibmIam.js';
+import { offlineFetch } from './helpers.js';
 import { createStatusService } from '../src/services/ibmStatus.js';
 
 async function startServer(envOverrides = {}, overrides = {}) {
@@ -17,7 +19,9 @@ async function startServer(envOverrides = {}, overrides = {}) {
     DISABLE_LIVE_STATUS_FETCH: 'true',
     ...envOverrides
   });
-  const { server, auth, store } = createTeamConsoleServer(cfg, { env: envOverrides, ...overrides });
+  // The catalog never reaches the network in tests: it falls back to the curated set.
+  const catalogService = createCatalogService(cfg, { fetchImpl: offlineFetch });
+  const { server, auth, store } = createTeamConsoleServer(cfg, { env: envOverrides, catalogService, ...overrides });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
   return {
@@ -262,12 +266,12 @@ test('externalized default-links.json and strict https:// URL validation reject 
   try {
     const me = await (await fetch(`${srv.baseUrl}/api/me`)).json();
     const cfg = await (await fetch(`${srv.baseUrl}/api/config`)).json();
-    assert.ok(me.recommendedSaas.length >= 10);
+    assert.ok(me.recommendedSaas.length >= 8);
     assert.ok(me.agentSetupPrompt.includes('/api/agent-kit.zip'));
     assert.ok(me.docsUrls?.design?.endsWith('/DESIGN.md'));
     assert.equal(me.logoutUrl, '/auth/logout');
-    assert.equal(me.recommendedSaas.some((a) => String(a.url).includes('/catalog/')), false);
-    assert.equal(cfg.apps.some((a) => String(a.url).includes('/catalog/')), false);
+    assert.equal(me.recommendedSaas.some((a) => String(a.url).includes('/catalog')), false);
+    assert.equal(cfg.apps.some((a) => String(a.url).includes('/catalog')), false);
 
     for (const badUrl of ['javascript:alert(1)', 'data:text/html,<script>1</script>', 'http://insecure.example.com']) {
       const r1 = await fetch(`${srv.baseUrl}/api/config`, {

@@ -1,0 +1,368 @@
+/**
+ * JSON schemas for the Teamspace repo folder, and a small validator for the subset of JSON Schema they use
+ * (type, properties, required, additionalProperties, items, enum, const, pattern, minLength, maxLength,
+ * minimum, maximum, minItems, maxItems, propertyNames, plus two formats: "https-url" and "catalog-source").
+ * Every file read from the repo is checked here before anything is applied.
+ */
+
+export const MAX_REPO_FILE_BYTES = 256 * 1024;
+export const MAX_SKILL_FILES = 200;
+export const MAX_FOLDER_FILES = 300;
+
+export const REPO_NAME_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
+export const SKILL_NAME_PATTERN = '^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]?$';
+const SKILL_NAME_RE = new RegExp(SKILL_NAME_PATTERN);
+const TOKEN_KEY_PATTERN = '^--tc-[a-z0-9-]{1,60}$';
+const TOKEN_VALUE_PATTERN = '^[^;{}<>]{1,120}$';
+const ID_PATTERN = '^[A-Za-z0-9_-]{1,48}$';
+const REPO_PATTERN = '^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})/[A-Za-z0-9._-]{1,100}$';
+
+export function isHttpsUrl(raw) {
+  try {
+    const u = new URL(String(raw || ''));
+    return u.protocol === 'https:' && !u.username && !u.password;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Catalog sources must be https tarballs on github.com (release or archive downloads), codeload.github.com,
+ * or IBM Cloud (Object Storage or *.cloud.ibm.com).
+ */
+export function isAllowedCatalogSource(raw) {
+  if (!isHttpsUrl(raw)) return false;
+  const u = new URL(raw);
+  const host = u.hostname.toLowerCase();
+  const tarball = /\.(tar\.gz|tgz)$/i.test(u.pathname);
+  if (host === 'github.com') return tarball && /^\/[^/]+\/[^/]+\/(archive|releases\/download)\//.test(u.pathname);
+  if (host === 'codeload.github.com') return /^\/[^/]+\/[^/]+\/(tar\.gz|legacy\.tar\.gz)\//.test(u.pathname) || tarball;
+  if (host.endsWith('.cloud-object-storage.appdomain.cloud') || host.endsWith('.cloud.ibm.com')) return tarball;
+  return false;
+}
+
+const httpsUrl = { type: 'string', format: 'https-url', maxLength: 500 };
+
+/**
+ * Change categories a team can require pull requests for (console.json `governance.prRequiredFor`).
+ * The first four are governed by default; the rest are everyday edits that commit in the background.
+ */
+export const GOVERNANCE_CATEGORIES = ['catalog', 'skills-content', 'rollback', 'project-config', 'look', 'apps', 'shortcuts', 'notes', 'pins', 'skills-toggle', 'ai'];
+export const DEFAULT_PR_REQUIRED_FOR = ['catalog', 'skills-content', 'rollback', 'project-config'];
+/** Use-case tags for apps (the filter chips in the apps panel). */
+export const APP_CATEGORIES = ['developer', 'ai-data', 'infra-ops', 'security', 'finops', 'admin', 'partner'];
+
+export const EVERYDAY_CATEGORIES = ['look', 'apps', 'shortcuts', 'notes', 'pins', 'skills-toggle', 'ai'];
+const tokenMap = { type: 'object', propertyNames: { pattern: TOKEN_KEY_PATTERN }, additionalProperties: { type: 'string', pattern: TOKEN_VALUE_PATTERN }, maxProperties: 60 };
+
+export const CONSOLE_SCHEMA = {
+  $id: 'teamspace/console.json',
+  type: 'object',
+  additionalProperties: false,
+  required: ['version', 'title'],
+  properties: {
+    $schema: { type: 'string', maxLength: 300 },
+    version: { const: 1 },
+    title: { type: 'string', minLength: 1, maxLength: 60 },
+    brand: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        icon: { enum: ['team', 'grid', 'compass', 'shield', 'spark', 'custom'] },
+        customIconUrl: { anyOf: [{ const: '' }, httpsUrl] },
+        tokens: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { light: tokenMap, dark: tokenMap, shared: tokenMap }
+        }
+      }
+    },
+    assistant: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        enabled: { type: 'boolean' },
+        name: { type: 'string', minLength: 1, maxLength: 60 },
+        icon: { enum: ['spark', 'bot', 'brain', 'orbit', 'compass', 'custom'] },
+        customIconUrl: { anyOf: [{ const: '' }, httpsUrl] }
+      }
+    },
+    aiMonthlyTokensPerPerson: { type: 'integer', minimum: 0, maximum: 10000000 },
+    apps: {
+      type: 'array',
+      maxItems: 60,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'name', 'url'],
+        properties: {
+          id: { type: 'string', pattern: ID_PATTERN },
+          name: { type: 'string', minLength: 1, maxLength: 60 },
+          description: { type: 'string', maxLength: 100 },
+          url: httpsUrl,
+          icon: { type: 'string', pattern: '^[A-Za-z0-9-]{1,32}$' },
+          badge: { type: 'string', maxLength: 20 },
+          visibility: { enum: ['included', 'available', 'excluded'] },
+          statusUrl: httpsUrl,
+          statusComponent: { type: 'string', maxLength: 80 },
+          statusKeywords: { type: 'array', maxItems: 10, items: { type: 'string', maxLength: 48 } },
+          categories: { type: 'array', maxItems: APP_CATEGORIES.length, items: { enum: APP_CATEGORIES } }
+        }
+      }
+    },
+    shortcuts: {
+      type: 'array',
+      maxItems: 24,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['label', 'url'],
+        properties: {
+          id: { type: 'string', pattern: ID_PATTERN },
+          label: { type: 'string', minLength: 1, maxLength: 50 },
+          url: httpsUrl,
+          adminOnly: { type: 'boolean' }
+        }
+      }
+    },
+    statusPulse: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        ciAlerts: { type: 'boolean' },
+        repoAlerts: { type: 'boolean' }
+      }
+    },
+    pinnedOutputs: {
+      type: 'object',
+      maxProperties: 100,
+      propertyNames: { maxLength: 80 },
+      additionalProperties: { type: 'array', maxItems: 30, items: { type: 'string', minLength: 1, maxLength: 120 } }
+    },
+    projectRepos: {
+      type: 'object',
+      maxProperties: 100,
+      propertyNames: { minLength: 1, maxLength: 80 },
+      additionalProperties: { type: 'string', pattern: REPO_PATTERN }
+    },
+    governance: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        prRequiredFor: { type: 'array', maxItems: GOVERNANCE_CATEGORIES.length, items: { enum: GOVERNANCE_CATEGORIES } }
+      }
+    }
+  }
+};
+
+export const CATALOG_SCHEMA = {
+  $id: 'teamspace/catalog.json',
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    $schema: { type: 'string', maxLength: 300 },
+    prune: { type: 'boolean' },
+    offerings: {
+      type: 'array',
+      maxItems: 100,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['name', 'label', 'source', 'version'],
+        properties: {
+          name: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{1,79}$' },
+          label: { type: 'string', minLength: 1, maxLength: 90 },
+          description: { type: 'string', maxLength: 220 },
+          source: { type: 'string', format: 'catalog-source', maxLength: 500 },
+          version: { type: 'string', pattern: '^v?\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$' },
+          flavors: { type: 'array', maxItems: 10, items: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,47}$' } },
+          repo: { type: 'string', pattern: REPO_PATTERN }
+        }
+      }
+    },
+    ibmArchitectures: {
+      type: 'array',
+      maxItems: 60,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['id', 'name'],
+        properties: {
+          id: { type: 'string', pattern: '^[A-Za-z0-9._-]{1,80}$' },
+          name: { type: 'string', minLength: 1, maxLength: 80 },
+          label: { type: 'string', maxLength: 90 },
+          description: { type: 'string', maxLength: 220 },
+          category: { type: 'string', maxLength: 48 },
+          consoleUrl: httpsUrl
+        }
+      }
+    }
+  }
+};
+
+export const SKILL_FRONTMATTER_SCHEMA = {
+  $id: 'teamspace/skills/<name>/SKILL.md (frontmatter)',
+  type: 'object',
+  required: ['name', 'description'],
+  properties: {
+    name: { type: 'string', pattern: SKILL_NAME_PATTERN },
+    description: { type: 'string', minLength: 1, maxLength: 1024 },
+    enabled: { type: 'boolean' }
+  }
+};
+
+function typeOf(v) {
+  if (v === null) return 'null';
+  if (Array.isArray(v)) return 'array';
+  if (Number.isInteger(v)) return 'integer';
+  return typeof v;
+}
+
+/** Validate `value` against `schema`; returns a list of `{ path, message }`. */
+export function validate(schema, value, path = '') {
+  const errors = [];
+  const at = path || '/';
+  const fail = (message) => errors.push({ path: at, message });
+
+  if (schema.anyOf) {
+    if (!schema.anyOf.some((s) => validate(s, value, path).length === 0)) {
+      fail('does not match any allowed form');
+    }
+    return errors;
+  }
+  if ('const' in schema && value !== schema.const) {
+    fail(`must be ${JSON.stringify(schema.const)}`);
+    return errors;
+  }
+  if (schema.enum && !schema.enum.includes(value)) {
+    fail(`must be one of ${schema.enum.join(', ')}`);
+    return errors;
+  }
+  if (schema.type) {
+    const t = typeOf(value);
+    const ok = schema.type === t || (schema.type === 'number' && t === 'integer');
+    if (!ok) {
+      fail(`must be ${schema.type === 'integer' ? 'a whole number' : `a ${schema.type}`}`);
+      return errors;
+    }
+  }
+  if (typeof value === 'string') {
+    if (schema.minLength !== undefined && value.length < schema.minLength) fail(`must not be empty`);
+    if (schema.maxLength !== undefined && value.length > schema.maxLength) fail(`must be at most ${schema.maxLength} characters`);
+    if (schema.pattern && !new RegExp(schema.pattern).test(value)) fail('has an invalid format');
+    if (schema.format === 'https-url' && !isHttpsUrl(value)) fail('must be an https:// URL');
+    if (schema.format === 'catalog-source' && !isAllowedCatalogSource(value)) {
+      fail('must be an https tarball URL on github.com, codeload.github.com or IBM Cloud');
+    }
+  }
+  if (typeof value === 'number') {
+    if (schema.minimum !== undefined && value < schema.minimum) fail(`must be at least ${schema.minimum}`);
+    if (schema.maximum !== undefined && value > schema.maximum) fail(`must be at most ${schema.maximum}`);
+  }
+  if (Array.isArray(value)) {
+    if (schema.minItems !== undefined && value.length < schema.minItems) fail(`needs at least ${schema.minItems} items`);
+    if (schema.maxItems !== undefined && value.length > schema.maxItems) fail(`allows at most ${schema.maxItems} items`);
+    if (schema.items) value.forEach((item, i) => errors.push(...validate(schema.items, item, `${path}/${i}`)));
+  }
+  if (typeOf(value) === 'object') {
+    const keys = Object.keys(value);
+    if (schema.maxProperties !== undefined && keys.length > schema.maxProperties) fail(`allows at most ${schema.maxProperties} entries`);
+    for (const req of schema.required || []) {
+      if (!(req in value)) errors.push({ path: `${path}/${req}`, message: 'is required' });
+    }
+    for (const key of keys) {
+      const childPath = `${path}/${key}`;
+      if (schema.propertyNames) {
+        errors.push(...validate({ type: 'string', ...schema.propertyNames }, key, childPath).map((e) => ({ ...e, message: `key ${e.message}` })));
+      }
+      if (schema.properties && key in schema.properties) {
+        errors.push(...validate(schema.properties[key], value[key], childPath));
+      } else if (schema.additionalProperties === false) {
+        errors.push({ path: childPath, message: 'is not allowed' });
+      } else if (schema.additionalProperties && typeof schema.additionalProperties === 'object') {
+        errors.push(...validate(schema.additionalProperties, value[key], childPath));
+      }
+    }
+  }
+  return errors;
+}
+
+/* ---------- SKILL.md frontmatter ---------- */
+
+const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
+
+function parseScalar(raw) {
+  const v = raw.trim();
+  if (v === 'true') return true;
+  if (v === 'false') return false;
+  if (/^".*"$/.test(v) || /^'.*'$/.test(v)) return v.slice(1, -1);
+  return v;
+}
+
+/** Parse the simple `key: value` frontmatter used by SKILL.md files. Returns null when there is none. */
+export function parseFrontmatter(content) {
+  const m = String(content || '').match(FRONTMATTER_RE);
+  if (!m) return null;
+  const data = {};
+  for (const line of m[1].split(/\r?\n/)) {
+    const kv = line.match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
+    if (kv) data[kv[1]] = parseScalar(kv[2]);
+  }
+  return data;
+}
+
+/** Remove the `enabled:` line from a SKILL.md frontmatter (the console tracks it separately). */
+export function stripEnabledFlag(content) {
+  const text = String(content || '');
+  const m = text.match(FRONTMATTER_RE);
+  if (!m) return text;
+  const lines = m[1].split(/\r?\n/).filter((l) => !/^enabled\s*:/.test(l));
+  return text.replace(FRONTMATTER_RE, `---\n${lines.join('\n')}\n---\n`);
+}
+
+/** Write `enabled: true|false` into a SKILL.md frontmatter, adding a frontmatter block when there is none. */
+export function withEnabledFlag(content, name, enabled) {
+  const text = stripEnabledFlag(content);
+  const m = text.match(FRONTMATTER_RE);
+  if (!m) {
+    return `---\nname: ${name}\ndescription: Team skill\nenabled: ${Boolean(enabled)}\n---\n\n${text}`;
+  }
+  return text.replace(FRONTMATTER_RE, `---\n${m[1]}\nenabled: ${Boolean(enabled)}\n---\n`);
+}
+
+export function isValidSkillName(name) {
+  return SKILL_NAME_RE.test(String(name || ''));
+}
+
+/** Validate one SKILL.md. Returns `{ errors, enabled }`. */
+export function validateSkillFile(folderName, content) {
+  const where = `skills/${folderName}/SKILL.md`;
+  const errors = [];
+  if (!isValidSkillName(folderName)) {
+    errors.push({ file: where, path: '/', message: 'folder name must be 1–64 lowercase letters, digits or hyphens' });
+  }
+  const fm = parseFrontmatter(content);
+  if (!fm) {
+    errors.push({ file: where, path: '/', message: 'needs a frontmatter block with name and description' });
+    return { errors, enabled: true };
+  }
+  for (const e of validate(SKILL_FRONTMATTER_SCHEMA, fm)) errors.push({ file: where, ...e });
+  if (fm.name && fm.name !== folderName) {
+    errors.push({ file: where, path: '/name', message: `must match the folder name "${folderName}"` });
+  }
+  if (!String(content).replace(FRONTMATTER_RE, '').trim()) {
+    errors.push({ file: where, path: '/', message: 'has no instructions after the frontmatter' });
+  }
+  return { errors, enabled: fm.enabled !== false };
+}
+
+export function validateJsonFile(file, text, schema) {
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (err) {
+    return { value: null, errors: [{ file, path: '/', message: `is not valid JSON (${err.message})` }] };
+  }
+  const errors = validate(schema, parsed).map((e) => ({ file, ...e }));
+  return { value: parsed, errors };
+}

@@ -8,13 +8,16 @@ import { buildAgentsMd, buildAgentSetupPrompt, buildDesignMd, buildWorkspaceMd }
 import { createIamClient } from './iam.js';
 import { httpError, isExposable, logError, publicErrorInfo } from './errors.js';
 import { buildLlmsTxt, createMcpHandler } from './mcp.js';
-import { createAppIdUiService } from './services/ibmAppId.js';
+import { ACCENT_TOKEN, createAppIdUiService, fitsConsoleLogo, isValidHexColor, loginUiFromStyles } from './services/ibmAppId.js';
 import { createCatalogService } from './services/ibmCatalog.js';
 import { createIamService } from './services/ibmIam.js';
 import { createProjectsService, safeListProjects } from './services/ibmProjects.js';
 import { createStatusService } from './services/ibmStatus.js';
 import { createWatsonxService } from './services/watsonx.js';
-import { createStore } from './store.js';
+import { catalogJsonFromState, consoleJsonFromConfig } from './repo/export.js';
+import { stripEnabledFlag, validateSkillFile, withEnabledFlag } from './repo/schemas.js';
+import { createRepoSync, displayName } from './repo/sync.js';
+import { createStore, sanitizeSkillName, togglePinnedOutput } from './store.js';
 import { createZip } from './zip.js';
 
 const MAX_JSON_BODY_BYTES = 1024 * 1024; // 1 MB
@@ -87,6 +90,46 @@ async function readJsonBody(req) {
   }
 }
 
+const MAX_WEBHOOK_BODY_BYTES = 2 * 1024 * 1024; // 2 MB
+
+async function readRawBody(req, limit) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of req) {
+    total += chunk.length;
+    if (total > limit) throw httpError(413, 'Request payload too large.');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+const CONFIG_FIELD_LABELS = {
+  title: 'title',
+  brandIcon: 'brand',
+  customBrandIconUrl: 'brand',
+  tokens: 'brand colours',
+  apps: 'apps',
+  shortcuts: 'shortcuts',
+  aiMonthlyTokensPerPerson: 'AI allowance',
+  aiEnabled: 'AI assistant',
+  assistantName: 'AI assistant',
+  assistantIcon: 'AI assistant',
+  customAssistantIconUrl: 'AI assistant',
+  pinnedOutputs: 'pinned outputs',
+  projectRepos: 'project repos',
+  statusPulse: 'Status Pulse preferences',
+  enabledSkills: 'Team Skills',
+  teamCatalogDAs: 'Team Catalog'
+};
+
+/** "update apps and shortcuts" style summary of a config patch, for commit messages and PR titles. */
+function describeConfigPatch(patch) {
+  const labels = [...new Set(Object.keys(patch || {}).map((k) => CONFIG_FIELD_LABELS[k]).filter(Boolean))];
+  if (!labels.length) return 'update console settings';
+  if (labels.length === 1) return `update ${labels[0]}`;
+  return `update ${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
+}
+
 function isHttpsRequest(req) {
   return String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase() === 'https';
 }
@@ -100,37 +143,157 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   const iamService = overrides.iamService || createIamService(config, { iamClient });
   const catalogService = overrides.catalogService || createCatalogService(config, { iamClient });
   const appIdUiService = overrides.appIdUiService || createAppIdUiService(config, { iamClient });
+
+  /** Bring the sign-in page (stored loginUi and App ID) in step with the console's logo and accent colour. */
+  async function syncLoginUiToConsole(cfg, { logoPng, loginText } = {}) {
+    const next = loginUiFromStyles(cfg, { logoPng, loginText });
+    const prev = cfg.loginUi || {};
+    if (['headerColor', 'logoDataUrl', 'tabTitle', 'footnote'].every((k) => (next[k] || '') === (prev[k] || ''))) return { config: cfg };
+    const saved = await store.updateConfig({ loginUi: next });
+    let loginUiSync;
+    try {
+      loginUiSync = await appIdUiService.applyLoginUi(saved.loginUi);
+    } catch (err) {
+      loginUiSync = { synced: false, mode: 'error', message: `Saved. The sign-in page wasn't updated: ${err.message}` };
+    }
+    return { config: saved, loginUiSync };
+  }
   const statusService = overrides.statusService || createStatusService(config, { projectsService });
   const watsonxService = overrides.watsonxService || createWatsonxService(config, { iamClient, store });
   const samlStatus = overrides.samlStatus || createSamlStatus(config, { iamClient });
   const auth = overrides.auth || createAuthManager(config, { store, iamService, samlStatus });
+  const repoSync =
+    overrides.repoSync ||
+    createRepoSync({
+      config,
+      store,
+      catalogService,
+      fetchImpl: overrides.githubFetch || globalThis.fetch,
+      ...(overrides.repoSyncDelayMs !== undefined ? { backgroundSyncDelayMs: overrides.repoSyncDelayMs } : {})
+    });
+
+  /**
+   * Run a console edit to a repo-managed section. With no linked repo it is saved as before. With a repo:
+   * read-only mode refuses it; an everyday edit saves at once and commits in the background
+   * (`repoSyncing`); a governed change opens a PR and keeps the current state until it merges
+   * (`pendingReview`); any other change commits directly, then saves (`repoCommit`).
+   */
+  async function managedEdit({ session, what, buildNext, applyLocally, unchanged }) {
+    const conn = await repoSync.getConnection();
+    // No repo, or a repo folder that hasn't been exported yet: the console stays the source of truth.
+    if (!conn || (await repoSync.isAwaitingExport())) return { result: await applyLocally() };
+    await repoSync.assertWritable(conn);
+    const next = await buildNext(await repoSync.currentModel());
+    const outcome = await repoSync.proposeChange({ next, what, actor: session, applyLocally });
+    if (outcome.mode === 'background') return { result: outcome.result, repoSyncing: true };
+    if (outcome.mode === 'direct' || outcome.noChange) return { result: outcome.result, commitSha: outcome.commitSha };
+    return { result: await unchanged(), pendingReview: outcome.pendingReview };
+  }
+
+  function withRepo(payload, edit) {
+    if (edit.pendingReview) return { ...payload, pendingReview: edit.pendingReview };
+    if (edit.commitSha) return { ...payload, repoCommit: edit.commitSha };
+    if (edit.repoSyncing) return { ...payload, repoSyncing: true };
+    return payload;
+  }
+
+  async function addTeamDaLocally(body, actorEmail) {
+    const consoleConfig = await store.getConfig();
+    const result = await catalogService.addDaToTeamCatalog({ da: body, consoleConfig, actorEmail });
+    if (!result.alreadyPresent) {
+      await store.updateConfig({ teamCatalogDAs: [...(consoleConfig.teamCatalogDAs || []), result.item] });
+    }
+    return result;
+  }
+
+  async function removeTeamDaLocally(id) {
+    const consoleConfig = await store.getConfig();
+    const result = await catalogService.removeDaFromTeamCatalog({ id, consoleConfig });
+    await store.updateConfig({ teamCatalogDAs: result.remaining });
+    return result;
+  }
+
+  /** Team Catalog offerings sourced from a repo get their diagrams from that repo's ibm_catalog.json. */
+  async function addRepoOfferingDiagrams(catalog) {
+    const spec = await store.getCatalogSpec().catch(() => ({ offerings: [] }));
+    const list = catalog.privateOfferings || (catalog.privateOfferings = []);
+    for (const o of (spec.offerings || []).slice(0, 20)) {
+      if (!o.repo) continue;
+      const arch = await repoSync.repoArchitecture(o.repo, o.name).catch(() => null);
+      const existing = list.find((x) => String(x.name || '').toLowerCase() === o.name.toLowerCase());
+      const extra = {
+        version: existing?.version || o.version,
+        variations: existing?.variations?.length ? existing.variations : arch?.variations?.length ? arch.variations : o.flavors || [],
+        diagrams: existing?.diagrams?.length ? existing.diagrams : arch?.diagrams || []
+      };
+      if (existing) Object.assign(existing, extra);
+      else list.push({ id: o.name, name: o.name, label: o.label, description: o.description || '', consoleUrl: catalog.teamCatalogUrl, inTeamCatalog: true, ...extra });
+    }
+    return catalog;
+  }
+
+  /** Everything the AI context needs, gathered once; `prefs` (a signed-in person's app prefs) adds their pins. */
+  async function gatherAgentContext({ prefs = null } = {}) {
+    const consoleConfig = await store.getConfig();
+    const [notes, skills, projectsResult, catalog, repo] = await Promise.all([
+      store.getNotes(),
+      store.listEnabledSkills(),
+      safeListProjects(projectsService),
+      catalogService.getTeamCatalog(consoleConfig),
+      repoSync.describeForAgents()
+    ]);
+    const projects = catalogService.resolveProjectArchitectures
+      ? await catalogService.resolveProjectArchitectures(projectsResult.projects).catch(() => projectsResult.projects)
+      : projectsResult.projects;
+    await addRepoOfferingDiagrams(catalog);
+    const [statusPulse, ci] = await Promise.all([
+      statusWithRepo(consoleConfig, { apps: consoleConfig.apps, appsCount: consoleConfig.apps.length, scenario: config.demoMode ? 'alerts' : 'live' }).catch(() => ({ blocks: [] })),
+      Object.keys(consoleConfig.projectRepos || {}).length
+        ? repoSync.insights({ projects, consoleConfig }).catch(() => ({ projects: {} }))
+        : { projects: {} }
+    ]);
+    return { consoleConfig, notes, skills, projects, catalog, repo, statusPulse, projectCi: ci.projects || {}, prefs };
+  }
+
+  /** A signed-in person's app prefs for session-based docs; MCP tokens are team-level and get none. */
+  async function personalPrefs(session) {
+    if (!session || session.scope === 'mcp-readonly' || !session.email) return null;
+    return store.getUserPrefs(session.email).catch(() => null);
+  }
 
   const docsBuilder = {
-    async renderDoc(rawName, baseUrl = config.publicBaseUrl || 'http://localhost:8080') {
+    async renderDoc(rawName, baseUrl = config.publicBaseUrl || 'http://localhost:8080', { prefs = null } = {}) {
       const name = String(rawName || '').trim();
-      const [consoleConfig, notes, enabledSkills, projectsResult, catalog] = await Promise.all([
-        store.getConfig(),
-        store.getNotes(),
-        store.listEnabledSkills(),
-        safeListProjects(projectsService),
-        catalogService.getTeamCatalog()
-      ]);
-      const projects = projectsResult.projects;
-      if (name === 'AGENTS.md') {
-        return buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSkills });
-      }
       if (name === 'DESIGN.md') {
-        return buildDesignMd({ consoleConfig });
+        return buildDesignMd({ consoleConfig: await store.getConfig() });
       }
-      if (name === 'WORKSPACE.md') {
-        const statusPulse = await statusService.getStatusPulse({ appsCount: consoleConfig.apps.length });
-        return buildWorkspaceMd({ baseUrl, config, projects, catalog, statusPulse });
+      if (name !== 'AGENTS.md' && name !== 'WORKSPACE.md') return null;
+      const ctx = await gatherAgentContext({ prefs });
+      if (name === 'AGENTS.md') {
+        return buildAgentsMd({ baseUrl, config, consoleConfig: ctx.consoleConfig, notes: ctx.notes, enabledSkills: ctx.skills, repo: ctx.repo, context: ctx });
       }
-      return null;
+      return buildWorkspaceMd({ baseUrl, config, projects: ctx.projects, catalog: ctx.catalog, statusPulse: ctx.statusPulse, context: ctx });
     }
   };
 
-  const mcp = createMcpHandler({ store, projectsService, catalogService, statusService, config, docsBuilder });
+  const mcp = createMcpHandler({
+    store,
+    projectsService,
+    catalogService,
+    statusService,
+    config,
+    docsBuilder,
+    repoSync,
+    getCatalog: async () => addRepoOfferingDiagrams(await catalogService.getTeamCatalog(await store.getConfig()))
+  });
+
+  async function statusWithRepo(cfg, options) {
+    const pulse = await statusService.getStatusPulse(options);
+    const hasProjectRepos = Object.keys(cfg.projectRepos || {}).length > 0;
+    const projects = hasProjectRepos ? (await safeListProjects(projectsService)).projects : [];
+    const blocks = await repoSync.pulseBlocks({ projects, consoleConfig: cfg }).catch(() => []);
+    return repoSync.mergePulse(pulse, blocks);
+  }
 
   async function serveStatic(res, relPath) {
     const clean = relPath === '/' ? 'index.html' : relPath.replace(/^\/+/, '');
@@ -171,7 +334,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
       if (pathname === '/.well-known/llms.txt' && method === 'GET') {
         const base = auth.getBaseUrl(req);
-        return sendText(res, 200, buildLlmsTxt(base, config));
+        return sendText(res, 200, buildLlmsTxt(base, config, await repoSync.describeForAgents()));
       }
 
       const docRouteMatch = pathname.match(/^\/(?:api\/docs\/)?(AGENTS\.md|DESIGN\.md|WORKSPACE\.md)$/);
@@ -181,7 +344,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 401, { error: 'Authentication required.' });
         }
         const base = auth.getBaseUrl(req);
-        const md = await docsBuilder.renderDoc(docRouteMatch[1], base);
+        const md = await docsBuilder.renderDoc(docRouteMatch[1], base, { prefs: await personalPrefs(session) });
         return sendText(res, 200, md || '', 'text/markdown; charset=utf-8');
       }
 
@@ -191,10 +354,11 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 401, { error: 'Authentication required.' });
         }
         const base = auth.getBaseUrl(req);
+        const prefs = await personalPrefs(session);
         const [agentsMd, designMd, workspaceMd, skillFiles] = await Promise.all([
-          docsBuilder.renderDoc('AGENTS.md', base),
+          docsBuilder.renderDoc('AGENTS.md', base, { prefs }),
           docsBuilder.renderDoc('DESIGN.md', base),
-          docsBuilder.renderDoc('WORKSPACE.md', base),
+          docsBuilder.renderDoc('WORKSPACE.md', base, { prefs }),
           store.getAllSkillFiles()
         ]);
         const mcpJson = JSON.stringify(
@@ -249,6 +413,29 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return res.end();
         }
         return sendJson(res, 200, rpcResponse);
+      }
+
+      // GitHub webhook: HMAC-checked (X-Hub-Signature-256), never a session.
+      if (pathname === '/hooks/github') {
+        if (method !== 'POST') {
+          return sendText(res, 405, 'Method Not Allowed', 'text/plain; charset=utf-8', { Allow: 'POST' });
+        }
+        const raw = await readRawBody(req, MAX_WEBHOOK_BODY_BYTES);
+        const check = repoSync.verifySignature(raw, req.headers['x-hub-signature-256']);
+        if (!check.ok) {
+          return check.reason === 'not-configured'
+            ? sendJson(res, 503, { error: 'The repo webhook secret is not configured.' })
+            : sendJson(res, 401, { error: 'Invalid webhook signature.' });
+        }
+        let payload;
+        try {
+          const text = raw.toString('utf8');
+          payload = text.startsWith('payload=') ? JSON.parse(new URLSearchParams(text).get('payload') || '{}') : JSON.parse(text || '{}');
+        } catch {
+          throw httpError(400, 'Invalid JSON body.');
+        }
+        const result = await repoSync.handleWebhook(String(req.headers['x-github-event'] || ''), payload);
+        return sendJson(res, result.importing ? 202 : 200, result);
       }
 
       // Auth routes
@@ -438,21 +625,79 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
         if (pathname === '/api/config' && method === 'PUT') {
           auth.requireAdmin(session);
-          const body = await readJsonBody(req);
-          const updated = await store.updateConfig(body);
-          return sendJson(res, 200, updated);
+          // Customize keeps one logo and one accent colour: the sign-in page follows the console.
+          const { loginLogoDataUrl, loginUi: loginText, ...body } = (await readJsonBody(req)) || {};
+          const styleTouched = ['brandIcon', 'customBrandIconUrl', 'tokens'].some((k) => k in body) || loginLogoDataUrl !== undefined || loginText !== undefined;
+          if (!Object.keys(body).length) {
+            const { config: cfg, loginUiSync } = await syncLoginUiToConsole(await store.getConfig(), { logoPng: loginLogoDataUrl, loginText });
+            return sendJson(res, 200, loginUiSync ? { ...cfg, loginUiSync } : cfg);
+          }
+          const edit = await managedEdit({
+            session,
+            what: describeConfigPatch(body),
+            buildNext: async (model) => {
+              const preview = await store.previewConfig(body);
+              const spec = await store.getCatalogSpec();
+              return { ...model, console: consoleJsonFromConfig(preview), catalog: catalogJsonFromState(spec, preview.teamCatalogDAs) };
+            },
+            applyLocally: () => store.updateConfig(body),
+            unchanged: async () => {
+              // Uploaded images never go to the repo; keep them in the console while the PR is reviewed.
+              const localOnly = {};
+              for (const k of ['customBrandIconUrl', 'customAssistantIconUrl']) {
+                if (typeof body[k] === 'string' && body[k].startsWith('data:')) localOnly[k] = body[k];
+              }
+              return Object.keys(localOnly).length ? store.updateConfig(localOnly) : store.getConfig();
+            }
+          });
+          let result = edit.result;
+          let loginUiSync;
+          // While a pull request waits for review the console keeps its old look, so the sign-in logo waits too.
+          if (styleTouched) ({ config: result, loginUiSync } = await syncLoginUiToConsole(result, { logoPng: edit.pendingReview ? undefined : loginLogoDataUrl, loginText }));
+          const payload = withRepo(result, edit);
+          return sendJson(res, 200, loginUiSync ? { ...payload, loginUiSync } : payload);
         }
 
         if (pathname === '/api/config/pinned-outputs' && method === 'PUT') {
+          // Pins follow the console: save now, then sync to the repo in the background, unless the team
+          // requires pull requests for pins (governance.prRequiredFor in console.json).
           const body = await readJsonBody(req);
+          if (await repoSync.isGoverned('pins')) {
+            auth.requireAdmin(session);
+            const edit = await managedEdit({
+              session,
+              what: `${body.pinned === false ? 'unpin' : 'pin'} ${String(body.outputKey || 'an output').slice(0, 40)}`,
+              buildNext: async (model) => {
+                const preview = await store.previewConfig({ pinnedOutputs: togglePinnedOutput(model.console.pinnedOutputs, body.projectId, body.outputKey, body.pinned) });
+                model.console = { ...model.console, pinnedOutputs: consoleJsonFromConfig(preview).pinnedOutputs };
+                return model;
+              },
+              applyLocally: async () => (await store.updatePinnedOutputs(body.projectId, body.outputKey, body.pinned)),
+              unchanged: async () => (await store.getConfig()).pinnedOutputs || {}
+            });
+            return sendJson(res, 200, withRepo({ pinnedOutputs: edit.result }, edit));
+          }
           const pinnedOutputs = await store.updatePinnedOutputs(body.projectId, body.outputKey, body.pinned);
+          repoSync.scheduleBackgroundSync({ actor: session });
           return sendJson(res, 200, { pinnedOutputs });
         }
 
         if (pathname === '/api/login-ui' && method === 'PUT') {
           auth.requireAdmin(session);
           const body = await readJsonBody(req);
-          const updated = await store.updateConfig({ loginUi: body });
+          // The sign-in colour and logo are the console's accent and logo: keep both in step.
+          const current = await store.getConfig();
+          const patch = { loginUi: body };
+          if (isValidHexColor(body?.headerColor)) {
+            const tokens = structuredClone(current.tokens);
+            tokens.light[ACCENT_TOKEN] = body.headerColor.trim().toLowerCase();
+            patch.tokens = tokens;
+          }
+          if (body?.clearLogo !== true && fitsConsoleLogo(body?.logoDataUrl)) {
+            patch.brandIcon = 'custom';
+            patch.customBrandIconUrl = body.logoDataUrl.trim();
+          }
+          const updated = await store.updateConfig(patch);
           const sync = await appIdUiService.applyLoginUi({
             ...updated.loginUi,
             clearLogo: body.clearLogo === true
@@ -465,16 +710,70 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
 
         if (pathname === '/api/notes' && method === 'PUT') {
+          // Team Notes follow the console: save now, then sync to the repo in the background, unless the
+          // team requires pull requests for notes (governance.prRequiredFor in console.json).
           const body = await readJsonBody(req);
+          if (await repoSync.isGoverned('notes')) {
+            const edit = await managedEdit({
+              session,
+              what: 'update Team Notes',
+              buildNext: async (model) => ({ ...model, notes: { title: String(body?.title ?? model.notes.title), markdown: String(body?.markdown ?? '') } }),
+              applyLocally: () => store.saveNotes(body, session.name || session.email),
+              unchanged: () => store.getNotes()
+            });
+            return sendJson(res, 200, withRepo(edit.result, edit));
+          }
           const saved = await store.saveNotes(body, session.name || session.email);
+          repoSync.scheduleBackgroundSync({ actor: session });
           return sendJson(res, 200, saved);
+        }
+
+        // Configuration as code (GitHub)
+        if (pathname === '/api/repo' && method === 'GET') {
+          return sendJson(res, 200, await repoSync.status({ admin: isAdmin, baseUrl: auth.getBaseUrl(req) }));
+        }
+        if (pathname === '/api/repo' && method === 'PUT') {
+          auth.requireAdmin(session);
+          const body = await readJsonBody(req);
+          const result = await repoSync.setConnection(body, session);
+          return sendJson(res, 200, { result, repo: await repoSync.status({ admin: true, baseUrl: auth.getBaseUrl(req) }) });
+        }
+        if (pathname === '/api/repo/sync' && method === 'POST') {
+          auth.requireAdmin(session);
+          const result = await repoSync.importNow({ actor: displayName(session), reason: 'sync now', force: true });
+          return sendJson(res, 200, { result, repo: await repoSync.status({ admin: true, baseUrl: auth.getBaseUrl(req) }) });
+        }
+        if (pathname === '/api/repo/export' && method === 'POST') {
+          auth.requireAdmin(session);
+          return sendJson(res, 200, await repoSync.exportAll({ actor: session }));
+        }
+        if (pathname === '/api/repo/history' && method === 'GET') {
+          auth.requireAdmin(session);
+          return sendJson(res, 200, { commits: await repoSync.history() });
+        }
+        if (pathname === '/api/repo/rollback' && method === 'POST') {
+          auth.requireAdmin(session);
+          const body = await readJsonBody(req);
+          return sendJson(res, 200, await repoSync.rollback({ sha: body.sha, actor: session }));
+        }
+        if (pathname === '/api/repo/insights' && method === 'GET') {
+          const [cfg, catalogSpec] = await Promise.all([store.getConfig(), store.getCatalogSpec()]);
+          const hasRepos = Object.keys(cfg.projectRepos || {}).length > 0;
+          const projects = hasRepos ? (await safeListProjects(projectsService)).projects : [];
+          return sendJson(res, 200, await repoSync.insights({ projects, consoleConfig: cfg, catalogSpec }));
+        }
+        if (pathname === '/api/demo/repo/merge' && method === 'POST') {
+          if (!config.demoMode || !repoSync.demoGithub) throw httpError(404, 'Not found');
+          auth.requireAdmin(session);
+          const body = await readJsonBody(req);
+          return sendJson(res, 200, { result: await repoSync.demoMerge(body.number) });
         }
 
         if (pathname === '/api/status' && method === 'GET') {
           const [cfg, userPrefs] = await Promise.all([store.getConfig(), store.getUserPrefs(session.email)]);
           const scenario = config.demoMode ? url.searchParams.get('scenario') || 'alerts' : 'live';
           const showAll = ['1', 'true'].includes(String(url.searchParams.get('all') || '').toLowerCase());
-          const pulse = await statusService.getStatusPulse({
+          const pulse = await statusWithRepo(cfg, {
             apps: cfg.apps,
             appsCount: cfg.apps.length,
             scenario,
@@ -512,45 +811,74 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
 
         if (pathname === '/api/catalog/public-das' && method === 'GET') {
+          // Live, paginated search over public deployable architectures; the Recommended set on the first page.
           const consoleConfig = await store.getConfig();
-          return sendJson(res, 200, {
-            architectures: await catalogService.listPublicCatalogDAs(consoleConfig)
-          });
+          const q = url.searchParams.get('q') || '';
+          const offset = url.searchParams.get('offset') || 0;
+          const page = await catalogService.searchPublicDAs({ q, offset, limit: url.searchParams.get('limit') || 20, consoleConfig });
+          return sendJson(res, 200, page.offset === 0 && !q.trim() ? { ...page, recommended: await catalogService.recommendedDAs(consoleConfig) } : page);
+        }
+
+        if (pathname === '/api/catalog/architecture-preview' && method === 'GET') {
+          const arch = await catalogService.previewArchitecture(url.searchParams.get('id'));
+          return sendJson(res, 200, { architecture: arch || null });
         }
 
         if (pathname === '/api/catalog/team-das' && method === 'POST') {
           auth.requireAdmin(session);
           const body = await readJsonBody(req);
-          const consoleConfig = await store.getConfig();
-          const result = await catalogService.addDaToTeamCatalog({
-            da: body,
-            consoleConfig,
-            actorEmail: session.email
+          if (!body || (!body.id && !body.name)) throw httpError(400, 'Architecture id or name is required.');
+          const daId = String(body.id || body.name).replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 80);
+          const daName = String(body.name || daId).trim().slice(0, 80);
+          const edit = await managedEdit({
+            session,
+            what: `add ${String(body.label || daName).slice(0, 60)} to the Team Catalog`,
+            buildNext: async (model) => {
+              const list = model.catalog.ibmArchitectures;
+              if (!list.some((d) => d.id.toLowerCase() === daId.toLowerCase() || d.name.toLowerCase() === daName.toLowerCase())) {
+                const entry = { id: daId, name: daName, label: String(body.label || daName).trim().slice(0, 90) };
+                if (body.description) entry.description = String(body.description).trim().slice(0, 220);
+                if (body.category) entry.category = String(body.category).trim().slice(0, 48);
+                if (typeof body.consoleUrl === 'string' && body.consoleUrl.startsWith('https://')) entry.consoleUrl = body.consoleUrl;
+                list.push(entry);
+              }
+              return model;
+            },
+            applyLocally: () => addTeamDaLocally(body, session.email),
+            unchanged: async () => ({ item: { id: daId, name: daName, label: body.label || daName }, alreadyPresent: false, synced: false })
           });
-          if (!result.alreadyPresent) {
-            const nextList = [...(consoleConfig.teamCatalogDAs || []), result.item];
-            await store.updateConfig({ teamCatalogDAs: nextList });
-          }
-          return sendJson(res, result.alreadyPresent ? 200 : 201, {
+          const result = edit.result;
+          return sendJson(res, result.alreadyPresent ? 200 : 201, withRepo({
             item: result.item,
             alreadyPresent: result.alreadyPresent,
             synced: result.synced
-          });
+          }, edit));
         }
 
         const teamDaMatch = pathname.match(/^\/api\/catalog\/team-das\/([^/]+)$/);
         if (teamDaMatch && method === 'DELETE') {
           auth.requireAdmin(session);
-          const consoleConfig = await store.getConfig();
-          const result = await catalogService.removeDaFromTeamCatalog({
-            id: decodeURIComponent(teamDaMatch[1]),
-            consoleConfig
+          const id = decodeURIComponent(teamDaMatch[1]);
+          const edit = await managedEdit({
+            session,
+            what: `remove ${id.slice(0, 60)} from the Team Catalog`,
+            buildNext: async (model) => {
+              const before = model.catalog.ibmArchitectures.length;
+              model.catalog.ibmArchitectures = model.catalog.ibmArchitectures.filter(
+                (d) => d.id.toLowerCase() !== id.toLowerCase() && d.name.toLowerCase() !== id.toLowerCase()
+              );
+              if (model.catalog.ibmArchitectures.length === before) {
+                throw httpError(404, `Deployable Architecture "${id}" is not in Team Catalog.`);
+              }
+              return model;
+            },
+            applyLocally: () => removeTeamDaLocally(id),
+            unchanged: async () => ({ removed: { id }, synced: false })
           });
-          await store.updateConfig({ teamCatalogDAs: result.remaining });
-          return sendJson(res, 200, {
-            removedId: result.removed.id,
-            synced: result.synced
-          });
+          return sendJson(res, 200, withRepo({
+            removedId: edit.result.removed.id,
+            synced: edit.result.synced
+          }, edit));
         }
 
         if (pathname === '/api/team' && method === 'GET') {
@@ -591,7 +919,20 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (skillEnableMatch && method === 'PUT') {
           auth.requireAdmin(session);
           const body = await readJsonBody(req);
-          return sendJson(res, 200, await store.setSkillEnabled(decodeURIComponent(skillEnableMatch[1]), Boolean(body.enabled)));
+          const name = sanitizeSkillName(decodeURIComponent(skillEnableMatch[1]));
+          const enabled = Boolean(body.enabled);
+          const edit = await managedEdit({
+            session,
+            what: `${enabled ? 'turn on' : 'turn off'} the ${name} skill`,
+            buildNext: async (model) => {
+              if (!model.skills[name]) throw httpError(404, `Skill not found: ${name}`);
+              model.skills[name].enabled = enabled;
+              return model;
+            },
+            applyLocally: () => store.setSkillEnabled(name, enabled),
+            unchanged: async () => ({ name, enabled: (await store.getSkill(name)).enabled })
+          });
+          return sendJson(res, 200, withRepo(edit.result, edit));
         }
 
         const skillMatch = pathname.match(/^\/api\/skills\/([^/]+)$/);
@@ -601,11 +942,42 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (skillMatch && method === 'PUT') {
           auth.requireAdmin(session);
           const body = await readJsonBody(req);
-          return sendJson(res, 200, await store.putSkill(decodeURIComponent(skillMatch[1]), body.content));
+          const name = sanitizeSkillName(decodeURIComponent(skillMatch[1]));
+          const content = String(body.content ?? '');
+          if (await repoSync.getConnection()) {
+            // Skills saved to the repo must pass the same checks the import applies.
+            const { errors } = validateSkillFile(name, withEnabledFlag(content, name, true));
+            if (errors.length) throw httpError(400, `SKILL.md ${errors[0].path === '/' ? '' : `${errors[0].path} `}${errors[0].message}.`);
+          }
+          const edit = await managedEdit({
+            session,
+            what: `update the ${name} skill`,
+            buildNext: async (model) => {
+              if (!content.trim()) throw httpError(400, 'Skill content cannot be empty.');
+              if (Buffer.byteLength(content, 'utf8') > 256 * 1024) throw httpError(400, 'Skill file is too large (max 256 KB).');
+              const existing = model.skills[name];
+              model.skills[name] = { content: stripEnabledFlag(content), enabled: existing ? existing.enabled : true };
+              return model;
+            },
+            applyLocally: () => store.putSkill(name, content),
+            unchanged: async () => store.getSkill(name).catch(() => ({ name, content: '', enabled: false }))
+          });
+          return sendJson(res, 200, withRepo(edit.result, edit));
         }
         if (skillMatch && method === 'DELETE') {
           auth.requireAdmin(session);
-          return sendJson(res, 200, await store.deleteSkill(decodeURIComponent(skillMatch[1])));
+          const name = sanitizeSkillName(decodeURIComponent(skillMatch[1]));
+          const edit = await managedEdit({
+            session,
+            what: `delete the ${name} skill`,
+            buildNext: async (model) => {
+              delete model.skills[name];
+              return model;
+            },
+            applyLocally: () => store.deleteSkill(name),
+            unchanged: async () => ({ ok: true, name })
+          });
+          return sendJson(res, 200, withRepo(edit.result, edit));
         }
 
         if (pathname === '/api/chat' && method === 'POST') {
@@ -614,18 +986,13 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           if (consoleConfig.aiEnabled === false) {
             return sendJson(res, 403, { error: 'AI features are disabled by your Team Console admin.' });
           }
-          const [projectsResult, catalog, skills, notes, statusPulse] = await Promise.all([
-            safeListProjects(projectsService),
-            catalogService.getTeamCatalog(consoleConfig),
-            store.listEnabledSkills(),
-            store.getNotes(),
-            statusService.getStatusPulse({ apps: consoleConfig.apps, appsCount: consoleConfig.apps.length, scenario: body.scenario || 'alerts' })
-          ]);
+          const ctx = await gatherAgentContext({ prefs: await personalPrefs(session) });
           const result = await watsonxService.chat({
             prompt: body.prompt,
             history: body.history,
             email: session.email,
-            contextData: { projects: projectsResult.projects, catalog, consoleConfig, skills, notes, statusPulse }
+            detail: body.detail === true,
+            contextData: ctx
           });
           return sendJson(res, 200, result);
         }
@@ -672,6 +1039,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       if (!res.headersSent) sendJson(res, 500, { error: 'Internal server error' });
     });
   });
+  server.on('close', () => repoSync.cancelBackgroundSync?.());
 
-  return { server, config, store, auth, mcp };
+  return { server, config, store, auth, mcp, repoSync };
 }

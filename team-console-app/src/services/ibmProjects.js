@@ -11,6 +11,7 @@ const DEMO_PROJECTS = [
     statusTone: 'red',
     needsAttentionState: [{ event_id: 'deploy_failed', message: 'Last deployment failed in us-south' }],
     consoleUrl: 'https://cloud.ibm.com/projects/proj-radio',
+    architectures: [{ configName: 'radio-app', locatorId: 'ibm-cloud-curated.da-enterprise-vibes' }],
     outputs: [
       { key: 'app_url', value: 'radio.us-south.codeengine.app', sensitive: false },
       { key: 'catalog_id', value: '94f2-a10b-08c2', sensitive: false },
@@ -221,6 +222,9 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
           statusTone: classified.statusTone,
           needsAttentionState: classified.needsAttentionState,
           consoleUrl: `https://cloud.ibm.com/projects/${encodeURIComponent(p.id)}`,
+          architectures: configs
+            .filter((c) => c?.definition?.locator_id)
+            .map((c) => ({ configName: c.definition?.name || c.name || c.id, locatorId: String(c.definition.locator_id) })),
           outputs
         });
       }

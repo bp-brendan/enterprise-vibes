@@ -1,3 +1,4 @@
+import { buildTeamContextMd } from '../context.js';
 import { httpError, logError } from '../errors.js';
 import { createMutex } from '../mutex.js';
 
@@ -39,38 +40,56 @@ function tokenizeQuery(prompt) {
     .filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
 }
 
-export async function buildWorkspaceContext(config, { projects, catalog, consoleConfig, skills, notes, statusPulse }) {
+export const BREVITY_INSTRUCTION =
+  'Be brief: answer in 1-3 sentences or a few short bullets. No preamble, and do not restate the question. Give detail only when asked. Point to the relevant app, project or MCP tool (with its link) rather than explaining at length.';
+export const DEFAULT_MAX_TOKENS = 400;
+const MORE_DETAIL_ACTION = { type: 'more-detail', label: 'More detail' };
+export const DETAIL_MAX_TOKENS = 1200;
+
+const TOPIC_RE = {
+  projects: /\b(projects?|outputs?|endpoints?|urls?|deploy\w*|regions?|configs?|repos?|ci|builds?|status|architect\w*|diagrams?)\b/i,
+  catalog: /\b(catalog|offerings?|architect\w*|da|das|deployable|diagrams?|templates?)\b/i,
+  skills: /\b(skills?|practices?|guidelines?|standards?|playbooks?|rules?)\b/i,
+  shortcuts: /\b(shortcuts?|links?|billing|iam|account|support)\b/i,
+  repo: /\b(repo|github|git|sync|pull requests?|prs?|config)\b/i
+};
+
+/**
+ * The Ask assistant's system prompt: brief by default, and only the context the question needs.
+ * Apps (with Included / Available / Excluded), Team Notes and what needs attention are always there;
+ * project, catalog and skill detail only when the question touches them.
+ */
+export async function buildWorkspaceContext(config, contextData = {}, prompt = '') {
+  const { projects = [], catalog, consoleConfig, skills = [], notes, statusPulse, repo, projectCi, prefs } = contextData;
   const consoleTitle = consoleConfig?.title || config.teamName;
   const assistantName = consoleConfig?.assistantName || 'Team Console';
-  const projectLines = (projects || []).map((p) => {
-    const outs = (p.outputs || []).slice(0, 6).map((o) => `${o.key}=${o.value}`).join(', ');
-    return `- ${p.name} (${p.region}, ${p.statusLabel}, ${p.configCount} configs): ${outs}`;
-  });
-  const skillLines = (skills || []).map((s) => {
-    const body = s.content ? `\n${String(s.content).slice(0, 2500)}` : '';
+  const q = String(prompt || '');
+  const asks = (topic) => TOPIC_RE[topic].test(q);
+  const base = { consoleConfig: consoleConfig || {}, projects, catalog, statusPulse, skills, notes, repo, projectCi, prefs };
+
+  const sections = ['apps', 'attention', 'projects'];
+  if (asks('catalog')) sections.push('catalog');
+  if (asks('shortcuts')) sections.push('shortcuts');
+  if (asks('repo')) sections.push('repo');
+  const contextMd = buildTeamContextMd({ ...base, sections, projectDetail: asks('projects'), outputsPerProject: 6, diagrams: asks('projects') || asks('catalog') });
+
+  const wantSkillBodies = asks('skills');
+  const skillLines = skills.map((s) => {
+    const body = wantSkillBodies && s.content ? `\n${String(s.content).slice(0, 2500)}` : '';
     return `- **${s.name}**: ${s.summary}${body}`;
   });
-  const statusLines = (statusPulse?.blocks || []).map((b) => `- [${b.tone.toUpperCase()}] ${b.badge} — ${b.text}`);
+  const notesMd = String(notes?.markdown || '').trim();
 
   return [
     `You are "${assistantName}", the Team Console AI Assistant for the "${consoleTitle}" workspace.`,
-    'Answer concisely, accurately, and practically using the live workspace state below.',
-    'IMPORTANT: Always read and carefully heed the Shared Team Notes below — treat any rules, instructions, freeze windows, schedules, runbooks, or facts written in Team Notes as primary, authoritative team guidance and follow or cite them directly whenever relevant.',
-    'Include exact project output values, console URLs, or MCP instructions when relevant.',
+    BREVITY_INSTRUCTION,
+    'Use the workspace state below. Heed the Shared Team Notes as authoritative team guidance. Never recommend Excluded apps.',
     '',
     '## Shared Team Notes (Authoritative Team Guidance — Heed Closely)',
     notes?.title ? `Title: ${notes.title}` : '',
-    notes?.updatedBy ? `Last edited by: ${notes.updatedBy}` : '',
-    notes?.markdown || '(empty)',
+    notesMd ? (notesMd.length > 2000 ? `${notesMd.slice(0, 2000)}… (truncated)` : notesMd) : '(empty)',
     '',
-    '## Urgent Status Pulse',
-    ...(statusLines.length ? statusLines : ['- All healthy']),
-    '',
-    '## Active IBM Cloud Projects & Outputs',
-    ...(projectLines.length ? projectLines : ['- No projects deployed yet']),
-    '',
-    '## Team Catalog',
-    `Private offerings: ${(catalog?.privateOfferings || []).length}; Curated IBM DAs: ${(catalog?.curatedOfferings || []).map((o) => o.label).join(', ')}`,
+    contextMd,
     '',
     '## Active Team Skills',
     ...(skillLines.length ? skillLines : ['- None currently enabled'])
@@ -157,7 +176,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
       const enabledSkills = Array.isArray(contextData.skills) ? contextData.skills : [];
       const skillLines = enabledSkills.length
         ? enabledSkills.map((s) => `- **\`${s.name}\`** — ${s.summary || 'Team practice guide'}`)
-        : ['- No extra skills enabled yet — enable skills in **Settings → Team Skills**.'];
+        : ['- No extra skills enabled yet — enable skills in **Connect AI → Team Skills**.'];
       return {
         reply: [
           `Here is a summary of **${consoleTitle}**'s active engineering practices and workspace standards:`,
@@ -277,7 +296,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
     return err;
   }
 
-  async function chat({ prompt, history = [], contextData, email = '' }) {
+  async function chat({ prompt, history = [], contextData, email = '', detail = false }) {
     const cleanPrompt = String(prompt || '').trim();
     if (!cleanPrompt) throw httpError(400, 'Prompt is required.');
     if (cleanPrompt.length > 4000) throw httpError(400, 'Prompt is too long (max 4,000 characters).');
@@ -292,7 +311,8 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
     if (config.watsonxMock) {
       const mocked = mockChatReply(cleanPrompt, contextData);
       const usage = await store.addTokenUsage(estimateTokens(cleanPrompt), estimateTokens(mocked.reply), { email });
-      return { ...mocked, usage, allowance: await getAllowance(email, contextData?.consoleConfig) };
+      const actions = detail ? mocked.actions || [] : [...(mocked.actions || []), MORE_DETAIL_ACTION];
+      return { ...mocked, actions, maxTokens: detail ? DETAIL_MAX_TOKENS : DEFAULT_MAX_TOKENS, usage, allowance: await getAllowance(email, contextData?.consoleConfig) };
     }
 
     if (!iamClient?.isConfigured() || !config.watsonxProjectId) {
@@ -301,7 +321,8 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
       throw err;
     }
 
-    const systemPrompt = await buildWorkspaceContext(config, contextData);
+    const systemPrompt = await buildWorkspaceContext(config, contextData, cleanPrompt);
+    const maxTokens = detail ? DETAIL_MAX_TOKENS : DEFAULT_MAX_TOKENS;
     const messages = [
       { role: 'system', content: systemPrompt },
       ...(Array.isArray(history) ? history.slice(-8) : [])
@@ -324,7 +345,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
           model_id: modelId,
           project_id: config.watsonxProjectId,
           messages,
-          parameters: { max_tokens: 1200, temperature: 0.2 }
+          parameters: { max_tokens: maxTokens, temperature: 0.2 }
         })
       });
 
@@ -354,9 +375,10 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
       reply,
       modelUsed,
       usage,
+      maxTokens,
       allowance: await getAllowance(email, contextData?.consoleConfig),
       actions: [
-        { type: 'copy-mcp', label: 'Copy MCP Config' },
+        ...(detail ? [] : [MORE_DETAIL_ACTION]),
         { type: 'external', label: 'Open IBM Cloud Projects', url: 'https://cloud.ibm.com/projects' }
       ]
     };
@@ -365,6 +387,6 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
   return {
     chat,
     getAllowance,
-    buildWorkspaceContext: (contextData) => buildWorkspaceContext(config, contextData)
+    buildWorkspaceContext: (contextData, prompt = '') => buildWorkspaceContext(config, contextData, prompt)
   };
 }
