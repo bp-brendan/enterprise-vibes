@@ -3,7 +3,7 @@ name: enterprise-vibes-clubhouse
 description: Build, publish, validate (Carbon), preview and roll back static sites in a live Enterprise Vibes Clubhouse studio on IBM Cloud over Streamable HTTP MCP or REST.
 ---
 
-# Enterprise Vibes Clubhouse: IBM Bob skill (v2.1.2)
+# Enterprise Vibes Clubhouse: IBM Bob skill (v2.3.0)
 
 Use this skill to edit a live Enterprise Vibes Clubhouse site from IBM Bob, or to prepare a static bundle for one.
 

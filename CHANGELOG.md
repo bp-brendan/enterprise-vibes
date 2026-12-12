@@ -2,7 +2,10 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
-## Unreleased
+## v2.3.0
+
+Version 2.2.x tags belonged to Team Console before it got its own `tc-v` line, so Vibes moves from v2.1.2 to v2.3.0.
+
 
 - **Studio: one header.** The preview toolbar is gone and the preview gets the full height. The header holds the preview sizes, **Reload** and a new **Screenshot** button (saves the preview, as shown, as a PNG; the browser asks to share the tab), then **Open** and **Save & Deploy**, then the panels: Upload, **Code** (Code | History | Connect a repo), AI builder (AI builder | Agent Connect), **Share & export** (share links, Revibe links and the ZIP or HTML export in one panel) and **People** (People | Data, each shown when it's on). The header still never wraps: labels turn into icons, then the rightmost panels move into ⋮. The saved drag order resets once. Status messages float over the preview and clear themselves.
 - **Team Console** now has its own changelog ([team-console-app/CHANGELOG.md](team-console-app/CHANGELOG.md)) and release line (`tc-vX.Y.Z` tags).

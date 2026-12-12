@@ -2,7 +2,7 @@
 
 Teamspace (formerly Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
-## Unreleased (tc-v2.3.0)
+## v2.3.0
 
 - **Connect AI holds everything for agents.** Tabs for Connect (one setup prompt that downloads the Agent Kit, places the skills for IBM Bob or Claude Code and adds the MCP server), Team Skills and MCP tokens (both Admin only). Admins still see Connect AI when the AI assistant is off.
 - **Customize replaces Console Settings.** One logo and one accent colour now drive both the console and the App ID sign-in page, and every save keeps the two in step (existing setups keep the console's values, falling back to the old sign-in ones). The AI switch, allowance and Repo are under Customize → Workspace.
