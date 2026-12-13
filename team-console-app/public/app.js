@@ -213,14 +213,24 @@ async function copyText(text, label = 'Copied to clipboard') {
   }
 }
 
+/** "(watsonx.ai answered 500 · transaction ID abc · request ID def)" for an Admin's error message. */
+function upstreamText(u) {
+  const parts = [`${u.service || 'IBM Cloud'} answered ${u.status || 'with an error'}`];
+  if (u.transactionId) parts.push(`transaction ID ${u.transactionId}`);
+  if (u.requestId) parts.push(`request ID ${u.requestId}`);
+  return `(${parts.join(' · ')})`;
+}
+
 async function api(url, opts = {}) {
   const headers = { ...(opts.headers || {}) };
   if (opts.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
   const res = await fetch(url, { ...opts, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const err = new Error(data?.error || `Request failed (${res.status})`);
+    // Admins get the upstream IBM Cloud status and IDs to quote to IBM support; members only get a quiet message.
+    const err = new Error(`${data?.error || `Request failed (${res.status})`}${data?.upstream ? ` ${upstreamText(data.upstream)}` : ''}`);
     err.status = res.status;
+    err.upstream = data?.upstream || null;
     err.code = data?.code || '';
     err.data = data;
     throw err;

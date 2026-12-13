@@ -1,5 +1,5 @@
 import { buildTeamContextMd } from '../context.js';
-import { httpError, logError } from '../errors.js';
+import { httpError, logError, upstreamError } from '../errors.js';
 import { createMutex } from '../mutex.js';
 
 export const SUPPORTED_MODELS = [
@@ -403,8 +403,9 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
     }
     if (!res.ok) {
       const detail = await res.text().catch(() => '');
-      logError(`watsonx.ai chat failed (${res.status})`, new Error(detail.slice(0, 200)));
-      throw httpError(502, `watsonx.ai request failed (${res.status}).`, { expose: true });
+      const err = upstreamError('watsonx.ai', res, { bodyText: detail, message: `watsonx.ai request failed (${res.status}).` });
+      logError(`watsonx.ai chat failed (${res.status})`, Object.assign(new Error(detail.slice(0, 200)), { upstream: err.upstream }));
+      throw err;
     }
 
     const data = await res.json();

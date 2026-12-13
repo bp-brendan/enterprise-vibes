@@ -1,4 +1,4 @@
-import { httpError, logError } from '../errors.js';
+import { httpError, keepUpstream, logError, upstreamError } from '../errors.js';
 
 const DEMO_PROJECTS = [
   {
@@ -155,7 +155,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     });
     if (!res.ok) {
       const detail = await res.text().catch(() => '');
-      throw new Error(`Projects API GET ${path} failed (${res.status}): ${detail.slice(0, 200)}`);
+      throw upstreamError('IBM Cloud Projects', res, { bodyText: detail, expose: false, message: `Projects API GET ${path} failed (${res.status}): ${detail.slice(0, 200)}` });
     }
     return res.json();
   }
@@ -173,7 +173,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     });
     if (!res.ok) {
       const detail = await res.text().catch(() => '');
-      throw httpError(res.status >= 400 && res.status < 500 ? res.status : 502, `IBM Cloud Projects API error (${res.status}): ${detail.slice(0, 200)}`);
+      throw upstreamError('IBM Cloud Projects', res, { bodyText: detail, statusCode: res.status >= 400 && res.status < 500 ? res.status : 502, message: `IBM Cloud Projects API error (${res.status}): ${detail.slice(0, 200)}` });
     }
     return res.json();
   }
@@ -276,7 +276,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
       return results;
     } catch (err) {
       logError('Projects API list failed', err);
-      throw projectsUnavailableError(err?.message || '');
+      throw keepUpstream(projectsUnavailableError(err?.message || ''), err);
     }
   }
 

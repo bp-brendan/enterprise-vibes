@@ -1,4 +1,4 @@
-import { httpError } from '../errors.js';
+import { httpError, upstreamError } from '../errors.js';
 
 const MAX_LOGO_BYTES = 512 * 1024;
 const ALLOWED_LOGO_RE = /^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)$/;
@@ -138,7 +138,7 @@ export function createAppIdUiService(config, { iamClient, fetchImpl = globalThis
     });
     if (!colorResp.ok) {
       const text = await colorResp.text();
-      throw new Error(`App ID theme_color update failed (${colorResp.status}): ${text.slice(0, 180)}`);
+      throw upstreamError('IBM Cloud App ID', colorResp, { bodyText: text, expose: false, message: `App ID theme_color update failed (${colorResp.status}): ${text.slice(0, 180)}` });
     }
 
     const textResp = await fetchImpl(`${managementBase}/config/ui/theme_text`, {
@@ -151,7 +151,7 @@ export function createAppIdUiService(config, { iamClient, fetchImpl = globalThis
     });
     if (!textResp.ok) {
       const text = await textResp.text();
-      throw new Error(`App ID theme_text update failed (${textResp.status}): ${text.slice(0, 180)}`);
+      throw upstreamError('IBM Cloud App ID', textResp, { bodyText: text, expose: false, message: `App ID theme_text update failed (${textResp.status}): ${text.slice(0, 180)}` });
     }
 
     if (clearLogo) {
@@ -161,7 +161,7 @@ export function createAppIdUiService(config, { iamClient, fetchImpl = globalThis
       });
       if (!delResp.ok && delResp.status !== 404) {
         const text = await delResp.text();
-        throw new Error(`App ID logo delete failed (${delResp.status}): ${text.slice(0, 180)}`);
+        throw upstreamError('IBM Cloud App ID', delResp, { bodyText: text, expose: false, message: `App ID logo delete failed (${delResp.status}): ${text.slice(0, 180)}` });
       }
     } else if (clean.logoDataUrl) {
       const match = clean.logoDataUrl.match(ALLOWED_LOGO_RE);
@@ -178,7 +178,7 @@ export function createAppIdUiService(config, { iamClient, fetchImpl = globalThis
         });
         if (!mediaResp.ok) {
           const text = await mediaResp.text();
-          throw new Error(`App ID logo upload failed (${mediaResp.status}): ${text.slice(0, 180)}`);
+          throw upstreamError('IBM Cloud App ID', mediaResp, { bodyText: text, expose: false, message: `App ID logo upload failed (${mediaResp.status}): ${text.slice(0, 180)}` });
         }
       }
     }

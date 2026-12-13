@@ -10,7 +10,7 @@ import { assertSafeRuntimeMode, loadConfig } from './config.js';
 import { DEFAULT_DESIGN_TOKENS } from './defaults.js';
 import { buildAgentsMd, buildAgentSetupPrompt, buildDesignMd, buildWorkspaceMd } from './docs.js';
 import { createIamClient } from './iam.js';
-import { httpError, isExposable, logError, publicErrorInfo } from './errors.js';
+import { errorPayload, httpError, isExposable, logError, publicErrorInfo } from './errors.js';
 import { buildLlmsTxt, createMcpHandler, scopeContext } from './mcp.js';
 import { ACCENT_TOKEN, createAppIdUiService, fitsConsoleLogo, isValidHexColor, loginUiFromStyles } from './services/ibmAppId.js';
 import { createCatalogService } from './services/ibmCatalog.js';
@@ -172,7 +172,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     try {
       loginUiSync = await appIdUiService.applyLoginUi(saved.loginUi);
     } catch (err) {
-      loginUiSync = { synced: false, mode: 'error', message: `Saved. The sign-in page wasn't updated: ${err.message}` };
+      loginUiSync = { synced: false, mode: 'error', message: `Saved. The sign-in page wasn't updated: ${err.message}`, ...(err.upstream ? { upstream: err.upstream } : {}) };
     }
     return { config: saved, loginUiSync };
   }
@@ -1309,6 +1309,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       const extra = {};
       if (isExposable(err) && typeof err.code === 'string') extra.code = err.code;
       if (isExposable(err) && err.allowance) extra.allowance = err.allowance;
+      // Upstream (IBM Cloud) failures: Admins see the upstream status and IBM transaction/request IDs; members a quiet message.
+      if (err?.upstream) {
+        const who = await auth.authenticateRequest(req).catch(() => null);
+        const payload = errorPayload(err, { admin: who?.role === 'admin' && who?.scope !== 'mcp-readonly' });
+        return sendJson(res, payload.status, { ...payload.body, ...extra });
+      }
       return sendJson(res, info.status, { error: info.message, ...extra });
     }
   }

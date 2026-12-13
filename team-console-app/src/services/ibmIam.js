@@ -1,4 +1,4 @@
-import { httpError, logError } from '../errors.js';
+import { httpError, keepUpstream, logError, upstreamError } from '../errors.js';
 
 const DEMO_MEMBERS = [
   { iamId: 'IBMid-6620001BF', email: 'brendan@team-console.demo', name: 'Brendan F.', role: 'admin', status: 'ACTIVE' },
@@ -82,7 +82,7 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
     }
     try {
       const res = await iamFetch(`${config.userManagementApiUrl}/v2/accounts/${encodeURIComponent(config.accountId)}/users?limit=100`);
-      if (!res.ok) throw new Error(`User Management list users failed (${res.status})`);
+      if (!res.ok) throw upstreamError('IBM Cloud User Management', res, { bodyText: await res.text().catch(() => ''), message: `User Management list users failed (${res.status})` });
       const data = await res.json();
       const resources = Array.isArray(data?.resources) ? data.resources : [];
       return resources.map((u) => ({
@@ -94,7 +94,7 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
       }));
     } catch (err) {
       logError('User Management listAccountUsers failed', err);
-      throw iamUnavailableError('user management');
+      throw keepUpstream(iamUnavailableError('user management'), err);
     }
   }
 
@@ -102,7 +102,7 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
     if (!groupId) return [];
     const res = await iamFetch(`${config.iamGroupsApiUrl}/v2/groups/${encodeURIComponent(groupId)}/members?type=user&limit=100`);
     if (!res.ok) {
-      throw new Error(`IAM listGroupMembers failed (${res.status})`);
+      throw upstreamError('IAM Access Groups', res, { bodyText: await res.text().catch(() => ''), message: `IAM listGroupMembers failed (${res.status})` });
     }
     const data = await res.json();
     return Array.isArray(data?.members) ? data.members : [];
@@ -255,10 +255,11 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
       if (!inviteRes.ok) {
         const detail = await inviteRes.text().catch(() => '');
         const status = inviteRes.status >= 400 && inviteRes.status < 500 ? inviteRes.status : 502;
-        throw httpError(
-          status,
-          `Could not invite ${cleanEmail} via IBM Cloud User Management (${inviteRes.status})${detail ? `: ${detail.slice(0, 140)}` : ''}`
-        );
+        throw upstreamError('IBM Cloud User Management', inviteRes, {
+          bodyText: detail,
+          statusCode: status,
+          message: `Could not invite ${cleanEmail} via IBM Cloud User Management (${inviteRes.status})${detail ? `: ${detail.slice(0, 140)}` : ''}`
+        });
       }
       const inviteData = await inviteRes.json().catch(() => ({}));
       const invitedId = Array.isArray(inviteData?.resources) && inviteData.resources[0]?.id ? String(inviteData.resources[0].id) : '';
@@ -276,14 +277,14 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
       `${config.iamGroupsApiUrl}/v2/groups/${encodeURIComponent(config.usersAccessGroupId)}/members`,
       { method: 'PUT', body: JSON.stringify({ members: [{ iam_id: resolvedId, type: 'user' }] }) }
     );
-    if (!putUsers.ok) throw httpError(502, `Could not add member to Users group (${putUsers.status}).`);
+    if (!putUsers.ok) throw upstreamError('IAM Access Groups', putUsers, { bodyText: await putUsers.text().catch(() => ''), message: `Could not add member to Users group (${putUsers.status}).` });
 
     if (cleanRole === 'admin' && config.adminsAccessGroupId) {
       const putAdmins = await iamFetch(
         `${config.iamGroupsApiUrl}/v2/groups/${encodeURIComponent(config.adminsAccessGroupId)}/members`,
         { method: 'PUT', body: JSON.stringify({ members: [{ iam_id: resolvedId, type: 'user' }] }) }
       );
-      if (!putAdmins.ok) throw httpError(502, `Could not add member to Admins group (${putAdmins.status}).`);
+      if (!putAdmins.ok) throw upstreamError('IAM Access Groups', putAdmins, { bodyText: await putAdmins.text().catch(() => ''), message: `Could not add member to Admins group (${putAdmins.status}).` });
     }
 
     return {
@@ -316,13 +317,13 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
         `${config.iamGroupsApiUrl}/v2/groups/${encodeURIComponent(config.adminsAccessGroupId)}/members`,
         { method: 'PUT', body: JSON.stringify({ members: [{ iam_id: cleanId, type: 'user' }] }) }
       );
-      if (!res.ok) throw httpError(502, `Failed to promote member (${res.status}).`);
+      if (!res.ok) throw upstreamError('IAM Access Groups', res, { bodyText: await res.text().catch(() => ''), message: `Failed to promote member (${res.status}).` });
     } else {
       const res = await iamFetch(
         `${config.iamGroupsApiUrl}/v2/groups/${encodeURIComponent(config.adminsAccessGroupId)}/members/${encodeURIComponent(cleanId)}`,
         { method: 'DELETE' }
       );
-      if (!res.ok && res.status !== 404) throw httpError(502, `Failed to demote member (${res.status}).`);
+      if (!res.ok && res.status !== 404) throw upstreamError('IAM Access Groups', res, { bodyText: await res.text().catch(() => ''), message: `Failed to demote member (${res.status}).` });
     }
     return { iamId: cleanId, role: targetRole };
   }
@@ -347,7 +348,7 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
         { method: 'DELETE' }
       );
       if (!res.ok && res.status !== 404) {
-        throw httpError(502, `Failed removing member from group (${res.status}).`);
+        throw upstreamError('IAM Access Groups', res, { bodyText: await res.text().catch(() => ''), message: `Failed removing member from group (${res.status}).` });
       }
     }
     return { ok: true, iamId: cleanId };

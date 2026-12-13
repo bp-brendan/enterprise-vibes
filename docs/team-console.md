@@ -293,6 +293,7 @@ Set it back to `true` and deploy again to turn invites on.
 - **Configuration as code:** the GitHub token and webhook secret live in the Code Engine secret and never reach the browser or the logs. The webhook is HMAC-checked. Export, sync, rollback and relinking are Admin-only. Nothing secret or personal is ever written to the repo.
 - **`https://` only** for every custom app and shortcut URL. The default apps and shortcuts are in `team-console-app/config/default-links.json`; set `DEFAULT_LINKS_URL` to load them from elsewhere at boot.
 - **Demo mode is local only:** the app refuses to start with `DEMO_MODE=true` inside Code Engine.
+- **IBM Cloud errors:** when a call to watsonx.ai, IAM, User Management, Projects, Catalog Management or App ID fails, Teamspace keeps the service's HTTP status and IBM's transaction and request IDs. Admins see them in the error (`"upstream": {"service", "status", "transactionId", "requestId"}` in the API, and after the message in the UI) to quote to IBM support; they're also in the logs. Members get a short "IBM Cloud didn't answer as expected" message instead.
 
 ## What it costs
 
