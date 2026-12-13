@@ -1,4 +1,5 @@
-import { httpError, keepUpstream, logError, upstreamError } from '../errors.js';
+import { httpError, logError } from '../errors.js';
+import { keepUpstream, upstreamError } from '../upstream.js';
 
 const DEMO_MEMBERS = [
   { iamId: 'IBMid-6620001BF', email: 'brendan@team-console.demo', name: 'Brendan F.', role: 'admin', status: 'ACTIVE' },

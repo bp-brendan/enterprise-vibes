@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import { errorPayload, MEMBER_UPSTREAM_MESSAGE, upstreamDetails, upstreamError } from '../src/errors.js';
+import { errorPayload, MEMBER_UPSTREAM_MESSAGE, upstreamDetails, upstreamError } from '../src/upstream.js';
 import { createWatsonxService } from '../src/services/watsonx.js';
 import { fakeIamService, PROD_ENV, startServer } from './helpers.js';
 

@@ -1,5 +1,6 @@
 import { buildTeamContextMd } from '../context.js';
-import { httpError, logError, upstreamError } from '../errors.js';
+import { httpError, logError } from '../errors.js';
+import { upstreamError } from '../upstream.js';
 import { createMutex } from '../mutex.js';
 
 export const SUPPORTED_MODELS = [

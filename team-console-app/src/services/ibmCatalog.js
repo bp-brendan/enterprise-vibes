@@ -1,4 +1,5 @@
-import { httpError, logError, upstreamError } from '../errors.js';
+import { httpError, logError } from '../errors.js';
+import { upstreamError } from '../upstream.js';
 
 const CURATED_IBM_ARCHITECTURES = [
   {

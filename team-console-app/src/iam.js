@@ -1,6 +1,6 @@
 // Managed by da-kit v0.1.0. Change it in the da-kit repo and run bin/sync-into.mjs; don't edit here.
 import fs from 'node:fs/promises';
-import { httpError, logError, upstreamError } from './errors.js';
+import { httpError, logError } from './errors.js';
 
 const STARTUP_RETRY_WINDOW_MS = 30_000;
 
@@ -47,9 +47,8 @@ export function createIamClient(
       } catch {
         // ignore
       }
-      const err = upstreamError('IBM Cloud IAM', res, { bodyText: detail, expose: false, message: `IAM ${label} exchange failed (${res.status})` });
-      logError(`IAM ${label} exchange failed (${res.status})`, Object.assign(new Error(detail), { upstream: err.upstream }));
-      throw err;
+      logError(`IAM ${label} exchange failed (${res.status})`, new Error(detail));
+      throw new Error(`IAM ${label} exchange failed (${res.status})`);
     }
     return res.json();
   }

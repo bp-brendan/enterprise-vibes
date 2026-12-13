@@ -1,4 +1,5 @@
-import { httpError, upstreamError } from '../errors.js';
+import { httpError } from '../errors.js';
+import { upstreamError } from '../upstream.js';
 
 const MAX_LOGO_BYTES = 512 * 1024;
 const ALLOWED_LOGO_RE = /^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)$/;
