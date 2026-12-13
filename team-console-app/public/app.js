@@ -3013,9 +3013,33 @@ function saveConfigPatch(patch, { redraw = null, control = null, key = 'config',
 
 /* Unified Right-Hand Drawers (strictly one active at a time) */
 let overlayCloseTimer = null;
+let drawerOpener = null;
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+
+/** Keep Tab and Shift+Tab inside the open drawer. */
+function trapDrawerFocus(e) {
+  if (e.key !== 'Tab' || !state.activeDrawer) return;
+  const drawer = $('tc-drawer');
+  const items = [...drawer.querySelectorAll(FOCUSABLE)].filter((n) => n.offsetParent !== null || n === document.activeElement);
+  if (!items.length) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (e.shiftKey && (document.activeElement === first || !drawer.contains(document.activeElement))) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && (document.activeElement === last || !drawer.contains(document.activeElement))) {
+    e.preventDefault();
+    first.focus();
+  }
+}
 
 function closeOverlays() {
+  const wasOpen = Boolean(state.activeDrawer);
   state.activeDrawer = null;
+  // Give focus back to whatever opened the drawer.
+  if (wasOpen && drawerOpener && document.contains(drawerOpener)) drawerOpener.focus({ preventScroll: true });
+  drawerOpener = null;
   if (state.config) applyDesignTokens(state.config);
   const drawer = $('tc-drawer');
   const backdrop = $('tc-backdrop');
@@ -3037,6 +3061,10 @@ function openDrawer(key, title, subtitle, widthPx, renderFn) {
   const drawer = $('tc-drawer');
   const backdrop = $('tc-backdrop');
   const alreadyOpen = !drawer.hidden;
+  if (!alreadyOpen || !drawerOpener) {
+    const active = document.activeElement;
+    drawerOpener = active && active !== document.body && !drawer.contains(active) ? active : null;
+  }
   drawer.style.setProperty('--drawer-width', `${widthPx || 460}px`);
   $('tc-drawer-title').textContent = title;
   $('tc-drawer-sub').textContent = subtitle || '';
@@ -3056,6 +3084,8 @@ function openDrawer(key, title, subtitle, widthPx, renderFn) {
       drawer.classList.add('is-open');
     });
   }
+  // Focus the close button unless the panel already put focus somewhere inside itself (a search box, say).
+  if (!drawer.contains(document.activeElement)) $('tc-drawer-close').focus({ preventScroll: true });
 }
 
 /* 1. ProjectOutputsDrawer (460px) */
@@ -7478,6 +7508,7 @@ function wireEvents() {
 
   $('tc-drawer-close').addEventListener('click', closeOverlays);
   $('tc-backdrop').addEventListener('click', closeOverlays);
+  $('tc-drawer').addEventListener('keydown', trapDrawerFocus);
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closeAiPopover();

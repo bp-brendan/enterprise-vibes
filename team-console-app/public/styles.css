@@ -1385,36 +1385,9 @@ input:disabled + span,
   gap: 1rem;
 }
 
-.tc-modal {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1rem;
-}
-.tc-modal[hidden], .tc-drawer[hidden], .tc-backdrop[hidden], .tc-toast[hidden] { display: none; }
+.tc-drawer[hidden], .tc-backdrop[hidden], .tc-toast[hidden] { display: none; }
 
-.tc-modal-card {
-  width: min(640px, calc(100vw - 1.5rem));
-  max-height: 90vh;
-  background: var(--tc-surface);
-  border: 1px solid var(--tc-border);
-  border-radius: var(--tc-radius-card);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.22);
-}
 
-.tc-modal-body {
-  padding: 1.15rem 1.25rem;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 0.9rem;
-}
 
 /* Form controls & shared components */
 .tc-input, .tc-textarea, .tc-select {

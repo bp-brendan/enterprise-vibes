@@ -842,3 +842,15 @@ test('cache busting: index.html links versioned assets and is revalidated; versi
     await srv.close();
   }
 });
+
+test('drawer a11y: focus goes to close, Tab is trapped, focus returns to the opener; no dead modal markup', async () => {
+  const fs = await import('node:fs/promises');
+  const [html, js] = await Promise.all([
+    fs.readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8')
+  ]);
+  assert.match(js, /\$\('tc-drawer-close'\)\.focus\(/);
+  assert.match(js, /\$\('tc-drawer'\)\.addEventListener\('keydown', trapDrawerFocus\)/);
+  assert.match(js, /drawerOpener\.focus\(/);
+  assert.doesNotMatch(html, /id="tc-modal"|id="tc-notes-autosave"/);
+});
