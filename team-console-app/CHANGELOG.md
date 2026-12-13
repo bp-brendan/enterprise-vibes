@@ -5,7 +5,11 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 ## Unreleased
 
 - **Customize is simpler.** Tabs are **Style**, **Content & layout**, **AI**, **Repo** and **Webhook**. Style sets the header, button and accent colors from a short IBM palette (white text is chosen for dark colors), with a **#** swatch for a custom hex. The finer color and corner-radius controls are gone, so a Teamspace is hard to make unreadable.
-- **More logos:** the logo picker adds the Carbon icons Teamspace already ships for app tiles (about 30), on two rows that scroll sideways.
+- **More logos:** the logo picker adds 15 generic Carbon icons (no IBM product icons), on two rows that scroll sideways.
+- **Fixed: broken favicons.** The tab icon is built with an SVG parser, so every logo shows up as a clean white glyph on the accent color.
+- **A default sign-in logo:** a new deploy's sign-in page shows the Teamspace mark instead of App ID's "Your logo here", until an Admin picks a logo. The Customize preview shows the uploaded logo, or "Your logo" before one is uploaded.
+- **Partner Center** uses the same partnership icon as the IBM Cloud console nav.
+- **Loading skeletons** on the home page (notes, Status Pulse, apps, projects, shortcuts) and in panels that fetch (AI use, repo history, IBM Cloud DA search, architecture diagrams).
 - **Sign-in preview** shows skeleton shapes in place of real fields.
 - **Webhook tab** explains what the webhook does: pushes show up within seconds and merged PRs apply at once; without it, changes arrive on restart or with **Sync now**.
 - **Import a project:** paste a link, ID or CRN of a project you can reach in IBM Cloud. Teamspace lists the access to grant (Users: Viewer, Editor; Admins: Administrator; Teamspace itself: Viewer, Editor), with the CLI commands and console links. **Check access** then adds it to everyone's project list.

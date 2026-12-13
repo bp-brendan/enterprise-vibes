@@ -412,6 +412,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   margin-top: 0.9rem;
   /* Filter and suggestion chips stay on one row and scroll sideways when they don't fit. */
   overflow-x: auto;
+  overflow-y: hidden;
+  flex-shrink: 0;
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
   padding-bottom: 2px;
@@ -1251,6 +1253,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   /* One row; scroll sideways when the tabs don't fit, rather than wrapping onto a second row. */
   flex-wrap: nowrap;
   overflow-x: auto;
+  overflow-y: hidden;
+  flex-shrink: 0;
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
 }
@@ -1590,6 +1594,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   grid-auto-columns: max-content;
   gap: 0.35rem;
   overflow-x: auto;
+  overflow-y: hidden;
+  flex-shrink: 0;
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
   padding: 3px;
@@ -2383,6 +2389,8 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   flex-wrap: nowrap;
   gap: 0.4rem;
   overflow-x: auto;
+  overflow-y: hidden;
+  flex-shrink: 0;
   overscroll-behavior-x: contain;
   scrollbar-width: thin;
   padding: 4px;
@@ -2417,3 +2425,37 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 .tc-skel-label { width: 38%; height: 9px; }
 .tc-skel-field { width: 100%; height: 26px; border-radius: 8px; }
 .tc-skel-button { width: 34%; height: 26px; border-radius: 999px; margin-top: 0.3rem; }
+
+/* Loading skeletons: soft shapes that pulse gently until the real content arrives. */
+@keyframes tc-skel-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+.tc-skel { animation: tc-skel-pulse 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .tc-skel { animation: none; } }
+.tc-skel-stack { display: flex; flex-direction: column; gap: 0.55rem; padding: 0.2rem 0; }
+.tc-skel-line { height: 10px; }
+.tc-skel-icon { width: 28px; height: 28px; border-radius: 8px; }
+.tc-skel-chip { width: 9rem; height: 34px; border-radius: 999px; }
+.tc-skel-status { height: 52px; border-radius: 12px; }
+.tc-skel-diagram { width: 100%; height: 160px; border-radius: 10px; }
+.tc-skel-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 1rem;
+  min-height: 112px;
+  border: 1px solid var(--tc-border);
+  border-radius: 14px;
+  background: var(--tc-surface);
+}
+.tc-skel-card-tall { min-height: 170px; }
+
+/* Sign-in preview before a logo is uploaded */
+.tc-login-preview-logo.is-placeholder {
+  width: auto;
+  padding: 0 0.45rem;
+  border: 1px dashed currentColor;
+  border-radius: 6px;
+  font-size: 0.66rem;
+  font-weight: 600;
+  opacity: 0.85;
+  white-space: nowrap;
+}

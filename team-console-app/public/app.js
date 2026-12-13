@@ -1,6 +1,6 @@
 import { APP_ICONS, ASSISTANT_ICONS, BRAND_ICONS as BASE_BRAND_ICONS, createAppIconElement, UI_ICONS } from './icons.js';
 
-/* Logo choices: the five brand marks plus the Carbon glyphs already vendored for app tiles (keys c-<name>).
+/* Logo choices: the five brand marks plus generic Carbon glyphs the app already ships (keys c-<name>).
    Their exported <style> blocks reuse class names (.cls-1…) with different meanings, and on one page they override
    each other, so drop the styles and the invisible spacer rectangles they styled; the glyphs fill with currentColor. */
 const cleanGlyph = (svg) => String(svg)
@@ -9,9 +9,27 @@ const cleanGlyph = (svg) => String(svg)
   .replace(/<style[\s\S]*?<\/style>/g, '')
   .replace(/<rect[^>]*(?:Transparent|transparent)[^>]*\/>/g, '')
   .replace(/\sclass="[^"]*"/g, '');
+// Generic Carbon glyphs only: none of the ones that stand for an IBM product (watsonx, OpenShift, Code Engine…).
+const GENERIC_LOGO_GLYPHS = {
+  infrastructure: APP_ICONS.infrastructure,
+  observability: APP_ICONS.observability,
+  security: APP_ICONS.security,
+  storage: APP_ICONS.storage,
+  partner: APP_ICONS.partner,
+  automation: APP_ICONS.automation,
+  finance: APP_ICONS.finance,
+  sustainability: APP_ICONS.sustainability,
+  events: APP_ICONS.events,
+  internet: APP_ICONS.internet,
+  bot: ASSISTANT_ICONS.bot,
+  brain: ASSISTANT_ICONS.brain,
+  orbit: ASSISTANT_ICONS.orbit,
+  connect: UI_ICONS.connect,
+  settings: UI_ICONS.settings
+};
 const BRAND_ICONS = Object.fromEntries([
   ...Object.entries(BASE_BRAND_ICONS),
-  ...Object.entries(APP_ICONS).map(([k, svg]) => [`c-${k}`, svg])
+  ...Object.entries(GENERIC_LOGO_GLYPHS).filter(([, svg]) => svg).map(([k, svg]) => [`c-${k}`, svg])
 ].map(([k, svg]) => [k, k === 'team' ? svg : cleanGlyph(svg)]));
 
 const state = {
@@ -412,12 +430,38 @@ function updateFavicon(cfg) {
     link.href = cfg.customBrandIconUrl;
     return;
   }
-  const rawSvg = BRAND_ICONS[cfg?.brandIcon] || BRAND_ICONS.team;
+  const key = BRAND_ICONS[cfg?.brandIcon] ? cfg.brandIcon : 'team';
   const accent = cfg?.tokens?.light?.['--tc-accent-blue'] || '#0f62fe';
-  const inner = rawSvg.replace(/^<svg[^>]*>/i, '').replace(/<\/svg>\s*$/i, '');
-  const faviconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${accent}"/><g transform="translate(5 5) scale(0.9167)" color="#ffffff" fill="#ffffff" stroke="#ffffff">${inner}</g></svg>`;
+  const faviconSvg = brandFaviconSvg(BRAND_ICONS[key], accent, key === 'team');
   link.type = 'image/svg+xml';
   link.href = `data:image/svg+xml,${encodeURIComponent(faviconSvg)}`;
+}
+
+/**
+ * A favicon from a logo glyph: a rounded accent square with the glyph in white. Parsed as SVG (not string-sliced),
+ * so exported glyphs with comments, XML headers or leading whitespace still come out as valid markup. A mark that
+ * brings its own background (the default team mark) is used as it is.
+ */
+function brandFaviconSvg(rawSvg, accent, ownBackground = false) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const doc = new DOMParser().parseFromString(String(rawSvg).replace(/<!--[\s\S]*?-->/g, '').trim(), 'image/svg+xml');
+  const glyph = doc.documentElement;
+  if (!glyph || glyph.nodeName !== 'svg' || doc.querySelector('parsererror')) {
+    return `<svg xmlns="${NS}" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${accent}"/></svg>`;
+  }
+  glyph.querySelectorAll('style, title').forEach((n) => n.remove());
+  glyph.querySelectorAll('[id*="Transparent" i], [data-name*="Transparent" i]').forEach((n) => n.remove());
+  glyph.querySelectorAll('[class]').forEach((n) => n.removeAttribute('class'));
+  const viewBox = glyph.getAttribute('viewBox') || '0 0 32 32';
+  const inner = [...glyph.childNodes].map((n) => new XMLSerializer().serializeToString(n)).join('');
+  if (ownBackground) return `<svg xmlns="${NS}" viewBox="${viewBox}">${inner}</svg>`;
+  return `<svg xmlns="${NS}" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${accent}"/>` +
+    `<svg x="6" y="6" width="20" height="20" viewBox="${viewBox}" fill="#ffffff" color="#ffffff">${inner}</svg></svg>`;
+}
+
+/** Skeleton lines for a panel that is still loading: shapes, not text, hidden from screen readers. */
+function skeletonLines(widths = [90, 75, 60]) {
+  return el('div', { class: 'tc-skel-stack', 'aria-hidden': 'true' }, widths.map((w) => el('span', { class: 'tc-skel tc-skel-line', style: `width:${w}%` })));
 }
 
 function closeViewMenu({ focusChip = false } = {}) {
@@ -2384,7 +2428,7 @@ function openNewProjectDrawer() {
 
     /** The architecture diagram (URL, caption, description), with an Add button for Admins. */
     function previewBox(item, onConfirm) {
-      const box = el('div', { class: 'tc-da-preview' }, [el('span', { class: 'tc-muted-sm', text: 'Loading the architecture diagram…' })]);
+      const box = el('div', { class: 'tc-da-preview', 'aria-busy': 'true' }, [el('span', { class: 'tc-skel tc-skel-diagram', 'aria-hidden': 'true' })]);
       const show = (arch) => {
         const d = arch?.diagrams?.[0];
         const parts = d
@@ -2521,7 +2565,7 @@ function openNewProjectDrawer() {
           content.append(el('h3', { class: 'tc-settings-section-title', text: 'Recommended' }), chips.element, recList, el('h3', { class: 'tc-settings-section-title', text: 'All deployable architectures' }));
         }
         const rest = publicDAs.filter((d) => !recNames.has(d.name));
-        if (loadingPublic && !publicDAs.length) content.appendChild(el('p', { class: 'tc-muted-sm', text: 'Searching IBM Cloud…' }));
+        if (loadingPublic && !publicDAs.length) content.appendChild(skeletonLines([85, 70, 80, 55]));
         else if (!rest.length) content.appendChild(el('p', { class: 'tc-muted-sm', text: q ? 'No matching Deployable Architectures found.' : 'Nothing else to show.' }));
         for (const item of rest) content.appendChild(daCard(item));
         if (nextOffset !== null) {
@@ -3341,7 +3385,9 @@ function openSettingsDrawer(initialTab = 'look') {
         previewHead.style.background = /^#[0-9a-fA-F]{6}$/.test(raw) ? raw : '#0f62fe';
         previewHead.textContent = '';
         const logo = el('span', { class: 'tc-login-preview-logo' });
+        // The uploaded logo when there is one; "Your logo" while Upload is chosen but nothing is uploaded yet.
         if (brandPicker.getKey() === 'custom' && brandPicker.getCustomUrl()) logo.appendChild(el('img', { src: brandPicker.getCustomUrl(), alt: 'Logo preview' }));
+        else if (brandPicker.getKey() === 'custom') Object.assign(logo, { className: 'tc-login-preview-logo is-placeholder', textContent: 'Your logo' });
         else logo.innerHTML = BRAND_ICONS[brandPicker.getKey()] || BRAND_ICONS.team;
         previewHead.append(logo, el('span', { text: tabTitleIn.value.trim() || 'Teamspace' }));
         previewFootnote.textContent = footnoteIn.value.trim() || 'Sign in with your team credentials.';
@@ -3423,7 +3469,7 @@ function openSettingsDrawer(initialTab = 'look') {
         'aria-describedby': 'tc-ai-cap-help'
       });
       const usageBox = el('div', { class: 'tc-list-box', style: 'display:flex;flex-direction:column;gap:0.4rem;' }, [
-        el('span', { class: 'tc-muted-sm', text: 'Loading this month’s AI use…' })
+        skeletonLines([60, 90, 90, 75])
       ]);
       api('/api/ai/usage')
         .then((usage) => {
@@ -3750,7 +3796,7 @@ function openSettingsDrawer(initialTab = 'look') {
         );
 
         // History and rollback
-        const historyList = el('div', { class: 'tc-repo-list' }, [el('span', { class: 'tc-muted-sm', text: 'Loading history…' })]);
+        const historyList = el('div', { class: 'tc-repo-list' }, [skeletonLines([80, 65, 72])]);
         parts.push(el('div', { class: 'tc-settings-section' }, [el('h3', { class: 'tc-settings-section-title', text: 'History' }), historyList]));
         api('/api/repo/history')
           .then(({ commits }) => {

@@ -1086,5 +1086,21 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   });
   server.on('close', () => repoSync.cancelBackgroundSync?.());
 
-  return { server, config, store, auth, mcp, repoSync };
+  /**
+   * A new deploy's sign-in page has no logo, so App ID shows its own "Your logo here". Give it the Teamspace mark
+   * until an Admin chooses a logo in Customize. Only for a sign-in page nobody has styled yet (no logo and the default
+   * header color); once an Admin saves Customize, the logo is theirs.
+   */
+  async function seedDefaultSignInLogo() {
+    if (config.demoMode || !appIdUiService.getManagementBase?.()) return;
+    const cfg = await store.getConfig();
+    const ui = cfg.loginUi || {};
+    if (ui.logoDataUrl || (ui.headerColor && ui.headerColor.toLowerCase() !== '#0f62fe')) return;
+    const png = await fs.readFile(new URL('../public/brand/teamspace-logo.png', import.meta.url));
+    const result = await syncLoginUiToConsole(cfg, { logoPng: `data:image/png;base64,${png.toString('base64')}` });
+    if (result.loginUiSync && result.loginUiSync.synced === false) logError('Default sign-in logo', new Error(result.loginUiSync.message));
+  }
+  const signInLogoReady = overrides.skipSignInLogoSeed ? Promise.resolve() : seedDefaultSignInLogo().catch((err) => logError('Default sign-in logo', err));
+
+  return { server, config, store, auth, mcp, repoSync, signInLogoReady };
 }

@@ -501,10 +501,10 @@ test('Customize keeps simple colors and Carbon logos: header colors and c-* logo
   const srv = await startServer({ DEMO_MODE: 'true' });
   try {
     const put = (body) => fetch(`${srv.baseUrl}/api/config`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-    const r = await put({ brandIcon: 'c-watsonx-ai', tokens: { light: { '--tc-header-bg': '#002D9C', '--tc-header-ink': '#FFFFFF' }, dark: {} } });
+    const r = await put({ brandIcon: 'c-security', tokens: { light: { '--tc-header-bg': '#002D9C', '--tc-header-ink': '#FFFFFF' }, dark: {} } });
     assert.equal(r.status, 200);
     const cfg = await (await fetch(`${srv.baseUrl}/api/config`)).json();
-    assert.equal(cfg.brandIcon, 'c-watsonx-ai');
+    assert.equal(cfg.brandIcon, 'c-security');
     assert.equal(cfg.tokens.light['--tc-header-bg'].toUpperCase(), '#002D9C');
     await put({ brandIcon: 'c-<script>' });
     assert.notEqual((await (await fetch(`${srv.baseUrl}/api/config`)).json()).brandIcon, 'c-<script>', 'a bad logo key is never saved');
@@ -528,4 +528,34 @@ test('panels: token tab counts keys, outputs are one list pinned-first, status r
   assert.match(tabs, /flex-wrap: nowrap;[\s\S]*overflow-x: auto;/);
   const swatches = css.slice(css.indexOf('.tc-swatch-row {'), css.indexOf('.tc-swatch {'));
   assert.match(swatches, /flex-wrap: nowrap;[\s\S]*overflow-x: auto;/);
+});
+
+test('logo choices hold no IBM product glyphs', async () => {
+  const fs = await import('node:fs/promises');
+  const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const block = js.slice(js.indexOf('const GENERIC_LOGO_GLYPHS = {'), js.indexOf('const BRAND_ICONS = Object.fromEntries'));
+  for (const p of ['watsonx', 'orchestrate', 'openshift', 'codeengine', 'quantum', 'paver', 'cloudability', 'schematics', 'satellite', 'sap', 'kubernetes', 'power'])
+    assert.doesNotMatch(block, new RegExp(`\\b${p}:`), `${p} is a product glyph`);
+});
+
+test('a new deploy gives the sign-in page the Teamspace logo instead of App ID\'s "Your logo here"', async () => {
+  const calls = [];
+  const appIdUiService = {
+    getManagementBase: () => 'https://us-south.appid.cloud.ibm.com/management/v4/tenant',
+    applyLoginUi: async (ui) => (calls.push(ui), { synced: true, mode: 'live' })
+  };
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'tc-logo-'));
+  const { PROD_ENV, fakeIamService } = await import('./helpers.js');
+  const env = { ...PROD_ENV, STORAGE_MODE: 'local', DATA_DIR: dir, PORT: '0', DISABLE_LIVE_STATUS_FETCH: 'true' };
+  const cfg = loadConfig(env);
+  const catalogService = createCatalogService(cfg, { fetchImpl: offlineFetch });
+  const first = createTeamConsoleServer(cfg, { env: {}, catalogService, appIdUiService, iamService: fakeIamService() });
+  await first.signInLogoReady;
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].logoDataUrl, /^data:image\/png;base64,iVBOR/);
+  assert.match((await first.store.getConfig()).loginUi.logoDataUrl, /^data:image\/png;base64,/);
+  // Next start: a logo is there, so nothing is uploaded again.
+  const second = createTeamConsoleServer(cfg, { env: {}, catalogService, appIdUiService, iamService: fakeIamService(), store: first.store });
+  await second.signInLogoReady;
+  assert.equal(calls.length, 1);
 });

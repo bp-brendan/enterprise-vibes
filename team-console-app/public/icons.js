@@ -376,25 +376,7 @@ export const APP_ICONS = {
   <path d="M28,17v2H26V17h2m-4-1v4a1,1,0,0,0,1,1h4a1,1,0,0,0,1-1V16a1,1,0,0,0-1-1H25A1,1,0,0,0,24,16Z" transform="translate(0 0)"/>
   <rect id="_Transparent_Rectangle_" data-name="&lt;Transparent Rectangle&gt;" class="cls-1"/>
 </svg>`,
-  partner: `<svg width="22" height="22" fill="currentColor" aria-hidden="true" id="icons" xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 32 32">
-  <!-- Generator: Adobe Illustrator 30.1.0, SVG Export Plug-In . SVG Version: 2.1.1 Build 136)  -->
-  <defs>
-    <style>
-      .st0 {
-        fill: none;
-      }
-    </style>
-  </defs>
-  <g>
-    <rect x="12" y="5"/>
-    <rect x="12" y="9" width="8" height="2"/>
-    <rect x="5" y="13" width="22" height="2"/>
-    <rect x="5" y="17" width="22" height="2"/>
-    <rect x="12" y="21" width="8" height="2"/>
-    <rect x="12" y="25" width="8" height="2"/>
-  </g>
-  <rect id="_x3C_Transparent_Rectangle_x3E_" class="st0" y="0" width="32" height="32"/>
-</svg>`,
+  partner: `<svg width="22" height="22" fill="currentColor" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path d="M8,9a4,4,0,1,1,4-4A4,4,0,0,1,8,9ZM8,3a2,2,0,1,0,2,2A2,2,0,0,0,8,3Z"/><path d="M24,9a4,4,0,1,1,4-4A4,4,0,0,1,24,9Zm0-6a2,2,0,1,0,2,2A2,2,0,0,0,24,3Z"/><path d="M26,30H22a2,2,0,0,1-2-2V21h2v7h4V19h2V13a1,1,0,0,0-1-1H20.58L16,20l-4.58-8H5a1,1,0,0,0-1,1v6H6v9h4V21h2v7a2,2,0,0,1-2,2H6a2,2,0,0,1-2-2V21a2,2,0,0,1-2-2V13a3,3,0,0,1,3-3h7.58L16,16l3.42-6H27a3,3,0,0,1,3,3v6a2,2,0,0,1-2,2v7A2,2,0,0,1,26,30Z"/></svg>`,
   kubernetes: `<!-- Generator: Adobe Illustrator 26.3.1, SVG Export Plug-In . SVG Version: 6.00 Build 0)  -->
 <svg width="22" height="22" fill="currentColor" aria-hidden="true" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
 	 viewBox="0 0 32 32" style="enable-background:new 0 0 32 32;" xml:space="preserve">
