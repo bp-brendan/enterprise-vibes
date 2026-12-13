@@ -384,11 +384,13 @@
   const PREVIEW_SANDBOX = 'allow-scripts allow-forms allow-popups';
 
   /**
-   * Preview pages that use Vibes Data call /_data on the site origin, which needs allow-same-origin. That is only
-   * added when the preview is on a different origin from the studio, so the page can never reach studio cookies.
+   * Ordinary modern builds need allow-same-origin: module scripts loaded with crossorigin (Vite, Next, Astro),
+   * localStorage, and Vibes Data's /_data calls all fail in an opaque origin, which blanks the preview. It is only
+   * added when the preview is on a different origin from the studio (always true when deployed, where the site is
+   * its own app), so the page can never reach studio cookies or APIs. The single-origin fallback stays opaque.
    */
   function previewSandboxFor(url) {
-    if (!state.posture?.data?.enabled || !url) return PREVIEW_SANDBOX;
+    if (!url) return PREVIEW_SANDBOX;
     let origin;
     try {
       origin = new URL(url, window.location.href).origin;

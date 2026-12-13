@@ -2,6 +2,13 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+- **Preview shows modern builds:** the studio preview now allows same-origin for any preview on the site's own host, so Vite, Next and Astro builds (module scripts loaded with `crossorigin`) and pages that use `localStorage` no longer show a blank screen. The single-origin fallback stays fully sandboxed.
+- **Download any file:** `GET /api/site/file?path=…` returns a live file's raw bytes, images and fonts included, so agents can back up and round-trip a site without the preview link. MCP `read_file` points to it for binary files.
+- **Hashed assets are cached:** content-hashed files in `assets/`, `_next/static/` and `_astro/` are served with `max-age=31536000, immutable`; HTML and other files still revalidate on every visit.
+- **Agent guide:** lists exactly what an agent token can and can't do, and tells agents that a `500` right after an idle spell means the app is waking up, so retry.
+
 ## v2.3.1
 
 - **Studio header:** brand and preview controls on the left; Upload, Code, AI builder, Share & export, Open and ⋮ right-aligned, with **Save & Deploy** pinned at the far right. Icon-only controls are 44 px+ squares. As the window narrows, every action label drops to an icon at once, then the lowest-priority actions move into ⋮ (same icon, label and panel); Save & Deploy shortens to "Deploy", then an icon, and on phones the preview controls move into ⋮. The edition label moved from the header into ⋮. Drag to reorder now needs Alt (Option) held, so the grab cursor only shows then.

@@ -35,6 +35,15 @@ const MAX_FORM_BODY = 8 * 1024;
 // /_data request bodies: one document (64 KB of fields) plus JSON overhead.
 const MAX_DATA_BODY = MAX_DOC_BYTES + 8 * 1024;
 const DATA_BACKUP_PATH = `${DATA_BACKUP_PREFIX}data.json`;
+// Build tools put content-hashed files in these folders (Vite assets/, Next _next/static/, Astro _astro/). Only a name
+// with a hash (8+ characters with a digit or capital, before the extension) is treated as immutable, so a hand-edited
+// file such as assets/site-styles.css still revalidates on every visit.
+const HASHED_ASSET_RE = /^(?:assets|_next\/static|_astro)\/(?:[^/]+\/)*[^/]*[.-](?=[A-Za-z0-9_-]*[0-9A-Z])[A-Za-z0-9_-]{8,}\.[a-z0-9]+$/;
+
+export function isHashedAssetPath(p) {
+  return HASHED_ASSET_RE.test(String(p || '')) && !/\.html?$/i.test(String(p || ''));
+}
+
 const SANDBOX_DIRECTIVE = 'sandbox allow-scripts allow-forms allow-popups allow-modals';
 const CARBON_CACHE_CONTROL = 'public, max-age=604800';
 
@@ -584,7 +593,9 @@ export function createApp(overrides = {}, deps = {}) {
     if (shared) res.setHeader('Referrer-Policy', 'no-referrer');
     await sendFileBody(req, res, 200, {
       'Content-Type': getMimeType(servedPath),
-      'Cache-Control': shared ? 'private, no-cache' : 'no-cache',
+      'Cache-Control': isHashedAssetPath(servedPath)
+        ? `${shared ? 'private' : 'public'}, max-age=31536000, immutable`
+        : shared ? 'private, no-cache' : 'no-cache',
       ...robotsHeaders
     }, data, servedPath);
   }
@@ -1669,6 +1680,27 @@ export function createApp(overrides = {}, deps = {}) {
           ? { dataBackupFound: true, dataNote: 'This ZIP has a data backup (_vibes/data.json). It was not published; restore it from the Data panel if you want it.' }
           : {})
       });
+    }
+
+    if (pathname === '/api/site/file' && method === 'GET') {
+      // Raw bytes of one live file (images and fonts included), so agents can back up and round-trip any file
+      // without going through the preview link.
+      let safe;
+      try {
+        safe = sanitizeRelativePath(url.searchParams.get('path') || '');
+      } catch {
+        return sendJson(res, 400, { error: 'A valid path is required, for example ?path=index.html' });
+      }
+      const buf = await storage.getLiveFile(safe);
+      if (!buf) return sendJson(res, 404, { error: `No live file at ${safe}` });
+      res.writeHead(200, {
+        'Content-Type': getMimeType(safe),
+        'Content-Length': buf.length,
+        'Content-Disposition': `attachment; filename="${path.posix.basename(safe).replace(/["\\\r\n]/g, '_')}"`,
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff'
+      });
+      return res.end(buf);
     }
 
     if (pathname === '/api/site/file' && method === 'PUT') {

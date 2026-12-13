@@ -80,10 +80,11 @@ test('studio UI: People, Data, edition (in the ⋮ menu) and team address are wi
   assert.match(js, /next === 'people' && previous !== 'people'[\s\S]*?refreshPeople\(\)/);
   assert.match(js, /next === 'data' && previous !== 'data'[\s\S]*?refreshDataPanel\(\)/);
   assert.match(js, /previous === 'data' && next !== 'data'\) closeDocs\(\)/);
-  // Preview iframe: allow-same-origin only for a cross-origin preview with Vibes Data on.
+  // Preview iframe: allow-same-origin for any cross-origin preview (modern builds blank without it), never same-origin.
   assert.match(html, /sandbox="allow-scripts allow-forms allow-popups"/);
   assert.match(js, /allow-same-origin/);
   assert.match(js, /origin !== window\.location\.origin/);
+  assert.doesNotMatch(js, /if \(!state\.posture\?\.data\?\.enabled \|\| !url\) return PREVIEW_SANDBOX/);
   // Responsive design reports.
   assert.match(js, /Responsive check/);
   // Uploads surface the data backup note.
