@@ -242,7 +242,11 @@ function siteCsp(config, { sandbox }) {
     if (config.studioOrigin) frameAncestors = `'self' ${config.studioOrigin}`;
     else if (config.storageMode === 'local') frameAncestors = '*';
   }
-  const base = `default-src 'self' https: data: blob:; script-src 'self' 'unsafe-inline' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; frame-ancestors ${frameAncestors};`;
+  // strict (SITE_CSP_MODE=strict): scripts only from the site's own origin, which also serves Carbon at
+  // /_carbon/<version>/ and Vibes Data at _data/client.js. No inline scripts, no third-party script hosts.
+  const base = config.siteCspMode === 'strict'
+    ? `default-src 'self' data: blob:; script-src 'self'; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors ${frameAncestors};`
+    : `default-src 'self' https: data: blob:; script-src 'self' 'unsafe-inline' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; frame-ancestors ${frameAncestors};`;
   return sandbox ? `${base} ${SANDBOX_DIRECTIVE};` : base;
 }
 
@@ -440,6 +444,8 @@ export function createApp(overrides = {}, deps = {}) {
       designSystem: config.designSystem === 'carbon' ? 'carbon' : 'none',
       designEnforcement: config.designSystem === 'carbon' ? config.designEnforcement : 'off',
       carbon: config.designSystem === 'carbon' ? { version: CARBON_VERSION, assetBase: `/_carbon/${CARBON_VERSION}` } : null,
+      // Hosted-site Content-Security-Policy (SITE_CSP_MODE): relaxed or strict.
+      siteCspMode: config.siteCspMode === 'strict' ? 'strict' : 'relaxed',
       watsonx: {
         enabled: config.watsonxEnabled,
         mockMode: config.watsonxMock || !config.watsonxProjectId,

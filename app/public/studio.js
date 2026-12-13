@@ -229,6 +229,7 @@
     if (status === 404) return "That item couldn't be found. It may have been removed.";
     if (status === 413) return 'That upload is too large (the limit is 20 MB).';
     if (status === 429) return 'Too many requests. Wait a moment and try again.';
+    if (status === 502 || status === 503 || status === 504) return 'The studio is waking up after being idle. Try again in a few seconds.';
     if (status >= 500) return 'The studio hit a problem. Wait a moment and try again.';
     return `The request didn't work (code ${status}).`;
   }
@@ -252,21 +253,36 @@
     return true;
   }
 
+  // After idle, Code Engine wakes the app from zero and may answer 500/502/503/504 itself (no JSON
+  // error body) for 10-30 seconds. Reads retry with backoff for up to ~60 seconds; writes never retry.
+  const WAKE_RETRY_DELAYS_MS = [2000, 5000, 10000, 20000, 20000];
+
+  function isPlatformWakeError(res, data) {
+    return [500, 502, 503, 504].includes(res.status) && !(typeof data?.error === 'string' && data.error.trim());
+  }
+
   async function apiJson(url, options = {}) {
+    const method = String(options.method || 'GET').toUpperCase();
+    const canRetry = method === 'GET' || method === 'HEAD';
     let res;
-    try {
-      res = await fetch(url, {
-        credentials: 'same-origin',
-        ...options,
-        headers: {
-          'Content-Type': 'application/json',
-          ...(options.headers || {})
-        }
-      });
-    } catch {
-      throw new Error("Couldn't reach the studio. Check your connection and try again.");
+    let data;
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        res = await fetch(url, {
+          credentials: 'same-origin',
+          ...options,
+          headers: {
+            'Content-Type': 'application/json',
+            ...(options.headers || {})
+          }
+        });
+      } catch {
+        throw new Error("Couldn't reach the studio. Check your connection and try again.");
+      }
+      data = await res.json().catch(() => ({}));
+      if (!canRetry || attempt >= WAKE_RETRY_DELAYS_MS.length || !isPlatformWakeError(res, data)) break;
+      await new Promise((resolve) => setTimeout(resolve, WAKE_RETRY_DELAYS_MS[attempt]));
     }
-    const data = await res.json().catch(() => ({}));
     if (res.status === 401) {
       redirectToLogin();
       const err = new Error(friendlyStatusMessage(401));
