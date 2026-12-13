@@ -3461,7 +3461,7 @@
         "free-tier"
       ],
       "short_description": "A team home page for IBM Cloud, plus one prompt that gives every coding agent your projects, skills and notes. $0 on free plans.",
-      "long_description": "Your team's home page for IBM Cloud work, which gives every teammate's AI coding agent (IBM Bob, Claude, Cursor and others) the same view of that work. It runs in your own account on free plans and links into cloud.ibm.com rather than replacing it.\n\n### Home\n\n- App tiles with role filters, plus shortcuts into the Manage area.\n- Every project with its outputs and architecture diagram.\n- Team Notes, and a Status Pulse of what needs attention now.\n\n### AI that knows your team\n\n- Ask runs your Team Skills from pills or with `/skill-name`, and knows your apps, projects, Team Catalog and diagrams. Answers are brief, with a monthly allowance per person.\n- Connect AI gives any coding agent everything in one prompt: the Agent Kit, your Team Skills and a read-only MCP server.\n\n### Run it like code\n\n- Keep the configuration in a GitHub repo, with history and rollback. Everyday edits sync in the background; catalog, skill and project changes go through pull requests.\n- Admins pick approved deployable architectures for the Team Catalog, with live search, cost badges and IBM-verified badges, so teammates start new projects in a few clicks.\n\n### Secure by design\n\n- Roles are IBM Cloud access groups, sign-in uses App ID, and no cloud keys are stored.\n- The app can only manage its own two team groups, App ID, config bucket and Team Catalog, create projects in its resource group, use watsonx.ai and invite people into the account (you can switch invites off).\n- The **Company SSO & Network Guardrails** flavor adds SAML 2.0 sign-in and enforced context-based restrictions.",
+      "long_description": "Your team's home page for IBM Cloud work, which gives every teammate's AI coding agent (IBM Bob, Claude, Cursor and others) the same view of that work. It runs in your own account on free plans and links into cloud.ibm.com rather than replacing it.\n\n### Home\n\n- App tiles with role filters, plus shortcuts into the Manage area.\n- Every project with its outputs and architecture diagram.\n- Team Notes, and a Status Pulse of what needs attention now.\n\n### AI that knows your team\n\n- Ask runs your Team Skills from pills or with `/skill-name`, and knows your apps, projects, Team Catalog and diagrams. Answers are brief, with a monthly allowance per person.\n- Work with AI gives any coding agent everything in one prompt, key included: the Agent Kit, your Team Skills and a read-only MCP server.\n\n### Run it like code\n\n- Keep the configuration in a GitHub repo, with history and rollback. Everyday edits sync in the background; catalog, skill and project changes go through pull requests.\n- Admins pick approved deployable architectures for the Team Catalog, with live search, cost badges and IBM-verified badges, so teammates start new projects in a few clicks.\n\n### Secure by design\n\n- Roles are IBM Cloud access groups, sign-in uses App ID, and no cloud keys are stored.\n- The app can only manage its own two team groups, App ID, config bucket and Team Catalog, create projects in its resource group, use watsonx.ai and invite people into the account (you can switch invites off).\n- The **Company SSO & Network Guardrails** flavor adds SAML 2.0 sign-in and enforced context-based restrictions.",
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/team-console.md",
       "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/team-console-icon.svg",
       "provider_name": "Best Practice",
@@ -3469,7 +3469,7 @@
       "features": [
         {
           "title": "One prompt for every AI agent",
-          "description": "Connect AI gives any coding agent the Agent Kit, Team Skills and a read-only MCP server with your projects and notes."
+          "description": "Work with AI gives any coding agent the Agent Kit, Team Skills and a read-only MCP server with your projects and notes, in one prompt."
         },
         {
           "title": "Your team's home page",
@@ -3629,7 +3629,7 @@
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/team-console-quickstart.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "1 Your team opens Teamspace. 2 Everyone sees apps, projects, Team Notes and Skills. 3 Ask the AI assistant. 4 Your coding agent connects through Connect AI. Optional GitHub repo for settings as code. $0 on free plans."
+                "description": "1 Your team opens Teamspace. 2 Everyone sees apps, projects, Team Notes and Skills. 3 Ask the AI assistant. 4 Your coding agent connects through Work with AI. Optional GitHub repo for settings as code. $0 on free plans."
               }
             ]
           },
@@ -4288,7 +4288,7 @@
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/team-console-sso-cbr.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "Company sign-in (SAML 2.0) through App ID, roles in IAM access groups, Connect AI with a read-only MCP server, optional GitHub repo sync, and a config bucket only Code Engine, Schematics and admin IPs can reach. $0."
+                "description": "Company sign-in (SAML 2.0) through App ID, roles in IAM access groups, Work with AI with a read-only MCP server, optional GitHub repo sync, and a config bucket only Code Engine, Schematics and admin IPs can reach. $0."
               }
             ]
           },

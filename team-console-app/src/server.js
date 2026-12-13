@@ -569,6 +569,15 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
               consoleConfig,
               enabledSkills
             }),
+            // Same prompt with the key slot left as a placeholder (and no "ask for a key" note), for the UI to fill
+            // with a freshly generated key.
+            agentSetupPromptTemplate: buildAgentSetupPrompt({
+              baseUrl: base,
+              config,
+              consoleConfig,
+              enabledSkills,
+              token: '<YOUR_SCOPED_MCP_TOKEN>'
+            }),
             ownerSignin: config.ownerSignin,
             loginUrl: '/auth/login',
             logoutUrl: '/auth/logout',

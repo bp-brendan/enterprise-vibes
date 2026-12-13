@@ -268,6 +268,10 @@ test('externalized default-links.json and strict https:// URL validation reject 
     const cfg = await (await fetch(`${srv.baseUrl}/api/config`)).json();
     assert.ok(me.recommendedSaas.length >= 8);
     assert.ok(me.agentSetupPrompt.includes('/api/agent-kit.zip'));
+    // Work with AI fills this template with a freshly generated key: the slot is there even in demo mode, with no
+    // "ask for a key" note left over.
+    assert.match(me.agentSetupPromptTemplate, /Authorization: Bearer <YOUR_SCOPED_MCP_TOKEN>/);
+    assert.doesNotMatch(me.agentSetupPromptTemplate, /demo-local-token|Ask me for a key/);
     assert.ok(me.docsUrls?.design?.endsWith('/DESIGN.md'));
     assert.equal(me.logoutUrl, '/auth/logout');
     assert.equal(me.recommendedSaas.some((a) => String(a.url).includes('/catalog')), false);
@@ -412,4 +416,28 @@ test('status service parses live IBM Cloud RSS and external Statuspage v2 feeds 
   assert.equal(pulse.appStatuses['hashicorp-cloud']?.tone, 'yellow');
   assert.equal(pulse.counts.urgent, 1);
   assert.equal(pulse.counts.attention, 1);
+});
+
+test('Work with AI drawer: Connect generates a key into the prompt; MCP tokens tab manages keys', async () => {
+  const fs = await import('node:fs/promises');
+  const html = await fs.readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(html, /<span>Work with AI<\/span>/);
+  assert.doesNotMatch(html, /Connect AI/);
+  assert.match(js, /const labels = \{ connect: 'Connect', skills: 'Team Skills', tokens: 'MCP tokens' \}/);
+  assert.doesNotMatch(js, /Create scoped read-only MCP token|Mint New Read-Only Token/);
+  assert.match(js, /agentSetupPromptTemplate/);
+  assert.match(js, /text: 'Generate prompt'/);
+  assert.match(js, /function collapsiblePrompt/);
+});
+
+test('"/" outside a text field starts a Team Skill in the Ask box or open chat', async () => {
+  const fs = await import('node:fs/promises');
+  const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(js, /if \(e\.key === '\/' && !e\.metaKey && !e\.ctrlKey && !e\.altKey && !e\.defaultPrevented\) startSlashCommand\(e\)/);
+  const fn = js.slice(js.indexOf('function startSlashCommand'), js.indexOf('function wireEvents'));
+  assert.match(fn, /closest\('input, textarea, select/, 'typing "/" in a field stays in that field');
+  assert.match(fn, /else if \(state\.activeDrawer\) return;/, 'other drawers keep "/"');
+  assert.match(fn, /input\.value = '\/';/);
+  assert.match(fn, /dispatchEvent\(new Event\('input'\)\)/, 'fires input so the skill type-ahead opens');
 });

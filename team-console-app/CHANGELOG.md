@@ -2,6 +2,14 @@
 
 Teamspace (formerly Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
+## Unreleased
+
+- **Work with AI** replaces Connect AI in the header. Its tabs are **Team Skills**, **Connect** and **MCP tokens**.
+- **Connect generates the prompt with a key in it:** Admins pick a key name and expiry and click **Generate prompt**. The new read-only key appears once, already inside the prompt, as in the Vibes studio's Agent Connect. Long prompts show their first lines and scroll; **Show full prompt** opens them up.
+- **MCP tokens** lists active keys with Revoke, and only appears while there are keys.
+- **Type / anywhere to run a Team Skill:** outside a text field, "/" jumps to the Ask box (or the open chat) with the skill type-ahead open.
+- **Project tiles:** each pinned output shows its label in bold above a quieter value, so you can scan down the labels.
+
 ## v2.3.3
 
 - **Run Team Skills from Ask.** The pills under Ask are now the team's enabled skills, each showing its button text over its `/command`; clicking one runs it. Admins set the button text per skill in Connect AI → Team Skills (`skillLabels` in `console.json`). Typing `/` opens a keyboard-navigable skill list; Enter, Tab or a click runs the chosen skill straight away, and `/skill-name` plus a request runs it too. The pill row scrolls sideways when it doesn't fit.

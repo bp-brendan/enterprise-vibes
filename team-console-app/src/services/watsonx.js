@@ -110,12 +110,12 @@ export function mockSkillReply(skill, contextData = {}) {
     reply: [
       `Running **${skill.name}**${skill.summary ? `: ${skill.summary}` : ''}`,
       '',
-      ...(steps.length ? steps : ['- This skill has no numbered steps; read it in Connect AI → Team Skills.']),
+      ...(steps.length ? steps : ['- This skill has no numbered steps; read it in Work with AI → Team Skills.']),
       '',
       projects.length ? `Workspace now: ${projects.length} project${projects.length === 1 ? '' : 's'}.` : 'Workspace now: no projects yet.',
       'Demo mode: a deployed Teamspace runs these steps with watsonx.ai.'
     ].join('\n'),
-    actions: [{ type: 'open-connect-ai', label: 'Open Team Skills' }],
+    actions: [{ type: 'open-connect-ai', label: 'Open Team Skills', tab: 'skills' }],
     modelUsed: 'demo-mock'
   };
 }
@@ -178,13 +178,13 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
         reply: [
           'Your shared **Teamspace MCP Server** is ready at `/mcp` (Streamable HTTP) with 8 tools including `list_projects_and_exports`, `get_project_outputs`, `get_team_notes`, `get_urgent_status`, and `get_team_skill`.',
           '',
-          '1. Click **Connect AI** in the top header to copy the JSON config for IBM Bob, Claude Code/Desktop, or Cursor.',
+          '1. Click **Work with AI** in the top header and copy the prompt into IBM Bob, Claude Code, Cursor or another agent.',
           '2. Download the `.bob/skills/` bundle zip (your enabled skills, such as `what-needs-attention`, `project-export-lookup` and `team-da-architect`).',
           noteHeedFooter ? `\n${noteHeedFooter}` : ''
         ].filter(Boolean).join('\n'),
         actions: [
           { type: 'copy-mcp', label: 'Copy MCP Config' },
-          { type: 'open-connect-ai', label: 'Open Connect AI' }
+          { type: 'open-connect-ai', label: 'Open Work with AI', tab: 'connect' }
         ],
         modelUsed: 'demo-mock'
       };
@@ -200,7 +200,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
       const enabledSkills = Array.isArray(contextData.skills) ? contextData.skills : [];
       const skillLines = enabledSkills.length
         ? enabledSkills.map((s) => `- **\`${s.name}\`** — ${s.summary || 'Team practice guide'}`)
-        : ['- No extra skills enabled yet — enable skills in **Connect AI → Team Skills**.'];
+        : ['- No extra skills enabled yet — enable skills in **Work with AI → Team Skills**.'];
       return {
         reply: [
           `Here is a summary of **${consoleTitle}**'s active engineering practices and workspace standards:`,
@@ -214,7 +214,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
           noteHeedFooter ? `\n${noteHeedFooter}` : ''
         ].filter(Boolean).join('\n'),
         actions: [
-          { type: 'open-connect-ai', label: 'Open Connect AI' },
+          { type: 'open-connect-ai', label: 'Open Work with AI', tab: 'skills' },
           { type: 'external', label: 'Open Team Catalog in IBM Cloud Console', url: contextData.catalog?.teamCatalogUrl || 'https://cloud.ibm.com/admin/catalogs/private' }
         ],
         modelUsed: 'demo-mock'
