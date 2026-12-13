@@ -79,11 +79,26 @@ A token can only call `/mcp`, `/api/docs/*`, `/api/agent-kit.zip` and `/api/skil
 
 ### Team Skills
 
-Shared `SKILL.md` instructions that every agent on the team follows. Admins turn them on and edit them in **Connect AI → Team Skills**. The console starts with four skills:
-- `team-da-architect`
-- `project-export-lookup`
-- `pr-and-release-check`
-- `onboard-teammate`
+Shared `SKILL.md` instructions that every agent on the team follows. Admins manage them in **Work with AI → Team Skills**, which has two tabs, like the Team Catalog:
+
+- **Team skills**: the team's own skills (from Teamspace or the team repo). Turn each on or off, set its button text, read its frontmatter and instructions, and, with a repo connected, **Edit in GitHub**.
+- **Starter skills**: the read-only templates that ship with Teamspace (`default-skills/`). **+ Add to team** copies one into Team skills (a governed change, so a pull request when the repo requires one), **Copy SKILL.md** copies it, and **Add in GitHub** opens a new file in the repo.
+
+A new deploy starts with the starter skills in Team skills, including two that work without AI:
+
+- **Catch me up** (`catch-me-up`): a short brief of what changed since your last visit. Teamspace keeps when each person last caught up; loading the page doesn't move it, only dismissing the "changes since your last visit" nudge, reading a brief, or a few minutes of active use. With Ask off or out of allowance it shows the plain list of changes from Activity, at no cost (members see team changes only, never Admin-only entries).
+- **Format a team note** (`format-team-note`): tidies rough notes into a dated Team Notes entry with **Save to Team Notes**. Saving follows notes governance: it saves at once, or opens a pull request when the repo requires one for notes. With Ask unavailable it does a plain tidy-up (bullets, spacing, a dated heading, secrets removed), at no cost.
+
+Optional frontmatter keys shape how Teamspace shows a skill. Agents never see them: they're removed when a skill is served over MCP.
+
+| Key | Values | Effect |
+| --- | --- | --- |
+| `button_label` | text, up to 40 characters | Button text in Ask (an Admin's button text in Teamspace wins) |
+| `show_in_chat_box` | `true` (default) or `false` | Show a button for the skill in Ask |
+| `visibility` | `all` (default) or `admin` | `admin` hides the skill from members, from their Ask and from MCP |
+| `starter` | `true` or `false` | Marks a skill that came from the starter set |
+| `fallback_mode` | `hide` (default), `event_list` or `raw_cleanup` | What the skill does when Ask is off or out of allowance: hide its button, list recent changes, or tidy the text without AI |
+| `home_card` | text | Reserved for a later release; accepted and ignored |
 
 ## Configuration as code (GitHub)
 
@@ -103,7 +118,7 @@ The folder is `teamspace/` by default. [`examples/teamspace-repo/teamspace/`](..
 | --- | --- |
 | `console.json` | Title, brand (logo and colours), the apps with their visibility (`included`, `available`, `excluded`), order and optional use-case `categories` (`developer`, `ai-data`, `infra-ops`, `security`, `finops`, `admin`, `partner`), shortcuts, `aiMonthlyTokensPerPerson`, Status Pulse preferences (`ciAlerts`, `repoAlerts`), `pinnedOutputs`, `projectRepos` (project name or ID → `owner/name`) and an optional `governance` section (`prRequiredFor`) |
 | `notes.md` | Team Notes; the first `#` heading is the title |
-| `skills/<name>/SKILL.md` | One folder per Team Skill, with `name`, `description` and `enabled` in the frontmatter (`enabled: false` keeps it as a template) |
+| `skills/<name>/SKILL.md` | One folder per Team Skill, with `name`, `description` and `enabled` in the frontmatter (`enabled: false` keeps it as a template), plus the optional UI keys in [Team Skills](#team-skills) |
 | `catalog.json` | `offerings`: Team Catalog offerings, each `{ name, label, source, version, flavors?, repo? }`. `ibmArchitectures`: IBM Cloud deployable architectures added from the console. `prune`: see below |
 | `README.md` | Written on export; explains the folder |
 

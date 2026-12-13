@@ -903,7 +903,11 @@ function renderBrandAndHeader() {
     iconEl.innerHTML = BRAND_ICONS[cfg?.brandIcon] || BRAND_ICONS.team;
   }
 
-  $('tc-hero-card').hidden = !aiEnabled;
+  // With Ask off, the card stays for skills that run without AI ($0 fallbacks), minus the question box.
+  const fallbackOnly = !aiEnabled && pillSkills().length > 0;
+  $('tc-hero-card').hidden = !aiEnabled && !fallbackOnly;
+  $('tc-hero-card').classList.toggle('is-ask-off', fallbackOnly);
+  $('tc-hero-form').hidden = fallbackOnly;
   $('tc-btn-connect-ai').hidden = !aiEnabled && !isAdmin();
   $('tc-hero-heading').textContent = `Ask ${assistantName}`;
 
@@ -1153,9 +1157,39 @@ function skillPill(sk, attrs = {}) {
   ]);
 }
 
-/** The admin-set button text for a skill, or '' to show its slash name. */
+/** The button text for a skill (Admin-set in Customize, else the SKILL.md button_label), or '' to show its slash name. */
 function skillLabel(name) {
-  return String(state.config?.skillLabels?.[name] || '').trim();
+  const custom = String(state.config?.skillLabels?.[name] || '').trim();
+  if (custom) return custom;
+  return String((state.skills || []).find((s) => s.name === name)?.buttonLabel || '').trim();
+}
+
+/** True when Ask can't answer right now (turned off, or this month's allowance is used up). */
+function askUnavailable() {
+  return state.config?.aiEnabled === false || state.aiUsage?.aiEnabled === false || Boolean(state.aiUsage?.blocked);
+}
+
+/** Skills with a $0 fallback (fallback_mode event_list or raw_cleanup) still run while Ask is unavailable. */
+function hasFallback(sk) {
+  return sk?.fallbackMode === 'event_list' || sk?.fallbackMode === 'raw_cleanup';
+}
+
+/** Run a skill from its button: raw_cleanup skills need the person's text first, so they prefill the box instead. */
+function runSkillFromButton(name, { input = null, send = null } = {}) {
+  const sk = enabledSkills().find((s) => s.name === name);
+  if (sk?.fallbackMode === 'raw_cleanup') {
+    if (!input) {
+      openChatDrawer('', { prefill: `/${name} ` });
+      return;
+    }
+    input.value = `/${name} `;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+    input.dispatchEvent(new Event('input'));
+    return;
+  }
+  if (send) send(`/${name}`);
+  else openChatDrawer(`/${name}`);
 }
 
 /** { skill, args } when text is "/skill-name [args]" for an enabled skill, otherwise null. */
@@ -1298,7 +1332,7 @@ function attachSkillPicker(input, onRun) {
  * The skills shown as pills in Ask, in order. Starter skills appear only when they fit the account
  * (an empty workspace gets "Deploy our first project", not "What needs attention?"); any other enabled skill always shows.
  */
-const PILL_ORDER = ['what-needs-attention', 'deploy-first-project', 'summarize-projects', 'set-up-workspace', 'connect-coding-agent'];
+const PILL_ORDER = ['catch-me-up', 'what-needs-attention', 'deploy-first-project', 'summarize-projects', 'set-up-workspace', 'connect-coding-agent'];
 function pillSkills() {
   const projects = Array.isArray(state.projects) ? state.projects : [];
   const hasAlerts = (state.status?.blocks || []).some((b) => b.tone === 'red' || b.tone === 'yellow');
@@ -1311,8 +1345,10 @@ function pillSkills() {
     'set-up-workspace': isAdmin() && (!hasNotes || !hasApps)
   };
   const rank = (name) => (PILL_ORDER.includes(name) ? PILL_ORDER.indexOf(name) : PILL_ORDER.length);
+  const unavailable = askUnavailable();
   return enabledSkills()
-    .filter((sk) => fits[sk.name] !== false)
+    .filter((sk) => sk.showInChatBox !== false && fits[sk.name] !== false)
+    .filter((sk) => !unavailable || hasFallback(sk))
     .sort((a, b) => rank(a.name) - rank(b.name) || (skillLabel(a.name) || a.name).localeCompare(skillLabel(b.name) || b.name));
 }
 
@@ -1336,6 +1372,7 @@ function renderHeroChips() {
     row.appendChild(skillPill(s, { 'data-skill': s.name }));
   }
   updateChipFade(row);
+  renderCatchUpNudge();
 }
 
 function renderStatusPulse() {
@@ -2480,8 +2517,11 @@ function openProjectOutputsDrawer(projectId) {
 }
 
 /* 2. ChatDrawer (480px — Vibes-style composer, thinking state, copy & quick prompts) */
-function openChatDrawer(initialPrompt = '') {
-  if (state.config?.aiEnabled === false) {
+function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
+  const askOff = state.config?.aiEnabled === false;
+  const cmd0 = parseSkillCommand(initialPrompt || prefill);
+  const fallbackRun = askOff && cmd0 && hasFallback(enabledSkills().find((s) => s.name === cmd0.skill));
+  if (askOff && !fallbackRun) {
     showToast('AI features are currently turned off by your Admin.');
     return;
   }
@@ -2557,7 +2597,7 @@ function openChatDrawer(initialPrompt = '') {
           el('p', { text: 'Ask about live Status Pulse alerts, project outputs, Team Catalog offerings, Team Notes, or connecting IBM Bob / Claude over MCP.' }),
           el('div', { class: 'tc-chat-empty-chips' }, [
             ...pillSkills().map((sk) =>
-              skillPill(sk, { onClick: () => sendPrompt(`/${sk.name}`) })
+              skillPill(sk, { onClick: () => runSkillFromButton(sk.name, { input, send: sendPrompt }) })
             )
           ])
         ]);
@@ -2586,6 +2626,7 @@ function openChatDrawer(initialPrompt = '') {
           const contentWrap = el('div');
           renderMarkdownInto(contentWrap, msg.content);
           box.append(head, contentWrap);
+          if (msg.fallback) box.appendChild(el('p', { class: 'tc-muted-sm tc-chat-fallback-note', text: msg.fallback.mode === 'event_list' ? 'Ask is unavailable, so this is the plain list of changes (no AI, no tokens).' : 'Ask is unavailable, so this is a plain tidy-up (no AI, no tokens).' }));
           if (Array.isArray(msg.actions) && msg.actions.length) {
             const actRow = el('div', { class: 'tc-btn-group', style: 'margin-top:0.65rem;flex-wrap:wrap;' });
             for (const act of msg.actions) {
@@ -2595,6 +2636,8 @@ function openChatDrawer(initialPrompt = '') {
                 actRow.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label, onClick: () => copyText(act.value, 'Copied URL') }));
               } else if (act.type === 'copy-mcp') {
                 actRow.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label, onClick: () => copyText(buildMcpSnippet('bob'), 'Copied MCP JSON') }));
+              } else if (act.type === 'save-team-note' && act.text) {
+                actRow.appendChild(el('button', { type: 'button', class: 'tc-pill-cta tc-btn-xs', text: act.label, onClick: (e) => saveToTeamNotes(act.text, e.currentTarget) }));
               } else if (act.type === 'open-connect-ai') {
                 actRow.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label, onClick: () => openConnectAiDrawer(act.tab) }));
               } else if (act.type === 'more-detail' && msg.prompt) {
@@ -2656,7 +2699,8 @@ function openChatDrawer(initialPrompt = '') {
             history: state.chatHistory.slice(-7, -1).map(({ role, content }) => ({ role, content }))
           })
         });
-        state.chatHistory.push({ role: 'assistant', content: resp.reply, actions: resp.actions || [], prompt: q });
+        state.chatHistory.push({ role: 'assistant', content: resp.reply, actions: resp.actions || [], prompt: q, fallback: resp.fallback || null });
+        if (cmd && enabledSkills().find((s) => s.name === cmd.skill)?.fallbackMode === 'event_list') markCaughtUp();
         if (resp.allowance) {
           state.aiUsage = { ...resp.allowance, aiEnabled: true };
           renderAiMeter();
@@ -2688,8 +2732,90 @@ function openChatDrawer(initialPrompt = '') {
     body.append(shell);
     drawMessages();
     if (initialPrompt) sendPrompt(initialPrompt);
-    else input.focus();
+    else {
+      if (prefill) {
+        input.value = prefill;
+        autoGrow();
+      }
+      input.focus();
+    }
   });
+}
+
+/** Append a formatted note to Team Notes. The server decides whether that saves now or opens a pull request (notes governance). */
+async function saveToTeamNotes(text, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const current = await api('/api/notes');
+    const markdown = `${String(current.markdown || '').trimEnd()}\n\n${text}\n`.trimStart();
+    const saved = await api('/api/notes', { method: 'PUT', body: JSON.stringify({ title: current.title, markdown }) });
+    const governed = await afterRepoEdit(saved, 'Saved to Team Notes');
+    if (!governed) state.notes = saved;
+    if (btn) btn.textContent = governed ? 'Pull request opened' : 'Saved to Team Notes';
+  } catch (err) {
+    if (btn) btn.disabled = false;
+    showToast(err.message);
+  }
+}
+
+/* Catch me up. The server keeps when each person last caught up; a page load never moves it. It moves when the person
+   dismisses the nudge, reads a brief, or after a few minutes of active use. */
+const CATCH_UP_ACTIVE_MS = 4 * 60 * 1000;
+let catchUpActiveTimer = null;
+async function markCaughtUp(reason = 'brief') {
+  if (state.caughtUp && reason === 'active') return;
+  try {
+    await api('/api/me/seen', { method: 'POST', body: JSON.stringify({ reason }) });
+    state.caughtUp = true;
+    state.seen = { ...(state.seen || {}), newEvents: 0 };
+    renderCatchUpNudge();
+  } catch {
+    // not worth a toast
+  }
+}
+
+function startCatchUpActivityTimer() {
+  if (catchUpActiveTimer) return;
+  let activeMs = 0;
+  let last = Date.now();
+  catchUpActiveTimer = setInterval(() => {
+    const now = Date.now();
+    if (document.visibilityState === 'visible') activeMs += now - last;
+    last = now;
+    if (activeMs >= CATCH_UP_ACTIVE_MS) {
+      clearInterval(catchUpActiveTimer);
+      markCaughtUp('active');
+    }
+  }, 30000);
+}
+
+async function loadSeen() {
+  try {
+    state.seen = await api('/api/me/seen');
+  } catch {
+    state.seen = null;
+  }
+  renderCatchUpNudge();
+  startCatchUpActivityTimer();
+}
+
+/** "N changes since your last visit" under the Ask chips, with Catch me up and Dismiss. */
+function renderCatchUpNudge() {
+  const row = $('tc-hero-chips');
+  if (!row) return;
+  document.getElementById('tc-catchup-nudge')?.remove();
+  const sk = enabledSkills().find((s) => s.name === 'catch-me-up');
+  const n = state.seen?.newEvents || 0;
+  if (!sk || !state.seen?.lastSeenAt || n === 0 || state.caughtUp) return;
+  if (askUnavailable() && !hasFallback(sk)) return;
+  row.insertAdjacentElement(
+    'beforebegin',
+    el('div', { class: 'tc-catchup-nudge', id: 'tc-catchup-nudge', role: 'status' }, [
+      el('span', { text: `${n} change${n === 1 ? '' : 's'} since your last visit` }),
+      el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: skillLabel('catch-me-up') || 'Catch me up', onClick: () => openChatDrawer('/catch-me-up') }),
+      el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Dismiss', onClick: () => markCaughtUp('dismiss') })
+    ])
+  );
 }
 
 /* 3. NewProjectDrawer (460px) */
@@ -4502,30 +4628,83 @@ function repoSectionHead(section) {
   return out;
 }
 
-/* Team Skills panel (Work with AI drawer, Admin only) */
+/* Team Skills panel (Work with AI drawer, Admin only). Mirrors the Team Catalog vs IBM Cloud Catalog split:
+   "Team skills" are the team's own (from the repo or Teamspace); "Starter skills" are the templates Teamspace ships. */
+
+/** The GitHub page for a skill in the team repo: edit an existing SKILL.md, or create one. */
+function githubSkillUrl(name, { create = false } = {}) {
+  const r = state.repo;
+  if (!repoManaged() || !r?.repo) return '';
+  const folder = [r.path, 'skills'].filter(Boolean).join('/');
+  const branch = encodeURIComponent(r.branch || 'main');
+  return create
+    ? `https://github.com/${r.repo}/new/${branch}/${folder}?filename=${encodeURIComponent(`${name}/SKILL.md`)}`
+    : `https://github.com/${r.repo}/edit/${branch}/${folder}/${name}/SKILL.md`;
+}
+
+/** Read-only view of a SKILL.md: its frontmatter as a table, then the instructions. */
+function skillViewer(content) {
+  const text = String(content || '');
+  const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  const rows = m
+    ? m[1].split(/\r?\n/).map((l) => l.match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/)).filter(Boolean).map((kv) => el('tr', {}, [el('th', { scope: 'row', text: kv[1] }), el('td', { text: kv[2] })]))
+    : [];
+  return el('div', { class: 'tc-skill-viewer' }, [
+    rows.length ? el('table', { class: 'tc-skill-frontmatter' }, [el('caption', { class: 'tc-muted-sm', text: 'Frontmatter' }), el('tbody', {}, rows)]) : null,
+    el('pre', { class: 'tc-code-pre tc-skill-body', tabindex: '0', text: (m ? text.slice(m[0].length) : text).trim() })
+  ]);
+}
+
+/** Badges for what a skill's frontmatter changes in Teamspace. */
+function skillBadges(s) {
+  const out = [];
+  if (s.visibility === 'admin') out.push(el('span', { class: 'tc-state-pill tone-neutral', text: 'Admins only' }));
+  if (s.showInChatBox !== false && (s.buttonLabel || s.name)) out.push(el('span', { class: 'tc-state-pill tone-neutral', text: 'Button in Ask' }));
+  if (hasFallback(s)) out.push(el('span', { class: 'tc-state-pill tone-green', text: s.fallbackMode === 'event_list' ? '$0 when Ask is off: change list' : '$0 when Ask is off: plain tidy-up' }));
+  return out.length ? el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;gap:0.35rem;' }, out) : null;
+}
+
 async function renderSkillsTab(panel, renderPanel, isCurrent) {
-  const skillsData = await api('/api/skills');
+  const [skillsData, startersData] = await Promise.all([api('/api/skills'), api('/api/skills/starters').catch(() => ({ starters: [] }))]);
   state.skills = skillsData.skills || [];
+  const starters = startersData.starters || [];
+  const viewing = new Map();
+  let activeTab = state.skillsTab === 'starter' ? 'starter' : 'team';
 
-  const explainBox = el('div', { class: 'tc-info-callout' }, [
-    el('strong', { style: 'font-size:0.84rem;', text: 'What are Team Skills?' }),
-    el('p', {
-      class: 'tc-muted-sm',
-      style: 'margin:0;',
-      text: 'Markdown playbooks (SKILL.md) that guide the Team Assistant and connected agents when turned On.'
-    })
-  ]);
+  const tabs = el('div', { class: 'tc-tabs' });
+  const tabTeam = el('button', { type: 'button', class: 'tc-tab' });
+  const tabStarter = el('button', { type: 'button', class: 'tc-tab' });
+  tabs.append(tabTeam, tabStarter);
+  const content = el('div', { style: 'display:flex;flex-direction:column;gap:0.85rem;' });
+  const editorWrap = el('div');
 
-  const toggleList = el('div', { class: 'tc-settings-section' }, [
-    el('h3', { class: 'tc-settings-section-title', text: 'Active Playbooks' })
-  ]);
-  for (const s of state.skills) {
-    const chk = el('input', { type: 'checkbox' });
+  function drawTabs() {
+    tabTeam.textContent = `Team skills (${state.skills.length})`;
+    tabStarter.textContent = `Starter skills (${starters.length})`;
+    tabTeam.classList.toggle('is-active', activeTab === 'team');
+    tabStarter.classList.toggle('is-active', activeTab === 'starter');
+    editorWrap.hidden = activeTab !== 'team';
+  }
+  tabTeam.addEventListener('click', () => { activeTab = state.skillsTab = 'team'; drawTabs(); renderTab(); });
+  tabStarter.addEventListener('click', () => { activeTab = state.skillsTab = 'starter'; drawTabs(); renderTab(); });
+
+  async function toggleViewer(key, load, btn) {
+    if (viewing.has(key)) viewing.delete(key);
+    else {
+      btn.disabled = true;
+      try {
+        viewing.set(key, await load());
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+    renderTab();
+  }
+
+  function teamCard(s) {
+    const chk = el('input', { type: 'checkbox', 'aria-label': `Turn ${s.name} on` });
     chk.checked = Boolean(s.enabled);
-    const statusPill = el('span', {
-      class: `tc-state-pill ${s.enabled ? 'tone-green' : 'tone-neutral'}`,
-      text: s.enabled ? 'On' : 'Template'
-    });
+    const statusPill = el('span', { class: `tc-state-pill ${s.enabled ? 'tone-green' : 'tone-neutral'}`, text: s.enabled ? 'On' : 'Off' });
     chk.disabled = repoReadOnly();
     chk.addEventListener('change', () => {
       const enabled = chk.checked;
@@ -4534,11 +4713,11 @@ async function renderSkillsTab(panel, renderPanel, isCurrent) {
         control: chk,
         apply: () => {
           statusPill.className = `tc-state-pill ${enabled ? 'tone-green' : 'tone-neutral'}`;
-          statusPill.textContent = enabled ? 'On' : 'Template';
+          statusPill.textContent = enabled ? 'On' : 'Off';
           return () => {
             chk.checked = !enabled;
             statusPill.className = `tc-state-pill ${!enabled ? 'tone-green' : 'tone-neutral'}`;
-            statusPill.textContent = !enabled ? 'On' : 'Template';
+            statusPill.textContent = !enabled ? 'On' : 'Off';
           };
         },
         request: () => api(`/api/skills/${encodeURIComponent(s.name)}/enabled`, { method: 'PUT', body: JSON.stringify({ enabled }) }),
@@ -4554,40 +4733,112 @@ async function renderSkillsTab(panel, renderPanel, isCurrent) {
     const labelIn = el('input', {
       type: 'text',
       class: 'tc-input tc-skill-label-input',
-      value: skillLabel(s.name),
+      value: String(state.config?.skillLabels?.[s.name] || ''),
       maxlength: 40,
-      placeholder: `/${s.name}`,
+      placeholder: s.buttonLabel || `/${s.name}`,
       'aria-label': `Button text for ${s.name}`,
       disabled: repoReadOnly()
     });
     const saveLabel = () => {
       const next = labelIn.value.trim();
-      if (next === skillLabel(s.name)) return;
+      if (next === String(state.config?.skillLabels?.[s.name] || '')) return;
       const labels = { ...(state.config?.skillLabels || {}) };
       if (next) labels[s.name] = next;
       else delete labels[s.name];
-      saveConfigPatch({ skillLabels: labels }, { key: `skill-label:${s.name}`, saved: next ? `Button reads "${next}"` : `Button shows /${s.name}` });
+      saveConfigPatch({ skillLabels: labels }, { key: `skill-label:${s.name}`, saved: next ? `Button reads "${next}"` : `Button shows ${s.buttonLabel || `/${s.name}`}` });
     };
     labelIn.addEventListener('change', saveLabel);
     labelIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); labelIn.blur(); } });
-    toggleList.appendChild(
-      el('div', { class: 'tc-skill-row' }, [
-        el('label', { style: 'display:flex;align-items:flex-start;justify-content:space-between;gap:0.6rem;cursor:pointer;' }, [
-          el('div', { style: 'display:flex;align-items:flex-start;gap:0.5rem;min-width:0;' }, [
-            chk,
-            el('div', { style: 'min-width:0;' }, [
-              el('div', { style: 'font-size:0.84rem;font-weight:600;', text: s.name }),
-              el('div', { class: 'tc-muted-sm', text: s.summary })
-            ])
-          ]),
-          statusPill
-        ]),
-        el('div', { class: 'tc-skill-label-field' }, [
-          el('span', { class: 'tc-muted-sm', text: 'Button text in Ask' }),
-          labelIn
-        ])
+
+    const viewBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: viewing.has(`team:${s.name}`) ? 'Hide SKILL.md' : 'View SKILL.md', 'aria-expanded': String(viewing.has(`team:${s.name}`)) });
+    viewBtn.addEventListener('click', () => toggleViewer(`team:${s.name}`, async () => (await api(`/api/skills/${encodeURIComponent(s.name)}`)).content, viewBtn));
+    const gh = githubSkillUrl(s.name);
+    const actions = el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
+      viewBtn,
+      gh ? createExternalLink(gh, 'Edit in GitHub ↗', { className: 'tc-btn-subtle tc-btn-xs' }) : null
+    ]);
+    return el('div', { class: 'tc-list-box tc-skill-row' }, [
+      el('div', { style: 'display:flex;justify-content:space-between;gap:0.5rem;align-items:center;' }, [
+        el('label', { style: 'display:flex;align-items:center;gap:0.5rem;cursor:pointer;min-width:0;' }, [chk, el('strong', { text: s.name })]),
+        statusPill
+      ]),
+      el('span', { class: 'tc-muted-sm', text: s.summary }),
+      skillBadges(s),
+      el('div', { class: 'tc-skill-label-field' }, [el('span', { class: 'tc-muted-sm', text: 'Button text in Ask' }), labelIn]),
+      viewing.has(`team:${s.name}`) ? skillViewer(viewing.get(`team:${s.name}`)) : null,
+      actions
+    ]);
+  }
+
+  function starterCard(s) {
+    const key = `starter:${s.name}`;
+    const viewBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: viewing.has(key) ? 'Hide SKILL.md' : 'View SKILL.md', 'aria-expanded': String(viewing.has(key)) });
+    viewBtn.addEventListener('click', () => toggleViewer(key, async () => s.content || (await api(`/api/skills/starters/${encodeURIComponent(s.name)}`)).content, viewBtn));
+    const actions = el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' });
+    if (s.inTeam) {
+      actions.appendChild(el('span', { class: 'tc-state-pill tone-green', text: '✓ In Team skills' }));
+    } else {
+      // Copying a starter is a skills-content change: with a linked repo it follows governance (a PR by default).
+      actions.appendChild(
+        el('button', {
+          type: 'button',
+          class: 'tc-pill-cta tc-btn-sm',
+          text: '+ Add to team',
+          disabled: repoReadOnly() || isInFlight(`starter:${s.name}`),
+          onClick: async (e) => {
+            e.currentTarget.disabled = true;
+            try {
+              const saved = await api(`/api/skills/${encodeURIComponent(s.name)}`, { method: 'PUT', body: JSON.stringify({ content: s.content }) });
+              await afterRepoEdit(saved, `Added ${s.name} to Team skills`);
+              await loadSkills();
+              renderHeroChips();
+              if (isCurrent()) renderPanel();
+            } catch (err) {
+              e.currentTarget.disabled = false;
+              showToast(err.message);
+            }
+          }
+        })
+      );
+    }
+    actions.append(viewBtn, el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Copy SKILL.md', onClick: () => copyText(s.content, `Copied ${s.name}/SKILL.md`) }));
+    const ghNew = !s.inTeam ? githubSkillUrl(s.name, { create: true }) : '';
+    if (ghNew) actions.appendChild(createExternalLink(ghNew, 'Add in GitHub ↗', { className: 'tc-btn-subtle tc-btn-xs' }));
+    return el('div', { class: 'tc-list-box' }, [
+      el('div', { style: 'display:flex;justify-content:space-between;gap:0.5rem;align-items:center;' }, [el('strong', { text: s.buttonLabel || s.name }), el('span', { class: 'tc-badge-new', text: 'Starter' })]),
+      s.buttonLabel ? el('span', { class: 'tc-muted-sm', style: 'font-weight:600;', text: `/${s.name}` }) : null,
+      el('span', { class: 'tc-muted-sm', text: s.summary }),
+      skillBadges(s),
+      viewing.has(key) ? skillViewer(viewing.get(key)) : null,
+      actions
+    ]);
+  }
+
+  function renderTab() {
+    content.textContent = '';
+    if (activeTab === 'starter') {
+      content.appendChild(el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Templates that ship with Teamspace. Add one to your Team skills to turn it on, then change it like any other skill.' }));
+      if (!starters.length) content.appendChild(el('p', { class: 'tc-muted-sm', text: 'No starter skills in this build.' }));
+      for (const s of starters) content.appendChild(starterCard(s));
+      return;
+    }
+    content.appendChild(
+      el('div', { class: 'tc-info-callout' }, [
+        el('strong', { style: 'font-size:0.84rem;', text: 'What are Team skills?' }),
+        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Markdown playbooks (SKILL.md) that guide the Team Assistant and connected agents when turned On.' })
       ])
     );
+    if (!state.skills.length) {
+      content.appendChild(
+        el('div', { class: 'tc-list-box' }, [
+          el('strong', { text: 'Your team has no skills yet' }),
+          el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Add one from Starter skills, or write your own below.' }),
+          el('div', { class: 'tc-btn-group' }, [el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Browse Starter skills →', onClick: () => { activeTab = state.skillsTab = 'starter'; drawTabs(); renderTab(); } })])
+        ])
+      );
+      return;
+    }
+    for (const s of state.skills) content.appendChild(teamCard(s));
   }
 
   const nameIn = el('input', { type: 'text', class: 'tc-input', placeholder: 'new-skill-name (lowercase-hyphens)' });
@@ -4660,7 +4911,10 @@ async function renderSkillsTab(panel, renderPanel, isCurrent) {
   saveSkillBtn.disabled = repoReadOnly();
   delSkillBtn.disabled = repoReadOnly();
   const stickyFooter = el('div', { class: 'tc-drawer-sticky-footer' }, [saveSkillBtn, delSkillBtn]);
-  panel.append(...repoSectionHead('skills'), explainBox, toggleList, editorSection, stickyFooter);
+  editorWrap.append(editorSection, stickyFooter);
+  drawTabs();
+  renderTab();
+  panel.append(...repoSectionHead('skills'), tabs, content, editorWrap);
 }
 
 /** A long prompt shown as its first few lines, with a toggle to read the rest. */
@@ -5588,6 +5842,7 @@ async function loadWorkspace() {
   state.catalog = catalog;
   renderAll();
   loadBroadcast();
+  loadSeen();
   loadRepoInsights().then(() => {
     if (state.repoInsights) renderProjects();
   });
@@ -5633,7 +5888,8 @@ function wireEvents() {
     const input = $('tc-hero-input');
     const q = input.value.trim();
     if (!q) return;
-    if (state.aiUsage?.blocked) {
+    const heroCmd = parseSkillCommand(q);
+    if (state.aiUsage?.blocked && !(heroCmd && hasFallback(enabledSkills().find((s) => s.name === heroCmd.skill)))) {
       renderAiMeter();
       showToast(state.aiUsage.blocked === 'team' ? 'Your team’s AI allowance is used up for this month.' : 'Your AI allowance is used up for this month.');
       return;
@@ -5649,7 +5905,7 @@ function wireEvents() {
     const btn = e.target.closest('.tc-suggest-chip');
     if (!btn) return;
     const skill = btn.getAttribute('data-skill');
-    if (skill) openChatDrawer(`/${skill}`);
+    if (skill) runSkillFromButton(skill);
   });
 
   $('tc-role-chip').addEventListener('click', (e) => {

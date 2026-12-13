@@ -22,6 +22,7 @@ import { catalogJsonFromState, consoleJsonFromConfig } from './repo/export.js';
 import { stripEnabledFlag, validateSkillFile, withEnabledFlag } from './repo/schemas.js';
 import { createRepoSync, displayName } from './repo/sync.js';
 import { createStore, sanitizeSkillName, togglePinnedOutput } from './store.js';
+import { eventListReply, eventLines, eventsSince, isAskUnavailable, rawCleanup } from './skillFallback.js';
 import { createZip } from './zip.js';
 
 const MAX_JSON_BODY_BYTES = 1024 * 1024; // 1 MB
@@ -1077,7 +1078,38 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
 
         if (pathname === '/api/skills' && method === 'GET') {
-          return sendJson(res, 200, { skills: await store.listSkills() });
+          // Skills with `visibility: admin` are for Admins only.
+          const skills = (await store.listSkills()).filter((s) => isAdmin || s.visibility !== 'admin');
+          return sendJson(res, 200, { skills });
+        }
+
+        // Starter skills: the read-only templates shipped with Teamspace. "Add to team" copies one with PUT /api/skills/<name>.
+        if (pathname === '/api/skills/starters' && method === 'GET') {
+          const [starters, team] = await Promise.all([store.listStarterSkills(), store.listSkills()]);
+          const inTeam = new Set(team.map((s) => s.name));
+          return sendJson(res, 200, {
+            starters: starters.filter((s) => isAdmin || s.visibility !== 'admin').map((s) => ({ ...s, inTeam: inTeam.has(s.name) }))
+          });
+        }
+        const starterMatch = pathname.match(/^\/api\/skills\/starters\/([^/]+)$/);
+        if (starterMatch && method === 'GET') {
+          const starter = await store.getStarterSkill(decodeURIComponent(starterMatch[1]));
+          if (!isAdmin && starter.visibility === 'admin') throw httpError(404, `Starter skill not found: ${starter.name}`);
+          return sendJson(res, 200, starter);
+        }
+
+        // Catch me up: when this person last caught up. Never set by a page load, only by dismissing the
+        // catch-up, reading a brief, or several minutes of activity (the page posts reason "active").
+        if (pathname === '/api/me/seen' && method === 'GET') {
+          const lastSeenAt = await store.getLastSeen(session.email);
+          const events = lastSeenAt ? eventsSince(await store.getAuditLog(200), lastSeenAt, { admin: isAdmin }) : [];
+          return sendJson(res, 200, { lastSeenAt, newEvents: events.length });
+        }
+        if (pathname === '/api/me/seen' && method === 'POST') {
+          const body = await readJsonBody(req);
+          const reason = String(body?.reason || '');
+          if (!['dismiss', 'brief', 'active'].includes(reason)) throw httpError(400, 'reason must be dismiss, brief or active.');
+          return sendJson(res, 200, { lastSeenAt: await store.markSeen(session.email), reason });
         }
 
         const skillEnableMatch = pathname.match(/^\/api\/skills\/([^/]+)\/enabled$/);
@@ -1148,25 +1180,68 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (pathname === '/api/chat' && method === 'POST') {
           const body = await readJsonBody(req);
           const consoleConfig = await store.getConfig();
-          if (consoleConfig.aiEnabled === false) {
+          const askOff = consoleConfig.aiEnabled === false || config.watsonxEnabled === false;
+          const wantsSkill = typeof body.skill === 'string' && body.skill.trim();
+          if (askOff && !wantsSkill) {
             return sendJson(res, 403, { error: 'AI features are disabled by your Teamspace admin.' });
           }
           const ctx = await gatherAgentContext({ prefs: await personalPrefs(session) });
-          // "/skill-name" runs one of the team's enabled skills; turned-off or unknown skills are refused.
+          // "/skill-name" runs one of the team's enabled skills; turned-off, unknown or Admin-only (for members) skills are refused.
           let skill = null;
-          if (typeof body.skill === 'string' && body.skill.trim()) {
+          if (wantsSkill) {
             const name = body.skill.trim().toLowerCase();
-            skill = (ctx.skills || []).find((s) => s.name === name) || null;
+            skill = (ctx.skills || []).find((s) => s.name === name && (isAdmin || s.visibility !== 'admin')) || null;
             if (!skill) throw httpError(404, `There's no team skill called "${name}" turned on in this Teamspace.`);
           }
-          const result = await watsonxService.chat({
-            prompt: body.prompt,
-            history: body.history,
-            email: session.email,
-            detail: body.detail === true,
-            skill,
-            contextData: ctx
-          });
+          const fallbackMode = skill && ['event_list', 'raw_cleanup'].includes(skill.fallbackMode) ? skill.fallbackMode : '';
+          if (askOff && !fallbackMode) {
+            return sendJson(res, 403, { error: 'AI features are disabled by your Teamspace admin.' });
+          }
+
+          let since = null;
+          let events = [];
+          if (fallbackMode === 'event_list') {
+            since = await store.getLastSeen(session.email);
+            events = eventsSince(await store.getAuditLog(200), since || new Date(Date.now() - 7 * 86400000).toISOString(), { admin: isAdmin });
+          }
+          /** The $0 reply: no model call, no tokens. */
+          const fallback = async (reason) => {
+            const actions = [];
+            let reply;
+            if (fallbackMode === 'event_list') {
+              reply = eventListReply({ events, since, broadcast: ctx.broadcast ? { severityLabel: ctx.broadcast.label, text: ctx.broadcast.text } : null });
+              await store.markSeen(session.email);
+            } else {
+              reply = rawCleanup(body.prompt);
+              if (reply) actions.push({ type: 'save-team-note', label: 'Save to Team Notes', text: reply });
+              else reply = `Paste your rough notes after /${skill.name} and I'll tidy them into a Team Notes entry.`;
+            }
+            return { reply, actions, modelUsed: 'none', fallback: { mode: fallbackMode, reason }, usage: null };
+          };
+          if (askOff) return sendJson(res, 200, await fallback('ask-off'));
+
+          if (fallbackMode === 'event_list') {
+            const list = events.length ? eventLines(events).join('\n') : '- Nothing in the Activity log since then.';
+            skill = { ...skill, content: `${skill.content}\n\n## Events since your last visit (${since || 'the last 7 days'})\n${list}` };
+          }
+          let result;
+          try {
+            result = await watsonxService.chat({
+              prompt: body.prompt,
+              history: body.history,
+              email: session.email,
+              detail: body.detail === true,
+              skill,
+              contextData: ctx
+            });
+          } catch (err) {
+            if (fallbackMode && isAskUnavailable(err)) return sendJson(res, 200, { ...(await fallback(err.code || 'unavailable')), allowance: err.allowance });
+            throw err;
+          }
+          if (fallbackMode === 'event_list') await store.markSeen(session.email);
+          if (fallbackMode === 'raw_cleanup' && String(body.prompt || '').trim() && result.reply) {
+            result.actions = [{ type: 'save-team-note', label: 'Save to Team Notes', text: result.reply }, ...(result.actions || [])];
+          }
           return sendJson(res, 200, result);
         }
 

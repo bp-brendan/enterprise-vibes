@@ -267,9 +267,20 @@ export const SKILL_FRONTMATTER_SCHEMA = {
   properties: {
     name: { type: 'string', pattern: SKILL_NAME_PATTERN },
     description: { type: 'string', minLength: 1, maxLength: 1024 },
-    enabled: { type: 'boolean' }
+    enabled: { type: 'boolean' },
+    // UI-only keys: how Teamspace shows the skill. Stripped when the skill is served over MCP.
+    button_label: { type: 'string', minLength: 1, maxLength: 40 },
+    show_in_chat_box: { type: 'boolean' },
+    visibility: { enum: ['all', 'admin'] },
+    starter: { type: 'boolean' },
+    fallback_mode: { enum: ['event_list', 'raw_cleanup', 'hide'] },
+    // Reserved for a later home-page card; accepted and ignored for now.
+    home_card: { type: 'string', maxLength: 80 }
   }
 };
+
+/** Frontmatter keys that only shape Teamspace's UI; agents reading a skill over MCP never see them. */
+export const SKILL_UI_KEYS = ['button_label', 'show_in_chat_box', 'visibility', 'starter', 'fallback_mode', 'home_card'];
 
 function typeOf(v) {
   if (v === null) return 'null';
@@ -388,6 +399,29 @@ export function withEnabledFlag(content, name, enabled) {
     return `---\nname: ${name}\ndescription: Team skill\nenabled: ${Boolean(enabled)}\n---\n\n${text}`;
   }
   return text.replace(FRONTMATTER_RE, `---\n${m[1]}\nenabled: ${Boolean(enabled)}\n---\n`);
+}
+
+/** Remove the UI-only frontmatter keys (SKILL_UI_KEYS), for MCP and agents. */
+export function stripUiKeys(content) {
+  const text = String(content || '');
+  const m = text.match(FRONTMATTER_RE);
+  if (!m) return text;
+  const re = new RegExp(`^(${SKILL_UI_KEYS.join('|')})\\s*:`);
+  const lines = m[1].split(/\r?\n/).filter((l) => !re.test(l));
+  return text.replace(FRONTMATTER_RE, `---\n${lines.join('\n')}\n---\n`);
+}
+
+/** How Teamspace shows a skill, from its frontmatter, with defaults for keys that aren't set. */
+export function skillUiMeta(content) {
+  const fm = parseFrontmatter(content) || {};
+  const label = typeof fm.button_label === 'string' ? fm.button_label.trim().slice(0, 40) : '';
+  return {
+    buttonLabel: label,
+    showInChatBox: fm.show_in_chat_box !== false,
+    visibility: fm.visibility === 'admin' ? 'admin' : 'all',
+    starter: fm.starter === true,
+    fallbackMode: ['event_list', 'raw_cleanup', 'hide'].includes(fm.fallback_mode) ? fm.fallback_mode : 'hide'
+  };
 }
 
 export function isValidSkillName(name) {

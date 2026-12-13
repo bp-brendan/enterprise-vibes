@@ -2621,3 +2621,16 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   .tc-broadcast { --bc-bg: #001141; }
   .tc-broadcast-btn:hover, .tc-broadcast-link:hover, .tc-broadcast-close:hover { background: rgba(255, 255, 255, 0.1); }
 }
+
+/* Skills: read-only SKILL.md viewer, catch-up nudge, $0 fallback note */
+.tc-skill-viewer { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.tc-skill-frontmatter { border-collapse: collapse; font-size: 0.78rem; width: 100%; }
+.tc-skill-frontmatter caption { text-align: left; padding-bottom: 0.25rem; }
+.tc-skill-frontmatter th, .tc-skill-frontmatter td { text-align: left; padding: 0.2rem 0.5rem 0.2rem 0; border-bottom: 1px solid var(--tc-border, #e0e0e0); vertical-align: top; overflow-wrap: anywhere; }
+.tc-skill-frontmatter th { font-weight: 600; white-space: nowrap; }
+.tc-skill-body { max-height: 18rem; overflow: auto; white-space: pre-wrap; }
+.tc-catchup-nudge { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; font-size: 0.82rem; margin: 0.25rem 0 0.5rem; }
+.tc-catchup-nudge .tc-btn-xs { min-height: 32px; }
+@media (pointer: coarse) { .tc-catchup-nudge .tc-btn-xs { min-height: 44px; } }
+.tc-chat-fallback-note { margin: 0.5rem 0 0; }
+.tc-hero-card.is-ask-off .tc-hero-sub::after { content: ' Ask is off; these still work without AI.'; }

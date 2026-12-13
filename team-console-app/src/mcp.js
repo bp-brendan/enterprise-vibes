@@ -1,6 +1,20 @@
 import { activeBroadcast, viewForAgents } from './broadcast.js';
 import { VISIBILITY_LABELS, describeApps } from './context.js';
 import { isExposable, logError } from './errors.js';
+import { stripUiKeys } from './repo/schemas.js';
+
+/** A skill as agents see it: no UI-only frontmatter or display fields, and no Admin-only skills. */
+function skillForAgents({ name, summary, bytes, enabled, content }) {
+  return { name, summary, ...(bytes !== undefined ? { bytes } : {}), enabled, ...(content !== undefined ? { content: stripUiKeys(content) } : {}) };
+}
+async function agentSkills(store) {
+  return (await store.listSkills()).filter((s) => s.visibility !== 'admin');
+}
+async function agentSkill(store, name) {
+  const skill = await store.getSkill(name);
+  if (skill.visibility === 'admin') throw Object.assign(new Error(`Skill not found: ${skill.name}`), { rpcCode: -32602 });
+  return skillForAgents(skill);
+}
 
 export const MCP_SERVER_VERSION = '1.0.0';
 const PROTOCOL_VERSION = '2024-11-05';
@@ -188,14 +202,14 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
         };
       }
       case 'list_team_skills': {
-        const allSkills = await store.listSkills();
+        const allSkills = await agentSkills(store);
         const skills = args.includeDisabled === true ? allSkills : allSkills.filter((s) => s.enabled !== false);
-        return { skills };
+        return { skills: skills.map(skillForAgents) };
       }
       case 'get_team_skill': {
         const skillName = String(args.name || '').trim();
         if (!skillName) throw Object.assign(new Error('name is required'), { rpcCode: -32602 });
-        return store.getSkill(skillName);
+        return agentSkill(store, skillName);
       }
       case 'get_team_notes':
         return store.getNotes();
@@ -223,7 +237,7 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
   }
 
   async function listResources() {
-    const skills = await store.listSkills();
+    const skills = await agentSkills(store);
     return [
       { uri: 'team://docs/AGENTS.md', name: 'AGENTS.md', mimeType: 'text/markdown', description: 'Personalized Teamspace guide, Team Notes, MCP setup, and guardrails.' },
       { uri: 'team://docs/DESIGN.md', name: 'DESIGN.md', mimeType: 'text/markdown', description: 'Auto-generated UI design system and token specification.' },
@@ -274,7 +288,7 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
     }
     if (target.startsWith('team://skills/')) {
       const skillName = target.slice('team://skills/'.length);
-      const skill = await store.getSkill(skillName);
+      const skill = await agentSkill(store, skillName);
       return { contents: [{ uri: target, mimeType: 'text/markdown', text: skill.content }] };
     }
     throw Object.assign(new Error(`Unknown resource URI: ${target}`), { rpcCode: -32602 });

@@ -5,7 +5,7 @@ import { buildDefaultConfig, buildDefaultNotes, DEFAULT_DESIGN_TOKENS, resolveDe
 import { httpError, logError } from './errors.js';
 import { applyLocks, assertNotLocked, parseFleetPolicy } from './policy.js';
 import { createMutex } from './mutex.js';
-import { APP_CATEGORIES, REPO_NAME_RE } from './repo/schemas.js';
+import { APP_CATEGORIES, REPO_NAME_RE, skillUiMeta } from './repo/schemas.js';
 import { ACCENT_TOKEN, fitsConsoleLogo, isValidHexColor, sanitizeLoginUi } from './services/ibmAppId.js';
 
 const SKILL_NAME_RE = /^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]?$/;
@@ -600,6 +600,7 @@ const USER_PREFS_KEY = '_meta/user-prefs.json';
 const CATALOG_SPEC_KEY = 'team-catalog-spec.json';
 const REPO_STATE_KEY = '_meta/repo-state.json';
 const AUDIT_LOG_KEY = '_meta/audit-log.json';
+const LAST_SEEN_KEY = '_meta/last-seen.json';
 const BROADCAST_KEY = '_meta/broadcast.json';
 const MAX_AUDIT_ENTRIES = 200;
 
@@ -817,7 +818,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
         name,
         summary: extractSkillSummary(content),
         bytes: buf ? buf.length : 0,
-        enabled: enabledSet.has(name)
+        enabled: enabledSet.has(name),
+        ...skillUiMeta(content)
       });
     }
     return out;
@@ -864,8 +866,57 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
       name,
       summary: extractSkillSummary(content),
       content,
-      enabled: enabledSet.has(name)
+      enabled: enabledSet.has(name),
+      ...skillUiMeta(content)
     };
+  }
+
+  /** Starter skills: the built-in templates shipped in default-skills/, read-only. */
+  async function listStarterSkills() {
+    if (!config.defaultSkillsDir) return [];
+    let entries = [];
+    try {
+      entries = await fs.readdir(config.defaultSkillsDir, { withFileTypes: true });
+    } catch {
+      return [];
+    }
+    const out = [];
+    for (const entry of entries.filter((e) => e.isDirectory() && SKILL_NAME_RE.test(e.name)).sort((a, b) => a.name.localeCompare(b.name))) {
+      try {
+        const content = await fs.readFile(path.join(config.defaultSkillsDir, entry.name, 'SKILL.md'), 'utf8');
+        out.push({ name: entry.name, summary: extractSkillSummary(content), content, ...skillUiMeta(content) });
+      } catch {
+        // skip a folder without SKILL.md
+      }
+    }
+    return out;
+  }
+
+  async function getStarterSkill(rawName) {
+    const name = sanitizeSkillName(rawName);
+    const found = (await listStarterSkills()).find((s) => s.name === name);
+    if (!found) throw httpError(404, `Starter skill not found: ${name}`);
+    return found;
+  }
+
+  /** When each person last caught up (catch-me-up). Set only on dismiss, after a brief, or after minutes of activity. */
+  async function getLastSeen(email) {
+    const key = String(email || '').trim().toLowerCase();
+    const rec = await readJson(LAST_SEEN_KEY, {});
+    const at = rec?.[key];
+    return typeof at === 'string' && Number.isFinite(Date.parse(at)) ? at : null;
+  }
+
+  async function markSeen(email, at = new Date().toISOString()) {
+    const key = String(email || '').trim().toLowerCase();
+    if (!key) throw httpError(400, 'User email is required.');
+    return writeLock.run(async () => {
+      const rec = (await readJson(LAST_SEEN_KEY, {})) || {};
+      rec[key] = at;
+      const entries = Object.entries(rec).sort((a, b) => String(b[1]).localeCompare(String(a[1]))).slice(0, 2000);
+      await writeJson(LAST_SEEN_KEY, Object.fromEntries(entries));
+      return at;
+    });
   }
 
   async function putSkill(rawName, content, { enableIfNew = true } = {}) {
@@ -1289,6 +1340,10 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     listEnabledSkills,
     setSkillEnabled,
     getSkill,
+    listStarterSkills,
+    getStarterSkill,
+    getLastSeen,
+    markSeen,
     putSkill,
     deleteSkill,
     getAllSkillFiles,

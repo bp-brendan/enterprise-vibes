@@ -70,8 +70,10 @@ const BUNDLED_LINKS = loadDefaultLinksSync();
 export const DEFAULT_APPS = BUNDLED_LINKS.apps;
 export const RECOMMENDED_IBM_SAAS = BUNDLED_LINKS.recommendedSaas;
 export const DEFAULT_ENABLED_SKILLS = [
+  'catch-me-up',
   'connect-coding-agent',
   'deploy-first-project',
+  'format-team-note',
   'project-export-lookup',
   'set-up-workspace',
   'summarize-projects',
