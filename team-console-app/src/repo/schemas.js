@@ -97,6 +97,7 @@ export const CONSOLE_SCHEMA = {
       additionalProperties: false,
       properties: {
         enabled: { type: 'boolean' },
+        userTokens: { type: 'boolean' },
         scope: {
           type: 'object',
           additionalProperties: false,
@@ -223,6 +224,7 @@ export const ADMIN_SETTINGS = Object.fromEntries(
     ['broadcasts.enabled', 'broadcastsEnabled', 'Broadcast banners'],
     ['assistant.model', 'aiModelId', 'Ask model'],
     ['mcp.enabled', 'mcpEnabled', 'MCP server'],
+    ['mcp.userTokens', 'mcpUserTokensEnabled', 'MCP: member self-service keys'],
     ['mcp.scope.projects', 'mcpScope.projects', 'MCP: projects and outputs'],
     ['mcp.scope.notes', 'mcpScope.notes', 'MCP: Team Notes'],
     ['mcp.scope.skills', 'mcpScope.skills', 'MCP: Team Skills'],

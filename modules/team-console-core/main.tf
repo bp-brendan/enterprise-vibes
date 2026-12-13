@@ -718,6 +718,11 @@ resource "ibm_code_engine_app" "console" {
     value = tostring(var.enable_invites)
   }
   run_env_variables {
+    type  = "literal"
+    name  = "MCP_USER_TOKENS_ENABLED"
+    value = var.mcp_user_tokens_enabled ? "true" : "false"
+  }
+  run_env_variables {
     type      = "secret_key_reference"
     name      = "APPID_CLIENT_SECRET"
     reference = ibm_code_engine_secret.app_secrets.name

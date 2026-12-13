@@ -92,8 +92,17 @@ test('DEMO_MODE=false fails closed: 401 unauthenticated on /api/* and /mcp, 403 
     assert.equal(userCfg.status, 200);
     assert.equal((await userCfg.json()).shortcuts.some((s) => s.adminOnly), false);
 
-    const userAdminRoute = await fetch(`${srv.baseUrl}/api/mcp-tokens`, { headers: { Cookie: userCookie } });
+    const userAdminRoute = await fetch(`${srv.baseUrl}/api/activity`, { headers: { Cookie: userCookie } });
     assert.equal(userAdminRoute.status, 403);
+
+    // Users can create/list/revoke their own MCP keys by default (7 or 30 days)
+    const userMintRes = await fetch(`${srv.baseUrl}/api/mcp-tokens`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: userCookie },
+      body: JSON.stringify({ label: 'User agent', ttlDays: 7 })
+    });
+    assert.equal(userMintRes.status, 201);
+    const { record: userRec } = await userMintRes.json();
 
     // 4. Admin can mint scoped read-only MCP token, use it on /mcp, blocked (403) on /api/config, and revoke it
     const adminCookie = srv.auth.buildSessionCookieHeader(
@@ -109,6 +118,18 @@ test('DEMO_MODE=false fails closed: 401 unauthenticated on /api/* and /mcp, 403 
     assert.equal(mintRes.status, 201);
     const { token, record } = await mintRes.json();
     assert.ok(token.startsWith('tc_mcp_'));
+
+    // User cannot revoke another member's (or Admin's) MCP key, only their own
+    const userRevokeOther = await fetch(`${srv.baseUrl}/api/mcp-tokens/${encodeURIComponent(record.id)}`, {
+      method: 'DELETE',
+      headers: { Cookie: userCookie }
+    });
+    assert.equal(userRevokeOther.status, 403);
+    const userRevokeOwn = await fetch(`${srv.baseUrl}/api/mcp-tokens/${encodeURIComponent(userRec.id)}`, {
+      method: 'DELETE',
+      headers: { Cookie: userCookie }
+    });
+    assert.equal(userRevokeOwn.status, 200);
 
     const mcpOk = await fetch(`${srv.baseUrl}/mcp`, {
       method: 'POST',
@@ -423,7 +444,7 @@ test('Work with AI drawer: Connect your agent generates a key into the prompt; S
   const html = await fs.readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   const css = await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
-  assert.match(html, /<span>Work with AI<\/span>/);
+  assert.match(html, /<span class="tc-nav-label"><span class="tc-nav-label-long">Work with <\/span>AI<\/span>/);
   assert.doesNotMatch(html, /Connect AI/);
   assert.match(js, /const labels = \{ connect: 'Connect your agent', skills: 'Skills', tokens: 'MCP tokens' \}/);
   assert.doesNotMatch(js, /Admin settings →/);
@@ -525,12 +546,12 @@ test('panels: token tab counts keys, outputs are one list pinned-first, status r
   const fs = await import('node:fs/promises');
   const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   const css = await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
-  assert.match(js, /keyCount > 1 \? `\$\{labels\[key\]\} \(\$\{keyCount\}\)`/, 'MCP tokens (N) when there is more than one');
+  assert.match(js, /keyCount > 0 \? `\$\{labels\[key\]\} \(\$\{keyCount\}\)`/, 'MCP tokens (N) when one or more keys exist');
   assert.match(js, /renderGroup\('', \[\.\.\.pinnedList, \.\.\.otherList\]\)/);
   assert.doesNotMatch(js, /'Pinned to card'|'All outputs'/);
   assert.match(js, /\(state\.status\?\.blocks \|\| \[\]\)\.filter\(\(b\) => b\.projectId === proj\.id\)/);
   assert.match(js, /function teamspaceLinkRow\(\)/);
-  assert.match(js, /text: 'Copy link'/);
+  assert.match(js, /text: `Copy Teamspace link \(\$\{window\.location\.host\}\)`/);
   assert.doesNotMatch(js + css, /colour/i, 'colors, not colours');
   const tabs = css.slice(css.indexOf('.tc-tabs {'), css.indexOf('.tc-tab {'));
   assert.match(tabs, /flex-wrap: nowrap;[\s\S]*overflow-x: auto;/);
@@ -694,4 +715,142 @@ test('out of AI tokens: people can ask an Admin once a day, and Admins can turn 
   const js = await fsP.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   assert.match(js, /if \(state\.config\?\.aiAllowanceRequests === false\) return \[\];/);
   assert.match(js, /label: 'Customize AI'/);
+});
+
+test('notes heading, snapshot rollback, team avatar permissions, and AI context posture/activity', async () => {
+  const srv = await startServer({ DEMO_MODE: 'true' });
+  try {
+    const patchCfg = (body) =>
+      fetch(`${srv.baseUrl}/api/config`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const putNotes = (body) =>
+      fetch(`${srv.baseUrl}/api/notes`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+    assert.equal((await patchCfg({ title: 'Before Rollback' })).status, 200);
+    const n1 = await (await putNotes({ heading: 'Team Playbook', title: 'Sprint 1', markdown: '- Original line' })).json();
+    assert.equal(n1.heading, 'Team Playbook');
+
+    assert.equal((await patchCfg({ title: 'After Edit' })).status, 200);
+    const act = await (await fetch(`${srv.baseUrl}/api/activity`)).json();
+    const withSnap = act.entries.find((e) => e.snapshotId);
+    assert.ok(withSnap, 'config edits save a rollback snapshot');
+    assert.ok(withSnap.actorEmail, 'audit entries capture actorEmail for avatar matching');
+
+    const rb = await fetch(`${srv.baseUrl}/api/activity/rollback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ snapshotId: withSnap.snapshotId })
+    });
+    assert.equal(rb.status, 200);
+    const restoredCfg = await (await fetch(`${srv.baseUrl}/api/config`)).json();
+    assert.equal(restoredCfg.title, 'Before Rollback');
+
+    const forbiddenAvatar = await fetch(`${srv.baseUrl}/api/team/avatar`, {
+      method: 'PUT',
+      headers: { cookie: 'tc_demo_role=user', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'alice@example.com', avatarDataUrl: '' })
+    });
+    assert.equal(forbiddenAvatar.status, 403, 'non-admins cannot change another member avatar');
+
+    const allowedAvatar = await fetch(`${srv.baseUrl}/api/team/avatar`, {
+      method: 'PUT',
+      headers: { cookie: 'tc_demo_role=admin', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'alice@example.com', avatarDataUrl: 'data:image/png;base64,iVBORw0KGgo=' })
+    });
+    assert.equal(allowedAvatar.status, 200);
+  } finally {
+    await srv.close();
+  }
+
+  const { buildTeamContextMd } = await import('../src/context.js');
+  const md = buildTeamContextMd({
+    config: { title: 'Teamspace', assistantName: 'Teamspace', aiEnabled: true, apps: [], shortcuts: [], sectionLayout: [] },
+    notes: { heading: 'Team Playbook', title: 'Sprint 1', markdown: '- Check deploy' },
+    projects: [{ id: 'p1', name: 'core-infra', status: 'Needs Attention', needsAttentionState: 'drift detected', consoleUrl: 'https://cloud.ibm.com/projects/p1', outputs: [], pinnedOutputs: [] }],
+    workspace: { region: 'us-south', signInMethod: 'App ID', cbrMode: 'report', skillsCount: 2 },
+    recentActivity: [{ action: 'edit', actorEmail: 'secret@example.com', detail: 'Updated branding', at: new Date().toISOString() }]
+  });
+  assert.match(md, /Team Playbook/);
+  assert.match(md, /## Workspace posture/);
+  assert.match(md, /## Recent team changes/);
+  assert.match(md, /https:\/\/cloud\.ibm\.com\/projects\/p1/);
+  assert.doesNotMatch(md, /secret@example\.com/);
+});
+
+test('UI refinements: 2-row project cap, import tab, status popover, L1/L2 tabs, activity avatars, admin apps & mobile condensing', async () => {
+  const fs = await import('node:fs/promises');
+  const [html, js, css, linksRaw] = await Promise.all([
+    fs.readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../config/default-links.json', import.meta.url), 'utf8')
+  ]);
+  const links = JSON.parse(linksRaw);
+  const byId = new Map(links.apps.map((a) => [a.id, a]));
+  for (const id of ['ibm-billing', 'ibm-iam', 'ibm-catalog-mgmt', 'ibm-account', 'ibm-enterprise', 'ibm-cbr', 'ibm-resource-list', 'ibm-cloud-support']) {
+    const app = byId.get(id);
+    assert.ok(app, `${id} exists in default-links.json`);
+    assert.ok(Array.isArray(app.categories) && app.categories.includes('admin'), `${id} includes admin category`);
+  }
+  assert.doesNotMatch(html, /tc-btn-projects-toggle|tc-btn-apps-toggle|tc-btn-import-project/);
+  assert.match(html, /id="tc-notes-heading-input"/);
+  assert.match(html, /id="tc-notes-char-count"/);
+  assert.match(html, /class="tc-rich-toolbar" role="toolbar" aria-label="Formatting"/);
+  assert.match(js, /function setupNotesEditor\(\)/);
+  assert.match(js, /id: 'account-admin'/);
+  assert.match(js, /if \(!admin && vis === 'available'\)/);
+  assert.match(js, /const PROJECT_ROWS_CAP = 2;/);
+  assert.match(js, /grid\.classList\.toggle\('is-capped', overflows\)/);
+  assert.match(js, /function openProjectStatusPopover/);
+  assert.match(js, /Import existing/);
+  assert.match(js, /openConnectAiDrawer\('skills', \{ openAddSkill: true/);
+  assert.match(js, /attachSkillPicker\(input, \(name\) => runSkillFromButton\(name/);
+  assert.match(js, /attachSkillPicker\(\$\('tc-hero-input'\), \(name\) => runSkillFromButton\(name\)\)/);
+  assert.match(js, /\/add-skill/);
+  assert.match(js, /function createAssistantAvatar/);
+  assert.match(js, /tok\.startsWith\('_'\) && tok\.endsWith\('_'\)/);
+  assert.match(js, /QUICK_THEMES = \[[\s\S]*id: 'dark'[\s\S]*Dark Carbon/);
+  assert.match(js, /Even split[\s\S]*class: 'tc-cap-planner'/);
+  assert.doesNotMatch(js, /statusLabel\.textContent = enabled \? 'On' : 'Off'/);
+  assert.match(js, /class: 'tc-subtabs'/);
+  assert.match(js, /class: 'tc-activity-meta'/);
+  assert.match(js, /id: 'tc-settings-acc-assistant'/);
+  assert.match(js, /focusSection = 'assistant';\s*renderPanel\(\);/);
+  assert.match(css, /\.tc-chat-msg\.user \.tc-chat-skill-tag/);
+  assert.match(css, /\.tc-assistant-avatar/);
+  assert.match(css, /\.tc-projects-grid\.is-capped\.has-more-right/);
+  assert.match(css, /\.tc-view-outputs-link[\s\S]*?color:\s*var\(--tc-ink-secondary\)/);
+  assert.match(css, /\.tc-subtabs[\s\S]*\.tc-subtab\.is-active/);
+  assert.match(css, /@media \(max-width: 700px\)[\s\S]*\.tc-nav-label \{ display: none; \}/);
+  assert.match(css, /@media \(max-width: 520px\)[\s\S]*\.tc-ai-pill-who/);
+});
+
+test('cache busting: index.html links versioned assets and is revalidated; versioned assets are immutable', async () => {
+  const srv = await startServer({ DEMO_MODE: 'true' });
+  try {
+    const page = await fetch(`${srv.baseUrl}/`);
+    assert.equal(page.headers.get('cache-control'), 'no-cache');
+    const html = await page.text();
+    const v = html.match(/href="styles\.css\?v=([a-f0-9]{12})"/)?.[1];
+    assert.ok(v, 'styles.css carries ?v=<hash>');
+    assert.match(html, new RegExp(`src="app\\.js\\?v=${v}"`));
+    const js = await fetch(`${srv.baseUrl}/app.js?v=${v}`);
+    assert.equal(js.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+    assert.match(await js.text(), new RegExp(`from './icons\\.js\\?v=${v}'`));
+    const plain = await fetch(`${srv.baseUrl}/styles.css`);
+    assert.equal(plain.headers.get('cache-control'), 'public, max-age=300');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('drawer a11y: focus goes to close, Tab is trapped, focus returns to the opener; no dead modal markup', async () => {
+  const fs = await import('node:fs/promises');
+  const [html, js] = await Promise.all([
+    fs.readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
+    fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8')
+  ]);
+  assert.match(js, /\$\('tc-drawer-close'\)\.focus\(/);
+  assert.match(js, /\$\('tc-drawer'\)\.addEventListener\('keydown', trapDrawerFocus\)/);
+  assert.match(js, /drawerOpener\.focus\(/);
+  assert.doesNotMatch(html, /id="tc-modal"|id="tc-notes-autosave"/);
 });

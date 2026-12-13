@@ -2,6 +2,20 @@
 
 Teamspace (formerly Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
+## Unreleased
+
+- **Member MCP keys.** With the new input `mcp_user_tokens_enabled` (on by default; Admins can switch it in Customize → AI), every signed-in member can create up to 2 personal read-only MCP keys (7 or 30 days), see and revoke only their own, and loses them when removed from the team. Admin keys keep 7/30/90 days; 25 keys at most are active. The Team panel lists connected agents with their client and last use.
+- **Team Notes editor.** A card heading, an optional subhead, a formatting toolbar (heading, bold, italic, lists, code, link) and a character count; Escape cancels.
+- **Activity rollback.** Console edits save a snapshot first, so an Admin can restore the settings and Team Notes from before any change in Activity (through the repo when one is linked).
+- **Header.** Buttons are a quiet tint of the header color (12% toward its text color, a step further on hover) with text kept at 4.5:1 or better for any custom header color. Switching between Admin view and Regular view no longer moves anything: the view switcher is as wide as its longest label and admin-only buttons keep their slot. Labels shorten on tablets and phones.
+- **Team panel.** The Admin blurb and its Customize box are gone; the Teamspace link is now a **Copy Teamspace link** button next to the IAM Users link at the bottom.
+- **Accessibility.** Panels move focus to their close button, keep Tab inside, close on Escape and give focus back to the button that opened them. Small buttons get 44 px targets on touch screens, and the view menu options show a 2 px focus outline.
+- **Home spacing.** One spacing token sets the gap between Home sections and between the Team Notes and Status Pulse cards, so they match at every width.
+- **Cache busting.** `index.html` loads `app.js`, `styles.css` and `icons.js` with `?v=<content hash>`; versioned files are cached for a year, `index.html` revalidates on every load.
+- **Copy matches behavior.** Status Pulse and Ask no longer say "live" (the IBM Cloud status feed is cached for 2 minutes), the project status popover attributes drift to IBM Cloud Projects, and the docs say **Work with AI** (not Connect AI) and describe member keys.
+- **New app tiles** for Billing and usage, IAM, Catalog management, Account, Enterprise, Context-based restrictions, Resource list and Support, tagged Admin & account.
+- Removed unused modal markup; the repo-sync debounce tests are deterministic (`flushBackgroundSync`).
+
 ## v2.5.0
 
 - **Customize sections fold.** Each section title opens and closes it; picking a tab with no unsaved edits shows every section collapsed, and a refresh after saving keeps open sections open.

@@ -1,6 +1,6 @@
 # Teamspace: owner and developer guide
 
-Teamspace is your team's home page for IBM Cloud work, and it gives every teammate's AI coding agent (IBM Bob, Claude, Cursor and others) the same view of that work. Home shows the apps you use (with role filters), your projects with their outputs and architecture diagrams, Team Notes and a Status Pulse of what needs attention. **Connect AI** gives any coding agent the Agent Kit, your Team Skills and a shared, read-only MCP server from one setup prompt. An AI assistant answers questions about your apps, projects and Team Catalog. You can keep the configuration as code in a GitHub repo, with history and rollback: everyday edits sync in the background, and catalog, skill and project changes go through pull requests. It runs in your own IBM Cloud account on free plans, and links out to `cloud.ibm.com` rather than replacing it.
+Teamspace is your team's home page for IBM Cloud work, and it gives every teammate's AI coding agent (IBM Bob, Claude, Cursor and others) the same view of that work. Home shows the apps you use (with role filters), your projects with their outputs and architecture diagrams, Team Notes and a Status Pulse of what needs attention. **Work with AI** gives any coding agent the Agent Kit, your Team Skills and a shared, read-only MCP server from one setup prompt. An AI assistant answers questions about your apps, projects and Team Catalog. You can keep the configuration as code in a GitHub repo, with history and rollback: everyday edits sync in the background, and catalog, skill and project changes go through pull requests. It runs in your own IBM Cloud account on free plans, and links out to `cloud.ibm.com` rather than replacing it.
 
 ## What your team gets
 
@@ -13,7 +13,7 @@ Teamspace is your team's home page for IBM Cloud work, and it gives every teamma
 | **Status Pulse** | What needs attention: failed deploys and drift across your projects, plus IBM Cloud status notices from the last 14 days. Notices are filtered to the regions and services your team uses; turn on **Show all** to see every notice. |
 | **Broadcast banners** | Admins post one message at the very top of everyone's Home: **Info**, **Warning** or **Red Alert**, with an optional runbook link. See [Broadcast banners](#broadcast-banners). |
 | **Team Notes** | One shared, editable note on Home for releases, sandboxes and reminders. |
-| **Ask Teamspace** | An AI assistant (IBM Granite on watsonx.ai Lite) that knows your projects, outputs, notes and skills. Each person has a monthly allowance, shown as a meter under Ask. See [AI allowance](#ai-allowance). |
+| **Ask Teamspace** | When an Admin has Ask on, an AI assistant (IBM Granite on watsonx.ai Lite) that knows your projects, outputs, notes and skills. Each person has a monthly allowance, shown as a meter under Ask. See [AI allowance](#ai-allowance). |
 | **Team** | Invite people by email and set them as User or Admin. Roles are IBM Cloud access groups, so access stays governed in IAM. With invites off, Admins can still add people who are already in the account. |
 | **Shortcuts and branding** | Quick links, the console's title and logo (preset or your own), and the sign-in page's look. |
 
@@ -41,13 +41,13 @@ Both cost $0 on free plans.
 
 ## Connect your AI coding agents
 
-Open **Connect AI** in the header and copy the one setup prompt into your agent; it downloads the Agent Kit, places the Team Skills and adds the MCP server.
+Open **Work with AI** in the header and copy the one setup prompt into your agent; it downloads the Agent Kit, places the Team Skills and adds the MCP server.
 
-1. **Create a token** (Admins) in **Connect AI → MCP tokens**. MCP tokens (`tc_mcp_…`) are read-only. Each one lasts 7, 30 or 90 days and can be revoked, with up to 10 active at a time. Only a SHA-256 hash is stored.
+1. **Create a token** in **Work with AI → MCP tokens**. MCP tokens (`tc_mcp_…`) are read-only and only a SHA-256 hash is stored. Admins create keys that last 7, 30 or 90 days. With `mcp_user_tokens_enabled` on (the default; Admins can switch it in Customize → AI), every signed-in member can also create up to 2 personal keys of 7 or 30 days, see and revoke only their own, and loses them automatically when removed from the team. At most 25 keys are active at once; the Team panel lists connected agents with their last use.
 2. **Download the Agent Kit,** or copy the MCP config. The kit (`team-console-agent-kit.zip`) contains:
    - `AGENTS.md`: a personalised guide with your Team Notes and guardrails;
    - `DESIGN.md`: the console's design tokens;
-   - `WORKSPACE.md`: a live snapshot of projects, outputs and status;
+   - `WORKSPACE.md`: a snapshot of projects, outputs and status, made when you download it;
    - `mcp.json`;
    - every enabled Team Skill under `skills/`.
 3. **Point your agent at** `POST <console URL>/mcp` with `Authorization: Bearer <token>` (`"type": "streamable-http"`).

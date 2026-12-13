@@ -212,14 +212,28 @@ export function createAuthManager(
     return true;
   }
 
+  const lastUsageWriteMs = new Map();
+  const lastUsageClient = new Map();
+
+  function cleanStr(raw, max = 64) {
+    return String(raw || '').replace(/[\r\n\t\u0000-\u001f]+/g, ' ').trim().slice(0, max);
+  }
+
   function sanitizeMcpToken(rec, currentMs = now()) {
     return {
       id: rec.id,
       label: rec.label,
       prefix: rec.prefix,
+      ownerEmail: rec.ownerEmail || '',
+      ownerName: rec.ownerName || '',
+      ownerRole: rec.ownerRole || 'admin',
       createdAt: rec.createdAt,
       expiresAt: rec.expiresAt,
       revokedAt: rec.revokedAt || null,
+      lastUsedAt: rec.lastUsedAt || null,
+      lastClientName: rec.lastClientName || '',
+      lastClientVersion: rec.lastClientVersion || '',
+      useCount: Number(rec.useCount || 0),
       active: isTokenActive(rec, currentMs)
     };
   }
@@ -231,13 +245,38 @@ export function createAuthManager(
     return tokens.map((rec) => sanitizeMcpToken(rec, currentMs));
   }
 
-  async function createMcpToken({ label, ttlDays = 30 } = {}) {
+  async function listConnectedAgents() {
+    const tokens = await listMcpTokens();
+    return tokens
+      .filter((t) => t.active)
+      .map((t) => ({
+        id: t.id,
+        label: t.label,
+        ownerName: t.ownerName,
+        ownerRole: t.ownerRole,
+        createdAt: t.createdAt,
+        expiresAt: t.expiresAt,
+        lastUsedAt: t.lastUsedAt,
+        lastClientName: t.lastClientName,
+        lastClientVersion: t.lastClientVersion,
+        useCount: t.useCount
+      }));
+  }
+
+  async function createMcpToken({ label, ttlDays = 30, ownerEmail = '', ownerName = '', ownerRole = 'admin' } = {}) {
     if (!store?.updateMcpTokens) throw new Error('Store does not support MCP tokens');
+    const roleNorm = ownerRole === 'user' ? 'user' : 'admin';
+    const allowedTtls = roleNorm === 'user' ? [7, 30] : [7, 30, 90];
     const parsedTtl = Number(ttlDays);
-    if (![7, 30, 90].includes(parsedTtl)) {
-      throw httpError(400, 'ttlDays must be one of 7, 30, or 90.');
+    if (!allowedTtls.includes(parsedTtl)) {
+      throw httpError(
+        400,
+        roleNorm === 'user' ? 'Member MCP keys must expire after 7 or 30 days.' : 'ttlDays must be one of 7, 30, or 90.'
+      );
     }
-    const cleanLabel = String(label || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 64) || 'Team AI Agent';
+    const cleanEmail = String(ownerEmail || '').trim().toLowerCase().slice(0, 160);
+    const cleanName = cleanStr(ownerName || cleanEmail.split('@')[0] || '', 80);
+    const cleanLabel = cleanStr(label, 64) || 'Team AI Agent';
     const token = `tc_mcp_${base64UrlEncode(crypto.randomBytes(32))}`;
     const id = `mcp_${crypto.randomBytes(6).toString('hex')}`;
     const currentMs = now();
@@ -246,34 +285,108 @@ export function createAuthManager(
       label: cleanLabel,
       prefix: `${token.slice(0, 14)}…`,
       hash: hashToken(token),
+      ownerEmail: cleanEmail,
+      ownerName: cleanName,
+      ownerRole: roleNorm,
       createdAt: new Date(currentMs).toISOString(),
       expiresAt: new Date(currentMs + parsedTtl * 24 * 60 * 60 * 1000).toISOString(),
-      revokedAt: null
+      revokedAt: null,
+      lastUsedAt: null,
+      lastClientName: '',
+      lastClientVersion: '',
+      useCount: 0
     };
     await store.updateMcpTokens((existing) => {
-      const activeCount = existing.filter((rec) => isTokenActive(rec, currentMs)).length;
-      if (activeCount >= 10) {
-        throw httpError(400, 'Maximum of 10 active MCP tokens reached; revoke an existing token first.');
+      const activeList = existing.filter((rec) => isTokenActive(rec, currentMs));
+      if (roleNorm === 'user' && cleanEmail) {
+        const ownActive = activeList.filter((rec) => String(rec.ownerEmail || '').toLowerCase() === cleanEmail).length;
+        if (ownActive >= 2) {
+          throw httpError(400, 'Maximum of 2 active personal MCP keys reached; revoke an existing key first.');
+        }
       }
-      return [record, ...existing].slice(0, 30);
+      if (activeList.length >= 25) {
+        throw httpError(400, 'Maximum of 25 active MCP tokens reached; revoke an unused key first.');
+      }
+      return [record, ...existing].slice(0, 60);
     });
     return { token, record: sanitizeMcpToken(record, currentMs) };
   }
 
-  async function revokeMcpToken(tokenId) {
+  async function recordMcpTokenUsage(tokenId, { clientName = '', clientVersion = '' } = {}) {
+    if (!tokenId || !store?.updateMcpTokens) return;
+    const id = String(tokenId).trim();
+    if (!id) return;
+    const currentMs = now();
+    const cleanClient = cleanStr(clientName, 64);
+    const cleanVersion = cleanStr(clientVersion, 32);
+    const prevWrite = lastUsageWriteMs.get(id) || 0;
+    const prevClient = lastUsageClient.get(id) || '';
+    const clientChanged = Boolean(cleanClient && cleanClient !== prevClient);
+    if (prevWrite && !clientChanged && currentMs - prevWrite < 60_000) return;
+
+    try {
+      let updated = false;
+      await store.updateMcpTokens((existing) => {
+        const idx = existing.findIndex((rec) => rec.id === id);
+        if (idx === -1 || !isTokenActive(existing[idx], currentMs)) return null;
+        updated = true;
+        existing[idx] = {
+          ...existing[idx],
+          lastUsedAt: new Date(currentMs).toISOString(),
+          useCount: Number(existing[idx].useCount || 0) + 1,
+          ...(cleanClient ? { lastClientName: cleanClient } : {}),
+          ...(cleanVersion ? { lastClientVersion: cleanVersion } : {})
+        };
+        return existing;
+      });
+      if (updated) {
+        lastUsageWriteMs.set(id, currentMs);
+        if (cleanClient) lastUsageClient.set(id, cleanClient);
+      }
+    } catch {
+      // Usage tracking is best-effort and must never fail /mcp calls.
+    }
+  }
+
+  async function revokeMcpToken(tokenId, { ownerEmail = '', isAdmin = true } = {}) {
     if (!store?.updateMcpTokens) throw new Error('Store does not support MCP tokens');
     const id = String(tokenId || '').trim();
+    const cleanOwner = String(ownerEmail || '').trim().toLowerCase();
     let found = false;
     await store.updateMcpTokens((existing) => {
       const idx = existing.findIndex((rec) => rec.id === id);
       if (idx === -1) return null;
       found = true;
+      if (!isAdmin && (!cleanOwner || String(existing[idx].ownerEmail || '').toLowerCase() !== cleanOwner)) {
+        throw httpError(403, 'You can only revoke your own MCP keys.');
+      }
       if (existing[idx].revokedAt) return null;
       existing[idx] = { ...existing[idx], revokedAt: new Date(now()).toISOString() };
       return existing;
     });
     if (!found) throw httpError(404, `MCP token not found: ${id}`);
     return { ok: true, id };
+  }
+
+  async function revokeTokensForOwner(email) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanEmail || !store?.updateMcpTokens) return 0;
+    const currentMs = now();
+    let count = 0;
+    await store.updateMcpTokens((existing) => {
+      let dirty = false;
+      const stampedAt = new Date(currentMs).toISOString();
+      const next = existing.map((rec) => {
+        if (String(rec.ownerEmail || '').toLowerCase() === cleanEmail && isTokenActive(rec, currentMs)) {
+          dirty = true;
+          count += 1;
+          return { ...rec, revokedAt: stampedAt };
+        }
+        return rec;
+      });
+      return dirty ? next : null;
+    });
+    return count;
   }
 
   async function authenticateBearer(raw) {
@@ -541,7 +654,10 @@ export function createAuthManager(
     verifyIdToken,
     logout,
     listMcpTokens,
+    listConnectedAgents,
     createMcpToken,
-    revokeMcpToken
+    recordMcpTokenUsage,
+    revokeMcpToken,
+    revokeTokensForOwner
   };
 }

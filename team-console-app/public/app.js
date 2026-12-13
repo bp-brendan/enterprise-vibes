@@ -47,8 +47,6 @@ const state = {
   statusShowAll: false,
   skills: [],
   demoScenario: 'alerts',
-  projectsExpanded: false,
-  appsExpanded: false,
   userOptionalApps: [],
   userAppOrder: [],
   userProjectOrder: [],
@@ -266,9 +264,22 @@ function showToast(msg, { action = null } = {}) {
   toastTimer = setTimeout(hideToast, action ? 6000 : 2200);
 }
 
-async function copyText(text, label = 'Copied to clipboard') {
+async function copyText(text, label = 'Copied to clipboard', triggerEl = null) {
   try {
     await navigator.clipboard.writeText(String(text));
+    if (triggerEl && typeof triggerEl.classList !== 'undefined') {
+      if (triggerEl._copyTimer) clearTimeout(triggerEl._copyTimer);
+      if (!triggerEl.dataset.origHtml) triggerEl.dataset.origHtml = triggerEl.innerHTML;
+      const isMini = triggerEl.classList.contains('tc-mini-btn') || triggerEl.classList.contains('tc-icon-btn');
+      triggerEl.classList.add('is-copied');
+      triggerEl.innerHTML = isMini ? UI_ICONS.check : `${UI_ICONS.check}<span>Copied</span>`;
+      triggerEl._copyTimer = setTimeout(() => {
+        if (triggerEl.dataset.origHtml !== undefined) triggerEl.innerHTML = triggerEl.dataset.origHtml;
+        triggerEl.classList.remove('is-copied');
+        delete triggerEl._copyTimer;
+      }, 1400);
+      return;
+    }
     showToast(label);
   } catch {
     showToast('Copy failed — select text manually');
@@ -503,10 +514,67 @@ function formatRelativeTime(iso) {
 function applyDesignTokens(cfg) {
   const tokens = cfg?.tokens;
   if (!tokens) return;
+  const lightCanvas = tokens.light?.['--tc-canvas'] || '#F4F5F7';
+  const darkSurfaceTheme = /^#[0-9a-fA-F]{6}$/.test(lightCanvas) && readableInk(lightCanvas) === '#FFFFFF';
+  document.documentElement.dataset.themeMode = darkSurfaceTheme ? 'dark' : 'light';
+  const schemeLine = darkSurfaceTheme ? '  color-scheme: dark;\n' : '';
   const lightLines = Object.entries(tokens.light || {}).map(([k, v]) => `  ${k}: ${v};`).join('\n');
   const sharedLines = Object.entries(tokens.shared || {}).map(([k, v]) => `  ${k}: ${v};`).join('\n');
-  const darkLines = Object.entries(tokens.dark || {}).map(([k, v]) => `  ${k}: ${v};`).join('\n');
-  $('tc-dynamic-tokens').textContent = `:root {\n${lightLines}\n${sharedLines}\n}\n@media (prefers-color-scheme: dark) {\n  :root {\n${darkLines}\n  }\n}`;
+  const darkLines = Object.entries({ ...(tokens.dark || {}), ...headerButtonTokens(tokens.dark) }).map(([k, v]) => `  ${k}: ${v};`).join('\n');
+  const headerLines = Object.entries(headerButtonTokens(tokens.light)).map(([k, v]) => `  ${k}: ${v};`).join('\n');
+  $('tc-dynamic-tokens').textContent = `:root {\n${schemeLine}${lightLines}\n${headerLines}\n${sharedLines}\n}\n@media (prefers-color-scheme: dark) {\n  :root {\n${darkLines}\n  }\n}`;
+}
+
+function hexRgb(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+  return m ? [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)) : null;
+}
+function rgbHex(rgb) {
+  return `#${rgb.map((c) => Math.round(Math.max(0, Math.min(255, c))).toString(16).padStart(2, '0')).join('')}`;
+}
+function relLuminance(rgb) {
+  const [r, g, b] = rgb.map((c) => {
+    const v = c / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function contrastRatio(a, b) {
+  const [hi, lo] = [relLuminance(a), relLuminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/**
+ * Header button colors for one token set: the header color mixed 12% toward its ink (20% on hover, 26% for the
+ * border), so buttons read as a quiet tint of the header. When that would drop the text below 4.5:1 (mid-tone custom
+ * headers), the tint is reduced, then taken the other way (darker under light text, lighter under dark text), and
+ * as a last resort the ink switches to whichever of white or near-black reads better.
+ */
+function headerButtonTokens(set) {
+  const bg = hexRgb(set?.['--tc-header-bg']);
+  if (!bg) return {};
+  const mixToward = (target, p) => bg.map((c, i) => c * (1 - p) + target[i] * p);
+  const attempt = (ink) => {
+    const away = relLuminance(ink) > 0.5 ? [0, 0, 0] : [255, 255, 255];
+    const options = [[ink, 0.12, 0.2], [ink, 0.08, 0.14], [ink, 0.05, 0.09], [away, 0.12, 0.2]];
+    for (const [target, base, hover] of options) {
+      const btn = mixToward(target, base);
+      const hov = mixToward(target, hover);
+      if (contrastRatio(ink, btn) >= 4.5 && contrastRatio(ink, hov) >= 4.5) {
+        return { ink, btn, hov, border: mixToward(target, Math.min(0.3, hover + 0.08)) };
+      }
+    }
+    return null;
+  };
+  const own = hexRgb(set['--tc-header-ink']);
+  const fallback = hexRgb(readableInk(rgbHex(bg)));
+  const out = (own && attempt(own)) || attempt(fallback) || { ink: fallback, btn: bg, hov: bg, border: mixToward(fallback, 0.3) };
+  return {
+    '--tc-hb-ink': rgbHex(out.ink),
+    '--tc-hb-bg': rgbHex(out.btn),
+    '--tc-hb-hover': rgbHex(out.hov),
+    '--tc-hb-border': rgbHex(out.border)
+  };
 }
 
 function updateFavicon(cfg) {
@@ -563,7 +631,9 @@ const ACTIVITY_LABELS = {
   export: 'Saved to the repo',
   'export-pr': 'Pull request opened',
   rollback: 'Rolled back',
-  'rollback-pr': 'Rollback pull request opened'
+  'rollback-pr': 'Rollback pull request opened',
+  'mcp-token-create': 'MCP key created',
+  'mcp-token-revoke': 'MCP key revoked'
 };
 
 /** Admins: what changed Teamspace's setup and who did it (deployment inputs, repo applies, exports, rollbacks). */
@@ -695,164 +765,254 @@ function endOfDayIso() {
   return d.toISOString();
 }
 
-/** Admins: post, edit or clear the broadcast, and switch broadcasts on or off (unless the Platform Team locked it). */
-function openBroadcastDrawer() {
-  openDrawer('broadcast', 'Broadcast banner', 'A message at the top of everyone’s Home. Saved at once, not through the repo.', 480, (body) => {
-    const info = state.broadcastInfo || {};
-    const cur = info.broadcast;
-    const locked = policyLocked('broadcastsEnabled');
-    const enabledChk = el('input', { type: 'checkbox', checked: info.enabled !== false, disabled: locked || repoReadOnly() });
-    enabledChk.addEventListener('change', () => {
-      saveConfigPatch({ broadcastsEnabled: enabledChk.checked }, { key: 'broadcasts', saved: enabledChk.checked ? 'Broadcasts on' : 'Broadcasts off' }).then(() => loadBroadcast().then(() => openBroadcastDrawer()));
-    });
-    body.appendChild(
-      el('div', { class: 'tc-settings-section' }, [
-        el('label', { class: 'tc-layout-show' }, [enabledChk, el('span', { text: 'Allow broadcast banners' }), policyLockBadge('broadcastsEnabled')])
-      ])
-    );
-    if (info.enabled === false) {
-      body.appendChild(el('p', { class: 'tc-muted-sm', text: locked ? 'The Platform Team turned broadcasts off for this Teamspace.' : 'Broadcasts are off.' }));
-      return;
-    }
+/** Admins: post, edit or clear the broadcast banner, and switch broadcasts on or off. */
+function renderBroadcastPanel(body, onRefresh = () => {}) {
+  const info = state.broadcastInfo || {};
+  const cur = info.broadcast;
+  const locked = policyLocked('broadcastsEnabled');
+  const enabledChk = el('input', { type: 'checkbox', checked: info.enabled !== false, disabled: locked || repoReadOnly() });
+  enabledChk.addEventListener('change', () => {
+    saveConfigPatch({ broadcastsEnabled: enabledChk.checked }, { key: 'broadcasts', saved: enabledChk.checked ? 'Broadcasts on' : 'Broadcasts off' })
+      .then(() => loadBroadcast().then(() => onRefresh()));
+  });
+  body.appendChild(
+    el('div', { class: 'tc-settings-section' }, [
+      el('label', { class: 'tc-layout-show' }, [enabledChk, el('span', { text: 'Allow broadcast banners' }), policyLockBadge('broadcastsEnabled')]),
+      el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'A banner at the top of everyone’s Home. Saved at once, not through the repo.' })
+    ])
+  );
+  if (info.enabled === false) {
+    body.appendChild(el('p', { class: 'tc-muted-sm', text: locked ? 'The Platform Team turned broadcasts off for this Teamspace.' : 'Broadcasts are off.' }));
+    return;
+  }
 
-    let severity = cur?.severity || 'info';
-    const shareChk = el('input', { type: 'checkbox', checked: cur ? cur.shareWithAi : true });
-    const drawSev = () => {
-      sevGroup.textContent = '';
-      for (const s of BROADCAST_SEVERITIES) {
-        const radio = el('input', { type: 'radio', name: 'tc-broadcast-sev', value: s.id, checked: s.id === severity });
-        radio.addEventListener('change', () => {
-          severity = s.id;
-        });
-        sevGroup.appendChild(el('label', { class: `tc-broadcast-sev-opt is-${s.id.replace('_', '-')}` }, [radio, el('span', { class: 'tc-broadcast-sev-name', text: s.label }), el('span', { class: 'tc-muted-sm', text: s.hint })]));
-      }
-    };
-    drawSev();
-    const textIn = el('textarea', { class: 'tc-input', rows: '3', maxlength: '280', id: 'tc-broadcast-text', placeholder: 'What does the team need to know?' });
-    textIn.value = cur?.text || '';
-    const count = el('span', { class: 'tc-muted-sm', text: `${textIn.value.length}/280` });
-    textIn.addEventListener('input', () => { count.textContent = `${textIn.value.length}/280`; });
-    const runbookIn = el('input', { type: 'url', class: 'tc-input', id: 'tc-broadcast-runbook', placeholder: 'https://… (optional)', value: cur?.runbookUrl || '' });
-    const expirySel = el('select', { class: 'tc-input', id: 'tc-broadcast-expiry' }, BROADCAST_EXPIRY.map((o) => el('option', { value: o.id, text: o.label })));
-    expirySel.value = cur ? 'none' : '4h';
-    if (cur?.expiresAt) {
-      expirySel.value = 'custom';
+  let severity = cur?.severity || 'info';
+  const shareChk = el('input', { type: 'checkbox', checked: cur ? cur.shareWithAi : true });
+  const sevGroup = el('div', { class: 'tc-broadcast-sev', role: 'radiogroup', 'aria-label': 'Broadcast severity' });
+  const drawSev = () => {
+    sevGroup.textContent = '';
+    for (const s of BROADCAST_SEVERITIES) {
+      const radio = el('input', { type: 'radio', name: 'tc-broadcast-sev', value: s.id, checked: s.id === severity });
+      radio.addEventListener('change', () => {
+        severity = s.id;
+      });
+      sevGroup.appendChild(el('label', { class: `tc-broadcast-sev-opt is-${s.id.replace('_', '-')}` }, [radio, el('span', { class: 'tc-broadcast-sev-name', text: s.label }), el('span', { class: 'tc-muted-sm', text: s.hint })]));
     }
-    const customIn = el('input', { type: 'datetime-local', class: 'tc-input', 'aria-label': 'Expires at', hidden: expirySel.value !== 'custom' });
-    if (cur?.expiresAt) {
-      const d = new Date(cur.expiresAt);
-      customIn.value = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-    }
-    expirySel.addEventListener('change', () => { customIn.hidden = expirySel.value !== 'custom'; });
+  };
+  drawSev();
+  const textIn = el('textarea', { class: 'tc-input', rows: '3', maxlength: '280', id: 'tc-broadcast-text', placeholder: 'What does the team need to know?' });
+  textIn.value = cur?.text || '';
+  const count = el('span', { class: 'tc-muted-sm', text: `${textIn.value.length}/280` });
+  textIn.addEventListener('input', () => { count.textContent = `${textIn.value.length}/280`; });
+  const runbookIn = el('input', { type: 'url', class: 'tc-input', id: 'tc-broadcast-runbook', placeholder: 'https://… (optional)', value: cur?.runbookUrl || '' });
+  const expirySel = el('select', { class: 'tc-input', id: 'tc-broadcast-expiry' }, BROADCAST_EXPIRY.map((o) => el('option', { value: o.id, text: o.label })));
+  expirySel.value = cur ? 'none' : '4h';
+  if (cur?.expiresAt) {
+    expirySel.value = 'custom';
+  }
+  const customIn = el('input', { type: 'datetime-local', class: 'tc-input', 'aria-label': 'Expires at', hidden: expirySel.value !== 'custom' });
+  if (cur?.expiresAt) {
+    const d = new Date(cur.expiresAt);
+    customIn.value = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  }
+  expirySel.addEventListener('change', () => { customIn.hidden = expirySel.value !== 'custom'; });
 
-    const postBtn = el('button', {
-      type: 'button',
-      class: 'tc-pill-cta tc-btn-sm',
-      text: cur ? 'Update broadcast' : 'Post broadcast',
-      onClick: async (ev) => {
-        const expiry = expirySel.value;
-        const payload = { severity, text: textIn.value, runbookUrl: runbookIn.value.trim(), expiry, shareWithAi: shareChk.checked };
-        if (expiry === 'eod') payload.expiresAt = endOfDayIso();
-        if (expiry === 'custom') payload.expiresAt = customIn.value ? new Date(customIn.value).toISOString() : '';
-        ev.currentTarget.disabled = true;
-        try {
-          const r = await api('/api/broadcast', { method: 'PUT', body: JSON.stringify(payload) });
-          state.broadcastInfo = { ...state.broadcastInfo, ...r };
-          renderBroadcast();
-          showToast(cur ? 'Broadcast updated' : 'Broadcast posted');
-          openBroadcastDrawer();
-        } catch (err) {
-          showToast(err.message);
-          ev.currentTarget.disabled = false;
-        }
+  const postBtn = el('button', {
+    type: 'button',
+    class: 'tc-pill-cta tc-btn-sm',
+    text: cur ? 'Update broadcast' : 'Post broadcast',
+    onClick: async (ev) => {
+      const expiry = expirySel.value;
+      const payload = { severity, text: textIn.value, runbookUrl: runbookIn.value.trim(), expiry, shareWithAi: shareChk.checked };
+      if (expiry === 'eod') payload.expiresAt = endOfDayIso();
+      if (expiry === 'custom') payload.expiresAt = customIn.value ? new Date(customIn.value).toISOString() : '';
+      ev.currentTarget.disabled = true;
+      try {
+        const r = await api('/api/broadcast', { method: 'PUT', body: JSON.stringify(payload) });
+        state.broadcastInfo = { ...state.broadcastInfo, ...r };
+        renderBroadcast();
+        showToast(cur ? 'Broadcast updated' : 'Broadcast posted');
+        onRefresh();
+      } catch (err) {
+        showToast(err.message);
+        ev.currentTarget.disabled = false;
       }
-    });
-    body.appendChild(
-      el('div', { class: 'tc-settings-section' }, [
-        el('h3', { class: 'tc-settings-section-title', text: cur ? 'Current broadcast' : 'New broadcast' }),
-        sevGroup,
-        el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', for: 'tc-broadcast-text', text: 'Message' }), textIn, count]),
-        el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', for: 'tc-broadcast-runbook', text: 'Runbook link' }), runbookIn]),
-        el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', for: 'tc-broadcast-expiry', text: 'Show for' }), expirySel, customIn]),
-        el('label', { class: 'tc-layout-show' }, [shareChk, el('span', { text: 'Share with AI & MCP (Ask and get_urgent_status see it)' })]),
-        el('div', { class: 'tc-btn-group' }, [
-          postBtn,
-          cur ? el('button', { type: 'button', class: 'tc-btn-subtle', text: 'Clear broadcast', onClick: () => clearBroadcast().then(() => openBroadcastDrawer()) }) : null
-        ])
-      ])
-    );
-    const history = info.history || [];
-    if (history.length) {
-      body.appendChild(
-        el('div', { class: 'tc-settings-section' }, [
-          el('h3', { class: 'tc-settings-section-title', text: 'Recent broadcasts' }),
-          ...history.map((h) =>
-            el('div', { class: 'tc-broadcast-history' }, [
-              el('strong', { text: `${h.action.replace('broadcast-', '')} · ${h.actor}` }),
-              el('span', { class: 'tc-muted-sm', text: `${formatWhen(h.at)} · ${h.detail}` })
-            ])
-          )
-        ])
-      );
     }
   });
-}
-
-function openActivityDrawer() {
-  openDrawer('activity', 'Activity', 'Changes to this Teamspace’s setup, and shortcuts into IBM Cloud', 460, async (body) => {
-    const list = el('div', { class: 'tc-activity-list', 'aria-busy': 'true' }, [skeletonLines([85, 70, 80, 60, 75])]);
-    const links = el('div', { class: 'tc-admin-links', hidden: true }, (state.me?.adminLinks || []).map((g) =>
-      el('section', { class: 'tc-admin-link-group' }, [
-        el('h3', { class: 'tc-settings-section-title', text: g.group }),
-        ...g.items.map((i) =>
-          el('div', { class: 'tc-admin-link-row' }, [
-            createExternalLink(i.url, `${i.label} ↗`, { className: 'tc-admin-link' }),
-            i.hint ? el('span', { class: 'tc-muted-sm', text: i.hint }) : null
+  body.appendChild(
+    el('div', { class: 'tc-settings-section' }, [
+      el('h3', { class: 'tc-settings-section-title', text: cur ? 'Current broadcast' : 'New broadcast' }),
+      sevGroup,
+      el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', for: 'tc-broadcast-text', text: 'Message' }), textIn, count]),
+      el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', for: 'tc-broadcast-runbook', text: 'Runbook link' }), runbookIn]),
+      el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', for: 'tc-broadcast-expiry', text: 'Show for' }), expirySel, customIn]),
+      el('label', { class: 'tc-layout-show' }, [shareChk, el('span', { text: 'Share with AI & MCP (Ask and get_urgent_status see it)' })]),
+      el('div', { class: 'tc-btn-group' }, [
+        postBtn,
+        cur ? el('button', { type: 'button', class: 'tc-btn-subtle', text: 'Clear broadcast', onClick: () => clearBroadcast().then(() => onRefresh()) }) : null
+      ])
+    ])
+  );
+  const history = info.history || [];
+  if (history.length) {
+    body.appendChild(
+      el('div', { class: 'tc-settings-section' }, [
+        el('h3', { class: 'tc-settings-section-title', text: 'Recent broadcasts' }),
+        ...history.map((h) =>
+          el('div', { class: 'tc-broadcast-history' }, [
+            el('strong', { text: `${h.action.replace('broadcast-', '')} · ${h.actor}` }),
+            el('span', { class: 'tc-muted-sm', text: `${formatWhen(h.at)} · ${h.detail}` })
           ])
         )
       ])
-    ));
-    const tabActivity = el('button', { type: 'button', class: 'tc-tab is-active', role: 'tab', 'aria-selected': 'true', text: 'Activity' });
-    const tabLinks = el('button', { type: 'button', class: 'tc-tab', role: 'tab', 'aria-selected': 'false', text: 'IBM Cloud shortcuts' });
-    const show = (which) => {
-      const isLinks = which === 'links';
-      tabActivity.classList.toggle('is-active', !isLinks);
-      tabLinks.classList.toggle('is-active', isLinks);
-      tabActivity.setAttribute('aria-selected', String(!isLinks));
-      tabLinks.setAttribute('aria-selected', String(isLinks));
-      list.hidden = isLinks;
-      links.hidden = !isLinks;
-    };
-    tabActivity.addEventListener('click', () => show('activity'));
-    tabLinks.addEventListener('click', () => show('links'));
-    body.append(el('div', { class: 'tc-tabs', role: 'tablist' }, [tabActivity, tabLinks]), list, links);
-    try {
-      const res = await fetch('/api/activity', { credentials: 'same-origin' });
-      if (!res.ok) throw new Error(String(res.status));
-      const { entries = [] } = await res.json();
-      list.textContent = '';
-      list.removeAttribute('aria-busy');
-      if (!entries.length) {
-        list.append(el('p', { class: 'tc-muted-sm', text: 'Nothing yet. Settings applied from the deployment or a team repo show up here.' }));
-        return;
+    );
+  }
+}
+
+function openBroadcastDrawer() {
+  openSettingsDrawer('broadcast');
+}
+
+function openActivityDrawer() {
+  openDrawer('activity', 'Activity', 'Changes to this Teamspace’s setup, with snapshot rollback', 460, async (body) => {
+    const list = el('div', { class: 'tc-activity-list', 'aria-busy': 'true' }, [skeletonLines([85, 70, 80, 60, 75])]);
+    body.append(list);
+
+    async function loadAndRender() {
+      try {
+        const res = await fetch('/api/activity', { credentials: 'same-origin' });
+        if (!res.ok) throw new Error(String(res.status));
+        const { entries = [], repoConnected = false, rollbackGoverned = false } = await res.json();
+        list.textContent = '';
+        list.removeAttribute('aria-busy');
+        if (!entries.length) {
+          list.append(el('p', { class: 'tc-muted-sm', text: 'Nothing yet. Changes to settings, notes, apps, or repo syncs appear here.' }));
+          return;
+        }
+        const people = new Map();
+        const addPerson = (p) => {
+          if (!p) return;
+          const em = String(p.email || '').trim().toLowerCase();
+          const nm = String(p.name || '').trim().toLowerCase();
+          if (em && !people.has(em)) people.set(em, p);
+          if (nm && !people.has(nm)) people.set(nm, p);
+        };
+        if (state.me?.user) addPerson(state.me.user);
+        for (const m of state.team?.members || []) addPerson(m);
+
+        for (const a of entries) {
+          const canRollbackSnapshot = Boolean(a.snapshotId);
+          const canRollbackRepo = !canRollbackSnapshot && repoConnected && Boolean(a.commitSha);
+          const canRollback = canRollbackSnapshot || canRollbackRepo;
+          const confirmWrap = el('div', { class: 'tc-activity-rollback-box', hidden: true });
+          const rowActions = el('div', { class: 'tc-activity-row-actions' });
+          const actorKeyEmail = String(a.actorEmail || '').trim().toLowerCase();
+          const actorKeyName = String(a.actor || '').trim().toLowerCase();
+          const matched = people.get(actorKeyEmail) || people.get(actorKeyName) || null;
+          const actorDisplay = matched?.name || a.actor || 'Teamspace';
+          const metaText = [actorDisplay, a.pr ? `PR #${a.pr}` : '', a.commitSha ? a.commitSha.slice(0, 7) : ''].filter(Boolean).join(' · ');
+          const actorAvatar = createAvatarElement({
+            name: actorDisplay,
+            email: matched?.email || a.actorEmail || '',
+            initials: matched?.initials,
+            avatarUrl: matched?.avatarUrl || '',
+            size: 'xs'
+          });
+
+          if (canRollback) {
+            const openBtn = el('button', {
+              type: 'button',
+              class: 'tc-btn-subtle tc-btn-xs',
+              text: 'Rollback…',
+              'aria-expanded': 'false'
+            });
+            const cancelBtn = el('button', {
+              type: 'button',
+              class: 'tc-btn-subtle tc-btn-xs',
+              text: 'Cancel',
+              onClick: () => {
+                confirmWrap.hidden = true;
+                openBtn.setAttribute('aria-expanded', 'false');
+              }
+            });
+            const execBtn = el('button', {
+              type: 'button',
+              class: 'tc-btn-subtle tc-btn-xs tc-btn-danger',
+              text: canRollbackRepo && rollbackGoverned ? 'Open rollback PR' : 'Confirm rollback'
+            });
+            execBtn.addEventListener('click', async () => {
+              execBtn.disabled = true;
+              execBtn.textContent = 'Rolling back…';
+              try {
+                if (canRollbackSnapshot) {
+                  await api('/api/activity/rollback', { method: 'POST', body: JSON.stringify({ snapshotId: a.snapshotId }) });
+                  await loadWorkspace();
+                  showToast('Rolled back workspace settings & Team Notes');
+                } else {
+                  const r = await api('/api/repo/rollback', { method: 'POST', body: JSON.stringify({ sha: a.commitSha }) });
+                  if (r.pendingReview) {
+                    showToast(`Opened rollback PR #${r.pendingReview.number}`);
+                  } else {
+                    await loadWorkspace();
+                    showToast(`Rolled back repo to ${a.commitSha.slice(0, 7)}`);
+                  }
+                }
+                await loadAndRender();
+              } catch (err) {
+                execBtn.disabled = false;
+                execBtn.textContent = canRollbackRepo && rollbackGoverned ? 'Open rollback PR' : 'Confirm rollback';
+                showToast(err.message);
+              }
+            });
+
+            const impactPoints = [
+              canRollbackSnapshot
+                ? 'Restores workspace settings (Style, layout, Apps, Shortcuts, AI limits) and Team Notes to the snapshot saved right before this change.'
+                : `Reverts the linked GitHub repo folder to commit ${a.commitSha.slice(0, 7)}${rollbackGoverned ? ' via a pull request awaiting review' : ' and applies immediately'}.`,
+              'Does NOT delete IBM Cloud Projects, IAM Access Groups, active MCP tokens, or member avatars.',
+              repoConnected && canRollbackSnapshot
+                ? 'Syncs the restored state to your connected configuration repo.'
+                : 'Applies live immediately for everyone in this Teamspace.'
+            ];
+            confirmWrap.append(
+              el('strong', { style: 'font-size:0.8rem;', text: 'Expected rollback impact' }),
+              el('ul', { class: 'tc-limits-list' }, impactPoints.map((pt) => el('li', { text: pt }))),
+              el('div', { class: 'tc-btn-group', style: 'margin-top:0.4rem;' }, [execBtn, cancelBtn])
+            );
+            openBtn.addEventListener('click', () => {
+              const next = confirmWrap.hidden;
+              confirmWrap.hidden = !next;
+              openBtn.setAttribute('aria-expanded', String(next));
+            });
+            rowActions.append(openBtn);
+          }
+
+          list.append(
+            el('div', { class: 'tc-activity-row' }, [
+              el('div', { class: 'tc-activity-top' }, [
+                el('strong', { text: ACTIVITY_LABELS[a.action] || a.action }),
+                el('div', { style: 'display:flex;align-items:center;gap:0.45rem;' }, [
+                  el('span', { class: 'tc-muted-sm', title: new Date(a.at).toLocaleString(), text: formatRelativeTime(a.at) }),
+                  canRollback ? rowActions : null
+                ])
+              ]),
+              a.detail ? el('p', { class: 'tc-activity-detail', text: a.detail }) : null,
+              el('div', { class: 'tc-activity-meta' }, [
+                actorAvatar,
+                el('span', { class: 'tc-muted-sm', text: metaText })
+              ]),
+              canRollback ? confirmWrap : null
+            ])
+          );
+        }
+      } catch {
+        list.textContent = '';
+        list.removeAttribute('aria-busy');
+        list.append(el('p', { class: 'tc-muted-sm', text: 'Can’t load the activity right now. Try again in a moment.' }));
       }
-      for (const a of entries) {
-        list.append(
-          el('div', { class: 'tc-activity-row' }, [
-            el('div', { class: 'tc-activity-top' }, [
-              el('strong', { text: ACTIVITY_LABELS[a.action] || a.action }),
-              el('span', { class: 'tc-muted-sm', title: new Date(a.at).toLocaleString(), text: formatRelativeTime(a.at) })
-            ]),
-            a.detail ? el('p', { class: 'tc-activity-detail', text: a.detail }) : null,
-            el('span', { class: 'tc-muted-sm', text: [a.actor, a.pr ? `PR #${a.pr}` : '', a.commitSha ? a.commitSha.slice(0, 7) : ''].filter(Boolean).join(' · ') })
-          ])
-        );
-      }
-    } catch {
-      list.textContent = '';
-      list.removeAttribute('aria-busy');
-      list.append(el('p', { class: 'tc-muted-sm', text: 'Can’t load the activity right now. Try again in a moment.' }));
     }
+
+    await loadAndRender();
   });
 }
 
@@ -875,13 +1035,13 @@ function outOfTokensActions(allowance) {
 function closeViewMenu({ focusChip = false } = {}) {
   const menu = $('tc-view-menu');
   if (!menu || menu.hidden) return;
+  menu.classList.remove('is-open');
   menu.hidden = true;
   $('tc-role-chip').setAttribute('aria-expanded', 'false');
   if (focusChip) $('tc-role-chip').focus();
 }
 
 async function switchView(target) {
-  closeViewMenu({ focusChip: true });
   const demo = Boolean(state.me?.demoMode);
   // Demo mode switches the signed-in demo person too, so the server applies that role's permissions.
   if (demo) {
@@ -896,64 +1056,123 @@ function openViewMenu() {
   const menu = $('tc-view-menu');
   const chip = $('tc-role-chip');
   if (!menu || chip.disabled) return;
-  const current = isAdmin() ? 'admin' : 'regular';
-  const options = [
-    { id: 'admin', title: 'Admin view', desc: 'Manage apps, the team, the Team Catalog and settings' },
-    { id: 'regular', title: 'Regular view', desc: 'See Teamspace exactly as your team sees it' }
-  ];
+  let current = isAdmin() ? 'admin' : 'regular';
+  const isDemo = Boolean(state.me?.demoMode);
+  let demoFoot = null;
   menu.textContent = '';
-  menu.appendChild(el('div', { class: 'tc-view-menu-head', text: 'View as' }));
-  for (const opt of options) {
-    const active = opt.id === current;
-    const item = el('button', {
-      type: 'button',
-      class: `tc-view-option${active ? ' is-active' : ''}`,
-      role: 'menuitemradio',
-      'aria-checked': String(active)
-    }, [
-      el('span', { class: 'tc-view-option-dot', 'aria-hidden': 'true' }),
-      el('span', { class: 'tc-view-option-text' }, [
-        el('span', { class: 'tc-view-option-title', text: opt.title }),
-        el('span', { class: 'tc-view-option-desc', text: opt.desc })
+
+  const segWrap = el('div', { class: 'tc-view-seg', role: 'radiogroup', 'aria-label': 'View mode' });
+  const btnAdmin = el('button', { type: 'button', class: `tc-view-seg-btn${current === 'admin' ? ' is-active' : ''}`, role: 'radio', 'aria-checked': String(current === 'admin'), text: 'Admin view' });
+  const btnReg = el('button', { type: 'button', class: `tc-view-seg-btn${current === 'regular' ? ' is-active' : ''}`, role: 'radio', 'aria-checked': String(current === 'regular'), text: 'Regular view' });
+  segWrap.append(btnAdmin, btnReg);
+
+  const viewDesc = el('p', { class: 'tc-view-mode-desc' });
+  const adminToolsPanel = el('div', { class: 'tc-view-admin-panel' });
+  const adminToolsInner = el('div', { class: 'tc-view-admin-panel-inner' });
+
+  const customizeBtn = el('button', { type: 'button', class: 'tc-view-option tc-view-action', role: 'menuitem' }, [
+    iconSpan(UI_ICONS.settings, 'tc-view-option-icon'),
+    el('span', { class: 'tc-view-option-text' }, [
+      el('span', { class: 'tc-view-option-title', text: 'Customize' }),
+      el('span', { class: 'tc-view-option-desc', text: 'Style, layout, AI limits & repo' })
+    ])
+  ]);
+  customizeBtn.addEventListener('click', () => { closeViewMenu(); openSettingsDrawer(); });
+
+  const broadcastBtn = el('button', { type: 'button', class: 'tc-view-option tc-view-action', role: 'menuitem' }, [
+    iconSpan(BRAND_ICONS['c-events'] || UI_ICONS.activity, 'tc-view-option-icon'),
+    el('span', { class: 'tc-view-option-text' }, [
+      el('span', { class: 'tc-view-option-title', text: 'Broadcast banner' }),
+      el('span', { class: 'tc-view-option-desc', text: 'Post an alert or announcement' })
+    ])
+  ]);
+  broadcastBtn.addEventListener('click', () => { closeViewMenu(); openBroadcastDrawer(); });
+
+  adminToolsInner.append(
+    el('div', { class: 'tc-view-menu-head', text: 'Admin workspace tools' }),
+    customizeBtn,
+    broadcastBtn
+  );
+  adminToolsPanel.appendChild(adminToolsInner);
+
+  const syncMenuVisual = (target) => {
+    current = target;
+    const adminOn = target === 'admin';
+    btnAdmin.classList.toggle('is-active', adminOn);
+    btnAdmin.setAttribute('aria-checked', String(adminOn));
+    btnReg.classList.toggle('is-active', !adminOn);
+    btnReg.setAttribute('aria-checked', String(!adminOn));
+    adminToolsPanel.classList.toggle('is-open', adminOn);
+    adminToolsPanel.setAttribute('aria-hidden', String(!adminOn));
+    customizeBtn.tabIndex = adminOn ? 0 : -1;
+    broadcastBtn.tabIndex = adminOn ? 0 : -1;
+    if (!isDemo && demoFoot) demoFoot.hidden = !adminOn;
+    viewDesc.textContent = adminOn
+      ? 'Full Admin access to manage apps, team members, catalog & settings.'
+      : 'Previewing Teamspace exactly as regular team members see it.';
+  };
+
+  btnAdmin.addEventListener('click', () => {
+    if (current === 'admin') return;
+    syncMenuVisual('admin');
+    switchView('admin');
+  });
+  btnReg.addEventListener('click', () => {
+    if (current === 'regular') return;
+    syncMenuVisual('regular');
+    switchView('regular');
+  });
+
+  menu.append(
+    el('div', { class: 'tc-view-menu-head', text: 'Workspace view' }),
+    segWrap,
+    viewDesc,
+    adminToolsPanel
+  );
+
+  if (isDemo) {
+    menu.append(
+      el('div', { class: 'tc-view-menu-foot', text: 'Local demo — switching views updates your demo role.' })
+    );
+  } else if (isRealAdmin()) {
+    const sampleOn = state.config?.sampleData === true;
+    const demoChk = el('input', {
+      type: 'checkbox',
+      checked: sampleOn,
+      disabled: policyLocked('sampleData') || repoReadOnly(),
+      'aria-label': 'Demo sample projects'
+    });
+    demoChk.addEventListener('change', () => {
+      saveConfigPatch(
+        { sampleData: demoChk.checked },
+        { key: 'sample-data', saved: demoChk.checked ? 'Sample demo projects on for everyone' : 'Sample demo projects hidden' }
+      ).then((r) => {
+        if (r?.ok !== false) loadProjects().then(renderProjects);
+      });
+    });
+    demoFoot = el('div', { class: 'tc-view-menu-foot' }, [
+      el('label', { class: 'tc-view-demo-row' }, [
+        el('span', {}, [
+          el('strong', { style: 'font-size:0.76rem;display:block;', text: 'Demo sample projects' }),
+          el('span', { class: 'tc-muted-sm', text: 'Show marked sample projects alongside live ones' })
+        ]),
+        demoChk
       ])
     ]);
-    item.addEventListener('click', () => { if (!active) switchView(opt.id); else closeViewMenu({ focusChip: true }); });
-    menu.appendChild(item);
-    // Admin tools belong to Admin view: separated cleanly below View as when active.
-    if (opt.id === 'admin' && active) {
-      menu.appendChild(el('div', { class: 'tc-view-menu-sep', role: 'separator' }));
-      menu.appendChild(el('div', { class: 'tc-view-menu-head', text: 'Admin tools' }));
-      const settings = el('button', { type: 'button', class: 'tc-view-option tc-view-action', role: 'menuitem' }, [
-        iconSpan(UI_ICONS.settings, 'tc-view-option-icon'),
-        el('span', { class: 'tc-view-option-text' }, [
-          el('span', { class: 'tc-view-option-title', text: 'Customize' }),
-          el('span', { class: 'tc-view-option-desc', text: 'Style, layout, AI limits & repo' })
-        ])
-      ]);
-      settings.addEventListener('click', () => { closeViewMenu(); openSettingsDrawer(); });
-      menu.appendChild(settings);
-      const bc = el('button', { type: 'button', class: 'tc-view-option tc-view-action', role: 'menuitem' }, [
-        iconSpan(BRAND_ICONS['c-events'] || UI_ICONS.activity, 'tc-view-option-icon'),
-        el('span', { class: 'tc-view-option-text' }, [
-          el('span', { class: 'tc-view-option-title', text: 'Broadcast banner' }),
-          el('span', { class: 'tc-view-option-desc', text: 'Post an alert or announcement' })
-        ])
-      ]);
-      bc.addEventListener('click', () => { closeViewMenu(); openBroadcastDrawer(); });
-      menu.appendChild(bc);
-    }
+    menu.append(demoFoot);
   }
-  if (state.me?.demoMode) {
-    menu.appendChild(el('div', { class: 'tc-view-menu-foot', text: 'Demo mode: switching also changes the demo role.' }));
-  }
+
+  syncMenuVisual(current);
   menu.hidden = false;
+  requestAnimationFrame(() => menu.classList.add('is-open'));
   chip.setAttribute('aria-expanded', 'true');
-  const items = [...menu.querySelectorAll('.tc-view-option')];
-  (items.find((i) => i.classList.contains('is-active')) || items[0])?.focus();
+  const focusable = () => [...menu.querySelectorAll('.tc-view-seg-btn, .tc-view-action:not([tabindex="-1"])')];
+  (current === 'admin' ? btnAdmin : btnReg).focus();
   menu.onkeydown = (e) => {
-    const idx = items.indexOf(document.activeElement);
-    if (e.key === 'ArrowDown') { e.preventDefault(); items[(idx + 1) % items.length].focus(); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); items[(idx - 1 + items.length) % items.length].focus(); }
+    const list = focusable();
+    const idx = list.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') { e.preventDefault(); list[(idx + 1) % list.length]?.focus(); }
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); list[(idx - 1 + list.length) % list.length]?.focus(); }
     else if (e.key === 'Escape') { e.preventDefault(); closeViewMenu({ focusChip: true }); }
     else if (e.key === 'Tab') { closeViewMenu(); }
   };
@@ -984,7 +1203,7 @@ function renderBrandAndHeader() {
   $('tc-hero-card').hidden = !aiEnabled && !fallbackOnly;
   $('tc-hero-card').classList.toggle('is-ask-off', fallbackOnly);
   $('tc-hero-form').hidden = fallbackOnly;
-  $('tc-btn-connect-ai').hidden = !aiEnabled && !isAdmin();
+  reserveHeaderSlot($('tc-btn-connect-ai'), aiEnabled || isAdmin());
   $('tc-hero-heading').textContent = `Ask ${assistantName}`;
 
   const sparkEl = $('tc-icon-spark');
@@ -1014,8 +1233,8 @@ function renderBrandAndHeader() {
   $('tc-user-avatar').title = `${user?.name || 'User'} (${user?.email || ''}) — Account, CLI & sign out`;
 
   const admin = isAdmin();
-  $('tc-btn-settings').hidden = !admin;
-  $('tc-btn-activity').hidden = !admin;
+  reserveHeaderSlot($('tc-btn-activity'), admin);
+  reserveHeaderSlot($('tc-btn-settings'), admin);
   $('tc-btn-edit-shortcuts').hidden = !admin;
   const pickerBtn = $('tc-btn-apps-picker');
   if (pickerBtn) {
@@ -1023,17 +1242,29 @@ function renderBrandAndHeader() {
   }
 }
 
+/**
+ * Show or hide a header button. Someone who can switch between Admin view and Regular view keeps the slot (invisible
+ * and out of the tab order) so the header never jumps when they switch; everyone else simply doesn't get the button.
+ */
+function reserveHeaderSlot(btn, show) {
+  if (!btn) return;
+  const reserve = !show && (isRealAdmin() || Boolean(state.me?.demoMode));
+  btn.hidden = !show && !reserve;
+  btn.classList.toggle('is-reserved', reserve);
+  btn.inert = !show;
+}
+
 /* Safe rich-text Markdown renderer (no raw innerHTML injection) */
 function appendInlineFormatted(container, text) {
-  const tokenRe = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)\s]+\))/g;
+  const tokenRe = /(\*\*[^*\n]+\*\*|(?<![A-Za-z0-9_])__(?!\s)[^_\n]+?(?<!\s)__(?![A-Za-z0-9_])|\*(?!\s)[^*\n]+?(?<!\s)\*|(?<![A-Za-z0-9_])_(?!\s)[^_\n]+?(?<!\s)_(?![A-Za-z0-9_])|`[^`\n]+`|\[[^\]]+\]\(https?:\/\/[^)\s]+\))/g;
   let last = 0;
   let m;
   while ((m = tokenRe.exec(text)) !== null) {
     if (m.index > last) container.appendChild(document.createTextNode(text.slice(last, m.index)));
     const tok = m[0];
-    if (tok.startsWith('**') && tok.endsWith('**')) {
+    if ((tok.startsWith('**') && tok.endsWith('**')) || (tok.startsWith('__') && tok.endsWith('__'))) {
       container.appendChild(el('strong', { text: tok.slice(2, -2) }));
-    } else if (tok.startsWith('*') && tok.endsWith('*')) {
+    } else if ((tok.startsWith('*') && tok.endsWith('*')) || (tok.startsWith('_') && tok.endsWith('_'))) {
       container.appendChild(el('em', { text: tok.slice(1, -1) }));
     } else if (tok.startsWith('`') && tok.endsWith('`')) {
       container.appendChild(el('code', { text: tok.slice(1, -1) }));
@@ -1120,6 +1351,8 @@ const STARTER_NOTES = {
 
 function renderNotes() {
   const notes = state.notes;
+  const headingEl = $('tc-notes-heading');
+  if (headingEl) headingEl.textContent = notes?.heading || 'Team Notes';
   const view = $('tc-notes-view');
   view.textContent = '';
   const badgeSlot = $('tc-notes-repo-badge');
@@ -1218,17 +1451,47 @@ function enabledSkills() {
   return (Array.isArray(state.skills) ? state.skills : []).filter((s) => s.enabled);
 }
 
+/** Unseen change count shown on the Catch me up skill pill until the user runs the skill. */
+function catchUpCount() {
+  if (state.caughtUp) return 0;
+  return Math.max(0, Number(state.seen?.newEvents || 0));
+}
+
+function catchUpCountLabel(n) {
+  return `${n} change${n === 1 ? '' : 's'}`;
+}
+
 /** A skill pill: its button text on top and the /command under it (just the command when there's no label). */
 function skillPill(sk, attrs = {}) {
   const label = skillLabel(sk.name);
+  const isCatchUp = sk.name === 'catch-me-up';
+  const count = isCatchUp ? catchUpCount() : 0;
+  const countText = isCatchUp ? catchUpCountLabel(count) : '';
+  const topRow = isCatchUp
+    ? el('span', { class: 'tc-skill-chip-head' }, [
+        el('span', { class: 'tc-skill-chip-label', text: label || 'Catch me up' }),
+        el('span', {
+          class: `tc-skill-chip-badge${count > 0 ? ' is-unread' : ''}`,
+          'data-catchup-badge': '1',
+          text: countText
+        })
+      ])
+    : label
+      ? el('span', { class: 'tc-skill-chip-label', text: label })
+      : null;
+  const aria = isCatchUp
+    ? `${label || 'Catch me up'} (${countText}), runs /${sk.name}`
+    : label
+      ? `${label}, runs /${sk.name}`
+      : `Run /${sk.name}`;
   return el('button', {
     type: 'button',
-    class: `tc-suggest-chip tc-skill-chip${label ? ' has-label' : ''}`,
+    class: `tc-suggest-chip tc-skill-chip${label || isCatchUp ? ' has-label' : ''}`,
     title: sk.summary || `Run the ${sk.name} skill`,
-    'aria-label': label ? `${label}, runs /${sk.name}` : `Run /${sk.name}`,
+    'aria-label': aria,
     ...attrs
   }, [
-    label ? el('span', { class: 'tc-skill-chip-label', text: label }) : null,
+    topRow,
     el('span', { class: 'tc-skill-chip-cmd', text: `/${sk.name}` })
   ]);
 }
@@ -1298,6 +1561,7 @@ function attachSkillPicker(input, onRun) {
   input.setAttribute('aria-autocomplete', 'list');
   let matches = [];
   let active = 0;
+  let lastQuery = '';
 
   const close = () => {
     list.hidden = true;
@@ -1308,18 +1572,28 @@ function attachSkillPicker(input, onRun) {
   const draw = () => {
     list.textContent = '';
     matches.forEach((s, i) => {
+      const label = skillLabel(s.name);
       const opt = el('div', {
         class: `tc-skill-option${i === active ? ' is-active' : ''}`,
         role: 'option',
         id: `${listId}-${i}`,
         'aria-selected': String(i === active)
       }, [
-        el('span', { class: 'tc-skill-option-name' }, [
-          `/${s.name}`,
-          skillLabel(s.name) ? el('span', { class: 'tc-skill-option-label', text: skillLabel(s.name) }) : null
+        el('div', { class: 'tc-skill-option-head' }, [
+          el('span', { class: 'tc-skill-option-name', text: label || `/${s.name}` }),
+          label ? el('span', { class: 'tc-skill-option-label', text: `/${s.name}` }) : null
         ]),
         el('span', { class: 'tc-skill-option-desc', text: s.summary || '' })
       ]);
+      opt.addEventListener('mouseenter', () => {
+        if (active === i) return;
+        active = i;
+        list.querySelectorAll('.tc-skill-option').forEach((n, idx) => {
+          n.classList.toggle('is-active', idx === active);
+          n.setAttribute('aria-selected', String(idx === active));
+        });
+        input.setAttribute('aria-activedescendant', `${listId}-${active}`);
+      });
       opt.addEventListener('mousedown', (e) => {
         e.preventDefault();
         pick(i);
@@ -1330,7 +1604,7 @@ function attachSkillPicker(input, onRun) {
     input.setAttribute('aria-activedescendant', `${listId}-${active}`);
     list.querySelector('.is-active')?.scrollIntoView({ block: 'nearest' });
   };
-  // Whoever can add Team Skills (Admins) gets "Add a Team Skill" at the end of the list.
+  // Whoever can add Team Skills (Admins) gets "Add a Team Skill" (/add-skill) in the slash menu.
   const canAdd = () => isAdmin();
   const total = () => matches.length + (canAdd() ? 1 : 0);
   function addOption(i) {
@@ -1340,9 +1614,21 @@ function attachSkillPicker(input, onRun) {
       id: `${listId}-${i}`,
       'aria-selected': String(i === active)
     }, [
-      el('span', { class: 'tc-skill-option-name', text: '+ Add a Team Skill' }),
+      el('div', { class: 'tc-skill-option-head' }, [
+        el('span', { class: 'tc-skill-option-name', text: '+ Add a Team Skill' }),
+        el('span', { class: 'tc-skill-option-label', text: '/add-skill' })
+      ]),
       el('span', { class: 'tc-skill-option-desc', text: 'Write a playbook your team and its agents can run' })
     ]);
+    opt.addEventListener('mouseenter', () => {
+      if (active === i) return;
+      active = i;
+      list.querySelectorAll('.tc-skill-option').forEach((n, idx) => {
+        n.classList.toggle('is-active', idx === active);
+        n.setAttribute('aria-selected', String(idx === active));
+      });
+      input.setAttribute('aria-activedescendant', `${listId}-${active}`);
+    });
     opt.addEventListener('mousedown', (e) => {
       e.preventDefault();
       pick(i);
@@ -1352,11 +1638,12 @@ function attachSkillPicker(input, onRun) {
   const pick = (i) => {
     const s = matches[i];
     const adding = !s && canAdd() && i === matches.length;
+    const typedSlug = lastQuery && !'add-skill'.startsWith(lastQuery) ? lastQuery : '';
     close();
     if (adding) {
       input.value = '';
       input.dispatchEvent(new Event('input'));
-      openConnectAiDrawer('skills');
+      openConnectAiDrawer('skills', { openAddSkill: true, initialName: typedSlug });
       return;
     }
     if (!s) return;
@@ -1369,10 +1656,14 @@ function attachSkillPicker(input, onRun) {
     const skills = enabledSkills();
     if (!m) return close();
     const q = m[1].toLowerCase();
+    lastQuery = q;
     matches = skills.filter((s) => s.name.includes(q) || skillLabel(s.name).toLowerCase().includes(q)).sort((a, b) => Number(!a.name.startsWith(q)) - Number(!b.name.startsWith(q)));
     if (!matches.length) {
       list.textContent = '';
-      list.appendChild(el('div', { class: 'tc-skill-empty', text: skills.length ? `No skill matches "/${q}"` : 'No team skills are turned on yet. Admins add them in Work with AI → Skills.' }));
+      const matchesAddCmd = canAdd() && (!q || 'add-skill'.startsWith(q));
+      if (!matchesAddCmd) {
+        list.appendChild(el('div', { class: 'tc-skill-empty', text: skills.length ? `No skill matches "/${q}"` : 'No team skills are turned on yet. Admins add them in Work with AI → Skills.' }));
+      }
       active = 0;
       if (canAdd()) {
         list.appendChild(addOption(0));
@@ -1608,10 +1899,14 @@ function renderAiMeter() {
     btn.textContent = '';
     // Say plainly that this is a token allowance and how much is left; the color light alone was easy to miss.
     const left = (used, cap) => (cap > 0 ? `${Math.max(0, Math.round(100 - (used / cap) * 100))}% left` : 'no cap');
-    const item = (tone, who, used, cap) => el('span', { class: 'tc-ai-pill-item' }, [
-      el('span', { class: `tc-ai-light is-${tone}`, 'aria-hidden': 'true' }),
-      el('span', { text: who ? `${who} ${left(used, cap)}` : left(used, cap) })
-    ]);
+    const pctText = (used, cap) => (cap > 0 ? `${Math.max(0, Math.round(100 - (used / cap) * 100))}%` : 'no cap');
+    const item = (tone, who, used, cap, extraClass = '') =>
+      el('span', { class: `tc-ai-pill-item${extraClass ? ` ${extraClass}` : ''}` }, [
+        el('span', { class: `tc-ai-light is-${tone}`, 'aria-hidden': 'true' }),
+        who ? el('span', { class: 'tc-ai-pill-who', text: who }) : null,
+        el('span', { class: 'tc-ai-pill-val', text: pctText(used, cap) }),
+        cap > 0 ? el('span', { class: 'tc-ai-pill-unit', text: 'left' }) : null
+      ]);
     btn.title = `Monthly AI token allowance, resets ${resets}. Click for details.`;
     btn.append(el('span', { class: 'tc-ai-pill-label', text: 'AI tokens' }));
     if (admin) {
@@ -1619,7 +1914,7 @@ function renderAiMeter() {
       btn.append(
         item(myTone, 'You', myUsed, myCap),
         el('span', { class: 'tc-ai-pill-sep', 'aria-hidden': 'true', text: '·' }),
-        item(teamTone, 'Team', teamUsed, teamLimit)
+        item(teamTone, 'Team', teamUsed, teamLimit, 'is-secondary')
       );
     } else {
       btn.setAttribute('aria-label', `AI tokens: you ${left(myUsed, myCap)}. Resets ${resets}.`);
@@ -1749,7 +2044,8 @@ function renderAvatarContent(targetEl, { name, email, initials, avatarUrl } = {}
 }
 
 function createAvatarElement({ name, email, initials, avatarUrl, size = 'sm', editable = false, onEdit = null } = {}) {
-  const cls = `tc-avatar ${size === 'lg' ? 'tc-avatar-lg' : 'tc-avatar-sm'}${editable ? ' tc-avatar-editable' : ''}`;
+  const sizeClass = size === 'lg' ? 'tc-avatar-lg' : size === 'xs' ? 'tc-avatar-xs' : 'tc-avatar-sm';
+  const cls = `tc-avatar ${sizeClass}${editable ? ' tc-avatar-editable' : ''}`;
   const node = editable
     ? el('button', {
         type: 'button',
@@ -1768,9 +2064,10 @@ function createAvatarElement({ name, email, initials, avatarUrl, size = 'sm', ed
   return node;
 }
 
-function renderInlineAvatarEditor(hostEl, currentAvatarUrl, onSaved) {
+function renderInlineAvatarEditor(hostEl, currentAvatarUrl, onSaved, { targetName = '', targetEmail = '', endpoint = '/api/me/avatar' } = {}) {
   hostEl.textContent = '';
   hostEl.hidden = false;
+  const isMember = Boolean(targetEmail) && endpoint === '/api/team/avatar';
   const fileIn = el('input', { type: 'file', class: 'tc-input', accept: 'image/png,image/jpeg,image/webp' });
   const resetBtn = currentAvatarUrl
     ? el('button', {
@@ -1779,7 +2076,7 @@ function renderInlineAvatarEditor(hostEl, currentAvatarUrl, onSaved) {
         text: 'Use IBM Cloud / initials',
         onClick: async () => {
           try {
-            await api('/api/me/avatar', { method: 'PUT', body: JSON.stringify({ avatarDataUrl: '' }) });
+            await api(endpoint, { method: 'PUT', body: JSON.stringify(isMember ? { email: targetEmail, avatarDataUrl: '' } : { avatarDataUrl: '' }) });
             hostEl.hidden = true;
             await onSaved();
             showToast('Reset avatar');
@@ -1809,10 +2106,11 @@ function renderInlineAvatarEditor(hostEl, currentAvatarUrl, onSaved) {
     const reader = new FileReader();
     reader.onload = async () => {
       try {
-        await api('/api/me/avatar', { method: 'PUT', body: JSON.stringify({ avatarDataUrl: String(reader.result || '') }) });
+        const avatarDataUrl = String(reader.result || '');
+        await api(endpoint, { method: 'PUT', body: JSON.stringify(isMember ? { email: targetEmail, avatarDataUrl } : { avatarDataUrl }) });
         hostEl.hidden = true;
         await onSaved();
-        showToast('Saved Teamspace avatar');
+        showToast(isMember ? `Updated avatar for ${targetName || targetEmail}` : 'Saved Teamspace avatar');
       } catch (err) {
         showToast(err.message);
       }
@@ -1822,13 +2120,15 @@ function renderInlineAvatarEditor(hostEl, currentAvatarUrl, onSaved) {
 
   hostEl.append(
     el('div', { style: 'display:flex;justify-content:space-between;align-items:center;' }, [
-      el('strong', { style: 'font-size:0.84rem;', text: 'Your Avatar Photo' }),
+      el('strong', { style: 'font-size:0.84rem;', text: isMember ? `Avatar for ${targetName || targetEmail}` : 'Your Avatar Photo' }),
       closeBtn
     ]),
     el('p', {
       class: 'tc-muted-sm',
       style: 'margin:0;',
-      text: 'Upload a photo for Teamspace right here (max 150 KB), or update your global IBMid photo in IBM Cloud Profile.'
+      text: isMember
+        ? 'Upload a Teamspace avatar for this member (max 150 KB), or reset to IBM Cloud / initials.'
+        : 'Upload a photo for Teamspace right here (max 150 KB), or update your global IBMid photo in IBM Cloud Profile.'
     }),
     fileIn,
     el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
@@ -1942,8 +2242,9 @@ const APP_STARTER_SETS = [
   { id: 'app-dev', name: 'App development', blurb: 'Build, ship and run apps and APIs.', apps: ['code-engine', 'openshift', 'kubernetes', 'devops-toolchains', 'container-registry', 'watsonx-code-assistant', 'schematics', 'ibm-projects'] },
   { id: 'data-ai', name: 'Data & AI', blurb: 'Models, agents, data and governance.', apps: ['watsonx-ai', 'watsonx-orchestrate', 'watsonx-data', 'watsonx-governance', 'object-storage', 'code-engine'] },
   { id: 'platform', name: 'Platform & infrastructure', blurb: 'Networks, compute, automation and uptime.', apps: ['infrastructure', 'ibm-projects', 'schematics', 'observability', 'automation', 'interconnectivity', 'power-vs', 'vmware', 'satellite', 'ibm-paver'] },
-  { id: 'security', name: 'Security & compliance', blurb: 'Posture, secrets and audit evidence.', apps: ['security-compliance', 'hashicorp-cloud', 'container-registry', 'watsonx-governance', 'observability', 'ibm-support'] },
-  { id: 'finops', name: 'FinOps & operations', blurb: 'Spend, accounts, support and health.', apps: ['cloudability', 'my-ibm', 'ibm-support', 'observability', 'ibm-paver'] },
+  { id: 'security', name: 'Security & compliance', blurb: 'Posture, secrets and audit evidence.', apps: ['security-compliance', 'ibm-iam', 'ibm-cbr', 'hashicorp-cloud', 'container-registry', 'watsonx-governance', 'observability', 'ibm-cloud-support'] },
+  { id: 'finops', name: 'FinOps & operations', blurb: 'Spend, accounts, support and health.', apps: ['cloudability', 'ibm-billing', 'ibm-enterprise', 'my-ibm', 'ibm-cloud-support', 'observability', 'ibm-paver'] },
+  { id: 'account-admin', name: 'Account admin & billing', blurb: 'IAM access, billing, catalogs, accounts and governance.', apps: ['ibm-iam', 'ibm-billing', 'ibm-catalog-mgmt', 'ibm-account', 'ibm-enterprise', 'ibm-cbr', 'ibm-resource-list', 'ibm-cloud-support', 'cloudability'] },
   { id: 'partner', name: 'Partner & ISV', blurb: 'List and sell your software on IBM Cloud.', apps: ['partner-center', 'partner-plus', 'ibm-projects', 'schematics', 'code-engine'] }
 ];
 
@@ -2068,12 +2369,10 @@ const APP_TILE_MIN = 176;
 const APP_ROWS_CAP = 3;
 
 /**
- * Compact view: at most three rows, scrolling sideways when there are more apps than fit.
- * "Show all" lets the grid wrap to as many rows as it needs. Re-run on resize.
+ * Grid layout for Apps: caps at three rows and scrolls sideways when there are more apps than fit. Re-run on resize.
  */
 function layoutAppsGrid() {
   const grid = $('tc-apps-grid');
-  const toggle = $('tc-btn-apps-toggle');
   if (!grid) return;
   const tiles = grid.querySelectorAll('.tc-app-tile').length;
   const width = grid.clientWidth;
@@ -2085,20 +2384,14 @@ function layoutAppsGrid() {
       ? 2
       : Math.max(1, Math.floor((width + gap) / (APP_TILE_MIN + gap)));
   const overflows = tiles > fit * APP_ROWS_CAP;
-  const capped = overflows && !state.appsExpanded;
-  grid.classList.toggle('is-capped', capped);
-  if (capped) {
+  grid.classList.toggle('is-capped', overflows);
+  if (overflows) {
     const colW = (width - (fit - 1) * gap) / fit;
     grid.style.setProperty('--tc-app-cols', String(Math.ceil(tiles / APP_ROWS_CAP)));
     grid.style.setProperty('--tc-app-col-w', `${colW.toFixed(2)}px`);
   } else {
     grid.style.removeProperty('--tc-app-cols');
     grid.style.removeProperty('--tc-app-col-w');
-  }
-  if (toggle) {
-    toggle.hidden = !overflows;
-    toggle.textContent = state.appsExpanded ? 'Compact rows' : `Show all (${tiles})`;
-    toggle.setAttribute('aria-expanded', String(state.appsExpanded));
   }
   updateChipFade(grid);
   if (!grid.dataset.resizeWired && 'ResizeObserver' in window) {
@@ -2162,6 +2455,206 @@ function makeMiniIconButton(svgHtml, title, active, onClick) {
   const btn = el('button', { type: 'button', class: `tc-mini-btn ${active ? 'is-pinned' : ''}`, title, 'aria-label': title, onClick });
   btn.innerHTML = svgHtml;
   return btn;
+}
+
+const PROJECT_CARD_MIN = 300;
+const PROJECT_ROWS_CAP = 2;
+let activeStatusPopover = null;
+
+function closeProjectStatusPopover() {
+  if (!activeStatusPopover) return;
+  const { node, anchor, cleanup } = activeStatusPopover;
+  activeStatusPopover = null;
+  cleanup();
+  node.remove();
+  if (anchor) anchor.setAttribute('aria-expanded', 'false');
+}
+
+function projectStatusDetails(proj) {
+  const aiOn = state.config?.aiEnabled !== false;
+  const assistantName = state.config?.assistantName || 'Teamspace';
+  const pulseMatches = (state.status?.blocks || []).filter((b) => b.projectId === proj.id);
+  const extraAttention = (proj.needsAttentionState || [])
+    .map((n) => String(n.message || n.event_id || '').trim())
+    .filter(Boolean);
+  const issueText = pulseMatches[0]?.text || extraAttention[0] || '';
+  const outputCount = (proj.outputs || []).length;
+  const appLink = (proj.outputs || []).map((o) => outputExternalUrl(o.value, o.key)).find(Boolean) || '';
+  const tone = proj.statusTone || 'neutral';
+  const actions = [];
+
+  if (proj.pending) {
+    return {
+      title: 'Creating project',
+      summary: `Provisioning ${proj.name} in ${proj.region}. It updates automatically once ready.`,
+      actions: [
+        el('button', {
+          type: 'button',
+          class: 'tc-btn-subtle tc-btn-xs',
+          text: 'Refresh status',
+          onClick: () => { closeProjectStatusPopover(); loadProjects().then(renderProjects).catch((e) => showToast(e.message)); }
+        })
+      ]
+    };
+  }
+
+  if (tone === 'red') {
+    if (aiOn) {
+      actions.push(el('button', {
+        type: 'button',
+        class: 'tc-pill-cta tc-btn-xs',
+        text: `Ask ${assistantName}`,
+        onClick: () => { closeProjectStatusPopover(); openChatDrawer(`Why did ${proj.name} fail and how should I fix it?`); }
+      }));
+    }
+    actions.push(el('button', {
+      type: 'button',
+      class: 'tc-btn-subtle tc-btn-xs',
+      text: 'View status & outputs',
+      onClick: () => { closeProjectStatusPopover(); openProjectOutputsDrawer(proj.id); }
+    }));
+    if (proj.consoleUrl) actions.push(createExternalLink(proj.consoleUrl, 'Open in IBM Cloud ↗', { className: 'tc-btn-subtle tc-btn-xs' }));
+    return {
+      title: proj.statusLabel || 'Failed',
+      summary: issueText || `Deployment failed in ${proj.region}. Inspect logs or validate configs in IBM Cloud.`,
+      actions
+    };
+  }
+
+  if (tone === 'yellow') {
+    actions.push(el('button', {
+      type: 'button',
+      class: 'tc-pill-cta tc-btn-xs',
+      text: 'Review details',
+      onClick: () => { closeProjectStatusPopover(); openProjectOutputsDrawer(proj.id); }
+    }));
+    if (aiOn) {
+      actions.push(el('button', {
+        type: 'button',
+        class: 'tc-btn-subtle tc-btn-xs',
+        text: `Ask ${assistantName}`,
+        onClick: () => { closeProjectStatusPopover(); openChatDrawer(`What needs attention on ${proj.name}?`); }
+      }));
+    }
+    if (proj.consoleUrl) actions.push(createExternalLink(proj.consoleUrl, 'Open in IBM Cloud ↗', { className: 'tc-btn-subtle tc-btn-xs' }));
+    return {
+      title: proj.statusLabel || 'Needs Attention',
+      summary: issueText || `${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'} in ${proj.region} need attention (pending changes or drift reported by IBM Cloud Projects).`,
+      actions
+    };
+  }
+
+  if (tone === 'green') {
+    if (appLink) actions.push(createExternalLink(appLink, 'Open app ↗', { className: 'tc-pill-cta tc-btn-xs' }));
+    actions.push(el('button', {
+      type: 'button',
+      class: appLink ? 'tc-btn-subtle tc-btn-xs' : 'tc-pill-cta tc-btn-xs',
+      text: `Outputs (${outputCount})`,
+      onClick: () => { closeProjectStatusPopover(); openProjectOutputsDrawer(proj.id); }
+    }));
+    if (proj.consoleUrl) actions.push(createExternalLink(proj.consoleUrl, 'IBM Cloud ↗', { className: 'tc-btn-subtle tc-btn-xs' }));
+    return {
+      title: proj.statusLabel || 'Deployed',
+      summary: `Healthy in ${proj.region} · ${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'} · ${outputCount} ${outputCount === 1 ? 'output' : 'outputs'}.`,
+      actions
+    };
+  }
+
+  if (proj.consoleUrl) actions.push(createExternalLink(proj.consoleUrl, 'Configure in IBM Cloud ↗', { className: 'tc-pill-cta tc-btn-xs' }));
+  actions.push(el('button', {
+    type: 'button',
+    class: 'tc-btn-subtle tc-btn-xs',
+    text: `Outputs (${outputCount})`,
+    onClick: () => { closeProjectStatusPopover(); openProjectOutputsDrawer(proj.id); }
+  }));
+  return {
+    title: proj.statusLabel || 'Draft',
+    summary: `Not yet deployed (${proj.region} · ${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'}). Configure and deploy in IBM Cloud.`,
+    actions
+  };
+}
+
+function openProjectStatusPopover(proj, anchorBtn) {
+  if (activeStatusPopover?.anchor === anchorBtn) {
+    closeProjectStatusPopover();
+    return;
+  }
+  closeProjectStatusPopover();
+  const info = projectStatusDetails(proj);
+  const pop = el('div', { class: 'tc-project-status-pop', role: 'dialog', 'aria-label': `${proj.name} status: ${info.title}` }, [
+    el('div', { class: 'tc-project-status-pop-head' }, [
+      el('span', { class: `tc-state-pill tone-${proj.statusTone || 'neutral'}`, text: info.title }),
+      el('button', { type: 'button', class: 'tc-mini-btn', 'aria-label': 'Close status details', text: '✕', onClick: closeProjectStatusPopover })
+    ]),
+    el('p', { class: 'tc-project-status-pop-text', text: info.summary }),
+    info.actions.length ? el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, info.actions) : null
+  ]);
+  document.body.appendChild(pop);
+  anchorBtn.setAttribute('aria-expanded', 'true');
+
+  const rect = anchorBtn.getBoundingClientRect();
+  const pw = pop.offsetWidth || 280;
+  const ph = pop.offsetHeight || 120;
+  const left = Math.max(12, Math.min(rect.right - pw, window.innerWidth - pw - 12));
+  const below = rect.bottom + 8 + ph <= window.innerHeight - 12;
+  const top = below ? rect.bottom + 8 : Math.max(12, rect.top - ph - 8);
+  pop.style.left = `${left}px`;
+  pop.style.top = `${top}px`;
+
+  const onDocClick = (e) => {
+    if (!pop.contains(e.target) && !anchorBtn.contains(e.target)) closeProjectStatusPopover();
+  };
+  const onDismiss = () => closeProjectStatusPopover();
+  setTimeout(() => {
+    document.addEventListener('click', onDocClick);
+    window.addEventListener('scroll', onDismiss, { capture: true, passive: true });
+    window.addEventListener('resize', onDismiss);
+  }, 0);
+  activeStatusPopover = {
+    node: pop,
+    anchor: anchorBtn,
+    cleanup: () => {
+      document.removeEventListener('click', onDocClick);
+      window.removeEventListener('scroll', onDismiss, true);
+      window.removeEventListener('resize', onDismiss);
+    }
+  };
+}
+
+/**
+ * Grid layout for Projects: flows cleanly across up to two full rows, then scrolls horizontally once more projects overflow two rows.
+ */
+function layoutProjectsGrid() {
+  const grid = $('tc-projects-grid');
+  if (!grid) return;
+  const cards = grid.querySelectorAll('.tc-project-card').length;
+  const width = grid.clientWidth;
+  const gap = parseFloat(getComputedStyle(grid).columnGap) || 15.2;
+  const fit = window.matchMedia('(max-width: 600px)').matches
+    ? 1
+    : window.matchMedia('(max-width: 980px)').matches
+      ? 2
+      : Math.max(1, Math.floor((width + gap) / (PROJECT_CARD_MIN + gap)));
+  const overflows = cards > fit * PROJECT_ROWS_CAP;
+  grid.classList.toggle('is-capped', overflows);
+  if (overflows) {
+    const colW = fit === 1 ? Math.min(300, Math.max(240, width * 0.86)) : (width - (fit - 1) * gap) / fit;
+    grid.style.setProperty('--tc-project-cols', String(Math.ceil(cards / PROJECT_ROWS_CAP)));
+    grid.style.setProperty('--tc-project-col-w', `${colW.toFixed(2)}px`);
+  } else {
+    grid.style.removeProperty('--tc-project-cols');
+    grid.style.removeProperty('--tc-project-col-w');
+  }
+  updateChipFade(grid);
+  if (!grid.dataset.resizeWired && 'ResizeObserver' in window) {
+    grid.dataset.resizeWired = '1';
+    let lastW = width;
+    new ResizeObserver(() => {
+      if (Math.abs(grid.clientWidth - lastW) < 2) return;
+      lastW = grid.clientWidth;
+      layoutProjectsGrid();
+    }).observe(grid);
+  }
 }
 
 /* ---------- Self-destruct timer: live countdowns on project tiles ---------- */
@@ -2250,22 +2743,15 @@ function scheduleCountdowns() {
 document.addEventListener('visibilitychange', scheduleCountdowns);
 
 function renderProjects() {
+  closeProjectStatusPopover();
   const grid = $('tc-projects-grid');
   grid.textContent = '';
   // Projects still being created come first, so the "Creating…" card is in view.
   const all = state.projects || [];
   const projects = [...all.filter((p) => p.pending), ...sortByOrder(all.filter((p) => !p.pending), state.userProjectOrder)];
-  grid.classList.toggle('is-expanded', state.projectsExpanded);
-
-  const toggleBtn = $('tc-btn-projects-toggle');
-  if (toggleBtn) {
-    toggleBtn.hidden = projects.length <= 1;
-    toggleBtn.textContent = state.projectsExpanded ? 'Compact row' : `Show all (${projects.length})`;
-    toggleBtn.setAttribute('aria-expanded', String(state.projectsExpanded));
-  }
 
   if (state.projectsError) {
-    if (toggleBtn) toggleBtn.hidden = true;
+    grid.classList.remove('is-capped');
     const retryBtn = el('button', {
       type: 'button',
       class: 'tc-btn-subtle tc-btn-sm',
@@ -2287,13 +2773,14 @@ function renderProjects() {
   }
 
   if (projects.length === 0) {
+    grid.classList.remove('is-capped');
     grid.appendChild(
       el('div', { class: 'tc-card tc-empty-state' }, [
         el('strong', { style: 'font-size:0.9rem;', text: 'No projects yet' }),
         el('p', { class: 'tc-muted-sm', text: 'Create your first project from the Team Catalog, or bring in one you already have in IBM Cloud.' }),
         el('div', { class: 'tc-btn-group', style: 'justify-content:center;flex-wrap:wrap;' }, [
-          el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: '+ New project', onClick: openNewProjectDrawer }),
-          el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Import a project', onClick: openImportProjectDrawer })
+          el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: '+ New project', onClick: () => openNewProjectDrawer('team') }),
+          el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Import a project', onClick: () => openNewProjectDrawer('import') })
         ])
       ])
     );
@@ -2315,12 +2802,26 @@ function renderProjects() {
             renderOutputValue(out, 'tc-output-value')
           ]),
           el('div', { class: 'tc-output-actions' }, [
-            makeMiniIconButton(UI_ICONS.copy, `Copy ${out.key}`, false, () => copyText(out.value, `Copied ${out.key}`))
+            makeMiniIconButton(UI_ICONS.copy, `Copy ${out.key}`, false, (e) => copyText(out.value, `Copied ${out.key}`, e.currentTarget))
           ])
         ]);
         previewBox.appendChild(row);
       }
     }
+
+    const statusBtn = el('button', {
+      type: 'button',
+      class: `tc-state-pill tc-state-pill-btn tone-${proj.statusTone || 'neutral'}`,
+      text: proj.statusLabel || 'Draft',
+      title: `Status: ${proj.statusLabel || 'Draft'} — click for details`,
+      'aria-haspopup': 'dialog',
+      'aria-expanded': 'false',
+      draggable: 'false',
+      onClick: (e) => {
+        e.stopPropagation();
+        openProjectStatusPopover(proj, statusBtn);
+      }
+    });
 
     const card = el('article', { class: 'tc-project-card' }, [
       el('div', { class: 'tc-project-head' }, [
@@ -2329,14 +2830,14 @@ function renderProjects() {
           el('div', { class: 'tc-project-sub', text: `${proj.region} · ${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'}` }),
           projectRepoLine(proj.id)
         ]),
-        el('span', { class: `tc-state-pill tone-${proj.statusTone || 'neutral'}`, text: proj.statusLabel || 'Draft' })
+        statusBtn
       ]),
       selfDestructLine(proj),
       previewBox,
       el('button', {
         type: 'button',
         class: 'tc-view-outputs-link',
-        text: proj.pending ? 'Creating in IBM Cloud Projects…' : `${(proj.outputs || []).length} total outputs →`,
+        text: proj.pending ? 'Creating in IBM Cloud Projects…' : `${(proj.outputs || []).length} total outputs`,
         disabled: proj.pending ? true : undefined,
         onClick: () => openProjectOutputsDrawer(proj.id)
       })
@@ -2370,6 +2871,7 @@ function renderProjects() {
     );
     grid.appendChild(card);
   }
+  layoutProjectsGrid();
   scheduleCountdowns();
 }
 
@@ -2576,9 +3078,34 @@ function saveConfigPatch(patch, { redraw = null, control = null, key = 'config',
 
 /* Unified Right-Hand Drawers (strictly one active at a time) */
 let overlayCloseTimer = null;
+let drawerOpener = null;
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+
+/** Keep Tab and Shift+Tab inside the open drawer. */
+function trapDrawerFocus(e) {
+  if (e.key !== 'Tab' || !state.activeDrawer) return;
+  const drawer = $('tc-drawer');
+  const items = [...drawer.querySelectorAll(FOCUSABLE)].filter((n) => n.offsetParent !== null || n === document.activeElement);
+  if (!items.length) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (e.shiftKey && (document.activeElement === first || !drawer.contains(document.activeElement))) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && (document.activeElement === last || !drawer.contains(document.activeElement))) {
+    e.preventDefault();
+    first.focus();
+  }
+}
 
 function closeOverlays() {
+  const wasOpen = Boolean(state.activeDrawer);
   state.activeDrawer = null;
+  // Give focus back to whatever opened the drawer.
+  if (wasOpen && drawerOpener && document.contains(drawerOpener)) drawerOpener.focus({ preventScroll: true });
+  drawerOpener = null;
+  if (state.config) applyDesignTokens(state.config);
   const drawer = $('tc-drawer');
   const backdrop = $('tc-backdrop');
   drawer.classList.remove('is-open');
@@ -2593,11 +3120,16 @@ function closeOverlays() {
 }
 
 function openDrawer(key, title, subtitle, widthPx, renderFn) {
+  closeProjectStatusPopover();
   clearTimeout(overlayCloseTimer);
   state.activeDrawer = key;
   const drawer = $('tc-drawer');
   const backdrop = $('tc-backdrop');
   const alreadyOpen = !drawer.hidden;
+  if (!alreadyOpen || !drawerOpener) {
+    const active = document.activeElement;
+    drawerOpener = active && active !== document.body && !drawer.contains(active) ? active : null;
+  }
   drawer.style.setProperty('--drawer-width', `${widthPx || 460}px`);
   $('tc-drawer-title').textContent = title;
   $('tc-drawer-sub').textContent = subtitle || '';
@@ -2617,6 +3149,8 @@ function openDrawer(key, title, subtitle, widthPx, renderFn) {
       drawer.classList.add('is-open');
     });
   }
+  // Focus the close button unless the panel already put focus somewhere inside itself (a search box, say).
+  if (!drawer.contains(document.activeElement)) $('tc-drawer-close').focus({ preventScroll: true });
 }
 
 /* 1. ProjectOutputsDrawer (460px) */
@@ -2683,7 +3217,7 @@ function openProjectOutputsDrawer(projectId) {
               el('div', { class: 'tc-output-full-top' }, [
                 el('strong', { style: 'font-size:0.84rem;', text: o.key }),
                 el('div', { class: 'tc-output-actions' }, [
-                  makeMiniIconButton(UI_ICONS.copy, `Copy ${o.key}`, false, () => copyText(o.value, `Copied ${o.key}`)),
+                  makeMiniIconButton(UI_ICONS.copy, `Copy ${o.key}`, false, (e) => copyText(o.value, `Copied ${o.key}`, e.currentTarget)),
                   (() => {
                     const pinBtn = makeMiniIconButton(isPinned ? UI_ICONS.pinFilled : UI_ICONS.pin, isPinned ? 'Unpin' : 'Pin to project card', isPinned, () =>
                       togglePinOutput(proj.id, o.key)
@@ -2712,6 +3246,17 @@ function openProjectOutputsDrawer(projectId) {
   });
 }
 
+function createAssistantAvatar() {
+  const cfg = state.config || {};
+  const av = el('span', { class: 'tc-assistant-avatar', 'aria-hidden': 'true' });
+  if (cfg.assistantIcon === 'custom' && cfg.customAssistantIconUrl) {
+    av.appendChild(el('img', { src: cfg.customAssistantIconUrl, alt: '' }));
+  } else {
+    av.innerHTML = ASSISTANT_ICONS[cfg.assistantIcon] || ASSISTANT_ICONS.spark;
+  }
+  return av;
+}
+
 /* 2. ChatDrawer (480px — Vibes-style composer, thinking state, copy & quick prompts) */
 function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
   const askOff = state.config?.aiEnabled === false;
@@ -2722,7 +3267,7 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
     return;
   }
   const assistantName = state.config?.assistantName || 'Teamspace';
-  openDrawer('chat', `Ask ${assistantName}`, 'Grounded in your live Status Pulse, Projects, Team Notes & Skills', 480, (body) => {
+  openDrawer('chat', `Ask ${assistantName}`, 'Grounded in your Status Pulse (refreshed every 2 minutes), Projects, Team Notes & Skills', 480, (body) => {
     let sending = false;
     let activeSkill = null;
     const shell = el('div', { class: 'tc-chat-shell' });
@@ -2778,7 +3323,7 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
       syncSendState();
     });
     // Before the Enter-to-send handler, so Enter in the open picker runs the skill instead.
-    attachSkillPicker(input, (name) => sendPrompt(`/${name}`));
+    attachSkillPicker(input, (name) => runSkillFromButton(name, { input, send: sendPrompt }));
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
@@ -2790,8 +3335,10 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
       messagesEl.textContent = '';
       if (!state.chatHistory.length && !sending) {
         const welcome = el('div', { class: 'tc-chat-msg assistant' }, [
-          el('div', { class: 'tc-chat-msg-head' }, [el('strong', { text: assistantName })]),
-          el('p', { text: 'Ask about live Status Pulse alerts, project outputs, Team Catalog offerings, Team Notes, or connecting IBM Bob / Claude over MCP.' }),
+          el('div', { class: 'tc-chat-msg-head' }, [
+            el('div', { class: 'tc-chat-msg-ident' }, [createAssistantAvatar(), el('strong', { text: assistantName })])
+          ]),
+          el('p', { text: 'Ask about Status Pulse alerts, project outputs, Team Catalog offerings, Team Notes, or connecting IBM Bob / Claude over MCP.' }),
           el('div', { class: 'tc-chat-empty-chips' }, [
             ...pillSkills().map((sk) =>
               skillPill(sk, { onClick: () => runSkillFromButton(sk.name, { input, send: sendPrompt }) })
@@ -2812,12 +3359,12 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
           }
         } else {
           const head = el('div', { class: 'tc-chat-msg-head' }, [
-            el('strong', { text: assistantName }),
+            el('div', { class: 'tc-chat-msg-ident' }, [createAssistantAvatar(), el('strong', { text: assistantName })]),
             el('button', {
               type: 'button',
               class: 'tc-chat-copy-btn',
               text: 'Copy',
-              onClick: () => copyText(msg.content, 'Copied reply')
+              onClick: (e) => copyText(msg.content, 'Copied reply', e.currentTarget)
             })
           ]);
           box.appendChild(head);
@@ -2867,9 +3414,9 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
               if (act.type === 'external') {
                 actRow.appendChild(createExternalLink(act.url, `${act.label} ↗`, { className: 'tc-btn-subtle tc-btn-xs' }));
               } else if (act.type === 'copy') {
-                actRow.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label, onClick: () => copyText(act.value, 'Copied URL') }));
+                actRow.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label, onClick: (e) => copyText(act.value, 'Copied URL', e.currentTarget) }));
               } else if (act.type === 'copy-mcp') {
-                actRow.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label, onClick: () => copyText(buildMcpSnippet('bob'), 'Copied MCP JSON') }));
+                actRow.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label, onClick: (e) => copyText(buildMcpSnippet('bob'), 'Copied MCP JSON', e.currentTarget) }));
               } else if (act.type === 'save-team-note' && act.text) {
                 actRow.appendChild(el('button', { type: 'button', class: 'tc-pill-cta tc-btn-xs', text: act.label, onClick: (e) => saveToTeamNotes(act.text, e.currentTarget) }));
               } else if (act.type === 'open-connect-ai') {
@@ -2905,6 +3452,7 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
         messagesEl.appendChild(
           el('div', { class: 'tc-chat-msg assistant' }, [
             el('div', { class: 'tc-chat-thinking' }, [
+              createAssistantAvatar(),
               el('span', { class: 'tc-chat-dots', 'aria-hidden': 'true' }, [el('span'), el('span'), el('span')]),
               activeSkill
                 ? el('span', { class: 'tc-chat-running' }, [
@@ -2926,6 +3474,10 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
     async function sendPrompt(text, { detail = false } = {}) {
       const q = String(text || '').trim();
       if (!q || sending) return;
+      if (isAdmin() && q.toLowerCase() === '/add-skill') {
+        openConnectAiDrawer('skills', { openAddSkill: true });
+        return;
+      }
       const cmd = parseSkillCommand(q);
       const localSkill = cmd ? enabledSkills().find((s) => s.name === cmd.skill) : null;
       activeSkill = cmd ? { name: cmd.skill, label: skillLabel(cmd.skill) || `/${cmd.skill}` } : null;
@@ -2944,7 +3496,7 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
         });
         const skillMeta = resp.skill || (cmd ? { name: cmd.skill, label: skillLabel(cmd.skill) || '', summary: localSkill?.summary || '', content: '' } : null);
         state.chatHistory.push({ role: 'assistant', content: resp.reply, actions: resp.actions || [], prompt: q, fallback: resp.fallback || null, skill: skillMeta });
-        if (cmd && enabledSkills().find((s) => s.name === cmd.skill)?.fallbackMode === 'event_list') markCaughtUp();
+        if (cmd && (cmd.skill === 'catch-me-up' || enabledSkills().find((s) => s.name === cmd.skill)?.fallbackMode === 'event_list')) markCaughtUp('brief');
         if (resp.allowance) {
           state.aiUsage = { ...resp.allowance, aiEnabled: true };
           renderAiMeter();
@@ -2975,9 +3527,9 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
 
     shell.append(messagesEl, form);
     body.append(shell);
-    drawMessages();
     if (initialPrompt) sendPrompt(initialPrompt);
     else {
+      drawMessages();
       if (prefill) {
         input.value = prefill;
         autoGrow();
@@ -3003,12 +3555,9 @@ async function saveToTeamNotes(text, btn) {
   }
 }
 
-/* Catch me up. The server keeps when each person last caught up; a page load never moves it. It moves when the person
-   dismisses the nudge, reads a brief, or after a few minutes of active use. */
-const CATCH_UP_ACTIVE_MS = 4 * 60 * 1000;
-let catchUpActiveTimer = null;
+/* Catch me up. The server keeps when each person last caught up; a page load never moves it. It resets to 0
+   only when the user actually runs the catch-me-up skill. */
 async function markCaughtUp(reason = 'brief') {
-  if (state.caughtUp && reason === 'active') return;
   try {
     await api('/api/me/seen', { method: 'POST', body: JSON.stringify({ reason }) });
     state.caughtUp = true;
@@ -3019,173 +3568,154 @@ async function markCaughtUp(reason = 'brief') {
   }
 }
 
-function startCatchUpActivityTimer() {
-  if (catchUpActiveTimer) return;
-  let activeMs = 0;
-  let last = Date.now();
-  catchUpActiveTimer = setInterval(() => {
-    const now = Date.now();
-    if (document.visibilityState === 'visible') activeMs += now - last;
-    last = now;
-    if (activeMs >= CATCH_UP_ACTIVE_MS) {
-      clearInterval(catchUpActiveTimer);
-      markCaughtUp('active');
-    }
-  }, 30000);
-}
-
 async function loadSeen() {
   try {
     state.seen = await api('/api/me/seen');
+    state.caughtUp = false;
   } catch {
     state.seen = null;
   }
   renderCatchUpNudge();
-  startCatchUpActivityTimer();
 }
 
-/** "N changes since your last visit" under the Ask chips, with Catch me up and Dismiss. */
+/** Sync the change counter badge inside every Catch me up skill pill (no separate banner). */
 function renderCatchUpNudge() {
-  const row = $('tc-hero-chips');
-  if (!row) return;
   document.getElementById('tc-catchup-nudge')?.remove();
-  const sk = enabledSkills().find((s) => s.name === 'catch-me-up');
-  const n = state.seen?.newEvents || 0;
-  if (!sk || !state.seen?.lastSeenAt || n === 0 || state.caughtUp) return;
-  if (askUnavailable() && !hasFallback(sk)) return;
-  row.insertAdjacentElement(
-    'beforebegin',
-    el('div', { class: 'tc-catchup-nudge', id: 'tc-catchup-nudge', role: 'status' }, [
-      el('span', { text: `${n} change${n === 1 ? '' : 's'} since your last visit` }),
-      el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: skillLabel('catch-me-up') || 'Catch me up', onClick: () => openChatDrawer('/catch-me-up') }),
-      el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Dismiss', onClick: () => markCaughtUp('dismiss') })
-    ])
-  );
+  const n = catchUpCount();
+  const text = catchUpCountLabel(n);
+  const label = skillLabel('catch-me-up') || 'Catch me up';
+  document.querySelectorAll('[data-catchup-badge]').forEach((badge) => {
+    badge.textContent = text;
+    badge.classList.toggle('is-unread', n > 0);
+    const pill = badge.closest('button');
+    if (pill) pill.setAttribute('aria-label', `${label} (${text}), runs /catch-me-up`);
+  });
 }
 
 /* 3. NewProjectDrawer (460px) */
 /* Import a project the person can reach in IBM Cloud but the team can't: Teamspace lists the exact access to grant
    (the person grants it with their own IBM Cloud rights), then checks; once Teamspace can see it, it is on everyone's list. */
-function openImportProjectDrawer() {
-  openDrawer('import-project', 'Import a project', 'Bring a project you have in IBM Cloud into this Teamspace', 460, (body) => {
-    const refIn = el('input', { type: 'text', class: 'tc-input', autocomplete: 'off', placeholder: 'https://cloud.ibm.com/projects/…' });
-    const result = el('div', { style: 'display:flex;flex-direction:column;gap:0.75rem;' });
-    const findBtn = el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm', text: 'Continue' });
-    const form = el('form', { class: 'tc-settings-section' }, [
-      el('div', { class: 'tc-field' }, [
-        el('label', { class: 'tc-label', text: 'Project link or ID' }),
-        refIn,
-        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Open the project in cloud.ibm.com/projects and copy the address, its ID or its CRN.' })
-      ]),
-      el('div', { class: 'tc-btn-group' }, [findBtn])
-    ]);
-    const limits = el('div', { class: 'tc-info-callout' }, [
-      el('strong', { style: 'font-size:0.82rem;', text: 'Good to know' }),
-      el('ul', { class: 'tc-limits-list' }, [
-        el('li', { text: 'One project at a time, from this IBM Cloud account.' }),
-        el('li', { text: 'You grant the access with your own IBM Cloud rights (Administrator on the project). Teamspace can’t grant itself anything.' }),
-        el('li', { text: 'Once imported, everyone on the team sees the project and its outputs. Keep secrets out of outputs.' }),
-        el('li', { text: 'To undo, remove the three access policies in IBM Cloud.' })
-      ])
-    ]);
+function renderImportProjectPanel(body) {
+  const refIn = el('input', { type: 'text', class: 'tc-input', autocomplete: 'off', placeholder: 'https://cloud.ibm.com/projects/…' });
+  const result = el('div', { style: 'display:flex;flex-direction:column;gap:0.75rem;' });
+  const findBtn = el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm', text: 'Continue' });
+  const form = el('form', { class: 'tc-settings-section' }, [
+    el('div', { class: 'tc-field' }, [
+      el('label', { class: 'tc-label', text: 'Project link or ID' }),
+      refIn,
+      el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Open the project in cloud.ibm.com/projects and copy the address, its ID or its CRN.' })
+    ]),
+    el('div', { class: 'tc-btn-group' }, [findBtn])
+  ]);
+  const limits = el('div', { class: 'tc-info-callout' }, [
+    el('strong', { style: 'font-size:0.82rem;', text: 'Good to know' }),
+    el('ul', { class: 'tc-limits-list' }, [
+      el('li', { text: 'One project at a time, from this IBM Cloud account.' }),
+      el('li', { text: 'You grant the access with your own IBM Cloud rights (Administrator on the project). Teamspace can’t grant itself anything.' }),
+      el('li', { text: 'Once imported, everyone on the team sees the project and its outputs. Keep secrets out of outputs.' }),
+      el('li', { text: 'To undo, remove the three access policies in IBM Cloud.' })
+    ])
+  ]);
 
-    async function check(project) {
-      const r = await api('/api/projects/import', { method: 'POST', body: JSON.stringify({ project }) });
-      if (r.visible) {
-        result.replaceChildren(el('div', { class: 'tc-info-callout' }, [
-          el('strong', { style: 'font-size:0.84rem;', text: `${r.name || r.projectId} is in Teamspace` }),
-          el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Everyone on the team can now see it in Projects, with its outputs.' })
-        ]));
-        await loadProjects();
-        renderProjects();
-        showToast(`Imported ${r.name || 'project'}`);
-        return;
-      }
-      const checkBtn = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Check access' });
-      checkBtn.addEventListener('click', async () => {
-        checkBtn.disabled = true;
-        try {
-          await check(project);
-        } catch (err) {
-          showToast(err.message);
-        } finally {
-          checkBtn.disabled = false;
-        }
-      });
-      result.replaceChildren(
-        el('div', { class: 'tc-settings-section' }, [
-          el('h3', { class: 'tc-settings-section-title', text: 'Give the team access' }),
-          el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Teamspace can only see projects in its own resource group, so someone with Administrator access to this project grants these three. That is probably you.' }),
-          el('ul', { class: 'tc-muted-sm', style: 'margin:0;padding-left:1.1rem;' }, r.grants.map((g) => el('li', { text: `${g.who}: ${g.roles.join(', ')}` }))),
-          el('label', { class: 'tc-label', text: 'Run in the IBM Cloud CLI' }),
-          collapsiblePrompt(r.commands),
-          el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
-            el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Copy commands', onClick: () => copyText(r.commands, 'Copied commands') })
-          ]),
-          el('p', { class: 'tc-muted-sm', style: 'margin:0;' }, [
-            'Or in the console, add access to this project (service: Projects) for each of: ',
-            ...r.consoleLinks.flatMap((l, i) => [i ? ', ' : '', createExternalLink(l.url, l.label, { className: 'tc-link-btn' })]),
-            '.'
-          ])
-        ]),
-        el('div', { class: 'tc-btn-group' }, [checkBtn])
-      );
+  async function check(project) {
+    const r = await api('/api/projects/import', { method: 'POST', body: JSON.stringify({ project }) });
+    if (r.visible) {
+      result.replaceChildren(el('div', { class: 'tc-info-callout' }, [
+        el('strong', { style: 'font-size:0.84rem;', text: `${r.name || r.projectId} is in Teamspace` }),
+        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Everyone on the team can now see it in Projects, with its outputs.' })
+      ]));
+      await loadProjects();
+      renderProjects();
+      showToast(`Imported ${r.name || 'project'}`);
+      return;
     }
-
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      findBtn.disabled = true;
+    const checkBtn = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Check access' });
+    checkBtn.addEventListener('click', async () => {
+      checkBtn.disabled = true;
       try {
-        await check(refIn.value);
+        await check(project);
       } catch (err) {
         showToast(err.message);
       } finally {
-        findBtn.disabled = false;
+        checkBtn.disabled = false;
       }
     });
-    // Admins: projects Teamspace can see but the team hasn't added (needs the opt-in project discovery).
-    const suggestBox = el('div', { class: 'tc-settings-section', hidden: !isAdmin() }, [skeletonLines([70, 55])]);
-    if (isAdmin()) {
-      api('/api/projects/suggestions')
-        .then((r) => {
-          suggestBox.textContent = '';
-          suggestBox.append(el('h3', { class: 'tc-settings-section-title', text: 'Projects you could add' }));
-          if (!r.enabled) {
-            suggestBox.append(
-              el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Off. To see every project in the account here, redeploy with Suggest Projects to Admins (enable_project_discovery) on. It gives Teamspace read-only Viewer on Projects; teammates still see only the team’s projects.' })
-            );
-            return;
-          }
-          if (!r.suggestions.length) {
-            suggestBox.append(el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: r.error ? 'Can’t list projects right now.' : 'Every project Teamspace can see is already on the team’s list.' }));
-            return;
-          }
-          for (const p of r.suggestions) {
-            const addBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Add to team' });
-            addBtn.addEventListener('click', () => {
-              addBtn.disabled = true;
-              check(p.id).catch((e) => { addBtn.disabled = false; showToast(e.message); }).then(() => addBtn.closest('.tc-suggest-row')?.remove());
-            });
-            suggestBox.append(
-              el('div', { class: 'tc-suggest-row' }, [
-                el('div', { style: 'min-width:0;' }, [
-                  el('strong', { style: 'font-size:0.86rem;', text: p.name }),
-                  el('div', { class: 'tc-muted-sm', text: `${p.region} · ${p.configCount} ${p.configCount === 1 ? 'config' : 'configs'}` })
-                ]),
-                addBtn
-              ])
-            );
-          }
-        })
-        .catch(() => { suggestBox.hidden = true; });
+    result.replaceChildren(
+      el('div', { class: 'tc-settings-section' }, [
+        el('h3', { class: 'tc-settings-section-title', text: 'Give the team access' }),
+        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Teamspace can only see projects in its own resource group, so someone with Administrator access to this project grants these three. That is probably you.' }),
+        el('ul', { class: 'tc-muted-sm', style: 'margin:0;padding-left:1.1rem;' }, r.grants.map((g) => el('li', { text: `${g.who}: ${g.roles.join(', ')}` }))),
+        el('label', { class: 'tc-label', text: 'Run in the IBM Cloud CLI' }),
+        collapsiblePrompt(r.commands),
+        el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
+          el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Copy commands', onClick: (e) => copyText(r.commands, 'Copied commands', e.currentTarget) })
+        ]),
+        el('p', { class: 'tc-muted-sm', style: 'margin:0;' }, [
+          'Or in the console, add access to this project (service: Projects) for each of: ',
+          ...r.consoleLinks.flatMap((l, i) => [i ? ', ' : '', createExternalLink(l.url, l.label, { className: 'tc-link-btn' })]),
+          '.'
+        ])
+      ]),
+      el('div', { class: 'tc-btn-group' }, [checkBtn])
+    );
+  }
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    findBtn.disabled = true;
+    try {
+      await check(refIn.value);
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      findBtn.disabled = false;
     }
-    body.append(suggestBox, form, limits, result);
-    refIn.focus();
   });
+  // Admins: projects Teamspace can see but the team hasn't added (needs the opt-in project discovery).
+  const suggestBox = el('div', { class: 'tc-settings-section', hidden: !isAdmin() }, [skeletonLines([70, 55])]);
+  if (isAdmin()) {
+    api('/api/projects/suggestions')
+      .then((r) => {
+        suggestBox.textContent = '';
+        suggestBox.append(el('h3', { class: 'tc-settings-section-title', text: 'Projects you could add' }));
+        if (!r.enabled) {
+          suggestBox.append(
+            el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Off. To see every project in the account here, redeploy with Suggest Projects to Admins (enable_project_discovery) on. It gives Teamspace read-only Viewer on Projects; teammates still see only the team’s projects.' })
+          );
+          return;
+        }
+        if (!r.suggestions.length) {
+          suggestBox.append(el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: r.error ? 'Can’t list projects right now.' : 'Every project Teamspace can see is already on the team’s list.' }));
+          return;
+        }
+        for (const p of r.suggestions) {
+          const addBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Add to team' });
+          addBtn.addEventListener('click', () => {
+            addBtn.disabled = true;
+            check(p.id).catch((e) => { addBtn.disabled = false; showToast(e.message); }).then(() => addBtn.closest('.tc-suggest-row')?.remove());
+          });
+          suggestBox.append(
+            el('div', { class: 'tc-suggest-row' }, [
+              el('div', { style: 'min-width:0;' }, [
+                el('strong', { style: 'font-size:0.86rem;', text: p.name }),
+                el('div', { class: 'tc-muted-sm', text: `${p.region} · ${p.configCount} ${p.configCount === 1 ? 'config' : 'configs'}` })
+              ]),
+              addBtn
+            ])
+          );
+        }
+      })
+      .catch(() => { suggestBox.hidden = true; });
+  }
+  body.append(suggestBox, form, limits, result);
 }
 
-function openNewProjectDrawer() {
-  openDrawer('new-project', 'Start a new project', 'Start from a Team Catalog template or an IBM Cloud project template', 460, (body) => {
+function openImportProjectDrawer() {
+  openNewProjectDrawer('import');
+}
+
+function openNewProjectDrawer(initialTab = 'team') {
+  openDrawer('new-project', 'Start a project', 'Create from a template or import an existing IBM Cloud project', 460, (body) => {
     const cat = state.catalog || { privateOfferings: [], curatedOfferings: [], teamCatalogUrl: 'https://cloud.ibm.com/content-mgmt/catalogs' };
     let publicDAs = Array.isArray(state.publicCatalogDAs) && state.publicCatalogDAs.length
       ? state.publicCatalogDAs
@@ -3200,14 +3730,15 @@ function openNewProjectDrawer() {
     let teamFilter = 'all';
     const previewOpen = new Set();
     const previews = new Map();
-    let activeTab = 'team';
+    let activeTab = ['team', 'ibm', 'import'].includes(initialTab) ? initialTab : 'team';
     let selectedOffering = null;
     let searchQuery = '';
 
     const tabs = el('div', { class: 'tc-tabs' });
     const tabTeam = el('button', { type: 'button', class: 'tc-tab is-active' });
     const tabIbm = el('button', { type: 'button', class: 'tc-tab' });
-    tabs.append(tabTeam, tabIbm);
+    const tabImport = el('button', { type: 'button', class: 'tc-tab', text: 'Import existing' });
+    tabs.append(tabTeam, tabIbm, tabImport);
 
     const searchIn = el('input', { type: 'search', class: 'tc-input', placeholder: 'Filter templates...' });
     const content = el('div', { style: 'display:flex;flex-direction:column;gap:0.85rem;' });
@@ -3310,8 +3841,14 @@ function openNewProjectDrawer() {
     function renderTab() {
       tabTeam.classList.toggle('is-active', activeTab === 'team');
       tabIbm.classList.toggle('is-active', activeTab === 'ibm');
-      searchIn.hidden = Boolean(selectedOffering);
+      tabImport.classList.toggle('is-active', activeTab === 'import');
+      searchIn.hidden = activeTab === 'import' || Boolean(selectedOffering);
       content.textContent = '';
+
+      if (activeTab === 'import' && !selectedOffering) {
+        renderImportProjectPanel(content);
+        return;
+      }
 
       if (selectedOffering) {
         const form = el('form', { style: 'display:flex;flex-direction:column;gap:0.75rem;' });
@@ -3658,22 +4195,27 @@ function openNewProjectDrawer() {
       // The search box filters whichever tab is open: re-run the live search for this query.
       loadPublic();
     });
+    tabImport.addEventListener('click', () => {
+      activeTab = 'import';
+      selectedOffering = null;
+      renderTab();
+    });
     body.append(tabs, searchIn, content);
     renderTab();
   });
 }
 
 /* 4. TeamDrawer (460px) */
-/** This Teamspace's address to share, shown as just its host name with a Copy link button (no long URL on screen). */
+/** This Teamspace's address to share: a Copy link button in the Team panel's reference links (no long URL on screen). */
 function teamspaceLinkRow() {
   const url = `${window.location.origin}/`;
-  return el('div', { class: 'tc-link-row' }, [
-    el('div', { style: 'min-width:0;' }, [
-      el('span', { class: 'tc-label', text: 'Teamspace link' }),
-      el('span', { class: 'tc-link-row-host', title: url, text: window.location.host })
-    ]),
-    el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Copy link', onClick: () => copyText(url, 'Copied Teamspace link') })
-  ]);
+  return el('button', {
+    type: 'button',
+    class: 'tc-btn-subtle tc-btn-xs',
+    title: url,
+    text: `Copy Teamspace link (${window.location.host})`,
+    onClick: (e) => copyText(url, 'Copied Teamspace link', e.currentTarget)
+  });
 }
 
 function openTeamDrawer() {
@@ -3681,9 +4223,12 @@ function openTeamDrawer() {
   const teamSubtitle = isAdmin() ? 'Backed by additive IAM Access Groups (Users & Admins)' : 'Everyone in this Teamspace and how to reach them';
   openDrawer('team', teamTitle, teamSubtitle, 460, (body) => {
     const admin = isAdmin();
-    body.append(teamspaceLinkRow());
+    let teamQuery = '';
+    const searchIn = el('input', { type: 'search', class: 'tc-input', placeholder: 'Filter team by name, email, or role…', 'aria-label': 'Filter team members' });
+    body.append(searchIn);
     const selfEmail = String(state.me?.user?.email || '').toLowerCase();
     const avatarEditorBox = el('div', { class: 'tc-list-box', hidden: true });
+    let avatarTargetEmail = '';
     const listWrap = el('div', { style: 'display:flex;flex-direction:column;gap:0.65rem;' });
 
     /** Change the member list at once, call IAM behind it, then reload the list (or put it back). */
@@ -3731,46 +4276,52 @@ function openTeamDrawer() {
         );
         return;
       }
-      const members = state.team?.members || [];
-      if (isAdmin()) {
-        const adminCount = members.filter((x) => x.role === 'admin').length;
-        listWrap.appendChild(
-          el('div', { class: 'tc-team-admin-row' }, [
-            el('span', { class: 'tc-muted-sm', text: `${adminCount} Admin${adminCount === 1 ? '' : 's'} can manage apps, the team, catalog & settings.` }),
-            createSettingsLink({ label: 'Customize' })
-          ])
-        );
+      const allMembers = state.team?.members || [];
+      $('tc-team-count').textContent = String(allMembers.length);
+      const q = teamQuery.trim().toLowerCase();
+      const members = q
+        ? allMembers.filter((m) => `${m.name || ''} ${m.email || ''} ${m.role || ''}`.toLowerCase().includes(q))
+        : allMembers;
+      if (!members.length) {
+        listWrap.appendChild(el('p', { class: 'tc-muted-sm', text: q ? `No team member matches "${teamQuery.trim()}".` : 'No team members yet.' }));
+        return;
       }
-      $('tc-team-count').textContent = String(members.length);
       for (const m of members) {
-        const isSelf = selfEmail && String(m.email || '').toLowerCase() === selfEmail;
+        const memberEmail = String(m.email || '').toLowerCase();
+        const isSelf = Boolean(selfEmail && memberEmail === selfEmail);
+        const canEditAvatar = isSelf || (admin && Boolean(memberEmail));
         const avatarEl = createAvatarElement({
           name: m.name,
           email: m.email,
           initials: m.initials,
           avatarUrl: m.avatarUrl || (isSelf ? state.me?.user?.avatarUrl : ''),
           size: 'sm',
-          editable: isSelf,
-          onEdit: isSelf
+          editable: canEditAvatar,
+          onEdit: canEditAvatar
             ? () => {
-                if (!avatarEditorBox.hidden) {
+                if (!avatarEditorBox.hidden && avatarTargetEmail === memberEmail) {
                   avatarEditorBox.hidden = true;
+                  avatarTargetEmail = '';
                   return;
                 }
+                avatarTargetEmail = memberEmail;
                 renderInlineAvatarEditor(
                   avatarEditorBox,
-                  state.me?.user?.avatarUrl || m.avatarUrl || '',
+                  (isSelf ? state.me?.user?.avatarUrl : '') || m.avatarUrl || '',
                   async () => {
                     await loadWorkspace();
                     drawMembers();
-                  }
+                  },
+                  isSelf
+                    ? { endpoint: '/api/me/avatar' }
+                    : { targetName: m.name, targetEmail: memberEmail, endpoint: '/api/team/avatar' }
                 );
               }
             : null
         });
 
         const copyEmailBtn = m.email
-          ? makeMiniIconButton(UI_ICONS.copy, `Copy ${m.email}`, false, () => copyText(m.email, `Copied ${m.email}`))
+          ? makeMiniIconButton(UI_ICONS.copy, `Copy ${m.email}`, false, (e) => copyText(m.email, `Copied ${m.email}`, e.currentTarget))
           : null;
 
         const actions = el('div', { class: 'tc-btn-group' });
@@ -3976,15 +4527,77 @@ function openTeamDrawer() {
       body.append(addSection);
     }
 
-    body.append(avatarEditorBox, listWrap);
-    if (admin) {
-      body.appendChild(
-        el('div', { class: 'tc-btn-group' }, [
-          createExternalLink('https://cloud.ibm.com/iam/users', 'Open IAM Users in IBM Cloud Console ↗', { className: 'tc-btn-subtle tc-btn-xs' })
-        ])
-      );
+    const agentsBox = el('div', { class: 'tc-agents-section' });
+    const canMintAgents = admin || state.config?.mcpUserTokensEnabled !== false;
+    function drawAgents() {
+      agentsBox.textContent = '';
+      const agents = Array.isArray(state.team?.connectedAgents) ? state.team.connectedAgents : [];
+      const head = el('div', { class: 'tc-agents-head' }, [
+        el('div', {}, [
+          el('strong', { style: 'font-size:0.86rem;', text: `Connected agents (${agents.length})` }),
+          el('div', { class: 'tc-muted-sm', text: 'Read-only MCP coding agents linked to this Teamspace' })
+        ]),
+        canMintAgents
+          ? el('button', {
+              type: 'button',
+              class: 'tc-btn-subtle tc-btn-xs',
+              text: agents.length ? 'Manage keys →' : 'Connect agent →',
+              onClick: () => openConnectAiDrawer(agents.length ? 'tokens' : 'connect')
+            })
+          : null
+      ]);
+      agentsBox.appendChild(head);
+      if (!agents.length) {
+        agentsBox.appendChild(el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'No coding agents connected yet.' }));
+        return;
+      }
+      const list = el('div', { class: 'tc-agents-list' });
+      const nowMs = Date.now();
+      for (const ag of agents) {
+        const usedMs = ag.lastUsedAt ? Date.parse(ag.lastUsedAt) : 0;
+        const recent = Boolean(usedMs && nowMs - usedMs < 24 * 60 * 60 * 1000);
+        const statusText = ag.lastUsedAt
+          ? `${ag.lastClientName ? `${ag.lastClientName} · ` : ''}${recent ? 'Active' : 'Last active'} ${formatRelativeTime(ag.lastUsedAt)}`
+          : 'Not connected yet';
+        const ownerText = ag.ownerName ? `Key by ${ag.ownerName}` : 'Shared key';
+        list.appendChild(
+          el('div', { class: 'tc-agent-row' }, [
+            el('div', { class: 'tc-agent-ident' }, [
+              iconSpan(UI_ICONS.connect, 'tc-agent-icon'),
+              el('div', { style: 'min-width:0;flex:1;' }, [
+                el('div', { style: 'display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap;' }, [
+                  el('strong', { style: 'font-size:0.85rem;', text: ag.label }),
+                  ag.lastClientName ? el('span', { class: 'tc-badge-new', text: ag.lastClientName }) : null
+                ]),
+                el('div', { class: 'tc-token-status' }, [
+                  el('span', { class: `tc-agent-dot ${ag.lastUsedAt ? (recent ? 'is-recent' : 'is-used') : 'is-idle'}`, 'aria-hidden': 'true' }),
+                  el('span', { class: 'tc-muted-sm', text: `${ownerText} · ${statusText}` })
+                ])
+              ])
+            ])
+          ])
+        );
+      }
+      agentsBox.appendChild(list);
     }
+
+    body.append(avatarEditorBox, listWrap, agentsBox);
+    // Reference links: IAM Users (Admins) and this Teamspace's own link to share.
+    body.appendChild(
+      el('div', { class: 'tc-btn-group' }, [
+        admin ? createExternalLink('https://cloud.ibm.com/iam/users', 'Open IAM Users in IBM Cloud Console ↗', { className: 'tc-btn-subtle tc-btn-xs' }) : null,
+        teamspaceLinkRow()
+      ])
+    );
+    searchIn.addEventListener('input', () => {
+      teamQuery = searchIn.value;
+      drawMembers();
+    });
     drawMembers();
+    drawAgents();
+    loadTeam().then(() => {
+      if (state.activeDrawer === 'team') drawAgents();
+    });
   });
 }
 
@@ -4058,20 +4671,36 @@ function renderHomeLayoutSection(redraw) {
 }
 
 /* 5. SettingsDrawer (Admin-only, 460px — NO light/dark toggle anywhere) */
-function openSettingsDrawer(initialTab = 'look') {
+function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
   if (!isAdmin()) return;
-  openDrawer('settings', 'Customize', 'Style, content and layout, AI assistant, repo and webhook', 460, (body) => {
-    let tab = ['look', 'layout', 'ai', 'repo', 'webhook'].includes(initialTab) ? initialTab : 'look';
+  openDrawer('settings', 'Customize', 'Style, content and layout, broadcast banner, AI assistant, repo and webhook', 460, (body) => {
+    let tab = ['look', 'layout', 'broadcast', 'ai', 'repo', 'webhook'].includes(initialTab) ? initialTab : 'look';
+    let focusSection = section || '';
     const tabs = el('div', { class: 'tc-tabs' });
     const tLook = el('button', { type: 'button', class: 'tc-tab', text: 'Style' });
     const tLayout = el('button', { type: 'button', class: 'tc-tab', text: 'Content & layout' });
+    const tBroadcast = el('button', { type: 'button', class: 'tc-tab', text: 'Broadcast' });
     const tAi = el('button', { type: 'button', class: 'tc-tab', text: 'AI' });
     const tRepo = el('button', { type: 'button', class: 'tc-tab', text: 'Repo' });
     const tWebhook = el('button', { type: 'button', class: 'tc-tab', text: 'Webhook' });
-    const tabButtons = { look: tLook, layout: tLayout, ai: tAi, repo: tRepo, webhook: tWebhook };
-    tabs.append(tLook, tLayout, tAi, tRepo, tWebhook);
+    const tabButtons = { look: tLook, layout: tLayout, broadcast: tBroadcast, ai: tAi, repo: tRepo, webhook: tWebhook };
+    tabs.append(tLook, tLayout, tBroadcast, tAi, tRepo, tWebhook);
 
     const panel = el('div', { class: 'tc-settings-panel' });
+
+    function settingsAccordion(title, subtitle, children, { open = false, id = '' } = {}) {
+      const det = el('details', { class: 'tc-settings-accordion', ...(open ? { open: true } : {}), ...(id ? { id } : {}) }, [
+        el('summary', { class: 'tc-settings-accordion-head' }, [
+          el('div', { class: 'tc-settings-accordion-meta' }, [
+            el('span', { class: 'tc-settings-accordion-title', text: title }),
+            subtitle ? el('span', { class: 'tc-muted-sm', text: subtitle }) : null
+          ]),
+          el('span', { class: 'tc-settings-accordion-caret', 'aria-hidden': 'true' })
+        ]),
+        el('div', { class: 'tc-settings-accordion-body' }, children)
+      ]);
+      return det;
+    }
 
     // Collapsible sections. Every .tc-settings-section title becomes a toggle. Picking a tab with no unsaved edits
     // opens it with every section collapsed; a redraw after a save keeps the sections the Admin had open.
@@ -4182,6 +4811,20 @@ function openSettingsDrawer(initialTab = 'look') {
         node: el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: labelText }), row, hexWrap]),
         onChange: (fn) => listeners.push(fn),
         getLight: () => (pick()?.light || (valid(hexIn.value) ? hexIn.value.trim() : currentLight || '')),
+        setValue(hex) {
+          const match = options.find((o) => norm(o.light) === norm(hex));
+          if (match) {
+            chosen = match.id;
+            hexIn.value = '';
+          } else if (valid(hex)) {
+            chosen = 'custom';
+            hexIn.value = String(hex).trim().toUpperCase();
+          } else {
+            chosen = 'default';
+            hexIn.value = '';
+          }
+          paint();
+        },
         writeTokens(tokens) {
           const [bgKey, inkKey] = tokenFor;
           const o = pick();
@@ -4331,28 +4974,228 @@ function openSettingsDrawer(initialTab = 'look') {
         }
       });
 
-      const identitySection = el('div', { class: 'tc-settings-section' }, [
-        el('h3', { class: 'tc-settings-section-title', text: 'Name and logo' }),
+      const identityAcc = settingsAccordion('Name and logo', 'Console title, top-left mark & favicon', [
         el('div', { class: 'tc-field' }, [
           el('label', { class: 'tc-label', text: 'Console title (header and browser tab)' }),
           titleIn
         ]),
         brandPicker.node
-      ]);
+      ], { open: !focusSection || focusSection === 'identity' });
 
-      // Three color choices from the IBM palette, each with a darker-mode partner, so the console stays readable in
-      // light and dark. "Custom" opens a hex field for anything else; text on it is picked for contrast.
+      const defaults = state.me?.defaultTokens || { light: {}, dark: {}, shared: {} };
+      const QUICK_THEMES = [
+        {
+          id: 'default',
+          name: 'Default',
+          preview: { head: '#FFFFFF', canvas: '#F4F5F7', surface: '#FFFFFF', accent: '#0F62FE' },
+          build: () => structuredClone(defaults)
+        },
+        {
+          id: 'dark',
+          name: 'Dark Carbon',
+          preview: { head: '#262626', canvas: '#161616', surface: '#262626', accent: '#78A9FF' },
+          build: () => {
+            const darkSet = { ...defaults.dark, '--tc-cta-bg': '#0F62FE', '--tc-cta-ink': '#FFFFFF', '--tc-header-bg': '#262626', '--tc-header-ink': '#F4F4F4' };
+            return { light: { ...darkSet }, dark: { ...darkSet }, shared: { ...defaults.shared } };
+          }
+        },
+        {
+          id: 'midnight',
+          name: 'Midnight Navy',
+          preview: { head: '#080E1A', canvas: '#0B1220', surface: '#131E33', accent: '#4589FF' },
+          build: () => {
+            const midSet = {
+              ...defaults.dark,
+              '--tc-canvas': '#0B1220',
+              '--tc-surface': '#131E33',
+              '--tc-surface-subtle': '#0F182A',
+              '--tc-border': '#22324F',
+              '--tc-ink-primary': '#EEF2F9',
+              '--tc-ink-secondary': '#A7B6D0',
+              '--tc-cta-bg': '#4589FF',
+              '--tc-cta-ink': '#080E1A',
+              '--tc-accent-blue': '#78A9FF',
+              '--tc-header-bg': '#080E1A',
+              '--tc-header-ink': '#EEF2F9'
+            };
+            return { light: { ...midSet }, dark: { ...midSet }, shared: { ...defaults.shared } };
+          }
+        },
+        {
+          id: 'ibm-blue',
+          name: 'IBM Blue',
+          preview: { head: '#002D9C', canvas: '#EEF3FA', surface: '#FFFFFF', accent: '#0F62FE' },
+          build: () => ({
+            light: {
+              ...defaults.light,
+              '--tc-canvas': '#EEF3FA',
+              '--tc-surface-subtle': '#F4F7FC',
+              '--tc-border': '#D5E0F0',
+              '--tc-header-bg': '#002D9C',
+              '--tc-header-ink': '#FFFFFF',
+              '--tc-cta-bg': '#0F62FE',
+              '--tc-cta-ink': '#FFFFFF',
+              '--tc-accent-blue': '#0F62FE'
+            },
+            dark: {
+              ...defaults.dark,
+              '--tc-header-bg': '#001D6C',
+              '--tc-header-ink': '#FFFFFF',
+              '--tc-cta-bg': '#4589FF',
+              '--tc-cta-ink': '#FFFFFF',
+              '--tc-accent-blue': '#78A9FF'
+            },
+            shared: { ...defaults.shared }
+          })
+        },
+        {
+          id: 'warm-paper',
+          name: 'Warm Paper',
+          preview: { head: '#292524', canvas: '#F5F2EB', surface: '#FFFDF9', accent: '#B45309' },
+          build: () => ({
+            light: {
+              ...defaults.light,
+              '--tc-canvas': '#F5F2EB',
+              '--tc-surface': '#FFFDF9',
+              '--tc-surface-subtle': '#EFEAE0',
+              '--tc-border': '#E2DDD2',
+              '--tc-header-bg': '#292524',
+              '--tc-header-ink': '#FAFAF9',
+              '--tc-cta-bg': '#1C1917',
+              '--tc-cta-ink': '#FFFFFF',
+              '--tc-accent-blue': '#B45309'
+            },
+            dark: {
+              ...defaults.dark,
+              '--tc-canvas': '#1C1917',
+              '--tc-surface': '#292524',
+              '--tc-surface-subtle': '#211E1C',
+              '--tc-border': '#3F3A36',
+              '--tc-header-bg': '#292524',
+              '--tc-header-ink': '#FAFAF9',
+              '--tc-cta-bg': '#F5F2EB',
+              '--tc-cta-ink': '#1C1917',
+              '--tc-accent-blue': '#F59E0B'
+            },
+            shared: { ...defaults.shared }
+          })
+        },
+        {
+          id: 'forest',
+          name: 'Forest Teal',
+          preview: { head: '#004144', canvas: '#EFF5F4', surface: '#FFFFFF', accent: '#007D79' },
+          build: () => ({
+            light: {
+              ...defaults.light,
+              '--tc-canvas': '#EFF5F4',
+              '--tc-surface-subtle': '#E4EEEC',
+              '--tc-border': '#D0DFDD',
+              '--tc-header-bg': '#004144',
+              '--tc-header-ink': '#FFFFFF',
+              '--tc-cta-bg': '#005D5D',
+              '--tc-cta-ink': '#FFFFFF',
+              '--tc-accent-blue': '#007D79'
+            },
+            dark: {
+              ...defaults.dark,
+              '--tc-header-bg': '#002D2F',
+              '--tc-header-ink': '#FFFFFF',
+              '--tc-cta-bg': '#08BDBA',
+              '--tc-cta-ink': '#001D1E',
+              '--tc-accent-blue': '#3DDBD9'
+            },
+            shared: { ...defaults.shared }
+          })
+        }
+      ];
+
+      let draftTokens = structuredClone(cfg.tokens);
+
+      // Three color choices from the IBM palette, each with a darker-mode partner; clicking updates the UI live right away.
       const colorRows = {
         header: createSwatchPicker('Header', 'header', cfg.tokens.light['--tc-header-bg']),
         button: createSwatchPicker('Buttons', 'button', cfg.tokens.light['--tc-cta-bg']),
         accent: createSwatchPicker('Accent (links and the sign-in header)', 'accent', cfg.tokens.light[ACCENT_TOKEN])
       };
-      const colorSection = el('div', { class: 'tc-settings-section' }, [
-        el('h3', { class: 'tc-settings-section-title', text: 'Colors' }),
+
+      const normHex = (v) => String(v || '').trim().toLowerCase();
+      const themeButtons = [];
+      function syncThemeSelection() {
+        for (const { item, btn } of themeButtons) {
+          const t = item.build();
+          const match =
+            normHex(draftTokens.light?.['--tc-canvas']) === normHex(t.light?.['--tc-canvas']) &&
+            normHex(colorRows.header.getLight()) === normHex(t.light?.['--tc-header-bg']) &&
+            normHex(colorRows.accent.getLight()) === normHex(t.light?.[ACCENT_TOKEN]);
+          btn.classList.toggle('is-active', Boolean(match));
+          btn.setAttribute('aria-pressed', String(Boolean(match)));
+        }
+      }
+
+      const themeGrid = el('div', { class: 'tc-theme-grid', role: 'group', 'aria-label': 'Quick-set themes' });
+      for (const item of QUICK_THEMES) {
+        const card = el(
+          'button',
+          {
+            type: 'button',
+            class: 'tc-theme-card',
+            onClick: () => {
+              draftTokens = item.build();
+              colorRows.header.setValue(draftTokens.light?.['--tc-header-bg'] || '');
+              colorRows.button.setValue(draftTokens.light?.['--tc-cta-bg'] || '');
+              colorRows.accent.setValue(draftTokens.light?.[ACCENT_TOKEN] || '');
+              previewLiveColors();
+            }
+          },
+          [
+            el('div', { class: 'tc-theme-preview', 'aria-hidden': 'true' }, [
+              el('div', { class: 'tc-theme-preview-head', style: `background:${item.preview.head}` }),
+              el('div', { class: 'tc-theme-preview-body', style: `background:${item.preview.canvas}` }, [
+                el('span', { class: 'tc-theme-preview-card', style: `background:${item.preview.surface}` }),
+                el('span', { class: 'tc-theme-preview-accent', style: `background:${item.preview.accent}` })
+              ])
+            ]),
+            el('span', { class: 'tc-theme-name', text: item.name })
+          ]
+        );
+        themeButtons.push({ item, btn: card });
+        themeGrid.appendChild(card);
+      }
+
+      function previewLiveColors() {
+        const previewTokens = structuredClone(draftTokens);
+        for (const row of Object.values(colorRows)) row.writeTokens(previewTokens);
+        applyDesignTokens({ ...cfg, tokens: previewTokens });
+        syncThemeSelection();
+        if (previewReady) updatePreview();
+      }
+      for (const row of Object.values(colorRows)) row.onChange(previewLiveColors);
+      syncThemeSelection();
+
+      const colorAcc = settingsAccordion('Colors', 'Quick themes or fine-tune swatches to preview live on Teamspace', [
+        el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Quick themes' }), themeGrid]),
         colorRows.header.node,
         colorRows.button.node,
-        colorRows.accent.node
-      ]);
+        colorRows.accent.node,
+        el('span', { class: 'tc-muted-sm', text: 'Colors preview immediately; click Save below to apply for your team.' })
+      ], { open: focusSection === 'colors' });
+
+      // AI Assistant identity (name & icon) lives in Style alongside console branding.
+      const assistantNameIn = el('input', { type: 'text', class: 'tc-input', value: cfg.assistantName || 'Teamspace', maxlength: 60, placeholder: 'Teamspace' });
+      const assistantPicker = createLogoPicker({
+        presetsMap: ASSISTANT_ICONS,
+        initialKey: cfg.assistantIcon || 'spark',
+        initialCustomUrl: cfg.customAssistantIconUrl || '',
+        fallbackKey: 'spark',
+        labelText: 'AI Assistant Icon'
+      });
+      const assistantAcc = settingsAccordion('AI Assistant', 'Assistant display name and icon shown in Ask & Chat', [
+        el('div', { class: 'tc-field' }, [
+          el('label', { class: 'tc-label', text: 'Assistant Name' }),
+          assistantNameIn
+        ]),
+        assistantPicker.node
+      ], { open: focusSection === 'assistant', id: 'tc-settings-acc-assistant' });
 
       // The sign-in page uses the logo and accent above; only its wording is set here.
       const tabTitleIn = el('input', { type: 'text', class: 'tc-input', value: ui.tabTitle || cfg.title || 'Teamspace', maxlength: 80 });
@@ -4376,24 +5219,21 @@ function openSettingsDrawer(initialTab = 'look') {
         previewHead.style.background = /^#[0-9a-fA-F]{6}$/.test(raw) ? raw : '#0f62fe';
         previewHead.textContent = '';
         const logo = el('span', { class: 'tc-login-preview-logo' });
-        // The uploaded logo when there is one; "Your logo" while Upload is chosen but nothing is uploaded yet.
         if (brandPicker.getKey() === 'custom' && brandPicker.getCustomUrl()) logo.appendChild(el('img', { src: brandPicker.getCustomUrl(), alt: 'Logo preview' }));
         else if (brandPicker.getKey() === 'custom') Object.assign(logo, { className: 'tc-login-preview-logo is-placeholder', textContent: 'Your logo' });
         else logo.innerHTML = BRAND_ICONS[brandPicker.getKey()] || BRAND_ICONS.team;
         previewHead.append(logo, el('span', { text: tabTitleIn.value.trim() || 'Teamspace' }));
         previewFootnote.textContent = footnoteIn.value.trim() || 'Sign in with your team credentials.';
       }
-      colorRows.accent.onChange(updatePreview);
       tabTitleIn.addEventListener('input', updatePreview);
       footnoteIn.addEventListener('input', updatePreview);
 
-      const loginSection = el('div', { class: 'tc-settings-section' }, [
-        el('h3', { class: 'tc-settings-section-title', text: 'Sign-in page' }),
+      const loginAcc = settingsAccordion('Sign-in page', 'Title and footnote for your IBM Cloud App ID screen', [
         el('span', { class: 'tc-muted-sm', text: 'Uses the logo and accent color above.' }),
         previewBox,
         el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Sign-in page title' }), tabTitleIn]),
         el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Footnote' }), footnoteIn])
-      ]);
+      ], { open: focusSection === 'login' });
 
       async function saveLook(patch, ev, saved) {
         const control = ev.currentTarget;
@@ -4408,9 +5248,17 @@ function openSettingsDrawer(initialTab = 'look') {
         class: 'tc-pill-cta tc-btn-sm',
         text: 'Save',
         onClick: (ev) => {
-          const nextTokens = structuredClone(cfg.tokens);
+          const nextTokens = structuredClone(draftTokens);
           for (const row of Object.values(colorRows)) row.writeTokens(nextTokens);
-          saveLook({ title: titleIn.value, brandIcon: brandPicker.getKey(), customBrandIconUrl: brandPicker.getCustomUrl(), tokens: nextTokens }, ev, 'Saved');
+          saveLook({
+            title: titleIn.value,
+            brandIcon: brandPicker.getKey(),
+            customBrandIconUrl: brandPicker.getCustomUrl(),
+            assistantName: assistantNameIn.value,
+            assistantIcon: assistantPicker.getKey(),
+            customAssistantIconUrl: assistantPicker.getCustomUrl(),
+            tokens: nextTokens
+          }, ev, 'Saved');
         }
       });
 
@@ -4423,6 +5271,9 @@ function openSettingsDrawer(initialTab = 'look') {
             title: 'Teamspace',
             brandIcon: 'team',
             customBrandIconUrl: '',
+            assistantName: 'Teamspace',
+            assistantIcon: 'spark',
+            customAssistantIconUrl: '',
             tokens: { light: state.me.defaultTokens.light, dark: state.me.defaultTokens.dark, shared: state.me.defaultTokens.shared }
           }, ev, 'Defaults restored')
       });
@@ -4432,35 +5283,121 @@ function openSettingsDrawer(initialTab = 'look') {
       previewReady = true;
       updatePreview();
       const stickyFooter = el('div', { class: 'tc-drawer-sticky-footer' }, [saveBtn, resetBtn]);
-      panel.append(...repoSectionHead('config'), identitySection, colorSection, loginSection, stickyFooter);
+      panel.append(...repoSectionHead('config'), identityAcc, colorAcc, assistantAcc, loginAcc, stickyFooter);
+      focusSection = '';
     }
 
-    /** Workspace: the AI assistant switch and allowance, then the config repo. */
+    /** Workspace: the AI assistant switch and allowance, then MCP server controls. */
     async function renderWorkspaceTab() {
       const cfg = state.config;
       const aiEnabledChk = el('input', { type: 'checkbox' });
       aiEnabledChk.checked = cfg.aiEnabled !== false;
       aiEnabledChk.disabled = policyLocked('aiEnabled');
-      const assistantNameIn = el('input', { type: 'text', class: 'tc-input', value: cfg.assistantName || 'Teamspace', maxlength: 60, placeholder: 'Teamspace' });
-      const assistantPicker = createLogoPicker({
-        presetsMap: ASSISTANT_ICONS,
-        initialKey: cfg.assistantIcon || 'spark',
-        initialCustomUrl: cfg.customAssistantIconUrl || '',
-        fallbackKey: 'spark',
-        labelText: 'AI Assistant Icon (current preview left)'
-      });
 
       const capValue = Number.isInteger(cfg.aiMonthlyTokensPerPerson) ? cfg.aiMonthlyTokensPerPerson : 30000;
+      const capLocked = policyLocked('aiMonthlyTokensPerPerson') || repoReadOnly();
+      const teamLimit = Math.max(1000, Number(state.aiUsage?.team?.limit || state.me?.aiTeamMonthlyTokenLimit || 300000));
+      const memberCount = Math.max(1, (state.team?.members || []).length);
+      const evenSplit = Math.max(1000, Math.floor(teamLimit / memberCount / 1000) * 1000);
+      const sliderMax = Math.max(100000, teamLimit);
+
+      const capReadout = el('strong', { class: 'tc-cap-readout' });
+      const capSlider = el('input', {
+        type: 'range',
+        class: 'tc-cap-slider',
+        min: '0',
+        max: String(sliderMax),
+        step: '1000',
+        value: String(Math.min(sliderMax, capValue)),
+        'aria-label': 'AI tokens per person each month slider',
+        disabled: capLocked
+      });
       const capIn = el('input', {
         type: 'number',
-        class: 'tc-input',
+        class: 'tc-input tc-cap-exact',
         min: '0',
         step: '1000',
         value: String(capValue),
         id: 'tc-ai-cap-input',
         'aria-describedby': 'tc-ai-cap-help',
-        disabled: policyLocked('aiMonthlyTokensPerPerson')
+        disabled: capLocked
       });
+
+      const presetDefs = [
+        { val: evenSplit, label: `Even split (${Math.round(evenSplit / 1000)}k)` },
+        ...[15000, 30000, 50000].filter((v) => v !== evenSplit).map((v) => ({ val: v, label: `${Math.round(v / 1000)}k` })),
+        { val: 0, label: 'No cap (0)' }
+      ];
+      const presetBtns = [];
+      const presetsRow = el('div', { class: 'tc-cap-presets', role: 'group', 'aria-label': 'Allowance presets' });
+      const barFill = el('div', { class: 'tc-cap-bar-fill' });
+      const mathUsage = el('div', { class: 'tc-cap-math-line' });
+      const mathPool = el('div', { class: 'tc-muted-sm', id: 'tc-ai-cap-help' });
+
+      function syncCapPlanner(rawVal) {
+        const val = Math.max(0, Math.floor(Number(rawVal) || 0));
+        capIn.value = String(val);
+        capSlider.value = String(Math.min(sliderMax, val));
+        capReadout.textContent = val > 0 ? `${formatTokens(val)} / person` : 'No personal cap';
+        for (const { def, btn } of presetBtns) {
+          btn.classList.toggle('is-active', val === def.val);
+          btn.setAttribute('aria-pressed', String(val === def.val));
+        }
+
+        if (val === 0) {
+          const teamMinQ = Math.max(1, Math.round(teamLimit / 1000));
+          const teamMaxQ = Math.max(1, Math.round(teamLimit / 500));
+          barFill.style.width = '100%';
+          barFill.className = 'tc-cap-bar-fill is-neutral';
+          mathUsage.textContent = `Uncapped per person — shares ~${formatTokens(teamMinQ)}–${formatTokens(teamMaxQ)} Ask questions total (~500–1,000 tokens each).`;
+          mathPool.textContent = `Any member can draw from the shared ${formatTokens(teamLimit)}-token monthly pool until the team stops.`;
+          return;
+        }
+
+        const qMin = Math.max(1, Math.floor(val / 1000));
+        const qMax = Math.max(1, Math.round(val / 500));
+        const worstTotal = val * memberCount;
+        const pct = Math.round((worstTotal / teamLimit) * 100);
+        barFill.style.width = `${Math.min(100, pct)}%`;
+        barFill.className = `tc-cap-bar-fill ${pct > 100 ? 'is-yellow' : 'is-green'}`;
+        mathUsage.textContent = `~${formatTokens(qMin)}–${formatTokens(qMax)} Ask questions per person/month (~500–1,000 tokens each).`;
+        if (worstTotal <= teamLimit) {
+          const headroom = teamLimit - worstTotal;
+          mathPool.textContent = `${memberCount} ${memberCount === 1 ? 'member' : 'members'} × ${formatTokens(val)} = ${formatTokens(worstTotal)} (${pct}% of ${formatTokens(teamLimit)} pool · ${formatTokens(headroom)} headroom). Everyone can hit their cap.`;
+        } else {
+          const maxFull = Math.max(1, Math.floor(teamLimit / val));
+          mathPool.textContent = `${memberCount} ${memberCount === 1 ? 'member' : 'members'} × ${formatTokens(val)} = ${formatTokens(worstTotal)} (${pct}% of ${formatTokens(teamLimit)} pool) — about ${maxFull} ${maxFull === 1 ? 'person' : 'people'} could max out before the team stops. Even split is ${formatTokens(evenSplit)}.`;
+        }
+      }
+
+      for (const def of presetDefs) {
+        const b = el('button', {
+          type: 'button',
+          class: 'tc-cap-preset',
+          text: def.label,
+          disabled: capLocked,
+          onClick: () => syncCapPlanner(def.val)
+        });
+        presetBtns.push({ def, btn: b });
+        presetsRow.appendChild(b);
+      }
+      capSlider.addEventListener('input', () => syncCapPlanner(capSlider.value));
+      capIn.addEventListener('input', () => syncCapPlanner(capIn.value));
+      syncCapPlanner(capValue);
+
+      const capPlanner = el('div', { class: 'tc-cap-planner' }, [
+        el('div', { class: 'tc-cap-head' }, [
+          el('label', { class: 'tc-label', for: 'tc-ai-cap-input', style: 'margin:0;' }, ['AI tokens per person each month ', policyLockBadge('aiMonthlyTokensPerPerson')]),
+          capReadout
+        ]),
+        presetsRow,
+        el('div', { class: 'tc-cap-control-row' }, [capSlider, capIn]),
+        el('div', { class: 'tc-cap-math' }, [
+          el('div', { class: 'tc-cap-bar', 'aria-hidden': 'true' }, [barFill]),
+          mathUsage,
+          mathPool
+        ])
+      ]);
       const usageBox = el('div', { class: 'tc-list-box', style: 'display:flex;flex-direction:column;gap:0.4rem;' }, [
         skeletonLines([60, 90, 90, 75])
       ]);
@@ -4494,7 +5431,6 @@ function openSettingsDrawer(initialTab = 'look') {
         });
 
       const requestsChk = el('input', { type: 'checkbox', checked: state.config?.aiAllowanceRequests !== false, disabled: policyLocked('aiAllowanceRequests') });
-      // Ask's model, from the models this deployment allows; read-only when the Platform Team locked it.
       const modelSel = el('select', { class: 'tc-select', id: 'tc-ai-model', disabled: true }, [el('option', { value: '', text: 'Loading models…' })]);
       let modelLoaded = false;
       api('/api/ai/models')
@@ -4509,21 +5445,24 @@ function openSettingsDrawer(initialTab = 'look') {
           modelSel.textContent = '';
           modelSel.appendChild(el('option', { value: '', text: 'Couldn’t load the model list' }));
         });
+
+      const styleRefCard = el('div', { class: 'tc-team-admin-row' }, [
+        el('span', { class: 'tc-muted-sm', text: `Assistant name ("${cfg.assistantName || 'Teamspace'}") and icon are set in Style.` }),
+        el('button', {
+          type: 'button',
+          class: 'tc-btn-subtle tc-btn-xs',
+          text: 'Edit in Style →',
+          onClick: () => {
+            tab = 'look';
+            focusSection = 'assistant';
+            renderPanel();
+          }
+        })
+      ]);
+
       const aiSubFields = el('div', { style: 'display:flex;flex-direction:column;gap:0.75rem;', hidden: !aiEnabledChk.checked }, [
-        el('div', { class: 'tc-field' }, [
-          el('label', { class: 'tc-label', text: 'Assistant Name' }),
-          assistantNameIn
-        ]),
-        assistantPicker.node,
-        el('div', { class: 'tc-field' }, [
-          el('label', { class: 'tc-label', for: 'tc-ai-cap-input' }, ['AI tokens per person each month ', policyLockBadge('aiMonthlyTokensPerPerson')]),
-          capIn,
-          el('span', {
-            class: 'tc-muted-sm',
-            id: 'tc-ai-cap-help',
-            text: '0 means no personal cap. The whole team shares the watsonx.ai Lite allowance, and Ask stops for everyone at the team limit.'
-          })
-        ]),
+        styleRefCard,
+        capPlanner,
         el('label', { class: 'tc-layout-show' }, [requestsChk, el('span', { text: 'Let people ask an Admin for more when they run out' }), policyLockBadge('aiAllowanceRequests')]),
         el('div', { class: 'tc-field' }, [
           el('label', { class: 'tc-label', for: 'tc-ai-model' }, ['Model for Ask ', policyLockBadge('aiModelId')]),
@@ -4540,16 +5479,6 @@ function openSettingsDrawer(initialTab = 'look') {
         aiSubFields.hidden = !aiEnabledChk.checked;
       });
 
-      const aiSection = el('div', { class: 'tc-settings-section' }, [
-        el('h3', { class: 'tc-settings-section-title', text: 'Team AI Assistant' }),
-        el('label', { style: 'display:flex;align-items:center;gap:0.5rem;font-size:0.84rem;cursor:pointer;' }, [
-          aiEnabledChk,
-          el('span', { text: 'Enable Home Ask Box, Chat drawer, and Work with AI' }),
-          policyLockBadge('aiEnabled')
-        ]),
-        aiSubFields
-      ]);
-
       const aiSaveBtn = el('button', {
         type: 'button',
         class: 'tc-pill-cta tc-btn-sm',
@@ -4561,9 +5490,6 @@ function openSettingsDrawer(initialTab = 'look') {
               aiEnabled: aiEnabledChk.checked,
               aiMonthlyTokensPerPerson: Math.max(0, Math.floor(Number(capIn.value) || 0)),
               aiAllowanceRequests: requestsChk.checked,
-              assistantName: assistantNameIn.value,
-              assistantIcon: assistantPicker.getKey(),
-              customAssistantIconUrl: assistantPicker.getCustomUrl(),
               ...(modelLoaded && modelSel.value ? { aiModelId: modelSel.value } : {})
             },
             { control: ev.currentTarget, saved: 'AI settings saved' }
@@ -4573,21 +5499,34 @@ function openSettingsDrawer(initialTab = 'look') {
             await refreshAiUsage();
           })
       });
-      aiSection.appendChild(el('div', { class: 'tc-btn-group' }, [aiSaveBtn]));
+      const aiAcc = settingsAccordion('Team AI Assistant', 'Enable Ask, token allowances & model choice', [
+        el('label', { style: 'display:flex;align-items:center;gap:0.5rem;font-size:0.84rem;cursor:pointer;' }, [
+          aiEnabledChk,
+          el('span', { text: 'Enable Home Ask Box, Chat drawer, and Work with AI' }),
+          policyLockBadge('aiEnabled')
+        ]),
+        aiSubFields,
+        el('div', { class: 'tc-btn-group' }, [aiSaveBtn])
+      ], { open: true });
 
-      // MCP: one switch for the whole server, then what connected agents may read.
       const mcpChk = el('input', { type: 'checkbox', checked: cfg.mcpEnabled !== false, disabled: policyLocked('mcpEnabled') || repoReadOnly() });
+      const mcpUserTokensChk = el('input', { type: 'checkbox', checked: cfg.mcpUserTokensEnabled !== false, disabled: policyLocked('mcpUserTokensEnabled') || repoReadOnly() });
       const scopeLabels = { projects: 'Projects and outputs', notes: 'Team Notes', skills: 'Team Skills', diagrams: 'Architecture diagrams' };
       const scopeChks = Object.fromEntries(
         Object.keys(scopeLabels).map((k) => [k, el('input', { type: 'checkbox', checked: cfg.mcpScope?.[k] !== false, disabled: policyLocked(`mcpScope.${k}`) || repoReadOnly() })])
       );
       const scopeBox = el('div', { style: 'display:flex;flex-direction:column;gap:0.4rem;', hidden: !mcpChk.checked }, [
+        el('label', { class: 'tc-layout-show' }, [
+          mcpUserTokensChk,
+          el('span', { text: 'Let team members create their own read-only MCP keys' }),
+          policyLockBadge('mcpUserTokensEnabled')
+        ]),
+        el('span', { class: 'tc-muted-sm', style: 'margin:-0.15rem 0 0.25rem 1.45rem;', text: 'Up to 2 personal keys per member (7 or 30 days). Revoked automatically if someone leaves the team.' }),
         el('span', { class: 'tc-muted-sm', text: 'Connected agents may read:' }),
         ...Object.entries(scopeLabels).map(([k, label]) => el('label', { class: 'tc-layout-show' }, [scopeChks[k], el('span', { text: label }), policyLockBadge(`mcpScope.${k}`)]))
       ]);
       mcpChk.addEventListener('change', () => { scopeBox.hidden = !mcpChk.checked; });
-      const mcpSection = el('div', { class: 'tc-settings-section' }, [
-        el('h3', { class: 'tc-settings-section-title', text: 'Agents (MCP)' }),
+      const mcpAcc = settingsAccordion('Agents (MCP)', 'Server access and what external coding agents can read', [
         el('label', { class: 'tc-layout-show' }, [mcpChk, el('span', { text: 'Turn on the Teamspace MCP server' }), policyLockBadge('mcpEnabled')]),
         el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Off, agents get a clear “turned off” answer and nothing else. Apps, shortcuts, status and the catalog stay readable while the server is on.' }),
         scopeBox,
@@ -4599,12 +5538,17 @@ function openSettingsDrawer(initialTab = 'look') {
             disabled: repoReadOnly(),
             onClick: (ev) =>
               saveConfigPatch(
-                { mcpEnabled: mcpChk.checked, mcpScope: Object.fromEntries(Object.entries(scopeChks).map(([k, c]) => [k, c.checked])) },
+                {
+                  mcpEnabled: mcpChk.checked,
+                  mcpUserTokensEnabled: mcpUserTokensChk.checked,
+                  mcpScope: Object.fromEntries(Object.entries(scopeChks).map(([k, c]) => [k, c.checked]))
+                },
                 { control: ev.currentTarget, saved: mcpChk.checked ? 'MCP settings saved' : 'MCP server turned off' }
               )
           })
         ])
-      ]);
+      ], { open: false });
+
       const connectAiRow = el('div', { class: 'tc-btn-group' }, [
         el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Manage Skills and MCP tokens in Work with AI', onClick: () => openConnectAiDrawer('skills') })
       ]);
@@ -4616,8 +5560,7 @@ function openSettingsDrawer(initialTab = 'look') {
       const perIn = numIn('maxActivePerUser', pol.maxActivePerUser, 0, 100);
       const neverChk = el('input', { type: 'checkbox', checked: Boolean(pol.allowNever), disabled: policyLocked('ephemeral.allowNever') || repoReadOnly() });
       const field = (label, input, key) => el('div', {}, [el('label', { class: 'tc-label' }, [el('span', { text: label }), policyLockBadge(`ephemeral.${key}`)]), input]);
-      const sdSection = el('div', { class: 'tc-settings-section' }, [
-        el('h3', { class: 'tc-settings-section-title', text: 'Self-destruct timer' }),
+      const sdSection = settingsAccordion('Self-destruct timer', 'Default, longest and per-person limits for project timers', [
         el('p', {
           class: 'tc-muted-sm',
           style: 'margin:0;',
@@ -4643,7 +5586,7 @@ function openSettingsDrawer(initialTab = 'look') {
           })
         ])
       ]);
-      panel.append(...repoSectionHead('config'), aiSection, mcpSection, sdSection, connectAiRow);
+      panel.append(...repoSectionHead('config'), aiAcc, mcpAcc, sdSection, connectAiRow);
     }
 
     function renderPanel() {
@@ -4653,7 +5596,16 @@ function openSettingsDrawer(initialTab = 'look') {
       }
       panel.textContent = '';
       if (tab === 'look') renderLookTab();
-      else if (tab === 'layout') panel.append(...repoSectionHead('config'), renderHomeLayoutSection(renderPanel), renderSampleDataSection(renderPanel));
+      else if (tab === 'layout') {
+        const homeLayoutBlock = renderHomeLayoutSection(renderPanel);
+        const sampleBlock = renderSampleDataSection(renderPanel);
+        panel.append(
+          ...repoSectionHead('config'),
+          settingsAccordion('Page layout', 'Order and visibility of sections on Home', [...homeLayoutBlock.childNodes].slice(1), { open: true }),
+          settingsAccordion('Sample data', 'Show marked demo projects alongside live ones', [...sampleBlock.childNodes].slice(1), { open: false })
+        );
+      }
+      else if (tab === 'broadcast') renderBroadcastPanel(panel, renderPanel);
       else if (tab === 'ai') renderWorkspaceTab().catch((e) => showToast(e.message));
       else renderRepoTab(tab).catch((e) => showToast(e.message));
     }
@@ -4736,22 +5688,26 @@ function openSettingsDrawer(initialTab = 'look') {
           })
         : null;
 
-      const connectSection = el('div', { class: 'tc-settings-section' }, [
-        el('h3', { class: 'tc-settings-section-title', text: 'Repo' }),
-        el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'GitHub repo' }), repoIn]),
-        el('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:0.5rem;' }, [
-          el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Branch' }), branchIn]),
-          el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Folder' }), pathIn])
-        ]),
-        el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Sync mode' }), modeSel]),
-        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: tokenText }),
-        el('p', {
-          class: 'tc-muted-sm',
-          style: 'margin:0;',
-          text: 'The token comes only from the github_token deploy input (Contents and Pull requests, read and write, on this one repo). It is never entered or shown here.'
-        }),
-        el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [connectBtn, unlinkBtn])
-      ]);
+      const connectSection = settingsAccordion(
+        'Repo',
+        repo.connected ? `${repo.repo} · ${repo.path}/` : 'Connect a GitHub repository',
+        [
+          el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'GitHub repo' }), repoIn]),
+          el('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:0.5rem;' }, [
+            el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Branch' }), branchIn]),
+            el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Folder' }), pathIn])
+          ]),
+          el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Sync mode' }), modeSel]),
+          el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: tokenText }),
+          el('p', {
+            class: 'tc-muted-sm',
+            style: 'margin:0;',
+            text: 'The token comes only from the github_token deploy input (Contents and Pull requests, read and write, on this one repo). It is never entered or shown here.'
+          }),
+          el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [connectBtn, unlinkBtn])
+        ],
+        { open: !repo.connected }
+      );
 
       const parts = [explainBox, connectSection];
 
@@ -4872,16 +5828,15 @@ function openSettingsDrawer(initialTab = 'look') {
           );
         }
         parts.push(
-          el('div', { class: 'tc-settings-section' }, [
-            el('h3', { class: 'tc-settings-section-title', text: 'Sync' }),
+          settingsAccordion('Sync', repo.demo ? 'Demo repo sync & PRs' : 'Status, Sync now and Export', [
             ...statusRows,
             el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [syncBtn, exportBtn])
-          ])
+          ], { open: true })
         );
 
         // History and rollback
         const historyList = el('div', { class: 'tc-repo-list' }, [skeletonLines([80, 65, 72])]);
-        parts.push(el('div', { class: 'tc-settings-section' }, [el('h3', { class: 'tc-settings-section-title', text: 'History' }), historyList]));
+        parts.push(settingsAccordion('History', 'Recent repo commits & restore', [historyList]));
         api('/api/repo/history')
           .then(({ commits }) => {
             historyList.textContent = '';
@@ -4956,8 +5911,7 @@ function openSettingsDrawer(initialTab = 'look') {
             })
           : [el('span', { class: 'tc-muted-sm', text: 'catalog.json lists no offerings yet.' })];
         parts.push(
-          el('div', { class: 'tc-settings-section' }, [
-            el('h3', { class: 'tc-settings-section-title', text: 'Team Catalog from catalog.json' }),
+          settingsAccordion('Team Catalog from catalog.json', `${offerings.length} ${offerings.length === 1 ? 'offering' : 'offerings'}`, [
             el('span', { class: 'tc-muted-sm', text: repo.catalog?.prune ? 'prune: true. Offerings missing from the file are removed.' : 'Additive: offerings are only added or updated. Set "prune": true to remove the rest.' }),
             ...catalogRows
           ])
@@ -4976,7 +5930,7 @@ function openSettingsDrawer(initialTab = 'look') {
           }),
           el('div', { class: 'tc-repo-head' }, [
             el('code', { class: 'tc-repo-ellipsis', text: webhook.url || '' }),
-            el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Copy', onClick: () => copyText(webhook.url, 'Copied webhook URL') })
+            el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Copy', onClick: (e) => copyText(webhook.url, 'Copied webhook URL', e.currentTarget) })
           ]),
           el('p', {
             class: 'tc-muted-sm',
@@ -5104,18 +6058,18 @@ function skillMetaLine(s) {
   return parts.length ? el('div', { class: 'tc-skill-meta', text: parts.join(' · ') }) : null;
 }
 
-async function renderSkillsTab(panel, renderPanel, isCurrent) {
+async function renderSkillsTab(panel, renderPanel, isCurrent, { openAdd = false, initialName = '' } = {}) {
   const [skillsData, startersData] = await Promise.all([api('/api/skills'), api('/api/skills/starters').catch(() => ({ starters: [] }))]);
   state.skills = skillsData.skills || [];
   const starters = startersData.starters || [];
   const viewing = new Map();
-  let activeTab = state.skillsTab === 'starter' ? 'starter' : 'team';
+  let activeTab = openAdd ? 'team' : state.skillsTab === 'starter' ? 'starter' : 'team';
   let editorMode = null; // null | 'add' | '<skill-name>'
   let editingOriginalLabel = '';
 
-  const tabs = el('div', { class: 'tc-tabs' });
-  const tabTeam = el('button', { type: 'button', class: 'tc-tab' });
-  const tabStarter = el('button', { type: 'button', class: 'tc-tab' });
+  const tabs = el('div', { class: 'tc-subtabs', role: 'tablist' });
+  const tabTeam = el('button', { type: 'button', class: 'tc-subtab', role: 'tab' });
+  const tabStarter = el('button', { type: 'button', class: 'tc-subtab', role: 'tab' });
   tabs.append(tabTeam, tabStarter);
   const content = el('div', { class: 'tc-skills-list' });
 
@@ -5180,14 +6134,44 @@ async function renderSkillsTab(panel, renderPanel, isCurrent) {
       }
     }
   });
+  const SKILL_TEMPLATE = `---
+name: weekly-standup
+description: Summarize open project risks, Team Notes, and recent changes into a 5-bullet standup.
+button_label: Standup summary
+show_in_chat_box: true
+visibility: all
+fallback_mode: raw_cleanup
+---
+
+Read the current Teamspace context carefully (Team Notes, Projects, Status Pulse, and recent Activity).
+
+Output a concise update with:
+1. **Needs attention** — Failed or Needs Attention projects and active incidents
+2. **In progress** — Key decisions or deadlines from Team Notes
+3. **Next actions** — Clear owner-ready follow-ups`;
+
   const closeEditor = () => {
     editorMode = null;
     renderTab();
   };
+  const insertTemplateBtn = el('button', {
+    type: 'button',
+    class: 'tc-btn-subtle tc-btn-xs',
+    text: 'Insert template',
+    onClick: () => {
+      if (!nameIn.value.trim()) nameIn.value = 'weekly-standup';
+      if (!buttonLabelIn.value.trim()) buttonLabelIn.value = 'Standup summary';
+      contentArea.value = SKILL_TEMPLATE;
+      contentArea.focus();
+    }
+  });
   const editorCard = el('div', { class: 'tc-list-box tc-skill-editor-card', hidden: true }, [
     el('div', { class: 'tc-skill-editor-head' }, [
       editorTitleEl,
-      el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Cancel', onClick: closeEditor })
+      el('div', { class: 'tc-btn-group' }, [
+        insertTemplateBtn,
+        el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Cancel', onClick: closeEditor })
+      ])
     ]),
     el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Folder name' }), nameIn]),
     el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Button text in Ask' }), buttonLabelIn]),
@@ -5197,15 +6181,16 @@ async function renderSkillsTab(panel, renderPanel, isCurrent) {
   saveSkillBtn.disabled = repoReadOnly();
   delSkillBtn.disabled = repoReadOnly();
 
-  function openAddEditor() {
+  function openAddEditor(presetName = '') {
     editorMode = 'add';
     editorTitleEl.textContent = 'Add skill';
-    nameIn.value = '';
+    nameIn.value = typeof presetName === 'string' && /^[a-z0-9][a-z0-9-]*$/.test(presetName) ? presetName : '';
     nameIn.disabled = false;
     editingOriginalLabel = '';
     buttonLabelIn.value = '';
     buttonLabelIn.placeholder = 'Optional short label shown in Ask';
     contentArea.value = '';
+    insertTemplateBtn.hidden = false;
     delSkillBtn.hidden = true;
     renderTab();
     nameIn.focus();
@@ -5222,6 +6207,7 @@ async function renderSkillsTab(panel, renderPanel, isCurrent) {
       buttonLabelIn.value = editingOriginalLabel;
       buttonLabelIn.placeholder = s.buttonLabel || `/${s.name}`;
       contentArea.value = sk.content || '';
+      insertTemplateBtn.hidden = true;
       delSkillBtn.hidden = false;
       renderTab();
       panel.closest('.tc-drawer-body')?.scrollTo({ top: 0, behavior: 'smooth' });
@@ -5256,7 +6242,6 @@ async function renderSkillsTab(panel, renderPanel, isCurrent) {
   function teamCard(s) {
     const chk = el('input', { type: 'checkbox', 'aria-label': `Turn ${s.name} on` });
     chk.checked = Boolean(s.enabled);
-    const statusLabel = el('span', { class: 'tc-skill-state', text: s.enabled ? 'On' : 'Off' });
     const title = skillLabel(s.name) || s.name;
     const card = el('div', { class: `tc-skill-card${s.enabled ? '' : ' is-off'}` });
     chk.disabled = repoReadOnly();
@@ -5266,11 +6251,9 @@ async function renderSkillsTab(panel, renderPanel, isCurrent) {
         key: `skill:${s.name}`,
         control: chk,
         apply: () => {
-          statusLabel.textContent = enabled ? 'On' : 'Off';
           card.classList.toggle('is-off', !enabled);
           return () => {
             chk.checked = !enabled;
-            statusLabel.textContent = !enabled ? 'On' : 'Off';
             card.classList.toggle('is-off', enabled);
           };
         },
@@ -5314,8 +6297,7 @@ async function renderSkillsTab(panel, renderPanel, isCurrent) {
             el('strong', { class: 'tc-skill-card-title', text: title }),
             title !== s.name ? el('span', { class: 'tc-skill-card-slug', text: `/${s.name}` }) : null
           ])
-        ]),
-        statusLabel
+        ])
       ]),
       el('div', { class: 'tc-skill-card-body' }, [
         s.summary ? el('p', { class: 'tc-skill-card-summary', text: s.summary }) : null,
@@ -5360,7 +6342,7 @@ async function renderSkillsTab(panel, renderPanel, isCurrent) {
     const ghNew = !s.inTeam ? githubSkillUrl(s.name, { create: true }) : '';
     const actions = el('div', { class: 'tc-skill-card-actions' }, [
       viewBtn,
-      el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Copy SKILL.md', onClick: () => copyText(s.content, `Copied ${s.name}/SKILL.md`) }),
+      el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Copy SKILL.md', onClick: (e) => copyText(s.content, `Copied ${s.name}/SKILL.md`, e.currentTarget) }),
       ghNew ? createExternalLink(ghNew, 'Add in GitHub ↗', { className: 'tc-btn-subtle tc-btn-xs' }) : null
     ]);
     return el('div', { class: 'tc-skill-card tc-skill-card-starter' }, [
@@ -5397,12 +6379,36 @@ async function renderSkillsTab(panel, renderPanel, isCurrent) {
       disabled: repoReadOnly(),
       onClick: openAddEditor
     });
+    const skillGuide = el('details', { class: 'tc-skill-guide' }, [
+      el('summary', { text: 'How skills & Team Notes work with AI' }),
+      el('div', { class: 'tc-skill-guide-body' }, [
+        el('div', { class: 'tc-skill-guide-block' }, [
+          el('strong', { text: 'SKILL.md syntax' }),
+          el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Optional YAML frontmatter at the top configures behavior; the Markdown below is sent as the system playbook whenever the skill runs:' }),
+          el('ul', { class: 'tc-skill-guide-list' }, [
+            el('li', {}, [el('code', { text: 'name' }), ', ', el('code', { text: 'description' }), ': Shown in the ', el('code', { text: '/' }), ' menu and passed to connected MCP agents.']),
+            el('li', {}, [el('code', { text: 'button_label' }), ', ', el('code', { text: 'show_in_chat_box' }), ': Adds a 1-click pill under Ask (', el('code', { text: 'true' }), ' / ', el('code', { text: 'false' }), ').']),
+            el('li', {}, [el('code', { text: 'visibility' }), ': ', el('code', { text: 'all' }), ' (default, shared via MCP) or ', el('code', { text: 'admin' }), ' (Admin-only, hidden from MCP).']),
+            el('li', {}, [el('code', { text: 'fallback_mode' }), ': Zero-token fallback when Ask is off or capped (', el('code', { text: 'event_list' }), ', ', el('code', { text: 'raw_cleanup' }), ', or ', el('code', { text: 'hide' }), ').'])
+          ])
+        ]),
+        el('div', { class: 'tc-skill-guide-block' }, [
+          el('strong', { text: 'Team Notes format & /format-team-note' }),
+          el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Team Notes uses standard Markdown (`###` headings, bullets, links, inline code). Paste messy notes into Ask after `/format-team-note`: the assistant formats them cleanly with a dated heading and offers a 1-click Save to Team Notes button.' })
+        ]),
+        el('div', { class: 'tc-skill-guide-block' }, [
+          el('strong', { text: 'What the model sees automatically' }),
+          el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Every Ask turn and enabled skill automatically receives the current Workspace posture, Team Notes (with its custom heading), Status Pulse, active Broadcast, Apps, Projects & outputs (never member emails, secrets, or MCP personal pins).' })
+        ])
+      ])
+    ]);
     content.appendChild(
       el('div', { class: 'tc-skills-toolbar' }, [
         el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Markdown playbooks (SKILL.md) for Ask and connected agents.' }),
         addBtn
       ])
     );
+    content.appendChild(skillGuide);
     editorCard.hidden = !editorMode;
     content.appendChild(editorCard);
     if (!state.skills.length) {
@@ -5423,6 +6429,10 @@ async function renderSkillsTab(panel, renderPanel, isCurrent) {
   drawTabs();
   renderTab();
   panel.append(...repoSectionHead('skills'), tabs, content);
+  if (openAdd && !repoReadOnly()) {
+    openAddEditor(initialName);
+    requestAnimationFrame(() => nameIn.focus());
+  }
 }
 
 /** A long prompt shown as its first few lines, with a toggle to read the rest. */
@@ -5437,9 +6447,9 @@ function collapsiblePrompt(text) {
   return el('div', { class: 'tc-prompt-box' }, [pre, toggle]);
 }
 
-/* Connect tab (Work with AI drawer). Admins generate a prompt with a new read-only MCP key already in it, shown once,
-   the way Agent Connect works in the Vibes studio. Everyone else gets the prompt with a placeholder for a key an Admin gives them. */
-async function renderConnectTab(panel, { admin, setupPrompt, kitUrl, openTokens, onKeysChanged }) {
+/* Connect tab (Work with AI drawer). Admins and members (when member keys are on) generate a prompt with a new
+   read-only MCP key already in it, shown once. When member keys are off, non-admins get the placeholder prompt. */
+async function renderConnectTab(panel, { admin, canMint, setupPrompt, kitUrl, openTokens, onKeysChanged }) {
   const intro = el('p', {
     class: 'tc-muted-sm',
     style: 'margin:0;',
@@ -5451,21 +6461,21 @@ async function renderConnectTab(panel, { admin, setupPrompt, kitUrl, openTokens,
     el('div', { class: 'tc-settings-details-body' }, [
       el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'The prompt without a key, for an agent that already has one, and the Agent Kit to set up by hand.' }),
       el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
-        el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Copy prompt without a key', onClick: () => copyText(setupPrompt, 'Copied prompt') }),
+        el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Copy prompt without a key', onClick: (e) => copyText(setupPrompt, 'Copied prompt', e.currentTarget) }),
         el('a', { class: 'tc-btn-subtle tc-btn-sm', href: kitUrl, download: 'teamspace-agent-kit.zip', text: 'Download Agent Kit' })
       ]),
       collapsiblePrompt(setupPrompt)
     ])
   ]);
 
-  if (!admin) {
+  if (!canMint) {
     panel.append(
       intro,
       el('div', { class: 'tc-info-callout' }, [
         el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Ask an Admin for a key, then paste this prompt into your agent and put the key in place of <YOUR_SCOPED_MCP_TOKEN>.' })
       ]),
       el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
-        el('button', { type: 'button', class: 'tc-pill-cta', text: 'Copy prompt', onClick: () => copyText(setupPrompt, 'Copied prompt') }),
+        el('button', { type: 'button', class: 'tc-pill-cta', text: 'Copy prompt', onClick: (e) => copyText(setupPrompt, 'Copied prompt', e.currentTarget) }),
         el('a', { class: 'tc-btn-subtle tc-btn-sm', href: kitUrl, download: 'teamspace-agent-kit.zip', text: 'Download Agent Kit' })
       ]),
       collapsiblePrompt(setupPrompt)
@@ -5474,15 +6484,24 @@ async function renderConnectTab(panel, { admin, setupPrompt, kitUrl, openTokens,
   }
 
   const labelIn = el('input', { type: 'text', class: 'tc-input', maxlength: '64', autocomplete: 'off', placeholder: 'e.g. IBM Bob on my laptop' });
-  const ttlSel = el('select', { class: 'tc-select' }, [
-    el('option', { value: '7', text: '7 days' }),
-    el('option', { value: '30', selected: true, text: '30 days' }),
-    el('option', { value: '90', text: '90 days' })
-  ]);
+  const ttlChoices = admin
+    ? [
+        el('option', { value: '7', text: '7 days' }),
+        el('option', { value: '30', selected: true, text: '30 days' }),
+        el('option', { value: '90', text: '90 days' })
+      ]
+    : [
+        el('option', { value: '7', text: '7 days' }),
+        el('option', { value: '30', selected: true, text: '30 days' })
+      ];
+  const ttlSel = el('select', { class: 'tc-select' }, ttlChoices);
   const reveal = el('div', { class: 'tc-settings-section', hidden: true });
   const genBtn = el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm', text: 'Generate prompt' });
   const form = el('form', { class: 'tc-settings-section' }, [
     el('h3', { class: 'tc-settings-section-title', text: 'Generate prompt' }),
+    !admin
+      ? el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Creates a personal read-only key (up to 2 active). Revoke it anytime in MCP tokens.' })
+      : null,
     el('div', { style: 'display:grid;grid-template-columns:1.4fr 0.8fr;gap:0.5rem;align-items:end;' }, [
       el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Key name' }), labelIn]),
       el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Expires after' }), ttlSel])
@@ -5504,7 +6523,7 @@ async function renderConnectTab(panel, { admin, setupPrompt, kitUrl, openTokens,
         el('label', { class: 'tc-label', text: 'Your prompt' }),
         collapsiblePrompt(prompt),
         el('div', { class: 'tc-btn-group' }, [
-          el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Copy prompt', onClick: () => copyText(prompt, 'Copied prompt') })
+          el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Copy prompt', onClick: (e) => copyText(prompt, 'Copied prompt', e.currentTarget) })
         ]),
         el('p', { class: 'tc-muted-sm', style: 'margin:0;' }, [
           'Shown once. Revoke the key anytime in ',
@@ -5514,6 +6533,7 @@ async function renderConnectTab(panel, { admin, setupPrompt, kitUrl, openTokens,
       );
       reveal.hidden = false;
       onKeysChanged?.();
+      loadTeam().catch(() => {});
     } catch (err) {
       showToast(err.message);
     } finally {
@@ -5524,19 +6544,38 @@ async function renderConnectTab(panel, { admin, setupPrompt, kitUrl, openTokens,
   panel.append(intro, form, reveal, advanced);
 }
 
-/* MCP tokens tab (Work with AI drawer, Admin only): the keys Connect generated, with revoke. */
-async function renderTokensTab(panel, { onKeysChanged }) {
-  const listEl = el('div', { style: 'display:flex;flex-direction:column;gap:0.45rem;' });
+/* MCP tokens tab (Work with AI drawer): active keys with last-used activity & revoke. */
+async function renderTokensTab(panel, { admin, onKeysChanged }) {
+  const listEl = el('div', { style: 'display:flex;flex-direction:column;gap:0.5rem;' });
   async function refreshKeys() {
     const res = await api('/api/mcp-tokens');
     const active = (res.tokens || []).filter((t) => t.active);
     listEl.textContent = '';
     onKeysChanged?.(active.length);
     if (!active.length) return;
+    const nowMs = Date.now();
     for (const t of active) {
+      const usedMs = t.lastUsedAt ? Date.parse(t.lastUsedAt) : 0;
+      const recent = Boolean(usedMs && nowMs - usedMs < 24 * 60 * 60 * 1000);
+      const metaText = [
+        t.prefix,
+        admin ? (t.ownerName || t.ownerEmail) : '',
+        t.expiresAt ? `expires ${new Date(t.expiresAt).toLocaleDateString()}` : ''
+      ].filter(Boolean).join(' · ');
+      const statusText = t.lastUsedAt
+        ? `${t.lastClientName ? `${t.lastClientName} · ` : ''}Last used ${formatRelativeTime(t.lastUsedAt)}`
+        : 'Not used yet';
+
       listEl.appendChild(
-        el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:0.5rem;' }, [
-          el('span', { class: 'tc-muted-sm', text: `${t.label} (${t.prefix})${t.expiresAt ? ` · expires ${new Date(t.expiresAt).toLocaleDateString()}` : ''}` }),
+        el('div', { class: 'tc-token-row' }, [
+          el('div', { class: 'tc-token-main' }, [
+            el('strong', { style: 'font-size:0.85rem;', text: t.label }),
+            el('div', { class: 'tc-token-meta', text: metaText }),
+            el('div', { class: 'tc-token-status' }, [
+              el('span', { class: `tc-agent-dot ${t.lastUsedAt ? (recent ? 'is-recent' : 'is-used') : 'is-idle'}`, 'aria-hidden': 'true' }),
+              el('span', { class: 'tc-muted-sm', text: statusText })
+            ])
+          ]),
           el('button', {
             type: 'button',
             class: 'tc-btn-subtle tc-btn-xs tc-btn-danger',
@@ -5545,6 +6584,7 @@ async function renderTokensTab(panel, { onKeysChanged }) {
               try {
                 await api(`/api/mcp-tokens/${encodeURIComponent(t.id)}`, { method: 'DELETE' });
                 await refreshKeys();
+                loadTeam().catch(() => {});
                 showToast('Key revoked');
               } catch (err) {
                 showToast(err.message);
@@ -5556,31 +6596,38 @@ async function renderTokensTab(panel, { onKeysChanged }) {
     }
   }
   panel.append(
-    el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Read-only keys (tc_mcp_…) that connected agents use. Each one was made by Generate prompt on the Connect tab. Revoke a key to cut that agent off at once.' }),
+    el('p', {
+      class: 'tc-muted-sm',
+      style: 'margin:0;',
+      text: admin
+        ? 'Read-only keys (tc_mcp_…) that connected agents use. Revoke any key to cut that agent off at once.'
+        : 'Your personal read-only MCP keys (tc_mcp_…). Revoke a key anytime to cut that agent off at once.'
+    }),
     el('div', { class: 'tc-settings-section' }, [el('h3', { class: 'tc-settings-section-title', text: 'Active keys' }), listEl])
   );
   await refreshKeys();
 }
 
-/* 6. Work with AI drawer (460px right panel): Skills | Connect your agent | MCP tokens (Skills and MCP tokens are Admin only) */
-function openConnectAiDrawer(initialTab) {
+/* 6. Work with AI drawer (460px right panel): Skills | Connect your agent | MCP tokens */
+function openConnectAiDrawer(initialTab, { openAddSkill = false, initialName = '' } = {}) {
   const aiOn = state.config?.aiEnabled !== false;
   const admin = isAdmin();
+  const canMint = admin || state.config?.mcpUserTokensEnabled !== false;
   if (!aiOn && !admin) {
     showToast('AI features are currently turned off by your Admin.');
     return;
   }
   const setupPrompt = state.me?.agentSetupPrompt || '';
   const kitUrl = state.me?.agentKitUrl || '/api/agent-kit.zip';
+  let autoOpenAddSkill = Boolean(openAddSkill);
+  let autoSkillName = String(initialName || '');
   openDrawer('connect-ai', 'Work with AI', 'Skills, and connecting your coding agent', 460, (body) => {
-    // MCP tokens shows only while there are active keys to manage (with a count once there are two or more);
-    // Connect your agent is where they are made.
     let keyCount = 0;
     let tab = initialTab || (admin ? 'skills' : 'connect');
     const labels = { connect: 'Connect your agent', skills: 'Skills', tokens: 'MCP tokens' };
     const tabs = el('div', { class: 'tc-tabs' });
     const panel = el('div', { class: 'tc-settings-panel' });
-    const available = () => [admin ? 'skills' : null, aiOn || admin ? 'connect' : null, admin && keyCount > 0 ? 'tokens' : null].filter(Boolean);
+    const available = () => [admin ? 'skills' : null, aiOn || admin ? 'connect' : null, canMint && keyCount > 0 ? 'tokens' : null].filter(Boolean);
     const go = (key) => { tab = key; renderPanel(); };
     const refreshKeyCount = () => api('/api/mcp-tokens')
       .then((res) => onKeysChanged((res.tokens || []).filter((t) => t.active).length))
@@ -5598,7 +6645,7 @@ function openConnectAiDrawer(initialTab) {
       tabs.replaceChildren(...list.map((key) => el('button', {
         type: 'button',
         class: `tc-tab${key === tab ? ' is-active' : ''}`,
-        text: key === 'tokens' && keyCount > 1 ? `${labels[key]} (${keyCount})` : labels[key],
+        text: key === 'tokens' && keyCount > 0 ? `${labels[key]} (${keyCount})` : labels[key],
         onClick: () => go(key)
       })));
       tabs.hidden = list.length < 2;
@@ -5607,14 +6654,19 @@ function openConnectAiDrawer(initialTab) {
     function renderPanel() {
       drawTabs();
       panel.textContent = '';
-      if (tab === 'skills') renderSkillsTab(panel, renderPanel, () => state.activeDrawer === 'connect-ai' && tab === 'skills').catch((e) => showToast(e.message));
-      else if (tab === 'tokens') renderTokensTab(panel, { onKeysChanged }).catch((e) => showToast(e.message));
-      else renderConnectTab(panel, { admin, setupPrompt, kitUrl, onKeysChanged: refreshKeyCount, openTokens: () => go('tokens') }).catch((e) => showToast(e.message));
+      if (tab === 'skills') {
+        const openAdd = autoOpenAddSkill;
+        const presetName = autoSkillName;
+        autoOpenAddSkill = false;
+        autoSkillName = '';
+        renderSkillsTab(panel, renderPanel, () => state.activeDrawer === 'connect-ai' && tab === 'skills', { openAdd, initialName: presetName }).catch((e) => showToast(e.message));
+      } else if (tab === 'tokens') renderTokensTab(panel, { admin, onKeysChanged }).catch((e) => showToast(e.message));
+      else renderConnectTab(panel, { admin, canMint, setupPrompt, kitUrl, onKeysChanged: refreshKeyCount, openTokens: () => go('tokens') }).catch((e) => showToast(e.message));
     }
 
     body.append(tabs, panel);
     renderPanel();
-    if (admin) refreshKeyCount();
+    if (canMint) refreshKeyCount();
   });
 }
 
@@ -5625,7 +6677,7 @@ function openAppsDrawer() {
     'apps',
     admin ? 'Manage Team Apps' : 'Customize Your Apps',
     admin
-      ? 'Set Included, Available, or Excluded for the team and pin apps to your Home grid'
+      ? 'Set Included, Available, or Excluded for the team'
       : 'Pin available direct IBM Cloud UIs to your Teamspace Home grid',
     460,
     (body) => {
@@ -5649,7 +6701,9 @@ function openAppsDrawer() {
       }
       const infoBanner = el('div', {
         class: 'tc-muted-sm',
-        text: 'Checkmarks pin apps to your Teamspace Home grid. All app tiles open directly in IBM Cloud.'
+        text: admin
+          ? 'Included apps appear on everyone’s Home; Available apps can be pinned by members; Excluded apps stay hidden.'
+          : 'Pin apps to show them on your Teamspace Home grid. All app tiles open directly in IBM Cloud.'
       });
       const listWrap = el('div', { style: 'display:flex;flex-direction:column;gap:0.65rem;' });
 
@@ -5731,7 +6785,7 @@ function openAppsDrawer() {
           const iconBox = el('span', { class: 'tc-app-icon-box' }, [createAppIconElement(appItem)]);
 
           const actionsWrap = el('div', { class: 'tc-app-picker-actions' });
-          if (vis === 'available') {
+          if (!admin && vis === 'available') {
             const pinBtn = el('button', {
               type: 'button',
               class: `tc-pin-check ${onHome ? 'is-checked' : ''}`,
@@ -6084,7 +7138,7 @@ function openProfileDrawer() {
             el('div', { class: 'tc-muted-sm', text: label }),
             el('div', { class: 'tc-mono-val', text: cmd })
           ]),
-          el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Copy', onClick: () => copyText(cmd, `Copied ${label}`) })
+          el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Copy', onClick: (e) => copyText(cmd, `Copied ${label}`, e.currentTarget) })
         ])
       );
     }
@@ -6111,10 +7165,40 @@ function openProfileDrawer() {
             el('div', { class: 'tc-muted-sm', text: k }),
             el('div', { class: 'tc-mono-val', text: v })
           ]),
-          el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Copy', onClick: () => copyText(v, `Copied ${k}`) })
+          el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Copy', onClick: (e) => copyText(v, `Copied ${k}`, e.currentTarget) })
         ])
       );
     }
+
+    const adminGroups = Array.isArray(me.adminLinks) ? me.adminLinks : [];
+    const shortcutsBox = adminGroups.length
+      ? el('div', { class: 'tc-list-box' }, [
+          el('div', { style: 'display:flex;justify-content:space-between;align-items:baseline;gap:0.5rem;' }, [
+            el('strong', { style: 'font-size:0.86rem;', text: 'IBM Cloud Shortcuts' }),
+            el('span', { class: 'tc-muted-sm', text: 'Deep-link reference' })
+          ]),
+          ...adminGroups.flatMap((grp) => [
+            el('div', { class: 'tc-shortcuts-ref-group', text: grp.group || 'Links' }),
+            ...(grp.items || []).map((item) =>
+              el('div', { class: 'tc-shortcuts-ref-row' }, [
+                el('div', { style: 'min-width:0;flex:1;' }, [
+                  el('div', { style: 'font-size:0.82rem;font-weight:600;', text: item.label }),
+                  el('div', { class: 'tc-mono-val', text: item.url })
+                ]),
+                el('div', { class: 'tc-btn-group' }, [
+                  el('button', {
+                    type: 'button',
+                    class: 'tc-btn-subtle tc-btn-xs',
+                    text: 'Copy',
+                    onClick: (e) => copyText(item.url, `Copied ${item.label}`, e.currentTarget)
+                  }),
+                  createExternalLink(item.url, 'Open ↗', { className: 'tc-btn-subtle tc-btn-xs' })
+                ])
+              ])
+            )
+          ])
+        ])
+      : null;
 
     const logoutBtn = el('button', {
       type: 'button',
@@ -6135,7 +7219,7 @@ function openProfileDrawer() {
       }
     });
 
-    body.append(userCard, profileAvatarEditor, accountLinks, cliBox, apiBox, el('div', { class: 'tc-btn-group' }, [logoutBtn]));
+    body.append(userCard, profileAvatarEditor, accountLinks, cliBox, apiBox, shortcutsBox, el('div', { class: 'tc-btn-group' }, [logoutBtn]));
   });
 }
 
@@ -6215,15 +7299,25 @@ function setupNotesEditor() {
   const form = $('tc-notes-editor');
   const view = $('tc-notes-view');
   const footer = $('tc-notes-footer');
+  const headingIn = $('tc-notes-heading-input');
+  const charCount = $('tc-notes-char-count');
   const titleIn = $('tc-notes-title-input');
   const area = $('tc-notes-textarea');
+
+  function updateCharCount() {
+    if (!charCount) return;
+    const len = area.value.length;
+    charCount.textContent = `${len.toLocaleString()} ${len === 1 ? 'char' : 'chars'}`;
+  }
 
   function setEditing(active) {
     state.notesEditing = active;
     if (active) {
       const empty = !String(state.notes?.markdown || '').trim();
+      if (headingIn) headingIn.value = state.notes?.heading || 'Team Notes';
       titleIn.value = empty ? STARTER_NOTES.title : state.notes?.title || '';
       area.value = empty ? STARTER_NOTES.markdown : state.notes?.markdown || '';
+      updateCharCount();
       view.hidden = true;
       footer.hidden = true;
       editBtn.hidden = true;
@@ -6239,6 +7333,7 @@ function setupNotesEditor() {
 
   editBtn.addEventListener('click', () => setEditing(true));
   cancelBtn.addEventListener('click', () => setEditing(false));
+  area.addEventListener('input', updateCharCount);
   form.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -6250,7 +7345,7 @@ function setupNotesEditor() {
   // Team Notes save in the console at once (the repo, if any, catches up in the background).
   form.addEventListener('submit', (e) => {
     e.preventDefault();
-    const draft = { title: titleIn.value, markdown: area.value };
+    const draft = { heading: headingIn ? headingIn.value : undefined, title: titleIn.value, markdown: area.value };
     optimistic({
       key: 'notes',
       control: form.querySelector('button[type="submit"]'),
@@ -6258,6 +7353,7 @@ function setupNotesEditor() {
         const before = state.notes;
         state.notes = {
           ...before,
+          heading: draft.heading?.trim() || before?.heading || 'Team Notes',
           title: draft.title.trim() || before?.title || 'Team Notes',
           markdown: draft.markdown,
           updatedBy: state.me?.user?.name || 'You',
@@ -6278,8 +7374,10 @@ function setupNotesEditor() {
       onFailure: () => {
         // Nothing typed is lost: reopen the editor with the draft.
         setEditing(true);
+        if (headingIn && draft.heading !== undefined) headingIn.value = draft.heading;
         titleIn.value = draft.title;
         area.value = draft.markdown;
+        updateCharCount();
       },
       saved: savedWithRepoSync
     });
@@ -6302,6 +7400,7 @@ function setupNotesEditor() {
       };
       const ins = map[fmt] || sel;
       area.setRangeText(ins, start, end, 'end');
+      updateCharCount();
       area.focus();
     });
   });
@@ -6396,6 +7495,11 @@ function wireEvents() {
     const input = $('tc-hero-input');
     const q = input.value.trim();
     if (!q) return;
+    if (isAdmin() && q.toLowerCase() === '/add-skill') {
+      input.value = '';
+      openConnectAiDrawer('skills', { openAddSkill: true });
+      return;
+    }
     const heroCmd = parseSkillCommand(q);
     if (state.aiUsage?.blocked && !(heroCmd && hasFallback(enabledSkills().find((s) => s.name === heroCmd.skill)))) {
       renderAiMeter();
@@ -6405,7 +7509,7 @@ function wireEvents() {
     input.value = '';
     openChatDrawer(q);
   });
-  attachSkillPicker($('tc-hero-input'), (name) => openChatDrawer(`/${name}`));
+  attachSkillPicker($('tc-hero-input'), (name) => runSkillFromButton(name));
   const heroMic = createDictationButton($('tc-hero-input'), { className: 'tc-chat-icon-btn tc-hero-mic' });
   if (heroMic) $('tc-hero-form').insertBefore(heroMic, $('tc-hero-form').querySelector('.tc-hero-submit'));
 
@@ -6453,24 +7557,17 @@ function wireEvents() {
   $('tc-btn-settings').addEventListener('click', openSettingsDrawer);
   $('tc-btn-activity').addEventListener('click', openActivityDrawer);
   $('tc-user-avatar').addEventListener('click', openProfileDrawer);
-  $('tc-btn-new-project').addEventListener('click', openNewProjectDrawer);
-  $('tc-btn-import-project').addEventListener('click', openImportProjectDrawer);
-  $('tc-btn-projects-toggle').addEventListener('click', () => {
-    state.projectsExpanded = !state.projectsExpanded;
-    renderProjects();
-  });
-  $('tc-btn-apps-toggle').addEventListener('click', () => {
-    state.appsExpanded = !state.appsExpanded;
-    layoutAppsGrid();
-  });
+  $('tc-btn-new-project').addEventListener('click', () => openNewProjectDrawer('team'));
   $('tc-btn-apps-picker').addEventListener('click', openAppsDrawer);
   $('tc-btn-edit-shortcuts').addEventListener('click', openEditShortcutsDrawer);
 
   $('tc-drawer-close').addEventListener('click', closeOverlays);
   $('tc-backdrop').addEventListener('click', closeOverlays);
+  $('tc-drawer').addEventListener('keydown', trapDrawerFocus);
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closeAiPopover();
+      closeProjectStatusPopover();
       closeOverlays();
       return;
     }

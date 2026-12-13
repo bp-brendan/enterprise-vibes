@@ -26,8 +26,8 @@ const CURATED_IBM_ARCHITECTURES = [
       }
     ],
     variables: [
-      { key: 'prefix', label: 'Deployment Prefix', default: 'evibes', required: false },
-      { key: 'region', label: 'Region', default: 'us-south', required: false }
+      { key: 'prefix', label: 'Deployment Prefix', default: 'evibes', required: false, hidden: true },
+      { key: 'region', label: 'Region', default: 'us-south', required: false, hidden: true }
     ]
   },
   {
@@ -255,17 +255,35 @@ export function diagramsFrom(holder) {
     .slice(0, 3);
 }
 
+/** Map Catalog Management / ibm_catalog.json configuration entries into normalized input variables. */
+export function normalizeCatalogConfigVars(cfg) {
+  const list = Array.isArray(cfg) ? cfg : [];
+  return list
+    .map((v) => ({
+      key: String(v?.key || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48),
+      label: String(v?.label || v?.key || '').trim().slice(0, 60),
+      default: String(v?.default_value ?? v?.default ?? '').slice(0, 120),
+      required: Boolean(v?.required),
+      hidden: Boolean(v?.hidden)
+    }))
+    .filter((v) => v.key)
+    .slice(0, 32);
+}
+
 /** Name, latest version, variations and diagrams of a Catalog Management offering. */
 export function architectureFromOffering(o) {
   const versions = (o?.kinds || []).flatMap((k) => k?.versions || []);
   const latest = versions[versions.length - 1] || null;
   const variations = [...new Set(versions.map((v) => v?.flavor?.label || v?.flavor?.name).filter(Boolean))];
   const diagrams = latest ? diagramsFrom(latest) : [];
+  const cfgVars = normalizeCatalogConfigVars(latest?.configuration);
+  const variables = cfgVars.length ? cfgVars : undefined;
   return {
     name: o?.label || o?.name || '',
     version: latest?.version || '',
     variations,
-    diagrams
+    diagrams,
+    ...(variables ? { variables } : {})
   };
 }
 
@@ -275,10 +293,13 @@ export function architectureFromIbmCatalogJson(json, productName = '') {
   const product = products.find((p) => p?.name === productName) || products[0];
   if (!product) return null;
   const flavors = Array.isArray(product.flavors) ? product.flavors : [];
+  const cfgVars = normalizeCatalogConfigVars(flavors[0]?.configuration);
+  const variables = cfgVars.length ? cfgVars : undefined;
   return {
     name: product.label || product.name,
     variations: flavors.map((f) => f.label || f.name).filter(Boolean),
     diagrams: flavors.flatMap((f) => diagramsFrom(f)).slice(0, 3),
+    ...(variables ? { variables } : {}),
     oneClickFlavors: oneClickFlavors(product)
   };
 }
@@ -385,24 +406,26 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       }
       const data = await res.json();
       const list = Array.isArray(data?.resources) ? data.resources : [];
-      return list.map((o) => withOneClick({
-        id: o.id,
-        privateOfferingId: o.id,
-        catalogId: config.teamCatalogId,
-        name: o.name,
-        label: o.label || o.name,
-        category: 'Team Private Catalog',
-        description: o.short_description || 'Private team catalog offering',
-        flavor: o.kinds?.[0]?.flavors?.[0]?.label || 'Default',
-        region: config.region,
-        consoleUrl: teamCatalogUrl,
-        ...(() => {
-          const arch = architectureFromOffering(o);
-          return { version: arch.version, variations: arch.variations, diagrams: arch.diagrams };
-        })(),
-        variables: [{ key: 'prefix', label: 'Prefix', default: 'team', required: false }],
-        tags: (Array.isArray(o.tags) ? o.tags : []).map((t) => String(t || '').trim().toLowerCase()).filter(Boolean).slice(0, 30)
-      }, o));
+      return list.map((o) => {
+        const arch = architectureFromOffering(o);
+        return withOneClick({
+          id: o.id,
+          privateOfferingId: o.id,
+          catalogId: config.teamCatalogId,
+          name: o.name,
+          label: o.label || o.name,
+          category: 'Team Private Catalog',
+          description: o.short_description || 'Private team catalog offering',
+          flavor: o.kinds?.[0]?.flavors?.[0]?.label || 'Default',
+          region: config.region,
+          consoleUrl: teamCatalogUrl,
+          version: arch.version,
+          variations: arch.variations,
+          diagrams: arch.diagrams,
+          variables: arch.variables || [{ key: 'prefix', label: 'Prefix', default: 'team', required: false }],
+          tags: (Array.isArray(o.tags) ? o.tags : []).map((t) => String(t || '').trim().toLowerCase()).filter(Boolean).slice(0, 30)
+        }, o);
+      });
     } catch (err) {
       logError('Private catalog lookup failed', err);
       lastPrivateError = PRIVATE_CATALOG_UNAVAILABLE;
@@ -555,12 +578,15 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       if (!key || seen.has(key)) continue;
       seen.add(key);
       const curated = curatedFor(item.id) || curatedFor(item.name);
+      const hasExplicitHidden = Array.isArray(item.variables) && item.variables.some((v) => typeof v?.hidden === 'boolean');
+      const vars = hasExplicitHidden ? item.variables : (curated?.variables || item.variables);
       const live = liveByName.get(String(item.name || '').toLowerCase());
       // One click comes from catalog data only: the live offering's configuration, else the curated entry.
       const oneClick = live ? { oneClick: live.oneClick, oneClickFlavors: live.oneClickFlavors } : curated ? withOneClick({}, curated) : { oneClick: false, oneClickFlavors: [] };
       mergedPrivate.push({
         ...(curated ? { version: curated.version, variations: curated.variations, diagrams: curated.diagrams } : {}),
         ...item,
+        ...(vars ? { variables: vars } : {}),
         ...oneClick,
         ...(live?.tags?.length ? { tags: live.tags } : {}),
         inTeamCatalog: true
@@ -640,6 +666,15 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       }
     }
 
+    const variables = Array.isArray(source.variables) && source.variables.length
+      ? source.variables.map((v) => ({
+          key: String(v?.key || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48),
+          label: String(v?.label || v?.key || '').trim().slice(0, 60),
+          default: String(v?.default ?? '').slice(0, 120),
+          required: Boolean(v?.required),
+          hidden: Boolean(v?.hidden)
+        })).filter((v) => v.key)
+      : [{ key: 'prefix', label: 'Prefix', default: 'team', required: false, hidden: false }];
     const entry = {
       id: String(source.id || targetId).replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 80),
       catalogId: config.teamCatalogId || source.catalogId || 'ibm-cloud-curated',
@@ -655,9 +690,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       addedAt: new Date().toISOString(),
       privateOfferingId,
       ...(source.ephemeral === true ? { ephemeral: true } : {}),
-      variables: Array.isArray(source.variables) && source.variables.length
-        ? source.variables
-        : [{ key: 'prefix', label: 'Prefix', default: 'team', required: false }]
+      variables
     };
 
     return { item: entry, alreadyPresent: false, synced };

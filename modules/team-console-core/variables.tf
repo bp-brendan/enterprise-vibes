@@ -258,7 +258,7 @@ variable "teamspace_config" {
 
 variable "fleet_policy" {
   type        = string
-  description = "Optional Platform Team policy for Admin settings, as JSON: {\"defaults\": {...}, \"locked\": [...]}. Keys are console.json paths: assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, sampleData, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, assistant.model, mcp.enabled, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams. Defaults are applied when this value changes; locked keys need a default and can't be changed in Teamspace, its API or the team repo. Empty (the default) changes nothing."
+  description = "Optional Platform Team policy for Admin settings, as JSON: {\"defaults\": {...}, \"locked\": [...]}. Keys are console.json paths: assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, sampleData, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, assistant.model, mcp.enabled, mcp.userTokens, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams. Defaults are applied when this value changes; locked keys need a default and can't be changed in Teamspace, its API or the team repo. Empty (the default) changes nothing."
   default     = ""
   nullable    = false
 
@@ -315,6 +315,13 @@ variable "enable_project_discovery" {
   type        = bool
   description = "Let Teamspace see every project in the account (read-only Viewer on Projects) so Admins get one-click suggestions of projects to add. Off by default: Teamspace then sees only its own resource group and projects shared with it."
   default     = false
+  nullable    = false
+}
+
+variable "mcp_user_tokens_enabled" {
+  type        = bool
+  description = "When true (default), all signed-in team members can generate up to 2 personal read-only MCP keys (7 or 30 days) for their own coding agents. Admins can also toggle this in Customize → AI."
+  default     = true
   nullable    = false
 }
 

@@ -85,7 +85,9 @@ export function buildTeamContextMd({
   projectCi = {},
   prefs = null,
   broadcast = null,
-  sections = ['apps', 'shortcuts', 'projects', 'attention', 'catalog', 'skills', 'notes', 'repo'],
+  workspace = null,
+  recentActivity = [],
+  sections = ['apps', 'shortcuts', 'projects', 'attention', 'catalog', 'skills', 'notes', 'repo', 'workspace', 'activity'],
   projectDetail = true,
   outputsPerProject = 6,
   notesLimit = 1500,
@@ -142,7 +144,11 @@ export function buildTeamContextMd({
         const ci = ciText(projectCi?.[p.id]?.ci);
         const repoBit = repoName ? ` · repo ${repoName}${ci ? ` (${ci})` : ''}` : '';
         const timerBit = p.expiresAt && !p.selfDestruct?.tornDownAt ? `, self-destructs ${p.expiresAt}` : p.selfDestruct?.tornDownAt ? ', torn down by its self-destruct timer' : '';
-        out.push(`- **${p.name}** (${p.region}, ${p.statusLabel || p.status || 'unknown'}, ${p.configCount ?? 0} configs${timerBit})${repoBit}`);
+        out.push(`- **${p.name}** (${p.region}, ${p.statusLabel || p.status || 'unknown'}, ${p.configCount ?? 0} configs${timerBit})${repoBit}${p.consoleUrl ? ` · ${p.consoleUrl}` : ''}`);
+        for (const n of (p.needsAttentionState || []).slice(0, 3)) {
+          const msg = String(n?.message || n?.event_id || '').trim();
+          if (msg) out.push(`  - Attention: ${truncate(msg, 180)}`);
+        }
         const { outputs, more } = projectOutputs(p, consoleConfig.pinnedOutputs?.[p.id] || [], outputsPerProject);
         for (const o of outputs) out.push(`  - \`${o.key}\`: \`${truncate(o.value, 160)}\`${o.pinned ? ' (pinned)' : ''}`);
         if (more) out.push(`  - …${more} more (get_project_outputs)`);
@@ -190,10 +196,28 @@ export function buildTeamContextMd({
 
   if (want.has('notes')) {
     const md = String(notes?.markdown || '').trim();
-    out.push('## Team Notes');
+    const heading = notes?.heading && notes.heading !== 'Team Notes' ? `Team Notes (${notes.heading})` : 'Team Notes';
+    out.push(`## ${heading}`);
     if (notes?.title) out.push(`### ${notes.title}`);
     out.push(md ? truncate(md, notesLimit) : '_No team notes yet._');
     if (md.length > notesLimit) out.push('_(Truncated; the get_team_notes MCP tool has the full text.)_');
+    out.push('');
+  }
+
+  if (want.has('workspace') && workspace) {
+    const parts = [];
+    if (workspace.region) parts.push(`region ${workspace.region}`);
+    if (Number.isFinite(workspace.teamCount) && workspace.teamCount > 0) parts.push(`${workspace.teamCount} members (${workspace.adminCount || 0} admins)`);
+    parts.push(`MCP ${workspace.mcpEnabled !== false ? 'on' : 'off'}`);
+    if (workspace.aiModelId) parts.push(`Ask model ${workspace.aiModelId}`);
+    out.push('## Workspace posture', `- ${parts.join(' · ')}`, '');
+  }
+
+  if (want.has('activity') && Array.isArray(recentActivity) && recentActivity.length) {
+    out.push('## Recent team changes');
+    for (const e of recentActivity.slice(0, 8)) {
+      out.push(`- ${e.action}: ${truncate(e.detail || '', 160)} (${e.actor || 'Teamspace'})`);
+    }
     out.push('');
   }
 

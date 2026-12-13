@@ -126,6 +126,7 @@ export function loadConfig(env = process.env) {
     sessionSecret: (env.SESSION_SECRET || '').trim(),
     bootstrapToken: (env.BOOTSTRAP_TOKEN || '').trim(),
     mcpApiToken: (env.MCP_API_TOKEN || '').trim(),
+    mcpUserTokensEnabled: parseBool(env.MCP_USER_TOKENS_ENABLED, true),
     cbrEnforcementMode: (env.CBR_ENFORCEMENT_MODE || 'disabled').trim().toLowerCase(),
 
     // Configuration as code: the team's GitHub repo folder. The token and webhook secret come only from the

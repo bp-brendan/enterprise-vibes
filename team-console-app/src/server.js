@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { applyDaConfig } from './daConfig.js';
 import { applyFleetPolicy, LOCKED_BY } from './policy.js';
@@ -146,6 +147,7 @@ const CONFIG_FIELD_LABELS = {
   enabledSkills: 'Team Skills',
   aiModelId: 'Ask model',
   mcpEnabled: 'MCP server',
+  mcpUserTokensEnabled: 'MCP member keys',
   mcpScope: 'MCP scope',
   teamCatalogDAs: 'Team Catalog'
 };
@@ -216,27 +218,31 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   async function recordEdit(session, what, extra = {}) {
     if (!what) return;
     const actor = String(session?.name || session?.email || 'An Admin');
+    const actorEmail = String(session?.email || '').trim().toLowerCase();
     const text = String(what);
-    await store.appendAudit({ action: 'edit', actor, detail: text.charAt(0).toUpperCase() + text.slice(1), ...extra }).catch((err) => logError('Activity log', err));
+    await store.appendAudit({ action: 'edit', actor, actorEmail, detail: text.charAt(0).toUpperCase() + text.slice(1), ...extra }).catch((err) => logError('Activity log', err));
   }
 
   async function managedEdit({ session, what, buildNext, applyLocally, unchanged }) {
+    const actor = String(session?.name || session?.email || 'An Admin');
     const conn = await repoSync.getConnection();
     // No repo, or a repo folder that hasn't been exported yet: the console stays the source of truth.
     if (!conn || (await repoSync.isAwaitingExport())) {
+      const snapshotId = await store.saveSnapshot({ label: what, actor }).catch(() => null);
       const result = await applyLocally();
-      await recordEdit(session, what);
+      await recordEdit(session, what, snapshotId ? { snapshotId } : {});
       return { result };
     }
     await repoSync.assertWritable(conn);
+    const snapshotId = await store.saveSnapshot({ label: what, actor }).catch(() => null);
     const next = await buildNext(await repoSync.currentModel());
     const outcome = await repoSync.proposeChange({ next, what, actor: session, applyLocally });
     if (outcome.mode === 'background') {
-      await recordEdit(session, what);
+      await recordEdit(session, what, snapshotId ? { snapshotId } : {});
       return { result: outcome.result, repoSyncing: true };
     }
     if (outcome.mode === 'direct' || outcome.noChange) {
-      if (!outcome.noChange) await recordEdit(session, what, { commitSha: outcome.commitSha });
+      if (!outcome.noChange) await recordEdit(session, what, { commitSha: outcome.commitSha, ...(snapshotId ? { snapshotId } : {}) });
       return { result: outcome.result, commitSha: outcome.commitSha };
     }
     return { result: await unchanged(), pendingReview: outcome.pendingReview };
@@ -399,7 +405,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         oneClickFlavors,
         version: existing?.version || o.version,
         variations: existing?.variations?.length ? existing.variations : arch?.variations?.length ? arch.variations : o.flavors || [],
-        diagrams: existing?.diagrams?.length ? existing.diagrams : arch?.diagrams || []
+        diagrams: existing?.diagrams?.length ? existing.diagrams : arch?.diagrams || [],
+        ...(!existing?.variables?.length && arch?.variables?.length ? { variables: arch.variables } : {})
       };
       if (existing) Object.assign(existing, extra);
       else list.push({ id: o.name, name: o.name, label: o.label, description: o.description || '', consoleUrl: catalog.teamCatalogUrl, inTeamCatalog: true, ...extra });
@@ -410,12 +417,14 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   /** Everything the AI context needs, gathered once; `prefs` (a signed-in person's app prefs) adds their pins. */
   async function gatherAgentContext({ prefs = null } = {}) {
     const consoleConfig = await store.getConfig();
-    const [notes, skills, projectsResult, catalog, repo] = await Promise.all([
+    const [notes, skills, projectsResult, catalog, repo, teamResult, rawAudit] = await Promise.all([
       store.getNotes(),
       store.listEnabledSkills(),
       safeListProjects(projectsService),
       catalogService.getTeamCatalog(consoleConfig),
-      repoSync.describeForAgents()
+      repoSync.describeForAgents(),
+      iamService.listTeam().catch(() => null),
+      store.getAuditLog(30).catch(() => [])
     ]);
     const projects = catalogService.resolveProjectArchitectures
       ? await catalogService.resolveProjectArchitectures(projectsResult.projects).catch(() => projectsResult.projects)
@@ -433,7 +442,18 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         : { projects: {} }
     ]);
     const broadcast = viewForAgents(await activeBroadcast(store, consoleConfig).catch(() => null));
-    return { consoleConfig, notes, skills, projects, catalog, repo, statusPulse, projectCi: ci.projects || {}, prefs, broadcast };
+    const members = Array.isArray(teamResult?.members) ? teamResult.members : [];
+    const workspace = {
+      region: config.region,
+      teamCount: members.length,
+      adminCount: members.filter((m) => m.role === 'admin').length,
+      mcpEnabled: consoleConfig.mcpEnabled !== false,
+      broadcastsEnabled: consoleConfig.broadcastsEnabled !== false,
+      aiModelId: consoleConfig.aiModelId || config.watsonxModelId || ''
+    };
+    const safeActions = new Set(['edit', 'broadcast-post', 'broadcast-edit', 'broadcast-clear', 'apply', 'rollback', 'fleet-policy', 'deploy-config', 'export']);
+    const recentActivity = (rawAudit || []).filter((e) => safeActions.has(e.action)).slice(0, 8);
+    return { consoleConfig, notes, skills, projects, catalog, repo, statusPulse, projectCi: ci.projects || {}, prefs, broadcast, workspace, recentActivity };
   }
 
   /** A signed-in person's app prefs for session-based docs; MCP tokens are team-level and get none. */
@@ -486,7 +506,21 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
 
-  async function serveStatic(res, relPath) {
+  /** Short content hash of the front-end bundle; index.html and app.js reference assets with ?v=<hash> so a new release is never served stale. */
+  let assetVersionPromise = null;
+  function assetVersion() {
+    if (!assetVersionPromise) {
+      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
+        .then((bufs) => {
+          const h = createHash('sha256');
+          for (const b of bufs) h.update(b);
+          return h.digest('hex').slice(0, 12);
+        });
+    }
+    return assetVersionPromise;
+  }
+
+  async function serveStatic(res, relPath, search = '') {
     const clean = relPath === '/' ? 'index.html' : relPath.replace(/^\/+/, '');
     if (clean.includes('..') || clean.includes('\0')) return sendText(res, 404, 'Not found');
     const full = path.resolve(config.publicDir, clean);
@@ -497,13 +531,25 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       let content = await fs.readFile(full);
       const ext = path.extname(full).toLowerCase();
       if (clean === 'index.html') {
-        const cfg = await store.getConfig().catch(() => null);
+        const [cfg, v] = await Promise.all([store.getConfig().catch(() => null), assetVersion()]);
         const pageTitle = escapeHtmlText(cfg?.title || config.teamName || 'Teamspace');
-        content = Buffer.from(content.toString('utf8').replace(/<title>[^<]*<\/title>/i, `<title>${pageTitle}</title>`), 'utf8');
+        content = Buffer.from(
+          content
+            .toString('utf8')
+            .replace(/<title>[^<]*<\/title>/i, `<title>${pageTitle}</title>`)
+            .replace('href="styles.css"', `href="styles.css?v=${v}"`)
+            .replace('src="app.js"', `src="app.js?v=${v}"`),
+          'utf8'
+        );
+      } else if (clean === 'app.js') {
+        const v = await assetVersion();
+        content = Buffer.from(content.toString('utf8').replace("from './icons.js';", `from './icons.js?v=${v}';`), 'utf8');
       }
+      // index.html revalidates every time; versioned assets are immutable; anything else gets a short max-age.
+      const versioned = /(?:^|[?&])v=[a-f0-9]{6,}/.test(String(search || '').replace(/^\?/, ''));
       res.writeHead(200, {
         'Content-Type': MIME_MAP[ext] || 'application/octet-stream',
-        'Cache-Control': ext === '.html' ? 'no-store' : 'public, max-age=300'
+        'Cache-Control': ext === '.html' ? 'no-cache' : versioned ? 'public, max-age=31536000, immutable' : 'public, max-age=300'
       });
       res.end(content);
     } catch {
@@ -539,6 +585,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (!session && !config.demoMode) {
           return sendJson(res, 401, { error: 'Authentication required.' });
         }
+        if (session?.tokenId) await auth.recordMcpTokenUsage(session.tokenId);
         const base = auth.getBaseUrl(req);
         const md = await docsBuilder.renderDoc(docRouteMatch[1], base, { prefs: await personalPrefs(session) });
         return sendText(res, 200, md || '', 'text/markdown; charset=utf-8');
@@ -549,6 +596,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (!session && !config.demoMode) {
           return sendJson(res, 401, { error: 'Authentication required.' });
         }
+        if (session?.tokenId) await auth.recordMcpTokenUsage(session.tokenId);
         const base = auth.getBaseUrl(req);
         const prefs = await personalPrefs(session);
         const [agentsMd, designMd, workspaceMd, skillFiles] = await Promise.all([
@@ -614,6 +662,14 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           });
         }
         const body = await readJsonBody(req);
+        if (session?.tokenId) {
+          const items = Array.isArray(body) ? body : [body];
+          const initMsg = items.find((m) => m && m.method === 'initialize');
+          await auth.recordMcpTokenUsage(session.tokenId, {
+            clientName: initMsg?.params?.clientInfo?.name || '',
+            clientVersion: initMsg?.params?.clientInfo?.version || ''
+          });
+        }
         const rpcResponse = await mcp.handlePayload(body);
         if (rpcResponse === null) {
           res.writeHead(202);
@@ -696,6 +752,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (!session && !config.demoMode) {
           return sendJson(res, 401, { error: 'Authentication required.' });
         }
+        if (session?.tokenId) await auth.recordMcpTokenUsage(session.tokenId);
         const files = await store.getAllSkillFiles();
         const zipBuf = createZip(files);
         res.writeHead(200, {
@@ -776,6 +833,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             cbrEnforcementMode: config.cbrEnforcementMode,
             watsonxEnabled: config.watsonxEnabled,
             invitesEnabled: config.invitesEnabled !== false,
+            mcpUserTokensEnabled: consoleConfig.mcpUserTokensEnabled !== false,
             aiMonthlyTokensPerPersonDefault: config.aiMonthlyTokensPerPerson,
             aiTeamMonthlyTokenLimit: config.watsonxMonthlyTokenLimit,
             recommendedSaas,
@@ -787,6 +845,15 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           const body = await readJsonBody(req);
           const avatarUrl = await store.setUserAvatar(session.email, body.avatarDataUrl || '');
           return sendJson(res, 200, { avatarUrl });
+        }
+
+        if (pathname === '/api/team/avatar' && method === 'PUT') {
+          auth.requireAdmin(session);
+          const body = await readJsonBody(req);
+          const email = String(body?.email || '').trim().toLowerCase();
+          if (!email || !email.includes('@')) throw httpError(400, 'Member email is required.');
+          const avatarUrl = await store.setUserAvatar(email, body?.avatarDataUrl || '');
+          return sendJson(res, 200, { email, avatarUrl });
         }
 
         if (pathname === '/api/me/app-prefs' && method === 'PUT') {
@@ -819,27 +886,76 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           if (recent.some((a) => a.action === 'allowance-request' && a.actor === who && Date.parse(a.at) > dayAgo)) return sendJson(res, 200, { ok: true, already: true });
           const allowance = await watsonxService.getAllowance(who, cfgNow);
           const used = allowance.person.cap > 0 ? `${allowance.person.used.toLocaleString('en-US')} of ${allowance.person.cap.toLocaleString('en-US')} tokens` : `${allowance.team.used.toLocaleString('en-US')} of the team's ${allowance.team.limit.toLocaleString('en-US')} tokens`;
-          await store.appendAudit({ action: 'allowance-request', actor: who, detail: `Asked for more AI tokens (used ${used} this month). Raise it in Customize → AI.` });
+          await store.appendAudit({ action: 'allowance-request', actor: who, actorEmail: who, detail: `Asked for more AI tokens (used ${used} this month). Raise it in Customize → AI.` });
           return sendJson(res, 200, { ok: true });
         }
 
         if (pathname === '/api/activity' && method === 'GET') {
           auth.requireAdmin(session);
-          return sendJson(res, 200, { entries: await store.getAuditLog(100) });
+          return sendJson(res, 200, {
+            entries: await store.getAuditLog(100),
+            repoConnected: Boolean(await repoSync.getConnection()),
+            rollbackGoverned: await repoSync.isGoverned('rollback')
+          });
         }
-        if (pathname === '/api/mcp-tokens' && method === 'GET') {
-          auth.requireAdmin(session);
-          return sendJson(res, 200, { tokens: await auth.listMcpTokens() });
-        }
-        if (pathname === '/api/mcp-tokens' && method === 'POST') {
+        if (pathname === '/api/activity/rollback' && method === 'POST') {
           auth.requireAdmin(session);
           const body = await readJsonBody(req);
-          return sendJson(res, 201, await auth.createMcpToken({ label: body.label, ttlDays: body.ttlDays }));
+          const snapshotId = String(body?.snapshotId || '').trim();
+          if (!snapshotId) throw httpError(400, 'snapshotId is required.');
+          const actor = session.name || session.email || 'Admin';
+          const out = await store.restoreSnapshot(snapshotId, actor);
+          const detail = `restored before "${out.restoredFrom.label}" (${new Date(out.restoredFrom.at).toLocaleString()})`;
+          await store.appendAudit({ action: 'rollback', actor, actorEmail: session.email || '', detail });
+          if (await repoSync.getConnection()) repoSync.scheduleBackgroundSync({ actor: session });
+          return sendJson(res, 200, { restored: true, ...out });
+        }
+        if (pathname === '/api/mcp-tokens' && method === 'GET') {
+          const cfg = await store.getConfig();
+          const userTokensEnabled = cfg.mcpUserTokensEnabled !== false;
+          if (!isAdmin && !userTokensEnabled) {
+            return sendJson(res, 403, { error: 'Self-service MCP keys are turned off by your Admin.' });
+          }
+          const all = await auth.listMcpTokens();
+          const tokens = isAdmin ? all : all.filter((t) => String(t.ownerEmail || '').toLowerCase() === String(session.email || '').toLowerCase());
+          return sendJson(res, 200, { tokens, userTokensEnabled });
+        }
+        if (pathname === '/api/mcp-tokens' && method === 'POST') {
+          const cfg = await store.getConfig();
+          const userTokensEnabled = cfg.mcpUserTokensEnabled !== false;
+          if (!isAdmin && !userTokensEnabled) {
+            return sendJson(res, 403, { error: 'Self-service MCP keys are turned off by your Admin.' });
+          }
+          if (!isAdmin && cfg.mcpEnabled === false) {
+            return sendJson(res, 503, { error: 'The Teamspace MCP server is currently turned off by your Admin.', code: 'mcp_disabled' });
+          }
+          const body = await readJsonBody(req);
+          const created = await auth.createMcpToken({
+            label: body.label,
+            ttlDays: body.ttlDays ?? 30,
+            ownerEmail: session.email,
+            ownerName: session.name || session.email,
+            ownerRole: isAdmin ? 'admin' : 'user'
+          });
+          await store.appendAudit({
+            action: 'mcp-token-create',
+            actor: displayName(session),
+            actorEmail: session.email,
+            detail: `Created MCP key "${created.record.label}" (${created.record.prefix})`
+          }).catch(() => {});
+          return sendJson(res, 201, created);
         }
         const mcpTokMatch = pathname.match(/^\/api\/mcp-tokens\/([^/]+)$/);
         if (mcpTokMatch && method === 'DELETE') {
-          auth.requireAdmin(session);
-          return sendJson(res, 200, await auth.revokeMcpToken(decodeURIComponent(mcpTokMatch[1])));
+          const tokId = decodeURIComponent(mcpTokMatch[1]);
+          const result = await auth.revokeMcpToken(tokId, { ownerEmail: session.email, isAdmin });
+          await store.appendAudit({
+            action: 'mcp-token-revoke',
+            actor: displayName(session),
+            actorEmail: session.email,
+            detail: `Revoked MCP key ${tokId}`
+          }).catch(() => {});
+          return sendJson(res, 200, result);
         }
 
         if (pathname === '/api/broadcast' && method === 'GET') {
@@ -866,7 +982,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           const next = buildBroadcast(await readJsonBody(req), { actor: displayName(session), prev });
           await store.saveBroadcast(next);
           const expires = next.expiresAt ? `until ${next.expiresAt}` : 'until cleared';
-          await store.appendAudit({ action: prev ? 'broadcast-edit' : 'broadcast-post', actor: displayName(session), detail: `${SEVERITY_LABELS[next.severity]} ${expires}: ${next.text}` });
+          await store.appendAudit({ action: prev ? 'broadcast-edit' : 'broadcast-post', actor: displayName(session), actorEmail: session.email || '', detail: `${SEVERITY_LABELS[next.severity]} ${expires}: ${next.text}` });
           return sendJson(res, 200, { enabled: true, broadcast: viewForMember(next, { isAdmin: true }) });
         }
 
@@ -874,7 +990,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           auth.requireAdmin(session);
           const prev = await store.getBroadcast();
           await store.saveBroadcast(null);
-          if (prev) await store.appendAudit({ action: 'broadcast-clear', actor: displayName(session), detail: `Cleared ${SEVERITY_LABELS[prev.severity] || ''}: ${prev.text}`.slice(0, 300) });
+          if (prev) await store.appendAudit({ action: 'broadcast-clear', actor: displayName(session), actorEmail: session.email || '', detail: `Cleared ${SEVERITY_LABELS[prev.severity] || ''}: ${prev.text}`.slice(0, 300) });
           return sendJson(res, 200, { broadcast: null });
         }
 
@@ -885,7 +1001,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           if (!b) throw httpError(404, 'There is no broadcast to keep.');
           const kept = { ...b, confirmedAt: new Date().toISOString() };
           await store.saveBroadcast(kept);
-          await store.appendAudit({ action: 'broadcast-keep', actor: displayName(session), detail: `Kept: ${b.text}`.slice(0, 300) });
+          await store.appendAudit({ action: 'broadcast-keep', actor: displayName(session), actorEmail: session.email || '', detail: `Kept: ${b.text}`.slice(0, 300) });
           return sendJson(res, 200, { broadcast: viewForMember(kept, { isAdmin: true }) });
         }
 
@@ -1015,7 +1131,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             const edit = await managedEdit({
               session,
               what: 'update Team Notes',
-              buildNext: async (model) => ({ ...model, notes: { title: String(body?.title ?? model.notes.title), markdown: String(body?.markdown ?? '') } }),
+              buildNext: async (model) => ({ ...model, notes: { heading: String(body?.heading ?? model.notes.heading ?? ''), title: String(body?.title ?? model.notes.title), markdown: String(body?.markdown ?? '') } }),
               applyLocally: () => store.saveNotes(body, session.name || session.email),
               unchanged: () => store.getNotes()
             });
@@ -1107,7 +1223,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             const ids = cfgNow.importedProjects || [];
             if (!ids.includes(projectId)) {
               await store.updateConfig({ importedProjects: [...ids, projectId] });
-              await store.appendAudit({ action: 'edit', actor: String(session?.name || session?.email || 'Someone'), detail: `Added project ${access.name || projectId}` });
+              await store.appendAudit({ action: 'edit', actor: String(session?.name || session?.email || 'Someone'), actorEmail: session?.email || '', detail: `Added project ${access.name || projectId}` });
             }
           }
           return sendJson(res, 200, { projectId, ...access, ...steps });
@@ -1244,8 +1360,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
 
         if (pathname === '/api/team' && method === 'GET') {
-          const userAvatars = await store.getAllUserAvatars();
-          return sendJson(res, 200, await iamService.listTeam(userAvatars));
+          const [userAvatars, connectedAgents] = await Promise.all([
+            store.getAllUserAvatars(),
+            auth.listConnectedAgents()
+          ]);
+          const team = await iamService.listTeam(userAvatars);
+          return sendJson(res, 200, { ...team, connectedAgents });
         }
 
         if (pathname === '/api/team/account-users' && method === 'GET') {
@@ -1270,7 +1390,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
         if (memberMatch && method === 'DELETE') {
           auth.requireAdmin(session);
-          return sendJson(res, 200, await iamService.removeMember(decodeURIComponent(memberMatch[1])));
+          const memberId = decodeURIComponent(memberMatch[1]);
+          const beforeTeam = await iamService.listTeam().catch(() => ({ members: [] }));
+          const removedMember = (beforeTeam.members || []).find((m) => m.iamId === memberId);
+          const out = await iamService.removeMember(memberId);
+          if (removedMember?.email) await auth.revokeTokensForOwner(removedMember.email).catch(() => 0);
+          return sendJson(res, 200, out);
         }
 
         if (pathname === '/api/skills' && method === 'GET') {
@@ -1485,7 +1610,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (!session && pathname === '/' && !config.demoMode && auth.isAppIdConfigured) {
           return sendRedirect(res, '/auth/login');
         }
-        return serveStatic(res, pathname);
+        return serveStatic(res, pathname, url.search);
       }
 
       return sendText(res, 405, 'Method Not Allowed');

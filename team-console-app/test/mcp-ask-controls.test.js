@@ -124,16 +124,17 @@ test('Ask model: allowed list, Admin choice used for chat, refused outside the l
 });
 
 test('console.json and fleet_policy carry the new keys through one schema', () => {
-  const json = consoleJsonFromConfig({ title: 'T', aiModelId: 'ibm/granite-4-h-small', mcpEnabled: false, mcpScope: { notes: false } });
+  const json = consoleJsonFromConfig({ title: 'T', aiModelId: 'ibm/granite-4-h-small', mcpEnabled: false, mcpUserTokensEnabled: false, mcpScope: { notes: false } });
   assert.equal(json.assistant.model, 'ibm/granite-4-h-small');
-  assert.deepEqual(json.mcp, { enabled: false, scope: { projects: true, notes: false, skills: true, diagrams: true } });
+  assert.deepEqual(json.mcp, { enabled: false, userTokens: false, scope: { projects: true, notes: false, skills: true, diagrams: true } });
   assert.deepEqual(validate(CONSOLE_SCHEMA, json), []);
   assert.equal(consoleJsonFromConfig({ title: 'T' }).mcp, undefined, 'repos that never turn MCP off stay unchanged');
   const patch = configPatchFromConsoleJson(json);
   assert.equal(patch.mcpEnabled, false);
+  assert.equal(patch.mcpUserTokensEnabled, false);
   assert.equal(patch.mcpScope.notes, false);
   assert.equal(patch.aiModelId, 'ibm/granite-4-h-small');
-  assert.equal(parseFleetPolicy(JSON.stringify({ defaults: { 'mcp.scope.diagrams': false }, locked: ['mcp.scope.diagrams'] })).errors.length, 0);
+  assert.equal(parseFleetPolicy(JSON.stringify({ defaults: { 'mcp.userTokens': false, 'mcp.scope.diagrams': false }, locked: ['mcp.userTokens', 'mcp.scope.diagrams'] })).errors.length, 0);
   assert.ok(parseFleetPolicy(JSON.stringify({ defaults: { 'assistant.model': 'not a model' } })).errors.length);
 });
 

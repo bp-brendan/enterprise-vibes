@@ -10,6 +10,7 @@ export const DEFAULT_DESIGN_TOKENS = {
   light: {
     '--tc-canvas': '#F4F5F7',
     '--tc-surface': '#FFFFFF',
+    '--tc-surface-subtle': '#F7F8FA',
     '--tc-border': '#E6E8EC',
     '--tc-ink-primary': '#161616',
     '--tc-ink-secondary': '#525252',
@@ -33,6 +34,7 @@ export const DEFAULT_DESIGN_TOKENS = {
   dark: {
     '--tc-canvas': '#161616',
     '--tc-surface': '#262626',
+    '--tc-surface-subtle': '#1F1F1F',
     '--tc-border': '#393939',
     '--tc-ink-primary': '#F4F4F4',
     '--tc-ink-secondary': '#C6C6C6',
@@ -141,6 +143,7 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
     brandIcon: 'team',
     customBrandIconUrl: '',
     aiEnabled: config.watsonxEnabled !== false,
+    mcpUserTokensEnabled: config.mcpUserTokensEnabled !== false,
     aiMonthlyTokensPerPerson: Number.isInteger(config.aiMonthlyTokensPerPerson) ? config.aiMonthlyTokensPerPerson : 30000,
     // Sample projects next to the real ones, for trying Teamspace out (Customize → Content & layout, or the DA).
     sampleData: false,

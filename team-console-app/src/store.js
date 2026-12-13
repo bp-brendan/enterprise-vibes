@@ -314,6 +314,7 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
   if (typeof incoming.aiAllowanceRequests === 'boolean') next.aiAllowanceRequests = incoming.aiAllowanceRequests;
   if (typeof incoming.broadcastsEnabled === 'boolean') next.broadcastsEnabled = incoming.broadcastsEnabled;
   if (typeof incoming.mcpEnabled === 'boolean') next.mcpEnabled = incoming.mcpEnabled;
+  if (typeof incoming.mcpUserTokensEnabled === 'boolean') next.mcpUserTokensEnabled = incoming.mcpUserTokensEnabled;
   if (incoming.mcpScope && typeof incoming.mcpScope === 'object' && !Array.isArray(incoming.mcpScope)) {
     next.mcpScope = Object.fromEntries(MCP_SCOPES.map((k) => [k, incoming.mcpScope[k] !== false]));
   }
@@ -531,13 +532,14 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
         privateOfferingId: String(d.privateOfferingId || '').trim().slice(0, 100),
         ...(d.ephemeral === true ? { ephemeral: true } : {}),
         variables: Array.isArray(d.variables)
-          ? d.variables.slice(0, 16).map((v) => ({
+          ? d.variables.slice(0, 32).map((v) => ({
               key: String(v?.key || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48),
               label: String(v?.label || v?.key || '').trim().slice(0, 60),
               default: String(v?.default ?? '').slice(0, 120),
-              required: Boolean(v?.required)
+              required: Boolean(v?.required),
+              hidden: Boolean(v?.hidden)
             })).filter((v) => v.key)
-          : [{ key: 'prefix', label: 'Prefix', default: 'team', required: false }]
+          : [{ key: 'prefix', label: 'Prefix', default: 'team', required: false, hidden: false }]
       });
     }
     next.teamCatalogDAs = cleanedDAs;
@@ -616,9 +618,11 @@ const USER_PREFS_KEY = '_meta/user-prefs.json';
 const CATALOG_SPEC_KEY = 'team-catalog-spec.json';
 const REPO_STATE_KEY = '_meta/repo-state.json';
 const AUDIT_LOG_KEY = '_meta/audit-log.json';
+const SNAPSHOTS_KEY = '_meta/snapshots.json';
 const LAST_SEEN_KEY = '_meta/last-seen.json';
 const BROADCAST_KEY = '_meta/broadcast.json';
 const MAX_AUDIT_ENTRIES = 200;
+const MAX_SNAPSHOTS = 20;
 
 const LEGACY_DEFAULT_NAME = 'Team Console';
 
@@ -791,6 +795,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     const fallback = buildDefaultNotes(config);
     const saved = await readJson(NOTES_KEY, fallback);
     return {
+      heading: String(saved?.heading || 'Team Notes').slice(0, 60),
       title: String(saved?.title || fallback.title).slice(0, 120),
       markdown: String(saved?.markdown ?? fallback.markdown),
       updatedBy: String(saved?.updatedBy || (saved?.markdown ? 'Team' : '')),
@@ -798,11 +803,12 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     };
   }
 
-  async function saveNotes({ title, markdown }, actorName = 'Team member') {
+  async function saveNotes({ heading, title, markdown }, actorName = 'Team member') {
     await ensureInitialized();
     return writeLock.run(async () => {
       const current = await getNotes();
       const next = {
+        heading: typeof heading === 'string' && heading.trim() ? heading.trim().slice(0, 60) : current.heading || 'Team Notes',
         title: typeof title === 'string' && title.trim() ? title.trim().slice(0, 120) : current.title,
         markdown: typeof markdown === 'string' ? markdown.slice(0, 50_000) : current.markdown,
         updatedBy: String(actorName || 'Team member').slice(0, 80),
@@ -1318,12 +1324,74 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
         at: new Date().toISOString(),
         action: String(entry.action || 'event').slice(0, 40),
         actor: String(entry.actor || 'Teamspace').slice(0, 120),
+        ...(entry.actorEmail ? { actorEmail: String(entry.actorEmail).trim().toLowerCase().slice(0, 160) } : {}),
         commitSha: String(entry.commitSha || '').slice(0, 64),
         ...(entry.pr ? { pr: Number(entry.pr) } : {}),
+        ...(entry.snapshotId ? { snapshotId: String(entry.snapshotId).slice(0, 64) } : {}),
         detail: String(entry.detail || '').slice(0, 300)
       };
       await writeJson(AUDIT_LOG_KEY, { entries: [clean, ...entries].slice(0, MAX_AUDIT_ENTRIES) });
       return clean;
+    });
+  }
+
+  async function saveSnapshot({ label = '', actor = 'Admin' } = {}) {
+    await ensureInitialized();
+    const [cfg, notes] = await Promise.all([readJson(CONFIG_KEY, buildDefaultConfig(config)), getNotes()]);
+    return writeLock.run(async () => {
+      const rec = await readJson(SNAPSHOTS_KEY, null);
+      const list = Array.isArray(rec?.snapshots) ? rec.snapshots : [];
+      const snap = {
+        id: crypto.randomUUID(),
+        at: new Date().toISOString(),
+        actor: String(actor || 'Admin').slice(0, 120),
+        label: String(label || 'Workspace change').slice(0, 160),
+        config: cfg,
+        notes
+      };
+      await writeJson(SNAPSHOTS_KEY, { snapshots: [snap, ...list].slice(0, MAX_SNAPSHOTS) });
+      return snap.id;
+    });
+  }
+
+  async function listSnapshots() {
+    const rec = await readJson(SNAPSHOTS_KEY, null);
+    return (Array.isArray(rec?.snapshots) ? rec.snapshots : []).map(({ id, at, actor, label }) => ({ id, at, actor, label }));
+  }
+
+  async function getSnapshot(id) {
+    const rec = await readJson(SNAPSHOTS_KEY, null);
+    return (Array.isArray(rec?.snapshots) ? rec.snapshots : []).find((s) => s.id === id) || null;
+  }
+
+  async function restoreSnapshot(id, actor = 'Admin') {
+    await ensureInitialized();
+    const target = await getSnapshot(id);
+    if (!target) throw httpError(404, 'Rollback snapshot is no longer available (only the most recent 20 changes are kept).');
+    const linksManifest = await getResolvedLinks();
+    return writeLock.run(async () => {
+      const before = await getConfig();
+      const restoredCfg = applyLocks(
+        sanitizeConsoleConfig(target.config || {}, buildDefaultConfig(config, linksManifest), { strictUrls: false }),
+        fleetPolicy
+      );
+      // Never roll back a locked fleet_policy field away from current enforced policy.
+      for (const pathKey of fleetPolicy?.lockedFields || []) {
+        if (pathKey in before && !(pathKey in restoredCfg)) restoredCfg[pathKey] = before[pathKey];
+      }
+      await writeJson(CONFIG_KEY, restoredCfg);
+      const currentNotes = await getNotes();
+      const nextNotes = target.notes
+        ? {
+            heading: String(target.notes.heading || currentNotes.heading || 'Team Notes').slice(0, 60),
+            title: String(target.notes.title || currentNotes.title).slice(0, 120),
+            markdown: String(target.notes.markdown ?? ''),
+            updatedBy: String(actor || 'Admin').slice(0, 80),
+            updatedAt: new Date().toISOString()
+          }
+        : currentNotes;
+      await writeJson(NOTES_KEY, nextNotes);
+      return { config: applyLocks(restoredCfg, fleetPolicy), notes: nextNotes, restoredFrom: { id: target.id, at: target.at, label: target.label } };
     });
   }
 
@@ -1343,6 +1411,10 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     getRepoState,
     updateRepoState,
     getAuditLog,
+    saveSnapshot,
+    listSnapshots,
+    getSnapshot,
+    restoreSnapshot,
     getDaConfigState,
     saveDaConfigState,
     appendAudit,

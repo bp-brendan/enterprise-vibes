@@ -227,7 +227,7 @@ test('a Team Skill content edit opens a PR in the default mode', async () => {
 });
 
 test('app visibility and shortcut edits save at once and commit straight to the branch in the default mode', async () => {
-  const { srv, github, call } = await startRepoServer({ overrides: { repoSyncDelayMs: 80 } });
+  const { srv, github, call } = await startRepoServer({ overrides: { repoSyncDelayMs: 60_000 } });
   try {
     await srv.repoSync.importNow();
     // Someone renames the team on GitHub; the console hasn't imported it yet.
@@ -242,6 +242,8 @@ test('app visibility and shortcut edits save at once and commit straight to the 
     const shortcuts = [...res.data.shortcuts, { id: 'wiki', label: 'Wiki', url: 'https://example.com/wiki', adminOnly: false }];
     const res2 = await call('/api/config', { method: 'PUT', body: { shortcuts } });
     assert.equal(res2.data.repoSyncing, true);
+    // The debounce is long here so both edits always share one commit; flush it rather than wait.
+    srv.repoSync.flushBackgroundSync();
     await srv.repoSync.whenIdle();
 
     assert.equal(github.pulls.length, 0, 'no pull request');
@@ -365,7 +367,7 @@ test('Team Notes and pin edits save at once and commit straight to the branch in
 });
 
 test('a burst of quick edits becomes one background commit, credited to the latest editor', async () => {
-  const { srv, github, call } = await startRepoServer({ overrides: { repoSyncDelayMs: 80 } });
+  const { srv, github, call } = await startRepoServer({ overrides: { repoSyncDelayMs: 60_000 } });
   try {
     await srv.repoSync.importNow();
     const before = github.head();
@@ -379,6 +381,7 @@ test('a burst of quick edits becomes one background commit, credited to the late
     });
     assert.equal(last.status, 200);
     assert.equal(github.head(), before, 'nothing is committed before the debounce');
+    srv.repoSync.flushBackgroundSync();
     await srv.repoSync.whenIdle();
 
     const head = github.commit(github.head());

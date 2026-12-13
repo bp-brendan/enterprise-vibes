@@ -49,30 +49,32 @@ const MORE_DETAIL_ACTION = { type: 'more-detail', label: 'More detail' };
 export const DETAIL_MAX_TOKENS = 1200;
 
 const TOPIC_RE = {
-  projects: /\b(projects?|outputs?|endpoints?|urls?|deploy\w*|regions?|configs?|repos?|ci|builds?|status|architect\w*|diagrams?)\b/i,
+  projects: /\b(projects?|outputs?|endpoints?|urls?|deploy\w*|regions?|configs?|repos?|ci|builds?|status|fail\w*|error|fix|broken|drift|attention|architect\w*|diagrams?)\b/i,
   catalog: /\b(catalog|offerings?|architect\w*|da|das|deployable|diagrams?|templates?)\b/i,
   skills: /\b(skills?|practices?|guidelines?|standards?|playbooks?|rules?)\b/i,
   shortcuts: /\b(shortcuts?|links?|billing|iam|account|support)\b/i,
-  repo: /\b(repo|github|git|sync|pull requests?|prs?|config)\b/i
+  repo: /\b(repo|github|git|sync|pull requests?|prs?|config)\b/i,
+  activity: /\b(recent|change\w*|history|activity|audit|rollback|happened|latest)\b/i
 };
 
 /**
  * The Ask assistant's system prompt: brief by default, and only the context the question needs.
- * Apps (with Included / Available / Excluded), Team Notes and what needs attention are always there;
- * project, catalog and skill detail only when the question touches them.
+ * Apps (with Included / Available / Excluded), Team Notes, workspace posture and what needs attention
+ * are always there; project, catalog, activity and skill detail when the question touches them.
  */
 export async function buildWorkspaceContext(config, contextData = {}, prompt = '') {
-  const { projects = [], catalog, consoleConfig, skills = [], notes, statusPulse, repo, projectCi, prefs, broadcast = null } = contextData;
+  const { projects = [], catalog, consoleConfig, skills = [], notes, statusPulse, repo, projectCi, prefs, broadcast = null, workspace = null, recentActivity = [] } = contextData;
   const consoleTitle = consoleConfig?.title || config.teamName;
   const assistantName = consoleConfig?.assistantName || 'Teamspace';
   const q = String(prompt || '');
   const asks = (topic) => TOPIC_RE[topic].test(q);
-  const base = { consoleConfig: consoleConfig || {}, projects, catalog, statusPulse, skills, notes, repo, projectCi, prefs, broadcast };
+  const base = { consoleConfig: consoleConfig || {}, projects, catalog, statusPulse, skills, notes, repo, projectCi, prefs, broadcast, workspace, recentActivity };
 
-  const sections = ['apps', 'attention', 'projects'];
+  const sections = ['apps', 'attention', 'projects', 'workspace'];
   if (asks('catalog')) sections.push('catalog');
   if (asks('shortcuts')) sections.push('shortcuts');
   if (asks('repo')) sections.push('repo');
+  if (asks('activity') || asks('projects')) sections.push('activity');
   const contextMd = buildTeamContextMd({ ...base, sections, projectDetail: asks('projects'), outputsPerProject: 6, diagrams: asks('projects') || asks('catalog') });
 
   const wantSkillBodies = asks('skills');
@@ -81,13 +83,14 @@ export async function buildWorkspaceContext(config, contextData = {}, prompt = '
     return `- **${s.name}**: ${s.summary}${body}`;
   });
   const notesMd = String(notes?.markdown || '').trim();
+  const notesHeading = notes?.heading && notes.heading !== 'Team Notes' ? ` — ${notes.heading}` : '';
 
   return [
     `You are "${assistantName}", the Teamspace AI Assistant for the "${consoleTitle}" workspace.`,
     BREVITY_INSTRUCTION,
     'Use the workspace state below. Heed the Shared Team Notes as authoritative team guidance. Never recommend Excluded apps.',
     '',
-    '## Shared Team Notes (Authoritative Team Guidance — Heed Closely)',
+    `## Shared Team Notes${notesHeading} (Authoritative Team Guidance — Heed Closely)`,
     notes?.title ? `Title: ${notes.title}` : '',
     notesMd ? (notesMd.length > 2000 ? `${notesMd.slice(0, 2000)}… (truncated)` : notesMd) : '(empty)',
     '',

@@ -159,21 +159,100 @@ test('the MCP_API_TOKEN env token is read-only too', async () => {
   }
 });
 
-test('only Admins mint tokens, and only for 7, 30 or 90 days', async () => {
-  const srv = await startServer(PROD_ENV, { iamService: fakeIamService() });
+test('members mint personal 7/30d keys by default, lastUsed/client track on /mcp, removal & Admin toggle revoke access', async () => {
+  let members = [{ iamId: 'iam-user-1', name: 'User One', email: 'user@corp.example', role: 'user' }];
+  const iamService = fakeIamService({
+    listTeam: async () => ({ usersGroupId: 'ug', adminsGroupId: 'ag', members: [...members] }),
+    removeMember: async (iamId) => {
+      members = members.filter((m) => m.iamId !== iamId);
+      return { ok: true, iamId };
+    }
+  });
+  const srv = await startServer(PROD_ENV, { iamService });
   try {
-    const asUser = await fetch(`${srv.baseUrl}/api/mcp-tokens`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: srv.cookieFor('user@corp.example') },
-      body: JSON.stringify({ ttlDays: 7 })
-    });
-    assert.equal(asUser.status, 403);
+    const adminCookie = srv.cookieFor('admin@corp.example', 'admin');
+    const userCookie = srv.cookieFor('user@corp.example');
+
+    // Admin mints a 90d token and a bad TTL rejects
     const badTtl = await fetch(`${srv.baseUrl}/api/mcp-tokens`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Cookie: srv.cookieFor('admin@corp.example', 'admin') },
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
       body: JSON.stringify({ ttlDays: 365 })
     });
     assert.equal(badTtl.status, 400);
+    const adminMint = await mintToken(srv, 90);
+
+    // User mints personal key (30d ok, 90d rejected, max 2 active, only sees own keys)
+    const userBadTtl = await fetch(`${srv.baseUrl}/api/mcp-tokens`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: userCookie },
+      body: JSON.stringify({ ttlDays: 90 })
+    });
+    assert.equal(userBadTtl.status, 400);
+
+    const mintUser = (label) =>
+      fetch(`${srv.baseUrl}/api/mcp-tokens`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: userCookie },
+        body: JSON.stringify({ label, ttlDays: 30 })
+      });
+    const u1Res = await mintUser('Claude Code');
+    assert.equal(u1Res.status, 201);
+    const u1 = await u1Res.json();
+    const u2Res = await mintUser('Cursor');
+    assert.equal(u2Res.status, 201);
+    const u2 = await u2Res.json();
+    assert.equal((await mintUser('Third Key')).status, 400, 'max 2 active personal keys');
+
+    // Calling /mcp with initialize records client name and lastUsedAt without exposing prefix/email in /api/team
+    const initRes = await fetch(`${srv.baseUrl}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${u1.token}` },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 10,
+        method: 'initialize',
+        params: { protocolVersion: '2024-11-05', clientInfo: { name: 'Claude Code', version: '1.2.3' }, capabilities: {} }
+      })
+    });
+    assert.equal(initRes.status, 200);
+
+    const userListed = await (await fetch(`${srv.baseUrl}/api/mcp-tokens`, { headers: { Cookie: userCookie } })).json();
+    assert.equal(userListed.tokens.length, 2, 'User sees only their own 2 keys');
+    const tracked = userListed.tokens.find((t) => t.id === u1.record.id);
+    assert.ok(tracked.lastUsedAt);
+    assert.equal(tracked.lastClientName, 'Claude Code');
+
+    const teamRes = await (await fetch(`${srv.baseUrl}/api/team`, { headers: { Cookie: userCookie } })).json();
+    const agentEntry = (teamRes.connectedAgents || []).find((a) => a.id === u1.record.id);
+    assert.ok(agentEntry);
+    assert.equal(agentEntry.lastClientName, 'Claude Code');
+    assert.equal(agentEntry.prefix, undefined, 'connectedAgents must not leak key prefix');
+    assert.equal(agentEntry.ownerEmail, undefined, 'connectedAgents must not leak member emails');
+
+    // User cannot revoke Admin key, and removing User revokes their remaining keys automatically
+    assert.equal(
+      (await fetch(`${srv.baseUrl}/api/mcp-tokens/${encodeURIComponent(adminMint.record.id)}`, { method: 'DELETE', headers: { Cookie: userCookie } })).status,
+      403
+    );
+    assert.equal(
+      (await fetch(`${srv.baseUrl}/api/team/members/iam-user-1`, { method: 'DELETE', headers: { Cookie: adminCookie } })).status,
+      200
+    );
+    assert.equal((await postMcp(srv, u1.token)).status, 401);
+    assert.equal((await postMcp(srv, u2.token)).status, 401);
+
+    // Turning mcpUserTokensEnabled off blocks member self-service mint/list while keeping Admin minting working
+    assert.equal(
+      (await fetch(`${srv.baseUrl}/api/config`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+        body: JSON.stringify({ mcpUserTokensEnabled: false })
+      })).status,
+      200
+    );
+    assert.equal((await fetch(`${srv.baseUrl}/api/mcp-tokens`, { headers: { Cookie: userCookie } })).status, 403);
+    assert.equal((await mintUser('Blocked now')).status, 403);
   } finally {
     await srv.close();
   }

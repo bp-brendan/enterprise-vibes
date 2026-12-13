@@ -693,13 +693,22 @@ export function createRepoSync({
     backgroundJob.actor = actor;
     if (backgroundJob.timer) clearTimeout(backgroundJob.timer);
     if (!backgroundJob.resolve) track(new Promise((resolve) => (backgroundJob.resolve = resolve)));
-    backgroundJob.timer = setTimeout(() => {
-      const { resolve, actor: who } = backgroundJob;
-      backgroundJob.timer = null;
-      backgroundJob.resolve = null;
-      resolve(lock.run(() => backgroundSyncLocked({ actor: who })));
-    }, Math.max(0, backgroundSyncDelayMs));
+    backgroundJob.timer = setTimeout(runQueuedSync, Math.max(0, backgroundSyncDelayMs));
     backgroundJob.timer.unref?.();
+  }
+
+  function runQueuedSync() {
+    const { resolve, actor: who } = backgroundJob;
+    backgroundJob.timer = null;
+    backgroundJob.resolve = null;
+    resolve?.(lock.run(() => backgroundSyncLocked({ actor: who })));
+  }
+
+  /** Run a queued background sync now instead of waiting out the debounce (tests, and Sync now). */
+  function flushBackgroundSync() {
+    if (!backgroundJob.timer) return;
+    clearTimeout(backgroundJob.timer);
+    runQueuedSync();
   }
 
   /** Drop a queued background sync (on shutdown). */
@@ -1080,6 +1089,7 @@ export function createRepoSync({
     governedChange,
     isGoverned,
     scheduleBackgroundSync,
+    flushBackgroundSync,
     cancelBackgroundSync,
     exportAll,
     history,
