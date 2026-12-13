@@ -807,7 +807,7 @@ function attachSkillPicker(input, onRun) {
     matches = skills.filter((s) => s.name.includes(q) || skillLabel(s.name).toLowerCase().includes(q)).sort((a, b) => Number(!a.name.startsWith(q)) - Number(!b.name.startsWith(q)));
     if (!matches.length) {
       list.textContent = '';
-      list.appendChild(el('div', { class: 'tc-skill-empty', text: skills.length ? `No skill matches "/${q}"` : 'No team skills are turned on yet. Admins add them in Connect AI → Team Skills.' }));
+      list.appendChild(el('div', { class: 'tc-skill-empty', text: skills.length ? `No skill matches "/${q}"` : 'No team skills are turned on yet. Admins add them in Work with AI → Team Skills.' }));
       list.hidden = false;
       input.setAttribute('aria-expanded', 'true');
       return;
@@ -1576,8 +1576,8 @@ function renderProjects() {
       for (const out of previewOutputs) {
         const row = el('div', { class: 'tc-output-preview-row' }, [
           el('div', { class: 'tc-output-kv', title: `${out.key}: ${out.value}` }, [
-            el('span', { class: 'tc-output-key', text: `${out.key}: ` }),
-            el('span', { text: out.value })
+            el('span', { class: 'tc-output-key', text: out.key }),
+            el('span', { class: 'tc-output-value', text: out.value })
           ]),
           el('div', { class: 'tc-output-actions' }, [
             makeMiniIconButton(UI_ICONS.copy, `Copy ${out.key}`, false, () => copyText(out.value, `Copied ${out.key}`))
@@ -2028,7 +2028,7 @@ function openChatDrawer(initialPrompt = '') {
               } else if (act.type === 'copy-mcp') {
                 actRow.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label, onClick: () => copyText(buildMcpSnippet('bob'), 'Copied MCP JSON') }));
               } else if (act.type === 'open-connect-ai') {
-                actRow.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label, onClick: () => openConnectAiDrawer() }));
+                actRow.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label, onClick: () => openConnectAiDrawer(act.tab) }));
               } else if (act.type === 'more-detail' && msg.prompt) {
                 actRow.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label, onClick: () => sendPrompt(msg.prompt, { detail: true }) }));
               } else if (act.type === 'open-new-project') {
@@ -3230,7 +3230,7 @@ function openSettingsDrawer(initialTab = 'look') {
         el('h3', { class: 'tc-settings-section-title', text: 'Team AI Assistant' }),
         el('label', { style: 'display:flex;align-items:center;gap:0.5rem;font-size:0.84rem;cursor:pointer;' }, [
           aiEnabledChk,
-          el('span', { text: 'Enable Home Ask Box, Chat drawer, and Connect AI' })
+          el('span', { text: 'Enable Home Ask Box, Chat drawer, and Work with AI' })
         ]),
         aiSubFields
       ]);
@@ -3258,7 +3258,7 @@ function openSettingsDrawer(initialTab = 'look') {
       });
       aiSection.appendChild(el('div', { class: 'tc-btn-group' }, [aiSaveBtn]));
       const connectAiRow = el('div', { class: 'tc-btn-group' }, [
-        el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Team Skills and MCP tokens are in Connect AI', onClick: () => openConnectAiDrawer('skills') })
+        el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Team Skills and MCP tokens are in Work with AI', onClick: () => openConnectAiDrawer('skills') })
       ]);
       panel.append(...repoSectionHead('config'), aiSection, connectAiRow);
     }
@@ -3679,7 +3679,7 @@ function repoSectionHead(section) {
   return out;
 }
 
-/* Team Skills and MCP tokens panels (Connect AI drawer, Admin only) */
+/* Team Skills panel (Work with AI drawer, Admin only) */
 async function renderSkillsTab(panel, renderPanel, isCurrent) {
   const skillsData = await api('/api/skills');
   state.skills = skillsData.skills || [];
@@ -3840,100 +3840,146 @@ async function renderSkillsTab(panel, renderPanel, isCurrent) {
   panel.append(...repoSectionHead('skills'), explainBox, toggleList, editorSection, stickyFooter);
 }
 
-async function renderTokensTab(panel) {
-  const explainBox = el('div', { class: 'tc-info-callout' }, [
-    el('strong', { style: 'font-size:0.84rem;', text: 'What are MCP Tokens?' }),
-    el('p', {
-      class: 'tc-muted-sm',
-      style: 'margin:0;',
-      text: 'Revocable read-only tokens (tc_mcp_…) for local agents, so no IBM Cloud API keys or cookies are shared.'
-    })
+/** A long prompt shown as its first few lines, with a toggle to read the rest. */
+function collapsiblePrompt(text) {
+  const pre = el('pre', { class: 'tc-code-pre tc-prompt-collapsed', tabindex: '0', text, id: `tc-prompt-${Math.random().toString(36).slice(2, 8)}` });
+  const toggle = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs tc-prompt-toggle', text: 'Show full prompt', 'aria-expanded': 'false', 'aria-controls': pre.id });
+  toggle.addEventListener('click', () => {
+    const open = pre.classList.toggle('tc-prompt-collapsed') === false;
+    toggle.textContent = open ? 'Show less' : 'Show full prompt';
+    toggle.setAttribute('aria-expanded', String(open));
+  });
+  return el('div', { class: 'tc-prompt-box' }, [pre, toggle]);
+}
+
+/* Connect tab (Work with AI drawer). Admins generate a prompt with a new read-only MCP key already in it, shown once,
+   the way Agent Connect works in the Vibes studio. Everyone else gets the prompt with a placeholder for a key an Admin gives them. */
+async function renderConnectTab(panel, { admin, setupPrompt, kitUrl, openTokens, onKeysChanged }) {
+  const intro = el('p', {
+    class: 'tc-muted-sm',
+    style: 'margin:0;',
+    text: 'One prompt connects IBM Bob, Claude Code, Cursor or any MCP agent to this Teamspace: the Agent Kit, your Team Skills and a read-only MCP server. The key can read projects, notes and skills, never change them.'
+  });
+
+  const advanced = el('details', { class: 'tc-settings-details' }, [
+    el('summary', { text: 'Advanced' }),
+    el('div', { class: 'tc-settings-details-body' }, [
+      el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'The prompt without a key, for an agent that already has one, and the Agent Kit to set up by hand.' }),
+      el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
+        el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Copy prompt without a key', onClick: () => copyText(setupPrompt, 'Copied prompt') }),
+        el('a', { class: 'tc-btn-subtle tc-btn-sm', href: kitUrl, download: 'teamspace-agent-kit.zip', text: 'Download Agent Kit' })
+      ]),
+      collapsiblePrompt(setupPrompt)
+    ])
   ]);
 
-  const labelIn = el('input', { type: 'text', class: 'tc-input', placeholder: 'Agent label (e.g. IBM Bob Laptop)' });
+  if (!admin) {
+    panel.append(
+      intro,
+      el('div', { class: 'tc-info-callout' }, [
+        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Ask an Admin for a key, then paste this prompt into your agent and put the key in place of <YOUR_SCOPED_MCP_TOKEN>.' })
+      ]),
+      el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
+        el('button', { type: 'button', class: 'tc-pill-cta', text: 'Copy prompt', onClick: () => copyText(setupPrompt, 'Copied prompt') }),
+        el('a', { class: 'tc-btn-subtle tc-btn-sm', href: kitUrl, download: 'teamspace-agent-kit.zip', text: 'Download Agent Kit' })
+      ]),
+      collapsiblePrompt(setupPrompt)
+    );
+    return;
+  }
+
+  const labelIn = el('input', { type: 'text', class: 'tc-input', maxlength: '64', autocomplete: 'off', placeholder: 'e.g. IBM Bob on my laptop' });
   const ttlSel = el('select', { class: 'tc-select' }, [
     el('option', { value: '7', text: '7 days' }),
     el('option', { value: '30', selected: true, text: '30 days' }),
     el('option', { value: '90', text: '90 days' })
   ]);
-  const createdBanner = el('div', { class: 'tc-settings-section', hidden: true });
-  const listSection = el('div', { class: 'tc-settings-section' }, [
-    el('h3', { class: 'tc-settings-section-title', text: 'Issued Tokens' })
+  const reveal = el('div', { class: 'tc-settings-section', hidden: true });
+  const genBtn = el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm', text: 'Generate prompt' });
+  const form = el('form', { class: 'tc-settings-section' }, [
+    el('h3', { class: 'tc-settings-section-title', text: 'Generate prompt' }),
+    el('div', { style: 'display:grid;grid-template-columns:1.4fr 0.8fr;gap:0.5rem;align-items:end;' }, [
+      el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Key name' }), labelIn]),
+      el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Expires after' }), ttlSel])
+    ]),
+    el('div', { class: 'tc-btn-group' }, [genBtn])
   ]);
-  const listEl = el('div', { style: 'display:flex;flex-direction:column;gap:0.45rem;' });
-  listSection.appendChild(listEl);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    genBtn.disabled = true;
+    try {
+      const minted = await api('/api/mcp-tokens', {
+        method: 'POST',
+        body: JSON.stringify({ label: labelIn.value.trim() || 'Coding agent', ttlDays: Number(ttlSel.value) })
+      });
+      labelIn.value = '';
+      const template = state.me?.agentSetupPromptTemplate || setupPrompt;
+      const prompt = template.replaceAll('<YOUR_SCOPED_MCP_TOKEN>', minted.token);
+      reveal.replaceChildren(
+        el('label', { class: 'tc-label', text: 'Your prompt' }),
+        collapsiblePrompt(prompt),
+        el('div', { class: 'tc-btn-group' }, [
+          el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Copy prompt', onClick: () => copyText(prompt, 'Copied prompt') })
+        ]),
+        el('p', { class: 'tc-muted-sm', style: 'margin:0;' }, [
+          'Shown once. Revoke the key anytime in ',
+          el('button', { type: 'button', class: 'tc-link-btn', text: 'MCP tokens', onClick: openTokens }),
+          '.'
+        ])
+      );
+      reveal.hidden = false;
+      onKeysChanged?.(1);
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      genBtn.disabled = false;
+    }
+  });
 
-  async function refreshTokens() {
+  panel.append(intro, form, reveal, advanced);
+}
+
+/* MCP tokens tab (Work with AI drawer, Admin only): the keys Connect generated, with revoke. */
+async function renderTokensTab(panel, { onKeysChanged }) {
+  const listEl = el('div', { style: 'display:flex;flex-direction:column;gap:0.45rem;' });
+  async function refreshKeys() {
     const res = await api('/api/mcp-tokens');
+    const active = (res.tokens || []).filter((t) => t.active);
     listEl.textContent = '';
-    if (!(res.tokens || []).length) {
-      listEl.appendChild(el('span', { class: 'tc-muted-sm', text: 'No scoped MCP tokens created yet.' }));
+    if (!active.length) {
+      onKeysChanged?.(0);
       return;
     }
-    for (const t of res.tokens || []) {
+    for (const t of active) {
       listEl.appendChild(
         el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:0.5rem;' }, [
-          el('span', { class: 'tc-muted-sm', text: `${t.label} (${t.prefix}) · ${t.active ? 'Active' : 'Revoked'}` }),
-          t.active
-            ? el('button', {
-                type: 'button',
-                class: 'tc-btn-subtle tc-btn-xs tc-btn-danger',
-                text: 'Revoke',
-                onClick: async () => {
-                  await api(`/api/mcp-tokens/${encodeURIComponent(t.id)}`, { method: 'DELETE' });
-                  await refreshTokens();
-                  showToast('Revoked MCP token');
-                }
-              })
-            : null
+          el('span', { class: 'tc-muted-sm', text: `${t.label} (${t.prefix})${t.expiresAt ? ` · expires ${new Date(t.expiresAt).toLocaleDateString()}` : ''}` }),
+          el('button', {
+            type: 'button',
+            class: 'tc-btn-subtle tc-btn-xs tc-btn-danger',
+            text: 'Revoke',
+            onClick: async () => {
+              try {
+                await api(`/api/mcp-tokens/${encodeURIComponent(t.id)}`, { method: 'DELETE' });
+                await refreshKeys();
+                showToast('Key revoked');
+              } catch (err) {
+                showToast(err.message);
+              }
+            }
+          })
         ])
       );
     }
   }
-
-  const mintSection = el('div', { class: 'tc-settings-section' }, [
-    el('h3', { class: 'tc-settings-section-title', text: 'Mint New Read-Only Token' }),
-    el('div', { style: 'display:grid;grid-template-columns:1.4fr 0.8fr;gap:0.5rem;' }, [
-      el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Label' }), labelIn]),
-      el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Expiration' }), ttlSel])
-    ])
-  ]);
-
-  const mintBtn = el('button', {
-    type: 'button',
-    class: 'tc-pill-cta tc-btn-sm',
-    text: 'Create scoped read-only MCP token',
-    onClick: async () => {
-      try {
-        const minted = await api('/api/mcp-tokens', {
-          method: 'POST',
-          body: JSON.stringify({ label: labelIn.value, ttlDays: Number(ttlSel.value) })
-        });
-        labelIn.value = '';
-        createdBanner.textContent = '';
-        createdBanner.hidden = false;
-        const customPrompt = (state.me?.agentSetupPrompt || '').replaceAll('<YOUR_SCOPED_MCP_TOKEN>', minted.token);
-        createdBanner.append(
-          el('strong', { style: 'font-size:0.82rem;', text: 'Copy this scoped token now (shown once):' }),
-          el('pre', { class: 'tc-code-pre', text: minted.token }),
-          el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
-            el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Copy token', onClick: () => copyText(minted.token, 'Copied MCP token') }),
-            el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Copy Agent Setup Prompt with this token', onClick: () => copyText(customPrompt, 'Copied setup prompt with token') })
-          ])
-        );
-        await refreshTokens();
-      } catch (err) {
-        showToast(err.message);
-      }
-    }
-  });
-
-  const stickyFooter = el('div', { class: 'tc-drawer-sticky-footer' }, [mintBtn]);
-  panel.append(explainBox, mintSection, createdBanner, listSection, stickyFooter);
-  await refreshTokens();
+  panel.append(
+    el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Read-only keys (tc_mcp_…) that connected agents use. Each one was made by Generate prompt on the Connect tab. Revoke a key to cut that agent off at once.' }),
+    el('div', { class: 'tc-settings-section' }, [el('h3', { class: 'tc-settings-section-title', text: 'Active keys' }), listEl])
+  );
+  await refreshKeys();
 }
 
-/* 6. Connect AI Drawer (460px right panel): Connect | Team Skills | MCP tokens (the last two Admin only) */
+/* 6. Work with AI drawer (460px right panel): Team Skills | Connect | MCP tokens (Team Skills and MCP tokens are Admin only) */
 function openConnectAiDrawer(initialTab) {
   const aiOn = state.config?.aiEnabled !== false;
   const admin = isAdmin();
@@ -3943,49 +3989,50 @@ function openConnectAiDrawer(initialTab) {
   }
   const setupPrompt = state.me?.agentSetupPrompt || '';
   const kitUrl = state.me?.agentKitUrl || '/api/agent-kit.zip';
-  openDrawer('connect-ai', 'Connect AI', 'Connect your coding agent to this workspace', 460, (body) => {
-    const available = [aiOn ? 'connect' : null, admin ? 'skills' : null, admin ? 'tokens' : null].filter(Boolean);
-    let tab = available.includes(initialTab) ? initialTab : available[0];
+  openDrawer('connect-ai', 'Work with AI', 'Team Skills, and connecting your coding agent', 460, (body) => {
+    // MCP tokens shows only while there are active keys to manage; Connect is where they are made.
+    let hasKeys = false;
+    let tab = initialTab || (admin ? 'skills' : 'connect');
     const labels = { connect: 'Connect', skills: 'Team Skills', tokens: 'MCP tokens' };
-    const tabBtns = {};
     const tabs = el('div', { class: 'tc-tabs' });
-    for (const key of available) {
-      tabBtns[key] = el('button', { type: 'button', class: 'tc-tab', text: labels[key], onClick: () => { tab = key; renderPanel(); } });
-      tabs.appendChild(tabBtns[key]);
-    }
     const panel = el('div', { class: 'tc-settings-panel' });
+    const available = () => [admin ? 'skills' : null, aiOn || admin ? 'connect' : null, admin && hasKeys ? 'tokens' : null].filter(Boolean);
+    const go = (key) => { tab = key; renderPanel(); };
+    const onKeysChanged = (count) => {
+      const had = hasKeys;
+      hasKeys = count > 0;
+      if (had === hasKeys) return;
+      if (!hasKeys && tab === 'tokens') go('connect');
+      else drawTabs();
+    };
 
-    function renderConnectTab() {
-      const pre = el('pre', { class: 'tc-code-pre', text: setupPrompt });
-      const copyBtn = el('button', {
+    function drawTabs() {
+      const list = available();
+      if (!list.includes(tab)) tab = list[0];
+      tabs.replaceChildren(...list.map((key) => el('button', {
         type: 'button',
-        class: 'tc-pill-cta',
-        text: 'Copy Agent Setup Prompt',
-        onClick: () => copyText(setupPrompt, 'Copied Agent Setup Prompt')
-      });
-      const kitLink = el('a', { class: 'tc-btn-subtle tc-btn-sm', href: kitUrl, download: 'team-console-agent-kit.zip', text: 'Download Agent Kit' });
-      panel.append(
-        el('p', {
-          class: 'tc-muted-sm',
-          style: 'margin:0;',
-          text: 'Paste this prompt into IBM Bob, Claude Code, Cursor or another coding agent.'
-        }),
-        el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [copyBtn, kitLink]),
-        pre
-      );
+        class: `tc-tab${key === tab ? ' is-active' : ''}`,
+        text: labels[key],
+        onClick: () => go(key)
+      })));
+      tabs.hidden = list.length < 2;
     }
 
     function renderPanel() {
-      for (const [key, btn] of Object.entries(tabBtns)) btn.classList.toggle('is-active', key === tab);
+      drawTabs();
       panel.textContent = '';
       if (tab === 'skills') renderSkillsTab(panel, renderPanel, () => state.activeDrawer === 'connect-ai' && tab === 'skills').catch((e) => showToast(e.message));
-      else if (tab === 'tokens') renderTokensTab(panel).catch((e) => showToast(e.message));
-      else renderConnectTab();
+      else if (tab === 'tokens') renderTokensTab(panel, { onKeysChanged }).catch((e) => showToast(e.message));
+      else renderConnectTab(panel, { admin, setupPrompt, kitUrl, onKeysChanged, openTokens: () => go('tokens') }).catch((e) => showToast(e.message));
     }
 
-    if (available.length > 1) body.append(tabs);
-    body.append(panel);
+    body.append(tabs, panel);
     renderPanel();
+    if (admin) {
+      api('/api/mcp-tokens')
+        .then((res) => onKeysChanged((res.tokens || []).filter((t) => t.active).length))
+        .catch(() => {});
+    }
   });
 }
 
@@ -4708,6 +4755,34 @@ async function loadWorkspace() {
   });
 }
 
+/** "/" typed anywhere outside a text field starts a Team Skill: the cursor jumps into the Ask box (or the open chat) with
+    "/" typed, so the skill type-ahead opens. Other drawers and dialogs keep "/" to themselves. */
+function startSlashCommand(e) {
+  const t = e.target;
+  if (t instanceof Element && t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
+  if (state.config?.aiEnabled === false) return;
+  if (document.querySelector('dialog[open]')) return;
+  let input = null;
+  if (state.activeDrawer === 'chat') input = document.querySelector('.tc-chat-composer textarea');
+  else if (state.activeDrawer) return;
+  else {
+    const hero = $('tc-hero-input');
+    if (hero && hero.offsetParent !== null) {
+      input = hero;
+      hero.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    } else {
+      openChatDrawer();
+      input = document.querySelector('.tc-chat-composer textarea');
+    }
+  }
+  if (!input) return;
+  e.preventDefault();
+  input.focus({ preventScroll: true });
+  input.value = '/';
+  input.setSelectionRange(1, 1);
+  input.dispatchEvent(new Event('input'));
+}
+
 function wireEvents() {
   $('tc-icon-team').innerHTML = UI_ICONS.team;
   $('tc-icon-connect').innerHTML = UI_ICONS.connect;
@@ -4792,7 +4867,9 @@ function wireEvents() {
     if (e.key === 'Escape') {
       closeAiPopover();
       closeOverlays();
+      return;
     }
+    if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.defaultPrevented) startSlashCommand(e);
   });
 
   setupNotesEditor();

@@ -856,7 +856,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   padding: 0.55rem 0.7rem;
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: 0.5rem;
 }
 
 .tc-output-preview-row {
@@ -864,17 +864,31 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   align-items: center;
   justify-content: space-between;
   gap: 0.45rem;
-  font-family: var(--tc-font-mono);
-  font-size: 0.77rem;
 }
 
+/* Label above value, so a glance down the card reads the labels: the label carries the weight, the value is quieter. */
 .tc-output-kv {
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.05rem;
+}
+.tc-output-key {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--tc-ink-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.tc-output-key { color: var(--tc-ink-secondary); }
+.tc-output-value {
+  font-family: var(--tc-font-mono);
+  font-size: 0.74rem;
+  color: var(--tc-ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .tc-output-actions { display: inline-flex; align-items: center; gap: 0.15rem; flex-shrink: 0; }
 
 .tc-mini-btn {
@@ -2220,3 +2234,31 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 .tc-skill-chip-cmd { font-family: var(--tc-font-mono); font-size: 0.72rem; color: var(--tc-ink-secondary); white-space: nowrap; }
 .tc-skill-chip:not(.has-label) .tc-skill-chip-cmd { font-size: 0.8rem; color: var(--tc-ink-primary); }
 .tc-chat-empty-chips { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.6rem; }
+
+/* Work with AI: a long prompt shows its first lines until expanded. */
+.tc-prompt-box {
+  position: relative;
+}
+.tc-prompt-box .tc-code-pre {
+  padding-top: 2.4rem;
+}
+.tc-prompt-toggle {
+  position: absolute;
+  top: 0.45rem;
+  right: 0.6rem;
+}
+.tc-prompt-collapsed {
+  max-height: 9em;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.tc-link-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--tc-accent-blue);
+  text-decoration: underline;
+  cursor: pointer;
+}

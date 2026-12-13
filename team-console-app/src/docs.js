@@ -26,7 +26,7 @@ export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSk
     '## 2. Connect via MCP',
     '',
     `- **Endpoint:** \`${origin}/mcp\` (transport: \`streamable-http\`, JSON-RPC 2.0 \`POST\`)`,
-    `- **Auth:** ${config?.demoMode ? 'Open locally in `DEMO_MODE=true`; in production pass `Authorization: Bearer <YOUR_SCOPED_MCP_TOKEN>`' : '`Authorization: Bearer <YOUR_SCOPED_MCP_TOKEN>` (created by an Admin in Connect AI → MCP tokens)'}`,
+    `- **Auth:** ${config?.demoMode ? 'Open locally in `DEMO_MODE=true`; in production pass `Authorization: Bearer <YOUR_SCOPED_MCP_TOKEN>`' : '`Authorization: Bearer <YOUR_SCOPED_MCP_TOKEN>` (an Admin generates one in Work with AI → Connect)'}`,
     `- **Agent Kit bundle:** \`GET ${origin}/api/agent-kit.zip\``,
     `- **Discovery:** \`${origin}/.well-known/llms.txt\``,
     '',
@@ -196,7 +196,7 @@ export function buildAgentSetupPrompt({ baseUrl, config, consoleConfig, enabledS
   const skillCount = enabledSkills.length;
   const tokenNote = token || config?.demoMode
     ? ''
-    : ' Ask me to paste a token from Connect AI → MCP tokens in place of <YOUR_SCOPED_MCP_TOKEN>.';
+    : ' Ask me for a key (an Admin generates one in Work with AI → Connect) and put it in place of <YOUR_SCOPED_MCP_TOKEN>.';
 
   return [
     `Set up this project to use my "${title}" Teamspace (read-only).`,
