@@ -2,7 +2,7 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
-## Unreleased
+## v2.4.1
 
 - **Undeploy works on a used site.** The site bucket is created with `force_delete`, so destroying a deployment that holds files no longer fails with BucketNotEmpty. Export a ZIP first to keep the site.
 
