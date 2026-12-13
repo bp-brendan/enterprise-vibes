@@ -52,7 +52,7 @@ variable "resource_tags" {
 variable "app_image_reference" {
   type        = string
   description = "Container image for the Teamspace Code Engine app."
-  default     = "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.4.0"
+  default     = "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.4.1"
 }
 
 variable "enable_watsonx_ai" {

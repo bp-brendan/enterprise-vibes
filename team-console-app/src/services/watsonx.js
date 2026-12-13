@@ -2,6 +2,7 @@ import { buildTeamContextMd } from '../context.js';
 import { httpError, logError } from '../errors.js';
 import { upstreamError } from '../upstream.js';
 import { createMutex } from '../mutex.js';
+import { rawCleanup } from '../skillFallback.js';
 
 export const SUPPORTED_MODELS = [
   { id: 'ibm/granite-4-h-small', label: 'Granite 4.0 H Small (Recommended)' },
@@ -97,26 +98,104 @@ export async function buildWorkspaceContext(config, contextData = {}, prompt = '
   ].filter((line) => line !== '').join('\n');
 }
 
-/** Demo-mode reply for a skill run: the skill's own steps, so the flow can be tried without watsonx.ai. */
-export function mockSkillReply(skill, contextData = {}) {
-  const body = String(skill?.content || '').replace(/^---[\s\S]*?---\s*/, '');
-  const steps = body
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => /^(\d+\.|[-*])\s+/.test(l))
-    .slice(0, 6)
-    .map((l) => l.replace(/^[-*]\s+/, '- '));
+/** Demo-mode reply for a skill run: returns workspace-grounded output rather than echoing SKILL.md instructions. */
+export function mockSkillReply(skill, contextData = {}, prompt = '') {
+  const name = String(skill?.name || '').toLowerCase();
   const projects = Array.isArray(contextData.projects) ? contextData.projects : [];
+  const blocks = Array.isArray(contextData.statusPulse?.blocks) ? contextData.statusPulse.blocks : [];
+  const notes = contextData.notes || {};
+  const broadcast = contextData.broadcast || null;
+  const parsedNotes = parseNoteDetails(notes);
+  const actions = [];
+
+  if (skill?.fallbackMode === 'raw_cleanup' || name === 'format-team-note') {
+    const cleaned = rawCleanup(prompt);
+    if (cleaned) {
+      return {
+        reply: cleaned,
+        actions: [{ type: 'save-team-note', label: 'Save to Team Notes', text: cleaned }],
+        modelUsed: 'demo-mock'
+      };
+    }
+    return {
+      reply: `Paste your rough notes after \`/${skill?.name || 'format-team-note'}\` and I'll format them into a clean Team Notes entry ready to save.`,
+      actions: [],
+      modelUsed: 'demo-mock'
+    };
+  }
+
+  if (skill?.fallbackMode === 'event_list' || name === 'catch-me-up') {
+    const evSection = String(skill?.content || '').match(/## Events since your last visit[^\n]*\n([\s\S]*)$/);
+    const evLines = evSection ? evSection[1].split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 6) : [];
+    const urgent = blocks.filter((b) => b.tone === 'red' || b.tone === 'yellow');
+    const lines = [];
+    if (broadcast?.text) lines.push(`**${broadcast.label || 'Broadcast'}:** ${broadcast.text}`);
+    if (urgent.length) {
+      lines.push(`**Right now:** ${urgent.map((b) => `${b.badge} — ${b.text}`).join(' · ')}`);
+    } else {
+      lines.push('**Right now:** All projects and apps are healthy.');
+    }
+    if (evLines.length) {
+      lines.push('', '**Recent activity:**', ...evLines);
+    }
+    if (parsedNotes.directives.length) {
+      lines.push('', `**Team Notes reminder (${parsedNotes.title || 'Notes'}):** ${parsedNotes.directives[0]}`);
+    }
+    lines.push('', `_Demo catch-up across ${projects.length} project${projects.length === 1 ? '' : 's'} — a deployed Teamspace summarizes live activity with watsonx.ai._`);
+    return {
+      reply: lines.join('\n'),
+      actions: [{ type: 'external', label: 'Open IBM Cloud Projects', url: 'https://cloud.ibm.com/projects' }],
+      modelUsed: 'demo-mock'
+    };
+  }
+
+  if (/attention|status|urgent|alert/.test(name)) {
+    const urgent = blocks.filter((b) => b.tone === 'red' || b.tone === 'yellow');
+    const flaggedProjects = projects.filter((p) => p.statusTone === 'red' || p.statusTone === 'yellow');
+    const lines = urgent.length
+      ? [
+          `**${urgent.length} status item${urgent.length === 1 ? '' : 's'} needing attention:**`,
+          ...urgent.map((b) => `- **${b.badge}** — ${b.text}`),
+          ...(flaggedProjects.length ? ['', '**Affected projects:**', ...flaggedProjects.map((p) => `- **${p.name}** (${p.region}): ${p.statusLabel}`)] : [])
+        ]
+      : ['Everything is operational across your Status Pulse and projects.'];
+    if (broadcast?.text) lines.unshift(`**${broadcast.label || 'Broadcast'}:** ${broadcast.text}`, '');
+    return {
+      reply: lines.join('\n'),
+      actions: [
+        { type: 'external', label: 'Open IBM Cloud Projects', url: flaggedProjects[0]?.consoleUrl || 'https://cloud.ibm.com/projects' }
+      ],
+      modelUsed: 'demo-mock'
+    };
+  }
+
+  if (/export|output/.test(name)) {
+    const lines = projects.length
+      ? [
+          `**Outputs across ${projects.length} project${projects.length === 1 ? '' : 's'}:**`,
+          ...projects.slice(0, 5).map((p) => {
+            const outs = (p.outputs || []).slice(0, 3).map((o) => `\`${o.key}\`: \`${o.value}\``).join(', ');
+            return `- **${p.name}** (${p.region}): ${outs || 'no outputs yet'}`;
+          })
+        ]
+      : ['No projects or outputs are available yet.'];
+    return {
+      reply: lines.join('\n'),
+      actions: [{ type: 'external', label: 'Open IBM Cloud Projects', url: projects[0]?.consoleUrl || 'https://cloud.ibm.com/projects' }],
+      modelUsed: 'demo-mock'
+    };
+  }
+
+  const urgent = blocks.filter((b) => b.tone === 'red' || b.tone === 'yellow');
   return {
     reply: [
-      `Running **${skill.name}**${skill.summary ? `: ${skill.summary}` : ''}`,
-      '',
-      ...(steps.length ? steps : ['- This skill has no numbered steps; read it in Work with AI → Team Skills.']),
-      '',
-      projects.length ? `Workspace now: ${projects.length} project${projects.length === 1 ? '' : 's'}.` : 'Workspace now: no projects yet.',
-      'Demo mode: a deployed Teamspace runs these steps with watsonx.ai.'
-    ].join('\n'),
-    actions: [{ type: 'open-connect-ai', label: 'Open Team Skills', tab: 'skills' }],
+      projects.length
+        ? `**Workspace status:** ${projects.length} project${projects.length === 1 ? '' : 's'} active${urgent.length ? ` (${urgent.length} needing attention: ${urgent.map((b) => b.badge).join(', ')})` : ' — all operational'}.`
+        : 'Workspace has no projects yet.',
+      parsedNotes.lines.length ? `**Team Notes (${parsedNotes.title || 'Notes'}):** ${parsedNotes.lines[0]}` : '',
+      '_Demo output — a deployed Teamspace runs this skill with watsonx.ai._'
+    ].filter(Boolean).join('\n\n'),
+    actions,
     modelUsed: 'demo-mock'
   };
 }
@@ -201,7 +280,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
       const enabledSkills = Array.isArray(contextData.skills) ? contextData.skills : [];
       const skillLines = enabledSkills.length
         ? enabledSkills.map((s) => `- **\`${s.name}\`** — ${s.summary || 'Team practice guide'}`)
-        : ['- No extra skills enabled yet — enable skills in **Work with AI → Team Skills**.'];
+        : ['- No extra skills enabled yet — enable skills in **Work with AI → Skills**.'];
       return {
         reply: [
           `Here is a summary of **${consoleTitle}**'s active engineering practices and workspace standards:`,
@@ -314,7 +393,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
     const message =
       allowance.blocked === 'team'
         ? `Your team has used this month's shared AI allowance (${allowance.team.limit.toLocaleString('en-US')} tokens). Ask Teamspace will be back on ${resets}.`
-        : `You've used your AI allowance for this month (${allowance.person.cap.toLocaleString('en-US')} tokens). It resets on ${resets}; an Admin can raise it in Settings.`;
+        : `You've used your AI allowance for this month (${allowance.person.cap.toLocaleString('en-US')} tokens). It resets on ${resets}; an Admin can raise it in Customize → AI.`;
     const err = httpError(429, message);
     err.code = allowance.blocked === 'team' ? 'ai_team_cap' : 'ai_person_cap';
     err.allowance = allowance;
@@ -348,7 +427,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
     });
 
     if (config.watsonxMock) {
-      const mocked = skill ? mockSkillReply(skill, contextData) : mockChatReply(cleanPrompt, contextData);
+      const mocked = skill ? mockSkillReply(skill, contextData, cleanPrompt) : mockChatReply(cleanPrompt, contextData);
       const usage = await store.addTokenUsage(estimateTokens(cleanPrompt), estimateTokens(mocked.reply), { email });
       const actions = detail ? mocked.actions || [] : [...(mocked.actions || []), MORE_DETAIL_ACTION];
       return { ...mocked, actions, maxTokens: detail ? DETAIL_MAX_TOKENS : DEFAULT_MAX_TOKENS, usage, allowance: await getAllowance(email, contextData?.consoleConfig) };
