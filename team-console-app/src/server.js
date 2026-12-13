@@ -11,7 +11,7 @@ import { DEFAULT_DESIGN_TOKENS } from './defaults.js';
 import { buildAgentsMd, buildAgentSetupPrompt, buildDesignMd, buildWorkspaceMd } from './docs.js';
 import { createIamClient } from './iam.js';
 import { httpError, isExposable, logError, publicErrorInfo } from './errors.js';
-import { buildLlmsTxt, createMcpHandler } from './mcp.js';
+import { buildLlmsTxt, createMcpHandler, scopeContext } from './mcp.js';
 import { ACCENT_TOKEN, createAppIdUiService, fitsConsoleLogo, isValidHexColor, loginUiFromStyles } from './services/ibmAppId.js';
 import { createCatalogService } from './services/ibmCatalog.js';
 import { createIamService } from './services/ibmIam.js';
@@ -128,6 +128,9 @@ const CONFIG_FIELD_LABELS = {
   aiAllowanceRequests: 'AI allowance requests',
   skillLabels: 'skill button text',
   enabledSkills: 'Team Skills',
+  aiModelId: 'Ask model',
+  mcpEnabled: 'MCP server',
+  mcpScope: 'MCP scope',
   teamCatalogDAs: 'Team Catalog'
 };
 
@@ -301,13 +304,15 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   }
 
   const docsBuilder = {
-    async renderDoc(rawName, baseUrl = config.publicBaseUrl || 'http://localhost:8080', { prefs = null } = {}) {
+    async renderDoc(rawName, baseUrl = config.publicBaseUrl || 'http://localhost:8080', { prefs = null, scope = null } = {}) {
       const name = String(rawName || '').trim();
       if (name === 'DESIGN.md') {
         return buildDesignMd({ consoleConfig: await store.getConfig() });
       }
       if (name !== 'AGENTS.md' && name !== 'WORKSPACE.md') return null;
-      const ctx = await gatherAgentContext({ prefs });
+      // Over MCP, the docs follow the Admin's MCP scope.
+      const full = await gatherAgentContext({ prefs });
+      const ctx = scope ? scopeContext(full, scope) : full;
       if (name === 'AGENTS.md') {
         return buildAgentsMd({ baseUrl, config, consoleConfig: ctx.consoleConfig, notes: ctx.notes, enabledSkills: ctx.skills, repo: ctx.repo, context: ctx });
       }
@@ -453,6 +458,17 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         const session = await auth.authenticateRequest(req);
         if (!session) {
           return sendJson(res, 401, { error: 'Bearer token or session required for /mcp.' });
+        }
+        const mcpCfg = await store.getConfig();
+        if (mcpCfg.mcpEnabled === false) {
+          const lockedBy = mcpCfg.fleetPolicy?.lockedFields?.includes('mcpEnabled') ? LOCKED_BY : '';
+          return sendJson(res, 503, {
+            error: lockedBy
+              ? `The Teamspace MCP server is turned off by the ${LOCKED_BY} (fleet_policy).`
+              : 'The Teamspace MCP server is turned off. An Admin can turn it on in Customize → AI.',
+            code: 'mcp_disabled',
+            ...(lockedBy ? { lockedBy } : {})
+          });
         }
         const body = await readJsonBody(req);
         const rpcResponse = await mcp.handlePayload(body);
@@ -766,6 +782,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           }
           // Name only what actually changes (Customize sends every field it shows), for Activity and repo commits.
           const beforeCfg = await store.getConfig();
+          if (typeof body.aiModelId === 'string' && body.aiModelId && body.aiModelId !== beforeCfg.aiModelId && watsonxService.allowedModels) {
+            const allowed = watsonxService.allowedModels(beforeCfg).map((m) => m.id);
+            if (!allowed.includes(body.aiModelId)) throw httpError(400, `Ask can use only these models here: ${allowed.join(', ')}.`);
+          }
           const changedPatch = Object.fromEntries(Object.entries(body).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(beforeCfg[k])));
           const edit = await managedEdit({
             session,
@@ -1243,6 +1263,18 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             result.actions = [{ type: 'save-team-note', label: 'Save to Team Notes', text: result.reply }, ...(result.actions || [])];
           }
           return sendJson(res, 200, result);
+        }
+
+        // The models Ask may use (Customize → AI). Read-only when the Platform Team locked assistant.model.
+        if (pathname === '/api/ai/models' && method === 'GET') {
+          auth.requireAdmin(session);
+          const cfg = await store.getConfig();
+          return sendJson(res, 200, {
+            models: watsonxService.allowedModels(cfg),
+            current: watsonxService.modelFor(cfg),
+            deploymentDefault: config.watsonxModelId,
+            lockedBy: cfg.fleetPolicy?.lockedFields?.includes('aiModelId') ? LOCKED_BY : ''
+          });
         }
 
         if (pathname === '/api/ai/usage' && method === 'GET') {

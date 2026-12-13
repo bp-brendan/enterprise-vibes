@@ -5,7 +5,7 @@ import { buildDefaultConfig, buildDefaultNotes, DEFAULT_DESIGN_TOKENS, resolveDe
 import { httpError, logError } from './errors.js';
 import { applyLocks, assertNotLocked, parseFleetPolicy } from './policy.js';
 import { createMutex } from './mutex.js';
-import { APP_CATEGORIES, REPO_NAME_RE, skillUiMeta } from './repo/schemas.js';
+import { APP_CATEGORIES, MCP_SCOPES, MODEL_ID_PATTERN, REPO_NAME_RE, skillUiMeta } from './repo/schemas.js';
 import { ACCENT_TOKEN, fitsConsoleLogo, isValidHexColor, sanitizeLoginUi } from './services/ibmAppId.js';
 
 const SKILL_NAME_RE = /^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]?$/;
@@ -312,6 +312,15 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
   if (typeof incoming.sampleData === 'boolean') next.sampleData = incoming.sampleData;
   if (typeof incoming.aiAllowanceRequests === 'boolean') next.aiAllowanceRequests = incoming.aiAllowanceRequests;
   if (typeof incoming.broadcastsEnabled === 'boolean') next.broadcastsEnabled = incoming.broadcastsEnabled;
+  if (typeof incoming.mcpEnabled === 'boolean') next.mcpEnabled = incoming.mcpEnabled;
+  if (incoming.mcpScope && typeof incoming.mcpScope === 'object' && !Array.isArray(incoming.mcpScope)) {
+    next.mcpScope = Object.fromEntries(MCP_SCOPES.map((k) => [k, incoming.mcpScope[k] !== false]));
+  }
+  if (typeof incoming.aiModelId === 'string') {
+    const id = incoming.aiModelId.trim();
+    if (!id || new RegExp(MODEL_ID_PATTERN).test(id)) next.aiModelId = id;
+    else if (strictUrls) throw httpError(400, 'Ask model must be a watsonx.ai model id such as ibm/granite-4-h-small.');
+  }
   if (Array.isArray(incoming.importedProjects)) {
     next.importedProjects = [...new Set(incoming.importedProjects.map(String).filter((id) => /^[A-Za-z0-9-]{8,64}$/.test(id)))].slice(0, 200);
   }

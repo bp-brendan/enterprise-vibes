@@ -320,6 +320,20 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
     return err;
   }
 
+  /** Models Ask may use: the supported list plus the deployment's own model and a fleet_policy default. */
+  function allowedModels(consoleConfig = {}) {
+    const list = [...SUPPORTED_MODELS];
+    const extra = [config.watsonxModelId, consoleConfig?.fleetPolicy?.defaults?.['assistant.model']].filter(Boolean);
+    for (const id of extra) if (!list.some((m) => m.id === id)) list.push({ id, label: id === config.watsonxModelId ? `${id} (deployment default)` : id });
+    return list;
+  }
+
+  /** The model Ask uses: the Admin's (or Platform Team's) choice when it's allowed, else the deployment's. */
+  function modelFor(consoleConfig = {}) {
+    const chosen = String(consoleConfig?.aiModelId || '').trim();
+    return chosen && allowedModels(consoleConfig).some((m) => m.id === chosen) ? chosen : config.watsonxModelId;
+  }
+
   async function chat({ prompt, history = [], contextData, email = '', detail = false, skill = null }) {
     const cleanPrompt = String(prompt || '').trim() || (skill ? `Run the ${skill.name} skill for our workspace.` : '');
     if (!cleanPrompt) throw httpError(400, 'Prompt is required.');
@@ -376,12 +390,13 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
         })
       });
 
-    let modelUsed = replacedModels.get(config.watsonxModelId) || config.watsonxModelId;
+    const wanted = modelFor(contextData?.consoleConfig);
+    let modelUsed = replacedModels.get(wanted) || wanted;
     let res = await post(modelUsed);
     if (res.status === 404) {
       const alt = await findAvailableModel(modelUsed);
       if (alt) {
-        replacedModels.set(config.watsonxModelId, alt);
+        replacedModels.set(wanted, alt);
         modelUsed = alt;
         res = await post(modelUsed);
       }
@@ -414,6 +429,8 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
   return {
     chat,
     getAllowance,
+    allowedModels,
+    modelFor,
     buildWorkspaceContext: (contextData, prompt = '') => buildWorkspaceContext(config, contextData, prompt)
   };
 }

@@ -54,6 +54,12 @@ Open **Connect AI** in the header and copy the one setup prompt into your agent;
 
 A token can only call `/mcp`, `/api/docs/*`, `/api/agent-kit.zip` and `/api/skills/bundle.zip`. Every other route returns `403`, and browsers on other origins are refused. Agents can read the team's context but can't change anything.
 
+**Admin controls** (Customize → AI, each one can be set or locked by the Platform Team's `fleet_policy`):
+
+- **Turn on the Teamspace MCP server** (`mcp.enabled`, on by default). Off, `/mcp` answers `503` with `{"error": "The Teamspace MCP server is turned off…", "code": "mcp_disabled"}`.
+- **What agents may read** (`mcp.scope.projects`, `mcp.scope.notes`, `mcp.scope.skills`, `mcp.scope.diagrams`, all on by default). A scope that's off drops its tools and resources from `tools/list` and `resources/list`, a direct call says an Admin turned it off, and `AGENTS.md` and `WORKSPACE.md` served over MCP leave it out. Diagrams off removes every `diagrams` field from projects and the catalog.
+- **Model for Ask** (`assistant.model`): one of the watsonx.ai models the deployment allows (the supported list plus the deployment's `watsonx_ai_model_id`). It's read-only when the Platform Team locked it.
+
 ### MCP tools
 
 | Tool | Use it to |
@@ -322,7 +328,7 @@ A Platform Team running many Teamspaces can set Admin settings for all of them w
 }
 ```
 
-- **Keys** are console.json paths and use the same schema as the team repo: `assistant.enabled`, `aiMonthlyTokensPerPerson`, `aiAllowanceRequests`, `sampleData`, `statusPulse.ciAlerts`, `statusPulse.repoAlerts`, `broadcasts.enabled`.
+- **Keys** are console.json paths and use the same schema as the team repo: `assistant.enabled`, `assistant.model`, `aiMonthlyTokensPerPerson`, `aiAllowanceRequests`, `sampleData`, `statusPulse.ciAlerts`, `statusPulse.repoAlerts`, `broadcasts.enabled`, `mcp.enabled` and `mcp.scope.projects`, `mcp.scope.notes`, `mcp.scope.skills`, `mcp.scope.diagrams`.
 - **defaults** apply when the policy changes, like `teamspace_config`; Admins can change them afterwards. With a team repo connected the repo stays the source of truth for defaults.
 - **locked** keys need a default. They always win: Customize shows them disabled with a **Locked by Platform Team** tag, the API answers `403` with the reason, and a repo import or pull request can't change them.
 - An invalid policy changes nothing and says why in Activity. Applies and changes are recorded there as *fleet-policy*.

@@ -30,6 +30,7 @@ export const CONSOLE_FIELD_CATEGORY = {
   sampleData: 'look',
   aiAllowanceRequests: 'ai',
   broadcasts: 'notes',
+  mcp: 'ai',
   skillLabels: 'skills-toggle',
   assistant: 'ai',
   aiMonthlyTokensPerPerson: 'ai',
@@ -71,7 +72,8 @@ export function consoleJsonFromConfig(cfg) {
       enabled: cfg.aiEnabled !== false,
       name: cfg.assistantName || 'Teamspace',
       icon: cfg.assistantIcon || 'spark',
-      customIconUrl: httpsOrEmpty(cfg.customAssistantIconUrl)
+      customIconUrl: httpsOrEmpty(cfg.customAssistantIconUrl),
+      ...(cfg.aiModelId ? { model: cfg.aiModelId } : {})
     },
     aiMonthlyTokensPerPerson: Number.isInteger(cfg.aiMonthlyTokensPerPerson) ? cfg.aiMonthlyTokensPerPerson : 30000,
     sampleData: cfg.sampleData === true,
@@ -107,6 +109,11 @@ export function consoleJsonFromConfig(cfg) {
   };
   // Written only when off, so repos that never mention broadcasts don't change.
   if (cfg.broadcastsEnabled === false) out.broadcasts = { enabled: false };
+  // Likewise MCP: written only when something is turned off.
+  const scopeOff = Object.entries(cfg.mcpScope || {}).filter(([, v]) => v === false);
+  if (cfg.mcpEnabled === false || scopeOff.length) {
+    out.mcp = { enabled: cfg.mcpEnabled !== false, scope: Object.fromEntries(['projects', 'notes', 'skills', 'diagrams'].map((k) => [k, cfg.mcpScope?.[k] !== false])) };
+  }
   return out;
 }
 
@@ -125,6 +132,7 @@ export function configPatchFromConsoleJson(json, currentCfg = {}) {
     if (typeof json.assistant.enabled === 'boolean') patch.aiEnabled = json.assistant.enabled;
     if (json.assistant.name) patch.assistantName = json.assistant.name;
     if (json.assistant.icon) patch.assistantIcon = json.assistant.icon;
+    patch.aiModelId = json.assistant.model || '';
     const keepUploaded = json.assistant.icon === 'custom' && !json.assistant.customIconUrl && String(currentCfg.customAssistantIconUrl || '').startsWith('data:');
     patch.customAssistantIconUrl = keepUploaded ? currentCfg.customAssistantIconUrl : json.assistant.customIconUrl || '';
   }
@@ -132,6 +140,8 @@ export function configPatchFromConsoleJson(json, currentCfg = {}) {
   if (typeof json.sampleData === 'boolean') patch.sampleData = json.sampleData;
   if (typeof json.aiAllowanceRequests === 'boolean') patch.aiAllowanceRequests = json.aiAllowanceRequests;
   patch.broadcastsEnabled = json.broadcasts?.enabled !== false;
+  patch.mcpEnabled = json.mcp?.enabled !== false;
+  patch.mcpScope = Object.fromEntries(['projects', 'notes', 'skills', 'diagrams'].map((k) => [k, json.mcp?.scope?.[k] !== false]));
   if (json.apps) patch.apps = json.apps;
   if (json.shortcuts) patch.shortcuts = json.shortcuts;
   patch.statusPulse = { ciAlerts: json.statusPulse?.ciAlerts !== false, repoAlerts: json.statusPulse?.repoAlerts !== false };

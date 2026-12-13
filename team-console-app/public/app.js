@@ -4141,6 +4141,21 @@ function openSettingsDrawer(initialTab = 'look') {
         });
 
       const requestsChk = el('input', { type: 'checkbox', checked: state.config?.aiAllowanceRequests !== false, disabled: policyLocked('aiAllowanceRequests') });
+      // Ask's model, from the models this deployment allows; read-only when the Platform Team locked it.
+      const modelSel = el('select', { class: 'tc-select', id: 'tc-ai-model', disabled: true }, [el('option', { value: '', text: 'Loading models…' })]);
+      let modelLoaded = false;
+      api('/api/ai/models')
+        .then((m) => {
+          modelSel.textContent = '';
+          for (const opt of m.models || []) modelSel.appendChild(el('option', { value: opt.id, text: opt.label || opt.id }));
+          modelSel.value = m.current;
+          modelSel.disabled = Boolean(m.lockedBy) || repoReadOnly();
+          modelLoaded = true;
+        })
+        .catch(() => {
+          modelSel.textContent = '';
+          modelSel.appendChild(el('option', { value: '', text: 'Couldn’t load the model list' }));
+        });
       const aiSubFields = el('div', { style: 'display:flex;flex-direction:column;gap:0.75rem;', hidden: !aiEnabledChk.checked }, [
         el('div', { class: 'tc-field' }, [
           el('label', { class: 'tc-label', text: 'Assistant Name' }),
@@ -4157,6 +4172,11 @@ function openSettingsDrawer(initialTab = 'look') {
           })
         ]),
         el('label', { class: 'tc-layout-show' }, [requestsChk, el('span', { text: 'Let people ask an Admin for more when they run out' }), policyLockBadge('aiAllowanceRequests')]),
+        el('div', { class: 'tc-field' }, [
+          el('label', { class: 'tc-label', for: 'tc-ai-model' }, ['Model for Ask ', policyLockBadge('aiModelId')]),
+          modelSel,
+          el('span', { class: 'tc-muted-sm', text: 'watsonx.ai models this deployment allows. Every model counts against the same token allowance.' })
+        ]),
         el('div', { class: 'tc-field' }, [
           el('label', { class: 'tc-label', text: 'AI use this month, by person' }),
           usageBox
@@ -4190,7 +4210,8 @@ function openSettingsDrawer(initialTab = 'look') {
               aiAllowanceRequests: requestsChk.checked,
               assistantName: assistantNameIn.value,
               assistantIcon: assistantPicker.getKey(),
-              customAssistantIconUrl: assistantPicker.getCustomUrl()
+              customAssistantIconUrl: assistantPicker.getCustomUrl(),
+              ...(modelLoaded && modelSel.value ? { aiModelId: modelSel.value } : {})
             },
             { control: ev.currentTarget, saved: 'AI settings saved' }
           ).then(async (r) => {
@@ -4200,10 +4221,41 @@ function openSettingsDrawer(initialTab = 'look') {
           })
       });
       aiSection.appendChild(el('div', { class: 'tc-btn-group' }, [aiSaveBtn]));
+
+      // MCP: one switch for the whole server, then what connected agents may read.
+      const mcpChk = el('input', { type: 'checkbox', checked: cfg.mcpEnabled !== false, disabled: policyLocked('mcpEnabled') || repoReadOnly() });
+      const scopeLabels = { projects: 'Projects and outputs', notes: 'Team Notes', skills: 'Team Skills', diagrams: 'Architecture diagrams' };
+      const scopeChks = Object.fromEntries(
+        Object.keys(scopeLabels).map((k) => [k, el('input', { type: 'checkbox', checked: cfg.mcpScope?.[k] !== false, disabled: policyLocked(`mcpScope.${k}`) || repoReadOnly() })])
+      );
+      const scopeBox = el('div', { style: 'display:flex;flex-direction:column;gap:0.4rem;', hidden: !mcpChk.checked }, [
+        el('span', { class: 'tc-muted-sm', text: 'Connected agents may read:' }),
+        ...Object.entries(scopeLabels).map(([k, label]) => el('label', { class: 'tc-layout-show' }, [scopeChks[k], el('span', { text: label }), policyLockBadge(`mcpScope.${k}`)]))
+      ]);
+      mcpChk.addEventListener('change', () => { scopeBox.hidden = !mcpChk.checked; });
+      const mcpSection = el('div', { class: 'tc-settings-section' }, [
+        el('h3', { class: 'tc-settings-section-title', text: 'Agents (MCP)' }),
+        el('label', { class: 'tc-layout-show' }, [mcpChk, el('span', { text: 'Turn on the Teamspace MCP server' }), policyLockBadge('mcpEnabled')]),
+        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Off, agents get a clear “turned off” answer and nothing else. Apps, shortcuts, status and the catalog stay readable while the server is on.' }),
+        scopeBox,
+        el('div', { class: 'tc-btn-group' }, [
+          el('button', {
+            type: 'button',
+            class: 'tc-pill-cta tc-btn-sm',
+            text: 'Save MCP settings',
+            disabled: repoReadOnly(),
+            onClick: (ev) =>
+              saveConfigPatch(
+                { mcpEnabled: mcpChk.checked, mcpScope: Object.fromEntries(Object.entries(scopeChks).map(([k, c]) => [k, c.checked])) },
+                { control: ev.currentTarget, saved: mcpChk.checked ? 'MCP settings saved' : 'MCP server turned off' }
+              )
+          })
+        ])
+      ]);
       const connectAiRow = el('div', { class: 'tc-btn-group' }, [
         el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Team Skills and MCP tokens are in Work with AI', onClick: () => openConnectAiDrawer('skills') })
       ]);
-      panel.append(...repoSectionHead('config'), aiSection, connectAiRow);
+      panel.append(...repoSectionHead('config'), aiSection, mcpSection, connectAiRow);
     }
 
     function renderPanel() {

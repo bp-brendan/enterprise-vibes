@@ -12,6 +12,9 @@ export const MAX_FOLDER_FILES = 300;
 export const REPO_NAME_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
 export const SKILL_NAME_PATTERN = '^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]?$';
 const SKILL_NAME_RE = new RegExp(SKILL_NAME_PATTERN);
+/** A watsonx.ai model id such as ibm/granite-4-h-small. */
+export const MODEL_ID_PATTERN = '^[a-z0-9][a-z0-9._-]{0,63}/[a-z0-9][a-z0-9._-]{0,127}$';
+export const MCP_SCOPES = ['projects', 'notes', 'skills', 'diagrams'];
 const TOKEN_KEY_PATTERN = '^--tc-[a-z0-9-]{1,60}$';
 const TOKEN_VALUE_PATTERN = '^[^;{}<>]{1,120}$';
 const ID_PATTERN = '^[A-Za-z0-9_-]{1,48}$';
@@ -84,7 +87,21 @@ export const CONSOLE_SCHEMA = {
         enabled: { type: 'boolean' },
         name: { type: 'string', minLength: 1, maxLength: 60 },
         icon: { enum: ['spark', 'bot', 'brain', 'orbit', 'compass', 'custom'] },
-        customIconUrl: { anyOf: [{ const: '' }, httpsUrl] }
+        customIconUrl: { anyOf: [{ const: '' }, httpsUrl] },
+        // The watsonx.ai model Ask uses; Teamspace accepts only the deployment's allowed models.
+        model: { type: 'string', pattern: MODEL_ID_PATTERN }
+      }
+    },
+    mcp: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        enabled: { type: 'boolean' },
+        scope: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { projects: { type: 'boolean' }, notes: { type: 'boolean' }, skills: { type: 'boolean' }, diagrams: { type: 'boolean' } }
+        }
       }
     },
     aiMonthlyTokensPerPerson: { type: 'integer', minimum: 0, maximum: 10000000 },
@@ -192,7 +209,13 @@ export const ADMIN_SETTINGS = Object.fromEntries(
     ['sampleData', 'sampleData', 'Sample projects'],
     ['statusPulse.ciAlerts', 'statusPulse.ciAlerts', 'Status Pulse CI alerts'],
     ['statusPulse.repoAlerts', 'statusPulse.repoAlerts', 'Status Pulse repo alerts'],
-    ['broadcasts.enabled', 'broadcastsEnabled', 'Broadcast banners']
+    ['broadcasts.enabled', 'broadcastsEnabled', 'Broadcast banners'],
+    ['assistant.model', 'aiModelId', 'Ask model'],
+    ['mcp.enabled', 'mcpEnabled', 'MCP server'],
+    ['mcp.scope.projects', 'mcpScope.projects', 'MCP: projects and outputs'],
+    ['mcp.scope.notes', 'mcpScope.notes', 'MCP: Team Notes'],
+    ['mcp.scope.skills', 'mcpScope.skills', 'MCP: Team Skills'],
+    ['mcp.scope.diagrams', 'mcpScope.diagrams', 'MCP: architecture diagrams']
   ].map(([key, field, label]) => [key, { field, label, schema: consoleProp(key) }])
 );
 export const ADMIN_SETTING_KEYS = Object.keys(ADMIN_SETTINGS);

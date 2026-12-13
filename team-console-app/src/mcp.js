@@ -1,6 +1,6 @@
 import { activeBroadcast, viewForAgents } from './broadcast.js';
 import { VISIBILITY_LABELS, describeApps } from './context.js';
-import { isExposable, logError } from './errors.js';
+import { httpError, isExposable, logError } from './errors.js';
 import { stripUiKeys } from './repo/schemas.js';
 
 /** A skill as agents see it: no UI-only frontmatter or display fields, and no Admin-only skills. */
@@ -14,6 +14,53 @@ async function agentSkill(store, name) {
   const skill = await store.getSkill(name);
   if (skill.visibility === 'admin') throw Object.assign(new Error(`Skill not found: ${skill.name}`), { rpcCode: -32602 });
   return skillForAgents(skill);
+}
+
+/** Which MCP scope (Admin setting mcp.scope.*) each tool and resource needs. Diagrams are a field, not a tool. */
+const TOOL_SCOPE = {
+  list_projects_and_exports: 'projects',
+  get_project_outputs: 'projects',
+  get_team_notes: 'notes',
+  list_team_skills: 'skills',
+  get_team_skill: 'skills'
+};
+function resourceScope(uri) {
+  if (uri === 'team://projects' || uri === 'team://docs/WORKSPACE.md') return 'projects';
+  if (uri === 'team://notes') return 'notes';
+  if (uri.startsWith('team://skills/')) return 'skills';
+  return '';
+}
+
+/** The MCP scope from a console config: every area is on unless an Admin (or fleet_policy) turned it off. */
+export function mcpScopeOf(cfg) {
+  const s = cfg?.mcpScope || {};
+  return { projects: s.projects !== false, notes: s.notes !== false, skills: s.skills !== false, diagrams: s.diagrams !== false };
+}
+
+/** A deep copy without any `diagrams` field, for when diagrams are out of MCP scope. */
+export function withoutDiagrams(value) {
+  if (Array.isArray(value)) return value.map(withoutDiagrams);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).filter(([k]) => k !== 'diagrams').map(([k, v]) => [k, withoutDiagrams(v)]));
+  }
+  return value;
+}
+
+/** The agent context (Ask/AGENTS.md/WORKSPACE.md) limited to the MCP scope. */
+export function scopeContext(ctx, scope) {
+  const out = { ...ctx };
+  if (!scope.projects) out.projects = [];
+  if (!scope.notes) out.notes = { title: 'Team Notes', markdown: '' };
+  if (!scope.skills) out.skills = [];
+  if (!scope.diagrams) {
+    out.projects = withoutDiagrams(out.projects || []);
+    out.catalog = withoutDiagrams(out.catalog);
+  }
+  return out;
+}
+
+function outOfScope(area) {
+  return httpError(403, `An Admin turned off ${area === 'projects' ? 'projects and outputs' : area === 'notes' ? 'Team Notes' : 'Team Skills'} for MCP in this Teamspace.`);
 }
 
 export const MCP_SERVER_VERSION = '1.0.0';
@@ -177,6 +224,13 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
       throw Object.assign(new Error('Tool arguments must be an object'), { rpcCode: -32602 });
     }
 
+    const scope = mcpScopeOf(await store.getConfig());
+    if (TOOL_SCOPE[name] && !scope[TOOL_SCOPE[name]]) throw outOfScope(TOOL_SCOPE[name]);
+    const result = await runTool(name, args);
+    return scope.diagrams ? result : withoutDiagrams(result);
+  }
+
+  async function runTool(name, args) {
     switch (name) {
       case 'list_projects_and_exports':
         return { projects: await projectsForAgents() };
@@ -237,8 +291,9 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
   }
 
   async function listResources() {
-    const skills = await agentSkills(store);
-    return [
+    const scope = mcpScopeOf(await store.getConfig());
+    const skills = scope.skills ? await agentSkills(store) : [];
+    const all = [
       { uri: 'team://docs/AGENTS.md', name: 'AGENTS.md', mimeType: 'text/markdown', description: 'Personalized Teamspace guide, Team Notes, MCP setup, and guardrails.' },
       { uri: 'team://docs/DESIGN.md', name: 'DESIGN.md', mimeType: 'text/markdown', description: 'Auto-generated UI design system and token specification.' },
       { uri: 'team://docs/WORKSPACE.md', name: 'WORKSPACE.md', mimeType: 'text/markdown', description: 'Live snapshot of Projects, Outputs, Status Pulse, and CLI commands.' },
@@ -253,13 +308,19 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
         description: s.summary
       }))
     ];
+    return all.filter((r) => !resourceScope(r.uri) || scope[resourceScope(r.uri)]);
   }
 
   async function readResource(uri) {
     const target = String(uri || '').trim();
+    const scope = mcpScopeOf(await store.getConfig());
+    if (resourceScope(target) && !scope[resourceScope(target)]) throw outOfScope(resourceScope(target));
+    if (target === 'team://projects' && !scope.diagrams) {
+      return { contents: [{ uri: target, mimeType: 'application/json', text: JSON.stringify(withoutDiagrams(await projectsForAgents()), null, 2) }] };
+    }
     if (target.startsWith('team://docs/') && docsBuilder) {
       const docName = target.slice('team://docs/'.length);
-      const md = await docsBuilder.renderDoc(docName);
+      const md = await docsBuilder.renderDoc(docName, undefined, { scope });
       if (md !== null) {
         return { contents: [{ uri: target, mimeType: 'text/markdown', text: md }] };
       }
@@ -316,8 +377,10 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
           });
         case 'ping':
           return jsonRpcSuccess(id, {});
-        case 'tools/list':
-          return jsonRpcSuccess(id, { tools: TOOL_DEFINITIONS });
+        case 'tools/list': {
+          const scope = mcpScopeOf(await store.getConfig());
+          return jsonRpcSuccess(id, { tools: TOOL_DEFINITIONS.filter((t) => !TOOL_SCOPE[t.name] || scope[TOOL_SCOPE[t.name]]) });
+        }
         case 'tools/call': {
           const toolName = params?.name;
           const result = await executeTool(toolName, params?.arguments || {});
