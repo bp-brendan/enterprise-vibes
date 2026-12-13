@@ -545,7 +545,7 @@ function contrastRatio(a, b) {
 }
 
 /**
- * Header button colours for one token set: the header colour mixed 12% toward its ink (20% on hover, 26% for the
+ * Header button colors for one token set: the header color mixed 12% toward its ink (20% on hover, 26% for the
  * border), so buttons read as a quiet tint of the header. When that would drop the text below 4.5:1 (mid-tone custom
  * headers), the tint is reduced, then taken the other way (darker under light text, lighter under dark text), and
  * as a last resort the ink switches to whichever of white or near-black reads better.
@@ -1203,7 +1203,7 @@ function renderBrandAndHeader() {
   $('tc-hero-card').hidden = !aiEnabled && !fallbackOnly;
   $('tc-hero-card').classList.toggle('is-ask-off', fallbackOnly);
   $('tc-hero-form').hidden = fallbackOnly;
-  $('tc-btn-connect-ai').hidden = !aiEnabled && !isAdmin();
+  reserveHeaderSlot($('tc-btn-connect-ai'), aiEnabled || isAdmin());
   $('tc-hero-heading').textContent = `Ask ${assistantName}`;
 
   const sparkEl = $('tc-icon-spark');
@@ -1233,13 +1233,25 @@ function renderBrandAndHeader() {
   $('tc-user-avatar').title = `${user?.name || 'User'} (${user?.email || ''}) — Account, CLI & sign out`;
 
   const admin = isAdmin();
-  $('tc-btn-settings').hidden = !admin;
-  $('tc-btn-activity').hidden = !admin;
+  reserveHeaderSlot($('tc-btn-activity'), admin);
+  reserveHeaderSlot($('tc-btn-settings'), admin);
   $('tc-btn-edit-shortcuts').hidden = !admin;
   const pickerBtn = $('tc-btn-apps-picker');
   if (pickerBtn) {
     pickerBtn.textContent = admin ? 'Manage Apps' : 'Customize Apps';
   }
+}
+
+/**
+ * Show or hide a header button. Someone who can switch between Admin view and Regular view keeps the slot (invisible
+ * and out of the tab order) so the header never jumps when they switch; everyone else simply doesn't get the button.
+ */
+function reserveHeaderSlot(btn, show) {
+  if (!btn) return;
+  const reserve = !show && (isRealAdmin() || Boolean(state.me?.demoMode));
+  btn.hidden = !show && !reserve;
+  btn.classList.toggle('is-reserved', reserve);
+  btn.inert = !show;
 }
 
 /* Safe rich-text Markdown renderer (no raw innerHTML injection) */
