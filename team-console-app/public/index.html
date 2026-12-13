@@ -35,6 +35,9 @@
           <span class="tc-nav-icon" id="tc-icon-connect"></span>
           <span>Work with AI</span>
         </button>
+        <button type="button" class="tc-icon-btn" id="tc-btn-activity" aria-label="Activity" title="Activity" hidden>
+          <span id="tc-icon-activity"></span>
+        </button>
         <button type="button" class="tc-icon-btn" id="tc-btn-settings" aria-label="Customize" title="Customize" hidden>
           <span id="tc-icon-settings"></span>
         </button>
@@ -103,11 +106,11 @@
           </div>
           <textarea id="tc-notes-textarea" class="tc-textarea" rows="6" placeholder="Write shared team notes in Markdown..."></textarea>
           <div class="tc-notes-editor-foot">
-            <span class="tc-muted-sm" id="tc-notes-autosave">Markdown supported · Esc to cancel</span>
             <div class="tc-btn-group">
-              <button type="button" class="tc-btn-subtle" id="tc-notes-cancel-btn">Cancel</button>
               <button type="submit" class="tc-pill-cta tc-btn-sm">Save</button>
+              <button type="button" class="tc-btn-subtle" id="tc-notes-cancel-btn">Cancel</button>
             </div>
+            <span class="tc-muted-sm" id="tc-notes-autosave">Markdown supported · Esc to cancel</span>
           </div>
         </form>
         <div class="tc-notes-footer" id="tc-notes-footer">Last edited recently</div>

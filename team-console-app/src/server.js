@@ -1,4 +1,6 @@
 import fs from 'node:fs/promises';
+import { applyDaConfig } from './daConfig.js';
+import { buildAdminLinks } from './adminLinks.js';
 import http from 'node:http';
 import path from 'node:path';
 import { createAuthManager, createSamlStatus } from './auth.js';
@@ -180,15 +182,33 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
    * (`repoSyncing`); a governed change opens a PR and keeps the current state until it merges
    * (`pendingReview`); any other change commits directly, then saves (`repoCommit`).
    */
+  /** One Activity entry per Admin edit made in Teamspace (Customize, notes, skills, catalog, pins). Never blocks the edit. */
+  async function recordEdit(session, what, extra = {}) {
+    if (!what) return;
+    const actor = String(session?.name || session?.email || 'An Admin');
+    const text = String(what);
+    await store.appendAudit({ action: 'edit', actor, detail: text.charAt(0).toUpperCase() + text.slice(1), ...extra }).catch((err) => logError('Activity log', err));
+  }
+
   async function managedEdit({ session, what, buildNext, applyLocally, unchanged }) {
     const conn = await repoSync.getConnection();
     // No repo, or a repo folder that hasn't been exported yet: the console stays the source of truth.
-    if (!conn || (await repoSync.isAwaitingExport())) return { result: await applyLocally() };
+    if (!conn || (await repoSync.isAwaitingExport())) {
+      const result = await applyLocally();
+      await recordEdit(session, what);
+      return { result };
+    }
     await repoSync.assertWritable(conn);
     const next = await buildNext(await repoSync.currentModel());
     const outcome = await repoSync.proposeChange({ next, what, actor: session, applyLocally });
-    if (outcome.mode === 'background') return { result: outcome.result, repoSyncing: true };
-    if (outcome.mode === 'direct' || outcome.noChange) return { result: outcome.result, commitSha: outcome.commitSha };
+    if (outcome.mode === 'background') {
+      await recordEdit(session, what);
+      return { result: outcome.result, repoSyncing: true };
+    }
+    if (outcome.mode === 'direct' || outcome.noChange) {
+      if (!outcome.noChange) await recordEdit(session, what, { commitSha: outcome.commitSha });
+      return { result: outcome.result, commitSha: outcome.commitSha };
+    }
     return { result: await unchanged(), pendingReview: outcome.pendingReview };
   }
 
@@ -563,6 +583,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
               design: `${base}/DESIGN.md`,
               workspace: `${base}/WORKSPACE.md`
             },
+            ...(isAdmin ? { adminLinks: buildAdminLinks(config) } : {}),
             agentSetupPrompt: buildAgentSetupPrompt({
               baseUrl: base,
               config,
@@ -616,6 +637,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 200, saved);
         }
 
+        if (pathname === '/api/activity' && method === 'GET') {
+          auth.requireAdmin(session);
+          return sendJson(res, 200, { entries: await store.getAuditLog(100) });
+        }
         if (pathname === '/api/mcp-tokens' && method === 'GET') {
           auth.requireAdmin(session);
           return sendJson(res, 200, { tokens: await auth.listMcpTokens() });
@@ -657,9 +682,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             const { config: cfg, loginUiSync } = await syncLoginUiToConsole(await store.getConfig(), { logoPng: loginLogoDataUrl, loginText });
             return sendJson(res, 200, loginUiSync ? { ...cfg, loginUiSync } : cfg);
           }
+          // Name only what actually changes (Customize sends every field it shows), for Activity and repo commits.
+          const beforeCfg = await store.getConfig();
+          const changedPatch = Object.fromEntries(Object.entries(body).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(beforeCfg[k])));
           const edit = await managedEdit({
             session,
-            what: describeConfigPatch(body),
+            what: describeConfigPatch(Object.keys(changedPatch).length ? changedPatch : body),
             buildNext: async (model) => {
               const preview = await store.previewConfig(body);
               const spec = await store.getCatalogSpec();
@@ -1100,7 +1128,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const result = await syncLoginUiToConsole(cfg, { logoPng: `data:image/png;base64,${png.toString('base64')}` });
     if (result.loginUiSync && result.loginUiSync.synced === false) logError('Default sign-in logo', new Error(result.loginUiSync.message));
   }
-  const signInLogoReady = overrides.skipSignInLogoSeed ? Promise.resolve() : seedDefaultSignInLogo().catch((err) => logError('Default sign-in logo', err));
+  // Settings from the deployment's inputs, applied before the sign-in logo seed so a logo set there wins.
+  const daConfigReady = applyDaConfig({ raw: config.daConfigRaw, config, store, catalogService }).catch((err) => {
+    logError('Deployment config', err);
+    return { applied: false, reason: 'error' };
+  });
+  const signInLogoReady = overrides.skipSignInLogoSeed ? Promise.resolve() : daConfigReady.then(() => seedDefaultSignInLogo()).catch((err) => logError('Default sign-in logo', err));
 
-  return { server, config, store, auth, mcp, repoSync, signInLogoReady };
+  return { server, config, store, auth, mcp, repoSync, signInLogoReady, daConfigReady };
 }

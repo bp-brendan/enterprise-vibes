@@ -559,3 +559,73 @@ test('a new deploy gives the sign-in page the Teamspace logo instead of App ID\'
   await second.signInLogoReady;
   assert.equal(calls.length, 1);
 });
+
+test('deployment inputs: applied when they change, skipped when the same, never half-applied', async () => {
+  const { PROD_ENV, fakeIamService } = await import('./helpers.js');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'tc-da-'));
+  const da = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64');
+  const raw1 = da({
+    console: { title: 'Platform team' },
+    notes: '# Platform notes\n\n- Deploys on Thursdays',
+    catalog: null,
+    skills: { 'release-checklist': '---\nname: release-checklist\ndescription: Steps before a release.\n---\n\n1. Tag it.\n' }
+  });
+  const env = { ...PROD_ENV, STORAGE_MODE: 'local', DATA_DIR: dir, PORT: '0', DISABLE_LIVE_STATUS_FETCH: 'true', TEAMSPACE_DA_CONFIG: raw1 };
+  const cfg = loadConfig(env);
+  const catalogService = createCatalogService(cfg, { fetchImpl: offlineFetch });
+  const boot = (c, store) => createTeamConsoleServer(c, { env: {}, catalogService, iamService: fakeIamService(), skipSignInLogoSeed: true, ...(store ? { store } : {}) });
+
+  const first = boot(cfg);
+  assert.equal((await first.daConfigReady).applied, true);
+  assert.equal((await first.store.getConfig()).title, 'Platform team');
+  assert.equal((await first.store.getNotes()).title, 'Platform notes');
+  assert.ok((await first.store.getAllSkillsForRepo())['release-checklist']);
+  assert.match((await first.store.getAuditLog(1))[0].detail, /^Applied settings \(title\), Team Notes, 1 Team Skill/);
+
+  // An Admin renames it; a redeploy with the same inputs keeps the Admin's edit.
+  await first.store.updateConfig({ title: 'Renamed by an Admin' });
+  const again = boot(cfg, first.store);
+  assert.equal((await again.daConfigReady).reason, 'unchanged');
+  assert.equal((await again.store.getConfig()).title, 'Renamed by an Admin');
+
+  // Changed inputs apply again.
+  const changed = boot(loadConfig({ ...env, TEAMSPACE_DA_CONFIG: da({ console: { title: 'Platform & SRE' } }) }), first.store);
+  assert.equal((await changed.daConfigReady).applied, true);
+  assert.equal((await changed.store.getConfig()).title, 'Platform & SRE');
+
+  // Invalid inputs change nothing and say why in the activity log.
+  const bad = boot(loadConfig({ ...env, TEAMSPACE_DA_CONFIG: da({ skills: { 'Bad Name': 'x' } }) }), first.store);
+  assert.equal((await bad.daConfigReady).reason, 'invalid');
+  assert.equal((await bad.store.getConfig()).title, 'Platform & SRE');
+  assert.match((await bad.store.getAuditLog(1))[0].detail, /^Not applied:/);
+
+  // With a team repo connected, the repo is the source of truth.
+  const withRepo = boot(loadConfig({ ...env, TEAM_REPO: 'acme/teamspace-config', TEAMSPACE_DA_CONFIG: da({ console: { title: 'Ignored' } }) }), first.store);
+  assert.equal((await withRepo.daConfigReady).reason, 'team-repo');
+  assert.equal((await withRepo.store.getConfig()).title, 'Platform & SRE');
+});
+
+test('Admins get the Activity log and IBM Cloud deep links; the Team Catalog links to Catalog Management', async () => {
+  const { buildAdminLinks } = await import('../src/adminLinks.js');
+  const groups = buildAdminLinks({ usersAccessGroupId: 'AccessGroupId-u', teamCatalogId: 'cat-1', watsonxProjectId: 'wx-1' });
+  const urls = groups.flatMap((g) => g.items.map((i) => i.url));
+  assert.ok(urls.includes('https://cloud.ibm.com/iam/groups/AccessGroupId-u'));
+  assert.ok(urls.includes('https://cloud.ibm.com/content-mgmt/catalogs/cat-1'));
+  assert.ok(urls.every((u) => u.startsWith('https://')));
+  assert.ok(!buildAdminLinks({}).flatMap((g) => g.items).some((i) => /watsonx/.test(i.label)), 'no watsonx link without a project');
+
+  const srv = await startServer({ DEMO_MODE: 'true' });
+  try {
+    const r = await fetch(`${srv.baseUrl}/api/activity`);
+    assert.equal(r.status, 200);
+    assert.ok(Array.isArray((await r.json()).entries));
+    const me = await (await fetch(`${srv.baseUrl}/api/me`)).json();
+    assert.ok(Array.isArray(me.adminLinks) && me.adminLinks.length >= 3);
+  } finally {
+    await srv.close();
+  }
+  const fsP = await import('node:fs/promises');
+  const src = (await fsP.readFile(new URL('../src/services/ibmCatalog.js', import.meta.url), 'utf8')) + (await fsP.readFile(new URL('../public/app.js', import.meta.url), 'utf8'));
+  assert.doesNotMatch(src, /admin\/catalogs\/private/, 'that console URL is a 404');
+  assert.match(src, /'Add your templates ↗'/);
+});

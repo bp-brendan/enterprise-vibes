@@ -3854,6 +3854,38 @@
               "description": "Folder in the repo that holds console.json, notes.md, skills/ and catalog.json."
             },
             {
+              "key": "teamspace_config",
+              "display_name": "Teamspace Settings (JSON)",
+              "type": "string",
+              "required": false,
+              "default_value": "",
+              "description": "Optional. Settings in the same shape as the team repo's console.json, such as {\"title\": \"Platform team\", \"aiTokensPerPerson\": 500000}. Only the keys you set are applied, and only when this value changes, so a redeploy keeps Admins' Customize edits."
+            },
+            {
+              "key": "team_notes",
+              "display_name": "Team Notes (Markdown)",
+              "type": "string",
+              "required": false,
+              "default_value": "",
+              "description": "Optional. Team Notes in Markdown; the first # heading is the title. Applied when this value changes."
+            },
+            {
+              "key": "team_catalog",
+              "display_name": "Team Catalog (JSON)",
+              "type": "string",
+              "required": false,
+              "default_value": "",
+              "description": "Optional. The Team Catalog in the same shape as the team repo's catalog.json (offerings and ibmArchitectures). Applied when this value changes."
+            },
+            {
+              "key": "team_skills",
+              "display_name": "Team Skills (JSON)",
+              "type": "string",
+              "required": false,
+              "default_value": "",
+              "description": "Optional. A map of skill name to SKILL.md text, such as {\"release-checklist\": \"---\\nname: release-checklist\\n...\"}. Same name replaces an existing skill. Applied when this value changes."
+            },
+            {
               "key": "github_token",
               "display_name": "GitHub Token",
               "type": "password",
@@ -4511,6 +4543,38 @@
               "hidden": true,
               "default_value": "teamspace",
               "description": "Folder in the repo that holds console.json, notes.md, skills/ and catalog.json."
+            },
+            {
+              "key": "teamspace_config",
+              "display_name": "Teamspace Settings (JSON)",
+              "type": "string",
+              "required": false,
+              "default_value": "",
+              "description": "Optional. Settings in the same shape as the team repo's console.json, such as {\"title\": \"Platform team\", \"aiTokensPerPerson\": 500000}. Only the keys you set are applied, and only when this value changes, so a redeploy keeps Admins' Customize edits."
+            },
+            {
+              "key": "team_notes",
+              "display_name": "Team Notes (Markdown)",
+              "type": "string",
+              "required": false,
+              "default_value": "",
+              "description": "Optional. Team Notes in Markdown; the first # heading is the title. Applied when this value changes."
+            },
+            {
+              "key": "team_catalog",
+              "display_name": "Team Catalog (JSON)",
+              "type": "string",
+              "required": false,
+              "default_value": "",
+              "description": "Optional. The Team Catalog in the same shape as the team repo's catalog.json (offerings and ibmArchitectures). Applied when this value changes."
+            },
+            {
+              "key": "team_skills",
+              "display_name": "Team Skills (JSON)",
+              "type": "string",
+              "required": false,
+              "default_value": "",
+              "description": "Optional. A map of skill name to SKILL.md text, such as {\"release-checklist\": \"---\\nname: release-checklist\\n...\"}. Same name replaces an existing skill. Applied when this value changes."
             },
             {
               "key": "github_token",

@@ -1,6 +1,14 @@
 data "ibm_iam_auth_token" "deployer" {}
 
 locals {
+  # Settings from the DA inputs, as one base64 JSON value. Teamspace applies it at startup when it changes.
+  teamspace_da_config = base64encode(jsonencode({
+    console = var.teamspace_config == "" ? null : jsondecode(var.teamspace_config)
+    notes   = var.team_notes
+    catalog = var.team_catalog == "" ? null : jsondecode(var.team_catalog)
+    skills  = var.team_skills == "" ? {} : jsondecode(var.team_skills)
+  }))
+
   name_prefix      = "${var.prefix}-${random_string.suffix.result}"
   console_app_name = "${local.name_prefix}-console"
   clean_team_name  = trimspace(var.team_name)

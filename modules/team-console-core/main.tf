@@ -740,6 +740,11 @@ resource "ibm_code_engine_app" "console" {
   }
   run_env_variables {
     type  = "literal"
+    name  = "TEAMSPACE_DA_CONFIG"
+    value = local.teamspace_da_config
+  }
+  run_env_variables {
+    type  = "literal"
     name  = "REPO_SYNC_MODE"
     value = var.repo_sync_mode
   }

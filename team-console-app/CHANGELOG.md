@@ -4,6 +4,14 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+- **Configure Teamspace from the deployable architecture.** New optional inputs, `teamspace_config` (console.json), `team_notes` (Markdown), `team_catalog` (catalog.json) and `team_skills` (name → SKILL.md), use the team repo's file formats and its validator. They apply when they change: a redeploy with the same values keeps Admins' Customize edits. Invalid values change nothing and say why in Activity. With a team repo connected, the repo stays the source of truth and these are skipped.
+- **Activity panel** (Admins, header): deployment settings, edits made in Teamspace (colors, apps, notes, skills, catalog, pins), repo applies, exports and rollbacks, with who made each change. A second tab, **IBM Cloud shortcuts**, deep-links to the access groups, trusted profile, network rules, the Team Catalog in Catalog Management, projects, resource groups, usage, spending notifications and the watsonx.ai project.
+- **Team Catalog:** Admins get **Add your templates** and **Manage Team Catalog**, which open the Team Catalog in Catalog Management. The panel calls deployable architectures *templates*, and the IBM Cloud tab opens on a **Free** filter tab.
+- **Fixed:** the Team Catalog console link went to a page that no longer exists; it now opens Catalog Management (saved shortcuts are updated too).
+- **Shortcuts:** Admins drag shortcuts into place on the home page, and the order saves for everyone. Edit Shortcuts and the page layout list reorder by drag (handle) or the arrow buttons.
+- **Save comes first:** Save sits bottom left in Edit Shortcuts and Team Notes, with other actions to its right.
+- **Add a Team Skill** at the end of the "/" skill list, for those who can add skills (Admins).
+
 - **Customize is simpler.** Tabs are **Style**, **Content & layout**, **AI**, **Repo** and **Webhook**. Style sets the header, button and accent colors from a short IBM palette (white text is chosen for dark colors), with a **#** swatch for a custom hex. The finer color and corner-radius controls are gone, so a Teamspace is hard to make unreadable.
 - **More logos:** the logo picker adds 15 generic Carbon icons (no IBM product icons), on two rows that scroll sideways.
 - **Fixed: broken favicons.** The tab icon is built with an SVG parser, so every logo shows up as a clean white glyph on the accent color.

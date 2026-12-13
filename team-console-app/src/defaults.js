@@ -123,7 +123,7 @@ export async function resolveDefaultLinks(config, { fetchImpl = globalThis.fetch
 export function applyCatalogLinkToShortcuts(shortcuts, config) {
   const catalogUrl = config?.teamCatalogId
     ? `https://cloud.ibm.com/catalog#private_catalog?catalogId=${encodeURIComponent(config.teamCatalogId)}`
-    : 'https://cloud.ibm.com/admin/catalogs/private';
+    : 'https://cloud.ibm.com/content-mgmt/catalogs';
   return (shortcuts || []).map((s) => (s.id === 'team-catalog' ? { ...s, url: catalogUrl } : { ...s }));
 }
 

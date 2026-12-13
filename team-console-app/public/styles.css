@@ -2078,7 +2078,7 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 .tc-layout-list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .tc-layout-row {
   display: grid;
-  grid-template-columns: 1fr auto auto;
+  grid-template-columns: auto 1fr auto auto;
   align-items: center;
   gap: 10px;
   padding: 8px 10px;
@@ -2459,3 +2459,35 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   opacity: 0.85;
   white-space: nowrap;
 }
+
+/* Activity panel (Admins) */
+.tc-activity-list { display: flex; flex-direction: column; gap: 0.6rem; }
+.tc-activity-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--tc-border);
+  border-radius: 12px;
+  background: var(--tc-surface);
+}
+.tc-activity-top { display: flex; justify-content: space-between; gap: 0.6rem; align-items: baseline; font-size: 0.86rem; }
+.tc-activity-detail { margin: 0; font-size: 0.84rem; color: var(--tc-ink-secondary); overflow-wrap: anywhere; }
+
+
+.tc-admin-links { display: flex; flex-direction: column; gap: 1rem; }
+.tc-admin-link-group { display: flex; flex-direction: column; gap: 0.45rem; }
+.tc-admin-link-row { display: flex; flex-direction: column; gap: 0.05rem; }
+.tc-admin-link { font-size: 0.88rem; font-weight: 600; }
+.tc-catalog-admin-bar { flex-wrap: wrap; margin-bottom: 0.2rem; }
+
+.tc-shortcuts-row.is-reorderable .tc-shortcut-pill:active { cursor: grabbing; }
+.tc-shortcuts-row.is-reorderable .tc-shortcut-pill.is-dragging { opacity: 0.4; }
+
+.tc-skill-option-add { border-top: 1px solid var(--tc-border); }
+.tc-skill-option-add .tc-skill-option-name { color: var(--tc-accent-blue); }
+
+/* Reorderable rows (Edit Shortcuts, page layout): drag by the handle; arrow buttons do the same from the keyboard. */
+.tc-drag-handle { cursor: grab; color: var(--tc-ink-secondary); font-size: 0.8rem; letter-spacing: -2px; padding: 0 0.2rem; user-select: none; }
+.tc-drag-handle:active { cursor: grabbing; }
+.tc-reorder-row.is-dragging { opacity: 0.4; }

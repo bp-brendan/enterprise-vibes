@@ -92,9 +92,9 @@ const APP_CATEGORY_LABELS = {
  * A single-select, horizontally scrolling row of filter chips ("All" first). Only categories with at least
  * one item are shown. Arrow keys, Home and End move between chips (roving tabindex).
  */
-function createFilterChips({ items = [], value = 'all', onChange, label = 'Filter by use case' }) {
+function createFilterChips({ items = [], value = 'all', onChange, label = 'Filter by use case', leading = [] }) {
   const present = new Set(items.flatMap((i) => (Array.isArray(i.categories) ? i.categories : [])));
-  const options = [['all', 'All'], ...Object.entries(APP_CATEGORY_LABELS).filter(([id]) => present.has(id))];
+  const options = [...leading, ['all', 'All'], ...Object.entries(APP_CATEGORY_LABELS).filter(([id]) => present.has(id))];
   let current = options.some(([id]) => id === value) ? value : 'all';
   const row = el('div', { class: 'tc-chip-row', role: 'radiogroup', 'aria-label': label });
   const chips = options.map(([id, text]) =>
@@ -464,6 +464,79 @@ function skeletonLines(widths = [90, 75, 60]) {
   return el('div', { class: 'tc-skel-stack', 'aria-hidden': 'true' }, widths.map((w) => el('span', { class: 'tc-skel tc-skel-line', style: `width:${w}%` })));
 }
 
+const ACTIVITY_LABELS = {
+  'deploy-config': 'Deployment settings',
+  edit: 'Changed in Teamspace',
+  apply: 'Applied from the repo',
+  'apply-failed': 'Repo change not applied',
+  'background-sync': 'Synced with the repo',
+  connect: 'Repo connected',
+  disconnect: 'Repo disconnected',
+  export: 'Saved to the repo',
+  'export-pr': 'Pull request opened',
+  rollback: 'Rolled back',
+  'rollback-pr': 'Rollback pull request opened'
+};
+
+/** Admins: what changed Teamspace's setup and who did it (deployment inputs, repo applies, exports, rollbacks). */
+function openActivityDrawer() {
+  openDrawer('activity', 'Activity', 'Changes to this Teamspace’s setup, and shortcuts into IBM Cloud', 460, async (body) => {
+    const list = el('div', { class: 'tc-activity-list', 'aria-busy': 'true' }, [skeletonLines([85, 70, 80, 60, 75])]);
+    const links = el('div', { class: 'tc-admin-links', hidden: true }, (state.me?.adminLinks || []).map((g) =>
+      el('section', { class: 'tc-admin-link-group' }, [
+        el('h3', { class: 'tc-settings-section-title', text: g.group }),
+        ...g.items.map((i) =>
+          el('div', { class: 'tc-admin-link-row' }, [
+            createExternalLink(i.url, `${i.label} ↗`, { className: 'tc-admin-link' }),
+            i.hint ? el('span', { class: 'tc-muted-sm', text: i.hint }) : null
+          ])
+        )
+      ])
+    ));
+    const tabActivity = el('button', { type: 'button', class: 'tc-tab is-active', role: 'tab', 'aria-selected': 'true', text: 'Activity' });
+    const tabLinks = el('button', { type: 'button', class: 'tc-tab', role: 'tab', 'aria-selected': 'false', text: 'IBM Cloud shortcuts' });
+    const show = (which) => {
+      const isLinks = which === 'links';
+      tabActivity.classList.toggle('is-active', !isLinks);
+      tabLinks.classList.toggle('is-active', isLinks);
+      tabActivity.setAttribute('aria-selected', String(!isLinks));
+      tabLinks.setAttribute('aria-selected', String(isLinks));
+      list.hidden = isLinks;
+      links.hidden = !isLinks;
+    };
+    tabActivity.addEventListener('click', () => show('activity'));
+    tabLinks.addEventListener('click', () => show('links'));
+    body.append(el('div', { class: 'tc-tabs', role: 'tablist' }, [tabActivity, tabLinks]), list, links);
+    try {
+      const res = await fetch('/api/activity', { credentials: 'same-origin' });
+      if (!res.ok) throw new Error(String(res.status));
+      const { entries = [] } = await res.json();
+      list.textContent = '';
+      list.removeAttribute('aria-busy');
+      if (!entries.length) {
+        list.append(el('p', { class: 'tc-muted-sm', text: 'Nothing yet. Settings applied from the deployment or a team repo show up here.' }));
+        return;
+      }
+      for (const a of entries) {
+        list.append(
+          el('div', { class: 'tc-activity-row' }, [
+            el('div', { class: 'tc-activity-top' }, [
+              el('strong', { text: ACTIVITY_LABELS[a.action] || a.action }),
+              el('span', { class: 'tc-muted-sm', title: new Date(a.at).toLocaleString(), text: formatRelativeTime(a.at) })
+            ]),
+            a.detail ? el('p', { class: 'tc-activity-detail', text: a.detail }) : null,
+            el('span', { class: 'tc-muted-sm', text: [a.actor, a.pr ? `PR #${a.pr}` : '', a.commitSha ? a.commitSha.slice(0, 7) : ''].filter(Boolean).join(' · ') })
+          ])
+        );
+      }
+    } catch {
+      list.textContent = '';
+      list.removeAttribute('aria-busy');
+      list.append(el('p', { class: 'tc-muted-sm', text: 'Can’t load the activity right now. Try again in a moment.' }));
+    }
+  });
+}
+
 function closeViewMenu({ focusChip = false } = {}) {
   const menu = $('tc-view-menu');
   if (!menu || menu.hidden) return;
@@ -580,6 +653,7 @@ function renderBrandAndHeader() {
 
   const admin = isAdmin();
   $('tc-btn-settings').hidden = !admin;
+  $('tc-btn-activity').hidden = !admin;
   $('tc-btn-edit-shortcuts').hidden = !admin;
   const pickerBtn = $('tc-btn-apps-picker');
   if (pickerBtn) {
@@ -860,12 +934,39 @@ function attachSkillPicker(input, onRun) {
       });
       list.appendChild(opt);
     });
+    if (canAdd()) list.appendChild(addOption(matches.length));
     input.setAttribute('aria-activedescendant', `${listId}-${active}`);
     list.querySelector('.is-active')?.scrollIntoView({ block: 'nearest' });
   };
+  // Whoever can add Team Skills (Admins) gets "Add a Team Skill" at the end of the list.
+  const canAdd = () => isAdmin();
+  const total = () => matches.length + (canAdd() ? 1 : 0);
+  function addOption(i) {
+    const opt = el('div', {
+      class: `tc-skill-option tc-skill-option-add${i === active ? ' is-active' : ''}`,
+      role: 'option',
+      id: `${listId}-${i}`,
+      'aria-selected': String(i === active)
+    }, [
+      el('span', { class: 'tc-skill-option-name', text: '+ Add a Team Skill' }),
+      el('span', { class: 'tc-skill-option-desc', text: 'Write a playbook your team and its agents can run' })
+    ]);
+    opt.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      pick(i);
+    });
+    return opt;
+  }
   const pick = (i) => {
     const s = matches[i];
+    const adding = !s && canAdd() && i === matches.length;
     close();
+    if (adding) {
+      input.value = '';
+      input.dispatchEvent(new Event('input'));
+      openConnectAiDrawer('skills');
+      return;
+    }
     if (!s) return;
     input.value = '';
     input.dispatchEvent(new Event('input'));
@@ -880,11 +981,16 @@ function attachSkillPicker(input, onRun) {
     if (!matches.length) {
       list.textContent = '';
       list.appendChild(el('div', { class: 'tc-skill-empty', text: skills.length ? `No skill matches "/${q}"` : 'No team skills are turned on yet. Admins add them in Work with AI → Team Skills.' }));
+      active = 0;
+      if (canAdd()) {
+        list.appendChild(addOption(0));
+        input.setAttribute('aria-activedescendant', `${listId}-0`);
+      }
       list.hidden = false;
       input.setAttribute('aria-expanded', 'true');
       return;
     }
-    active = Math.min(active, matches.length - 1);
+    active = Math.min(active, total() - 1);
     list.hidden = false;
     input.setAttribute('aria-expanded', 'true');
     draw();
@@ -894,9 +1000,14 @@ function attachSkillPicker(input, onRun) {
   input.addEventListener('keydown', (e) => {
     if (list.hidden) return;
     if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close(); return; }
-    if (!matches.length) return;
-    if (e.key === 'ArrowDown') { e.preventDefault(); active = (active + 1) % matches.length; draw(); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); active = (active - 1 + matches.length) % matches.length; draw(); }
+    const n = total();
+    if (!n) return;
+    if (!matches.length) {
+      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); e.stopImmediatePropagation(); pick(0); }
+      return;
+    }
+    if (e.key === 'ArrowDown') { e.preventDefault(); active = (active + 1) % n; draw(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); active = (active - 1 + n) % n; draw(); }
     else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); e.stopImmediatePropagation(); pick(active); }
   });
 }
@@ -1784,10 +1895,22 @@ function renderShortcuts() {
   const row = $('tc-shortcuts-row');
   row.textContent = '';
   const shortcuts = state.config?.shortcuts || [];
-  for (const s of shortcuts) {
+  const admin = isAdmin();
+  row.classList.toggle('is-reorderable', admin && shortcuts.length > 1);
+  shortcuts.forEach((s, i) => {
     const label = el('span', {}, [document.createTextNode(`${s.label} ↗`)]);
-    row.appendChild(createExternalLink(s.url, label, { className: 'tc-shortcut-pill' }));
-  }
+    const pill = createExternalLink(s.url, label, { className: 'tc-shortcut-pill' });
+    // Admins drag a shortcut into place; the new order saves for everyone.
+    if (admin && shortcuts.length > 1) {
+      pill.title = `${s.label}: open, or drag to reorder for the whole team`;
+      attachDragReorder(pill, 'application/x-tc-shortcut', s.id || `s${i}`, null, (ids) => {
+        const byId = new Map(shortcuts.map((x, j) => [x.id || `s${j}`, x]));
+        const next = ids.map((id) => byId.get(id)).filter(Boolean);
+        saveConfigPatch({ shortcuts: next }, { key: 'shortcuts-order', saved: 'Shortcut order saved for everyone' });
+      });
+    }
+    row.appendChild(pill);
+  });
 }
 
 const HOME_SECTIONS = [
@@ -2348,8 +2471,8 @@ function openImportProjectDrawer() {
 }
 
 function openNewProjectDrawer() {
-  openDrawer('new-project', 'Start a new project', 'Provision from Team Catalog or IBM Cloud Deployable Architectures', 460, (body) => {
-    const cat = state.catalog || { privateOfferings: [], curatedOfferings: [], teamCatalogUrl: 'https://cloud.ibm.com/admin/catalogs/private' };
+  openDrawer('new-project', 'Start a new project', 'Start from a Team Catalog template or an IBM Cloud project template', 460, (body) => {
+    const cat = state.catalog || { privateOfferings: [], curatedOfferings: [], teamCatalogUrl: 'https://cloud.ibm.com/content-mgmt/catalogs' };
     let publicDAs = Array.isArray(state.publicCatalogDAs) && state.publicCatalogDAs.length
       ? state.publicCatalogDAs
       : (cat.curatedOfferings || []);
@@ -2359,7 +2482,7 @@ function openNewProjectDrawer() {
     let loadingPublic = false;
     let searchSeq = 0;
     let searchTimer = null;
-    let recCategory = 'all';
+    let recCategory = 'free';
     const previewOpen = new Set();
     const previews = new Map();
     let activeTab = 'team';
@@ -2371,7 +2494,7 @@ function openNewProjectDrawer() {
     const tabIbm = el('button', { type: 'button', class: 'tc-tab' });
     tabs.append(tabTeam, tabIbm);
 
-    const searchIn = el('input', { type: 'search', class: 'tc-input', placeholder: 'Filter Deployable Architectures...' });
+    const searchIn = el('input', { type: 'search', class: 'tc-input', placeholder: 'Filter templates...' });
     const content = el('div', { style: 'display:flex;flex-direction:column;gap:0.85rem;' });
 
     function updateTabCounts() {
@@ -2547,26 +2670,31 @@ function openNewProjectDrawer() {
         // The public catalog is searched live on the server; Recommended leads when there's no query.
         const q = searchQuery.trim();
         const recNames = new Set();
+        // Free is the first tab and the default: $0 templates only, across recommended and all templates.
+        const freeOnly = recCategory === 'free';
+        const priceOk = (d) => !freeOnly || Boolean(d.cost?.free);
+        const recList = el('div', { style: 'display:flex;flex-direction:column;gap:0.85rem;' });
+        const drawRec = () => recList.replaceChildren(...recommended.filter((r) => (freeOnly ? priceOk(r) : matchesCategory(r, recCategory))).map(daCard));
+        const chips = createFilterChips({
+          items: recommended,
+          value: recCategory,
+          label: 'Filter templates: free, or recommended by role',
+          leading: [['free', 'Free']],
+          onChange: (v) => {
+            recCategory = v;
+            renderTab();
+          }
+        });
+        recCategory = chips.value;
+        content.append(chips.element);
         if (!q && recommended.length) {
-          const recList = el('div', { style: 'display:flex;flex-direction:column;gap:0.85rem;' });
-          const drawRec = () => recList.replaceChildren(...recommended.filter((r) => matchesCategory(r, recCategory)).map(daCard));
-          const chips = createFilterChips({
-            items: recommended,
-            value: recCategory,
-            label: 'Filter recommended architectures by role',
-            onChange: (v) => {
-              recCategory = v;
-              drawRec();
-            }
-          });
-          recCategory = chips.value;
           for (const r of recommended) recNames.add(r.name);
           drawRec();
-          content.append(el('h3', { class: 'tc-settings-section-title', text: 'Recommended' }), chips.element, recList, el('h3', { class: 'tc-settings-section-title', text: 'All deployable architectures' }));
+          content.append(recList, el('h3', { class: 'tc-settings-section-title', text: 'All templates' }));
         }
-        const rest = publicDAs.filter((d) => !recNames.has(d.name));
+        const rest = publicDAs.filter((d) => !recNames.has(d.name) && priceOk(d));
         if (loadingPublic && !publicDAs.length) content.appendChild(skeletonLines([85, 70, 80, 55]));
-        else if (!rest.length) content.appendChild(el('p', { class: 'tc-muted-sm', text: q ? 'No matching Deployable Architectures found.' : 'Nothing else to show.' }));
+        else if (!rest.length) content.appendChild(el('p', { class: 'tc-muted-sm', text: freeOnly ? 'No free matches here. Choose All to see paid templates too.' : q ? 'No matching templates found.' : 'Nothing else to show.' }));
         for (const item of rest) content.appendChild(daCard(item));
         if (nextOffset !== null) {
           content.appendChild(
@@ -2583,14 +2711,23 @@ function openNewProjectDrawer() {
         return `${item.label} ${item.name} ${item.description} ${item.category || ''}`.toLowerCase().includes(q);
       });
 
+      if (activeTab === 'team' && isAdmin()) {
+        // Straight to Catalog Management for this Team Catalog, where Add product brings in the team's own templates.
+        content.appendChild(
+          el('div', { class: 'tc-btn-group tc-catalog-admin-bar' }, [
+            createExternalLink(cat.teamCatalogManageUrl || cat.teamCatalogUrl, 'Add your templates ↗', { className: 'tc-btn-subtle tc-btn-xs' }),
+            createExternalLink(cat.teamCatalogManageUrl || cat.teamCatalogUrl, 'Manage Team Catalog ↗', { className: 'tc-btn-subtle tc-btn-xs' })
+          ])
+        );
+      }
       if (activeTab === 'team' && rawList.length === 0) {
         content.appendChild(
           el('div', { class: 'tc-list-box' }, [
             el('strong', { text: 'Your Team Catalog is empty' }),
-            el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Publish approved Deployable Architectures from the IBM Cloud Catalog tab so teammates can launch governed projects in one click.' }),
+            el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Add project templates from the IBM Cloud Catalog tab, or your own with Add your templates, so teammates can start governed projects in one click.' }),
             el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
               el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Browse IBM Cloud Catalog →', onClick: () => { activeTab = 'ibm'; renderTab(); } }),
-              createExternalLink(cat.teamCatalogUrl, 'Manage Team Catalog in IBM Cloud Console ↗', { className: 'tc-btn-subtle tc-btn-xs' })
+              createExternalLink(cat.teamCatalogManageUrl || cat.teamCatalogUrl, 'Add your templates ↗', { className: 'tc-btn-subtle tc-btn-xs' })
             ])
           ])
         );
@@ -2598,7 +2735,7 @@ function openNewProjectDrawer() {
       }
 
       if (list.length === 0) {
-        content.appendChild(el('p', { class: 'tc-muted-sm', text: 'No matching Deployable Architectures found.' }));
+        content.appendChild(el('p', { class: 'tc-muted-sm', text: 'No matching templates found.' }));
         return;
       }
 
@@ -3083,13 +3220,14 @@ function renderHomeLayoutSection(redraw) {
       const nextHidden = toggle.checked ? hidden.filter((h) => h !== id) : [...hidden, id];
       save(order, nextHidden, toggle.checked ? `${meta.label} shown` : `${meta.label} hidden from the home page`);
     });
-    list.appendChild(
-      el('li', { class: `tc-layout-row${isHidden ? ' is-hidden' : ''}`, 'data-id': id }, [
-        el('label', { class: 'tc-layout-show' }, [toggle, el('span', { text: meta.label })]),
-        el('span', { class: 'tc-layout-state', text: isHidden ? 'Hidden' : '' }),
-        el('span', { class: 'tc-layout-move' }, [upBtn, downBtn])
-      ])
-    );
+    const li = el('li', { class: `tc-layout-row tc-reorder-row${isHidden ? ' is-hidden' : ''}`, 'data-id': id }, [
+      el('span', { class: 'tc-drag-handle', title: 'Drag to reorder', 'aria-hidden': 'true', text: '⋮⋮' }),
+      el('label', { class: 'tc-layout-show' }, [toggle, el('span', { text: meta.label })]),
+      el('span', { class: 'tc-layout-state', text: isHidden ? 'Hidden' : '' }),
+      el('span', { class: 'tc-layout-move' }, [upBtn, downBtn])
+    ]);
+    if (!readOnly) attachDragReorder(li, 'application/x-tc-layout', id, null, (ids) => save(ids, hidden, 'Layout saved for everyone'));
+    list.appendChild(li);
   });
   const isDefault = order.join() === HOME_SECTION_IDS.join() && hidden.length === 0;
   const resetBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Restore default layout', disabled: readOnly || isDefault });
@@ -4875,28 +5013,38 @@ function openEditShortcutsDrawer() {
         url.addEventListener('input', () => { sc.url = url.value; });
         chk.addEventListener('change', () => { sc.adminOnly = chk.checked; });
 
-        listWrap.appendChild(
-          el('div', { class: 'tc-list-box' }, [
-            el('div', { style: 'display:grid;grid-template-columns:1fr 1.4fr;gap:0.4rem;' }, [lbl, url]),
+        if (!sc.id) sc.id = `sc-${idx}-${Date.now()}`;
+        const handle = el('span', { class: 'tc-drag-handle', title: 'Drag to reorder', 'aria-hidden': 'true', text: '⋮⋮' });
+        const row = el('div', { class: 'tc-list-box tc-reorder-row' }, [
+            el('div', { style: 'display:grid;grid-template-columns:auto 1fr 1.4fr;gap:0.4rem;align-items:center;' }, [handle, lbl, url]),
             el('div', { style: 'display:flex;justify-content:space-between;align-items:center;' }, [
               el('label', { class: 'tc-muted-sm', style: 'display:inline-flex;align-items:center;gap:0.4rem;' }, [chk, document.createTextNode('Admin-only')]),
-              el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs tc-btn-danger', text: 'Remove', onClick: () => { draft.splice(idx, 1); draw(); } })
+              el('span', { class: 'tc-btn-group' }, [
+                el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', 'aria-label': `Move ${sc.label} up`, text: '↑', disabled: idx === 0, onClick: () => { draft.splice(idx - 1, 0, draft.splice(idx, 1)[0]); draw(); } }),
+                el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', 'aria-label': `Move ${sc.label} down`, text: '↓', disabled: idx === draft.length - 1, onClick: () => { draft.splice(idx + 1, 0, draft.splice(idx, 1)[0]); draw(); } }),
+                el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs tc-btn-danger', text: 'Remove', onClick: () => { draft.splice(idx, 1); draw(); } })
+              ])
             ])
-          ])
-        );
+          ]);
+        // Drag by the handle only, so the text fields stay selectable.
+        attachDragReorder(row, 'application/x-tc-shortcut-edit', sc.id, null, (ids) => {
+          const byId = new Map(draft.map((x) => [x.id, x]));
+          draft = ids.map((id) => byId.get(id)).filter(Boolean);
+          draw();
+        });
+        row.setAttribute('draggable', 'false');
+        handle.addEventListener('pointerdown', () => row.setAttribute('draggable', 'true'));
+        row.addEventListener('dragend', () => row.setAttribute('draggable', 'false'));
+        handle.addEventListener('pointerup', () => row.setAttribute('draggable', 'false'));
+        listWrap.appendChild(row);
       });
     }
     draw();
 
+    // Save always sits bottom left in the sticky footer; everything else goes to its right.
     body.append(
       listWrap,
-      el('div', { class: 'tc-btn-group' }, [
-        el('button', {
-          type: 'button',
-          class: 'tc-btn-subtle',
-          text: '+ Add shortcut',
-          onClick: () => { draft.push({ id: `sc-${Date.now()}`, label: 'New link', url: 'https://cloud.ibm.com', adminOnly: false }); draw(); }
-        }),
+      el('div', { class: 'tc-drawer-sticky-footer' }, [
         el('button', {
           type: 'button',
           class: 'tc-pill-cta tc-btn-sm',
@@ -4906,6 +5054,12 @@ function openEditShortcutsDrawer() {
             saveConfigPatch({ shortcuts: structuredClone(draft) }, { key: 'shortcuts', saved: 'Shortcuts saved' });
             closeOverlays();
           }
+        }),
+        el('button', {
+          type: 'button',
+          class: 'tc-btn-subtle',
+          text: '+ Add shortcut',
+          onClick: () => { draft.push({ id: `sc-${Date.now()}`, label: 'New link', url: 'https://cloud.ibm.com', adminOnly: false }); draw(); }
         })
       ])
     );
@@ -5090,6 +5244,7 @@ function wireEvents() {
   $('tc-icon-team').innerHTML = UI_ICONS.team;
   $('tc-icon-connect').innerHTML = UI_ICONS.connect;
   $('tc-icon-settings').innerHTML = UI_ICONS.settings;
+  $('tc-icon-activity').innerHTML = UI_ICONS.activity;
   $('tc-icon-spark').innerHTML = ASSISTANT_ICONS.spark;
 
   $('tc-hero-form').addEventListener('submit', (e) => {
@@ -5151,6 +5306,7 @@ function wireEvents() {
   $('tc-btn-team').addEventListener('click', openTeamDrawer);
   $('tc-btn-connect-ai').addEventListener('click', () => openConnectAiDrawer());
   $('tc-btn-settings').addEventListener('click', openSettingsDrawer);
+  $('tc-btn-activity').addEventListener('click', openActivityDrawer);
   $('tc-user-avatar').addEventListener('click', openProfileDrawer);
   $('tc-btn-new-project').addEventListener('click', openNewProjectDrawer);
   $('tc-btn-import-project').addEventListener('click', openImportProjectDrawer);

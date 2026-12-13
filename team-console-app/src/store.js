@@ -686,6 +686,14 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     const saved = await readJson(CONFIG_KEY, fallback);
     // 'grid' was the default logo before v2.2.4; anyone who never picked a logo gets the new team mark.
     if (saved && saved.brandIcon === 'grid' && !saved.brandIconChosen) saved.brandIcon = 'team';
+    // cloud.ibm.com/admin/catalogs/private stopped working; saved shortcuts move to Catalog Management.
+    if (saved && Array.isArray(saved.shortcuts)) {
+      for (const sc of saved.shortcuts) {
+        if (sc && typeof sc.url === 'string' && /^https:\/\/cloud\.ibm\.com\/admin\/catalogs\/private\/?$/.test(sc.url)) {
+          sc.url = config.teamCatalogId ? `https://cloud.ibm.com/content-mgmt/catalogs/${encodeURIComponent(config.teamCatalogId)}` : 'https://cloud.ibm.com/content-mgmt/catalogs';
+        }
+      }
+    }
     // "Team Console" was the default name before the Teamspace rename. A title, assistant name or sign-in
     // tab title still equal to that old default was never changed, so it follows the new default, unless
     // the deployment's team_name is still "Team Console" on purpose. Any other value is kept.
@@ -1186,6 +1194,15 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
   }
 
   /** The console's own audit log of repo applies, exports and rollbacks (newest first). */
+  /** What the deployment's config inputs last applied: a fingerprint, so a redeploy with the same inputs changes nothing. */
+  async function getDaConfigState() {
+    const rec = await readJson('_meta/da-config-state.json', null);
+    return rec && typeof rec === 'object' ? rec : {};
+  }
+  async function saveDaConfigState(state) {
+    return writeJson('_meta/da-config-state.json', state);
+  }
+
   async function getAuditLog(limit = 50) {
     const rec = await readJson(AUDIT_LOG_KEY, null);
     const entries = Array.isArray(rec?.entries) ? rec.entries : [];
@@ -1220,6 +1237,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     getRepoState,
     updateRepoState,
     getAuditLog,
+    getDaConfigState,
+    saveDaConfigState,
     appendAudit,
     getConfig,
     updateConfig,

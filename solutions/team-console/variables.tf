@@ -250,3 +250,46 @@ variable "provider_visibility" {
     error_message = "provider_visibility must be one of: public, private."
   }
 }
+
+variable "teamspace_config" {
+  type        = string
+  description = "Optional Teamspace settings as JSON, in the same shape as the team repo's console.json (title, brandIcon, tokens, apps, shortcuts, homeLayout, aiTokensPerPerson, statusPulse and so on). Only the keys you set are applied. Applied when this value changes; a redeploy with the same value keeps Admins' edits."
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = var.teamspace_config == "" || can(keys(jsondecode(var.teamspace_config)))
+    error_message = "teamspace_config must be a JSON object, such as {\"title\": \"Platform team\"}."
+  }
+}
+
+variable "team_notes" {
+  type        = string
+  description = "Optional Team Notes in Markdown (the first # heading is the title). Applied when this value changes."
+  default     = ""
+  nullable    = false
+}
+
+variable "team_catalog" {
+  type        = string
+  description = "Optional Team Catalog as JSON, in the same shape as the team repo's catalog.json (offerings and ibmArchitectures). Applied when this value changes."
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = var.team_catalog == "" || can(keys(jsondecode(var.team_catalog)))
+    error_message = "team_catalog must be a JSON object with offerings and/or ibmArchitectures."
+  }
+}
+
+variable "team_skills" {
+  type        = string
+  description = "Optional Team Skills as JSON: an object of skill name to SKILL.md text, such as {\"release-checklist\": \"---\\nname: release-checklist\\n...\"}. Added to the team's skills (same name replaces). Applied when this value changes."
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = var.team_skills == "" || (can(keys(jsondecode(var.team_skills))) && alltrue([for k in try(keys(jsondecode(var.team_skills)), []) : can(regex("^[a-z0-9][a-z0-9-]{0,62}$", k))]))
+    error_message = "team_skills must be a JSON object whose names are lowercase letters, numbers and hyphens, such as \"release-checklist\"."
+  }
+}

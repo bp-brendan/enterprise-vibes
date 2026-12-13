@@ -215,7 +215,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
         ].filter(Boolean).join('\n'),
         actions: [
           { type: 'open-connect-ai', label: 'Open Work with AI', tab: 'skills' },
-          { type: 'external', label: 'Open Team Catalog in IBM Cloud Console', url: contextData.catalog?.teamCatalogUrl || 'https://cloud.ibm.com/admin/catalogs/private' }
+          { type: 'external', label: 'Open Team Catalog in IBM Cloud Console', url: contextData.catalog?.teamCatalogUrl || 'https://cloud.ibm.com/content-mgmt/catalogs' }
         ],
         modelUsed: 'demo-mock'
       };
@@ -232,7 +232,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
         ].filter(Boolean).join('\n'),
         actions: [
           { type: 'open-new-project', label: 'Open + New project' },
-          { type: 'external', label: 'Open Team Catalog in IBM Cloud Console', url: contextData.catalog?.teamCatalogUrl || 'https://cloud.ibm.com/admin/catalogs/private' }
+          { type: 'external', label: 'Open Team Catalog in IBM Cloud Console', url: contextData.catalog?.teamCatalogUrl || 'https://cloud.ibm.com/content-mgmt/catalogs' }
         ],
         modelUsed: 'demo-mock'
       };
