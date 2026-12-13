@@ -823,3 +823,22 @@ test('UI refinements: 2-row project cap, import tab, status popover, L1/L2 tabs,
   assert.match(css, /@media \(max-width: 700px\)[\s\S]*\.tc-nav-label \{ display: none; \}/);
   assert.match(css, /@media \(max-width: 520px\)[\s\S]*\.tc-ai-pill-who/);
 });
+
+test('cache busting: index.html links versioned assets and is revalidated; versioned assets are immutable', async () => {
+  const srv = await startServer({ DEMO_MODE: 'true' });
+  try {
+    const page = await fetch(`${srv.baseUrl}/`);
+    assert.equal(page.headers.get('cache-control'), 'no-cache');
+    const html = await page.text();
+    const v = html.match(/href="styles\.css\?v=([a-f0-9]{12})"/)?.[1];
+    assert.ok(v, 'styles.css carries ?v=<hash>');
+    assert.match(html, new RegExp(`src="app\\.js\\?v=${v}"`));
+    const js = await fetch(`${srv.baseUrl}/app.js?v=${v}`);
+    assert.equal(js.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+    assert.match(await js.text(), new RegExp(`from './icons\\.js\\?v=${v}'`));
+    const plain = await fetch(`${srv.baseUrl}/styles.css`);
+    assert.equal(plain.headers.get('cache-control'), 'public, max-age=300');
+  } finally {
+    await srv.close();
+  }
+});

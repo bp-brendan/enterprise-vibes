@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { applyDaConfig } from './daConfig.js';
 import { applyFleetPolicy, LOCKED_BY } from './policy.js';
@@ -505,7 +506,21 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
 
-  async function serveStatic(res, relPath) {
+  /** Short content hash of the front-end bundle; index.html and app.js reference assets with ?v=<hash> so a new release is never served stale. */
+  let assetVersionPromise = null;
+  function assetVersion() {
+    if (!assetVersionPromise) {
+      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
+        .then((bufs) => {
+          const h = createHash('sha256');
+          for (const b of bufs) h.update(b);
+          return h.digest('hex').slice(0, 12);
+        });
+    }
+    return assetVersionPromise;
+  }
+
+  async function serveStatic(res, relPath, search = '') {
     const clean = relPath === '/' ? 'index.html' : relPath.replace(/^\/+/, '');
     if (clean.includes('..') || clean.includes('\0')) return sendText(res, 404, 'Not found');
     const full = path.resolve(config.publicDir, clean);
@@ -516,13 +531,25 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       let content = await fs.readFile(full);
       const ext = path.extname(full).toLowerCase();
       if (clean === 'index.html') {
-        const cfg = await store.getConfig().catch(() => null);
+        const [cfg, v] = await Promise.all([store.getConfig().catch(() => null), assetVersion()]);
         const pageTitle = escapeHtmlText(cfg?.title || config.teamName || 'Teamspace');
-        content = Buffer.from(content.toString('utf8').replace(/<title>[^<]*<\/title>/i, `<title>${pageTitle}</title>`), 'utf8');
+        content = Buffer.from(
+          content
+            .toString('utf8')
+            .replace(/<title>[^<]*<\/title>/i, `<title>${pageTitle}</title>`)
+            .replace('href="styles.css"', `href="styles.css?v=${v}"`)
+            .replace('src="app.js"', `src="app.js?v=${v}"`),
+          'utf8'
+        );
+      } else if (clean === 'app.js') {
+        const v = await assetVersion();
+        content = Buffer.from(content.toString('utf8').replace("from './icons.js';", `from './icons.js?v=${v}';`), 'utf8');
       }
+      // index.html revalidates every time; versioned assets are immutable; anything else gets a short max-age.
+      const versioned = /(?:^|[?&])v=[a-f0-9]{6,}/.test(String(search || '').replace(/^\?/, ''));
       res.writeHead(200, {
         'Content-Type': MIME_MAP[ext] || 'application/octet-stream',
-        'Cache-Control': ext === '.html' ? 'no-store' : 'public, max-age=300'
+        'Cache-Control': ext === '.html' ? 'no-cache' : versioned ? 'public, max-age=31536000, immutable' : 'public, max-age=300'
       });
       res.end(content);
     } catch {
@@ -1583,7 +1610,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (!session && pathname === '/' && !config.demoMode && auth.isAppIdConfigured) {
           return sendRedirect(res, '/auth/login');
         }
-        return serveStatic(res, pathname);
+        return serveStatic(res, pathname, url.search);
       }
 
       return sendText(res, 405, 'Method Not Allowed');
