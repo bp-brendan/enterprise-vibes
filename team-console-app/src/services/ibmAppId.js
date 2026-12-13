@@ -70,8 +70,8 @@ export function fitsConsoleLogo(value) {
 }
 
 /**
- * The sign-in page look that follows the console's Customize settings: one logo and one accent colour.
- * The accent (light-mode `--tc-accent-blue`) is the sign-in header colour. The logo is `logoPng` (the
+ * The sign-in page look that follows the console's Customize settings: one logo and one accent color.
+ * The accent (light-mode `--tc-accent-blue`) is the sign-in header color. The logo is `logoPng` (the
  * console logo drawn as a PNG by the browser) or the console's own PNG/JPEG upload; otherwise the
  * current sign-in logo stays. Tab title and footnote are kept from `loginText`, then the stored values.
  */

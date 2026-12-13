@@ -11,7 +11,7 @@ import { buildLlmsTxt, createMcpHandler } from './mcp.js';
 import { ACCENT_TOKEN, createAppIdUiService, fitsConsoleLogo, isValidHexColor, loginUiFromStyles } from './services/ibmAppId.js';
 import { createCatalogService } from './services/ibmCatalog.js';
 import { createIamService } from './services/ibmIam.js';
-import { createProjectsService, safeListProjects } from './services/ibmProjects.js';
+import { createProjectsService, parseProjectRef, projectImportSteps, safeListProjects } from './services/ibmProjects.js';
 import { createStatusService } from './services/ibmStatus.js';
 import { createWatsonxService } from './services/watsonx.js';
 import { catalogJsonFromState, consoleJsonFromConfig } from './repo/export.js';
@@ -107,7 +107,7 @@ const CONFIG_FIELD_LABELS = {
   title: 'title',
   brandIcon: 'brand',
   customBrandIconUrl: 'brand',
-  tokens: 'brand colours',
+  tokens: 'brand colors',
   apps: 'apps',
   shortcuts: 'shortcuts',
   aiMonthlyTokensPerPerson: 'AI allowance',
@@ -146,7 +146,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   const catalogService = overrides.catalogService || createCatalogService(config, { iamClient });
   const appIdUiService = overrides.appIdUiService || createAppIdUiService(config, { iamClient });
 
-  /** Bring the sign-in page (stored loginUi and App ID) in step with the console's logo and accent colour. */
+  /** Bring the sign-in page (stored loginUi and App ID) in step with the console's logo and accent color. */
   async function syncLoginUiToConsole(cfg, { logoPng, loginText } = {}) {
     const next = loginUiFromStyles(cfg, { logoPng, loginText });
     const prev = cfg.loginUi || {};
@@ -650,7 +650,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
         if (pathname === '/api/config' && method === 'PUT') {
           auth.requireAdmin(session);
-          // Customize keeps one logo and one accent colour: the sign-in page follows the console.
+          // Customize keeps one logo and one accent color: the sign-in page follows the console.
           const { loginLogoDataUrl, loginUi: loginText, ...body } = (await readJsonBody(req)) || {};
           const styleTouched = ['brandIcon', 'customBrandIconUrl', 'tokens'].some((k) => k in body) || loginLogoDataUrl !== undefined || loginText !== undefined;
           if (!Object.keys(body).length) {
@@ -710,7 +710,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (pathname === '/api/login-ui' && method === 'PUT') {
           auth.requireAdmin(session);
           const body = await readJsonBody(req);
-          // The sign-in colour and logo are the console's accent and logo: keep both in step.
+          // The sign-in color and logo are the console's accent and logo: keep both in step.
           const current = await store.getConfig();
           const patch = { loginUi: body };
           if (isValidHexColor(body?.headerColor)) {
@@ -816,6 +816,18 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             if (err?.code !== 'projects_unavailable') throw err;
             return sendJson(res, 503, { error: err.message, code: err.code, projects: [] });
           }
+        }
+
+        if (pathname === '/api/projects/import' && method === 'POST') {
+          // Bring in a project someone can already reach in IBM Cloud: Teamspace says exactly what access to grant (the
+          // person grants it with their own IBM Cloud rights; Teamspace holds none outside its resource group), then
+          // checks. Once Teamspace can see it, it is in everyone's project list.
+          const body = await readJsonBody(req);
+          const projectId = parseProjectRef(body.project);
+          if (!projectId) return sendJson(res, 400, { error: 'Paste a project link from cloud.ibm.com/projects, its ID or its CRN.' });
+          const steps = projectImportSteps(config, projectId);
+          const access = await projectsService.checkProjectAccess(projectId);
+          return sendJson(res, 200, { projectId, ...access, ...steps });
         }
 
         if (pathname === '/api/projects' && method === 'POST') {

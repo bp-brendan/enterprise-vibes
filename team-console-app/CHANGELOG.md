@@ -4,6 +4,21 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+- **Customize is simpler.** Tabs are **Style**, **Content & layout**, **AI**, **Repo** and **Webhook**. Style sets the header, button and accent colors from a short IBM palette (white text is chosen for dark colors), with a **#** swatch for a custom hex. The finer color and corner-radius controls are gone, so a Teamspace is hard to make unreadable.
+- **More logos:** the logo picker adds the Carbon icons Teamspace already ships for app tiles (about 30), on two rows that scroll sideways.
+- **Sign-in preview** shows skeleton shapes in place of real fields.
+- **Webhook tab** explains what the webhook does: pushes show up within seconds and merged PRs apply at once; without it, changes arrive on restart or with **Sync now**.
+- **Import a project:** paste a link, ID or CRN of a project you can reach in IBM Cloud. Teamspace lists the access to grant (Users: Viewer, Editor; Admins: Administrator; Teamspace itself: Viewer, Editor), with the CLI commands and console links. **Check access** then adds it to everyone's project list.
+- **App starter sets:** an empty Apps area offers Admins six sets matched to IBM client teams (App development, Data & AI, Platform & infrastructure, Security & compliance, FinOps & operations, Partner & ISV). Choosing one includes all its apps for the team.
+- **Team Notes** start with editable example notes that say what the space is for. They live only in the page, so Ask and agents never treat them as facts.
+- **AI token meter** is labeled **AI tokens**. Members see the color and the amount left; Admins still see You and Team.
+- **Panels** fade in and move only a little, instead of flying in from the right.
+- **Tabs and swatch rows** scroll sideways when they don't fit, instead of wrapping.
+- **MCP tokens (N)** in Work with AI when there is more than one key.
+- **Project panel** repeats that project's Status Pulse items, and anything else needing attention on it, at the top. Outputs are one list with pinned outputs first.
+- **Teamspace link:** the Team panel shows this Teamspace's address as its host name, with **Copy link**.
+- Spelling: colors, not colours.
+
 - **Work with AI** replaces Connect AI in the header. Its tabs are **Team Skills**, **Connect** and **MCP tokens**.
 - **Connect generates the prompt with a key in it:** Admins pick a key name and expiry and click **Generate prompt**. The new read-only key appears once, already inside the prompt, as in the Vibes studio's Agent Connect. Long prompts show their first lines and scroll; **Show full prompt** opens them up.
 - **MCP tokens** lists active keys with Revoke, and only appears while there are keys.
@@ -17,7 +32,7 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 - **Starter skills fit the account.** Five new starter skills replace the hard-coded prompts: What needs attention?, Summarize our projects, Deploy our first project, Set up this workspace and Connect IBM Bob / Claude. Each shows only when it fits (an empty workspace gets Deploy our first project, not What needs attention?). New deployments turn them on; existing ones keep their skills.
 - **Admin view and Regular view.** The header chip is now a switcher: open it to see both views and swap between them. Regular view shows Teamspace as the team sees it; the choice is remembered in the browser. In demo mode the User view is a generic "Artificial User", not a team member.
 - **Page layout.** Admins reorder the home page sections and hide any the team doesn't need in Customize → Look → Page layout (defaults unchanged; Restore default layout puts them back). The layout syncs to `console.json` as `homeLayout`.
-- **Apps.** Tiles are closer to square with room for four lines of description, and a notice badge no longer moves the text, so a row keeps even baselines. The grid shows at most three rows and scrolls sideways, with Show all / Compact rows like Projects. Manage apps lists apps A to Z (for admins, Included first, then Available, then Excluded, with animated moves); the Included / Available / Excluded control is taller and coloured by state; every app has an Open link.
+- **Apps.** Tiles are closer to square with room for four lines of description, and a notice badge no longer moves the text, so a row keeps even baselines. The grid shows at most three rows and scrolls sideways, with Show all / Compact rows like Projects. Manage apps lists apps A to Z (for admins, Included first, then Available, then Excluded, with animated moves); the Included / Available / Excluded control is taller and colored by state; every app has an Open link.
 - **AI usage meters** moved to small traffic lights at the top right of Ask (you; team for admins), with details in a popover.
 - **Status Pulse.** Solid fills without outlines, real alerts for your projects and apps in place of preview alerts, "1 needs attention" / "2 need attention", tidier text, and "Show all IBM Cloud notices" at the top right of the card. Custom apps can give a status URL (simple `{"status":"ok|degraded|down","message":"…"}` JSON, Statuspage JSON or RSS) that feeds the Pulse; a failing endpoint shows as degraded or down. Ask, AGENTS.md, WORKSPACE.md and MCP (`get_urgent_status` and the new `team://status` resource) include the same status.
 - **Smaller fixes:** the browser tab shows the Teamspace name, the favicon is the chosen logo, the Cloudability app opens `frontdoor.apptio.com`, and the team drawer is "Your team" for regular users ("Manage team" for admins).
@@ -26,7 +41,7 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 ## v2.3.0
 
 - **Connect AI holds everything for agents.** Tabs for Connect (one setup prompt that downloads the Agent Kit, places the skills for IBM Bob or Claude Code and adds the MCP server), Team Skills and MCP tokens (both Admin only). Admins still see Connect AI when the AI assistant is off.
-- **Customize replaces Console Settings.** One logo and one accent colour now drive both the console and the App ID sign-in page, and every save keeps the two in step (existing setups keep the console's values, falling back to the old sign-in ones). The AI switch, allowance and Repo are under Customize.
+- **Customize replaces Console Settings.** One logo and one accent color now drive both the console and the App ID sign-in page, and every save keeps the two in step (existing setups keep the console's values, falling back to the old sign-in ones). The AI switch, allowance and Repo are under Customize.
 - **Richer, smaller AI context.** The Ask assistant, AGENTS.md, WORKSPACE.md, the Agent Kit and MCP describe apps as Included, Available or Excluded, projects with pinned outputs, linked repos and CI, the Team Catalog and each deployable architecture's diagram (cached 15 minutes). Personal pins and Home order appear only for a signed-in person, never over MCP.
 - **Shorter Ask answers.** Brief by default with a 400-token limit; a **More detail** chip asks again with a higher limit. Project, catalog and skill detail is sent only when the question needs it.
 - **Configuration as code (GitHub).** Link a repo and the Teamspace configuration lives in a folder there (`teamspace/` by default): `console.json`, `notes.md`, `skills/<name>/SKILL.md` and `catalog.json`, plus a generated `README.md`. Every file is validated against a schema before anything is applied, and a bad push changes nothing: the last good configuration stays in place and the errors show in Customize → Workspace and the Status Pulse.
@@ -52,7 +67,7 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## v2.2.4
 
-- **Colour app icons and cleaner tiles:** Carbon icons tinted per app, with no box around them.
+- **Color app icons and cleaner tiles:** Carbon icons tinted per app, with no box around them.
 - **Drag to reorder** shows a line where the item will land; the cursor stays normal until a drag starts.
 - **Project cards** keep Copy only; choose which outputs a card shows in the project's outputs panel.
 - **New default logo** (a team mark) replaces the 9-dot grid; anyone who chose a logo keeps it.
@@ -69,7 +84,7 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 - Carbon icons across the UI and 35 apps, including Partner Center and IBM Cloud hubs.
 - Status Pulse and app tiles read IBM Cloud status and external Statuspage feeds.
 - One-step invites with automatic access group assignment, avatars and copy-email.
-- Settings redesign: logo pickers, colours, Team Skills and MCP token explanations, sign-in page customisation, and adding IBM Cloud catalog DAs to the Team Catalog.
+- Settings redesign: logo pickers, colors, Team Skills and MCP token explanations, sign-in page customisation, and adding IBM Cloud catalog DAs to the Team Catalog.
 
 ## v2.2.2
 

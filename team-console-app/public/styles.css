@@ -92,7 +92,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   position: sticky;
   top: 0;
   z-index: 20;
-  background: var(--tc-surface);
+  background: var(--tc-header-bg, var(--tc-surface));
   border-bottom: 1px solid var(--tc-border);
 }
 
@@ -111,7 +111,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   display: inline-flex;
   align-items: center;
   gap: 0.65rem;
-  color: var(--tc-ink-primary);
+  color: var(--tc-header-ink, var(--tc-ink-primary));
   font-weight: 600;
   font-size: 1.05rem;
   text-decoration: none;
@@ -407,10 +407,16 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .tc-chip-row {
   position: relative;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 0.5rem;
   margin-top: 0.9rem;
+  /* Filter and suggestion chips stay on one row and scroll sideways when they don't fit. */
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  padding-bottom: 2px;
 }
+.tc-chip-row > * { flex: 0 0 auto; }
 
 .tc-suggest-chip {
   border: 1px solid var(--tc-border);
@@ -955,10 +961,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .tc-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.36);
+  background: rgba(0, 0, 0, 0.22);
   z-index: 40;
   opacity: 0;
-  transition: opacity 150ms ease;
+  transition: opacity 220ms ease;
 }
 .tc-backdrop.is-open { opacity: 1; }
 
@@ -973,12 +979,35 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   z-index: 50;
   display: flex;
   flex-direction: column;
-  box-shadow: -8px 0 32px rgba(0, 0, 0, 0.16);
-  transform: translateX(100%);
-  transition: transform 170ms cubic-bezier(0.2, 0.8, 0.2, 1);
-  will-change: transform;
+  box-shadow: -8px 0 32px rgba(0, 0, 0, 0.12);
+  /* A short glide and fade, not a full-width slide: it still says "this came from the right" without the lurch.
+     Closed, it is invisible and out of the tab order; visibility flips after the fade so closing can finish. */
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(24px);
+  transition:
+    opacity 200ms ease,
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 260ms;
+  will-change: transform, opacity;
 }
-.tc-drawer.is-open { transform: translateX(0); }
+.tc-drawer.is-open {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(0);
+  transition:
+    opacity 200ms ease,
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s;
+}
+/* The contents settle in just after the panel, so the eye lands on the title, then the body. */
+.tc-drawer.is-open .tc-drawer-body {
+  animation: tc-drawer-settle 280ms cubic-bezier(0.22, 1, 0.36, 1) 60ms both;
+}
+@keyframes tc-drawer-settle {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
 
 @keyframes tc-fade-in {
   from { opacity: 0; }
@@ -1214,7 +1243,18 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .tc-label { display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 0.3rem; }
 .tc-muted-sm { font-size: 0.79rem; color: var(--tc-ink-secondary); }
 
-.tc-tabs { display: flex; gap: 0.45rem; border-bottom: 1px solid var(--tc-border); padding-bottom: 0.55rem; flex-wrap: wrap; }
+.tc-tabs {
+  display: flex;
+  gap: 0.45rem;
+  border-bottom: 1px solid var(--tc-border);
+  padding-bottom: 0.55rem;
+  /* One row; scroll sideways when the tabs don't fit, rather than wrapping onto a second row. */
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+.tc-tabs .tc-tab { flex: 0 0 auto; white-space: nowrap; }
 .tc-tab {
   border: 1px solid var(--tc-border);
   background: var(--tc-surface-subtle);
@@ -1541,10 +1581,18 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 }
 
 .tc-icon-preset-row {
-  display: flex;
-  align-items: center;
+  flex: 1 1 100%;
+  min-width: 0;
+  /* Two rows that scroll sideways, rather than a tall stack of icons. */
+  display: grid;
+  grid-template-rows: repeat(2, auto);
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
   gap: 0.35rem;
-  flex-wrap: wrap;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  padding: 3px;
 }
 
 .tc-icon-preset-btn {
@@ -1677,7 +1725,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .tc-nav-btn, .tc-role-chip, .tc-icon-btn { min-height: 40px; }
 }
 
-/* Colour app icons: Carbon glyphs drawn as masks in each app's colour, with no box around them. */
+/* Color app icons: Carbon glyphs drawn as masks in each app's color, with no box around them. */
 .tc-app-icon-mask {
   display: block;
   width: 30px;
@@ -2262,3 +2310,110 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   text-decoration: underline;
   cursor: pointer;
 }
+
+.tc-ai-pill-label {
+  font-weight: 600;
+  color: var(--tc-ink-primary);
+  padding-right: 0.45rem;
+  border-right: 1px solid var(--tc-border);
+}
+
+/* Empty Apps area: starter sets for Admins */
+.tc-app-starter {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+.tc-app-starter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0.6rem;
+}
+.tc-app-starter-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  text-align: left;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid var(--tc-border);
+  border-radius: 12px;
+  background: var(--tc-surface-subtle);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+.tc-app-starter-card:hover { border-color: var(--tc-accent-blue); background: var(--tc-surface); }
+.tc-app-starter-card:focus-visible { outline: 2px solid var(--tc-accent-blue); outline-offset: 2px; }
+.tc-app-starter-name { font-weight: 600; font-size: 0.88rem; color: var(--tc-ink-primary); }
+.tc-app-starter-blurb { font-size: 0.8rem; color: var(--tc-ink-secondary); }
+.tc-app-starter-apps { font-size: 0.74rem; color: var(--tc-ink-secondary); line-height: 1.4; }
+
+/* Example Team Notes shown before the team writes its own: a touch quieter than real notes. */
+.tc-notes-starter { color: var(--tc-ink-secondary); }
+
+/* Status items repeated at the top of a project panel: reference only, not links. */
+.tc-drawer-status .tc-status-block { cursor: default; }
+
+/* Teamspace link in the Team drawer: the host only, with Copy link. */
+.tc-link-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--tc-border);
+  border-radius: 12px;
+  background: var(--tc-surface-subtle);
+}
+.tc-link-row > div { display: flex; flex-direction: column; gap: 0.1rem; }
+.tc-link-row-host {
+  font-size: 0.86rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Customize → Style: color swatches (IBM palette + Custom hex) */
+.tc-swatch-row {
+  /* One row; scroll sideways if the drawer is narrow. */
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.4rem;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  padding: 4px;
+}
+.tc-swatch { flex: 0 0 auto; }
+.tc-swatch {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--tc-border);
+  background: var(--swatch, var(--tc-surface));
+  cursor: pointer;
+  box-shadow: inset 0 0 0 2px var(--tc-surface);
+}
+.tc-swatch.is-custom {
+  background: var(--tc-surface-subtle);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--tc-ink-secondary);
+}
+.tc-swatch.is-active { outline: 2px solid var(--tc-ink-primary); outline-offset: 2px; }
+.tc-swatch:focus-visible { outline: 2px solid var(--tc-accent-blue); outline-offset: 2px; }
+.tc-swatch-hex { max-width: 9rem; margin-top: 0.4rem; }
+
+/* Sign-in preview: skeleton shapes instead of real fields */
+.tc-skel {
+  display: block;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--tc-ink-secondary) 16%, transparent);
+}
+.tc-skel-label { width: 38%; height: 9px; }
+.tc-skel-field { width: 100%; height: 26px; border-radius: 8px; }
+.tc-skel-button { width: 34%; height: 26px; border-radius: 999px; margin-top: 0.3rem; }

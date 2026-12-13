@@ -146,6 +146,7 @@ function classifyProjectState(configs = []) {
 
 export function createProjectsService(config, { iamClient, fetchImpl = globalThis.fetch } = {}) {
   const demoState = structuredClone(DEMO_PROJECTS);
+  const demoImportSeen = new Set();
 
   async function apiGet(path) {
     const token = await iamClient.getAccessToken();
@@ -313,9 +314,85 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     };
   }
 
+  /**
+   * Whether this Teamspace (its trusted profile) can see a project, for importing one the team was just given access
+   * to. Projects the profile can read show up in listProjects on their own, wherever their resource group is.
+   */
+  async function checkProjectAccess(projectId) {
+    if (config.demoMode) {
+      // Demo: the first look finds no access (nothing granted yet); the next check succeeds and the project joins the list.
+      let proj = demoState.find((p) => p.id === projectId);
+      if (!proj && !demoImportSeen.has(projectId)) {
+        demoImportSeen.add(projectId);
+        return { visible: false };
+      }
+      if (!proj) {
+        proj = {
+          id: projectId,
+          name: `imported-${projectId.slice(0, 6)}`,
+          region: 'us-south',
+          configCount: 1,
+          status: 'deployed',
+          statusLabel: 'Deployed',
+          statusTone: 'green',
+          needsAttentionState: [],
+          consoleUrl: `https://cloud.ibm.com/projects/${encodeURIComponent(projectId)}`,
+          architectures: [],
+          outputs: [{ key: 'project_id', value: projectId, sensitive: false }]
+        };
+        demoState.push(proj);
+      }
+      return { visible: true, name: proj.name };
+    }
+    if (!iamClient?.isConfigured()) throw projectsUnavailableError('IAM is not configured (no trusted profile or API key).');
+    const token = await iamClient.getAccessToken();
+    const res = await fetchImpl(`${config.projectsApiUrl}/v1/projects/${encodeURIComponent(projectId)}`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }
+    });
+    if (res.status === 403 || res.status === 404) return { visible: false };
+    if (!res.ok) throw httpError(502, `IBM Cloud Projects API error (${res.status})`);
+    const body = await res.json().catch(() => ({}));
+    return { visible: true, name: body?.definition?.name || body?.name || projectId };
+  }
+
   return {
     listProjects,
     getProjectOutputs,
-    createProject
+    createProject,
+    checkProjectAccess
+  };
+}
+
+/** A project ID from what a person pastes: the ID itself, a cloud.ibm.com/projects/<id>/… link or a project CRN. */
+export function parseProjectRef(raw) {
+  const text = String(raw || '').trim();
+  const fromUrl = text.match(/\/projects\/([A-Za-z0-9-]{8,64})(?:[/?#]|$)/);
+  const fromCrn = text.match(/^crn:v1:[^:]*:[^:]*:project:[^:]*:[^:]*:([A-Za-z0-9-]{8,64}):/);
+  const id = fromUrl?.[1] || fromCrn?.[1] || (/^[A-Za-z0-9-]{8,64}$/.test(text) ? text : '');
+  return id;
+}
+
+/** The access a project needs to join this Teamspace, as IBM Cloud CLI commands and console links. */
+export function projectImportSteps(config, projectId) {
+  const users = config.usersAccessGroupId || '<TEAMSPACE_USERS_GROUP_ID>';
+  const admins = config.adminsAccessGroupId || '<TEAMSPACE_ADMINS_GROUP_ID>';
+  const profile = config.trustedProfileId || '<TEAMSPACE_TRUSTED_PROFILE_ID>';
+  const target = `--service-name project --service-instance ${projectId}`;
+  return {
+    grants: [
+      { who: 'Teamspace Users (everyone on the team)', roles: ['Viewer', 'Editor'] },
+      { who: 'Teamspace Admins', roles: ['Administrator'] },
+      { who: 'Teamspace itself, so it can list the project', roles: ['Viewer', 'Editor'] }
+    ],
+    commands: [
+      `ibmcloud iam access-group-policy-create ${users} --roles Viewer,Editor ${target}`,
+      `ibmcloud iam access-group-policy-create ${admins} --roles Administrator ${target}`,
+      `ibmcloud iam trusted-profile-policy-create ${profile} --roles Viewer,Editor ${target}`
+    ].join('\n'),
+    consoleLinks: [
+      { label: 'Teamspace Users group access', url: `https://cloud.ibm.com/iam/groups/${encodeURIComponent(users)}?tab=access` },
+      { label: 'Teamspace Admins group access', url: `https://cloud.ibm.com/iam/groups/${encodeURIComponent(admins)}?tab=access` },
+      { label: 'Teamspace trusted profile access', url: `https://cloud.ibm.com/iam/trusted-profiles/${encodeURIComponent(profile)}?tab=access` }
+    ]
   };
 }

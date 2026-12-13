@@ -290,7 +290,7 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
     const t = incoming.title.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 60);
     if (t) next.title = t;
   }
-  if (typeof incoming.brandIcon === 'string' && ['team', 'grid', 'compass', 'shield', 'spark', 'custom'].includes(incoming.brandIcon)) {
+  if (typeof incoming.brandIcon === 'string' && (['team', 'grid', 'compass', 'shield', 'spark', 'custom'].includes(incoming.brandIcon) || /^c-[a-z0-9-]{1,40}$/.test(incoming.brandIcon))) {
     next.brandIcon = incoming.brandIcon;
   }
   if (incoming.brandIconChosen === true) next.brandIconChosen = true;
@@ -696,8 +696,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
         saved.loginUi.tabTitle = fallback.loginUi.tabTitle;
       }
     }
-    // One logo and one accent colour since Customize: the console's values win; the older, separate
-    // sign-in logo and header colour fill in only where the console has none set.
+    // One logo and one accent color since Customize: the console's values win; the older, separate
+    // sign-in logo and header color fill in only where the console has none set.
     const oldLogin = saved?.loginUi;
     if (oldLogin && typeof oldLogin === 'object') {
       if (!saved.brandIconChosen && !saved.customBrandIconUrl && fitsConsoleLogo(oldLogin.logoDataUrl)) {

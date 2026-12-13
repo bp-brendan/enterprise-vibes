@@ -441,3 +441,91 @@ test('"/" outside a text field starts a Team Skill in the Ask box or open chat',
   assert.match(fn, /input\.value = '\/';/);
   assert.match(fn, /dispatchEvent\(new Event\('input'\)\)/, 'fires input so the skill type-ahead opens');
 });
+
+test('empty Apps area offers Admins starter sets whose apps all exist; usage pill names AI tokens; Customize says Style', async () => {
+  const fs = await import('node:fs/promises');
+  const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const links = JSON.parse(await fs.readFile(new URL('../config/default-links.json', import.meta.url), 'utf8'));
+  const known = new Set(links.apps.map((a) => a.id));
+  const block = js.slice(js.indexOf('const APP_STARTER_SETS = ['), js.indexOf('function renderAppStarterSets'));
+  const ids = [...block.matchAll(/apps: \[([^\]]+)\]/g)].flatMap((m) => [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]));
+  assert.ok(ids.length >= 30, 'six sets of apps');
+  for (const id of ids) assert.ok(known.has(id), `starter app ${id} is a default app`);
+  assert.match(js, /visibility: 'included'/);
+  assert.match(js, /text: 'AI tokens'/);
+  assert.match(js, /text: 'Style' \}/);
+});
+
+test('empty Team Notes show editable example notes that live only in the page', async () => {
+  const fs = await import('node:fs/promises');
+  const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const { buildDefaultNotes } = await import('../src/defaults.js');
+  assert.equal(buildDefaultNotes({ demoMode: false }).markdown, '', 'the stored default stays empty, so Ask and agents never see examples as facts');
+  assert.match(js, /const STARTER_NOTES = \{/);
+  assert.match(js, /area\.value = empty \? STARTER_NOTES\.markdown/);
+});
+
+test('project import: reads a link, CRN or ID, lists the grants, and adds the project once Teamspace can see it', async () => {
+  const { parseProjectRef, projectImportSteps } = await import('../src/services/ibmProjects.js');
+  const id = '9f8e7d6c-1234-4abc-9def-001122334455';
+  assert.equal(parseProjectRef(`https://cloud.ibm.com/projects/${id}/overview`), id);
+  assert.equal(parseProjectRef(`crn:v1:bluemix:public:project:us-south:a/abc123:${id}::`), id);
+  assert.equal(parseProjectRef(id), id);
+  assert.equal(parseProjectRef('https://cloud.ibm.com/projects'), '');
+  assert.equal(parseProjectRef('rm -rf /; echo'), '', 'nothing but an ID ever reaches the commands');
+  const steps = projectImportSteps({ usersAccessGroupId: 'AccessGroupId-u', adminsAccessGroupId: 'AccessGroupId-a', trustedProfileId: 'Profile-t' }, id);
+  const lines = String(steps.commands).split('\n').filter((l) => l.startsWith('ibmcloud '));
+  assert.equal(lines.length, 3);
+  for (const c of lines) assert.match(c, new RegExp(`--service-name project --service-instance ${id}$`));
+  assert.match(steps.commands, /AccessGroupId-u[\s\S]*AccessGroupId-a[\s\S]*Profile-t/);
+
+  const srv = await startServer({ DEMO_MODE: 'true' });
+  try {
+    const post = (project) =>
+      fetch(`${srv.baseUrl}/api/projects/import`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project }) });
+    assert.equal((await post('not a project')).status, 400);
+    const first = await (await post(id)).json();
+    assert.equal(first.visible, false, 'demo: the first check is before access is granted');
+    assert.equal(first.projectId, id);
+    assert.match(first.commands, /--service-instance 9f8e7d6c/);
+    const second = await (await post(id)).json();
+    assert.equal(second.visible, true);
+    const list = await (await fetch(`${srv.baseUrl}/api/projects`)).json();
+    assert.ok(JSON.stringify(list).includes('imported-9f8e7d'), 'the imported project is in the list');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('Customize keeps simple colors and Carbon logos: header colors and c-* logo keys save, odd values do not', async () => {
+  const srv = await startServer({ DEMO_MODE: 'true' });
+  try {
+    const put = (body) => fetch(`${srv.baseUrl}/api/config`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const r = await put({ brandIcon: 'c-watsonx-ai', tokens: { light: { '--tc-header-bg': '#002D9C', '--tc-header-ink': '#FFFFFF' }, dark: {} } });
+    assert.equal(r.status, 200);
+    const cfg = await (await fetch(`${srv.baseUrl}/api/config`)).json();
+    assert.equal(cfg.brandIcon, 'c-watsonx-ai');
+    assert.equal(cfg.tokens.light['--tc-header-bg'].toUpperCase(), '#002D9C');
+    await put({ brandIcon: 'c-<script>' });
+    assert.notEqual((await (await fetch(`${srv.baseUrl}/api/config`)).json()).brandIcon, 'c-<script>', 'a bad logo key is never saved');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('panels: token tab counts keys, outputs are one list pinned-first, status repeats atop the project panel, tabs scroll', async () => {
+  const fs = await import('node:fs/promises');
+  const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const css = await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
+  assert.match(js, /keyCount > 1 \? `\$\{labels\[key\]\} \(\$\{keyCount\}\)`/, 'MCP tokens (N) when there is more than one');
+  assert.match(js, /renderGroup\('', \[\.\.\.pinnedList, \.\.\.otherList\]\)/);
+  assert.doesNotMatch(js, /'Pinned to card'|'All outputs'/);
+  assert.match(js, /\(state\.status\?\.blocks \|\| \[\]\)\.filter\(\(b\) => b\.projectId === proj\.id\)/);
+  assert.match(js, /function teamspaceLinkRow\(\)/);
+  assert.match(js, /text: 'Copy link'/);
+  assert.doesNotMatch(js + css, /colour/i, 'colors, not colours');
+  const tabs = css.slice(css.indexOf('.tc-tabs {'), css.indexOf('.tc-tab {'));
+  assert.match(tabs, /flex-wrap: nowrap;[\s\S]*overflow-x: auto;/);
+  const swatches = css.slice(css.indexOf('.tc-swatch-row {'), css.indexOf('.tc-swatch {'));
+  assert.match(swatches, /flex-wrap: nowrap;[\s\S]*overflow-x: auto;/);
+});

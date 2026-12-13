@@ -1,4 +1,18 @@
-import { APP_ICONS, ASSISTANT_ICONS, BRAND_ICONS, createAppIconElement, UI_ICONS } from './icons.js';
+import { APP_ICONS, ASSISTANT_ICONS, BRAND_ICONS as BASE_BRAND_ICONS, createAppIconElement, UI_ICONS } from './icons.js';
+
+/* Logo choices: the five brand marks plus the Carbon glyphs already vendored for app tiles (keys c-<name>).
+   Their exported <style> blocks reuse class names (.cls-1…) with different meanings, and on one page they override
+   each other, so drop the styles and the invisible spacer rectangles they styled; the glyphs fill with currentColor. */
+const cleanGlyph = (svg) => String(svg)
+  .replace(/<!--[\s\S]*?-->/g, '')
+  .replace(/<\?xml[^>]*>/g, '')
+  .replace(/<style[\s\S]*?<\/style>/g, '')
+  .replace(/<rect[^>]*(?:Transparent|transparent)[^>]*\/>/g, '')
+  .replace(/\sclass="[^"]*"/g, '');
+const BRAND_ICONS = Object.fromEntries([
+  ...Object.entries(BASE_BRAND_ICONS),
+  ...Object.entries(APP_ICONS).map(([k, svg]) => [`c-${k}`, svg])
+].map(([k, svg]) => [k, k === 'team' ? svg : cleanGlyph(svg)]));
 
 const state = {
   me: null,
@@ -610,6 +624,20 @@ function renderMarkdownInto(container, markdown) {
   flushList();
 }
 
+/* Shown while a team has no notes yet: what Team Notes are for, as examples to edit. */
+const STARTER_NOTES = {
+  title: 'Team Notes',
+  markdown: [
+    'Notes everyone on the team sees on Home, and that Ask and connected agents can read. For example:',
+    '',
+    '- **Release:** v1.4 goes to production Thursday; freeze from Wednesday noon',
+    '- **Sandbox:** use `dev-sandbox-vpc` for experiments; it is torn down every Friday',
+    '- **On call this week:** Sam (primary), Priya (backup)',
+    '- **Runbook:** how to roll back a deploy, linked from the team wiki',
+    '- **Reminder:** architecture review Thursdays at 10:00'
+  ].join('\n')
+};
+
 function renderNotes() {
   const notes = state.notes;
   const view = $('tc-notes-view');
@@ -628,19 +656,19 @@ function renderNotes() {
   }
   const footer = $('tc-notes-footer');
   if (!hasNotes) {
-    view.appendChild(
-      el('div', { class: 'tc-empty-state' }, [
-        el('p', { class: 'tc-muted-sm', text: 'No Team Notes yet. Share release dates, sandboxes, runbooks and reminders with everyone here.' }),
-        el('button', {
-          type: 'button',
-          class: 'tc-pill-cta tc-btn-sm',
-          text: 'Add the first Team Note',
-          onClick: () => $('tc-notes-edit-btn').click()
-        })
-      ])
-    );
+    // Nothing saved yet: show what Team Notes are for, as example notes the team edits into its own. They live only
+    // in the page, so the AI assistant and agents never read them as real team facts.
+    view.appendChild(el('h3', { text: STARTER_NOTES.title }));
+    const sample = el('div', { class: 'tc-notes-starter' });
+    renderMarkdownInto(sample, STARTER_NOTES.markdown);
+    view.appendChild(sample);
+    footer.hidden = false;
     footer.textContent = '';
-    footer.hidden = true;
+    footer.append(
+      'Example notes. ',
+      el('button', { type: 'button', class: 'tc-link-btn', text: 'Edit them to make them yours', onClick: () => $('tc-notes-edit-btn').click() }),
+      '.'
+    );
     return;
   }
   const body = el('div');
@@ -997,27 +1025,25 @@ function renderAiMeter() {
   if (wrap && btn) {
     wrap.hidden = false;
     btn.textContent = '';
+    // Say plainly that this is a token allowance and how much is left; the color light alone was easy to miss.
+    const left = (used, cap) => (cap > 0 ? `${Math.max(0, Math.round(100 - (used / cap) * 100))}% left` : 'no cap');
+    const item = (tone, who, used, cap) => el('span', { class: 'tc-ai-pill-item' }, [
+      el('span', { class: `tc-ai-light is-${tone}`, 'aria-hidden': 'true' }),
+      el('span', { text: who ? `${who} ${left(used, cap)}` : left(used, cap) })
+    ]);
+    btn.title = `Monthly AI token allowance, resets ${resets}. Click for details.`;
+    btn.append(el('span', { class: 'tc-ai-pill-label', text: 'AI tokens' }));
     if (admin) {
-      btn.setAttribute('aria-label', `AI usage: personal ${aiToneLabel(myTone)}, team ${aiToneLabel(teamTone)}`);
+      btn.setAttribute('aria-label', `AI tokens: you ${left(myUsed, myCap)}, team ${left(teamUsed, teamLimit)}. Resets ${resets}.`);
       btn.append(
-        el('span', { class: 'tc-ai-pill-item' }, [
-          el('span', { class: `tc-ai-light is-${myTone}`, 'aria-hidden': 'true' }),
-          el('span', { text: 'You' })
-        ]),
+        item(myTone, 'You', myUsed, myCap),
         el('span', { class: 'tc-ai-pill-sep', 'aria-hidden': 'true', text: '·' }),
-        el('span', { class: 'tc-ai-pill-item' }, [
-          el('span', { class: `tc-ai-light is-${teamTone}`, 'aria-hidden': 'true' }),
-          el('span', { text: 'Team' })
-        ])
+        item(teamTone, 'Team', teamUsed, teamLimit)
       );
     } else {
-      btn.setAttribute('aria-label', `Your AI usage: ${aiToneLabel(myTone)}`);
-      btn.append(
-        el('span', { class: 'tc-ai-pill-item' }, [
-          el('span', { class: `tc-ai-light is-${myTone}`, 'aria-hidden': 'true' }),
-          el('span', { text: 'AI' })
-        ])
-      );
+      btn.setAttribute('aria-label', `AI tokens: you ${left(myUsed, myCap)}. Resets ${resets}.`);
+      // Non-admins only have their own allowance, so no "You".
+      btn.append(item(myTone, '', myUsed, myCap));
     }
   }
 
@@ -1327,6 +1353,40 @@ function normalizeVisibility(raw) {
   return 'included';
 }
 
+/* Starter sets for an empty Apps area, matched to the teams IBM clients usually have. Picking one makes every app in it
+   Included for the whole team (a console setting, so it may go to the repo). */
+const APP_STARTER_SETS = [
+  { id: 'app-dev', name: 'App development', blurb: 'Build, ship and run apps and APIs.', apps: ['code-engine', 'openshift', 'kubernetes', 'devops-toolchains', 'container-registry', 'watsonx-code-assistant', 'schematics', 'ibm-projects'] },
+  { id: 'data-ai', name: 'Data & AI', blurb: 'Models, agents, data and governance.', apps: ['watsonx-ai', 'watsonx-orchestrate', 'watsonx-data', 'watsonx-governance', 'object-storage', 'code-engine'] },
+  { id: 'platform', name: 'Platform & infrastructure', blurb: 'Networks, compute, automation and uptime.', apps: ['infrastructure', 'ibm-projects', 'schematics', 'observability', 'automation', 'interconnectivity', 'power-vs', 'vmware', 'satellite', 'ibm-paver'] },
+  { id: 'security', name: 'Security & compliance', blurb: 'Posture, secrets and audit evidence.', apps: ['security-compliance', 'hashicorp-cloud', 'container-registry', 'watsonx-governance', 'observability', 'ibm-support'] },
+  { id: 'finops', name: 'FinOps & operations', blurb: 'Spend, accounts, support and health.', apps: ['cloudability', 'my-ibm', 'ibm-support', 'observability', 'ibm-paver'] },
+  { id: 'partner', name: 'Partner & ISV', blurb: 'List and sell your software on IBM Cloud.', apps: ['partner-center', 'partner-plus', 'ibm-projects', 'schematics', 'code-engine'] }
+];
+
+function renderAppStarterSets(allApps) {
+  const byId = new Map(allApps.map((a) => [a.id, a]));
+  const sets = APP_STARTER_SETS.map((set) => ({ ...set, apps: set.apps.filter((id) => byId.has(id)) })).filter((set) => set.apps.length);
+  const use = (set) => {
+    const wanted = new Set(set.apps);
+    const nextApps = (state.config?.apps || []).map((a) => (wanted.has(a.id) ? { ...a, visibility: 'included' } : a));
+    saveConfigPatch({ apps: nextApps }, { key: 'app-starter', saved: `Added ${set.apps.length} apps for ${set.name}` });
+  };
+  return el('div', { class: 'tc-card tc-app-starter' }, [
+    el('div', {}, [
+      el('h3', { class: 'tc-settings-section-title', style: 'margin:0;', text: 'Start with a set of apps' }),
+      el('p', { class: 'tc-muted-sm', style: 'margin:0.2rem 0 0;', text: 'Pick what your team mostly does. Every app in the set shows on everyone\'s Home; change any of them later in Manage Apps.' })
+    ]),
+    el('div', { class: 'tc-app-starter-grid' }, sets.map((set) =>
+      el('button', { type: 'button', class: 'tc-app-starter-card', disabled: isInFlight('app-starter'), onClick: () => use(set) }, [
+        el('span', { class: 'tc-app-starter-name', text: set.name }),
+        el('span', { class: 'tc-app-starter-blurb', text: set.blurb }),
+        el('span', { class: 'tc-app-starter-apps', text: set.apps.map((id) => byId.get(id).name).join(' · ') })
+      ])
+    ))
+  ]);
+}
+
 function renderApps() {
   const grid = $('tc-apps-grid');
   grid.textContent = '';
@@ -1350,11 +1410,15 @@ function renderApps() {
   );
 
   if (visibleApps.length === 0) {
+    if (isAdmin() && allApps.length) {
+      grid.appendChild(renderAppStarterSets(allApps));
+      return;
+    }
     grid.appendChild(
       el('div', { class: 'tc-card' }, [
         el('p', {
           class: 'tc-muted-sm',
-          text: availableApps.length > 0 || isAdmin()
+          text: availableApps.length > 0
             ? 'No apps pinned to Home yet. Open the Apps drawer to pin apps.'
             : 'No apps configured.'
         })
@@ -1558,8 +1622,11 @@ function renderProjects() {
     grid.appendChild(
       el('div', { class: 'tc-card tc-empty-state' }, [
         el('strong', { style: 'font-size:0.9rem;', text: 'No projects yet' }),
-        el('p', { class: 'tc-muted-sm', text: 'Create your first project from the Team Catalog.' }),
-        el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: '+ New project', onClick: openNewProjectDrawer })
+        el('p', { class: 'tc-muted-sm', text: 'Create your first project from the Team Catalog, or bring in one you already have in IBM Cloud.' }),
+        el('div', { class: 'tc-btn-group', style: 'justify-content:center;flex-wrap:wrap;' }, [
+          el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: '+ New project', onClick: openNewProjectDrawer }),
+          el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Import a project', onClick: openImportProjectDrawer })
+        ])
       ])
     );
     return;
@@ -1732,6 +1799,32 @@ function renderAll() {
  * answer puts the old values back and the section shows "Pending review: PR #N".
  * `redraw` re-renders an open drawer or panel after each step; `control` is the one button to disable.
  */
+/* Curated IBM Design Language colors for Customize: each with a lighter partner that reads on dark backgrounds. */
+const COLOR_PALETTE = [
+  { id: 'blue', name: 'Blue', light: '#0F62FE', dark: '#78A9FF' },
+  { id: 'navy', name: 'Navy', light: '#002D9C', dark: '#A6C8FF' },
+  { id: 'cyan', name: 'Cyan', light: '#0072C3', dark: '#33B1FF' },
+  { id: 'teal', name: 'Teal', light: '#007D79', dark: '#08BDBA' },
+  { id: 'green', name: 'Green', light: '#198038', dark: '#42BE65' },
+  { id: 'purple', name: 'Purple', light: '#8A3FFC', dark: '#A56EFF' },
+  { id: 'magenta', name: 'Magenta', light: '#D02670', dark: '#FF7EB6' },
+  { id: 'red', name: 'Red', light: '#DA1E28', dark: '#FF8389' },
+  { id: 'charcoal', name: 'Charcoal', light: '#262626', dark: '#F4F4F4' },
+  { id: 'slate', name: 'Slate', light: '#343A3F', dark: '#C1C7CD' }
+];
+
+/** White or near-black text, whichever reads better on a hex background (WCAG relative luminance). */
+function readableInk(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+  if (!m) return '#FFFFFF';
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const c = parseInt(m[1].slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  const L = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return (1.05 / (L + 0.05)) >= ((L + 0.05) / (0.0161 + 0.05)) ? '#FFFFFF' : '#161616';
+}
+
 const ACCENT_TOKEN = '--tc-accent-blue';
 
 /** The console logo as a PNG data URL for the App ID sign-in page ('' if the browser can't draw it). */
@@ -1813,7 +1906,7 @@ function closeOverlays() {
       drawer.hidden = true;
       backdrop.hidden = true;
     }
-  }, 175);
+  }, 270);
 }
 
 function openDrawer(key, title, subtitle, widthPx, renderFn) {
@@ -1834,6 +1927,8 @@ function openDrawer(key, title, subtitle, widthPx, renderFn) {
     backdrop.classList.add('is-open');
     drawer.classList.add('is-open');
   } else {
+    // Flush styles in the closed state first, so the browser animates from it rather than jumping straight to open.
+    void drawer.offsetWidth;
     requestAnimationFrame(() => {
       backdrop.classList.add('is-open');
       drawer.classList.add('is-open');
@@ -1864,6 +1959,29 @@ function openProjectOutputsDrawer(projectId) {
     const searchInput = el('input', { type: 'search', class: 'tc-input', placeholder: 'Filter outputs by key or value...' });
     const listWrap = el('div', { style: 'display:flex;flex-direction:column;gap:0.7rem;' });
 
+    // Everything in the Status Pulse about this project, plus any other attention events on it, at the top for
+    // reference: the item that opened the panel and whatever else is affecting the same project.
+    const pulse = (state.status?.blocks || []).filter((b) => b.projectId === proj.id);
+    const pulseText = new Set(pulse.map((b) => String(b.text || '')));
+    const extra = (proj.needsAttentionState || [])
+      .map((n) => String(n.message || n.event_id || '').trim())
+      .filter((m) => m && ![...pulseText].some((t) => t.includes(m)));
+    const statusItems = [
+      ...pulse.map((b) => ({ tone: b.tone || 'green', badge: b.badge || '', text: b.text || '' })),
+      ...extra.map((m) => ({ tone: proj.statusTone === 'red' ? 'red' : 'yellow', badge: 'Also on this project', text: m }))
+    ];
+    const statusBox = statusItems.length
+      ? el('div', { class: 'tc-status-stack tc-drawer-status', role: 'list', 'aria-label': `Status for ${proj.name}` }, statusItems.map((it) =>
+          el('div', { class: `tc-status-block tone-${it.tone}`, role: 'listitem' }, [
+            el('span', { class: 'tc-status-dot', 'aria-hidden': 'true' }),
+            el('span', { class: 'tc-status-body' }, [
+              el('span', { class: 'tc-status-badge', text: it.badge }),
+              it.text ? el('span', { class: 'tc-status-text', text: it.text }) : null
+            ])
+          ])
+        ))
+      : null;
+
     function drawOutputs(filter = '') {
       listWrap.textContent = '';
       const q = filter.trim().toLowerCase();
@@ -1874,7 +1992,7 @@ function openProjectOutputsDrawer(projectId) {
 
       const renderGroup = (heading, items) => {
         if (!items.length) return;
-        listWrap.appendChild(el('div', { class: 'tc-label', text: heading }));
+        if (heading) listWrap.appendChild(el('div', { class: 'tc-label', text: heading }));
         for (const o of items) {
           const isPinned = pinSet.has(o.key);
           listWrap.appendChild(
@@ -1898,8 +2016,8 @@ function openProjectOutputsDrawer(projectId) {
         }
       };
 
-      renderGroup('Pinned to card', pinnedList);
-      renderGroup(pinnedList.length ? 'All outputs' : 'Outputs', otherList);
+      // One list, pinned outputs first; the pin button shows which are pinned.
+      renderGroup('', [...pinnedList, ...otherList]);
       if (!pinnedList.length && !otherList.length) {
         listWrap.appendChild(el('p', { class: 'tc-muted-sm', text: 'No matching outputs.' }));
       }
@@ -1907,7 +2025,7 @@ function openProjectOutputsDrawer(projectId) {
 
     searchInput.addEventListener('input', () => drawOutputs(searchInput.value));
     drawOutputs();
-    body.append(topBar, searchInput, listWrap);
+    body.append(...(statusBox ? [statusBox] : []), topBar, searchInput, listWrap);
   });
 }
 
@@ -2110,6 +2228,81 @@ function openChatDrawer(initialPrompt = '') {
 }
 
 /* 3. NewProjectDrawer (460px) */
+/* Import a project the person can reach in IBM Cloud but the team can't: Teamspace lists the exact access to grant
+   (the person grants it with their own IBM Cloud rights), then checks; once Teamspace can see it, it is on everyone's list. */
+function openImportProjectDrawer() {
+  openDrawer('import-project', 'Import a project', 'Bring a project you have in IBM Cloud into this Teamspace', 460, (body) => {
+    const refIn = el('input', { type: 'text', class: 'tc-input', autocomplete: 'off', placeholder: 'https://cloud.ibm.com/projects/…' });
+    const result = el('div', { style: 'display:flex;flex-direction:column;gap:0.75rem;' });
+    const findBtn = el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm', text: 'Continue' });
+    const form = el('form', { class: 'tc-settings-section' }, [
+      el('div', { class: 'tc-field' }, [
+        el('label', { class: 'tc-label', text: 'Project link or ID' }),
+        refIn,
+        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Open the project in cloud.ibm.com/projects and copy the address, its ID or its CRN.' })
+      ]),
+      el('div', { class: 'tc-btn-group' }, [findBtn])
+    ]);
+
+    async function check(project) {
+      const r = await api('/api/projects/import', { method: 'POST', body: JSON.stringify({ project }) });
+      if (r.visible) {
+        result.replaceChildren(el('div', { class: 'tc-info-callout' }, [
+          el('strong', { style: 'font-size:0.84rem;', text: `${r.name || r.projectId} is in Teamspace` }),
+          el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Everyone on the team can now see it in Projects, with its outputs.' })
+        ]));
+        await loadProjects();
+        renderProjects();
+        showToast(`Imported ${r.name || 'project'}`);
+        return;
+      }
+      const checkBtn = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Check access' });
+      checkBtn.addEventListener('click', async () => {
+        checkBtn.disabled = true;
+        try {
+          await check(project);
+        } catch (err) {
+          showToast(err.message);
+        } finally {
+          checkBtn.disabled = false;
+        }
+      });
+      result.replaceChildren(
+        el('div', { class: 'tc-settings-section' }, [
+          el('h3', { class: 'tc-settings-section-title', text: 'Give the team access' }),
+          el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Teamspace can only see projects in its own resource group, so someone with Administrator access to this project grants these three. That is probably you.' }),
+          el('ul', { class: 'tc-muted-sm', style: 'margin:0;padding-left:1.1rem;' }, r.grants.map((g) => el('li', { text: `${g.who}: ${g.roles.join(', ')}` }))),
+          el('label', { class: 'tc-label', text: 'Run in the IBM Cloud CLI' }),
+          collapsiblePrompt(r.commands),
+          el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
+            el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Copy commands', onClick: () => copyText(r.commands, 'Copied commands') })
+          ]),
+          el('p', { class: 'tc-muted-sm', style: 'margin:0;' }, [
+            'Or in the console, add access to this project (service: Projects) for each of: ',
+            ...r.consoleLinks.flatMap((l, i) => [i ? ', ' : '', createExternalLink(l.url, l.label, { className: 'tc-link-btn' })]),
+            '.'
+          ])
+        ]),
+        el('div', { class: 'tc-btn-group' }, [checkBtn])
+      );
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      findBtn.disabled = true;
+      try {
+        await check(refIn.value);
+      } catch (err) {
+        showToast(err.message);
+      } finally {
+        findBtn.disabled = false;
+      }
+    });
+    body.append(form, result);
+    refIn.focus();
+  });
+}
+
 function openNewProjectDrawer() {
   openDrawer('new-project', 'Start a new project', 'Provision from Team Catalog or IBM Cloud Deployable Architectures', 460, (body) => {
     const cat = state.catalog || { privateOfferings: [], curatedOfferings: [], teamCatalogUrl: 'https://cloud.ibm.com/admin/catalogs/private' };
@@ -2504,11 +2697,24 @@ function openNewProjectDrawer() {
 }
 
 /* 4. TeamDrawer (460px) */
+/** This Teamspace's address to share, shown as just its host name with a Copy link button (no long URL on screen). */
+function teamspaceLinkRow() {
+  const url = `${window.location.origin}/`;
+  return el('div', { class: 'tc-link-row' }, [
+    el('div', { style: 'min-width:0;' }, [
+      el('span', { class: 'tc-label', text: 'Teamspace link' }),
+      el('span', { class: 'tc-link-row-host', title: url, text: window.location.host })
+    ]),
+    el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Copy link', onClick: () => copyText(url, 'Copied Teamspace link') })
+  ]);
+}
+
 function openTeamDrawer() {
   const teamTitle = isAdmin() ? 'Manage team' : 'Your team';
   const teamSubtitle = isAdmin() ? 'Backed by additive IAM Access Groups (Users & Admins)' : 'Everyone in this Teamspace and how to reach them';
   openDrawer('team', teamTitle, teamSubtitle, 460, (body) => {
     const admin = isAdmin();
+    body.append(teamspaceLinkRow());
     const selfEmail = String(state.me?.user?.email || '').toLowerCase();
     const avatarEditorBox = el('div', { class: 'tc-list-box', hidden: true });
     const listWrap = el('div', { style: 'display:flex;flex-direction:column;gap:0.65rem;' });
@@ -2806,7 +3012,7 @@ function openTeamDrawer() {
   });
 }
 
-/** Customize → Look: reorder the home page sections and hide any the team doesn't need. Saves at once. */
+/** Customize → Style: reorder the home page sections and hide any the team doesn't need. Saves at once. */
 function renderHomeLayoutSection(redraw) {
   const { order, hidden } = homeLayout();
   const readOnly = repoReadOnly();
@@ -2855,15 +3061,16 @@ function renderHomeLayoutSection(redraw) {
 /* 5. SettingsDrawer (Admin-only, 460px — NO light/dark toggle anywhere) */
 function openSettingsDrawer(initialTab = 'look') {
   if (!isAdmin()) return;
-  openDrawer('settings', 'Customize', 'Look, AI assistant, configuration repo and webhooks', 460, (body) => {
-    let tab = ['look', 'ai', 'repo', 'webhook'].includes(initialTab) ? initialTab : 'look';
+  openDrawer('settings', 'Customize', 'Style, content and layout, AI assistant, repo and webhook', 460, (body) => {
+    let tab = ['look', 'layout', 'ai', 'repo', 'webhook'].includes(initialTab) ? initialTab : 'look';
     const tabs = el('div', { class: 'tc-tabs' });
-    const tLook = el('button', { type: 'button', class: 'tc-tab', text: 'Look' });
-    const tAi = el('button', { type: 'button', class: 'tc-tab', text: 'AI assistant' });
+    const tLook = el('button', { type: 'button', class: 'tc-tab', text: 'Style' });
+    const tLayout = el('button', { type: 'button', class: 'tc-tab', text: 'Content & layout' });
+    const tAi = el('button', { type: 'button', class: 'tc-tab', text: 'AI' });
     const tRepo = el('button', { type: 'button', class: 'tc-tab', text: 'Repo' });
     const tWebhook = el('button', { type: 'button', class: 'tc-tab', text: 'Webhook' });
-    const tabButtons = { look: tLook, ai: tAi, repo: tRepo, webhook: tWebhook };
-    tabs.append(tLook, tAi, tRepo, tWebhook);
+    const tabButtons = { look: tLook, layout: tLayout, ai: tAi, repo: tRepo, webhook: tWebhook };
+    tabs.append(tLook, tLayout, tAi, tRepo, tWebhook);
 
     const panel = el('div', { class: 'tc-settings-panel' });
 
@@ -2887,6 +3094,87 @@ function openSettingsDrawer(initialTab = 'look') {
         setValue: (val) => {
           textIn.value = val;
           if (hexValid(val)) swatch.value = val.trim();
+        }
+      };
+    }
+
+    /** One color choice: IBM palette swatches plus Custom (hex). Writes light and dark tokens with readable text. */
+    function createSwatchPicker(labelText, role, currentLight) {
+      const defaults = state.me?.defaultTokens || { light: {}, dark: {} };
+      const tokenFor = { header: ['--tc-header-bg', '--tc-header-ink'], button: ['--tc-cta-bg', '--tc-cta-ink'], accent: [ACCENT_TOKEN, null] }[role];
+      const norm = (v) => String(v || '').trim().toLowerCase();
+      const def = { id: 'default', name: 'Default', light: defaults.light[tokenFor[0]], dark: defaults.dark[tokenFor[0]] };
+      const options = [def, ...COLOR_PALETTE.filter((o) => norm(o.light) !== norm(def.light))];
+      let chosen = options.find((o) => norm(o.light) === norm(currentLight))?.id || (currentLight ? 'custom' : 'default');
+      let customHex = chosen === 'custom' ? String(currentLight).trim() : '';
+      const listeners = [];
+      const row = el('div', { class: 'tc-swatch-row', role: 'radiogroup', 'aria-label': labelText });
+      const hexIn = el('input', { type: 'text', class: 'tc-input tc-swatch-hex', value: customHex, maxlength: 7, placeholder: '#0F62FE', 'aria-label': `${labelText}: custom hex color` });
+      const hexWrap = el('div', { class: 'tc-field', hidden: chosen !== 'custom' }, [hexIn]);
+      const valid = (v) => /^#[0-9a-fA-F]{6}$/.test(String(v || '').trim());
+      const buttons = [...options, { id: 'custom', name: 'Custom' }].map((o) => {
+        const b = el('button', {
+          type: 'button',
+          class: `tc-swatch${o.id === 'custom' ? ' is-custom' : ''}`,
+          role: 'radio',
+          title: o.name,
+          'aria-label': o.name,
+          onClick: () => {
+            chosen = o.id;
+            paint();
+            if (o.id === 'custom') hexIn.focus();
+            listeners.forEach((fn) => fn());
+          }
+        });
+        if (o.light) b.style.setProperty('--swatch', o.light);
+        b.dataset.id = o.id;
+        if (o.id === 'custom') b.textContent = '#';
+        return b;
+      });
+      row.append(...buttons);
+      function paint() {
+        for (const b of buttons) {
+          const on = b.dataset.id === chosen;
+          b.classList.toggle('is-active', on);
+          b.setAttribute('aria-checked', String(on));
+        }
+        hexWrap.hidden = chosen !== 'custom';
+      }
+      hexIn.addEventListener('input', () => listeners.forEach((fn) => fn()));
+      paint();
+      const pick = () => (chosen === 'custom' ? null : options.find((o) => o.id === chosen));
+      return {
+        node: el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: labelText }), row, hexWrap]),
+        onChange: (fn) => listeners.push(fn),
+        getLight: () => (pick()?.light || (valid(hexIn.value) ? hexIn.value.trim() : currentLight || '')),
+        writeTokens(tokens) {
+          const [bgKey, inkKey] = tokenFor;
+          const o = pick();
+          let light;
+          let dark;
+          if (o) {
+            light = o.light;
+            dark = role === 'header' && o.id !== 'default' ? o.light : o.dark;
+          } else {
+            if (!valid(hexIn.value)) return;
+            light = hexIn.value.trim().toUpperCase();
+            dark = light;
+          }
+          if (o?.id === 'default') {
+            tokens.light[bgKey] = defaults.light[bgKey];
+            tokens.dark[bgKey] = defaults.dark[bgKey];
+            if (inkKey) {
+              tokens.light[inkKey] = defaults.light[inkKey];
+              tokens.dark[inkKey] = defaults.dark[inkKey];
+            }
+            return;
+          }
+          tokens.light[bgKey] = light;
+          tokens.dark[bgKey] = dark;
+          if (inkKey) {
+            tokens.light[inkKey] = readableInk(light);
+            tokens.dark[inkKey] = readableInk(dark);
+          }
         }
       };
     }
@@ -2944,8 +3232,8 @@ function openSettingsDrawer(initialTab = 'look') {
           type: 'button',
           class: 'tc-icon-preset-btn',
           'data-preset': k,
-          title: k,
-          'aria-label': `Use ${k} Carbon icon`,
+          title: k.replace(/^c-/, '').replace(/-/g, ' '),
+          'aria-label': `Use ${k.replace(/^c-/, '').replace(/-/g, ' ')} Carbon icon`,
           onClick: () => {
             currentKey = k;
             syncUI();
@@ -3017,50 +3305,18 @@ function openSettingsDrawer(initialTab = 'look') {
         brandPicker.node
       ]);
 
-      // One accent colour drives the console and the sign-in page header.
-      const accentCtrl = createColorTokenControl(cfg.tokens.light[ACCENT_TOKEN] || '#0f62fe');
-      const editableTokenKeys = [
-        ['--tc-canvas', 'Canvas'],
-        ['--tc-surface', 'Card Surface'],
-        ['--tc-border', 'Border'],
-        ['--tc-ink-primary', 'Primary Ink'],
-        ['--tc-cta-bg', 'Primary CTA']
-      ];
-      const lightControls = {};
-      const darkControls = {};
-      const tokenBody = el('div', { class: 'tc-settings-details-body' });
-      for (const [k, label] of editableTokenKeys) {
-        const lc = createColorTokenControl(cfg.tokens.light[k] || '');
-        const dc = createColorTokenControl(cfg.tokens.dark[k] || '');
-        lightControls[k] = lc;
-        darkControls[k] = dc;
-        tokenBody.appendChild(
-          el('div', { class: 'tc-field-row' }, [
-            el('div', { class: 'tc-field' }, [el('label', { class: 'tc-muted-sm', text: `${label} (Light)` }), lc.node]),
-            el('div', { class: 'tc-field' }, [el('label', { class: 'tc-muted-sm', text: `${label} (Dark)` }), dc.node])
-          ])
-        );
-      }
-      const darkAccentCtrl = createColorTokenControl(cfg.tokens.dark[ACCENT_TOKEN] || '');
-      darkControls[ACCENT_TOKEN] = darkAccentCtrl;
-      tokenBody.appendChild(el('div', { class: 'tc-field' }, [el('label', { class: 'tc-muted-sm', text: 'Accent in dark mode' }), darkAccentCtrl.node]));
-
-      const radiusCardIn = el('input', { type: 'text', class: 'tc-input', value: cfg.tokens.shared['--tc-radius-card'] || '20px' });
-      const radiusTileIn = el('input', { type: 'text', class: 'tc-input', value: cfg.tokens.shared['--tc-radius-tile'] || '16px' });
-      tokenBody.appendChild(
-        el('div', { class: 'tc-field-row' }, [
-          el('div', { class: 'tc-field' }, [el('label', { class: 'tc-muted-sm', text: 'Card Radius' }), radiusCardIn]),
-          el('div', { class: 'tc-field' }, [el('label', { class: 'tc-muted-sm', text: 'Tile Radius' }), radiusTileIn])
-        ])
-      );
-
-      const colourSection = el('div', { class: 'tc-settings-section' }, [
-        el('h3', { class: 'tc-settings-section-title', text: 'Colours' }),
-        el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Accent colour (console and sign-in header)' }), accentCtrl.node]),
-        el('details', { class: 'tc-settings-details' }, [
-          el('summary', {}, [el('span', { text: 'More colours and corner radius' }), el('span', { class: 'tc-muted-sm', text: 'Expand' })]),
-          tokenBody
-        ])
+      // Three color choices from the IBM palette, each with a darker-mode partner, so the console stays readable in
+      // light and dark. "Custom" opens a hex field for anything else; text on it is picked for contrast.
+      const colorRows = {
+        header: createSwatchPicker('Header', 'header', cfg.tokens.light['--tc-header-bg']),
+        button: createSwatchPicker('Buttons', 'button', cfg.tokens.light['--tc-cta-bg']),
+        accent: createSwatchPicker('Accent (links and the sign-in header)', 'accent', cfg.tokens.light[ACCENT_TOKEN])
+      };
+      const colorSection = el('div', { class: 'tc-settings-section' }, [
+        el('h3', { class: 'tc-settings-section-title', text: 'Colors' }),
+        colorRows.header.node,
+        colorRows.button.node,
+        colorRows.accent.node
       ]);
 
       // The sign-in page uses the logo and accent above; only its wording is set here.
@@ -3071,16 +3327,17 @@ function openSettingsDrawer(initialTab = 'look') {
       const previewFootnote = el('p', { class: 'tc-muted-sm', style: 'margin:0.25rem 0 0;' });
       const previewBox = el('div', { class: 'tc-login-preview' }, [
         previewHead,
-        el('div', { class: 'tc-login-preview-body' }, [
-          el('div', { class: 'tc-muted-sm', style: 'font-weight:600;', text: 'Email / Username' }),
-          el('div', { class: 'tc-login-mock-field' }),
-          el('div', { class: 'tc-muted-sm', style: 'font-weight:600;', text: 'Password' }),
-          el('div', { class: 'tc-login-mock-field' }),
+        el('div', { class: 'tc-login-preview-body', 'aria-hidden': 'true' }, [
+          el('span', { class: 'tc-skel tc-skel-label' }),
+          el('span', { class: 'tc-skel tc-skel-field' }),
+          el('span', { class: 'tc-skel tc-skel-label' }),
+          el('span', { class: 'tc-skel tc-skel-field' }),
+          el('span', { class: 'tc-skel tc-skel-button' }),
           previewFootnote
         ])
       ]);
       function updatePreview() {
-        const raw = accentCtrl.getValue().trim();
+        const raw = colorRows.accent.getLight();
         previewHead.style.background = /^#[0-9a-fA-F]{6}$/.test(raw) ? raw : '#0f62fe';
         previewHead.textContent = '';
         const logo = el('span', { class: 'tc-login-preview-logo' });
@@ -3089,13 +3346,13 @@ function openSettingsDrawer(initialTab = 'look') {
         previewHead.append(logo, el('span', { text: tabTitleIn.value.trim() || 'Teamspace' }));
         previewFootnote.textContent = footnoteIn.value.trim() || 'Sign in with your team credentials.';
       }
-      accentCtrl.node.addEventListener('input', updatePreview);
+      colorRows.accent.onChange(updatePreview);
       tabTitleIn.addEventListener('input', updatePreview);
       footnoteIn.addEventListener('input', updatePreview);
 
       const loginSection = el('div', { class: 'tc-settings-section' }, [
         el('h3', { class: 'tc-settings-section-title', text: 'Sign-in page' }),
-        el('span', { class: 'tc-muted-sm', text: 'Uses the logo and accent colour above.' }),
+        el('span', { class: 'tc-muted-sm', text: 'Uses the logo and accent color above.' }),
         previewBox,
         el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Sign-in page title' }), tabTitleIn]),
         el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Footnote' }), footnoteIn])
@@ -3115,11 +3372,7 @@ function openSettingsDrawer(initialTab = 'look') {
         text: 'Save',
         onClick: (ev) => {
           const nextTokens = structuredClone(cfg.tokens);
-          for (const [k, ctrl] of Object.entries(lightControls)) nextTokens.light[k] = ctrl.getValue();
-          for (const [k, ctrl] of Object.entries(darkControls)) nextTokens.dark[k] = ctrl.getValue();
-          nextTokens.light[ACCENT_TOKEN] = accentCtrl.getValue().trim();
-          nextTokens.shared['--tc-radius-card'] = radiusCardIn.value;
-          nextTokens.shared['--tc-radius-tile'] = radiusTileIn.value;
+          for (const row of Object.values(colorRows)) row.writeTokens(nextTokens);
           saveLook({ title: titleIn.value, brandIcon: brandPicker.getKey(), customBrandIconUrl: brandPicker.getCustomUrl(), tokens: nextTokens }, ev, 'Saved');
         }
       });
@@ -3142,7 +3395,7 @@ function openSettingsDrawer(initialTab = 'look') {
       previewReady = true;
       updatePreview();
       const stickyFooter = el('div', { class: 'tc-drawer-sticky-footer' }, [saveBtn, resetBtn]);
-      panel.append(...repoSectionHead('config'), identitySection, colourSection, renderHomeLayoutSection(renderPanel), loginSection, stickyFooter);
+      panel.append(...repoSectionHead('config'), identitySection, colorSection, loginSection, stickyFooter);
     }
 
     /** Workspace: the AI assistant switch and allowance, then the config repo. */
@@ -3270,6 +3523,7 @@ function openSettingsDrawer(initialTab = 'look') {
       }
       panel.textContent = '';
       if (tab === 'look') renderLookTab();
+      else if (tab === 'layout') panel.append(...repoSectionHead('config'), renderHomeLayoutSection(renderPanel));
       else if (tab === 'ai') renderWorkspaceTab().catch((e) => showToast(e.message));
       else renderRepoTab(tab).catch((e) => showToast(e.message));
     }
@@ -3585,6 +3839,11 @@ function openSettingsDrawer(initialTab = 'look') {
       const webhookParts = [
         el('div', { class: 'tc-settings-section' }, [
           el('h3', { class: 'tc-settings-section-title', text: 'GitHub repo webhook' }),
+          el('p', {
+            class: 'tc-muted-sm',
+            style: 'margin:0;',
+            text: 'Tells Teamspace the moment the configuration repo changes, so it never waits for the next sync. With it, a push (for example a teammate or an agent editing notes.md or a skill) shows up in Teamspace within seconds, and a merged pull request (a catalog, skill or project change someone approved) is applied as soon as it merges. Without it, changes arrive on restart or when an Admin clicks Sync now.'
+          }),
           el('div', { class: 'tc-repo-head' }, [
             el('code', { class: 'tc-repo-ellipsis', text: webhook.url || '' }),
             el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Copy', onClick: () => copyText(webhook.url, 'Copied webhook URL') })
@@ -3928,7 +4187,7 @@ async function renderConnectTab(panel, { admin, setupPrompt, kitUrl, openTokens,
         ])
       );
       reveal.hidden = false;
-      onKeysChanged?.(1);
+      onKeysChanged?.();
     } catch (err) {
       showToast(err.message);
     } finally {
@@ -3946,10 +4205,8 @@ async function renderTokensTab(panel, { onKeysChanged }) {
     const res = await api('/api/mcp-tokens');
     const active = (res.tokens || []).filter((t) => t.active);
     listEl.textContent = '';
-    if (!active.length) {
-      onKeysChanged?.(0);
-      return;
-    }
+    onKeysChanged?.(active.length);
+    if (!active.length) return;
     for (const t of active) {
       listEl.appendChild(
         el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:0.5rem;' }, [
@@ -3990,19 +4247,22 @@ function openConnectAiDrawer(initialTab) {
   const setupPrompt = state.me?.agentSetupPrompt || '';
   const kitUrl = state.me?.agentKitUrl || '/api/agent-kit.zip';
   openDrawer('connect-ai', 'Work with AI', 'Team Skills, and connecting your coding agent', 460, (body) => {
-    // MCP tokens shows only while there are active keys to manage; Connect is where they are made.
-    let hasKeys = false;
+    // MCP tokens shows only while there are active keys to manage (with a count once there are two or more);
+    // Connect is where they are made.
+    let keyCount = 0;
     let tab = initialTab || (admin ? 'skills' : 'connect');
     const labels = { connect: 'Connect', skills: 'Team Skills', tokens: 'MCP tokens' };
     const tabs = el('div', { class: 'tc-tabs' });
     const panel = el('div', { class: 'tc-settings-panel' });
-    const available = () => [admin ? 'skills' : null, aiOn || admin ? 'connect' : null, admin && hasKeys ? 'tokens' : null].filter(Boolean);
+    const available = () => [admin ? 'skills' : null, aiOn || admin ? 'connect' : null, admin && keyCount > 0 ? 'tokens' : null].filter(Boolean);
     const go = (key) => { tab = key; renderPanel(); };
+    const refreshKeyCount = () => api('/api/mcp-tokens')
+      .then((res) => onKeysChanged((res.tokens || []).filter((t) => t.active).length))
+      .catch(() => {});
     const onKeysChanged = (count) => {
-      const had = hasKeys;
-      hasKeys = count > 0;
-      if (had === hasKeys) return;
-      if (!hasKeys && tab === 'tokens') go('connect');
+      if (count === keyCount) return;
+      keyCount = count;
+      if (!keyCount && tab === 'tokens') go('connect');
       else drawTabs();
     };
 
@@ -4012,7 +4272,7 @@ function openConnectAiDrawer(initialTab) {
       tabs.replaceChildren(...list.map((key) => el('button', {
         type: 'button',
         class: `tc-tab${key === tab ? ' is-active' : ''}`,
-        text: labels[key],
+        text: key === 'tokens' && keyCount > 1 ? `${labels[key]} (${keyCount})` : labels[key],
         onClick: () => go(key)
       })));
       tabs.hidden = list.length < 2;
@@ -4023,16 +4283,12 @@ function openConnectAiDrawer(initialTab) {
       panel.textContent = '';
       if (tab === 'skills') renderSkillsTab(panel, renderPanel, () => state.activeDrawer === 'connect-ai' && tab === 'skills').catch((e) => showToast(e.message));
       else if (tab === 'tokens') renderTokensTab(panel, { onKeysChanged }).catch((e) => showToast(e.message));
-      else renderConnectTab(panel, { admin, setupPrompt, kitUrl, onKeysChanged, openTokens: () => go('tokens') }).catch((e) => showToast(e.message));
+      else renderConnectTab(panel, { admin, setupPrompt, kitUrl, onKeysChanged: refreshKeyCount, openTokens: () => go('tokens') }).catch((e) => showToast(e.message));
     }
 
     body.append(tabs, panel);
     renderPanel();
-    if (admin) {
-      api('/api/mcp-tokens')
-        .then((res) => onKeysChanged((res.tokens || []).filter((t) => t.active).length))
-        .catch(() => {});
-    }
+    if (admin) refreshKeyCount();
   });
 }
 
@@ -4623,8 +4879,9 @@ function setupNotesEditor() {
   function setEditing(active) {
     state.notesEditing = active;
     if (active) {
-      titleIn.value = state.notes?.title || '';
-      area.value = state.notes?.markdown || '';
+      const empty = !String(state.notes?.markdown || '').trim();
+      titleIn.value = empty ? STARTER_NOTES.title : state.notes?.title || '';
+      area.value = empty ? STARTER_NOTES.markdown : state.notes?.markdown || '';
       view.hidden = true;
       footer.hidden = true;
       editBtn.hidden = true;
@@ -4850,6 +5107,7 @@ function wireEvents() {
   $('tc-btn-settings').addEventListener('click', openSettingsDrawer);
   $('tc-user-avatar').addEventListener('click', openProfileDrawer);
   $('tc-btn-new-project').addEventListener('click', openNewProjectDrawer);
+  $('tc-btn-import-project').addEventListener('click', openImportProjectDrawer);
   $('tc-btn-projects-toggle').addEventListener('click', () => {
     state.projectsExpanded = !state.projectsExpanded;
     renderProjects();

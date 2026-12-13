@@ -576,8 +576,8 @@ export function renderAppIconSvg(key) {
 }
 
 
-// Colour for each vendored app icon (IBM Design Language palette). The glyphs are Carbon icons, drawn as masks
-// so they take this colour; no product logos are used.
+// Color for each vendored app icon (IBM Design Language palette). The glyphs are Carbon icons, drawn as masks
+// so they take this color; no product logos are used.
 const APP_ICON_COLORS = {
   'ibm-paver': '#8a3ffc', 'watsonx-ai': '#8a3ffc', 'watsonx-orchestrate': '#6929c4', 'watsonx-governance': '#a56eff',
   'watsonx-data': '#7d3ac1', 'watsonx-code-assistant': '#8a3ffc', 'ibm-quantum': '#d02670', openshift: '#da1e28',
