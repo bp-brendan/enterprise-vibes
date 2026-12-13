@@ -4,6 +4,8 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+## v2.4.0
+
 - **Home layout.** Team Notes and Status Pulse cap their height and scroll inside; the logo link and other in-page links stop below the sticky header, so the first heading stays visible.
 - **Upstream error details for Admins.** Failed calls to watsonx.ai, User Management, Projects, Catalog Management and App ID keep the IBM service's HTTP status and its transaction and request IDs (`src/upstream.js`: `upstreamError`, `errorPayload`; IAM token exchange errors follow once da-kit carries the change). Admins see them in the API error (`upstream`) and in the UI message, ready for an IBM support case; members get a quiet "try again" message.
 - **MCP and Ask controls for Admins** (Customize → AI), all fleet-policy aware: an MCP on/off switch (off, `/mcp` answers `503` with a clear JSON message), MCP scope switches for projects, Team Notes, Team Skills and architecture diagrams (honored by tools, resources and the docs served over MCP), and a model picker for Ask among the deployment's allowed watsonx.ai models, read-only when locked. New `fleet_policy` and console.json keys: `assistant.model`, `mcp.enabled`, `mcp.scope.*`.
