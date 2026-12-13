@@ -294,7 +294,7 @@ export function createMcpHandler({ config, storage, buildPosture, getBaseUrl, ge
           return toolTextResult(`File not found: ${targetPath}`, true);
         }
         if (!meta.editable) {
-          return toolTextResult(`Binary asset (${targetPath}, ${meta.size} bytes) cannot be read as UTF-8 text.`, true);
+          return toolTextResult(`Binary asset (${targetPath}, ${meta.size} bytes) cannot be read as UTF-8 text. Download it with GET /api/site/file?path=${encodeURIComponent(targetPath)} and your agent token.`, true);
         }
         const buf = files.get(targetPath);
         return toolTextResult({

@@ -289,10 +289,15 @@ curl -sS -X PUT -H "Authorization: Bearer $EV_TOKEN" \\
   -d '{"path":"index.html","content":"<!doctype html><html><body><h1>Updated by Agent</h1></body></html>","summary":"Agent update"}' \\
   "${origin}/api/site/file"
 
+# Download any live file as raw bytes (images and fonts too), e.g. for a backup or round trip
+curl -sS -H "Authorization: Bearer $EV_TOKEN" -o hero.png "${origin}/api/site/file?path=assets/hero.png"
+
 # Inspect security posture
 curl -sS -H "Authorization: Bearer $EV_TOKEN" "${origin}/api/posture"
 \`\`\`
 
-Agent tokens cannot create or revoke share links (\`/api/share*\`), manage tokens, or use the watsonx.ai assistant.
+**What an agent token can do:** read the site (\`GET /api/site\`, \`GET /api/site/file?path=…\`), write and delete files (\`PUT\`/\`DELETE /api/site/file\`), upload an HTML file or ZIP (\`POST /api/site/upload\`), export, list/restore/pin versions, read posture, and use the MCP tools. **It cannot** create or revoke share links (\`/api/share*\`), manage agent tokens, deploy keys or repo connections, manage People, Vibes Data or studio ownership, or use the watsonx.ai assistant (\`/api/vibe\`). A deploy key (\`ev_deploy_…\`) is narrower still: only \`POST /api/site/upload\` and \`GET /api/site/versions\`.
+
+**Waking up:** the studio and site scale to zero when idle. The first request after a quiet spell can take several seconds, and IBM Cloud Code Engine may answer \`500\` (often "activator request timeout") while the app starts. That means "waking up", not "broken": wait 5–10 seconds and retry, up to 3 times, before reporting an error.
 `;
 }
