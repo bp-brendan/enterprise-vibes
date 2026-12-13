@@ -600,7 +600,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.3.3",
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.4.0",
               "description": "Container image for both apps. Pin by digest for production (ghcr.io/bp-brendan/enterprise-vibes@sha256:...)."
             },
             {
@@ -1502,7 +1502,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.3.3",
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.4.0",
               "description": "Container image for both apps. Pin by digest for production (ghcr.io/bp-brendan/enterprise-vibes@sha256:...)."
             },
             {
@@ -2431,7 +2431,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.3.3",
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.4.0",
               "description": "Container image for both apps. Pin by digest for production (ghcr.io/bp-brendan/enterprise-vibes@sha256:...)."
             },
             {

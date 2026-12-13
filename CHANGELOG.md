@@ -2,7 +2,7 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
-## Unreleased
+## v2.4.0
 
 - **Keep the site warm (optional):** new hidden input `site_keep_warm` (default `false`). When on, the hosted-site app keeps one instance running, so the first visit after idle no longer waits 10–30 seconds or sees a platform `500 activator request timeout`. It leaves the Code Engine free allowance (roughly US$10 a month at list prices); the studio still scales to zero.
 - **Stricter script policy (optional):** new hidden input `site_csp_mode`: `relaxed` (default, unchanged) or `strict`, where hosted pages may run only their own script files (plus Carbon at `/_carbon/` and Vibes Data's `_data/client.js`): no inline scripts and no third-party script hosts. Posture reports `siteCspMode`; the agent guide warns agents in strict mode.
