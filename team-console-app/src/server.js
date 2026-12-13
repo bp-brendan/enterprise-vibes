@@ -1394,6 +1394,16 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             return sendJson(res, 403, { error: 'AI features are disabled by your Teamspace admin.' });
           }
 
+          const skillMeta = skill
+            ? {
+                name: skill.name,
+                label: skill.buttonLabel || '',
+                summary: skill.summary || '',
+                content: String(skill.content || '')
+              }
+            : null;
+          const attachSkill = (payload) => (skillMeta ? { ...payload, skill: skillMeta } : payload);
+
           let since = null;
           let events = [];
           if (fallbackMode === 'event_list') {
@@ -1412,7 +1422,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
               if (reply) actions.push({ type: 'save-team-note', label: 'Save to Team Notes', text: reply });
               else reply = `Paste your rough notes after /${skill.name} and I'll tidy them into a Team Notes entry.`;
             }
-            return { reply, actions, modelUsed: 'none', fallback: { mode: fallbackMode, reason }, usage: null };
+            return attachSkill({ reply, actions, modelUsed: 'none', fallback: { mode: fallbackMode, reason }, usage: null });
           };
           if (askOff) return sendJson(res, 200, await fallback('ask-off'));
 
@@ -1438,7 +1448,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           if (fallbackMode === 'raw_cleanup' && String(body.prompt || '').trim() && result.reply) {
             result.actions = [{ type: 'save-team-note', label: 'Save to Team Notes', text: result.reply }, ...(result.actions || [])];
           }
-          return sendJson(res, 200, result);
+          return sendJson(res, 200, attachSkill(result));
         }
 
         // The models Ask may use (Customize → AI). Read-only when the Platform Team locked assistant.model.

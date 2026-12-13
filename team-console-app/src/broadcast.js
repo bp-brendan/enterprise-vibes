@@ -44,7 +44,7 @@ export function buildBroadcast(body, { actor, prev = null, now = new Date() } = 
     if (t - now.getTime() > MAX_AHEAD_MS) throw httpError(400, 'A broadcast can run for at most 30 days; choose "Until cleared" for longer.');
     expiresAt = new Date(t).toISOString();
   }
-  const shareWithAi = typeof b.shareWithAi === 'boolean' ? b.shareWithAi : severity !== 'info';
+  const shareWithAi = typeof b.shareWithAi === 'boolean' ? b.shareWithAi : true;
   const at = now.toISOString();
   return {
     id: prev?.id || crypto.randomUUID(),

@@ -418,13 +418,21 @@ test('status service parses live IBM Cloud RSS and external Statuspage v2 feeds 
   assert.equal(pulse.counts.attention, 1);
 });
 
-test('Work with AI drawer: Connect generates a key into the prompt; MCP tokens tab manages keys', async () => {
+test('Work with AI drawer: Connect your agent generates a key into the prompt; Skills & MCP tokens tabs manage keys', async () => {
   const fs = await import('node:fs/promises');
   const html = await fs.readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const css = await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
   assert.match(html, /<span>Work with AI<\/span>/);
   assert.doesNotMatch(html, /Connect AI/);
-  assert.match(js, /const labels = \{ connect: 'Connect', skills: 'Team Skills', tokens: 'MCP tokens' \}/);
+  assert.match(js, /const labels = \{ connect: 'Connect your agent', skills: 'Skills', tokens: 'MCP tokens' \}/);
+  assert.doesNotMatch(js, /Admin settings →/);
+  assert.match(js, /function createSettingsLink/);
+  assert.match(js, /text: '\+ Add skill'/);
+  assert.match(js, /class: 'tc-skill-card/);
+  assert.match(js, /function outputExternalUrl/);
+  assert.match(js, /class: 'tc-chat-skill-details'/);
+  assert.match(css, /\.tc-output-link:hover[\s\S]*?color:\s*var\(--tc-ink-secondary\)[\s\S]*?text-decoration:\s*underline/);
   assert.doesNotMatch(js, /Create scoped read-only MCP token|Mint New Read-Only Token/);
   assert.match(js, /agentSetupPromptTemplate/);
   assert.match(js, /text: 'Generate prompt'/);
@@ -685,5 +693,5 @@ test('out of AI tokens: people can ask an Admin once a day, and Admins can turn 
   const fsP = await import('node:fs/promises');
   const js = await fsP.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   assert.match(js, /if \(state\.config\?\.aiAllowanceRequests === false\) return \[\];/);
-  assert.match(js, /label: 'Raise the allowance'/);
+  assert.match(js, /label: 'Customize AI'/);
 });
