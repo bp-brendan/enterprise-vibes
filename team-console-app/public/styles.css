@@ -2756,8 +2756,8 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   gap: 0.5rem;
 }
 .tc-broadcast {
-  --bc-border: var(--tc-accent-blue);
-  --bc-bg: #EDF5FF;
+  --bc-border: var(--tc-info-border, #0F62FE);
+  --bc-bg: var(--tc-info-bg, #EDF5FF);
   --bc-ink: var(--tc-ink-primary);
   display: flex;
   align-items: flex-start;
@@ -2838,7 +2838,7 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   gap: 0.5rem;
   padding: 0.5rem 0.7rem;
   border: 1px solid var(--tc-border);
-  border-left: 3px solid var(--tc-accent-blue);
+  border-left: 3px solid var(--tc-info-border, #0F62FE);
   border-radius: 4px;
   cursor: pointer;
   font-size: 0.84rem;
@@ -2910,3 +2910,24 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 /* In-page links (the logo's #top, section anchors) stop below the sticky header, so the first heading isn't hidden
    under it. --tc-header-h is kept in step with the header's real height by app.js; 4.5rem is the fallback. */
 html { scroll-padding-top: calc(var(--tc-header-h, 4.5rem) + 0.75rem); }
+
+/* Info banners use Carbon's fixed informational blue, never the team's brand accent: a red or yellow accent
+   would make Info look like Red Alert or Warning. */
+:root { --tc-info-border: #0F62FE; --tc-info-bg: #EDF5FF; }
+@media (prefers-color-scheme: dark) { :root { --tc-info-border: #78A9FF; --tc-info-bg: #001D6C; } }
+
+/* Customize: collapsible sections. The title is the toggle; a collapsed section shows only its title. */
+.tc-settings-fold {
+  all: unset;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  width: 100%;
+  min-height: 44px;
+  cursor: pointer;
+  font: inherit;
+}
+.tc-settings-fold::after { content: '▾'; margin-left: auto; font-size: 0.8em; transition: transform 120ms ease; }
+.tc-settings-fold[aria-expanded="false"]::after { transform: rotate(-90deg); }
+.tc-settings-fold:focus-visible { outline: 2px solid var(--tc-accent-blue); outline-offset: 2px; border-radius: 2px; }
+.tc-settings-section.is-collapsed > :not(:first-child) { display: none; }
