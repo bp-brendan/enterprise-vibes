@@ -1,4 +1,4 @@
-import { buildAgentGuideMarkdown, buildMcpClientConfig } from './agent-guide.js';
+import { buildAgentGuideMarkdown, buildMcpClientConfig, WAKE_UP_TEXT } from './agent-guide.js';
 import { designFields, getCarbonTemplate, listCarbonTemplates, validateCarbon } from './carbon/index.js';
 import { getCarbonComponent, listCarbonComponents } from './carbon/prompt.js';
 import { isExposable, logError } from './errors.js';
@@ -515,7 +515,8 @@ export function createMcpHandler({ config, storage, buildPosture, getBaseUrl, ge
             serverInfo: {
               name: 'enterprise-vibes',
               version: MCP_SERVER_VERSION
-            }
+            },
+            instructions: `Call get_agent_guide first for this deployment's rules. ${WAKE_UP_TEXT}`
           }
         }
       };

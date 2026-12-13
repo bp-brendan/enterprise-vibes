@@ -430,6 +430,34 @@
               "description": "Optional HTML or HTML+CSS snippet to seed and host immediately on first load. Leave blank for the Enterprise Vibes starter page."
             },
             {
+              "key": "site_keep_warm",
+              "display_name": "Keep Hosted Site Warm",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": false,
+              "description": "Turn on to keep one hosted-site instance running so the first visit after idle loads at once instead of waiting 10-30 seconds for Code Engine to start it. Off (default) stays inside the free allowance; on bills one small always-on instance beyond the free allowance, roughly US$10 a month at list prices."
+            },
+            {
+              "key": "site_csp_mode",
+              "display_name": "Hosted Site Script Policy",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "relaxed",
+              "description": "Content-Security-Policy for hosted pages. relaxed: inline scripts and scripts from any https: host work. strict: only the site's own script files (plus Carbon and Vibes Data); inline scripts and third-party script hosts are blocked.",
+              "options": [
+                {
+                  "displayname": "Relaxed",
+                  "value": "relaxed"
+                },
+                {
+                  "displayname": "Strict",
+                  "value": "strict"
+                }
+              ]
+            },
+            {
               "key": "design_system",
               "display_name": "Design System",
               "type": "string",
@@ -1302,6 +1330,34 @@
                 }
               },
               "description": "Optional HTML or HTML+CSS snippet to seed and host immediately on first load. Leave blank for the Enterprise Vibes starter page."
+            },
+            {
+              "key": "site_keep_warm",
+              "display_name": "Keep Hosted Site Warm",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": false,
+              "description": "Turn on to keep one hosted-site instance running so the first visit after idle loads at once instead of waiting 10-30 seconds for Code Engine to start it. Off (default) stays inside the free allowance; on bills one small always-on instance beyond the free allowance, roughly US$10 a month at list prices."
+            },
+            {
+              "key": "site_csp_mode",
+              "display_name": "Hosted Site Script Policy",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "relaxed",
+              "description": "Content-Security-Policy for hosted pages. relaxed: inline scripts and scripts from any https: host work. strict: only the site's own script files (plus Carbon and Vibes Data); inline scripts and third-party script hosts are blocked.",
+              "options": [
+                {
+                  "displayname": "Relaxed",
+                  "value": "relaxed"
+                },
+                {
+                  "displayname": "Strict",
+                  "value": "strict"
+                }
+              ]
             },
             {
               "key": "design_system",
@@ -2203,6 +2259,34 @@
                 }
               },
               "description": "Optional HTML or HTML+CSS snippet to seed and host immediately on first load. Leave blank for the Enterprise Vibes starter page."
+            },
+            {
+              "key": "site_keep_warm",
+              "display_name": "Keep Hosted Site Warm",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": false,
+              "description": "Turn on to keep one hosted-site instance running so the first visit after idle loads at once instead of waiting 10-30 seconds for Code Engine to start it. Off (default) stays inside the free allowance; on bills one small always-on instance beyond the free allowance, roughly US$10 a month at list prices."
+            },
+            {
+              "key": "site_csp_mode",
+              "display_name": "Hosted Site Script Policy",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "relaxed",
+              "description": "Content-Security-Policy for hosted pages. relaxed: inline scripts and scripts from any https: host work. strict: only the site's own script files (plus Carbon and Vibes Data); inline scripts and third-party script hosts are blocked.",
+              "options": [
+                {
+                  "displayname": "Relaxed",
+                  "value": "relaxed"
+                },
+                {
+                  "displayname": "Strict",
+                  "value": "strict"
+                }
+              ]
             },
             {
               "key": "design_system",
