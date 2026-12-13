@@ -2,7 +2,7 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
-## Unreleased
+## v2.3.3
 
 - **Preview shows modern builds:** the studio preview now allows same-origin for any preview on the site's own host, so Vite, Next and Astro builds (module scripts loaded with `crossorigin`) and pages that use `localStorage` no longer show a blank screen. The single-origin fallback stays fully sandboxed.
 - **Download any file:** `GET /api/site/file?path=…` returns a live file's raw bytes, images and fonts included, so agents can back up and round-trip a site without the preview link. MCP `read_file` points to it for binary files.
