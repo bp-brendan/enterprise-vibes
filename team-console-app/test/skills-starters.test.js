@@ -149,10 +149,10 @@ test('app.js: Starter vs Team skills tabs mirror the catalog, with GitHub deep l
   assert.match(src, /'Edit in GitHub ↗'/);
   assert.match(src, /github\.com\/\$\{r\.repo\}\/edit\//);
   assert.match(src, /function skillViewer\(content\)/);
-  // A page load never marks the person as caught up; only dismiss, a brief or minutes of activity do.
+  // A page load never marks the person as caught up; running the catch-me-up skill resets the counter to 0.
   const load = src.slice(src.indexOf('async function loadSeen()'), src.indexOf('function renderCatchUpNudge()'));
   assert.doesNotMatch(load, /markCaughtUp\(/);
-  assert.match(src, /markCaughtUp\('dismiss'\)/);
-  assert.match(src, /markCaughtUp\('active'\)/);
+  assert.match(src, /data-catchup-badge/);
+  assert.match(src, /markCaughtUp\('brief'\)/);
   assert.match(src, /type === 'save-team-note'/);
 });

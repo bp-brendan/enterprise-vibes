@@ -26,9 +26,10 @@ const CURATED_IBM_ARCHITECTURES = [
       }
     ],
     variables: [
-      { key: 'prefix', label: 'Deployment Prefix', default: 'evibes', required: false },
-      { key: 'region', label: 'Region', default: 'us-south', required: false }
-    ]
+      { key: 'prefix', label: 'Deployment Prefix', default: 'evibes', required: false, hidden: true },
+      { key: 'region', label: 'Region', default: 'us-south', required: false, hidden: true }
+    ],
+    oneClickDeploy: true
   },
   {
     id: 'da-vpc-landing-zone',
@@ -209,17 +210,42 @@ export function diagramsFrom(holder) {
     .slice(0, 3);
 }
 
+/** Map Catalog Management / ibm_catalog.json configuration entries into normalized input variables. */
+export function normalizeCatalogConfigVars(cfg) {
+  const list = Array.isArray(cfg) ? cfg : [];
+  return list
+    .map((v) => ({
+      key: String(v?.key || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48),
+      label: String(v?.label || v?.key || '').trim().slice(0, 60),
+      default: String(v?.default_value ?? v?.default ?? '').slice(0, 120),
+      required: Boolean(v?.required),
+      hidden: Boolean(v?.hidden)
+    }))
+    .filter((v) => v.key)
+    .slice(0, 32);
+}
+
+/** True when every declared input is hidden and defaulted (or no required input lacks a default), enabling one-click Deploy. */
+export function isOneClickDeploy(item) {
+  if (item?.oneClickDeploy === true) return true;
+  const vars = Array.isArray(item?.variables) ? item.variables : [];
+  return vars.length > 0 && vars.every((v) => v.hidden === true && (!v.required || String(v.default ?? '').trim() !== ''));
+}
+
 /** Name, latest version, variations and diagrams of a Catalog Management offering. */
 export function architectureFromOffering(o) {
   const versions = (o?.kinds || []).flatMap((k) => k?.versions || []);
   const latest = versions[versions.length - 1] || null;
   const variations = [...new Set(versions.map((v) => v?.flavor?.label || v?.flavor?.name).filter(Boolean))];
   const diagrams = latest ? diagramsFrom(latest) : [];
+  const cfgVars = normalizeCatalogConfigVars(latest?.configuration);
+  const variables = cfgVars.length ? cfgVars : undefined;
   return {
     name: o?.label || o?.name || '',
     version: latest?.version || '',
     variations,
-    diagrams
+    diagrams,
+    ...(variables ? { variables, oneClickDeploy: isOneClickDeploy({ variables }) } : {})
   };
 }
 
@@ -229,10 +255,13 @@ export function architectureFromIbmCatalogJson(json, productName = '') {
   const product = products.find((p) => p?.name === productName) || products[0];
   if (!product) return null;
   const flavors = Array.isArray(product.flavors) ? product.flavors : [];
+  const cfgVars = normalizeCatalogConfigVars(flavors[0]?.configuration);
+  const variables = cfgVars.length ? cfgVars : undefined;
   return {
     name: product.label || product.name,
     variations: flavors.map((f) => f.label || f.name).filter(Boolean),
-    diagrams: flavors.flatMap((f) => diagramsFrom(f)).slice(0, 3)
+    diagrams: flavors.flatMap((f) => diagramsFrom(f)).slice(0, 3),
+    ...(variables ? { variables, oneClickDeploy: isOneClickDeploy({ variables }) } : {})
   };
 }
 
@@ -254,7 +283,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
   function withBadges(item) {
     const provider = item.provider || (String(item.name || '').startsWith('deploy-arch-ibm-') ? 'IBM' : '');
     const out = { ...item, provider };
-    return { ...out, cost: costBadge(out), verified: isIbmVerified(out) };
+    return { ...out, cost: costBadge(out), verified: isIbmVerified(out), oneClickDeploy: isOneClickDeploy(out) };
   }
 
   function curatedArchitecture(c) {
@@ -338,23 +367,27 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       }
       const data = await res.json();
       const list = Array.isArray(data?.resources) ? data.resources : [];
-      return list.map((o) => ({
-        id: o.id,
-        privateOfferingId: o.id,
-        catalogId: config.teamCatalogId,
-        name: o.name,
-        label: o.label || o.name,
-        category: 'Team Private Catalog',
-        description: o.short_description || 'Private team catalog offering',
-        flavor: o.kinds?.[0]?.flavors?.[0]?.label || 'Default',
-        region: config.region,
-        consoleUrl: teamCatalogUrl,
-        ...(() => {
-          const arch = architectureFromOffering(o);
-          return { version: arch.version, variations: arch.variations, diagrams: arch.diagrams };
-        })(),
-        variables: [{ key: 'prefix', label: 'Prefix', default: 'team', required: false }]
-      }));
+      return list.map((o) => {
+        const arch = architectureFromOffering(o);
+        const variables = arch.variables || [{ key: 'prefix', label: 'Prefix', default: 'team', required: false }];
+        return {
+          id: o.id,
+          privateOfferingId: o.id,
+          catalogId: config.teamCatalogId,
+          name: o.name,
+          label: o.label || o.name,
+          category: 'Team Private Catalog',
+          description: o.short_description || 'Private team catalog offering',
+          flavor: o.kinds?.[0]?.flavors?.[0]?.label || 'Default',
+          region: config.region,
+          consoleUrl: teamCatalogUrl,
+          version: arch.version,
+          variations: arch.variations,
+          diagrams: arch.diagrams,
+          variables,
+          oneClickDeploy: isOneClickDeploy({ variables })
+        };
+      });
     } catch (err) {
       logError('Private catalog lookup failed', err);
       lastPrivateError = PRIVATE_CATALOG_UNAVAILABLE;
@@ -506,10 +539,19 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       if (!key || seen.has(key)) continue;
       seen.add(key);
       const curated = curatedFor(item.id) || curatedFor(item.name);
-      mergedPrivate.push({
+      const hasExplicitHidden = Array.isArray(item.variables) && item.variables.some((v) => typeof v?.hidden === 'boolean');
+      const vars = hasExplicitHidden
+        ? item.variables
+        : (curated?.variables || item.variables);
+      const combined = {
         ...(curated ? { version: curated.version, variations: curated.variations, diagrams: curated.diagrams } : {}),
         ...item,
+        ...(vars ? { variables: vars } : {}),
         inTeamCatalog: true
+      };
+      mergedPrivate.push({
+        ...combined,
+        oneClickDeploy: isOneClickDeploy({ ...combined, oneClickDeploy: item.oneClickDeploy ?? curated?.oneClickDeploy })
       });
     }
 
@@ -586,6 +628,15 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       }
     }
 
+    const variables = Array.isArray(source.variables) && source.variables.length
+      ? source.variables.map((v) => ({
+          key: String(v?.key || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48),
+          label: String(v?.label || v?.key || '').trim().slice(0, 60),
+          default: String(v?.default ?? '').slice(0, 120),
+          required: Boolean(v?.required),
+          hidden: Boolean(v?.hidden)
+        })).filter((v) => v.key)
+      : [{ key: 'prefix', label: 'Prefix', default: 'team', required: false, hidden: false }];
     const entry = {
       id: String(source.id || targetId).replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 80),
       catalogId: config.teamCatalogId || source.catalogId || 'ibm-cloud-curated',
@@ -600,9 +651,8 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       addedBy: String(actorEmail || 'Admin').slice(0, 120),
       addedAt: new Date().toISOString(),
       privateOfferingId,
-      variables: Array.isArray(source.variables) && source.variables.length
-        ? source.variables
-        : [{ key: 'prefix', label: 'Prefix', default: 'team', required: false }]
+      variables,
+      oneClickDeploy: isOneClickDeploy({ ...source, variables })
     };
 
     return { item: entry, alreadyPresent: false, synced };

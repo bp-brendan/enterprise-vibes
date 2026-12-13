@@ -7,7 +7,7 @@
   <link rel="icon" id="tc-favicon" href="" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400;1,600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
   <style id="tc-dynamic-tokens"></style>
 </head>
@@ -27,13 +27,13 @@
           </button>
           <div class="tc-view-menu" id="tc-view-menu" role="menu" hidden></div>
         </div>
-        <button type="button" class="tc-nav-btn" id="tc-btn-team">
+        <button type="button" class="tc-nav-btn" id="tc-btn-team" aria-label="Team" title="Team">
           <span class="tc-nav-icon" id="tc-icon-team"></span>
-          <span>Team (<span id="tc-team-count">0</span>)</span>
+          <span class="tc-nav-label">Team (<span id="tc-team-count">0</span>)</span>
         </button>
-        <button type="button" class="tc-nav-btn" id="tc-btn-connect-ai">
+        <button type="button" class="tc-nav-btn" id="tc-btn-connect-ai" aria-label="Work with AI" title="Work with AI">
           <span class="tc-nav-icon" id="tc-icon-connect"></span>
-          <span>Work with AI</span>
+          <span class="tc-nav-label"><span class="tc-nav-label-long">Work with </span>AI</span>
         </button>
         <button type="button" class="tc-icon-btn" id="tc-btn-activity" aria-label="Activity" title="Activity" hidden>
           <span id="tc-icon-activity"></span>
@@ -88,7 +88,7 @@
     <section class="tc-glance-grid" data-home-section="glance" aria-label="At a Glance">
       <article class="tc-card tc-notes-card">
         <div class="tc-card-head">
-          <h2 class="tc-section-title">Team Notes</h2>
+          <h2 class="tc-section-title" id="tc-notes-heading">Team Notes</h2>
           <div class="tc-card-head-actions">
             <span id="tc-notes-repo-badge"></span>
             <button type="button" class="tc-btn-subtle" id="tc-notes-edit-btn">Edit</button>
@@ -96,23 +96,29 @@
         </div>
         <div id="tc-notes-view" class="tc-notes-view"><div class="tc-skel-stack" aria-hidden="true"><span class="tc-skel tc-skel-line" style="width:40%;height:14px"></span><span class="tc-skel tc-skel-line" style="width:92%"></span><span class="tc-skel tc-skel-line" style="width:84%"></span><span class="tc-skel tc-skel-line" style="width:66%"></span></div></div>
         <form id="tc-notes-editor" class="tc-notes-editor" hidden>
-          <input type="text" id="tc-notes-title-input" class="tc-input tc-notes-title-input" placeholder="Notes title" maxlength="120" />
-          <div class="tc-rich-toolbar" role="toolbar" aria-label="Formatting">
-            <button type="button" data-fmt="heading" title="Heading">H</button>
-            <button type="button" data-fmt="bold" title="Bold"><strong>B</strong></button>
-            <button type="button" data-fmt="italic" title="Italic"><em>I</em></button>
-            <button type="button" data-fmt="bullet" title="Bulleted list">• List</button>
-            <button type="button" data-fmt="number" title="Numbered list">1. List</button>
-            <button type="button" data-fmt="code" title="Inline code">&lt;/&gt;</button>
-            <button type="button" data-fmt="link" title="Hyperlink">Link</button>
+          <div class="tc-notes-editor-top">
+            <input type="text" id="tc-notes-heading-input" class="tc-input tc-notes-heading-input" placeholder="Card heading (e.g. Team Notes)" maxlength="60" aria-label="Section heading" />
           </div>
-          <textarea id="tc-notes-textarea" class="tc-textarea" rows="6" placeholder="Write shared team notes in Markdown..."></textarea>
+          <input type="text" id="tc-notes-title-input" class="tc-input tc-notes-title-input" placeholder="Subhead / topic (optional)" maxlength="120" aria-label="Notes subhead" />
+          <div class="tc-notes-body-head">
+            <div class="tc-rich-toolbar" role="toolbar" aria-label="Formatting">
+              <button type="button" data-fmt="heading" title="Heading">H</button>
+              <button type="button" data-fmt="bold" title="Bold"><strong>B</strong></button>
+              <button type="button" data-fmt="italic" title="Italic"><em>I</em></button>
+              <button type="button" data-fmt="bullet" title="Bulleted list">• List</button>
+              <button type="button" data-fmt="number" title="Numbered list">1. List</button>
+              <button type="button" data-fmt="code" title="Inline code">&lt;/&gt;</button>
+              <button type="button" data-fmt="link" title="Hyperlink">Link</button>
+            </div>
+            <span class="tc-muted-sm tc-notes-char-count" id="tc-notes-char-count" aria-live="polite">0 chars</span>
+          </div>
+          <textarea id="tc-notes-textarea" class="tc-textarea tc-notes-textarea" rows="12" placeholder="Write shared team notes..."></textarea>
           <div class="tc-notes-editor-foot">
             <div class="tc-btn-group">
               <button type="submit" class="tc-pill-cta tc-btn-sm">Save</button>
               <button type="button" class="tc-btn-subtle" id="tc-notes-cancel-btn">Cancel</button>
             </div>
-            <span class="tc-muted-sm" id="tc-notes-autosave">Markdown supported · Esc to cancel</span>
+            <span class="tc-muted-sm" id="tc-notes-autosave">Esc to cancel</span>
           </div>
         </form>
         <div class="tc-notes-footer" id="tc-notes-footer">Last edited recently</div>
@@ -132,7 +138,6 @@
       <div class="tc-section-head">
         <h2 class="tc-section-title">Apps</h2>
         <div class="tc-section-actions">
-          <button type="button" class="tc-btn-subtle" id="tc-btn-apps-toggle" aria-expanded="false" aria-controls="tc-apps-grid" hidden>Show all</button>
           <button type="button" class="tc-btn-subtle" id="tc-btn-apps-picker">Manage Apps</button>
         </div>
       </div>
@@ -144,8 +149,6 @@
       <div class="tc-section-head">
         <h2 class="tc-section-title">Projects</h2>
         <div class="tc-section-actions">
-          <button type="button" class="tc-btn-subtle" id="tc-btn-projects-toggle" aria-expanded="false">Show all</button>
-          <button type="button" class="tc-btn-subtle" id="tc-btn-import-project">Import a project</button>
           <button type="button" class="tc-pill-cta tc-btn-sm" id="tc-btn-new-project">+ New project</button>
         </div>
       </div>

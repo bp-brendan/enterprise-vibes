@@ -80,7 +80,7 @@ export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSk
           '',
           '## 5. Workspace context',
           '',
-          buildTeamContextMd({ ...context, sections: ['apps', 'shortcuts', 'projects', 'attention', 'catalog', 'repo'] })
+          buildTeamContextMd({ ...context, sections: ['apps', 'shortcuts', 'projects', 'attention', 'catalog', 'repo', 'workspace', 'activity'] })
         ]
       : [])
   ]

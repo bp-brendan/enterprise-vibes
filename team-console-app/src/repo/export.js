@@ -111,8 +111,12 @@ export function consoleJsonFromConfig(cfg) {
   if (cfg.broadcastsEnabled === false) out.broadcasts = { enabled: false };
   // Likewise MCP: written only when something is turned off.
   const scopeOff = Object.entries(cfg.mcpScope || {}).filter(([, v]) => v === false);
-  if (cfg.mcpEnabled === false || scopeOff.length) {
-    out.mcp = { enabled: cfg.mcpEnabled !== false, scope: Object.fromEntries(['projects', 'notes', 'skills', 'diagrams'].map((k) => [k, cfg.mcpScope?.[k] !== false])) };
+  if (cfg.mcpEnabled === false || cfg.mcpUserTokensEnabled === false || scopeOff.length) {
+    out.mcp = {
+      enabled: cfg.mcpEnabled !== false,
+      ...(cfg.mcpUserTokensEnabled === false ? { userTokens: false } : {}),
+      scope: Object.fromEntries(['projects', 'notes', 'skills', 'diagrams'].map((k) => [k, cfg.mcpScope?.[k] !== false]))
+    };
   }
   return out;
 }
@@ -141,6 +145,7 @@ export function configPatchFromConsoleJson(json, currentCfg = {}) {
   if (typeof json.aiAllowanceRequests === 'boolean') patch.aiAllowanceRequests = json.aiAllowanceRequests;
   patch.broadcastsEnabled = json.broadcasts?.enabled !== false;
   patch.mcpEnabled = json.mcp?.enabled !== false;
+  if (typeof json.mcp?.userTokens === 'boolean') patch.mcpUserTokensEnabled = json.mcp.userTokens;
   patch.mcpScope = Object.fromEntries(['projects', 'notes', 'skills', 'diagrams'].map((k) => [k, json.mcp?.scope?.[k] !== false]));
   if (json.apps) patch.apps = json.apps;
   if (json.shortcuts) patch.shortcuts = json.shortcuts;
