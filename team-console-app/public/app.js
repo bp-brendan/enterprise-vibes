@@ -2539,7 +2539,7 @@ function projectStatusDetails(proj) {
     if (proj.consoleUrl) actions.push(createExternalLink(proj.consoleUrl, 'Open in IBM Cloud ↗', { className: 'tc-btn-subtle tc-btn-xs' }));
     return {
       title: proj.statusLabel || 'Needs Attention',
-      summary: issueText || `${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'} in ${proj.region} have pending drift or changes to review.`,
+      summary: issueText || `${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'} in ${proj.region} need attention (pending changes or drift reported by IBM Cloud Projects).`,
       actions
     };
   }
@@ -3267,7 +3267,7 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
     return;
   }
   const assistantName = state.config?.assistantName || 'Teamspace';
-  openDrawer('chat', `Ask ${assistantName}`, 'Grounded in your live Status Pulse, Projects, Team Notes & Skills', 480, (body) => {
+  openDrawer('chat', `Ask ${assistantName}`, 'Grounded in your Status Pulse (refreshed every 2 minutes), Projects, Team Notes & Skills', 480, (body) => {
     let sending = false;
     let activeSkill = null;
     const shell = el('div', { class: 'tc-chat-shell' });
@@ -3338,7 +3338,7 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
           el('div', { class: 'tc-chat-msg-head' }, [
             el('div', { class: 'tc-chat-msg-ident' }, [createAssistantAvatar(), el('strong', { text: assistantName })])
           ]),
-          el('p', { text: 'Ask about live Status Pulse alerts, project outputs, Team Catalog offerings, Team Notes, or connecting IBM Bob / Claude over MCP.' }),
+          el('p', { text: 'Ask about Status Pulse alerts, project outputs, Team Catalog offerings, Team Notes, or connecting IBM Bob / Claude over MCP.' }),
           el('div', { class: 'tc-chat-empty-chips' }, [
             ...pillSkills().map((sk) =>
               skillPill(sk, { onClick: () => runSkillFromButton(sk.name, { input, send: sendPrompt }) })
@@ -6143,7 +6143,7 @@ visibility: all
 fallback_mode: raw_cleanup
 ---
 
-Read the live Teamspace context carefully (Team Notes, Projects, Status Pulse, and recent Activity).
+Read the current Teamspace context carefully (Team Notes, Projects, Status Pulse, and recent Activity).
 
 Output a concise update with:
 1. **Needs attention** — Failed or Needs Attention projects and active incidents
@@ -6398,7 +6398,7 @@ Output a concise update with:
         ]),
         el('div', { class: 'tc-skill-guide-block' }, [
           el('strong', { text: 'What the model sees automatically' }),
-          el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Every Ask turn and enabled skill automatically receives the live Workspace posture, Team Notes (with its custom heading), Status Pulse, active Broadcast, Apps, Projects & outputs (never member emails, secrets, or MCP personal pins).' })
+          el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Every Ask turn and enabled skill automatically receives the current Workspace posture, Team Notes (with its custom heading), Status Pulse, active Broadcast, Apps, Projects & outputs (never member emails, secrets, or MCP personal pins).' })
         ])
       ])
     ]);
