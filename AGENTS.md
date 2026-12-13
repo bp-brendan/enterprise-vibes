@@ -14,6 +14,7 @@ A live deployment gives you its own personalized guide: Studio → **AI builder*
   - **studio** (`APP_ROLE=studio`): `/studio`, `/api/*`, `/api/mcp`, sign-in, `/revibe/<token>`.
   - **site** (`APP_ROLE=site`): serves hosted pages only, on its **own origin**, with no cookies, no API and read-only bucket access.
 - **Storage:** one Cloud Object Storage bucket: `live/*` (current site), `versions/*` (last 15 versions plus up to 10 pinned), `_meta/*` (state).
+- **Scale to zero:** both apps stop when idle. The first request after a quiet spell can take 10–30 seconds, or return `500` ("activator request timeout"), `502` or `503` while Code Engine wakes the app: retry with backoff for up to ~60 seconds before treating it as broken. The optional `site_keep_warm` input keeps one site instance running (leaves the free tier).
 - **Sign-in:** App ID (`graduated-tier`, first 1,000 authentication events and 1,000 users free each month), locked to one owner email, plus a one-time launch link.
 - **No stored cloud keys:** each app swaps a Code Engine compute-resource token for its own IAM Trusted Profile.
 - **AI:** watsonx.ai Lite (300,000 tokens a month), owner only.
@@ -21,12 +22,13 @@ A live deployment gives you its own personalized guide: Studio → **AI builder*
 
 ## 2. Change configuration through IBM Cloud Projects
 
-- Every catalog input is **hidden and prefilled**. To change one (`share_mode`, `owner_signin`, `sso_idp_metadata_xml`, `region`, `design_system`, `enable_vibes_data`, `colleague_access`, `cbr_enforcement_mode`, `watsonx_ai_model_id`, `rotate_admin_password`, ...), open the project configuration's advanced or hidden inputs, then **Validate** and **Deploy**.
+- Every catalog input is **hidden and prefilled**. To change one (`share_mode`, `site_keep_warm`, `site_csp_mode`, `owner_signin`, `sso_idp_metadata_xml`, `region`, `design_system`, `enable_vibes_data`, `colleague_access`, `cbr_enforcement_mode`, `watsonx_ai_model_id`, `rotate_admin_password`, ...), open the project configuration's advanced or hidden inputs, then **Validate** and **Deploy**.
 - Do not hand-edit Code Engine env vars, IAM policies, the bucket or App ID settings in the console. Projects reports them as drift and the next deploy reverts them.
 - `public_hosted_site`, `enable_build_from_source`, `source_repo_url`, `source_repo_branch` and `icr_namespace` are deprecated and have no effect unless noted in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## 3. Rules for site content
 
+- **Script policy:** with `site_csp_mode = strict` (default `relaxed`), hosted pages may load scripts only from their own origin (their `.js` files, `/_carbon/…`, `_data/client.js`): no inline `<script>`, no `onclick=` attributes, no CDN scripts.
 - **Static files only.** No server code, `.env` files or templates. `index.html` is the entry point and cannot be deleted. `/about` resolves `about.html` or `about/index.html`.
 - **Allowed extensions:** `.html .htm .css .js .mjs .json .svg .png .jpg .jpeg .gif .webp .ico .txt .md .woff .woff2 .xml`.
 - **Upload limits:** 20 MB per upload request (base64 JSON); per ZIP at most **100 files** and **15 MB** unpacked. Rejected: `..` paths, absolute paths, backslashes, dotfiles, symlinks, encrypted entries. A single wrapper folder (`dist/…`) is stripped.

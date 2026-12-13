@@ -66,6 +66,23 @@ variable "design_system" {
   }
 }
 
+variable "site_keep_warm" {
+  type        = bool
+  description = "Keep one instance of the hosted-site app running so the first visit after idle never waits 10-30 seconds (or sees a 500/502/503) while Code Engine wakes it from zero. Default false: the site scales to zero and stays inside the Code Engine free allowance. true bills one always-on 0.125 vCPU / 0.25 GB instance, about 324,000 vCPU-seconds and 648,000 GB-seconds a month, above the free allowance (100,000 vCPU-seconds and 200,000 GB-seconds a month), roughly US$10 a month at list prices. The studio still scales to zero."
+  default     = false
+}
+
+variable "site_csp_mode" {
+  type        = string
+  description = "Content-Security-Policy for hosted pages. 'relaxed' (default): inline scripts and scripts from any https: host are allowed, so pasted CDN snippets work. 'strict': scripts only from the site's own origin (your .js files, Carbon at /_carbon/, Vibes Data at _data/client.js); no inline <script>, inline event handlers or third-party script hosts."
+  default     = "relaxed"
+
+  validation {
+    condition     = contains(["relaxed", "strict"], var.site_csp_mode)
+    error_message = "site_csp_mode must be one of: relaxed, strict."
+  }
+}
+
 variable "design_enforcement" {
   type        = string
   description = "What happens when a saved page breaks the design system's rules (only used when design_system is 'carbon'). 'report' (default): the save goes through and the problems are listed. 'enforce': saves with errors are refused. 'off': no checks."

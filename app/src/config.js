@@ -32,6 +32,7 @@ function normalizeOrigin(value) {
 export const SHARE_MODES = ['public', 'link', 'private', 'users'];
 export const COLLEAGUE_ACCESS_MODES = ['none', 'invite'];
 export const DESIGN_SYSTEMS = ['none', 'carbon'];
+export const SITE_CSP_MODES = ['relaxed', 'strict'];
 export const DESIGN_ENFORCEMENTS = ['off', 'report', 'enforce'];
 // owner_signin in Terraform: which App ID providers may sign the owner in.
 export const OWNER_SIGNIN_MODES = ['password', 'google', 'both'];
@@ -134,6 +135,8 @@ export function loadConfig(env = process.env) {
     designSystem: oneOf(env.DESIGN_SYSTEM, DESIGN_SYSTEMS, 'none'),
     // off = no checks; report = save and return designReport; enforce = reject writes with errors (422).
     designEnforcement: oneOf(env.DESIGN_ENFORCEMENT, DESIGN_ENFORCEMENTS, 'report'),
+    // Hosted-site CSP: relaxed = inline scripts and any https: script; strict = same-origin scripts only.
+    siteCspMode: oneOf(env.SITE_CSP_MODE, SITE_CSP_MODES, 'relaxed'),
     region: (env.IBM_REGION || 'us-south').trim(),
     projectId: (env.IBM_PROJECT_ID || '').trim(),
     projectEnvironment: (env.IBM_PROJECT_ENVIRONMENT || 'production').trim(),

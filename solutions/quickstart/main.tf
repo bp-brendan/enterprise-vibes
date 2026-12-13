@@ -613,6 +613,8 @@ resource "ibm_code_engine_secret" "app_secrets" {
 # Hosted pages live on their own origin so they can never read or ride the studio's session cookie.
 # Created before the studio app, which receives this app's endpoint as SITE_ORIGIN (no cycle: the site
 # app only knows the studio's app name and derives its origin from Code Engine's CE_SUBDOMAIN/CE_DOMAIN).
+# site_keep_warm = true keeps one site instance running so visitors never wait for a cold start
+# (leaves the free tier); by default both apps scale to zero.
 resource "ibm_code_engine_app" "site" {
   project_id                         = ibm_code_engine_project.this.project_id
   name                               = local.site_app_name
@@ -620,7 +622,7 @@ resource "ibm_code_engine_app" "site" {
   image_port                         = 8080
   run_as_user                        = 1000
   run_compute_resource_token_enabled = true
-  scale_min_instances                = 0
+  scale_min_instances                = var.site_keep_warm ? 1 : 0
   scale_max_instances                = 2
   scale_cpu_limit                    = "0.125"
   scale_memory_limit                 = "0.25G"
@@ -651,6 +653,11 @@ resource "ibm_code_engine_app" "site" {
     type  = "literal"
     name  = "APP_ROLE"
     value = "site"
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "SITE_CSP_MODE"
+    value = var.site_csp_mode
   }
   run_env_variables {
     type  = "literal"
@@ -748,6 +755,11 @@ resource "ibm_code_engine_app" "studio" {
     type  = "literal"
     name  = "APP_ROLE"
     value = "studio"
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "SITE_CSP_MODE"
+    value = var.site_csp_mode
   }
   run_env_variables {
     type  = "literal"
