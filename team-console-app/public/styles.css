@@ -322,12 +322,14 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 
 /* Main container */
 .tc-main {
+  /* One spacing token for Home: between sections and between cards in a row, so the gaps always match. */
+  --tc-home-gap: 1.5rem;
   max-width: 1120px;
   margin: 0 auto;
   padding: 1.5rem 1.25rem 3.5rem;
   display: flex;
   flex-direction: column;
-  gap: 2.35rem;
+  gap: var(--tc-home-gap);
 }
 
 /* Hero AI Chatbox */
@@ -479,7 +481,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .tc-glance-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr);
-  gap: 1.15rem;
+  gap: var(--tc-home-gap);
 }
 
 .tc-card {
@@ -2005,7 +2007,7 @@ input:disabled + span,
 
 @media (max-width: 600px) {
   .tc-header-inner { padding: 0.55rem 0.9rem; gap: 0.45rem; }
-  .tc-main { padding: 1.1rem 0.9rem 2.75rem; gap: 1.75rem; }
+  .tc-main { --tc-home-gap: 1.25rem; padding: 1.1rem 0.9rem 2.75rem; }
   .tc-projects-grid.is-capped, .tc-shortcuts-row {
     padding-inline: 0.9rem;
     scroll-padding-inline: 0.9rem;
@@ -3717,3 +3719,4 @@ html { scroll-padding-top: calc(var(--tc-header-h, 4.5rem) + 0.75rem); }
 .tc-role-text > * { grid-area: 1 / 1; white-space: nowrap; }
 .tc-role-sizer { visibility: hidden; }
 .tc-header .is-reserved { visibility: hidden; pointer-events: none; }
+@media (max-width: 520px) { .tc-role-text { display: none; } }
