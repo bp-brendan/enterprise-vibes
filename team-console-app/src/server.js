@@ -1,5 +1,7 @@
 import fs from 'node:fs/promises';
 import { applyDaConfig } from './daConfig.js';
+import { applyFleetPolicy, LOCKED_BY } from './policy.js';
+import { activeBroadcast, broadcastsEnabled, buildBroadcast, isExpired, SEVERITY_LABELS, viewForAgents, viewForMember } from './broadcast.js';
 import { buildAdminLinks } from './adminLinks.js';
 import http from 'node:http';
 import path from 'node:path';
@@ -9,7 +11,8 @@ import { DEFAULT_DESIGN_TOKENS } from './defaults.js';
 import { buildAgentsMd, buildAgentSetupPrompt, buildDesignMd, buildWorkspaceMd } from './docs.js';
 import { createIamClient } from './iam.js';
 import { httpError, isExposable, logError, publicErrorInfo } from './errors.js';
-import { buildLlmsTxt, createMcpHandler } from './mcp.js';
+import { errorPayload } from './upstream.js';
+import { buildLlmsTxt, createMcpHandler, scopeContext } from './mcp.js';
 import { ACCENT_TOKEN, createAppIdUiService, fitsConsoleLogo, isValidHexColor, loginUiFromStyles } from './services/ibmAppId.js';
 import { createCatalogService } from './services/ibmCatalog.js';
 import { createIamService } from './services/ibmIam.js';
@@ -20,6 +23,7 @@ import { catalogJsonFromState, consoleJsonFromConfig } from './repo/export.js';
 import { stripEnabledFlag, validateSkillFile, withEnabledFlag } from './repo/schemas.js';
 import { createRepoSync, displayName } from './repo/sync.js';
 import { createStore, sanitizeSkillName, togglePinnedOutput } from './store.js';
+import { eventListReply, eventLines, eventsSince, isAskUnavailable, rawCleanup } from './skillFallback.js';
 import { createZip } from './zip.js';
 
 const MAX_JSON_BODY_BYTES = 1024 * 1024; // 1 MB
@@ -125,6 +129,9 @@ const CONFIG_FIELD_LABELS = {
   aiAllowanceRequests: 'AI allowance requests',
   skillLabels: 'skill button text',
   enabledSkills: 'Team Skills',
+  aiModelId: 'Ask model',
+  mcpEnabled: 'MCP server',
+  mcpScope: 'MCP scope',
   teamCatalogDAs: 'Team Catalog'
 };
 
@@ -166,7 +173,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     try {
       loginUiSync = await appIdUiService.applyLoginUi(saved.loginUi);
     } catch (err) {
-      loginUiSync = { synced: false, mode: 'error', message: `Saved. The sign-in page wasn't updated: ${err.message}` };
+      loginUiSync = { synced: false, mode: 'error', message: `Saved. The sign-in page wasn't updated: ${err.message}`, ...(err.upstream ? { upstream: err.upstream } : {}) };
     }
     return { config: saved, loginUiSync };
   }
@@ -287,7 +294,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         ? repoSync.insights({ projects, consoleConfig }).catch(() => ({ projects: {} }))
         : { projects: {} }
     ]);
-    return { consoleConfig, notes, skills, projects, catalog, repo, statusPulse, projectCi: ci.projects || {}, prefs };
+    const broadcast = viewForAgents(await activeBroadcast(store, consoleConfig).catch(() => null));
+    return { consoleConfig, notes, skills, projects, catalog, repo, statusPulse, projectCi: ci.projects || {}, prefs, broadcast };
   }
 
   /** A signed-in person's app prefs for session-based docs; MCP tokens are team-level and get none. */
@@ -297,13 +305,15 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   }
 
   const docsBuilder = {
-    async renderDoc(rawName, baseUrl = config.publicBaseUrl || 'http://localhost:8080', { prefs = null } = {}) {
+    async renderDoc(rawName, baseUrl = config.publicBaseUrl || 'http://localhost:8080', { prefs = null, scope = null } = {}) {
       const name = String(rawName || '').trim();
       if (name === 'DESIGN.md') {
         return buildDesignMd({ consoleConfig: await store.getConfig() });
       }
       if (name !== 'AGENTS.md' && name !== 'WORKSPACE.md') return null;
-      const ctx = await gatherAgentContext({ prefs });
+      // Over MCP, the docs follow the Admin's MCP scope.
+      const full = await gatherAgentContext({ prefs });
+      const ctx = scope ? scopeContext(full, scope) : full;
       if (name === 'AGENTS.md') {
         return buildAgentsMd({ baseUrl, config, consoleConfig: ctx.consoleConfig, notes: ctx.notes, enabledSkills: ctx.skills, repo: ctx.repo, context: ctx });
       }
@@ -449,6 +459,17 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         const session = await auth.authenticateRequest(req);
         if (!session) {
           return sendJson(res, 401, { error: 'Bearer token or session required for /mcp.' });
+        }
+        const mcpCfg = await store.getConfig();
+        if (mcpCfg.mcpEnabled === false) {
+          const lockedBy = mcpCfg.fleetPolicy?.lockedFields?.includes('mcpEnabled') ? LOCKED_BY : '';
+          return sendJson(res, 503, {
+            error: lockedBy
+              ? `The Teamspace MCP server is turned off by the ${LOCKED_BY} (fleet_policy).`
+              : 'The Teamspace MCP server is turned off. An Admin can turn it on in Customize → AI.',
+            code: 'mcp_disabled',
+            ...(lockedBy ? { lockedBy } : {})
+          });
         }
         const body = await readJsonBody(req);
         const rpcResponse = await mcp.handlePayload(body);
@@ -679,6 +700,61 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 200, await auth.revokeMcpToken(decodeURIComponent(mcpTokMatch[1])));
         }
 
+        if (pathname === '/api/broadcast' && method === 'GET') {
+          const [cfg, prefs, stored] = await Promise.all([store.getConfig(), store.getUserPrefs(session.email), store.getBroadcast()]);
+          const live = broadcastsEnabled(cfg) && stored && !isExpired(stored) ? stored : null;
+          const payload = {
+            enabled: broadcastsEnabled(cfg),
+            lockedBy: cfg.fleetPolicy?.lockedFields?.includes('broadcastsEnabled') ? LOCKED_BY : '',
+            broadcast: viewForMember(live, { isAdmin, dismissedVersion: prefs.dismissedBroadcast })
+          };
+          if (isAdmin) {
+            payload.history = (await store.getAuditLog(200)).filter((e) => String(e.action).startsWith('broadcast')).slice(0, 10);
+          }
+          return sendJson(res, 200, payload);
+        }
+
+        if (pathname === '/api/broadcast' && method === 'PUT') {
+          auth.requireAdmin(session);
+          const cfg = await store.getConfig();
+          if (!broadcastsEnabled(cfg)) {
+            throw httpError(403, cfg.fleetPolicy?.lockedFields?.includes('broadcastsEnabled') ? `Broadcast banners are turned off by the ${LOCKED_BY} (fleet_policy).` : 'Broadcast banners are turned off. Turn them on in Customize first.');
+          }
+          const prev = await activeBroadcast(store, cfg);
+          const next = buildBroadcast(await readJsonBody(req), { actor: displayName(session), prev });
+          await store.saveBroadcast(next);
+          const expires = next.expiresAt ? `until ${next.expiresAt}` : 'until cleared';
+          await store.appendAudit({ action: prev ? 'broadcast-edit' : 'broadcast-post', actor: displayName(session), detail: `${SEVERITY_LABELS[next.severity]} ${expires}: ${next.text}` });
+          return sendJson(res, 200, { enabled: true, broadcast: viewForMember(next, { isAdmin: true }) });
+        }
+
+        if (pathname === '/api/broadcast' && method === 'DELETE') {
+          auth.requireAdmin(session);
+          const prev = await store.getBroadcast();
+          await store.saveBroadcast(null);
+          if (prev) await store.appendAudit({ action: 'broadcast-clear', actor: displayName(session), detail: `Cleared ${SEVERITY_LABELS[prev.severity] || ''}: ${prev.text}`.slice(0, 300) });
+          return sendJson(res, 200, { broadcast: null });
+        }
+
+        if (pathname === '/api/broadcast/keep' && method === 'POST') {
+          // The 72-hour nudge for an open-ended broadcast: "Still needed" resets the clock without re-showing it.
+          auth.requireAdmin(session);
+          const b = await activeBroadcast(store);
+          if (!b) throw httpError(404, 'There is no broadcast to keep.');
+          const kept = { ...b, confirmedAt: new Date().toISOString() };
+          await store.saveBroadcast(kept);
+          await store.appendAudit({ action: 'broadcast-keep', actor: displayName(session), detail: `Kept: ${b.text}`.slice(0, 300) });
+          return sendJson(res, 200, { broadcast: viewForMember(kept, { isAdmin: true }) });
+        }
+
+        if (pathname === '/api/broadcast/dismiss' && method === 'POST') {
+          const b = await activeBroadcast(store);
+          if (!b) return sendJson(res, 200, { dismissed: false });
+          if (b.severity !== 'info') throw httpError(400, 'Only Info broadcasts can be dismissed.');
+          await store.updateUserPrefs(session.email, { dismissedBroadcast: viewForMember(b).version });
+          return sendJson(res, 200, { dismissed: true });
+        }
+
         if (pathname === '/api/config' && method === 'GET') {
           const [cfg, userPrefs] = await Promise.all([
             store.getConfig(),
@@ -707,6 +783,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           }
           // Name only what actually changes (Customize sends every field it shows), for Activity and repo commits.
           const beforeCfg = await store.getConfig();
+          if (typeof body.aiModelId === 'string' && body.aiModelId && body.aiModelId !== beforeCfg.aiModelId && watsonxService.allowedModels) {
+            const allowed = watsonxService.allowedModels(beforeCfg).map((m) => m.id);
+            if (!allowed.includes(body.aiModelId)) throw httpError(400, `Ask can use only these models here: ${allowed.join(', ')}.`);
+          }
           const changedPatch = Object.fromEntries(Object.entries(body).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(beforeCfg[k])));
           const edit = await managedEdit({
             session,
@@ -1019,7 +1099,38 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
 
         if (pathname === '/api/skills' && method === 'GET') {
-          return sendJson(res, 200, { skills: await store.listSkills() });
+          // Skills with `visibility: admin` are for Admins only.
+          const skills = (await store.listSkills()).filter((s) => isAdmin || s.visibility !== 'admin');
+          return sendJson(res, 200, { skills });
+        }
+
+        // Starter skills: the read-only templates shipped with Teamspace. "Add to team" copies one with PUT /api/skills/<name>.
+        if (pathname === '/api/skills/starters' && method === 'GET') {
+          const [starters, team] = await Promise.all([store.listStarterSkills(), store.listSkills()]);
+          const inTeam = new Set(team.map((s) => s.name));
+          return sendJson(res, 200, {
+            starters: starters.filter((s) => isAdmin || s.visibility !== 'admin').map((s) => ({ ...s, inTeam: inTeam.has(s.name) }))
+          });
+        }
+        const starterMatch = pathname.match(/^\/api\/skills\/starters\/([^/]+)$/);
+        if (starterMatch && method === 'GET') {
+          const starter = await store.getStarterSkill(decodeURIComponent(starterMatch[1]));
+          if (!isAdmin && starter.visibility === 'admin') throw httpError(404, `Starter skill not found: ${starter.name}`);
+          return sendJson(res, 200, starter);
+        }
+
+        // Catch me up: when this person last caught up. Never set by a page load, only by dismissing the
+        // catch-up, reading a brief, or several minutes of activity (the page posts reason "active").
+        if (pathname === '/api/me/seen' && method === 'GET') {
+          const lastSeenAt = await store.getLastSeen(session.email);
+          const events = lastSeenAt ? eventsSince(await store.getAuditLog(200), lastSeenAt, { admin: isAdmin }) : [];
+          return sendJson(res, 200, { lastSeenAt, newEvents: events.length });
+        }
+        if (pathname === '/api/me/seen' && method === 'POST') {
+          const body = await readJsonBody(req);
+          const reason = String(body?.reason || '');
+          if (!['dismiss', 'brief', 'active'].includes(reason)) throw httpError(400, 'reason must be dismiss, brief or active.');
+          return sendJson(res, 200, { lastSeenAt: await store.markSeen(session.email), reason });
         }
 
         const skillEnableMatch = pathname.match(/^\/api\/skills\/([^/]+)\/enabled$/);
@@ -1090,26 +1201,81 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (pathname === '/api/chat' && method === 'POST') {
           const body = await readJsonBody(req);
           const consoleConfig = await store.getConfig();
-          if (consoleConfig.aiEnabled === false) {
+          const askOff = consoleConfig.aiEnabled === false || config.watsonxEnabled === false;
+          const wantsSkill = typeof body.skill === 'string' && body.skill.trim();
+          if (askOff && !wantsSkill) {
             return sendJson(res, 403, { error: 'AI features are disabled by your Teamspace admin.' });
           }
           const ctx = await gatherAgentContext({ prefs: await personalPrefs(session) });
-          // "/skill-name" runs one of the team's enabled skills; turned-off or unknown skills are refused.
+          // "/skill-name" runs one of the team's enabled skills; turned-off, unknown or Admin-only (for members) skills are refused.
           let skill = null;
-          if (typeof body.skill === 'string' && body.skill.trim()) {
+          if (wantsSkill) {
             const name = body.skill.trim().toLowerCase();
-            skill = (ctx.skills || []).find((s) => s.name === name) || null;
+            skill = (ctx.skills || []).find((s) => s.name === name && (isAdmin || s.visibility !== 'admin')) || null;
             if (!skill) throw httpError(404, `There's no team skill called "${name}" turned on in this Teamspace.`);
           }
-          const result = await watsonxService.chat({
-            prompt: body.prompt,
-            history: body.history,
-            email: session.email,
-            detail: body.detail === true,
-            skill,
-            contextData: ctx
-          });
+          const fallbackMode = skill && ['event_list', 'raw_cleanup'].includes(skill.fallbackMode) ? skill.fallbackMode : '';
+          if (askOff && !fallbackMode) {
+            return sendJson(res, 403, { error: 'AI features are disabled by your Teamspace admin.' });
+          }
+
+          let since = null;
+          let events = [];
+          if (fallbackMode === 'event_list') {
+            since = await store.getLastSeen(session.email);
+            events = eventsSince(await store.getAuditLog(200), since || new Date(Date.now() - 7 * 86400000).toISOString(), { admin: isAdmin });
+          }
+          /** The $0 reply: no model call, no tokens. */
+          const fallback = async (reason) => {
+            const actions = [];
+            let reply;
+            if (fallbackMode === 'event_list') {
+              reply = eventListReply({ events, since, broadcast: ctx.broadcast ? { severityLabel: ctx.broadcast.label, text: ctx.broadcast.text } : null });
+              await store.markSeen(session.email);
+            } else {
+              reply = rawCleanup(body.prompt);
+              if (reply) actions.push({ type: 'save-team-note', label: 'Save to Team Notes', text: reply });
+              else reply = `Paste your rough notes after /${skill.name} and I'll tidy them into a Team Notes entry.`;
+            }
+            return { reply, actions, modelUsed: 'none', fallback: { mode: fallbackMode, reason }, usage: null };
+          };
+          if (askOff) return sendJson(res, 200, await fallback('ask-off'));
+
+          if (fallbackMode === 'event_list') {
+            const list = events.length ? eventLines(events).join('\n') : '- Nothing in the Activity log since then.';
+            skill = { ...skill, content: `${skill.content}\n\n## Events since your last visit (${since || 'the last 7 days'})\n${list}` };
+          }
+          let result;
+          try {
+            result = await watsonxService.chat({
+              prompt: body.prompt,
+              history: body.history,
+              email: session.email,
+              detail: body.detail === true,
+              skill,
+              contextData: ctx
+            });
+          } catch (err) {
+            if (fallbackMode && isAskUnavailable(err)) return sendJson(res, 200, { ...(await fallback(err.code || 'unavailable')), allowance: err.allowance });
+            throw err;
+          }
+          if (fallbackMode === 'event_list') await store.markSeen(session.email);
+          if (fallbackMode === 'raw_cleanup' && String(body.prompt || '').trim() && result.reply) {
+            result.actions = [{ type: 'save-team-note', label: 'Save to Team Notes', text: result.reply }, ...(result.actions || [])];
+          }
           return sendJson(res, 200, result);
+        }
+
+        // The models Ask may use (Customize → AI). Read-only when the Platform Team locked assistant.model.
+        if (pathname === '/api/ai/models' && method === 'GET') {
+          auth.requireAdmin(session);
+          const cfg = await store.getConfig();
+          return sendJson(res, 200, {
+            models: watsonxService.allowedModels(cfg),
+            current: watsonxService.modelFor(cfg),
+            deploymentDefault: config.watsonxModelId,
+            lockedBy: cfg.fleetPolicy?.lockedFields?.includes('aiModelId') ? LOCKED_BY : ''
+          });
         }
 
         if (pathname === '/api/ai/usage' && method === 'GET') {
@@ -1144,6 +1310,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       const extra = {};
       if (isExposable(err) && typeof err.code === 'string') extra.code = err.code;
       if (isExposable(err) && err.allowance) extra.allowance = err.allowance;
+      // Upstream (IBM Cloud) failures: Admins see the upstream status and IBM transaction/request IDs; members a quiet message.
+      if (err?.upstream) {
+        const who = await auth.authenticateRequest(req).catch(() => null);
+        const payload = errorPayload(err, { admin: who?.role === 'admin' && who?.scope !== 'mcp-readonly' });
+        return sendJson(res, payload.status, { ...payload.body, ...extra });
+      }
       return sendJson(res, info.status, { error: info.message, ...extra });
     }
   }
@@ -1175,7 +1347,14 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     logError('Deployment config', err);
     return { applied: false, reason: 'error' };
   });
+  // The fleet policy's defaults go after the deployment's settings, so the Platform Team's values win.
+  const fleetPolicyReady = daConfigReady
+    .then(() => (store.fleetPolicy ? applyFleetPolicy({ policy: store.fleetPolicy, config, store }) : { applied: false, reason: 'none' }))
+    .catch((err) => {
+      logError('Fleet policy', err);
+      return { applied: false, reason: 'error' };
+    });
   const signInLogoReady = overrides.skipSignInLogoSeed ? Promise.resolve() : daConfigReady.then(() => seedDefaultSignInLogo()).catch((err) => logError('Default sign-in logo', err));
 
-  return { server, config, store, auth, mcp, repoSync, signInLogoReady, daConfigReady };
+  return { server, config, store, auth, mcp, repoSync, signInLogoReady, daConfigReady, fleetPolicyReady };
 }

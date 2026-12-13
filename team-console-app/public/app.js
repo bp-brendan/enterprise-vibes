@@ -213,14 +213,24 @@ async function copyText(text, label = 'Copied to clipboard') {
   }
 }
 
+/** "(watsonx.ai answered 500 · transaction ID abc · request ID def)" for an Admin's error message. */
+function upstreamText(u) {
+  const parts = [`${u.service || 'IBM Cloud'} answered ${u.status || 'with an error'}`];
+  if (u.transactionId) parts.push(`transaction ID ${u.transactionId}`);
+  if (u.requestId) parts.push(`request ID ${u.requestId}`);
+  return `(${parts.join(' · ')})`;
+}
+
 async function api(url, opts = {}) {
   const headers = { ...(opts.headers || {}) };
   if (opts.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
   const res = await fetch(url, { ...opts, headers });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const err = new Error(data?.error || `Request failed (${res.status})`);
+    // Admins get the upstream IBM Cloud status and IDs to quote to IBM support; members only get a quiet message.
+    const err = new Error(`${data?.error || `Request failed (${res.status})`}${data?.upstream ? ` ${upstreamText(data.upstream)}` : ''}`);
     err.status = res.status;
+    err.upstream = data?.upstream || null;
     err.code = data?.code || '';
     err.data = data;
     throw err;
@@ -367,6 +377,21 @@ function repoBadge(section) {
   });
 }
 
+/** True when the Platform Team's fleet_policy locks this console setting (e.g. 'aiEnabled', 'statusPulse.ciAlerts'). */
+function policyLocked(field) {
+  return Boolean(state.config?.fleetPolicy?.lockedFields?.includes(field));
+}
+
+/** "Locked by Platform Team" tag beside a locked control, or nothing. */
+function policyLockBadge(...fields) {
+  if (!fields.some(policyLocked)) return null;
+  return el('span', {
+    class: 'tc-state-pill tone-neutral tc-policy-lock',
+    title: 'Set by the Platform Team in the deployment’s fleet_policy. Ask them to change it.',
+    text: 'Locked by Platform Team'
+  });
+}
+
 function repoReadOnlyNotice() {
   if (!repoReadOnly()) return null;
   return el('div', { class: 'tc-info-callout' }, [
@@ -480,6 +505,241 @@ const ACTIVITY_LABELS = {
 };
 
 /** Admins: what changed Teamspace's setup and who did it (deployment inputs, repo applies, exports, rollbacks). */
+/* ---------- Broadcast banners ---------- */
+
+const BROADCAST_SEVERITIES = [
+  { id: 'info', label: 'Info', hint: 'Each person can dismiss it.' },
+  { id: 'warning', label: 'Warning', hint: 'People can shrink it to a slim strip.' },
+  { id: 'red_alert', label: 'Red Alert', hint: 'Stays until it expires or is cleared.' }
+];
+const BROADCAST_EXPIRY = [
+  { id: '1h', label: '1 hour' },
+  { id: '4h', label: '4 hours' },
+  { id: 'eod', label: 'End of day' },
+  { id: '24h', label: '24 hours' },
+  { id: 'custom', label: 'Custom…' },
+  { id: 'none', label: 'Until cleared' }
+];
+let broadcastTimer = null;
+
+async function loadBroadcast() {
+  state.broadcastInfo = await api('/api/broadcast').catch(() => state.broadcastInfo || null);
+  renderBroadcast();
+  if (!broadcastTimer) broadcastTimer = setInterval(() => { if (!document.hidden) loadBroadcast(); }, 60_000);
+}
+
+function formatWhen(iso) {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+function broadcastCollapsedKey(b) {
+  return `tc-broadcast-collapsed:${b.version}`;
+}
+
+/** The banner at the very top of Home: Info can be dismissed, Warning collapses to a strip, Red Alert stays. */
+function renderBroadcast() {
+  const host = $('tc-broadcast');
+  if (!host) return;
+  host.textContent = '';
+  const info = state.broadcastInfo;
+  const b = info?.broadcast;
+  const nudge = isAdmin() && b?.stale;
+  if (!b || (b.dismissed && !nudge)) {
+    host.hidden = true;
+    return;
+  }
+  const collapsed = b.severity === 'warning' && localStorage.getItem(broadcastCollapsedKey(b)) === '1';
+  const banner = el('section', {
+    class: `tc-broadcast is-${b.severity.replace('_', '-')}${collapsed ? ' is-collapsed' : ''}`,
+    role: b.severity === 'red_alert' ? 'alert' : 'status',
+    'aria-label': `${b.label} broadcast`
+  });
+  const meta = `${b.poster ? `${b.poster} · ` : ''}${formatWhen(b.updatedAt)}${b.expiresAt ? ` · until ${formatWhen(b.expiresAt)}` : ''}`;
+  const actions = el('div', { class: 'tc-broadcast-actions' }, [
+    b.runbookUrl && !collapsed ? createExternalLink(b.runbookUrl, 'Runbook ↗', { className: 'tc-broadcast-link' }) : null,
+    isAdmin() && !collapsed ? el('button', { type: 'button', class: 'tc-broadcast-btn', text: 'Edit', onClick: () => openBroadcastDrawer() }) : null,
+    b.severity === 'warning'
+      ? el('button', {
+          type: 'button',
+          class: 'tc-broadcast-btn',
+          'aria-expanded': String(!collapsed),
+          text: collapsed ? 'Show' : 'Shrink',
+          onClick: () => {
+            if (collapsed) localStorage.removeItem(broadcastCollapsedKey(b));
+            else localStorage.setItem(broadcastCollapsedKey(b), '1');
+            renderBroadcast();
+          }
+        })
+      : null,
+    b.dismissible && !b.dismissed
+      ? el('button', {
+          type: 'button',
+          class: 'tc-broadcast-close',
+          'aria-label': 'Dismiss',
+          title: 'Dismiss',
+          text: '×',
+          onClick: () => {
+            const before = state.broadcastInfo;
+            state.broadcastInfo = { ...before, broadcast: { ...b, dismissed: true } };
+            renderBroadcast();
+            api('/api/broadcast/dismiss', { method: 'POST', body: '{}' }).catch((err) => {
+              state.broadcastInfo = before;
+              renderBroadcast();
+              showToast(`Couldn’t dismiss: ${err.message}`);
+            });
+          }
+        })
+      : null
+  ]);
+  banner.append(
+    el('span', { class: 'tc-broadcast-tag', text: b.label }),
+    el('div', { class: 'tc-broadcast-body' }, [
+      el('p', { class: 'tc-broadcast-text', text: b.text }),
+      collapsed ? null : el('span', { class: 'tc-broadcast-meta', text: meta })
+    ]),
+    actions
+  );
+  if (!b.dismissed) host.appendChild(banner);
+  if (nudge) {
+    host.appendChild(
+      el('div', { class: 'tc-broadcast-nudge', role: 'status' }, [
+        el('span', { text: 'Admins only: this broadcast has run for over 3 days with no end time. Still needed?' }),
+        el('button', { type: 'button', class: 'tc-broadcast-btn', text: 'Keep it', onClick: () => api('/api/broadcast/keep', { method: 'POST', body: '{}' }).then(loadBroadcast).catch((err) => showToast(err.message)) }),
+        el('button', { type: 'button', class: 'tc-broadcast-btn', text: 'Clear it', onClick: () => clearBroadcast() })
+      ])
+    );
+  }
+  host.hidden = !host.childElementCount;
+}
+
+function clearBroadcast() {
+  const before = state.broadcastInfo;
+  state.broadcastInfo = { ...before, broadcast: null };
+  renderBroadcast();
+  return api('/api/broadcast', { method: 'DELETE' })
+    .then(() => { showToast('Broadcast cleared'); loadBroadcast(); })
+    .catch((err) => {
+      state.broadcastInfo = before;
+      renderBroadcast();
+      showToast(`Couldn’t clear: ${err.message}`);
+    });
+}
+
+/** Local midnight at the end of today, as the "End of day" expiry. */
+function endOfDayIso() {
+  const d = new Date();
+  d.setHours(23, 59, 0, 0);
+  return d.toISOString();
+}
+
+/** Admins: post, edit or clear the broadcast, and switch broadcasts on or off (unless the Platform Team locked it). */
+function openBroadcastDrawer() {
+  openDrawer('broadcast', 'Broadcast banner', 'A message at the top of everyone’s Home. Saved at once, not through the repo.', 480, (body) => {
+    const info = state.broadcastInfo || {};
+    const cur = info.broadcast;
+    const locked = policyLocked('broadcastsEnabled');
+    const enabledChk = el('input', { type: 'checkbox', checked: info.enabled !== false, disabled: locked || repoReadOnly() });
+    enabledChk.addEventListener('change', () => {
+      saveConfigPatch({ broadcastsEnabled: enabledChk.checked }, { key: 'broadcasts', saved: enabledChk.checked ? 'Broadcasts on' : 'Broadcasts off' }).then(() => loadBroadcast().then(() => openBroadcastDrawer()));
+    });
+    body.appendChild(
+      el('div', { class: 'tc-settings-section' }, [
+        el('label', { class: 'tc-layout-show' }, [enabledChk, el('span', { text: 'Allow broadcast banners' }), policyLockBadge('broadcastsEnabled')])
+      ])
+    );
+    if (info.enabled === false) {
+      body.appendChild(el('p', { class: 'tc-muted-sm', text: locked ? 'The Platform Team turned broadcasts off for this Teamspace.' : 'Broadcasts are off.' }));
+      return;
+    }
+
+    let severity = cur?.severity || 'info';
+    let shareTouched = false;
+    const sevGroup = el('div', { class: 'tc-broadcast-sev', role: 'radiogroup', 'aria-label': 'Severity' });
+    const shareChk = el('input', { type: 'checkbox', checked: cur ? cur.shareWithAi : false });
+    shareChk.addEventListener('change', () => { shareTouched = true; });
+    const drawSev = () => {
+      sevGroup.textContent = '';
+      for (const s of BROADCAST_SEVERITIES) {
+        const radio = el('input', { type: 'radio', name: 'tc-broadcast-sev', value: s.id, checked: s.id === severity });
+        radio.addEventListener('change', () => {
+          severity = s.id;
+          if (!shareTouched && !cur) shareChk.checked = s.id !== 'info';
+        });
+        sevGroup.appendChild(el('label', { class: `tc-broadcast-sev-opt is-${s.id.replace('_', '-')}` }, [radio, el('span', { class: 'tc-broadcast-sev-name', text: s.label }), el('span', { class: 'tc-muted-sm', text: s.hint })]));
+      }
+    };
+    drawSev();
+    const textIn = el('textarea', { class: 'tc-input', rows: '3', maxlength: '280', id: 'tc-broadcast-text', placeholder: 'What does the team need to know?' });
+    textIn.value = cur?.text || '';
+    const count = el('span', { class: 'tc-muted-sm', text: `${textIn.value.length}/280` });
+    textIn.addEventListener('input', () => { count.textContent = `${textIn.value.length}/280`; });
+    const runbookIn = el('input', { type: 'url', class: 'tc-input', id: 'tc-broadcast-runbook', placeholder: 'https://… (optional)', value: cur?.runbookUrl || '' });
+    const expirySel = el('select', { class: 'tc-input', id: 'tc-broadcast-expiry' }, BROADCAST_EXPIRY.map((o) => el('option', { value: o.id, text: o.label })));
+    expirySel.value = cur ? 'none' : '4h';
+    if (cur?.expiresAt) {
+      expirySel.value = 'custom';
+    }
+    const customIn = el('input', { type: 'datetime-local', class: 'tc-input', 'aria-label': 'Expires at', hidden: expirySel.value !== 'custom' });
+    if (cur?.expiresAt) {
+      const d = new Date(cur.expiresAt);
+      customIn.value = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    }
+    expirySel.addEventListener('change', () => { customIn.hidden = expirySel.value !== 'custom'; });
+
+    const postBtn = el('button', {
+      type: 'button',
+      class: 'tc-pill-cta tc-btn-sm',
+      text: cur ? 'Update broadcast' : 'Post broadcast',
+      onClick: async (ev) => {
+        const expiry = expirySel.value;
+        const payload = { severity, text: textIn.value, runbookUrl: runbookIn.value.trim(), expiry, shareWithAi: shareChk.checked };
+        if (expiry === 'eod') payload.expiresAt = endOfDayIso();
+        if (expiry === 'custom') payload.expiresAt = customIn.value ? new Date(customIn.value).toISOString() : '';
+        ev.currentTarget.disabled = true;
+        try {
+          const r = await api('/api/broadcast', { method: 'PUT', body: JSON.stringify(payload) });
+          state.broadcastInfo = { ...state.broadcastInfo, ...r };
+          renderBroadcast();
+          showToast(cur ? 'Broadcast updated' : 'Broadcast posted');
+          openBroadcastDrawer();
+        } catch (err) {
+          showToast(err.message);
+          ev.currentTarget.disabled = false;
+        }
+      }
+    });
+    body.appendChild(
+      el('div', { class: 'tc-settings-section' }, [
+        el('h3', { class: 'tc-settings-section-title', text: cur ? 'Current broadcast' : 'New broadcast' }),
+        sevGroup,
+        el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', for: 'tc-broadcast-text', text: 'Message' }), textIn, count]),
+        el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', for: 'tc-broadcast-runbook', text: 'Runbook link' }), runbookIn]),
+        el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', for: 'tc-broadcast-expiry', text: 'Show for' }), expirySel, customIn]),
+        el('label', { class: 'tc-layout-show' }, [shareChk, el('span', { text: 'Share with AI & MCP (Ask and get_urgent_status see it)' })]),
+        el('div', { class: 'tc-btn-group' }, [
+          postBtn,
+          cur ? el('button', { type: 'button', class: 'tc-btn-subtle', text: 'Clear broadcast', onClick: () => clearBroadcast().then(() => openBroadcastDrawer()) }) : null
+        ])
+      ])
+    );
+    const history = info.history || [];
+    if (history.length) {
+      body.appendChild(
+        el('div', { class: 'tc-settings-section' }, [
+          el('h3', { class: 'tc-settings-section-title', text: 'Recent broadcasts' }),
+          ...history.map((h) =>
+            el('div', { class: 'tc-broadcast-history' }, [
+              el('strong', { text: `${h.action.replace('broadcast-', '')} · ${h.actor}` }),
+              el('span', { class: 'tc-muted-sm', text: `${formatWhen(h.at)} · ${h.detail}` })
+            ])
+          )
+        ])
+      );
+    }
+  });
+}
+
 function openActivityDrawer() {
   openDrawer('activity', 'Activity', 'Changes to this Teamspace’s setup, and shortcuts into IBM Cloud', 460, async (body) => {
     const list = el('div', { class: 'tc-activity-list', 'aria-busy': 'true' }, [skeletonLines([85, 70, 80, 60, 75])]);
@@ -609,6 +869,12 @@ function openViewMenu() {
       ]);
       settings.addEventListener('click', () => { closeViewMenu(); openSettingsDrawer(); });
       menu.appendChild(settings);
+      const bc = el('button', { type: 'button', class: 'tc-view-option tc-view-sub', role: 'menuitem' }, [
+        el('span', { class: 'tc-view-option-dot', 'aria-hidden': 'true' }),
+        el('span', { class: 'tc-view-option-text' }, [el('span', { class: 'tc-view-option-title', text: 'Broadcast banner →' })])
+      ]);
+      bc.addEventListener('click', () => { closeViewMenu(); openBroadcastDrawer(); });
+      menu.appendChild(bc);
     }
   }
   if (state.me?.demoMode) {
@@ -647,7 +913,11 @@ function renderBrandAndHeader() {
     iconEl.innerHTML = BRAND_ICONS[cfg?.brandIcon] || BRAND_ICONS.team;
   }
 
-  $('tc-hero-card').hidden = !aiEnabled;
+  // With Ask off, the card stays for skills that run without AI ($0 fallbacks), minus the question box.
+  const fallbackOnly = !aiEnabled && pillSkills().length > 0;
+  $('tc-hero-card').hidden = !aiEnabled && !fallbackOnly;
+  $('tc-hero-card').classList.toggle('is-ask-off', fallbackOnly);
+  $('tc-hero-form').hidden = fallbackOnly;
   $('tc-btn-connect-ai').hidden = !aiEnabled && !isAdmin();
   $('tc-hero-heading').textContent = `Ask ${assistantName}`;
 
@@ -897,9 +1167,39 @@ function skillPill(sk, attrs = {}) {
   ]);
 }
 
-/** The admin-set button text for a skill, or '' to show its slash name. */
+/** The button text for a skill (Admin-set in Customize, else the SKILL.md button_label), or '' to show its slash name. */
 function skillLabel(name) {
-  return String(state.config?.skillLabels?.[name] || '').trim();
+  const custom = String(state.config?.skillLabels?.[name] || '').trim();
+  if (custom) return custom;
+  return String((state.skills || []).find((s) => s.name === name)?.buttonLabel || '').trim();
+}
+
+/** True when Ask can't answer right now (turned off, or this month's allowance is used up). */
+function askUnavailable() {
+  return state.config?.aiEnabled === false || state.aiUsage?.aiEnabled === false || Boolean(state.aiUsage?.blocked);
+}
+
+/** Skills with a $0 fallback (fallback_mode event_list or raw_cleanup) still run while Ask is unavailable. */
+function hasFallback(sk) {
+  return sk?.fallbackMode === 'event_list' || sk?.fallbackMode === 'raw_cleanup';
+}
+
+/** Run a skill from its button: raw_cleanup skills need the person's text first, so they prefill the box instead. */
+function runSkillFromButton(name, { input = null, send = null } = {}) {
+  const sk = enabledSkills().find((s) => s.name === name);
+  if (sk?.fallbackMode === 'raw_cleanup') {
+    if (!input) {
+      openChatDrawer('', { prefill: `/${name} ` });
+      return;
+    }
+    input.value = `/${name} `;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+    input.dispatchEvent(new Event('input'));
+    return;
+  }
+  if (send) send(`/${name}`);
+  else openChatDrawer(`/${name}`);
 }
 
 /** { skill, args } when text is "/skill-name [args]" for an enabled skill, otherwise null. */
@@ -1042,7 +1342,7 @@ function attachSkillPicker(input, onRun) {
  * The skills shown as pills in Ask, in order. Starter skills appear only when they fit the account
  * (an empty workspace gets "Deploy our first project", not "What needs attention?"); any other enabled skill always shows.
  */
-const PILL_ORDER = ['what-needs-attention', 'deploy-first-project', 'summarize-projects', 'set-up-workspace', 'connect-coding-agent'];
+const PILL_ORDER = ['catch-me-up', 'what-needs-attention', 'deploy-first-project', 'summarize-projects', 'set-up-workspace', 'connect-coding-agent'];
 function pillSkills() {
   const projects = Array.isArray(state.projects) ? state.projects : [];
   const hasAlerts = (state.status?.blocks || []).some((b) => b.tone === 'red' || b.tone === 'yellow');
@@ -1055,8 +1355,10 @@ function pillSkills() {
     'set-up-workspace': isAdmin() && (!hasNotes || !hasApps)
   };
   const rank = (name) => (PILL_ORDER.includes(name) ? PILL_ORDER.indexOf(name) : PILL_ORDER.length);
+  const unavailable = askUnavailable();
   return enabledSkills()
-    .filter((sk) => fits[sk.name] !== false)
+    .filter((sk) => sk.showInChatBox !== false && fits[sk.name] !== false)
+    .filter((sk) => !unavailable || hasFallback(sk))
     .sort((a, b) => rank(a.name) - rank(b.name) || (skillLabel(a.name) || a.name).localeCompare(skillLabel(b.name) || b.name));
 }
 
@@ -1080,6 +1382,7 @@ function renderHeroChips() {
     row.appendChild(skillPill(s, { 'data-skill': s.name }));
   }
   updateChipFade(row);
+  renderCatchUpNudge();
 }
 
 function renderStatusPulse() {
@@ -1974,6 +2277,7 @@ function renderAll() {
   applyDesignTokens(state.config);
   applyHomeLayout();
   renderBrandAndHeader();
+  renderBroadcast();
   renderAiMeter();
   renderNotes();
   renderStatusPulse();
@@ -2223,8 +2527,11 @@ function openProjectOutputsDrawer(projectId) {
 }
 
 /* 2. ChatDrawer (480px — Vibes-style composer, thinking state, copy & quick prompts) */
-function openChatDrawer(initialPrompt = '') {
-  if (state.config?.aiEnabled === false) {
+function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
+  const askOff = state.config?.aiEnabled === false;
+  const cmd0 = parseSkillCommand(initialPrompt || prefill);
+  const fallbackRun = askOff && cmd0 && hasFallback(enabledSkills().find((s) => s.name === cmd0.skill));
+  if (askOff && !fallbackRun) {
     showToast('AI features are currently turned off by your Admin.');
     return;
   }
@@ -2300,7 +2607,7 @@ function openChatDrawer(initialPrompt = '') {
           el('p', { text: 'Ask about live Status Pulse alerts, project outputs, Team Catalog offerings, Team Notes, or connecting IBM Bob / Claude over MCP.' }),
           el('div', { class: 'tc-chat-empty-chips' }, [
             ...pillSkills().map((sk) =>
-              skillPill(sk, { onClick: () => sendPrompt(`/${sk.name}`) })
+              skillPill(sk, { onClick: () => runSkillFromButton(sk.name, { input, send: sendPrompt }) })
             )
           ])
         ]);
@@ -2329,6 +2636,7 @@ function openChatDrawer(initialPrompt = '') {
           const contentWrap = el('div');
           renderMarkdownInto(contentWrap, msg.content);
           box.append(head, contentWrap);
+          if (msg.fallback) box.appendChild(el('p', { class: 'tc-muted-sm tc-chat-fallback-note', text: msg.fallback.mode === 'event_list' ? 'Ask is unavailable, so this is the plain list of changes (no AI, no tokens).' : 'Ask is unavailable, so this is a plain tidy-up (no AI, no tokens).' }));
           if (Array.isArray(msg.actions) && msg.actions.length) {
             const actRow = el('div', { class: 'tc-btn-group', style: 'margin-top:0.65rem;flex-wrap:wrap;' });
             for (const act of msg.actions) {
@@ -2338,6 +2646,8 @@ function openChatDrawer(initialPrompt = '') {
                 actRow.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label, onClick: () => copyText(act.value, 'Copied URL') }));
               } else if (act.type === 'copy-mcp') {
                 actRow.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label, onClick: () => copyText(buildMcpSnippet('bob'), 'Copied MCP JSON') }));
+              } else if (act.type === 'save-team-note' && act.text) {
+                actRow.appendChild(el('button', { type: 'button', class: 'tc-pill-cta tc-btn-xs', text: act.label, onClick: (e) => saveToTeamNotes(act.text, e.currentTarget) }));
               } else if (act.type === 'open-connect-ai') {
                 actRow.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label, onClick: () => openConnectAiDrawer(act.tab) }));
               } else if (act.type === 'more-detail' && msg.prompt) {
@@ -2399,7 +2709,8 @@ function openChatDrawer(initialPrompt = '') {
             history: state.chatHistory.slice(-7, -1).map(({ role, content }) => ({ role, content }))
           })
         });
-        state.chatHistory.push({ role: 'assistant', content: resp.reply, actions: resp.actions || [], prompt: q });
+        state.chatHistory.push({ role: 'assistant', content: resp.reply, actions: resp.actions || [], prompt: q, fallback: resp.fallback || null });
+        if (cmd && enabledSkills().find((s) => s.name === cmd.skill)?.fallbackMode === 'event_list') markCaughtUp();
         if (resp.allowance) {
           state.aiUsage = { ...resp.allowance, aiEnabled: true };
           renderAiMeter();
@@ -2431,8 +2742,90 @@ function openChatDrawer(initialPrompt = '') {
     body.append(shell);
     drawMessages();
     if (initialPrompt) sendPrompt(initialPrompt);
-    else input.focus();
+    else {
+      if (prefill) {
+        input.value = prefill;
+        autoGrow();
+      }
+      input.focus();
+    }
   });
+}
+
+/** Append a formatted note to Team Notes. The server decides whether that saves now or opens a pull request (notes governance). */
+async function saveToTeamNotes(text, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const current = await api('/api/notes');
+    const markdown = `${String(current.markdown || '').trimEnd()}\n\n${text}\n`.trimStart();
+    const saved = await api('/api/notes', { method: 'PUT', body: JSON.stringify({ title: current.title, markdown }) });
+    const governed = await afterRepoEdit(saved, 'Saved to Team Notes');
+    if (!governed) state.notes = saved;
+    if (btn) btn.textContent = governed ? 'Pull request opened' : 'Saved to Team Notes';
+  } catch (err) {
+    if (btn) btn.disabled = false;
+    showToast(err.message);
+  }
+}
+
+/* Catch me up. The server keeps when each person last caught up; a page load never moves it. It moves when the person
+   dismisses the nudge, reads a brief, or after a few minutes of active use. */
+const CATCH_UP_ACTIVE_MS = 4 * 60 * 1000;
+let catchUpActiveTimer = null;
+async function markCaughtUp(reason = 'brief') {
+  if (state.caughtUp && reason === 'active') return;
+  try {
+    await api('/api/me/seen', { method: 'POST', body: JSON.stringify({ reason }) });
+    state.caughtUp = true;
+    state.seen = { ...(state.seen || {}), newEvents: 0 };
+    renderCatchUpNudge();
+  } catch {
+    // not worth a toast
+  }
+}
+
+function startCatchUpActivityTimer() {
+  if (catchUpActiveTimer) return;
+  let activeMs = 0;
+  let last = Date.now();
+  catchUpActiveTimer = setInterval(() => {
+    const now = Date.now();
+    if (document.visibilityState === 'visible') activeMs += now - last;
+    last = now;
+    if (activeMs >= CATCH_UP_ACTIVE_MS) {
+      clearInterval(catchUpActiveTimer);
+      markCaughtUp('active');
+    }
+  }, 30000);
+}
+
+async function loadSeen() {
+  try {
+    state.seen = await api('/api/me/seen');
+  } catch {
+    state.seen = null;
+  }
+  renderCatchUpNudge();
+  startCatchUpActivityTimer();
+}
+
+/** "N changes since your last visit" under the Ask chips, with Catch me up and Dismiss. */
+function renderCatchUpNudge() {
+  const row = $('tc-hero-chips');
+  if (!row) return;
+  document.getElementById('tc-catchup-nudge')?.remove();
+  const sk = enabledSkills().find((s) => s.name === 'catch-me-up');
+  const n = state.seen?.newEvents || 0;
+  if (!sk || !state.seen?.lastSeenAt || n === 0 || state.caughtUp) return;
+  if (askUnavailable() && !hasFallback(sk)) return;
+  row.insertAdjacentElement(
+    'beforebegin',
+    el('div', { class: 'tc-catchup-nudge', id: 'tc-catchup-nudge', role: 'status' }, [
+      el('span', { text: `${n} change${n === 1 ? '' : 's'} since your last visit` }),
+      el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: skillLabel('catch-me-up') || 'Catch me up', onClick: () => openChatDrawer('/catch-me-up') }),
+      el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Dismiss', onClick: () => markCaughtUp('dismiss') })
+    ])
+  );
 }
 
 /* 3. NewProjectDrawer (460px) */
@@ -3293,7 +3686,7 @@ function openTeamDrawer() {
 function renderSampleDataSection(redraw) {
   const on = state.config?.sampleData === true;
   const demo = Boolean(state.me?.demoMode);
-  const toggle = el('input', { type: 'checkbox', checked: demo || on, disabled: demo || repoReadOnly() });
+  const toggle = el('input', { type: 'checkbox', checked: demo || on, disabled: demo || repoReadOnly() || policyLocked('sampleData') });
   toggle.addEventListener('change', () => {
     saveConfigPatch({ sampleData: toggle.checked }, { key: 'sample-data', redraw, saved: toggle.checked ? 'Sample projects shown for everyone' : 'Sample projects hidden' }).then((r) => {
       if (r?.ok !== false) loadProjects().then(renderProjects);
@@ -3301,7 +3694,7 @@ function renderSampleDataSection(redraw) {
   });
   return el('div', { class: 'tc-settings-section' }, [
     el('h3', { class: 'tc-settings-section-title', text: 'Sample data' }),
-    el('label', { class: 'tc-layout-show' }, [toggle, el('span', { text: 'Show sample projects' })]),
+    el('label', { class: 'tc-layout-show' }, [toggle, el('span', { text: 'Show sample projects' }), policyLockBadge('sampleData')]),
     el('p', {
       class: 'tc-muted-sm',
       text: demo
@@ -3704,6 +4097,7 @@ function openSettingsDrawer(initialTab = 'look') {
       const cfg = state.config;
       const aiEnabledChk = el('input', { type: 'checkbox' });
       aiEnabledChk.checked = cfg.aiEnabled !== false;
+      aiEnabledChk.disabled = policyLocked('aiEnabled');
       const assistantNameIn = el('input', { type: 'text', class: 'tc-input', value: cfg.assistantName || 'Teamspace', maxlength: 60, placeholder: 'Teamspace' });
       const assistantPicker = createLogoPicker({
         presetsMap: ASSISTANT_ICONS,
@@ -3721,7 +4115,8 @@ function openSettingsDrawer(initialTab = 'look') {
         step: '1000',
         value: String(capValue),
         id: 'tc-ai-cap-input',
-        'aria-describedby': 'tc-ai-cap-help'
+        'aria-describedby': 'tc-ai-cap-help',
+        disabled: policyLocked('aiMonthlyTokensPerPerson')
       });
       const usageBox = el('div', { class: 'tc-list-box', style: 'display:flex;flex-direction:column;gap:0.4rem;' }, [
         skeletonLines([60, 90, 90, 75])
@@ -3755,7 +4150,22 @@ function openSettingsDrawer(initialTab = 'look') {
           usageBox.appendChild(el('span', { class: 'tc-muted-sm', text: `Couldn’t load AI use: ${err.message}` }));
         });
 
-      const requestsChk = el('input', { type: 'checkbox', checked: state.config?.aiAllowanceRequests !== false });
+      const requestsChk = el('input', { type: 'checkbox', checked: state.config?.aiAllowanceRequests !== false, disabled: policyLocked('aiAllowanceRequests') });
+      // Ask's model, from the models this deployment allows; read-only when the Platform Team locked it.
+      const modelSel = el('select', { class: 'tc-select', id: 'tc-ai-model', disabled: true }, [el('option', { value: '', text: 'Loading models…' })]);
+      let modelLoaded = false;
+      api('/api/ai/models')
+        .then((m) => {
+          modelSel.textContent = '';
+          for (const opt of m.models || []) modelSel.appendChild(el('option', { value: opt.id, text: opt.label || opt.id }));
+          modelSel.value = m.current;
+          modelSel.disabled = Boolean(m.lockedBy) || repoReadOnly();
+          modelLoaded = true;
+        })
+        .catch(() => {
+          modelSel.textContent = '';
+          modelSel.appendChild(el('option', { value: '', text: 'Couldn’t load the model list' }));
+        });
       const aiSubFields = el('div', { style: 'display:flex;flex-direction:column;gap:0.75rem;', hidden: !aiEnabledChk.checked }, [
         el('div', { class: 'tc-field' }, [
           el('label', { class: 'tc-label', text: 'Assistant Name' }),
@@ -3763,7 +4173,7 @@ function openSettingsDrawer(initialTab = 'look') {
         ]),
         assistantPicker.node,
         el('div', { class: 'tc-field' }, [
-          el('label', { class: 'tc-label', for: 'tc-ai-cap-input', text: 'AI tokens per person each month' }),
+          el('label', { class: 'tc-label', for: 'tc-ai-cap-input' }, ['AI tokens per person each month ', policyLockBadge('aiMonthlyTokensPerPerson')]),
           capIn,
           el('span', {
             class: 'tc-muted-sm',
@@ -3771,7 +4181,12 @@ function openSettingsDrawer(initialTab = 'look') {
             text: '0 means no personal cap. The whole team shares the watsonx.ai Lite allowance, and Ask stops for everyone at the team limit.'
           })
         ]),
-        el('label', { class: 'tc-layout-show' }, [requestsChk, el('span', { text: 'Let people ask an Admin for more when they run out' })]),
+        el('label', { class: 'tc-layout-show' }, [requestsChk, el('span', { text: 'Let people ask an Admin for more when they run out' }), policyLockBadge('aiAllowanceRequests')]),
+        el('div', { class: 'tc-field' }, [
+          el('label', { class: 'tc-label', for: 'tc-ai-model' }, ['Model for Ask ', policyLockBadge('aiModelId')]),
+          modelSel,
+          el('span', { class: 'tc-muted-sm', text: 'watsonx.ai models this deployment allows. Every model counts against the same token allowance.' })
+        ]),
         el('div', { class: 'tc-field' }, [
           el('label', { class: 'tc-label', text: 'AI use this month, by person' }),
           usageBox
@@ -3786,7 +4201,8 @@ function openSettingsDrawer(initialTab = 'look') {
         el('h3', { class: 'tc-settings-section-title', text: 'Team AI Assistant' }),
         el('label', { style: 'display:flex;align-items:center;gap:0.5rem;font-size:0.84rem;cursor:pointer;' }, [
           aiEnabledChk,
-          el('span', { text: 'Enable Home Ask Box, Chat drawer, and Work with AI' })
+          el('span', { text: 'Enable Home Ask Box, Chat drawer, and Work with AI' }),
+          policyLockBadge('aiEnabled')
         ]),
         aiSubFields
       ]);
@@ -3804,7 +4220,8 @@ function openSettingsDrawer(initialTab = 'look') {
               aiAllowanceRequests: requestsChk.checked,
               assistantName: assistantNameIn.value,
               assistantIcon: assistantPicker.getKey(),
-              customAssistantIconUrl: assistantPicker.getCustomUrl()
+              customAssistantIconUrl: assistantPicker.getCustomUrl(),
+              ...(modelLoaded && modelSel.value ? { aiModelId: modelSel.value } : {})
             },
             { control: ev.currentTarget, saved: 'AI settings saved' }
           ).then(async (r) => {
@@ -3814,10 +4231,41 @@ function openSettingsDrawer(initialTab = 'look') {
           })
       });
       aiSection.appendChild(el('div', { class: 'tc-btn-group' }, [aiSaveBtn]));
+
+      // MCP: one switch for the whole server, then what connected agents may read.
+      const mcpChk = el('input', { type: 'checkbox', checked: cfg.mcpEnabled !== false, disabled: policyLocked('mcpEnabled') || repoReadOnly() });
+      const scopeLabels = { projects: 'Projects and outputs', notes: 'Team Notes', skills: 'Team Skills', diagrams: 'Architecture diagrams' };
+      const scopeChks = Object.fromEntries(
+        Object.keys(scopeLabels).map((k) => [k, el('input', { type: 'checkbox', checked: cfg.mcpScope?.[k] !== false, disabled: policyLocked(`mcpScope.${k}`) || repoReadOnly() })])
+      );
+      const scopeBox = el('div', { style: 'display:flex;flex-direction:column;gap:0.4rem;', hidden: !mcpChk.checked }, [
+        el('span', { class: 'tc-muted-sm', text: 'Connected agents may read:' }),
+        ...Object.entries(scopeLabels).map(([k, label]) => el('label', { class: 'tc-layout-show' }, [scopeChks[k], el('span', { text: label }), policyLockBadge(`mcpScope.${k}`)]))
+      ]);
+      mcpChk.addEventListener('change', () => { scopeBox.hidden = !mcpChk.checked; });
+      const mcpSection = el('div', { class: 'tc-settings-section' }, [
+        el('h3', { class: 'tc-settings-section-title', text: 'Agents (MCP)' }),
+        el('label', { class: 'tc-layout-show' }, [mcpChk, el('span', { text: 'Turn on the Teamspace MCP server' }), policyLockBadge('mcpEnabled')]),
+        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Off, agents get a clear “turned off” answer and nothing else. Apps, shortcuts, status and the catalog stay readable while the server is on.' }),
+        scopeBox,
+        el('div', { class: 'tc-btn-group' }, [
+          el('button', {
+            type: 'button',
+            class: 'tc-pill-cta tc-btn-sm',
+            text: 'Save MCP settings',
+            disabled: repoReadOnly(),
+            onClick: (ev) =>
+              saveConfigPatch(
+                { mcpEnabled: mcpChk.checked, mcpScope: Object.fromEntries(Object.entries(scopeChks).map(([k, c]) => [k, c.checked])) },
+                { control: ev.currentTarget, saved: mcpChk.checked ? 'MCP settings saved' : 'MCP server turned off' }
+              )
+          })
+        ])
+      ]);
       const connectAiRow = el('div', { class: 'tc-btn-group' }, [
         el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Team Skills and MCP tokens are in Work with AI', onClick: () => openConnectAiDrawer('skills') })
       ]);
-      panel.append(...repoSectionHead('config'), aiSection, connectAiRow);
+      panel.append(...repoSectionHead('config'), aiSection, mcpSection, connectAiRow);
     }
 
     function renderPanel() {
@@ -4242,30 +4690,83 @@ function repoSectionHead(section) {
   return out;
 }
 
-/* Team Skills panel (Work with AI drawer, Admin only) */
+/* Team Skills panel (Work with AI drawer, Admin only). Mirrors the Team Catalog vs IBM Cloud Catalog split:
+   "Team skills" are the team's own (from the repo or Teamspace); "Starter skills" are the templates Teamspace ships. */
+
+/** The GitHub page for a skill in the team repo: edit an existing SKILL.md, or create one. */
+function githubSkillUrl(name, { create = false } = {}) {
+  const r = state.repo;
+  if (!repoManaged() || !r?.repo) return '';
+  const folder = [r.path, 'skills'].filter(Boolean).join('/');
+  const branch = encodeURIComponent(r.branch || 'main');
+  return create
+    ? `https://github.com/${r.repo}/new/${branch}/${folder}?filename=${encodeURIComponent(`${name}/SKILL.md`)}`
+    : `https://github.com/${r.repo}/edit/${branch}/${folder}/${name}/SKILL.md`;
+}
+
+/** Read-only view of a SKILL.md: its frontmatter as a table, then the instructions. */
+function skillViewer(content) {
+  const text = String(content || '');
+  const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  const rows = m
+    ? m[1].split(/\r?\n/).map((l) => l.match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/)).filter(Boolean).map((kv) => el('tr', {}, [el('th', { scope: 'row', text: kv[1] }), el('td', { text: kv[2] })]))
+    : [];
+  return el('div', { class: 'tc-skill-viewer' }, [
+    rows.length ? el('table', { class: 'tc-skill-frontmatter' }, [el('caption', { class: 'tc-muted-sm', text: 'Frontmatter' }), el('tbody', {}, rows)]) : null,
+    el('pre', { class: 'tc-code-pre tc-skill-body', tabindex: '0', text: (m ? text.slice(m[0].length) : text).trim() })
+  ]);
+}
+
+/** Badges for what a skill's frontmatter changes in Teamspace. */
+function skillBadges(s) {
+  const out = [];
+  if (s.visibility === 'admin') out.push(el('span', { class: 'tc-state-pill tone-neutral', text: 'Admins only' }));
+  if (s.showInChatBox !== false && (s.buttonLabel || s.name)) out.push(el('span', { class: 'tc-state-pill tone-neutral', text: 'Button in Ask' }));
+  if (hasFallback(s)) out.push(el('span', { class: 'tc-state-pill tone-green', text: s.fallbackMode === 'event_list' ? '$0 when Ask is off: change list' : '$0 when Ask is off: plain tidy-up' }));
+  return out.length ? el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;gap:0.35rem;' }, out) : null;
+}
+
 async function renderSkillsTab(panel, renderPanel, isCurrent) {
-  const skillsData = await api('/api/skills');
+  const [skillsData, startersData] = await Promise.all([api('/api/skills'), api('/api/skills/starters').catch(() => ({ starters: [] }))]);
   state.skills = skillsData.skills || [];
+  const starters = startersData.starters || [];
+  const viewing = new Map();
+  let activeTab = state.skillsTab === 'starter' ? 'starter' : 'team';
 
-  const explainBox = el('div', { class: 'tc-info-callout' }, [
-    el('strong', { style: 'font-size:0.84rem;', text: 'What are Team Skills?' }),
-    el('p', {
-      class: 'tc-muted-sm',
-      style: 'margin:0;',
-      text: 'Markdown playbooks (SKILL.md) that guide the Team Assistant and connected agents when turned On.'
-    })
-  ]);
+  const tabs = el('div', { class: 'tc-tabs' });
+  const tabTeam = el('button', { type: 'button', class: 'tc-tab' });
+  const tabStarter = el('button', { type: 'button', class: 'tc-tab' });
+  tabs.append(tabTeam, tabStarter);
+  const content = el('div', { style: 'display:flex;flex-direction:column;gap:0.85rem;' });
+  const editorWrap = el('div');
 
-  const toggleList = el('div', { class: 'tc-settings-section' }, [
-    el('h3', { class: 'tc-settings-section-title', text: 'Active Playbooks' })
-  ]);
-  for (const s of state.skills) {
-    const chk = el('input', { type: 'checkbox' });
+  function drawTabs() {
+    tabTeam.textContent = `Team skills (${state.skills.length})`;
+    tabStarter.textContent = `Starter skills (${starters.length})`;
+    tabTeam.classList.toggle('is-active', activeTab === 'team');
+    tabStarter.classList.toggle('is-active', activeTab === 'starter');
+    editorWrap.hidden = activeTab !== 'team';
+  }
+  tabTeam.addEventListener('click', () => { activeTab = state.skillsTab = 'team'; drawTabs(); renderTab(); });
+  tabStarter.addEventListener('click', () => { activeTab = state.skillsTab = 'starter'; drawTabs(); renderTab(); });
+
+  async function toggleViewer(key, load, btn) {
+    if (viewing.has(key)) viewing.delete(key);
+    else {
+      btn.disabled = true;
+      try {
+        viewing.set(key, await load());
+      } catch (err) {
+        showToast(err.message);
+      }
+    }
+    renderTab();
+  }
+
+  function teamCard(s) {
+    const chk = el('input', { type: 'checkbox', 'aria-label': `Turn ${s.name} on` });
     chk.checked = Boolean(s.enabled);
-    const statusPill = el('span', {
-      class: `tc-state-pill ${s.enabled ? 'tone-green' : 'tone-neutral'}`,
-      text: s.enabled ? 'On' : 'Template'
-    });
+    const statusPill = el('span', { class: `tc-state-pill ${s.enabled ? 'tone-green' : 'tone-neutral'}`, text: s.enabled ? 'On' : 'Off' });
     chk.disabled = repoReadOnly();
     chk.addEventListener('change', () => {
       const enabled = chk.checked;
@@ -4274,11 +4775,11 @@ async function renderSkillsTab(panel, renderPanel, isCurrent) {
         control: chk,
         apply: () => {
           statusPill.className = `tc-state-pill ${enabled ? 'tone-green' : 'tone-neutral'}`;
-          statusPill.textContent = enabled ? 'On' : 'Template';
+          statusPill.textContent = enabled ? 'On' : 'Off';
           return () => {
             chk.checked = !enabled;
             statusPill.className = `tc-state-pill ${!enabled ? 'tone-green' : 'tone-neutral'}`;
-            statusPill.textContent = !enabled ? 'On' : 'Template';
+            statusPill.textContent = !enabled ? 'On' : 'Off';
           };
         },
         request: () => api(`/api/skills/${encodeURIComponent(s.name)}/enabled`, { method: 'PUT', body: JSON.stringify({ enabled }) }),
@@ -4294,40 +4795,112 @@ async function renderSkillsTab(panel, renderPanel, isCurrent) {
     const labelIn = el('input', {
       type: 'text',
       class: 'tc-input tc-skill-label-input',
-      value: skillLabel(s.name),
+      value: String(state.config?.skillLabels?.[s.name] || ''),
       maxlength: 40,
-      placeholder: `/${s.name}`,
+      placeholder: s.buttonLabel || `/${s.name}`,
       'aria-label': `Button text for ${s.name}`,
       disabled: repoReadOnly()
     });
     const saveLabel = () => {
       const next = labelIn.value.trim();
-      if (next === skillLabel(s.name)) return;
+      if (next === String(state.config?.skillLabels?.[s.name] || '')) return;
       const labels = { ...(state.config?.skillLabels || {}) };
       if (next) labels[s.name] = next;
       else delete labels[s.name];
-      saveConfigPatch({ skillLabels: labels }, { key: `skill-label:${s.name}`, saved: next ? `Button reads "${next}"` : `Button shows /${s.name}` });
+      saveConfigPatch({ skillLabels: labels }, { key: `skill-label:${s.name}`, saved: next ? `Button reads "${next}"` : `Button shows ${s.buttonLabel || `/${s.name}`}` });
     };
     labelIn.addEventListener('change', saveLabel);
     labelIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); labelIn.blur(); } });
-    toggleList.appendChild(
-      el('div', { class: 'tc-skill-row' }, [
-        el('label', { style: 'display:flex;align-items:flex-start;justify-content:space-between;gap:0.6rem;cursor:pointer;' }, [
-          el('div', { style: 'display:flex;align-items:flex-start;gap:0.5rem;min-width:0;' }, [
-            chk,
-            el('div', { style: 'min-width:0;' }, [
-              el('div', { style: 'font-size:0.84rem;font-weight:600;', text: s.name }),
-              el('div', { class: 'tc-muted-sm', text: s.summary })
-            ])
-          ]),
-          statusPill
-        ]),
-        el('div', { class: 'tc-skill-label-field' }, [
-          el('span', { class: 'tc-muted-sm', text: 'Button text in Ask' }),
-          labelIn
-        ])
+
+    const viewBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: viewing.has(`team:${s.name}`) ? 'Hide SKILL.md' : 'View SKILL.md', 'aria-expanded': String(viewing.has(`team:${s.name}`)) });
+    viewBtn.addEventListener('click', () => toggleViewer(`team:${s.name}`, async () => (await api(`/api/skills/${encodeURIComponent(s.name)}`)).content, viewBtn));
+    const gh = githubSkillUrl(s.name);
+    const actions = el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
+      viewBtn,
+      gh ? createExternalLink(gh, 'Edit in GitHub ↗', { className: 'tc-btn-subtle tc-btn-xs' }) : null
+    ]);
+    return el('div', { class: 'tc-list-box tc-skill-row' }, [
+      el('div', { style: 'display:flex;justify-content:space-between;gap:0.5rem;align-items:center;' }, [
+        el('label', { style: 'display:flex;align-items:center;gap:0.5rem;cursor:pointer;min-width:0;' }, [chk, el('strong', { text: s.name })]),
+        statusPill
+      ]),
+      el('span', { class: 'tc-muted-sm', text: s.summary }),
+      skillBadges(s),
+      el('div', { class: 'tc-skill-label-field' }, [el('span', { class: 'tc-muted-sm', text: 'Button text in Ask' }), labelIn]),
+      viewing.has(`team:${s.name}`) ? skillViewer(viewing.get(`team:${s.name}`)) : null,
+      actions
+    ]);
+  }
+
+  function starterCard(s) {
+    const key = `starter:${s.name}`;
+    const viewBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: viewing.has(key) ? 'Hide SKILL.md' : 'View SKILL.md', 'aria-expanded': String(viewing.has(key)) });
+    viewBtn.addEventListener('click', () => toggleViewer(key, async () => s.content || (await api(`/api/skills/starters/${encodeURIComponent(s.name)}`)).content, viewBtn));
+    const actions = el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' });
+    if (s.inTeam) {
+      actions.appendChild(el('span', { class: 'tc-state-pill tone-green', text: '✓ In Team skills' }));
+    } else {
+      // Copying a starter is a skills-content change: with a linked repo it follows governance (a PR by default).
+      actions.appendChild(
+        el('button', {
+          type: 'button',
+          class: 'tc-pill-cta tc-btn-sm',
+          text: '+ Add to team',
+          disabled: repoReadOnly() || isInFlight(`starter:${s.name}`),
+          onClick: async (e) => {
+            e.currentTarget.disabled = true;
+            try {
+              const saved = await api(`/api/skills/${encodeURIComponent(s.name)}`, { method: 'PUT', body: JSON.stringify({ content: s.content }) });
+              await afterRepoEdit(saved, `Added ${s.name} to Team skills`);
+              await loadSkills();
+              renderHeroChips();
+              if (isCurrent()) renderPanel();
+            } catch (err) {
+              e.currentTarget.disabled = false;
+              showToast(err.message);
+            }
+          }
+        })
+      );
+    }
+    actions.append(viewBtn, el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Copy SKILL.md', onClick: () => copyText(s.content, `Copied ${s.name}/SKILL.md`) }));
+    const ghNew = !s.inTeam ? githubSkillUrl(s.name, { create: true }) : '';
+    if (ghNew) actions.appendChild(createExternalLink(ghNew, 'Add in GitHub ↗', { className: 'tc-btn-subtle tc-btn-xs' }));
+    return el('div', { class: 'tc-list-box' }, [
+      el('div', { style: 'display:flex;justify-content:space-between;gap:0.5rem;align-items:center;' }, [el('strong', { text: s.buttonLabel || s.name }), el('span', { class: 'tc-badge-new', text: 'Starter' })]),
+      s.buttonLabel ? el('span', { class: 'tc-muted-sm', style: 'font-weight:600;', text: `/${s.name}` }) : null,
+      el('span', { class: 'tc-muted-sm', text: s.summary }),
+      skillBadges(s),
+      viewing.has(key) ? skillViewer(viewing.get(key)) : null,
+      actions
+    ]);
+  }
+
+  function renderTab() {
+    content.textContent = '';
+    if (activeTab === 'starter') {
+      content.appendChild(el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Templates that ship with Teamspace. Add one to your Team skills to turn it on, then change it like any other skill.' }));
+      if (!starters.length) content.appendChild(el('p', { class: 'tc-muted-sm', text: 'No starter skills in this build.' }));
+      for (const s of starters) content.appendChild(starterCard(s));
+      return;
+    }
+    content.appendChild(
+      el('div', { class: 'tc-info-callout' }, [
+        el('strong', { style: 'font-size:0.84rem;', text: 'What are Team skills?' }),
+        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Markdown playbooks (SKILL.md) that guide the Team Assistant and connected agents when turned On.' })
       ])
     );
+    if (!state.skills.length) {
+      content.appendChild(
+        el('div', { class: 'tc-list-box' }, [
+          el('strong', { text: 'Your team has no skills yet' }),
+          el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Add one from Starter skills, or write your own below.' }),
+          el('div', { class: 'tc-btn-group' }, [el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Browse Starter skills →', onClick: () => { activeTab = state.skillsTab = 'starter'; drawTabs(); renderTab(); } })])
+        ])
+      );
+      return;
+    }
+    for (const s of state.skills) content.appendChild(teamCard(s));
   }
 
   const nameIn = el('input', { type: 'text', class: 'tc-input', placeholder: 'new-skill-name (lowercase-hyphens)' });
@@ -4400,7 +4973,10 @@ async function renderSkillsTab(panel, renderPanel, isCurrent) {
   saveSkillBtn.disabled = repoReadOnly();
   delSkillBtn.disabled = repoReadOnly();
   const stickyFooter = el('div', { class: 'tc-drawer-sticky-footer' }, [saveSkillBtn, delSkillBtn]);
-  panel.append(...repoSectionHead('skills'), explainBox, toggleList, editorSection, stickyFooter);
+  editorWrap.append(editorSection, stickyFooter);
+  drawTabs();
+  renderTab();
+  panel.append(...repoSectionHead('skills'), tabs, content, editorWrap);
 }
 
 /** A long prompt shown as its first few lines, with a toggle to read the rest. */
@@ -5327,6 +5903,8 @@ async function loadWorkspace() {
   state.status = status;
   state.catalog = catalog;
   renderAll();
+  loadBroadcast();
+  loadSeen();
   loadRepoInsights().then(() => {
     if (state.repoInsights) renderProjects();
   });
@@ -5372,7 +5950,8 @@ function wireEvents() {
     const input = $('tc-hero-input');
     const q = input.value.trim();
     if (!q) return;
-    if (state.aiUsage?.blocked) {
+    const heroCmd = parseSkillCommand(q);
+    if (state.aiUsage?.blocked && !(heroCmd && hasFallback(enabledSkills().find((s) => s.name === heroCmd.skill)))) {
       renderAiMeter();
       showToast(state.aiUsage.blocked === 'team' ? 'Your team’s AI allowance is used up for this month.' : 'Your AI allowance is used up for this month.');
       return;
@@ -5388,7 +5967,7 @@ function wireEvents() {
     const btn = e.target.closest('.tc-suggest-chip');
     if (!btn) return;
     const skill = btn.getAttribute('data-skill');
-    if (skill) openChatDrawer(`/${skill}`);
+    if (skill) runSkillFromButton(skill);
   });
 
   $('tc-role-chip').addEventListener('click', (e) => {

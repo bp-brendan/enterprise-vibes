@@ -27,7 +27,7 @@ test('seeds config, notes, and the starter Team Skills on first boot', async () 
     assert.equal(cfg.assistantName, 'Teamspace');
     assert.equal(cfg.assistantIcon, 'spark');
     assert.equal(cfg.loginUi?.headerColor, '#0f62fe');
-    assert.deepEqual(cfg.enabledSkills, ['connect-coding-agent', 'deploy-first-project', 'project-export-lookup', 'set-up-workspace', 'summarize-projects', 'team-da-architect', 'what-needs-attention']);
+    assert.deepEqual(cfg.enabledSkills, ['catch-me-up', 'connect-coding-agent', 'deploy-first-project', 'format-team-note', 'project-export-lookup', 'set-up-workspace', 'summarize-projects', 'team-da-architect', 'what-needs-attention']);
     assert.equal(cfg.tokens.light['--tc-canvas'], '#F4F5F7');
     assert.equal(cfg.tokens.dark['--tc-canvas'], '#161616');
 
@@ -39,8 +39,10 @@ test('seeds config, notes, and the starter Team Skills on first boot', async () 
 
     const skillFiles = await store.getAllSkillFiles();
     assert.deepEqual(Array.from(skillFiles.keys()).sort(), [
+      'catch-me-up/SKILL.md',
       'connect-coding-agent/SKILL.md',
       'deploy-first-project/SKILL.md',
+      'format-team-note/SKILL.md',
       'project-export-lookup/SKILL.md',
       'set-up-workspace/SKILL.md',
       'summarize-projects/SKILL.md',
@@ -55,7 +57,7 @@ test('seeds config, notes, and the starter Team Skills on first boot', async () 
     const skills = await store.listSkills();
     assert.deepEqual(
       skills.map((s) => s.name),
-      ['connect-coding-agent', 'deploy-first-project', 'onboard-teammate', 'pr-and-release-check', 'project-export-lookup', 'set-up-workspace', 'summarize-projects', 'team-da-architect', 'what-needs-attention']
+      ['catch-me-up', 'connect-coding-agent', 'deploy-first-project', 'format-team-note', 'onboard-teammate', 'pr-and-release-check', 'project-export-lookup', 'set-up-workspace', 'summarize-projects', 'team-da-architect', 'what-needs-attention']
     );
   } finally {
     await fs.rm(dir, { recursive: true, force: true });

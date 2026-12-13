@@ -3,8 +3,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { buildDefaultConfig, buildDefaultNotes, DEFAULT_DESIGN_TOKENS, resolveDefaultLinks } from './defaults.js';
 import { httpError, logError } from './errors.js';
+import { applyLocks, assertNotLocked, parseFleetPolicy } from './policy.js';
 import { createMutex } from './mutex.js';
-import { APP_CATEGORIES, REPO_NAME_RE } from './repo/schemas.js';
+import { APP_CATEGORIES, MCP_SCOPES, MODEL_ID_PATTERN, REPO_NAME_RE, skillUiMeta } from './repo/schemas.js';
 import { ACCENT_TOKEN, fitsConsoleLogo, isValidHexColor, sanitizeLoginUi } from './services/ibmAppId.js';
 
 const SKILL_NAME_RE = /^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]?$/;
@@ -310,6 +311,16 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
   }
   if (typeof incoming.sampleData === 'boolean') next.sampleData = incoming.sampleData;
   if (typeof incoming.aiAllowanceRequests === 'boolean') next.aiAllowanceRequests = incoming.aiAllowanceRequests;
+  if (typeof incoming.broadcastsEnabled === 'boolean') next.broadcastsEnabled = incoming.broadcastsEnabled;
+  if (typeof incoming.mcpEnabled === 'boolean') next.mcpEnabled = incoming.mcpEnabled;
+  if (incoming.mcpScope && typeof incoming.mcpScope === 'object' && !Array.isArray(incoming.mcpScope)) {
+    next.mcpScope = Object.fromEntries(MCP_SCOPES.map((k) => [k, incoming.mcpScope[k] !== false]));
+  }
+  if (typeof incoming.aiModelId === 'string') {
+    const id = incoming.aiModelId.trim();
+    if (!id || new RegExp(MODEL_ID_PATTERN).test(id)) next.aiModelId = id;
+    else if (strictUrls) throw httpError(400, 'Ask model must be a watsonx.ai model id such as ibm/granite-4-h-small.');
+  }
   if (Array.isArray(incoming.importedProjects)) {
     next.importedProjects = [...new Set(incoming.importedProjects.map(String).filter((id) => /^[A-Za-z0-9-]{8,64}$/.test(id)))].slice(0, 200);
   }
@@ -598,6 +609,8 @@ const USER_PREFS_KEY = '_meta/user-prefs.json';
 const CATALOG_SPEC_KEY = 'team-catalog-spec.json';
 const REPO_STATE_KEY = '_meta/repo-state.json';
 const AUDIT_LOG_KEY = '_meta/audit-log.json';
+const LAST_SEEN_KEY = '_meta/last-seen.json';
+const BROADCAST_KEY = '_meta/broadcast.json';
 const MAX_AUDIT_ENTRIES = 200;
 
 const LEGACY_DEFAULT_NAME = 'Team Console';
@@ -610,6 +623,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
       : new LocalBackend(config.dataDir));
 
   const writeLock = createMutex();
+  // The Platform Team's locks (fleet_policy) are applied over the stored config on every read.
+  const fleetPolicy = parseFleetPolicy(config.fleetPolicyRaw);
   let initialized = false;
   let initPromise = null;
   let resolvedLinks = null;
@@ -721,7 +736,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
         saved.tokens.light[ACCENT_TOKEN] = oldLogin.headerColor.trim().toLowerCase();
       }
     }
-    return sanitizeConsoleConfig(saved, fallback);
+    return applyLocks(sanitizeConsoleConfig(saved, fallback), fleetPolicy);
   }
 
   async function updateConfig(patch) {
@@ -729,10 +744,11 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     const linksManifest = await getResolvedLinks();
     return writeLock.run(async () => {
       const current = await getConfig();
+      assertNotLocked(patch, current, fleetPolicy);
       const chosen = typeof patch?.brandIcon === 'string' ? { brandIconChosen: true } : {};
       const updated = sanitizeConsoleConfig({ ...current, ...patch, ...chosen }, buildDefaultConfig(config, linksManifest), { strictUrls: true });
       await writeJson(CONFIG_KEY, updated);
-      return updated;
+      return applyLocks(updated, fleetPolicy);
     });
   }
 
@@ -758,6 +774,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     await ensureInitialized();
     const linksManifest = await getResolvedLinks();
     const current = await getConfig();
+    assertNotLocked(patch, current, fleetPolicy);
     const chosen = typeof patch?.brandIcon === 'string' ? { brandIconChosen: true } : {};
     return sanitizeConsoleConfig({ ...current, ...patch, ...chosen }, buildDefaultConfig(config, linksManifest), { strictUrls: true });
   }
@@ -810,7 +827,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
         name,
         summary: extractSkillSummary(content),
         bytes: buf ? buf.length : 0,
-        enabled: enabledSet.has(name)
+        enabled: enabledSet.has(name),
+        ...skillUiMeta(content)
       });
     }
     return out;
@@ -857,8 +875,57 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
       name,
       summary: extractSkillSummary(content),
       content,
-      enabled: enabledSet.has(name)
+      enabled: enabledSet.has(name),
+      ...skillUiMeta(content)
     };
+  }
+
+  /** Starter skills: the built-in templates shipped in default-skills/, read-only. */
+  async function listStarterSkills() {
+    if (!config.defaultSkillsDir) return [];
+    let entries = [];
+    try {
+      entries = await fs.readdir(config.defaultSkillsDir, { withFileTypes: true });
+    } catch {
+      return [];
+    }
+    const out = [];
+    for (const entry of entries.filter((e) => e.isDirectory() && SKILL_NAME_RE.test(e.name)).sort((a, b) => a.name.localeCompare(b.name))) {
+      try {
+        const content = await fs.readFile(path.join(config.defaultSkillsDir, entry.name, 'SKILL.md'), 'utf8');
+        out.push({ name: entry.name, summary: extractSkillSummary(content), content, ...skillUiMeta(content) });
+      } catch {
+        // skip a folder without SKILL.md
+      }
+    }
+    return out;
+  }
+
+  async function getStarterSkill(rawName) {
+    const name = sanitizeSkillName(rawName);
+    const found = (await listStarterSkills()).find((s) => s.name === name);
+    if (!found) throw httpError(404, `Starter skill not found: ${name}`);
+    return found;
+  }
+
+  /** When each person last caught up (catch-me-up). Set only on dismiss, after a brief, or after minutes of activity. */
+  async function getLastSeen(email) {
+    const key = String(email || '').trim().toLowerCase();
+    const rec = await readJson(LAST_SEEN_KEY, {});
+    const at = rec?.[key];
+    return typeof at === 'string' && Number.isFinite(Date.parse(at)) ? at : null;
+  }
+
+  async function markSeen(email, at = new Date().toISOString()) {
+    const key = String(email || '').trim().toLowerCase();
+    if (!key) throw httpError(400, 'User email is required.');
+    return writeLock.run(async () => {
+      const rec = (await readJson(LAST_SEEN_KEY, {})) || {};
+      rec[key] = at;
+      const entries = Object.entries(rec).sort((a, b) => String(b[1]).localeCompare(String(a[1]))).slice(0, 2000);
+      await writeJson(LAST_SEEN_KEY, Object.fromEntries(entries));
+      return at;
+    });
   }
 
   async function putSkill(rawName, content, { enableIfNew = true } = {}) {
@@ -1054,7 +1121,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
       optionalAppIds: Array.isArray(entry?.optionalAppIds) ? entry.optionalAppIds.filter((x) => typeof x === 'string' && x) : [],
       appOrder: Array.isArray(entry?.appOrder) ? entry.appOrder.filter((x) => typeof x === 'string' && x) : [],
       projectOrder: Array.isArray(entry?.projectOrder) ? entry.projectOrder.filter((x) => typeof x === 'string' && x) : [],
-      avatarDataUrl: typeof entry?.avatarDataUrl === 'string' && /^data:image\/(png|jpeg|webp);base64,/.test(entry.avatarDataUrl) ? entry.avatarDataUrl : ''
+      avatarDataUrl: typeof entry?.avatarDataUrl === 'string' && /^data:image\/(png|jpeg|webp);base64,/.test(entry.avatarDataUrl) ? entry.avatarDataUrl : '',
+      dismissedBroadcast: typeof entry?.dismissedBroadcast === 'string' ? entry.dismissedBroadcast : ''
     };
   }
 
@@ -1076,6 +1144,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
         appOrder: patch.appOrder !== undefined ? cleanList(patch.appOrder) : cleanList(prev.appOrder),
         projectOrder: patch.projectOrder !== undefined ? cleanList(patch.projectOrder) : cleanList(prev.projectOrder),
         avatarDataUrl: nextAvatar,
+        dismissedBroadcast: String(patch.dismissedBroadcast ?? prev.dismissedBroadcast ?? '').slice(0, 120),
         updatedAt: new Date().toISOString()
       };
       const next = { ...(rec && typeof rec === 'object' ? rec : {}), [key]: nextEntry };
@@ -1166,7 +1235,9 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
       }
       const current = await getConfig();
       const enabledSkills = Object.entries(skills).filter(([, s]) => s.enabled).map(([n]) => n).sort();
-      const updated = sanitizeConsoleConfig({ ...current, ...configPatch, enabledSkills }, buildDefaultConfig(config, linksManifest));
+      // A repo import can't change a locked setting: the locked value is stored and read back.
+      const updated = applyLocks(sanitizeConsoleConfig({ ...current, ...configPatch, enabledSkills }, buildDefaultConfig(config, linksManifest)), fleetPolicy);
+      delete updated.fleetPolicy;
       await writeJson(CONFIG_KEY, updated);
 
       const currentNotes = await getNotes();
@@ -1208,6 +1279,24 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     return writeJson('_meta/da-config-state.json', state);
   }
 
+  /** The team's broadcast banner, stored directly (never through the repo or a pull request). */
+  async function getBroadcast() {
+    const rec = await readJson(BROADCAST_KEY, null);
+    return rec && typeof rec === 'object' && rec.id ? rec : null;
+  }
+  async function saveBroadcast(b) {
+    if (!b) return backend.deleteObject(BROADCAST_KEY);
+    return writeJson(BROADCAST_KEY, b);
+  }
+
+  async function getFleetPolicyState() {
+    const rec = await readJson('_meta/fleet-policy-state.json', null);
+    return rec && typeof rec === 'object' ? rec : {};
+  }
+  async function saveFleetPolicyState(state) {
+    return writeJson('_meta/fleet-policy-state.json', state);
+  }
+
   async function getAuditLog(limit = 50) {
     const rec = await readJson(AUDIT_LOG_KEY, null);
     const entries = Array.isArray(rec?.entries) ? rec.entries : [];
@@ -1233,6 +1322,11 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
 
   return {
     backend,
+    fleetPolicy,
+    getBroadcast,
+    saveBroadcast,
+    getFleetPolicyState,
+    saveFleetPolicyState,
     ensureInitialized,
     previewConfig,
     getAllSkillsForRepo,
@@ -1255,6 +1349,10 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     listEnabledSkills,
     setSkillEnabled,
     getSkill,
+    listStarterSkills,
+    getStarterSkill,
+    getLastSeen,
+    markSeen,
     putSkill,
     deleteSkill,
     getAllSkillFiles,

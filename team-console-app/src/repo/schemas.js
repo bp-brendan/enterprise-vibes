@@ -12,6 +12,9 @@ export const MAX_FOLDER_FILES = 300;
 export const REPO_NAME_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
 export const SKILL_NAME_PATTERN = '^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]?$';
 const SKILL_NAME_RE = new RegExp(SKILL_NAME_PATTERN);
+/** A watsonx.ai model id such as ibm/granite-4-h-small. */
+export const MODEL_ID_PATTERN = '^[a-z0-9][a-z0-9._-]{0,63}/[a-z0-9][a-z0-9._-]{0,127}$';
+export const MCP_SCOPES = ['projects', 'notes', 'skills', 'diagrams'];
 const TOKEN_KEY_PATTERN = '^--tc-[a-z0-9-]{1,60}$';
 const TOKEN_VALUE_PATTERN = '^[^;{}<>]{1,120}$';
 const ID_PATTERN = '^[A-Za-z0-9_-]{1,48}$';
@@ -84,7 +87,21 @@ export const CONSOLE_SCHEMA = {
         enabled: { type: 'boolean' },
         name: { type: 'string', minLength: 1, maxLength: 60 },
         icon: { enum: ['spark', 'bot', 'brain', 'orbit', 'compass', 'custom'] },
-        customIconUrl: { anyOf: [{ const: '' }, httpsUrl] }
+        customIconUrl: { anyOf: [{ const: '' }, httpsUrl] },
+        // The watsonx.ai model Ask uses; Teamspace accepts only the deployment's allowed models.
+        model: { type: 'string', pattern: MODEL_ID_PATTERN }
+      }
+    },
+    mcp: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        enabled: { type: 'boolean' },
+        scope: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { projects: { type: 'boolean' }, notes: { type: 'boolean' }, skills: { type: 'boolean' }, diagrams: { type: 'boolean' } }
+        }
       }
     },
     aiMonthlyTokensPerPerson: { type: 'integer', minimum: 0, maximum: 10000000 },
@@ -161,6 +178,13 @@ export const CONSOLE_SCHEMA = {
       propertyNames: { minLength: 1, maxLength: 80 },
       additionalProperties: { type: 'string', pattern: REPO_PATTERN }
     },
+    broadcasts: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        enabled: { type: 'boolean' }
+      }
+    },
     governance: {
       type: 'object',
       additionalProperties: false,
@@ -168,6 +192,49 @@ export const CONSOLE_SCHEMA = {
         prRequiredFor: { type: 'array', maxItems: GOVERNANCE_CATEGORIES.length, items: { enum: GOVERNANCE_CATEGORIES } }
       }
     }
+  }
+};
+
+/**
+ * Admin settings, in console.json terms: the one schema shared by Customize, the team repo, the deployment's
+ * teamspace_config input and the Platform Team's fleet_policy. Each key is a console.json path; `field` is where
+ * the value lives in the stored console config. Every value schema comes from CONSOLE_SCHEMA.
+ */
+const consoleProp = (dotted) => dotted.split('.').reduce((s, k) => s.properties[k], CONSOLE_SCHEMA);
+export const ADMIN_SETTINGS = Object.fromEntries(
+  [
+    ['assistant.enabled', 'aiEnabled', 'AI assistant'],
+    ['aiMonthlyTokensPerPerson', 'aiMonthlyTokensPerPerson', 'AI tokens per person'],
+    ['aiAllowanceRequests', 'aiAllowanceRequests', 'AI allowance requests'],
+    ['sampleData', 'sampleData', 'Sample projects'],
+    ['statusPulse.ciAlerts', 'statusPulse.ciAlerts', 'Status Pulse CI alerts'],
+    ['statusPulse.repoAlerts', 'statusPulse.repoAlerts', 'Status Pulse repo alerts'],
+    ['broadcasts.enabled', 'broadcastsEnabled', 'Broadcast banners'],
+    ['assistant.model', 'aiModelId', 'Ask model'],
+    ['mcp.enabled', 'mcpEnabled', 'MCP server'],
+    ['mcp.scope.projects', 'mcpScope.projects', 'MCP: projects and outputs'],
+    ['mcp.scope.notes', 'mcpScope.notes', 'MCP: Team Notes'],
+    ['mcp.scope.skills', 'mcpScope.skills', 'MCP: Team Skills'],
+    ['mcp.scope.diagrams', 'mcpScope.diagrams', 'MCP: architecture diagrams']
+  ].map(([key, field, label]) => [key, { field, label, schema: consoleProp(key) }])
+);
+export const ADMIN_SETTING_KEYS = Object.keys(ADMIN_SETTINGS);
+
+/**
+ * The deployment's fleet_policy input: `defaults` (applied when the policy changes, like teamspace_config) and
+ * `locked` (keys Admins can't change in the console, the API or the team repo). A locked key needs a default.
+ */
+export const FLEET_POLICY_SCHEMA = {
+  $id: 'teamspace/fleet-policy.json',
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    defaults: {
+      type: 'object',
+      additionalProperties: false,
+      properties: Object.fromEntries(ADMIN_SETTING_KEYS.map((k) => [k, ADMIN_SETTINGS[k].schema]))
+    },
+    locked: { type: 'array', maxItems: ADMIN_SETTING_KEYS.length, items: { enum: ADMIN_SETTING_KEYS } }
   }
 };
 
@@ -223,9 +290,20 @@ export const SKILL_FRONTMATTER_SCHEMA = {
   properties: {
     name: { type: 'string', pattern: SKILL_NAME_PATTERN },
     description: { type: 'string', minLength: 1, maxLength: 1024 },
-    enabled: { type: 'boolean' }
+    enabled: { type: 'boolean' },
+    // UI-only keys: how Teamspace shows the skill. Stripped when the skill is served over MCP.
+    button_label: { type: 'string', minLength: 1, maxLength: 40 },
+    show_in_chat_box: { type: 'boolean' },
+    visibility: { enum: ['all', 'admin'] },
+    starter: { type: 'boolean' },
+    fallback_mode: { enum: ['event_list', 'raw_cleanup', 'hide'] },
+    // Reserved for a later home-page card; accepted and ignored for now.
+    home_card: { type: 'string', maxLength: 80 }
   }
 };
+
+/** Frontmatter keys that only shape Teamspace's UI; agents reading a skill over MCP never see them. */
+export const SKILL_UI_KEYS = ['button_label', 'show_in_chat_box', 'visibility', 'starter', 'fallback_mode', 'home_card'];
 
 function typeOf(v) {
   if (v === null) return 'null';
@@ -344,6 +422,29 @@ export function withEnabledFlag(content, name, enabled) {
     return `---\nname: ${name}\ndescription: Team skill\nenabled: ${Boolean(enabled)}\n---\n\n${text}`;
   }
   return text.replace(FRONTMATTER_RE, `---\n${m[1]}\nenabled: ${Boolean(enabled)}\n---\n`);
+}
+
+/** Remove the UI-only frontmatter keys (SKILL_UI_KEYS), for MCP and agents. */
+export function stripUiKeys(content) {
+  const text = String(content || '');
+  const m = text.match(FRONTMATTER_RE);
+  if (!m) return text;
+  const re = new RegExp(`^(${SKILL_UI_KEYS.join('|')})\\s*:`);
+  const lines = m[1].split(/\r?\n/).filter((l) => !re.test(l));
+  return text.replace(FRONTMATTER_RE, `---\n${lines.join('\n')}\n---\n`);
+}
+
+/** How Teamspace shows a skill, from its frontmatter, with defaults for keys that aren't set. */
+export function skillUiMeta(content) {
+  const fm = parseFrontmatter(content) || {};
+  const label = typeof fm.button_label === 'string' ? fm.button_label.trim().slice(0, 40) : '';
+  return {
+    buttonLabel: label,
+    showInChatBox: fm.show_in_chat_box !== false,
+    visibility: fm.visibility === 'admin' ? 'admin' : 'all',
+    starter: fm.starter === true,
+    fallbackMode: ['event_list', 'raw_cleanup', 'hide'].includes(fm.fallback_mode) ? fm.fallback_mode : 'hide'
+  };
 }
 
 export function isValidSkillName(name) {

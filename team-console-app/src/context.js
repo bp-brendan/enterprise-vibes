@@ -84,6 +84,7 @@ export function buildTeamContextMd({
   repo = null,
   projectCi = {},
   prefs = null,
+  broadcast = null,
   sections = ['apps', 'shortcuts', 'projects', 'attention', 'catalog', 'skills', 'notes', 'repo'],
   projectDetail = true,
   outputsPerProject = 6,
@@ -98,6 +99,16 @@ export function buildTeamContextMd({
   };
   const want = new Set(sections);
   const out = [];
+
+  // An Admin's broadcast shared with AI comes first: it's what the team most needs to know right now.
+  if (broadcast) {
+    out.push(
+      '## Team broadcast (from an Admin)',
+      `- [${broadcast.label || broadcast.severity}] ${broadcast.text}${broadcast.runbookUrl ? ` · Runbook: ${broadcast.runbookUrl}` : ''}`,
+      `- Posted by ${broadcast.postedBy || 'an Admin'} at ${broadcast.postedAt}${broadcast.expiresAt ? `, until ${broadcast.expiresAt}` : ', until cleared'}.`,
+      ''
+    );
+  }
 
   if (want.has('apps')) {
     const { apps, homeOrder } = describeApps(consoleConfig.apps, prefs);

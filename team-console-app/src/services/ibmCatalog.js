@@ -1,4 +1,5 @@
 import { httpError, logError } from '../errors.js';
+import { upstreamError } from '../upstream.js';
 
 const CURATED_IBM_ARCHITECTURES = [
   {
@@ -680,7 +681,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       };
       const url = offeringId ? `${root}/offerings/${encodeURIComponent(offeringId)}/version?${qs}` : `${root}/import/offerings?${qs}`;
       const res = await fetchImpl(url, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      if (!res.ok) throw new Error(`Catalog import returned ${res.status}`);
+      if (!res.ok) throw upstreamError('IBM Cloud Catalog Management', res, { bodyText: await res.text().catch(() => ''), expose: false, message: `Catalog import returned ${res.status}` });
       return res.json().catch(() => ({}));
     }
 

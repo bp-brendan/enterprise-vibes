@@ -11,6 +11,7 @@ Teamspace is your team's home page for IBM Cloud work, and it gives every teamma
 | **Projects** | Your IBM Cloud Projects with their status and outputs. Copy any output from the card. Choose which outputs show on a card in the project's outputs panel. Start a new project from the Team Catalog. |
 | **Team Catalog picker** | Admins search every public IBM Cloud deployable architecture live, starting from a Recommended set grouped by role. Each result shows a cost badge ("$0 on free plans" only when the catalog says so, otherwise "Paid, see estimate") and **IBM-verified** when the catalog marks it, and the architecture diagram shows before you add it. With a linked repo, adding is a governed change (a pull request by default). |
 | **Status Pulse** | What needs attention: failed deploys and drift across your projects, plus IBM Cloud status notices from the last 14 days. Notices are filtered to the regions and services your team uses; turn on **Show all** to see every notice. |
+| **Broadcast banners** | Admins post one message at the very top of everyone's Home: **Info**, **Warning** or **Red Alert**, with an optional runbook link. See [Broadcast banners](#broadcast-banners). |
 | **Team Notes** | One shared, editable note on Home for releases, sandboxes and reminders. |
 | **Ask Teamspace** | An AI assistant (IBM Granite on watsonx.ai Lite) that knows your projects, outputs, notes and skills. Each person has a monthly allowance, shown as a meter under Ask. See [AI allowance](#ai-allowance). |
 | **Team** | Invite people by email and set them as User or Admin. Roles are IBM Cloud access groups, so access stays governed in IAM. With invites off, Admins can still add people who are already in the account. |
@@ -53,6 +54,12 @@ Open **Connect AI** in the header and copy the one setup prompt into your agent;
 
 A token can only call `/mcp`, `/api/docs/*`, `/api/agent-kit.zip` and `/api/skills/bundle.zip`. Every other route returns `403`, and browsers on other origins are refused. Agents can read the team's context but can't change anything.
 
+**Admin controls** (Customize → AI, each one can be set or locked by the Platform Team's `fleet_policy`):
+
+- **Turn on the Teamspace MCP server** (`mcp.enabled`, on by default). Off, `/mcp` answers `503` with `{"error": "The Teamspace MCP server is turned off…", "code": "mcp_disabled"}`.
+- **What agents may read** (`mcp.scope.projects`, `mcp.scope.notes`, `mcp.scope.skills`, `mcp.scope.diagrams`, all on by default). A scope that's off drops its tools and resources from `tools/list` and `resources/list`, a direct call says an Admin turned it off, and `AGENTS.md` and `WORKSPACE.md` served over MCP leave it out. Diagrams off removes every `diagrams` field from projects and the catalog.
+- **Model for Ask** (`assistant.model`): one of the watsonx.ai models the deployment allows (the supported list plus the deployment's `watsonx_ai_model_id`). It's read-only when the Platform Team locked it.
+
 ### MCP tools
 
 | Tool | Use it to |
@@ -63,7 +70,7 @@ A token can only call `/mcp`, `/api/docs/*`, `/api/agent-kit.zip` and `/api/skil
 | `list_team_apps_and_shortcuts` | List the team's apps and shortcuts |
 | `list_team_skills` / `get_team_skill` | List Team Skills, or read one skill's instructions |
 | `get_team_notes` | Read the shared Team Notes |
-| `get_urgent_status` | Read the Status Pulse: urgent, needs attention, and healthy |
+| `get_urgent_status` | Read the Status Pulse: urgent, needs attention, and healthy, plus the Admin's broadcast banner when it's shared with AI |
 | `get_team_repo` | See the linked GitHub repo, branch, folder, sync mode, last applied commit and pull requests waiting for review |
 | `list_config_history` | List recent commits to the configuration folder |
 
@@ -78,11 +85,26 @@ A token can only call `/mcp`, `/api/docs/*`, `/api/agent-kit.zip` and `/api/skil
 
 ### Team Skills
 
-Shared `SKILL.md` instructions that every agent on the team follows. Admins turn them on and edit them in **Connect AI → Team Skills**. The console starts with four skills:
-- `team-da-architect`
-- `project-export-lookup`
-- `pr-and-release-check`
-- `onboard-teammate`
+Shared `SKILL.md` instructions that every agent on the team follows. Admins manage them in **Work with AI → Team Skills**, which has two tabs, like the Team Catalog:
+
+- **Team skills**: the team's own skills (from Teamspace or the team repo). Turn each on or off, set its button text, read its frontmatter and instructions, and, with a repo connected, **Edit in GitHub**.
+- **Starter skills**: the read-only templates that ship with Teamspace (`default-skills/`). **+ Add to team** copies one into Team skills (a governed change, so a pull request when the repo requires one), **Copy SKILL.md** copies it, and **Add in GitHub** opens a new file in the repo.
+
+A new deploy starts with the starter skills in Team skills, including two that work without AI:
+
+- **Catch me up** (`catch-me-up`): a short brief of what changed since your last visit. Teamspace keeps when each person last caught up; loading the page doesn't move it, only dismissing the "changes since your last visit" nudge, reading a brief, or a few minutes of active use. With Ask off or out of allowance it shows the plain list of changes from Activity, at no cost (members see team changes only, never Admin-only entries).
+- **Format a team note** (`format-team-note`): tidies rough notes into a dated Team Notes entry with **Save to Team Notes**. Saving follows notes governance: it saves at once, or opens a pull request when the repo requires one for notes. With Ask unavailable it does a plain tidy-up (bullets, spacing, a dated heading, secrets removed), at no cost.
+
+Optional frontmatter keys shape how Teamspace shows a skill. Agents never see them: they're removed when a skill is served over MCP.
+
+| Key | Values | Effect |
+| --- | --- | --- |
+| `button_label` | text, up to 40 characters | Button text in Ask (an Admin's button text in Teamspace wins) |
+| `show_in_chat_box` | `true` (default) or `false` | Show a button for the skill in Ask |
+| `visibility` | `all` (default) or `admin` | `admin` hides the skill from members, from their Ask and from MCP |
+| `starter` | `true` or `false` | Marks a skill that came from the starter set |
+| `fallback_mode` | `hide` (default), `event_list` or `raw_cleanup` | What the skill does when Ask is off or out of allowance: hide its button, list recent changes, or tidy the text without AI |
+| `home_card` | text | Reserved for a later release; accepted and ignored |
 
 ## Configuration as code (GitHub)
 
@@ -102,7 +124,7 @@ The folder is `teamspace/` by default. [`examples/teamspace-repo/teamspace/`](..
 | --- | --- |
 | `console.json` | Title, brand (logo and colours), the apps with their visibility (`included`, `available`, `excluded`), order and optional use-case `categories` (`developer`, `ai-data`, `infra-ops`, `security`, `finops`, `admin`, `partner`), shortcuts, `aiMonthlyTokensPerPerson`, Status Pulse preferences (`ciAlerts`, `repoAlerts`), `pinnedOutputs`, `projectRepos` (project name or ID → `owner/name`) and an optional `governance` section (`prRequiredFor`) |
 | `notes.md` | Team Notes; the first `#` heading is the title |
-| `skills/<name>/SKILL.md` | One folder per Team Skill, with `name`, `description` and `enabled` in the frontmatter (`enabled: false` keeps it as a template) |
+| `skills/<name>/SKILL.md` | One folder per Team Skill, with `name`, `description` and `enabled` in the frontmatter (`enabled: false` keeps it as a template), plus the optional UI keys in [Team Skills](#team-skills) |
 | `catalog.json` | `offerings`: Team Catalog offerings, each `{ name, label, source, version, flavors?, repo? }`. `ibmArchitectures`: IBM Cloud deployable architectures added from the console. `prune`: see below |
 | `README.md` | Written on export; explains the folder |
 
@@ -220,6 +242,17 @@ Give a project a repo in `console.json` (`"projectRepos": { "<project name or ID
 
 The Agent Kit's `AGENTS.md` and `/.well-known/llms.txt` name the repo and say that changes go through pull requests. The `get_team_repo` and `list_config_history` MCP tools are read-only; MCP tokens still can't write anything, to Teamspace or to GitHub.
 
+## Broadcast banners
+
+When something is on fire, Admins tell the whole team at once: Admin view → **Broadcast banner →**.
+
+- **Severity:** *Info* (each person can dismiss it; it comes back if an Admin edits it), *Warning* (people can shrink it to a slim strip) or *Red Alert* (can't be dismissed). The banner sits at the very top of Home, above Ask.
+- **What it says:** up to 280 characters, an optional https runbook link, who posted it and when.
+- **How long:** 1 hour, 4 hours, end of day, 24 hours, a custom time (up to 30 days) or until cleared. An open-ended banner gets an Admin-only "Still needed?" nudge after 72 hours, with **Keep it** and **Clear it**.
+- **Share with AI & MCP** (on by default for Warning and Red Alert): Ask leads with the banner, and the MCP tool `get_urgent_status` returns it as `broadcast`.
+- **Saved at once.** Banners are kept in Teamspace's own storage, never through the team repo or a pull request, so they can't wait on review. Each post, edit, keep and clear is in Activity with who did it.
+- **Off switch:** **Allow broadcast banners** in the same drawer, or `broadcasts.enabled` in console.json or in `fleet_policy` (which can also lock it).
+
 ## What Teamspace can do in your account
 
 The console runs as its own identity (an IBM Cloud trusted profile), not as you. That identity can only:
@@ -260,6 +293,7 @@ Set it back to `true` and deploy again to turn invites on.
 - **Configuration as code:** the GitHub token and webhook secret live in the Code Engine secret and never reach the browser or the logs. The webhook is HMAC-checked. Export, sync, rollback and relinking are Admin-only. Nothing secret or personal is ever written to the repo.
 - **`https://` only** for every custom app and shortcut URL. The default apps and shortcuts are in `team-console-app/config/default-links.json`; set `DEFAULT_LINKS_URL` to load them from elsewhere at boot.
 - **Demo mode is local only:** the app refuses to start with `DEMO_MODE=true` inside Code Engine.
+- **IBM Cloud errors:** when a call to watsonx.ai, IAM, User Management, Projects, Catalog Management or App ID fails, Teamspace keeps the service's HTTP status and IBM's transaction and request IDs. Admins see them in the error (`"upstream": {"service", "status", "transactionId", "requestId"}` in the API, and after the message in the UI) to quote to IBM support; they're also in the logs. Members get a short "IBM Cloud didn't answer as expected" message instead.
 
 ## What it costs
 
@@ -283,3 +317,20 @@ npm test
 ## Change settings
 
 Change settings through the project configuration in IBM Cloud Projects (open the hidden inputs, then **Validate** and **Deploy**), not by editing resources in the console. Projects reports manual edits as drift and the next deploy reverts them.
+
+### Fleet policy: settings the Platform Team sets or locks
+
+A Platform Team running many Teamspaces can set Admin settings for all of them with the `fleet_policy` input (JSON). Empty, the default, changes nothing.
+
+```json
+{
+  "defaults": { "assistant.enabled": true, "aiMonthlyTokensPerPerson": 20000, "sampleData": false },
+  "locked": ["aiMonthlyTokensPerPerson"]
+}
+```
+
+- **Keys** are console.json paths and use the same schema as the team repo: `assistant.enabled`, `assistant.model`, `aiMonthlyTokensPerPerson`, `aiAllowanceRequests`, `sampleData`, `statusPulse.ciAlerts`, `statusPulse.repoAlerts`, `broadcasts.enabled`, `mcp.enabled` and `mcp.scope.projects`, `mcp.scope.notes`, `mcp.scope.skills`, `mcp.scope.diagrams`.
+- **defaults** apply when the policy changes, like `teamspace_config`; Admins can change them afterwards. With a team repo connected the repo stays the source of truth for defaults.
+- **locked** keys need a default. They always win: Customize shows them disabled with a **Locked by Platform Team** tag, the API answers `403` with the reason, and a repo import or pull request can't change them.
+- An invalid policy changes nothing and says why in Activity. Applies and changes are recorded there as *fleet-policy*.
+- Agents read the effective policy, read-only, as `fleetPolicy` in the MCP resource `team://config`.
