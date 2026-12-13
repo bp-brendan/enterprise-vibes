@@ -74,7 +74,7 @@ resource "ibm_cos_bucket" "site" {
   storage_class        = "smart"
   endpoint_type        = "public"
   # Empty the bucket on destroy, so undeploying a used deployment works (otherwise COS refuses: BucketNotEmpty).
-  force_delete         = true
+  force_delete = true
 }
 
 # =============================================================================
