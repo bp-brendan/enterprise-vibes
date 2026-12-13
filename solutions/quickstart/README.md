@@ -56,6 +56,12 @@ Shared pages are served under `/s/<token>/`, so sites must link their own files 
 
 The site app receives `STUDIO_APP_NAME` and derives the studio origin as `https://<STUDIO_APP_NAME>.<CE_SUBDOMAIN>.<CE_DOMAIN>` from the variables Code Engine injects, because passing the studio URL directly would create a dependency cycle (the studio already receives `SITE_ORIGIN`).
 
+## Cold starts and script policy (`site_keep_warm`, `site_csp_mode`)
+
+Both apps scale to zero when idle, so the first request after a quiet spell can take 10–30 seconds or get a platform `500`/`502`/`503` while Code Engine starts the app; clients should retry with backoff for up to ~60 seconds. `site_keep_warm = true` keeps one hosted-site instance running (0.125 vCPU / 0.25 GB), which goes past the Code Engine free allowance (roughly US$10 a month at list prices); the studio still scales to zero.
+
+`site_csp_mode = "relaxed"` (default) lets hosted pages run inline scripts and scripts from any `https:` host. `"strict"` allows only the site's own script files (including `/_carbon/…` and `_data/client.js`) and blocks inline scripts, inline event handlers and third-party script hosts.
+
 ## Design system (`design_system`, `design_enforcement`)
 
 `design_system = "none"` (default) leaves generated pages unconstrained. `design_system = "carbon"` makes the Studio generate UIs with IBM Carbon Design System components, serve the pinned Carbon assets from `/_carbon/<version>/`, and check every save against Carbon usage rules. `design_enforcement` decides what a failed check does: `report` (default) saves and lists the problems, `enforce` refuses saves with errors, `off` skips the check. Only the studio app gets `DESIGN_SYSTEM` / `DESIGN_ENFORCEMENT`; the `design_mode` output shows the result.

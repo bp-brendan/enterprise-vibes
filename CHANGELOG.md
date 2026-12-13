@@ -2,6 +2,12 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+- **Keep the site warm (optional):** new hidden input `site_keep_warm` (default `false`). When on, the hosted-site app keeps one instance running, so the first visit after idle no longer waits 10–30 seconds or sees a platform `500 activator request timeout`. It leaves the Code Engine free allowance (roughly US$10 a month at list prices); the studio still scales to zero.
+- **Stricter script policy (optional):** new hidden input `site_csp_mode`: `relaxed` (default, unchanged) or `strict`, where hosted pages may run only their own script files (plus Carbon at `/_carbon/` and Vibes Data's `_data/client.js`): no inline scripts and no third-party script hosts. Posture reports `siteCspMode`; the agent guide warns agents in strict mode.
+- **Waking up after idle:** the agent guide, IBM Bob skill, `llms.txt` and the MCP `initialize` instructions now say a first request can take 10–30 seconds or return `500`/`502`/`503`, and to retry with backoff for up to ~60 seconds. Studio reads retry platform wake-up errors on their own.
+
 ## v2.3.3
 
 - **Preview shows modern builds:** the studio preview now allows same-origin for any preview on the site's own host, so Vite, Next and Astro builds (module scripts loaded with `crossorigin`) and pages that use `localStorage` no longer show a blank screen. The single-origin fallback stays fully sandboxed.
