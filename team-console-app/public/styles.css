@@ -2936,26 +2936,6 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 /* Status items repeated at the top of a project panel: reference only, not links. */
 .tc-drawer-status .tc-status-block { cursor: default; }
 
-/* Teamspace link in the Team drawer: the host only, with Copy link. */
-.tc-link-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0.65rem 0.8rem;
-  border: 1px solid var(--tc-border);
-  border-radius: 12px;
-  background: var(--tc-surface-subtle);
-}
-.tc-link-row > div { display: flex; flex-direction: column; gap: 0.1rem; }
-.tc-link-row-host {
-  font-size: 0.86rem;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /* Customize → Style: quick-set themes & color swatches (IBM palette + Custom hex) */
 .tc-theme-grid {
   display: grid;

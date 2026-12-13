@@ -551,7 +551,7 @@ test('panels: token tab counts keys, outputs are one list pinned-first, status r
   assert.doesNotMatch(js, /'Pinned to card'|'All outputs'/);
   assert.match(js, /\(state\.status\?\.blocks \|\| \[\]\)\.filter\(\(b\) => b\.projectId === proj\.id\)/);
   assert.match(js, /function teamspaceLinkRow\(\)/);
-  assert.match(js, /text: 'Copy link'/);
+  assert.match(js, /text: `Copy Teamspace link \(\$\{window\.location\.host\}\)`/);
   assert.doesNotMatch(js + css, /colour/i, 'colors, not colours');
   const tabs = css.slice(css.indexOf('.tc-tabs {'), css.indexOf('.tc-tab {'));
   assert.match(tabs, /flex-wrap: nowrap;[\s\S]*overflow-x: auto;/);

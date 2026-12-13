@@ -4206,16 +4206,16 @@ function openNewProjectDrawer(initialTab = 'team') {
 }
 
 /* 4. TeamDrawer (460px) */
-/** This Teamspace's address to share, shown as just its host name with a Copy link button (no long URL on screen). */
+/** This Teamspace's address to share: a Copy link button in the Team panel's reference links (no long URL on screen). */
 function teamspaceLinkRow() {
   const url = `${window.location.origin}/`;
-  return el('div', { class: 'tc-link-row' }, [
-    el('div', { style: 'min-width:0;' }, [
-      el('span', { class: 'tc-label', text: 'Teamspace link' }),
-      el('span', { class: 'tc-link-row-host', title: url, text: window.location.host })
-    ]),
-    el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Copy link', onClick: (e) => copyText(url, 'Copied Teamspace link', e.currentTarget) })
-  ]);
+  return el('button', {
+    type: 'button',
+    class: 'tc-btn-subtle tc-btn-xs',
+    title: url,
+    text: `Copy Teamspace link (${window.location.host})`,
+    onClick: (e) => copyText(url, 'Copied Teamspace link', e.currentTarget)
+  });
 }
 
 function openTeamDrawer() {
@@ -4223,7 +4223,6 @@ function openTeamDrawer() {
   const teamSubtitle = isAdmin() ? 'Backed by additive IAM Access Groups (Users & Admins)' : 'Everyone in this Teamspace and how to reach them';
   openDrawer('team', teamTitle, teamSubtitle, 460, (body) => {
     const admin = isAdmin();
-    body.append(teamspaceLinkRow());
     let teamQuery = '';
     const searchIn = el('input', { type: 'search', class: 'tc-input', placeholder: 'Filter team by name, email, or role…', 'aria-label': 'Filter team members' });
     body.append(searchIn);
@@ -4278,15 +4277,6 @@ function openTeamDrawer() {
         return;
       }
       const allMembers = state.team?.members || [];
-      if (isAdmin()) {
-        const adminCount = allMembers.filter((x) => x.role === 'admin').length;
-        listWrap.appendChild(
-          el('div', { class: 'tc-team-admin-row' }, [
-            el('span', { class: 'tc-muted-sm', text: `${adminCount} Admin${adminCount === 1 ? '' : 's'} can manage apps, the team, catalog & settings.` }),
-            createSettingsLink({ label: 'Customize' })
-          ])
-        );
-      }
       $('tc-team-count').textContent = String(allMembers.length);
       const q = teamQuery.trim().toLowerCase();
       const members = q
@@ -4592,13 +4582,13 @@ function openTeamDrawer() {
     }
 
     body.append(avatarEditorBox, listWrap, agentsBox);
-    if (admin) {
-      body.appendChild(
-        el('div', { class: 'tc-btn-group' }, [
-          createExternalLink('https://cloud.ibm.com/iam/users', 'Open IAM Users in IBM Cloud Console ↗', { className: 'tc-btn-subtle tc-btn-xs' })
-        ])
-      );
-    }
+    // Reference links: IAM Users (Admins) and this Teamspace's own link to share.
+    body.appendChild(
+      el('div', { class: 'tc-btn-group' }, [
+        admin ? createExternalLink('https://cloud.ibm.com/iam/users', 'Open IAM Users in IBM Cloud Console ↗', { className: 'tc-btn-subtle tc-btn-xs' }) : null,
+        teamspaceLinkRow()
+      ])
+    );
     searchIn.addEventListener('input', () => {
       teamQuery = searchIn.value;
       drawMembers();
