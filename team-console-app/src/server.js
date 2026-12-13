@@ -258,7 +258,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       if (!o.repo) continue;
       const arch = await repoSync.repoArchitecture(o.repo, o.name).catch(() => null);
       const existing = list.find((x) => String(x.name || '').toLowerCase() === o.name.toLowerCase());
+      const oneClickFlavors = existing?.oneClick ? existing.oneClickFlavors : arch?.oneClickFlavors || [];
       const extra = {
+        oneClick: oneClickFlavors.length > 0,
+        oneClickFlavors,
         version: existing?.version || o.version,
         variations: existing?.variations?.length ? existing.variations : arch?.variations?.length ? arch.variations : o.flavors || [],
         diagrams: existing?.diagrams?.length ? existing.diagrams : arch?.diagrams || []

@@ -92,9 +92,9 @@ const APP_CATEGORY_LABELS = {
  * A single-select, horizontally scrolling row of filter chips ("All" first). Only categories with at least
  * one item are shown. Arrow keys, Home and End move between chips (roving tabindex).
  */
-function createFilterChips({ items = [], value = 'all', onChange, label = 'Filter by use case', leading = [] }) {
+function createFilterChips({ items = [], value = 'all', onChange, label = 'Filter by use case', leading = [], trailing = [] }) {
   const present = new Set(items.flatMap((i) => (Array.isArray(i.categories) ? i.categories : [])));
-  const options = [...leading, ['all', 'All'], ...Object.entries(APP_CATEGORY_LABELS).filter(([id]) => present.has(id))];
+  const options = [...leading, ['all', 'All'], ...trailing, ...Object.entries(APP_CATEGORY_LABELS).filter(([id]) => present.has(id))];
   let current = options.some(([id]) => id === value) ? value : 'all';
   const row = el('div', { class: 'tc-chip-row', role: 'radiogroup', 'aria-label': label });
   const chips = options.map(([id, text]) =>
@@ -2962,6 +2962,7 @@ function openNewProjectDrawer() {
     let searchSeq = 0;
     let searchTimer = null;
     let recCategory = 'free';
+    let teamFilter = 'all';
     const previewOpen = new Set();
     const previews = new Map();
     let activeTab = 'team';
@@ -3025,6 +3026,10 @@ function openNewProjectDrawer() {
       if (item.cost?.free) out.push(el('span', { class: 'tc-state-pill tone-green', text: item.cost.label }));
       else if (item.cost) out.push(createExternalLink(item.cost.url, item.cost.label, { className: 'tc-state-pill tone-neutral' }));
       if (item.verified) out.push(el('span', { class: 'tc-state-pill tone-neutral', text: 'IBM-verified' }));
+      if (item.oneClick) {
+        const flavors = (item.oneClickFlavors || []).join(', ');
+        out.push(el('span', { class: 'tc-state-pill tone-green', title: `Every required input has a default, so it deploys without filling anything in${flavors ? ` (${flavors})` : ''}.`, text: 'One click' }));
+      }
       return out.length ? el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;gap:0.35rem;' }, out) : null;
     }
 
@@ -3151,14 +3156,15 @@ function openNewProjectDrawer() {
         const recNames = new Set();
         // Free is the first tab and the default: $0 templates only, across recommended and all templates.
         const freeOnly = recCategory === 'free';
-        const priceOk = (d) => !freeOnly || Boolean(d.cost?.free);
+        const oneClickOnly = recCategory === 'one-click';
+        const priceOk = (d) => (!freeOnly || Boolean(d.cost?.free)) && (!oneClickOnly || Boolean(d.oneClick));
         const recList = el('div', { style: 'display:flex;flex-direction:column;gap:0.85rem;' });
-        const drawRec = () => recList.replaceChildren(...recommended.filter((r) => (freeOnly ? priceOk(r) : matchesCategory(r, recCategory))).map(daCard));
+        const drawRec = () => recList.replaceChildren(...recommended.filter((r) => (freeOnly || oneClickOnly ? priceOk(r) : matchesCategory(r, recCategory))).map(daCard));
         const chips = createFilterChips({
           items: recommended,
           value: recCategory,
           label: 'Filter templates: free, or recommended by role',
-          leading: [['free', 'Free']],
+          leading: [['free', 'Free'], ['one-click', 'One click']],
           onChange: (v) => {
             recCategory = v;
             renderTab();
@@ -3173,7 +3179,7 @@ function openNewProjectDrawer() {
         }
         const rest = publicDAs.filter((d) => !recNames.has(d.name) && priceOk(d));
         if (loadingPublic && !publicDAs.length) content.appendChild(skeletonLines([85, 70, 80, 55]));
-        else if (!rest.length) content.appendChild(el('p', { class: 'tc-muted-sm', text: freeOnly ? 'No free matches here. Choose All to see paid templates too.' : q ? 'No matching templates found.' : 'Nothing else to show.' }));
+        else if (!rest.length) content.appendChild(el('p', { class: 'tc-muted-sm', text: freeOnly ? 'No free matches here. Choose All to see paid templates too.' : oneClickOnly ? 'No one-click matches here. Choose All to see templates that need inputs.' : q ? 'No matching templates found.' : 'Nothing else to show.' }));
         for (const item of rest) content.appendChild(daCard(item));
         if (nextOffset !== null) {
           content.appendChild(
@@ -3185,7 +3191,21 @@ function openNewProjectDrawer() {
 
       const rawList = cat.privateOfferings || [];
       const q = searchQuery.trim().toLowerCase();
+      if (rawList.length) {
+        const teamChips = createFilterChips({
+          value: teamFilter,
+          label: 'Filter Team Catalog templates',
+          trailing: [['one-click', 'One click']],
+          onChange: (v) => {
+            teamFilter = v;
+            renderTab();
+          }
+        });
+        teamFilter = teamChips.value;
+        content.append(teamChips.element);
+      }
       const list = rawList.filter((item) => {
+        if (teamFilter === 'one-click' && !item.oneClick) return false;
         if (!q) return true;
         return `${item.label} ${item.name} ${item.description} ${item.category || ''}`.toLowerCase().includes(q);
       });
