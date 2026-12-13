@@ -2,7 +2,9 @@
 
 Teamspace (formerly Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
-## Unreleased
+## v2.5.1
+
+- **Undeploy works on a used Teamspace.** The config bucket sets `force_delete = true`, so destroying a deployment that holds Teamspace state no longer fails with `BucketNotEmpty`. Export or link a team repo to keep your configuration.
 
 - **Member MCP keys.** With the new input `mcp_user_tokens_enabled` (on by default; Admins can switch it in Customize → AI), every signed-in member can create up to 2 personal read-only MCP keys (7 or 30 days), see and revoke only their own, and loses them when removed from the team. Admin keys keep 7/30/90 days; 25 keys at most are active. The Team panel lists connected agents with their client and last use.
 - **Team Notes editor.** A card heading, an optional subhead, a formatting toolbar (heading, bold, italic, lists, code, link) and a character count; Escape cancels.
