@@ -19,7 +19,9 @@ Text for the Partner Center listing and the catalog tile. Keep it in step with `
 
 ## Short description (tile)
 
-> Your own \$0 vibe-coding studio and website host on IBM Cloud: drop in HTML or a ZIP, edit with watsonx.ai, share by expiring link.
+> Your own website studio and host in IBM Cloud, \$0 on free plans. Build with AI or any MCP agent, deploy from a repo, share a link.
+
+The live long description and five features are in `ibm_catalog.json` (product `enterprise-vibes`); Partner Center's product copy matches them.
 
 ## Long description
 
@@ -35,6 +37,8 @@ Add it to a project, click **Validate** and **Deploy**: every input is prefilled
 4. **Optional Carbon mode.** Starter pages and a design check on every save, so pages follow IBM's Carbon Design System.
 5. **Bring your coding agent.** IBM Bob, Claude Code, Cursor and other MCP clients can edit, upload and roll back files with a revocable token you create in the studio.
 6. **Locked to you.** One owner, no self sign-up, and no stored cloud API keys: the apps use short-lived IBM Cloud identities. Your pages run on a separate web address that can't use your studio session.
+
+7. **New in v2.4: strict scripts and warm starts.** An optional strict script policy keeps hosted pages to their own script files, and an optional keep-warm site skips the slow first visit after idle.
 
 ### Before you deploy
 
