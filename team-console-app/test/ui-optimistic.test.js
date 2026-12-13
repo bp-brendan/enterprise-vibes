@@ -111,7 +111,7 @@ test('the Team Catalog picker searches live with a debounce, pages with Load mor
   assert.match(drawer, /setTimeout\(\(\) => loadPublic\(\), 300\)/);
   assert.match(drawer, /\/api\/catalog\/public-das\?q=\$\{encodeURIComponent\(q\)\}&offset=/);
   assert.match(drawer, /'Load more'/);
-  assert.match(drawer, /'Recommended'/);
+  assert.match(drawer, /leading: \[\['free', 'Free'\]\]/, 'Free is the first filter tab');
   assert.match(drawer, /createFilterChips\(/);
   assert.match(drawer, /\/api\/catalog\/architecture-preview\?id=/);
   assert.match(drawer, /previewBox\(item, isAdmin\(\) && !item\.inTeamCatalog \? addToTeam : null\)/, 'Admins add from the preview');

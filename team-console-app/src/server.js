@@ -1,4 +1,6 @@
 import fs from 'node:fs/promises';
+import { applyDaConfig } from './daConfig.js';
+import { buildAdminLinks } from './adminLinks.js';
 import http from 'node:http';
 import path from 'node:path';
 import { createAuthManager, createSamlStatus } from './auth.js';
@@ -11,7 +13,7 @@ import { buildLlmsTxt, createMcpHandler } from './mcp.js';
 import { ACCENT_TOKEN, createAppIdUiService, fitsConsoleLogo, isValidHexColor, loginUiFromStyles } from './services/ibmAppId.js';
 import { createCatalogService } from './services/ibmCatalog.js';
 import { createIamService } from './services/ibmIam.js';
-import { createProjectsService, safeListProjects } from './services/ibmProjects.js';
+import { createProjectsService, parseProjectRef, projectImportSteps, safeListProjects } from './services/ibmProjects.js';
 import { createStatusService } from './services/ibmStatus.js';
 import { createWatsonxService } from './services/watsonx.js';
 import { catalogJsonFromState, consoleJsonFromConfig } from './repo/export.js';
@@ -107,7 +109,7 @@ const CONFIG_FIELD_LABELS = {
   title: 'title',
   brandIcon: 'brand',
   customBrandIconUrl: 'brand',
-  tokens: 'brand colours',
+  tokens: 'brand colors',
   apps: 'apps',
   shortcuts: 'shortcuts',
   aiMonthlyTokensPerPerson: 'AI allowance',
@@ -119,6 +121,8 @@ const CONFIG_FIELD_LABELS = {
   projectRepos: 'project repos',
   statusPulse: 'Status Pulse preferences',
   homeLayout: 'home page layout',
+  sampleData: 'sample projects',
+  aiAllowanceRequests: 'AI allowance requests',
   skillLabels: 'skill button text',
   enabledSkills: 'Team Skills',
   teamCatalogDAs: 'Team Catalog'
@@ -141,12 +145,18 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   assertSafeRuntimeMode(config, overrides.env || process.env);
   const iamClient = overrides.iamClient || createIamClient(config, { productLabel: 'Teamspace' });
   const store = overrides.store || createStore(config, { iamClient });
-  const projectsService = overrides.projectsService || createProjectsService(config, { iamClient });
+  const projectsService =
+    overrides.projectsService ||
+    createProjectsService(config, {
+      iamClient,
+      sampleDataEnabled: () => store.getConfig().then((c) => c.sampleData === true).catch(() => false),
+      importedProjectIds: () => store.getConfig().then((c) => c.importedProjects || []).catch(() => [])
+    });
   const iamService = overrides.iamService || createIamService(config, { iamClient });
   const catalogService = overrides.catalogService || createCatalogService(config, { iamClient });
   const appIdUiService = overrides.appIdUiService || createAppIdUiService(config, { iamClient });
 
-  /** Bring the sign-in page (stored loginUi and App ID) in step with the console's logo and accent colour. */
+  /** Bring the sign-in page (stored loginUi and App ID) in step with the console's logo and accent color. */
   async function syncLoginUiToConsole(cfg, { logoPng, loginText } = {}) {
     const next = loginUiFromStyles(cfg, { logoPng, loginText });
     const prev = cfg.loginUi || {};
@@ -180,15 +190,33 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
    * (`repoSyncing`); a governed change opens a PR and keeps the current state until it merges
    * (`pendingReview`); any other change commits directly, then saves (`repoCommit`).
    */
+  /** One Activity entry per Admin edit made in Teamspace (Customize, notes, skills, catalog, pins). Never blocks the edit. */
+  async function recordEdit(session, what, extra = {}) {
+    if (!what) return;
+    const actor = String(session?.name || session?.email || 'An Admin');
+    const text = String(what);
+    await store.appendAudit({ action: 'edit', actor, detail: text.charAt(0).toUpperCase() + text.slice(1), ...extra }).catch((err) => logError('Activity log', err));
+  }
+
   async function managedEdit({ session, what, buildNext, applyLocally, unchanged }) {
     const conn = await repoSync.getConnection();
     // No repo, or a repo folder that hasn't been exported yet: the console stays the source of truth.
-    if (!conn || (await repoSync.isAwaitingExport())) return { result: await applyLocally() };
+    if (!conn || (await repoSync.isAwaitingExport())) {
+      const result = await applyLocally();
+      await recordEdit(session, what);
+      return { result };
+    }
     await repoSync.assertWritable(conn);
     const next = await buildNext(await repoSync.currentModel());
     const outcome = await repoSync.proposeChange({ next, what, actor: session, applyLocally });
-    if (outcome.mode === 'background') return { result: outcome.result, repoSyncing: true };
-    if (outcome.mode === 'direct' || outcome.noChange) return { result: outcome.result, commitSha: outcome.commitSha };
+    if (outcome.mode === 'background') {
+      await recordEdit(session, what);
+      return { result: outcome.result, repoSyncing: true };
+    }
+    if (outcome.mode === 'direct' || outcome.noChange) {
+      if (!outcome.noChange) await recordEdit(session, what, { commitSha: outcome.commitSha });
+      return { result: outcome.result, commitSha: outcome.commitSha };
+    }
     return { result: await unchanged(), pendingReview: outcome.pendingReview };
   }
 
@@ -563,6 +591,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
               design: `${base}/DESIGN.md`,
               workspace: `${base}/WORKSPACE.md`
             },
+            ...(isAdmin ? { adminLinks: buildAdminLinks(config) } : {}),
             agentSetupPrompt: buildAgentSetupPrompt({
               baseUrl: base,
               config,
@@ -616,6 +645,25 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 200, saved);
         }
 
+        if (pathname === '/api/ai/allowance-request' && method === 'POST') {
+          // Someone out of AI tokens asks the Admins for more. One a day per person; Admins can turn this off.
+          const cfgNow = await store.getConfig();
+          if (cfgNow.aiAllowanceRequests === false) return sendJson(res, 403, { error: 'Your Admins have turned off requests for more AI tokens.' });
+          const who = String(session?.email || '').toLowerCase();
+          if (!who) return sendJson(res, 403, { error: 'Sign in to ask for more AI tokens.' });
+          const recent = await store.getAuditLog(200);
+          const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+          if (recent.some((a) => a.action === 'allowance-request' && a.actor === who && Date.parse(a.at) > dayAgo)) return sendJson(res, 200, { ok: true, already: true });
+          const allowance = await watsonxService.getAllowance(who, cfgNow);
+          const used = allowance.person.cap > 0 ? `${allowance.person.used.toLocaleString('en-US')} of ${allowance.person.cap.toLocaleString('en-US')} tokens` : `${allowance.team.used.toLocaleString('en-US')} of the team's ${allowance.team.limit.toLocaleString('en-US')} tokens`;
+          await store.appendAudit({ action: 'allowance-request', actor: who, detail: `Asked for more AI tokens (used ${used} this month). Raise it in Customize → AI.` });
+          return sendJson(res, 200, { ok: true });
+        }
+
+        if (pathname === '/api/activity' && method === 'GET') {
+          auth.requireAdmin(session);
+          return sendJson(res, 200, { entries: await store.getAuditLog(100) });
+        }
         if (pathname === '/api/mcp-tokens' && method === 'GET') {
           auth.requireAdmin(session);
           return sendJson(res, 200, { tokens: await auth.listMcpTokens() });
@@ -650,16 +698,19 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
         if (pathname === '/api/config' && method === 'PUT') {
           auth.requireAdmin(session);
-          // Customize keeps one logo and one accent colour: the sign-in page follows the console.
+          // Customize keeps one logo and one accent color: the sign-in page follows the console.
           const { loginLogoDataUrl, loginUi: loginText, ...body } = (await readJsonBody(req)) || {};
           const styleTouched = ['brandIcon', 'customBrandIconUrl', 'tokens'].some((k) => k in body) || loginLogoDataUrl !== undefined || loginText !== undefined;
           if (!Object.keys(body).length) {
             const { config: cfg, loginUiSync } = await syncLoginUiToConsole(await store.getConfig(), { logoPng: loginLogoDataUrl, loginText });
             return sendJson(res, 200, loginUiSync ? { ...cfg, loginUiSync } : cfg);
           }
+          // Name only what actually changes (Customize sends every field it shows), for Activity and repo commits.
+          const beforeCfg = await store.getConfig();
+          const changedPatch = Object.fromEntries(Object.entries(body).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(beforeCfg[k])));
           const edit = await managedEdit({
             session,
-            what: describeConfigPatch(body),
+            what: describeConfigPatch(Object.keys(changedPatch).length ? changedPatch : body),
             buildNext: async (model) => {
               const preview = await store.previewConfig(body);
               const spec = await store.getCatalogSpec();
@@ -710,7 +761,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (pathname === '/api/login-ui' && method === 'PUT') {
           auth.requireAdmin(session);
           const body = await readJsonBody(req);
-          // The sign-in colour and logo are the console's accent and logo: keep both in step.
+          // The sign-in color and logo are the console's accent and logo: keep both in step.
           const current = await store.getConfig();
           const patch = { loginUi: body };
           if (isValidHexColor(body?.headerColor)) {
@@ -815,6 +866,37 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           } catch (err) {
             if (err?.code !== 'projects_unavailable') throw err;
             return sendJson(res, 503, { error: err.message, code: err.code, projects: [] });
+          }
+        }
+
+        if (pathname === '/api/projects/import' && method === 'POST') {
+          // Bring in a project someone can already reach in IBM Cloud: Teamspace says exactly what access to grant (the
+          // person grants it with their own IBM Cloud rights; Teamspace holds none outside its resource group), then
+          // checks. Once Teamspace can see it, it is in everyone's project list.
+          const body = await readJsonBody(req);
+          const projectId = parseProjectRef(body.project);
+          if (!projectId) return sendJson(res, 400, { error: 'Paste a project link from cloud.ibm.com/projects, its ID or its CRN.' });
+          const steps = projectImportSteps(config, projectId);
+          const access = await projectsService.checkProjectAccess(projectId);
+          if (access.visible) {
+            // Remember it, so it stays on the team's list even with project discovery on.
+            const cfgNow = await store.getConfig();
+            const ids = cfgNow.importedProjects || [];
+            if (!ids.includes(projectId)) {
+              await store.updateConfig({ importedProjects: [...ids, projectId] });
+              await store.appendAudit({ action: 'edit', actor: String(session?.name || session?.email || 'Someone'), detail: `Added project ${access.name || projectId}` });
+            }
+          }
+          return sendJson(res, 200, { projectId, ...access, ...steps });
+        }
+
+        if (pathname === '/api/projects/suggestions' && method === 'GET') {
+          auth.requireAdmin(session);
+          try {
+            return sendJson(res, 200, await projectsService.listSuggestions());
+          } catch (err) {
+            if (err?.code !== 'projects_unavailable') throw err;
+            return sendJson(res, 200, { enabled: true, suggestions: [], error: err.message });
           }
         }
 
@@ -1074,5 +1156,26 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   });
   server.on('close', () => repoSync.cancelBackgroundSync?.());
 
-  return { server, config, store, auth, mcp, repoSync };
+  /**
+   * A new deploy's sign-in page has no logo, so App ID shows its own "Your logo here". Give it the Teamspace mark
+   * until an Admin chooses a logo in Customize. Only for a sign-in page nobody has styled yet (no logo and the default
+   * header color); once an Admin saves Customize, the logo is theirs.
+   */
+  async function seedDefaultSignInLogo() {
+    if (config.demoMode || !appIdUiService.getManagementBase?.()) return;
+    const cfg = await store.getConfig();
+    const ui = cfg.loginUi || {};
+    if (ui.logoDataUrl || (ui.headerColor && ui.headerColor.toLowerCase() !== '#0f62fe')) return;
+    const png = await fs.readFile(new URL('../public/brand/teamspace-logo.png', import.meta.url));
+    const result = await syncLoginUiToConsole(cfg, { logoPng: `data:image/png;base64,${png.toString('base64')}` });
+    if (result.loginUiSync && result.loginUiSync.synced === false) logError('Default sign-in logo', new Error(result.loginUiSync.message));
+  }
+  // Settings from the deployment's inputs, applied before the sign-in logo seed so a logo set there wins.
+  const daConfigReady = applyDaConfig({ raw: config.daConfigRaw, config, store, catalogService }).catch((err) => {
+    logError('Deployment config', err);
+    return { applied: false, reason: 'error' };
+  });
+  const signInLogoReady = overrides.skipSignInLogoSeed ? Promise.resolve() : daConfigReady.then(() => seedDefaultSignInLogo()).catch((err) => logError('Default sign-in logo', err));
+
+  return { server, config, store, auth, mcp, repoSync, signInLogoReady, daConfigReady };
 }

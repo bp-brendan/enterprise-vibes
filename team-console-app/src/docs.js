@@ -100,7 +100,7 @@ export function buildDesignMd({ consoleConfig }) {
   return [
     `# ${title} — DESIGN.md`,
     '',
-    '> Auto-generated from the colours saved in Teamspace **Customize**.',
+    '> Auto-generated from the colors saved in Teamspace **Customize**.',
     '',
     '## Visual System: Rounded Friendly Carbon',
     '',

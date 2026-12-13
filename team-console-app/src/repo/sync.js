@@ -103,6 +103,23 @@ function repoError(statusCode, message, code) {
   return err;
 }
 
+/** Make the Team Catalog's IBM Cloud architectures match `wanted` (adds and removes); returns the new list. */
+export async function reconcileTeamCatalogDAs({ catalogService, current, wanted = [], actor = 'GitHub' }) {
+  let teamDAs = Array.isArray(current) ? [...current] : [];
+  const wantedIds = new Set(wanted.map((w) => w.id.toLowerCase()));
+  for (const d of [...teamDAs]) {
+    if (wantedIds.has(String(d.id).toLowerCase())) continue;
+    const r = await catalogService.removeDaFromTeamCatalog({ id: d.id, consoleConfig: { teamCatalogDAs: teamDAs } });
+    teamDAs = r.remaining;
+  }
+  for (const w of wanted) {
+    if (teamDAs.some((d) => String(d.id).toLowerCase() === w.id.toLowerCase())) continue;
+    const r = await catalogService.addDaToTeamCatalog({ da: w, consoleConfig: { teamCatalogDAs: teamDAs }, actorEmail: actor });
+    if (!r.alreadyPresent) teamDAs = [...teamDAs, r.item];
+  }
+  return teamDAs;
+}
+
 export function createRepoSync({
   config,
   store,
@@ -279,19 +296,7 @@ export function createRepoSync({
     const configPatch = configPatchFromConsoleJson(model.console, cfg);
 
     // IBM Cloud architectures listed in catalog.json become the console's Team Catalog entries.
-    let teamDAs = Array.isArray(cfg.teamCatalogDAs) ? [...cfg.teamCatalogDAs] : [];
-    const wanted = model.catalog.ibmArchitectures || [];
-    const wantedIds = new Set(wanted.map((w) => w.id.toLowerCase()));
-    for (const d of [...teamDAs]) {
-      if (wantedIds.has(String(d.id).toLowerCase())) continue;
-      const r = await catalogService.removeDaFromTeamCatalog({ id: d.id, consoleConfig: { teamCatalogDAs: teamDAs } });
-      teamDAs = r.remaining;
-    }
-    for (const w of wanted) {
-      if (teamDAs.some((d) => String(d.id).toLowerCase() === w.id.toLowerCase())) continue;
-      const r = await catalogService.addDaToTeamCatalog({ da: w, consoleConfig: { teamCatalogDAs: teamDAs }, actorEmail: 'GitHub' });
-      if (!r.alreadyPresent) teamDAs = [...teamDAs, r.item];
-    }
+    const teamDAs = await reconcileTeamCatalogDAs({ catalogService, current: cfg.teamCatalogDAs, wanted: model.catalog.ibmArchitectures, actor: 'GitHub' });
     configPatch.teamCatalogDAs = teamDAs;
 
     await store.applyRepoModel({

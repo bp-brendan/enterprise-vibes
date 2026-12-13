@@ -15,6 +15,8 @@ export const DEFAULT_DESIGN_TOKENS = {
     '--tc-cta-bg': '#262626',
     '--tc-cta-ink': '#FFFFFF',
     '--tc-accent-blue': '#0F62FE',
+    '--tc-header-bg': '#FFFFFF',
+    '--tc-header-ink': '#161616',
     '--tc-chip-new-bg': '#A7F0BA',
     '--tc-chip-new-ink': '#0E6027',
     '--tc-status-red-bg': '#FFD7D9',
@@ -36,6 +38,8 @@ export const DEFAULT_DESIGN_TOKENS = {
     '--tc-cta-bg': '#F4F4F4',
     '--tc-cta-ink': '#161616',
     '--tc-accent-blue': '#78A9FF',
+    '--tc-header-bg': '#262626',
+    '--tc-header-ink': '#F4F4F4',
     '--tc-chip-new-bg': '#198038',
     '--tc-chip-new-ink': '#DEFBE6',
     '--tc-status-red-bg': '#520408',
@@ -119,7 +123,7 @@ export async function resolveDefaultLinks(config, { fetchImpl = globalThis.fetch
 export function applyCatalogLinkToShortcuts(shortcuts, config) {
   const catalogUrl = config?.teamCatalogId
     ? `https://cloud.ibm.com/catalog#private_catalog?catalogId=${encodeURIComponent(config.teamCatalogId)}`
-    : 'https://cloud.ibm.com/admin/catalogs/private';
+    : 'https://cloud.ibm.com/content-mgmt/catalogs';
   return (shortcuts || []).map((s) => (s.id === 'team-catalog' ? { ...s, url: catalogUrl } : { ...s }));
 }
 
@@ -135,6 +139,12 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
     customBrandIconUrl: '',
     aiEnabled: config.watsonxEnabled !== false,
     aiMonthlyTokensPerPerson: Number.isInteger(config.aiMonthlyTokensPerPerson) ? config.aiMonthlyTokensPerPerson : 30000,
+    // Sample projects next to the real ones, for trying Teamspace out (Customize → Content & layout, or the DA).
+    sampleData: false,
+    // People who run out of AI tokens can ask an Admin for more (Customize → AI). Admins can turn it off.
+    aiAllowanceRequests: true,
+    // Projects outside Teamspace's resource group that an Admin added (by ID).
+    importedProjects: [],
     assistantName: 'Teamspace',
     assistantIcon: 'spark',
     customAssistantIconUrl: '',

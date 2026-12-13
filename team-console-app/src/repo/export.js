@@ -27,6 +27,8 @@ export const CONSOLE_FIELD_CATEGORY = {
   brand: 'look',
   statusPulse: 'look',
   homeLayout: 'look',
+  sampleData: 'look',
+  aiAllowanceRequests: 'ai',
   skillLabels: 'skills-toggle',
   assistant: 'ai',
   aiMonthlyTokensPerPerson: 'ai',
@@ -71,6 +73,8 @@ export function consoleJsonFromConfig(cfg) {
       customIconUrl: httpsOrEmpty(cfg.customAssistantIconUrl)
     },
     aiMonthlyTokensPerPerson: Number.isInteger(cfg.aiMonthlyTokensPerPerson) ? cfg.aiMonthlyTokensPerPerson : 30000,
+    sampleData: cfg.sampleData === true,
+    aiAllowanceRequests: cfg.aiAllowanceRequests !== false,
     apps: (cfg.apps || []).map((a) => {
       const app = {
         id: a.id,
@@ -122,6 +126,8 @@ export function configPatchFromConsoleJson(json, currentCfg = {}) {
     patch.customAssistantIconUrl = keepUploaded ? currentCfg.customAssistantIconUrl : json.assistant.customIconUrl || '';
   }
   if (json.aiMonthlyTokensPerPerson !== undefined) patch.aiMonthlyTokensPerPerson = json.aiMonthlyTokensPerPerson;
+  if (typeof json.sampleData === 'boolean') patch.sampleData = json.sampleData;
+  if (typeof json.aiAllowanceRequests === 'boolean') patch.aiAllowanceRequests = json.aiAllowanceRequests;
   if (json.apps) patch.apps = json.apps;
   if (json.shortcuts) patch.shortcuts = json.shortcuts;
   patch.statusPulse = { ciAlerts: json.statusPulse?.ciAlerts !== false, repoAlerts: json.statusPulse?.repoAlerts !== false };
@@ -173,7 +179,7 @@ export function buildReadme({ repoPath = 'teamspace', title = 'Teamspace' } = {}
     '',
     '| File | What it holds |',
     '| --- | --- |',
-    '| `console.json` | Title, brand (logo and colours), apps with their visibility and order, shortcuts, the AI allowance per person, Status Pulse preferences, pinned outputs and project repos |',
+    '| `console.json` | Title, brand (logo and colors), apps with their visibility and order, shortcuts, the AI allowance per person, Status Pulse preferences, pinned outputs and project repos |',
     '| `notes.md` | Team Notes (the first `#` heading is the title) |',
     '| `skills/<name>/SKILL.md` | One folder per Team Skill; `enabled: false` in the frontmatter keeps it as a template |',
     '| `catalog.json` | Team Catalog offerings (https tarballs) and IBM Cloud deployable architectures. Removing an offering from the catalog needs `"prune": true` |',

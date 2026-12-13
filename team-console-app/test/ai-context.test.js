@@ -112,7 +112,7 @@ test('Ask uses a 400-token answer limit by default and more for "More detail"', 
 
 const PNG_1PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
-test('Customize: saving the logo or accent colour updates the console config and the sign-in sync together', async () => {
+test('Customize: saving the logo or accent color updates the console config and the sign-in sync together', async () => {
   const synced = [];
   const appIdUiService = { applyLoginUi: async (ui) => (synced.push(ui), { synced: true, mode: 'live', message: 'ok' }) };
   const srv = await startServer(PROD_ENV, { iamService: fakeIamService(), appIdUiService });
@@ -136,7 +136,7 @@ test('Customize: saving the logo or accent colour updates the console config and
     assert.equal(synced[0].headerColor, '#8a3ffc');
     assert.equal(synced[0].logoDataUrl, PNG_1PX);
 
-    // The other way round: the sign-in colour is the console accent too.
+    // The other way round: the sign-in color is the console accent too.
     const res2 = await fetch(`${srv.baseUrl}/api/login-ui`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json', Cookie: admin },

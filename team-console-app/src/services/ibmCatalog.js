@@ -239,7 +239,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
   function getTeamCatalogUrl() {
     return config.teamCatalogId
       ? `https://cloud.ibm.com/catalog#private_catalog?catalogId=${encodeURIComponent(config.teamCatalogId)}`
-      : 'https://cloud.ibm.com/admin/catalogs/private';
+      : 'https://cloud.ibm.com/content-mgmt/catalogs';
   }
 
   const archCache = new Map();
@@ -517,6 +517,10 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     return {
       teamCatalogId: config.teamCatalogId || null,
       teamCatalogUrl,
+      // Catalog Management: where an Admin adds templates (Add product), versions and sharing.
+      teamCatalogManageUrl: config.teamCatalogId
+        ? `https://cloud.ibm.com/content-mgmt/catalogs/${encodeURIComponent(config.teamCatalogId)}`
+        : 'https://cloud.ibm.com/content-mgmt/catalogs',
       privateOfferings: mergedPrivate,
       privateOfferingsError,
       curatedOfferings: publicDAs

@@ -137,6 +137,10 @@ export function loadConfig(env = process.env) {
     githubToken: (env.GITHUB_TOKEN || '').trim(),
     repoWebhookSecret: (env.REPO_WEBHOOK_SECRET || '').trim(),
     demoRepo: parseBool(env.DEMO_REPO, false),
-    disableLiveStatusFetch: parseBool(env.DISABLE_LIVE_STATUS_FETCH, false)
+    disableLiveStatusFetch: parseBool(env.DISABLE_LIVE_STATUS_FETCH, false),
+    // Settings from the deployable architecture's inputs (base64 JSON); applied at startup when they change.
+    daConfigRaw: (env.TEAMSPACE_DA_CONFIG || '').trim(),
+    // Opt-in (DA enable_project_discovery): Teamspace can see every project, and suggests the others to Admins.
+    projectDiscovery: parseBool(env.PROJECT_DISCOVERY, false)
   };
 }

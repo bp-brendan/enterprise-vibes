@@ -290,7 +290,7 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
     const t = incoming.title.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 60);
     if (t) next.title = t;
   }
-  if (typeof incoming.brandIcon === 'string' && ['team', 'grid', 'compass', 'shield', 'spark', 'custom'].includes(incoming.brandIcon)) {
+  if (typeof incoming.brandIcon === 'string' && (['team', 'grid', 'compass', 'shield', 'spark', 'custom'].includes(incoming.brandIcon) || /^c-[a-z0-9-]{1,40}$/.test(incoming.brandIcon))) {
     next.brandIcon = incoming.brandIcon;
   }
   if (incoming.brandIconChosen === true) next.brandIconChosen = true;
@@ -307,6 +307,11 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
 
   if (typeof incoming.aiEnabled === 'boolean') {
     next.aiEnabled = incoming.aiEnabled;
+  }
+  if (typeof incoming.sampleData === 'boolean') next.sampleData = incoming.sampleData;
+  if (typeof incoming.aiAllowanceRequests === 'boolean') next.aiAllowanceRequests = incoming.aiAllowanceRequests;
+  if (Array.isArray(incoming.importedProjects)) {
+    next.importedProjects = [...new Set(incoming.importedProjects.map(String).filter((id) => /^[A-Za-z0-9-]{8,64}$/.test(id)))].slice(0, 200);
   }
   if (incoming.aiMonthlyTokensPerPerson !== undefined && incoming.aiMonthlyTokensPerPerson !== null && incoming.aiMonthlyTokensPerPerson !== '') {
     const cap = Number(incoming.aiMonthlyTokensPerPerson);
@@ -686,6 +691,14 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     const saved = await readJson(CONFIG_KEY, fallback);
     // 'grid' was the default logo before v2.2.4; anyone who never picked a logo gets the new team mark.
     if (saved && saved.brandIcon === 'grid' && !saved.brandIconChosen) saved.brandIcon = 'team';
+    // cloud.ibm.com/admin/catalogs/private stopped working; saved shortcuts move to Catalog Management.
+    if (saved && Array.isArray(saved.shortcuts)) {
+      for (const sc of saved.shortcuts) {
+        if (sc && typeof sc.url === 'string' && /^https:\/\/cloud\.ibm\.com\/admin\/catalogs\/private\/?$/.test(sc.url)) {
+          sc.url = config.teamCatalogId ? `https://cloud.ibm.com/content-mgmt/catalogs/${encodeURIComponent(config.teamCatalogId)}` : 'https://cloud.ibm.com/content-mgmt/catalogs';
+        }
+      }
+    }
     // "Team Console" was the default name before the Teamspace rename. A title, assistant name or sign-in
     // tab title still equal to that old default was never changed, so it follows the new default, unless
     // the deployment's team_name is still "Team Console" on purpose. Any other value is kept.
@@ -696,8 +709,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
         saved.loginUi.tabTitle = fallback.loginUi.tabTitle;
       }
     }
-    // One logo and one accent colour since Customize: the console's values win; the older, separate
-    // sign-in logo and header colour fill in only where the console has none set.
+    // One logo and one accent color since Customize: the console's values win; the older, separate
+    // sign-in logo and header color fill in only where the console has none set.
     const oldLogin = saved?.loginUi;
     if (oldLogin && typeof oldLogin === 'object') {
       if (!saved.brandIconChosen && !saved.customBrandIconUrl && fitsConsoleLogo(oldLogin.logoDataUrl)) {
@@ -1186,6 +1199,15 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
   }
 
   /** The console's own audit log of repo applies, exports and rollbacks (newest first). */
+  /** What the deployment's config inputs last applied: a fingerprint, so a redeploy with the same inputs changes nothing. */
+  async function getDaConfigState() {
+    const rec = await readJson('_meta/da-config-state.json', null);
+    return rec && typeof rec === 'object' ? rec : {};
+  }
+  async function saveDaConfigState(state) {
+    return writeJson('_meta/da-config-state.json', state);
+  }
+
   async function getAuditLog(limit = 50) {
     const rec = await readJson(AUDIT_LOG_KEY, null);
     const entries = Array.isArray(rec?.entries) ? rec.entries : [];
@@ -1220,6 +1242,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     getRepoState,
     updateRepoState,
     getAuditLog,
+    getDaConfigState,
+    saveDaConfigState,
     appendAudit,
     getConfig,
     updateConfig,

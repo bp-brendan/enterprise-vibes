@@ -88,6 +88,8 @@ export const CONSOLE_SCHEMA = {
       }
     },
     aiMonthlyTokensPerPerson: { type: 'integer', minimum: 0, maximum: 10000000 },
+    sampleData: { type: 'boolean' },
+    aiAllowanceRequests: { type: 'boolean' },
     apps: {
       type: 'array',
       maxItems: 60,
