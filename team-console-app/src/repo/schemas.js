@@ -161,6 +161,13 @@ export const CONSOLE_SCHEMA = {
       propertyNames: { minLength: 1, maxLength: 80 },
       additionalProperties: { type: 'string', pattern: REPO_PATTERN }
     },
+    broadcasts: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        enabled: { type: 'boolean' }
+      }
+    },
     governance: {
       type: 'object',
       additionalProperties: false,
@@ -184,7 +191,8 @@ export const ADMIN_SETTINGS = Object.fromEntries(
     ['aiAllowanceRequests', 'aiAllowanceRequests', 'AI allowance requests'],
     ['sampleData', 'sampleData', 'Sample projects'],
     ['statusPulse.ciAlerts', 'statusPulse.ciAlerts', 'Status Pulse CI alerts'],
-    ['statusPulse.repoAlerts', 'statusPulse.repoAlerts', 'Status Pulse repo alerts']
+    ['statusPulse.repoAlerts', 'statusPulse.repoAlerts', 'Status Pulse repo alerts'],
+    ['broadcasts.enabled', 'broadcastsEnabled', 'Broadcast banners']
   ].map(([key, field, label]) => [key, { field, label, schema: consoleProp(key) }])
 );
 export const ADMIN_SETTING_KEYS = Object.keys(ADMIN_SETTINGS);

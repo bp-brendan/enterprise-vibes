@@ -311,6 +311,7 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
   }
   if (typeof incoming.sampleData === 'boolean') next.sampleData = incoming.sampleData;
   if (typeof incoming.aiAllowanceRequests === 'boolean') next.aiAllowanceRequests = incoming.aiAllowanceRequests;
+  if (typeof incoming.broadcastsEnabled === 'boolean') next.broadcastsEnabled = incoming.broadcastsEnabled;
   if (Array.isArray(incoming.importedProjects)) {
     next.importedProjects = [...new Set(incoming.importedProjects.map(String).filter((id) => /^[A-Za-z0-9-]{8,64}$/.test(id)))].slice(0, 200);
   }
@@ -599,6 +600,7 @@ const USER_PREFS_KEY = '_meta/user-prefs.json';
 const CATALOG_SPEC_KEY = 'team-catalog-spec.json';
 const REPO_STATE_KEY = '_meta/repo-state.json';
 const AUDIT_LOG_KEY = '_meta/audit-log.json';
+const BROADCAST_KEY = '_meta/broadcast.json';
 const MAX_AUDIT_ENTRIES = 200;
 
 const LEGACY_DEFAULT_NAME = 'Team Console';
@@ -1059,7 +1061,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
       optionalAppIds: Array.isArray(entry?.optionalAppIds) ? entry.optionalAppIds.filter((x) => typeof x === 'string' && x) : [],
       appOrder: Array.isArray(entry?.appOrder) ? entry.appOrder.filter((x) => typeof x === 'string' && x) : [],
       projectOrder: Array.isArray(entry?.projectOrder) ? entry.projectOrder.filter((x) => typeof x === 'string' && x) : [],
-      avatarDataUrl: typeof entry?.avatarDataUrl === 'string' && /^data:image\/(png|jpeg|webp);base64,/.test(entry.avatarDataUrl) ? entry.avatarDataUrl : ''
+      avatarDataUrl: typeof entry?.avatarDataUrl === 'string' && /^data:image\/(png|jpeg|webp);base64,/.test(entry.avatarDataUrl) ? entry.avatarDataUrl : '',
+      dismissedBroadcast: typeof entry?.dismissedBroadcast === 'string' ? entry.dismissedBroadcast : ''
     };
   }
 
@@ -1081,6 +1084,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
         appOrder: patch.appOrder !== undefined ? cleanList(patch.appOrder) : cleanList(prev.appOrder),
         projectOrder: patch.projectOrder !== undefined ? cleanList(patch.projectOrder) : cleanList(prev.projectOrder),
         avatarDataUrl: nextAvatar,
+        dismissedBroadcast: String(patch.dismissedBroadcast ?? prev.dismissedBroadcast ?? '').slice(0, 120),
         updatedAt: new Date().toISOString()
       };
       const next = { ...(rec && typeof rec === 'object' ? rec : {}), [key]: nextEntry };
@@ -1215,6 +1219,16 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     return writeJson('_meta/da-config-state.json', state);
   }
 
+  /** The team's broadcast banner, stored directly (never through the repo or a pull request). */
+  async function getBroadcast() {
+    const rec = await readJson(BROADCAST_KEY, null);
+    return rec && typeof rec === 'object' && rec.id ? rec : null;
+  }
+  async function saveBroadcast(b) {
+    if (!b) return backend.deleteObject(BROADCAST_KEY);
+    return writeJson(BROADCAST_KEY, b);
+  }
+
   async function getFleetPolicyState() {
     const rec = await readJson('_meta/fleet-policy-state.json', null);
     return rec && typeof rec === 'object' ? rec : {};
@@ -1249,6 +1263,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
   return {
     backend,
     fleetPolicy,
+    getBroadcast,
+    saveBroadcast,
     getFleetPolicyState,
     saveFleetPolicyState,
     ensureInitialized,

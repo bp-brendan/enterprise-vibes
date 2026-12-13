@@ -265,7 +265,7 @@ variable "teamspace_config" {
 
 variable "fleet_policy" {
   type        = string
-  description = "Optional Platform Team policy for Admin settings, as JSON: {\"defaults\": {...}, \"locked\": [...]}. Keys are console.json paths: assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, sampleData, statusPulse.ciAlerts, statusPulse.repoAlerts. Defaults are applied when this value changes; locked keys need a default and can't be changed in Teamspace, its API or the team repo. Empty (the default) changes nothing."
+  description = "Optional Platform Team policy for Admin settings, as JSON: {\"defaults\": {...}, \"locked\": [...]}. Keys are console.json paths: assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, sampleData, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled. Defaults are applied when this value changes; locked keys need a default and can't be changed in Teamspace, its API or the team repo. Empty (the default) changes nothing."
   default     = ""
   nullable    = false
 

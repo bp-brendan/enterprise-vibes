@@ -495,6 +495,241 @@ const ACTIVITY_LABELS = {
 };
 
 /** Admins: what changed Teamspace's setup and who did it (deployment inputs, repo applies, exports, rollbacks). */
+/* ---------- Broadcast banners ---------- */
+
+const BROADCAST_SEVERITIES = [
+  { id: 'info', label: 'Info', hint: 'Each person can dismiss it.' },
+  { id: 'warning', label: 'Warning', hint: 'People can shrink it to a slim strip.' },
+  { id: 'red_alert', label: 'Red Alert', hint: 'Stays until it expires or is cleared.' }
+];
+const BROADCAST_EXPIRY = [
+  { id: '1h', label: '1 hour' },
+  { id: '4h', label: '4 hours' },
+  { id: 'eod', label: 'End of day' },
+  { id: '24h', label: '24 hours' },
+  { id: 'custom', label: 'Custom…' },
+  { id: 'none', label: 'Until cleared' }
+];
+let broadcastTimer = null;
+
+async function loadBroadcast() {
+  state.broadcastInfo = await api('/api/broadcast').catch(() => state.broadcastInfo || null);
+  renderBroadcast();
+  if (!broadcastTimer) broadcastTimer = setInterval(() => { if (!document.hidden) loadBroadcast(); }, 60_000);
+}
+
+function formatWhen(iso) {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+function broadcastCollapsedKey(b) {
+  return `tc-broadcast-collapsed:${b.version}`;
+}
+
+/** The banner at the very top of Home: Info can be dismissed, Warning collapses to a strip, Red Alert stays. */
+function renderBroadcast() {
+  const host = $('tc-broadcast');
+  if (!host) return;
+  host.textContent = '';
+  const info = state.broadcastInfo;
+  const b = info?.broadcast;
+  const nudge = isAdmin() && b?.stale;
+  if (!b || (b.dismissed && !nudge)) {
+    host.hidden = true;
+    return;
+  }
+  const collapsed = b.severity === 'warning' && localStorage.getItem(broadcastCollapsedKey(b)) === '1';
+  const banner = el('section', {
+    class: `tc-broadcast is-${b.severity.replace('_', '-')}${collapsed ? ' is-collapsed' : ''}`,
+    role: b.severity === 'red_alert' ? 'alert' : 'status',
+    'aria-label': `${b.label} broadcast`
+  });
+  const meta = `${b.poster ? `${b.poster} · ` : ''}${formatWhen(b.updatedAt)}${b.expiresAt ? ` · until ${formatWhen(b.expiresAt)}` : ''}`;
+  const actions = el('div', { class: 'tc-broadcast-actions' }, [
+    b.runbookUrl && !collapsed ? createExternalLink(b.runbookUrl, 'Runbook ↗', { className: 'tc-broadcast-link' }) : null,
+    isAdmin() && !collapsed ? el('button', { type: 'button', class: 'tc-broadcast-btn', text: 'Edit', onClick: () => openBroadcastDrawer() }) : null,
+    b.severity === 'warning'
+      ? el('button', {
+          type: 'button',
+          class: 'tc-broadcast-btn',
+          'aria-expanded': String(!collapsed),
+          text: collapsed ? 'Show' : 'Shrink',
+          onClick: () => {
+            if (collapsed) localStorage.removeItem(broadcastCollapsedKey(b));
+            else localStorage.setItem(broadcastCollapsedKey(b), '1');
+            renderBroadcast();
+          }
+        })
+      : null,
+    b.dismissible && !b.dismissed
+      ? el('button', {
+          type: 'button',
+          class: 'tc-broadcast-close',
+          'aria-label': 'Dismiss',
+          title: 'Dismiss',
+          text: '×',
+          onClick: () => {
+            const before = state.broadcastInfo;
+            state.broadcastInfo = { ...before, broadcast: { ...b, dismissed: true } };
+            renderBroadcast();
+            api('/api/broadcast/dismiss', { method: 'POST', body: '{}' }).catch((err) => {
+              state.broadcastInfo = before;
+              renderBroadcast();
+              showToast(`Couldn’t dismiss: ${err.message}`);
+            });
+          }
+        })
+      : null
+  ]);
+  banner.append(
+    el('span', { class: 'tc-broadcast-tag', text: b.label }),
+    el('div', { class: 'tc-broadcast-body' }, [
+      el('p', { class: 'tc-broadcast-text', text: b.text }),
+      collapsed ? null : el('span', { class: 'tc-broadcast-meta', text: meta })
+    ]),
+    actions
+  );
+  if (!b.dismissed) host.appendChild(banner);
+  if (nudge) {
+    host.appendChild(
+      el('div', { class: 'tc-broadcast-nudge', role: 'status' }, [
+        el('span', { text: 'Admins only: this broadcast has run for over 3 days with no end time. Still needed?' }),
+        el('button', { type: 'button', class: 'tc-broadcast-btn', text: 'Keep it', onClick: () => api('/api/broadcast/keep', { method: 'POST', body: '{}' }).then(loadBroadcast).catch((err) => showToast(err.message)) }),
+        el('button', { type: 'button', class: 'tc-broadcast-btn', text: 'Clear it', onClick: () => clearBroadcast() })
+      ])
+    );
+  }
+  host.hidden = !host.childElementCount;
+}
+
+function clearBroadcast() {
+  const before = state.broadcastInfo;
+  state.broadcastInfo = { ...before, broadcast: null };
+  renderBroadcast();
+  return api('/api/broadcast', { method: 'DELETE' })
+    .then(() => { showToast('Broadcast cleared'); loadBroadcast(); })
+    .catch((err) => {
+      state.broadcastInfo = before;
+      renderBroadcast();
+      showToast(`Couldn’t clear: ${err.message}`);
+    });
+}
+
+/** Local midnight at the end of today, as the "End of day" expiry. */
+function endOfDayIso() {
+  const d = new Date();
+  d.setHours(23, 59, 0, 0);
+  return d.toISOString();
+}
+
+/** Admins: post, edit or clear the broadcast, and switch broadcasts on or off (unless the Platform Team locked it). */
+function openBroadcastDrawer() {
+  openDrawer('broadcast', 'Broadcast banner', 'A message at the top of everyone’s Home. Saved at once, not through the repo.', 480, (body) => {
+    const info = state.broadcastInfo || {};
+    const cur = info.broadcast;
+    const locked = policyLocked('broadcastsEnabled');
+    const enabledChk = el('input', { type: 'checkbox', checked: info.enabled !== false, disabled: locked || repoReadOnly() });
+    enabledChk.addEventListener('change', () => {
+      saveConfigPatch({ broadcastsEnabled: enabledChk.checked }, { key: 'broadcasts', saved: enabledChk.checked ? 'Broadcasts on' : 'Broadcasts off' }).then(() => loadBroadcast().then(() => openBroadcastDrawer()));
+    });
+    body.appendChild(
+      el('div', { class: 'tc-settings-section' }, [
+        el('label', { class: 'tc-layout-show' }, [enabledChk, el('span', { text: 'Allow broadcast banners' }), policyLockBadge('broadcastsEnabled')])
+      ])
+    );
+    if (info.enabled === false) {
+      body.appendChild(el('p', { class: 'tc-muted-sm', text: locked ? 'The Platform Team turned broadcasts off for this Teamspace.' : 'Broadcasts are off.' }));
+      return;
+    }
+
+    let severity = cur?.severity || 'info';
+    let shareTouched = false;
+    const sevGroup = el('div', { class: 'tc-broadcast-sev', role: 'radiogroup', 'aria-label': 'Severity' });
+    const shareChk = el('input', { type: 'checkbox', checked: cur ? cur.shareWithAi : false });
+    shareChk.addEventListener('change', () => { shareTouched = true; });
+    const drawSev = () => {
+      sevGroup.textContent = '';
+      for (const s of BROADCAST_SEVERITIES) {
+        const radio = el('input', { type: 'radio', name: 'tc-broadcast-sev', value: s.id, checked: s.id === severity });
+        radio.addEventListener('change', () => {
+          severity = s.id;
+          if (!shareTouched && !cur) shareChk.checked = s.id !== 'info';
+        });
+        sevGroup.appendChild(el('label', { class: `tc-broadcast-sev-opt is-${s.id.replace('_', '-')}` }, [radio, el('span', { class: 'tc-broadcast-sev-name', text: s.label }), el('span', { class: 'tc-muted-sm', text: s.hint })]));
+      }
+    };
+    drawSev();
+    const textIn = el('textarea', { class: 'tc-input', rows: '3', maxlength: '280', id: 'tc-broadcast-text', placeholder: 'What does the team need to know?' });
+    textIn.value = cur?.text || '';
+    const count = el('span', { class: 'tc-muted-sm', text: `${textIn.value.length}/280` });
+    textIn.addEventListener('input', () => { count.textContent = `${textIn.value.length}/280`; });
+    const runbookIn = el('input', { type: 'url', class: 'tc-input', id: 'tc-broadcast-runbook', placeholder: 'https://… (optional)', value: cur?.runbookUrl || '' });
+    const expirySel = el('select', { class: 'tc-input', id: 'tc-broadcast-expiry' }, BROADCAST_EXPIRY.map((o) => el('option', { value: o.id, text: o.label })));
+    expirySel.value = cur ? 'none' : '4h';
+    if (cur?.expiresAt) {
+      expirySel.value = 'custom';
+    }
+    const customIn = el('input', { type: 'datetime-local', class: 'tc-input', 'aria-label': 'Expires at', hidden: expirySel.value !== 'custom' });
+    if (cur?.expiresAt) {
+      const d = new Date(cur.expiresAt);
+      customIn.value = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    }
+    expirySel.addEventListener('change', () => { customIn.hidden = expirySel.value !== 'custom'; });
+
+    const postBtn = el('button', {
+      type: 'button',
+      class: 'tc-pill-cta tc-btn-sm',
+      text: cur ? 'Update broadcast' : 'Post broadcast',
+      onClick: async (ev) => {
+        const expiry = expirySel.value;
+        const payload = { severity, text: textIn.value, runbookUrl: runbookIn.value.trim(), expiry, shareWithAi: shareChk.checked };
+        if (expiry === 'eod') payload.expiresAt = endOfDayIso();
+        if (expiry === 'custom') payload.expiresAt = customIn.value ? new Date(customIn.value).toISOString() : '';
+        ev.currentTarget.disabled = true;
+        try {
+          const r = await api('/api/broadcast', { method: 'PUT', body: JSON.stringify(payload) });
+          state.broadcastInfo = { ...state.broadcastInfo, ...r };
+          renderBroadcast();
+          showToast(cur ? 'Broadcast updated' : 'Broadcast posted');
+          openBroadcastDrawer();
+        } catch (err) {
+          showToast(err.message);
+          ev.currentTarget.disabled = false;
+        }
+      }
+    });
+    body.appendChild(
+      el('div', { class: 'tc-settings-section' }, [
+        el('h3', { class: 'tc-settings-section-title', text: cur ? 'Current broadcast' : 'New broadcast' }),
+        sevGroup,
+        el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', for: 'tc-broadcast-text', text: 'Message' }), textIn, count]),
+        el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', for: 'tc-broadcast-runbook', text: 'Runbook link' }), runbookIn]),
+        el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', for: 'tc-broadcast-expiry', text: 'Show for' }), expirySel, customIn]),
+        el('label', { class: 'tc-layout-show' }, [shareChk, el('span', { text: 'Share with AI & MCP (Ask and get_urgent_status see it)' })]),
+        el('div', { class: 'tc-btn-group' }, [
+          postBtn,
+          cur ? el('button', { type: 'button', class: 'tc-btn-subtle', text: 'Clear broadcast', onClick: () => clearBroadcast().then(() => openBroadcastDrawer()) }) : null
+        ])
+      ])
+    );
+    const history = info.history || [];
+    if (history.length) {
+      body.appendChild(
+        el('div', { class: 'tc-settings-section' }, [
+          el('h3', { class: 'tc-settings-section-title', text: 'Recent broadcasts' }),
+          ...history.map((h) =>
+            el('div', { class: 'tc-broadcast-history' }, [
+              el('strong', { text: `${h.action.replace('broadcast-', '')} · ${h.actor}` }),
+              el('span', { class: 'tc-muted-sm', text: `${formatWhen(h.at)} · ${h.detail}` })
+            ])
+          )
+        ])
+      );
+    }
+  });
+}
+
 function openActivityDrawer() {
   openDrawer('activity', 'Activity', 'Changes to this Teamspace’s setup, and shortcuts into IBM Cloud', 460, async (body) => {
     const list = el('div', { class: 'tc-activity-list', 'aria-busy': 'true' }, [skeletonLines([85, 70, 80, 60, 75])]);
@@ -624,6 +859,12 @@ function openViewMenu() {
       ]);
       settings.addEventListener('click', () => { closeViewMenu(); openSettingsDrawer(); });
       menu.appendChild(settings);
+      const bc = el('button', { type: 'button', class: 'tc-view-option tc-view-sub', role: 'menuitem' }, [
+        el('span', { class: 'tc-view-option-dot', 'aria-hidden': 'true' }),
+        el('span', { class: 'tc-view-option-text' }, [el('span', { class: 'tc-view-option-title', text: 'Broadcast banner →' })])
+      ]);
+      bc.addEventListener('click', () => { closeViewMenu(); openBroadcastDrawer(); });
+      menu.appendChild(bc);
     }
   }
   if (state.me?.demoMode) {
@@ -1989,6 +2230,7 @@ function renderAll() {
   applyDesignTokens(state.config);
   applyHomeLayout();
   renderBrandAndHeader();
+  renderBroadcast();
   renderAiMeter();
   renderNotes();
   renderStatusPulse();
@@ -5345,6 +5587,7 @@ async function loadWorkspace() {
   state.status = status;
   state.catalog = catalog;
   renderAll();
+  loadBroadcast();
   loadRepoInsights().then(() => {
     if (state.repoInsights) renderProjects();
   });

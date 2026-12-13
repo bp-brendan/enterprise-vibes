@@ -29,6 +29,7 @@ export const CONSOLE_FIELD_CATEGORY = {
   homeLayout: 'look',
   sampleData: 'look',
   aiAllowanceRequests: 'ai',
+  broadcasts: 'notes',
   skillLabels: 'skills-toggle',
   assistant: 'ai',
   aiMonthlyTokensPerPerson: 'ai',
@@ -104,6 +105,8 @@ export function consoleJsonFromConfig(cfg) {
     pinnedOutputs: structuredClone(cfg.pinnedOutputs || {}),
     projectRepos: { ...(cfg.projectRepos || {}) }
   };
+  // Written only when off, so repos that never mention broadcasts don't change.
+  if (cfg.broadcastsEnabled === false) out.broadcasts = { enabled: false };
   return out;
 }
 
@@ -128,6 +131,7 @@ export function configPatchFromConsoleJson(json, currentCfg = {}) {
   if (json.aiMonthlyTokensPerPerson !== undefined) patch.aiMonthlyTokensPerPerson = json.aiMonthlyTokensPerPerson;
   if (typeof json.sampleData === 'boolean') patch.sampleData = json.sampleData;
   if (typeof json.aiAllowanceRequests === 'boolean') patch.aiAllowanceRequests = json.aiAllowanceRequests;
+  patch.broadcastsEnabled = json.broadcasts?.enabled !== false;
   if (json.apps) patch.apps = json.apps;
   if (json.shortcuts) patch.shortcuts = json.shortcuts;
   patch.statusPulse = { ciAlerts: json.statusPulse?.ciAlerts !== false, repoAlerts: json.statusPulse?.repoAlerts !== false };

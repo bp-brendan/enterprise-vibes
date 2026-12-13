@@ -11,6 +11,7 @@ Teamspace is your team's home page for IBM Cloud work, and it gives every teamma
 | **Projects** | Your IBM Cloud Projects with their status and outputs. Copy any output from the card. Choose which outputs show on a card in the project's outputs panel. Start a new project from the Team Catalog. |
 | **Team Catalog picker** | Admins search every public IBM Cloud deployable architecture live, starting from a Recommended set grouped by role. Each result shows a cost badge ("$0 on free plans" only when the catalog says so, otherwise "Paid, see estimate") and **IBM-verified** when the catalog marks it, and the architecture diagram shows before you add it. With a linked repo, adding is a governed change (a pull request by default). |
 | **Status Pulse** | What needs attention: failed deploys and drift across your projects, plus IBM Cloud status notices from the last 14 days. Notices are filtered to the regions and services your team uses; turn on **Show all** to see every notice. |
+| **Broadcast banners** | Admins post one message at the very top of everyone's Home: **Info**, **Warning** or **Red Alert**, with an optional runbook link. See [Broadcast banners](#broadcast-banners). |
 | **Team Notes** | One shared, editable note on Home for releases, sandboxes and reminders. |
 | **Ask Teamspace** | An AI assistant (IBM Granite on watsonx.ai Lite) that knows your projects, outputs, notes and skills. Each person has a monthly allowance, shown as a meter under Ask. See [AI allowance](#ai-allowance). |
 | **Team** | Invite people by email and set them as User or Admin. Roles are IBM Cloud access groups, so access stays governed in IAM. With invites off, Admins can still add people who are already in the account. |
@@ -63,7 +64,7 @@ A token can only call `/mcp`, `/api/docs/*`, `/api/agent-kit.zip` and `/api/skil
 | `list_team_apps_and_shortcuts` | List the team's apps and shortcuts |
 | `list_team_skills` / `get_team_skill` | List Team Skills, or read one skill's instructions |
 | `get_team_notes` | Read the shared Team Notes |
-| `get_urgent_status` | Read the Status Pulse: urgent, needs attention, and healthy |
+| `get_urgent_status` | Read the Status Pulse: urgent, needs attention, and healthy, plus the Admin's broadcast banner when it's shared with AI |
 | `get_team_repo` | See the linked GitHub repo, branch, folder, sync mode, last applied commit and pull requests waiting for review |
 | `list_config_history` | List recent commits to the configuration folder |
 
@@ -220,6 +221,17 @@ Give a project a repo in `console.json` (`"projectRepos": { "<project name or ID
 
 The Agent Kit's `AGENTS.md` and `/.well-known/llms.txt` name the repo and say that changes go through pull requests. The `get_team_repo` and `list_config_history` MCP tools are read-only; MCP tokens still can't write anything, to Teamspace or to GitHub.
 
+## Broadcast banners
+
+When something is on fire, Admins tell the whole team at once: Admin view → **Broadcast banner →**.
+
+- **Severity:** *Info* (each person can dismiss it; it comes back if an Admin edits it), *Warning* (people can shrink it to a slim strip) or *Red Alert* (can't be dismissed). The banner sits at the very top of Home, above Ask.
+- **What it says:** up to 280 characters, an optional https runbook link, who posted it and when.
+- **How long:** 1 hour, 4 hours, end of day, 24 hours, a custom time (up to 30 days) or until cleared. An open-ended banner gets an Admin-only "Still needed?" nudge after 72 hours, with **Keep it** and **Clear it**.
+- **Share with AI & MCP** (on by default for Warning and Red Alert): Ask leads with the banner, and the MCP tool `get_urgent_status` returns it as `broadcast`.
+- **Saved at once.** Banners are kept in Teamspace's own storage, never through the team repo or a pull request, so they can't wait on review. Each post, edit, keep and clear is in Activity with who did it.
+- **Off switch:** **Allow broadcast banners** in the same drawer, or `broadcasts.enabled` in console.json or in `fleet_policy` (which can also lock it).
+
 ## What Teamspace can do in your account
 
 The console runs as its own identity (an IBM Cloud trusted profile), not as you. That identity can only:
@@ -295,7 +307,7 @@ A Platform Team running many Teamspaces can set Admin settings for all of them w
 }
 ```
 
-- **Keys** are console.json paths and use the same schema as the team repo: `assistant.enabled`, `aiMonthlyTokensPerPerson`, `aiAllowanceRequests`, `sampleData`, `statusPulse.ciAlerts`, `statusPulse.repoAlerts`.
+- **Keys** are console.json paths and use the same schema as the team repo: `assistant.enabled`, `aiMonthlyTokensPerPerson`, `aiAllowanceRequests`, `sampleData`, `statusPulse.ciAlerts`, `statusPulse.repoAlerts`, `broadcasts.enabled`.
 - **defaults** apply when the policy changes, like `teamspace_config`; Admins can change them afterwards. With a team repo connected the repo stays the source of truth for defaults.
 - **locked** keys need a default. They always win: Customize shows them disabled with a **Locked by Platform Team** tag, the API answers `403` with the reason, and a repo import or pull request can't change them.
 - An invalid policy changes nothing and says why in Activity. Applies and changes are recorded there as *fleet-policy*.

@@ -60,12 +60,12 @@ const TOPIC_RE = {
  * project, catalog and skill detail only when the question touches them.
  */
 export async function buildWorkspaceContext(config, contextData = {}, prompt = '') {
-  const { projects = [], catalog, consoleConfig, skills = [], notes, statusPulse, repo, projectCi, prefs } = contextData;
+  const { projects = [], catalog, consoleConfig, skills = [], notes, statusPulse, repo, projectCi, prefs, broadcast = null } = contextData;
   const consoleTitle = consoleConfig?.title || config.teamName;
   const assistantName = consoleConfig?.assistantName || 'Teamspace';
   const q = String(prompt || '');
   const asks = (topic) => TOPIC_RE[topic].test(q);
-  const base = { consoleConfig: consoleConfig || {}, projects, catalog, statusPulse, skills, notes, repo, projectCi, prefs };
+  const base = { consoleConfig: consoleConfig || {}, projects, catalog, statusPulse, skills, notes, repo, projectCi, prefs, broadcast };
 
   const sections = ['apps', 'attention', 'projects'];
   if (asks('catalog')) sections.push('catalog');

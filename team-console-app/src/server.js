@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import { applyDaConfig } from './daConfig.js';
-import { applyFleetPolicy } from './policy.js';
+import { applyFleetPolicy, LOCKED_BY } from './policy.js';
+import { activeBroadcast, broadcastsEnabled, buildBroadcast, isExpired, SEVERITY_LABELS, viewForAgents, viewForMember } from './broadcast.js';
 import { buildAdminLinks } from './adminLinks.js';
 import http from 'node:http';
 import path from 'node:path';
@@ -288,7 +289,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         ? repoSync.insights({ projects, consoleConfig }).catch(() => ({ projects: {} }))
         : { projects: {} }
     ]);
-    return { consoleConfig, notes, skills, projects, catalog, repo, statusPulse, projectCi: ci.projects || {}, prefs };
+    const broadcast = viewForAgents(await activeBroadcast(store, consoleConfig).catch(() => null));
+    return { consoleConfig, notes, skills, projects, catalog, repo, statusPulse, projectCi: ci.projects || {}, prefs, broadcast };
   }
 
   /** A signed-in person's app prefs for session-based docs; MCP tokens are team-level and get none. */
@@ -678,6 +680,61 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (mcpTokMatch && method === 'DELETE') {
           auth.requireAdmin(session);
           return sendJson(res, 200, await auth.revokeMcpToken(decodeURIComponent(mcpTokMatch[1])));
+        }
+
+        if (pathname === '/api/broadcast' && method === 'GET') {
+          const [cfg, prefs, stored] = await Promise.all([store.getConfig(), store.getUserPrefs(session.email), store.getBroadcast()]);
+          const live = broadcastsEnabled(cfg) && stored && !isExpired(stored) ? stored : null;
+          const payload = {
+            enabled: broadcastsEnabled(cfg),
+            lockedBy: cfg.fleetPolicy?.lockedFields?.includes('broadcastsEnabled') ? LOCKED_BY : '',
+            broadcast: viewForMember(live, { isAdmin, dismissedVersion: prefs.dismissedBroadcast })
+          };
+          if (isAdmin) {
+            payload.history = (await store.getAuditLog(200)).filter((e) => String(e.action).startsWith('broadcast')).slice(0, 10);
+          }
+          return sendJson(res, 200, payload);
+        }
+
+        if (pathname === '/api/broadcast' && method === 'PUT') {
+          auth.requireAdmin(session);
+          const cfg = await store.getConfig();
+          if (!broadcastsEnabled(cfg)) {
+            throw httpError(403, cfg.fleetPolicy?.lockedFields?.includes('broadcastsEnabled') ? `Broadcast banners are turned off by the ${LOCKED_BY} (fleet_policy).` : 'Broadcast banners are turned off. Turn them on in Customize first.');
+          }
+          const prev = await activeBroadcast(store, cfg);
+          const next = buildBroadcast(await readJsonBody(req), { actor: displayName(session), prev });
+          await store.saveBroadcast(next);
+          const expires = next.expiresAt ? `until ${next.expiresAt}` : 'until cleared';
+          await store.appendAudit({ action: prev ? 'broadcast-edit' : 'broadcast-post', actor: displayName(session), detail: `${SEVERITY_LABELS[next.severity]} ${expires}: ${next.text}` });
+          return sendJson(res, 200, { enabled: true, broadcast: viewForMember(next, { isAdmin: true }) });
+        }
+
+        if (pathname === '/api/broadcast' && method === 'DELETE') {
+          auth.requireAdmin(session);
+          const prev = await store.getBroadcast();
+          await store.saveBroadcast(null);
+          if (prev) await store.appendAudit({ action: 'broadcast-clear', actor: displayName(session), detail: `Cleared ${SEVERITY_LABELS[prev.severity] || ''}: ${prev.text}`.slice(0, 300) });
+          return sendJson(res, 200, { broadcast: null });
+        }
+
+        if (pathname === '/api/broadcast/keep' && method === 'POST') {
+          // The 72-hour nudge for an open-ended broadcast: "Still needed" resets the clock without re-showing it.
+          auth.requireAdmin(session);
+          const b = await activeBroadcast(store);
+          if (!b) throw httpError(404, 'There is no broadcast to keep.');
+          const kept = { ...b, confirmedAt: new Date().toISOString() };
+          await store.saveBroadcast(kept);
+          await store.appendAudit({ action: 'broadcast-keep', actor: displayName(session), detail: `Kept: ${b.text}`.slice(0, 300) });
+          return sendJson(res, 200, { broadcast: viewForMember(kept, { isAdmin: true }) });
+        }
+
+        if (pathname === '/api/broadcast/dismiss' && method === 'POST') {
+          const b = await activeBroadcast(store);
+          if (!b) return sendJson(res, 200, { dismissed: false });
+          if (b.severity !== 'info') throw httpError(400, 'Only Info broadcasts can be dismissed.');
+          await store.updateUserPrefs(session.email, { dismissedBroadcast: viewForMember(b).version });
+          return sendJson(res, 200, { dismissed: true });
         }
 
         if (pathname === '/api/config' && method === 'GET') {

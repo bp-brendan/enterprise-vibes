@@ -1,3 +1,4 @@
+import { activeBroadcast, viewForAgents } from './broadcast.js';
 import { VISIBILITY_LABELS, describeApps } from './context.js';
 import { isExposable, logError } from './errors.js';
 
@@ -63,7 +64,7 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'get_urgent_status',
-    description: 'Get the Urgent Status Pulse across team Projects and Apps (Red urgent failures, Yellow attention/drift, Green operational summary).',
+    description: 'Get the Urgent Status Pulse across team Projects and Apps (Red urgent failures, Yellow attention/drift, Green operational summary), plus the Admin broadcast banner (info, warning or red_alert) when shared with AI.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {
@@ -200,10 +201,14 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
         return store.getNotes();
       case 'get_urgent_status': {
         const cfg = await store.getConfig();
-        const pulse = await statusService.getStatusPulse({ apps: cfg.apps, appsCount: cfg.apps.length });
-        if (!repoSync) return pulse;
-        const blocks = await repoSync.pulseBlocks({ projects: [], consoleConfig: cfg }).catch(() => []);
-        return repoSync.mergePulse(pulse, blocks);
+        let pulse = await statusService.getStatusPulse({ apps: cfg.apps, appsCount: cfg.apps.length });
+        if (repoSync) {
+          const blocks = await repoSync.pulseBlocks({ projects: [], consoleConfig: cfg }).catch(() => []);
+          pulse = repoSync.mergePulse(pulse, blocks);
+        }
+        // An Admin's broadcast, when they shared it with AI & MCP (on by default for Warning and Red Alert).
+        const broadcast = viewForAgents(await activeBroadcast(store, cfg).catch(() => null));
+        return broadcast ? { broadcast, ...pulse } : pulse;
       }
       case 'get_team_repo':
         return repoSync ? repoSync.describeForAgents() : { connected: false };
