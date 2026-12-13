@@ -2634,3 +2634,27 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 @media (pointer: coarse) { .tc-catchup-nudge .tc-btn-xs { min-height: 44px; } }
 .tc-chat-fallback-note { margin: 0.5rem 0 0; }
 .tc-hero-card.is-ask-off .tc-hero-sub::after { content: ' Ask is off; these still work without AI.'; }
+
+/* Self-destruct timer: live countdown on project tiles. Tone is paired with a text cue, never color alone. */
+.tc-self-destruct {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0.35rem 0 0.15rem;
+  padding: 0.3rem 0.55rem;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  background: var(--tc-chip-bg, rgba(127, 127, 127, 0.12));
+}
+.tc-self-destruct-icon { display: inline-flex; }
+.tc-self-destruct-icon svg { width: 14px; height: 14px; }
+.tc-self-destruct-cue { font-weight: 600; text-transform: uppercase; letter-spacing: 0.02em; font-size: 0.7rem; }
+.tc-self-destruct.tone-amber { background: var(--tc-status-yellow-bg); color: var(--tc-status-yellow-ink); }
+.tc-self-destruct.tone-red { background: var(--tc-status-red-bg); color: var(--tc-status-red-ink); font-weight: 600; }
+.tc-self-destruct.tone-gone { opacity: 0.75; text-decoration: line-through; }
+.tc-status-split { cursor: default; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.tc-status-open { display: flex; align-items: flex-start; gap: 0.65rem; flex: 1 1 14rem; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; min-height: 44px; }
+.tc-status-split .tc-pill-cta { min-height: 44px; }
+.tc-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }

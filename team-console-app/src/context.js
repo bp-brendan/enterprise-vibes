@@ -141,7 +141,8 @@ export function buildTeamContextMd({
         const repoName = repoForProject(p, consoleConfig);
         const ci = ciText(projectCi?.[p.id]?.ci);
         const repoBit = repoName ? ` · repo ${repoName}${ci ? ` (${ci})` : ''}` : '';
-        out.push(`- **${p.name}** (${p.region}, ${p.statusLabel || p.status || 'unknown'}, ${p.configCount ?? 0} configs)${repoBit}`);
+        const timerBit = p.expiresAt && !p.selfDestruct?.tornDownAt ? `, self-destructs ${p.expiresAt}` : p.selfDestruct?.tornDownAt ? ', torn down by its self-destruct timer' : '';
+        out.push(`- **${p.name}** (${p.region}, ${p.statusLabel || p.status || 'unknown'}, ${p.configCount ?? 0} configs${timerBit})${repoBit}`);
         const { outputs, more } = projectOutputs(p, consoleConfig.pinnedOutputs?.[p.id] || [], outputsPerProject);
         for (const o of outputs) out.push(`  - \`${o.key}\`: \`${truncate(o.value, 160)}\`${o.pinned ? ' (pinned)' : ''}`);
         if (more) out.push(`  - …${more} more (get_project_outputs)`);

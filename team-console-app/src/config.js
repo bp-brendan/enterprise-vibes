@@ -143,6 +143,12 @@ export function loadConfig(env = process.env) {
     // Opt-in (DA enable_project_discovery): Teamspace can see every project, and suggests the others to Admins.
     projectDiscovery: parseBool(env.PROJECT_DISCOVERY, false),
     // The Platform Team's defaults and locks for Admin settings (DA fleet_policy, JSON). See src/policy.js.
-    fleetPolicyRaw: (env.FLEET_POLICY || '').trim()
+    fleetPolicyRaw: (env.FLEET_POLICY || '').trim(),
+    // Self-destruct timer teardown (DA ephemeral_teardown_mode): off (no timers offered), warn-only or on.
+    // Demo mode shows timers (nothing is ever torn down there).
+    ephemeralTeardownMode: oneOf(env.EPHEMERAL_TEARDOWN_MODE, ['off', 'warn-only', 'on'], demoMode ? 'on' : 'off'),
+    appRole: oneOf(env.APP_ROLE, ['console', 'teardown'], 'console'),
+    taggingApiUrl: (env.IBM_TAGGING_API_URL || 'https://tags.global-search-tagging.cloud.ibm.com').trim().replace(/\/+$/, ''),
+    schematicsApiUrl: (env.IBM_SCHEMATICS_API_URL || 'https://schematics.cloud.ibm.com').trim().replace(/\/+$/, '')
   };
 }

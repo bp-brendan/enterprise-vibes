@@ -70,7 +70,7 @@ const MAX_BATCH = 20;
 const TOOL_DEFINITIONS = [
   {
     name: 'list_projects_and_exports',
-    description: 'List active IBM Cloud Projects for the team, including region, deployment status, config counts, and key outputs.',
+    description: 'List active IBM Cloud Projects for the team, including region, deployment status, config counts, and key outputs. Projects on a self-destruct timer have expiresAt (ISO UTC) and selfDestruct (tornDownAt, teardownFailedAt).',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {

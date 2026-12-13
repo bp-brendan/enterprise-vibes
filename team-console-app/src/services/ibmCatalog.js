@@ -654,6 +654,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       addedBy: String(actorEmail || 'Admin').slice(0, 120),
       addedAt: new Date().toISOString(),
       privateOfferingId,
+      ...(source.ephemeral === true ? { ephemeral: true } : {}),
       variables: Array.isArray(source.variables) && source.variables.length
         ? source.variables
         : [{ key: 'prefix', label: 'Prefix', default: 'team', required: false }]
