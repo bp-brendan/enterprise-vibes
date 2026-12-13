@@ -55,7 +55,10 @@ test('chat runs an enabled team skill and refuses unknown or turned-off ones', a
     });
     const ok = await chat({ prompt: '', skill: on.name });
     assert.equal(ok.status, 200);
-    assert.match((await ok.json()).reply, new RegExp(`Running \\*\\*${on.name}\\*\\*`));
+    const data = await ok.json();
+    assert.equal(data.skill?.name, on.name);
+    assert.ok(typeof data.skill?.content === 'string' && data.skill.content.length > 0, 'returns skill content for expandable drawer');
+    assert.doesNotMatch(data.reply, /^Running \*\*/);
     assert.equal((await chat({ prompt: 'x', skill: 'no-such-skill' })).status, 404);
     if (off) assert.equal((await chat({ prompt: 'x', skill: off.name })).status, 404);
   } finally {
@@ -63,8 +66,23 @@ test('chat runs an enabled team skill and refuses unknown or turned-off ones', a
   }
 });
 
-test('demo skill reply lists the skill steps', () => {
-  const r = mockSkillReply({ name: 'demo', summary: 'S', content: '---\nname: demo\n---\n1. **First** step\n2. Second\n' }, { projects: [] });
-  assert.match(r.reply, /1\. \*\*First\*\* step/);
-  assert.match(r.reply, /no projects yet/);
+test('demo skill reply returns workspace-grounded output instead of echoing SKILL.md steps', () => {
+  const generic = mockSkillReply({ name: 'demo', summary: 'S', content: '---\nname: demo\n---\n1. **First** step\n2. Second\n' }, { projects: [] });
+  assert.doesNotMatch(generic.reply, /1\. \*\*First\*\* step/);
+  assert.match(generic.reply, /no projects yet/i);
+
+  const attention = mockSkillReply(
+    { name: 'what-needs-attention', summary: 'Urgent' },
+    { statusPulse: { blocks: [{ tone: 'red', badge: '1 Urgent', text: 'deploy_failed' }] }, projects: [{ name: 'p1', region: 'us-south', statusTone: 'red', statusLabel: 'Failed' }] }
+  );
+  assert.match(attention.reply, /deploy_failed/);
+  assert.match(attention.reply, /p1/);
+
+  const cleaned = mockSkillReply(
+    { name: 'format-team-note', fallbackMode: 'raw_cleanup' },
+    {},
+    'Deploy freeze\n* freeze wednesday'
+  );
+  assert.match(cleaned.reply, /^### Deploy freeze/);
+  assert.deepEqual(cleaned.actions.map((a) => a.type), ['save-team-note']);
 });

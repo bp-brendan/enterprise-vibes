@@ -908,6 +908,21 @@ input:disabled + span,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.tc-output-link {
+  color: var(--tc-ink-secondary);
+  text-decoration: none;
+}
+.tc-output-link:hover,
+.tc-output-link:focus-visible {
+  color: var(--tc-ink-secondary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.tc-mono-val.tc-output-link {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
 .tc-output-actions { display: inline-flex; align-items: center; gap: 0.15rem; flex-shrink: 0; }
 
 .tc-mini-btn {
@@ -1396,6 +1411,71 @@ input:disabled + span,
   gap: 0.45rem;
   color: var(--tc-ink-secondary);
   font-size: 0.83rem;
+}
+.tc-chat-running {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.tc-chat-running-cmd {
+  font-family: var(--tc-font-mono);
+  font-size: 0.72rem;
+  padding: 0.08rem 0.4rem;
+  border-radius: 999px;
+  background: var(--tc-surface-subtle);
+  border: 1px solid var(--tc-border);
+  color: var(--tc-ink-secondary);
+}
+.tc-chat-skill-details {
+  margin: 0.1rem 0 0.6rem;
+  border: 1px solid var(--tc-border);
+  border-radius: 10px;
+  background: var(--tc-surface-subtle);
+}
+.tc-chat-skill-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.4rem 0.65rem;
+  font-size: 0.76rem;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.tc-chat-skill-summary::-webkit-details-marker { display: none; }
+.tc-chat-skill-run-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.tc-chat-skill-pill {
+  font-weight: 600;
+  color: var(--tc-ink-primary);
+}
+.tc-chat-skill-cmd {
+  font-family: var(--tc-font-mono);
+  font-size: 0.72rem;
+  color: var(--tc-ink-secondary);
+}
+.tc-chat-skill-toggle {
+  font-size: 0.73rem;
+  color: var(--tc-ink-secondary);
+  white-space: nowrap;
+}
+.tc-chat-skill-summary:hover .tc-chat-skill-toggle {
+  color: var(--tc-ink-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.tc-chat-skill-body {
+  padding: 0.55rem 0.65rem 0.65rem;
+  border-top: 1px solid var(--tc-border);
+  max-height: 240px;
+  overflow-y: auto;
 }
 .tc-chat-dots {
   display: inline-flex;
@@ -1892,7 +1972,12 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   color: var(--tc-ink-secondary);
 }
 .tc-ai-meter.is-blocked {
-  padding: 0.5rem 0.75rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.55rem 0.75rem;
   border-radius: 10px;
   background: var(--tc-surface-subtle);
   border: 1px solid var(--tc-border);
@@ -2241,13 +2326,118 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
           mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
 }
 
-/* Skill button text */
+/* Skill panel & clean aligned skill cards (Work with AI → Skills) */
 .tc-skill-chip.has-label { font-family: inherit; font-size: 0.8rem; }
 .tc-skill-option-label { margin-left: 8px; font-family: var(--tc-font-sans); font-weight: 500; color: var(--tc-ink-secondary); }
-.tc-skill-row { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--tc-border); }
-.tc-skill-row:last-child { border-bottom: 0; }
-.tc-skill-label-field { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 8px; padding-left: 1.6rem; }
-.tc-skill-label-input { padding: 0.3rem 0.55rem; font-size: 0.8rem; }
+.tc-skills-list { display: flex; flex-direction: column; gap: 0.75rem; }
+.tc-skills-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.tc-skill-editor-card {
+  gap: 0.75rem;
+  padding: 0.9rem;
+}
+.tc-skill-editor-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.tc-skill-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.85rem 0.95rem;
+  border: 1px solid var(--tc-border);
+  border-radius: 12px;
+  background: var(--tc-surface);
+}
+.tc-skill-card.is-off {
+  background: var(--tc-surface-subtle);
+}
+.tc-skill-card.is-off .tc-skill-card-title {
+  color: var(--tc-ink-secondary);
+}
+.tc-skill-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.tc-skill-card-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  cursor: pointer;
+  min-width: 0;
+  flex: 1;
+}
+.tc-skill-card-toggle input[type="checkbox"] {
+  flex: none;
+  margin: 0;
+  width: 15px;
+  height: 15px;
+  accent-color: var(--tc-accent-blue);
+  cursor: pointer;
+}
+.tc-skill-card-title-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.tc-skill-card-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--tc-ink-primary);
+  line-height: 1.3;
+}
+.tc-skill-card-slug {
+  font-family: var(--tc-font-mono);
+  font-size: 0.74rem;
+  color: var(--tc-ink-secondary);
+}
+.tc-skill-state {
+  flex: none;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--tc-ink-secondary);
+}
+.tc-skill-state.is-added {
+  color: var(--tc-status-green-ink);
+}
+.tc-skill-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding-left: 1.55rem;
+}
+.tc-skill-card-body.tc-is-flush {
+  padding-left: 0;
+}
+.tc-skill-card-summary {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--tc-ink-secondary);
+}
+.tc-skill-meta {
+  font-size: 0.74rem;
+  color: var(--tc-ink-secondary);
+  opacity: 0.9;
+}
+.tc-skill-card-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding-top: 0.15rem;
+}
 
 /* Dropdowns: one roomy chevron instead of the browser's crowded one */
 .tc-select,
@@ -2503,10 +2693,57 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 .tc-drag-handle:active { cursor: grabbing; }
 .tc-reorder-row.is-dragging { opacity: 0.4; }
 
-/* Admin settings, tied to Admin view (view menu) and to the Admins in the Team panel */
-.tc-view-sub { padding-left: 1.6rem; }
-.tc-view-sub .tc-view-option-dot { visibility: hidden; }
-.tc-team-admin-row { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; }
+/* Consistent Customize links & Admin tools inside the View menu and Team panel */
+.tc-btn-icon {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+.tc-btn-icon svg {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+.tc-settings-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  white-space: nowrap;
+}
+.tc-view-menu-sep {
+  height: 1px;
+  margin: 4px 6px 2px;
+  background: var(--tc-border);
+}
+.tc-view-action {
+  padding: 8px 10px;
+}
+.tc-view-option-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  color: var(--tc-ink-secondary);
+}
+.tc-view-option-icon svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+.tc-team-admin-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--tc-border);
+  border-radius: 10px;
+  background: var(--tc-surface-subtle);
+}
 .tc-limits-list { margin: 0.2rem 0 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.8rem; color: var(--tc-ink-secondary); }
 
 .tc-sample-tag { margin-left: 0.45rem; padding: 0.05rem 0.45rem; border-radius: 999px; border: 1px dashed var(--tc-border-strong, var(--tc-border)); font-size: 0.68rem; font-weight: 600; color: var(--tc-ink-secondary); vertical-align: middle; }

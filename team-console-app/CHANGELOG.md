@@ -4,6 +4,14 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+## v2.4.1
+
+- **Chat skill runs:** running a skill now shows its status while executing, puts the workspace-grounded output first, and keeps the full `SKILL.md` instructions collapsed behind an expandable **View skill** drawer toggle.
+- **Clickable project outputs:** `https://` URLs and public endpoint hostnames in Project cards and the Project Outputs panel open safely in a new tab while keeping the quiet grey value styling (underlined only on hover).
+- **Consistent Customize links:** unified all Admin settings deep-links (under **Admin tools** in the view menu, the Team panel header bar, the AI allowance popover/banner, and Chat out-of-tokens actions) around a consistent **Customize** / **Customize AI** pattern.
+- **Work with AI panel polish:** renamed the top tabs to **Skills** and **Connect your agent**, placed a top **+ Add skill** button that expands an inline add/edit skill form in place, and streamlined skill cards with clean alignment and quiet metadata.
+- **Broadcast sharing default:** **Share with AI & MCP** now defaults to checked for all broadcast severities.
+
 ## v2.4.0
 
 - **Home layout.** Team Notes and Status Pulse cap their height and scroll inside; the logo link and other in-page links stop below the sticky header, so the first heading stays visible.

@@ -35,7 +35,7 @@ test('buildBroadcast checks input, applies expiry presets and defaults sharing b
   const w = buildBroadcast({ severity: 'warning', text: 'DB slow', expiry: '4h' }, { actor: 'Ana', now });
   assert.equal(w.expiresAt, '2026-12-12T14:00:00.000Z');
   assert.equal(w.shareWithAi, true);
-  assert.equal(buildBroadcast({ severity: 'info', text: 'hi' }, { actor: 'Ana', now }).shareWithAi, false);
+  assert.equal(buildBroadcast({ severity: 'info', text: 'hi' }, { actor: 'Ana', now }).shareWithAi, true);
   const r = buildBroadcast({ severity: 'red_alert', text: 'Down', expiry: 'none', shareWithAi: false }, { actor: 'Ana', now });
   assert.equal(r.expiresAt, null);
   assert.equal(r.shareWithAi, false);
@@ -63,7 +63,7 @@ test('Admins post, edit and clear; members see it, dismiss Info only; audit, AI 
 
     let r = await call(ADMIN, '/api/broadcast', { method: 'PUT', body: { severity: 'info', text: 'Lunch talk at noon', expiry: '1h' } });
     assert.equal(r.status, 200);
-    assert.equal(r.data.broadcast.shareWithAi, false);
+    assert.equal(r.data.broadcast.shareWithAi, true);
     let seen = await call(USER, '/api/broadcast');
     assert.equal(seen.data.broadcast.text, 'Lunch talk at noon');
     assert.equal(seen.data.history, undefined, 'members get no audit trail');
