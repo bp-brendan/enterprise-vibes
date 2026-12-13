@@ -33,8 +33,8 @@
         "website builder",
         "free hosting"
       ],
-      "short_description": "Your own studio and website host in IBM Cloud, $0 on free plans. Build with AI or any MCP agent, deploy from a repo, share with a link.",
-      "long_description": "Your own private studio and website host, running in your IBM Cloud account on free plans: no new vendor, no new contract. Make launch pages, event sites, product demos, prototypes, portfolios and team dashboards.\n\n### Build it your way\n\n- Drop in an HTML file or a ZIP.\n- Describe a change to the built-in AI assistant (IBM Granite on watsonx.ai, 300,000 free tokens a month).\n- Or use your own coding agent: Agent Connect gives you one prompt with a fresh, expiring access key for IBM Bob, Claude Code, Cursor, Gemini CLI, Codex or any MCP agent.\n- Connect a repo to publish on every push.\n\n### Share and keep track\n\n- Share with a link that expires when you say, open to everyone, or just for you.\n- A Revibe link lets people see how it's made and remix it.\n- Every save is a version: compare, roll back and pin the keepers.\n\n### Flavors\n\n- **Quickstart:** a personal studio.\n- **Carbon:** checks every save for correct Carbon components.\n- **Internal Tools:** colleagues you invite sign in to your tools and save data.\n\n### Safe by default\n\nOnly you can get into the studio, your pages live on their own separate address, and no cloud keys are stored anywhere. Everything is prefilled, and IBM Cloud Projects shows a $0/month estimate before you deploy.\n\n### Good to know\n\n- You need a Pay-As-You-Go or Subscription IBM Cloud account with admin access (or the listed permissions).\n- IBM can delete free Lite services after 30 days with no activity, taking your site with them, so use Export in the studio now and then (upload the export to restore).\n- Already have free storage or a watsonx.ai instance? The Clubhouse finds it and reuses it without touching what's inside.",
+      "short_description": "Your own website studio and host in IBM Cloud, $0 on free plans. Build with AI or any MCP agent, deploy from a repo, share a link.",
+      "long_description": "Your own private studio and website host, running in your IBM Cloud account on free plans: no new vendor, no new contract. Make launch pages, event sites, demos, prototypes and team dashboards.\n\n### Build it your way\n\n- Drop in an HTML file or a ZIP, or connect a repo to publish on every push.\n- Describe a change to the built-in AI assistant (IBM Granite on watsonx.ai, 300,000 free tokens a month).\n- Or use your own coding agent: Agent Connect gives IBM Bob, Claude Code, Cursor or any MCP agent one prompt with a fresh, expiring key.\n\n### Share and keep track\n\n- Share with an expiring link, open it to everyone, or keep it to yourself. Revibe links let people remix it.\n- Every save is a version: compare, roll back and pin the keepers.\n\n### New in v2.4\n\n- **Strict script policy (optional):** hosted pages run only their own script files, with no inline or third-party scripts.\n- **Keep the site warm (optional):** skips the 10 to 30 second wait on the first visit after idle (leaves the free tier, about US$10 a month).\n- **Wake-up retries:** the studio, the agent guide and MCP retry the first request after idle on their own.\n\n### Flavors\n\n- **Quickstart:** a personal studio.\n- **Carbon:** checks every save for correct Carbon components.\n- **Internal Tools:** colleagues you invite sign in to your tools and save data.\n\n### Safe by default\n\nOnly you can get into the studio, your pages live on their own address, and no cloud keys are stored. Everything is prefilled, and IBM Cloud Projects shows a $0/month estimate before you deploy.\n\n### Good to know\n\n- You need a Pay-As-You-Go or Subscription IBM Cloud account with admin access (or the listed permissions).\n- IBM can delete free Lite services after 30 days with no activity, taking your site with them, so use Export in the studio now and then (upload the export to restore).\n- Already have free storage or a watsonx.ai instance? The Clubhouse finds it and reuses it without touching what's inside.",
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/README.md",
       "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/enterprise-vibes-icon.png",
       "provider_name": "Enterprise Vibes Clubhouse",
@@ -45,32 +45,20 @@
           "description": "Drag in a page or a ZIP of a site and it's online. Every save is a version you can compare, roll back or pin."
         },
         {
-          "title": "One studio header",
-          "description": "Preview sizes, Reload and Screenshot, then Upload, Code, AI builder and Share & export, with Save & Deploy at the end."
-        },
-        {
-          "title": "Share your way",
-          "description": "Share & export holds expiring share links, Revibe links for remixing, and ZIP or HTML export in one panel."
-        },
-        {
-          "title": "Deploy from a repo",
-          "description": "Code > Connect a repo publishes on every push: from GitHub Actions, other CI, or a watched public GitHub repo."
-        },
-        {
           "title": "One prompt for any agent",
-          "description": "Agent Connect makes one prompt with a fresh, expiring access key. Paste it into IBM Bob, Claude Code, Cursor or any MCP agent."
+          "description": "Agent Connect gives IBM Bob, Claude Code, Cursor or any MCP agent one prompt with a fresh, expiring key. Free Granite AI built in."
         },
         {
-          "title": "Vibe code with free AI",
-          "description": "Describe the change, preview it, keep it or toss it. Comes with 300,000 free IBM Granite tokens a month."
+          "title": "Deploy and share",
+          "description": "Publish on every push from GitHub Actions, other CI or a watched public repo. Share with expiring links, or Revibe links to remix."
         },
         {
-          "title": "Carbon checks and internal tools",
-          "description": "Carbon flavors check every save for correct components. Internal Tools adds invited colleagues and saved data."
+          "title": "New: strict scripts, warm starts",
+          "description": "Optional strict script policy blocks inline and third-party scripts. Optional keep-warm site skips the slow first visit after idle."
         },
         {
           "title": "Yours, for $0",
-          "description": "$0 on free plans. Only you can sign in to the studio, your pages run on their own address, and no cloud keys are stored."
+          "description": "$0 on free plans. The studio is locked to you, pages run on their own address, no cloud keys are stored, and wake-ups retry on their own."
         }
       ],
       "flavors": [
@@ -177,7 +165,7 @@
               },
               {
                 "title": "Cost and security",
-                "description": "$0 on free plans. No stored keys, the studio is locked to you, and pages can't touch the studio."
+                "description": "$0 on free plans. No stored keys, the studio is locked to you, and an optional strict script policy keeps pages to their own scripts."
               }
             ],
             "diagrams": [
@@ -600,7 +588,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.3.3",
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.4.0",
               "description": "Container image for both apps. Pin by digest for production (ghcr.io/bp-brendan/enterprise-vibes@sha256:...)."
             },
             {
@@ -1079,7 +1067,7 @@
               },
               {
                 "title": "Cost and security",
-                "description": "$0 on free plans. No stored keys, the studio is locked to you, and pages can't touch the studio."
+                "description": "$0 on free plans. No stored keys, the studio is locked to you, and an optional strict script policy keeps pages to their own scripts."
               }
             ],
             "diagrams": [
@@ -1502,7 +1490,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.3.3",
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.4.0",
               "description": "Container image for both apps. Pin by digest for production (ghcr.io/bp-brendan/enterprise-vibes@sha256:...)."
             },
             {
@@ -2008,7 +1996,7 @@
               },
               {
                 "title": "Cost and security",
-                "description": "$0 on free plans and no stored keys. Export now and then: idle free services can be deleted."
+                "description": "$0 on free plans, no stored keys. Optional strict script policy. Export now and then: idle free services can be deleted."
               }
             ],
             "diagrams": [
@@ -2431,7 +2419,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.3.3",
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.4.0",
               "description": "Container image for both apps. Pin by digest for production (ghcr.io/bp-brendan/enterprise-vibes@sha256:...)."
             },
             {
