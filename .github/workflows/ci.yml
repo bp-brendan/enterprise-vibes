@@ -331,3 +331,82 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+
+  # SBOM (CycloneDX) and Trivy image scan for both containers, on PRs and release tags. Results go to the
+  # Security tab (SARIF) and as artifacts. Trivy IaC already gates PRs through pre-commit and Checkov covers
+  # Terraform, so the IaC SARIF scan below runs on release tags only, to record the released posture.
+  image-sbom-and-scan:
+    name: SBOM & Trivy image scan (${{ matrix.image }})
+    if: github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: enterprise-vibes
+            context: app
+          - image: team-console
+            context: team-console-app
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Build image locally (not pushed)
+        run: docker build -t local/${{ matrix.image }}:scan ${{ matrix.context }}
+      - name: Generate CycloneDX SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: local/${{ matrix.image }}:scan
+          format: cyclonedx-json
+          output-file: sbom-${{ matrix.image }}.cdx.json
+          upload-artifact: false
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: sbom-${{ matrix.image }}
+          path: sbom-${{ matrix.image }}.cdx.json
+      - name: Trivy image scan (SARIF)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: local/${{ matrix.image }}:scan
+          format: sarif
+          output: trivy-${{ matrix.image }}.sarif
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+      - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        if: always() && hashFiles(format('trivy-{0}.sarif', matrix.image)) != ''
+        with:
+          sarif_file: trivy-${{ matrix.image }}.sarif
+          category: trivy-image-${{ matrix.image }}
+      - uses: actions/upload-artifact@v7.0.2
+        if: always()
+        with:
+          name: trivy-${{ matrix.image }}
+          path: trivy-${{ matrix.image }}.sarif
+          if-no-files-found: ignore
+
+  trivy-iac-release:
+    name: Trivy IaC scan (release record)
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Trivy config scan (SARIF)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: .
+          format: sarif
+          output: trivy-iac.sarif
+          exit-code: '0'
+      - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4
+        with:
+          sarif_file: trivy-iac.sarif
+          category: trivy-iac
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: trivy-iac
+          path: trivy-iac.sarif
