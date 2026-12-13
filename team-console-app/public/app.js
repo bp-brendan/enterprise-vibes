@@ -6038,3 +6038,13 @@ wireEvents();
 loadWorkspace().catch((err) => {
   showToast(err.message || 'Failed to load workspace');
 });
+
+/* Keep --tc-header-h equal to the sticky header's height (it wraps on narrow screens), so in-page links like the
+   logo's #top stop just below it instead of under it. */
+(() => {
+  const header = document.querySelector('.tc-header');
+  if (!header || typeof ResizeObserver === 'undefined') return;
+  const set = () => document.documentElement.style.setProperty('--tc-header-h', `${header.offsetHeight}px`);
+  new ResizeObserver(set).observe(header);
+  set();
+})();
