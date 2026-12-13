@@ -39,4 +39,5 @@ module "team_console_core" {
   team_skills                     = var.team_skills
   show_sample_data                = var.show_sample_data
   enable_project_discovery        = var.enable_project_discovery
+  ephemeral_teardown_mode         = var.ephemeral_teardown_mode
 }

@@ -176,7 +176,8 @@ export function selfDestructPulseBlocks({ projects = [], mode = 'off', now = new
     if (!sd || sd.tornDownAt) continue;
     const left = new Date(sd.expiresAt).getTime() - now.getTime();
     const canExtend = admin || (viewerOwner && sd.owner === viewerOwner);
-    const failed = sd.teardownFailedAt || (mode === 'on' && left < -90 * 60 * 1000);
+    // The job runs hourly and tags torn-down once undeploying finishes, so allow a few passes before calling it stuck.
+    const failed = sd.teardownFailedAt || (mode === 'on' && left < -3 * HOUR_MS);
     if (failed) {
       const txn = sd.teardownTransactionId ? ` Transaction ID: ${sd.teardownTransactionId}.` : '';
       blocks.push({

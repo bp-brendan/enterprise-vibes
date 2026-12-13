@@ -772,6 +772,11 @@ resource "ibm_code_engine_app" "console" {
     value = var.repo_sync_mode
   }
   run_env_variables {
+    type  = "literal"
+    name  = "EPHEMERAL_TEARDOWN_MODE"
+    value = var.ephemeral_teardown_mode
+  }
+  run_env_variables {
     type      = "secret_key_reference"
     name      = "REPO_WEBHOOK_SECRET"
     reference = ibm_code_engine_secret.app_secrets.name
@@ -862,6 +867,129 @@ resource "ibm_cbr_rule" "cos_guard" {
     attributes {
       name  = "resource"
       value = ibm_cos_bucket.config.bucket_name
+    }
+  }
+}
+
+# =============================================================================
+# Self-destruct timer teardown (opt-in: ephemeral_teardown_mode = "warn-only" or "on")
+# =============================================================================
+# The same image runs as an hourly Code Engine job (APP_ROLE=teardown) under the same trusted profile. It undeploys the
+# configurations of projects whose teamspace-expires-at tag has passed, through IBM Cloud Projects (never a raw
+# Schematics destroy), then tags them teamspace-torn-down. Undeploy and tagging use the profile's existing Editor role
+# on projects in the Teamspace resource group (console_projects); the extra grant below is read-only.
+locals {
+  teardown_enabled  = var.ephemeral_teardown_mode != "off"
+  teardown_job_name = "${local.name_prefix}-teardown"
+}
+
+resource "ibm_code_engine_job" "teardown" {
+  count                              = local.teardown_enabled ? 1 : 0
+  project_id                         = ibm_code_engine_project.this.project_id
+  name                               = local.teardown_job_name
+  image_reference                    = var.app_image_reference
+  run_as_user                        = 1000
+  run_mode                           = "task"
+  run_compute_resource_token_enabled = true
+  scale_array_spec                   = "0"
+  scale_cpu_limit                    = "0.125"
+  scale_memory_limit                 = "0.25G"
+  scale_max_execution_time           = 900
+  scale_retry_limit                  = 0
+
+  run_env_variables {
+    type  = "literal"
+    name  = "APP_ROLE"
+    value = "teardown"
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "EPHEMERAL_TEARDOWN_MODE"
+    value = var.ephemeral_teardown_mode
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "TRUSTED_PROFILE_ID"
+    value = ibm_iam_trusted_profile.console.id
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "IBM_REGION"
+    value = var.region
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "ACCOUNT_ID"
+    value = local.deployer_account_id
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "RESOURCE_GROUP_ID"
+    value = local.resource_group_id
+  }
+}
+
+resource "ibm_iam_trusted_profile_link" "teardown_ce" {
+  count      = local.teardown_enabled ? 1 : 0
+  profile_id = ibm_iam_trusted_profile.console.id
+  cr_type    = "CE"
+
+  link {
+    crn            = ibm_code_engine_project.this.crn
+    component_name = ibm_code_engine_job.teardown[0].name
+    component_type = "job"
+  }
+}
+
+# Read-only: Status Pulse lists the resource types in a project's Schematics state that may not delete cleanly.
+resource "ibm_iam_trusted_profile_policy" "teardown_schematics" {
+  count       = local.teardown_enabled ? 1 : 0
+  profile_id  = ibm_iam_trusted_profile.console.id
+  description = "Self-destruct timer: read Schematics workspace state in the Teamspace resource group to flag resources that may not delete cleanly."
+  roles       = ["Reader"]
+
+  resources {
+    service           = "schematics"
+    resource_group_id = local.resource_group_id
+  }
+}
+
+# Hourly cron subscription for the job. The IBM provider has no Code Engine cron subscription resource (and the Code
+# Engine v2 API has no subscriptions), so this uses the IBM Cloud CLI when it's available; otherwise it prints the one
+# command to run and carries on.
+resource "terraform_data" "teardown_cron" {
+  count = local.teardown_enabled ? 1 : 0
+
+  triggers_replace = {
+    job        = ibm_code_engine_job.teardown[0].name
+    project_id = ibm_code_engine_project.this.project_id
+  }
+
+  provisioner "local-exec" {
+    command = <<-EOT
+      set -u
+      CMD="ibmcloud ce project select --id $CE_PROJECT_ID && ibmcloud ce subscription cron create --name $SUB_NAME --destination-type job --destination $JOB_NAME --schedule '7 * * * *' --time-zone UTC"
+      # Only a key the deploy environment already has (IC_API_KEY); Teamspace never takes or stores one.
+      KEY="$${IC_API_KEY:-}"
+      if ! command -v ibmcloud >/dev/null 2>&1 || [ -z "$KEY" ]; then
+        echo "WARNING: create the hourly teardown schedule yourself (no IBM Cloud CLI or API key here): $CMD"
+        exit 0
+      fi
+      ibmcloud login --apikey "$KEY" -r "$REGION" -q >/dev/null 2>&1 || { echo "WARNING: IBM Cloud CLI login failed. Run: $CMD"; exit 0; }
+      ibmcloud plugin show code-engine >/dev/null 2>&1 || ibmcloud plugin install code-engine -f -q >/dev/null 2>&1
+      ibmcloud ce project select --id "$CE_PROJECT_ID" -q >/dev/null 2>&1 || { echo "WARNING: could not select the Code Engine project. Run: $CMD"; exit 0; }
+      if ibmcloud ce subscription cron get --name "$SUB_NAME" -q >/dev/null 2>&1; then
+        ibmcloud ce subscription cron update --name "$SUB_NAME" --destination "$JOB_NAME" --schedule '7 * * * *' --time-zone UTC -q
+      else
+        ibmcloud ce subscription cron create --name "$SUB_NAME" --destination-type job --destination "$JOB_NAME" --schedule '7 * * * *' --time-zone UTC -q
+      fi || echo "WARNING: could not create the cron subscription. Run: $CMD"
+      exit 0
+    EOT
+    environment = {
+      REGION        = var.region
+      CE_PROJECT_ID = ibm_code_engine_project.this.project_id
+      JOB_NAME      = ibm_code_engine_job.teardown[0].name
+      SUB_NAME      = "${local.teardown_job_name}-hourly"
     }
   }
 }
