@@ -1,0 +1,37 @@
+# Security
+
+This covers both products in this repository: **Enterprise Vibes Clubhouse** (`app/`, `solutions/quickstart/`) and **Teamspace** (`team-console-app/`, `solutions/team-console/`).
+
+## What you get
+
+- **Everything runs in your own IBM Cloud account.** Your pages, data, settings and sign-ins stay in services you own (Code Engine, Cloud Object Storage, App ID, and Cloudant when Vibes Data is on). Nothing is sent to us.
+- **No telemetry.** Neither app phones home, collects usage analytics or loads third-party trackers.
+- **No stored IBM Cloud API keys.** Each Code Engine app exchanges its compute-resource token for its own IAM Trusted Profile, scoped to what it needs (for example, the Clubhouse site app has read-only bucket access).
+- **Data stays in the region you choose.** Every resource is created in the `region` input of your deployment; change it through IBM Cloud Projects.
+
+## Secrets that are stored
+
+A few values must exist at runtime. Terraform generates or receives them and keeps them in a **Code Engine secret**, never in a plain environment variable or in the repo:
+
+| Secret | Product | Purpose |
+| --- | --- | --- |
+| Session secret | Both | Signs session cookies and short-lived state |
+| App ID client secret | Both | Owner (and colleague) sign-in through App ID |
+| GitHub token (optional) | Teamspace | Fine-grained token for `team_repo` only (Contents and Pull requests). This is the one deliberate exception to "no stored keys": GitHub has no IBM Trusted Profile equivalent. Leave it empty and Teamspace only reads a public repo. |
+| Webhook HMAC secret (optional) | Both | Verifies GitHub webhook calls (`X-Hub-Signature-256`) |
+
+## Access tokens
+
+| Token | Product | Created by | Lifetime | Storage |
+| --- | --- | --- | --- | --- |
+| `ev_agent_…` | Clubhouse | Owner, Agent Connect | 7, 30 or 90 days; up to 5 active | SHA-256 hash only; revocable |
+| `ev_deploy_…` | Clubhouse | Owner, Connect a repo | 30 to 365 days; up to 5 active; upload and version list only | SHA-256 hash only; revocable |
+| `tc_mcp_…` | Teamspace | Admin, Connect AI | 7, 30 or 90 days; up to 10 active; read-only | SHA-256 hash only; revocable |
+
+Each token is shown once when created. None of them can mint other tokens, manage sharing or users, or spend the watsonx.ai allowance.
+
+## Reporting a vulnerability
+
+Please report privately through **GitHub private security advisories** on [bp-brendan/enterprise-vibes](https://github.com/bp-brendan/enterprise-vibes/security/advisories/new). Do not open a public issue. Include the affected version (image tag), steps to reproduce and impact. We aim to acknowledge within 5 working days and will credit you in the advisory unless you prefer otherwise.
+
+Supported versions: the latest release of each product (`vX.Y.Z` for Clubhouse, `tc-vX.Y.Z` for Teamspace).
