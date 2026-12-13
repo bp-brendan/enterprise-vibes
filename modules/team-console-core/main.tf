@@ -243,6 +243,8 @@ resource "ibm_cos_bucket" "config" {
   region_location      = var.region
   storage_class        = "smart"
   endpoint_type        = "public"
+  # Empty the bucket on destroy, so undeploying a used deployment works (otherwise COS refuses: BucketNotEmpty).
+  force_delete = true
 }
 
 # =============================================================================
