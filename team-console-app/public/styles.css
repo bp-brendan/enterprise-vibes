@@ -2634,3 +2634,19 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 @media (pointer: coarse) { .tc-catchup-nudge .tc-btn-xs { min-height: 44px; } }
 .tc-chat-fallback-note { margin: 0.5rem 0 0; }
 .tc-hero-card.is-ask-off .tc-hero-sub::after { content: ' Ask is off; these still work without AI.'; }
+
+/* Team Notes and Status Pulse keep a steady height on Home and scroll inside, so a long note or a busy day
+   doesn't push Apps and Projects off the screen. The editor isn't capped (the textarea sizes itself). */
+.tc-notes-view,
+.tc-status-stack {
+  max-height: clamp(220px, 42vh, 380px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding-right: 0.25rem;
+}
+.tc-status-stack { padding-bottom: 0.1rem; }
+
+/* In-page links (the logo's #top, section anchors) stop below the sticky header, so the first heading isn't hidden
+   under it. --tc-header-h is kept in step with the header's real height by app.js; 4.5rem is the fallback. */
+html { scroll-padding-top: calc(var(--tc-header-h, 4.5rem) + 0.75rem); }
