@@ -2,6 +2,10 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+- **Undeploy works on a used site.** The site bucket is created with `force_delete`, so destroying a deployment that holds files no longer fails with BucketNotEmpty. Export a ZIP first to keep the site.
+
 ## v2.4.0
 
 - **Keep the site warm (optional):** new hidden input `site_keep_warm` (default `false`). When on, the hosted-site app keeps one instance running, so the first visit after idle no longer waits 10–30 seconds or sees a platform `500 activator request timeout`. It leaves the Code Engine free allowance (roughly US$10 a month at list prices); the studio still scales to zero.
