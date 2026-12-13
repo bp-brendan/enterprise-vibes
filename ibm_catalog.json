@@ -3854,12 +3854,20 @@
               "description": "Folder in the repo that holds console.json, notes.md, skills/ and catalog.json."
             },
             {
+              "key": "show_sample_data",
+              "display_name": "Show Sample Projects",
+              "type": "boolean",
+              "required": false,
+              "default_value": false,
+              "description": "Show a few marked sample projects next to the real ones, for trying Teamspace or demos. Admins can also switch this in Customize."
+            },
+            {
               "key": "teamspace_config",
               "display_name": "Teamspace Settings (JSON)",
               "type": "string",
               "required": false,
               "default_value": "",
-              "description": "Optional. Settings in the same shape as the team repo's console.json, such as {\"title\": \"Platform team\", \"aiTokensPerPerson\": 500000}. Only the keys you set are applied, and only when this value changes, so a redeploy keeps Admins' Customize edits."
+              "description": "Optional. Settings in the same shape as the team repo's console.json, such as {\"title\": \"Platform team\", \"aiMonthlyTokensPerPerson\": 500000}. Only the keys you set are applied, and only when this value changes, so a redeploy keeps Admins' Customize edits."
             },
             {
               "key": "team_notes",
@@ -4545,12 +4553,20 @@
               "description": "Folder in the repo that holds console.json, notes.md, skills/ and catalog.json."
             },
             {
+              "key": "show_sample_data",
+              "display_name": "Show Sample Projects",
+              "type": "boolean",
+              "required": false,
+              "default_value": false,
+              "description": "Show a few marked sample projects next to the real ones, for trying Teamspace or demos. Admins can also switch this in Customize."
+            },
+            {
               "key": "teamspace_config",
               "display_name": "Teamspace Settings (JSON)",
               "type": "string",
               "required": false,
               "default_value": "",
-              "description": "Optional. Settings in the same shape as the team repo's console.json, such as {\"title\": \"Platform team\", \"aiTokensPerPerson\": 500000}. Only the keys you set are applied, and only when this value changes, so a redeploy keeps Admins' Customize edits."
+              "description": "Optional. Settings in the same shape as the team repo's console.json, such as {\"title\": \"Platform team\", \"aiMonthlyTokensPerPerson\": 500000}. Only the keys you set are applied, and only when this value changes, so a redeploy keeps Admins' Customize edits."
             },
             {
               "key": "team_notes",

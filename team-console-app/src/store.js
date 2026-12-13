@@ -308,6 +308,7 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
   if (typeof incoming.aiEnabled === 'boolean') {
     next.aiEnabled = incoming.aiEnabled;
   }
+  if (typeof incoming.sampleData === 'boolean') next.sampleData = incoming.sampleData;
   if (incoming.aiMonthlyTokensPerPerson !== undefined && incoming.aiMonthlyTokensPerPerson !== null && incoming.aiMonthlyTokensPerPerson !== '') {
     const cap = Number(incoming.aiMonthlyTokensPerPerson);
     if (Number.isInteger(cap) && cap >= 0 && cap <= 10_000_000) {

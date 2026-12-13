@@ -121,6 +121,7 @@ const CONFIG_FIELD_LABELS = {
   projectRepos: 'project repos',
   statusPulse: 'Status Pulse preferences',
   homeLayout: 'home page layout',
+  sampleData: 'sample projects',
   skillLabels: 'skill button text',
   enabledSkills: 'Team Skills',
   teamCatalogDAs: 'Team Catalog'
@@ -143,7 +144,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   assertSafeRuntimeMode(config, overrides.env || process.env);
   const iamClient = overrides.iamClient || createIamClient(config, { productLabel: 'Teamspace' });
   const store = overrides.store || createStore(config, { iamClient });
-  const projectsService = overrides.projectsService || createProjectsService(config, { iamClient });
+  const projectsService =
+    overrides.projectsService ||
+    createProjectsService(config, { iamClient, sampleDataEnabled: () => store.getConfig().then((c) => c.sampleData === true).catch(() => false) });
   const iamService = overrides.iamService || createIamService(config, { iamClient });
   const catalogService = overrides.catalogService || createCatalogService(config, { iamClient });
   const appIdUiService = overrides.appIdUiService || createAppIdUiService(config, { iamClient });

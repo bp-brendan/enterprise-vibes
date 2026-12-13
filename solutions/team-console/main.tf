@@ -36,4 +36,5 @@ module "team_console_core" {
   team_notes                      = var.team_notes
   team_catalog                    = var.team_catalog
   team_skills                     = var.team_skills
+  show_sample_data                = var.show_sample_data
 }

@@ -27,6 +27,7 @@ export const CONSOLE_FIELD_CATEGORY = {
   brand: 'look',
   statusPulse: 'look',
   homeLayout: 'look',
+  sampleData: 'look',
   skillLabels: 'skills-toggle',
   assistant: 'ai',
   aiMonthlyTokensPerPerson: 'ai',
@@ -71,6 +72,7 @@ export function consoleJsonFromConfig(cfg) {
       customIconUrl: httpsOrEmpty(cfg.customAssistantIconUrl)
     },
     aiMonthlyTokensPerPerson: Number.isInteger(cfg.aiMonthlyTokensPerPerson) ? cfg.aiMonthlyTokensPerPerson : 30000,
+    sampleData: cfg.sampleData === true,
     apps: (cfg.apps || []).map((a) => {
       const app = {
         id: a.id,
@@ -122,6 +124,7 @@ export function configPatchFromConsoleJson(json, currentCfg = {}) {
     patch.customAssistantIconUrl = keepUploaded ? currentCfg.customAssistantIconUrl : json.assistant.customIconUrl || '';
   }
   if (json.aiMonthlyTokensPerPerson !== undefined) patch.aiMonthlyTokensPerPerson = json.aiMonthlyTokensPerPerson;
+  if (typeof json.sampleData === 'boolean') patch.sampleData = json.sampleData;
   if (json.apps) patch.apps = json.apps;
   if (json.shortcuts) patch.shortcuts = json.shortcuts;
   patch.statusPulse = { ciAlerts: json.statusPulse?.ciAlerts !== false, repoAlerts: json.statusPulse?.repoAlerts !== false };

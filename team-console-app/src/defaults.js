@@ -139,6 +139,8 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
     customBrandIconUrl: '',
     aiEnabled: config.watsonxEnabled !== false,
     aiMonthlyTokensPerPerson: Number.isInteger(config.aiMonthlyTokensPerPerson) ? config.aiMonthlyTokensPerPerson : 30000,
+    // Sample projects next to the real ones, for trying Teamspace out (Customize → Content & layout, or the DA).
+    sampleData: false,
     assistantName: 'Teamspace',
     assistantIcon: 'spark',
     customAssistantIconUrl: '',

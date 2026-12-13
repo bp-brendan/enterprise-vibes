@@ -253,7 +253,7 @@ variable "provider_visibility" {
 
 variable "teamspace_config" {
   type        = string
-  description = "Optional Teamspace settings as JSON, in the same shape as the team repo's console.json (title, brandIcon, tokens, apps, shortcuts, homeLayout, aiTokensPerPerson, statusPulse and so on). Only the keys you set are applied. Applied when this value changes; a redeploy with the same value keeps Admins' edits."
+  description = "Optional Teamspace settings as JSON, in the same shape as the team repo's console.json (title, brand, assistant, aiMonthlyTokensPerPerson, apps, shortcuts, statusPulse, homeLayout, skillLabels, sampleData). Only the keys you set are applied. Applied when this value changes; a redeploy with the same value keeps Admins' edits."
   default     = ""
   nullable    = false
 
@@ -292,4 +292,11 @@ variable "team_skills" {
     condition     = var.team_skills == "" || (can(keys(jsondecode(var.team_skills))) && alltrue([for k in try(keys(jsondecode(var.team_skills)), []) : can(regex("^[a-z0-9][a-z0-9-]{0,62}$", k))]))
     error_message = "team_skills must be a JSON object whose names are lowercase letters, numbers and hyphens, such as \"release-checklist\"."
   }
+}
+
+variable "show_sample_data" {
+  type        = bool
+  description = "Show a few marked sample projects next to the real ones, for trying Teamspace or demos. Admins can also switch this in Customize. Applied when this value changes."
+  default     = false
+  nullable    = false
 }

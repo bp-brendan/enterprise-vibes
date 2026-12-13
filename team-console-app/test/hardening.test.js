@@ -629,3 +629,16 @@ test('Admins get the Activity log and IBM Cloud deep links; the Team Catalog lin
   assert.doesNotMatch(src, /admin\/catalogs\/private/, 'that console URL is a 404');
   assert.match(src, /'Add your templates ↗'/);
 });
+
+test('sample data: marked sample projects join the real ones only when switched on', async () => {
+  const { createProjectsService } = await import('../src/services/ibmProjects.js');
+  let on = false;
+  const iamClient = { isConfigured: () => false };
+  const svc = createProjectsService({ demoMode: false, projectsApiUrl: 'https://projects.example' }, { iamClient, sampleDataEnabled: async () => on });
+  await assert.rejects(svc.listProjects(), (e) => e.code === 'projects_unavailable', 'off: no samples, the real error');
+  on = true;
+  const list = await svc.listProjects();
+  assert.ok(list.length > 0 && list.every((p) => p.sample === true && p.id.startsWith('sample-')));
+  const { buildDefaultConfig } = await import('../src/defaults.js');
+  assert.equal(buildDefaultConfig({}, { apps: [], shortcuts: [] }).sampleData, false, 'off by default');
+});

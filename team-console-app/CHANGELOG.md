@@ -11,6 +11,9 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 - **Shortcuts:** Admins drag shortcuts into place on the home page, and the order saves for everyone. Edit Shortcuts and the page layout list reorder by drag (handle) or the arrow buttons.
 - **Save comes first:** Save sits bottom left in Edit Shortcuts and Team Notes, with other actions to its right.
 - **Add a Team Skill** at the end of the "/" skill list, for those who can add skills (Admins).
+- **Admin settings** now sits under Admin view in the view switcher, and next to the Admins count in the Team panel.
+- **Import a project** says its limits up front: one project at a time, granted with your own IBM Cloud rights, visible to the whole team once imported, and how to undo it.
+- **Sample projects:** an Admin switch (Customize → Content & layout) and a `show_sample_data` DA input show a few marked sample projects next to the real ones. Nothing is created in IBM Cloud.
 
 - **Customize is simpler.** Tabs are **Style**, **Content & layout**, **AI**, **Repo** and **Webhook**. Style sets the header, button and accent colors from a short IBM palette (white text is chosen for dark colors), with a **#** swatch for a custom hex. The finer color and corner-radius controls are gone, so a Teamspace is hard to make unreadable.
 - **More logos:** the logo picker adds 15 generic Carbon icons (no IBM product icons), on two rows that scroll sideways.

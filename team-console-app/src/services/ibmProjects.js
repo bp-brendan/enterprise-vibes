@@ -144,7 +144,7 @@ function classifyProjectState(configs = []) {
   return { status: 'draft', statusLabel: 'Draft', statusTone: 'neutral', needsAttentionState: [] };
 }
 
-export function createProjectsService(config, { iamClient, fetchImpl = globalThis.fetch } = {}) {
+export function createProjectsService(config, { iamClient, fetchImpl = globalThis.fetch, sampleDataEnabled = async () => false } = {}) {
   const demoState = structuredClone(DEMO_PROJECTS);
   const demoImportSeen = new Set();
 
@@ -178,10 +178,26 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     return res.json();
   }
 
+  /** Sample projects shown next to real ones when an Admin (or the DA) turns sample data on. Marked, never written. */
+  function sampleProjects() {
+    return structuredClone(DEMO_PROJECTS).map((p) => ({ ...p, id: `sample-${p.id}`, sample: true }));
+  }
+
   async function listProjects() {
     if (config.demoMode) {
       return structuredClone(demoState);
     }
+    const withSamples = (await sampleDataEnabled()) ? sampleProjects() : [];
+    try {
+      return [...(await listLiveProjects()), ...withSamples];
+    } catch (err) {
+      // With sample data on, the samples still show when IBM Cloud Projects can't be reached.
+      if (withSamples.length && err?.code === 'projects_unavailable') return withSamples;
+      throw err;
+    }
+  }
+
+  async function listLiveProjects() {
     if (!iamClient?.isConfigured()) {
       throw projectsUnavailableError('IAM is not configured (no trusted profile or API key).');
     }

@@ -584,6 +584,15 @@ function openViewMenu() {
     ]);
     item.addEventListener('click', () => { if (!active) switchView(opt.id); else closeViewMenu({ focusChip: true }); });
     menu.appendChild(item);
+    // Admin settings belong to Admin view: shown right under it while it's the current view.
+    if (opt.id === 'admin' && active) {
+      const settings = el('button', { type: 'button', class: 'tc-view-option tc-view-sub', role: 'menuitem' }, [
+        el('span', { class: 'tc-view-option-dot', 'aria-hidden': 'true' }),
+        el('span', { class: 'tc-view-option-text' }, [el('span', { class: 'tc-view-option-title', text: 'Admin settings →' })])
+      ]);
+      settings.addEventListener('click', () => { closeViewMenu(); openSettingsDrawer(); });
+      menu.appendChild(settings);
+    }
   }
   if (state.me?.demoMode) {
     menu.appendChild(el('div', { class: 'tc-view-menu-foot', text: 'Demo mode: switching also changes the demo role.' }));
@@ -1812,7 +1821,7 @@ function renderProjects() {
     const card = el('article', { class: 'tc-project-card' }, [
       el('div', { class: 'tc-project-head' }, [
         el('div', {}, [
-          el('h3', { class: 'tc-project-name', text: proj.name }),
+          el('h3', { class: 'tc-project-name' }, [proj.name, proj.sample ? el('span', { class: 'tc-sample-tag', title: 'Sample data, not a real project', text: 'Sample' }) : null]),
           el('div', { class: 'tc-project-sub', text: `${proj.region} · ${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'}` }),
           projectRepoLine(proj.id)
         ]),
@@ -2410,6 +2419,15 @@ function openImportProjectDrawer() {
       ]),
       el('div', { class: 'tc-btn-group' }, [findBtn])
     ]);
+    const limits = el('div', { class: 'tc-info-callout' }, [
+      el('strong', { style: 'font-size:0.82rem;', text: 'Good to know' }),
+      el('ul', { class: 'tc-limits-list' }, [
+        el('li', { text: 'One project at a time, from this IBM Cloud account.' }),
+        el('li', { text: 'You grant the access with your own IBM Cloud rights (Administrator on the project). Teamspace can’t grant itself anything.' }),
+        el('li', { text: 'Once imported, everyone on the team sees the project and its outputs. Keep secrets out of outputs.' }),
+        el('li', { text: 'To undo, remove the three access policies in IBM Cloud.' })
+      ])
+    ]);
 
     async function check(project) {
       const r = await api('/api/projects/import', { method: 'POST', body: JSON.stringify({ project }) });
@@ -2465,7 +2483,7 @@ function openImportProjectDrawer() {
         findBtn.disabled = false;
       }
     });
-    body.append(form, result);
+    body.append(form, limits, result);
     refIn.focus();
   });
 }
@@ -2946,6 +2964,15 @@ function openTeamDrawer() {
         return;
       }
       const members = state.team?.members || [];
+      if (isAdmin()) {
+        const adminCount = members.filter((x) => x.role === 'admin').length;
+        listWrap.appendChild(
+          el('div', { class: 'tc-team-admin-row' }, [
+            el('span', { class: 'tc-muted-sm', text: `${adminCount} Admin${adminCount === 1 ? '' : 's'} can change apps, the team, the Team Catalog and settings.` }),
+            el('button', { type: 'button', class: 'tc-link-btn', text: 'Admin settings →', onClick: () => openSettingsDrawer() })
+          ])
+        );
+      }
       $('tc-team-count').textContent = String(members.length);
       for (const m of members) {
         const isSelf = selfEmail && String(m.email || '').toLowerCase() === selfEmail;
@@ -3194,6 +3221,28 @@ function openTeamDrawer() {
 }
 
 /** Customize → Style: reorder the home page sections and hide any the team doesn't need. Saves at once. */
+/** Customize → Content & layout: sample projects next to the real ones, for trying Teamspace or showing it to someone. */
+function renderSampleDataSection(redraw) {
+  const on = state.config?.sampleData === true;
+  const demo = Boolean(state.me?.demoMode);
+  const toggle = el('input', { type: 'checkbox', checked: demo || on, disabled: demo || repoReadOnly() });
+  toggle.addEventListener('change', () => {
+    saveConfigPatch({ sampleData: toggle.checked }, { key: 'sample-data', redraw, saved: toggle.checked ? 'Sample projects shown for everyone' : 'Sample projects hidden' }).then((r) => {
+      if (r?.ok !== false) loadProjects().then(renderProjects);
+    });
+  });
+  return el('div', { class: 'tc-settings-section' }, [
+    el('h3', { class: 'tc-settings-section-title', text: 'Sample data' }),
+    el('label', { class: 'tc-layout-show' }, [toggle, el('span', { text: 'Show sample projects' })]),
+    el('p', {
+      class: 'tc-muted-sm',
+      text: demo
+        ? 'Always on in demo mode.'
+        : 'Adds a few marked sample projects next to your real ones, for everyone, to try Teamspace or show it off. Nothing is created in IBM Cloud. Can also be set with the deployment’s show_sample_data input.'
+    })
+  ]);
+}
+
 function renderHomeLayoutSection(redraw) {
   const { order, hidden } = homeLayout();
   const readOnly = repoReadOnly();
@@ -3707,7 +3756,7 @@ function openSettingsDrawer(initialTab = 'look') {
       }
       panel.textContent = '';
       if (tab === 'look') renderLookTab();
-      else if (tab === 'layout') panel.append(...repoSectionHead('config'), renderHomeLayoutSection(renderPanel));
+      else if (tab === 'layout') panel.append(...repoSectionHead('config'), renderHomeLayoutSection(renderPanel), renderSampleDataSection(renderPanel));
       else if (tab === 'ai') renderWorkspaceTab().catch((e) => showToast(e.message));
       else renderRepoTab(tab).catch((e) => showToast(e.message));
     }
