@@ -70,7 +70,7 @@ const MAX_BATCH = 20;
 const TOOL_DEFINITIONS = [
   {
     name: 'list_projects_and_exports',
-    description: 'List active IBM Cloud Projects for the team, including region, deployment status, config counts, and key outputs.',
+    description: 'List active IBM Cloud Projects for the team, including region, deployment status, config counts, and key outputs. Projects on a self-destruct timer have expiresAt (ISO UTC) and selfDestruct (tornDownAt, teardownFailedAt).',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {
@@ -87,7 +87,7 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'list_team_catalog',
-    description: 'List private offerings in the Team Catalog plus curated IBM Cloud Deployable Architectures.',
+    description: 'List private offerings in the Team Catalog plus curated IBM Cloud Deployable Architectures. Each item has oneClick (true when a flavor deploys with zero user inputs: every required input has a default) and oneClickFlavors.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {

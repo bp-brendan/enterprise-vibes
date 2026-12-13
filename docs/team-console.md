@@ -64,9 +64,9 @@ A token can only call `/mcp`, `/api/docs/*`, `/api/agent-kit.zip` and `/api/skil
 
 | Tool | Use it to |
 | --- | --- |
-| `list_projects_and_exports` | List the team's projects with region, status, config count and key outputs |
+| `list_projects_and_exports` | List the team's projects with region, status, config count and key outputs (and `expiresAt` for projects on a self-destruct timer) |
 | `get_project_outputs` | Read every output of one project, by ID or name |
-| `list_team_catalog` | List the Team Catalog offerings and curated IBM deployable architectures |
+| `list_team_catalog` | List the Team Catalog offerings and curated IBM deployable architectures, each with `oneClick` (deploys with zero inputs) |
 | `list_team_apps_and_shortcuts` | List the team's apps and shortcuts |
 | `list_team_skills` / `get_team_skill` | List Team Skills, or read one skill's instructions |
 | `get_team_notes` | Read the shared Team Notes |
@@ -242,6 +242,26 @@ Give a project a repo in `console.json` (`"projectRepos": { "<project name or ID
 
 The Agent Kit's `AGENTS.md` and `/.well-known/llms.txt` name the repo and say that changes go through pull requests. The `get_team_repo` and `list_config_history` MCP tools are read-only; MCP tokens still can't write anything, to Teamspace or to GitHub.
 
+## One click templates
+
+Both catalog views tag templates **One click** when a flavor deploys with zero inputs: every required input in the offering version's configuration has a default or prefilled value (`__NOT_SET__` doesn't count). The tag shows only with that evidence, so public catalog search results without configuration data never get it. A **One click** filter pill sits next to **Free** and the role pills on the IBM Cloud tab, and next to **All** on the Team Catalog tab. Agents see `oneClick` and `oneClickFlavors` on every item from `list_team_catalog`.
+
+## Self-destruct timer
+
+Sandboxes that clean up after themselves, opt-in at every step:
+
+1. **The Platform Team turns teardown on** with the hidden input `ephemeral_teardown_mode`: `off` (default, nothing is offered), `warn-only` (timers and warnings, nothing is removed) or `on`.
+2. **An Admin allows the timer per template**: **Allow self-destruct timer** on an IBM Cloud architecture in the Team Catalog (`ephemeral: true` in the repo's `catalog.json`, governed like any catalog change), or the Private Catalog offering tag `teamspace:ephemeral_ready`.
+3. **Whoever starts a project from that template picks** *Self-destruct timer*: 24 hours, 72 hours, 7 days, a custom number of hours, or Never when the team allows it.
+
+The timer lives only in IBM Cloud tags on the project, so there's no separate database: `teamspace-expires-at:<UTC time, e.g. 2026-12-14T10:00Z>` and `teamspace-owner:<opaque hash>` (an HMAC of the member's sign-in, never the email).
+
+- **Limits** (Customize → AI → Self-destruct timer, each lockable through `fleet_policy`): default timer (72 hours), longest timer (168 hours; longer choices are capped), whether Never is allowed (off) and projects on a timer per person (3, counted from the owner tag; 0 = no limit). The policy wins over what people pick.
+- **Home** project tiles show a live countdown, such as "Self-destructs in 1d 4h 12m", computed in the browser from the expiry (no polling). It ticks once a minute, every second in the final hour, and pauses while the tab is hidden. Under 2 hours it turns amber with an "Under 2 hours" cue (announced once to screen readers), under 15 minutes red, and "Torn down" afterwards.
+- **Status Pulse** warns 2 hours ahead: "Self-destructs in 1h 40m — Extend +24h". The project's owner or an Admin can extend; an extension never goes past the longest timer from now. It also flags resources that may not delete cleanly (`ibm_kms_key`, `ibm_is_vpc`, `ibm_cr_namespace`, `ibm_cos_bucket` without `force_delete`, read from the Schematics workspace state), and shows **Teardown failed** with the project link and the IBM transaction ID when an undeploy fails.
+- **Teardown** (`on`): an hourly Code Engine job from the same image (`APP_ROLE=teardown`, same trusted profile) finds projects whose `teamspace-expires-at` has passed, undeploys each configuration through IBM Cloud Projects (not a raw Schematics destroy), and tags the project `teamspace-torn-down:<time>` once nothing is deployed. The project itself is kept. A failed undeploy is tagged `teamspace-teardown-failed:<time>` and isn't retried until an Admin removes that tag. Projects without the expiry tag are never touched.
+- **What it adds to your account** (only when the mode isn't `off`): the job, its hourly cron subscription and Schematics Reader in the Teamspace resource group. Undeploying and tagging use the Editor role Teamspace already has on its projects. The provider has no cron subscription resource, so the deploy creates it with the IBM Cloud CLI when it can and otherwise prints the one command to run: `ibmcloud ce subscription cron create --name <prefix>-teardown-hourly --destination-type job --destination <prefix>-teardown --schedule '7 * * * *'`. Event Notifications aren't used.
+
 ## Broadcast banners
 
 When something is on fire, Admins tell the whole team at once: Admin view → **Broadcast banner →**.
@@ -329,7 +349,7 @@ A Platform Team running many Teamspaces can set Admin settings for all of them w
 }
 ```
 
-- **Keys** are console.json paths and use the same schema as the team repo: `assistant.enabled`, `assistant.model`, `aiMonthlyTokensPerPerson`, `aiAllowanceRequests`, `sampleData`, `statusPulse.ciAlerts`, `statusPulse.repoAlerts`, `broadcasts.enabled`, `mcp.enabled` and `mcp.scope.projects`, `mcp.scope.notes`, `mcp.scope.skills`, `mcp.scope.diagrams`.
+- **Keys** are console.json paths and use the same schema as the team repo: `assistant.enabled`, `assistant.model`, `aiMonthlyTokensPerPerson`, `aiAllowanceRequests`, `sampleData`, `statusPulse.ciAlerts`, `statusPulse.repoAlerts`, `broadcasts.enabled`, `mcp.enabled` and `mcp.scope.projects`, `mcp.scope.notes`, `mcp.scope.skills`, `mcp.scope.diagrams`, and the self-destruct timer limits `ephemeral.defaultTtlHours`, `ephemeral.maxTtlHours`, `ephemeral.allowNever`, `ephemeral.maxActivePerUser`.
 - **defaults** apply when the policy changes, like `teamspace_config`; Admins can change them afterwards. With a team repo connected the repo stays the source of truth for defaults.
 - **locked** keys need a default. They always win: Customize shows them disabled with a **Locked by Platform Team** tag, the API answers `403` with the reason, and a repo import or pull request can't change them.
 - An invalid policy changes nothing and says why in Activity. Applies and changes are recorded there as *fleet-policy*.

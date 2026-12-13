@@ -113,7 +113,14 @@ export async function reconcileTeamCatalogDAs({ catalogService, current, wanted 
     teamDAs = r.remaining;
   }
   for (const w of wanted) {
-    if (teamDAs.some((d) => String(d.id).toLowerCase() === w.id.toLowerCase())) continue;
+    const have = teamDAs.find((d) => String(d.id).toLowerCase() === w.id.toLowerCase());
+    if (have) {
+      // The self-destruct timer flag follows the repo.
+      if (Boolean(have.ephemeral) !== Boolean(w.ephemeral)) {
+        teamDAs = teamDAs.map((d) => (d === have ? (w.ephemeral ? { ...d, ephemeral: true } : (({ ephemeral: _e, ...rest }) => rest)(d)) : d));
+      }
+      continue;
+    }
     const r = await catalogService.addDaToTeamCatalog({ da: w, consoleConfig: { teamCatalogDAs: teamDAs }, actorEmail: actor });
     if (!r.alreadyPresent) teamDAs = [...teamDAs, r.item];
   }

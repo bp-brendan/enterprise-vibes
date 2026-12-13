@@ -1,5 +1,6 @@
 import { httpError, logError } from '../errors.js';
 import { keepUpstream, upstreamError } from '../upstream.js';
+import { EXPIRES_TAG, OWNER_TAG, formatExpiry, selfDestructFromTags, stickyResourcesFromState } from '../ephemeral.js';
 
 const DEMO_PROJECTS = [
   {
@@ -145,8 +146,18 @@ function classifyProjectState(configs = []) {
   return { status: 'draft', statusLabel: 'Draft', statusTone: 'neutral', needsAttentionState: [] };
 }
 
-export function createProjectsService(config, { iamClient, fetchImpl = globalThis.fetch, sampleDataEnabled = async () => false, importedProjectIds = async () => [] } = {}) {
+/** A project with its self-destruct timer (from its IBM Cloud tags), when it has one. */
+function withSelfDestruct(project, tags) {
+  const selfDestruct = selfDestructFromTags(tags);
+  return selfDestruct ? { ...project, expiresAt: selfDestruct.expiresAt, selfDestruct } : project;
+}
+
+export function createProjectsService(config, { iamClient, fetchImpl = globalThis.fetch, sampleDataEnabled = async () => false, importedProjectIds = async () => [], now = () => new Date() } = {}) {
   const demoState = structuredClone(DEMO_PROJECTS);
+  // Demo: the sandbox runs on a self-destruct timer that's 100 minutes from the start, so the warning shows.
+  const demoTags = new Map([['proj-sandbox', [`${EXPIRES_TAG}:${formatExpiry(new Date(now().getTime() + 100 * 60 * 1000))}`, `${OWNER_TAG}:demo`]]]);
+  const timersOn = () => config.ephemeralTeardownMode && config.ephemeralTeardownMode !== 'off';
+  const tagCache = new Map();
   const demoImportSeen = new Set();
 
   async function apiGet(path) {
@@ -186,7 +197,8 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
 
   async function listProjects() {
     if (config.demoMode) {
-      return structuredClone(demoState);
+      const list = structuredClone(demoState);
+      return timersOn() ? list.map((p) => withSelfDestruct(p, demoTags.get(p.id) || [])) : list;
     }
     const withSamples = (await sampleDataEnabled()) ? sampleProjects() : [];
     try {
@@ -259,6 +271,8 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
         }
         results.push({
           id: p.id,
+          crn: String(p.crn || ''),
+          configs: configs.filter((c) => c?.id).map((c) => ({ id: String(c.id), name: String(c.definition?.name || c.name || c.id), state: String(c.state || '') })),
           name: p.definition?.name || p.id,
           region: p.location || config.region,
           resourceGroupId: p.resource_group_id || '',
@@ -274,11 +288,109 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
           outputs
         });
       }
-      return results;
+      if (!timersOn()) return results;
+      // Self-destruct timers live only in each project's IBM Cloud tags.
+      const tagged = await Promise.all(results.map(async (r) => withSelfDestruct(r, r.crn ? await getTags(r.crn).catch(() => []) : [])));
+      return tagged;
     } catch (err) {
       logError('Projects API list failed', err);
       throw keepUpstream(projectsUnavailableError(err?.message || ''), err);
     }
+  }
+
+  /* ---------- IBM Cloud tags (Global Tagging) ---------- */
+
+  async function taggingCall(path, { method = 'GET', body } = {}) {
+    const token = await iamClient.getAccessToken();
+    const res = await fetchImpl(`${config.taggingApiUrl}${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {})
+    });
+    const text = await res.text().catch(() => '');
+    if (!res.ok) throw upstreamError('IBM Cloud Global Tagging', res, { bodyText: text, message: `IBM Cloud Global Tagging returned ${res.status}.` });
+    let json = {};
+    try {
+      json = text ? JSON.parse(text) : {};
+    } catch {
+      json = {};
+    }
+    const failed = (Array.isArray(json?.results) ? json.results : []).find((r) => r?.is_error);
+    if (failed) throw upstreamError('IBM Cloud Global Tagging', res, { bodyText: text, message: 'IBM Cloud Global Tagging did not apply the tags.' });
+    return json;
+  }
+
+  /** User tags on a resource (cached a minute). */
+  async function getTags(crn) {
+    const hit = tagCache.get(crn);
+    if (hit && Date.now() - hit.at < 60_000) return hit.tags;
+    const json = await taggingCall(`/v3/tags?tag_type=user&limit=100&attached_to=${encodeURIComponent(crn)}`);
+    const tags = (Array.isArray(json?.items) ? json.items : []).map((t) => String(t?.name || '')).filter(Boolean);
+    tagCache.set(crn, { at: Date.now(), tags });
+    return tags;
+  }
+
+  async function projectCrn(projectId) {
+    const p = await apiGet(`/v1/projects/${encodeURIComponent(projectId)}`);
+    if (!p?.crn) throw httpError(502, 'IBM Cloud Projects did not return the project CRN.');
+    return String(p.crn);
+  }
+
+  async function changeTags(projectId, tags, action, knownCrn = '') {
+    const names = (Array.isArray(tags) ? tags : []).map((t) => String(t || '').trim()).filter(Boolean);
+    if (!names.length) return;
+    if (config.demoMode) {
+      const cur = demoTags.get(projectId) || [];
+      demoTags.set(projectId, action === 'attach' ? [...new Set([...cur, ...names])] : cur.filter((t) => !names.includes(t)));
+      return;
+    }
+    if (!iamClient?.isConfigured()) throw projectsUnavailableError('IAM is not configured (no trusted profile or API key).');
+    const crn = knownCrn || (await projectCrn(projectId));
+    await taggingCall(`/v3/tags/${action}?tag_type=user`, { method: 'POST', body: { resources: [{ resource_id: crn }], tag_names: names } });
+    tagCache.delete(crn);
+  }
+
+  const attachTags = (projectId, tags, { crn = '' } = {}) => changeTags(projectId, tags, 'attach', crn);
+  const detachTags = (projectId, tags, { crn = '' } = {}) => changeTags(projectId, tags, 'detach', crn);
+
+  /** Undeploy one configuration through IBM Cloud Projects (which runs the Schematics destroy for it). */
+  async function undeployConfig(projectId, configId) {
+    if (config.demoMode) return { state: 'undeploying' };
+    return apiPost(`/v1/projects/${encodeURIComponent(projectId)}/configs/${encodeURIComponent(configId)}/undeploy`, {});
+  }
+
+  async function schematicsGet(path) {
+    const token = await iamClient.getAccessToken();
+    const res = await fetchImpl(`${config.schematicsApiUrl}${path}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+    if (!res.ok) throw upstreamError('IBM Cloud Schematics', res, { bodyText: await res.text().catch(() => ''), expose: false });
+    return res.json();
+  }
+
+  /**
+   * Resources in a project's Terraform state that may block teardown or be left behind (see STICKY_TYPES): read from
+   * each configuration's Schematics workspace state, keeping only resource types and names. Empty when unreadable.
+   */
+  async function stickyResources(projectId) {
+    if (config.demoMode) return projectId === 'proj-sandbox' ? [{ type: 'ibm_is_vpc', name: 'sandbox' }] : [];
+    if (!iamClient?.isConfigured()) return [];
+    const out = [];
+    try {
+      const resp = await apiGet(`/v1/projects/${encodeURIComponent(projectId)}/configs?limit=20`);
+      for (const c of (Array.isArray(resp?.configs) ? resp.configs : []).slice(0, 5)) {
+        const detail = await apiGet(`/v1/projects/${encodeURIComponent(projectId)}/configs/${encodeURIComponent(c.id)}`).catch(() => null);
+        const wsCrn = String(detail?.schematics?.workspace_crn || '');
+        const wid = wsCrn.split(':').filter(Boolean).pop();
+        if (!wid || !/^[A-Za-z0-9._-]{1,128}$/.test(wid)) continue;
+        const ws = await schematicsGet(`/v1/workspaces/${encodeURIComponent(wid)}`);
+        const tid = ws?.template_data?.[0]?.id;
+        if (!tid) continue;
+        const state = await schematicsGet(`/v1/workspaces/${encodeURIComponent(wid)}/template_data/${encodeURIComponent(tid)}/state`);
+        out.push(...stickyResourcesFromState(state));
+      }
+    } catch (err) {
+      logError(`Sticky resource check failed for project ${projectId}`, err);
+    }
+    return out.slice(0, 20);
   }
 
   async function getProjectOutputs(projectId) {
@@ -347,6 +459,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
 
     return {
       id: created.id,
+      crn: String(created.crn || ''),
       name: created.definition?.name || cleanName,
       region: created.location || targetRegion,
       configCount: catalogId && offeringId ? 1 : 0,
@@ -405,7 +518,11 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     getProjectOutputs,
     createProject,
     checkProjectAccess,
-    listSuggestions
+    listSuggestions,
+    attachTags,
+    detachTags,
+    undeployConfig,
+    stickyResources
   };
 }
 

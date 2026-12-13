@@ -25,6 +25,20 @@ import { createRepoSync, displayName } from './repo/sync.js';
 import { createStore, sanitizeSkillName, togglePinnedOutput } from './store.js';
 import { eventListReply, eventLines, eventsSince, isAskUnavailable, rawCleanup } from './skillFallback.js';
 import { createZip } from './zip.js';
+import {
+  EXPIRES_TAG,
+  OWNER_TAG,
+  WARN_BEFORE_MS,
+  ephemeralPolicy,
+  extendedExpiry,
+  formatExpiry,
+  isActiveSandbox,
+  isEphemeralEligible,
+  ownerHash,
+  resolveTtl,
+  selfDestructPulseBlocks,
+  ttlChoices
+} from './ephemeral.js';
 
 const MAX_JSON_BODY_BYTES = 1024 * 1024; // 1 MB
 
@@ -124,6 +138,7 @@ const CONFIG_FIELD_LABELS = {
   pinnedOutputs: 'pinned outputs',
   projectRepos: 'project repos',
   statusPulse: 'Status Pulse preferences',
+  ephemeral: 'self-destruct timer policy',
   homeLayout: 'home page layout',
   sampleData: 'sample projects',
   aiAllowanceRequests: 'AI allowance requests',
@@ -227,6 +242,126 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     return { result: await unchanged(), pendingReview: outcome.pendingReview };
   }
 
+  /* ---------- Self-destruct timer ---------- */
+
+  const timersOn = () => config.ephemeralTeardownMode !== 'off';
+  const ownerOf = (session) => ownerHash(config.sessionSecret, session?.email);
+
+  /** The timer settings the picker needs, or null when the deployment's teardown mode is off. */
+  function selfDestructInfo(cfg) {
+    if (!timersOn()) return null;
+    const policy = ephemeralPolicy(cfg);
+    return { mode: config.ephemeralTeardownMode, policy, choices: ttlChoices(policy) };
+  }
+
+  /** Mark the Team Catalog templates that allow the timer (Admin flag or offering tag). */
+  function markSelfDestruct(catalog, cfg) {
+    const info = selfDestructInfo(cfg);
+    for (const o of catalog.privateOfferings || []) o.ephemeralReady = Boolean(info) && isEphemeralEligible(o);
+    if (info) catalog.selfDestruct = info;
+    return catalog;
+  }
+
+  const stickyCache = new Map();
+  /** Sticky resources for projects inside the 2-hour warning window (cached 10 minutes; at most 3 lookups a pass). */
+  async function stickyFor(projects) {
+    const out = {};
+    let budget = 3;
+    for (const p of projects) {
+      const sd = p.selfDestruct;
+      if (!sd || sd.tornDownAt) continue;
+      const left = new Date(sd.expiresAt).getTime() - Date.now();
+      if (left > WARN_BEFORE_MS || left <= 0) continue;
+      const hit = stickyCache.get(p.id);
+      if (hit && Date.now() - hit.at < 10 * 60 * 1000) {
+        out[p.id] = hit.value;
+        continue;
+      }
+      if (budget <= 0 || !projectsService.stickyResources) continue;
+      budget -= 1;
+      const value = await projectsService.stickyResources(p.id).catch(() => []);
+      stickyCache.set(p.id, { at: Date.now(), value });
+      out[p.id] = value;
+    }
+    return out;
+  }
+
+  async function selfDestructBlocks(viewer) {
+    if (!timersOn()) return [];
+    const { projects } = await safeListProjects(projectsService);
+    const timed = projects.filter((p) => p.selfDestruct);
+    if (!timed.length) return [];
+    return selfDestructPulseBlocks({
+      projects: timed,
+      mode: config.ephemeralTeardownMode,
+      sticky: await stickyFor(timed),
+      viewerOwner: viewer?.email ? ownerOf(viewer) : '',
+      admin: viewer?.role === 'admin'
+    });
+  }
+
+  /** Create a project; with a timer chosen on an eligible template, tag it with its expiry and opaque owner. */
+  async function createProjectWithTimer(body, session) {
+    const choice = body?.selfDestruct;
+    let timer = null;
+    let owner = '';
+    if (choice && typeof choice === 'object' && timersOn()) {
+      const cfg = await store.getConfig();
+      const catalog = await catalogService.getTeamCatalog(cfg);
+      const key = String(body.offeringId || '').toLowerCase();
+      const item = (catalog.privateOfferings || []).find((o) => key && [o.id, o.name, o.privateOfferingId].some((v) => String(v || '').toLowerCase() === key));
+      if (!item || !isEphemeralEligible(item)) throw httpError(400, "This template doesn't allow the self-destruct timer. Ask an Admin to allow it in the Team Catalog.");
+      const policy = ephemeralPolicy(cfg);
+      timer = resolveTtl(choice, policy);
+      if (timer.never) timer = null;
+      else {
+        owner = ownerOf(session);
+        if (policy.maxActivePerUser > 0) {
+          const { projects } = await safeListProjects(projectsService);
+          const mine = projects.filter((p) => isActiveSandbox(p) && p.selfDestruct.owner === owner).length;
+          if (mine >= policy.maxActivePerUser) {
+            throw httpError(409, `You already have ${mine} project${mine === 1 ? '' : 's'} on a self-destruct timer, the most this team allows (${policy.maxActivePerUser}). Extend or tear one down first, or choose Never if it's allowed.`);
+          }
+        }
+      }
+    }
+    const { selfDestruct: _ignored, ...createBody } = body || {};
+    const created = await projectsService.createProject(createBody);
+    if (!timer) return { project: created };
+    const expiresAt = formatExpiry(new Date(Date.now() + timer.hours * 60 * 60 * 1000));
+    try {
+      await projectsService.attachTags(created.id, [`${EXPIRES_TAG}:${expiresAt}`, `${OWNER_TAG}:${owner}`], { crn: created.crn });
+    } catch (err) {
+      logError(`Self-destruct tags failed for project ${created.id}`, err);
+      return { project: created, warning: "The project was created, but its self-destruct timer couldn't be set, so it won't self-destruct. Try Extend on the project later, or remove it yourself." };
+    }
+    const iso = new Date(`${expiresAt.slice(0, -1)}:00Z`).toISOString();
+    await recordEdit(session, `started ${created.name} with a ${timer.hours}-hour self-destruct timer`);
+    return {
+      project: { ...created, expiresAt: iso, selfDestruct: { expiresAt: iso, owner, tornDownAt: '', teardownFailedAt: '', teardownTransactionId: '', expiresTag: `${EXPIRES_TAG}:${expiresAt}` } },
+      ...(timer.clamped ? { notice: `The timer was capped at ${timer.hours} hours by the team's policy.` } : {})
+    };
+  }
+
+  /** Extend +24h (bounded by the max TTL): only the project's owner or an Admin. */
+  async function extendTimer(projectId, session) {
+    if (!timersOn()) throw httpError(404, 'Self-destruct timers are off for this Teamspace.');
+    const { projects } = await safeListProjects(projectsService);
+    const proj = projects.find((p) => p.id === projectId);
+    if (!proj?.selfDestruct || proj.selfDestruct.tornDownAt) throw httpError(404, 'That project has no self-destruct timer running.');
+    if (session.role !== 'admin' && proj.selfDestruct.owner !== ownerOf(session)) throw httpError(403, 'Only the person who started this project, or an Admin, can extend its timer.');
+    const policy = ephemeralPolicy(await store.getConfig());
+    const next = extendedExpiry(proj.selfDestruct.expiresAt, policy);
+    const tag = `${EXPIRES_TAG}:${formatExpiry(next)}`;
+    if (tag.toLowerCase() === proj.selfDestruct.expiresTag.toLowerCase()) throw httpError(409, `The timer is already at the team's maximum of ${policy.maxTtlHours} hours.`);
+    // Old tag off first: if adding the new one fails, the project has no timer (never torn down) rather than two.
+    await projectsService.detachTags(proj.id, [proj.selfDestruct.expiresTag], { crn: proj.crn });
+    await projectsService.attachTags(proj.id, [tag], { crn: proj.crn });
+    stickyCache.delete(proj.id);
+    await recordEdit(session, `extended the self-destruct timer on ${proj.name}`);
+    return { projectId: proj.id, expiresAt: new Date(`${formatExpiry(next).slice(0, -1)}:00Z`).toISOString() };
+  }
+
   function withRepo(payload, edit) {
     if (edit.pendingReview) return { ...payload, pendingReview: edit.pendingReview };
     if (edit.commitSha) return { ...payload, repoCommit: edit.commitSha };
@@ -258,7 +393,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       if (!o.repo) continue;
       const arch = await repoSync.repoArchitecture(o.repo, o.name).catch(() => null);
       const existing = list.find((x) => String(x.name || '').toLowerCase() === o.name.toLowerCase());
+      const oneClickFlavors = existing?.oneClick ? existing.oneClickFlavors : arch?.oneClickFlavors || [];
       const extra = {
+        oneClick: oneClickFlavors.length > 0,
+        oneClickFlavors,
         version: existing?.version || o.version,
         variations: existing?.variations?.length ? existing.variations : arch?.variations?.length ? arch.variations : o.flavors || [],
         diagrams: existing?.diagrams?.length ? existing.diagrams : arch?.diagrams || []
@@ -329,7 +467,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     config,
     docsBuilder,
     repoSync,
-    getCatalog: async () => addRepoOfferingDiagrams(await catalogService.getTeamCatalog(await store.getConfig()))
+    getCatalog: async () => {
+      const cfg = await store.getConfig();
+      return markSelfDestruct(await addRepoOfferingDiagrams(await catalogService.getTeamCatalog(cfg)), cfg);
+    }
   });
 
   async function statusWithRepo(cfg, options) {
@@ -337,7 +478,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const hasProjectRepos = Object.keys(cfg.projectRepos || {}).length > 0;
     const projects = hasProjectRepos ? (await safeListProjects(projectsService)).projects : [];
     const blocks = await repoSync.pulseBlocks({ projects, consoleConfig: cfg }).catch(() => []);
-    return repoSync.mergePulse(pulse, blocks);
+    const timerBlocks = await selfDestructBlocks(options.viewer).catch((err) => (logError('Self-destruct pulse', err), []));
+    return repoSync.mergePulse(pulse, [...timerBlocks, ...blocks]);
   }
 
   function escapeHtmlText(str) {
@@ -930,6 +1072,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           const scenario = config.demoMode ? url.searchParams.get('scenario') || 'alerts' : 'live';
           const showAll = ['1', 'true'].includes(String(url.searchParams.get('all') || '').toLowerCase());
           const pulse = await statusWithRepo(cfg, {
+            viewer: session,
             apps: cfg.apps,
             appsCount: cfg.apps.length,
             scenario,
@@ -982,8 +1125,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
         if (pathname === '/api/projects' && method === 'POST') {
           const body = await readJsonBody(req);
-          const created = await projectsService.createProject(body);
-          return sendJson(res, 201, { project: created });
+          return sendJson(res, 201, await createProjectWithTimer(body, session));
+        }
+
+        const extendMatch = pathname.match(/^\/api\/projects\/([^/]+)\/extend$/);
+        if (extendMatch && method === 'POST') {
+          return sendJson(res, 200, await extendTimer(decodeURIComponent(extendMatch[1]), session));
         }
 
         const projOutputsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/outputs$/);
@@ -994,7 +1141,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
         if (pathname === '/api/catalog' && method === 'GET') {
           const consoleConfig = await store.getConfig();
-          return sendJson(res, 200, await catalogService.getTeamCatalog(consoleConfig));
+          return sendJson(res, 200, markSelfDestruct(await catalogService.getTeamCatalog(consoleConfig), consoleConfig));
         }
 
         if (pathname === '/api/catalog/public-das' && method === 'GET') {
@@ -1043,6 +1190,34 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
 
         const teamDaMatch = pathname.match(/^\/api\/catalog\/team-das\/([^/]+)$/);
+        if (teamDaMatch && method === 'PATCH') {
+          // "Allow self-destruct timer" on a Team Catalog template (a catalog change: a PR by default with a repo).
+          auth.requireAdmin(session);
+          const id = decodeURIComponent(teamDaMatch[1]).toLowerCase();
+          const body = await readJsonBody(req);
+          if (typeof body?.ephemeral !== 'boolean') throw httpError(400, 'Send { "ephemeral": true } or false.');
+          const flag = body.ephemeral;
+          const same = (d) => String(d.id || '').toLowerCase() === id || String(d.name || '').toLowerCase() === id;
+          const setFlag = (d) => (flag ? { ...d, ephemeral: true } : (({ ephemeral: _e, ...rest }) => rest)(d));
+          const edit = await managedEdit({
+            session,
+            what: `${flag ? 'allow' : 'stop'} the self-destruct timer on ${id.slice(0, 60)} in the Team Catalog`,
+            buildNext: async (model) => {
+              if (!model.catalog.ibmArchitectures.some(same)) throw httpError(404, `"${id}" is not an IBM Cloud architecture in the Team Catalog. Tag Private Catalog offerings teamspace:ephemeral_ready instead.`);
+              model.catalog.ibmArchitectures = model.catalog.ibmArchitectures.map((d) => (same(d) ? setFlag(d) : d));
+              return model;
+            },
+            applyLocally: async () => {
+              const cfg = await store.getConfig();
+              const list = cfg.teamCatalogDAs || [];
+              if (!list.some(same)) throw httpError(404, `"${id}" is not an IBM Cloud architecture in the Team Catalog. Tag Private Catalog offerings teamspace:ephemeral_ready instead.`);
+              await store.updateConfig({ teamCatalogDAs: list.map((d) => (same(d) ? setFlag(d) : d)) });
+              return { ephemeral: flag };
+            },
+            unchanged: async () => ({ ephemeral: !flag })
+          });
+          return sendJson(res, 200, withRepo({ id, ephemeral: edit.result.ephemeral }, edit));
+        }
         if (teamDaMatch && method === 'DELETE') {
           auth.requireAdmin(session);
           const id = decodeURIComponent(teamDaMatch[1]);

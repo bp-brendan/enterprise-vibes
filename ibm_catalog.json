@@ -3958,6 +3958,29 @@
               "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, sampleData, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, assistant.model, mcp.enabled, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams. Locked settings show as \"Locked by Platform Team\" and can't be changed in Teamspace or the team repo."
             },
             {
+              "key": "ephemeral_teardown_mode",
+              "display_name": "Self-Destruct Timer Teardown",
+              "type": "string",
+              "required": false,
+              "default_value": "off",
+              "hidden": true,
+              "options": [
+                {
+                  "displayname": "Off",
+                  "value": "off"
+                },
+                {
+                  "displayname": "Warn only",
+                  "value": "warn-only"
+                },
+                {
+                  "displayname": "On",
+                  "value": "on"
+                }
+              ],
+              "description": "Self-destruct timer for projects started from Team Catalog templates an Admin allows. off (default): no timers. warn-only: timers and Status Pulse warnings, nothing is removed. on: an hourly Code Engine job undeploys the configurations of projects whose timer ran out, through IBM Cloud Projects, and tags them torn down (projects are kept; only projects tagged teamspace-expires-at are touched). Adds the job, its hourly schedule and Schematics Reader in the Teamspace resource group."
+            },
+            {
               "key": "team_notes",
               "display_name": "Team Notes (Markdown)",
               "type": "string",
@@ -4671,6 +4694,29 @@
               "required": false,
               "default_value": "",
               "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, sampleData, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, assistant.model, mcp.enabled, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams. Locked settings show as \"Locked by Platform Team\" and can't be changed in Teamspace or the team repo."
+            },
+            {
+              "key": "ephemeral_teardown_mode",
+              "display_name": "Self-Destruct Timer Teardown",
+              "type": "string",
+              "required": false,
+              "default_value": "off",
+              "hidden": true,
+              "options": [
+                {
+                  "displayname": "Off",
+                  "value": "off"
+                },
+                {
+                  "displayname": "Warn only",
+                  "value": "warn-only"
+                },
+                {
+                  "displayname": "On",
+                  "value": "on"
+                }
+              ],
+              "description": "Self-destruct timer for projects started from Team Catalog templates an Admin allows. off (default): no timers. warn-only: timers and Status Pulse warnings, nothing is removed. on: an hourly Code Engine job undeploys the configurations of projects whose timer ran out, through IBM Cloud Projects, and tags them torn down (projects are kept; only projects tagged teamspace-expires-at are touched). Adds the job, its hourly schedule and Schematics Reader in the Teamspace resource group."
             },
             {
               "key": "team_notes",

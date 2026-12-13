@@ -92,9 +92,9 @@ const APP_CATEGORY_LABELS = {
  * A single-select, horizontally scrolling row of filter chips ("All" first). Only categories with at least
  * one item are shown. Arrow keys, Home and End move between chips (roving tabindex).
  */
-function createFilterChips({ items = [], value = 'all', onChange, label = 'Filter by use case', leading = [] }) {
+function createFilterChips({ items = [], value = 'all', onChange, label = 'Filter by use case', leading = [], trailing = [] }) {
   const present = new Set(items.flatMap((i) => (Array.isArray(i.categories) ? i.categories : [])));
-  const options = [...leading, ['all', 'All'], ...Object.entries(APP_CATEGORY_LABELS).filter(([id]) => present.has(id))];
+  const options = [...leading, ['all', 'All'], ...trailing, ...Object.entries(APP_CATEGORY_LABELS).filter(([id]) => present.has(id))];
   let current = options.some(([id]) => id === value) ? value : 'all';
   const row = el('div', { class: 'tc-chip-row', role: 'radiogroup', 'aria-label': label });
   const chips = options.map(([id, text]) =>
@@ -1464,6 +1464,21 @@ function renderStatusPulse() {
       el('span', { class: 'tc-status-badge', text: b.badge || '' }),
       b.text ? el('span', { class: 'tc-status-text', text: b.text }) : null
     ]);
+    if (b.actionType === 'extend' && b.projectId) {
+      // "Self-destructs in 1h 40m — Extend +24h": the block opens the project; the button extends the timer.
+      const row = el('div', { class: `tc-status-block ${toneClass} tc-status-split` }, [
+        el('button', { type: 'button', class: 'tc-status-open', onClick: () => openProjectOutputsDrawer(b.projectId) }, [el('span', { class: 'tc-status-dot', 'aria-hidden': 'true' }), body]),
+        el('button', {
+          type: 'button',
+          class: 'tc-pill-cta tc-btn-xs',
+          text: 'Extend +24h',
+          disabled: isInFlight(`extend:${b.projectId}`),
+          onClick: (ev) => extendSelfDestruct(b.projectId, ev.currentTarget)
+        })
+      ]);
+      stack.appendChild(row);
+      continue;
+    }
     if (b.actionType === 'outputs' && b.projectId) {
       const btn = el('button', {
         type: 'button',
@@ -1487,6 +1502,22 @@ function renderStatusPulse() {
       stack.appendChild(link);
     }
   }
+}
+
+async function extendSelfDestruct(projectId, control) {
+  return optimistic({
+    key: `extend:${projectId}`,
+    control,
+    apply: () => () => {},
+    request: () => api(`/api/projects/${encodeURIComponent(projectId)}/extend`, { method: 'POST', body: '{}' }),
+    reconcile: (resp) => {
+      state.projects = (state.projects || []).map((p) => (p.id === projectId && p.selfDestruct ? { ...p, expiresAt: resp.expiresAt, selfDestruct: { ...p.selfDestruct, expiresAt: resp.expiresAt } } : p));
+      state.status = { ...state.status, blocks: (state.status?.blocks || []).filter((b) => b.projectId !== projectId || !String(b.id).startsWith('self-destruct')) };
+      renderProjects();
+      renderStatusPulse();
+    },
+    saved: 'Timer extended by 24 hours'
+  });
 }
 
 function renderStatusScope() {
@@ -2133,6 +2164,91 @@ function makeMiniIconButton(svgHtml, title, active, onClick) {
   return btn;
 }
 
+/* ---------- Self-destruct timer: live countdowns on project tiles ---------- */
+
+const SD_AMBER_MS = 2 * 60 * 60 * 1000;
+const SD_RED_MS = 15 * 60 * 1000;
+const SD_HOUR_MS = 60 * 60 * 1000;
+let sdTimer = null;
+
+/** "1d 4h 12m"; seconds only in the final hour ("42m 05s"). */
+function formatCountdown(ms) {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  if (ms < SD_HOUR_MS) return `${Math.floor(total / 60)}m ${String(total % 60).padStart(2, '0')}s`;
+  const mins = Math.floor(total / 60);
+  const d = Math.floor(mins / 1440);
+  const h = Math.floor((mins % 1440) / 60);
+  const m = mins % 60;
+  return d ? `${d}d ${h}h ${m}m` : `${h}h ${m}m`;
+}
+
+/** What a tile shows: the text, a tone (color is never the only cue: the text and icon change too) and urgency. */
+function countdownView(expiresAt, tornDownAt, now = Date.now()) {
+  if (tornDownAt) return { tone: 'gone', label: 'Torn down', text: 'Torn down by its self-destruct timer' };
+  const left = new Date(expiresAt).getTime() - now;
+  if (!Number.isFinite(left)) return null;
+  if (left <= 0) return { tone: 'red', label: 'Timer ran out', text: 'Self-destruct timer ran out: tearing down' };
+  if (left < SD_RED_MS) return { tone: 'red', label: 'Under 15 minutes', text: `Self-destructs in ${formatCountdown(left)}`, left };
+  if (left < SD_AMBER_MS) return { tone: 'amber', label: 'Under 2 hours', text: `Self-destructs in ${formatCountdown(left)}`, left };
+  return { tone: 'neutral', label: '', text: `Self-destructs in ${formatCountdown(left)}`, left };
+}
+
+function selfDestructLine(proj) {
+  const sd = proj.selfDestruct;
+  if (!sd?.expiresAt) return null;
+  const line = el('div', {
+    class: 'tc-self-destruct',
+    'data-expires-at': sd.expiresAt,
+    'data-torn-down': sd.tornDownAt ? '1' : '',
+    'data-project-name': proj.name,
+    title: `Self-destruct timer: ${new Date(sd.expiresAt).toLocaleString()}`
+  });
+  paintCountdown(line);
+  return line;
+}
+
+function paintCountdown(node, now = Date.now()) {
+  const view = countdownView(node.dataset.expiresAt, node.dataset.tornDown === '1', now);
+  if (!view) return;
+  node.className = `tc-self-destruct tone-${view.tone}`;
+  const icon = el('span', { class: 'tc-self-destruct-icon', 'aria-hidden': 'true' });
+  icon.innerHTML = UI_ICONS.activity;
+  // The ticking text is aria-live off; the 2-hour threshold is announced once through the polite status region.
+  node.replaceChildren(icon, el('span', { class: 'tc-self-destruct-text', 'aria-live': 'off', text: view.text }), view.label ? el('span', { class: 'tc-self-destruct-cue', text: view.label }) : null);
+  if (view.left !== undefined && view.left < SD_AMBER_MS && !node.dataset.announced) {
+    node.dataset.announced = '1';
+    if (node.dataset.wasAbove === '1') announce(`${node.dataset.projectName} self-destructs in under 2 hours.`);
+  }
+  if (view.left !== undefined && view.left >= SD_AMBER_MS) node.dataset.wasAbove = '1';
+}
+
+function announce(text) {
+  let region = $('tc-sd-announcer');
+  if (!region) {
+    region = el('div', { id: 'tc-sd-announcer', class: 'tc-sr-only', role: 'status', 'aria-live': 'polite' });
+    document.body.appendChild(region);
+  }
+  region.textContent = text;
+  setTimeout(() => { if (region.textContent === text) region.textContent = ''; }, 8000);
+}
+
+/** One shared timer for every tile: each minute, each second in a final hour, and paused while the tab is hidden. */
+function scheduleCountdowns() {
+  clearTimeout(sdTimer);
+  sdTimer = null;
+  if (document.visibilityState === 'hidden') return;
+  const nodes = [...document.querySelectorAll('.tc-self-destruct[data-expires-at]')];
+  if (!nodes.length) return;
+  const now = Date.now();
+  for (const n of nodes) paintCountdown(n, now);
+  const finalHour = nodes.some((n) => {
+    const left = new Date(n.dataset.expiresAt).getTime() - now;
+    return n.dataset.tornDown !== '1' && left > 0 && left < SD_HOUR_MS;
+  });
+  sdTimer = setTimeout(scheduleCountdowns, finalHour ? 1000 : 60_000 - (now % 60_000));
+}
+document.addEventListener('visibilitychange', scheduleCountdowns);
+
 function renderProjects() {
   const grid = $('tc-projects-grid');
   grid.textContent = '';
@@ -2215,6 +2331,7 @@ function renderProjects() {
         ]),
         el('span', { class: `tc-state-pill tone-${proj.statusTone || 'neutral'}`, text: proj.statusLabel || 'Draft' })
       ]),
+      selfDestructLine(proj),
       previewBox,
       el('button', {
         type: 'button',
@@ -2253,6 +2370,7 @@ function renderProjects() {
     );
     grid.appendChild(card);
   }
+  scheduleCountdowns();
 }
 
 /** "v1.4.0 · CI passing" for a project with a repo (latest release and default-branch CI). */
@@ -3079,6 +3197,7 @@ function openNewProjectDrawer() {
     let searchSeq = 0;
     let searchTimer = null;
     let recCategory = 'free';
+    let teamFilter = 'all';
     const previewOpen = new Set();
     const previews = new Map();
     let activeTab = 'team';
@@ -3131,6 +3250,7 @@ function openNewProjectDrawer() {
       cat.privateOfferings = nextCat.privateOfferings || [];
       cat.curatedOfferings = nextCat.curatedOfferings || [];
       cat.teamCatalogUrl = nextCat.teamCatalogUrl || cat.teamCatalogUrl;
+      cat.selfDestruct = nextCat.selfDestruct || null;
       updateTabCounts();
       renderTab();
       await loadPublic();
@@ -3142,6 +3262,11 @@ function openNewProjectDrawer() {
       if (item.cost?.free) out.push(el('span', { class: 'tc-state-pill tone-green', text: item.cost.label }));
       else if (item.cost) out.push(createExternalLink(item.cost.url, item.cost.label, { className: 'tc-state-pill tone-neutral' }));
       if (item.verified) out.push(el('span', { class: 'tc-state-pill tone-neutral', text: 'IBM-verified' }));
+      if (item.ephemeralReady) out.push(el('span', { class: 'tc-state-pill tone-neutral', title: 'Projects started from this template can run on a self-destruct timer.', text: 'Self-destruct timer' }));
+      if (item.oneClick) {
+        const flavors = (item.oneClickFlavors || []).join(', ');
+        out.push(el('span', { class: 'tc-state-pill tone-green', title: `Every required input has a default, so it deploys without filling anything in${flavors ? ` (${flavors})` : ''}.`, text: 'One click' }));
+      }
       return out.length ? el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;gap:0.35rem;' }, out) : null;
     }
 
@@ -3207,6 +3332,30 @@ function openNewProjectDrawer() {
           varInputs[v.key] = inp;
           form.appendChild(el('div', {}, [el('label', { class: 'tc-label', text: v.label || v.key }), inp]));
         }
+        // Self-destruct timer: only on templates that allow it, with the team's policy (default, max, Never).
+        const sd = selectedOffering.ephemeralReady ? cat.selfDestruct : null;
+        let ttlSel = null;
+        let customIn = null;
+        if (sd) {
+          const pol = sd.policy;
+          const def = (sd.choices.find((c) => c.hours === pol.defaultTtlHours) || {}).id || 'custom';
+          ttlSel = el('select', { class: 'tc-input', 'aria-describedby': 'tc-ttl-help' }, sd.choices.map((c) => el('option', { value: c.id, text: c.label, selected: c.id === def ? true : undefined })));
+          customIn = el('input', { type: 'number', class: 'tc-input', min: '1', max: String(pol.maxTtlHours), step: '1', value: String(pol.defaultTtlHours), 'aria-label': 'Custom timer in hours', hidden: def !== 'custom' });
+          ttlSel.addEventListener('change', () => { customIn.hidden = ttlSel.value !== 'custom'; });
+          form.appendChild(
+            el('div', {}, [
+              el('label', { class: 'tc-label', text: 'Self-destruct timer' }),
+              ttlSel,
+              customIn,
+              el('p', {
+                id: 'tc-ttl-help',
+                class: 'tc-muted-sm',
+                style: 'margin:0.3rem 0 0;',
+                text: `When it runs out, Teamspace undeploys the project's configurations (the project itself stays). Up to ${pol.maxTtlHours} hours${pol.maxActivePerUser ? `, ${pol.maxActivePerUser} at a time per person` : ''}.${sd.mode === 'warn-only' ? ' Teardown is in warn-only mode here: you get the warning, nothing is removed.' : ''}`
+              })
+            ])
+          );
+        }
         const submitBtn = el('button', { type: 'submit', class: 'tc-pill-cta', text: 'Create project' });
         form.appendChild(submitBtn);
         form.addEventListener('submit', (e) => {
@@ -3221,7 +3370,8 @@ function openNewProjectDrawer() {
             catalogId: offering.catalogId,
             offeringId: offering.id,
             flavorName: offering.flavor,
-            inputs
+            inputs,
+            ...(ttlSel ? { selfDestruct: { choice: ttlSel.value, customHours: Number(customIn.value) || undefined } } : {})
           };
           // A "Creating…" card shows on Home at once; it becomes the real project when IBM Cloud answers.
           const pendingId = `pending-${Date.now()}`;
@@ -3243,6 +3393,7 @@ function openNewProjectDrawer() {
             reconcile: (resp) => {
               state.projects = (state.projects || []).map((p) => (p.id === pendingId ? resp.project : p));
               renderProjects();
+              if (resp.warning || resp.notice) showToast(resp.warning || resp.notice);
               if (state.activeDrawer !== 'new-project' || selectedOffering !== offering) return;
               selectedOffering = null;
               searchIn.hidden = true;
@@ -3268,14 +3419,15 @@ function openNewProjectDrawer() {
         const recNames = new Set();
         // Free is the first tab and the default: $0 templates only, across recommended and all templates.
         const freeOnly = recCategory === 'free';
-        const priceOk = (d) => !freeOnly || Boolean(d.cost?.free);
+        const oneClickOnly = recCategory === 'one-click';
+        const priceOk = (d) => (!freeOnly || Boolean(d.cost?.free)) && (!oneClickOnly || Boolean(d.oneClick));
         const recList = el('div', { style: 'display:flex;flex-direction:column;gap:0.85rem;' });
-        const drawRec = () => recList.replaceChildren(...recommended.filter((r) => (freeOnly ? priceOk(r) : matchesCategory(r, recCategory))).map(daCard));
+        const drawRec = () => recList.replaceChildren(...recommended.filter((r) => (freeOnly || oneClickOnly ? priceOk(r) : matchesCategory(r, recCategory))).map(daCard));
         const chips = createFilterChips({
           items: recommended,
           value: recCategory,
           label: 'Filter templates: free, or recommended by role',
-          leading: [['free', 'Free']],
+          leading: [['free', 'Free'], ['one-click', 'One click']],
           onChange: (v) => {
             recCategory = v;
             renderTab();
@@ -3290,7 +3442,7 @@ function openNewProjectDrawer() {
         }
         const rest = publicDAs.filter((d) => !recNames.has(d.name) && priceOk(d));
         if (loadingPublic && !publicDAs.length) content.appendChild(skeletonLines([85, 70, 80, 55]));
-        else if (!rest.length) content.appendChild(el('p', { class: 'tc-muted-sm', text: freeOnly ? 'No free matches here. Choose All to see paid templates too.' : q ? 'No matching templates found.' : 'Nothing else to show.' }));
+        else if (!rest.length) content.appendChild(el('p', { class: 'tc-muted-sm', text: freeOnly ? 'No free matches here. Choose All to see paid templates too.' : oneClickOnly ? 'No one-click matches here. Choose All to see templates that need inputs.' : q ? 'No matching templates found.' : 'Nothing else to show.' }));
         for (const item of rest) content.appendChild(daCard(item));
         if (nextOffset !== null) {
           content.appendChild(
@@ -3302,7 +3454,21 @@ function openNewProjectDrawer() {
 
       const rawList = cat.privateOfferings || [];
       const q = searchQuery.trim().toLowerCase();
+      if (rawList.length) {
+        const teamChips = createFilterChips({
+          value: teamFilter,
+          label: 'Filter Team Catalog templates',
+          trailing: [['one-click', 'One click']],
+          onChange: (v) => {
+            teamFilter = v;
+            renderTab();
+          }
+        });
+        teamFilter = teamChips.value;
+        content.append(teamChips.element);
+      }
       const list = rawList.filter((item) => {
+        if (teamFilter === 'one-click' && !item.oneClick) return false;
         if (!q) return true;
         return `${item.label} ${item.name} ${item.description} ${item.category || ''}`.toLowerCase().includes(q);
       });
@@ -3344,6 +3510,30 @@ function openNewProjectDrawer() {
       ]);
 
       if (isAdmin()) {
+        if (activeTab === 'team' && cat.selfDestruct && 'addedBy' in item) {
+          // IBM Cloud architectures opt in here; Private Catalog offerings opt in with the teamspace:ephemeral_ready tag.
+          const chk = el('input', { type: 'checkbox', checked: Boolean(item.ephemeral), disabled: isInFlight(`team-da-sd:${item.id}`) || repoReadOnly() });
+          chk.addEventListener('change', () =>
+            optimistic({
+              key: `team-da-sd:${item.id}`,
+              control: chk,
+              apply: () => {
+                const before = { ephemeral: item.ephemeral, ready: item.ephemeralReady };
+                item.ephemeral = chk.checked;
+                item.ephemeralReady = chk.checked || (item.tags || []).includes('teamspace:ephemeral_ready');
+                renderTab();
+                return () => {
+                  item.ephemeral = before.ephemeral;
+                  item.ephemeralReady = before.ready;
+                  renderTab();
+                };
+              },
+              request: () => api(`/api/catalog/team-das/${encodeURIComponent(item.id)}`, { method: 'PATCH', body: JSON.stringify({ ephemeral: chk.checked }) }),
+              saved: chk.checked ? 'Self-destruct timer allowed' : 'Self-destruct timer turned off for this template'
+            })
+          );
+          actions.appendChild(el('label', { class: 'tc-layout-show' }, [chk, el('span', { text: 'Allow self-destruct timer' })]));
+        }
         if (activeTab === 'team') {
           actions.appendChild(
             el('button', {
@@ -4382,7 +4572,42 @@ function openSettingsDrawer(initialTab = 'look') {
       const connectAiRow = el('div', { class: 'tc-btn-group' }, [
         el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Manage Skills and MCP tokens in Work with AI', onClick: () => openConnectAiDrawer('skills') })
       ]);
-      panel.append(...repoSectionHead('config'), aiSection, mcpSection, connectAiRow);
+      // Self-destruct timer policy (fleet_policy can lock each value).
+      const pol = { defaultTtlHours: 72, maxTtlHours: 168, allowNever: false, maxActivePerUser: 3, ...(cfg.ephemeral || {}) };
+      const numIn = (field, value, min, max) => el('input', { type: 'number', class: 'tc-input', min: String(min), max: String(max), step: '1', value: String(value), disabled: policyLocked(`ephemeral.${field}`) || repoReadOnly() });
+      const defIn = numIn('defaultTtlHours', pol.defaultTtlHours, 1, 2160);
+      const maxIn = numIn('maxTtlHours', pol.maxTtlHours, 1, 2160);
+      const perIn = numIn('maxActivePerUser', pol.maxActivePerUser, 0, 100);
+      const neverChk = el('input', { type: 'checkbox', checked: Boolean(pol.allowNever), disabled: policyLocked('ephemeral.allowNever') || repoReadOnly() });
+      const field = (label, input, key) => el('div', {}, [el('label', { class: 'tc-label' }, [el('span', { text: label }), policyLockBadge(`ephemeral.${key}`)]), input]);
+      const sdSection = el('div', { class: 'tc-settings-section' }, [
+        el('h3', { class: 'tc-settings-section-title', text: 'Self-destruct timer' }),
+        el('p', {
+          class: 'tc-muted-sm',
+          style: 'margin:0;',
+          text: state.catalog?.selfDestruct
+            ? 'Templates you allow in the Team Catalog offer a timer when someone starts a project. When it runs out, Teamspace undeploys the project’s configurations. These limits win over what people pick.'
+            : 'Teardown is off for this deployment (ephemeral_teardown_mode), so no template offers a timer. The limits below apply once the Platform Team turns it on.'
+        }),
+        field('Default timer (hours)', defIn, 'defaultTtlHours'),
+        field('Longest timer allowed (hours)', maxIn, 'maxTtlHours'),
+        field('Projects on a timer per person (0 = no limit)', perIn, 'maxActivePerUser'),
+        el('label', { class: 'tc-layout-show' }, [neverChk, el('span', { text: 'Allow “Never” (no timer)' }), policyLockBadge('ephemeral.allowNever')]),
+        el('div', { class: 'tc-btn-group' }, [
+          el('button', {
+            type: 'button',
+            class: 'tc-pill-cta tc-btn-sm',
+            text: 'Save timer limits',
+            disabled: repoReadOnly(),
+            onClick: (ev) =>
+              saveConfigPatch(
+                { ephemeral: { defaultTtlHours: Number(defIn.value), maxTtlHours: Number(maxIn.value), allowNever: neverChk.checked, maxActivePerUser: Number(perIn.value) } },
+                { control: ev.currentTarget, saved: 'Self-destruct timer limits saved' }
+              )
+          })
+        ])
+      ]);
+      panel.append(...repoSectionHead('config'), aiSection, mcpSection, sdSection, connectAiRow);
     }
 
     function renderPanel() {

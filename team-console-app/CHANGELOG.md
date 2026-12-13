@@ -4,6 +4,9 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+- **One click templates.** Catalog templates whose flavor deploys with zero inputs (every required input has a default in the offering version's configuration) get a **One click** tag and a **One click** filter pill in both catalog views. MCP `list_team_catalog` returns `oneClick` and `oneClickFlavors`.
+- **Self-destruct timer (opt-in).** With the new hidden input `ephemeral_teardown_mode` (`off` by default, `warn-only` or `on`), templates an Admin allows (**Allow self-destruct timer**, or the offering tag `teamspace:ephemeral_ready`) offer a timer when a project starts: 24h, 72h, 7d, custom or Never (if allowed). The timer is only IBM Cloud tags on the project (`teamspace-expires-at`, `teamspace-owner` as an opaque hash). Limits (default, longest, allow Never, per-person count) are Admin settings the fleet policy can lock. Home tiles show a live countdown; Status Pulse warns 2 hours ahead with **Extend +24h**, flags resources that may not delete cleanly and reports failed teardowns with the IBM transaction ID. In `on` mode an hourly Code Engine job undeploys expired projects' configurations through IBM Cloud Projects and tags them torn down; projects are kept, and projects without the expiry tag are never touched. `expiresAt` is in MCP project context.
+
 ## v2.4.1
 
 - **Chat skill runs:** running a skill now shows its status while executing, puts the workspace-grounded output first, and keeps the full `SKILL.md` instructions collapsed behind an expandable **View skill** drawer toggle.
