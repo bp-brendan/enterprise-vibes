@@ -520,8 +520,61 @@ function applyDesignTokens(cfg) {
   const schemeLine = darkSurfaceTheme ? '  color-scheme: dark;\n' : '';
   const lightLines = Object.entries(tokens.light || {}).map(([k, v]) => `  ${k}: ${v};`).join('\n');
   const sharedLines = Object.entries(tokens.shared || {}).map(([k, v]) => `  ${k}: ${v};`).join('\n');
-  const darkLines = Object.entries(tokens.dark || {}).map(([k, v]) => `  ${k}: ${v};`).join('\n');
-  $('tc-dynamic-tokens').textContent = `:root {\n${schemeLine}${lightLines}\n${sharedLines}\n}\n@media (prefers-color-scheme: dark) {\n  :root {\n${darkLines}\n  }\n}`;
+  const darkLines = Object.entries({ ...(tokens.dark || {}), ...headerButtonTokens(tokens.dark) }).map(([k, v]) => `  ${k}: ${v};`).join('\n');
+  const headerLines = Object.entries(headerButtonTokens(tokens.light)).map(([k, v]) => `  ${k}: ${v};`).join('\n');
+  $('tc-dynamic-tokens').textContent = `:root {\n${schemeLine}${lightLines}\n${headerLines}\n${sharedLines}\n}\n@media (prefers-color-scheme: dark) {\n  :root {\n${darkLines}\n  }\n}`;
+}
+
+function hexRgb(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+  return m ? [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)) : null;
+}
+function rgbHex(rgb) {
+  return `#${rgb.map((c) => Math.round(Math.max(0, Math.min(255, c))).toString(16).padStart(2, '0')).join('')}`;
+}
+function relLuminance(rgb) {
+  const [r, g, b] = rgb.map((c) => {
+    const v = c / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function contrastRatio(a, b) {
+  const [hi, lo] = [relLuminance(a), relLuminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/**
+ * Header button colours for one token set: the header colour mixed 12% toward its ink (20% on hover, 26% for the
+ * border), so buttons read as a quiet tint of the header. When that would drop the text below 4.5:1 (mid-tone custom
+ * headers), the tint is reduced, then taken the other way (darker under light text, lighter under dark text), and
+ * as a last resort the ink switches to whichever of white or near-black reads better.
+ */
+function headerButtonTokens(set) {
+  const bg = hexRgb(set?.['--tc-header-bg']);
+  if (!bg) return {};
+  const mixToward = (target, p) => bg.map((c, i) => c * (1 - p) + target[i] * p);
+  const attempt = (ink) => {
+    const away = relLuminance(ink) > 0.5 ? [0, 0, 0] : [255, 255, 255];
+    const options = [[ink, 0.12, 0.2], [ink, 0.08, 0.14], [ink, 0.05, 0.09], [away, 0.12, 0.2]];
+    for (const [target, base, hover] of options) {
+      const btn = mixToward(target, base);
+      const hov = mixToward(target, hover);
+      if (contrastRatio(ink, btn) >= 4.5 && contrastRatio(ink, hov) >= 4.5) {
+        return { ink, btn, hov, border: mixToward(target, Math.min(0.3, hover + 0.08)) };
+      }
+    }
+    return null;
+  };
+  const own = hexRgb(set['--tc-header-ink']);
+  const fallback = hexRgb(readableInk(rgbHex(bg)));
+  const out = (own && attempt(own)) || attempt(fallback) || { ink: fallback, btn: bg, hov: bg, border: mixToward(fallback, 0.3) };
+  return {
+    '--tc-hb-ink': rgbHex(out.ink),
+    '--tc-hb-bg': rgbHex(out.btn),
+    '--tc-hb-hover': rgbHex(out.hov),
+    '--tc-hb-border': rgbHex(out.border)
+  };
 }
 
 function updateFavicon(cfg) {

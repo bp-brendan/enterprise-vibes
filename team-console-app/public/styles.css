@@ -88,30 +88,19 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 }
 
 /* Header */
+/* Header buttons are a quiet tint of the header itself (88% header + 12% header ink; hover a step further), never a
+   high-contrast white or black block. app.js writes exact values per light/dark token set and checks the text still
+   meets 4.5:1 for custom header colours; these color-mix() values are the fallback. */
 .tc-header {
-  --tc-header-btn-bg: color-mix(in srgb, var(--tc-header-bg, var(--tc-surface)) 13%, var(--tc-surface));
-  --tc-header-btn-bg-hover: color-mix(in srgb, var(--tc-header-bg, var(--tc-surface)) 22%, var(--tc-surface-subtle));
-  --tc-header-btn-border: color-mix(in srgb, var(--tc-header-bg, var(--tc-surface)) 24%, var(--tc-border));
-  --tc-header-btn-ink: var(--tc-ink-primary);
+  --tc-header-btn-ink: var(--tc-hb-ink, var(--tc-header-ink, var(--tc-ink-primary)));
+  --tc-header-btn-bg: var(--tc-hb-bg, color-mix(in srgb, var(--tc-header-bg, var(--tc-surface)) 88%, var(--tc-header-ink, var(--tc-ink-primary))));
+  --tc-header-btn-bg-hover: var(--tc-hb-hover, color-mix(in srgb, var(--tc-header-bg, var(--tc-surface)) 80%, var(--tc-header-ink, var(--tc-ink-primary))));
+  --tc-header-btn-border: var(--tc-hb-border, color-mix(in srgb, var(--tc-header-bg, var(--tc-surface)) 74%, var(--tc-header-ink, var(--tc-ink-primary))));
   position: sticky;
   top: 0;
   z-index: 20;
   background: var(--tc-header-bg, var(--tc-surface));
   border-bottom: 1px solid var(--tc-border);
-}
-:root[data-theme-mode="dark"] .tc-header {
-  --tc-header-btn-bg: color-mix(in srgb, var(--tc-header-bg, var(--tc-surface)) 86%, #ffffff);
-  --tc-header-btn-bg-hover: color-mix(in srgb, var(--tc-header-bg, var(--tc-surface)) 78%, #ffffff);
-  --tc-header-btn-border: color-mix(in srgb, var(--tc-header-bg, var(--tc-surface)) 72%, #ffffff);
-  --tc-header-btn-ink: var(--tc-header-ink, var(--tc-ink-primary));
-}
-@media (prefers-color-scheme: dark) {
-  .tc-header {
-    --tc-header-btn-bg: color-mix(in srgb, var(--tc-header-bg, var(--tc-surface)) 86%, #ffffff);
-    --tc-header-btn-bg-hover: color-mix(in srgb, var(--tc-header-bg, var(--tc-surface)) 78%, #ffffff);
-    --tc-header-btn-border: color-mix(in srgb, var(--tc-header-bg, var(--tc-surface)) 72%, #ffffff);
-    --tc-header-btn-ink: var(--tc-header-ink, var(--tc-ink-primary));
-  }
 }
 
 .tc-header .tc-role-chip,
@@ -128,6 +117,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .tc-header .tc-avatar-btn:hover {
   background: var(--tc-header-btn-bg-hover);
 }
+.tc-header .tc-role-chip .tc-role-caret { color: inherit; opacity: 0.75; }
+.tc-header .tc-role-chip:not(.is-static):hover { border-color: var(--tc-header-btn-border); }
 
 .tc-header-inner {
   max-width: 1200px;
@@ -2451,8 +2442,8 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   text-align: left;
   cursor: pointer;
 }
-.tc-view-option:hover, .tc-view-option:focus-visible { background: var(--tc-surface-subtle); outline: none; }
-.tc-view-option:focus-visible { box-shadow: inset 0 0 0 2px var(--tc-accent-blue); }
+.tc-view-option:hover, .tc-view-option:focus-visible { background: var(--tc-surface-subtle); }
+.tc-view-option:focus-visible { outline: 2px solid var(--tc-accent-blue); outline-offset: -2px; }
 .tc-view-option-icon {
   flex: none;
   display: inline-flex;
@@ -3700,3 +3691,22 @@ html { scroll-padding-top: calc(var(--tc-header-h, 4.5rem) + 0.75rem); }
 .tc-settings-fold[aria-expanded="false"]::after { transform: rotate(-90deg); }
 .tc-settings-fold:focus-visible { outline: 2px solid var(--tc-accent-blue); outline-offset: 2px; border-radius: 2px; }
 .tc-settings-section.is-collapsed > :not(:first-child) { display: none; }
+
+/* Touch screens: every small button still gets a 44px target (WCAG 2.5.5). */
+@media (pointer: coarse) {
+  .tc-btn-xs,
+  .tc-btn-sm,
+  .tc-btn-subtle,
+  .tc-mini-btn,
+  .tc-header .tc-role-chip,
+  .tc-header .tc-nav-btn,
+  .tc-header .tc-icon-btn,
+  .tc-header .tc-avatar-btn,
+  .tc-drawer .tc-icon-btn,
+  #tc-role-chip,
+  #tc-btn-team,
+  #tc-btn-connect-ai {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
