@@ -4073,6 +4073,42 @@ function openSettingsDrawer(initialTab = 'look') {
 
     const panel = el('div', { class: 'tc-settings-panel' });
 
+    // Collapsible sections. Every .tc-settings-section title becomes a toggle. Picking a tab with no unsaved edits
+    // opens it with every section collapsed; a redraw after a save keeps the sections the Admin had open.
+    const openSections = new Set();
+    let unsaved = false;
+    panel.addEventListener('input', () => { unsaved = true; });
+    panel.addEventListener('change', () => { unsaved = true; });
+    function foldSections() {
+      for (const sec of panel.querySelectorAll('.tc-settings-section')) {
+        const title = sec.firstElementChild;
+        if (!title || title.tagName !== 'H3' || title.dataset.fold) continue;
+        const name = title.textContent.trim();
+        title.dataset.fold = '1';
+        const btn = el('button', { type: 'button', class: 'tc-settings-fold', text: name });
+        title.textContent = '';
+        title.appendChild(btn);
+        const paint = () => {
+          const open = openSections.has(name);
+          sec.classList.toggle('is-collapsed', !open);
+          btn.setAttribute('aria-expanded', String(open));
+        };
+        btn.addEventListener('click', () => {
+          if (openSections.has(name)) openSections.delete(name);
+          else openSections.add(name);
+          paint();
+        });
+        paint();
+      }
+    }
+    new MutationObserver(foldSections).observe(panel, { childList: true, subtree: true });
+    function selectTab(key) {
+      if (!unsaved) openSections.clear();
+      unsaved = false;
+      tab = key;
+      renderPanel();
+    }
+
     function createColorTokenControl(initialValue) {
       const hexValid = (v) => /^#[0-9a-fA-F]{6}$/.test(String(v || '').trim());
       const normHex = hexValid(initialValue) ? initialValue.trim().toLowerCase() : '#0f62fe';
@@ -4994,7 +5030,7 @@ function openSettingsDrawer(initialTab = 'look') {
 
     for (const [key, btn] of Object.entries(tabButtons)) {
       btn.setAttribute('role', 'tab');
-      btn.addEventListener('click', () => { tab = key; renderPanel(); });
+      btn.addEventListener('click', () => selectTab(key));
     }
     tabs.setAttribute('role', 'tablist');
     body.append(tabs, panel);
