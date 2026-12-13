@@ -95,6 +95,21 @@ Hosted pages can store JSON documents in **collections**, served by the site its
 `;
 }
 
+/** Cold-start guidance (scale to zero), shared by AGENTS.md, the IBM Bob skill, llms.txt and MCP. */
+export const WAKE_UP_TEXT = 'The studio and site scale to zero when idle. The first request after a quiet spell can take 10–30 seconds, and IBM Cloud Code Engine may answer `500` (often "activator request timeout"), `502` or `503` while the app starts. That means "waking up", not "broken": retry with backoff (about 2, 5, 10, 20 seconds) for up to ~60 seconds before reporting an error. The owner can keep the site warm with the `site_keep_warm` input (leaves the free tier).';
+
+function wakeUpSection(heading = '##') {
+  return `${heading} Waking up after idle
+- ${WAKE_UP_TEXT}
+`;
+}
+
+function cspLine(config) {
+  return config.siteCspMode === 'strict'
+    ? '- Hosted pages run under a **strict** Content-Security-Policy: scripts must be same-origin files (`<script src="app.js">`, `/_carbon/…`, `_data/client.js`). Inline `<script>` blocks, inline event handlers (`onclick=`) and third-party script hosts are blocked; put code in `.js` files and vendor libraries into the site.\n'
+    : '';
+}
+
 /** Deploy from a repo (deploy keys + public-repo webhook), shared by AGENTS.md, the IBM Bob skill and llms.txt. */
 function deploySection(origin, heading = '##') {
   return `${heading} Deploy from a repo (CI)
@@ -164,9 +179,10 @@ ${carbonSection(config)}
 ${responsiveSection()}
 ${dataSection(config)}
 ${deploySection(origin)}
+${wakeUpSection()}
 ## Static & Security Guardrails
 - Keep \`index.html\` as the root entry point; assets must be strictly static/client-side (${LIMITS_TEXT}).
-- Use relative asset paths (\`app.css\`, not \`/app.css\`) so pages work under share links (\`/s/<token>/\`).
+${cspLine(config)}- Use relative asset paths (\`app.css\`, not \`/app.css\`) so pages work under share links (\`/s/<token>/\`).
 - Agent tokens cannot create or revoke share links, mint tokens, or spend the watsonx.ai allowance.
 - Never commit or echo \`ev_agent_...\` tokens inside hosted site files or git commits.
 - Apply infrastructure/config changes through IBM Cloud Projects (${projectUrl}), not manual console edits.
@@ -196,7 +212,7 @@ export function buildLlmsTxt(config, baseUrl) {
 - Limits: ${LIMITS_TEXT}; a single wrapper directory in a ZIP is stripped automatically.
 - Use relative asset paths so pages also work under share links.
 - Up to 15 rollback snapshots are stored automatically.
-
+${cspLine(config)}
 ## Connecting IBM Bob or Any AI Coding Agent
 1. Open ${origin}/studio and sign in as the deploying owner.
 2. Open "AI builder" → "Agent Connect" in the studio header and click "Generate prompt" to mint a revocable Bearer token (off by default) inside a ready-to-paste prompt; "Advanced" there downloads the personalized AGENTS.md, IBM Bob Skill (.bob/skills/enterprise-vibes-clubhouse/SKILL.md) or .bob/mcp.json config.
@@ -218,6 +234,7 @@ ${carbonSection(config)}
 ${responsiveSection()}
 ${dataSection(config)}
 ${deploySection(origin)}
+${wakeUpSection()}
 ## Security & Management Plane Notes
 - Agent tokens are disabled by default (0 active tokens), SHA-256 hashed at rest, capped at 5 active tokens, and revocable in one click.
 - Deploy keys (ev_deploy_…) are owner-created, SHA-256 hashed, capped at 5 active, and limited to POST /api/site/upload and GET /api/site/versions.
@@ -261,7 +278,7 @@ This guide was generated dynamically for your deployed **Enterprise Vibes Clubho
 4. Use relative asset paths (\`app.css\`, not \`/app.css\`) so pages work under share links (\`/s/<token>/\`).
 5. Every edit creates a version (the last 15 are kept, plus any the owner pins) so changes can always be rolled back, whole or one file at a time.
 6. \`GET /api/site\` returns \`siteUrl\`, a 2-hour owner preview URL for checking your changes.
-
+${cspLine(config)}
 ${carbonSection(config)}
 ${responsiveSection()}
 ${dataSection(config)}
@@ -298,6 +315,6 @@ curl -sS -H "Authorization: Bearer $EV_TOKEN" "${origin}/api/posture"
 
 **What an agent token can do:** read the site (\`GET /api/site\`, \`GET /api/site/file?path=…\`), write and delete files (\`PUT\`/\`DELETE /api/site/file\`), upload an HTML file or ZIP (\`POST /api/site/upload\`), export, list/restore/pin versions, read posture, and use the MCP tools. **It cannot** create or revoke share links (\`/api/share*\`), manage agent tokens, deploy keys or repo connections, manage People, Vibes Data or studio ownership, or use the watsonx.ai assistant (\`/api/vibe\`). A deploy key (\`ev_deploy_…\`) is narrower still: only \`POST /api/site/upload\` and \`GET /api/site/versions\`.
 
-**Waking up:** the studio and site scale to zero when idle. The first request after a quiet spell can take several seconds, and IBM Cloud Code Engine may answer \`500\` (often "activator request timeout") while the app starts. That means "waking up", not "broken": wait 5–10 seconds and retry, up to 3 times, before reporting an error.
+**Waking up:** ${WAKE_UP_TEXT}
 `;
 }

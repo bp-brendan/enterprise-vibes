@@ -12,9 +12,9 @@ import { createZip } from '../src/zip.js';
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489', 'hex');
 
-async function withServer(fn) {
+async function withServer(fn, overrides = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'evibes-cache-test-'));
-  const app = createApp({ localDataDir: dir });
+  const app = createApp({ localDataDir: dir, ...overrides });
   await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
   const baseUrl = `http://127.0.0.1:${app.server.address().port}`;
   try {
@@ -102,5 +102,25 @@ test('agent guide documents raw downloads, agent-token scope and wake-up retries
   assert.match(md, /What an agent token can do/);
   assert.match(md, /It cannot\*\* create or revoke share links/);
   assert.match(md, /activator request timeout/);
-  assert.match(md, /retry, up to 3 times/);
+  assert.match(md, /retry with backoff/);
+  assert.match(md, /502/);
+  assert.match(md, /site_keep_warm/);
+});
+
+test('site_csp_mode: relaxed by default, strict drops inline and third-party scripts', async () => {
+  assert.equal(loadConfig({}).siteCspMode, 'relaxed');
+  assert.equal(loadConfig({ SITE_CSP_MODE: 'strict' }).siteCspMode, 'strict');
+  assert.equal(loadConfig({ SITE_CSP_MODE: 'bogus' }).siteCspMode, 'relaxed');
+  const cspOf = (overrides) => withServer(async (baseUrl) => (await fetch(`${baseUrl}/site/`)).headers.get('content-security-policy'), overrides);
+  const relaxed = await cspOf({});
+  assert.match(relaxed, /script-src 'self' 'unsafe-inline' https:;/);
+  const strict = await cspOf({ siteCspMode: 'strict' });
+  assert.match(strict, /script-src 'self';/);
+  assert.doesNotMatch(strict, /script-src[^;]*(unsafe-inline|https:)/);
+  assert.doesNotMatch(strict, /default-src[^;]*https:/);
+  assert.match(strict, /object-src 'none'/);
+  assert.match(strict, /sandbox allow-scripts/);
+  const md = buildAgentGuideMarkdown({ ...loadConfig({}), siteCspMode: 'strict' }, 'https://studio.example', {});
+  assert.match(md, /strict\*\* Content-Security-Policy/);
+  assert.doesNotMatch(buildAgentGuideMarkdown(loadConfig({}), 'https://studio.example', {}), /strict\*\* Content-Security-Policy/);
 });
