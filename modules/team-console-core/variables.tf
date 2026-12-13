@@ -52,7 +52,7 @@ variable "resource_tags" {
 variable "app_image_reference" {
   type        = string
   description = "Container image for the Teamspace Code Engine app."
-  default     = "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.4.1"
+  default     = "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.5.0"
 }
 
 variable "enable_watsonx_ai" {
@@ -323,4 +323,16 @@ variable "mcp_user_tokens_enabled" {
   description = "When true (default), all signed-in team members can generate up to 2 personal read-only MCP keys (7 or 30 days) for their own coding agents. Admins can also toggle this in Customize → AI."
   default     = true
   nullable    = false
+}
+
+variable "ephemeral_teardown_mode" {
+  type        = string
+  description = "Self-destruct timer teardown: \"off\" (default; no template offers a timer), \"warn-only\" (timers and warnings, nothing is removed) or \"on\" (an hourly Code Engine job undeploys the configurations of projects whose self-destruct timer ran out, through IBM Cloud Projects, and tags them torn down; the projects are kept). Only projects tagged teamspace-expires-at are ever touched. When not off, Teamspace also gets the job, its cron subscription and Schematics Reader in its resource group (to flag resources that may not delete cleanly)."
+  default     = "off"
+  nullable    = false
+
+  validation {
+    condition     = contains(["off", "warn-only", "on"], var.ephemeral_teardown_mode)
+    error_message = "ephemeral_teardown_mode must be \"off\", \"warn-only\" or \"on\"."
+  }
 }

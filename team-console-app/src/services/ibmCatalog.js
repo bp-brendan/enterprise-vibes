@@ -28,8 +28,7 @@ const CURATED_IBM_ARCHITECTURES = [
     variables: [
       { key: 'prefix', label: 'Deployment Prefix', default: 'evibes', required: false, hidden: true },
       { key: 'region', label: 'Region', default: 'us-south', required: false, hidden: true }
-    ],
-    oneClickDeploy: true
+    ]
   },
   {
     id: 'da-vpc-landing-zone',
@@ -193,6 +192,52 @@ export function isIbmVerified(entry) {
   return badges.some((b) => /verified|ibm/i.test(String(b?.label || b?.id || b || '')));
 }
 
+/* ---------- One click: flavors that deploy with zero user inputs ---------- */
+
+// IBM deployable architectures mark an input with no value as "__NOT_SET__".
+const UNSET_VALUES = new Set(['', '__not_set__']);
+
+function hasDefault(value) {
+  if (value === undefined || value === null) return false;
+  if (typeof value === 'string') return !UNSET_VALUES.has(value.trim().toLowerCase());
+  return true;
+}
+
+/** True when every required input in a configuration list has a default or prefilled value. */
+function inputsPrefilled(list) {
+  return list.every((i) => !i || !i.required || hasDefault(i.default_value ?? i.value ?? i.default));
+}
+
+/**
+ * The flavors of an offering that deploy with zero user inputs: every required input in the flavor's configuration
+ * has a default or prefilled value. Reads a Catalog Management offering (`kinds[].versions[].configuration`), an
+ * ibm_catalog.json product (`flavors[].configuration`) or a curated entry (`variables`). Empty when there's no
+ * configuration to go on, so "One click" is only ever shown with evidence.
+ */
+export function oneClickFlavors(holder) {
+  const out = [];
+  const versions = (Array.isArray(holder?.kinds) ? holder.kinds : []).flatMap((k) => (Array.isArray(k?.versions) ? k.versions : []));
+  for (const v of versions) {
+    if (Array.isArray(v?.configuration) && v.configuration.length && inputsPrefilled(v.configuration)) {
+      out.push(String(v.flavor?.label || v.flavor?.name || holder.flavor || 'Default'));
+    }
+  }
+  const flavors = Array.isArray(holder?.flavors) ? holder.flavors.filter((f) => f && typeof f === 'object') : [];
+  for (const f of flavors) {
+    if (Array.isArray(f.configuration) && f.configuration.length && inputsPrefilled(f.configuration)) out.push(String(f.label || f.name || 'Default'));
+  }
+  if (!versions.length && !flavors.length && Array.isArray(holder?.variables) && holder.variables.length && inputsPrefilled(holder.variables)) {
+    out.push(String(holder.flavor || 'Default'));
+  }
+  return [...new Set(out)].slice(0, 10);
+}
+
+/** An item with its One click flag, from the catalog data in `holder` (the item itself by default). */
+export function withOneClick(item, holder = item) {
+  const flavors = oneClickFlavors(holder);
+  return { ...item, oneClick: flavors.length > 0, oneClickFlavors: flavors };
+}
+
 function cleanQuery(raw) {
   return String(raw || '').replace(/[^\w\s.-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
 }
@@ -225,13 +270,6 @@ export function normalizeCatalogConfigVars(cfg) {
     .slice(0, 32);
 }
 
-/** True when every declared input is hidden and defaulted (or no required input lacks a default), enabling one-click Deploy. */
-export function isOneClickDeploy(item) {
-  if (item?.oneClickDeploy === true) return true;
-  const vars = Array.isArray(item?.variables) ? item.variables : [];
-  return vars.length > 0 && vars.every((v) => v.hidden === true && (!v.required || String(v.default ?? '').trim() !== ''));
-}
-
 /** Name, latest version, variations and diagrams of a Catalog Management offering. */
 export function architectureFromOffering(o) {
   const versions = (o?.kinds || []).flatMap((k) => k?.versions || []);
@@ -245,7 +283,7 @@ export function architectureFromOffering(o) {
     version: latest?.version || '',
     variations,
     diagrams,
-    ...(variables ? { variables, oneClickDeploy: isOneClickDeploy({ variables }) } : {})
+    ...(variables ? { variables } : {})
   };
 }
 
@@ -261,7 +299,8 @@ export function architectureFromIbmCatalogJson(json, productName = '') {
     name: product.label || product.name,
     variations: flavors.map((f) => f.label || f.name).filter(Boolean),
     diagrams: flavors.flatMap((f) => diagramsFrom(f)).slice(0, 3),
-    ...(variables ? { variables, oneClickDeploy: isOneClickDeploy({ variables }) } : {})
+    ...(variables ? { variables } : {}),
+    oneClickFlavors: oneClickFlavors(product)
   };
 }
 
@@ -283,7 +322,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
   function withBadges(item) {
     const provider = item.provider || (String(item.name || '').startsWith('deploy-arch-ibm-') ? 'IBM' : '');
     const out = { ...item, provider };
-    return { ...out, cost: costBadge(out), verified: isIbmVerified(out), oneClickDeploy: isOneClickDeploy(out) };
+    return withOneClick({ ...out, cost: costBadge(out), verified: isIbmVerified(out) });
   }
 
   function curatedArchitecture(c) {
@@ -369,8 +408,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       const list = Array.isArray(data?.resources) ? data.resources : [];
       return list.map((o) => {
         const arch = architectureFromOffering(o);
-        const variables = arch.variables || [{ key: 'prefix', label: 'Prefix', default: 'team', required: false }];
-        return {
+        return withOneClick({
           id: o.id,
           privateOfferingId: o.id,
           catalogId: config.teamCatalogId,
@@ -384,9 +422,9 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
           version: arch.version,
           variations: arch.variations,
           diagrams: arch.diagrams,
-          variables,
-          oneClickDeploy: isOneClickDeploy({ variables })
-        };
+          variables: arch.variables || [{ key: 'prefix', label: 'Prefix', default: 'team', required: false }],
+          tags: (Array.isArray(o.tags) ? o.tags : []).map((t) => String(t || '').trim().toLowerCase()).filter(Boolean).slice(0, 30)
+        }, o);
       });
     } catch (err) {
       logError('Private catalog lookup failed', err);
@@ -426,7 +464,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
         { key: 'region', label: 'Region', default: config.region || 'us-south', required: false }
       ]
     };
-    return { ...item, cost: costBadge(entry), verified: isIbmVerified(entry) };
+    return withOneClick({ ...item, cost: costBadge(entry), verified: isIbmVerified(entry) }, entry);
   }
 
   const searchCache = new Map();
@@ -534,24 +572,24 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
 
     const mergedPrivate = [];
     const seen = new Set();
+    const liveByName = new Map(livePrivate.map((o) => [String(o.name || '').toLowerCase(), o]));
     for (const item of [...savedTeamDAs, ...livePrivate]) {
       const key = String(item.name || item.id || '').toLowerCase();
       if (!key || seen.has(key)) continue;
       seen.add(key);
       const curated = curatedFor(item.id) || curatedFor(item.name);
       const hasExplicitHidden = Array.isArray(item.variables) && item.variables.some((v) => typeof v?.hidden === 'boolean');
-      const vars = hasExplicitHidden
-        ? item.variables
-        : (curated?.variables || item.variables);
-      const combined = {
+      const vars = hasExplicitHidden ? item.variables : (curated?.variables || item.variables);
+      const live = liveByName.get(String(item.name || '').toLowerCase());
+      // One click comes from catalog data only: the live offering's configuration, else the curated entry.
+      const oneClick = live ? { oneClick: live.oneClick, oneClickFlavors: live.oneClickFlavors } : curated ? withOneClick({}, curated) : { oneClick: false, oneClickFlavors: [] };
+      mergedPrivate.push({
         ...(curated ? { version: curated.version, variations: curated.variations, diagrams: curated.diagrams } : {}),
         ...item,
         ...(vars ? { variables: vars } : {}),
+        ...oneClick,
+        ...(live?.tags?.length ? { tags: live.tags } : {}),
         inTeamCatalog: true
-      };
-      mergedPrivate.push({
-        ...combined,
-        oneClickDeploy: isOneClickDeploy({ ...combined, oneClickDeploy: item.oneClickDeploy ?? curated?.oneClickDeploy })
       });
     }
 
@@ -651,8 +689,8 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       addedBy: String(actorEmail || 'Admin').slice(0, 120),
       addedAt: new Date().toISOString(),
       privateOfferingId,
-      variables,
-      oneClickDeploy: isOneClickDeploy({ ...source, variables })
+      ...(source.ephemeral === true ? { ephemeral: true } : {}),
+      variables
     };
 
     return { item: entry, alreadyPresent: false, synced };

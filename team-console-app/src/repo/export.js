@@ -19,6 +19,8 @@ import {
   withEnabledFlag
 } from './schemas.js';
 
+import { ephemeralPolicy } from '../ephemeral.js';
+
 export const REPO_FILES = ['console.json', 'notes.md', 'catalog.json', 'README.md'];
 
 /** Which change category each synced console.json field belongs to (see GOVERNANCE_CATEGORIES). */
@@ -26,6 +28,8 @@ export const CONSOLE_FIELD_CATEGORY = {
   title: 'look',
   brand: 'look',
   statusPulse: 'look',
+  // A safety policy: reviewed like project configuration.
+  ephemeral: 'project-config',
   homeLayout: 'look',
   sampleData: 'look',
   aiAllowanceRequests: 'ai',
@@ -109,6 +113,9 @@ export function consoleJsonFromConfig(cfg) {
   };
   // Written only when off, so repos that never mention broadcasts don't change.
   if (cfg.broadcastsEnabled === false) out.broadcasts = { enabled: false };
+  // The self-destruct timer policy: written only when it differs from the defaults.
+  const eph = ephemeralPolicy(cfg);
+  if (JSON.stringify(eph) !== JSON.stringify(ephemeralPolicy({}))) out.ephemeral = eph;
   // Likewise MCP: written only when something is turned off.
   const scopeOff = Object.entries(cfg.mcpScope || {}).filter(([, v]) => v === false);
   if (cfg.mcpEnabled === false || cfg.mcpUserTokensEnabled === false || scopeOff.length) {
@@ -150,6 +157,7 @@ export function configPatchFromConsoleJson(json, currentCfg = {}) {
   if (json.apps) patch.apps = json.apps;
   if (json.shortcuts) patch.shortcuts = json.shortcuts;
   patch.statusPulse = { ciAlerts: json.statusPulse?.ciAlerts !== false, repoAlerts: json.statusPulse?.repoAlerts !== false };
+  patch.ephemeral = ephemeralPolicy({ ephemeral: json.ephemeral || {} });
   if (json.homeLayout) patch.homeLayout = json.homeLayout;
   if (json.skillLabels) patch.skillLabels = json.skillLabels;
   patch.pinnedOutputs = json.pinnedOutputs || {};
@@ -166,6 +174,7 @@ export function catalogJsonFromState(catalogSpec = {}, teamCatalogDAs = []) {
       if (d.description) entry.description = d.description;
       if (d.category) entry.category = d.category;
       if (isHttpsUrl(d.consoleUrl)) entry.consoleUrl = d.consoleUrl;
+      if (d.ephemeral === true) entry.ephemeral = true;
       return entry;
     })
   };

@@ -794,7 +794,8 @@ test('UI refinements: 2-row project cap, import tab, status popover, L1/L2 tabs,
   assert.doesNotMatch(html, /tc-btn-projects-toggle|tc-btn-apps-toggle|tc-btn-import-project/);
   assert.match(html, /id="tc-notes-heading-input"/);
   assert.match(html, /id="tc-notes-char-count"/);
-  assert.match(html, /id="tc-notes-md-help-btn"/);
+  assert.match(html, /class="tc-rich-toolbar" role="toolbar" aria-label="Formatting"/);
+  assert.match(js, /function setupNotesEditor\(\)/);
   assert.match(js, /id: 'account-admin'/);
   assert.match(js, /if \(!admin && vis === 'available'\)/);
   assert.match(js, /const PROJECT_ROWS_CAP = 2;/);

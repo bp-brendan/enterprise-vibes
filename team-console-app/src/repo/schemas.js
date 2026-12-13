@@ -167,6 +167,17 @@ export const CONSOLE_SCHEMA = {
         repoAlerts: { type: 'boolean' }
       }
     },
+    // Self-destruct timer policy (templates opt in per Team Catalog item). Hours; maxActivePerUser 0 = no limit.
+    ephemeral: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        defaultTtlHours: { type: 'integer', minimum: 1, maximum: 2160 },
+        maxTtlHours: { type: 'integer', minimum: 1, maximum: 2160 },
+        allowNever: { type: 'boolean' },
+        maxActivePerUser: { type: 'integer', minimum: 0, maximum: 100 }
+      }
+    },
     pinnedOutputs: {
       type: 'object',
       maxProperties: 100,
@@ -217,7 +228,11 @@ export const ADMIN_SETTINGS = Object.fromEntries(
     ['mcp.scope.projects', 'mcpScope.projects', 'MCP: projects and outputs'],
     ['mcp.scope.notes', 'mcpScope.notes', 'MCP: Team Notes'],
     ['mcp.scope.skills', 'mcpScope.skills', 'MCP: Team Skills'],
-    ['mcp.scope.diagrams', 'mcpScope.diagrams', 'MCP: architecture diagrams']
+    ['mcp.scope.diagrams', 'mcpScope.diagrams', 'MCP: architecture diagrams'],
+    ['ephemeral.defaultTtlHours', 'ephemeral.defaultTtlHours', 'Self-destruct timer: default'],
+    ['ephemeral.maxTtlHours', 'ephemeral.maxTtlHours', 'Self-destruct timer: maximum'],
+    ['ephemeral.allowNever', 'ephemeral.allowNever', 'Self-destruct timer: allow Never'],
+    ['ephemeral.maxActivePerUser', 'ephemeral.maxActivePerUser', 'Self-destruct timer: sandboxes per person']
   ].map(([key, field, label]) => [key, { field, label, schema: consoleProp(key) }])
 );
 export const ADMIN_SETTING_KEYS = Object.keys(ADMIN_SETTINGS);
@@ -278,7 +293,9 @@ export const CATALOG_SCHEMA = {
           label: { type: 'string', maxLength: 90 },
           description: { type: 'string', maxLength: 220 },
           category: { type: 'string', maxLength: 48 },
-          consoleUrl: httpsUrl
+          consoleUrl: httpsUrl,
+          // Allow the self-destruct timer for projects started from this template.
+          ephemeral: { type: 'boolean' }
         }
       }
     }

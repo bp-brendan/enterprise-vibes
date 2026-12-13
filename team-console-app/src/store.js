@@ -4,6 +4,7 @@ import path from 'node:path';
 import { buildDefaultConfig, buildDefaultNotes, DEFAULT_DESIGN_TOKENS, resolveDefaultLinks } from './defaults.js';
 import { httpError, logError } from './errors.js';
 import { applyLocks, assertNotLocked, parseFleetPolicy } from './policy.js';
+import { ephemeralPolicy } from './ephemeral.js';
 import { createMutex } from './mutex.js';
 import { APP_CATEGORIES, MCP_SCOPES, MODEL_ID_PATTERN, REPO_NAME_RE, skillUiMeta } from './repo/schemas.js';
 import { ACCENT_TOKEN, fitsConsoleLogo, isValidHexColor, sanitizeLoginUi } from './services/ibmAppId.js';
@@ -529,6 +530,7 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
         addedBy: String(d.addedBy || '').trim().slice(0, 120),
         addedAt: String(d.addedAt || '').trim().slice(0, 40),
         privateOfferingId: String(d.privateOfferingId || '').trim().slice(0, 100),
+        ...(d.ephemeral === true ? { ephemeral: true } : {}),
         variables: Array.isArray(d.variables)
           ? d.variables.slice(0, 32).map((v) => ({
               key: String(v?.key || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48),
@@ -537,8 +539,7 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
               required: Boolean(v?.required),
               hidden: Boolean(v?.hidden)
             })).filter((v) => v.key)
-          : [{ key: 'prefix', label: 'Prefix', default: 'team', required: false, hidden: false }],
-        oneClickDeploy: Boolean(d.oneClickDeploy)
+          : [{ key: 'prefix', label: 'Prefix', default: 'team', required: false, hidden: false }]
       });
     }
     next.teamCatalogDAs = cleanedDAs;
@@ -564,6 +565,11 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
       ciAlerts: incoming.statusPulse.ciAlerts !== false,
       repoAlerts: incoming.statusPulse.repoAlerts !== false
     };
+  }
+
+  if (incoming.ephemeral && typeof incoming.ephemeral === 'object' && !Array.isArray(incoming.ephemeral)) {
+    // Out-of-range values are clamped, and the default never exceeds the maximum.
+    next.ephemeral = ephemeralPolicy({ ephemeral: { ...(base?.ephemeral || {}), ...incoming.ephemeral } });
   }
 
   if (incoming.projectRepos && typeof incoming.projectRepos === 'object' && !Array.isArray(incoming.projectRepos)) {

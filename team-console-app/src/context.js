@@ -143,7 +143,8 @@ export function buildTeamContextMd({
         const repoName = repoForProject(p, consoleConfig);
         const ci = ciText(projectCi?.[p.id]?.ci);
         const repoBit = repoName ? ` · repo ${repoName}${ci ? ` (${ci})` : ''}` : '';
-        out.push(`- **${p.name}** (${p.region}, ${p.statusLabel || p.status || 'unknown'}, ${p.configCount ?? 0} configs)${repoBit}${p.consoleUrl ? ` · ${p.consoleUrl}` : ''}`);
+        const timerBit = p.expiresAt && !p.selfDestruct?.tornDownAt ? `, self-destructs ${p.expiresAt}` : p.selfDestruct?.tornDownAt ? ', torn down by its self-destruct timer' : '';
+        out.push(`- **${p.name}** (${p.region}, ${p.statusLabel || p.status || 'unknown'}, ${p.configCount ?? 0} configs${timerBit})${repoBit}${p.consoleUrl ? ` · ${p.consoleUrl}` : ''}`);
         for (const n of (p.needsAttentionState || []).slice(0, 3)) {
           const msg = String(n?.message || n?.event_id || '').trim();
           if (msg) out.push(`  - Attention: ${truncate(msg, 180)}`);

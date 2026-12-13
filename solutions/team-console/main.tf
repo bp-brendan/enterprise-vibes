@@ -40,4 +40,5 @@ module "team_console_core" {
   show_sample_data                = var.show_sample_data
   enable_project_discovery        = var.enable_project_discovery
   mcp_user_tokens_enabled         = var.mcp_user_tokens_enabled
+  ephemeral_teardown_mode         = var.ephemeral_teardown_mode
 }

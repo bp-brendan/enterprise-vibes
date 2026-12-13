@@ -3,6 +3,23 @@ import { createTeamConsoleServer } from './server.js';
 
 const config = loadConfig();
 assertSafeRuntimeMode(config, process.env);
+
+// The same image runs the self-destruct teardown job (Code Engine job, APP_ROLE=teardown): one pass, then exit.
+if (config.appRole === 'teardown') {
+  const [{ createIamClient }, { createProjectsService }, { runTeardown }] = await Promise.all([
+    import('./iam.js'),
+    import('./services/ibmProjects.js'),
+    import('./teardown.js')
+  ]);
+  const iamClient = createIamClient(config, { productLabel: 'Teamspace teardown' });
+  try {
+    await runTeardown({ config, projectsService: createProjectsService(config, { iamClient }) });
+    process.exit(0);
+  } catch (err) {
+    console.error(JSON.stringify({ level: 'error', msg: 'Self-destruct teardown pass failed', error: String(err?.message || err).slice(0, 300), ...(err?.upstream ? { upstream: err.upstream } : {}) }));
+    process.exit(1);
+  }
+}
 const { server, store, repoSync } = createTeamConsoleServer(config);
 
 store
