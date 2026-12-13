@@ -293,3 +293,10 @@ variable "show_sample_data" {
   default     = false
   nullable    = false
 }
+
+variable "enable_project_discovery" {
+  type        = bool
+  description = "Let Teamspace see every project in the account (read-only Viewer on Projects) so Admins get one-click suggestions of projects to add. Off by default: Teamspace then sees only its own resource group and projects shared with it."
+  default     = false
+  nullable    = false
+}

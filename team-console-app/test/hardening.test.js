@@ -642,3 +642,48 @@ test('sample data: marked sample projects join the real ones only when switched 
   const { buildDefaultConfig } = await import('../src/defaults.js');
   assert.equal(buildDefaultConfig({}, { apps: [], shortcuts: [] }).sampleData, false, 'off by default');
 });
+
+test('project discovery: the team list keeps to its resource group and added projects; Admins get the rest as suggestions', async () => {
+  const { createProjectsService } = await import('../src/services/ibmProjects.js');
+  const projects = [
+    { id: 'aaaaaaaa-1', definition: { name: 'ours' }, resource_group_id: 'rg-team', location: 'us-south' },
+    { id: 'bbbbbbbb-2', definition: { name: 'added' }, resource_group_id: 'rg-other', location: 'us-south' },
+    { id: 'cccccccc-3', definition: { name: 'elsewhere' }, resource_group_id: 'rg-other', location: 'us-east' }
+  ];
+  const fetchImpl = async (url) => {
+    const u = String(url);
+    const body = u.includes('/configs') ? { configs: [] } : { projects };
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  const iamClient = { isConfigured: () => true, getToken: async () => 'tok', getAccessToken: async () => 'tok', authHeader: async () => 'Bearer tok' };
+  const base = { demoMode: false, projectsApiUrl: 'https://projects.example', resourceGroupId: 'rg-team', region: 'us-south' };
+  const on = createProjectsService({ ...base, projectDiscovery: true }, { iamClient, fetchImpl, importedProjectIds: async () => ['bbbbbbbb-2'] });
+  const names = (await on.listProjects()).map((p) => p.name);
+  assert.deepEqual(names.sort(), ['added', 'ours']);
+  const sug = await on.listSuggestions();
+  assert.equal(sug.enabled, true);
+  assert.deepEqual(sug.suggestions.map((p) => p.name), ['elsewhere']);
+  const off = createProjectsService({ ...base, projectDiscovery: false }, { iamClient, fetchImpl });
+  assert.deepEqual(await off.listSuggestions(), { enabled: false, suggestions: [] });
+});
+
+test('out of AI tokens: people can ask an Admin once a day, and Admins can turn requests off', async () => {
+  const srv = await startServer({ DEMO_MODE: 'true' });
+  try {
+    const ask = () => fetch(`${srv.baseUrl}/api/ai/allowance-request`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const first = await (await ask()).json();
+    assert.equal(first.ok, true);
+    assert.equal(first.already, undefined);
+    assert.equal((await (await ask()).json()).already, true, 'one a day');
+    const log = await (await fetch(`${srv.baseUrl}/api/activity`)).json();
+    assert.equal(log.entries[0].action, 'allowance-request');
+    await fetch(`${srv.baseUrl}/api/config`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ aiAllowanceRequests: false }) });
+    assert.equal((await ask()).status, 403);
+  } finally {
+    await srv.close();
+  }
+  const fsP = await import('node:fs/promises');
+  const js = await fsP.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(js, /if \(state\.config\?\.aiAllowanceRequests === false\) return \[\];/);
+  assert.match(js, /label: 'Raise the allowance'/);
+});

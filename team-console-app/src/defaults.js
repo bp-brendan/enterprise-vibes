@@ -141,6 +141,10 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
     aiMonthlyTokensPerPerson: Number.isInteger(config.aiMonthlyTokensPerPerson) ? config.aiMonthlyTokensPerPerson : 30000,
     // Sample projects next to the real ones, for trying Teamspace out (Customize → Content & layout, or the DA).
     sampleData: false,
+    // People who run out of AI tokens can ask an Admin for more (Customize → AI). Admins can turn it off.
+    aiAllowanceRequests: true,
+    // Projects outside Teamspace's resource group that an Admin added (by ID).
+    importedProjects: [],
     assistantName: 'Teamspace',
     assistantIcon: 'spark',
     customAssistantIconUrl: '',

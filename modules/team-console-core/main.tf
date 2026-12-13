@@ -434,6 +434,19 @@ resource "ibm_iam_trusted_profile_policy" "console_watsonx" {
   }
 }
 
+# Opt-in: read-only access to every project in the account, so Admins can see projects to add to Teamspace.
+# Teamspace still lists only its own resource group and projects an Admin adds; the rest are suggestions for Admins.
+resource "ibm_iam_trusted_profile_policy" "console_project_discovery" {
+  count       = var.enable_project_discovery ? 1 : 0
+  profile_id  = ibm_iam_trusted_profile.console.id
+  description = "Opt-in: see every project in the account (read-only) to suggest projects for Admins to add to Teamspace."
+  roles       = ["Viewer"]
+
+  resources {
+    service = "project"
+  }
+}
+
 resource "ibm_iam_trusted_profile_policy" "console_appid" {
   profile_id  = ibm_iam_trusted_profile.console.id
   description = "Manage App ID login view customization and read SAML configuration for Company SSO sign-ins."
@@ -598,6 +611,11 @@ resource "ibm_code_engine_app" "console" {
     type  = "literal"
     name  = "RESOURCE_GROUP_ID"
     value = local.resource_group_id
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "PROJECT_DISCOVERY"
+    value = var.enable_project_discovery ? "true" : "false"
   }
   run_env_variables {
     type  = "literal"

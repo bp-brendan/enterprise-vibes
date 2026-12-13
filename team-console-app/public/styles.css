@@ -2499,3 +2499,4 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 .tc-limits-list { margin: 0.2rem 0 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.8rem; color: var(--tc-ink-secondary); }
 
 .tc-sample-tag { margin-left: 0.45rem; padding: 0.05rem 0.45rem; border-radius: 999px; border: 1px dashed var(--tc-border-strong, var(--tc-border)); font-size: 0.68rem; font-weight: 600; color: var(--tc-ink-secondary); vertical-align: middle; }
+.tc-suggest-row { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; padding: 0.5rem 0; border-top: 1px solid var(--tc-border); }

@@ -144,7 +144,7 @@ function classifyProjectState(configs = []) {
   return { status: 'draft', statusLabel: 'Draft', statusTone: 'neutral', needsAttentionState: [] };
 }
 
-export function createProjectsService(config, { iamClient, fetchImpl = globalThis.fetch, sampleDataEnabled = async () => false } = {}) {
+export function createProjectsService(config, { iamClient, fetchImpl = globalThis.fetch, sampleDataEnabled = async () => false, importedProjectIds = async () => [] } = {}) {
   const demoState = structuredClone(DEMO_PROJECTS);
   const demoImportSeen = new Set();
 
@@ -189,12 +189,39 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     }
     const withSamples = (await sampleDataEnabled()) ? sampleProjects() : [];
     try {
-      return [...(await listLiveProjects()), ...withSamples];
+      const live = await listLiveProjects();
+      return [...(config.projectDiscovery ? await teamOnly(live) : live), ...withSamples];
     } catch (err) {
       // With sample data on, the samples still show when IBM Cloud Projects can't be reached.
       if (withSamples.length && err?.code === 'projects_unavailable') return withSamples;
       throw err;
     }
+  }
+
+  /**
+   * With project discovery on, Teamspace can see every project in the account. The team's list keeps to its own
+   * resource group plus the projects an Admin added; the rest are suggestions (listSuggestions, Admins only).
+   */
+  async function teamOnly(live) {
+    const added = new Set(await importedProjectIds());
+    return live.filter((p) => isTeamProject(p, added));
+  }
+  function isTeamProject(p, added) {
+    if (added.has(p.id)) return true;
+    if (!p.resourceGroupId || !config.resourceGroupId) return true;
+    return p.resourceGroupId === config.resourceGroupId;
+  }
+  async function listSuggestions() {
+    if (!config.projectDiscovery) return { enabled: false, suggestions: [] };
+    if (config.demoMode) return { enabled: true, suggestions: [] };
+    const live = await listLiveProjects();
+    const added = new Set(await importedProjectIds());
+    return {
+      enabled: true,
+      suggestions: live
+        .filter((p) => !isTeamProject(p, added))
+        .map((p) => ({ id: p.id, name: p.name, region: p.region, configCount: p.configCount, consoleUrl: p.consoleUrl }))
+    };
   }
 
   async function listLiveProjects() {
@@ -233,6 +260,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
           id: p.id,
           name: p.definition?.name || p.id,
           region: p.location || config.region,
+          resourceGroupId: p.resource_group_id || '',
           configCount: configs.length,
           status: classified.status,
           statusLabel: classified.statusLabel,
@@ -375,7 +403,8 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     listProjects,
     getProjectOutputs,
     createProject,
-    checkProjectAccess
+    checkProjectAccess,
+    listSuggestions
   };
 }
 

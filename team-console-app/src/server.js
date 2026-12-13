@@ -122,6 +122,7 @@ const CONFIG_FIELD_LABELS = {
   statusPulse: 'Status Pulse preferences',
   homeLayout: 'home page layout',
   sampleData: 'sample projects',
+  aiAllowanceRequests: 'AI allowance requests',
   skillLabels: 'skill button text',
   enabledSkills: 'Team Skills',
   teamCatalogDAs: 'Team Catalog'
@@ -146,7 +147,11 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   const store = overrides.store || createStore(config, { iamClient });
   const projectsService =
     overrides.projectsService ||
-    createProjectsService(config, { iamClient, sampleDataEnabled: () => store.getConfig().then((c) => c.sampleData === true).catch(() => false) });
+    createProjectsService(config, {
+      iamClient,
+      sampleDataEnabled: () => store.getConfig().then((c) => c.sampleData === true).catch(() => false),
+      importedProjectIds: () => store.getConfig().then((c) => c.importedProjects || []).catch(() => [])
+    });
   const iamService = overrides.iamService || createIamService(config, { iamClient });
   const catalogService = overrides.catalogService || createCatalogService(config, { iamClient });
   const appIdUiService = overrides.appIdUiService || createAppIdUiService(config, { iamClient });
@@ -640,6 +645,21 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 200, saved);
         }
 
+        if (pathname === '/api/ai/allowance-request' && method === 'POST') {
+          // Someone out of AI tokens asks the Admins for more. One a day per person; Admins can turn this off.
+          const cfgNow = await store.getConfig();
+          if (cfgNow.aiAllowanceRequests === false) return sendJson(res, 403, { error: 'Your Admins have turned off requests for more AI tokens.' });
+          const who = String(session?.email || '').toLowerCase();
+          if (!who) return sendJson(res, 403, { error: 'Sign in to ask for more AI tokens.' });
+          const recent = await store.getAuditLog(200);
+          const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+          if (recent.some((a) => a.action === 'allowance-request' && a.actor === who && Date.parse(a.at) > dayAgo)) return sendJson(res, 200, { ok: true, already: true });
+          const allowance = await watsonxService.getAllowance(who, cfgNow);
+          const used = allowance.person.cap > 0 ? `${allowance.person.used.toLocaleString('en-US')} of ${allowance.person.cap.toLocaleString('en-US')} tokens` : `${allowance.team.used.toLocaleString('en-US')} of the team's ${allowance.team.limit.toLocaleString('en-US')} tokens`;
+          await store.appendAudit({ action: 'allowance-request', actor: who, detail: `Asked for more AI tokens (used ${used} this month). Raise it in Customize → AI.` });
+          return sendJson(res, 200, { ok: true });
+        }
+
         if (pathname === '/api/activity' && method === 'GET') {
           auth.requireAdmin(session);
           return sendJson(res, 200, { entries: await store.getAuditLog(100) });
@@ -858,7 +878,26 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           if (!projectId) return sendJson(res, 400, { error: 'Paste a project link from cloud.ibm.com/projects, its ID or its CRN.' });
           const steps = projectImportSteps(config, projectId);
           const access = await projectsService.checkProjectAccess(projectId);
+          if (access.visible) {
+            // Remember it, so it stays on the team's list even with project discovery on.
+            const cfgNow = await store.getConfig();
+            const ids = cfgNow.importedProjects || [];
+            if (!ids.includes(projectId)) {
+              await store.updateConfig({ importedProjects: [...ids, projectId] });
+              await store.appendAudit({ action: 'edit', actor: String(session?.name || session?.email || 'Someone'), detail: `Added project ${access.name || projectId}` });
+            }
+          }
           return sendJson(res, 200, { projectId, ...access, ...steps });
+        }
+
+        if (pathname === '/api/projects/suggestions' && method === 'GET') {
+          auth.requireAdmin(session);
+          try {
+            return sendJson(res, 200, await projectsService.listSuggestions());
+          } catch (err) {
+            if (err?.code !== 'projects_unavailable') throw err;
+            return sendJson(res, 200, { enabled: true, suggestions: [], error: err.message });
+          }
         }
 
         if (pathname === '/api/projects' && method === 'POST') {

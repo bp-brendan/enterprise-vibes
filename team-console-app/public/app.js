@@ -466,6 +466,7 @@ function skeletonLines(widths = [90, 75, 60]) {
 
 const ACTIVITY_LABELS = {
   'deploy-config': 'Deployment settings',
+  'allowance-request': 'Asked for more AI tokens',
   edit: 'Changed in Teamspace',
   apply: 'Applied from the repo',
   'apply-failed': 'Repo change not applied',
@@ -535,6 +536,22 @@ function openActivityDrawer() {
       list.append(el('p', { class: 'tc-muted-sm', text: 'Can’t load the activity right now. Try again in a moment.' }));
     }
   });
+}
+
+/**
+ * What someone can do once the AI allowance runs out. No sales push: Admins get the setting (and, at the team limit,
+ * where a bigger watsonx.ai plan lives, billed by IBM Cloud); everyone else can ask an Admin, unless Admins turned that off.
+ */
+function outOfTokensActions(allowance) {
+  if (isAdmin()) {
+    const acts = [{ type: 'open-ai-settings', label: 'Raise the allowance' }];
+    if (allowance?.blocked === 'team') {
+      acts.push({ type: 'external', label: 'watsonx.ai plans (billed by IBM Cloud)', url: 'https://cloud.ibm.com/catalog/services/watsonx-ai-runtime' });
+    }
+    return acts;
+  }
+  if (state.config?.aiAllowanceRequests === false) return [];
+  return [{ type: 'request-allowance', label: 'Ask an Admin for more' }];
 }
 
 function closeViewMenu({ focusChip = false } = {}) {
@@ -2325,6 +2342,21 @@ function openChatDrawer(initialPrompt = '') {
                 actRow.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label, onClick: () => openConnectAiDrawer(act.tab) }));
               } else if (act.type === 'more-detail' && msg.prompt) {
                 actRow.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label, onClick: () => sendPrompt(msg.prompt, { detail: true }) }));
+              } else if (act.type === 'open-ai-settings') {
+                actRow.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label, onClick: () => openSettingsDrawer('ai') }));
+              } else if (act.type === 'request-allowance') {
+                const reqBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label });
+                reqBtn.addEventListener('click', async () => {
+                  reqBtn.disabled = true;
+                  try {
+                    const r = await api('/api/ai/allowance-request', { method: 'POST', body: '{}' });
+                    reqBtn.textContent = r.already ? 'Already asked today' : 'Asked. Admins will see it in Activity';
+                  } catch (e) {
+                    reqBtn.disabled = false;
+                    showToast(e.message);
+                  }
+                });
+                actRow.appendChild(reqBtn);
               } else if (act.type === 'open-new-project') {
                 actRow.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label, onClick: openNewProjectDrawer }));
               }
@@ -2376,7 +2408,7 @@ function openChatDrawer(initialPrompt = '') {
         if (err.status === 429 && err.data?.allowance) {
           state.aiUsage = { ...err.data.allowance, aiEnabled: true };
           renderAiMeter();
-          state.chatHistory.push({ role: 'assistant', content: err.message });
+          state.chatHistory.push({ role: 'assistant', content: err.message, actions: outOfTokensActions(err.data.allowance) });
         } else {
           state.chatHistory.push({ role: 'assistant', content: `Error: ${err.message}` });
         }
@@ -2483,7 +2515,43 @@ function openImportProjectDrawer() {
         findBtn.disabled = false;
       }
     });
-    body.append(form, limits, result);
+    // Admins: projects Teamspace can see but the team hasn't added (needs the opt-in project discovery).
+    const suggestBox = el('div', { class: 'tc-settings-section', hidden: !isAdmin() }, [skeletonLines([70, 55])]);
+    if (isAdmin()) {
+      api('/api/projects/suggestions')
+        .then((r) => {
+          suggestBox.textContent = '';
+          suggestBox.append(el('h3', { class: 'tc-settings-section-title', text: 'Projects you could add' }));
+          if (!r.enabled) {
+            suggestBox.append(
+              el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Off. To see every project in the account here, redeploy with Suggest Projects to Admins (enable_project_discovery) on. It gives Teamspace read-only Viewer on Projects; teammates still see only the team’s projects.' })
+            );
+            return;
+          }
+          if (!r.suggestions.length) {
+            suggestBox.append(el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: r.error ? 'Can’t list projects right now.' : 'Every project Teamspace can see is already on the team’s list.' }));
+            return;
+          }
+          for (const p of r.suggestions) {
+            const addBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Add to team' });
+            addBtn.addEventListener('click', () => {
+              addBtn.disabled = true;
+              check(p.id).catch((e) => { addBtn.disabled = false; showToast(e.message); }).then(() => addBtn.closest('.tc-suggest-row')?.remove());
+            });
+            suggestBox.append(
+              el('div', { class: 'tc-suggest-row' }, [
+                el('div', { style: 'min-width:0;' }, [
+                  el('strong', { style: 'font-size:0.86rem;', text: p.name }),
+                  el('div', { class: 'tc-muted-sm', text: `${p.region} · ${p.configCount} ${p.configCount === 1 ? 'config' : 'configs'}` })
+                ]),
+                addBtn
+              ])
+            );
+          }
+        })
+        .catch(() => { suggestBox.hidden = true; });
+    }
+    body.append(suggestBox, form, limits, result);
     refIn.focus();
   });
 }
@@ -3687,6 +3755,7 @@ function openSettingsDrawer(initialTab = 'look') {
           usageBox.appendChild(el('span', { class: 'tc-muted-sm', text: `Couldn’t load AI use: ${err.message}` }));
         });
 
+      const requestsChk = el('input', { type: 'checkbox', checked: state.config?.aiAllowanceRequests !== false });
       const aiSubFields = el('div', { style: 'display:flex;flex-direction:column;gap:0.75rem;', hidden: !aiEnabledChk.checked }, [
         el('div', { class: 'tc-field' }, [
           el('label', { class: 'tc-label', text: 'Assistant Name' }),
@@ -3702,6 +3771,7 @@ function openSettingsDrawer(initialTab = 'look') {
             text: '0 means no personal cap. The whole team shares the watsonx.ai Lite allowance, and Ask stops for everyone at the team limit.'
           })
         ]),
+        el('label', { class: 'tc-layout-show' }, [requestsChk, el('span', { text: 'Let people ask an Admin for more when they run out' })]),
         el('div', { class: 'tc-field' }, [
           el('label', { class: 'tc-label', text: 'AI use this month, by person' }),
           usageBox
@@ -3731,6 +3801,7 @@ function openSettingsDrawer(initialTab = 'look') {
             {
               aiEnabled: aiEnabledChk.checked,
               aiMonthlyTokensPerPerson: Math.max(0, Math.floor(Number(capIn.value) || 0)),
+              aiAllowanceRequests: requestsChk.checked,
               assistantName: assistantNameIn.value,
               assistantIcon: assistantPicker.getKey(),
               customAssistantIconUrl: assistantPicker.getCustomUrl()

@@ -309,6 +309,10 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
     next.aiEnabled = incoming.aiEnabled;
   }
   if (typeof incoming.sampleData === 'boolean') next.sampleData = incoming.sampleData;
+  if (typeof incoming.aiAllowanceRequests === 'boolean') next.aiAllowanceRequests = incoming.aiAllowanceRequests;
+  if (Array.isArray(incoming.importedProjects)) {
+    next.importedProjects = [...new Set(incoming.importedProjects.map(String).filter((id) => /^[A-Za-z0-9-]{8,64}$/.test(id)))].slice(0, 200);
+  }
   if (incoming.aiMonthlyTokensPerPerson !== undefined && incoming.aiMonthlyTokensPerPerson !== null && incoming.aiMonthlyTokensPerPerson !== '') {
     const cap = Number(incoming.aiMonthlyTokensPerPerson);
     if (Number.isInteger(cap) && cap >= 0 && cap <= 10_000_000) {

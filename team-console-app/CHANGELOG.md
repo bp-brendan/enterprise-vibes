@@ -13,6 +13,8 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 - **Add a Team Skill** at the end of the "/" skill list, for those who can add skills (Admins).
 - **Admin settings** now sits under Admin view in the view switcher, and next to the Admins count in the Team panel.
 - **Import a project** says its limits up front: one project at a time, granted with your own IBM Cloud rights, visible to the whole team once imported, and how to undo it.
+- **Project suggestions (opt-in):** with the DA's `enable_project_discovery` on, Teamspace gets read-only Viewer on Projects across the account. Admins then see "Projects you could add" in Import a project and add one in a click. Teammates still see only the team's projects: its resource group plus the ones an Admin added. Off by default.
+- **Out of AI tokens:** when someone runs out, Ask offers **Ask an Admin for more** (one request a day, recorded in Activity). Admins see **Raise the allowance**, and at the team limit a link to watsonx.ai plans, billed by IBM Cloud. Admins can turn requests off in Customize → AI.
 - **Sample projects:** an Admin switch (Customize → Content & layout) and a `show_sample_data` DA input show a few marked sample projects next to the real ones. Nothing is created in IBM Cloud.
 
 - **Customize is simpler.** Tabs are **Style**, **Content & layout**, **AI**, **Repo** and **Webhook**. Style sets the header, button and accent colors from a short IBM palette (white text is chosen for dark colors), with a **#** swatch for a custom hex. The finer color and corner-radius controls are gone, so a Teamspace is hard to make unreadable.
