@@ -283,3 +283,20 @@ npm test
 ## Change settings
 
 Change settings through the project configuration in IBM Cloud Projects (open the hidden inputs, then **Validate** and **Deploy**), not by editing resources in the console. Projects reports manual edits as drift and the next deploy reverts them.
+
+### Fleet policy: settings the Platform Team sets or locks
+
+A Platform Team running many Teamspaces can set Admin settings for all of them with the `fleet_policy` input (JSON). Empty, the default, changes nothing.
+
+```json
+{
+  "defaults": { "assistant.enabled": true, "aiMonthlyTokensPerPerson": 20000, "sampleData": false },
+  "locked": ["aiMonthlyTokensPerPerson"]
+}
+```
+
+- **Keys** are console.json paths and use the same schema as the team repo: `assistant.enabled`, `aiMonthlyTokensPerPerson`, `aiAllowanceRequests`, `sampleData`, `statusPulse.ciAlerts`, `statusPulse.repoAlerts`.
+- **defaults** apply when the policy changes, like `teamspace_config`; Admins can change them afterwards. With a team repo connected the repo stays the source of truth for defaults.
+- **locked** keys need a default. They always win: Customize shows them disabled with a **Locked by Platform Team** tag, the API answers `403` with the reason, and a repo import or pull request can't change them.
+- An invalid policy changes nothing and says why in Activity. Applies and changes are recorded there as *fleet-policy*.
+- Agents read the effective policy, read-only, as `fleetPolicy` in the MCP resource `team://config`.

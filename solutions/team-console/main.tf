@@ -33,6 +33,7 @@ module "team_console_core" {
   project_id                      = var.project_id
   provider_visibility             = var.provider_visibility
   teamspace_config                = var.teamspace_config
+  fleet_policy                    = var.fleet_policy
   team_notes                      = var.team_notes
   team_catalog                    = var.team_catalog
   team_skills                     = var.team_skills

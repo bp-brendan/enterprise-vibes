@@ -141,6 +141,8 @@ export function loadConfig(env = process.env) {
     // Settings from the deployable architecture's inputs (base64 JSON); applied at startup when they change.
     daConfigRaw: (env.TEAMSPACE_DA_CONFIG || '').trim(),
     // Opt-in (DA enable_project_discovery): Teamspace can see every project, and suggests the others to Admins.
-    projectDiscovery: parseBool(env.PROJECT_DISCOVERY, false)
+    projectDiscovery: parseBool(env.PROJECT_DISCOVERY, false),
+    // The Platform Team's defaults and locks for Admin settings (DA fleet_policy, JSON). See src/policy.js.
+    fleetPolicyRaw: (env.FLEET_POLICY || '').trim()
   };
 }

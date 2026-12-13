@@ -732,6 +732,17 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   overflow: hidden;
 }
 
+.tc-policy-lock {
+  margin-left: 0.4rem;
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+input:disabled + span,
+.tc-input:disabled {
+  cursor: not-allowed;
+}
+
 .tc-badge-new {
   display: inline-block;
   padding: 0.1rem 0.48rem;

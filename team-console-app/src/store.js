@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { buildDefaultConfig, buildDefaultNotes, DEFAULT_DESIGN_TOKENS, resolveDefaultLinks } from './defaults.js';
 import { httpError, logError } from './errors.js';
+import { applyLocks, assertNotLocked, parseFleetPolicy } from './policy.js';
 import { createMutex } from './mutex.js';
 import { APP_CATEGORIES, REPO_NAME_RE } from './repo/schemas.js';
 import { ACCENT_TOKEN, fitsConsoleLogo, isValidHexColor, sanitizeLoginUi } from './services/ibmAppId.js';
@@ -610,6 +611,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
       : new LocalBackend(config.dataDir));
 
   const writeLock = createMutex();
+  // The Platform Team's locks (fleet_policy) are applied over the stored config on every read.
+  const fleetPolicy = parseFleetPolicy(config.fleetPolicyRaw);
   let initialized = false;
   let initPromise = null;
   let resolvedLinks = null;
@@ -721,7 +724,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
         saved.tokens.light[ACCENT_TOKEN] = oldLogin.headerColor.trim().toLowerCase();
       }
     }
-    return sanitizeConsoleConfig(saved, fallback);
+    return applyLocks(sanitizeConsoleConfig(saved, fallback), fleetPolicy);
   }
 
   async function updateConfig(patch) {
@@ -729,10 +732,11 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     const linksManifest = await getResolvedLinks();
     return writeLock.run(async () => {
       const current = await getConfig();
+      assertNotLocked(patch, current, fleetPolicy);
       const chosen = typeof patch?.brandIcon === 'string' ? { brandIconChosen: true } : {};
       const updated = sanitizeConsoleConfig({ ...current, ...patch, ...chosen }, buildDefaultConfig(config, linksManifest), { strictUrls: true });
       await writeJson(CONFIG_KEY, updated);
-      return updated;
+      return applyLocks(updated, fleetPolicy);
     });
   }
 
@@ -758,6 +762,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     await ensureInitialized();
     const linksManifest = await getResolvedLinks();
     const current = await getConfig();
+    assertNotLocked(patch, current, fleetPolicy);
     const chosen = typeof patch?.brandIcon === 'string' ? { brandIconChosen: true } : {};
     return sanitizeConsoleConfig({ ...current, ...patch, ...chosen }, buildDefaultConfig(config, linksManifest), { strictUrls: true });
   }
@@ -1166,7 +1171,9 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
       }
       const current = await getConfig();
       const enabledSkills = Object.entries(skills).filter(([, s]) => s.enabled).map(([n]) => n).sort();
-      const updated = sanitizeConsoleConfig({ ...current, ...configPatch, enabledSkills }, buildDefaultConfig(config, linksManifest));
+      // A repo import can't change a locked setting: the locked value is stored and read back.
+      const updated = applyLocks(sanitizeConsoleConfig({ ...current, ...configPatch, enabledSkills }, buildDefaultConfig(config, linksManifest)), fleetPolicy);
+      delete updated.fleetPolicy;
       await writeJson(CONFIG_KEY, updated);
 
       const currentNotes = await getNotes();
@@ -1208,6 +1215,14 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     return writeJson('_meta/da-config-state.json', state);
   }
 
+  async function getFleetPolicyState() {
+    const rec = await readJson('_meta/fleet-policy-state.json', null);
+    return rec && typeof rec === 'object' ? rec : {};
+  }
+  async function saveFleetPolicyState(state) {
+    return writeJson('_meta/fleet-policy-state.json', state);
+  }
+
   async function getAuditLog(limit = 50) {
     const rec = await readJson(AUDIT_LOG_KEY, null);
     const entries = Array.isArray(rec?.entries) ? rec.entries : [];
@@ -1233,6 +1248,9 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
 
   return {
     backend,
+    fleetPolicy,
+    getFleetPolicyState,
+    saveFleetPolicyState,
     ensureInitialized,
     previewConfig,
     getAllSkillsForRepo,

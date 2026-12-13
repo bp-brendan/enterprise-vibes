@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import { applyDaConfig } from './daConfig.js';
+import { applyFleetPolicy } from './policy.js';
 import { buildAdminLinks } from './adminLinks.js';
 import http from 'node:http';
 import path from 'node:path';
@@ -1175,7 +1176,14 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     logError('Deployment config', err);
     return { applied: false, reason: 'error' };
   });
+  // The fleet policy's defaults go after the deployment's settings, so the Platform Team's values win.
+  const fleetPolicyReady = daConfigReady
+    .then(() => (store.fleetPolicy ? applyFleetPolicy({ policy: store.fleetPolicy, config, store }) : { applied: false, reason: 'none' }))
+    .catch((err) => {
+      logError('Fleet policy', err);
+      return { applied: false, reason: 'error' };
+    });
   const signInLogoReady = overrides.skipSignInLogoSeed ? Promise.resolve() : daConfigReady.then(() => seedDefaultSignInLogo()).catch((err) => logError('Default sign-in logo', err));
 
-  return { server, config, store, auth, mcp, repoSync, signInLogoReady, daConfigReady };
+  return { server, config, store, auth, mcp, repoSync, signInLogoReady, daConfigReady, fleetPolicyReady };
 }

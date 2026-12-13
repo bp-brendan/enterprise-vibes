@@ -171,6 +171,42 @@ export const CONSOLE_SCHEMA = {
   }
 };
 
+/**
+ * Admin settings, in console.json terms: the one schema shared by Customize, the team repo, the deployment's
+ * teamspace_config input and the Platform Team's fleet_policy. Each key is a console.json path; `field` is where
+ * the value lives in the stored console config. Every value schema comes from CONSOLE_SCHEMA.
+ */
+const consoleProp = (dotted) => dotted.split('.').reduce((s, k) => s.properties[k], CONSOLE_SCHEMA);
+export const ADMIN_SETTINGS = Object.fromEntries(
+  [
+    ['assistant.enabled', 'aiEnabled', 'AI assistant'],
+    ['aiMonthlyTokensPerPerson', 'aiMonthlyTokensPerPerson', 'AI tokens per person'],
+    ['aiAllowanceRequests', 'aiAllowanceRequests', 'AI allowance requests'],
+    ['sampleData', 'sampleData', 'Sample projects'],
+    ['statusPulse.ciAlerts', 'statusPulse.ciAlerts', 'Status Pulse CI alerts'],
+    ['statusPulse.repoAlerts', 'statusPulse.repoAlerts', 'Status Pulse repo alerts']
+  ].map(([key, field, label]) => [key, { field, label, schema: consoleProp(key) }])
+);
+export const ADMIN_SETTING_KEYS = Object.keys(ADMIN_SETTINGS);
+
+/**
+ * The deployment's fleet_policy input: `defaults` (applied when the policy changes, like teamspace_config) and
+ * `locked` (keys Admins can't change in the console, the API or the team repo). A locked key needs a default.
+ */
+export const FLEET_POLICY_SCHEMA = {
+  $id: 'teamspace/fleet-policy.json',
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    defaults: {
+      type: 'object',
+      additionalProperties: false,
+      properties: Object.fromEntries(ADMIN_SETTING_KEYS.map((k) => [k, ADMIN_SETTINGS[k].schema]))
+    },
+    locked: { type: 'array', maxItems: ADMIN_SETTING_KEYS.length, items: { enum: ADMIN_SETTING_KEYS } }
+  }
+};
+
 export const CATALOG_SCHEMA = {
   $id: 'teamspace/catalog.json',
   type: 'object',

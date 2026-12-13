@@ -763,6 +763,11 @@ resource "ibm_code_engine_app" "console" {
   }
   run_env_variables {
     type  = "literal"
+    name  = "FLEET_POLICY"
+    value = var.fleet_policy
+  }
+  run_env_variables {
+    type  = "literal"
     name  = "REPO_SYNC_MODE"
     value = var.repo_sync_mode
   }

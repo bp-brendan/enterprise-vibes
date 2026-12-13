@@ -367,6 +367,21 @@ function repoBadge(section) {
   });
 }
 
+/** True when the Platform Team's fleet_policy locks this console setting (e.g. 'aiEnabled', 'statusPulse.ciAlerts'). */
+function policyLocked(field) {
+  return Boolean(state.config?.fleetPolicy?.lockedFields?.includes(field));
+}
+
+/** "Locked by Platform Team" tag beside a locked control, or nothing. */
+function policyLockBadge(...fields) {
+  if (!fields.some(policyLocked)) return null;
+  return el('span', {
+    class: 'tc-state-pill tone-neutral tc-policy-lock',
+    title: 'Set by the Platform Team in the deployment’s fleet_policy. Ask them to change it.',
+    text: 'Locked by Platform Team'
+  });
+}
+
 function repoReadOnlyNotice() {
   if (!repoReadOnly()) return null;
   return el('div', { class: 'tc-info-callout' }, [
@@ -3293,7 +3308,7 @@ function openTeamDrawer() {
 function renderSampleDataSection(redraw) {
   const on = state.config?.sampleData === true;
   const demo = Boolean(state.me?.demoMode);
-  const toggle = el('input', { type: 'checkbox', checked: demo || on, disabled: demo || repoReadOnly() });
+  const toggle = el('input', { type: 'checkbox', checked: demo || on, disabled: demo || repoReadOnly() || policyLocked('sampleData') });
   toggle.addEventListener('change', () => {
     saveConfigPatch({ sampleData: toggle.checked }, { key: 'sample-data', redraw, saved: toggle.checked ? 'Sample projects shown for everyone' : 'Sample projects hidden' }).then((r) => {
       if (r?.ok !== false) loadProjects().then(renderProjects);
@@ -3301,7 +3316,7 @@ function renderSampleDataSection(redraw) {
   });
   return el('div', { class: 'tc-settings-section' }, [
     el('h3', { class: 'tc-settings-section-title', text: 'Sample data' }),
-    el('label', { class: 'tc-layout-show' }, [toggle, el('span', { text: 'Show sample projects' })]),
+    el('label', { class: 'tc-layout-show' }, [toggle, el('span', { text: 'Show sample projects' }), policyLockBadge('sampleData')]),
     el('p', {
       class: 'tc-muted-sm',
       text: demo
@@ -3704,6 +3719,7 @@ function openSettingsDrawer(initialTab = 'look') {
       const cfg = state.config;
       const aiEnabledChk = el('input', { type: 'checkbox' });
       aiEnabledChk.checked = cfg.aiEnabled !== false;
+      aiEnabledChk.disabled = policyLocked('aiEnabled');
       const assistantNameIn = el('input', { type: 'text', class: 'tc-input', value: cfg.assistantName || 'Teamspace', maxlength: 60, placeholder: 'Teamspace' });
       const assistantPicker = createLogoPicker({
         presetsMap: ASSISTANT_ICONS,
@@ -3721,7 +3737,8 @@ function openSettingsDrawer(initialTab = 'look') {
         step: '1000',
         value: String(capValue),
         id: 'tc-ai-cap-input',
-        'aria-describedby': 'tc-ai-cap-help'
+        'aria-describedby': 'tc-ai-cap-help',
+        disabled: policyLocked('aiMonthlyTokensPerPerson')
       });
       const usageBox = el('div', { class: 'tc-list-box', style: 'display:flex;flex-direction:column;gap:0.4rem;' }, [
         skeletonLines([60, 90, 90, 75])
@@ -3755,7 +3772,7 @@ function openSettingsDrawer(initialTab = 'look') {
           usageBox.appendChild(el('span', { class: 'tc-muted-sm', text: `Couldn’t load AI use: ${err.message}` }));
         });
 
-      const requestsChk = el('input', { type: 'checkbox', checked: state.config?.aiAllowanceRequests !== false });
+      const requestsChk = el('input', { type: 'checkbox', checked: state.config?.aiAllowanceRequests !== false, disabled: policyLocked('aiAllowanceRequests') });
       const aiSubFields = el('div', { style: 'display:flex;flex-direction:column;gap:0.75rem;', hidden: !aiEnabledChk.checked }, [
         el('div', { class: 'tc-field' }, [
           el('label', { class: 'tc-label', text: 'Assistant Name' }),
@@ -3763,7 +3780,7 @@ function openSettingsDrawer(initialTab = 'look') {
         ]),
         assistantPicker.node,
         el('div', { class: 'tc-field' }, [
-          el('label', { class: 'tc-label', for: 'tc-ai-cap-input', text: 'AI tokens per person each month' }),
+          el('label', { class: 'tc-label', for: 'tc-ai-cap-input' }, ['AI tokens per person each month ', policyLockBadge('aiMonthlyTokensPerPerson')]),
           capIn,
           el('span', {
             class: 'tc-muted-sm',
@@ -3771,7 +3788,7 @@ function openSettingsDrawer(initialTab = 'look') {
             text: '0 means no personal cap. The whole team shares the watsonx.ai Lite allowance, and Ask stops for everyone at the team limit.'
           })
         ]),
-        el('label', { class: 'tc-layout-show' }, [requestsChk, el('span', { text: 'Let people ask an Admin for more when they run out' })]),
+        el('label', { class: 'tc-layout-show' }, [requestsChk, el('span', { text: 'Let people ask an Admin for more when they run out' }), policyLockBadge('aiAllowanceRequests')]),
         el('div', { class: 'tc-field' }, [
           el('label', { class: 'tc-label', text: 'AI use this month, by person' }),
           usageBox
@@ -3786,7 +3803,8 @@ function openSettingsDrawer(initialTab = 'look') {
         el('h3', { class: 'tc-settings-section-title', text: 'Team AI Assistant' }),
         el('label', { style: 'display:flex;align-items:center;gap:0.5rem;font-size:0.84rem;cursor:pointer;' }, [
           aiEnabledChk,
-          el('span', { text: 'Enable Home Ask Box, Chat drawer, and Work with AI' })
+          el('span', { text: 'Enable Home Ask Box, Chat drawer, and Work with AI' }),
+          policyLockBadge('aiEnabled')
         ]),
         aiSubFields
       ]);
