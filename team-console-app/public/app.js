@@ -622,7 +622,7 @@ function endOfDayIso() {
 }
 
 /** Admins: post, edit or clear the broadcast banner, and switch broadcasts on or off. */
-function renderBroadcastPanel(body, onRefresh = () => {}) {
+function renderBroadcastPanel(body, onRefresh = () => {}, section = (title, subtitle, children) => ui.collapsibleSection({ title, subtitle, children })) {
   const info = state.broadcastInfo || {};
   const cur = info.broadcast;
   const locked = policyLocked('broadcastsEnabled');
@@ -696,8 +696,7 @@ function renderBroadcastPanel(body, onRefresh = () => {}) {
     }
   });
   body.appendChild(
-    el('div', { class: 'tc-settings-section' }, [
-      el('h3', { class: 'tc-settings-section-title', text: cur ? 'Current broadcast' : 'New broadcast' }),
+    section(cur ? 'Current broadcast' : 'New broadcast', cur ? 'Edit or clear the banner on Home' : 'Severity, message, runbook link and how long it shows', [
       sevGroup,
       el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', for: 'tc-broadcast-text', text: 'Message' }), textIn, count]),
       el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', for: 'tc-broadcast-runbook', text: 'Runbook link' }), runbookIn]),
@@ -710,19 +709,16 @@ function renderBroadcastPanel(body, onRefresh = () => {}) {
     ])
   );
   const history = info.history || [];
-  if (history.length) {
-    body.appendChild(
-      el('div', { class: 'tc-settings-section' }, [
-        el('h3', { class: 'tc-settings-section-title', text: 'Recent broadcasts' }),
-        ...history.map((h) =>
+  body.appendChild(
+    section('Recent broadcasts', history.length ? `${history.length} recent` : 'None yet', history.length
+      ? history.map((h) =>
           el('div', { class: 'tc-broadcast-history' }, [
             el('strong', { text: `${h.action.replace('broadcast-', '')} · ${h.actor}` }),
             el('span', { class: 'tc-muted-sm', text: `${formatWhen(h.at)} · ${h.detail}` })
           ])
         )
-      ])
-    );
-  }
+      : [ui.emptyState({ compact: true, text: 'Posted, updated and cleared broadcasts show here, newest first.' })])
+  );
 }
 
 function openBroadcastDrawer() {
@@ -5029,54 +5025,22 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
       // Every section starts collapsed when a tab opens; a redraw after a save keeps the ones the Admin opened.
       // A deep link (openSettingsDrawer(tab, { section })) opens just the section it names.
       if (open && focusSection) openSections.add(title);
-      return disclosure({
-        className: 'tc-settings-accordion',
-        headClass: 'tc-settings-accordion-head',
-        bodyClass: 'tc-settings-accordion-body',
-        caret: false,
-        open: openSections.has(title),
-        onToggle: (isOpen) => (isOpen ? openSections.add(title) : openSections.delete(title)),
+      return ui.collapsibleSection({
+        title,
+        subtitle,
+        children,
         id,
-        head: [
-          el('span', { class: 'tc-settings-accordion-meta' }, [
-            el('span', { class: 'tc-settings-accordion-title', text: title }),
-            subtitle ? el('span', { class: 'tc-muted-sm', text: subtitle }) : null
-          ]),
-          el('span', { class: 'tc-settings-accordion-caret', 'aria-hidden': 'true' })
-        ],
-        body: children
+        open: openSections.has(title),
+        onToggle: (isOpen) => (isOpen ? openSections.add(title) : openSections.delete(title))
       });
     }
 
-    // Collapsible sections. Every .tc-settings-section title becomes a toggle. Picking a tab with no unsaved edits
+    // Every Customize section is a settingsAccordion (ui.collapsibleSection). Picking a tab with no unsaved edits
     // opens it with every section collapsed; a redraw after a save keeps the sections the Admin had open.
     const openSections = new Set();
     let unsaved = false;
     panel.addEventListener('input', () => { unsaved = true; });
     panel.addEventListener('change', () => { unsaved = true; });
-    function foldSections() {
-      for (const sec of panel.querySelectorAll('.tc-settings-section')) {
-        const title = sec.firstElementChild;
-        if (!title || title.tagName !== 'H3' || title.dataset.fold) continue;
-        const name = title.textContent.trim();
-        title.dataset.fold = '1';
-        const btn = el('button', { type: 'button', class: 'tc-settings-fold', text: name });
-        title.textContent = '';
-        title.appendChild(btn);
-        const paint = () => {
-          const open = openSections.has(name);
-          sec.classList.toggle('is-collapsed', !open);
-          btn.setAttribute('aria-expanded', String(open));
-        };
-        btn.addEventListener('click', () => {
-          if (openSections.has(name)) openSections.delete(name);
-          else openSections.add(name);
-          paint();
-        });
-        paint();
-      }
-    }
-    new MutationObserver(foldSections).observe(panel, { childList: true, subtree: true });
     function selectTab(key) {
       if (!unsaved) openSections.clear();
       unsaved = false;
@@ -5953,7 +5917,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
           settingsAccordion('Demo mode', 'Fill Home with sample content for demos', [...sampleBlock.childNodes].slice(1), { open: false })
         );
       }
-      else if (tab === 'broadcast') renderBroadcastPanel(panel, renderPanel);
+      else if (tab === 'broadcast') renderBroadcastPanel(panel, renderPanel, settingsAccordion);
       else if (tab === 'ai') renderWorkspaceTab().catch((e) => showToast(e.message));
       else renderRepoTab(tab).catch((e) => showToast(e.message));
     }
@@ -6269,8 +6233,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
       // Webhook tab: the GitHub repo webhook and the custom apps' status feeds.
       const webhook = repo.webhook || {};
       const webhookParts = [
-        el('div', { class: 'tc-settings-section' }, [
-          el('h3', { class: 'tc-settings-section-title', text: 'GitHub repo webhook' }),
+        settingsAccordion('GitHub repo webhook', 'Apply repo pushes and merged PRs within seconds', [
           el('p', {
             class: 'tc-muted-sm',
             style: 'margin:0;',
@@ -6293,8 +6256,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
       ];
       const feedApps = (state.config?.apps || []).filter((a) => a.statusUrl || String(a.id || '').startsWith('custom-'));
       webhookParts.push(
-        el('div', { class: 'tc-settings-section' }, [
-          el('h3', { class: 'tc-settings-section-title', text: 'App status feeds' }),
+        settingsAccordion('App status feeds', 'Custom apps that feed the Status Pulse', [
           el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'A custom app can feed the Status Pulse from a status URL: JSON like {"status":"ok|degraded|down","message":"…"}, Statuspage JSON or RSS. Teamspace checks it every few minutes; an error response shows as degraded or down.' }),
           ...(feedApps.length
             ? feedApps.map((a) =>
@@ -6303,7 +6265,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
                   el('code', { class: 'tc-repo-ellipsis', text: a.statusUrl || 'No status URL yet' })
                 ])
               )
-            : [el('span', { class: 'tc-muted-sm', text: 'No custom apps yet.' })]),
+            : [ui.emptyState({ compact: true, text: 'No custom apps yet. Add one in Manage Apps and give it a status URL to see it here.' })]),
           el('div', { class: 'tc-btn-group' }, [
             el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Add or edit in Manage Apps', onClick: () => openAppsDrawer('custom') })
           ])

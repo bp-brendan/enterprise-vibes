@@ -3684,20 +3684,6 @@ html { scroll-padding-top: calc(var(--tc-header-h, 4.5rem) + 0.75rem); }
 @media (prefers-color-scheme: dark) { :root { --tc-info-border: #78A9FF; --tc-info-bg: #001D6C; } }
 
 /* Customize: collapsible sections. The title is the toggle; a collapsed section shows only its title. */
-.tc-settings-fold {
-  all: unset;
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  width: 100%;
-  min-height: 44px;
-  cursor: pointer;
-  font: inherit;
-}
-.tc-settings-fold::after { content: '▾'; margin-left: auto; font-size: 0.8em; transition: transform 120ms ease; }
-.tc-settings-fold[aria-expanded="false"]::after { transform: rotate(-90deg); }
-.tc-settings-fold:focus-visible { outline: 2px solid var(--tc-accent-blue); outline-offset: 2px; border-radius: 2px; }
-.tc-settings-section.is-collapsed > :not(:first-child) { display: none; }
 
 /* Touch screens: every small button still gets a 44px target (WCAG 2.5.5). */
 @media (pointer: coarse) {
@@ -3927,3 +3913,16 @@ a.tc-tag:hover { text-decoration: underline; }
   .tc-content-switcher { flex-basis: 100%; }
   .tc-switch { white-space: normal; }
 }
+
+/* Components (components.js): EmptyState, ErrorState, ActionRow, Notice, ConfirmButton, KeyRow. */
+.tc-empty-state.is-compact { gap: 0.4rem; padding: 0.15rem 0; }
+.tc-empty-title { font-size: 0.9rem; }
+.tc-empty-state.is-compact .tc-empty-title { font-size: 0.84rem; }
+.tc-action-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.tc-action-row-end { margin-left: auto; }
+.tc-info-callout.is-warning { border-left-color: #f1c21b; }
+.tc-notice-title { font-size: 0.84rem; }
+.tc-token-head { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+.tc-token-label { font-size: 0.85rem; }
+.tc-switch-field { display: flex; flex-direction: column; gap: 0.25rem; }
+.tc-switch-field > p { margin: 0; }
