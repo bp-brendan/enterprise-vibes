@@ -130,6 +130,8 @@ export function loadConfig(env = process.env) {
     mcpUserTokensEnabled: parseBool(env.MCP_USER_TOKENS_ENABLED, true),
     // Optional watsonx Orchestrate instance (tile deep link + guided setup). Never created or changed by Teamspace.
     orchestrateInstanceCrn: cleanOrchestrateCrn(env.ORCHESTRATE_INSTANCE_CRN),
+    // Deploy-time Orchestrate key (auto_register_orchestrate): stored hashed as a normal revocable MCP key at start.
+    orchestrateMcpKey: (env.ORCHESTRATE_MCP_KEY || '').trim(),
     cbrEnforcementMode: (env.CBR_ENFORCEMENT_MODE || 'disabled').trim().toLowerCase(),
 
     // Configuration as code: the team's GitHub repo folder. The token and webhook secret come only from the

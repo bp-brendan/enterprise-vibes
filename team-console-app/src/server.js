@@ -2262,5 +2262,13 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     });
   const signInLogoReady = overrides.skipSignInLogoSeed ? Promise.resolve() : daConfigReady.then(() => seedDefaultSignInLogo()).catch((err) => logError('Default sign-in logo', err));
 
-  return { server, config, store, auth, mcp, repoSync, signInLogoReady, daConfigReady, fleetPolicyReady };
+  // The deploy-time watsonx Orchestrate key (auto_register_orchestrate): hash stored as a normal revocable MCP key.
+  const deployKeyReady = config.orchestrateMcpKey
+    ? Promise.resolve()
+        .then(() => auth.ensureDeployMcpKey?.(config.orchestrateMcpKey))
+        .then((r) => r?.changed && console.log(JSON.stringify({ level: 'info', msg: 'watsonx Orchestrate deploy key stored (hash only)' })))
+        .catch((err) => logError('watsonx Orchestrate deploy key', err))
+    : Promise.resolve();
+
+  return { server, config, store, auth, mcp, repoSync, signInLogoReady, daConfigReady, fleetPolicyReady, deployKeyReady };
 }

@@ -608,6 +608,18 @@ resource "random_password" "mcp_api_token" {
   special = false
 }
 
+# Dedicated read-only MCP key for watsonx Orchestrate (auto_register_orchestrate). Teamspace stores only its hash at
+# start as the "watsonx Orchestrate (deploy)" key; a release update rotates it and revokes the previous one.
+resource "random_password" "orchestrate_mcp_key" {
+  count   = local.orchestrate_register ? 1 : 0
+  length  = 43
+  special = false
+  keepers = {
+    image = local.effective_image
+    crn   = var.orchestrate_instance_crn
+  }
+}
+
 # Signs GitHub webhook deliveries for configuration as code (POST /hooks/github).
 resource "random_password" "repo_webhook_secret" {
   length  = 40
@@ -627,7 +639,8 @@ resource "ibm_code_engine_secret" "app_secrets" {
       MCP_API_TOKEN       = random_password.mcp_api_token.result
       REPO_WEBHOOK_SECRET = random_password.repo_webhook_secret.result
     },
-    local.github_token_set ? { GITHUB_TOKEN = var.github_token } : {}
+    local.github_token_set ? { GITHUB_TOKEN = var.github_token } : {},
+    local.orchestrate_register ? { ORCHESTRATE_MCP_KEY = local.orchestrate_mcp_key } : {}
   )
 }
 
@@ -864,6 +877,15 @@ resource "ibm_code_engine_app" "console" {
     name      = "REPO_WEBHOOK_SECRET"
     reference = ibm_code_engine_secret.app_secrets.name
     key       = "REPO_WEBHOOK_SECRET"
+  }
+  dynamic "run_env_variables" {
+    for_each = local.orchestrate_register ? ["ORCHESTRATE_MCP_KEY"] : []
+    content {
+      type      = "secret_key_reference"
+      name      = run_env_variables.value
+      reference = ibm_code_engine_secret.app_secrets.name
+      key       = run_env_variables.value
+    }
   }
   dynamic "run_env_variables" {
     for_each = local.github_token_set ? ["GITHUB_TOKEN"] : []
@@ -1116,6 +1138,37 @@ resource "terraform_data" "console_warmup" {
     EOT
     environment = {
       CONSOLE_URL = ibm_code_engine_app.console.endpoint
+    }
+  }
+}
+
+# Optional: register Teamspace in watsonx Orchestrate as the remote MCP server "teamspace" (auto_register_orchestrate).
+# Runs after the warm-up so Orchestrate's 30-second tool import finds Teamspace awake. Uses the deployer's IAM access
+# (fresh token from IC_API_KEY when present), so Teamspace's own trusted profile gets no Orchestrate role. Best effort:
+# the script always exits 0 and prints "watsonx Orchestrate registration: ...". The key travels only in the
+# provisioner environment (never printed) and on curl's stdin.
+resource "terraform_data" "orchestrate_register" {
+  count      = local.orchestrate_register ? 1 : 0
+  depends_on = [terraform_data.console_warmup]
+
+  triggers_replace = {
+    endpoint = ibm_code_engine_app.console.endpoint
+    crn      = var.orchestrate_instance_crn
+    key      = sha256(local.orchestrate_mcp_key)
+    script   = filesha256("${path.module}/scripts/orchestrate-register.sh")
+  }
+
+  provisioner "local-exec" {
+    interpreter = ["bash", "-c"]
+    command     = "bash '${path.module}/scripts/orchestrate-register.sh'"
+    environment = {
+      ORCHESTRATE_API = local.orchestrate_api_base
+      # nonsensitive() only so Terraform shows the script's status line (it would suppress all output otherwise);
+      # provisioner environments are never printed, and the script never echoes either value.
+      IAM_TOKEN       = nonsensitive(local.deployer_iam_token)
+      MCP_URL         = "${ibm_code_engine_app.console.endpoint}/mcp"
+      MCP_KEY         = nonsensitive(local.orchestrate_mcp_key)
+      GUIDE_URL       = local.orchestrate_guided_steps
     }
   }
 }
