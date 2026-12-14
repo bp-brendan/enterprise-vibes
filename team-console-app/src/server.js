@@ -257,13 +257,24 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   function selfDestructInfo(cfg) {
     if (!timersOn()) return null;
     const policy = ephemeralPolicy(cfg);
-    return { mode: config.ephemeralTeardownMode, policy, choices: ttlChoices(policy) };
+    // Which values the Platform Team locked (fleet_policy), so members see "Locked by Platform Team" not "Set by your Admin".
+    const lockedList = cfg?.fleetPolicy?.lockedFields || [];
+    const locked = Object.fromEntries(Object.keys(policy).map((k) => [k, lockedList.includes(`ephemeral.${k}`)]));
+    return { mode: config.ephemeralTeardownMode, policy, choices: ttlChoices(policy), locked };
   }
 
-  /** Mark the Team Catalog templates that allow the timer (Admin flag or offering tag). */
-  function markSelfDestruct(catalog, cfg) {
+  /**
+   * Mark the Team Catalog templates that allow the timer (Admin flag or offering tag). With a viewer, also how many
+   * sandboxes they have running against the per-person limit (a count only), so the picker can say so up front.
+   */
+  async function markSelfDestruct(catalog, cfg, viewer = null) {
     const info = selfDestructInfo(cfg);
     for (const o of catalog.privateOfferings || []) o.ephemeralReady = Boolean(info) && isEphemeralEligible(o);
+    if (info && viewer?.email && info.policy.maxActivePerUser > 0) {
+      const owner = ownerOf(viewer);
+      const { projects } = await safeListProjects(projectsService);
+      info.usage = { mine: projects.filter((p) => isActiveSandbox(p) && p.selfDestruct.owner === owner).length, limit: info.policy.maxActivePerUser };
+    }
     if (info) catalog.selfDestruct = info;
     return catalog;
   }
@@ -302,7 +313,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       mode: config.ephemeralTeardownMode,
       sticky: await stickyFor(timed),
       viewerOwner: viewer?.email ? ownerOf(viewer) : '',
-      admin: viewer?.role === 'admin'
+      admin: viewer?.role === 'admin',
+      policy: ephemeralPolicy(await store.getConfig())
     });
   }
 
@@ -489,7 +501,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     repoSync,
     getCatalog: async () => {
       const cfg = await store.getConfig();
-      return markSelfDestruct(await addRepoOfferingDiagrams(await catalogService.getTeamCatalog(cfg)), cfg);
+      return await markSelfDestruct(await addRepoOfferingDiagrams(await catalogService.getTeamCatalog(cfg)), cfg);
     }
   });
 
@@ -1257,7 +1269,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
         if (pathname === '/api/catalog' && method === 'GET') {
           const consoleConfig = await store.getConfig();
-          return sendJson(res, 200, markSelfDestruct(await catalogService.getTeamCatalog(consoleConfig), consoleConfig));
+          return sendJson(res, 200, await markSelfDestruct(await catalogService.getTeamCatalog(consoleConfig), consoleConfig, session));
         }
 
         if (pathname === '/api/catalog/public-das' && method === 'GET') {

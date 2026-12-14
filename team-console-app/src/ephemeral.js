@@ -168,7 +168,7 @@ export function stickyResourcesFromState(state) {
  * Status Pulse blocks for projects on a timer: the 2-hour warning (with Extend +24h), warn-only expiries,
  * failed teardowns (with the IBM transaction ID) and sticky resources found for a project about to self-destruct.
  */
-export function selfDestructPulseBlocks({ projects = [], mode = 'off', now = new Date(), sticky = {}, viewerOwner = '', admin = false }) {
+export function selfDestructPulseBlocks({ projects = [], mode = 'off', now = new Date(), sticky = {}, viewerOwner = '', admin = false, policy = null }) {
   if (mode === 'off') return [];
   const blocks = [];
   for (const p of projects) {
@@ -176,6 +176,10 @@ export function selfDestructPulseBlocks({ projects = [], mode = 'off', now = new
     if (!sd || sd.tornDownAt) continue;
     const left = new Date(sd.expiresAt).getTime() - now.getTime();
     const canExtend = admin || (viewerOwner && sd.owner === viewerOwner);
+    // What Extend would add under the team's max TTL, so the button can say so (or say it's at the max) up front.
+    const extend = canExtend && policy
+      ? { extendHours: Math.max(0, Math.floor((extendedExpiry(sd.expiresAt, policy, now).getTime() - Math.max(now.getTime(), new Date(sd.expiresAt).getTime())) / HOUR_MS)), maxTtlHours: policy.maxTtlHours }
+      : {};
     // The job runs hourly and tags torn-down once undeploying finishes, so allow a few passes before calling it stuck.
     const failed = sd.teardownFailedAt || (mode === 'on' && left < -3 * HOUR_MS);
     if (failed) {
@@ -203,7 +207,8 @@ export function selfDestructPulseBlocks({ projects = [], mode = 'off', now = new
           badge: 'Timer ran out',
           text: `${p.name}: its self-destruct timer ran out. Teardown is in warn-only mode, so nothing was removed.`,
           actionType: canExtend ? 'extend' : 'outputs',
-          url: p.consoleUrl
+          url: p.consoleUrl,
+          ...extend
         });
       }
       continue;
@@ -218,6 +223,7 @@ export function selfDestructPulseBlocks({ projects = [], mode = 'off', now = new
         text: `${p.name}: self-destructs in ${humanDuration(left)}${canExtend ? ' — Extend +24h to keep it' : ''}.`,
         actionType: canExtend ? 'extend' : 'outputs',
         expiresAt: sd.expiresAt,
+        ...extend,
         url: p.consoleUrl
       });
       const found = sticky[p.id];

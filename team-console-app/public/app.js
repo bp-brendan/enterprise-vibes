@@ -1776,13 +1776,7 @@ function renderStatusPulse() {
       // "Self-destructs in 1h 40m — Extend +24h": the block opens the project; the button extends the timer.
       const row = el('div', { class: `tc-status-block ${toneClass} tc-status-split` }, [
         el('button', { type: 'button', class: 'tc-status-open', onClick: () => openProjectOutputsDrawer(b.projectId) }, [el('span', { class: 'tc-status-dot', 'aria-hidden': 'true' }), body]),
-        el('button', {
-          type: 'button',
-          class: 'tc-pill-cta tc-btn-xs',
-          text: 'Extend +24h',
-          disabled: isInFlight(`extend:${b.projectId}`),
-          onClick: (ev) => extendSelfDestruct(b.projectId, ev.currentTarget)
-        })
+        extendButton(b)
       ]);
       stack.appendChild(row);
       continue;
@@ -1813,7 +1807,27 @@ function renderStatusPulse() {
   updateTopFade(stack);
 }
 
-async function extendSelfDestruct(projectId, control) {
+/**
+ * Extend +24h, capped up front by the team's longest timer: "Extend +6h" when less than a day is left under the cap,
+ * disabled with the reason once the timer is already at the maximum. The server still enforces it.
+ */
+function extendButton(b) {
+  const hours = Number.isFinite(b.extendHours) ? b.extendHours : 24;
+  const capped = hours < 24;
+  const atMax = hours <= 0;
+  const max = Number(b.maxTtlHours) ? formatHours(b.maxTtlHours) : '';
+  return el('button', {
+    type: 'button',
+    class: 'tc-pill-cta tc-btn-xs',
+    text: atMax ? 'At team maximum' : `Extend +${hours}h`,
+    title: atMax ? `Already at your team's longest timer${max ? ` (${max})` : ''}` : capped ? `Capped at your team's longest timer${max ? ` (${max})` : ''}` : '',
+    'aria-label': atMax ? `Can't extend: already at your team's longest timer${max ? ` of ${max}` : ''}` : `Extend timer by ${hours} hours${capped ? ', capped by your team' : ''}`,
+    disabled: atMax || isInFlight(`extend:${b.projectId}`),
+    onClick: (ev) => extendSelfDestruct(b.projectId, ev.currentTarget, hours)
+  });
+}
+
+async function extendSelfDestruct(projectId, control, hours = 24) {
   return optimistic({
     key: `extend:${projectId}`,
     control,
@@ -1825,7 +1839,7 @@ async function extendSelfDestruct(projectId, control) {
       renderProjects();
       renderStatusPulse();
     },
-    saved: 'Timer extended by 24 hours'
+    saved: `Timer extended by ${hours} hour${hours === 1 ? '' : 's'}`
   });
 }
 
@@ -3170,6 +3184,18 @@ function openDrawer(key, title, subtitle, widthPx, renderFn) {
   const body = $('tc-drawer-body');
   body.textContent = '';
   renderFn(body);
+  // Every panel opens at its top, never at the last panel's scroll position (again next frame, for async renders).
+  resetDrawerScroll();
+  requestAnimationFrame(resetDrawerScroll);
+  if (!drawer.dataset.tabScrollWired) {
+    // A tab switch inside a panel starts at the top too. Tab handlers run first; this runs as the click bubbles.
+    drawer.dataset.tabScrollWired = '1';
+    drawer.addEventListener('click', (e) => {
+      if (!e.target.closest?.('.tc-tab, .tc-subtab, [role="tab"]')) return;
+      resetDrawerScroll();
+      requestAnimationFrame(resetDrawerScroll);
+    });
+  }
   backdrop.hidden = false;
   drawer.hidden = false;
   if (alreadyOpen) {
@@ -3185,6 +3211,97 @@ function openDrawer(key, title, subtitle, widthPx, renderFn) {
   }
   // Focus the close button unless the panel already put focus somewhere inside itself (a search box, say).
   if (!drawer.contains(document.activeElement)) $('tc-drawer-close').focus({ preventScroll: true });
+}
+
+/** Scroll the open panel, and any scroller inside it, back to the top. */
+function resetDrawerScroll() {
+  const body = $('tc-drawer-body');
+  if (!body) return;
+  body.scrollTop = 0;
+  for (const node of body.querySelectorAll('*')) {
+    if (node.scrollTop > 0) node.scrollTop = 0;
+  }
+}
+
+/** A value as compared with its default: trimmed, true/false and numbers normalized, JSON re-serialized. */
+function normalizeInputValue(value) {
+  const t = String(value ?? '').trim();
+  if (/^(true|false)$/i.test(t)) return t.toLowerCase();
+  if (t !== '' && Number.isFinite(Number(t))) return String(Number(t));
+  if (/^[[{]/.test(t)) {
+    try {
+      return JSON.stringify(JSON.parse(t));
+    } catch {
+      // not JSON: compare as text
+    }
+  }
+  return t;
+}
+const fieldValue = (input) => (input.type === 'checkbox' ? String(input.checked) : input.value);
+
+/**
+ * Wrap a field with a "Restore default" control that shows only while the value differs from its default
+ * (compared normalized) and puts the default back. Read-only and locked fields get no control.
+ */
+function withRestoreDefault(input, defaultValue, label) {
+  const wrap = el('div', { class: 'tc-restore-wrap' }, [input]);
+  if (input.readOnly || input.disabled || defaultValue === undefined || defaultValue === null) return wrap;
+  const shown = String(defaultValue) === '' ? 'empty' : String(defaultValue).slice(0, 60);
+  const btn = el('button', {
+    type: 'button',
+    class: 'tc-restore-btn',
+    'aria-label': `Restore default for ${label}`,
+    title: `Restore default (${shown})`,
+    text: '↺ Default',
+    hidden: true
+  });
+  const sync = () => { btn.hidden = normalizeInputValue(fieldValue(input)) === normalizeInputValue(defaultValue); };
+  btn.addEventListener('click', () => {
+    if (input.type === 'checkbox') input.checked = normalizeInputValue(defaultValue) === 'true';
+    else input.value = String(defaultValue);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    sync();
+    input.focus();
+  });
+  input.addEventListener('input', sync);
+  input.addEventListener('change', sync);
+  wrap.append(btn);
+  sync();
+  return wrap;
+}
+
+/** The right control for a catalog input from its default: toggle, number, list, JSON/multiline or text. */
+function catalogInputControl(v) {
+  const def = String(v.default ?? '');
+  const t = def.trim();
+  const locked = Boolean(v.locked || v.readonly || v.readOnly);
+  let input;
+  if (/^(true|false)$/i.test(t)) {
+    input = el('input', { type: 'checkbox', class: 'tc-toggle-input', 'aria-label': v.label || v.key });
+    input.checked = t.toLowerCase() === 'true';
+    input.disabled = locked;
+  } else if (Array.isArray(v.options) && v.options.length) {
+    input = el('select', { class: 'tc-select', 'aria-label': v.label || v.key }, v.options.map((o) => el('option', { value: String(o.value ?? o), text: String(o.label ?? o.value ?? o) })));
+    input.value = def;
+    input.disabled = locked;
+  } else if (/^[[{]/.test(t) || def.includes('\n')) {
+    input = el('textarea', { class: 'tc-input tc-code-input', rows: '3', 'aria-label': v.label || v.key });
+    input.value = def;
+  } else if (t !== '' && Number.isFinite(Number(t))) {
+    input = el('input', { type: 'number', class: 'tc-input', step: 'any', value: def, 'aria-label': v.label || v.key });
+  } else {
+    input = el('input', { type: 'text', class: 'tc-input', value: def, 'aria-label': v.label || v.key });
+  }
+  if (locked && 'readOnly' in input && input.tagName !== 'SELECT') input.readOnly = true;
+  return input;
+}
+
+/** "3 days" or "12 hours". */
+function formatHours(h) {
+  const n = Number(h) || 0;
+  if (n >= 24 && n % 24 === 0) return `${n / 24} day${n === 24 ? '' : 's'}`;
+  return `${n} hour${n === 1 ? '' : 's'}`;
 }
 
 /* 1. ProjectOutputsDrawer (460px) */
@@ -3760,8 +3877,10 @@ function openNewProjectDrawer(initialTab = 'team') {
     let loadingPublic = false;
     let searchSeq = 0;
     let searchTimer = null;
-    let recCategory = 'free';
-    let teamFilter = 'all';
+    // One click deploy is the default filter on both catalog tabs, or All when nothing deploys in one click.
+    // Decided once the list has loaded (null until then), so a later change by the person sticks.
+    let recCategory = null;
+    let teamFilter = null;
     const previewOpen = new Set();
     const previews = new Map();
     let activeTab = ['team', 'ibm', 'import'].includes(initialTab) ? initialTab : 'team';
@@ -3821,18 +3940,23 @@ function openNewProjectDrawer(initialTab = 'team') {
       await loadPublic();
     }
 
-    /** Cost and IBM-verified badges from the catalog metadata. */
-    function daBadges(item) {
+    /**
+     * One tag group, same place and order on every tile: One click deploy, the flavor (Quickstart and the like),
+     * cost, IBM-verified, then Self-destruct timer. Carbon-style tags; nothing renders when there are none.
+     */
+    function daTags(item) {
       const out = [];
-      if (item.cost?.free) out.push(el('span', { class: 'tc-state-pill tone-green', text: item.cost.label }));
-      else if (item.cost) out.push(createExternalLink(item.cost.url, item.cost.label, { className: 'tc-state-pill tone-neutral' }));
-      if (item.verified) out.push(el('span', { class: 'tc-state-pill tone-neutral', text: 'IBM-verified' }));
-      if (item.ephemeralReady) out.push(el('span', { class: 'tc-state-pill tone-neutral', title: 'Projects started from this template can run on a self-destruct timer.', text: 'Self-destruct timer' }));
       if (item.oneClick) {
         const flavors = (item.oneClickFlavors || []).join(', ');
-        out.push(el('span', { class: 'tc-state-pill tone-green', title: `Every required input has a default, so it deploys without filling anything in${flavors ? ` (${flavors})` : ''}.`, text: 'One click' }));
+        out.push(el('span', { class: 'tc-tag tc-tag-green', title: `Every required input has a default, so it deploys without filling anything in${flavors ? ` (${flavors})` : ''}.`, text: 'One click deploy' }));
       }
-      return out.length ? el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;gap:0.35rem;' }, out) : null;
+      const flavor = String(item.flavor || '').trim();
+      if (flavor) out.push(el('span', { class: 'tc-tag tc-tag-blue', text: flavor }));
+      if (item.cost?.free) out.push(el('span', { class: 'tc-tag tc-tag-green', text: item.cost.label }));
+      else if (item.cost) out.push(createExternalLink(item.cost.url, item.cost.label, { className: 'tc-tag tc-tag-gray' }));
+      if (item.verified) out.push(el('span', { class: 'tc-tag tc-tag-gray', text: 'IBM-verified' }));
+      if (item.ephemeralReady) out.push(el('span', { class: 'tc-tag tc-tag-gray', title: 'Projects started from this template can run on a self-destruct timer.', text: 'Self-destruct timer' }));
+      return out.length ? el('div', { class: 'tc-tag-group', role: 'list', 'aria-label': 'Tags' }, out.map((t) => (t.setAttribute('role', 'listitem'), t))) : null;
     }
 
     /** The architecture diagram (URL, caption, description), with an Add button for Admins. */
@@ -3876,6 +4000,8 @@ function openNewProjectDrawer(initialTab = 'team') {
       tabTeam.classList.toggle('is-active', activeTab === 'team');
       tabIbm.classList.toggle('is-active', activeTab === 'ibm');
       tabImport.classList.toggle('is-active', activeTab === 'import');
+      // Once a template is picked, the tabs and filters step aside; Back brings them back.
+      tabs.hidden = Boolean(selectedOffering);
       searchIn.hidden = activeTab === 'import' || Boolean(selectedOffering);
       content.textContent = '';
 
@@ -3889,51 +4015,92 @@ function openNewProjectDrawer(initialTab = 'team') {
         const nameIn = el('input', { type: 'text', class: 'tc-input', required: true, value: `${selectedOffering.name}-dev` });
         const regIn = el('input', { type: 'text', class: 'tc-input', value: selectedOffering.region || state.me?.region || 'us-south' });
         form.append(
-          el('button', { type: 'button', class: 'tc-btn-subtle', style: 'align-self:flex-start;', text: '← Back to offerings', onClick: () => { selectedOffering = null; renderTab(); } }),
+          el('button', { type: 'button', class: 'tc-btn-subtle tc-back-btn', text: 'Back', onClick: () => { selectedOffering = null; renderTab(); } }),
           el('div', { class: 'tc-list-box' }, [
             el('strong', { text: selectedOffering.label }),
             el('span', { class: 'tc-muted-sm', text: selectedOffering.description })
           ]),
           el('div', {}, [el('label', { class: 'tc-label', text: 'Project Name' }), nameIn]),
-          el('div', {}, [el('label', { class: 'tc-label', text: 'Target Region' }), regIn])
+          el('div', {}, [el('label', { class: 'tc-label', text: 'Target Region' }), withRestoreDefault(regIn, selectedOffering.region || state.me?.region || 'us-south', 'Target Region')])
         );
         const varInputs = {};
         for (const v of selectedOffering.variables || []) {
-          const inp = el('input', { type: 'text', class: 'tc-input', value: v.default || '' });
+          const inp = catalogInputControl(v);
           varInputs[v.key] = inp;
-          form.appendChild(el('div', {}, [el('label', { class: 'tc-label', text: v.label || v.key }), inp]));
+          const label = v.label || v.key;
+          form.appendChild(el('div', {}, [el('label', { class: 'tc-label', text: label }), withRestoreDefault(inp, v.default ?? '', label)]));
         }
         // Self-destruct timer: only on templates that allow it, with the team's policy (default, max, Never).
         const sd = selectedOffering.ephemeralReady ? cat.selfDestruct : null;
         let ttlSel = null;
         let customIn = null;
+        let syncTimerLimits = () => {};
+        const submitBtn = el('button', { type: 'submit', class: 'tc-pill-cta', text: 'Create project' });
         if (sd) {
           const pol = sd.policy;
+          const lockedBy = (k) => (sd.locked?.[k] ? 'Locked by Platform Team' : 'Set by your Admin');
           const def = (sd.choices.find((c) => c.hours === pol.defaultTtlHours) || {}).id || 'custom';
-          ttlSel = el('select', { class: 'tc-input', 'aria-describedby': 'tc-ttl-help' }, sd.choices.map((c) => el('option', { value: c.id, text: c.label, selected: c.id === def ? true : undefined })));
+          // Never stays in the list when the team doesn't allow it, disabled with the reason, so nobody asks for it blind.
+          const options = sd.choices.map((c) => el('option', { value: c.id, text: c.label, selected: c.id === def ? true : undefined }));
+          if (!pol.allowNever) options.push(el('option', { value: 'never', text: `Never (not allowed: ${lockedBy('allowNever').toLowerCase()})`, disabled: true }));
+          ttlSel = el('select', { class: 'tc-input', 'aria-describedby': 'tc-ttl-policy tc-ttl-help' }, options);
           customIn = el('input', { type: 'number', class: 'tc-input', min: '1', max: String(pol.maxTtlHours), step: '1', value: String(pol.defaultTtlHours), 'aria-label': 'Custom timer in hours', hidden: def !== 'custom' });
-          ttlSel.addEventListener('change', () => { customIn.hidden = ttlSel.value !== 'custom'; });
+          const ttlNote = el('p', { class: 'tc-field-note', role: 'status', hidden: true });
+          const usage = sd.usage;
+          const atLimit = Boolean(usage && usage.limit > 0 && usage.mine >= usage.limit);
+          const policyRows = [
+            ['Team default', formatHours(pol.defaultTtlHours), lockedBy('defaultTtlHours')],
+            ['Longest allowed', formatHours(pol.maxTtlHours), lockedBy('maxTtlHours')],
+            ['Never', pol.allowNever ? 'Allowed' : 'Not allowed', lockedBy('allowNever')],
+            pol.maxActivePerUser > 0
+              ? ['Your sandboxes', usage ? `${usage.mine} of ${usage.limit} sandboxes in use` : `Up to ${pol.maxActivePerUser} at a time`, lockedBy('maxActivePerUser')]
+              : null
+          ].filter(Boolean);
+          const policyBox = el('dl', { id: 'tc-ttl-policy', class: 'tc-ttl-policy' }, policyRows.flatMap(([k, v, src]) => [
+            el('dt', { text: k }),
+            el('dd', {}, [el('span', { text: v }), el('span', { class: 'tc-ttl-policy-src', text: src })])
+          ]));
+          syncTimerLimits = () => {
+            const never = ttlSel.value === 'never';
+            customIn.hidden = ttlSel.value !== 'custom';
+            let note = '';
+            if (!customIn.hidden && Number(customIn.value) > pol.maxTtlHours) {
+              customIn.value = String(pol.maxTtlHours);
+              note = `Your team allows up to ${formatHours(pol.maxTtlHours)}, so the timer is set to that.`;
+            }
+            if (atLimit && !never) {
+              note = `You have ${usage.mine} of ${usage.limit} sandboxes running, the most your team allows. Extend or tear one down first${pol.allowNever ? ', or choose Never' : ''}.`;
+            }
+            ttlNote.textContent = note;
+            ttlNote.hidden = !note;
+            ttlNote.classList.toggle('is-blocking', atLimit && !never);
+            submitBtn.disabled = atLimit && !never;
+          };
+          ttlSel.addEventListener('change', syncTimerLimits);
+          customIn.addEventListener('change', syncTimerLimits);
           form.appendChild(
-            el('div', {}, [
+            el('div', { class: 'tc-ttl-field' }, [
               el('label', { class: 'tc-label', text: 'Self-destruct timer' }),
-              ttlSel,
+              policyBox,
+              withRestoreDefault(ttlSel, def, 'Self-destruct timer'),
               customIn,
+              ttlNote,
               el('p', {
                 id: 'tc-ttl-help',
                 class: 'tc-muted-sm',
                 style: 'margin:0.3rem 0 0;',
-                text: `When it runs out, Teamspace undeploys the project's configurations (the project itself stays). Up to ${pol.maxTtlHours} hours${pol.maxActivePerUser ? `, ${pol.maxActivePerUser} at a time per person` : ''}.${sd.mode === 'warn-only' ? ' Teardown is in warn-only mode here: you get the warning, nothing is removed.' : ''}`
+                text: `When it runs out, Teamspace undeploys the project's configurations (the project itself stays).${sd.mode === 'warn-only' ? ' Teardown is in warn-only mode here: you get the warning, nothing is removed.' : ''}`
               })
             ])
           );
         }
-        const submitBtn = el('button', { type: 'submit', class: 'tc-pill-cta', text: 'Create project' });
         form.appendChild(submitBtn);
+        syncTimerLimits();
         form.addEventListener('submit', (e) => {
           e.preventDefault();
           const offering = selectedOffering;
           const inputs = {};
-          for (const [k, inp] of Object.entries(varInputs)) inputs[k] = inp.value;
+          for (const [k, inp] of Object.entries(varInputs)) inputs[k] = fieldValue(inp);
           const payload = {
             name: nameIn.value,
             region: regIn.value,
@@ -3989,6 +4156,9 @@ function openNewProjectDrawer(initialTab = 'team') {
         const q = searchQuery.trim();
         const recNames = new Set();
         // Free is the first tab and the default: $0 templates only, across recommended and all templates.
+        if (recCategory === null && (recommended.length || publicDAs.length)) {
+          recCategory = [...recommended, ...publicDAs].some((d) => d.oneClick) ? 'one-click' : 'all';
+        }
         const freeOnly = recCategory === 'free';
         const oneClickOnly = recCategory === 'one-click';
         const priceOk = (d) => (!freeOnly || Boolean(d.cost?.free)) && (!oneClickOnly || Boolean(d.oneClick));
@@ -3996,15 +4166,15 @@ function openNewProjectDrawer(initialTab = 'team') {
         const drawRec = () => recList.replaceChildren(...recommended.filter((r) => (freeOnly || oneClickOnly ? priceOk(r) : matchesCategory(r, recCategory))).map(daCard));
         const chips = createFilterChips({
           items: recommended,
-          value: recCategory,
-          label: 'Filter templates: free, or recommended by role',
-          leading: [['free', 'Free'], ['one-click', 'One click']],
+          value: recCategory || 'all',
+          label: 'Filter templates: one click deploy, free, or recommended by role',
+          leading: [['one-click', 'One click deploy'], ['free', 'Free']],
           onChange: (v) => {
             recCategory = v;
             renderTab();
           }
         });
-        recCategory = chips.value;
+        if (recCategory !== null) recCategory = chips.value;
         content.append(chips.element);
         if (!q && recommended.length) {
           for (const r of recommended) recNames.add(r.name);
@@ -4013,7 +4183,7 @@ function openNewProjectDrawer(initialTab = 'team') {
         }
         const rest = publicDAs.filter((d) => !recNames.has(d.name) && priceOk(d));
         if (loadingPublic && !publicDAs.length) content.appendChild(skeletonLines([85, 70, 80, 55]));
-        else if (!rest.length) content.appendChild(el('p', { class: 'tc-muted-sm', text: freeOnly ? 'No free matches here. Choose All to see paid templates too.' : oneClickOnly ? 'No one-click matches here. Choose All to see templates that need inputs.' : q ? 'No matching templates found.' : 'Nothing else to show.' }));
+        else if (!rest.length) content.appendChild(el('p', { class: 'tc-muted-sm', text: freeOnly ? 'No free matches here. Choose All to see paid templates too.' : oneClickOnly ? 'No one click deploy matches here. Choose All to see templates that need inputs.' : q ? 'No matching templates found.' : 'Nothing else to show.' }));
         for (const item of rest) content.appendChild(daCard(item));
         if (nextOffset !== null) {
           content.appendChild(
@@ -4025,11 +4195,12 @@ function openNewProjectDrawer(initialTab = 'team') {
 
       const rawList = cat.privateOfferings || [];
       const q = searchQuery.trim().toLowerCase();
+      if (teamFilter === null && rawList.length) teamFilter = rawList.some((d) => d.oneClick) ? 'one-click' : 'all';
       if (rawList.length) {
         const teamChips = createFilterChips({
-          value: teamFilter,
+          value: teamFilter || 'all',
           label: 'Filter Team Catalog templates',
-          trailing: [['one-click', 'One click']],
+          leading: [['one-click', 'One click deploy']],
           onChange: (v) => {
             teamFilter = v;
             renderTab();
@@ -4200,14 +4371,11 @@ function openNewProjectDrawer(initialTab = 'team') {
       actions.appendChild(createExternalLink(item.consoleUrl, 'Open in IBM Cloud Console ↗', { className: 'tc-btn-subtle tc-btn-xs' }));
 
       const showPreview = activeTab === 'ibm' && previewOpen.has(item.id);
-      return el('div', { class: 'tc-list-box' }, [
-        el('div', { style: 'display:flex;justify-content:space-between;gap:0.5rem;align-items:center;' }, [
-          el('strong', { text: item.label }),
-          item.cost ? null : el('span', { class: 'tc-badge-new', text: item.flavor || 'Architecture' })
-        ]),
-        item.category ? el('span', { class: 'tc-muted-sm', style: 'font-weight:600;', text: item.category }) : null,
-        el('span', { class: 'tc-muted-sm', text: item.description }),
-        daBadges(item),
+      // Title, a short description, one tag row, then the actions: the same shape on every tile.
+      return el('div', { class: 'tc-list-box tc-da-card' }, [
+        el('strong', { class: 'tc-da-title', text: item.label }),
+        item.description ? el('p', { class: 'tc-da-desc', title: item.description, text: item.description }) : null,
+        daTags(item),
         showPreview ? previewBox(item, isAdmin() && !item.inTeamCatalog ? addToTeam : null) : null,
         actions
       ]);
