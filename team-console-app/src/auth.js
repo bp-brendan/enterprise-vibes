@@ -11,6 +11,8 @@ const DEMO_ROLE_COOKIE = 'tc_demo_role';
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const OIDC_STATE_TTL_MS = 10 * 60 * 1000;
 export const DEPLOY_KEY_LABEL = 'watsonx Orchestrate (deploy)';
+/** Read-only deploy key lifetime; a release update re-issues it sooner. */
+export const DEPLOY_KEY_TTL_DAYS = 365;
 const CLOCK_SKEW_MS = 60 * 1000;
 const EPOCH_CACHE_MS = 30 * 1000;
 const JWKS_CACHE_MS = 60 * 60 * 1000;
@@ -340,7 +342,8 @@ export function createAuthManager(
         lastClientName: t.lastClientName,
         lastClientVersion: t.lastClientVersion,
         useCount: t.useCount,
-        ...(t.source === 'oauth' ? { oauth: true } : {})
+        ...(t.source === 'deploy' ? { deploy: true } : {}),
+        ...(t.source === 'oauth' ? { oauth: true, clientName: t.clientName } : {})
       }));
   }
 
@@ -446,28 +449,31 @@ export function createAuthManager(
    * Regenerate works. A new secret (redeploy with a rotated key) revokes the previous deploy key; a key the team
    * revoked or regenerated is never brought back on restart.
    */
-  async function ensureDeployMcpKey(raw, { write = false, ownerEmail = '' } = {}) {
+  /**
+   * The deploy-time watsonx Orchestrate key: always read-only, 365 days, hash-only. Teamspace can't update Orchestrate's
+   * stored credential (its trusted profile has no Orchestrate role, by design), so it can't rotate a short-lived write
+   * key on its own; write keys for Orchestrate are created by a person in Connect your agent. A release update issues a
+   * fresh deploy key. A deploy write key from an earlier release is downgraded to read-only (never revived if revoked).
+   */
+  async function ensureDeployMcpKey(raw) {
     const token = String(raw || '').trim();
-    // A write key always has a person behind it (the owner, admin_emails[0]) and is short-lived like any write key.
-    const owner = String(ownerEmail || '').trim().toLowerCase();
-    const writeKey = Boolean(write && owner);
     if (!/^tc_mcp_[A-Za-z0-9_-]{20,80}$/.test(token) || !store?.updateMcpTokens) return { changed: false };
     const hash = hashToken(token);
     let changed = false;
     await store.updateMcpTokens((existing) => {
-      if (existing.some((rec) => rec.hash && timingSafeEqualStr(rec.hash, hash))) return null;
       const currentMs = now();
+      const match = existing.findIndex((rec) => rec.hash && timingSafeEqualStr(rec.hash, hash));
+      if (match !== -1) {
+        const rec = existing[match];
+        if (rec.source !== 'deploy' || rec.access !== 'write' || rec.revokedAt) return null;
+        const { access, ...rest } = rec;
+        existing[match] = { ...rest, ownerEmail: '', ownerName: 'Deploy', expiresAt: new Date(Date.parse(rec.createdAt) + DEPLOY_KEY_TTL_DAYS * 86400000).toISOString() };
+        changed = true;
+        return existing;
+      }
       const stampedAt = new Date(currentMs).toISOString();
       const next = existing.map((rec) => (rec.source === 'deploy' && isTokenActive(rec, currentMs) ? { ...rec, revokedAt: stampedAt } : rec));
-      const { record } = newMcpTokenRecord({
-        label: DEPLOY_KEY_LABEL,
-        ttlDays: writeKey ? Math.max(...WRITE_KEY_TTLS) : 90,
-        ownerEmail: writeKey ? owner : '',
-        ownerName: writeKey ? cleanStr(owner.split('@')[0], 80) : 'Deploy',
-        ownerRole: 'admin',
-        write: writeKey,
-        currentMs
-      });
+      const { record } = newMcpTokenRecord({ label: DEPLOY_KEY_LABEL, ttlDays: DEPLOY_KEY_TTL_DAYS, ownerEmail: '', ownerName: 'Deploy', ownerRole: 'admin', write: false, currentMs });
       record.prefix = `${token.slice(0, 14)}…`;
       record.hash = hash;
       record.source = 'deploy';

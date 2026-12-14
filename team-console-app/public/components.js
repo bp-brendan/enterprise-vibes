@@ -254,8 +254,9 @@ const requestFrame = (fn) => (typeof requestAnimationFrame === 'function' ? requ
 export function filterChips({ options = [], value = 'all', onChange = null, label = 'Filter' } = {}) {
   let current = options.some(([id]) => id === value) ? value : options[0]?.[0];
   const row = el('div', { class: 'tc-chip-row', role: 'radiogroup', 'aria-label': label });
-  const chips = options.map(([id, text]) =>
-    el('button', { type: 'button', class: 'tc-filter-chip', role: 'radio', 'data-value': id, text, onClick: () => select(id, false) })
+  // An option may carry an icon node as a third item, shown before its text.
+  const chips = options.map(([id, text, icon]) =>
+    el('button', { type: 'button', class: 'tc-filter-chip', role: 'radio', 'data-value': id, onClick: () => select(id, false) }, [icon || null, text])
   );
   function paint() {
     for (const chip of chips) {
@@ -553,6 +554,14 @@ export function notice({ tone = 'info', title = '', text = '', children = [], cl
  * KeyRow: one key or token in a list: label (+ tags), a meta line, a status line with a dot, and actions on the right.
  * `status` = { text, tone: 'recent' | 'used' | 'idle' }.
  */
+/**
+ * AgentClientTag: an agent product (agentClients.js) as icon + name. The name is always in text; `icon` is a
+ * Carbon icon node (never a vendor mark) tinted by `tone` (blue, purple or neutral).
+ */
+export function agentClientTag({ name, icon = null, tone = 'neutral', title = '', className = '' } = {}) {
+  return el('span', { class: `tc-agent-client is-${tone}${className ? ` ${className}` : ''}`, ...(title ? { title } : {}) }, [icon, el('span', { text: name })]);
+}
+
 export function keyRow({ label, tags = [], meta = '', status = null, actions = [] } = {}) {
   return el('div', { class: 'tc-token-row' }, [
     el('div', { class: 'tc-token-main' }, [

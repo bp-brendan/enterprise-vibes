@@ -365,7 +365,7 @@ variable "auto_register_orchestrate" {
 
 variable "orchestrate_write_access" {
   type        = bool
-  description = "When true (with auto_register_orchestrate), the deploy key \"watsonx Orchestrate (deploy)\" may also take governed agent actions as the owner (the first admin_emails address), never beyond what that person can do in Teamspace and only while an Admin has agent actions on; every action follows its Allowed / Needs approval / Off rule and is audited. Like every write key it expires after 7 days: the next deploy issues a fresh one, or create a 7-day write key in Connect your agent → watsonx Orchestrate. fleet_policy's orchestrate.writeAccess replaces this input. Default false (read-only)."
+  description = "When true (with auto_register_orchestrate), Teamspace asks an Admin to create a 7-day write key for watsonx Orchestrate in Connect your agent → watsonx Orchestrate (it acts for that person, governed and audited). The deploy key \"watsonx Orchestrate (deploy)\" itself always stays read-only and lasts 365 days (a release update issues a fresh one): Teamspace can't update Orchestrate's stored credential, so it never issues a short-lived write key it couldn't rotate. fleet_policy's orchestrate.writeAccess replaces this input. Default false."
   default     = false
   nullable    = false
 }

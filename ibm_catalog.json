@@ -4019,12 +4019,12 @@
             },
             {
               "key": "orchestrate_write_access",
-              "display_name": "Orchestrate Deploy Key With Write Access",
+              "display_name": "Orchestrate Write Access",
               "type": "boolean",
               "required": false,
               "hidden": true,
               "default_value": false,
-              "description": "With Register in watsonx Orchestrate at Deploy on, the deploy key may also take governed agent actions as the owner, only while an Admin has agent actions on and never beyond the owner's own permissions. Write keys expire after 7 days; each deploy issues a fresh one. Off by default (read-only)."
+              "description": "With Register in watsonx Orchestrate at Deploy on, Teamspace asks an Admin to create a 7-day write key for Orchestrate in Connect your agent, so agent actions always have a person behind them. The deploy key itself stays read-only and lasts 365 days; a release update issues a fresh one. Off by default."
             },
             {
               "key": "console_keep_warm",
@@ -4893,12 +4893,12 @@
             },
             {
               "key": "orchestrate_write_access",
-              "display_name": "Orchestrate Deploy Key With Write Access",
+              "display_name": "Orchestrate Write Access",
               "type": "boolean",
               "required": false,
               "hidden": true,
               "default_value": false,
-              "description": "With Register in watsonx Orchestrate at Deploy on, the deploy key may also take governed agent actions as the owner, only while an Admin has agent actions on and never beyond the owner's own permissions. Write keys expire after 7 days; each deploy issues a fresh one. Off by default (read-only)."
+              "description": "With Register in watsonx Orchestrate at Deploy on, Teamspace asks an Admin to create a 7-day write key for Orchestrate in Connect your agent, so agent actions always have a person behind them. The deploy key itself stays read-only and lasts 365 days; a release update issues a fresh one. Off by default."
             },
             {
               "key": "console_keep_warm",
@@ -5767,12 +5767,12 @@
             },
             {
               "key": "orchestrate_write_access",
-              "display_name": "Orchestrate Deploy Key With Write Access",
+              "display_name": "Orchestrate Write Access",
               "type": "boolean",
               "required": false,
               "hidden": true,
               "default_value": false,
-              "description": "With Register in watsonx Orchestrate at Deploy on, the deploy key may also take governed agent actions as the owner, only while an Admin has agent actions on and never beyond the owner's own permissions. Write keys expire after 7 days; each deploy issues a fresh one. Off by default (read-only)."
+              "description": "With Register in watsonx Orchestrate at Deploy on, Teamspace asks an Admin to create a 7-day write key for Orchestrate in Connect your agent, so agent actions always have a person behind them. The deploy key itself stays read-only and lasts 365 days; a release update issues a fresh one. Off by default."
             },
             {
               "key": "console_keep_warm",

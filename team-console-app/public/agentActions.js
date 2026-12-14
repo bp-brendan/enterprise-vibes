@@ -34,7 +34,9 @@ export function agentBadge(agent) {
   const tip = [agent.label, agent.clientName, agent.agentId ? `agent ${agent.agentId}` : '', agent.traceparent ? `traceparent ${agent.traceparent}` : '', agent.approvedBy ? `approved by ${agent.approvedBy}` : '']
     .filter(Boolean)
     .join(' · ');
-  return h.el('span', { class: 'tc-tag tc-tag-blue', title: tip, text: `Agent: ${agent.label || 'agent'}` });
+  // The client (Claude Code, Cursor, IBM Bob, ...) as a Carbon icon; the label stays in text.
+  const client = h.agentClientFor(agent.clientName, agent.label);
+  return h.agentClientTag(client, { name: `Agent: ${agent.label || 'agent'}`, title: tip, className: 'tc-tag tc-tag-blue' });
 }
 
 /** Customize → AI: master switch, kill switch and a mode per action (each lockable by fleet_policy). */
