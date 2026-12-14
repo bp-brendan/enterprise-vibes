@@ -296,7 +296,7 @@ export const ADMIN_SETTING_KEYS = Object.keys(ADMIN_SETTINGS);
  */
 export const DEPLOY_SETTINGS = {
   'orchestrate.autoRegister': { label: 'watsonx Orchestrate auto-register', input: 'auto_register_orchestrate', schema: { type: 'boolean' } },
-  'orchestrate.writeAccess': { label: 'watsonx Orchestrate deploy key with write access', input: 'orchestrate_write_access', schema: { type: 'boolean' } }
+  'orchestrate.writeAccess': { label: 'watsonx Orchestrate write access (Admin creates the write key)', input: 'orchestrate_write_access', schema: { type: 'boolean' } }
 };
 
 /**

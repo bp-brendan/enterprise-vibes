@@ -49,10 +49,31 @@ export function oauthPolicyOf(cfg = {}) {
   };
 }
 
-/** Loopback http (any port, RFC 8252) or https, without a fragment or credentials. */
+/**
+ * Private-use URI schemes (RFC 8252 §7.1) without a dot that we still accept, because well-known
+ * agent clients register them: Cursor (cursor://anysphere.cursor-retrieval/…) and Visual Studio Code.
+ */
+export const PRIVATE_SCHEME_ALLOWLIST = new Set(['cursor', 'vscode', 'vscode-insiders']);
+const BLOCKED_SCHEMES = new Set(['javascript', 'data', 'file', 'blob', 'about', 'vbscript', 'filesystem', 'ws', 'wss', 'ftp', 'mailto', 'tel', 'sms', 'intent', 'chrome', 'view-source']);
+
+/** The lowercase private-use scheme of a redirect URI (null for http/https or a refused scheme). */
+export function privateUseScheme(raw) {
+  const m = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(String(raw || ''));
+  if (!m) return null;
+  const scheme = m[1].toLowerCase();
+  if (scheme === 'http' || scheme === 'https' || BLOCKED_SCHEMES.has(scheme)) return null;
+  // Reverse-DNS style (com.example.app) with real labels, or an explicitly allowlisted client scheme.
+  if (scheme.includes('.')) return /^[a-z][a-z0-9-]*(\.[a-z0-9-]+)+$/.test(scheme) ? scheme : null;
+  return PRIVATE_SCHEME_ALLOWLIST.has(scheme) ? scheme : null;
+}
+
+/**
+ * Loopback http (any port, RFC 8252 §7.3), https, or a private-use scheme (RFC 8252 §7.1: reverse-DNS,
+ * or allowlisted), without a fragment or credentials. PKCE S256 and exact matching still apply.
+ */
 export function validRedirectUri(raw) {
   const v = String(raw || '');
-  if (!v || v.length > 500) return false;
+  if (!v || v.length > 500 || /[\u0000-\u0020\u007f\\]/.test(v)) return false;
   let u;
   try {
     u = new URL(v);
@@ -61,7 +82,8 @@ export function validRedirectUri(raw) {
   }
   if (u.hash || u.username || u.password || v.includes('#')) return false;
   if (u.protocol === 'https:') return Boolean(u.hostname);
-  return u.protocol === 'http:' && LOOPBACK_HOSTS.has(u.hostname);
+  if (u.protocol === 'http:') return LOOPBACK_HOSTS.has(u.hostname);
+  return privateUseScheme(v) !== null && u.protocol === `${privateUseScheme(v)}:`;
 }
 
 /** Exact match, except that a loopback redirect may use any port (native apps pick a free one). */
@@ -198,7 +220,7 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
     if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return oauthError(res, 400, 'invalid_client_metadata', 'Send the client metadata as a JSON object.');
     const uris = Array.isArray(meta.redirect_uris) ? meta.redirect_uris : [];
     if (!uris.length || uris.length > 5 || !uris.every((u) => typeof u === 'string' && validRedirectUri(u))) {
-      return oauthError(res, 400, 'invalid_redirect_uri', 'redirect_uris must list 1 to 5 URIs, each loopback http (127.0.0.1, localhost or [::1]) or https, with no fragment.');
+      return oauthError(res, 400, 'invalid_redirect_uri', 'redirect_uris must list 1 to 5 URIs, each loopback http (127.0.0.1, localhost or [::1]), https, or an app scheme (reverse-DNS such as com.example.app:/callback, or cursor:// and vscode://), with no fragment.');
     }
     const grants = Array.isArray(meta.grant_types) && meta.grant_types.length ? meta.grant_types : ['authorization_code', 'refresh_token'];
     if (!grants.every((g) => g === 'authorization_code' || g === 'refresh_token') || !grants.includes('authorization_code')) {
@@ -291,7 +313,7 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
     const title = pol.cfg.title || config.teamName || 'Teamspace';
     const name = v.client.client_name;
     const dest = new URL(v.redirectUri);
-    const destText = dest.protocol === 'http:' ? `${dest.hostname} on this computer (port ${dest.port || '80'})` : dest.host;
+    const destText = dest.protocol === 'http:' ? `${dest.hostname} on this computer (port ${dest.port || '80'})` : dest.protocol === 'https:' ? dest.host : `the ${dest.protocol.slice(0, -1)} app on this computer`;
     const items = [
       '<li>read projects, outputs, team notes, skills and status (<code>mcp:read</code>)</li>',
       write ? '<li>take agent actions for you, never beyond what you can do yourself and only as the team’s agent action rules allow (<code>mcp:write</code>)</li>' : ''

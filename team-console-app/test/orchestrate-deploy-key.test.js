@@ -78,20 +78,42 @@ test('Deploy registration script exists and never echoes the key', async () => {
   assert.ok(!/echo[^\n]*\$\{?MCP_KEY/.test(script));
 });
 
-test('Deploy key with orchestrate_write_access: a 7-day write key owned by the owner email; read-only without one', async () => {
+test('Deploy key with orchestrate_write_access stays read-only for 365 days; a person creates the write key', async () => {
   const srv = await startServer({ ...PROD_ENV, ORCHESTRATE_MCP_KEY: KEY_A, ORCHESTRATE_WRITE_ACCESS: 'true', ADMIN_EMAILS: 'admin@corp.example' }, { iamService: fakeIamService() });
   try {
     await srv.deployKeyReady;
     const [key] = await srv.auth.listMcpTokens();
-    assert.equal(key.access, 'write');
-    assert.equal(key.ownerEmail, 'admin@corp.example');
-    assert.equal(Math.round((Date.parse(key.expiresAt) - Date.parse(key.createdAt)) / 86400000), 7);
+    assert.equal(key.access, 'read');
+    assert.equal(key.ownerEmail, '');
+    assert.equal(Math.round((Date.parse(key.expiresAt) - Date.parse(key.createdAt)) / 86400000), 365);
     assert.equal((await listMcp(srv, KEY_A)).status, 200);
-    // No owner, no write: a write key always has a person behind it.
-    assert.deepEqual(await srv.auth.ensureDeployMcpKey(KEY_B, { write: true, ownerEmail: '' }), { changed: true });
-    const active = (await srv.auth.listMcpTokens()).filter((k) => k.active);
-    assert.equal(active.length, 1);
-    assert.equal(active[0].access, 'read');
+    const me = await (await fetch(`${srv.baseUrl}/api/me`, { headers: { Cookie: srv.cookieFor('admin@corp.example', 'admin') } })).json();
+    assert.equal(me.orchestrateWriteRequested, true);
+    const [agent] = (await srv.auth.listConnectedAgents({ viewerAdmin: true }));
+    assert.equal(agent.deploy, true);
+    assert.equal(agent.write, false);
+    assert.ok(agent.expiresAt);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('Deploy key: a 7-day write key from an earlier release is downgraded to read-only, never revived once revoked', async () => {
+  const srv = await startServer({ ...PROD_ENV }, { iamService: fakeIamService() });
+  try {
+    const { createHash } = await import('node:crypto');
+    const hash = (t) => createHash('sha256').update(t).digest('hex');
+    const created = new Date(Date.now() - 10 * 86400000).toISOString();
+    const old = (id, token, extra = {}) => ({ id, label: 'watsonx Orchestrate (deploy)', prefix: 'tc_mcp_…', hash: hash(token), ownerEmail: 'admin@corp.example', ownerName: 'admin', ownerRole: 'admin', access: 'write', source: 'deploy', createdAt: created, expiresAt: new Date(Date.parse(created) + 7 * 86400000).toISOString(), revokedAt: null, ...extra });
+    await srv.store.updateMcpTokens(() => [old('mcp_a', KEY_A), old('mcp_b', KEY_B, { revokedAt: created })]);
+    assert.deepEqual(await srv.auth.ensureDeployMcpKey(KEY_A), { changed: true });
+    const a = (await srv.auth.listMcpTokens()).find((k) => k.id === 'mcp_a');
+    assert.equal(a.access, 'read');
+    assert.equal(a.active, true);
+    assert.equal(a.ownerEmail, '');
+    assert.equal((await listMcp(srv, KEY_A)).status, 200);
+    assert.deepEqual(await srv.auth.ensureDeployMcpKey(KEY_B), { changed: false });
+    assert.equal((await listMcp(srv, KEY_B)).status, 401);
   } finally {
     await srv.close();
   }

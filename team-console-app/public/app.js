@@ -4,6 +4,7 @@ import { agentActionsSettings, agentBadge, initAgentUi, keyAccessField, openAgen
 import { designTokensCss, hexContrast, isDarkSurface, readableInk } from './brandTokens.js';
 import { DEFAULT_FONTS, DEFAULT_THEME, FONT_ROLES, FONTS, fontCss, fontReadabilityWarnings, fontsForRole, normalizeFonts, TEXT_PAIRS, THEME_IDS, THEMES, themeShared, themeTokens } from './themes.js';
 import * as ui from './components.js';
+import { agentClientById, agentClientFor, PICKER_CLIENTS } from './agentClients.js';
 import { emptyCopy } from './emptyStates.js';
 import { activityHeadline, activityMeta } from './activityText.js';
 import { STARTER_NOTES } from './starterNotes.js';
@@ -99,6 +100,23 @@ function iconSpan(svgMarkup, className = 'tc-btn-icon') {
   const s = el('span', { class: className, 'aria-hidden': 'true' });
   s.innerHTML = svgMarkup;
   return s;
+}
+
+/** An agent product (clientInfo.name, OAuth client_name or key label) as Carbon icon + name; never a vendor mark. */
+function agentClientIconSvg(client) {
+  return UI_ICONS[client?.icon] || ASSISTANT_ICONS[client?.icon] || APP_ICONS[client?.icon] || UI_ICONS.connect;
+}
+function agentClientTag(client, { title = '', name = client.name, className = '' } = {}) {
+  return ui.agentClientTag({ name, icon: iconSpan(agentClientIconSvg(client), 'tc-agent-client-icon'), tone: client.tone, title, className });
+}
+
+/** "Expires in 5 days" for a key or sign-in, with a warning tone inside `warnDays`. */
+function expiryInfo(expiresAt, { oauth = false, warnDays = 7 } = {}) {
+  const ms = expiresAt ? Date.parse(expiresAt) - Date.now() : NaN;
+  if (!Number.isFinite(ms)) return null;
+  const days = Math.max(0, Math.ceil(ms / 86400000));
+  const verb = oauth ? 'Sign-in ends' : 'Expires';
+  return { text: days <= 1 ? `${verb} within a day` : `${verb} in ${days} days`, warn: days <= warnDays };
 }
 
 /** Determine whether an output value should render as a safe external HTTPS link. */
@@ -542,7 +560,7 @@ function brandFaviconSvg(rawSvg, accent, ownBackground = false) {
 }
 
 // Governed agent actions (public/agentActions.js) use app.js helpers; all are hoisted function declarations.
-initAgentUi({ el, ui, emptyView, api, showToast, openDrawer, formatRelativeTime, isAdmin, saveConfigPatch, policyLocked, policyLockBadge, repoReadOnly, openConnectAiDrawer });
+initAgentUi({ el, ui, agentClientFor, agentClientTag, emptyView, api, showToast, openDrawer, formatRelativeTime, isAdmin, saveConfigPatch, policyLocked, policyLockBadge, repoReadOnly, openConnectAiDrawer });
 
 
 /** Admins: what changed Teamspace's setup and who did it (deployment inputs, repo applies, exports, rollbacks). */
@@ -820,7 +838,7 @@ function openBroadcastDrawer() {
 function renderAgentCalls(wrap, calls) {
   wrap.textContent = '';
   if (!calls.length) return;
-  const agentOf = (c) => c.agentId || c.clientName || c.tokenLabel || 'Unknown agent';
+  const agentOf = (c) => c.agentId || agentClientFor(c.clientName, c.tokenLabel).name || 'Unknown agent';
   const agents = [...new Set(calls.map(agentOf))];
   const filter = el('select', { class: 'tc-select', 'aria-label': 'Filter agent calls by agent' }, [
     el('option', { value: '', text: `All agents (${agents.length})` }),
@@ -830,10 +848,13 @@ function renderAgentCalls(wrap, calls) {
   const draw = () => {
     rows.textContent = '';
     for (const c of calls.filter((x) => !filter.value || agentOf(x) === filter.value).slice(0, 50)) {
-      const meta = [agentOf(c), c.owner, c.tenantId ? `tenant ${c.tenantId}` : '', formatRelativeTime(c.at)].filter(Boolean).join(' · ');
+      const meta = [c.agentId ? `agent ${c.agentId}` : '', c.owner, c.tenantId ? `tenant ${c.tenantId}` : '', formatRelativeTime(c.at)].filter(Boolean).join(' · ');
       rows.append(
         el('div', { class: 'tc-activity-row', title: c.traceparent ? `traceparent ${c.traceparent}` : '' }, [
-          el('strong', { style: 'font-size:0.85rem;', text: `${c.tool}${c.ok === false ? ' (failed)' : ''}` }),
+          el('div', { style: 'display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap;' }, [
+            el('strong', { style: 'font-size:0.85rem;', text: `${c.tool}${c.ok === false ? ' (failed)' : ''}` }),
+            agentClientTag(agentClientFor(c.clientName, c.tokenLabel), { title: c.clientName || '' })
+          ]),
           el('div', { class: 'tc-muted-sm', text: meta })
         ])
       );
@@ -5099,6 +5120,14 @@ function openTeamDrawer() {
       });
       head.classList.add('tc-agents-head');
       agentsBox.append(head, el('div', { class: 'tc-muted-sm tc-agents-sub', text: 'Agents connected to this Teamspace over MCP' }));
+      // orchestrate_write_access: deploy keys stay read-only, so a person creates the write key (it acts for them).
+      if (admin && state.me?.orchestrateWriteRequested && !agents.some((a) => a.write && agentClientFor(a.label).id === 'orchestrate')) {
+        agentsBox.append(ui.notice({
+          tone: 'info',
+          title: 'watsonx Orchestrate write access',
+          text: 'This deployment asks for Orchestrate write access. The deploy key stays read-only: create a 7-day write key in Work with AI → Connect your agent → watsonx Orchestrate and paste it into the Orchestrate connection.'
+        }));
+      }
       if (!agents.length) {
         agentsBox.appendChild(emptyView('connectedAgents'));
         return;
@@ -5112,6 +5141,9 @@ function openTeamDrawer() {
         const statusText = ag.lastUsedAt ? `${recent ? 'Active' : 'Last active'} ${formatRelativeTime(ag.lastUsedAt)}` : 'Not connected yet';
         const ownerText = ag.oauth ? `Signed in by ${ag.ownerName || 'a team member'} (OAuth)` : ag.ownerName ? `Key by ${ag.ownerName}` : 'Shared key';
         const accessText = ag.write ? 'Read and write' : 'Read-only';
+        const client = agentClientFor(ag.lastClientName, ag.clientName, ag.label);
+        // Deploy keys warn a month ahead: a person has to put the new key into Orchestrate.
+        const expiry = expiryInfo(ag.expiresAt, { oauth: ag.oauth, warnDays: ag.deploy ? 30 : 7 });
         const revoke = ag.canRevoke
           ? ui.confirmButton({
               text: 'Revoke',
@@ -5135,12 +5167,15 @@ function openTeamDrawer() {
         list.appendChild(
           el('div', { class: 'tc-agent-row' }, [
             el('div', { class: 'tc-agent-ident' }, [
-              iconSpan(UI_ICONS.connect, 'tc-agent-icon'),
+              iconSpan(agentClientIconSvg(client), `tc-agent-icon is-${client.tone}`),
               el('div', { style: 'min-width:0;flex:1;' }, [
                 el('div', { style: 'display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap;' }, [
                   el('strong', { style: 'font-size:0.85rem;', text: ag.label }),
-                  el('span', { class: `tc-tag ${ag.write ? 'tc-tag-yellow' : 'tc-tag-gray'}`, text: accessText })
+                  el('span', { class: `tc-tag ${ag.write ? 'tc-tag-yellow' : 'tc-tag-gray'}`, text: accessText }),
+                  expiry ? el('span', { class: `tc-tag ${expiry.warn ? 'tc-tag-yellow' : 'tc-tag-gray'}`, title: ag.expiresAt ? new Date(ag.expiresAt).toLocaleString() : '', text: expiry.text }) : null
                 ]),
+                client.id !== 'other' && client.name !== ag.label ? el('div', { class: 'tc-muted-sm' }, [agentClientTag(client)]) : null,
+                expiry?.warn && ag.deploy ? el('div', { class: 'tc-muted-sm', text: 'Regenerate it in MCP keys and paste the new key into the Orchestrate connection, or update the deployment: a release update issues a fresh key.' }) : null,
                 el('div', { class: 'tc-token-status' }, [
                   el('span', { class: `tc-agent-dot ${ag.lastUsedAt ? (recent ? 'is-recent' : 'is-used') : 'is-idle'}`, 'aria-hidden': 'true' }),
                   el('span', { class: 'tc-muted-sm', text: `${ownerText} · ${statusText}` })
@@ -7218,12 +7253,32 @@ function renderOauthSection(openTokens) {
     el('code', { text, style: 'word-break:break-all;' }),
     el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: label, onClick: (e) => copyText(text, 'Copied', e.currentTarget) })
   ]);
+  // Client picker: product names in text with Carbon icons (no vendor marks; see agentClients.js).
+  const clientSteps = {
+    'claude-code': () => [codeRow(cmd, 'Copy command')],
+    cursor: () => [el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Cursor Settings → MCP → Add a custom MCP server, or add this to ~/.cursor/mcp.json:' }), codeRow(JSON.stringify({ mcpServers: { teamspace: { url: mcpUrl } } }), 'Copy JSON')],
+    vscode: () => [el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Visual Studio Code with GitHub Copilot: run this, then start the server from the MCP view.' }), codeRow(`code --add-mcp '${JSON.stringify({ name: 'teamspace', type: 'http', url: mcpUrl })}'`, 'Copy command')],
+    bob: () => [el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Add it to .bob/mcp.json. If IBM Bob asks for a key instead of signing in, use Advanced: static keys.' }), codeRow(JSON.stringify({ mcpServers: { teamspace: { type: 'streamable-http', url: mcpUrl } } }), 'Copy JSON')],
+    codex: () => [codeRow(`codex mcp add teamspace --url ${mcpUrl}`, 'Copy command'), el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Then run codex mcp login teamspace to sign in.' })],
+    orchestrate: () => [el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'watsonx Orchestrate can’t sign in with OAuth here: open Advanced / Orchestrate / CI → watsonx Orchestrate for a key and the exact steps.' })],
+    other: () => [el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Add the URL as a remote MCP server (Streamable HTTP). The agent opens your browser to sign in.' })]
+  };
+  const clientHelp = el('div', { style: 'display:flex;flex-direction:column;gap:0.4rem;', 'aria-live': 'polite' });
+  const showClient = (id) => clientHelp.replaceChildren(...(clientSteps[id] || clientSteps.other)());
+  const picker = ui.filterChips({
+    label: 'Your agent',
+    value: 'claude-code',
+    options: [...PICKER_CLIENTS.map((id) => agentClientById(id)), agentClientById('other')].map((c) => [c.id, c.id === 'other' ? 'Other' : c.name, iconSpan(agentClientIconSvg(c), 'tc-agent-client-icon')]),
+    onChange: showClient
+  });
+  showClient('claude-code');
   return el('div', { class: 'tc-settings-section' }, [
     el('h3', { class: 'tc-settings-section-title', text: 'Paste this URL' }),
     el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Add it as a remote MCP server in your coding agent. The agent opens your browser, you sign in to Teamspace and approve: no key to copy or store.' }),
     codeRow(mcpUrl, 'Copy URL'),
-    el('label', { class: 'tc-label', text: 'Claude Code' }),
-    codeRow(cmd, 'Copy command'),
+    el('label', { class: 'tc-label', text: 'Your agent' }),
+    picker.element,
+    clientHelp,
     el('label', { class: 'tc-label', text: 'Or a prompt that also sets up the team skills' }),
     collapsiblePrompt(prompt),
     el('div', { class: 'tc-btn-group' }, [
@@ -7365,6 +7420,14 @@ async function renderTokensTab(panel, { admin, onKeysChanged }) {
         ui.keyRow({
           label: t.label,
           tags: [
+            (() => {
+              const c = agentClientFor(t.lastClientName, t.clientName, t.label);
+              return c.id === 'other' || c.name === t.label ? null : agentClientTag(c);
+            })(),
+            (() => {
+              const x = expiryInfo(t.expiresAt, { oauth: t.source === 'oauth', warnDays: t.source === 'deploy' ? 30 : 7 });
+              return x?.warn ? el('span', { class: 'tc-tag tc-tag-yellow', text: x.text }) : null;
+            })(),
             t.source === 'oauth' ? el('span', { class: 'tc-tag', title: 'Signed in with OAuth: short-lived tokens that refresh until the sign-in ends', text: 'OAuth' }) : null,
             t.access === 'write' ? el('span', { class: 'tc-tag tc-tag-blue', title: 'Can take agent actions for its owner', text: 'Write' }) : null
           ],
