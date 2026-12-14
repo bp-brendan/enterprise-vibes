@@ -7081,13 +7081,29 @@ function collapsiblePrompt(text) {
   return el('div', { class: 'tc-prompt-box' }, [pre, toggle]);
 }
 
-/* Connect tab (Work with AI drawer). Admins and members (when member keys are on) generate a prompt with a new
-   read-only MCP key already in it, shown once. When member keys are off, non-admins get the placeholder prompt. */
+/** A new key, shown once and copied on its own (never inside a prompt), with where to keep it per client. */
+function keyRevealBlock(token, { title = 'Your key (shown once)' } = {}) {
+  const envName = state.me?.mcpTokenEnv || 'TEAMSPACE_MCP_TOKEN';
+  const notes = state.me?.mcpTokenClientNotes || [];
+  return el('div', { class: 'tc-settings-section' }, [
+    el('label', { class: 'tc-label', text: title }),
+    el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
+      el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: `Copy key — store it as ${envName}`, onClick: (e) => copyText(token, 'Copied key', e.currentTarget) })
+    ]),
+    notes.length
+      ? el('ul', { class: 'tc-muted-sm', style: 'margin:0;padding-left:1.2rem;' }, notes.map(([client, note]) => el('li', {}, [el('strong', { text: `${client}: ` }), note])))
+      : null,
+    el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Teamspace keeps only a hash of the key. Never paste it into a prompt, a file you commit or a chat.' })
+  ]);
+}
+
+/* Connect tab (Work with AI drawer). Admins and members (when member keys are on) generate a read-only MCP key, shown
+   once and copied on its own; the prompt refers to ${TEAMSPACE_MCP_TOKEN} and never holds the key. */
 async function renderConnectTab(panel, { admin, canMint, setupPrompt, kitUrl, openTokens, onKeysChanged }) {
   const intro = el('p', {
     class: 'tc-muted-sm',
     style: 'margin:0;',
-    text: 'One prompt connects IBM Bob, Claude Code, Cursor or any MCP agent to this Teamspace: the Agent Kit, your team skills and a read-only MCP server. The key can read projects, notes and skills, never change them.'
+    text: 'One prompt connects IBM Bob, Claude Code, Cursor or any MCP agent to this Teamspace: the Agent Kit, your team skills and a read-only MCP server. The key is shown once and copied on its own; the prompt reads it from TEAMSPACE_MCP_TOKEN.'
   });
 
   const advanced = disclosure({
@@ -7095,9 +7111,9 @@ async function renderConnectTab(panel, { admin, canMint, setupPrompt, kitUrl, op
     bodyClass: 'tc-settings-details-body',
     head: [el('span', { text: 'Advanced' })],
     body: [
-      el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'The prompt without a key, for an agent that already has one, and the Agent Kit to set up by hand.' }),
+      el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'The prompt for an agent that already has a key in TEAMSPACE_MCP_TOKEN, and the Agent Kit to set up by hand.' }),
       el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
-        el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Copy prompt without a key', onClick: (e) => copyText(setupPrompt, 'Copied prompt', e.currentTarget) }),
+        el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Copy prompt', onClick: (e) => copyText(setupPrompt, 'Copied prompt', e.currentTarget) }),
         el('a', { class: 'tc-btn-subtle tc-btn-sm', href: kitUrl, download: 'teamspace-agent-kit.zip', text: 'Download Agent Kit' })
       ]),
       collapsiblePrompt(setupPrompt)
@@ -7107,7 +7123,7 @@ async function renderConnectTab(panel, { admin, canMint, setupPrompt, kitUrl, op
   if (!canMint) {
     panel.append(
       intro,
-      ui.notice({ text: 'Ask an Admin for a key, then paste this prompt into your agent and put the key in place of <YOUR_SCOPED_MCP_TOKEN>.' }),
+      ui.notice({ text: 'Ask an Admin for a key and store it as TEAMSPACE_MCP_TOKEN, then paste this prompt into your agent.' }),
       el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
         el('button', { type: 'button', class: 'tc-pill-cta', text: 'Copy prompt', onClick: (e) => copyText(setupPrompt, 'Copied prompt', e.currentTarget) }),
         el('a', { class: 'tc-btn-subtle tc-btn-sm', href: kitUrl, download: 'teamspace-agent-kit.zip', text: 'Download Agent Kit' })
@@ -7158,16 +7174,15 @@ async function renderConnectTab(panel, { admin, canMint, setupPrompt, kitUrl, op
         body: JSON.stringify({ label: labelIn.value.trim() || 'Coding agent', ttlDays: Number(ttlSel.value), access: access?.sel.value || 'read' })
       });
       labelIn.value = '';
-      const template = state.me?.agentSetupPromptTemplate || setupPrompt;
-      const prompt = template.replaceAll('<YOUR_SCOPED_MCP_TOKEN>', minted.token);
       reveal.replaceChildren(
-        el('label', { class: 'tc-label', text: 'Your prompt' }),
-        collapsiblePrompt(prompt),
+        keyRevealBlock(minted.token),
+        el('label', { class: 'tc-label', text: 'Your prompt (no key in it)' }),
+        collapsiblePrompt(setupPrompt),
         el('div', { class: 'tc-btn-group' }, [
-          el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Copy prompt', onClick: (e) => copyText(prompt, 'Copied prompt', e.currentTarget) })
+          el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Copy prompt', onClick: (e) => copyText(setupPrompt, 'Copied prompt', e.currentTarget) })
         ]),
         el('p', { class: 'tc-muted-sm', style: 'margin:0;' }, [
-          'Shown once. Revoke the key anytime in ',
+          'Revoke the key anytime in ',
           el('button', { type: 'button', class: 'tc-link-btn', text: 'MCP tokens', onClick: openTokens }),
           '.'
         ])
@@ -7225,7 +7240,7 @@ function renderOrchestrateSection({ onKeysChanged, openTokens }) {
         ]),
         result,
         el('ol', { style: 'margin:0;padding-left:1.2rem;display:flex;flex-direction:column;gap:0.25rem;' }, [
-          step('In watsonx Orchestrate, open Manage → Connections → Add new connection. Name it teamspace, choose Bearer Token, Team credentials, and paste the key for both Draft and Live.'),
+          step('In watsonx Orchestrate, open Manage → Connections → Add new connection. Name it teamspace, choose Bearer Token, Team credentials, and paste the key for both Draft and Live. Orchestrate keeps the key in its own encrypted field: this is the one place you paste the raw key.'),
           step('Open your agent in Agent Builder → Toolset → Add tool → MCP server → Add MCP server → Remote MCP server.'),
           step('Paste the URL, choose Streamable HTTP as the transport and the teamspace connection, then import all tools.'),
           step('Orchestrate waits 30 seconds for the tool list. Run Test connection first so Teamspace is awake.')
@@ -7260,24 +7275,18 @@ function renderOrchestrateSection({ onKeysChanged, openTokens }) {
 }
 
 /* MCP tokens tab (Work with AI drawer): active keys with last-used activity & revoke. */
-const REGENERATE_CONFIRM = 'This replaces the key. Any agent using the old key stops working until you paste the new prompt into it.';
-const REGENERATED_NOTE = 'New key created — paste this prompt into your agent again (the old key no longer works).';
+const REGENERATE_CONFIRM = 'This replaces the key. Any agent using the old key stops working until you give it the new key.';
+const REGENERATED_NOTE = 'New key created — put it in TEAMSPACE_MCP_TOKEN and restart your agent (the old key no longer works).';
 
 async function renderTokensTab(panel, { admin, onKeysChanged }) {
   const listEl = el('div', { style: 'display:flex;flex-direction:column;gap:0.5rem;' });
   // Regenerate prompt: the new key's prompt, shown once above the list.
   const reveal = el('div', { class: 'tc-settings-section', hidden: true });
   function showRegenerated(minted) {
-    const template = state.me?.agentSetupPromptTemplate || '';
-    const prompt = template ? template.replaceAll('<YOUR_SCOPED_MCP_TOKEN>', minted.token) : minted.token;
     reveal.replaceChildren(
       ui.notice({ tone: 'warning', title: REGENERATED_NOTE }),
-      el('label', { class: 'tc-label', text: template ? `Your prompt for ${minted.record.label}` : `New key for ${minted.record.label}` }),
-      collapsiblePrompt(prompt),
-      el('div', { class: 'tc-btn-group' }, [
-        el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: template ? 'Copy prompt' : 'Copy key', onClick: (e) => copyText(prompt, template ? 'Copied prompt' : 'Copied key', e.currentTarget) })
-      ]),
-      el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Shown once. Teamspace keeps only a hash of the key.' })
+      keyRevealBlock(minted.token, { title: `New key for ${minted.record.label} (shown once)` }),
+      el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'The prompt hasn’t changed: it reads the key from TEAMSPACE_MCP_TOKEN. watsonx Orchestrate: paste the new key into its teamspace connection.' })
     );
     reveal.hidden = false;
     reveal.scrollIntoView?.({ block: 'nearest' });

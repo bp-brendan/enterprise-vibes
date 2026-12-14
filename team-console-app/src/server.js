@@ -10,7 +10,7 @@ import { createAuthManager, createSamlStatus } from './auth.js';
 import { assertSafeRuntimeMode, loadConfig } from './config.js';
 import { DEFAULT_DESIGN_TOKENS } from './defaults.js';
 import { readFileSync } from 'node:fs';
-import { buildAgentsMd, buildAgentSetupPrompt, buildDesignMd, buildWorkspaceMd } from './docs.js';
+import { buildAgentsMd, buildAgentSetupPrompt, buildDesignMd, buildWorkspaceMd, MCP_TOKEN_CLIENT_NOTES, MCP_TOKEN_ENV, MCP_TOKEN_REF } from './docs.js';
 import { createIamClient } from './iam.js';
 import { httpError, isExposable, logError, publicErrorInfo } from './errors.js';
 import { errorPayload } from './upstream.js';
@@ -1117,7 +1117,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
                 type: 'streamable-http',
                 url: `${base}/mcp`,
                 headers: {
-                  Authorization: config.demoMode ? 'Bearer demo-local-token' : 'Bearer <YOUR_SCOPED_MCP_TOKEN>'
+                  // Never the key itself: Claude Code expands ${VAR} here; Cursor and IBM Bob want ${env:VAR}.
+                  Authorization: config.demoMode ? 'Bearer demo-local-token' : `Bearer ${MCP_TOKEN_REF}`
                 }
               }
             }
@@ -1379,15 +1380,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
               consoleConfig,
               enabledSkills
             }),
-            // Same prompt with the key slot left as a placeholder (and no "ask for a key" note), for the UI to fill
-            // with a freshly generated key.
-            agentSetupPromptTemplate: buildAgentSetupPrompt({
-              baseUrl: base,
-              config,
-              consoleConfig,
-              enabledSkills,
-              token: '<YOUR_SCOPED_MCP_TOKEN>'
-            }),
+            mcpTokenEnv: MCP_TOKEN_ENV,
+            mcpTokenClientNotes: MCP_TOKEN_CLIENT_NOTES,
             ownerSignin: config.ownerSignin,
             loginUrl: '/auth/login',
             logoutUrl: '/auth/logout',
