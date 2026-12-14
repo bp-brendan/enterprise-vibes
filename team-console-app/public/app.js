@@ -4,6 +4,7 @@ import { agentActionsSettings, agentBadge, initAgentUi, keyAccessField, openAgen
 import { designTokensCss, isDarkSurface, readableInk } from './brandTokens.js';
 import * as ui from './components.js';
 import { emptyCopy } from './emptyStates.js';
+import { activityHeadline, activityMeta } from './activityText.js';
 import { el, disclosure, scrollFade, skeletonLines } from './components.js';
 
 /* Logo choices: the five brand marks plus generic Carbon glyphs the app already ships (keys c-<name>).
@@ -502,25 +503,6 @@ function brandFaviconSvg(rawSvg, accent, ownBackground = false) {
 // Governed agent actions (public/agentActions.js) use app.js helpers; all are hoisted function declarations.
 initAgentUi({ el, ui, emptyView, api, showToast, openDrawer, formatRelativeTime, isAdmin, saveConfigPatch, policyLocked, policyLockBadge, repoReadOnly });
 
-const ACTIVITY_LABELS = {
-  'agent-action': 'Agent action',
-  'agent-request': 'Agent request',
-  'agent-undo': 'Agent action undone',
-  'deploy-config': 'Deployment settings',
-  'allowance-request': 'Asked for more AI tokens',
-  edit: 'Changed in Teamspace',
-  apply: 'Applied from the repo',
-  'apply-failed': 'Repo change not applied',
-  'background-sync': 'Synced with the repo',
-  connect: 'Repo connected',
-  disconnect: 'Repo disconnected',
-  export: 'Saved to the repo',
-  'export-pr': 'Pull request opened',
-  rollback: 'Rolled back',
-  'rollback-pr': 'Rollback pull request opened',
-  'mcp-token-create': 'MCP key created',
-  'mcp-token-revoke': 'MCP key revoked'
-};
 
 /** Admins: what changed Teamspace's setup and who did it (deployment inputs, repo applies, exports, rollbacks). */
 /* ---------- broadcast banners ---------- */
@@ -867,7 +849,9 @@ function openActivityDrawer() {
           const actorKeyName = String(a.actor || '').trim().toLowerCase();
           const matched = people.get(actorKeyEmail) || people.get(actorKeyName) || null;
           const actorDisplay = matched?.name || a.actor || 'Teamspace';
-          const metaText = [actorDisplay, a.pr ? `PR #${a.pr}` : '', a.commitSha ? a.commitSha.slice(0, 7) : ''].filter(Boolean).join(' · ');
+          // Secondary line: who, where it came from (Teamspace, repo, deployment, agent), then PR / commit.
+          const metaText = [activityMeta(a, { actor: actorDisplay }), a.pr ? `PR #${a.pr}` : '', a.commitSha ? a.commitSha.slice(0, 7) : ''].filter(Boolean).join(' · ');
+          const headline = activityHeadline(a);
           const actorAvatar = createAvatarElement({
             name: actorDisplay,
             email: matched?.email || a.actorEmail || '',
@@ -941,13 +925,14 @@ function openActivityDrawer() {
           list.append(
             el('div', { class: 'tc-activity-row' }, [
               el('div', { class: 'tc-activity-top' }, [
-                el('strong', { text: ACTIVITY_LABELS[a.action] || a.action }),
+                el('strong', { class: 'tc-activity-headline', text: headline }),
                 el('div', { style: 'display:flex;align-items:center;gap:0.45rem;' }, [
                   el('span', { class: 'tc-muted-sm', title: new Date(a.at).toLocaleString(), text: formatRelativeTime(a.at) }),
                   canRollback ? rowActions : null
                 ])
               ]),
-              a.detail ? el('p', { class: 'tc-activity-detail', text: a.detail }) : null,
+              // The full detail only when the heading had to shorten it.
+              a.detail && a.detail.replace(/\s+/g, ' ').trim().replace(/[.\s]+$/, '') !== headline ? el('p', { class: 'tc-activity-detail', text: a.detail }) : null,
               el('div', { class: 'tc-activity-meta' }, [
                 actorAvatar,
                 el('span', { class: 'tc-muted-sm', text: metaText }),
@@ -1775,6 +1760,25 @@ function pillSkills() {
 /** Edge fades on a sideways scroller (ui.scrollFade, axis x). */
 const updateScrollFade = (row) => scrollFade(row, { axis: 'x' });
 
+/** Who can manage team skills (the same rule as "Add a team skill" in the slash menu): Admins. */
+const canManageSkills = () => isAdmin();
+
+/** The last chip in a skill row for people who can manage skills: a ghost chip that opens Work with AI → Team skills. */
+function manageSkillsChip(onBefore = null) {
+  return el('button', {
+    type: 'button',
+    class: 'tc-suggest-chip tc-skill-chip tc-skill-chip-manage',
+    'data-manage-skills': '1',
+    title: 'Manage team skills in Work with AI',
+    'aria-label': 'Manage skills: open Work with AI, team skills',
+    onClick: (e) => {
+      e.stopPropagation();
+      onBefore?.();
+      openConnectAiDrawer('team');
+    }
+  }, [iconSpan(UI_ICONS.settings, 'tc-skill-chip-icon'), el('span', { class: 'tc-skill-chip-label', text: 'Manage skills' })]);
+}
+
 function renderHeroChips() {
   const row = $('tc-hero-chips');
   if (!row) return;
@@ -1782,6 +1786,8 @@ function renderHeroChips() {
   for (const s of pillSkills()) {
     row.appendChild(skillPill(s, { 'data-skill': s.name }));
   }
+  // Last in the row, so the scroll fades count it like any other chip.
+  if (canManageSkills()) row.appendChild(manageSkillsChip());
   updateScrollFade(row);
   renderCatchUpNudge();
 }
