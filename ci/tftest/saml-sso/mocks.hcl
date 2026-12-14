@@ -1,0 +1,18 @@
+# Mocked providers for plan-only `terraform test` runs of solutions/saml-sso: no IBM Cloud credentials,
+# nothing created. ci/tftest/flavor_tests.py adds one run per catalog flavor (see docs/ci.md).
+
+mock_provider "ibm" {
+  mock_data "ibm_iam_auth_token" {
+    defaults = {
+      # Unsigned test JWT: email owner@example.com, account 0123456789abcdef0123456789abcdef.
+      iam_access_token = "Bearer eyJhbGciOiJub25lIn0.eyJlbWFpbCI6ICJvd25lckBleGFtcGxlLmNvbSIsICJhY2NvdW50IjogeyJic3MiOiAiMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWYifSwgImlhbV9pZCI6ICJJQk1pZC0wMDAwMDBURVNUIn0.c2ln" # pragma: allowlist secret
+    }
+  }
+  # Resource group IDs are validated as 32 characters.
+  mock_resource "ibm_resource_group" {
+    defaults = { id = "0123456789abcdef0123456789abcdef" }
+  }
+  mock_data "ibm_resource_group" {
+    defaults = { id = "0123456789abcdef0123456789abcdef" }
+  }
+}

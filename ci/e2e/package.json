@@ -1,0 +1,14 @@
+{
+  "name": "ci-e2e",
+  "private": true,
+  "description": "CI-only browser smoke tests. Never shipped: the apps themselves stay zero-dependency.",
+  "type": "module",
+  "scripts": {
+    "smoke": "node smoke.mjs"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
+    "playwright": "1.66.0"
+  },
+  "license": "Apache-2.0"
+}

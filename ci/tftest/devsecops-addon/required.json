@@ -1,0 +1,1 @@
+{ "_comment": "Inputs the catalog leaves to the user; test values only.", "app_repo_url": "https://github.com/example/app", "registry_namespace": "example-ns" }

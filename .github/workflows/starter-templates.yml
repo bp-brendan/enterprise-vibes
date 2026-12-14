@@ -14,6 +14,7 @@ jobs:
   package:
     name: Package and release starter templates
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:

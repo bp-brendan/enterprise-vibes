@@ -106,8 +106,8 @@ repos:
             "--fail-on-unaudited",
             "--use-all-plugins",
           ]
-        # da-kit.json holds SHA-256 hashes of the shared kit files, not secrets.
-        exclude: (go\.sum|(^|/)da-kit\.json)$
+        # da-kit.json and package-lock.json (ci/e2e) hold SHA hashes, not secrets.
+        exclude: (go\.sum|(^|/)da-kit\.json|(^|/)package-lock\.json)$
         # Same workaround as the TIM template for detect-secrets 0.13.1+ibm.64.dss, see https://github.com/IBM/detect-secrets/issues/182
         additional_dependencies:
           - boxsdk<4 # https://github.com/IBM/detect-secrets/issues/173
