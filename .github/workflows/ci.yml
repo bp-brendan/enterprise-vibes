@@ -42,6 +42,18 @@ jobs:
       - name: Shared da-kit files are unedited
         run: node ci/check-da-kit.mjs team-console-app/src
 
+  teamspace-broker-tests:
+    name: Teamspace Broker Node.js 22 Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Run zero-dependency broker test suite (OSB, metering, reconciliation)
+        working-directory: teamspace-broker
+        run: npm test
+
   catalog-and-diagram-validation:
     name: Catalog Manifest & Carbon SVG Validation
     runs-on: ubuntu-latest

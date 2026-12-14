@@ -55,6 +55,11 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 - **$0 fallbacks match.** The catch-me-up list now has a headline, **Needs action** (broadcast and red or yellow Status Pulse items), **What changed** (12 at most, then a count) and **Next steps**; the format-team-note tidy-up moves `action:`, `todo:` and `[ ]` lines into an **Actions** list. Demo replies use the same shape.
 - **Chat rendering.** Ask renders Markdown tables (scrolling inside their own box) and fenced code blocks, still without innerHTML; skill replies have **Copy as Markdown**.
 
+### Teamspace subscription (not active yet)
+
+- **New hidden inputs `teamspace_plan` and `create_service_instance`.** With `create_service_instance = true` (default `false` until the Teamspace service is registered in the IBM Cloud catalog) the deploy creates an IBM Cloud service instance of `teamspace` on `teamspace_plan`: `lite` (default, free, one per account) or `standard` (US$49/month per Teamspace, billed hourly). With `lite`, the deploy fails fast if the account already has another active Lite Teamspace: "Your account already has a free Teamspace; set teamspace_plan = standard (US$49/month per Teamspace)".
+- **Service broker.** `teamspace-broker/` is the Open Service Broker for that service, on the Cloudflare Workers free plan with D1: catalog, provision, plan change, deprovision, hourly `INSTANCE_HOURS` metering to IBM's Usage Metering API, daily reconciliation with Resource Controller and `/health` with alerts. Not deployed yet.
+
 ## v2.5.1
 
 - **Undeploy works on a used Teamspace.** The config bucket sets `force_delete = true`, so destroying a deployment that holds Teamspace state no longer fails with `BucketNotEmpty`. Export or link a team repo to keep your configuration.
