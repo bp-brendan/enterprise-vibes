@@ -2,6 +2,13 @@
 
 Teamspace (formerly Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
+## Unreleased
+
+- **Team Skills answer in a structured, scannable shape.** Every starter skill is rewritten with a purpose line, the workspace data it uses, a fixed Markdown output template (bold headline, at most three sections, numbered Next steps; tables for projects, outputs and checklists), short grounding rules (copy names exactly, never invent resources, IDs or URLs, say "Not in your workspace.") and one worked example, each under 2,500 characters.
+- **Skill runs get the right context.** Ask includes the workspace sections a skill talks about (for example the Team Catalog for `deploy-first-project`), sends a short format instruction in place of the general brevity rule, leaves other skills' bodies out, and on **More detail** keeps the template.
+- **$0 fallbacks match.** The catch-me-up list now has a headline, **Needs action** (broadcast and red or yellow Status Pulse items), **What changed** (12 at most, then a count) and **Next steps**; the format-team-note tidy-up moves `action:`, `todo:` and `[ ]` lines into an **Actions** list. Demo replies use the same shape.
+- **Chat rendering.** Ask renders Markdown tables (scrolling inside their own box) and fenced code blocks, still without innerHTML; skill replies have **Copy as Markdown**.
+
 ## v2.5.1
 
 - **Undeploy works on a used Teamspace.** The config bucket sets `force_delete = true`, so destroying a deployment that holds Teamspace state no longer fails with `BucketNotEmpty`. Export or link a team repo to keep your configuration.

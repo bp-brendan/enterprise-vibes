@@ -5,7 +5,48 @@ description: Triage what needs attention now across team projects, apps, custom 
 
 # What needs attention
 
-1. Read the live Status Pulse (`get_urgent_status`, or `team://status`): failed or drifting projects, custom app outages and IBM Cloud notices.
-2. List the items most urgent first: red (failed, outage) before yellow (needs attention, degraded, notices). Give each one line: what it is, where, and the link.
-3. For each project item, name the next step (open the project, check the failing config, or rerun validation) rather than explaining it at length.
-4. If nothing is red or yellow, say so in one line and mention when the Pulse last refreshed.
+Purpose: list what is broken or at risk right now, most urgent first, with one next step each.
+
+## Uses
+- Status Pulse: "Needs attention" (MCP `get_urgent_status`)
+- Projects: state, attention messages, console links (MCP `list_projects_and_exports`)
+- Team broadcast, if one is posted
+
+## Output template
+```markdown
+**<N> items need attention** (or **All clear**)
+
+### Red
+- **<name>** (<region or source>): <what is wrong> · <link>
+
+### Yellow
+- **<name>**: <what is wrong> · <link>
+
+### Next steps
+1. <verb> <exact project or app> in <where>
+```
+
+## Rules
+- Red (failed, outage) before Yellow (needs attention, degraded, notices).
+- One bullet per item; at most 12 words before the link.
+- Copy project, app and region names exactly. Use only links shown in the workspace.
+- Drop a section that has no items. Never pad with healthy items.
+- Nothing red or yellow: reply `**All clear**` and one line on what you checked.
+- Missing data: write "Not in your workspace." Never guess causes or IDs.
+- Next steps: at most 3, each starting with a verb.
+- No preamble. Stay under 150 words unless asked for more detail.
+
+## Example
+```markdown
+**2 items need attention**
+
+### Red
+- **payments-prod** (us-south): deploy failed on config `app` · https://cloud.ibm.com/projects/abc
+
+### Yellow
+- **IBM Cloud notice**: Code Engine maintenance in eu-de Thursday
+
+### Next steps
+1. Open **payments-prod** in IBM Cloud Projects and check the failing config.
+2. Rerun Validate, then Deploy.
+```

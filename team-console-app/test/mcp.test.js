@@ -68,7 +68,7 @@ test('MCP exposes all 10 tools and 4 resource families', async () => {
       method: 'resources/read',
       params: { uri: 'team://skills/onboard-teammate' }
     });
-    assert.match(skillRes.result.contents[0].text, /Teammate Onboarding/);
+    assert.match(skillRes.result.contents[0].text, /Onboard a teammate/);
 
     const llms = buildLlmsTxt('https://console.example.app', config);
     assert.match(llms, /https:\/\/console\.example\.app\/mcp/);
