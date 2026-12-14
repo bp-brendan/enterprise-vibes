@@ -7,7 +7,7 @@
 # stale catalog default and replaced by this release's image. To run an older official image on purpose,
 # pin it by digest (…/team-console@sha256:…); any other registry, tag or digest is used as given.
 locals {
-  release_version = "2.6.1"
+  release_version = "2.7.0"
   official_image  = "ghcr.io/bp-brendan/enterprise-vibes/team-console"
 
   image_override  = trimspace(var.app_image_reference)
