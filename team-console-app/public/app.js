@@ -543,7 +543,8 @@ let broadcastTimer = null;
 async function loadBroadcast() {
   state.broadcastInfo = await api('/api/broadcast').catch(() => state.broadcastInfo || null);
   renderBroadcast();
-  if (!broadcastTimer) broadcastTimer = setInterval(() => { if (!document.hidden) loadBroadcast(); }, 60_000);
+  // Every minute: the broadcast, and the Catch me up count (a resting pill wakes once something changes).
+  if (!broadcastTimer) broadcastTimer = setInterval(() => { if (!document.hidden) { loadBroadcast(); if (state.seen) loadSeen(); } }, 60_000);
 }
 
 function formatWhen(iso) {
@@ -1465,6 +1466,35 @@ function catchUpCountLabel(n) {
   return `${n} change${n === 1 ? '' : 's'}`;
 }
 
+/**
+ * True when the Catch me up pill should rest: the person's last catch-up is known and nothing changed since. Typing
+ * /catch-me-up still runs it (the server answers "Nothing new since <date>" at $0).
+ */
+function catchUpIdle() {
+  return catchUpCount() === 0 && Boolean(state.caughtUp || state.seen?.lastSeenAt);
+}
+
+function catchUpIdleText() {
+  const at = state.seen?.lastSeenAt ? new Date(state.seen.lastSeenAt) : null;
+  const when = at && !Number.isNaN(at.getTime()) ? at.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'your last catch-up';
+  return `You're all caught up — nothing new since ${when}`;
+}
+
+/** Rest or wake a Catch me up pill: aria-disabled (still focusable, not clickable), muted, with an all-caught-up label. */
+function paintCatchUpPill(pill, label, countText) {
+  const idle = catchUpIdle();
+  pill.classList.toggle('is-inactive', idle);
+  if (idle) {
+    pill.setAttribute('aria-disabled', 'true');
+    pill.setAttribute('aria-label', catchUpIdleText());
+    pill.title = catchUpIdleText();
+  } else {
+    pill.removeAttribute('aria-disabled');
+    pill.setAttribute('aria-label', `${label} (${countText}), runs /catch-me-up`);
+    pill.title = pill.dataset.summary || 'Run the catch-me-up skill';
+  }
+}
+
 /** A skill pill: its button text on top and the /command under it (just the command when there's no label). */
 function skillPill(sk, attrs = {}) {
   const label = skillLabel(sk.name);
@@ -1488,7 +1518,7 @@ function skillPill(sk, attrs = {}) {
     : label
       ? `${label}, runs /${sk.name}`
       : `Run /${sk.name}`;
-  return el('button', {
+  const pill = el('button', {
     type: 'button',
     class: `tc-suggest-chip tc-skill-chip${label || isCatchUp ? ' has-label' : ''}`,
     title: sk.summary || `Run the ${sk.name} skill`,
@@ -1498,6 +1528,18 @@ function skillPill(sk, attrs = {}) {
     topRow,
     el('span', { class: 'tc-skill-chip-cmd', text: `/${sk.name}` })
   ]);
+  if (isCatchUp) {
+    pill.dataset.summary = sk.summary || '';
+    paintCatchUpPill(pill, label || 'Catch me up', countText);
+    // A resting pill ignores clicks (capture phase, before any row or pill handler).
+    pill.addEventListener('click', (e) => {
+      if (pill.getAttribute('aria-disabled') === 'true') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    }, true);
+  }
+  return pill;
 }
 
 /** The button text for a skill (Admin-set in Customize, else the SKILL.md button_label), or '' to show its slash name. */
@@ -3711,9 +3753,9 @@ async function saveToTeamNotes(text, btn) {
    only when the user actually runs the catch-me-up skill. */
 async function markCaughtUp(reason = 'brief') {
   try {
-    await api('/api/me/seen', { method: 'POST', body: JSON.stringify({ reason }) });
+    const r = await api('/api/me/seen', { method: 'POST', body: JSON.stringify({ reason }) });
     state.caughtUp = true;
-    state.seen = { ...(state.seen || {}), newEvents: 0 };
+    state.seen = { ...(state.seen || {}), newEvents: 0, ...(r?.lastSeenAt ? { lastSeenAt: r.lastSeenAt } : {}) };
     renderCatchUpNudge();
   } catch {
     // not worth a toast
@@ -3740,7 +3782,7 @@ function renderCatchUpNudge() {
     badge.textContent = text;
     badge.classList.toggle('is-unread', n > 0);
     const pill = badge.closest('button');
-    if (pill) pill.setAttribute('aria-label', `${label} (${text}), runs /catch-me-up`);
+    if (pill) paintCatchUpPill(pill, label, text);
   });
 }
 

@@ -2908,6 +2908,9 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   color: var(--tc-accent-blue);
   font-weight: 600;
 }
+/* Catch me up with nothing new: muted and not clickable (aria-disabled keeps it focusable for its label). */
+.tc-skill-chip.is-inactive { opacity: 0.55; cursor: default; box-shadow: none; }
+.tc-skill-chip.is-inactive:hover { background: inherit; transform: none; }
 .tc-skill-chip-cmd { font-family: var(--tc-font-mono); font-size: 0.72rem; color: var(--tc-ink-secondary); white-space: nowrap; }
 .tc-skill-chip:not(.has-label) .tc-skill-chip-cmd { font-size: 0.8rem; color: var(--tc-ink-primary); }
 .tc-chat-empty-chips { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.6rem; }

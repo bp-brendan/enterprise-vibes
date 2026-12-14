@@ -2126,6 +2126,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             return attachSkill({ reply, actions, modelUsed: 'none', fallback: { mode: fallbackMode, reason }, usage: null });
           };
           if (askOff) return sendJson(res, 200, await fallback('ask-off'));
+          // Nothing new since the last catch-up: the $0 reply ("Nothing new since <date>") says so without spending tokens.
+          if (fallbackMode === 'event_list' && since && !events.length) return sendJson(res, 200, await fallback('nothing-new'));
 
           if (listMode === 'event_list') {
             const list = events.length ? eventLines(events).join('\n') : '- Nothing in the Activity log since then.';

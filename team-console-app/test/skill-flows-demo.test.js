@@ -300,3 +300,29 @@ test('Customize: every section starts collapsed when a tab opens, kept open acro
   const css = await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
   assert.match(css, /\.tc-disclosure-btn \{[^}]*min-height: 44px/);
 });
+
+test('catch-me-up with nothing new since the last catch-up answers at $0 without a model call', async () => {
+  await withServer(async ({ call }) => {
+    await call(USER, '/api/me/seen', { method: 'POST', body: { reason: 'brief' } });
+    const seen = await call(USER, '/api/me/seen');
+    assert.equal(seen.data.newEvents, 0);
+    const r = await call(USER, '/api/chat', { method: 'POST', body: { skill: 'catch-me-up', prompt: '' } });
+    assert.equal(r.status, 200);
+    assert.equal(r.data.modelUsed, 'none');
+    assert.equal(r.data.fallback.reason, 'nothing-new');
+    assert.match(r.data.reply, /Nothing new since/);
+  });
+});
+
+test('the Catch me up pill rests (aria-disabled, muted, all-caught-up label) when nothing changed, and wakes on the next count', async () => {
+  const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(js, /function catchUpIdle\(\) \{\n\s*return catchUpCount\(\) === 0 && Boolean\(state\.caughtUp \|\| state\.seen\?\.lastSeenAt\);/);
+  assert.match(js, /You're all caught up — nothing new since \$\{when\}/);
+  assert.match(js, /pill\.setAttribute\('aria-disabled', 'true'\)/);
+  assert.match(js, /pill\.removeAttribute\('aria-disabled'\)/);
+  assert.match(js, /if \(pill\.getAttribute\('aria-disabled'\) === 'true'\) \{\n\s*e\.preventDefault\(\);\n\s*e\.stopImmediatePropagation\(\);/);
+  assert.match(js, /if \(pill\) paintCatchUpPill\(pill, label, text\);/, 'every count refresh repaints the pill');
+  assert.match(js, /if \(state\.seen\) loadSeen\(\);/, 'the count is polled');
+  const css = await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
+  assert.match(css, /\.tc-skill-chip\.is-inactive \{/);
+});
