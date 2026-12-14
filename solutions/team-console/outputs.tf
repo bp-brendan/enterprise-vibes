@@ -1,10 +1,54 @@
+# Open Teamspace: IBM Cloud Projects shows next_steps_text and the next_step_* links as the deployment's
+# "Next steps" (the output names terraform-ibm-modules DAs use).
+output "teamspace_url" {
+  description = "Open Teamspace: your team's home page. Bookmark it and share it with your team. First visit: open the sensitive teamspace_launch_url output instead, which signs you in once as Admin. After that, sign in here with your IBM Cloud email (Google, or email and password); only people in the Teamspace Users or Admins access group get in."
+  value       = module.team_console_core.console_url
+}
+
+output "teamspace_launch_url" {
+  description = "Sensitive. One-time link that signs the deployer in as Admin on the first visit, without a password. In IBM Cloud Projects, open the configuration's Outputs and reveal it. After it is used, sign in at teamspace_url."
+  value       = module.team_console_core.console_launch_url
+  sensitive   = true
+}
+
+output "next_steps_text" {
+  description = "What to do first after deploy."
+  value = join("\n", [
+    "Your Teamspace is ready.",
+    "1. First visit: reveal the sensitive teamspace_launch_url output (Outputs list) and open it. It signs you in once as Admin, without a password.",
+    "2. Bookmark Teamspace (the Open Teamspace button, or the teamspace_url output): ${module.team_console_core.console_url}",
+    "3. Later visits: sign in there with your IBM Cloud email (Google, or email and password). Only people in the Teamspace Users or Admins access group get in; invite teammates from Teamspace's Team panel.",
+    "4. The first request after a quiet spell can take 10-30 seconds while Teamspace wakes up.",
+  ])
+}
+
+output "next_step_primary_label" {
+  description = "Primary next-step button label."
+  value       = "Open Teamspace"
+}
+
+output "next_step_primary_url" {
+  description = "Primary next-step URL: Teamspace (same as teamspace_url)."
+  value       = module.team_console_core.console_url
+}
+
+output "next_step_secondary_label" {
+  description = "Secondary next-step button label."
+  value       = "Open the Team Catalog"
+}
+
+output "next_step_secondary_url" {
+  description = "Secondary next-step URL: the private Team Catalog in the IBM Cloud console."
+  value       = module.team_console_core.team_catalog_url
+}
+
 output "console_url" {
-  description = "URL of the deployed Teamspace launchpad."
+  description = "Deprecated: use teamspace_url (same value). Kept so existing consumers keep working."
   value       = module.team_console_core.console_url
 }
 
 output "console_launch_url" {
-  description = "One-time launch URL granting instant Admin sign-in on first visit."
+  description = "Deprecated: use teamspace_launch_url (same value). Kept so existing consumers keep working."
   value       = module.team_console_core.console_launch_url
   sensitive   = true
 }

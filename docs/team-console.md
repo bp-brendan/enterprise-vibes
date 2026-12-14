@@ -21,6 +21,14 @@ Teamspace is your team's home page for IBM Cloud work, and it gives every teamma
 | **Team** | Invite people by email and set them as User or Admin. Roles are IBM Cloud access groups, so access stays governed in IAM. With invites off, Admins can still add people who are already in the account. |
 | **Shortcuts and branding** | Quick links to everyday console pages (by default Resource list, Projects, Access groups, Support cases and Catalog), the console's title and logo (preset or your own), and the sign-in page's look. In Edit Shortcuts, paste any `cloud.ibm.com` link: the label comes from the page (`/iam/groups` becomes Access groups) and account-specific query parameters are removed. Or pick a common page from the list. |
 
+### Open Teamspace after you deploy
+
+1. When the deploy finishes in IBM Cloud Projects, the configuration shows its next steps with an **Open Teamspace** link (the `next_step_primary_url` output) and an **Open the Team Catalog** link. If you don't see them, open the configuration's **Outputs**: `teamspace_url` is the address to bookmark and share with your team, and `next_steps_text` repeats these steps.
+2. **First visit:** `teamspace_launch_url` is a sensitive output, so Projects hides it. Reveal it in the Outputs list and open it: it signs the deployer in once as Admin, without a password.
+3. **Later visits:** sign in at `teamspace_url` with your IBM Cloud email (Google, or email and password). Only people in the Teamspace `Users` or `Admins` access group get in; invite teammates from the **Team** panel.
+
+`console_url` and `console_launch_url` are deprecated aliases of `teamspace_url` and `teamspace_launch_url` and keep working.
+
 ### What a fresh deploy looks like
 
 A new console shows only what's really in your account: no sample projects, notes or status items. Empty areas say so plainly instead of showing made-up examples; create a project from the team catalog or write the first Team Note to fill them.
@@ -83,7 +91,7 @@ A token can only call `/mcp`, `/api/docs/*`, `/api/agent-kit.zip` and `/api/skil
 - **What agents may read** (`mcp.scope.projects`, `mcp.scope.notes`, `mcp.scope.skills`, `mcp.scope.diagrams`, all on by default). A scope that's off drops its tools and resources from `tools/list` and `resources/list`, a direct call says an Admin turned it off, and `AGENTS.md` and `WORKSPACE.md` served over MCP leave it out. Diagrams off removes every `diagrams` field from projects and the catalog.
 - **Model for Ask** (`assistant.model`): one of the watsonx.ai models the deployment allows (the supported list plus the deployment's `watsonx_ai_model_id`). It's read-only when the Platform Team locked it.
 
-**Protocol.** Streamable HTTP, stateless: `POST /mcp` only (`GET` and `DELETE` answer `405`). `initialize` agrees on MCP `2025-11-25`, `2025-06-18`, `2025-03-26` or `2024-11-05` (the client's version when supported, otherwise the newest) and returns an `Mcp-Session-Id` header; later requests may send it and `MCP-Protocol-Version` (an unsupported version gets `400`). Replies are JSON, or one `text/event-stream` message when the client accepts only SSE. The key can also arrive as `X-API-Key`.
+**Protocol.** Streamable HTTP, stateless: `POST /mcp` carries every request; `GET` answers `405` (no server-initiated stream) and `DELETE` ends the session with `204`. `initialize` agrees on MCP `2025-11-25`, `2025-06-18`, `2025-03-26` or `2024-11-05` (the client's version when supported, otherwise the newest) and returns an `Mcp-Session-Id` header; later requests may send it and `MCP-Protocol-Version` (an unsupported version gets `400`). Replies are JSON with a `Content-Length`, or one `text/event-stream` message when the client accepts only SSE; notifications get `202` with an empty body. The key can also arrive as `X-API-Key`. Tested against the official Python SDK (`mcp` 1.8 to 2.3, which watsonx Orchestrate's client is built on), including the 2.x `auto` mode that first probes `server/discover` at protocol `2026-07-28`: that probe gets `400` listing the supported versions, and the SDK falls back to `initialize` straight away. Each `/mcp` request writes one log line (method, JSON-RPC methods, status, time, whether the reply finished, `Accept`, protocol version, client name; never the key or body), so a stalled client can be traced in the Code Engine logs.
 
 **Agent calls in Activity.** Every `tools/call` is logged with the tool, the key's owner and name, the client name, and Orchestrate's `traceparent`, `agent_id` and `tenant_id` headers when sent. Admins see them under **Activity → Agent calls**, filterable by agent. They're kept apart from Admin changes (last 500 calls, 30 days), so busy agents never push changes out of Activity.
 

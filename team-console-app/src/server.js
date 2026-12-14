@@ -77,6 +77,7 @@ function sendJson(res, statusCode, payload, extraHeaders = {}) {
   const body = JSON.stringify(payload);
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': String(Buffer.byteLength(body)),
     'Cache-Control': 'no-store',
     ...extraHeaders
   });
@@ -787,6 +788,33 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     if (mcpClients.size > 500) mcpClients.delete(mcpClients.keys().next().value);
   }
 
+  /**
+   * One log line per /mcp request, written when the connection closes, so a client that stalls can be traced in the
+   * Code Engine logs: HTTP method, JSON-RPC methods, status, time, whether the reply finished, and the transport
+   * headers that decide the protocol path. Never the token, body or caller's email.
+   */
+  const mcpLog = overrides.mcpLog !== undefined ? overrides.mcpLog : process.env.NODE_TEST_CONTEXT ? null : (line) => console.log(line);
+  function logMcpRequest(req, res) {
+    if (!mcpLog) return;
+    const started = Date.now();
+    res.once('close', () => {
+      const h = req.headers;
+      mcpLog(JSON.stringify({
+        level: res.statusCode >= 500 || !res.writableFinished ? 'warn' : 'info',
+        msg: 'MCP request',
+        method: req.method,
+        rpc: res.mcpRpc || undefined,
+        status: res.statusCode,
+        ms: Date.now() - started,
+        finished: res.writableFinished,
+        accept: String(h.accept || '').slice(0, 80) || undefined,
+        protocolVersion: String(h['mcp-protocol-version'] || '').slice(0, 20) || undefined,
+        session: Boolean(h['mcp-session-id']),
+        client: mcpClients.get(String(h['mcp-session-id'] || '').trim().slice(0, 64)) || res.mcpClient || undefined
+      }));
+    });
+  }
+
   /*
    * Governed agent writes: each action calls the same function as its UI route, as the key's owner (current role).
    * check() refuses up front what the owner could never do, so nothing waits for approval in vain.
@@ -1116,10 +1144,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       }
 
       if (pathname === '/mcp') {
-        // Streamable HTTP, stateless: POST only. No server-initiated GET stream (the spec allows 405 for GET) and
-        // no session teardown to do on DELETE.
-        if (method !== 'POST') {
-          return sendText(res, 405, 'Method Not Allowed', 'text/plain; charset=utf-8', { Allow: 'POST' });
+        logMcpRequest(req, res);
+        // Streamable HTTP, stateless: POST carries every request. No server-initiated GET stream (the spec allows 405
+        // for GET, and the official SDKs carry on without it). DELETE ends a session: nothing to tear down but the
+        // remembered client name, so it answers 204 rather than leaving the client to log a refusal.
+        if (method !== 'POST' && method !== 'DELETE') {
+          return sendText(res, 405, 'Method Not Allowed', 'text/plain; charset=utf-8', { Allow: 'POST, DELETE' });
         }
         const origin = req.headers.origin;
         if (origin && !config.demoMode && origin !== auth.getBaseUrl(req)) {
@@ -1131,6 +1161,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         const session = await auth.authenticateRequest(req);
         if (!session) {
           return sendJson(res, 401, { error: 'Bearer token or session required for /mcp.' });
+        }
+        if (method === 'DELETE') {
+          const sid = String(req.headers['mcp-session-id'] || '').trim().slice(0, 64);
+          if (sid) mcpClients.delete(sid);
+          res.writeHead(204, { 'Cache-Control': 'no-store' });
+          return res.end();
         }
         const mcpCfg = await store.getConfig();
         if (mcpCfg.mcpEnabled === false) {
@@ -1145,11 +1181,24 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
         const askedVersion = String(req.headers['mcp-protocol-version'] || '').trim();
         if (askedVersion && !SUPPORTED_PROTOCOL_VERSIONS.includes(askedVersion)) {
-          return sendJson(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32600, message: `Unsupported MCP-Protocol-Version: ${askedVersion.slice(0, 20)}. Supported: ${SUPPORTED_PROTOCOL_VERSIONS.join(', ')}.` } });
+          // Also the answer to the 2026 `server/discover` probe the newer Python SDK sends first: the listed versions are
+          // all handshake-era, so it falls back to `initialize` at once.
+          req.resume();
+          return sendJson(res, 400, {
+            jsonrpc: '2.0',
+            id: null,
+            error: {
+              code: -32600,
+              message: `Unsupported MCP-Protocol-Version: ${askedVersion.slice(0, 20)}. Supported: ${SUPPORTED_PROTOCOL_VERSIONS.join(', ')}.`,
+              data: { supported: SUPPORTED_PROTOCOL_VERSIONS, requested: askedVersion.slice(0, 20) }
+            }
+          });
         }
         const body = await readJsonBody(req);
         const items = Array.isArray(body) ? body : [body];
         const initMsg = items.find((m) => m && m.method === 'initialize');
+        res.mcpRpc = items.map((m) => String(m?.method || '?').slice(0, 40)).slice(0, 10);
+        res.mcpClient = String(initMsg?.params?.clientInfo?.name || '').slice(0, 64) || undefined;
         const incomingSession = String(req.headers['mcp-session-id'] || '').trim().slice(0, 64);
         const mcpSessionId = initMsg ? crypto.randomUUID() : /^[\x21-\x7e]+$/.test(incomingSession) ? incomingSession : '';
         if (initMsg && mcpSessionId) rememberMcpClient(mcpSessionId, initMsg.params?.clientInfo?.name);
@@ -1168,14 +1217,16 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (audit.length) await store.appendMcpAudit(audit).catch((err) => logError('MCP audit', err));
         const sessionHeader = mcpSessionId ? { 'Mcp-Session-Id': mcpSessionId } : {};
         if (rpcResponse === null) {
-          res.writeHead(202, sessionHeader);
+          // Notifications only: 202 with an explicit empty body (no chunked framing for a proxy to hold open).
+          res.writeHead(202, { 'Content-Length': '0', 'Cache-Control': 'no-store', ...sessionHeader });
           return res.end();
         }
         // Clients that accept only an event stream (Accept: text/event-stream) get the reply as one SSE message.
         const accept = String(req.headers.accept || '').toLowerCase();
         if (accept.includes('text/event-stream') && !accept.includes('application/json') && !accept.includes('*/*')) {
-          res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', ...sessionHeader });
-          return res.end(`event: message\ndata: ${JSON.stringify(rpcResponse)}\n\n`);
+          const event = `event: message\ndata: ${JSON.stringify(rpcResponse)}\n\n`;
+          res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Content-Length': String(Buffer.byteLength(event)), 'Cache-Control': 'no-store', ...sessionHeader });
+          return res.end(event);
         }
         return sendJson(res, 200, rpcResponse, sessionHeader);
       }
@@ -2234,6 +2285,11 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       if (!res.headersSent) sendJson(res, 500, { error: 'Internal server error' });
     });
   });
+  // Let Code Engine's proxy, not the app, end idle keep-alive connections. With Node's 5-second default the app could
+  // close a connection just as the proxy reused it for the next request (an MCP client's follow-up POST), which the
+  // proxy reports as a 502/503.
+  server.keepAliveTimeout = 620_000;
+  server.headersTimeout = 625_000;
   server.on('close', () => repoSync.cancelBackgroundSync?.());
 
   /**
