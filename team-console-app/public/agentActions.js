@@ -22,6 +22,12 @@ export function initAgentUi(helpers) {
   h = helpers;
 }
 
+// Actions that create real IBM Cloud resources or post to everyone: worth "Needs approval" while a team tests.
+export const HIGH_IMPACT_ACTIONS = ['start_project_from_team_catalog', 'post_broadcast', 'clear_broadcast'];
+
+// Set by the Customize next-steps button: the Connect your agent view opens with a write key selected.
+let preferWriteKey = false;
+
 /** "Agent" badge for an Activity entry made by an agent (with its label and trace ids in the tooltip). */
 export function agentBadge(agent) {
   if (!agent) return null;
@@ -69,10 +75,69 @@ export function agentActionsSettings(cfg, { settingsAccordion }) {
     )
   ]);
   enabledChk.addEventListener('change', () => { rows.hidden = !enabledChk.checked; });
+
+  // Next steps: shown when an Admin turns writes on or changes a mode; dismissible, back on the next change.
+  const nextSteps = el('div', { class: 'tc-agent-next', 'aria-live': 'polite' });
+  const keyStatus = el('div', { class: 'tc-muted-sm tc-agent-key-status', hidden: true });
+  let writeKeys = null;
+  function paintKeyStatus() {
+    keyStatus.hidden = !(enabledChk.checked && writeKeys === 0);
+    keyStatus.textContent = 'No write keys yet';
+  }
+  if (h.api) {
+    h.api('/api/mcp-tokens')
+      .then((r) => { writeKeys = (r.tokens || []).filter((t) => t.active && t.access === 'write').length; paintKeyStatus(); })
+      .catch(() => {});
+  }
+  function drawNextSteps() {
+    nextSteps.textContent = '';
+    paintKeyStatus();
+    if (!enabledChk.checked) return;
+    const dismiss = () => el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Dismiss', onClick: (e) => e.currentTarget.closest('.tc-info-callout')?.remove() });
+    nextSteps.append(ui.notice({
+      title: 'Next: give an agent a write key',
+      text: 'Agents still use read-only keys. Create a write key in Work with AI → Connect your agent (1 or 7 days) and give it to your agent.',
+      children: [el('div', { class: 'tc-btn-group' }, [
+        el('button', {
+          type: 'button',
+          class: 'tc-pill-cta tc-btn-xs',
+          text: 'Create a write key',
+          onClick: () => { preferWriteKey = true; h.openConnectAiDrawer?.('connect'); }
+        }),
+        dismiss()
+      ])]
+    }));
+    const risky = HIGH_IMPACT_ACTIONS.filter((k) => selects[k]?.value === 'allowed' && !selects[k].disabled);
+    if (risky.length) {
+      nextSteps.append(ui.notice({
+        tone: 'warning',
+        title: 'Test with approvals first',
+        text: "Consider 'Needs approval' for actions that create IBM Cloud resources or post to everyone while you test.",
+        children: [el('div', { class: 'tc-btn-group' }, [
+          el('button', {
+            type: 'button',
+            class: 'tc-btn-subtle tc-btn-xs',
+            text: 'Use Needs approval',
+            onClick: () => {
+              for (const k of risky) selects[k].value = 'approval';
+              drawNextSteps();
+            }
+          }),
+          dismiss()
+        ])]
+      }));
+    }
+  }
+  enabledChk.addEventListener('change', drawNextSteps);
+  for (const sel of Object.values(selects)) sel.addEventListener('change', drawNextSteps);
+  paintKeyStatus();
+
   return settingsAccordion('Agent actions', 'Let agents with a write key act for their owner, within the owner’s own rights', [
     enabledRow,
+    keyStatus,
     readOnlyRow,
     rows,
+    nextSteps,
     el('div', { class: 'tc-btn-group' }, [
       el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Agent requests', onClick: () => openAgentRequestsDrawer() }),
       el('button', {
@@ -170,9 +235,11 @@ export function openAgentRequestsDrawer() {
 /** Key type picker for the MCP key form: read-only (default) or write (agent actions, 1 or 7 days). */
 export function keyAccessField() {
   const { el } = h;
+  const write = preferWriteKey;
+  preferWriteKey = false;
   const sel = el('select', { class: 'tc-select', 'aria-label': 'Key type' }, [
-    el('option', { value: 'read', text: 'Read-only', selected: true }),
-    el('option', { value: 'write', text: 'Write: agent actions (1 or 7 days)' })
+    el('option', { value: 'read', text: 'Read-only', selected: !write }),
+    el('option', { value: 'write', text: 'Write: agent actions (1 or 7 days)', selected: write })
   ]);
   const field = el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Key type' }), sel]);
   return { field, sel };

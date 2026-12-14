@@ -576,3 +576,18 @@ test('Manage team: a successful add returns to the cleared list with the new row
   assert.match(drawer, /addError\.replaceChildren\(ui\.notice\(\{ tone: 'warning', title: 'Not added'/);
   assert.match(drawer, /scrollTo\?\.\(\{ top: 0 \}\)/);
 });
+
+test('Customize → AI → Agent actions: next-steps notices for write keys and high-impact actions, and a no-write-keys status', async () => {
+  const agentJs = await (await import('node:fs/promises')).readFile(new URL('../public/agentActions.js', import.meta.url), 'utf8');
+  assert.match(agentJs, /HIGH_IMPACT_ACTIONS = \['start_project_from_team_catalog', 'post_broadcast', 'clear_broadcast'\]/);
+  assert.match(agentJs, /Agents still use read-only keys\. Create a write key in Work with AI → Connect your agent \(1 or 7 days\) and give it to your agent\./);
+  assert.match(agentJs, /Consider 'Needs approval' for actions that create IBM Cloud resources/);
+  assert.match(agentJs, /text: 'Use Needs approval'/);
+  assert.match(agentJs, /for \(const k of risky\) selects\[k\]\.value = 'approval';/);
+  assert.match(agentJs, /keyStatus\.textContent = 'No write keys yet';/);
+  assert.match(agentJs, /preferWriteKey = true; h\.openConnectAiDrawer\?\.\('connect'\);/);
+  assert.match(agentJs, /el\('option', \{ value: 'write', text: 'Write: agent actions \(1 or 7 days\)', selected: write \}\)/, 'the write key type is preselected');
+  assert.match(agentJs, /enabledChk\.addEventListener\('change', drawNextSteps\);/);
+  assert.match(agentJs, /closest\('\.tc-info-callout'\)\?\.remove\(\)/, 'dismissible');
+  assert.match(appJs, /initAgentUi\(\{[^}]*openConnectAiDrawer \}\)/);
+});

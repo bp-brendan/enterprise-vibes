@@ -516,7 +516,7 @@ function brandFaviconSvg(rawSvg, accent, ownBackground = false) {
 }
 
 // Governed agent actions (public/agentActions.js) use app.js helpers; all are hoisted function declarations.
-initAgentUi({ el, ui, emptyView, api, showToast, openDrawer, formatRelativeTime, isAdmin, saveConfigPatch, policyLocked, policyLockBadge, repoReadOnly });
+initAgentUi({ el, ui, emptyView, api, showToast, openDrawer, formatRelativeTime, isAdmin, saveConfigPatch, policyLocked, policyLockBadge, repoReadOnly, openConnectAiDrawer });
 
 
 /** Admins: what changed Teamspace's setup and who did it (deployment inputs, repo applies, exports, rollbacks). */
