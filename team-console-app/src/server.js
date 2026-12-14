@@ -162,6 +162,14 @@ function describeConfigPatch(patch) {
   return `update ${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}`;
 }
 
+/** True for a same-origin browser request (Sec-Fetch-Site and Origin), or a non-browser one that sends neither. */
+export function isSameOriginRequest(req, baseUrl) {
+  const site = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+  if (site && site !== 'same-origin' && site !== 'none') return false;
+  const origin = req.headers.origin;
+  return !origin || origin === baseUrl;
+}
+
 function isHttpsRequest(req) {
   return String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase() === 'https';
 }
@@ -222,7 +230,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const actor = String(session?.name || session?.email || 'An Admin');
     const actorEmail = String(session?.email || '').trim().toLowerCase();
     const text = String(what);
-    await store.appendAudit({ action: 'edit', actor, actorEmail, detail: text.charAt(0).toUpperCase() + text.slice(1), ...extra }).catch((err) => logError('Activity log', err));
+    const kind = session?.role && session.role !== 'admin' ? 'member' : undefined;
+    await store.appendAudit({ action: 'edit', actor, actorEmail, detail: text.charAt(0).toUpperCase() + text.slice(1), ...(kind ? { kind } : {}), ...extra }).catch((err) => logError('Activity log', err));
   }
 
   async function managedEdit({ session, what, buildNext, applyLocally, unchanged }) {
@@ -320,19 +329,43 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     });
   }
 
-  /** Create a project; with a timer chosen on an eligible template, tag it with its expiry and opaque owner. */
+  /** The Team Catalog item a create request names (by catalogId + offeringId, and flavor when given), or a 400. */
+  async function teamCatalogItemFor(body, cfg) {
+    const offeringKey = String(body?.offeringId || '').trim().toLowerCase();
+    if (!offeringKey) throw httpError(400, 'Pick a template from the Team Catalog to start a project.');
+    const catalog = await catalogService.getTeamCatalog(cfg);
+    const item = (catalog.privateOfferings || []).find((o) => [o.id, o.privateOfferingId].some((v) => v && String(v).toLowerCase() === offeringKey));
+    if (!item) throw httpError(400, "Projects can only be started from the Team Catalog, and this template isn't in it. Ask an Admin to add it.");
+    const catalogKey = String(body?.catalogId || '').trim().toLowerCase();
+    if (catalogKey && item.catalogId && catalogKey !== String(item.catalogId).toLowerCase()) {
+      throw httpError(400, "That template's catalog doesn't match the Team Catalog entry.");
+    }
+    const flavor = String(body?.flavorName || '').trim().toLowerCase();
+    if (flavor) {
+      const allowed = [item.flavor, ...(Array.isArray(item.flavors) ? item.flavors : []), ...(Array.isArray(item.oneClickFlavors) ? item.oneClickFlavors : [])]
+        .map((f) => String((f && typeof f === 'object' ? f.label || f.name : f) || '').trim().toLowerCase())
+        .filter(Boolean);
+      if (allowed.length && !allowed.includes(flavor)) throw httpError(400, `The ${item.label || item.name} template in the Team Catalog has no "${String(body.flavorName).slice(0, 60)}" flavor.`);
+    }
+    return item;
+  }
+
+  /**
+   * Create a project from a Team Catalog item (for Admins too). On a template that allows the self-destruct timer the
+   * team's policy always applies: no choice means the default timer, and Never only when the policy allows it.
+   * Every creation is audited.
+   */
   async function createProjectWithTimer(body, session) {
-    const choice = body?.selfDestruct;
+    const cfg = await store.getConfig();
+    const item = await teamCatalogItemFor(body, cfg);
+    const choice = body?.selfDestruct && typeof body.selfDestruct === 'object' ? body.selfDestruct : null;
+    const eligible = timersOn() && isEphemeralEligible(item);
+    if (choice && timersOn() && !eligible) throw httpError(400, "This template doesn't allow the self-destruct timer. Ask an Admin to allow it in the Team Catalog.");
     let timer = null;
     let owner = '';
-    if (choice && typeof choice === 'object' && timersOn()) {
-      const cfg = await store.getConfig();
-      const catalog = await catalogService.getTeamCatalog(cfg);
-      const key = String(body.offeringId || '').toLowerCase();
-      const item = (catalog.privateOfferings || []).find((o) => key && [o.id, o.name, o.privateOfferingId].some((v) => String(v || '').toLowerCase() === key));
-      if (!item || !isEphemeralEligible(item)) throw httpError(400, "This template doesn't allow the self-destruct timer. Ask an Admin to allow it in the Team Catalog.");
-      const policy = ephemeralPolicy(cfg);
-      timer = resolveTtl(choice, policy);
+    const policy = ephemeralPolicy(cfg);
+    if (eligible) {
+      timer = resolveTtl(choice || {}, policy);
       if (timer.never) timer = null;
       else {
         owner = ownerOf(session);
@@ -345,21 +378,38 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
       }
     }
-    const { selfDestruct: _ignored, ...createBody } = body || {};
-    const created = await projectsService.createProject(createBody);
-    if (!timer) return { project: created };
+    // Only the Team Catalog's own identifiers reach IBM Cloud, never ones from the request.
+    const created = await projectsService.createProject({
+      name: body?.name,
+      description: body?.description,
+      region: body?.region,
+      inputs: body?.inputs,
+      offeringName: item.label || item.name,
+      catalogId: item.catalogId,
+      offeringId: item.privateOfferingId || item.id,
+      flavorName: body?.flavorName || item.flavor
+    });
+    const flavorText = String(body?.flavorName || item.flavor || 'default flavor').slice(0, 60);
+    const audit = (timerText) =>
+      recordEdit(session, `started project ${created.name} from ${item.label || item.name} (${flavorText}), ${timerText}`, { action: 'project-create' });
+    if (!timer) {
+      await audit(eligible ? 'self-destruct timer: Never' : 'no self-destruct timer');
+      return { project: created };
+    }
     const expiresAt = formatExpiry(new Date(Date.now() + timer.hours * 60 * 60 * 1000));
     try {
       await projectsService.attachTags(created.id, [`${EXPIRES_TAG}:${expiresAt}`, `${OWNER_TAG}:${owner}`], { crn: created.crn });
     } catch (err) {
       logError(`Self-destruct tags failed for project ${created.id}`, err);
+      await audit(`self-destruct timer of ${timer.hours} hours could not be set`);
       return { project: created, warning: "The project was created, but its self-destruct timer couldn't be set, so it won't self-destruct. Try Extend on the project later, or remove it yourself." };
     }
     const iso = new Date(`${expiresAt.slice(0, -1)}:00Z`).toISOString();
-    await recordEdit(session, `started ${created.name} with a ${timer.hours}-hour self-destruct timer`);
+    await audit(`${timer.hours}-hour self-destruct timer`);
     return {
       project: { ...created, expiresAt: iso, selfDestruct: { expiresAt: iso, owner, tornDownAt: '', teardownFailedAt: '', teardownTransactionId: '', expiresTag: `${EXPIRES_TAG}:${expiresAt}` } },
-      ...(timer.clamped ? { notice: `The timer was capped at ${timer.hours} hours by the team's policy.` } : {})
+      ...(timer.clamped ? { notice: `The timer was capped at ${timer.hours} hours by the team's policy.` } : {}),
+      ...(!choice ? { notice: `This template runs on the team's ${timer.hours}-hour self-destruct timer.` } : {})
     };
   }
 
@@ -380,6 +430,31 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     stickyCache.delete(proj.id);
     await recordEdit(session, `extended the self-destruct timer on ${proj.name}`);
     return { projectId: proj.id, expiresAt: new Date(`${formatExpiry(next).slice(0, -1)}:00Z`).toISOString() };
+  }
+
+  /**
+   * Before a role change or removal: Admins set by the deployment's admin_emails can't be demoted here (409), and the
+   * last Admin (team Admins plus admin_emails) can't be demoted or removed (409). Returns the member, when found.
+   */
+  async function guardAdminChange(memberId, change) {
+    const team = await iamService.listTeam();
+    const members = team.members || [];
+    const target = members.find((m) => m.iamId === memberId) || null;
+    if (change === 'promote') return target;
+    const email = String(target?.email || '').toLowerCase();
+    const fixedAdmins = (config.adminEmails || []).map((e) => String(e).toLowerCase());
+    if (change === 'demote' && email && fixedAdmins.includes(email)) {
+      throw httpError(409, "This Admin is set by the deployment's admin_emails input, so the role can't be changed here. Change admin_emails in the project configuration instead.");
+    }
+    const admins = new Set([...members.filter((m) => m.role === 'admin').map((m) => String(m.email || m.iamId).toLowerCase()), ...fixedAdmins]);
+    const targetKey = email || String(memberId).toLowerCase();
+    // An admin_emails Admin stays an Admin after removal from the access groups, so they still count.
+    if (target?.role === 'admin' && !fixedAdmins.includes(email)) admins.delete(targetKey);
+    else if (target?.role === 'admin') return target;
+    if (target?.role === 'admin' && admins.size === 0) {
+      throw httpError(409, `Teamspace needs at least one Admin. Make someone else an Admin before you ${change === 'remove' ? 'remove' : 'demote'} the last one.`);
+    }
+    return target;
   }
 
   function withRepo(payload, edit) {
@@ -789,8 +864,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       }
 
       if (pathname === '/auth/logout' && method === 'POST') {
-        await auth.logout();
-        return sendJson(res, 200, { ok: true }, { 'Set-Cookie': auth.buildClearCookieHeader(isHttps) });
+        // Signs out the caller's own session only. Same-origin only, so another site can't sign anyone out.
+        if (!isSameOriginRequest(req, auth.getBaseUrl(req))) return sendJson(res, 403, { error: 'Cross-origin sign-out requests are refused.' });
+        const clear = { 'Set-Cookie': auth.buildClearCookieHeader(isHttps) };
+        if (config.demoMode) return sendJson(res, 200, { ok: true }, clear);
+        if (!(await auth.logout(req))) return sendJson(res, 401, { error: 'Not signed in.' }, clear);
+        return sendJson(res, 200, { ok: true }, clear);
       }
 
       if (pathname === '/launch' && method === 'GET') {
@@ -920,6 +999,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           const email = String(body?.email || '').trim().toLowerCase();
           if (!email || !email.includes('@')) throw httpError(400, 'Member email is required.');
           const avatarUrl = await store.setUserAvatar(email, body?.avatarDataUrl || '');
+          await recordEdit(session, avatarUrl ? `set the profile photo for ${email}` : `removed the profile photo for ${email}`, { action: 'team-avatar' });
           return sendJson(res, 200, { email, avatarUrl });
         }
 
@@ -953,8 +1033,16 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           if (recent.some((a) => a.action === 'allowance-request' && a.actor === who && Date.parse(a.at) > dayAgo)) return sendJson(res, 200, { ok: true, already: true });
           const allowance = await watsonxService.getAllowance(who, cfgNow);
           const used = allowance.person.cap > 0 ? `${allowance.person.used.toLocaleString('en-US')} of ${allowance.person.cap.toLocaleString('en-US')} tokens` : `${allowance.team.used.toLocaleString('en-US')} of the team's ${allowance.team.limit.toLocaleString('en-US')} tokens`;
-          await store.appendAudit({ action: 'allowance-request', actor: who, actorEmail: who, detail: `Asked for more AI tokens (used ${used} this month). Raise it in Customize → AI.` });
+          await store.appendAudit({ action: 'allowance-request', kind: 'member', actor: who, actorEmail: who, detail: `Asked for more AI tokens (used ${used} this month). Raise it in Customize → AI.` });
           return sendJson(res, 200, { ok: true });
+        }
+
+        if (pathname === '/api/sessions/sign-out-all' && method === 'POST') {
+          auth.requireAdmin(session);
+          if (!isSameOriginRequest(req, auth.getBaseUrl(req))) throw httpError(403, 'Cross-origin requests are refused.');
+          await auth.signOutEveryone();
+          await store.appendAudit({ action: 'sign-out-all', actor: displayName(session), actorEmail: session.email || '', detail: 'Signed everyone out of Teamspace (every session, including their own).' });
+          return sendJson(res, 200, { ok: true }, { 'Set-Cookie': auth.buildClearCookieHeader(isHttps) });
         }
 
         if (pathname === '/api/activity' && method === 'GET') {
@@ -972,6 +1060,22 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           const snapshotId = String(body?.snapshotId || '').trim();
           if (!snapshotId) throw httpError(400, 'snapshotId is required.');
           const actor = session.name || session.email || 'Admin';
+          if (await repoSync.isGoverned('rollback')) {
+            // Rollbacks need review here: open a pull request with the restored state; nothing changes until it merges.
+            const preview = await store.previewSnapshot(snapshotId);
+            const what = `roll back to before "${preview.restoredFrom.label}"`.slice(0, 80);
+            const model = await repoSync.currentModel();
+            const restoredConsole = consoleJsonFromConfig(preview.config);
+            if (model.console.governance) restoredConsole.governance = model.console.governance;
+            const outcome = await repoSync.proposeChange({
+              next: { ...model, console: restoredConsole, notes: { title: preview.notes.title, markdown: preview.notes.markdown } },
+              what,
+              actor: session,
+              governedAs: 'rollback'
+            });
+            if (outcome.noChange) return sendJson(res, 200, { restored: false, noChange: true, restoredFrom: preview.restoredFrom });
+            return sendJson(res, 202, { restored: false, pendingReview: outcome.pendingReview, restoredFrom: preview.restoredFrom });
+          }
           const out = await store.restoreSnapshot(snapshotId, actor);
           const detail = `restored before "${out.restoredFrom.label}" (${new Date(out.restoredFrom.at).toLocaleString()})`;
           await store.appendAudit({ action: 'rollback', actor, actorEmail: session.email || '', detail });
@@ -1017,6 +1121,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           });
           await store.appendAudit({
             action: 'mcp-token-create',
+            ...(isAdmin ? {} : { kind: 'member' }),
             actor: displayName(session),
             actorEmail: session.email,
             detail: `Created MCP key "${created.record.label}" (${created.record.prefix})`
@@ -1029,6 +1134,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           const result = await auth.revokeMcpToken(tokId, { ownerEmail: session.email, isAdmin });
           await store.appendAudit({
             action: 'mcp-token-revoke',
+            ...(isAdmin ? {} : { kind: 'member' }),
             actor: displayName(session),
             actorEmail: session.email,
             detail: `Revoked MCP key ${tokId}`
@@ -1155,7 +1261,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           // requires pull requests for pins (governance.prRequiredFor in console.json).
           const body = await readJsonBody(req);
           if (await repoSync.isGoverned('pins')) {
-            auth.requireAdmin(session);
+            if (!isAdmin) throw httpError(403, 'Pins need a reviewed pull request here, so only Admins can change them.');
             const edit = await managedEdit({
               session,
               what: `${body.pinned === false ? 'unpin' : 'pin'} ${String(body.outputKey || 'an output').slice(0, 40)}`,
@@ -1189,12 +1295,24 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             patch.brandIcon = 'custom';
             patch.customBrandIconUrl = body.logoDataUrl.trim();
           }
-          const updated = await store.updateConfig(patch);
+          // The normal edit path: snapshot, Activity entry, and the repo's sync or pull-request rules.
+          const edit = await managedEdit({
+            session,
+            what: 'update the sign-in page',
+            buildNext: async (model) => {
+              const preview = await store.previewConfig(patch);
+              return { ...model, console: { ...consoleJsonFromConfig(preview), ...(model.console.governance ? { governance: model.console.governance } : {}) } };
+            },
+            applyLocally: () => store.updateConfig(patch),
+            unchanged: () => store.getConfig()
+          });
+          const updated = edit.result;
+          if (edit.pendingReview) return sendJson(res, 200, withRepo({ loginUi: updated.loginUi }, edit));
           const sync = await appIdUiService.applyLoginUi({
             ...updated.loginUi,
             clearLogo: body.clearLogo === true
           });
-          return sendJson(res, 200, { loginUi: updated.loginUi, sync });
+          return sendJson(res, 200, withRepo({ loginUi: updated.loginUi, sync }, edit));
         }
 
         if (pathname === '/api/notes' && method === 'GET') {
@@ -1205,7 +1323,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           // Team Notes follow the console: save now, then sync to the repo in the background, unless the
           // team requires pull requests for notes (governance.prRequiredFor in console.json).
           const body = await readJsonBody(req);
+          if (!isAdmin && (await store.getConfig()).notesMode === 'admins') {
+            throw httpError(403, 'Only Admins can edit Team Notes here (Customize → Team Notes editing).');
+          }
           if (await repoSync.isGoverned('notes')) {
+            // Same rule as pins: a governed change opens a pull request, and only Admins propose those.
+            if (!isAdmin) throw httpError(403, 'Team Notes changes need a reviewed pull request here, so only Admins can change them.');
             const edit = await managedEdit({
               session,
               what: 'update Team Notes',
@@ -1443,7 +1566,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             auth.listConnectedAgents()
           ]);
           const team = await iamService.listTeam(userAvatars);
-          return sendJson(res, 200, { ...team, connectedAgents });
+          const fixedAdmins = new Set((config.adminEmails || []).map((e) => String(e).toLowerCase()));
+          const members = (team.members || []).map((m) => (fixedAdmins.has(String(m.email || '').toLowerCase()) ? { ...m, role: 'admin', fixedAdmin: true } : m));
+          return sendJson(res, 200, { ...team, members, connectedAgents });
         }
 
         if (pathname === '/api/team/account-users' && method === 'GET') {
@@ -1455,6 +1580,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           auth.requireAdmin(session);
           const body = await readJsonBody(req);
           const member = await iamService.addMember(body);
+          const who = String(member?.email || body?.email || body?.iamId || 'a member').slice(0, 160);
+          await recordEdit(session, `${member?.invited ? 'invited' : 'added'} ${who} as ${member?.role === 'admin' ? 'an Admin' : 'a Member'}`, { action: 'team-member' });
           return sendJson(res, 201, { member });
         }
 
@@ -1462,17 +1589,20 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (memberMatch && method === 'PATCH') {
           auth.requireAdmin(session);
           const body = await readJsonBody(req);
-          const member = await iamService.setMemberRole(decodeURIComponent(memberMatch[1]), body.role);
+          const memberId = decodeURIComponent(memberMatch[1]);
+          const target = await guardAdminChange(memberId, body.role === 'admin' ? 'promote' : 'demote');
+          const member = await iamService.setMemberRole(memberId, body.role);
+          await recordEdit(session, `${body.role === 'admin' ? 'made' : 'changed'} ${target?.email || memberId} ${body.role === 'admin' ? 'an Admin' : 'to a Member'}`, { action: 'team-member' });
           return sendJson(res, 200, { member });
         }
 
         if (memberMatch && method === 'DELETE') {
           auth.requireAdmin(session);
           const memberId = decodeURIComponent(memberMatch[1]);
-          const beforeTeam = await iamService.listTeam().catch(() => ({ members: [] }));
-          const removedMember = (beforeTeam.members || []).find((m) => m.iamId === memberId);
+          const removedMember = await guardAdminChange(memberId, 'remove');
           const out = await iamService.removeMember(memberId);
           if (removedMember?.email) await auth.revokeTokensForOwner(removedMember.email).catch(() => 0);
+          await recordEdit(session, `removed ${removedMember?.email || memberId} from the team`, { action: 'team-member' });
           return sendJson(res, 200, out);
         }
 

@@ -3956,7 +3956,7 @@
               "type": "string",
               "required": false,
               "default_value": "",
-              "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, sampleData, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, assistant.model, mcp.enabled, mcp.userTokens, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams. Locked settings show as \"Locked by Platform Team\" and can't be changed in Teamspace or the team repo."
+              "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, assistant.model, mcp.enabled, mcp.userTokens, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams. Locked settings show as \"Locked by Platform Team\" and can't be changed in Teamspace or the team repo."
             },
             {
               "key": "orchestrate_instance_crn",
@@ -4721,7 +4721,7 @@
               "type": "string",
               "required": false,
               "default_value": "",
-              "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, sampleData, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, assistant.model, mcp.enabled, mcp.userTokens, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams. Locked settings show as \"Locked by Platform Team\" and can't be changed in Teamspace or the team repo."
+              "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, assistant.model, mcp.enabled, mcp.userTokens, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams. Locked settings show as \"Locked by Platform Team\" and can't be changed in Teamspace or the team repo."
             },
             {
               "key": "orchestrate_instance_crn",
