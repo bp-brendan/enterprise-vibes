@@ -2936,12 +2936,15 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 0.6rem;
 }
-.tc-app-starter-card {
+/* Tile (components.js tile): a selectable card; pressed tiles show a check. */
+.tc-tile {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+  min-height: 44px;
   text-align: left;
-  padding: 0.8rem 0.9rem;
+  padding: 0.8rem 2.2rem 0.8rem 0.9rem;
   border: 1px solid var(--tc-border);
   border-radius: 12px;
   background: var(--tc-surface-subtle);
@@ -2950,11 +2953,16 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   cursor: pointer;
   transition: border-color 140ms ease, background 140ms ease;
 }
-.tc-app-starter-card:hover { border-color: var(--tc-accent-blue); background: var(--tc-surface); }
-.tc-app-starter-card:focus-visible { outline: 2px solid var(--tc-accent-blue); outline-offset: 2px; }
-.tc-app-starter-name { font-weight: 600; font-size: 0.88rem; color: var(--tc-ink-primary); }
-.tc-app-starter-blurb { font-size: 0.8rem; color: var(--tc-ink-secondary); }
-.tc-app-starter-apps { font-size: 0.74rem; color: var(--tc-ink-secondary); line-height: 1.4; }
+.tc-tile:hover { border-color: var(--tc-accent-blue); background: var(--tc-surface); }
+.tc-tile:focus-visible { outline: 2px solid var(--tc-accent-blue); outline-offset: 2px; }
+.tc-tile.is-selected { border-color: var(--tc-accent-blue); box-shadow: inset 0 0 0 1px var(--tc-accent-blue); background: var(--tc-surface); }
+.tc-tile-check { position: absolute; top: 0.7rem; right: 0.7rem; width: 18px; height: 18px; border: 1px solid var(--tc-border); border-radius: 4px; background: var(--tc-surface); }
+.tc-tile.is-selected .tc-tile-check { background: var(--tc-accent-blue); border-color: var(--tc-accent-blue); }
+.tc-tile.is-selected .tc-tile-check::after { content: ''; position: absolute; left: 5px; top: 1px; width: 5px; height: 10px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.tc-tile-title { font-weight: 600; font-size: 0.88rem; color: var(--tc-ink-primary); }
+.tc-tile-text { font-size: 0.8rem; color: var(--tc-ink-secondary); }
+.tc-tile-meta { font-size: 0.74rem; color: var(--tc-ink-secondary); line-height: 1.4; }
+@media (prefers-reduced-motion: reduce) { .tc-tile { transition: none; } }
 
 /* Example Team Notes shown before the team writes its own: a touch quieter than real notes. */
 .tc-notes-starter { color: var(--tc-ink-secondary); }

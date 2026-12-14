@@ -2132,26 +2132,55 @@ const APP_STARTER_SETS = [
   { id: 'partner', name: 'Partner & ISV', blurb: 'List and sell your software on IBM Cloud.', apps: ['partner-center', 'partner-plus', 'ibm-projects', 'schematics', 'code-engine'] }
 ];
 
-function renderAppStarterSets(allApps) {
+/**
+ * "Start from a use case": Admins pick one or more starter sets (tiles) and add them in one go; every app in them
+ * becomes Included for the whole team. A toast offers Undo. On an empty Home and in Manage Apps → IBM Cloud apps.
+ */
+function renderAppStarterSets(allApps, { compact = false } = {}) {
   const byId = new Map(allApps.map((a) => [a.id, a]));
   const sets = APP_STARTER_SETS.map((set) => ({ ...set, apps: set.apps.filter((id) => byId.has(id)) })).filter((set) => set.apps.length);
-  const use = (set) => {
-    const wanted = new Set(set.apps);
-    const nextApps = (state.config?.apps || []).map((a) => (wanted.has(a.id) ? { ...a, visibility: 'included' } : a));
-    saveConfigPatch({ apps: nextApps }, { key: 'app-starter', saved: `Added ${set.apps.length} apps for ${set.name}` });
+  const picked = new Set();
+  const addBtn = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Add apps', disabled: true });
+  const included = (id) => normalizeVisibility(byId.get(id)?.visibility) === 'included';
+  const paint = () => {
+    const ids = new Set([...picked].flatMap((sid) => sets.find((x) => x.id === sid).apps).filter((id) => !included(id)));
+    addBtn.disabled = !picked.size || isInFlight('app-starter');
+    addBtn.textContent = picked.size ? (ids.size ? `Add ${ids.size} ${ids.size === 1 ? 'app' : 'apps'}` : 'Already added') : 'Add apps';
+    if (picked.size && !ids.size) addBtn.disabled = true;
+    return ids;
   };
-  return el('div', { class: 'tc-card tc-app-starter' }, [
+  addBtn.addEventListener('click', () => {
+    const wanted = paint();
+    if (!wanted.size) return;
+    const before = state.config?.apps || [];
+    const names = sets.filter((x) => picked.has(x.id)).map((x) => x.name.toLowerCase());
+    const nextApps = before.map((a) => (wanted.has(a.id) ? { ...a, visibility: 'included' } : a));
+    // The page updates at once (optimistic); the toast with Undo follows once the save lands.
+    saveConfigPatch({ apps: nextApps }, { key: 'app-starter', saved: `Added ${wanted.size} apps` }).then((r) => {
+      if (!r?.ok) return;
+      showToast(`Added ${wanted.size} apps for ${names.join(', ')}`, {
+        action: { label: 'Undo', onClick: () => saveConfigPatch({ apps: before }, { key: 'app-starter', saved: 'Apps put back' }) }
+      });
+    });
+  });
+  return el('div', { class: `tc-app-starter${compact ? '' : ' tc-card'}` }, [
     el('div', {}, [
-      el('h3', { class: 'tc-settings-section-title', style: 'margin:0;', text: 'Start with a set of apps' }),
-      el('p', { class: 'tc-muted-sm', style: 'margin:0.2rem 0 0;', text: 'Pick what your team mostly does. Every app in the set shows on everyone\'s Home; change any of them later in Manage Apps.' })
+      el('h3', { class: 'tc-settings-section-title', style: 'margin:0;', text: 'Start from a use case' }),
+      el('p', { class: 'tc-muted-sm', style: 'margin:0.2rem 0 0;', text: 'Pick one or more sets. Their apps show on everyone’s Home; change any of them later in Manage Apps.' })
     ]),
     el('div', { class: 'tc-app-starter-grid' }, sets.map((set) =>
-      el('button', { type: 'button', class: 'tc-app-starter-card', disabled: isInFlight('app-starter'), onClick: () => use(set) }, [
-        el('span', { class: 'tc-app-starter-name', text: set.name }),
-        el('span', { class: 'tc-app-starter-blurb', text: set.blurb }),
-        el('span', { class: 'tc-app-starter-apps', text: set.apps.map((id) => byId.get(id).name).join(' · ') })
-      ])
-    ))
+      ui.tile({
+        title: set.name,
+        text: set.blurb,
+        meta: set.apps.map((id) => byId.get(id).name).join(' · '),
+        onToggle: (on) => {
+          if (on) picked.add(set.id);
+          else picked.delete(set.id);
+          paint();
+        }
+      })
+    )),
+    ui.actionRow({ start: [addBtn] })
   ]);
 }
 
@@ -7021,6 +7050,15 @@ function openAppsDrawer(initialTab = 'ibm') {
       }
       const searchIn = el('input', { type: 'search', class: 'tc-input', placeholder: 'Search IBM Cloud & SaaS apps...' });
       const chipSlot = el('div');
+      // Admins can add a use-case set any time, not only while Home has no apps.
+      const starterSlot = admin && !readOnly
+        ? ui.disclosure({
+            className: 'tc-settings-details',
+            bodyClass: 'tc-settings-details-body',
+            head: [el('span', { text: 'Start from a use case' })],
+            body: [renderAppStarterSets(state.config?.apps || [], { compact: true })]
+          })
+        : null;
       function drawChips() {
         const visible = (state.config?.apps || []).filter((a) => admin || normalizeVisibility(a.visibility) !== 'excluded');
         const chips = createFilterChips({
@@ -7418,15 +7456,16 @@ function openAppsDrawer(initialTab = 'ibm') {
         });
         customSection.append(toggleCustomBtn, customForm);
         toggleCustomBtn.hidden = readOnly;
-        body.append(tabs.element, infoBanner, customSection, chipSlot, searchIn, listWrap);
+        body.append(tabs.element, infoBanner, customSection, ...(starterSlot ? [starterSlot] : []), chipSlot, searchIn, listWrap);
       } else {
-        body.append(tabs.element, infoBanner, chipSlot, searchIn, listWrap);
+        body.append(tabs.element, infoBanner, ...(starterSlot ? [starterSlot] : []), chipSlot, searchIn, listWrap);
       }
 
       function showTab() {
         drawTabs();
         const custom = tab === 'custom';
         chipSlot.hidden = custom;
+        if (starterSlot) starterSlot.hidden = custom;
         if (customSection) customSection.hidden = !custom;
         if (readOnlyNote) readOnlyNote.hidden = !custom;
         searchIn.placeholder = custom ? 'Search custom apps...' : 'Search IBM Cloud & SaaS apps...';

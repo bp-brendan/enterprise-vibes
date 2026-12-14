@@ -239,6 +239,21 @@ test('guard: every drag reorder uses ui.sortable with the shared handle', () => 
   }
 });
 
+test('tile: a pressable card for pick-several choices (app starter sets on Home and in Manage Apps)', () => {
+  const seen = [];
+  const t = ui.tile({ title: 'Data & AI', text: 'Models, agents, data and governance.', meta: 'watsonx.ai · Code Engine', onToggle: (on) => seen.push(on) });
+  assert.equal(t.getAttribute('aria-pressed'), 'false');
+  t.click();
+  assert.equal(t.getAttribute('aria-pressed'), 'true');
+  assert.ok(t.classList.contains('is-selected'));
+  t.click();
+  assert.deepEqual(seen, [true, false]);
+  const starter = appJs.slice(appJs.indexOf('function renderAppStarterSets('), appJs.indexOf('function renderApps()'));
+  assert.match(starter, /ui\.tile\(/);
+  assert.match(starter, /label: 'Undo'/, 'adding a set can be undone');
+  assert.match(appJs, /text: 'Start from a use case'/, 'also offered in Manage Apps');
+});
+
 test('toast: message, one action, live region host', () => {
   const host = mount(ui.el('div', { hidden: true }));
   let retried = 0;

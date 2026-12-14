@@ -626,3 +626,24 @@ export function sortable(node, { id, type, onReorder, label = '', handle = null 
   });
   return grip;
 }
+
+/**
+ * Tile: a selectable card (a button with aria-pressed) with a title, one line of text and an optional meta line.
+ * `onToggle(selected)` runs on each press. Used for pick-several choices such as the app starter sets.
+ */
+export function tile({ title, text = '', meta = '', selected = false, disabled = false, onToggle = null, className = '' } = {}) {
+  const btn = el('button', { type: 'button', class: `tc-tile${className ? ` ${className}` : ''}`, 'aria-pressed': String(Boolean(selected)), disabled }, [
+    el('span', { class: 'tc-tile-check', 'aria-hidden': 'true' }),
+    el('span', { class: 'tc-tile-title', text: title }),
+    text ? el('span', { class: 'tc-tile-text', text }) : null,
+    meta ? el('span', { class: 'tc-tile-meta', text: meta }) : null
+  ]);
+  btn.addEventListener('click', () => {
+    const next = btn.getAttribute('aria-pressed') !== 'true';
+    btn.setAttribute('aria-pressed', String(next));
+    btn.classList.toggle('is-selected', next);
+    onToggle?.(next);
+  });
+  btn.classList.toggle('is-selected', Boolean(selected));
+  return btn;
+}

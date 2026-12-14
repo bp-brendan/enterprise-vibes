@@ -62,7 +62,7 @@ export function emptyCopy(key, ctx = {}) {
       if (ctx.mode === 'pin') return { text: 'No apps pinned to Home yet. Open Apps to pin the ones you use.', actionLabel: 'Open Apps' };
       return admin
         ? { text: 'No apps set up yet. Add IBM Cloud or custom apps in Manage Apps and they show here for everyone.', actionLabel: 'Manage Apps' }
-        : { text: 'No apps yet. Apps your Admins add show here.' };
+        : { text: 'Your Admins choose the team’s apps. They show here once an Admin adds them.' };
     case 'customApps':
       if (q) return { text: `No apps match “${q}”.` };
       return admin
