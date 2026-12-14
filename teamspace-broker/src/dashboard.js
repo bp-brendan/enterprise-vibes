@@ -1,5 +1,6 @@
 // Static dashboard page for an instance. It never reads D1 or shows customer data: Teamspace itself runs in
 // the customer's own account, so this page only explains how to deploy and open it.
+import { withTimeout } from './util.js';
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 export function dashboardPage(id, user = null) {
@@ -67,7 +68,7 @@ export function resetSsoCache() {
 async function oidc(cfg, fetchImpl, now) {
   const url = `${cfg.iamUrl}/identity/.well-known/openid-configuration`;
   if (oidcCache && oidcCache.url === url && now - oidcCache.at < OIDC_TTL_MS) return oidcCache.conf;
-  const res = await fetchImpl(url, { headers: { accept: 'application/json' } });
+  const res = await fetchImpl(url, withTimeout({ headers: { accept: 'application/json' } }, 5000));
   if (!res.ok) throw new Error(`IAM discovery HTTP ${res.status}`);
   const conf = await res.json();
   if (!conf.authorization_endpoint || !conf.token_endpoint) throw new Error('IAM discovery incomplete');
@@ -132,7 +133,7 @@ export async function ssoCallback(request, env, cfg, fetchImpl, now) {
   let claims = null;
   try {
     const conf = await oidc(cfg, fetchImpl, now);
-    const res = await fetchImpl(conf.token_endpoint, {
+    const res = await fetchImpl(conf.token_endpoint, withTimeout({
       method: 'POST',
       headers: {
         authorization: 'Basic ' + btoa(`${cfg.sso.clientId}:${env.DASHBOARD_CLIENT_SECRET}`),
@@ -146,7 +147,7 @@ export async function ssoCallback(request, env, cfg, fetchImpl, now) {
         code,
         account: inst.account_id,
       }),
-    });
+    }, 5000));
     if (res.ok) claims = jwtClaims((await res.json()).access_token || '');
   } catch {
     claims = null;

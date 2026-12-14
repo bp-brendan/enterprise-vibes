@@ -46,8 +46,25 @@ export async function checkMeteringStreak(ctx) {
   }
 }
 
+// GET /health (no auth, no customer data). "ok" 200; "degraded" 503 (a recent alert, a failed or stale metering run);
+// "down" 503 when D1 can't be reached. Never throws, so an uptime check always gets a JSON answer.
 export async function health(env, now) {
   const db = env.DB;
+  try {
+    await db.prepare('SELECT 1 AS ok').first();
+  } catch (err) {
+    console.error('health: D1 unreachable', err && err.message);
+    return { status: 'down', time: new Date(now).toISOString(), d1: 'unreachable' };
+  }
+  try {
+    return await healthDetail(db, now);
+  } catch (err) {
+    console.error('health: query failed', err && err.message);
+    return { status: 'degraded', time: new Date(now).toISOString(), d1: 'ok', detail: 'health query failed' };
+  }
+}
+
+async function healthDetail(db, now) {
   const last = (kind) =>
     db
       .prepare(
@@ -55,28 +72,33 @@ export async function health(env, now) {
       )
       .bind(kind)
       .first();
-  const [metering, reconcile, alerts, backlog] = await Promise.all([
+  const [metering, reconcile, alerts, backlog, orphans] = await Promise.all([
     last('metering'),
     last('reconcile'),
     db.prepare('SELECT COUNT(*) AS n FROM alerts WHERE created_at > ?').bind(now - 86_400_000).first(),
     db.prepare("SELECT COUNT(*) AS n, MIN(window_start) AS oldest FROM usage_queue WHERE status = 'pending'").first(),
+    db.prepare("SELECT COUNT(*) AS n FROM instances WHERE deleted_at IS NULL AND enabled = 0 AND state_reason = 'BROKER_RECONCILE_ORPHAN'").first(),
   ]);
   const view = (r) =>
     r && {
       status: r.status,
       started_at: new Date(r.started_at).toISOString(),
       finished_at: r.finished_at ? new Date(r.finished_at).toISOString() : null,
+      age_minutes: Math.round((now - r.started_at) / 60_000),
       records_sent: r.records_sent,
       records_failed: r.records_failed,
     };
-  const stale = metering && now - metering.started_at > 3 * 3_600_000;
+  const stale = !!metering && now - metering.started_at > 3 * 3_600_000;
   const ok = !alerts.n && (!metering || metering.status !== 'failed') && !stale;
   return {
     status: ok ? 'ok' : 'degraded',
     time: new Date(now).toISOString(),
+    d1: 'ok',
     metering: view(metering) || null,
+    metering_stale: stale,
     reconcile: view(reconcile) || null,
     usage_backlog: { pending: backlog.n, oldest_window: backlog.oldest ? new Date(backlog.oldest).toISOString() : null },
+    orphans_stopped: orphans.n,
     alerts_last_24h: alerts.n,
   };
 }

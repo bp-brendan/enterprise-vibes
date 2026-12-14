@@ -107,8 +107,10 @@ export default {
     try {
       return await handleRequest(request, env);
     } catch (err) {
+      // D1 or IBM unavailable: answer at once with a retryable 503 rather than hang. D1 batches are atomic, so a
+      // failed provision/deprovision left nothing half-written and IBM's retry (or orphan-mitigation DELETE) is safe.
       console.error('broker error', err && err.message);
-      return osbError(500, 'Internal error');
+      return json({ description: 'Temporarily unavailable; retry shortly.' }, 503, { 'retry-after': '30' });
     }
   },
   async scheduled(event, env, ctx) {
