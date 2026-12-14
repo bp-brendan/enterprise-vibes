@@ -122,9 +122,42 @@ export function buildDesignMd({ consoleConfig }) {
     '- **Viewports:** Support phone (`360px`), tablet (`768px`), and desktop (`1200px+`) cleanly with `<meta name="viewport" content="width=device-width, initial-scale=1">` and zero horizontal page overflow.',
     '- **Touch Targets:** Keep interactive pills, buttons, and controls comfortable (`>= 44px` on horizontal strips/mobile actions).',
     '- **Horizontal Strips:** Project cards (in compact mode) and Shortcut pills scroll smoothly inside their own horizontal overflow container.',
-    '- **Outbound Safety:** Route every external link through `target="_blank" rel="noopener noreferrer"` and validate `https://`-only URLs.'
+    '- **Outbound Safety:** Route every external link through `target="_blank" rel="noopener noreferrer"` and validate `https://`-only URLs.',
+    '',
+    ...COMPONENTS_MD
   ].join('\n');
 }
+
+/**
+ * The Components section of DESIGN.md: Teamspace's own UI is built from public/components.js, one function per
+ * pattern (options object in, DOM node out, text via textContent). Build the same patterns the same way.
+ */
+export const COMPONENTS_MD = [
+  '## Components',
+  '',
+  'Teamspace builds every repeated control from one function in `public/components.js`, so a pattern looks and behaves the same everywhere. Each takes an options object and returns DOM nodes; text is set with `textContent`, never parsed HTML. Tests (`test/components.test.js`) fail if a copy is hand-rolled elsewhere.',
+  '',
+  '| Component | Use it for | Usage |',
+  '| --- | --- | --- |',
+  "| `el` | Any element | `el('p', { class: 'tc-muted-sm', text })` |",
+  '| `disclosure` | An expandable bar: the whole bar is one 44px button with `aria-expanded` | `disclosure({ head, body, open, onToggle })` |',
+  '| `collapsibleSection` | Every titled settings section (all of Customize); starts collapsed | `collapsibleSection({ title, subtitle, children, open })` |',
+  '| `toggleButton` | A button that shows or hides something else (Edit settings, Show full prompt, Rollback…) | `toggleButton({ labels: [closed, open], controls, onToggle })` |',
+  "| `tabs` | Tab rows (`tabs`), pill sub-tabs (`subtabs`) and the segmented content switcher (`switcher`): `role=tab`, `aria-selected`, roving tabindex, Arrow/Home/End | `tabs({ items, value, variant, panel, onChange })` → `{ element, select, setLabel }` |",
+  '| `confirmButton` | Destructive actions: first click arms, second confirms; disarms after 4s, on Esc or blur | `confirmButton({ text, confirmText, onConfirm })` |',
+  '| `scrollFade` | Faint edge fades on any scroller, only toward hidden content (none at the start); mask-image, so clicks pass through | `scrollFade(node, { axis: \'x\' \| \'y\' })` |',
+  '| `filterChips` | Single-select chip row (`role=radiogroup`) that scrolls sideways | `filterChips({ options, value, onChange })` |',
+  '| `emptyState` | An empty widget: one short sentence on how content appears, at most one action; copy lives in `public/emptyStates.js`, worded per role | `emptyState({ title, text, action, compact })` |',
+  '| `errorState` | A widget that could not load, with Retry | `errorState({ title, text, onRetry })` |',
+  '| `skeletonLines` | Loading placeholders (hidden from screen readers) | `skeletonLines([90, 70])` |',
+  '| `lockBadge` | "Locked by Platform Team" beside a control fleet_policy sets | `lockBadge(locked)` |',
+  '| `switchField` | A switch with its label, optional badge and a one-line explanation (`aria-describedby`) | `switchField({ label, help, checked, onChange })` |',
+  '| `actionRow` | Save/Cancel on the left, a destructive action on the right (own line on phones) | `actionRow({ start, end })` |',
+  '| `notice` | Inline callouts inside a panel (`info` or `warning`) | `notice({ tone, title, text, children })` |',
+  '| `keyRow` | One key or token: label, tags, meta, status dot, actions | `keyRow({ label, tags, meta, status, actions })` |',
+  '| `toast` | Short message at the bottom of the page, optionally one action (Retry) | `toast(host, message, { action })` |',
+  '| `createDrawer` | The one right-hand panel shell: one open at a time, opens at the top, traps focus, returns focus on close | `createDrawer({ drawer, backdrop, body, title, subtitle, closeBtn })` → `{ open, close }` |'
+];
 
 export function buildWorkspaceMd({ baseUrl, config, projects = [], catalog = {}, statusPulse = {}, context = null }) {
   const origin = cleanOrigin(baseUrl);
