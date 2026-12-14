@@ -1976,7 +1976,6 @@ input:disabled + span,
 }
 
 @media (max-width: 980px) {
-  .tc-apps-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tc-glance-grid { grid-template-columns: 1fr; }
 }
 
@@ -2012,7 +2011,7 @@ input:disabled + span,
     padding-inline: 0.9rem;
     scroll-padding-inline: 0.9rem;
   }
-  .tc-apps-grid { grid-template-columns: 1fr; }
+  .tc-apps-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tc-hero-card { padding: 1.1rem; }
   #tc-hero-chips { margin-inline: -1.1rem; padding-inline: 1.1rem; }
   .tc-notes-view, .tc-status-stack {
@@ -2253,12 +2252,10 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 }
 .tc-project-card.is-pending { opacity: 0.72; border-style: dashed; }
 
-/* Filter chips: one scrolling row, no visible scrollbar, fade edges as a hint */
+/* Filter chips: one scrolling row, no visible scrollbar; an edge fades only while more chips hide that way */
 .tc-chip-scroller {
   position: relative;
   margin: 0 -0.15rem;
-  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%);
-  mask-image: linear-gradient(to right, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%);
 }
 .tc-chip-scroller .tc-chip-row {
   display: flex;
@@ -2586,10 +2583,6 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   scroll-padding-inline: 1.45rem;
   scroll-snap-type: x proximity;
 }
-#tc-hero-chips.has-more-right {
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
-          mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
-}
 #tc-hero-chips .tc-suggest-chip { flex: none; white-space: nowrap; scroll-snap-align: start; }
 .tc-skill-chip { font-family: var(--tc-font-mono); font-size: 0.78rem; }
 
@@ -2610,21 +2603,33 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 .tc-app-tile .tc-app-desc { -webkit-line-clamp: 4; }
 .tc-app-meta { justify-content: flex-start; }
 
-/* Compact apps: three rows, then scroll sideways */
+/* Apps keep a little bleed round the tiles, so a tile's lift, shadow and focus ring are never cut off at any
+   edge of the sideways scroller; the negative margin keeps the tiles lined up with the rest of the page. */
+.tc-apps-grid {
+  --tc-tile-bleed: 8px;
+  padding: var(--tc-tile-bleed);
+  margin: calc(-1 * var(--tc-tile-bleed));
+  scroll-padding-inline: var(--tc-tile-bleed);
+}
+/* Compact apps: pages of up to three rows (two tiles a row on phones) that scroll sideways. app.js places each
+   tile on its page, so tiles read left to right, top to bottom within a page, and each page snaps into place. */
 .tc-apps-grid.is-capped {
   grid-template-columns: repeat(var(--tc-app-cols), var(--tc-app-col-w));
-  grid-auto-flow: row;
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-y: auto;
   scroll-snap-type: x proximity;
-  scrollbar-width: thin;
-  padding-bottom: 0.6rem;
   overscroll-behavior-x: contain;
 }
-.tc-apps-grid.is-capped .tc-app-tile { scroll-snap-align: start; }
+.tc-apps-grid.is-capped .tc-app-tile.is-page-start { scroll-snap-align: start; }
+/* Middle widths: tiles are wider than tall rather than near-square, so three a row never turn into big blocks. */
+@media (min-width: 601px) and (max-width: 1100px) {
+  .tc-app-tile { aspect-ratio: auto; min-height: 150px; }
+}
 @media (max-width: 600px) {
-  .tc-app-tile { aspect-ratio: auto; min-height: 132px; }
+  .tc-apps-grid.is-capped { scroll-snap-type: x mandatory; }
+  .tc-app-tile { aspect-ratio: auto; min-height: 132px; padding: 0.85rem 0.8rem; }
+  .tc-app-tile .tc-app-desc { -webkit-line-clamp: 3; }
 }
 
 /* One focus ring on the composer box, not a second one on the field inside it */
@@ -2670,11 +2675,26 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 .tc-chip-scroller .tc-chip-row::-webkit-scrollbar,
 #tc-hero-chips::-webkit-scrollbar,
 .tc-apps-grid.is-capped::-webkit-scrollbar { display: none; }
-.tc-apps-grid.is-capped.has-more-right,
-.tc-projects-grid.is-capped.has-more-right,
-.tc-shortcuts-row.has-more-right {
-  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
-          mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent);
+/* Edge fades: a narrow, faint fade on an edge only while more content hides that way (app.js updateScrollFade
+   sets has-more-left / has-more-right from the scroll position). Content that fits gets no fade at all. */
+:is(.tc-apps-grid, .tc-projects-grid, .tc-shortcuts-row, .tc-chip-row, #tc-hero-chips) {
+  --tc-fade-w: 20px;
+  --tc-fade-l: 0px;
+  --tc-fade-r: 0px;
+  --tc-fade-la: 1;
+  --tc-fade-ra: 1;
+}
+:is(.tc-apps-grid, .tc-projects-grid, .tc-shortcuts-row, .tc-chip-row, #tc-hero-chips).has-more-left { --tc-fade-l: var(--tc-fade-w); --tc-fade-la: 0.25; }
+:is(.tc-apps-grid, .tc-projects-grid, .tc-shortcuts-row, .tc-chip-row, #tc-hero-chips).has-more-right { --tc-fade-r: var(--tc-fade-w); --tc-fade-ra: 0.25; }
+:is(.tc-apps-grid, .tc-projects-grid, .tc-shortcuts-row, .tc-chip-row, #tc-hero-chips):is(.has-more-left, .has-more-right) {
+  -webkit-mask-image: linear-gradient(to right, rgba(0, 0, 0, var(--tc-fade-la)) 0, #000 var(--tc-fade-l), #000 calc(100% - var(--tc-fade-r)), rgba(0, 0, 0, var(--tc-fade-ra)) 100%);
+          mask-image: linear-gradient(to right, rgba(0, 0, 0, var(--tc-fade-la)) 0, #000 var(--tc-fade-l), #000 calc(100% - var(--tc-fade-r)), rgba(0, 0, 0, var(--tc-fade-ra)) 100%);
+}
+
+/* Status Pulse: once the list scrolls, notices fade softly as they pass under the card's header. */
+.tc-status-stack.has-more-top {
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.2) 0, #000 22px);
+          mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.2) 0, #000 22px);
 }
 
 /* Skill panel & clean aligned skill cards (Work with AI → Skills) */
@@ -3700,3 +3720,12 @@ html { scroll-padding-top: calc(var(--tc-header-h, 4.5rem) + 0.75rem); }
 .tc-role-sizer { visibility: hidden; }
 .tc-header .is-reserved { visibility: hidden; pointer-events: none; }
 @media (max-width: 520px) { .tc-role-text { display: none; } }
+
+/* Manage team: the filter and "Add or invite" share one row; the button stacks under it on 360px phones. */
+.tc-team-search-row { display: flex; align-items: center; gap: 0.5rem; }
+.tc-team-search-row > .tc-input { flex: 1 1 auto; min-width: 0; min-height: 44px; }
+.tc-team-search-row > .tc-team-add-btn { flex: none; min-height: 44px; white-space: nowrap; }
+.tc-team-search-row > .tc-team-add-btn[hidden] { display: none; }
+@media (max-width: 360px) {
+  .tc-team-search-row { flex-direction: column; align-items: stretch; }
+}

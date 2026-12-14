@@ -2,6 +2,14 @@
 
 Teamspace (formerly Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
+## Unreleased
+
+- **Apps on phones and tablets.** Phones show two tiles a row; from 601 px there are at least three a row, more as the width allows, and tiles are wider than tall up to 1100 px instead of large blocks. Past three rows, Apps scroll sideways in pages that read left to right and snap into place, with the next page peeking in at the edge.
+- **No clipped tiles.** The Apps scroller keeps an 8 px margin round the tiles, so a tile's hover lift, shadow and focus ring are never cut off.
+- **Quieter edge fades.** Sideways rows (Apps, Projects, Shortcuts, filter chips, Ask suggestions) fade an edge only while more content hides that way, with a narrow, faint fade; a row that fits shows none.
+- **Status Pulse.** Once the list scrolls, notices fade softly as they pass under the card's header.
+- **Manage team.** **Add or invite member** sits to the right of the filter (44 px tall), and stacks under it on 360 px phones.
+
 ## v2.5.1
 
 - **Undeploy works on a used Teamspace.** The config bucket sets `force_delete = true`, so destroying a deployment that holds Teamspace state no longer fails with `BucketNotEmpty`. Export or link a team repo to keep your configuration.

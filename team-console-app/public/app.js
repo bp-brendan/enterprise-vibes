@@ -132,6 +132,8 @@ function createFilterChips({ items = [], value = 'all', onChange, label = 'Filte
   paint();
   const wrap = el('div', { class: 'tc-chip-scroller' }, [row]);
   wrap.hidden = options.length <= 1;
+  // The row only has a width once it is on the page.
+  requestAnimationFrame(() => updateScrollFade(row));
   return { element: wrap, get value() { return current; } };
 }
 
@@ -1719,15 +1721,29 @@ function pillSkills() {
     .sort((a, b) => rank(a.name) - rank(b.name) || (skillLabel(a.name) || a.name).localeCompare(skillLabel(b.name) || b.name));
 }
 
-/** Fade the right edge of a sideways-scrolling chip row only while more chips are hidden to the right. */
-function updateChipFade(row) {
+/**
+ * Fade an edge of a sideways scroller only while more content hides that way: has-more-left once it has scrolled,
+ * has-more-right until the end. Content that fits gets neither.
+ */
+function updateScrollFade(row) {
   if (!row) return;
-  const more = row.scrollWidth - row.clientWidth - row.scrollLeft > 4;
-  row.classList.toggle('has-more-right', more);
+  const rest = row.scrollWidth - row.clientWidth;
+  row.classList.toggle('has-more-left', rest > 4 && row.scrollLeft > 4);
+  row.classList.toggle('has-more-right', rest > 4 && rest - row.scrollLeft > 4);
   if (!row.dataset.fadeWired) {
     row.dataset.fadeWired = '1';
-    row.addEventListener('scroll', () => updateChipFade(row), { passive: true });
-    window.addEventListener('resize', () => updateChipFade(row));
+    row.addEventListener('scroll', () => updateScrollFade(row), { passive: true });
+    window.addEventListener('resize', () => updateScrollFade(row));
+  }
+}
+
+/** Status Pulse: fade the top of the list once it has scrolled, so notices fade as they pass under the header. */
+function updateTopFade(list) {
+  if (!list) return;
+  list.classList.toggle('has-more-top', list.scrollTop > 2);
+  if (!list.dataset.topFadeWired) {
+    list.dataset.topFadeWired = '1';
+    list.addEventListener('scroll', () => updateTopFade(list), { passive: true });
   }
 }
 
@@ -1738,7 +1754,7 @@ function renderHeroChips() {
   for (const s of pillSkills()) {
     row.appendChild(skillPill(s, { 'data-skill': s.name }));
   }
-  updateChipFade(row);
+  updateScrollFade(row);
   renderCatchUpNudge();
 }
 
@@ -1793,6 +1809,7 @@ function renderStatusPulse() {
       stack.appendChild(link);
     }
   }
+  updateTopFade(stack);
 }
 
 async function extendSelfDestruct(projectId, control) {
@@ -2367,36 +2384,52 @@ function renderApps() {
 
 const APP_TILE_MIN = 176;
 const APP_ROWS_CAP = 3;
+const APP_PAGE_PEEK = 24;
 
 /**
- * Grid layout for Apps: caps at three rows and scrolls sideways when there are more apps than fit. Re-run on resize.
+ * Grid layout for Apps: two tiles a row on phones, at least three from 601px, more as the width allows (tiles
+ * stay 176-240px wide). Past three rows the tiles go into pages that scroll sideways: each tile is placed on its
+ * page so a page reads left to right, top to bottom, and the first tile of each page is a snap point. Re-run on resize.
  */
 function layoutAppsGrid() {
   const grid = $('tc-apps-grid');
   if (!grid) return;
-  const tiles = grid.querySelectorAll('.tc-app-tile').length;
-  const width = grid.clientWidth;
-  const gap = parseFloat(getComputedStyle(grid).columnGap) || 13.6;
-  // Match the CSS breakpoints: two columns up to 980px wide, one up to 600px.
+  const tiles = [...grid.querySelectorAll('.tc-app-tile')];
+  const cs = getComputedStyle(grid);
+  const width = grid.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+  const gap = parseFloat(cs.columnGap) || 13.6;
+  // Match the CSS breakpoint: two columns up to 600px wide.
   const fit = window.matchMedia('(max-width: 600px)').matches
-    ? 1
-    : window.matchMedia('(max-width: 980px)').matches
-      ? 2
-      : Math.max(1, Math.floor((width + gap) / (APP_TILE_MIN + gap)));
-  const overflows = tiles > fit * APP_ROWS_CAP;
+    ? 2
+    : Math.max(3, Math.floor((width + gap) / (APP_TILE_MIN + gap)));
+  const perPage = fit * APP_ROWS_CAP;
+  const overflows = tiles.length > perPage;
   grid.classList.toggle('is-capped', overflows);
   if (overflows) {
-    const colW = (width - (fit - 1) * gap) / fit;
-    grid.style.setProperty('--tc-app-cols', String(Math.ceil(tiles / APP_ROWS_CAP)));
+    // The next page peeks in at the right edge, so it's plain there is more to swipe to.
+    const colW = (width - (fit - 1) * gap - APP_PAGE_PEEK) / fit;
+    const pages = Math.ceil(tiles.length / perPage);
+    grid.style.setProperty('--tc-app-cols', String(pages * fit));
     grid.style.setProperty('--tc-app-col-w', `${colW.toFixed(2)}px`);
+    tiles.forEach((tile, i) => {
+      const within = i % perPage;
+      tile.style.gridRow = String(Math.floor(within / fit) + 1);
+      tile.style.gridColumn = String(Math.floor(i / perPage) * fit + (within % fit) + 1);
+      tile.classList.toggle('is-page-start', within === 0);
+    });
   } else {
     grid.style.removeProperty('--tc-app-cols');
     grid.style.removeProperty('--tc-app-col-w');
+    for (const tile of tiles) {
+      tile.style.removeProperty('grid-row');
+      tile.style.removeProperty('grid-column');
+      tile.classList.remove('is-page-start');
+    }
   }
-  updateChipFade(grid);
+  updateScrollFade(grid);
   if (!grid.dataset.resizeWired && 'ResizeObserver' in window) {
     grid.dataset.resizeWired = '1';
-    let lastW = width;
+    let lastW = grid.clientWidth;
     new ResizeObserver(() => {
       if (Math.abs(grid.clientWidth - lastW) < 2) return;
       lastW = grid.clientWidth;
@@ -2645,7 +2678,7 @@ function layoutProjectsGrid() {
     grid.style.removeProperty('--tc-project-cols');
     grid.style.removeProperty('--tc-project-col-w');
   }
-  updateChipFade(grid);
+  updateScrollFade(grid);
   if (!grid.dataset.resizeWired && 'ResizeObserver' in window) {
     grid.dataset.resizeWired = '1';
     let lastW = width;
@@ -2973,8 +3006,8 @@ function renderAll() {
   renderProjects();
   renderShortcuts();
   requestAnimationFrame(() => {
-    updateChipFade($('tc-projects-grid'));
-    updateChipFade(document.querySelector('.tc-shortcuts-row'));
+    updateScrollFade($('tc-projects-grid'));
+    updateScrollFade(document.querySelector('.tc-shortcuts-row'));
   });
 }
 
@@ -4225,7 +4258,9 @@ function openTeamDrawer() {
     const admin = isAdmin();
     let teamQuery = '';
     const searchIn = el('input', { type: 'search', class: 'tc-input', placeholder: 'Filter team by name, email, or role…', 'aria-label': 'Filter team members' });
-    body.append(searchIn);
+    // Admins get "Add or invite" to the right of the filter (it stacks under it on the narrowest phones).
+    const searchRow = el('div', { class: 'tc-team-search-row' }, [searchIn]);
+    body.append(searchRow);
     const selfEmail = String(state.me?.user?.email || '').toLowerCase();
     const avatarEditorBox = el('div', { class: 'tc-list-box', hidden: true });
     let avatarTargetEmail = '';
@@ -4389,8 +4424,7 @@ function openTeamDrawer() {
       const addSection = el('div', { style: 'display:flex;flex-direction:column;gap:0.55rem;' });
       const toggleAddBtn = el('button', {
         type: 'button',
-        class: 'tc-btn-subtle',
-        style: 'align-self:flex-start;',
+        class: 'tc-btn-subtle tc-team-add-btn',
         text: invitesOn ? '+ Add or invite member' : '+ Add member'
       });
 
@@ -4523,7 +4557,8 @@ function openTeamDrawer() {
         });
       });
 
-      addSection.append(toggleAddBtn, addBox);
+      searchRow.append(toggleAddBtn);
+      addSection.append(addBox);
       body.append(addSection);
     }
 
