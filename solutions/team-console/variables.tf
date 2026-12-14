@@ -358,7 +358,7 @@ variable "orchestrate_instance_crn" {
 
 variable "auto_register_orchestrate" {
   type        = bool
-  description = "When true and orchestrate_instance_crn is set, the deploy registers Teamspace in that watsonx Orchestrate instance as the remote MCP server \"teamspace\" (Streamable HTTP, <console>/mcp) with a dedicated read-only MCP key labelled \"watsonx Orchestrate (deploy)\" (stored hashed, revocable, rotated on each release update). Uses the deployer's IAM token, which needs access to the instance. Orchestrate's MCP gateway is a preview feature: a failed registration never fails the deploy; follow the guided steps instead. Default false (true in the Demo flavor)."
+  description = "When true and orchestrate_instance_crn is set, the deploy registers Teamspace in that watsonx Orchestrate instance as the remote MCP server \"teamspace\" (Streamable HTTP, <console>/mcp) with a dedicated read-only MCP key labelled \"watsonx Orchestrate (deploy)\" (stored hashed, revocable, rotated on each release update). Uses the deployer's IAM token, which needs access to the instance. Best effort: it uses the same API calls as IBM's watsonx Orchestrate ADK and may change while the MCP gateway is in preview. A failed registration never fails the deploy; follow the guided steps instead. Default false (true in the Demo flavor)."
   default     = false
   nullable    = false
 }

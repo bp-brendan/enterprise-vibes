@@ -57,7 +57,7 @@ Code Risk Analyzer, one of the scanners, is scheduled by IBM to be discontinued 
 
 ## Turn it on
 
-1. In IBM Cloud Projects, open your Clubhouse configuration (Carbon or Internal Tools) and go to its **add-ons**. Turn on **DevSecOps pipelines (paid)**. Your Clubhouse prefix and region are filled in. Or deploy *Enterprise Vibes Clubhouse: DevSecOps pipelines (paid)* on its own from the catalog.
+1. In IBM Cloud Projects, open your Clubhouse configuration (Carbon or Internal Tools) and go to its **add-ons**. Turn on **DevSecOps pipelines**. Your Clubhouse prefix and region are filled in. Or deploy *Enterprise Vibes Clubhouse: DevSecOps pipelines* on its own from the catalog.
 2. Fill in the add-on's two required inputs:
    - **Repository to build and deploy** (`app_repo_url`), for example `https://github.com/you/my-vibes-site`. The branch defaults to `main`.
    - **Container Registry namespace** (`registry_namespace`).

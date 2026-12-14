@@ -52,7 +52,7 @@ locals {
   use_existing_rg          = var.existing_resource_group_name != null && try(trimspace(var.existing_resource_group_name), "") != ""
   account_resource_groups  = local.use_existing_rg ? [] : try(jsondecode(data.http.resource_groups[0].response_body).resources, [])
   own_resource_group_names = [for g in local.account_resource_groups : g.name if can(regex("^${var.prefix}-([a-z0-9]{4}-rg|teamspace-[a-z0-9]{4})$", g.name))]
-  account_type             = upper(try(jsondecode(data.http.account[0].response_body).entity.type, ""))
+  account_type             = upper(try(jsondecode(data.http.account[0].response_body).entity.type, jsondecode(data.http.account[0].response_body).type, ""))
   rg_lite_fallback         = !local.use_existing_rg && var.resource_group_mode == "dedicated" && length(local.own_resource_group_names) == 0 && local.account_type == "LITE"
   create_rg                = !local.use_existing_rg && (length(local.own_resource_group_names) > 0 || (var.resource_group_mode == "dedicated" && !local.rg_lite_fallback))
 

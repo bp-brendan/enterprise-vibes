@@ -994,6 +994,12 @@ input:disabled {
 .login-actions {
   margin-bottom: 18px;
 }
+.login-legal {
+  margin: 16px 0 0;
+  font-size: 11px;
+  color: var(--cds-text-secondary);
+  line-height: 1.5;
+}
 .login-note {
   background: var(--cds-bg);
   border: 1px solid var(--cds-border-subtle);

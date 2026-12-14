@@ -33,7 +33,7 @@ test('demo IAM service promotes, demotes, adds, and removes members', async () =
   const initial = await iam.listTeam();
   assert.equal(initial.members.length, 6);
 
-  const added = await iam.addMember({ email: 'samira@team-console.demo', role: 'user' });
+  const added = await iam.addMember({ email: 'samira@teamspace.example', role: 'user' });
   assert.equal(added.role, 'user');
 
   const promoted = await iam.setMemberRole(added.iamId, 'admin');
@@ -109,7 +109,7 @@ test('team assistant reads and heeds Shared team notes and enabled skills', asyn
         title: 'Release Freeze Guidance',
         markdown: '- IMPORTANT: Never deploy to prod-internal-radio on Fridays.\n- Always ping @maya before running database migrations.'
       },
-      'Brendan'
+      'Alex'
     );
     const consoleConfig = await store.updateConfig({ assistantName: 'Nova Helper' });
     const wx = createWatsonxService(cfg, { store });

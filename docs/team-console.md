@@ -2,6 +2,8 @@
 
 Teamspace is your team's home page for IBM Cloud work, and it gives every teammate's AI coding agent (IBM Bob, Claude, Cursor and others) the same view of that work. Home shows the apps you use (with role filters), your projects with their outputs and architecture diagrams, team notes and a status pulse of what needs attention. **Work with AI** gives any coding agent the Agent Kit, your team skills and a shared, read-only MCP server from one setup prompt. An AI assistant answers questions about your apps, projects and team catalog. You can keep the configuration as code in a GitHub repo, with history and rollback: everyday edits sync in the background, and catalog, skill and project changes go through pull requests. It runs in your own IBM Cloud account on free plans, and links out to `cloud.ibm.com` rather than replacing it.
 
+*An independent product by Best Practice. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.* Support: [support.md](support.md).
+
 ## What your team gets
 
 | Area | What it does |
@@ -57,7 +59,7 @@ All three cost $0 on free plans.
 | --- | --- |
 | **Quickstart** (`quickstart`) | Everything above: a scale-to-zero Code Engine app, App ID sign-in, `Users` and `Admins` access groups (named after the team with a short unique suffix, such as `Teamspace - Users (a1b2)`, so one account can hold more than one console), a team catalog, and reused Lite Object Storage and watsonx.ai instances. |
 | **Company SSO and Network Guardrails** (`sso-cbr`) | Everything in Quickstart, plus company sign-in (SAML 2.0) and context-based restrictions turned on (`cbr_enforcement_mode = "enabled"`), so only your Code Engine project, Schematics and optional admin IPs can reach the console's storage. |
-| **Demo for sellers and TechZone** (`demo`) | Everything in Quickstart, ready to show in a borrowed or used account: Demo mode on, the two [starter templates](#starter-templates) in the team catalog (One click deploy, self-destruct allowed), teardown on with a 24-hour default timer, 72 hours at most and no Never, and an optional `orchestrate_instance_crn`. `console_keep_warm` stays off ($0), so open Teamspace a minute before a live Orchestrate demo. Script: [demo-script.md](demo-script.md). |
+| **Demo (sample content, 24-hour self-destruct)** (`demo`) | Everything in Quickstart, ready to show in a borrowed or used account: Demo mode on, the two [starter templates](#starter-templates) in the team catalog (One click deploy, self-destruct allowed), teardown on with a 24-hour default timer, 72 hours at most and no Never, and an optional `orchestrate_instance_crn`. `console_keep_warm` stays off ($0), so open Teamspace a minute before a live Orchestrate demo. Script: [demo-script.md](demo-script.md). |
 
 ### Resource groups
 
@@ -114,7 +116,7 @@ With the ADK instead: `orchestrate toolkits add --kind mcp --name teamspace --de
 
 Orchestrate gives a server 30 seconds to list its tools. Teamspace scales to zero, so a cold start can take 10–30 seconds: run **Test connection** just before importing, or set `console_keep_warm` (paid, see below). Every deploy also wakes Teamspace once. The MCP switch, scopes and fleet policy apply to Orchestrate like any agent.
 
-**Registered for you at deploy (optional).** With `orchestrate_instance_crn` set and `auto_register_orchestrate = true` (the default in the Demo flavor; off in Quickstart and sso-cbr), the deploy does steps 2 and 3 for you, after waking Teamspace:
+**Registered for you at deploy (optional).** With `orchestrate_instance_crn` set and `auto_register_orchestrate = true` (the default in the Demo flavor; off in Quickstart and sso-cbr), the deploy does steps 2 and 3 for you, after waking Teamspace (best effort: it uses the same API calls as IBM's watsonx Orchestrate ADK and may change while the MCP gateway is in preview):
 
 - Terraform generates a dedicated read-only key and passes it to Teamspace in the Code Engine secret. Teamspace stores only its hash, as the MCP key **watsonx Orchestrate (deploy)** (90 days). It shows in the MCP keys list, can be revoked, and **Regenerate prompt** works (paste the new key into the connection's Draft and Live credentials). Each release update rotates it and revokes the previous one; a key you revoked is never brought back.
 - `modules/team-console-core/scripts/orchestrate-register.sh` replays the ADK's calls against `https://api.<region>.watson-orchestrate.cloud.ibm.com/instances/<instance id>/v1/orchestrate` (region and id from the CRN): it creates or updates the connection `teamspace` (Team credentials, Bearer token, the key for Draft and Live) and replaces the remote MCP toolkit `teamspace` (Streamable HTTP, `<console URL>/mcp`, all tools).
