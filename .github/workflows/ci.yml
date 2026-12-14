@@ -77,19 +77,6 @@ jobs:
           node-version: '22'
       - name: Run zero-dependency Team Console test suite with coverage (lines/branches/functions floors)
         run: ci/node-coverage.sh team-console-app 87 72 79
-      # watsonx Orchestrate and other clients use the official Python MCP SDK: run its static-key and OAuth clients
-      # (1.x and 2.x) against Teamspace. Test-only; the app itself stays dependency-free.
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-      - name: Python MCP SDK clients (key and OAuth)
-        working-directory: team-console-app
-        run: |
-          for v in 1.30.0 2.3.0; do
-            python3 -m venv "$RUNNER_TEMP/mcp-$v"
-            "$RUNNER_TEMP/mcp-$v/bin/pip" install --disable-pip-version-check -q "mcp==$v"
-            MCP_PYTHON="$RUNNER_TEMP/mcp-$v/bin/python" node --test test/mcp-python-sdk.test.js test/mcp-oauth-python.test.js
-          done
       - name: Shared da-kit files are unedited
         run: node ci/check-da-kit.mjs team-console-app/src
 
@@ -183,6 +170,9 @@ jobs:
         run: |
           python -m pip show mcp | grep -i '^version' | tee -a "$GITHUB_STEP_SUMMARY"
           python -I ci/mcp/conformance.py http://127.0.0.1:8181/mcp
+      - name: Real SDK clients against a production-mode Teamspace (static key and MCP OAuth sign-in)
+        working-directory: team-console-app
+        run: MCP_PYTHON="$(command -v python)" node --test test/mcp-python-sdk.test.js test/mcp-oauth-python.test.js
       - name: Teamspace log
         if: failure()
         run: cat "$RUNNER_TEMP/teamspace.log"
