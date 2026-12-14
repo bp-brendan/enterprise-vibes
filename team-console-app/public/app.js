@@ -302,6 +302,12 @@ function setControlBusy(control, busy) {
  * Only `control` (and any control whose render checks `isInFlight(key)`) is disabled meanwhile.
  * Resolves to `{ ok, data }` or `{ ok: false, error }`; it never throws.
  */
+/** Saves still on their way to the server. A reload (view switch, refresh) waits for them, so it never reads the old state. */
+const pendingSaves = new Set();
+async function settleSaves() {
+  while (pendingSaves.size) await Promise.allSettled([...pendingSaves]);
+}
+
 async function optimistic({ key = '', apply, request, reconcile, rollback, control = null, saved = 'Saved', onFailure = null }) {
   if (key && inFlight.has(key)) return { ok: false, busy: true };
   const run = () => optimistic({ key, apply, request, reconcile, rollback, control, saved, onFailure });
@@ -316,6 +322,9 @@ async function optimistic({ key = '', apply, request, reconcile, rollback, contr
   savingCount += 1;
   setControlBusy(control, true);
   setSaveState('saving', 'Saving…');
+  let settle = null;
+  const pending = new Promise((resolve) => { settle = resolve; });
+  pendingSaves.add(pending);
   try {
     const data = await request();
     if (key) inFlight.delete(key);
@@ -342,6 +351,8 @@ async function optimistic({ key = '', apply, request, reconcile, rollback, contr
     showToast(err.message || 'Not saved', { action: { label: 'Retry', onClick: run } });
     return { ok: false, error: err };
   } finally {
+    pendingSaves.delete(pending);
+    settle();
     if (key) inFlight.delete(key);
     savingCount = Math.max(0, savingCount - 1);
     setControlBusy(control, false);
@@ -527,7 +538,7 @@ async function loadBroadcast() {
   state.broadcastInfo = await api('/api/broadcast').catch(() => state.broadcastInfo || null);
   renderBroadcast();
   // Every minute: the broadcast, and the Catch me up count (a resting pill wakes once something changes).
-  if (!broadcastTimer) broadcastTimer = setInterval(() => { if (!document.hidden) { loadBroadcast(); if (state.seen) loadSeen(); } }, 60_000);
+  if (!broadcastTimer) broadcastTimer = setInterval(() => { if (!document.hidden) { loadBroadcast(); if (state.seen) loadSeen(); refreshSharedState(); } }, 60_000);
 }
 
 function formatWhen(iso) {
@@ -1590,7 +1601,7 @@ async function loadSkills() {
  */
 function attachSkillPicker(input, onRun) {
   const host = input.closest('.tc-skill-picker-host') || input.parentElement;
-  const list = scrollFade(el('div', { class: 'tc-skill-picker', role: 'listbox', 'aria-label': 'Team skills', hidden: true }), { axis: 'y' });
+  const list = scrollFade(el('div', { class: 'tc-skill-picker tc-popover-surface', role: 'listbox', 'aria-label': 'Team skills', hidden: true }), { axis: 'y' });
   host.appendChild(list);
   const listId = `tc-skill-picker-${Math.random().toString(36).slice(2, 8)}`;
   list.id = listId;
@@ -1756,6 +1767,23 @@ function pillSkills() {
   // An Admin's order (Work with AI → Skills) is the team default; the server already lists skills in it.
   if (teamSkillOrder().length) return list;
   return list.sort((a, b) => rank(a.name) - rank(b.name) || (skillLabel(a.name) || a.name).localeCompare(skillLabel(b.name) || b.name));
+}
+
+/** True on narrow screens (under 420px), where the Ask placeholders use their short form so they don't truncate. */
+function narrowPlaceholder() {
+  return typeof matchMedia === 'function' && matchMedia('(max-width: 419px)').matches;
+}
+
+/** The hero Ask box: its long placeholder on wider screens, the short one (data-placeholder-short) on narrow ones. */
+function syncAskPlaceholder() {
+  const hero = $('tc-hero-input');
+  if (!hero) return;
+  if (!hero.dataset.placeholderLong) hero.dataset.placeholderLong = hero.placeholder;
+  hero.placeholder = narrowPlaceholder() ? hero.dataset.placeholderShort || hero.dataset.placeholderLong : hero.dataset.placeholderLong;
+}
+if (typeof matchMedia === 'function') {
+  matchMedia('(max-width: 419px)').addEventListener?.('change', syncAskPlaceholder);
+  queueMicrotask(syncAskPlaceholder);
 }
 
 /** Edge fades on a sideways scroller (ui.scrollFade, axis x). */
@@ -2924,8 +2952,9 @@ async function loadRepoInsights() {
 function renderShortcuts() {
   const row = $('tc-shortcuts-row');
   row.textContent = '';
-  const shortcuts = state.config?.shortcuts || [];
   const admin = isAdmin();
+  // Regular view shows what members see: Admin-only shortcuts stay out (the server already drops them for members).
+  const shortcuts = (state.config?.shortcuts || []).filter((s) => admin || !s.adminOnly);
   row.classList.toggle('is-reorderable', admin && shortcuts.length > 1);
   if (!shortcuts.length) row.appendChild(emptyView('shortcuts'));
   shortcuts.forEach((s, i) => {
@@ -3373,7 +3402,7 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
     const input = el('textarea', {
       class: 'tc-chat-composer-input',
       rows: '2',
-      placeholder: `Ask ${assistantName} anything about your workspace…`,
+      placeholder: narrowPlaceholder() ? 'Type / for a skill, or ask…' : 'Type / for a team skill, or ask anything about your team’s work',
       'aria-label': `Ask ${assistantName}`
     });
     const clearBtn = el('button', {
@@ -3434,7 +3463,7 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
           el('div', { class: 'tc-chat-msg-head' }, [
             el('div', { class: 'tc-chat-msg-ident' }, [createAssistantAvatar(), el('strong', { text: assistantName })])
           ]),
-          el('p', { text: 'Ask about status pulse alerts, project outputs, team catalog offerings, team notes, or connecting IBM Bob / Claude over MCP.' }),
+          el('p', { text: 'Ask what needs attention, how a project is doing, what’s in the team catalog or team notes, or how to connect a coding agent.' }),
           el('div', { class: 'tc-chat-empty-chips' }, [
             ...pillSkills().map((sk) =>
               skillPill(sk, { onClick: () => runSkillFromButton(sk.name, { input, send: sendPrompt }) })
@@ -8233,6 +8262,9 @@ async function loadTeam() {
 }
 
 async function loadWorkspace() {
+  // A save still in flight (an Admin's shortcut edit, then a quick switch to Regular view) lands first, so the reload
+  // never reads the old config and overwrites the new one.
+  await settleSaves();
   // Me, config and notes are needed to draw the page; everything that depends on IBM Cloud APIs degrades on its own.
   const [me, config, notes] = await Promise.all([api('/api/me'), api('/api/config'), api('/api/notes')]);
   state.me = me;
@@ -8258,6 +8290,30 @@ async function loadWorkspace() {
   loadRepoInsights().then(() => {
     if (state.repoInsights) renderProjects();
   });
+}
+
+/**
+ * Another session's edits (shortcuts, apps, notes, catalog) reach this page on the minute poll: re-read config, notes
+ * and the catalog and redraw Home when they changed. Skipped while this page has a save in flight or a drawer open,
+ * so it never overwrites something being edited here.
+ */
+async function refreshSharedState() {
+  if (pendingSaves.size || state.activeDrawer) return;
+  try {
+    const [config, notes, catalog] = await Promise.all([api('/api/config'), api('/api/notes'), api('/api/catalog').catch(() => state.catalog)]);
+    if (pendingSaves.size || state.activeDrawer) return;
+    const same = JSON.stringify(config) === JSON.stringify(state.config) && JSON.stringify(notes) === JSON.stringify(state.notes) && JSON.stringify(catalog) === JSON.stringify(state.catalog);
+    if (same) return;
+    state.config = config;
+    state.userOptionalApps = Array.isArray(config?.userOptionalApps) ? config.userOptionalApps : [];
+    state.userAppOrder = Array.isArray(config?.userAppOrder) ? config.userAppOrder : [];
+    state.userProjectOrder = Array.isArray(config?.userProjectOrder) ? config.userProjectOrder : [];
+    state.notes = notes;
+    state.catalog = catalog;
+    renderAll();
+  } catch {
+    // the next minute tries again
+  }
 }
 
 /** "/" typed anywhere outside a text field starts a team skill: the cursor jumps into the Ask box (or the open chat) with

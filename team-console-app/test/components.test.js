@@ -470,3 +470,21 @@ test('the Ask skill row ends with a Manage skills chip for people who can manage
   assert.match(appJs, /const canManageSkills = \(\) => isAdmin\(\);/);
   assert.match(appJs, /openConnectAiDrawer\('team'\)/);
 });
+
+test('view switch after an Admin edit: the reload waits for in-flight saves and re-derives Home from current config', () => {
+  assert.match(appJs, /async function loadWorkspace\(\) \{[\s\S]{0,200}await settleSaves\(\);/);
+  assert.match(appJs, /async function switchView\(target\) \{[\s\S]*?await loadWorkspace\(\);/);
+  assert.match(appJs, /pendingSaves\.add\(pending\);/);
+  assert.match(appJs, /pendingSaves\.delete\(pending\);\n\s*settle\(\);/, 'every save leaves the pending set, success or failure');
+  assert.match(appJs, /const shortcuts = \(state\.config\?\.shortcuts \|\| \[\]\)\.filter\(\(s\) => admin \|\| !s\.adminOnly\);/, 'Regular view hides Admin-only shortcuts');
+  assert.match(appJs, /refreshSharedState\(\); \} \}, 60_000\)/, 'other sessions pick changes up on the minute poll');
+  assert.match(appJs, /function sortByOrder\(items, orderIds\)[\s\S]*?Number\.MAX_SAFE_INTEGER/, 'items missing from a personal order are appended');
+});
+
+test('Ask placeholders lead with the skill hint, skip IBM jargon, and have a short form for narrow screens', async () => {
+  const html = await (await import('node:fs/promises')).readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.match(html, /placeholder="Type \/ for a team skill, or ask anything about your team’s work" data-placeholder-short="Type \/ for a skill, or ask…"/);
+  assert.doesNotMatch(html, /DAs|deployable architectures|Schematics/);
+  assert.match(appJs, /function syncAskPlaceholder\(\)/);
+  assert.match(appJs, /narrowPlaceholder\(\) \? 'Type \/ for a skill, or ask…'/);
+});

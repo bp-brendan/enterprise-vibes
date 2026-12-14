@@ -2559,7 +2559,8 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   left: 0;
   right: 0;
   top: calc(100% + 6px);
-  z-index: 40;
+  z-index: 60;
+  isolation: isolate;
   max-height: 268px;
   overflow-y: auto;
   padding: 6px;
@@ -2737,6 +2738,26 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--tc-fade-aa)) 0, #000 var(--tc-fade-a), #000 calc(100% - var(--tc-fade-b)), rgba(0, 0, 0, var(--tc-fade-ba)) 100%);
           mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--tc-fade-aa)) 0, #000 var(--tc-fade-a), #000 calc(100% - var(--tc-fade-b)), rgba(0, 0, 0, var(--tc-fade-ba)) 100%);
 }
+/* Popovers and menus (skill typeahead, pickers) carry their own surface: a mask would make that surface see-through
+   at the faded edge and let the page show through. They never mask; the fade is a sticky overlay that blends to the
+   popover's own surface colour, inside the popover. */
+.tc-popover-surface.tc-scroll-fade-y:is(.has-more-top, .has-more-bottom) { -webkit-mask-image: none; mask-image: none; }
+.tc-popover-surface.tc-scroll-fade-y::before,
+.tc-popover-surface.tc-scroll-fade-y::after {
+  content: '';
+  position: sticky;
+  display: block;
+  flex: none;
+  height: 16px;
+  margin: -8px 0;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0;
+}
+.tc-popover-surface.tc-scroll-fade-y::before { top: -6px; background: linear-gradient(to bottom, var(--tc-surface), transparent); order: -1; }
+.tc-popover-surface.tc-scroll-fade-y::after { bottom: -6px; background: linear-gradient(to top, var(--tc-surface), transparent); order: 9999; }
+.tc-popover-surface.tc-scroll-fade-y.has-more-top::before,
+.tc-popover-surface.tc-scroll-fade-y.has-more-bottom::after { opacity: 1; }
 /* A drawer with a sticky footer keeps its buttons fully visible: no bottom fade there. */
 .tc-drawer-body.tc-scroll-fade-y:has(.tc-drawer-sticky-footer) { --tc-fade-b: 0px; --tc-fade-ba: 1; }
 
