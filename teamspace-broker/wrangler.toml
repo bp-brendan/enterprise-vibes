@@ -27,4 +27,4 @@ PUBLIC_URL = "https://broker.madewithbestpractice.com"
 ENFORCE_ONE_LITE = "true"
 
 # Secrets (never in this file): wrangler secret put BROKER_USER | BROKER_PASSWORD | IBM_METERING_APIKEY
-# Optional secret: ALERT_WEBHOOK (Slack-compatible incoming webhook URL).
+# ALERT_WEBHOOK (optional, Slack-compatible incoming webhook URL) is set the same way.
