@@ -3,14 +3,56 @@ name: onboard-teammate
 description: Guide new engineers through Teamspace orientation, service locations, role verification, MCP setup, and sandbox project creation.
 ---
 
-# Teammate Onboarding Workflow
+# Onboard a teammate
 
-Use this checklist when helping a new engineer get productive in the team's IBM Cloud workspace:
+Purpose: a first-day checklist built from this workspace's real apps, notes and projects.
 
-1. **Read Shared Team Context**: Call `get_team_notes` and `list_team_apps_and_shortcuts` to share current sprint notes, approved cloud consoles, and team shortcuts.
-2. **Inspect Active Projects**: Call `list_projects_and_exports` so the teammate knows which environments exist (`dev`, `stage`, `prod`), which regions they live in, and which outputs are pinned.
-3. **Verify Access Tier**: Explain the two Teamspace roles:
-   - **User**: Launch apps, edit Team Notes, pin/copy project outputs, run AI assistant queries, and create projects from the Team Catalog.
-   - **Admin**: Manage team membership (`Users` / `Admins` Access Groups), customize branding/tokens, edit Team Skills, and manage Admin-only shortcuts.
-4. **Connect Developer AI Tooling**: Direct them to **Connect AI** in Teamspace to copy the `/mcp` configuration for IBM Bob, Claude Code/Desktop, or Cursor and download the team's `.bob/skills/` bundle.
-5. **Create a Sandbox**: Walk them through **+ New project** in Teamspace using an approved catalog offering rather than creating ad-hoc resources.
+## Uses
+- Team Notes (MCP `get_team_notes`)
+- Included apps and shortcuts (MCP `list_team_apps_and_shortcuts`)
+- Projects and regions (MCP `list_projects_and_exports`)
+- Workspace posture: members, MCP on or off
+
+## Output template
+```markdown
+**Welcome to <workspace>: your first hour**
+
+### Know the team
+- Team Notes: <one key rule or agreement>
+- Daily apps: <up to 4 Included apps>
+- Projects: <up to 4 names (region)>
+
+### Your access
+- **User**: <what Users do>
+- **Admin**: <what Admins do>
+
+### Next steps
+1. <verb> <exact action>
+```
+
+## Rules
+- Use only Included apps. Never recommend Excluded apps.
+- Copy app, project and region names exactly. Missing: "Not in your workspace."
+- Users launch apps, edit Team Notes, pin outputs, use Ask and create projects from the Team Catalog.
+- Admins also manage members, Customize, Team Skills and Admin-only shortcuts.
+- Next steps, at most 4: read Team Notes, connect an agent in **Work with AI**, sandbox via **+ New project**.
+- Bullets at most 12 words. No preamble. Under 180 words.
+
+## Example
+```markdown
+**Welcome to Platform Team: your first hour**
+
+### Know the team
+- Team Notes: no prod deploys on Fridays
+- Daily apps: Code Engine, Cloud Logs, Projects
+- Projects: web-dev (eu-de), payments-prod (us-south)
+
+### Your access
+- **User**: launch apps, edit notes, create projects
+- **Admin**: also manage members, skills and the look
+
+### Next steps
+1. Read Team Notes on Home.
+2. Connect your coding agent in **Work with AI**.
+3. Create a sandbox with **+ New project**.
+```

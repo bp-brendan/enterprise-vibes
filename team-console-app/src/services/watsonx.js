@@ -2,7 +2,7 @@ import { buildTeamContextMd } from '../context.js';
 import { httpError, logError } from '../errors.js';
 import { upstreamError } from '../upstream.js';
 import { createMutex } from '../mutex.js';
-import { rawCleanup } from '../skillFallback.js';
+import { rawCleanup, structuredReply } from '../skillFallback.js';
 
 export const SUPPORTED_MODELS = [
   { id: 'ibm/granite-4-h-small', label: 'Granite 4.0 H Small (Recommended)' },
@@ -44,6 +44,14 @@ function tokenizeQuery(prompt) {
 
 export const BREVITY_INSTRUCTION =
   'Be brief: answer in 1-3 sentences or a few short bullets. No preamble, and do not restate the question. Give detail only when asked. Point to the relevant app, project or MCP tool (with its link) rather than explaining at length.';
+/** How a skill run answers: the skill's own Markdown template, short and grounded (Granite-class models follow short imperatives best). */
+export const SKILL_FORMAT_INSTRUCTION = [
+  "Answer with the skill's Output template, in Markdown. Fill it from the workspace state; never repeat the skill's instructions.",
+  'Start with the one bold headline line. Use at most 3 ### headings. Keep bullets to 12 words or fewer where possible.',
+  'Copy project, app, offering and output names, links and values exactly as shown. Never invent resources, IDs or URLs.',
+  'When data is missing, write "Not in your workspace." Drop empty sections. No preamble, no closing remarks.'
+].join(' ');
+export const SKILL_DETAIL_INSTRUCTION = 'The person asked for more detail: keep the same template and add up to 3 more bullets or rows where they help.';
 export const DEFAULT_MAX_TOKENS = 400;
 const MORE_DETAIL_ACTION = { type: 'more-detail', label: 'More detail' };
 export const DETAIL_MAX_TOKENS = 1200;
@@ -62,11 +70,13 @@ const TOPIC_RE = {
  * Apps (with Included / Available / Excluded), Team Notes, workspace posture and what needs attention
  * are always there; project, catalog, activity and skill detail when the question touches them.
  */
-export async function buildWorkspaceContext(config, contextData = {}, prompt = '') {
+export async function buildWorkspaceContext(config, contextData = {}, prompt = '', { skill = null } = {}) {
   const { projects = [], catalog, consoleConfig, skills = [], notes, statusPulse, repo, projectCi, prefs, broadcast = null, workspace = null, recentActivity = [] } = contextData;
   const consoleTitle = consoleConfig?.title || config.teamName;
   const assistantName = consoleConfig?.assistantName || 'Teamspace';
-  const q = String(prompt || '');
+  // A skill run brings in the context its SKILL.md talks about (projects, catalog, repo...), not just what the prompt names.
+  const skillBody = skill ? String(skill.content || '').replace(/^---[\s\S]*?\n---/, '') : '';
+  const q = `${String(prompt || '')}\n${skillBody}`;
   const asks = (topic) => TOPIC_RE[topic].test(q);
   const base = { consoleConfig: consoleConfig || {}, projects, catalog, statusPulse, skills, notes, repo, projectCi, prefs, broadcast, workspace, recentActivity };
 
@@ -77,7 +87,8 @@ export async function buildWorkspaceContext(config, contextData = {}, prompt = '
   if (asks('activity') || asks('projects')) sections.push('activity');
   const contextMd = buildTeamContextMd({ ...base, sections, projectDetail: asks('projects'), outputsPerProject: 6, diagrams: asks('projects') || asks('catalog') });
 
-  const wantSkillBodies = asks('skills');
+  // Other skills' bodies only for a plain question about skills; a skill run needs its own body (added by chat), not theirs.
+  const wantSkillBodies = !skill && asks('skills');
   const skillLines = skills.map((s) => {
     const body = wantSkillBodies && s.content ? `\n${String(s.content).slice(0, 2500)}` : '';
     return `- **${s.name}**: ${s.summary}${body}`;
@@ -87,7 +98,7 @@ export async function buildWorkspaceContext(config, contextData = {}, prompt = '
 
   return [
     `You are "${assistantName}", the Teamspace AI Assistant for the "${consoleTitle}" workspace.`,
-    BREVITY_INSTRUCTION,
+    skill ? 'Answer the team skill at the end in its Output template, briefly.' : BREVITY_INSTRUCTION,
     'Use the workspace state below. Heed the Shared Team Notes as authoritative team guidance. Never recommend Excluded apps.',
     '',
     `## Shared Team Notes${notesHeading} (Authoritative Team Guidance — Heed Closely)`,
@@ -101,7 +112,7 @@ export async function buildWorkspaceContext(config, contextData = {}, prompt = '
   ].filter((line) => line !== '').join('\n');
 }
 
-/** Demo-mode reply for a skill run: returns workspace-grounded output rather than echoing SKILL.md instructions. */
+/** Demo-mode reply for a skill run: workspace-grounded output in the skills' shared template (headline, sections, Next steps). */
 export function mockSkillReply(skill, contextData = {}, prompt = '') {
   const name = String(skill?.name || '').toLowerCase();
   const projects = Array.isArray(contextData.projects) ? contextData.projects : [];
@@ -109,7 +120,14 @@ export function mockSkillReply(skill, contextData = {}, prompt = '') {
   const notes = contextData.notes || {};
   const broadcast = contextData.broadcast || null;
   const parsedNotes = parseNoteDetails(notes);
-  const actions = [];
+  const urgent = blocks.filter((b) => b.tone === 'red' || b.tone === 'yellow');
+  const flagged = projects.filter((p) => p.statusTone === 'red' || p.statusTone === 'yellow');
+  const projectsUrl = flagged[0]?.consoleUrl || projects[0]?.consoleUrl || 'https://cloud.ibm.com/projects';
+  const openProjects = { type: 'external', label: 'Open IBM Cloud Projects', url: projectsUrl };
+  const demoNote = '_Demo output: a deployed Teamspace runs this skill with watsonx.ai._';
+  const reply = (shape, actions = [openProjects]) => ({ reply: `${structuredReply(shape)}\n\n${demoNote}`, actions, modelUsed: 'demo-mock' });
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const broadcastLine = broadcast?.text ? `- **${broadcast.label || 'Broadcast'}:** ${broadcast.text}` : '';
 
   if (skill?.fallbackMode === 'raw_cleanup' || name === 'format-team-note') {
     const cleaned = rawCleanup(prompt);
@@ -129,78 +147,79 @@ export function mockSkillReply(skill, contextData = {}, prompt = '') {
 
   if (skill?.fallbackMode === 'event_list' || name === 'catch-me-up') {
     const evSection = String(skill?.content || '').match(/## Events since your last visit[^\n]*\n([\s\S]*)$/);
-    const evLines = evSection ? evSection[1].split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 6) : [];
-    const urgent = blocks.filter((b) => b.tone === 'red' || b.tone === 'yellow');
-    const lines = [];
-    if (broadcast?.text) lines.push(`**${broadcast.label || 'Broadcast'}:** ${broadcast.text}`);
-    if (urgent.length) {
-      lines.push(`**Right now:** ${urgent.map((b) => `${b.badge} — ${b.text}`).join(' · ')}`);
-    } else {
-      lines.push('**Right now:** All projects and apps are healthy.');
-    }
-    if (evLines.length) {
-      lines.push('', '**Recent activity:**', ...evLines);
-    }
-    if (parsedNotes.directives.length) {
-      lines.push('', `**Team Notes reminder (${parsedNotes.title || 'Notes'}):** ${parsedNotes.directives[0]}`);
-    }
-    lines.push('', `_Demo catch-up across ${projects.length} project${projects.length === 1 ? '' : 's'} — a deployed Teamspace summarizes live activity with watsonx.ai._`);
-    return {
-      reply: lines.join('\n'),
-      actions: [{ type: 'external', label: 'Open IBM Cloud Projects', url: 'https://cloud.ibm.com/projects' }],
-      modelUsed: 'demo-mock'
-    };
+    const evLines = evSection ? evSection[1].split('\n').map((l) => l.trim()).filter((l) => l.startsWith('- ') && !/Nothing in the Activity log/.test(l)).slice(0, 5) : [];
+    return reply({
+      headline: evLines.length ? `${plural(evLines.length, 'change')} since your last visit` : 'Nothing new since your last visit',
+      sections: [
+        { title: 'Needs action', lines: [broadcastLine, ...urgent.map((b) => `- **${b.badge}**: ${b.text}`)] },
+        { title: 'What changed', lines: evLines }
+      ],
+      next: [
+        urgent.length ? `Open **${flagged[0]?.name || 'the failing project'}** in IBM Cloud Projects.` : '',
+        parsedNotes.directives.length ? `Heed Team Notes: ${parsedNotes.directives[0]}` : '',
+        'Open **Activity** for the full log.'
+      ]
+    });
   }
 
   if (/attention|status|urgent|alert/.test(name)) {
-    const urgent = blocks.filter((b) => b.tone === 'red' || b.tone === 'yellow');
-    const flaggedProjects = projects.filter((p) => p.statusTone === 'red' || p.statusTone === 'yellow');
-    const lines = urgent.length
-      ? [
-          `**${urgent.length} status item${urgent.length === 1 ? '' : 's'} needing attention:**`,
-          ...urgent.map((b) => `- **${b.badge}** — ${b.text}`),
-          ...(flaggedProjects.length ? ['', '**Affected projects:**', ...flaggedProjects.map((p) => `- **${p.name}** (${p.region}): ${p.statusLabel}`)] : [])
-        ]
-      : ['Everything is operational across your Status Pulse and projects.'];
-    if (broadcast?.text) lines.unshift(`**${broadcast.label || 'Broadcast'}:** ${broadcast.text}`, '');
-    return {
-      reply: lines.join('\n'),
-      actions: [
-        { type: 'external', label: 'Open IBM Cloud Projects', url: flaggedProjects[0]?.consoleUrl || 'https://cloud.ibm.com/projects' }
+    const red = urgent.filter((b) => b.tone === 'red').map((b) => `- **${b.badge}**: ${b.text}`);
+    const yellow = urgent.filter((b) => b.tone === 'yellow').map((b) => `- **${b.badge}**: ${b.text}`);
+    for (const p of flagged) (p.statusTone === 'red' ? red : yellow).push(`- **${p.name}** (${p.region}): ${p.statusLabel}${p.consoleUrl ? ` · ${p.consoleUrl}` : ''}`);
+    const count = red.length + yellow.length;
+    return reply({
+      headline: count ? `${plural(count, 'item')} need${count === 1 ? 's' : ''} attention` : 'All clear',
+      sections: [
+        { title: 'Red', lines: [broadcastLine, ...red] },
+        { title: 'Yellow', lines: yellow },
+        ...(count ? [] : [{ title: 'Checked', lines: [`- Status Pulse and ${plural(projects.length, 'project')}`] }])
       ],
-      modelUsed: 'demo-mock'
-    };
+      next: flagged.slice(0, 2).map((p) => `Open **${p.name}** in IBM Cloud Projects and check the failing config.`)
+    });
   }
 
-  if (/export|output/.test(name)) {
-    const lines = projects.length
-      ? [
-          `**Outputs across ${projects.length} project${projects.length === 1 ? '' : 's'}:**`,
-          ...projects.slice(0, 5).map((p) => {
-            const outs = (p.outputs || []).slice(0, 3).map((o) => `\`${o.key}\`: \`${o.value}\``).join(', ');
-            return `- **${p.name}** (${p.region}): ${outs || 'no outputs yet'}`;
-          })
-        ]
-      : ['No projects or outputs are available yet.'];
+  if (/export|output|summar|project/.test(name)) {
+    if (!projects.length) return reply({ headline: 'No projects in your workspace yet', next: ['Click **+ New project** to deploy one from the Team Catalog.'] });
+    const ordered = [...flagged, ...projects.filter((p) => !flagged.includes(p))].slice(0, 8);
+    const keys = (p) => {
+      const pinned = new Set(contextData.consoleConfig?.pinnedOutputs?.[p.id] || []);
+      const outs = p.outputs || [];
+      const pick = outs.filter((o) => pinned.has(o.key));
+      return (pick.length ? pick : outs.slice(0, 2)).map((o) => `\`${o.key}\``).join(', ') || 'none yet';
+    };
+    const table = ['| Project | Region | State | Key outputs |', '| --- | --- | --- | --- |', ...ordered.map((p) => `| ${p.name} | ${p.region} | ${p.statusLabel || p.status || 'unknown'} | ${keys(p)} |`)];
+    if (projects.length > ordered.length) table.push(`| …and ${projects.length - ordered.length} more | | | |`);
+    const healthy = projects.length - flagged.length;
     return {
-      reply: lines.join('\n'),
-      actions: [{ type: 'external', label: 'Open IBM Cloud Projects', url: projects[0]?.consoleUrl || 'https://cloud.ibm.com/projects' }],
+      reply: [
+        `**${plural(projects.length, 'project')}: ${healthy} healthy, ${flagged.length} need${flagged.length === 1 ? 's' : ''} attention**`,
+        '',
+        ...table,
+        '',
+        structuredReply({
+          headline: '',
+          sections: [{ title: 'Needs attention', lines: flagged.map((p) => `- **${p.name}**: ${p.statusLabel}`) }],
+          next: [flagged[0] ? `Open **${flagged[0].name}** in IBM Cloud Projects.` : '', 'Copy an output from its project card; agents call `get_project_outputs`.']
+        }).replace(/^\*\*\*\*\n\n/, ''),
+        '',
+        demoNote
+      ].join('\n'),
+      actions: [openProjects],
       modelUsed: 'demo-mock'
     };
   }
 
-  const urgent = blocks.filter((b) => b.tone === 'red' || b.tone === 'yellow');
-  return {
-    reply: [
-      projects.length
-        ? `**Workspace status:** ${projects.length} project${projects.length === 1 ? '' : 's'} active${urgent.length ? ` (${urgent.length} needing attention: ${urgent.map((b) => b.badge).join(', ')})` : ' — all operational'}.`
-        : 'Workspace has no projects yet.',
-      parsedNotes.lines.length ? `**Team Notes (${parsedNotes.title || 'Notes'}):** ${parsedNotes.lines[0]}` : '',
-      '_Demo output — a deployed Teamspace runs this skill with watsonx.ai._'
-    ].filter(Boolean).join('\n\n'),
-    actions,
-    modelUsed: 'demo-mock'
-  };
+  return reply(
+    {
+      headline: projects.length ? `${plural(projects.length, 'project')}, ${urgent.length ? `${urgent.length} needing attention` : 'all healthy'}` : 'Workspace has no projects yet',
+      sections: [
+        { title: 'Needs attention', lines: urgent.map((b) => `- **${b.badge}**: ${b.text}`) },
+        { title: 'Team Notes', lines: parsedNotes.lines.length ? [`- ${parsedNotes.lines[0]}`] : [] }
+      ],
+      next: [projects.length ? '' : 'Click **+ New project** to deploy one from the Team Catalog.']
+    },
+    []
+  );
 }
 
 export function createWatsonxService(config, { iamClient, store, fetchImpl = globalThis.fetch } = {}) {
@@ -443,8 +462,17 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
     }
 
     const systemPrompt = [
-      await buildWorkspaceContext(config, contextData, cleanPrompt),
-      ...(skill ? ['', `## Running team skill: ${skill.name}`, 'The user ran this skill. Follow its steps for their request, using the workspace state above in place of MCP tool calls. Where a step needs something you cannot see, say what to check and where.', String(skill.content || '').slice(0, 6000)] : [])
+      await buildWorkspaceContext(config, contextData, cleanPrompt, { skill }),
+      ...(skill
+        ? [
+            '',
+            `## Running team skill: ${skill.name}`,
+            'The user ran this skill. Use the workspace state above in place of MCP tool calls. Where the skill needs something you cannot see, say what to check and where.',
+            SKILL_FORMAT_INSTRUCTION,
+            ...(detail ? [SKILL_DETAIL_INSTRUCTION] : []),
+            String(skill.content || '').slice(0, 6000)
+          ]
+        : [])
     ].join('\n');
     const maxTokens = detail ? DETAIL_MAX_TOKENS : DEFAULT_MAX_TOKENS;
     const messages = [
@@ -515,6 +543,6 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
     getAllowance,
     allowedModels,
     modelFor,
-    buildWorkspaceContext: (contextData, prompt = '') => buildWorkspaceContext(config, contextData, prompt)
+    buildWorkspaceContext: (contextData, prompt = '', opts = {}) => buildWorkspaceContext(config, contextData, prompt, opts)
   };
 }

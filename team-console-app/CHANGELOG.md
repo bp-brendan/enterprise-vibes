@@ -19,6 +19,10 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 - **Easy console shortcuts.** In Edit Shortcuts, paste a `cloud.ibm.com` (or `*.cloud.ibm.com`) link and Teamspace labels it from the path (`/iam/groups` → Access groups) and strips account and tracking parameters, or add a common page from a one-click list.
 - **Manage Apps tabs.** **IBM Cloud apps** and **Custom apps**. In Custom apps, Admins add, edit (name, `https://` link, icon, description, visibility, status feed), reorder and remove the team's own apps; members pin Available ones. Editing is off when the team repo is in read-only sync.
 - **Manage team.** **Add or invite member** sits to the right of the filter (44 px tall), and stacks under it on 360 px phones.
+- **Team Skills answer in a structured, scannable shape.** Every starter skill is rewritten with a purpose line, the workspace data it uses, a fixed Markdown output template (bold headline, at most three sections, numbered Next steps; tables for projects, outputs and checklists), short grounding rules (copy names exactly, never invent resources, IDs or URLs, say "Not in your workspace.") and one worked example, each under 2,500 characters.
+- **Skill runs get the right context.** Ask includes the workspace sections a skill talks about (for example the Team Catalog for `deploy-first-project`), sends a short format instruction in place of the general brevity rule, leaves other skills' bodies out, and on **More detail** keeps the template.
+- **$0 fallbacks match.** The catch-me-up list now has a headline, **Needs action** (broadcast and red or yellow Status Pulse items), **What changed** (12 at most, then a count) and **Next steps**; the format-team-note tidy-up moves `action:`, `todo:` and `[ ]` lines into an **Actions** list. Demo replies use the same shape.
+- **Chat rendering.** Ask renders Markdown tables (scrolling inside their own box) and fenced code blocks, still without innerHTML; skill replies have **Copy as Markdown**.
 
 ## v2.5.1
 

@@ -5,7 +5,51 @@ description: Summarize the team's IBM Cloud projects, their deployment state and
 
 # Summarize our projects
 
-1. Call `list_projects_and_exports` for every project, its region and its deployment state.
-2. Give one line per project: name, region, state, and its pinned outputs (or the first two outputs when none are pinned).
-3. Put projects that failed or need attention first, and say what is wrong in a few words.
-4. End with how to copy an output (open the project's outputs in Teamspace) and how agents read them (`get_project_outputs`).
+Purpose: one scannable view of every project, its state and the outputs people use most.
+
+## Uses
+- Projects: name, region, state, configs, attention messages, console link (MCP `list_projects_and_exports`)
+- Outputs, pinned first (MCP `get_project_outputs`)
+
+## Output template
+```markdown
+**<N> projects: <x> healthy, <y> need attention**
+
+| Project | Region | State | Key outputs |
+| --- | --- | --- | --- |
+| <name> | <region> | <state> | `<output key>` |
+
+### Needs attention
+- **<name>**: <what is wrong, few words>
+
+### Next steps
+1. <verb> <exact project> in <where>
+```
+
+## Rules
+- Projects that failed or need attention go first in the table.
+- Key outputs: pinned outputs, else the first two. Show keys, not long values.
+- Copy names, regions, states and output keys exactly. Never invent outputs.
+- No projects: reply "No projects in your workspace yet." and suggest **+ New project**.
+- Drop "Needs attention" when everything is healthy.
+- More than 8 projects: show 8, then "…and <n> more".
+- Next steps: copy an output from the project card; agents call `get_project_outputs`.
+- No preamble. Under 150 words unless asked for more detail.
+
+## Example
+```markdown
+**3 projects: 2 healthy, 1 needs attention**
+
+| Project | Region | State | Key outputs |
+| --- | --- | --- | --- |
+| payments-prod | us-south | Failed | `app_url` |
+| web-dev | eu-de | Deployed | `app_url`, `bucket_name` |
+| data-lab | us-east | Deployed | `notebook_url` |
+
+### Needs attention
+- **payments-prod**: deploy failed on config `app`
+
+### Next steps
+1. Open **payments-prod** in IBM Cloud Projects.
+2. Copy an output from its project card on Home.
+```

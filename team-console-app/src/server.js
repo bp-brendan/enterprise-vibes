@@ -1552,7 +1552,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             const actions = [];
             let reply;
             if (fallbackMode === 'event_list') {
-              reply = eventListReply({ events, since, broadcast: ctx.broadcast ? { severityLabel: ctx.broadcast.label, text: ctx.broadcast.text } : null });
+              reply = eventListReply({ events, since, broadcast: ctx.broadcast ? { severityLabel: ctx.broadcast.label, text: ctx.broadcast.text } : null, urgent: ctx.statusPulse?.blocks || [] });
               await store.markSeen(session.email);
             } else {
               reply = rawCleanup(body.prompt);

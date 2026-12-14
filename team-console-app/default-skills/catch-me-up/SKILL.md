@@ -10,8 +10,50 @@ fallback_mode: event_list
 
 # Catch me up
 
-1. Read the events since the person's last visit (Teamspace adds them below as "Events since your last visit"), the live Status Pulse (`get_urgent_status`) and any broadcast banner.
-2. Lead with anything that needs action: a Red Alert broadcast, failed or drifting projects, open pull requests waiting for review.
-3. Then summarize the rest in at most five bullets: settings, apps, Team Notes, skills and catalog changes, each with who changed it and when.
-4. If nothing changed, say so in one line and suggest one useful next step.
-5. Keep it brief. Don't repeat events the person made themselves unless they matter to others.
+Purpose: a short brief of what changed since the person's last visit, action items first.
+
+## Uses
+- "Events since your last visit" (Teamspace appends them below)
+- Status Pulse: "Needs attention" (MCP `get_urgent_status`)
+- Team broadcast, if one is posted
+- Config repo pull requests, if listed
+
+## Output template
+```markdown
+**<N> changes since <date>** (or **Nothing new since <date>**)
+
+### Needs action
+- <broadcast, failed project or PR awaiting review> · <link>
+
+### What changed
+- <area>: <change> (<who>, <when>)
+
+### Next steps
+1. <verb> <exact item> in <where>
+```
+
+## Rules
+- Needs action first: Red Alert broadcast, failed or drifting projects, PRs awaiting review.
+- What changed: at most 5 bullets; group similar events ("3 app changes by Ana").
+- Areas: Settings, Apps, Team Notes, Skills, Catalog, Projects.
+- Use names, people and times exactly as in the events. Never invent events.
+- Skip the person's own changes unless they affect others.
+- Drop an empty section. Nothing changed: one line plus one useful next step.
+- Bullets at most 12 words. No preamble. Under 150 words.
+
+## Example
+```markdown
+**4 changes since 12 Dec 09:00 UTC**
+
+### Needs action
+- **Red Alert:** prod deploy freeze until Friday (Ana)
+- **payments-prod** failed to deploy · https://cloud.ibm.com/projects/abc
+
+### What changed
+- Apps: 2 apps included on Home (Ana, 12 Dec)
+- Team Notes: on-call rota updated (Ben, 13 Dec)
+
+### Next steps
+1. Read the freeze broadcast before deploying.
+2. Open **payments-prod** in IBM Cloud Projects.
+```
