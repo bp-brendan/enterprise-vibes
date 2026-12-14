@@ -32,7 +32,8 @@ const nextId = (prefix) => `${prefix}-${++seq}`;
 export function disclosure({ className = '', headClass = '', bodyClass = '', head = [], body = [], open = false, id = '', caret = true, onToggle = null } = {}) {
   const bodyId = nextId('tc-disclosure');
   const btn = el('button', { type: 'button', class: `tc-disclosure-btn${caret ? ' has-caret' : ''}${headClass ? ` ${headClass}` : ''}`, 'aria-expanded': String(open), 'aria-controls': bodyId }, head);
-  const bodyEl = el('div', { class: bodyClass, id: bodyId, hidden: !open }, body);
+  // Every disclosure body uses the helper text size (tc-disclosure-body), so explainers match across drawers.
+  const bodyEl = el('div', { class: `tc-disclosure-body${bodyClass ? ` ${bodyClass}` : ''}`, id: bodyId, hidden: !open }, body);
   const wrap = el('div', { class: `tc-disclosure${className ? ` ${className}` : ''}${open ? ' is-open' : ''}`, ...(id ? { id } : {}) }, [btn, bodyEl]);
   wrap.setOpen = (next) => {
     wrap.classList.toggle('is-open', next);

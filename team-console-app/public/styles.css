@@ -3309,7 +3309,6 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
-  font-size: 0.8rem;
 }
 .tc-skill-guide-list {
   margin: 0.15rem 0 0;
@@ -3917,6 +3916,14 @@ a.tc-tag:hover { text-decoration: underline; }
 .tc-field-note { margin: 0; font-size: 0.8rem; color: var(--tc-ink-secondary); }
 .tc-field-note.is-blocking { color: var(--tc-status-red-ink); font-weight: 500; }
 
+/* Disclosure bodies: helper text size (same as tc-muted-sm), 1.45 line height, even list spacing. Lists and paragraphs
+   inherit it, so no explainer reads larger than the text around it.
+   Settings sections and form disclosures (accordion, details, audit bodies) keep their own sizes. */
+.tc-disclosure-body:not(.tc-settings-accordion-body, .tc-settings-details-body, .tc-settings-audit-body) { font-size: 0.79rem; line-height: 1.45; color: var(--tc-ink-secondary); }
+.tc-disclosure-body:not(.tc-settings-accordion-body, .tc-settings-details-body, .tc-settings-audit-body) :is(p, li, ul, ol, dd, dt) { font-size: inherit; line-height: inherit; }
+.tc-disclosure-body:not(.tc-settings-accordion-body, .tc-settings-details-body, .tc-settings-audit-body) :is(ul, ol) { margin: 0.15rem 0 0; padding-left: 1.15rem; }
+.tc-disclosure-body:not(.tc-settings-accordion-body, .tc-settings-details-body, .tc-settings-audit-body) li + li { margin-top: 0.2rem; }
+.tc-disclosure-body:not(.tc-settings-accordion-body, .tc-settings-details-body, .tc-settings-audit-body) strong { color: var(--tc-ink-primary); }
 /* Expandable bars: the whole bar is one button (see disclosure() in app.js). */
 .tc-disclosure-btn {
   appearance: none;

@@ -507,3 +507,9 @@ test('Manage team: short Invite button, last-Admin guard, sectionHeader for agen
   assert.match(drawer, /https:\/\/cloud\.ibm\.com\/iam\/groups\/\$\{encodeURIComponent\(id\)\}/);
   assert.match(appJs, /'Backed by IAM access groups \(Users & Admins\)'/);
 });
+
+test('disclosure bodies use the helper text size by default (skills explainer and every other expandable)', async () => {
+  const css = await (await import('node:fs/promises')).readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
+  assert.match(componentsJs, /class: `tc-disclosure-body\$\{bodyClass \? ` \$\{bodyClass\}` : ''\}`/);
+  assert.match(css, /\.tc-disclosure-body:not\([^)]*\) \{ font-size: 0\.79rem; line-height: 1\.45;/);
+});
