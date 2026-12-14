@@ -6,6 +6,7 @@ module "team_console_core" {
   region                          = var.region
   admin_emails                    = var.admin_emails
   existing_resource_group_name    = var.existing_resource_group_name
+  resource_group_mode             = var.resource_group_mode
   resource_tags                   = var.resource_tags
   app_image_reference             = var.app_image_reference
   enable_watsonx_ai               = var.enable_watsonx_ai

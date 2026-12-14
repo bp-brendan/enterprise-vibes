@@ -8,14 +8,68 @@ resource "random_string" "suffix" {
 # Resource Group
 # =============================================================================
 data "ibm_resource_group" "existing" {
-  count = var.existing_resource_group_name != null && trimspace(var.existing_resource_group_name) != "" ? 1 : 0
+  count = local.use_existing_rg ? 1 : 0
   name  = var.existing_resource_group_name
 }
 
+# The account's resource groups (names only matter): a configuration that already made its own group keeps it, so
+# changing resource_group_mode or upgrading never moves a running Teamspace.
+data "http" "resource_groups" {
+  count = local.use_existing_rg ? 0 : 1
+  url   = "${local.resource_controller_api}/v2/resource_groups?account_id=${local.deployer_account_id}"
+
+  request_headers = {
+    Accept        = "application/json"
+    Authorization = local.deployer_iam_token
+  }
+
+  retry {
+    attempts     = 3
+    min_delay_ms = 1000
+  }
+
+  lifecycle {
+    postcondition {
+      condition     = self.status_code == 200
+      error_message = "Teamspace couldn't list this account's resource groups (HTTP ${self.status_code}). Deploy with a user or service ID that can view resource groups, or set existing_resource_group_name."
+    }
+  }
+}
+
+# Account type, best effort: Lite accounts allow one resource group, so "dedicated" falls back to the default group.
+data "http" "account" {
+  count = !local.use_existing_rg && var.resource_group_mode == "dedicated" && local.deployer_account_id != "" && var.provider_visibility != "private" ? 1 : 0
+  url   = "https://accounts.cloud.ibm.com/coe/v2/accounts/${local.deployer_account_id}"
+
+  request_headers = {
+    Accept        = "application/json"
+    Authorization = local.deployer_iam_token
+  }
+
+  retry {
+    attempts     = 2
+    min_delay_ms = 1000
+  }
+}
+
+data "ibm_resource_group" "default" {
+  count      = !local.use_existing_rg && !local.create_rg ? 1 : 0
+  is_default = true
+}
+
+# Versions before 2.6 named the group <prefix>-<id>-rg; an upgraded deployment keeps that name.
 resource "ibm_resource_group" "new" {
-  count = var.existing_resource_group_name == null || trimspace(var.existing_resource_group_name) == "" ? 1 : 0
-  name  = "${local.name_prefix}-rg"
+  count = local.create_rg ? 1 : 0
+  name  = contains(local.own_resource_group_names, "${local.name_prefix}-rg") ? "${local.name_prefix}-rg" : "${var.prefix}-teamspace-${random_string.suffix.result}"
   tags  = local.effective_tags
+}
+
+# Shown as a plan warning (and in the resource_group_note output) when a dedicated group wasn't possible.
+check "resource_group_fallback" {
+  assert {
+    condition     = !local.rg_lite_fallback
+    error_message = local.resource_group_note
+  }
 }
 
 # =============================================================================
@@ -27,6 +81,13 @@ resource "ibm_cm_catalog" "team_catalog" {
   resource_group_id = local.resource_group_id
   short_description = "Private team catalog of approved Deployable Architectures for ${local.clean_team_name}."
   tags              = local.effective_tags
+
+  lifecycle {
+    precondition {
+      condition     = length(local.seed_admin_emails) > 0
+      error_message = "Teamspace needs at least one Admin. Deploy with your own IBM Cloud user (not a service ID), or list Admin email addresses in admin_emails."
+    }
+  }
 }
 
 # =============================================================================
@@ -1008,7 +1069,26 @@ resource "terraform_data" "teardown_cron" {
 
 # Wake the console once after each deploy so the first agent or person doesn't wait for a cold start (watsonx
 # Orchestrate gives an MCP server 30 seconds). Best effort: never fails the deploy.
+# IAM changes take a little while to reach every IBM Cloud service, longer on busy accounts. Wait once after the
+# trusted profile, its policies and its Code Engine link exist, so the first sign-in and warm-up don't hit 403s.
+resource "time_sleep" "iam_propagation" {
+  create_duration = "30s"
+
+  triggers = {
+    profile = ibm_iam_trusted_profile.console.id
+  }
+
+  depends_on = [
+    ibm_iam_trusted_profile_policy.console_cos,
+    ibm_iam_trusted_profile_policy.console_catalog,
+    ibm_iam_trusted_profile_policy.console_projects,
+    ibm_iam_trusted_profile_link.console_ce
+  ]
+}
+
 resource "terraform_data" "console_warmup" {
+  depends_on = [time_sleep.iam_propagation]
+
   triggers_replace = {
     image    = var.app_image_reference
     endpoint = ibm_code_engine_app.console.endpoint

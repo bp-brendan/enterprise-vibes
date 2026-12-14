@@ -300,7 +300,9 @@ export const CATALOG_SCHEMA = {
           source: { type: 'string', format: 'catalog-source', maxLength: 500 },
           version: { type: 'string', pattern: '^v?\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$' },
           flavors: { type: 'array', maxItems: 10, items: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,47}$' } },
-          repo: { type: 'string', pattern: REPO_PATTERN }
+          repo: { type: 'string', pattern: REPO_PATTERN },
+          // Allow the self-destruct timer for projects started from this template (same as the teamspace:ephemeral_ready tag).
+          ephemeral: { type: 'boolean' }
         }
       }
     },

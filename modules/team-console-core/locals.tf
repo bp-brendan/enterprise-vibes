@@ -33,10 +33,24 @@ locals {
     local.deployer_email != "" ? [lower(local.deployer_email)] : []
   )))
 
+  # Resource group: an existing one by name, else this configuration's own group (made earlier, or now when
+  # resource_group_mode = "dedicated"), else the account's default group ("default", or Lite accounts).
+  use_existing_rg          = var.existing_resource_group_name != null && try(trimspace(var.existing_resource_group_name), "") != ""
+  account_resource_groups  = local.use_existing_rg ? [] : try(jsondecode(data.http.resource_groups[0].response_body).resources, [])
+  own_resource_group_names = [for g in local.account_resource_groups : g.name if can(regex("^${var.prefix}-([a-z0-9]{4}-rg|teamspace-[a-z0-9]{4})$", g.name))]
+  account_type             = upper(try(jsondecode(data.http.account[0].response_body).entity.type, ""))
+  rg_lite_fallback         = !local.use_existing_rg && var.resource_group_mode == "dedicated" && length(local.own_resource_group_names) == 0 && local.account_type == "LITE"
+  create_rg                = !local.use_existing_rg && (length(local.own_resource_group_names) > 0 || (var.resource_group_mode == "dedicated" && !local.rg_lite_fallback))
+
   resource_group_id = (
-    var.existing_resource_group_name != null && trimspace(var.existing_resource_group_name) != ""
-    ? data.ibm_resource_group.existing[0].id
-    : ibm_resource_group.new[0].id
+    local.use_existing_rg ? data.ibm_resource_group.existing[0].id : (local.create_rg ? ibm_resource_group.new[0].id : data.ibm_resource_group.default[0].id)
+  )
+
+  resource_group_note = (
+    local.use_existing_rg ? "Teamspace uses the existing resource group ${try(trimspace(var.existing_resource_group_name), "")}." :
+    local.rg_lite_fallback ? "This is a Lite account, which allows only one resource group, so Teamspace uses the default resource group. After upgrading the account, set resource_group_mode = dedicated to give Teamspace its own group." :
+    local.create_rg ? "Teamspace has its own resource group; the Users and Admins access groups and Team Catalog projects are scoped to it." :
+    "Teamspace uses the account's default resource group (resource_group_mode = default)."
   )
 
   # Cloud Object Storage resolution: explicit CRN > auto-detected Lite > create new Lite
