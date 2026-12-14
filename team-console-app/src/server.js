@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import crypto, { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { applyDaConfig } from './daConfig.js';
 import { applyFleetPolicy, LOCKED_BY } from './policy.js';
@@ -13,7 +13,8 @@ import { buildAgentsMd, buildAgentSetupPrompt, buildDesignMd, buildWorkspaceMd }
 import { createIamClient } from './iam.js';
 import { httpError, isExposable, logError, publicErrorInfo } from './errors.js';
 import { errorPayload } from './upstream.js';
-import { buildLlmsTxt, createMcpHandler, scopeContext } from './mcp.js';
+import { buildLlmsTxt, createMcpHandler, scopeContext, SUPPORTED_PROTOCOL_VERSIONS } from './mcp.js';
+import { applyOrchestrateTile, mcpCallContext, orchestrateInstanceUrl, testMcpConnection, toolCallAuditEntries } from './orchestrate.js';
 import { ACCENT_TOKEN, createAppIdUiService, fitsConsoleLogo, isValidHexColor, loginUiFromStyles } from './services/ibmAppId.js';
 import { createCatalogService } from './services/ibmCatalog.js';
 import { createIamService } from './services/ibmIam.js';
@@ -586,6 +587,14 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     }
   };
 
+  // MCP session id → client name (from initialize), so per-call audit entries name the client. Bounded, in memory.
+  const mcpClients = new Map();
+  function rememberMcpClient(id, name) {
+    if (!id || !name) return;
+    mcpClients.set(id, String(name).slice(0, 64));
+    if (mcpClients.size > 500) mcpClients.delete(mcpClients.keys().next().value);
+  }
+
   const mcp = createMcpHandler({
     store,
     projectsService,
@@ -746,6 +755,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       }
 
       if (pathname === '/mcp') {
+        // Streamable HTTP, stateless: POST only. No server-initiated GET stream (the spec allows 405 for GET) and
+        // no session teardown to do on DELETE.
         if (method !== 'POST') {
           return sendText(res, 405, 'Method Not Allowed', 'text/plain; charset=utf-8', { Allow: 'POST' });
         }
@@ -753,6 +764,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (origin && !config.demoMode && origin !== auth.getBaseUrl(req)) {
           return sendJson(res, 403, { error: 'Cross-origin browser requests to /mcp are forbidden.' });
         }
+        // Orchestrate's "API Key" connection type sends the key in a header instead of Authorization: Bearer.
+        const apiKeyHeader = String(req.headers['x-api-key'] || '').trim();
+        if (!req.headers.authorization && /^tc_mcp_[A-Za-z0-9_-]{20,80}$/.test(apiKeyHeader)) req.headers.authorization = `Bearer ${apiKeyHeader}`;
         const session = await auth.authenticateRequest(req);
         if (!session) {
           return sendJson(res, 401, { error: 'Bearer token or session required for /mcp.' });
@@ -768,21 +782,41 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             ...(lockedBy ? { lockedBy } : {})
           });
         }
+        const askedVersion = String(req.headers['mcp-protocol-version'] || '').trim();
+        if (askedVersion && !SUPPORTED_PROTOCOL_VERSIONS.includes(askedVersion)) {
+          return sendJson(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32600, message: `Unsupported MCP-Protocol-Version: ${askedVersion.slice(0, 20)}. Supported: ${SUPPORTED_PROTOCOL_VERSIONS.join(', ')}.` } });
+        }
         const body = await readJsonBody(req);
+        const items = Array.isArray(body) ? body : [body];
+        const initMsg = items.find((m) => m && m.method === 'initialize');
+        const incomingSession = String(req.headers['mcp-session-id'] || '').trim().slice(0, 64);
+        const mcpSessionId = initMsg ? crypto.randomUUID() : /^[\x21-\x7e]+$/.test(incomingSession) ? incomingSession : '';
+        if (initMsg && mcpSessionId) rememberMcpClient(mcpSessionId, initMsg.params?.clientInfo?.name);
         if (session?.tokenId) {
-          const items = Array.isArray(body) ? body : [body];
-          const initMsg = items.find((m) => m && m.method === 'initialize');
           await auth.recordMcpTokenUsage(session.tokenId, {
             clientName: initMsg?.params?.clientInfo?.name || '',
             clientVersion: initMsg?.params?.clientInfo?.version || ''
           });
         }
         const rpcResponse = await mcp.handlePayload(body);
+        const audit = toolCallAuditEntries(body, rpcResponse, {
+          session,
+          clientName: mcpClients.get(mcpSessionId) || '',
+          ctx: mcpCallContext(req)
+        });
+        if (audit.length) await store.appendMcpAudit(audit).catch((err) => logError('MCP audit', err));
+        const sessionHeader = mcpSessionId ? { 'Mcp-Session-Id': mcpSessionId } : {};
         if (rpcResponse === null) {
-          res.writeHead(202);
+          res.writeHead(202, sessionHeader);
           return res.end();
         }
-        return sendJson(res, 200, rpcResponse);
+        // Clients that accept only an event stream (Accept: text/event-stream) get the reply as one SSE message.
+        const accept = String(req.headers.accept || '').toLowerCase();
+        if (accept.includes('text/event-stream') && !accept.includes('application/json') && !accept.includes('*/*')) {
+          res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', ...sessionHeader });
+          return res.end(`event: message\ndata: ${JSON.stringify(rpcResponse)}\n\n`);
+        }
+        return sendJson(res, 200, rpcResponse, sessionHeader);
       }
 
       // GitHub webhook: HMAC-checked (X-Hub-Signature-256), never a session.
@@ -915,6 +949,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             adminsAccessGroupId: config.adminsAccessGroupId || null,
             apiBaseUrl: base,
             mcpUrl: `${base}/mcp`,
+            orchestrateInstanceUrl: orchestrateInstanceUrl(config.orchestrateInstanceCrn) || null,
             skillsBundleUrl: `${base}/api/skills/bundle.zip`,
             agentKitUrl: `${base}/api/agent-kit.zip`,
             docsUrls: {
@@ -1014,6 +1049,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           auth.requireAdmin(session);
           return sendJson(res, 200, {
             entries: await store.getAuditLog(100),
+            mcpCalls: await store.getMcpAuditLog(100),
             repoConnected: Boolean(await repoSync.getConnection()),
             rollbackGoverned: await repoSync.isGoverned('rollback')
           });
@@ -1045,6 +1081,16 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           await store.appendAudit({ action: 'rollback', actor, actorEmail: session.email || '', detail });
           if (await repoSync.getConnection()) repoSync.scheduleBackgroundSync({ actor: session });
           return sendJson(res, 200, { restored: true, ...out });
+        }
+        if (pathname === '/api/mcp/test-connection' && method === 'POST') {
+          // Connect your agent → Test connection: call this Teamspace's /mcp over loopback HTTP with the key the
+          // person just created (it is never stored in clear), the way Orchestrate does on import.
+          const body = await readJsonBody(req);
+          const token = String(body?.token || '').trim();
+          if (!/^tc_mcp_[A-Za-z0-9_-]{20,80}$/.test(token)) throw httpError(400, 'Paste the MCP key you just created (it starts with tc_mcp_).');
+          const port = server.address()?.port || config.port;
+          const result = await testMcpConnection({ mcpUrl: `http://127.0.0.1:${port}/mcp`, token, timeoutMs: 30_000 });
+          return sendJson(res, 200, { ...result, mcpUrl: `${auth.getBaseUrl(req)}/mcp` });
         }
         if (pathname === '/api/mcp-tokens' && method === 'GET') {
           const cfg = await store.getConfig();
@@ -1157,7 +1203,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             store.getUserPrefs(session.email)
           ]);
           const filteredShortcuts = isAdmin ? cfg.shortcuts : cfg.shortcuts.filter((s) => !s.adminOnly);
-          const filteredApps = isAdmin ? cfg.apps : cfg.apps.filter((a) => a.visibility !== 'excluded');
+          const filteredApps = applyOrchestrateTile(isAdmin ? cfg.apps : cfg.apps.filter((a) => a.visibility !== 'excluded'), config.orchestrateInstanceCrn);
           return sendJson(res, 200, {
             ...cfg,
             apps: filteredApps,

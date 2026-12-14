@@ -60,6 +60,24 @@ A token can only call `/mcp`, `/api/docs/*`, `/api/agent-kit.zip` and `/api/skil
 - **What agents may read** (`mcp.scope.projects`, `mcp.scope.notes`, `mcp.scope.skills`, `mcp.scope.diagrams`, all on by default). A scope that's off drops its tools and resources from `tools/list` and `resources/list`, a direct call says an Admin turned it off, and `AGENTS.md` and `WORKSPACE.md` served over MCP leave it out. Diagrams off removes every `diagrams` field from projects and the catalog.
 - **Model for Ask** (`assistant.model`): one of the watsonx.ai models the deployment allows (the supported list plus the deployment's `watsonx_ai_model_id`). It's read-only when the Platform Team locked it.
 
+**Protocol.** Streamable HTTP, stateless: `POST /mcp` only (`GET` and `DELETE` answer `405`). `initialize` agrees on MCP `2025-11-25`, `2025-06-18`, `2025-03-26` or `2024-11-05` (the client's version when supported, otherwise the newest) and returns an `Mcp-Session-Id` header; later requests may send it and `MCP-Protocol-Version` (an unsupported version gets `400`). Replies are JSON, or one `text/event-stream` message when the client accepts only SSE. The key can also arrive as `X-API-Key`.
+
+**Agent calls in Activity.** Every `tools/call` is logged with the tool, the key's owner and name, the client name, and Orchestrate's `traceparent`, `agent_id` and `tenant_id` headers when sent. Admins see them under **Activity → Agent calls**, filterable by agent. They're kept apart from Admin changes (last 500 calls, 30 days), so busy agents never push changes out of Activity.
+
+### watsonx Orchestrate
+
+Add Teamspace to your watsonx Orchestrate agents as a read-only remote MCP server:
+
+1. In Teamspace, open **Work with AI → Connect your agent → watsonx Orchestrate → Create key for Orchestrate**. Copy the URL and the key, then **Test connection**: Teamspace calls its own `/mcp` the way Orchestrate does (`initialize`, then `tools/list`) and shows the latency and tool count.
+2. In Orchestrate, open **Manage → Connections → Add new connection**: name `teamspace`, type **Bearer Token**, Team credentials, the key for Draft and Live.
+3. Open your agent → **Toolset → Add tool → MCP server → Add MCP server → Remote MCP server**: the URL, transport **Streamable HTTP**, connection `teamspace`; import all tools.
+
+With the ADK instead: `orchestrate toolkits add --kind mcp --name teamspace --description "Teamspace (read-only)" --url <console URL>/mcp --transport streamable_http --tools "*" --app-id teamspace`.
+
+Orchestrate gives a server 30 seconds to list its tools. Teamspace scales to zero, so a cold start can take 10–30 seconds: run **Test connection** just before importing, or set `console_keep_warm` (paid, see below). Every deploy also wakes Teamspace once. The MCP switch, scopes and fleet policy apply to Orchestrate like any agent.
+
+Optional inputs: `orchestrate_instance_crn` makes the watsonx Orchestrate app tile (when its link is unchanged) and **Open Orchestrate** go to your instance. Teamspace never creates or changes the instance, and registers nothing in it: setup stays guided. `console_keep_warm` keeps one instance running (leaves the Code Engine free tier: roughly US$20–25 a month at list price; default off).
+
 ### MCP tools
 
 | Tool | Use it to |
@@ -361,6 +379,7 @@ $0 on free plans for a typical team. The one allowance to watch is App ID sign-i
 - A console session lasts 12 hours, so most people sign in about once a working day. A team of 20 doing that uses roughly 440 events a month (20 × 22 working days), well inside the free 1,000.
 - A team of about 46 or more signing in every working day passes 1,000; App ID then bills per event. Company SSO (SAML) sign-ins count the same way and cost nothing extra.
 - watsonx.ai Lite, Object Storage Lite and the Code Engine free tier stop or scale to zero rather than bill; see [AI allowance](#ai-allowance).
+- `console_keep_warm` (off by default) is the one input that leaves the free tier: one always-on Teamspace instance, roughly US$20–25 a month.
 
 Check current prices on IBM's App ID catalog page: <https://cloud.ibm.com/catalog/services/app-id>.
 

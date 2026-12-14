@@ -567,7 +567,7 @@ resource "ibm_code_engine_app" "console" {
   image_port                         = 8080
   run_as_user                        = 1000
   run_compute_resource_token_enabled = true
-  scale_min_instances                = 0
+  scale_min_instances                = var.console_keep_warm ? 1 : 0
   scale_max_instances                = 2
   scale_cpu_limit                    = "0.25"
   scale_memory_limit                 = "0.5G"
@@ -772,6 +772,11 @@ resource "ibm_code_engine_app" "console" {
     type  = "literal"
     name  = "FLEET_POLICY"
     value = var.fleet_policy
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "ORCHESTRATE_INSTANCE_CRN"
+    value = var.orchestrate_instance_crn
   }
   run_env_variables {
     type  = "literal"
@@ -997,6 +1002,30 @@ resource "terraform_data" "teardown_cron" {
       CE_PROJECT_ID = ibm_code_engine_project.this.project_id
       JOB_NAME      = ibm_code_engine_job.teardown[0].name
       SUB_NAME      = "${local.teardown_job_name}-hourly"
+    }
+  }
+}
+
+# Wake the console once after each deploy so the first agent or person doesn't wait for a cold start (watsonx
+# Orchestrate gives an MCP server 30 seconds). Best effort: never fails the deploy.
+resource "terraform_data" "console_warmup" {
+  triggers_replace = {
+    image    = var.app_image_reference
+    endpoint = ibm_code_engine_app.console.endpoint
+  }
+
+  provisioner "local-exec" {
+    command = <<-EOT
+      command -v curl >/dev/null 2>&1 || { echo "Skipping warm-up: curl is not available."; exit 0; }
+      for i in 1 2 3 4 5 6; do
+        if curl -fsS -m 30 -o /dev/null "$CONSOLE_URL/healthz"; then echo "Teamspace is awake."; exit 0; fi
+        sleep 10
+      done
+      echo "WARNING: Teamspace did not answer /healthz yet; it will start on the first request."
+      exit 0
+    EOT
+    environment = {
+      CONSOLE_URL = ibm_code_engine_app.console.endpoint
     }
   }
 }
