@@ -215,6 +215,15 @@ jobs:
           done
 
   # Relative links and #anchors in every Markdown file (offline). External links are checked nightly only.
+  compliance:
+    name: Compliance guardrails
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Catalog labels, internal IBM hosts and former names (AGENTS.md guardrails)
+        run: python3 ci/check_compliance.py
+
   docs-links:
     name: Docs links (${{ github.event_name == 'schedule' && 'internal + external' || 'internal' }})
     needs: changes

@@ -2,18 +2,18 @@ import { httpError, logError } from '../errors.js';
 import { keepUpstream, upstreamError } from '../upstream.js';
 
 const DEMO_MEMBERS = [
-  { iamId: 'IBMid-6620001BF', email: 'brendan@team-console.demo', name: 'Brendan F.', role: 'admin', status: 'ACTIVE' },
-  { iamId: 'IBMid-6620002MK', email: 'maya@team-console.demo', name: 'Maya K.', role: 'admin', status: 'ACTIVE' },
-  { iamId: 'IBMid-6620003PR', email: 'priya@team-console.demo', name: 'Priya R.', role: 'user', status: 'ACTIVE' },
-  { iamId: 'IBMid-6620004MD', email: 'marcus@team-console.demo', name: 'Marcus D.', role: 'user', status: 'ACTIVE' },
-  { iamId: 'IBMid-6620005EV', email: 'elena@team-console.demo', name: 'Elena V.', role: 'user', status: 'ACTIVE' },
-  { iamId: 'IBMid-6620006DT', email: 'devon@team-console.demo', name: 'Devon T.', role: 'user', status: 'ACTIVE' }
+  { iamId: 'IBMid-6620001BF', email: 'alex@teamspace.example', name: 'Alex B.', role: 'admin', status: 'ACTIVE' },
+  { iamId: 'IBMid-6620002MK', email: 'maya@teamspace.example', name: 'Maya K.', role: 'admin', status: 'ACTIVE' },
+  { iamId: 'IBMid-6620003PR', email: 'priya@teamspace.example', name: 'Priya R.', role: 'user', status: 'ACTIVE' },
+  { iamId: 'IBMid-6620004MD', email: 'marcus@teamspace.example', name: 'Marcus D.', role: 'user', status: 'ACTIVE' },
+  { iamId: 'IBMid-6620005EV', email: 'elena@teamspace.example', name: 'Elena V.', role: 'user', status: 'ACTIVE' },
+  { iamId: 'IBMid-6620006DT', email: 'devon@teamspace.example', name: 'Devon T.', role: 'user', status: 'ACTIVE' }
 ];
 
 const DEMO_ACCOUNT_USERS = [
   ...DEMO_MEMBERS,
-  { iamId: 'IBMid-6620007SL', email: 'samira@team-console.demo', name: 'Samira L.', role: 'none', status: 'ACTIVE' },
-  { iamId: 'IBMid-6620008JW', email: 'jordan@team-console.demo', name: 'Jordan W.', role: 'none', status: 'ACTIVE' }
+  { iamId: 'IBMid-6620007SL', email: 'samira@teamspace.example', name: 'Samira L.', role: 'none', status: 'ACTIVE' },
+  { iamId: 'IBMid-6620008JW', email: 'jordan@teamspace.example', name: 'Jordan W.', role: 'none', status: 'ACTIVE' }
 ];
 
 function safeAvatarUrl(raw) {
@@ -237,7 +237,7 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
       if (invited && !invitesEnabled) throw refuseInvite(cleanEmail);
       const added = {
         iamId: acct?.iamId || cleanId || `IBMid-${Math.random().toString(36).slice(2, 10).toUpperCase()}`,
-        email: acct?.email || cleanEmail || `${cleanId}@team-console.demo`,
+        email: acct?.email || cleanEmail || `${cleanId}@teamspace.example`,
         name: acct?.name || name || cleanEmail.split('@')[0] || 'New Member',
         role: cleanRole,
         status: invited ? 'PENDING' : 'ACTIVE'

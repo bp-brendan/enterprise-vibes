@@ -20,6 +20,7 @@ Every job has `timeout-minutes`. Caches cover npm (`ci/e2e`), the Playwright bro
 | --- | --- | --- |
 | Node.js 22 App Tests | `app/` | `node --test` with built-in coverage. Fails below the floor. |
 | Team Console App Tests | `team-console-app/`, Teamspace Terraform, catalog | Same as above, plus fleet_policy key parity (`test/fleet-keys-parity.test.js`) and the da-kit check. |
+| Compliance guardrails | every run | `ci/check_compliance.py`: catalog labels (60 characters, no IBM Cloud, company name or pricing), no `@ibm.com` addresses or internal IBM hosts, no former name in user-facing text. |
 | Teamspace Broker Tests | `teamspace-broker/` | Same as above. |
 | Browser smoke & accessibility | app or Teamspace `src/`, `public/`, `ci/e2e/` | Headless Chromium with Playwright and axe-core, installed in the job only. Loads Teamspace (`DEMO_MODE`) and the Clubhouse studio (local storage, mock watsonx.ai, launch link) at 360, 768 and 1440 px, then opens every drawer and tab. Fails on console or page errors and on serious or critical axe findings not listed in `ci/e2e/axe-baseline.json`. Screenshots are uploaded as an artifact. |
 | MCP conformance | Teamspace `src/`, `ci/mcp/` | The official Python `mcp` SDK, 1.x and 2.x, runs initialize, tools, prompts, resources and call_tool against a local Teamspace (`ci/mcp/conformance.py`), then the real SDK clients with a static key and with MCP OAuth sign-in against a production-mode Teamspace (`test/mcp-python-sdk.test.js`, `test/mcp-oauth-python.test.js`). |

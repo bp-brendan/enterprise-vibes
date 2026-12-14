@@ -4,6 +4,8 @@
 
 Drop in an `.html` file or a `.zip` of a static site, edit it with a live preview (by hand, with the built-in AI assistant, or with your own coding agent from one Agent Connect prompt), deploy from a repo on every push, and share it with an expiring link. Every save is versioned, and you can export everything at any time.
 
+*An independent product by Best Practice. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.*
+
 [![Architecture diagram](reference-architectures/enterprise-vibes-architecture.svg)](reference-architectures/enterprise-vibes-architecture.md)
 
 ---
@@ -201,4 +203,5 @@ tests/                    Live deployment tests (Go, terratest)
 - [Security design](docs/catalog-listing/security-and-compliance.md)
 - [Catalog listing copy](docs/catalog-listing/partner-center-listing.md)
 - [Publishing runbook (maintainers)](docs/catalog-listing/isv-publishing-runbook.md)
+- [Support and security contacts](docs/support.md)
 - [Changelog](CHANGELOG.md)
