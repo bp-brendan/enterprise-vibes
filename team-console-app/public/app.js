@@ -4641,12 +4641,12 @@ function openTeamDrawer() {
             })
           );
           actions.appendChild(
-            el('button', {
-              type: 'button',
-              class: 'tc-btn-subtle tc-btn-xs tc-btn-danger',
+            ui.confirmButton({
               text: 'Remove',
+              confirmText: 'Click again to remove',
+              ariaLabel: `Remove ${m.name}`,
               disabled: busy,
-              onClick: () =>
+              onConfirm: () =>
                 optimisticTeamEdit({
                   key: `member:${m.iamId}`,
                   change: (members) => members.filter((x) => x.iamId !== m.iamId),
@@ -5977,17 +5977,11 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         }
       });
       const unlinkBtn = repo.connected
-        ? el('button', {
-            type: 'button',
-            class: 'tc-btn-subtle tc-btn-sm tc-btn-danger',
+        ? ui.confirmButton({
             text: 'Unlink',
-            onClick: async (ev) => {
-              const btn = ev.currentTarget;
-              if (btn.dataset.confirm !== '1') {
-                btn.dataset.confirm = '1';
-                btn.textContent = 'Click again to unlink';
-                return;
-              }
+            confirmText: 'Click again to unlink',
+            className: 'tc-btn-subtle tc-btn-sm tc-btn-danger',
+            onConfirm: async () => {
               await api('/api/repo', { method: 'PUT', body: JSON.stringify({ disconnect: true }) }).catch((err) => showToast(err.message));
               await loadWorkspace();
               renderPanel();
@@ -6155,19 +6149,12 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
               const rollbackBtn =
                 idx === 0
                   ? null
-                  : el('button', {
-                      type: 'button',
-                      class: 'tc-btn-subtle tc-btn-xs',
+                  : ui.confirmButton({
                       text: 'Roll back to this version',
+                      confirmText: repo.governance?.prRequiredFor?.includes('rollback') ? 'Click again to open a PR' : 'Click again to restore now',
+                      className: 'tc-btn-subtle tc-btn-xs',
                       disabled: readOnly,
-                      onClick: async (ev) => {
-                        const btn = ev.currentTarget;
-                        if (btn.dataset.confirm !== '1') {
-                          btn.dataset.confirm = '1';
-                          btn.textContent = repo.governance?.prRequiredFor?.includes('rollback') ? 'Click again to open a PR' : 'Click again to restore now';
-                          return;
-                        }
-                        btn.disabled = true;
+                      onConfirm: async () => {
                         try {
                           const r = await api('/api/repo/rollback', { method: 'POST', body: JSON.stringify({ sha: c.sha }) });
                           if (r.noChange) showToast('The folder already matches that version.');
@@ -6399,27 +6386,20 @@ async function renderSkillsTab(panel, renderPanel, isCurrent, { openAdd = false,
     placeholder: '---\nname: my-skill\ndescription: When to apply this skill\n---\n\n# Guidelines'
   });
   const editorTitleEl = el('strong', { style: 'font-size:0.9rem;', text: 'Add skill' });
-  const delSkillBtn = el('button', {
-    type: 'button',
-    class: 'tc-btn-subtle tc-btn-sm tc-btn-danger',
+  // Two clicks, like Unlink: the first arms it, the second deletes (ui.confirmButton).
+  const delSkillBtn = ui.confirmButton({
     text: 'Delete skill',
+    confirmText: 'Click again to delete',
+    className: 'tc-btn-subtle tc-btn-sm tc-btn-danger',
     hidden: true,
-    onClick: async () => {
+    onConfirm: async () => {
       if (!editorMode || editorMode === 'add') return;
-      // Two clicks, like Unlink: the first arms it, the second deletes.
-      if (delSkillBtn.dataset.confirm !== '1') {
-        delSkillBtn.dataset.confirm = '1';
-        delSkillBtn.textContent = 'Click again to delete';
-        return;
-      }
-      delSkillBtn.disabled = true;
       try {
         const deleted = await api(`/api/skills/${encodeURIComponent(editorMode)}`, { method: 'DELETE' });
         state.me = await api('/api/me');
         await afterRepoEdit(deleted, `Deleted skill ${editorMode}`);
         renderPanel();
       } catch (err) {
-        delSkillBtn.disabled = false;
         showToast(err.message);
       }
     }
@@ -6492,8 +6472,7 @@ Output a concise update with:
     }
   });
   const resetDelete = () => {
-    delete delSkillBtn.dataset.confirm;
-    delSkillBtn.textContent = 'Delete skill';
+    delSkillBtn.disarm();
     delSkillBtn.disabled = repoReadOnly();
   };
   // Save (primary) and Cancel at the left under the editor; Delete at the far right, on its own line on phones.
@@ -7035,11 +7014,11 @@ async function renderTokensTab(panel, { admin, onKeysChanged }) {
               el('span', { class: 'tc-muted-sm', text: statusText })
             ])
           ]),
-          el('button', {
-            type: 'button',
-            class: 'tc-btn-subtle tc-btn-xs tc-btn-danger',
+          ui.confirmButton({
             text: 'Revoke',
-            onClick: async () => {
+            confirmText: 'Click again to revoke',
+            ariaLabel: `Revoke ${t.label}`,
+            onConfirm: async () => {
               try {
                 await api(`/api/mcp-tokens/${encodeURIComponent(t.id)}`, { method: 'DELETE' });
                 await refreshKeys();
@@ -7424,12 +7403,12 @@ function openAppsDrawer(initialTab = 'ibm') {
               statusBtn,
               ...customTools,
               isCustom && !readOnly
-                ? el('button', {
-                    type: 'button',
-                    class: 'tc-btn-subtle tc-btn-xs tc-btn-danger',
+                ? ui.confirmButton({
                     text: 'Remove',
+                    confirmText: 'Click again to remove',
+                    ariaLabel: `Remove ${appItem.name}`,
                     disabled: isInFlight(`app-vis:${appItem.id}`),
-                    onClick: () => {
+                    onConfirm: () => {
                       const nextApps = (state.config?.apps || []).filter((a) => a.id !== appItem.id);
                       saveConfigPatch({ apps: nextApps }, { redraw: () => (drawTabs(), drawList()), key: `app-vis:${appItem.id}`, saved: `Removed ${appItem.name}` });
                     }
@@ -7803,12 +7782,11 @@ function openProfileDrawer() {
 
     // Admins: end every session (for example after a lost laptop). Ordinary Log out ends only this one.
     const signOutAllBtn = isRealAdmin() && !me.demoMode
-      ? el('button', {
-          type: 'button',
-          class: 'tc-btn-subtle tc-btn-danger',
+      ? ui.confirmButton({
           text: 'Sign everyone out',
-          onClick: async () => {
-            if (!window.confirm('Sign everyone out of Teamspace, including you?')) return;
+          confirmText: 'Click again to sign everyone out, including you',
+          className: 'tc-btn-subtle tc-btn-danger',
+          onConfirm: async () => {
             try {
               await api('/api/sessions/sign-out-all', { method: 'POST' });
               window.location.href = me.loginUrl || '/auth/login';
