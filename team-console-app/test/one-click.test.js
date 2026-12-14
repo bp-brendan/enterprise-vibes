@@ -52,7 +52,10 @@ test('the team catalog marks live private offerings One click from their version
 
 test('public catalog search results without configuration data are never marked One click', async () => {
   const cfg = loadConfig({ STORAGE_MODE: 'local', DATA_DIR: '/tmp/unused', DEMO_MODE: 'false' });
-  const fetchImpl = async () => jsonResponse({ resource_count: 1, resources: [{ id: 's1', name: 'deploy-arch-x', overview_ui: { en: { display_name: 'X' } } }] });
+  const fetchImpl = async (url) =>
+    String(url).includes('/versions/')
+      ? jsonResponse({}, 404)
+      : jsonResponse({ total_count: 1, resources: [{ id: 's1', name: 'deploy-arch-x', catalog_id: '1082e7d2-5e2f-0a11-a3bc-f88a8e1931fc', product_kind: 'solution', kinds: [{ versions: [{ flavor: { label: 'Standard' }, version_locator: 'c.v1' }] }] }] });
   const svc = createCatalogService(cfg, { fetchImpl });
   const page = await svc.searchPublicDAs({});
   assert.equal(page.architectures[0].oneClick, false);

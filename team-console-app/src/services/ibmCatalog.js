@@ -146,7 +146,15 @@ const CURATED_IBM_ARCHITECTURES = [
 
 const ARCH_CACHE_MS = 15 * 60 * 1000;
 const SEARCH_CACHE_MS = 15 * 60 * 1000;
-const GLOBAL_CATALOG_API = 'https://globalcatalog.cloud.ibm.com/api/v1';
+/**
+ * IBM Cloud's public catalog in Catalog Management ("Public Catalog"). The IBM Cloud catalog tab lists the public
+ * offerings list's deployable architectures (`product_kind: solution`) that are in this catalog or tagged
+ * `ibm_created` (IBM's own, many published through the community registry). Read without a token.
+ */
+export const PUBLIC_CATALOG_ID = '1082e7d2-5e2f-0a11-a3bc-f88a8e1931fc';
+const IBM_CATALOG_MAX = 1000;
+const IBM_CATALOG_UNAVAILABLE = "Can't reach the IBM Cloud catalog right now. Try again in a minute.";
+export const IBM_CATALOG_FALLBACK_NOTICE = 'Showing a curated list; IBM Cloud catalog search is unavailable right now';
 const ESTIMATOR_URL = 'https://cloud.ibm.com/estimator';
 const VERIFIED_TAGS = ['ibm_created', 'ibm_verified', 'ibm_certified', 'ibm_badge_verified', 'verified'];
 
@@ -206,6 +214,18 @@ export function isIbmVerified(entry) {
   if (lowerTags(entry).some((t) => VERIFIED_TAGS.includes(t))) return true;
   const badges = Array.isArray(entry?.badges) ? entry.badges : [];
   return badges.some((b) => /verified|ibm/i.test(String(b?.label || b?.id || b || '')));
+}
+
+/** True when an item costs nothing on free plans: a free cost badge, a free or lite tag or pricing, or a $0 cost tier. */
+export function isFreeItem(item) {
+  if (item?.cost && typeof item.cost === 'object') return item.cost.free === true;
+  return costBadge(item).free || /^(free|lite|\$0)/i.test(String(item?.costTier || '').trim());
+}
+
+/** Free items first, then the rest, each group keeping its order (a stable sort). */
+export function freeFirst(items) {
+  const list = Array.isArray(items) ? items : [];
+  return [...list.filter(isFreeItem), ...list.filter((i) => !isFreeItem(i))];
 }
 
 /* ---------- One click: flavors that deploy with zero user inputs ---------- */
@@ -574,80 +594,172 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     }));
   }
 
-  /** A Global Catalog `kind:solution` entry as a picker item. */
-  function fromGlobalCatalog(entry) {
-    const name = String(entry?.name || '').trim();
-    const en = entry?.overview_ui?.en || {};
+  /* ---------- IBM Cloud catalog (Catalog Management public offerings) ---------- */
+
+  let ibmCache = null;
+  const ibmItems = new Map();
+  const ibmFlavorLocators = new Map();
+  const versionCache = new Map();
+
+  /** A public Catalog Management deployable architecture (digest) as a picker item. */
+  function fromIbmOffering(o) {
+    const versions = (Array.isArray(o?.kinds) ? o.kinds : []).flatMap((k) => (Array.isArray(k?.versions) ? k.versions : []));
+    const live = versions.filter((v) => v?.deprecated !== true);
+    const variations = [...new Set(live.map((v) => String(v?.flavor?.label || v?.flavor?.name || '').trim()).filter(Boolean))].slice(0, 10);
+    const name = String(o.name).trim().slice(0, 80);
+    const offeringId = String(o.id || name).replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 70);
+    const catalogId = String(o.catalog_id || PUBLIC_CATALOG_ID).replace(/[^a-zA-Z0-9-]/g, '').slice(0, 60);
+    const locatorOk = (l) => typeof l === 'string' && /^[\w.-]{1,160}$/.test(l);
+    const latest = live[live.length - 1] || null;
+    // The latest version of each flavor (up to 3): their configuration decides One click.
+    const byFlavor = new Map();
+    for (const v of live) if (locatorOk(v?.version_locator)) byFlavor.set(String(v?.flavor?.name || v?.flavor?.label || ''), v.version_locator);
+    const id = `ibm-${offeringId}`;
+    ibmFlavorLocators.set(id, [...byFlavor.values()].slice(-3));
+    const provider = String(o?.provider_info?.name || (typeof o?.provider === 'string' ? o.provider : o?.provider?.name) || '').slice(0, 60);
     const item = {
-      id: `gc-${String(entry.id || name).replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 60)}`,
-      catalogId: 'ibm-cloud-public',
+      id,
+      catalogId,
+      source: 'ibm',
       name,
-      label: String(en.display_name || name).slice(0, 90),
-      category: Array.isArray(entry?.tags) && entry.tags.length ? String(entry.tags[0]).slice(0, 48) : 'Architecture',
-      description: String(en.description || 'IBM Cloud deployable architecture.').slice(0, 220),
-      flavor: 'Deployable Architecture',
+      label: String(o.label || name).slice(0, 90),
+      category: String(o.product_kind_label || 'Deployable architecture').slice(0, 48),
+      description: String(o.short_description || 'IBM Cloud deployable architecture.').slice(0, 220),
+      flavor: variations[0] || '',
+      variations,
       region: config.region || 'us-south',
-      provider: String(entry?.provider?.name || '').slice(0, 60),
-      consoleUrl: `https://cloud.ibm.com/catalog/architecture/${encodeURIComponent(name)}`,
-      diagrams: diagramsFrom(entry?.metadata?.other?.solution || entry?.metadata || {}),
+      provider,
+      consoleUrl: catalogId === PUBLIC_CATALOG_ID
+        ? `https://cloud.ibm.com/catalog/architecture/${encodeURIComponent(name)}-${encodeURIComponent(offeringId)}`
+        : `https://cloud.ibm.com/catalog/${catalogId}/architecture/${encodeURIComponent(name)}-${encodeURIComponent(offeringId)}`,
+      ...(locatorOk(latest?.version_locator) ? { versionLocator: latest.version_locator } : {}),
+      keywords: (Array.isArray(o.keywords) ? o.keywords : []).map((k) => String(k || '').toLowerCase().slice(0, 40)).slice(0, 20),
       variables: [
         { key: 'prefix', label: 'Prefix', default: 'team', required: false },
         { key: 'region', label: 'Region', default: config.region || 'us-south', required: false }
       ]
     };
-    return withOneClick({ ...item, cost: costBadge(entry), verified: isIbmVerified(entry) }, entry);
+    return { ...item, cost: costBadge(o), verified: isIbmVerified({ ...o, provider }), oneClick: false, oneClickFlavors: [] };
   }
 
-  const searchCache = new Map();
-  const gcItems = new Map();
-
-  /** One page of Global Catalog deployable architectures (cached 15 minutes; null when unreachable). */
-  async function globalCatalogPage({ q = '', offset = 0, limit = 20 } = {}) {
-    if (config.demoMode) return null;
-    const query = `kind:solution active:true${q ? ` ${q}` : ''}`;
-    const url = `${GLOBAL_CATALOG_API}?q=${encodeURIComponent(query)}&languages=en&_offset=${offset}&_limit=${limit}`;
-    const hit = searchCache.get(url);
-    if (hit && Date.now() - hit.at < SEARCH_CACHE_MS) return hit.value;
-    let value = null;
-    try {
-      const res = await fetchImpl(url, { headers: { Accept: 'application/json' } });
-      if (res.ok) {
-        const data = await res.json();
-        const resources = (Array.isArray(data?.resources) ? data.resources : []).filter((e) => String(e?.name || '').trim());
-        const items = resources.map(fromGlobalCatalog);
-        for (const it of items) gcItems.set(it.id, it);
-        const total = Number.isFinite(data?.resource_count) ? data.resource_count : Number.isFinite(data?.count) ? data.count : offset + items.length;
-        value = { items, total, entries: resources };
-      }
-    } catch (err) {
-      logError('Public catalog search failed', err);
-    }
-    // Failures are cached too (briefly the same 15 minutes), so a slow catalog isn't hammered by typing.
-    searchCache.set(url, { at: Date.now(), value });
-    return value;
+  /** True for a public offering the IBM Cloud catalog tab lists: a live deployable architecture in IBM's catalog, or one IBM made. */
+  function isIbmCatalogDA(o) {
+    if (!o || !String(o.name || '').trim() || o.hidden === true) return false;
+    if (o.product_kind !== 'solution' && o.product_kind_label !== 'Deployable architecture') return false;
+    const tags = lowerTags(o);
+    if (tags.includes('ibm_deprecated')) return false;
+    return o.catalog_id === PUBLIC_CATALOG_ID || tags.includes('ibm_created');
   }
 
   /**
-   * Live search over public IBM Cloud deployable architectures: `{ architectures, total, offset, limit,
-   * nextOffset, live }`. When the Global Catalog can't be reached (or in demo mode) it searches the curated
-   * set instead, so the picker still works.
+   * Every IBM Cloud catalog deployable architecture: Catalog Management's public offerings list (no token, digest
+   * pages), cached 15 minutes. A failure, or an empty list (the catalog always has some), is kept for a minute and
+   * the last good list keeps serving; with none, `items` is null and `error` the upstream error.
+   */
+  async function ibmOfferings() {
+    if (config.demoMode) return { items: null, error: null };
+    if (ibmCache && Date.now() - ibmCache.at < (ibmCache.error ? COMMUNITY_RETRY_MS : SEARCH_CACHE_MS)) return ibmCache;
+    let error = null;
+    let items = null;
+    try {
+      const raw = [];
+      let total = Infinity;
+      while (raw.length < Math.min(total, IBM_CATALOG_MAX)) {
+        const res = await fetchImpl(`${config.catalogApiUrl}/api/v1-beta/offerings?digest=true&limit=100&offset=${raw.length}`, { headers: { Accept: 'application/json' } });
+        if (!res.ok) throw upstreamError('IBM Cloud Catalog Management', res, { bodyText: await res.text().catch(() => ''), message: IBM_CATALOG_UNAVAILABLE });
+        const data = await res.json();
+        const list = Array.isArray(data?.resources) ? data.resources : [];
+        raw.push(...list);
+        total = Number.isFinite(data?.total_count) ? data.total_count : raw.length;
+        if (!list.length) break;
+      }
+      items = raw.filter(isIbmCatalogDA).map(fromIbmOffering).sort((a, b) => a.label.localeCompare(b.label));
+      if (!items.length) throw httpError(502, IBM_CATALOG_UNAVAILABLE);
+    } catch (err) {
+      logError('IBM Cloud catalog lookup failed', err);
+      error = err.upstream ? err : httpError(502, IBM_CATALOG_UNAVAILABLE);
+      items = null;
+    }
+    if (items) {
+      ibmItems.clear();
+      for (const it of items) ibmItems.set(it.id, it);
+      ibmCache = { at: Date.now(), items, error: null };
+    } else {
+      ibmCache = { at: Date.now(), items: ibmCache?.items || null, error };
+    }
+    return ibmCache;
+  }
+
+  /** One public catalog version (configuration, diagrams), cached 15 minutes; null when it can't be read. */
+  async function publicVersion(locator) {
+    const hit = versionCache.get(locator);
+    if (hit && Date.now() - hit.at < ARCH_CACHE_MS) return hit.value;
+    let value = null;
+    try {
+      const res = await fetchImpl(`${config.catalogApiUrl}/api/v1-beta/versions/${encodeURIComponent(locator)}`, { headers: { Accept: 'application/json' } });
+      if (res.ok) value = await res.json();
+    } catch (err) {
+      logError('Public catalog version lookup failed', err);
+    }
+    versionCache.set(locator, { at: Date.now(), value });
+    return value;
+  }
+
+  /** IBM Cloud catalog items with One click worked out from each flavor's latest version configuration. */
+  async function withLiveOneClick(items) {
+    const out = [];
+    for (let i = 0; i < items.length; i += 8) {
+      out.push(...(await Promise.all(items.slice(i, i + 8).map(async (item) => {
+        const locators = ibmFlavorLocators.get(item.id) || [];
+        if (!locators.length) return item;
+        const offerings = await Promise.all(locators.map(publicVersion));
+        const versions = offerings.flatMap((o) => (Array.isArray(o?.kinds) ? o.kinds : []).flatMap((k) => (Array.isArray(k?.versions) ? k.versions : [])));
+        return versions.length ? withOneClick(item, { kinds: [{ versions }] }) : item;
+      }))));
+    }
+    return out;
+  }
+
+  function matchesWords(text, words) {
+    const t = text.toLowerCase();
+    return words.every((w) => t.includes(w));
+  }
+
+  /**
+   * Search IBM Cloud deployable architectures: `{ architectures, total, offset, limit, nextOffset, live, stale?,
+   * notice? }`, filtered (label, name, description, keywords, flavors), sorted free first and paged here. When the
+   * catalog can't be read, or comes back empty, it searches the curated set instead with a notice.
    */
   async function searchPublicDAs({ q = '', offset = 0, limit = 20, consoleConfig = null } = {}) {
     const query = cleanQuery(q);
     const off = Math.max(0, Math.min(5000, Number.parseInt(offset, 10) || 0));
     const lim = Math.max(1, Math.min(50, Number.parseInt(limit, 10) || 20));
-    const page = await globalCatalogPage({ q: query, offset: off, limit: lim });
-    if (page) {
-      const nextOffset = off + page.items.length < page.total && page.items.length ? off + page.items.length : null;
-      return { architectures: markInTeam(page.items, consoleConfig), total: page.total, offset: off, limit: lim, nextOffset, live: true };
-    }
     const words = query.toLowerCase().split(' ').filter(Boolean);
-    const all = CURATED_IBM_ARCHITECTURES.map(withBadges).filter((c) => {
-      const text = `${c.label} ${c.name} ${c.description} ${c.category}`.toLowerCase();
-      return words.every((w) => text.includes(w));
-    });
+    const cache = await ibmOfferings();
+    if (cache.items?.length) {
+      const all = freeFirst(cache.items.filter((c) => matchesWords(`${c.label} ${c.name} ${c.description} ${c.variations.join(' ')} ${c.keywords.join(' ')}`, words)));
+      const items = await withLiveOneClick(all.slice(off, off + lim));
+      return {
+        architectures: markInTeam(items, consoleConfig),
+        total: all.length,
+        offset: off,
+        limit: lim,
+        nextOffset: off + lim < all.length ? off + lim : null,
+        live: true,
+        ...(cache.error ? { stale: true } : {})
+      };
+    }
+    const all = freeFirst(CURATED_IBM_ARCHITECTURES.map(withBadges).filter((c) => matchesWords(`${c.label} ${c.name} ${c.description} ${c.category}`, words)));
     const items = all.slice(off, off + lim);
-    return { architectures: markInTeam(items, consoleConfig), total: all.length, offset: off, limit: lim, nextOffset: off + lim < all.length ? off + lim : null, live: false };
+    return {
+      architectures: markInTeam(items, consoleConfig),
+      total: all.length,
+      offset: off,
+      limit: lim,
+      nextOffset: off + lim < all.length ? off + lim : null,
+      live: false,
+      ...(config.demoMode ? {} : { notice: IBM_CATALOG_FALLBACK_NOTICE })
+    };
   }
 
   let recommendedCache = null;
@@ -664,16 +776,15 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
             found = withBadges(curated);
             break;
           }
-          const page = await globalCatalogPage({ q: candidate, offset: 0, limit: 10 });
-          const entry = page?.items.find((i) => i.name.toLowerCase() === candidate.toLowerCase() || i.id.toLowerCase() === `gc-${candidate}`.toLowerCase());
+          const entry = (await ibmOfferings()).items?.find((i) => i.name.toLowerCase() === candidate.toLowerCase());
           if (entry) {
-            found = entry;
+            [found] = await withLiveOneClick([entry]);
             break;
           }
         }
         if (found && !out.some((o) => o.name === found.name)) out.push({ ...found, categories: rec.categories, recommended: true });
       }
-      recommendedCache = { at: Date.now(), value: out };
+      recommendedCache = { at: Date.now(), value: freeFirst(out) };
     }
     return markInTeam(recommendedCache.value, consoleConfig);
   }
@@ -751,6 +862,12 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
         .filter((o) => !o.product_kind || o.product_kind === 'solution')
         .map(fromCommunityOffering)
         .sort((a, b) => a.label.localeCompare(b.label));
+      // The registry always has offerings: an empty list means the read went wrong, so keep the last good one.
+      if (!items.length && !config.demoMode) {
+        logError('Community registry lookup failed', new Error('empty offerings list'));
+        communityCache = { at: Date.now(), items: communityCache?.items || null, error: httpError(502, COMMUNITY_UNAVAILABLE) };
+        return communityCache;
+      }
       communityItems.clear();
       for (const it of items) communityItems.set(it.id, it);
       communityCache = { at: Date.now(), items, error: null };
@@ -771,10 +888,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     const cache = await communityOfferings();
     if (!cache.items) throw cache.error || httpError(502, COMMUNITY_UNAVAILABLE);
     const words = query.toLowerCase().split(' ').filter(Boolean);
-    const all = cache.items.filter((c) => {
-      const text = `${c.label} ${c.name} ${c.description} ${c.variations.join(' ')} ${c.keywords.join(' ')}`.toLowerCase();
-      return words.every((w) => text.includes(w));
-    });
+    const all = freeFirst(cache.items.filter((c) => matchesWords(`${c.label} ${c.name} ${c.description} ${c.variations.join(' ')} ${c.keywords.join(' ')}`, words)));
     const items = all.slice(off, off + lim);
     return {
       architectures: markInTeam(items, consoleConfig),
@@ -787,7 +901,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     };
   }
 
-  /** A community registry item's diagrams, from its latest version (the public version lookup needs no token). */
+  /** A community registry or IBM Cloud catalog item's diagrams, from its latest version (the public version lookup needs no token). */
   async function communityArchitecture(item) {
     const fallback = { name: item.label, version: '', variations: item.variations, diagrams: [], catalogUrl: item.consoleUrl };
     if (config.demoMode || !item.versionLocator) return fallback;
@@ -796,9 +910,9 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     if (hit && Date.now() - hit.at < ARCH_CACHE_MS) return hit.value;
     let value = fallback;
     try {
-      const res = await fetchImpl(`${config.catalogApiUrl}/api/v1-beta/versions/${encodeURIComponent(item.versionLocator)}`, { headers: { Accept: 'application/json' } });
-      if (res.ok) {
-        const arch = architectureFromOffering(await res.json());
+      const offering = await publicVersion(item.versionLocator);
+      if (offering) {
+        const arch = architectureFromOffering(offering);
         value = { ...arch, name: item.label, variations: item.variations, catalogUrl: item.consoleUrl };
       }
     } catch (err) {
@@ -816,15 +930,14 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     if (curated) return curatedArchitecture(curated);
     const community = communityItems.get(key);
     if (community) return communityArchitecture(community);
-    const gc = gcItems.get(key);
-    if (gc?.diagrams?.length) return { name: gc.label, version: '', variations: [], diagrams: gc.diagrams, catalogUrl: gc.consoleUrl };
-    const arch = await getArchitecture(key).catch(() => null);
-    return arch || (gc ? { name: gc.label, version: '', variations: [], diagrams: [], catalogUrl: gc.consoleUrl } : null);
+    const ibm = ibmItems.get(key);
+    if (ibm) return communityArchitecture(ibm);
+    return getArchitecture(key).catch(() => null);
   }
 
   /** The curated set with badges (the picker's offline list and getTeamCatalog's curatedOfferings). */
   async function listPublicCatalogDAs(consoleConfig = null) {
-    return markInTeam(CURATED_IBM_ARCHITECTURES.map(withBadges), consoleConfig);
+    return markInTeam(freeFirst(CURATED_IBM_ARCHITECTURES.map(withBadges)), consoleConfig);
   }
 
   async function getTeamCatalog(consoleConfig = null) {
@@ -866,7 +979,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       teamCatalogManageUrl: config.teamCatalogId
         ? `https://cloud.ibm.com/content-mgmt/catalogs/${encodeURIComponent(config.teamCatalogId)}`
         : 'https://cloud.ibm.com/content-mgmt/catalogs',
-      privateOfferings: mergedPrivate,
+      privateOfferings: freeFirst(mergedPrivate),
       privateOfferingsError,
       curatedOfferings: publicDAs.map((d) => ({ ...d, source: 'ibm' }))
     };
