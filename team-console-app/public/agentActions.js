@@ -35,8 +35,21 @@ export function agentBadge(agent) {
 export function agentActionsSettings(cfg, { settingsAccordion }) {
   const { el, ui, saveConfigPatch, policyLocked, policyLockBadge, repoReadOnly } = h;
   const a = cfg.agents || {};
-  const enabledChk = el('input', { type: 'checkbox', checked: a.writeEnabled === true, disabled: policyLocked('agents.writeEnabled') || repoReadOnly() });
-  const readOnlyChk = el('input', { type: 'checkbox', checked: a.readOnly === true, disabled: policyLocked('agents.readOnly') || repoReadOnly() });
+  const enabledRow = ui.switchField({
+    label: 'Allow agent actions (write keys)',
+    help: 'An agent never does more than its owner could in Teamspace. Write keys last 1 or 7 days. Needs approval sends the action to an Admin first; every action shows in Activity with an Agent badge.',
+    checked: a.writeEnabled === true,
+    disabled: policyLocked('agents.writeEnabled') || repoReadOnly(),
+    badge: policyLockBadge('agents.writeEnabled')
+  });
+  const readOnlyRow = ui.switchField({
+    label: 'All agents read-only (kill switch)',
+    checked: a.readOnly === true,
+    disabled: policyLocked('agents.readOnly') || repoReadOnly(),
+    badge: policyLockBadge('agents.readOnly')
+  });
+  const enabledChk = enabledRow.input;
+  const readOnlyChk = readOnlyRow.input;
   const selects = Object.fromEntries(
     Object.keys(AGENT_ACTION_LABELS).map((k) => [
       k,
@@ -57,9 +70,8 @@ export function agentActionsSettings(cfg, { settingsAccordion }) {
   ]);
   enabledChk.addEventListener('change', () => { rows.hidden = !enabledChk.checked; });
   return settingsAccordion('Agent actions', 'Let agents with a write key act for their owner, within the owner’s own rights', [
-    el('label', { class: 'tc-layout-show' }, [enabledChk, el('span', { text: 'Allow agent actions (write keys)' }), policyLockBadge('agents.writeEnabled')]),
-    el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'An agent never does more than its owner could in Teamspace. Write keys last 1 or 7 days. Needs approval sends the action to an Admin first; every action shows in Activity with an Agent badge.' }),
-    el('label', { class: 'tc-layout-show' }, [readOnlyChk, el('span', { text: 'All agents read-only (kill switch)' }), policyLockBadge('agents.readOnly')]),
+    enabledRow,
+    readOnlyRow,
     rows,
     el('div', { class: 'tc-btn-group' }, [
       el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Agent requests', onClick: () => openAgentRequestsDrawer() }),

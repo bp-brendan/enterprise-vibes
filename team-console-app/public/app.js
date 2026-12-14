@@ -393,17 +393,13 @@ function emptyView(key, ctx = {}, onAction = null, { compact = true } = {}) {
 
 function repoReadOnlyNotice() {
   if (!repoReadOnly()) return null;
-  return el('div', { class: 'tc-info-callout' }, [
-    el('strong', { style: 'font-size:0.84rem;', text: 'Managed in repo' }),
-    el('p', {
-      class: 'tc-muted-sm',
-      style: 'margin:0;',
-      text: state.repo.tokenConfigured
-        ? `This Teamspace is in read-only sync mode. Change ${state.repo.path}/ in ${state.repo.repo} on GitHub; Teamspace applies it after the push.`
-        : `No GitHub token is configured, so Teamspace can only read ${state.repo.repo}. Change ${state.repo.path}/ on GitHub.`
-    }),
-    createExternalLink(state.repo.folderUrl, `Open ${state.repo.path}/ on GitHub ↗`, { className: 'tc-btn-subtle tc-btn-xs' })
-  ]);
+  return ui.notice({
+    title: 'Managed in repo',
+    text: state.repo.tokenConfigured
+      ? `This Teamspace is in read-only sync mode. Change ${state.repo.path}/ in ${state.repo.repo} on GitHub; Teamspace applies it after the push.`
+      : `No GitHub token is configured, so Teamspace can only read ${state.repo.repo}. Change ${state.repo.path}/ on GitHub.`,
+    children: [createExternalLink(state.repo.folderUrl, `Open ${state.repo.path}/ on GitHub ↗`, { className: 'tc-btn-subtle tc-btn-xs' })]
+  });
 }
 
 async function refreshRepo() {
@@ -637,15 +633,18 @@ function renderBroadcastPanel(body, onRefresh = () => {}, section = (title, subt
   const info = state.broadcastInfo || {};
   const cur = info.broadcast;
   const locked = policyLocked('broadcastsEnabled');
-  const enabledChk = el('input', { type: 'checkbox', checked: info.enabled !== false, disabled: locked || repoReadOnly() });
-  enabledChk.addEventListener('change', () => {
-    saveConfigPatch({ broadcastsEnabled: enabledChk.checked }, { key: 'broadcasts', saved: enabledChk.checked ? 'Broadcasts on' : 'Broadcasts off' })
-      .then(() => loadBroadcast().then(() => onRefresh()));
-  });
   body.appendChild(
     el('div', { class: 'tc-settings-section' }, [
-      el('label', { class: 'tc-layout-show' }, [enabledChk, el('span', { text: 'Allow broadcast banners' }), policyLockBadge('broadcastsEnabled')]),
-      el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'A banner at the top of everyone’s Home. Saved at once, not through the repo.' })
+      ui.switchField({
+        label: 'Allow broadcast banners',
+        help: 'A banner at the top of everyone’s Home. Saved at once, not through the repo.',
+        checked: info.enabled !== false,
+        disabled: locked || repoReadOnly(),
+        badge: policyLockBadge('broadcastsEnabled'),
+        onChange: (on) =>
+          saveConfigPatch({ broadcastsEnabled: on }, { key: 'broadcasts', saved: on ? 'Broadcasts on' : 'Broadcasts off' })
+            .then(() => loadBroadcast().then(() => onRefresh()))
+      })
     ])
   );
   if (info.enabled === false) {
@@ -3758,23 +3757,19 @@ function renderImportProjectPanel(body) {
     ]),
     el('div', { class: 'tc-btn-group' }, [findBtn])
   ]);
-  const limits = el('div', { class: 'tc-info-callout' }, [
-    el('strong', { style: 'font-size:0.82rem;', text: 'Good to know' }),
+  const limits = ui.notice({ title: 'Good to know', children: [
     el('ul', { class: 'tc-limits-list' }, [
       el('li', { text: 'One project at a time, from this IBM Cloud account.' }),
       el('li', { text: 'You grant the access with your own IBM Cloud rights (Administrator on the project). Teamspace can’t grant itself anything.' }),
       el('li', { text: 'Once imported, everyone on the team sees the project and its outputs. Keep secrets out of outputs.' }),
       el('li', { text: 'To undo, remove the three access policies in IBM Cloud.' })
     ])
-  ]);
+  ] });
 
   async function check(project) {
     const r = await api('/api/projects/import', { method: 'POST', body: JSON.stringify({ project }) });
     if (r.visible) {
-      result.replaceChildren(el('div', { class: 'tc-info-callout' }, [
-        el('strong', { style: 'font-size:0.84rem;', text: `${r.name || r.projectId} is in Teamspace` }),
-        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Everyone on the team can now see it in Projects, with its outputs.' })
-      ]));
+      result.replaceChildren(ui.notice({ title: `${r.name || r.projectId} is in Teamspace`, text: 'Everyone on the team can now see it in Projects, with its outputs.' }));
       await loadProjects();
       renderProjects();
       showToast(`Imported ${r.name || 'project'}`);
@@ -4658,13 +4653,10 @@ function openTeamDrawer() {
       const submitBtn = el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm', text: invitesOn ? 'Add or invite to team' : 'Add to team' });
       const invitesOffNote = invitesOn
         ? null
-        : el('div', { class: 'tc-info-callout' }, [
-            el('strong', { style: 'font-size:0.82rem;', text: 'Invites are off in this deployment' }),
-            el('p', {
-              class: 'tc-muted-sm',
-              text: 'You can add people who already have access to this IBM Cloud account. To bring in someone new, ask an account administrator to invite them to the account first.'
-            })
-          ]);
+        : ui.notice({
+            title: 'Invites are off in this deployment',
+            text: 'You can add people who already have access to this IBM Cloud account. To bring in someone new, ask an account administrator to invite them to the account first.'
+          });
       const cancelAddBtn = el('button', {
         type: 'button',
         class: 'tc-btn-subtle tc-btn-sm',
@@ -4726,16 +4718,13 @@ function openTeamDrawer() {
       updateLookupHint();
 
       addBox.append(
-        el('div', { style: 'display:flex;justify-content:space-between;align-items:center;' }, [
-          el('strong', { style: 'font-size:0.88rem;', text: invitesOn ? 'Add or invite team member' : 'Add team member' }),
-          cancelAddBtn
-        ]),
+        el('strong', { style: 'font-size:0.88rem;', text: invitesOn ? 'Add or invite team member' : 'Add team member' }),
         ...(invitesOffNote ? [invitesOffNote] : []),
         suggestSelect,
         emailIn,
         roleSel,
         lookupHint,
-        el('div', { class: 'tc-btn-group' }, [submitBtn])
+        ui.actionRow({ start: [submitBtn, cancelAddBtn] })
       );
       addBox.addEventListener('submit', (e) => {
         e.preventDefault();
@@ -5880,14 +5869,10 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
       state.repo = repo;
       const readOnly = repo.connected && repo.effectiveMode === 'read-only';
 
-      const explainBox = el('div', { class: 'tc-info-callout' }, [
-        el('strong', { style: 'font-size:0.84rem;', text: 'Configuration as code' }),
-        el('p', {
-          class: 'tc-muted-sm',
-          style: 'margin:0;',
-          text: 'Link a GitHub repo and Teamspace keeps its settings, apps, Team Notes, Team Skills and Team Catalog in a folder there. Every change is a commit you can review, audit and roll back, and a new deployment pointed at the same repo starts with the same setup.'
-        })
-      ]);
+      const explainBox = ui.notice({
+        title: 'Configuration as code',
+        text: 'Link a GitHub repo and Teamspace keeps its settings, apps, Team Notes, Team Skills and Team Catalog in a folder there. Every change is a commit you can review, audit and roll back, and a new deployment pointed at the same repo starts with the same setup.'
+      });
 
       // Connection
       const defaults = repo.deployDefaults || {};
@@ -6049,20 +6034,19 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         }
         if (repo.emptyFolder) {
           statusRows.push(
-            el('div', { class: 'tc-info-callout' }, [
-              el('strong', { style: 'font-size:0.84rem;', text: `${repo.path}/ is empty` }),
-              el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Export this console to open a pull request with every file. Until then, edits stay in Teamspace.' })
-            ])
+            ui.notice({ title: `${repo.path}/ is empty`, text: 'Export this Teamspace to open a pull request with every file. Until then, edits stay in Teamspace.' })
           );
         }
         if (repo.lastError) {
           const errs = (repo.lastError.errors || []).slice(0, 6);
           statusRows.push(
-            el('div', { class: 'tc-info-callout tc-repo-error' }, [
-              el('strong', { style: 'font-size:0.84rem;', text: 'Not applied' }),
-              el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: repo.lastError.message }),
-              ...errs.map((e) => el('code', { class: 'tc-repo-error-line', text: `${e.file}${e.path === '/' ? '' : e.path}: ${e.message}` }))
-            ])
+            ui.notice({
+              tone: 'warning',
+              className: 'tc-repo-error',
+              title: 'Not applied',
+              text: repo.lastError.message,
+              children: errs.map((e) => el('code', { class: 'tc-repo-error-line', text: `${e.file}${e.path === '/' ? '' : e.path}: ${e.message}` }))
+            })
           );
         }
         for (const pr of repo.pendingPrs || []) {
@@ -6439,10 +6423,11 @@ Output a concise update with:
     el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Folder name' }), nameIn]),
     el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Button text in Ask' }), buttonLabelIn]),
     el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'SKILL.md Markdown' }), contentArea]),
-    el('div', { class: 'tc-skill-editor-actions' }, [
-      el('div', { class: 'tc-btn-group' }, [saveSkillBtn, el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Cancel', onClick: closeEditor })]),
-      el('div', { class: 'tc-skill-editor-delete' }, [delSkillBtn])
-    ])
+    ui.actionRow({
+      className: 'tc-skill-editor-actions',
+      start: [saveSkillBtn, el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Cancel', onClick: closeEditor })],
+      end: [delSkillBtn]
+    })
   ]);
   saveSkillBtn.disabled = repoReadOnly();
   delSkillBtn.disabled = repoReadOnly();
@@ -6773,9 +6758,7 @@ async function renderConnectTab(panel, { admin, canMint, setupPrompt, kitUrl, op
   if (!canMint) {
     panel.append(
       intro,
-      el('div', { class: 'tc-info-callout' }, [
-        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Ask an Admin for a key, then paste this prompt into your agent and put the key in place of <YOUR_SCOPED_MCP_TOKEN>.' })
-      ]),
+      ui.notice({ text: 'Ask an Admin for a key, then paste this prompt into your agent and put the key in place of <YOUR_SCOPED_MCP_TOKEN>.' }),
       el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
         el('button', { type: 'button', class: 'tc-pill-cta', text: 'Copy prompt', onClick: (e) => copyText(setupPrompt, 'Copied prompt', e.currentTarget) }),
         el('a', { class: 'tc-btn-subtle tc-btn-sm', href: kitUrl, download: 'teamspace-agent-kit.zip', text: 'Download Agent Kit' })
@@ -6953,34 +6936,29 @@ async function renderTokensTab(panel, { admin, onKeysChanged }) {
         : 'Not used yet';
 
       listEl.appendChild(
-        el('div', { class: 'tc-token-row' }, [
-          el('div', { class: 'tc-token-main' }, [
-            el('div', { style: 'display:flex;align-items:center;gap:0.4rem;' }, [
-              el('strong', { style: 'font-size:0.85rem;', text: t.label }),
-              t.access === 'write' ? el('span', { class: 'tc-tag tc-tag-blue', title: 'Can take agent actions for its owner', text: 'Write' }) : null
-            ]),
-            el('div', { class: 'tc-token-meta', text: metaText }),
-            el('div', { class: 'tc-token-status' }, [
-              el('span', { class: `tc-agent-dot ${t.lastUsedAt ? (recent ? 'is-recent' : 'is-used') : 'is-idle'}`, 'aria-hidden': 'true' }),
-              el('span', { class: 'tc-muted-sm', text: statusText })
-            ])
-          ]),
-          ui.confirmButton({
-            text: 'Revoke',
-            confirmText: 'Click again to revoke',
-            ariaLabel: `Revoke ${t.label}`,
-            onConfirm: async () => {
-              try {
-                await api(`/api/mcp-tokens/${encodeURIComponent(t.id)}`, { method: 'DELETE' });
-                await refreshKeys();
-                loadTeam().catch(() => {});
-                showToast('Key revoked');
-              } catch (err) {
-                showToast(err.message);
+        ui.keyRow({
+          label: t.label,
+          tags: [t.access === 'write' ? el('span', { class: 'tc-tag tc-tag-blue', title: 'Can take agent actions for its owner', text: 'Write' }) : null],
+          meta: metaText,
+          status: { text: statusText, tone: t.lastUsedAt ? (recent ? 'recent' : 'used') : 'idle' },
+          actions: [
+            ui.confirmButton({
+              text: 'Revoke',
+              confirmText: 'Click again to revoke',
+              ariaLabel: `Revoke ${t.label}`,
+              onConfirm: async () => {
+                try {
+                  await api(`/api/mcp-tokens/${encodeURIComponent(t.id)}`, { method: 'DELETE' });
+                  await refreshKeys();
+                  loadTeam().catch(() => {});
+                  showToast('Key revoked');
+                } catch (err) {
+                  showToast(err.message);
+                }
               }
-            }
-          })
-        ])
+            })
+          ]
+        })
       );
     }
   }
@@ -7481,7 +7459,7 @@ function openAppsDrawer(initialTab = 'ibm') {
         toggleCustomBtn.addEventListener('click', () => openCustomForm());
 
         customForm.append(
-          el('div', { style: 'display:flex;justify-content:space-between;align-items:center;' }, [formTitle, cancelCustomBtn]),
+          formTitle,
           nameIn,
           descIn,
           urlIn,
@@ -7491,7 +7469,7 @@ function openAppsDrawer(initialTab = 'ibm') {
           visIn,
           badgeIn,
           catField,
-          formSubmit
+          ui.actionRow({ start: [formSubmit, cancelCustomBtn] })
         );
         customForm.addEventListener('submit', (e) => {
           e.preventDefault();

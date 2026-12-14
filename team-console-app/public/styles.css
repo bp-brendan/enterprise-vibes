@@ -3864,12 +3864,6 @@ a.tc-tag:hover { text-decoration: underline; }
 .tc-skill-order .tc-drag-handle { cursor: grab; padding: 0 0.3rem; color: var(--tc-ink-secondary); user-select: none; }
 
 /* Skill editor: Save and Cancel at the left, Delete at the far right (its own line on phones). */
-.tc-skill-editor-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
-.tc-skill-editor-delete { margin-left: auto; }
-.tc-skill-editor-actions .tc-btn-sm { min-height: 44px; }
-@media (max-width: 480px) {
-  .tc-skill-editor-delete { flex-basis: 100%; margin-left: 0; display: flex; justify-content: flex-end; }
-}
 
 /* Step-by-step skills in chat */
 .tc-flow-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.6rem; margin: 0.15rem 0 0.45rem; }
@@ -3918,8 +3912,12 @@ a.tc-tag:hover { text-decoration: underline; }
 .tc-empty-state.is-compact { gap: 0.4rem; padding: 0.15rem 0; }
 .tc-empty-title { font-size: 0.9rem; }
 .tc-empty-state.is-compact .tc-empty-title { font-size: 0.84rem; }
-.tc-action-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; }
+.tc-action-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.tc-action-row .tc-btn-sm { min-height: 44px; }
 .tc-action-row-end { margin-left: auto; }
+@media (max-width: 480px) {
+  .tc-action-row-end { flex-basis: 100%; margin-left: 0; justify-content: flex-end; }
+}
 .tc-info-callout.is-warning { border-left-color: #f1c21b; }
 .tc-notice-title { font-size: 0.84rem; }
 .tc-token-head { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
