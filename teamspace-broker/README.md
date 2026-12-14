@@ -114,7 +114,7 @@ Partner Center asks for evidence that metered usage rates correctly (*Pricing �
 1. After the initial pricing approval, provision a Standard instance in a test account and copy its CRN.
 2. Dry run: `node scripts/submit-test-usage.mjs --service-id <service ID> --plan <standard plan ID> --instance <CRN>`
    prints the exact record (last full hour, `INSTANCE_HOURS` = 1, region `us-south`).
-3. Send it: `IBM_METERING_APIKEY=... node scripts/submit-test-usage.mjs ... --send`. Each record must come back `201`;
+3. Send it: export `IBM_METERING_APIKEY` (the provider service ID key), then add `--send`. Each record must come back `201`;
    anything else, fix and resend. Screenshot the output (the submitted JSON and response).
 4. Enter the same usage in *Test estimation and metering* → **Calculate cost**, screenshot the estimate.
 5. After IBM's processing delay, screenshot **Manage → Billing and usage → Usage** in the test account showing the

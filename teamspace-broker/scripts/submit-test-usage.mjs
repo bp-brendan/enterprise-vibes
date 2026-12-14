@@ -2,7 +2,7 @@
 // Submit one sample usage record to IBM's Usage Metering API, for Partner Center's "Test estimation and metering"
 // evidence. Dry run by default: prints the record and the request. Add --send to submit it.
 //
-//   IBM_METERING_APIKEY=... node scripts/submit-test-usage.mjs \
+//   (export IBM_METERING_APIKEY first) node scripts/submit-test-usage.mjs \
 //     --service-id <global catalog service ID> --plan <standard plan ID> \
 //     --instance <resource instance CRN> [--region us-south] [--quantity 1] [--start <ms>] [--end <ms>] [--send]
 //
@@ -66,7 +66,7 @@ if (!a.send) {
   console.log('\nDry run: nothing sent. Add --send to submit (needs IBM_METERING_APIKEY).');
   process.exit(0);
 }
-const apikey = process.env.IBM_METERING_APIKEY;
+const apikey = process.env.IBM_METERING_APIKEY; // pragma: allowlist secret
 if (!apikey) {
   console.error('IBM_METERING_APIKEY is not set.');
   process.exit(2);

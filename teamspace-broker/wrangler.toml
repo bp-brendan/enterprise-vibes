@@ -25,8 +25,8 @@ LITE_PLAN_ID = "teamspace-lite-plan-id"
 STANDARD_PLAN_ID = "teamspace-standard-plan-id"
 PUBLIC_URL = "https://broker.madewithbestpractice.com"
 ENFORCE_ONE_LITE = "true"
-# Broker auth: "both" (Bearer CRN or Basic) until Partner Center's broker is switched to Bearer CRN, then "bearer_crn".
-BROKER_AUTH_MODE = "both"
+# Broker auth: "both" (Bearer CRN or Basic) until Partner Center's broker is switched to Bearer CRN, then "bearer_crn". # pragma: allowlist secret
+BROKER_AUTH_MODE = "both" # pragma: allowlist secret
 # The broker CRN(s) Partner Center shows for this broker (comma-separated); Bearer CRN tokens must carry one of them.
 ALLOWED_BROKER_CRNS = ""
 # Global catalog locations this broker serves (comma-separated).
