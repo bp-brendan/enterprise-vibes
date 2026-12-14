@@ -320,11 +320,15 @@ export function createAuthManager(
     return tokens.map((rec) => sanitizeMcpToken(rec, currentMs));
   }
 
-  async function listConnectedAgents() {
+  /** Active keys as connected agents. `canRevoke` follows the revoke route: Admins any key, others only their own. */
+  async function listConnectedAgents({ viewerEmail = '', viewerAdmin = false } = {}) {
     const tokens = await listMcpTokens();
+    const viewer = String(viewerEmail || '').trim().toLowerCase();
     return tokens
       .filter((t) => t.active)
       .map((t) => ({
+        write: t.access === 'write',
+        canRevoke: Boolean(viewerAdmin || (viewer && String(t.ownerEmail || '').toLowerCase() === viewer)),
         id: t.id,
         label: t.label,
         ownerName: t.ownerName,

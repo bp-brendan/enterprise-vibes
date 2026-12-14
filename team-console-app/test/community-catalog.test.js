@@ -224,16 +224,37 @@ test('demo mode shows a few real community registry offerings without calling IB
   assert.ok(page.architectures.every((a) => a.source === 'community'));
 });
 
-test('Start a project: Admins get Team catalog | IBM Cloud catalog | Community | Import existing; members only Team catalog | Import existing', async () => {
+test('Start a project: Admins get Team catalog | IBM Cloud catalog | Community; members only Team catalog (no tab row); import sits in the Team catalog tab', async () => {
   const appJs = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   const start = appJs.indexOf('function openNewProjectDrawer(');
   const drawer = appJs.slice(start, appJs.indexOf('\n/* 4. TeamDrawer', start));
-  assert.match(drawer, /isAdmin\(\) \? \['team', 'ibm', 'community', 'import'\] : \['team', 'import'\]/);
-  assert.match(drawer, /\{ key: 'team', label: 'Team catalog' \},\s*isAdmin\(\) \? \{ key: 'ibm', label: 'IBM Cloud catalog' \} : null,\s*isAdmin\(\) \? \{ key: 'community', label: 'Community' \} : null,\s*\{ key: 'import', label: 'Import existing' \}/);
+  assert.match(drawer, /isAdmin\(\) \? \['team', 'ibm', 'community'\] : \['team'\]/);
+  assert.match(drawer, /\{ key: 'team', label: 'Team catalog' \},\s*isAdmin\(\) \? \{ key: 'ibm', label: 'IBM Cloud catalog' \} : null,\s*isAdmin\(\) \? \{ key: 'community', label: 'Community' \} : null\s*\]/);
+  assert.doesNotMatch(drawer, /key: 'import'/, 'Import existing is no longer a tab');
+  assert.match(drawer, /let importOpen = initialTab === 'import';/, "the 'import' deep link still opens the import view");
+  assert.match(drawer, /tabs\.element\.hidden = Boolean\(selectedOffering\) \|\| importOpen \|\| !isAdmin\(\);/, 'members (one tab) get no tab row');
+  assert.match(drawer, /text: 'Import an existing project', onClick: openImport/, 'everyone gets the import action in the Team catalog tab');
+  assert.match(drawer, /text: 'Back to team catalog'/);
   assert.match(drawer, /\/api\/catalog\/community-das\?q=\$\{encodeURIComponent\(q\)\}&offset=/);
   assert.match(drawer, /setTimeout\(\(\) => loadCommunity\(\), 300\)/);
   assert.match(drawer, /text: 'Community' \}/, 'Community tag on tiles');
   assert.match(drawer, /ui\.errorState\(/, 'an outage shows the shared error state with Retry');
   assert.match(drawer, /emptyView\('catalogNoMatch'/);
   assert.match(drawer, /communityDAs = communityDAs\.map\(mark\)/, 'Add to team catalog marks the community tile');
+});
+
+test('an empty community registry counts as a failure, and the list sorts free first', async () => {
+  const empty = createCatalogService(cfg, { fetchImpl: fakeCommunityRegistry({ total: 0 }).fetchImpl });
+  await assert.rejects(() => empty.searchCommunityDAs({}), /community registry/);
+  const freeAt = 3;
+  const fetchImpl = async (raw, init) => {
+    const res = await fakeCommunityRegistry({ total: 5 }).fetchImpl(raw, init);
+    if (!new URL(raw).pathname.endsWith('/offerings')) return res;
+    const data = await res.json();
+    data.resources = data.resources.map((o, i) => (i === freeAt ? { ...o, tags: [...(o.tags || []), 'free'] } : o));
+    return jsonResponse(data);
+  };
+  const page = await createCatalogService(cfg, { fetchImpl }).searchCommunityDAs({});
+  // Item 0 is lite and item 3 free: both lead, in alphabetical order, then the paid ones.
+  assert.deepEqual(page.architectures.map((a) => a.name), ['community-da-0', 'community-da-3', 'community-da-1', 'community-da-2', 'community-da-4']);
 });

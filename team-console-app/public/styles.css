@@ -192,11 +192,19 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .tc-role-chip.is-static { cursor: default; }
 
 .tc-role-dot {
-  width: 7px;
-  height: 7px;
+  width: 10px;
+  height: 10px;
+  flex: none;
   border-radius: 50%;
   background: var(--tc-accent-blue);
 }
+/* The view switcher's dot in the header: a fixed fill per view inside a 2px ring that contrasts with the header button
+   (brandTokens.js viewDotTokens picks white or near-black per theme, at least 3:1). */
+.tc-header .tc-role-dot {
+  background: var(--tc-hb-dot-admin, #8A3FFC);
+  box-shadow: 0 0 0 2px var(--tc-hb-dot-ring, var(--tc-header-btn-ink));
+}
+.tc-header .tc-role-chip.is-regular .tc-role-dot { background: var(--tc-hb-dot-regular, #8D8D8D); }
 
 .tc-nav-btn {
   display: inline-flex;
@@ -485,7 +493,15 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   display: grid;
   grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr);
   gap: var(--tc-home-gap);
+  /* One row on the same edges as Ask above and Apps below; both cards stretch to the row so their bottoms line up. */
+  width: 100%;
+  margin: 0;
+  align-items: stretch;
 }
+.tc-glance-grid > .tc-card { min-width: 0; min-height: 0; height: 100%; box-sizing: border-box; }
+/* The height cap is on the content area, which fills the card; the card footer sits at the bottom. */
+.tc-glance-grid .tc-notes-view:not([hidden]), .tc-glance-grid .tc-status-stack { flex: 1 1 auto; }
+.tc-glance-grid .tc-notes-footer { margin-top: auto; }
 
 .tc-card {
   background: var(--tc-surface);
@@ -1565,6 +1581,20 @@ input:disabled + span,
 .tc-md-table tr:last-child td { border-bottom: 0; }
 .tc-md-code { margin: 0.4rem 0 0.6rem; padding: 0.6rem 0.75rem; overflow-x: auto; border-radius: 8px; background: var(--tc-surface-subtle); }
 .tc-md-code code { padding: 0; background: none; white-space: pre; }
+.tc-code-block { position: relative; }
+.tc-code-block .tc-md-code { padding-right: 2.6rem; }
+.tc-copy-btn { display: inline-flex; align-items: center; gap: 0.3rem; min-width: 32px; min-height: 32px; justify-content: center; padding: 0.25rem 0.4rem; border: 1px solid var(--tc-border, transparent); border-radius: 6px; background: var(--tc-surface, #fff); color: var(--tc-ink-secondary); cursor: pointer; }
+.tc-copy-btn:hover, .tc-copy-btn:focus-visible { color: var(--tc-ink-primary); }
+.tc-copy-btn.is-copied { color: var(--tc-accent-green, #198038); }
+.tc-code-copy { position: absolute; top: 0.35rem; right: 0.35rem; }
+/* Code block copy: always visible on touch; on hover or keyboard focus with a mouse. */
+@media (hover: hover) and (pointer: fine) {
+  .tc-code-block .tc-code-copy { opacity: 0; transition: opacity 120ms ease; }
+  .tc-code-block:hover .tc-code-copy, .tc-code-block:focus-within .tc-code-copy { opacity: 1; }
+}
+.tc-code-inline-copy { cursor: copy; border-radius: 4px; transition: background-color 120ms ease; }
+.tc-code-inline-copy:hover, .tc-code-inline-copy:focus-visible { background: color-mix(in srgb, var(--tc-accent-blue) 12%, var(--tc-surface-subtle)); outline-offset: 1px; }
+.tc-code-inline-copy.is-copied { background: color-mix(in srgb, var(--tc-accent-green, #198038) 16%, transparent); }
 .tc-chat-msg.user {
   background: var(--tc-accent-blue);
   border-color: var(--tc-accent-blue);
@@ -2001,7 +2031,7 @@ input:disabled + span,
   }
 }
 
-@media (max-width: 980px) {
+@media (max-width: 768px) {
   .tc-glance-grid { grid-template-columns: 1fr; }
 }
 
@@ -2545,7 +2575,8 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   left: 0;
   right: 0;
   top: calc(100% + 6px);
-  z-index: 40;
+  z-index: 60;
+  isolation: isolate;
   max-height: 268px;
   overflow-y: auto;
   padding: 6px;
@@ -2723,6 +2754,26 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--tc-fade-aa)) 0, #000 var(--tc-fade-a), #000 calc(100% - var(--tc-fade-b)), rgba(0, 0, 0, var(--tc-fade-ba)) 100%);
           mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--tc-fade-aa)) 0, #000 var(--tc-fade-a), #000 calc(100% - var(--tc-fade-b)), rgba(0, 0, 0, var(--tc-fade-ba)) 100%);
 }
+/* Popovers and menus (skill typeahead, pickers) carry their own surface: a mask would make that surface see-through
+   at the faded edge and let the page show through. They never mask; the fade is a sticky overlay that blends to the
+   popover's own surface color, inside the popover. */
+.tc-popover-surface.tc-scroll-fade-y:is(.has-more-top, .has-more-bottom) { -webkit-mask-image: none; mask-image: none; }
+.tc-popover-surface.tc-scroll-fade-y::before,
+.tc-popover-surface.tc-scroll-fade-y::after {
+  content: '';
+  position: sticky;
+  display: block;
+  flex: none;
+  height: 16px;
+  margin: -8px 0;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0;
+}
+.tc-popover-surface.tc-scroll-fade-y::before { top: -6px; background: linear-gradient(to bottom, var(--tc-surface), transparent); order: -1; }
+.tc-popover-surface.tc-scroll-fade-y::after { bottom: -6px; background: linear-gradient(to top, var(--tc-surface), transparent); order: 9999; }
+.tc-popover-surface.tc-scroll-fade-y.has-more-top::before,
+.tc-popover-surface.tc-scroll-fade-y.has-more-bottom::after { opacity: 1; }
 /* A drawer with a sticky footer keeps its buttons fully visible: no bottom fade there. */
 .tc-drawer-body.tc-scroll-fade-y:has(.tc-drawer-sticky-footer) { --tc-fade-b: 0px; --tc-fade-ba: 1; }
 
@@ -2908,6 +2959,14 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   color: var(--tc-accent-blue);
   font-weight: 600;
 }
+/* Manage skills: the row's last chip, same size as a skill chip but secondary (ghost, dashed edge, icon). */
+.tc-skill-chip-manage { background: transparent; border-style: dashed; color: var(--tc-ink-secondary); flex-direction: row; align-items: center; gap: 0.35rem; }
+.tc-skill-chip-manage:hover, .tc-skill-chip-manage:focus-visible { color: var(--tc-ink-primary); border-style: solid; }
+.tc-skill-chip-icon { display: inline-flex; }
+.tc-skill-chip-icon svg { width: 14px; height: 14px; }
+/* Catch me up with nothing new: muted and not clickable (aria-disabled keeps it focusable for its label). */
+.tc-skill-chip.is-inactive { opacity: 0.55; cursor: default; box-shadow: none; }
+.tc-skill-chip.is-inactive:hover { background: inherit; transform: none; }
 .tc-skill-chip-cmd { font-family: var(--tc-font-mono); font-size: 0.72rem; color: var(--tc-ink-secondary); white-space: nowrap; }
 .tc-skill-chip:not(.has-label) .tc-skill-chip-cmd { font-size: 0.8rem; color: var(--tc-ink-primary); }
 .tc-chat-empty-chips { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.6rem; }
@@ -3111,6 +3170,19 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 @keyframes tc-skel-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
 .tc-skel { animation: tc-skel-pulse 1.6s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .tc-skel { animation: none; } }
+/* Skeletons appear only after ~150ms (no flicker on fast loads); appearing is instant, so nothing moves for reduced motion. */
+@keyframes tc-skel-appear { to { visibility: visible; } }
+.tc-skel-wrap { visibility: hidden; animation: tc-skel-appear 0s linear 150ms forwards; }
+.tc-skel-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 0.75rem; }
+.tc-skel-tile { display: flex; flex-direction: column; gap: 0.55rem; padding: 0.9rem; border: 1px solid var(--tc-border); border-radius: 12px; }
+.tc-skel-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 40px; }
+.tc-skel-list { display: flex; flex-direction: column; gap: 0.6rem; }
+.tc-skel-row { display: flex; align-items: center; gap: 0.65rem; min-height: 56px; padding: 0.55rem 0.7rem; border: 1px solid var(--tc-border); border-radius: 12px; }
+.tc-skel-row-text { flex: 1; display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.tc-skel-table { display: flex; flex-direction: column; gap: 0.7rem; }
+.tc-skel-trow { display: grid; gap: 0.75rem; }
+.tc-skel-chips { display: flex; gap: 0.5rem; overflow: hidden; }
+.tc-skel-form { gap: 0.45rem; }
 .tc-skel-stack { display: flex; flex-direction: column; gap: 0.55rem; padding: 0.2rem 0; }
 .tc-skel-line { height: 10px; }
 .tc-skel-icon { width: 28px; height: 28px; border-radius: 8px; }
@@ -3266,7 +3338,6 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
-  font-size: 0.8rem;
 }
 .tc-skill-guide-list {
   margin: 0.15rem 0 0;
@@ -3748,9 +3819,24 @@ html { scroll-padding-top: calc(var(--tc-header-h, 4.5rem) + 0.75rem); }
 .tc-team-search-row > .tc-input { flex: 1 1 auto; min-width: 0; min-height: 44px; }
 .tc-team-search-row > .tc-team-add-btn { flex: none; min-height: 44px; white-space: nowrap; }
 .tc-team-search-row > .tc-team-add-btn[hidden] { display: none; }
-@media (max-width: 360px) {
+@media (max-width: 399px) {
   .tc-team-search-row { flex-direction: column; align-items: stretch; }
 }
+.tc-team-add-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.3rem; }
+.tc-team-add-plus { font-weight: 600; font-size: 1.05em; line-height: 1; }
+/* Member card: role pills left, actions right, one aligned row. */
+.tc-member-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.45rem; }
+.tc-member-pills { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
+.tc-member-actions { margin-left: auto; flex-wrap: nowrap; }
+.tc-member-actions .tc-btn-xs { white-space: nowrap; }
+.tc-member-email-row .tc-mini-btn { align-self: center; }
+.tc-agents-head.tc-section-head { margin: 0; }
+.tc-agents-head .tc-section-title { font-size: 0.86rem; }
+.tc-agents-head .tc-head-btn { white-space: nowrap; }
+.tc-agents-sub { margin-top: -0.35rem; }
+.tc-agent-ident > .tc-btn-danger, .tc-agent-ident > .tc-confirm-wrap { margin-left: auto; flex: none; }
+.tc-team-foot .tc-btn-xs { white-space: nowrap; }
+.tc-link-inline { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 
 /* Edit Shortcuts: paste a console link or pick a common page. */
 .tc-sc-paste { gap: 0.5rem; }
@@ -3859,6 +3945,14 @@ a.tc-tag:hover { text-decoration: underline; }
 .tc-field-note { margin: 0; font-size: 0.8rem; color: var(--tc-ink-secondary); }
 .tc-field-note.is-blocking { color: var(--tc-status-red-ink); font-weight: 500; }
 
+/* Disclosure bodies: helper text size (same as tc-muted-sm), 1.45 line height, even list spacing. Lists and paragraphs
+   inherit it, so no explainer reads larger than the text around it.
+   Settings sections and form disclosures (accordion, details, audit bodies) keep their own sizes. */
+.tc-disclosure-body:not(.tc-settings-accordion-body, .tc-settings-details-body, .tc-settings-audit-body) { font-size: 0.79rem; line-height: 1.45; color: var(--tc-ink-secondary); }
+.tc-disclosure-body:not(.tc-settings-accordion-body, .tc-settings-details-body, .tc-settings-audit-body) :is(p, li, ul, ol, dd, dt) { font-size: inherit; line-height: inherit; }
+.tc-disclosure-body:not(.tc-settings-accordion-body, .tc-settings-details-body, .tc-settings-audit-body) :is(ul, ol) { margin: 0.15rem 0 0; padding-left: 1.15rem; }
+.tc-disclosure-body:not(.tc-settings-accordion-body, .tc-settings-details-body, .tc-settings-audit-body) li + li { margin-top: 0.2rem; }
+.tc-disclosure-body:not(.tc-settings-accordion-body, .tc-settings-details-body, .tc-settings-audit-body) strong { color: var(--tc-ink-primary); }
 /* Expandable bars: the whole bar is one button (see disclosure() in app.js). */
 .tc-disclosure-btn {
   appearance: none;
@@ -3894,6 +3988,11 @@ a.tc-tag:hover { text-decoration: underline; }
   .tc-skills-tabrow .tc-subtabs { flex-basis: 100%; }
 }
 .tc-skill-order-list { display: flex; flex-direction: column; gap: 0.6rem; }
+/* ReorderControls (components.js): handle, then Move up / Move down, at the right end of a row, vertically centered. */
+.tc-reorder { display: inline-flex; align-items: center; gap: 0.15rem; flex-shrink: 0; margin-left: auto; }
+.tc-reorder-btn { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--tc-ink-secondary); font-size: 1rem; cursor: pointer; }
+.tc-reorder-btn:hover:not(:disabled), .tc-reorder-btn:focus-visible { background: var(--tc-surface-subtle); color: var(--tc-ink-primary); }
+.tc-reorder-btn:disabled { opacity: 0.35; cursor: default; }
 .tc-skill-order { display: inline-flex; align-items: center; gap: 0.2rem; flex-shrink: 0; }
 .tc-skill-order .tc-btn-xs { min-width: 32px; min-height: 32px; padding: 0 0.4rem; }
 
@@ -3996,3 +4095,12 @@ a.tc-tag:hover { text-decoration: underline; }
   flex-direction: column;
   gap: 0.2rem;
 }
+
+/* Unsaved changes prompt (components.js unsavedPrompt): an in-page alert dialog above the drawer. */
+.tc-unsaved-prompt { position: fixed; inset: 0; z-index: 1100; display: flex; align-items: flex-start; justify-content: center; padding: 15vh 1rem 1rem; background: color-mix(in srgb, #000 28%, transparent); }
+.tc-unsaved-card { display: flex; flex-direction: column; gap: 0.85rem; max-width: 420px; width: 100%; padding: 1rem 1.1rem; border-radius: 12px; border: 1px solid var(--tc-border); background: var(--tc-surface); box-shadow: var(--tc-shadow-lifted); }
+.tc-unsaved-card .tc-btn-group { flex-wrap: wrap; }
+
+/* Manage team: a member just added gets a short accent highlight (no motion under prefers-reduced-motion). */
+.tc-list-box.is-new-flash { background: color-mix(in srgb, var(--tc-accent-blue) 12%, var(--tc-surface)); transition: background-color 600ms ease; }
+@media (prefers-reduced-motion: reduce) { .tc-list-box.is-new-flash { transition: none; } }

@@ -418,8 +418,8 @@ test('guard: one drawer shell, one tabs builder, one notice, one empty state', (
 
 test('components.js is served with the cache-busting version like the other modules', async () => {
   const server = await fs.readFile(new URL('../src/server.js', import.meta.url), 'utf8');
-  assert.match(server, /'components\.js', 'emptyStates\.js'\]/);
-  assert.match(server, /\|components\|emptyStates\)\\\.js';/);
+  assert.match(server, /'components\.js', 'emptyStates\.js', 'activityText\.js', 'starterNotes\.js'\]/);
+  assert.match(server, /\|components\|emptyStates\|activityText\|starterNotes\)\\\.js';/);
   assert.match(appJs, /from '\.\/components\.js';/);
   assert.doesNotMatch(componentsJs, /\.innerHTML\s*=/, 'components never parse HTML');
 });
@@ -438,7 +438,156 @@ test('copy lint: feature names are lowercase mid-sentence in UI strings (sentenc
   assert.deepEqual(bad, [], 'write "team notes", "team catalog", "status pulse"… in running text; "Team notes" only to start a sentence or label');
 });
 
-test('Start a project: members get Team catalog and Import existing only; IBM Cloud catalog is Admin-only', () => {
+test('Start a project: members get the Team catalog (with import) only; IBM Cloud catalog is Admin-only', () => {
   assert.match(appJs, /isAdmin\(\) \? \{ key: 'ibm', label: 'IBM Cloud catalog' \} : null/);
   assert.match(appJs, /async function loadPublic\(\{ append = false \} = \{\}\) \{\n\s*if \(!isAdmin\(\)\) return;/);
+});
+
+test('Customize has no header gear: Admin view → Customize is the entry, and the header keeps no empty slot for it', async () => {
+  const html = await (await import('node:fs/promises')).readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.doesNotMatch(html, /tc-btn-settings|tc-icon-settings/);
+  assert.doesNotMatch(appJs, /tc-btn-settings/);
+  assert.match(appJs, /const customizeBtn = el\('button', \{ type: 'button', class: 'tc-view-option tc-view-action', role: 'menuitem' \}/);
+  assert.match(appJs, /el\('span', \{ class: 'tc-view-option-title', text: 'Customize' \}\)/);
+  assert.match(appJs, /customizeBtn\.addEventListener\('click', \(\) => \{ closeViewMenu\(\); openSettingsDrawer\(\); \}\);/);
+  assert.match(appJs, /customizeBtn\.tabIndex = adminOn \? 0 : -1;/, 'keyboard reachable in Admin view');
+  assert.match(appJs, /function createSettingsLink\(/, 'in-page links still open Customize');
+});
+
+test('copyButton: code blocks and inline code in notes and chat copy their exact text, with Copied feedback and an announcement', () => {
+  assert.match(componentsJs, /export function copyButton\(/);
+  assert.match(componentsJs, /export function codeBlock\(/);
+  assert.match(componentsJs, /export function copyableCode\(/);
+  assert.match(componentsJs, /'aria-live': 'polite'/);
+  assert.match(componentsJs, /navigator\.clipboard\.writeText\(String\(text\)\)/);
+  assert.match(appJs, /container\.appendChild\(ui\.copyableCode\(tok\.slice\(1, -1\)\)\);/, 'inline code (renderMarkdownInto: notes and chat)');
+  assert.match(appJs, /container\.appendChild\(ui\.codeBlock\(code\.join\('\\n'\)\)\);/, 'fenced code blocks');
+  assert.match(appJs, /await ui\.copyToClipboard\(text\)/, 'copyText (prompts, URLs, keys) uses the same copy');
+});
+
+test('the Ask skill row ends with a Manage skills chip for people who can manage skills', () => {
+  assert.match(appJs, /if \(canManageSkills\(\)\) row\.appendChild\(manageSkillsChip\(\)\);\n\s*updateScrollFade\(row\);/);
+  assert.match(appJs, /const canManageSkills = \(\) => isAdmin\(\);/);
+  assert.match(appJs, /openConnectAiDrawer\('team'\)/);
+});
+
+test('view switch after an Admin edit: the reload waits for in-flight saves and re-derives Home from current config', () => {
+  assert.match(appJs, /async function loadWorkspace\(\) \{[\s\S]{0,200}await settleSaves\(\);/);
+  assert.match(appJs, /async function switchView\(target\) \{[\s\S]*?await loadWorkspace\(\);/);
+  assert.match(appJs, /pendingSaves\.add\(pending\);/);
+  assert.match(appJs, /pendingSaves\.delete\(pending\);\n\s*settle\(\);/, 'every save leaves the pending set, success or failure');
+  assert.match(appJs, /const shortcuts = \(state\.config\?\.shortcuts \|\| \[\]\)\.filter\(\(s\) => admin \|\| !s\.adminOnly\);/, 'Regular view hides Admin-only shortcuts');
+  assert.match(appJs, /refreshSharedState\(\); \} \}, 60_000\)/, 'other sessions pick changes up on the minute poll');
+  assert.match(appJs, /function sortByOrder\(items, orderIds\)[\s\S]*?Number\.MAX_SAFE_INTEGER/, 'items missing from a personal order are appended');
+});
+
+test('Ask placeholders lead with the skill hint, skip IBM jargon, and have a short form for narrow screens', async () => {
+  const html = await (await import('node:fs/promises')).readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.match(html, /placeholder="Type \/ for a team skill, or ask anything about your team’s work" data-placeholder-short="Type \/ for a skill, or ask…"/);
+  assert.doesNotMatch(html, /DAs|deployable architectures|Schematics/);
+  assert.match(appJs, /function syncAskPlaceholder\(\)/);
+  assert.match(appJs, /narrowPlaceholder\(\) \? 'Type \/ for a skill, or ask…'/);
+});
+
+test('Manage team: short Invite button, last-Admin guard, sectionHeader for agents, compact footer, access-group links, revoke', () => {
+  const start = appJs.indexOf('function openTeamDrawer(');
+  const drawer = appJs.slice(start, appJs.indexOf('\n/* ', start + 10));
+  assert.match(drawer, /placeholder: 'Filter by name, email or role'/);
+  assert.match(drawer, /el\('span', \{ text: invitesOn \? 'Invite' : 'Add' \}\)/);
+  assert.match(drawer, /'aria-label': addLabel/);
+  assert.match(drawer, /const lastAdminReason = "The last Admin can't be demoted or removed";/);
+  assert.match(drawer, /disabled: busy \|\| fixed \|\| lastAdmin/);
+  assert.match(drawer, /disabled: busy \|\| lastAdmin/);
+  assert.match(drawer, /ui\.sectionHeader\(\{\n\s*title: `Connected agents \(\$\{agents\.length\}\)`/);
+  assert.match(drawer, /'Agents connected to this Teamspace over MCP'/);
+  assert.doesNotMatch(drawer, /ag\.lastClientName/, 'no "mcp" client tags');
+  assert.match(drawer, /confirmText: 'Revoke key\? This agent stops working immediately\.'/);
+  assert.match(drawer, /api\(`\/api\/mcp-tokens\/\$\{encodeURIComponent\(ag\.id\)\}`, \{ method: 'DELETE' \}\)/);
+  assert.match(drawer, /'IAM users ↗'/);
+  assert.match(drawer, /https:\/\/cloud\.ibm\.com\/iam\/groups\/\$\{encodeURIComponent\(id\)\}/);
+  assert.match(appJs, /'Backed by IAM access groups \(Users & Admins\)'/);
+});
+
+test('disclosure bodies use the helper text size by default (skills explainer and every other expandable)', async () => {
+  const css = await (await import('node:fs/promises')).readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
+  assert.match(componentsJs, /class: `tc-disclosure-body\$\{bodyClass \? ` \$\{bodyClass\}` : ''\}`/);
+  assert.match(css, /\.tc-disclosure-body:not\([^)]*\) \{ font-size: 0\.79rem; line-height: 1\.45;/);
+});
+
+test('reorderable rows: toggle and name left, handle and Move up / Move down (44px, labelled) right', async () => {
+  const css = await (await import('node:fs/promises')).readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
+  assert.match(componentsJs, /export function reorderControls\(/);
+  assert.match(componentsJs, /'aria-label': `Move \$\{label\} \$\{dir\}`/);
+  assert.match(componentsJs, /disabled: disabled \|\| \(dir === 'up' \? index <= 0 : index >= total - 1\)/);
+  assert.match(css, /\.tc-reorder-btn \{ min-width: 44px; min-height: 44px;/);
+  assert.match(appJs, /el\('label', \{ class: 'tc-skill-card-toggle' \}[\s\S]{0,400}\]\),\n\s*orderControls\n/, 'skills: order controls come after the toggle and name');
+  assert.ok((appJs.match(/ui\.reorderControls\(/g) || []).length >= 3, 'skills, custom apps and shortcuts share it');
+});
+
+test('unsaved changes: explicit-save panels ask (in page) before closing, switching Customize tabs or opening another drawer; beforeunload only while dirty', () => {
+  assert.match(componentsJs, /export function unsavedPrompt\(/);
+  assert.match(componentsJs, /role: 'alertdialog'/);
+  assert.match(componentsJs, /You have unsaved changes in \$\{section\}\./);
+  assert.match(componentsJs, /text: 'Keep editing'/);
+  assert.doesNotMatch(appJs, /window\.confirm\(|[^.\w]confirm\(['"`]/, 'never window.confirm');
+  assert.match(appJs, /function closeOverlays\(\) \{\n\s*guardUnsaved\(/, 'X, Escape and the overlay all go through closeOverlays');
+  assert.match(appJs, /if \(state\.activeDrawer && isDirty\(\)\) \{\n\s*guardUnsaved\(\(\) => openDrawer\(/);
+  assert.match(appJs, /'data-dirty-section': 'Customize'/);
+  assert.match(appJs, /'data-dirty-section': 'the skill editor'/);
+  assert.match(appJs, /'data-dirty-section': 'the template inputs'/);
+  assert.match(appJs, /guardUnsaved\(\(\) => \{ tabs\.select\(key, \{ silent: true \}\); selectTab\(key\); \}\)/);
+  assert.match(appJs, /window\.addEventListener\('beforeunload', \(e\) => \{\n\s*if \(!isDirty\(\) && !state\.notesEditing\) return;/);
+});
+
+test('loading skeletons: shared helpers that wait ~150ms and stop pulsing for reduced motion; every fetch-driven panel uses one', async () => {
+  const fsp = await import('node:fs/promises');
+  const css = await fsp.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
+  const agentJs = await fsp.readFile(new URL('../public/agentActions.js', import.meta.url), 'utf8');
+  for (const name of ['skeletonLines', 'skeletonTile', 'skeletonCardHeader', 'skeletonList', 'skeletonTable', 'skeletonForm', 'skeletonChips']) {
+    assert.match(componentsJs, new RegExp(`export function ${name}\\(`));
+  }
+  assert.match(css, /\.tc-skel-wrap \{ visibility: hidden; animation: tc-skel-appear 0s linear 150ms forwards; \}/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{ \.tc-skel \{ animation: none; \} \}/);
+  // Guard: an open*/render* function that GETs from /api shows a skeleton first, unless allowlisted with a reason.
+  const ALLOW = {
+    openChatDrawer: 'loads a skill on demand inside a sent message; the chat shows its typing indicator',
+    openConnectAiDrawer: 'fetches only the MCP key count for a tab badge; the panels themselves (renderTokensTab, renderSkillsTab) show skeletons'
+  };
+  const missing = [];
+  for (const chunk of appJs.split(/\n(?=(?:async )?function )/)) {
+    const m = chunk.match(/^(?:async )?function (\w+)/);
+    if (!m || !/^(open|render)/.test(m[1])) continue;
+    if (/api\((['`])\/api\/[^'`]*\1\)/.test(chunk) && !/skeleton\w*\(/.test(chunk) && !ALLOW[m[1]]) missing.push(m[1]);
+  }
+  assert.deepEqual(missing, [], 'add a ui.skeleton*() before the data arrives, or allowlist with a reason');
+  assert.match(agentJs, /wrap\.replaceChildren\(ui\.skeletonList\(\{ rows: 3 \}\)\);/, 'agent requests');
+  for (const fn of ['renderSkillsTab', 'renderTokensTab']) {
+    const start = appJs.indexOf(`async function ${fn}(`);
+    assert.match(appJs.slice(start, start + 1500), /ui\.skeleton(List|Chips)\(/, fn);
+  }
+});
+
+test('Manage team: a successful add returns to the cleared list with the new row highlighted and tagged New; a failure stays with an inline error', () => {
+  const start = appJs.indexOf('function openTeamDrawer(');
+  const drawer = appJs.slice(start, appJs.indexOf('\n/* ', start + 10));
+  assert.match(drawer, /recentlyAdded\.set\(submittedEmail\.toLowerCase\(\), Date\.now\(\)\);\n\s*teamQuery = '';\n\s*searchIn\.value = '';\n\s*drawMembers\(\);/);
+  assert.match(drawer, /showToast\(`Added \$\{who\} as \$\{selectedRole === 'admin' \? 'Admin' : 'User'\}`\)/);
+  assert.match(drawer, /isNew \? el\('span', \{ class: 'tc-tag tc-tag-blue', text: 'New' \}\) : null/);
+  assert.match(drawer, /addError\.replaceChildren\(ui\.notice\(\{ tone: 'warning', title: 'Not added'/);
+  assert.match(drawer, /scrollTo\?\.\(\{ top: 0 \}\)/);
+});
+
+test('Customize → AI → Agent actions: next-steps notices for write keys and high-impact actions, and a no-write-keys status', async () => {
+  const agentJs = await (await import('node:fs/promises')).readFile(new URL('../public/agentActions.js', import.meta.url), 'utf8');
+  assert.match(agentJs, /HIGH_IMPACT_ACTIONS = \['start_project_from_team_catalog', 'post_broadcast', 'clear_broadcast'\]/);
+  assert.match(agentJs, /Agents still use read-only keys\. Create a write key in Work with AI → Connect your agent \(1 or 7 days\) and give it to your agent\./);
+  assert.match(agentJs, /Consider 'Needs approval' for actions that create IBM Cloud resources/);
+  assert.match(agentJs, /text: 'Use Needs approval'/);
+  assert.match(agentJs, /for \(const k of risky\) selects\[k\]\.value = 'approval';/);
+  assert.match(agentJs, /keyStatus\.textContent = 'No write keys yet';/);
+  assert.match(agentJs, /preferWriteKey = true; h\.openConnectAiDrawer\?\.\('connect'\);/);
+  assert.match(agentJs, /el\('option', \{ value: 'write', text: 'Write: agent actions \(1 or 7 days\)', selected: write \}\)/, 'the write key type is preselected');
+  assert.match(agentJs, /enabledChk\.addEventListener\('change', drawNextSteps\);/);
+  assert.match(agentJs, /closest\('\.tc-info-callout'\)\?\.remove\(\)/, 'dismissible');
+  assert.match(appJs, /initAgentUi\(\{[^}]*openConnectAiDrawer \}\)/);
 });

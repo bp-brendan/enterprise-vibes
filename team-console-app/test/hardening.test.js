@@ -500,7 +500,7 @@ test('empty team notes show editable example notes that live only in the page', 
   const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   const { buildDefaultNotes } = await import('../src/defaults.js');
   assert.equal(buildDefaultNotes({ demoMode: false }).markdown, '', 'the stored default stays empty, so Ask and agents never see examples as facts');
-  assert.match(js, /const STARTER_NOTES = \{/);
+  assert.match(js, /import \{ STARTER_NOTES \} from '\.\/starterNotes\.js';/);
   assert.match(js, /area\.value = empty \? STARTER_NOTES\.markdown/);
 });
 
@@ -561,7 +561,7 @@ test('panels: token tab counts keys, outputs are one list pinned-first, status r
   assert.doesNotMatch(js, /'Pinned to card'|'All outputs'/);
   assert.match(js, /\(state\.status\?\.blocks \|\| \[\]\)\.filter\(\(b\) => b\.projectId === proj\.id\)/);
   assert.match(js, /function teamspaceLinkRow\(\)/);
-  assert.match(js, /text: `Copy Teamspace link \(\$\{window\.location\.host\}\)`/);
+  assert.match(js, /ui\.copyButton\(\{ text: url, label: 'Copy Teamspace link', ariaLabel: 'Copy Teamspace link', title: url/);
   assert.doesNotMatch(js + css, /colour/i, 'colors, not colours');
   const tabs = css.slice(css.indexOf('.tc-tabs {'), css.indexOf('.tc-tab {'));
   assert.match(tabs, /flex-wrap: nowrap;[\s\S]*overflow-x: auto;/);
@@ -811,7 +811,7 @@ test('UI refinements: 2-row project cap, import tab, status popover, L1/L2 tabs,
   assert.match(js, /const PROJECT_ROWS_CAP = 2;/);
   assert.match(js, /grid\.classList\.toggle\('is-capped', overflows\)/);
   assert.match(js, /function openProjectStatusPopover/);
-  assert.match(js, /Import existing/);
+  assert.match(js, /Import an existing project/);
   assert.match(js, /openConnectAiDrawer\('skills', \{ openAddSkill: true/);
   assert.match(js, /attachSkillPicker\(input, \(name\) => runSkillFromButton\(name/);
   assert.match(js, /attachSkillPicker\(\$\('tc-hero-input'\), \(name\) => runSkillFromButton\(name\)\)/);
