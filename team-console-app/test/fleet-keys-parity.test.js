@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ADMIN_SETTING_KEYS, FLEET_POLICY_SCHEMA, validate } from '../src/repo/schemas.js';
+import { FLEET_KEYS, FLEET_POLICY_SCHEMA, validate } from '../src/repo/schemas.js';
 
 // fleet_policy keys are documented in three places outside the app: the solution and module variables.tf and every
 // team-console flavor in ibm_catalog.json. Each key they name must be one the app accepts, so a renamed console
@@ -28,7 +28,7 @@ async function variableDescription(file) {
 }
 
 test('fleet_policy keys named in Terraform and the catalog are real Admin settings', async () => {
-  const known = new Set(ADMIN_SETTING_KEYS);
+  const known = new Set(FLEET_KEYS);
   const sources = [['solutions/team-console/variables.tf', await variableDescription('solutions/team-console/variables.tf')]];
   const moduleDesc = await variableDescription('modules/team-console-core/variables.tf');
   if (/Keys/.test(moduleDesc)) sources.push(['modules/team-console-core/variables.tf', moduleDesc]);
