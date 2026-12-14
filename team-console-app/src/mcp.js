@@ -256,6 +256,7 @@ export function buildLlmsTxt(baseUrl, config, repo = null) {
     '## Shared Team MCP Server',
     `- Endpoint: ${origin}/mcp`,
     '- Transport: streamable-http (JSON-RPC 2.0 POST)',
+    `- OAuth: MCP authorization (2025-06-18) with dynamic client registration and PKCE; metadata at ${origin}/.well-known/oauth-protected-resource`,
     `- Auth: ${config.demoMode ? 'Open in DEMO_MODE on localhost (use Authorization: Bearer <token> in production)' : 'Authorization: Bearer ${TEAMSPACE_MCP_TOKEN} (keep the key in that environment variable)'}`,
     '',
     '## MCP Tools',

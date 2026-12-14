@@ -27,6 +27,7 @@ export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSk
     '',
     `- **Endpoint:** \`${origin}/mcp\` (transport: \`streamable-http\`, JSON-RPC 2.0 \`POST\`)`,
     `- **Auth:** ${config?.demoMode ? 'Open locally in `DEMO_MODE=true`; in production pass `Authorization: Bearer ${TEAMSPACE_MCP_TOKEN}`' : '`Authorization: Bearer ${TEAMSPACE_MCP_TOKEN}`: keep the key in the `TEAMSPACE_MCP_TOKEN` environment variable, never in a file (Work with AI → Connect your agent shows it once)'}`,
+    ...(config?.demoMode || consoleConfig?.mcpOauthEnabled === false ? [] : ['- **OAuth sign-in (coding agents):** add the endpoint with no header; the client discovers sign-in from the 401 (`/.well-known/oauth-protected-resource`), opens Teamspace sign-in and consent, and keeps short-lived tokens itself.']),
     ...(config?.demoMode ? [] : MCP_TOKEN_CLIENT_NOTES.map(([client, note]) => `  - ${client}: ${note}`)),
     `- **Agent Kit bundle:** \`GET ${origin}/api/agent-kit.zip\``,
     `- **Discovery:** \`${origin}/.well-known/llms.txt\``,
@@ -262,5 +263,22 @@ export function buildAgentSetupPrompt({ baseUrl, config, consoleConfig, enabledS
     '4. Read AGENTS.md first, then follow the team skills.',
     '5. Check the connection with the get_team_notes and list_projects_and_exports tools.',
     `6. Optional: refresh the skills later from ${origin}/api/skills/bundle.zip (same header).`
+  ].join('\n');
+}
+
+/**
+ * The prompt for a coding agent that signs in with MCP OAuth: just the URL. The client discovers the sign-in from
+ * /mcp's 401, opens the browser for Teamspace sign-in and consent, and keeps the tokens itself.
+ */
+export function buildAgentOauthPrompt({ baseUrl, config, consoleConfig, enabledSkills = [] }) {
+  const origin = cleanOrigin(baseUrl);
+  const title = consoleConfig?.title || config?.teamName || 'Teamspace';
+  return [
+    `Set up this project to use my "${title}" Teamspace.`,
+    `1. Add the MCP server "teamspace": ${origin}/mcp (streamable HTTP) with no key or Authorization header. It signs in with OAuth: your client opens my browser, I sign in to Teamspace and approve.`,
+    `   Claude Code: claude mcp add --transport http teamspace ${origin}/mcp, then run /mcp and choose Authenticate. Other clients: add {"teamspace": {"type": "http", "url": "${origin}/mcp"}} to the MCP config.`,
+    `2. Once connected, read the team://docs/AGENTS.md resource first. Then save the ${enabledSkills.length} enabled team skills (list_team_skills, get_team_skill) where your tooling expects them: .bob/skills/<name>/SKILL.md for IBM Bob, .claude/skills/<name>/SKILL.md for Claude Code.`,
+    '3. Check the connection with the get_team_notes and list_projects_and_exports tools.',
+    'Never write tokens into files: your MCP client keeps the sign-in.'
   ].join('\n');
 }

@@ -39,6 +39,19 @@ jobs:
       - name: Run zero-dependency Team Console test suite
         working-directory: team-console-app
         run: npm test
+      # watsonx Orchestrate and other clients use the official Python MCP SDK: run its static-key and OAuth clients
+      # (1.x and 2.x) against Teamspace. Test-only; the app itself stays dependency-free.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Python MCP SDK clients (key and OAuth)
+        working-directory: team-console-app
+        run: |
+          for v in 1.30.0 2.3.0; do
+            python3 -m venv "$RUNNER_TEMP/mcp-$v"
+            "$RUNNER_TEMP/mcp-$v/bin/pip" install --disable-pip-version-check -q "mcp==$v"
+            MCP_PYTHON="$RUNNER_TEMP/mcp-$v/bin/python" node --test test/mcp-python-sdk.test.js test/mcp-oauth-python.test.js
+          done
       - name: Shared da-kit files are unedited
         run: node ci/check-da-kit.mjs team-console-app/src
 

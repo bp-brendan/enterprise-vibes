@@ -99,6 +99,9 @@ export const CONSOLE_SCHEMA = {
       properties: {
         enabled: { type: 'boolean' },
         userTokens: { type: 'boolean' },
+        // MCP OAuth sign-in for coding agents (default on) and how long a sign-in lasts before the agent signs in again.
+        oauthEnabled: { type: 'boolean' },
+        oauthMaxSessionDays: { type: 'integer', minimum: 1, maximum: 90 },
         scope: {
           type: 'object',
           additionalProperties: false,
@@ -246,6 +249,8 @@ export const ADMIN_SETTINGS = Object.fromEntries(
     ['assistant.model', 'aiModelId', 'Ask model'],
     ['mcp.enabled', 'mcpEnabled', 'MCP server'],
     ['mcp.userTokens', 'mcpUserTokensEnabled', 'MCP: member self-service keys'],
+    ['mcp.oauthEnabled', 'mcpOauthEnabled', 'MCP: OAuth sign-in for agents'],
+    ['mcp.oauthMaxSessionDays', 'mcpOauthMaxSessionDays', 'MCP: OAuth sign-in length (days)'],
     ['mcp.scope.projects', 'mcpScope.projects', 'MCP: projects and outputs'],
     ['mcp.scope.notes', 'mcpScope.notes', 'MCP: team notes'],
     ['mcp.scope.skills', 'mcpScope.skills', 'MCP: team skills'],
