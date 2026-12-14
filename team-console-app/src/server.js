@@ -14,6 +14,7 @@ import { buildAgentsMd, buildAgentSetupPrompt, buildDesignMd, buildWorkspaceMd }
 import { createIamClient } from './iam.js';
 import { httpError, isExposable, logError, publicErrorInfo } from './errors.js';
 import { errorPayload } from './upstream.js';
+import { IBM_STATUS_URL, OUTAGE_CODE, asOutage, createOutageTracker, serviceFetch, wrapIamClient } from './outage.js';
 import { buildLlmsTxt, createMcpHandler, scopeContext, SUPPORTED_PROTOCOL_VERSIONS } from './mcp.js';
 import { applyOrchestrateTile, mcpCallContext, orchestrateInstanceUrl, testMcpConnection, toolCallAuditEntries } from './orchestrate.js';
 import { ACCENT_TOKEN, createAppIdUiService, fitsConsoleLogo, isValidHexColor, loginUiFromStyles } from './services/ibmAppId.js';
@@ -186,18 +187,28 @@ function isHttpsRequest(req) {
 export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   const config = customConfig || loadConfig();
   assertSafeRuntimeMode(config, overrides.env || process.env);
-  const iamClient = overrides.iamClient || createIamClient(config, { productLabel: 'Teamspace' });
-  const store = overrides.store || createStore(config, { iamClient });
+  // IBM Cloud outages: every IBM Cloud call goes through serviceFetch (timeout, one retry for reads, failures noted),
+  // and the IAM client says plainly when IAM itself is down (src/outage.js).
+  const outageTracker = createOutageTracker();
+  const ibmFetch = overrides.ibmFetch || globalThis.fetch;
+  const viaOutage = (key) => serviceFetch(ibmFetch, key, { tracker: outageTracker, ...(overrides.outageRetryDelayMs !== undefined ? { retryDelayMs: overrides.outageRetryDelayMs } : {}) });
+  const iamClient = wrapIamClient(
+    overrides.iamClient || createIamClient(config, { productLabel: 'Teamspace', fetchImpl: viaOutage('iam'), ...(overrides.iamRetryWindowMs !== undefined ? { retryWindowMs: overrides.iamRetryWindowMs } : {}) }),
+    outageTracker,
+    'Teamspace'
+  );
+  const store = overrides.store || createStore(config, { iamClient, fetchImpl: viaOutage('cos') });
   const projectsService =
     overrides.projectsService ||
     createProjectsService(config, {
       iamClient,
+      fetchImpl: viaOutage('projects'),
       sampleDataEnabled: () => store.getConfig().then((c) => c.sampleData === true).catch(() => false),
       importedProjectIds: () => store.getConfig().then((c) => c.importedProjects || []).catch(() => [])
     });
-  const iamService = overrides.iamService || createIamService(config, { iamClient });
-  const catalogService = overrides.catalogService || createCatalogService(config, { iamClient });
-  const appIdUiService = overrides.appIdUiService || createAppIdUiService(config, { iamClient });
+  const iamService = overrides.iamService || createIamService(config, { iamClient, fetchImpl: viaOutage('iam') });
+  const catalogService = overrides.catalogService || createCatalogService(config, { iamClient, fetchImpl: viaOutage('catalog') });
+  const appIdUiService = overrides.appIdUiService || createAppIdUiService(config, { iamClient, fetchImpl: viaOutage('appid') });
 
   /** Bring the sign-in page (stored loginUi and App ID) in step with the console's logo and accent color. */
   async function syncLoginUiToConsole(cfg, { logoPng, loginText } = {}) {
@@ -1463,6 +1474,25 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           }).catch(() => {});
           return sendJson(res, 201, created);
         }
+        // Regenerate prompt: keys are hashed, so this issues a replacement (same label, access and expiry choice), revokes
+        // the old key and returns the new one once.
+        const mcpRegenMatch = pathname.match(/^\/api\/mcp-tokens\/([^/]+)\/regenerate$/);
+        if (mcpRegenMatch && method === 'POST') {
+          const cfg = await store.getConfig();
+          if (!isAdmin && cfg.mcpUserTokensEnabled === false) return sendJson(res, 403, { error: 'Self-service MCP keys are turned off by your Admin.' });
+          if (!isAdmin && cfg.mcpEnabled === false) return sendJson(res, 503, { error: 'The Teamspace MCP server is currently turned off by your Admin.', code: 'mcp_disabled' });
+          const ap = agentsPolicyOf(cfg);
+          const regenerated = await auth.regenerateMcpToken(decodeURIComponent(mcpRegenMatch[1]), {
+            actorEmail: session.email,
+            isAdmin,
+            writeAllowed: Boolean(ap.writeEnabled && !ap.readOnly)
+          });
+          const audit = { ...(isAdmin ? {} : { kind: 'member' }), actor: displayName(session), actorEmail: session.email };
+          const writeWord = regenerated.record.access === 'write' ? 'write ' : '';
+          await store.appendAudit({ ...audit, action: 'mcp-token-revoke', detail: `Replaced ${writeWord}MCP key "${regenerated.replaced.label}" (${regenerated.replaced.prefix}) to regenerate its prompt` }).catch(() => {});
+          await store.appendAudit({ ...audit, action: 'mcp-token-create', detail: `Created ${writeWord}MCP key "${regenerated.record.label}" (${regenerated.record.prefix}) to replace ${regenerated.replaced.prefix}` }).catch(() => {});
+          return sendJson(res, 201, regenerated);
+        }
         const mcpTokMatch = pathname.match(/^\/api\/mcp-tokens\/([^/]+)$/);
         if (mcpTokMatch && method === 'DELETE') {
           const tokId = decodeURIComponent(mcpTokMatch[1]);
@@ -1505,6 +1535,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           const payload = {
             enabled: broadcastsEnabled(cfg),
             lockedBy: cfg.fleetPolicy?.lockedFields?.includes('broadcastsEnabled') ? LOCKED_BY : '',
+            // IBM Cloud incident notice (status feed), separate from team broadcasts: can't be dismissed, only shrunk.
+            ibmIncident: statusService.getPlatformIncident ? await statusService.getPlatformIncident().catch(() => null) : null,
             broadcast: live?.sample ? { ...viewForMember(live, { isAdmin, dismissedVersion: prefs.dismissedBroadcast }), sample: true, stale: false } : viewForMember(live, { isAdmin, dismissedVersion: prefs.dismissedBroadcast })
           };
           if (isAdmin) {
@@ -1712,7 +1744,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             return sendJson(res, 200, { projects });
           } catch (err) {
             if (err?.code !== 'projects_unavailable') throw err;
-            return sendJson(res, 503, { error: err.message, code: err.code, projects: [] });
+            const outage = err.outage ? { outage: true, statusUrl: IBM_STATUS_URL, ...(isAdmin && err.upstream ? { upstream: { ...err.upstream } } : {}) } : {};
+            return sendJson(res, 503, { error: err.message, code: err.code, projects: [], ...outage });
           }
         }
 
@@ -2156,6 +2189,14 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       const extra = {};
       if (isExposable(err) && typeof err.code === 'string') extra.code = err.code;
       if (isExposable(err) && err.allowance) extra.allowance = err.allowance;
+      // IBM Cloud is down (IAM, Projects, catalog, COS, App ID): everyone gets the plain message and the status link;
+      // Admins also get the upstream status and IDs.
+      const outage = asOutage(err, 'Teamspace');
+      if (outage) {
+        const who = await auth.authenticateRequest(req).catch(() => null);
+        const admin = who?.role === 'admin' && !String(who?.scope || '').startsWith('mcp');
+        return sendJson(res, 503, { error: outage.message, code: OUTAGE_CODE, outage: true, statusUrl: IBM_STATUS_URL, ...(admin ? { upstream: { ...outage.upstream } } : {}) });
+      }
       // Upstream (IBM Cloud) failures: Admins see the upstream status and IBM transaction/request IDs; members a quiet message.
       if (err?.upstream) {
         const who = await auth.authenticateRequest(req).catch(() => null);

@@ -214,6 +214,8 @@ function upstreamText(u) {
   return `(${parts.join(' · ')})`;
 }
 
+const IBM_STATUS_URL = 'https://cloud.ibm.com/status';
+
 async function api(url, opts = {}) {
   const headers = { ...(opts.headers || {}) };
   if (opts.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
@@ -226,6 +228,12 @@ async function api(url, opts = {}) {
     err.upstream = data?.upstream || null;
     err.code = data?.code || '';
     err.data = data;
+    // IBM Cloud itself is down: the plain message, plus the shared IBM Cloud notice with the status link.
+    if (data?.outage) {
+      err.outage = true;
+      state.liveOutage = { text: data.error, at: Date.now() };
+      renderBroadcast();
+    }
     throw err;
   }
   return data;
@@ -533,16 +541,51 @@ function broadcastCollapsedKey(b) {
   return `tc-broadcast-collapsed:${b.version}`;
 }
 
+/**
+ * IBM Cloud trouble, separate from team broadcasts: an active incident in the IBM Cloud status feed, or an IBM Cloud
+ * outage a request just hit. It can't be dismissed while it lasts, only shrunk to a slim strip.
+ */
+function ibmNoticeBanner() {
+  const live = state.liveOutage && Date.now() - state.liveOutage.at < 5 * 60 * 1000 ? state.liveOutage : null;
+  const incident = state.broadcastInfo?.ibmIncident || null;
+  const text = incident?.text || live?.text;
+  if (!text) return null;
+  const key = `tc-ibm-notice-collapsed:${incident ? incident.title || incident.label : 'live'}`;
+  const collapsed = localStorage.getItem(key) === '1';
+  return el('section', { class: `tc-broadcast is-warning tc-ibm-notice${collapsed ? ' is-collapsed' : ''}`, role: 'status', 'aria-label': 'IBM Cloud notice' }, [
+    el('span', { class: 'tc-broadcast-tag', text: 'IBM Cloud' }),
+    el('div', { class: 'tc-broadcast-body' }, [
+      el('p', { class: 'tc-broadcast-text', text }),
+      collapsed || !incident?.title ? null : el('span', { class: 'tc-broadcast-meta', text: incident.title })
+    ]),
+    el('div', { class: 'tc-broadcast-actions' }, [
+      collapsed ? null : createExternalLink(incident?.url || IBM_STATUS_URL, 'IBM Cloud status ↗', { className: 'tc-broadcast-link' }),
+      ui.toggleButton({
+        labels: ['Show', 'Shrink'],
+        expanded: !collapsed,
+        className: 'tc-broadcast-btn',
+        onToggle: (open) => {
+          if (open) localStorage.removeItem(key);
+          else localStorage.setItem(key, '1');
+          renderBroadcast();
+        }
+      })
+    ])
+  ]);
+}
+
 /** The banner at the very top of Home: Info can be dismissed, Warning collapses to a strip, Red Alert stays. */
 function renderBroadcast() {
   const host = $('tc-broadcast');
   if (!host) return;
   host.textContent = '';
+  const ibm = ibmNoticeBanner();
+  if (ibm) host.appendChild(ibm);
   const info = state.broadcastInfo;
   const b = info?.broadcast;
   const nudge = isAdmin() && b?.stale;
   if (!b || (b.dismissed && !nudge)) {
-    host.hidden = true;
+    host.hidden = !host.childElementCount;
     return;
   }
   const collapsed = b.severity === 'warning' && localStorage.getItem(broadcastCollapsedKey(b)) === '1';
@@ -6939,8 +6982,28 @@ function renderOrchestrateSection({ onKeysChanged, openTokens }) {
 }
 
 /* MCP tokens tab (Work with AI drawer): active keys with last-used activity & revoke. */
+const REGENERATE_CONFIRM = 'This replaces the key. Any agent using the old key stops working until you paste the new prompt into it.';
+const REGENERATED_NOTE = 'New key created — paste this prompt into your agent again (the old key no longer works).';
+
 async function renderTokensTab(panel, { admin, onKeysChanged }) {
   const listEl = el('div', { style: 'display:flex;flex-direction:column;gap:0.5rem;' });
+  // Regenerate prompt: the new key's prompt, shown once above the list.
+  const reveal = el('div', { class: 'tc-settings-section', hidden: true });
+  function showRegenerated(minted) {
+    const template = state.me?.agentSetupPromptTemplate || '';
+    const prompt = template ? template.replaceAll('<YOUR_SCOPED_MCP_TOKEN>', minted.token) : minted.token;
+    reveal.replaceChildren(
+      ui.notice({ tone: 'warning', title: REGENERATED_NOTE }),
+      el('label', { class: 'tc-label', text: template ? `Your prompt for ${minted.record.label}` : `New key for ${minted.record.label}` }),
+      collapsiblePrompt(prompt),
+      el('div', { class: 'tc-btn-group' }, [
+        el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: template ? 'Copy prompt' : 'Copy key', onClick: (e) => copyText(prompt, template ? 'Copied prompt' : 'Copied key', e.currentTarget) })
+      ]),
+      el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Shown once. Teamspace keeps only a hash of the key.' })
+    );
+    reveal.hidden = false;
+    reveal.scrollIntoView?.({ block: 'nearest' });
+  }
   async function refreshKeys() {
     const res = await api('/api/mcp-tokens');
     const active = (res.tokens || []).filter((t) => t.active);
@@ -6963,13 +7026,37 @@ async function renderTokensTab(panel, { admin, onKeysChanged }) {
         ? `${t.lastClientName ? `${t.lastClientName} · ` : ''}Last used ${formatRelativeTime(t.lastUsedAt)}`
         : 'Not used yet';
 
-      listEl.appendChild(
+      const confirmNote = el('p', { class: 'tc-muted-sm', role: 'status', hidden: true, style: 'margin:0 0 0.25rem;', text: REGENERATE_CONFIRM });
+      const row = listEl.appendChild(
         ui.keyRow({
           label: t.label,
           tags: [t.access === 'write' ? el('span', { class: 'tc-tag tc-tag-blue', title: 'Can take agent actions for its owner', text: 'Write' }) : null],
           meta: metaText,
           status: { text: statusText, tone: t.lastUsedAt ? (recent ? 'recent' : 'used') : 'idle' },
           actions: [
+            ui.confirmButton({
+              text: 'Regenerate prompt',
+              confirmText: 'Click again to replace the key',
+              className: 'tc-btn-subtle tc-btn-xs',
+              timeout: 8000,
+              ariaLabel: `Regenerate prompt for ${t.label}. ${REGENERATE_CONFIRM}`,
+              onArmChange: (armed) => { confirmNote.hidden = !armed; },
+              onConfirm: async () => {
+                try {
+                  const minted = await api(`/api/mcp-tokens/${encodeURIComponent(t.id)}/regenerate`, { method: 'POST', body: '{}' });
+                  showRegenerated(minted);
+                  // The old row says Replaced for a moment, then the list shows the new key.
+                  row.classList.add('is-replaced');
+                  row.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+                  const statusEl = row.querySelector('.tc-token-status .tc-muted-sm');
+                  if (statusEl) statusEl.textContent = 'Replaced';
+                  setTimeout(() => refreshKeys().catch(() => {}), 2500);
+                  loadTeam().catch(() => {});
+                } catch (err) {
+                  showToast(err.message);
+                }
+              }
+            }),
             ui.confirmButton({
               text: 'Revoke',
               confirmText: 'Click again to revoke',
@@ -6988,15 +7075,17 @@ async function renderTokensTab(panel, { admin, onKeysChanged }) {
           ]
         })
       );
+      listEl.appendChild(confirmNote);
     }
   }
   panel.append(
+    reveal,
     el('p', {
       class: 'tc-muted-sm',
       style: 'margin:0;',
       text: admin
-        ? 'Read-only keys (tc_mcp_…) that connected agents use. Revoke any key to cut that agent off at once.'
-        : 'Your personal read-only MCP keys (tc_mcp_…). Revoke a key anytime to cut that agent off at once.'
+        ? 'Read-only keys (tc_mcp_…) that connected agents use. Revoke any key to cut that agent off at once. Lost a prompt? Regenerate prompt replaces that key.'
+        : 'Your personal read-only MCP keys (tc_mcp_…). Revoke a key anytime to cut that agent off at once. Lost a prompt? Regenerate prompt replaces that key.'
     }),
     el('div', { class: 'tc-settings-section' }, [el('h3', { class: 'tc-settings-section-title', text: 'Active keys' }), listEl])
   );

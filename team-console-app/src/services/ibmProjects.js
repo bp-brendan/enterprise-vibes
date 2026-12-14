@@ -1,5 +1,6 @@
 import { httpError, logError } from '../errors.js';
 import { keepUpstream, upstreamError } from '../upstream.js';
+import { asOutage } from '../outage.js';
 import { EXPIRES_TAG, OWNER_TAG, formatExpiry, selfDestructFromTags, stickyResourcesFromState } from '../ephemeral.js';
 
 const DEMO_PROJECTS = [
@@ -346,7 +347,11 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
       return tagged;
     } catch (err) {
       logError('Projects API list failed', err);
-      throw keepUpstream(projectsUnavailableError(err?.message || ''), err);
+      const unavailable = keepUpstream(projectsUnavailableError(err?.message || ''), err);
+      // IBM Cloud itself is down (IAM or Projects 5xx, timeout): say so plainly.
+      const outage = asOutage(err, 'Teamspace');
+      if (outage) Object.assign(unavailable, { message: outage.message, outage: outage.outage, upstream: outage.upstream });
+      throw unavailable;
     }
   }
 

@@ -253,6 +253,18 @@
     return true;
   }
 
+  let outageTimer = null;
+  function showOutageNotice(message) {
+    const box = document.getElementById('outageNotice');
+    const text = document.getElementById('outageNoticeText');
+    if (!box || !text) return;
+    text.textContent = message;
+    box.classList.remove('hidden');
+    clearTimeout(outageTimer);
+    outageTimer = setTimeout(() => box.classList.add('hidden'), 5 * 60 * 1000);
+  }
+  document.getElementById('outageNoticeClose')?.addEventListener('click', () => document.getElementById('outageNotice')?.classList.add('hidden'));
+
   // After idle, Code Engine wakes the app from zero and may answer 500/502/503/504 itself (no JSON
   // error body) for 10-30 seconds. Reads retry with backoff for up to ~60 seconds; writes never retry.
   const WAKE_RETRY_DELAYS_MS = [2000, 5000, 10000, 20000, 20000];
@@ -294,6 +306,8 @@
       const err = new Error(serverMsg || friendlyStatusMessage(res.status));
       err.status = res.status;
       err.data = data;
+      // IBM Cloud itself is down (not the studio waking up): say so, with the IBM Cloud status link.
+      if (data?.outage) showOutageNotice(serverMsg);
       throw err;
     }
     try {
@@ -2257,7 +2271,10 @@
     // The key lives only in this textarea until the panel closes: never in localStorage, a URL or the console.
     els.agentPromptText.value = '';
     els.tokenRevealBox.classList.add('hidden');
+    document.getElementById('tokenRegenNote')?.classList.add('hidden');
   }
+
+  const REGENERATE_CONFIRM = 'This replaces the key. Any agent using the old key stops working until you paste the new prompt into it.';
 
   function renderTokenList(tokens) {
     els.tokenList.replaceChildren();
@@ -2290,6 +2307,38 @@
       li.appendChild(info);
 
       if (tok.active) {
+        // Regenerate prompt: keys are stored hashed, so this replaces the key and shows the new prompt once.
+        const regenBtn = document.createElement('button');
+        regenBtn.className = 'bx-btn bx-btn--ghost bx-btn--sm';
+        regenBtn.type = 'button';
+        regenBtn.textContent = 'Regenerate prompt';
+        regenBtn.setAttribute('aria-label', `Regenerate prompt for access key ${tok.label}`);
+        regenBtn.addEventListener('click', async () => {
+          if (!window.confirm(`Regenerate the prompt for "${tok.label}"?\n\n${REGENERATE_CONFIRM}`)) return;
+          regenBtn.disabled = true;
+          try {
+            const created = await apiJson(`/api/agent/tokens/${encodeURIComponent(tok.id)}/regenerate`, { method: 'POST', body: '{}' });
+            els.agentPromptText.value = window.AgentPrompt.buildAgentPrompt({
+              origin: window.location.origin,
+              token: created.token,
+              carbon: state.posture?.designSystem === 'carbon'
+            });
+            document.getElementById('tokenRegenNote')?.classList.remove('hidden');
+            els.tokenRevealBox.classList.remove('hidden');
+            els.tokenRevealBox.scrollIntoView?.({ block: 'nearest' });
+            els.copyAgentPromptBtn.focus?.();
+            // The old row says Replaced for a moment, then the list shows the new key.
+            meta.textContent = 'Replaced';
+            li.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+            setTimeout(() => { refreshAgentPanel().catch(() => {}); refreshPosture().catch(() => {}); }, 2500);
+            setStatus(`New key created for ${created.record.label}. Paste the new prompt into your agent.`);
+          } catch (err) {
+            regenBtn.disabled = false;
+            setStatus(err.message, true);
+          }
+        });
+        li.appendChild(regenBtn);
+
         const revokeBtn = document.createElement('button');
         revokeBtn.className = 'bx-btn bx-btn--ghost bx-btn--sm';
         revokeBtn.type = 'button';
@@ -2502,6 +2551,7 @@
         token: created.token,
         carbon: state.posture?.designSystem === 'carbon'
       });
+      document.getElementById('tokenRegenNote')?.classList.add('hidden');
       els.tokenRevealBox.classList.remove('hidden');
       els.tokenLabelInput.value = '';
       await Promise.all([refreshAgentPanel(), refreshPosture()]);
