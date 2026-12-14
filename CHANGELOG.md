@@ -2,12 +2,11 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
-## Unreleased
+## v2.4.2
 
+- **The image follows the version.** `app_image_reference` now defaults to empty and both apps run `enterprise-vibes:v<release>` from `solutions/quickstart/release.tf`, so a catalog Update no longer keeps a stored old image. A stored older official tag is treated as a stale default; other values (a digest, another registry) stay deliberate overrides.
 - **Plain words when IBM Cloud is down.** When the studio's IAM token exchange or an Object Storage call fails with a 5xx, a timeout or no connection, the studio says so ("IBM Cloud sign-in (IAM) isn't responding right now, so the studio can't reach your site's storage. This is on IBM Cloud's side; try again in a few minutes.") with an IBM Cloud status link and the upstream status, instead of a generic error. Reads and the token exchange get a timeout and one retry first. Scale-to-zero wake-up errors are unchanged and still retried by the studio page.
 - **Regenerate prompt.** Agent Connect → Active keys has **Regenerate prompt** per key: keys are hashed, so it issues a replacement with the same name and expiry choice, revokes the old key and shows the new prompt once ("New key created — paste this prompt into your agent again (the old key no longer works)."). The 5-key cap is unaffected. Both events are logged as `audit` lines.
-
-- **The image follows the version (ships in the next release).** `app_image_reference` now defaults to empty and both apps run `enterprise-vibes:v<release>` from `solutions/quickstart/release.tf`, so a catalog Update no longer keeps a stored old image. A stored older official tag is treated as a stale default; other values (a digest, another registry) stay deliberate overrides.
 
 ## v2.4.1
 
