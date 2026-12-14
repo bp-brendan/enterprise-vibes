@@ -105,7 +105,7 @@ test('dynamic client registration: public clients with loopback or https redirec
       [{ redirect_uris: ['http://evil.example/cb'] }, 'non-loopback http'],
       [{ redirect_uris: ['cursor://anysphere/cb'] }, 'custom scheme'],
       [{ redirect_uris: ['https://ok.example/cb#frag'] }, 'fragment'],
-      [{ redirect_uris: ['https://user:pw@ok.example/cb'] }, 'credentials'],
+      [{ redirect_uris: ['https://user:pw@ok.example/cb'] }, 'credentials'], // pragma: allowlist secret
       [{ redirect_uris: [] }, 'none'],
       [{ redirect_uris: Array.from({ length: 6 }, (_, i) => `http://127.0.0.1:${4000 + i}/cb`) }, 'too many'],
       [{ token_endpoint_auth_method: 'client_secret_basic' }, 'confidential'],
