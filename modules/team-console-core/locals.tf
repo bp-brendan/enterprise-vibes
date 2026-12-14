@@ -13,6 +13,16 @@ locals {
   console_app_name = "${local.name_prefix}-console"
   clean_team_name  = trimspace(var.team_name)
 
+  # watsonx Orchestrate deploy-time registration (auto_register_orchestrate): only with an instance CRN.
+  # CRN: crn:v1:<cname>:<ctype>:watsonx-orchestrate:<region>:a/<account>:<instance guid>::
+  orchestrate_register      = var.auto_register_orchestrate && var.orchestrate_instance_crn != ""
+  orchestrate_crn_parts     = split(":", var.orchestrate_instance_crn)
+  orchestrate_region        = length(local.orchestrate_crn_parts) > 7 ? local.orchestrate_crn_parts[5] : ""
+  orchestrate_instance_guid = length(local.orchestrate_crn_parts) > 7 ? local.orchestrate_crn_parts[7] : ""
+  orchestrate_api_base      = "https://api.${local.orchestrate_region}.watson-orchestrate.cloud.ibm.com/instances/${local.orchestrate_instance_guid}"
+  orchestrate_mcp_key       = local.orchestrate_register ? sensitive("tc_mcp_${random_password.orchestrate_mcp_key[0].result}") : ""
+  orchestrate_guided_steps  = "https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/team-console.md#watsonx-orchestrate"
+
   # Whether a GitHub token was given (the token itself stays sensitive; only this flag is not).
   github_token_set = nonsensitive(trimspace(var.github_token) != "")
   repo_webhook_url = "${ibm_code_engine_app.console.endpoint}/hooks/github"

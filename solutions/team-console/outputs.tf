@@ -100,3 +100,13 @@ output "repo_next_steps" {
   description = "How to finish linking the GitHub repo that holds the Teamspace configuration."
   value       = module.team_console_core.repo_next_steps
 }
+
+output "orchestrate_registration_status" {
+  description = "watsonx Orchestrate deploy-time registration (auto_register_orchestrate): off, or attempted (the deploy log has the result)."
+  value       = module.team_console_core.orchestrate_registration_status
+}
+
+output "orchestrate_guided_steps_url" {
+  description = "Guided steps to add Teamspace to watsonx Orchestrate by hand (fallback when registration fails)."
+  value       = module.team_console_core.orchestrate_guided_steps_url
+}

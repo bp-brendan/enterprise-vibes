@@ -346,7 +346,7 @@ variable "mcp_user_tokens_enabled" {
 
 variable "orchestrate_instance_crn" {
   type        = string
-  description = "Optional CRN of a watsonx Orchestrate instance your team uses. When set, the watsonx Orchestrate app tile opens that instance and Connect your agent → watsonx Orchestrate links straight to it. Teamspace never creates or changes the instance; you add Teamspace as a remote MCP server in Orchestrate with the guided steps. Empty (the default) changes nothing."
+  description = "Optional CRN of a watsonx Orchestrate instance your team uses. When set, the watsonx Orchestrate app tile opens that instance and Connect your agent → watsonx Orchestrate links straight to it. Teamspace never creates the instance; add Teamspace as a remote MCP server with the guided steps, or set auto_register_orchestrate. Empty (the default) changes nothing."
   default     = ""
   nullable    = false
 
@@ -354,6 +354,13 @@ variable "orchestrate_instance_crn" {
     condition     = var.orchestrate_instance_crn == "" || can(regex("^crn:v1:[a-z0-9-]+:[a-z]+:watsonx-orchestrate:[a-z0-9-]*:a/[0-9a-f]{32}:[0-9a-f-]{36}::$", var.orchestrate_instance_crn))
     error_message = "orchestrate_instance_crn must be a watsonx Orchestrate instance CRN, such as crn:v1:bluemix:public:watsonx-orchestrate:us-south:a/<account id>:<instance id>::."
   }
+}
+
+variable "auto_register_orchestrate" {
+  type        = bool
+  description = "When true and orchestrate_instance_crn is set, the deploy registers Teamspace in that watsonx Orchestrate instance as the remote MCP server \"teamspace\" (Streamable HTTP, <console>/mcp) with a dedicated read-only MCP key labelled \"watsonx Orchestrate (deploy)\" (stored hashed, revocable, rotated on each release update). Uses the deployer's IAM token, which needs access to the instance. Orchestrate's MCP gateway is a preview feature: a failed registration never fails the deploy; follow the guided steps instead. Default false (true in the Demo flavor)."
+  default     = false
+  nullable    = false
 }
 
 variable "console_keep_warm" {

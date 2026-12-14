@@ -105,3 +105,17 @@ output "repo_next_steps" {
     "Then open Teamspace > Settings > Repo; if ${var.team_repo_path}/ is empty, click Export current console to repo.",
   ])
 }
+
+output "orchestrate_registration_status" {
+  description = "watsonx Orchestrate deploy-time registration (auto_register_orchestrate). The result of each attempt is the \"watsonx Orchestrate registration:\" line in the deploy log; Teamspace's MCP keys list shows when Orchestrate first used the \"watsonx Orchestrate (deploy)\" key."
+  value = (
+    !var.auto_register_orchestrate ? "off" :
+    var.orchestrate_instance_crn == "" ? "off: set orchestrate_instance_crn to register Teamspace in watsonx Orchestrate" :
+    "attempted: see the \"watsonx Orchestrate registration:\" line in the deploy log (toolkit \"teamspace\", ${ibm_code_engine_app.console.endpoint}/mcp)"
+  )
+}
+
+output "orchestrate_guided_steps_url" {
+  description = "Guided steps to add Teamspace to watsonx Orchestrate by hand (also the fallback when deploy-time registration fails)."
+  value       = local.orchestrate_guided_steps
+}
