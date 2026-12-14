@@ -1357,8 +1357,15 @@ const STARTER_NOTES = {
   ].join('\n')
 };
 
+/** Why Team Notes are read-only for this person, or '' when they can edit them (the server enforces the same rule). */
+function notesReadOnlyReason() {
+  if (isAdmin() || state.config?.notesMode !== 'admins') return '';
+  return 'Read only: your Admins edit Team Notes.';
+}
+
 function renderNotes() {
   const notes = state.notes;
+  const readOnly = notesReadOnlyReason();
   const headingEl = $('tc-notes-heading');
   if (headingEl) headingEl.textContent = notes?.heading || 'Team Notes';
   const view = $('tc-notes-view');
@@ -1370,7 +1377,7 @@ function renderNotes() {
     if (badge) badgeSlot.appendChild(badge);
   }
   const editBtnEl = $('tc-notes-edit-btn');
-  if (editBtnEl && !state.notesEditing) editBtnEl.hidden = false;
+  if (editBtnEl && !state.notesEditing) editBtnEl.hidden = Boolean(readOnly);
   const hasNotes = Boolean(String(notes?.markdown || '').trim());
   if (notes?.title && hasNotes) {
     view.appendChild(el('h3', { text: notes.title }));
@@ -1385,11 +1392,14 @@ function renderNotes() {
     view.appendChild(sample);
     footer.hidden = false;
     footer.textContent = '';
-    footer.append(
-      'Example notes. ',
-      el('button', { type: 'button', class: 'tc-link-btn', text: 'Edit them to make them yours', onClick: () => $('tc-notes-edit-btn').click() }),
-      '.'
-    );
+    if (readOnly) footer.append(`Example notes. ${readOnly}`);
+    else {
+      footer.append(
+        'Example notes. ',
+        el('button', { type: 'button', class: 'tc-link-btn', text: 'Edit them to make them yours', onClick: () => $('tc-notes-edit-btn').click() }),
+        '.'
+      );
+    }
     return;
   }
   const body = el('div');
@@ -1402,9 +1412,9 @@ function renderNotes() {
     footer.append(el('span', { class: 'tc-sample-tag', text: 'Sample' }), ' Demo mode notes. Your own notes replace them. ', el('button', { type: 'button', class: 'tc-link-btn', text: 'Write your notes', onClick: () => $('tc-notes-edit-btn').click() }));
     return;
   }
-  footer.textContent = notes?.updatedBy
-    ? `Last edited by ${notes.updatedBy} · ${formatRelativeTime(notes?.updatedAt)}`
-    : '';
+  footer.textContent = [notes?.updatedBy ? `Last edited by ${notes.updatedBy} · ${formatRelativeTime(notes?.updatedAt)}` : '', readOnly]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 /**
@@ -4492,8 +4502,12 @@ function openNewProjectDrawer(initialTab = 'team') {
     }
 
     function daCard(item) {
+      // Projects start only from the Team Catalog (the server refuses anything else).
+      const launchable = activeTab === 'team' || item.inTeamCatalog;
       const actions = el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
-        el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Configure & launch', onClick: () => { selectedOffering = item; renderTab(); } })
+        launchable
+          ? el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Configure & launch', onClick: () => { selectedOffering = item; renderTab(); } })
+          : el('span', { class: 'tc-muted-sm', text: isAdmin() ? 'Add it to the Team Catalog to launch it.' : 'Ask an Admin to add it to the Team Catalog.' })
       ]);
 
       if (isAdmin()) {
@@ -4777,12 +4791,15 @@ function openTeamDrawer() {
         if (admin && !m.pending) {
           const nextRole = m.role === 'admin' ? 'user' : 'admin';
           const busy = isInFlight(`member:${m.iamId}`);
+          // Admins from the deployment's admin_emails input can't be demoted here (the server answers 409).
+          const fixed = m.fixedAdmin === true;
           actions.appendChild(
             el('button', {
               type: 'button',
               class: 'tc-btn-subtle tc-btn-xs',
               text: m.role === 'admin' ? 'Demote' : 'Promote',
-              disabled: busy,
+              disabled: busy || fixed,
+              ...(fixed ? { title: "Set by the deployment's admin_emails input" } : {}),
               onClick: () =>
                 optimisticTeamEdit({
                   key: `member:${m.iamId}`,
@@ -5048,6 +5065,22 @@ function openTeamDrawer() {
       if (state.activeDrawer === 'team') drawAgents();
     });
   });
+}
+
+/** Customize → Content & layout: who can edit Team Notes (fleet_policy can lock it). */
+function renderNotesModeSection(redraw) {
+  const sel = el('select', { class: 'tc-select', 'aria-label': 'Who can edit Team Notes', disabled: repoReadOnly() || policyLocked('notesMode') }, [
+    el('option', { value: 'everyone', text: 'Everyone can edit' }),
+    el('option', { value: 'admins', text: 'Admins edit, members read' })
+  ]);
+  sel.value = state.config?.notesMode === 'admins' ? 'admins' : 'everyone';
+  sel.addEventListener('change', () => {
+    saveConfigPatch({ notesMode: sel.value }, { key: 'notes-mode', redraw, saved: sel.value === 'admins' ? 'Only Admins can edit Team Notes now' : 'Everyone can edit Team Notes' }).then(() => renderNotes());
+  });
+  return el('div', {}, [
+    el('div', { class: 'tc-layout-show' }, [sel, policyLockBadge('notesMode')]),
+    el('p', { class: 'tc-muted-sm', text: 'With Admins only, members see Team Notes read only.' })
+  ]);
 }
 
 /** Customize → Style: reorder the home page sections and hide any the team doesn't need. Saves at once. */
@@ -6066,9 +6099,11 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
       else if (tab === 'layout') {
         const homeLayoutBlock = renderHomeLayoutSection(renderPanel);
         const sampleBlock = renderSampleDataSection(renderPanel);
+        const notesBlock = renderNotesModeSection(renderPanel);
         panel.append(
           ...repoSectionHead('config'),
           settingsAccordion('Page layout', 'Order and visibility of sections on Home', [...homeLayoutBlock.childNodes].slice(1), { open: true }),
+          settingsAccordion('Team Notes editing', 'Who can edit Team Notes', [...notesBlock.childNodes], { open: false }),
           settingsAccordion('Demo mode', 'Fill Home with sample content for demos', [...sampleBlock.childNodes].slice(1), { open: false })
         );
       }
@@ -7845,7 +7880,24 @@ function openProfileDrawer() {
       }
     });
 
-    body.append(userCard, profileAvatarEditor, accountLinks, cliBox, apiBox, shortcutsBox, el('div', { class: 'tc-btn-group' }, [logoutBtn]));
+    // Admins: end every session (for example after a lost laptop). Ordinary Log out ends only this one.
+    const signOutAllBtn = isRealAdmin() && !me.demoMode
+      ? el('button', {
+          type: 'button',
+          class: 'tc-btn-subtle tc-btn-danger',
+          text: 'Sign everyone out',
+          onClick: async () => {
+            if (!window.confirm('Sign everyone out of Teamspace, including you?')) return;
+            try {
+              await api('/api/sessions/sign-out-all', { method: 'POST' });
+              window.location.href = me.loginUrl || '/auth/login';
+            } catch (err) {
+              showToast(err.message);
+            }
+          }
+        })
+      : null;
+    body.append(userCard, profileAvatarEditor, accountLinks, cliBox, apiBox, shortcutsBox, el('div', { class: 'tc-btn-group' }, [logoutBtn, signOutAllBtn].filter(Boolean)));
   });
 }
 
@@ -8014,7 +8066,7 @@ function setupNotesEditor() {
     } else {
       view.hidden = false;
       footer.hidden = false;
-      editBtn.hidden = false; // Team Notes follow the console, so they stay editable in every repo mode.
+      editBtn.hidden = Boolean(notesReadOnlyReason()); // Editable in every repo mode, unless Admins keep notes to themselves.
       form.hidden = true;
     }
   }

@@ -258,11 +258,11 @@ test('project create sends only changed inputs to IBM Cloud Projects', async () 
   };
   await withServer(async ({ srv, call }) => {
     await srv.store.updateConfig({ teamCatalogDAs: [{ id: 'web-app', name: 'web-app', label: 'Web app', variables: [{ key: 'prefix', default: 'team' }, { key: 'rg', default: 'team-rg', readOnly: true }, { key: 'pw', type: 'password' }] }] });
-    const ok = await call(USER, '/api/projects', { method: 'POST', body: { name: 'web-dev', offeringId: 'web-app', catalogId: 'c', inputs: { prefix: 'team', rg: 'team-rg', pw: 'x1' } } }); // pragma: allowlist secret
+    const ok = await call(USER, '/api/projects', { method: 'POST', body: { name: 'web-dev', offeringId: 'web-app', inputs: { prefix: 'team', rg: 'team-rg', pw: 'x1' } } }); // pragma: allowlist secret
     assert.equal(ok.status, 201);
     assert.deepEqual(sent[0].inputs, { pw: 'x1' }); // pragma: allowlist secret
     assert.equal(JSON.stringify(await srv.store.getConfig()).includes('x1'), false, 'the secret is never stored'); // pragma: allowlist secret
-    const bad = await call(USER, '/api/projects', { method: 'POST', body: { name: 'web-dev2', offeringId: 'web-app', catalogId: 'c', inputs: { rg: 'mine' } } });
+    const bad = await call(USER, '/api/projects', { method: 'POST', body: { name: 'web-dev2', offeringId: 'web-app', inputs: { rg: 'mine' } } });
     assert.equal(bad.status, 400);
   }, {}, { projectsService });
 });
@@ -273,7 +273,8 @@ test('app.js: skills order, tab row, editor actions, two-click delete, whole-bar
   assert.doesNotMatch(js, /el\('details'/, 'every expandable bar is a button');
   assert.match(js, /class: 'tc-skills-tabrow'/);
   assert.match(js, /'Click again to delete'/);
-  assert.doesNotMatch(js, /confirm\(/);
+  const delHandler = js.slice(js.indexOf('const delSkillBtn'), js.indexOf('const saveSkillBtn'));
+  assert.doesNotMatch(delHandler, /confirm\(/);
   assert.match(js, /saveConfigPatch\(\{ skillOrder: names \}/);
   assert.match(js, /`Move \$\{title\} up`/);
   assert.match(js, /Step \$\{flow\.index \+ 1\} of \$\{flow\.total\}/);
