@@ -4,6 +4,7 @@ All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic ver
 
 ## Unreleased
 
+- **Projects next steps are short:** the highlighted next step in IBM Cloud Projects is one line; the full first-run guide moved to the new `getting_started` output.
 - **Open your studio from Projects.** New `site_url` output for the hosted site (`hosted_site_url` stays as a deprecated alias with the same value). `studio_url`, `site_url` and `studio_launch_url` descriptions now say what to do first: open the sensitive launch link once (reveal it in the configuration's Outputs), then bookmark `studio_url` and sign in as the owner. Projects keeps showing the **Open your studio** next step from the `next_step_*` outputs; the catalog manifest's output descriptions match.
 
 ## v2.4.2
