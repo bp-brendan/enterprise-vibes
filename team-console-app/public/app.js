@@ -2756,7 +2756,8 @@ function paintCountdown(node, now = Date.now()) {
   const icon = el('span', { class: 'tc-self-destruct-icon', 'aria-hidden': 'true' });
   icon.innerHTML = UI_ICONS.activity;
   // The ticking text is aria-live off; the 2-hour threshold is announced once through the polite status region.
-  node.replaceChildren(icon, el('span', { class: 'tc-self-destruct-text', 'aria-live': 'off', text: view.text }), view.label ? el('span', { class: 'tc-self-destruct-cue', text: view.label }) : null);
+  // replaceChildren turns null into the text "null", so add the cue only when there is one.
+  node.replaceChildren(icon, el('span', { class: 'tc-self-destruct-text', 'aria-live': 'off', text: view.text }), ...(view.label ? [el('span', { class: 'tc-self-destruct-cue', text: view.label })] : []));
   if (view.left !== undefined && view.left < SD_AMBER_MS && !node.dataset.announced) {
     node.dataset.announced = '1';
     if (node.dataset.wasAbove === '1') announce(`${node.dataset.projectName} self-destructs in under 2 hours.`);
