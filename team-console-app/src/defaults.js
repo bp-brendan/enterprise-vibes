@@ -241,7 +241,7 @@ export function buildDefaultNotes(config) {
   }
   // A fresh deployment starts with no notes; the UI invites the team to add the first one.
   return {
-    title: 'Team Notes',
+    title: '',
     markdown: '',
     updatedBy: '',
     updatedAt: ''
