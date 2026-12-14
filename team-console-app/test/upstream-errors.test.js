@@ -54,7 +54,7 @@ test('watsonx.ai failures keep the upstream status and trace', async () => {
 test('a failed IBM Cloud call through the API: Admins see the IDs, members the quiet fallback', async () => {
   const iamService = fakeIamService({
     listTeam: async () => {
-      throw upstreamError('IAM Access Groups', ibmResponse(503, '', { 'transaction-id': 'txn-list-2' }), { message: 'IAM listGroupMembers failed (503)' });
+      throw upstreamError('IAM Access Groups', ibmResponse(409, '', { 'transaction-id': 'txn-list-2' }), { message: 'IAM listGroupMembers failed (409)' });
     }
   });
   const srv = await startServer({ ...PROD_ENV }, { iamService });
@@ -66,7 +66,7 @@ test('a failed IBM Cloud call through the API: Admins see the IDs, members the q
     const admin = await call(ADMIN, '/api/team');
     assert.equal(admin.status, 502);
     assert.equal(admin.data.upstream.transactionId, 'txn-list-2');
-    assert.equal(admin.data.upstream.status, 503);
+    assert.equal(admin.data.upstream.status, 409);
     const member = await call(USER, '/api/team');
     assert.equal(member.status, 502);
     assert.equal(member.data.error, MEMBER_UPSTREAM_MESSAGE);

@@ -299,6 +299,62 @@ export function createAuthManager(
       }));
   }
 
+  /** A fresh key and its stored record (only the hash is kept). */
+  function newMcpTokenRecord({ label, ttlDays, ownerEmail, ownerName, ownerRole, write, currentMs }) {
+    const token = `tc_mcp_${base64UrlEncode(crypto.randomBytes(32))}`;
+    const record = {
+      id: `mcp_${crypto.randomBytes(6).toString('hex')}`,
+      label,
+      prefix: `${token.slice(0, 14)}…`,
+      hash: hashToken(token),
+      ownerEmail,
+      ownerName,
+      ownerRole,
+      ...(write ? { access: 'write' } : {}),
+      createdAt: new Date(currentMs).toISOString(),
+      expiresAt: new Date(currentMs + ttlDays * 24 * 60 * 60 * 1000).toISOString(),
+      revokedAt: null,
+      lastUsedAt: null,
+      lastClientName: '',
+      lastClientVersion: '',
+      useCount: 0
+    };
+    return { token, record };
+  }
+
+  /**
+   * Regenerate prompt: keys are stored hashed, so the plaintext can't be shown again. This issues a replacement with
+   * the same label, owner, access and expiry choice (snapped to what the owner's role and access allow), and revokes
+   * the old key in the same write, so the active-key caps stay as they were. Members may only replace their own keys.
+   */
+  async function regenerateMcpToken(tokenId, { actorEmail = '', isAdmin = false, writeAllowed = true } = {}) {
+    if (!store?.updateMcpTokens) throw new Error('Store does not support MCP tokens');
+    const id = String(tokenId || '').trim();
+    const actor = String(actorEmail || '').trim().toLowerCase();
+    let result = null;
+    await store.updateMcpTokens((existing) => {
+      const currentMs = now();
+      const idx = existing.findIndex((rec) => rec.id === id);
+      if (idx === -1) throw httpError(404, `MCP token not found: ${id}`);
+      const old = existing[idx];
+      if (!isAdmin && (!actor || String(old.ownerEmail || '').toLowerCase() !== actor)) {
+        throw httpError(403, 'You can only regenerate prompts for your own MCP keys.');
+      }
+      if (!isTokenActive(old, currentMs)) throw httpError(409, 'This key is no longer active. Generate a new prompt instead.');
+      const write = old.access === 'write';
+      if (write && !writeAllowed) throw httpError(403, 'Write keys need agent actions turned on by an Admin (Customize → AI → Agent actions).');
+      const role = old.ownerRole === 'user' ? 'user' : 'admin';
+      const allowed = write ? WRITE_KEY_TTLS : role === 'user' ? [7, 30] : [7, 30, 90];
+      const lifeDays = (Date.parse(old.expiresAt) - Date.parse(old.createdAt)) / (24 * 60 * 60 * 1000);
+      const ttlDays = allowed.reduce((best, d) => (Math.abs(d - lifeDays) < Math.abs(best - lifeDays) ? d : best), allowed[0]);
+      const fresh = newMcpTokenRecord({ label: old.label, ttlDays, ownerEmail: old.ownerEmail || '', ownerName: old.ownerName || '', ownerRole: role, write, currentMs });
+      existing[idx] = { ...old, revokedAt: new Date(currentMs).toISOString(), replacedBy: fresh.record.id };
+      result = { token: fresh.token, record: sanitizeMcpToken(fresh.record, currentMs), replaced: { id: old.id, label: old.label, prefix: old.prefix }, ttlDays };
+      return [fresh.record, ...existing].slice(0, 60);
+    });
+    return result;
+  }
+
   async function createMcpToken({ label, ttlDays = 30, ownerEmail = '', ownerName = '', ownerRole = 'admin', access = 'read' } = {}) {
     if (!store?.updateMcpTokens) throw new Error('Store does not support MCP tokens');
     const roleNorm = ownerRole === 'user' ? 'user' : 'admin';
@@ -316,26 +372,8 @@ export function createAuthManager(
     const cleanEmail = String(ownerEmail || '').trim().toLowerCase().slice(0, 160);
     const cleanName = cleanStr(ownerName || cleanEmail.split('@')[0] || '', 80);
     const cleanLabel = cleanStr(label, 64) || 'Team AI Agent';
-    const token = `tc_mcp_${base64UrlEncode(crypto.randomBytes(32))}`;
-    const id = `mcp_${crypto.randomBytes(6).toString('hex')}`;
     const currentMs = now();
-    const record = {
-      id,
-      label: cleanLabel,
-      prefix: `${token.slice(0, 14)}…`,
-      hash: hashToken(token),
-      ownerEmail: cleanEmail,
-      ownerName: cleanName,
-      ownerRole: roleNorm,
-      ...(write ? { access: 'write' } : {}),
-      createdAt: new Date(currentMs).toISOString(),
-      expiresAt: new Date(currentMs + parsedTtl * 24 * 60 * 60 * 1000).toISOString(),
-      revokedAt: null,
-      lastUsedAt: null,
-      lastClientName: '',
-      lastClientVersion: '',
-      useCount: 0
-    };
+    const { token, record } = newMcpTokenRecord({ label: cleanLabel, ttlDays: parsedTtl, ownerEmail: cleanEmail, ownerName: cleanName, ownerRole: roleNorm, write, currentMs });
     await store.updateMcpTokens((existing) => {
       const activeList = existing.filter((rec) => isTokenActive(rec, currentMs));
       const own = activeList.filter((rec) => String(rec.ownerEmail || '').toLowerCase() === cleanEmail);
@@ -724,6 +762,7 @@ export function createAuthManager(
     createMcpToken,
     recordMcpTokenUsage,
     revokeMcpToken,
+    regenerateMcpToken,
     ownerSessionFor,
     revokeTokensForOwner
   };

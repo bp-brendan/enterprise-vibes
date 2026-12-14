@@ -1,4 +1,5 @@
 import { safeListProjects } from './ibmProjects.js';
+import { platformIncident } from '../outage.js';
 
 const IBM_CLOUD_STATUS_RSS_URL = 'https://cloud.ibm.com/status/api/notifications/feed.rss';
 const CACHE_TTL_MS = 2 * 60 * 1000;
@@ -526,6 +527,14 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
     let attentionCount = 0;
     let healthyCount = 0;
 
+    // An active IBM Cloud incident that touches IAM, Object Storage, App ID, Projects or Code Engine leads the pulse.
+    const incident = await getPlatformIncident();
+    if (incident) {
+      // Counted once: the same notice may also show below as a team notice.
+      if (!liveStatus.notices.some((n) => n.title === incident.title)) urgentCount += 1;
+      blocks.push({ id: 'ibm-incident', tone: 'red', badge: 'IBM Cloud', text: incident.text, actionType: 'external', url: incident.url });
+    }
+
     if (projectsError) {
       attentionCount += 1;
       blocks.push({
@@ -673,7 +682,29 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
     };
   }
 
-  return { getStatusPulse, getIbmCloudStatus };
+  /**
+   * The one shared notice for an active IBM Cloud incident that may break Teamspace (IAM first), from the cached
+   * status feed: { label, text, title, url, statusUrl } or null. Never throws.
+   */
+  async function getPlatformIncident() {
+    if (config.demoMode || config.disableLiveStatusFetch) return null;
+    try {
+      const feed = await fetchCached(IBM_CLOUD_STATUS_RSS_URL, 'application/rss+xml, application/xml, text/xml');
+      if (feed?.kind !== 'xml') return null;
+      // Only incidents that are global or in this deployment's region.
+      const region = String(config.region || '').toLowerCase();
+      const here = parseRssOrAtomNotices(feed.data).filter((n) => {
+        const text = n.searchText || n.title.toLowerCase();
+        const regions = detectNoticeRegions(text);
+        return regions.size === 0 || GLOBAL_NOTICE_RE.test(text) || (region && regions.has(region));
+      });
+      return platformIncident(here);
+    } catch {
+      return null;
+    }
+  }
+
+  return { getStatusPulse, getIbmCloudStatus, getPlatformIncident };
 }
 
 const DEMO_IBM_NOTICES = [

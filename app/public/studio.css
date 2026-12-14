@@ -504,6 +504,28 @@ input:disabled {
   color: var(--cds-red-40);
 }
 
+/* IBM Cloud outage notice: floats under the header so it never changes the workspace layout. */
+.outage-notice {
+  position: fixed;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  width: min(640px, calc(100vw - 24px));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  background: var(--cds-layer-01, #262626);
+  color: var(--cds-text-primary, #f4f4f4);
+  border-left: 3px solid #f1c21b;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+}
+.outage-notice.hidden { display: none; }
+.outage-notice-text { flex: 1 1 16rem; margin: 0; font-size: 13px; line-height: 1.4; }
+.outage-notice-link { font-size: 13px; color: var(--cds-link-primary, #78a9ff); min-height: 44px; display: inline-flex; align-items: center; }
+
 .code-editor {
   flex: 1;
   width: 100%;
@@ -2298,3 +2320,7 @@ body.is-capturing .preview-pane > .status-msg, body.is-capturing .upload-progres
 .preview-stage:not(.tablet-mode):not(.mobile-mode) .preview-frame {
   inset: 0; left: 0; top: 0; width: 100%; height: 100%; transform: none; transition: none;
 }
+
+/* Regenerate prompt: the note above a replacement key's prompt. */
+.token-regen-note { margin: 0 0 8px; padding: 8px 12px; border-left: 3px solid #f1c21b; background: var(--cds-layer-01, #262626); font-size: 13px; line-height: 1.4; }
+.token-regen-note.hidden { display: none; }

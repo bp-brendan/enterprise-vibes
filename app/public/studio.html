@@ -63,6 +63,13 @@
     </div>
   </header>
 
+  <!-- IBM Cloud outage notice (an IAM or Object Storage call failed because IBM Cloud is down) -->
+  <div id="outageNotice" class="outage-notice hidden" role="status">
+    <p id="outageNoticeText" class="outage-notice-text"></p>
+    <a class="outage-notice-link" href="https://cloud.ibm.com/status" target="_blank" rel="noopener noreferrer">IBM Cloud status ↗</a>
+    <button id="outageNoticeClose" class="bx-btn bx-btn--ghost bx-btn--sm" type="button" aria-label="Hide IBM Cloud notice">Hide</button>
+  </div>
+
   <!-- Main Workspace Grid -->
   <div id="workspaceGrid" class="workspace-grid">
     <!-- Left Rail: Dropzone, Files, Versions -->
@@ -408,6 +415,7 @@
               </div>
             </form>
             <div id="tokenRevealBox" class="agent-prompt-box hidden">
+              <p id="tokenRegenNote" class="token-regen-note hidden" role="status">New key created — paste this prompt into your agent again (the old key no longer works).</p>
               <label class="field-label" for="agentPromptText">Your prompt</label>
               <textarea id="agentPromptText" class="agent-prompt mono" readonly rows="14" spellcheck="false"></textarea>
               <div class="agent-btn-row">

@@ -581,6 +581,44 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
     return { token, record: sanitizeTokenRecord(record, {}, currentMs) };
   }
 
+  /**
+   * Regenerate prompt: tokens are stored hashed, so the plaintext can't be shown again. Issues a replacement with the
+   * same label and expiry choice (7, 30 or 90 days, nearest to the old key's) and revokes the old one in the same
+   * write, so the 5-key cap stays as it was.
+   */
+  async function regenerateAgentToken(tokenId) {
+    if (!storage?.updateAgentTokens) {
+      throw new Error('Storage backend does not support agent tokens');
+    }
+    const id = String(tokenId || '').trim();
+    const token = `ev_agent_${base64UrlEncode(crypto.randomBytes(32))}`;
+    const newId = `tok_${crypto.randomBytes(6).toString('hex')}`;
+    let result = null;
+    await storage.updateAgentTokens((existing) => {
+      const currentMs = now();
+      const idx = existing.findIndex((rec) => rec.id === id);
+      if (idx === -1) throw httpError(404, `Agent token not found: ${id}`);
+      const old = existing[idx];
+      if (!isTokenActive(old, currentMs)) throw httpError(409, 'This key is no longer active. Generate a new prompt instead.');
+      const lifeDays = (Date.parse(old.expiresAt) - Date.parse(old.createdAt)) / (24 * 60 * 60 * 1000);
+      const ttlDays = [...ALLOWED_TOKEN_TTL_DAYS].reduce((best, d) => (Math.abs(d - lifeDays) < Math.abs(best - lifeDays) ? d : best), 30);
+      const record = {
+        id: newId,
+        label: old.label,
+        prefix: `${token.slice(0, 14)}…`,
+        hash: hashToken(token),
+        createdAt: new Date(currentMs).toISOString(),
+        expiresAt: new Date(currentMs + ttlDays * 24 * 60 * 60 * 1000).toISOString(),
+        revokedAt: null,
+        replaces: old.id
+      };
+      existing[idx] = { ...old, revokedAt: new Date(currentMs).toISOString(), replacedBy: newId };
+      result = { token, record: sanitizeTokenRecord(record, {}, currentMs), replaced: { id: old.id, label: old.label, prefix: old.prefix }, ttlDays };
+      return [record, ...existing].slice(0, 25);
+    });
+    return result;
+  }
+
   async function revokeAgentToken(tokenId) {
     if (!storage?.updateAgentTokens) {
       throw new Error('Storage backend does not support agent tokens');
@@ -669,6 +707,7 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
     createAgentToken,
     listAgentTokens,
     revokeAgentToken,
+    regenerateAgentToken,
     countActiveAgentTokens
   };
 }

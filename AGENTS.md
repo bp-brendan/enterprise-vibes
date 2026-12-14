@@ -40,7 +40,7 @@ A live deployment gives you its own personalized guide: Studio → **AI builder*
 
 ## 4. Connecting over MCP
 
-1. The owner opens the studio, opens **AI builder** → **Agent Connect** (or **Upload** → *Working with AI?*) and clicks **Generate prompt**. That creates an agent token (`ev_agent_…`; off by default, up to 5 active, expires in 7, 30 (default) or 90 days, revocable under *Active keys*) and shows it once, inside a ready-to-paste prompt for the agent.
+1. The owner opens the studio, opens **AI builder** → **Agent Connect** (or **Upload** → *Working with AI?*) and clicks **Generate prompt**. That creates an agent token (`ev_agent_…`; off by default, up to 5 active, expires in 7, 30 (default) or 90 days, revocable under *Active keys*, where **Regenerate prompt** replaces a key and shows a new prompt) and shows it once, inside a ready-to-paste prompt for the agent.
 2. Paste the prompt into your agent, or add the MCP config yourself from Agent Connect → **Advanced** (or [`.bob/mcp.json.example`](.bob/mcp.json.example)): `"type": "streamable-http"`, `POST <studio origin>/api/mcp`, header `Authorization: Bearer <token>`.
 3. Browsers on other origins are refused; use the endpoint from a local agent or CLI.
 

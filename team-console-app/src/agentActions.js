@@ -89,6 +89,7 @@ export const PEOPLE_ONLY = new Set([
   'POST /api/sessions/sign-out-all',
   'POST /api/mcp-tokens',
   'DELETE /api/mcp-tokens/:id',
+  'POST /api/mcp-tokens/:id/regenerate',
   'POST /api/mcp/test-connection',
   'POST /api/ai/allowance-request',
   'POST /api/chat',

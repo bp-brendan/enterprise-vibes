@@ -55,6 +55,7 @@ const API_ROUTES = [
   ['GET', '/api/mcp-tokens'],
   ['POST', '/api/mcp-tokens', { ttlDays: 7 }],
   ['DELETE', '/api/mcp-tokens/x'],
+  ['POST', '/api/mcp-tokens/x/regenerate', {}],
   ['POST', '/api/chat', { prompt: 'hi' }],
   ['GET', '/api/ai/usage']
 ];
