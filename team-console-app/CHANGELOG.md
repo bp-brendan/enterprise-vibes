@@ -8,6 +8,9 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 - **No clipped tiles.** The Apps scroller keeps an 8 px margin round the tiles, so a tile's hover lift, shadow and focus ring are never cut off.
 - **Quieter edge fades.** Sideways rows (Apps, Projects, Shortcuts, filter chips, Ask suggestions) fade an edge only while more content hides that way, with a narrow, faint fade; a row that fits shows none.
 - **Status Pulse.** Once the list scrolls, notices fade softly as they pass under the card's header.
+- **Shortcuts without duplicates.** The default Shortcuts are now Resource list, Projects, Access groups, Support cases and Catalog. Billing, IAM, Account, Enterprise, Context-based restrictions and Support center are App tiles, so those shortcuts are retired from saved configs when the team never changed them; shortcuts a team added or edited stay. (Schematics workspaces isn't a default: `/schematics/workspaces` opens the same page as the Schematics app.)
+- **Easy console shortcuts.** In Edit Shortcuts, paste a `cloud.ibm.com` (or `*.cloud.ibm.com`) link and Teamspace labels it from the path (`/iam/groups` → Access groups) and strips account and tracking parameters, or add a common page from a one-click list.
+- **Manage Apps tabs.** **IBM Cloud apps** and **Custom apps**. In Custom apps, Admins add, edit (name, `https://` link, icon, description, visibility, status feed), reorder and remove the team's own apps; members pin Available ones. Editing is off when the team repo is in read-only sync.
 - **Manage team.** **Add or invite member** sits to the right of the filter (44 px tall), and stacks under it on 360 px phones.
 
 ## v2.5.1

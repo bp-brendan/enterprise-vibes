@@ -1,5 +1,5 @@
 {
-  "version": "1.3.0",
+  "version": "1.4.0",
   "apps": [
     {
       "id": "ibm-paver",
@@ -695,69 +695,27 @@
       "adminOnly": false
     },
     {
-      "id": "support-center",
-      "label": "Support center",
-      "url": "https://cloud.ibm.com/unifiedsupport/supportcenter",
+      "id": "projects",
+      "label": "Projects",
+      "url": "https://cloud.ibm.com/projects",
       "adminOnly": false
     },
     {
-      "id": "iam-access",
-      "label": "Access (IAM)",
-      "url": "https://cloud.ibm.com/iam/overview",
+      "id": "access-groups",
+      "label": "Access groups",
+      "url": "https://cloud.ibm.com/iam/groups",
+      "adminOnly": false
+    },
+    {
+      "id": "support-cases",
+      "label": "Support cases",
+      "url": "https://cloud.ibm.com/unifiedsupport/cases",
       "adminOnly": false
     },
     {
       "id": "team-catalog",
-      "label": "Catalogs",
-      "url": "https://cloud.ibm.com/content-mgmt/overview",
-      "adminOnly": false
-    },
-    {
-      "id": "billing-usage",
-      "label": "Billing & usage",
-      "url": "https://cloud.ibm.com/billing",
-      "adminOnly": true
-    },
-    {
-      "url": "https://cloud.ibm.com/shell",
-      "adminOnly": false,
-      "label": "Cloud Shell",
-      "id": "cloud-shell"
-    },
-    {
-      "url": "https://cloud.ibm.com/estimator",
-      "adminOnly": false,
-      "label": "Cost estimator",
-      "id": "cost-estimator"
-    },
-    {
-      "url": "https://cloud.ibm.com/status",
-      "adminOnly": false,
-      "label": "IBM Cloud status",
-      "id": "cloud-status"
-    },
-    {
-      "url": "https://cloud.ibm.com/docs",
-      "adminOnly": false,
-      "label": "Docs",
-      "id": "docs"
-    },
-    {
-      "id": "account",
-      "label": "Account",
-      "url": "https://cloud.ibm.com/account",
-      "adminOnly": false
-    },
-    {
-      "id": "enterprise",
-      "label": "Enterprise",
-      "url": "https://cloud.ibm.com/enterprise",
-      "adminOnly": false
-    },
-    {
-      "id": "cbr",
-      "label": "Context-based restrictions",
-      "url": "https://cloud.ibm.com/context-based-restrictions",
+      "label": "Catalog",
+      "url": "https://cloud.ibm.com/catalog",
       "adminOnly": false
     }
   ]

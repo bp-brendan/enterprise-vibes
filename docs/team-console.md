@@ -7,7 +7,7 @@ Teamspace is your team's home page for IBM Cloud work, and it gives every teamma
 | Area | What it does |
 | --- | --- |
 | **AI agents** | Every teammate's coding agent connects to the team's read-only MCP server, follows shared Team Skills, and can download an Agent Kit. See [Connect your AI coding agents](#connect-your-ai-coding-agents). |
-| **Apps** | Tiles that open IBM Cloud consoles in a new tab, each with a colour icon. Admins set each app to **Included** (on everyone's Home), **Available** (each person can pin it) or **Excluded**. Drag tiles to reorder them: a line shows exactly where a tile will land. Filter chips (Developer, AI & data, Infrastructure & ops and more) narrow the apps panel by use case. |
+| **Apps** | Tiles that open IBM Cloud consoles in a new tab, each with a colour icon. Admins set each app to **Included** (on everyone's Home), **Available** (each person can pin it) or **Excluded**. Drag tiles to reorder them: a line shows exactly where a tile will land. Filter chips (Developer, AI & data, Infrastructure & ops and more) narrow the apps panel by use case. Manage Apps has two tabs: **IBM Cloud apps** and **Custom apps**, where Admins add, edit (name, `https://` link, icon, description, visibility), reorder and remove the team's own tools. Phones show two tiles a row; more than three rows scroll sideways in pages. |
 | **Projects** | Your IBM Cloud Projects with their status and outputs. Copy any output from the card. Choose which outputs show on a card in the project's outputs panel. Start a new project from the Team Catalog. |
 | **Team Catalog picker** | Admins search every public IBM Cloud deployable architecture live, starting from a Recommended set grouped by role. Each result shows a cost badge ("$0 on free plans" only when the catalog says so, otherwise "Paid, see estimate") and **IBM-verified** when the catalog marks it, and the architecture diagram shows before you add it. With a linked repo, adding is a governed change (a pull request by default). |
 | **Status Pulse** | What needs attention: failed deploys and drift across your projects, plus IBM Cloud status notices from the last 14 days. Notices are filtered to the regions and services your team uses; turn on **Show all** to see every notice. |
@@ -15,7 +15,7 @@ Teamspace is your team's home page for IBM Cloud work, and it gives every teamma
 | **Team Notes** | One shared, editable note on Home for releases, sandboxes and reminders. |
 | **Ask Teamspace** | When an Admin has Ask on, an AI assistant (IBM Granite on watsonx.ai Lite) that knows your projects, outputs, notes and skills. Each person has a monthly allowance, shown as a meter under Ask. See [AI allowance](#ai-allowance). |
 | **Team** | Invite people by email and set them as User or Admin. Roles are IBM Cloud access groups, so access stays governed in IAM. With invites off, Admins can still add people who are already in the account. |
-| **Shortcuts and branding** | Quick links, the console's title and logo (preset or your own), and the sign-in page's look. |
+| **Shortcuts and branding** | Quick links to everyday console pages (by default Resource list, Projects, Access groups, Support cases and Catalog), the console's title and logo (preset or your own), and the sign-in page's look. In Edit Shortcuts, paste any `cloud.ibm.com` link: the label comes from the page (`/iam/groups` becomes Access groups) and account-specific query parameters are removed. Or pick a common page from the list. |
 
 ### What a fresh deploy looks like
 

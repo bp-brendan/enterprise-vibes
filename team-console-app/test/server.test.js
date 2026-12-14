@@ -63,7 +63,14 @@ test('HTTP server serves UI, enforces User vs Admin permissions, and streams ski
     // Admin role sees adminOnly shortcut and can update console title
     const adminCfgRes = await fetch(`${srv.baseUrl}/api/config`, { headers: { 'x-demo-role': 'admin' } });
     const adminCfg = await adminCfgRes.json();
-    assert.equal(adminCfg.shortcuts.some((s) => s.adminOnly), true);
+    const withAdminOnly = await fetch(`${srv.baseUrl}/api/config`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'x-demo-role': 'admin' },
+      body: JSON.stringify({ shortcuts: [...adminCfg.shortcuts, { id: 'sc-billing', label: 'Usage', url: 'https://cloud.ibm.com/billing/usage', adminOnly: true }] })
+    });
+    assert.equal((await withAdminOnly.json()).shortcuts.some((s) => s.adminOnly), true);
+    const userAfter = await (await fetch(`${srv.baseUrl}/api/config`, { headers: { 'x-demo-role': 'user' } })).json();
+    assert.equal(userAfter.shortcuts.some((s) => s.adminOnly), false, 'members never see Admin-only shortcuts');
 
     const adminUpdate = await fetch(`${srv.baseUrl}/api/config`, {
       method: 'PUT',

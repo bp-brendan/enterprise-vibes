@@ -1,4 +1,5 @@
 import { APP_ICONS, ASSISTANT_ICONS, BRAND_ICONS as BASE_BRAND_ICONS, createAppIconElement, UI_ICONS } from './icons.js';
+import { COMMON_CONSOLE_PAGES, consoleShortcutFromUrl } from './consoleLinks.js';
 
 /* Logo choices: the five brand marks plus generic Carbon glyphs the app already ships (keys c-<name>).
    Their exported <style> blocks reuse class names (.cls-1…) with different meanings, and on one page they override
@@ -5992,7 +5993,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
               )
             : [el('span', { class: 'tc-muted-sm', text: 'No custom apps yet.' })]),
           el('div', { class: 'tc-btn-group' }, [
-            el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Add or edit in Manage Apps', onClick: openAppsDrawer })
+            el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Add or edit in Manage Apps', onClick: () => openAppsDrawer('custom') })
           ])
         ])
       );
@@ -6706,7 +6707,7 @@ function openConnectAiDrawer(initialTab, { openAddSkill = false, initialName = '
 }
 
 /* 6b. Unified Apps Drawer (460px right panel — checkmarks/pins + Admin Included/Available/Excluded + custom add) */
-function openAppsDrawer() {
+function openAppsDrawer(initialTab = 'ibm') {
   const admin = isAdmin();
   openDrawer(
     'apps',
@@ -6718,6 +6719,29 @@ function openAppsDrawer() {
     (body) => {
       let query = '';
       let category = 'all';
+      // Two tabs, like the catalog and Skills panels: IBM Cloud apps (the bundled set) and the team's Custom apps.
+      let tab = initialTab === 'custom' ? 'custom' : 'ibm';
+      let editingId = null;
+      const readOnly = repoReadOnly();
+      const isCustomApp = (a) => String(a.id || '').startsWith('custom-');
+      const tabs = el('div', { class: 'tc-tabs', role: 'tablist', 'aria-label': 'App sets' });
+      function drawTabs() {
+        const customCount = (state.config?.apps || []).filter((a) => isCustomApp(a) && (admin || normalizeVisibility(a.visibility) !== 'excluded')).length;
+        tabs.replaceChildren(...[['ibm', 'IBM Cloud apps'], ['custom', `Custom apps (${customCount})`]].map(([key, text]) => el('button', {
+          type: 'button',
+          role: 'tab',
+          'aria-selected': String(tab === key),
+          class: `tc-tab${tab === key ? ' is-active' : ''}`,
+          text,
+          onClick: () => {
+            if (tab === key) return;
+            tab = key;
+            query = '';
+            searchIn.value = '';
+            showTab();
+          }
+        })));
+      }
       const searchIn = el('input', { type: 'search', class: 'tc-input', placeholder: 'Search IBM Cloud & SaaS apps...' });
       const chipSlot = el('div');
       function drawChips() {
@@ -6800,19 +6824,27 @@ function openAppsDrawer() {
         const apps = (state.config?.apps || [])
           .filter((a) => {
             if (!admin && normalizeVisibility(a.visibility) === 'excluded') return false;
-            if (!matchesCategory(a, category)) return false;
+            if ((tab === 'custom') !== isCustomApp(a)) return false;
+            if (tab === 'ibm' && !matchesCategory(a, category)) return false;
             if (!q) return true;
             return `${a.name} ${a.description} ${a.url}`.toLowerCase().includes(q);
           })
           // A to Z. Admins also keep Included on top, Available in the middle and Excluded at the bottom.
-          .map((a) => ({ a, rank: admin ? VIS_RANK[normalizeVisibility(a.visibility)] ?? 1 : 0 }))
-          .sort((x, y) => x.rank - y.rank || x.a.name.localeCompare(y.a.name, undefined, { sensitivity: 'base', numeric: true }))
+          // Custom apps keep the team's order (Admins reorder them); IBM Cloud apps sort as below.
+          .map((a, i) => ({ a, i, rank: admin && tab === 'ibm' ? VIS_RANK[normalizeVisibility(a.visibility)] ?? 1 : 0 }))
+          .sort((x, y) => (tab === 'custom' ? x.i - y.i : x.rank - y.rank || x.a.name.localeCompare(y.a.name, undefined, { sensitivity: 'base', numeric: true })))
           .map(({ a }) => a);
 
         if (!apps.length) {
-          listWrap.appendChild(el('p', { class: 'tc-muted-sm', text: 'No matching apps.' }));
+          listWrap.appendChild(el('p', {
+            class: 'tc-muted-sm',
+            text: tab === 'custom' && !q
+              ? admin ? 'No custom apps yet. Add your team’s own tools (any https:// link) and choose who sees them.' : 'Your Admins haven’t added any custom apps yet.'
+              : 'No matching apps.'
+          }));
           return;
         }
+        const customIds = (state.config?.apps || []).filter(isCustomApp).map((a) => a.id);
 
         for (const appItem of apps) {
           const vis = normalizeVisibility(appItem.visibility);
@@ -6924,10 +6956,19 @@ function openAppsDrawer() {
                 }
               });
             }
-            const footerRow = el('div', { style: 'display:flex;align-items:center;gap:0.45rem;' }, [
-              el('div', { style: 'flex:1;' }, [seg]),
+            const pos = customIds.indexOf(appItem.id);
+            const customTools = isCustom && !readOnly
+              ? [
+                  el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Edit', 'aria-label': `Edit ${appItem.name}`, onClick: () => openCustomForm(appItem) }),
+                  el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: '↑', title: 'Move up', 'aria-label': `Move ${appItem.name} up`, disabled: pos <= 0 || isInFlight('app-order-custom'), onClick: () => moveCustom(appItem.id, -1) }),
+                  el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: '↓', title: 'Move down', 'aria-label': `Move ${appItem.name} down`, disabled: pos === customIds.length - 1 || isInFlight('app-order-custom'), onClick: () => moveCustom(appItem.id, 1) })
+                ]
+              : [];
+            const footerRow = el('div', { class: 'tc-app-picker-footer' }, [
+              el('div', { class: 'tc-app-picker-seg' }, [seg]),
               statusBtn,
-              isCustom
+              ...customTools,
+              isCustom && !readOnly
                 ? el('button', {
                     type: 'button',
                     class: 'tc-btn-subtle tc-btn-xs tc-btn-danger',
@@ -6935,7 +6976,7 @@ function openAppsDrawer() {
                     disabled: isInFlight(`app-vis:${appItem.id}`),
                     onClick: () => {
                       const nextApps = (state.config?.apps || []).filter((a) => a.id !== appItem.id);
-                      saveConfigPatch({ apps: nextApps }, { redraw: drawList, key: `app-vis:${appItem.id}`, saved: `Removed ${appItem.name}` });
+                      saveConfigPatch({ apps: nextApps }, { redraw: () => (drawTabs(), drawList()), key: `app-vis:${appItem.id}`, saved: `Removed ${appItem.name}` });
                     }
                   })
                 : null
@@ -6979,8 +7020,23 @@ function openAppsDrawer() {
         drawList();
       });
 
+      let customSection = null;
+      let openCustomForm = () => {};
+      const readOnlyNote = admin && readOnly ? repoReadOnlyNotice() : null;
+      /** Move a custom app up or down among the custom apps (a team setting, so it may go to the repo). */
+      function moveCustom(id, dir) {
+        const apps = [...(state.config?.apps || [])];
+        const idxs = apps.map((a, i) => (isCustomApp(a) ? i : -1)).filter((i) => i >= 0);
+        const at = idxs.findIndex((i) => apps[i].id === id);
+        const to = at + dir;
+        if (at < 0 || to < 0 || to >= idxs.length) return;
+        [apps[idxs[at]], apps[idxs[to]]] = [apps[idxs[to]], apps[idxs[at]]];
+        saveConfigPatch({ apps }, { redraw: () => drawList(true), key: 'app-order-custom', saved: 'Custom app order saved for everyone' });
+      }
+
       if (admin) {
-        const customSection = el('div', { style: 'display:flex;flex-direction:column;gap:0.55rem;' });
+        customSection = el('div', { style: 'display:flex;flex-direction:column;gap:0.55rem;' });
+        if (readOnlyNote) customSection.append(readOnlyNote);
         const toggleCustomBtn = el('button', {
           type: 'button',
           class: 'tc-btn-subtle',
@@ -7008,28 +7064,44 @@ function openAppsDrawer() {
           el('label', { class: 'tc-cat-check' }, [el('input', { type: 'checkbox', value: id }), el('span', { text })])
         );
         const catField = el('fieldset', { class: 'tc-cat-fieldset' }, [el('legend', { class: 'tc-muted-sm', text: 'Use cases (optional)' }), ...catBoxes]);
-        const cancelCustomBtn = el('button', {
-          type: 'button',
-          class: 'tc-btn-subtle tc-btn-sm',
-          text: 'Cancel',
-          onClick: () => {
-            customForm.hidden = true;
-            toggleCustomBtn.hidden = false;
-            customForm.reset();
-          }
-        });
+        const closeCustomForm = () => {
+          customForm.hidden = true;
+          toggleCustomBtn.hidden = readOnly;
+          customForm.reset();
+          editingId = null;
+        };
+        const cancelCustomBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Cancel', onClick: closeCustomForm });
+        const formTitle = el('strong', { style: 'font-size:0.86rem;', text: 'Add a custom app' });
+        const formSubmit = el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm', text: 'Add app' });
 
-        toggleCustomBtn.addEventListener('click', () => {
+        /** Open the form empty (add) or filled in from an app (edit). */
+        openCustomForm = (appItem = null) => {
+          customForm.reset();
+          editingId = appItem?.id || null;
+          formTitle.textContent = appItem ? `Edit ${appItem.name}` : 'Add a custom app';
+          formSubmit.textContent = appItem ? 'Save app' : 'Add app';
+          if (appItem) {
+            nameIn.value = appItem.name || '';
+            descIn.value = appItem.description || '';
+            urlIn.value = appItem.url || '';
+            statusUrlIn.value = appItem.statusUrl || '';
+            iconIn.value = APP_ICONS[appItem.icon] ? appItem.icon : 'paver';
+            visIn.value = normalizeVisibility(appItem.visibility);
+            badgeIn.value = appItem.badge || '';
+            for (const b of catBoxes) {
+              const input = b.querySelector('input');
+              input.checked = (appItem.categories || []).includes(input.value);
+            }
+          }
           customForm.hidden = false;
           toggleCustomBtn.hidden = true;
+          customForm.scrollIntoView({ block: 'nearest' });
           nameIn.focus();
-        });
+        };
+        toggleCustomBtn.addEventListener('click', () => openCustomForm());
 
         customForm.append(
-          el('div', { style: 'display:flex;justify-content:space-between;align-items:center;' }, [
-            el('strong', { style: 'font-size:0.86rem;', text: 'Add Custom Direct App' }),
-            cancelCustomBtn
-          ]),
+          el('div', { style: 'display:flex;justify-content:space-between;align-items:center;' }, [formTitle, cancelCustomBtn]),
           nameIn,
           descIn,
           urlIn,
@@ -7039,45 +7111,65 @@ function openAppsDrawer() {
           visIn,
           badgeIn,
           catField,
-          el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm', text: 'Add app' })
+          formSubmit
         );
         customForm.addEventListener('submit', (e) => {
           e.preventDefault();
-          const submitBtn = customForm.querySelector('button[type="submit"]');
+          const url = urlIn.value.trim();
+          if (!/^https:\/\//i.test(url)) {
+            showToast('App links must start with https://');
+            urlIn.focus();
+            return;
+          }
+          const fields = {
+            name: nameIn.value.trim(),
+            description: descIn.value.trim(),
+            url,
+            statusUrl: statusUrlIn.value.trim(),
+            icon: iconIn.value || 'paver',
+            badge: badgeIn.value.trim(),
+            visibility: visIn.value,
+            categories: catBoxes.map((b) => b.querySelector('input')).filter((i) => i.checked).map((i) => i.value)
+          };
+          const current = state.config?.apps || [];
+          const editing = editingId;
+          const nextApps = editing
+            ? current.map((a) => (a.id === editing ? { ...a, ...fields } : a))
+            : [...current, { id: `custom-${Date.now()}`, ...fields }];
           saveConfigPatch(
-            {
-              apps: [
-                ...(state.config?.apps || []),
-                {
-                  id: `custom-${Date.now()}`,
-                  name: nameIn.value,
-                  description: descIn.value,
-                  url: urlIn.value,
-                  statusUrl: statusUrlIn.value.trim(),
-                  icon: iconIn.value || 'paver',
-                  badge: badgeIn.value,
-                  visibility: visIn.value,
-                  categories: catBoxes.map((b) => b.querySelector('input')).filter((i) => i.checked).map((i) => i.value)
-                }
-              ]
-            },
-            { redraw: () => (drawChips(), drawList()), control: submitBtn, key: 'app-add', saved: `Added ${nameIn.value}` }
+            { apps: nextApps },
+            { redraw: () => (drawTabs(), drawChips(), drawList()), control: formSubmit, key: 'app-add', saved: editing ? `Saved ${fields.name}` : `Added ${fields.name}` }
           ).then((r) => {
             // The form stays filled in if the save failed, so the Admin can fix it and retry.
-            if (!r.ok) return;
-            customForm.reset();
-            customForm.hidden = true;
-            toggleCustomBtn.hidden = false;
+            if (r.ok) closeCustomForm();
           });
         });
         customSection.append(toggleCustomBtn, customForm);
-        body.append(infoBanner, customSection, chipSlot, searchIn, listWrap);
+        toggleCustomBtn.hidden = readOnly;
+        body.append(tabs, infoBanner, customSection, chipSlot, searchIn, listWrap);
       } else {
-        body.append(infoBanner, chipSlot, searchIn, listWrap);
+        body.append(tabs, infoBanner, chipSlot, searchIn, listWrap);
+      }
+
+      function showTab() {
+        drawTabs();
+        const custom = tab === 'custom';
+        chipSlot.hidden = custom;
+        if (customSection) customSection.hidden = !custom;
+        if (readOnlyNote) readOnlyNote.hidden = !custom;
+        searchIn.placeholder = custom ? 'Search custom apps...' : 'Search IBM Cloud & SaaS apps...';
+        infoBanner.textContent = custom
+          ? admin
+            ? 'Your team’s own tools. Included apps appear on everyone’s Home; Available apps can be pinned by members; Excluded apps stay hidden.'
+            : 'Tools your Admins added. Pin Available ones to show them on your Home grid.'
+          : admin
+            ? 'Included apps appear on everyone’s Home; Available apps can be pinned by members; Excluded apps stay hidden.'
+            : 'Pin apps to show them on your Teamspace Home grid. All app tiles open directly in IBM Cloud.';
+        drawList();
       }
 
       drawChips();
-      drawList();
+      showTab();
     }
   );
 }
@@ -7271,7 +7363,18 @@ function openEditShortcutsDrawer() {
         const chk = el('input', { type: 'checkbox' });
         chk.checked = Boolean(sc.adminOnly);
         lbl.addEventListener('input', () => { sc.label = lbl.value; });
-        url.addEventListener('input', () => { sc.url = url.value; });
+        url.addEventListener('input', () => {
+          sc.url = url.value;
+          // A console link names itself while the label is still the placeholder (or its own earlier guess).
+          const parsed = consoleShortcutFromUrl(url.value);
+          if (parsed.ok && (!sc.label.trim() || sc.label === 'New link' || sc.label === sc.autoLabel)) {
+            sc.label = lbl.value = sc.autoLabel = parsed.label;
+          }
+        });
+        url.addEventListener('change', () => {
+          const parsed = consoleShortcutFromUrl(url.value);
+          if (parsed.ok) sc.url = url.value = parsed.url;
+        });
         chk.addEventListener('change', () => { sc.adminOnly = chk.checked; });
 
         if (!sc.id) sc.id = `sc-${idx}-${Date.now()}`;
@@ -7283,7 +7386,7 @@ function openEditShortcutsDrawer() {
               el('span', { class: 'tc-btn-group' }, [
                 el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', 'aria-label': `Move ${sc.label} up`, text: '↑', disabled: idx === 0, onClick: () => { draft.splice(idx - 1, 0, draft.splice(idx, 1)[0]); draw(); } }),
                 el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', 'aria-label': `Move ${sc.label} down`, text: '↓', disabled: idx === draft.length - 1, onClick: () => { draft.splice(idx + 1, 0, draft.splice(idx, 1)[0]); draw(); } }),
-                el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs tc-btn-danger', text: 'Remove', onClick: () => { draft.splice(idx, 1); draw(); } })
+                el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs tc-btn-danger', text: 'Remove', onClick: () => { draft.splice(idx, 1); draw(); drawPicks(); } })
               ])
             ])
           ]);
@@ -7300,10 +7403,61 @@ function openEditShortcutsDrawer() {
         listWrap.appendChild(row);
       });
     }
+    // Add an IBM Cloud page: paste any cloud.ibm.com link (labelled from its path, account noise removed) or pick one.
+    const pasteIn = el('input', { type: 'url', class: 'tc-input', placeholder: 'Paste a cloud.ibm.com link', 'aria-label': 'IBM Cloud console link', 'aria-describedby': 'tc-sc-paste-hint' });
+    const pasteHint = el('div', { id: 'tc-sc-paste-hint', class: 'tc-muted-sm', 'aria-live': 'polite', text: 'The label comes from the page, e.g. /iam/groups → Access groups.' });
+    const pasteAdd = el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm tc-sc-paste-add', text: 'Add', disabled: true });
+    const pickRow = el('div', { class: 'tc-sc-picks', role: 'group', 'aria-label': 'Common IBM Cloud pages' });
+    const sameUrl = (a, b) => String(a || '').replace(/\/+$/, '') === String(b || '').replace(/\/+$/, '');
+    function addShortcut(label, url) {
+      if (draft.some((x) => sameUrl(x.url, url))) {
+        showToast(`${label} is already a shortcut`);
+        return;
+      }
+      draft.push({ id: `sc-${Date.now()}`, label, url, adminOnly: false });
+      draw();
+      drawPicks();
+    }
+    function drawPicks() {
+      const picks = COMMON_CONSOLE_PAGES.filter((p) => !draft.some((x) => sameUrl(x.url, `https://cloud.ibm.com${p.path}`)));
+      pickRow.replaceChildren(...picks.map((p) => el('button', {
+        type: 'button',
+        class: 'tc-filter-chip tc-sc-pick',
+        text: `+ ${p.label}`,
+        title: `https://cloud.ibm.com${p.path}`,
+        onClick: () => addShortcut(p.label, `https://cloud.ibm.com${p.path}`)
+      })));
+    }
+    function updatePaste() {
+      const v = pasteIn.value.trim();
+      const parsed = consoleShortcutFromUrl(v);
+      pasteAdd.disabled = !parsed.ok;
+      pasteHint.classList.toggle('is-error', Boolean(v) && !parsed.ok);
+      pasteHint.textContent = !v
+        ? 'The label comes from the page, e.g. /iam/groups → Access groups.'
+        : parsed.ok ? `Adds “${parsed.label}” → ${parsed.url}` : parsed.error;
+    }
+    pasteIn.addEventListener('input', updatePaste);
+    const pasteForm = el('form', { class: 'tc-list-box tc-sc-paste' }, [
+      el('strong', { style: 'font-size:0.86rem;', text: 'Add an IBM Cloud page' }),
+      el('div', { class: 'tc-sc-paste-row' }, [pasteIn, pasteAdd]),
+      pasteHint,
+      pickRow
+    ]);
+    pasteForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const parsed = consoleShortcutFromUrl(pasteIn.value);
+      if (!parsed.ok) return;
+      addShortcut(parsed.label, parsed.url);
+      pasteIn.value = '';
+      updatePaste();
+    });
     draw();
+    drawPicks();
 
     // Save always sits bottom left in the sticky footer; everything else goes to its right.
     body.append(
+      pasteForm,
       listWrap,
       el('div', { class: 'tc-drawer-sticky-footer' }, [
         el('button', {

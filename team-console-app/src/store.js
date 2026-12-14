@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { buildDefaultConfig, buildDefaultNotes, DEFAULT_DESIGN_TOKENS, resolveDefaultLinks } from './defaults.js';
+import { buildDefaultConfig, buildDefaultNotes, DEFAULT_DESIGN_TOKENS, migrateDefaultShortcuts, resolveDefaultLinks } from './defaults.js';
 import { httpError, logError } from './errors.js';
 import { applyLocks, assertNotLocked, parseFleetPolicy } from './policy.js';
 import { ephemeralPolicy } from './ephemeral.js';
@@ -725,6 +725,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
         }
       }
     }
+    // Shortcuts that duplicate App tiles (billing, IAM, account…) retire when the team never changed them.
+    if (saved && Array.isArray(saved.shortcuts)) saved.shortcuts = migrateDefaultShortcuts(saved.shortcuts, fallback.shortcuts);
     // "Team Console" was the default name before the Teamspace rename. A title, assistant name or sign-in
     // tab title still equal to that old default was never changed, so it follows the new default, unless
     // the deployment's team_name is still "Team Console" on purpose. Any other value is kept.

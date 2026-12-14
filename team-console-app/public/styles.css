@@ -3729,3 +3729,19 @@ html { scroll-padding-top: calc(var(--tc-header-h, 4.5rem) + 0.75rem); }
 @media (max-width: 360px) {
   .tc-team-search-row { flex-direction: column; align-items: stretch; }
 }
+
+/* Edit Shortcuts: paste a console link or pick a common page. */
+.tc-sc-paste { gap: 0.5rem; }
+.tc-sc-paste-row { display: flex; gap: 0.5rem; align-items: center; }
+.tc-sc-paste-row > .tc-input { flex: 1 1 auto; min-width: 0; min-height: 44px; }
+.tc-sc-paste-add { flex: none; min-height: 44px; min-width: 64px; }
+#tc-sc-paste-hint { overflow-wrap: anywhere; }
+#tc-sc-paste-hint.is-error { color: var(--tc-status-red-ink); }
+.tc-sc-picks { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.tc-sc-pick { min-height: 36px; }
+@media (pointer: coarse) { .tc-sc-pick { min-height: 44px; } }
+
+/* Manage Apps: each card's controls wrap onto a second line in a narrow panel instead of squeezing. */
+.tc-app-picker-footer { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
+.tc-app-picker-seg { flex: 1 1 auto; min-width: 0; }
+.tc-app-picker-footer:has(> :nth-child(3)) > .tc-app-picker-seg { flex-basis: 100%; }
