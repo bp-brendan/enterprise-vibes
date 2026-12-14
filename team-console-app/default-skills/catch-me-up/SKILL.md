@@ -15,6 +15,8 @@ Purpose: a short brief of what changed since the person's last visit, action ite
 ## Uses
 - "Events since your last visit" (Teamspace appends them below)
 - Status Pulse: "Needs attention" (MCP `get_urgent_status`)
+- Recent team changes: Activity, newest first (MCP `get_recent_activity`)
+- IBM Cloud status: notices that affect team projects (MCP `get_ibm_cloud_status`)
 - Team broadcast, if one is posted
 - Config repo pull requests, if listed
 

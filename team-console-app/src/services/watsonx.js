@@ -62,7 +62,10 @@ const TOPIC_RE = {
   skills: /\b(skills?|practices?|guidelines?|standards?|playbooks?|rules?)\b/i,
   shortcuts: /\b(shortcuts?|links?|billing|iam|account|support)\b/i,
   repo: /\b(repo|github|git|sync|pull requests?|prs?|config)\b/i,
-  activity: /\b(recent|change\w*|history|activity|audit|rollback|happened|latest)\b/i
+  activity: /\b(recent|change\w*|history|activity|audit|rollback|happened|latest)\b/i,
+  resources: /\b(resources?|crns?|instances?|deployed|infrastructure|what.?s running)\b/i,
+  ibmstatus: /\b(ibm cloud status|incidents?|outages?|degrad\w*|maintenance|notices?|ibm cloud notices?)\b/i,
+  fleet: /\b(fleet|polic(?:y|ies)|locked|platform team)\b/i
 };
 
 /**
@@ -71,20 +74,24 @@ const TOPIC_RE = {
  * are always there; project, catalog, activity and skill detail when the question touches them.
  */
 export async function buildWorkspaceContext(config, contextData = {}, prompt = '', { skill = null } = {}) {
-  const { projects = [], catalog, consoleConfig, skills = [], notes, statusPulse, repo, projectCi, prefs, broadcast = null, workspace = null, recentActivity = [] } = contextData;
+  const { projects = [], catalog, consoleConfig, skills = [], notes, statusPulse, repo, projectCi, prefs, broadcast = null, workspace = null, recentActivity = [], resources = {}, ibmStatus = null, projectsUnavailable = '' } = contextData;
   const consoleTitle = consoleConfig?.title || config.teamName;
   const assistantName = consoleConfig?.assistantName || 'Teamspace';
   // A skill run brings in the context its SKILL.md talks about (projects, catalog, repo...), not just what the prompt names.
   const skillBody = skill ? String(skill.content || '').replace(/^---[\s\S]*?\n---/, '') : '';
   const q = `${String(prompt || '')}\n${skillBody}`;
   const asks = (topic) => TOPIC_RE[topic].test(q);
-  const base = { consoleConfig: consoleConfig || {}, projects, catalog, statusPulse, skills, notes, repo, projectCi, prefs, broadcast, workspace, recentActivity };
+  const base = { consoleConfig: consoleConfig || {}, projects, catalog, statusPulse, skills, notes, repo, projectCi, prefs, broadcast, workspace, recentActivity, resources, ibmStatus, projectsUnavailable };
 
   const sections = ['apps', 'attention', 'projects', 'workspace'];
   if (asks('catalog')) sections.push('catalog');
   if (asks('shortcuts')) sections.push('shortcuts');
   if (asks('repo')) sections.push('repo');
   if (asks('activity') || asks('projects')) sections.push('activity');
+  // Sections a skill's "Uses" list (or the question) names: deployed resources, IBM Cloud status, fleet policy.
+  if (asks('resources')) sections.push('resources');
+  if (asks('ibmstatus')) sections.push('ibmstatus');
+  if (asks('fleet')) sections.push('fleet');
   const contextMd = buildTeamContextMd({ ...base, sections, projectDetail: asks('projects'), outputsPerProject: 6, diagrams: asks('projects') || asks('catalog') });
 
   // Other skills' bodies only for a plain question about skills; a skill run needs its own body (added by chat), not theirs.
