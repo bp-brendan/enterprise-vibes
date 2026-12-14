@@ -209,6 +209,36 @@ test('lockBadge, switchField, actionRow, notice, keyRow', () => {
   assert.ok(k.querySelector('.tc-agent-dot.is-idle'));
 });
 
+test('dragHandle / sortable: six-dot handle labelled "Reorder <name>"; whole-item drag gets an overlay handle, handle-only drag toggles draggable', () => {
+  const h = ui.dragHandle({ label: 'Status pulse' });
+  assert.equal(h.getAttribute('aria-label'), 'Reorder Status pulse');
+  assert.equal(h.querySelectorAll('circle').length, 6);
+  const tile = ui.el('a', { text: 'Code Engine' });
+  const grip = ui.sortable(tile, { id: 'code-engine', type: 'application/x-tc-app', label: 'Code Engine', onReorder() {} });
+  assert.equal(tile.getAttribute('draggable'), 'true');
+  assert.ok(tile.classList.contains('tc-sortable') && grip.classList.contains('is-overlay') && tile.contains(grip));
+  const row = ui.el('li');
+  const handle = row.appendChild(ui.dragHandle({ label: 'Apps' }));
+  ui.sortable(row, { id: 'apps', type: 'application/x-tc-layout', handle, onReorder() {} });
+  assert.equal(row.getAttribute('draggable'), 'false', 'drags by the handle only');
+  handle.dispatchEvent(new Event('pointerdown'));
+  assert.equal(row.getAttribute('draggable'), 'true');
+  // Hover and keyboard focus show it; touch always does; no layout shift (absolute overlay, reserved inline width).
+  assert.match(stylesCss, /\.tc-sortable:hover \.tc-drag-handle, \.tc-sortable:focus-within \.tc-drag-handle/);
+  assert.match(stylesCss, /@media \(pointer: coarse\) \{ \.tc-drag-handle \{ opacity: 1; \} \}/);
+});
+
+test('guard: every drag reorder uses ui.sortable with the shared handle', () => {
+  assert.doesNotMatch(appJs, /addEventListener\('dragstart'/, 'drag wiring lives in components.js');
+  assert.doesNotMatch(appJs, /⋮⋮/, 'the handle is the six-dot icon from ui.dragHandle');
+  for (const m of appJs.matchAll(/attachDragReorder\(/g)) {
+    if (appJs.slice(m.index - 9, m.index) === 'function ') continue;
+    const next = appJs.indexOf('attachDragReorder(', m.index + 1);
+    const call = appJs.slice(m.index, Math.min(next < 0 ? Infinity : next, m.index + 1500));
+    assert.match(call, /label: /, 'each sortable names its item for "Reorder <name>"');
+  }
+});
+
 test('toast: message, one action, live region host', () => {
   const host = mount(ui.el('div', { hidden: true }));
   let retried = 0;

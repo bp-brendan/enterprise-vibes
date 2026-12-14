@@ -502,3 +502,127 @@ export function createDrawer({ drawer, backdrop, body, title, subtitle, closeBtn
   }
   return { open, close, resetScroll, get key() { return key; } };
 }
+
+/**
+ * DragHandle: the Carbon "draggable" six-dot icon. Shown on hover and keyboard focus of its item, always on touch
+ * (no hover there). `overlay` places it in the item's top-left corner (absolute, so nothing shifts); otherwise it
+ * sits inline in reserved space. aria-label "Reorder <name>"; keyboard users keep the item's Move up / Move down.
+ */
+const SVG_NS = 'http://www.w3.org/2000/svg';
+export function dragHandle({ label = 'item', overlay = false, hidden = false } = {}) {
+  const handle = el('span', { class: `tc-drag-handle${overlay ? ' is-overlay' : ''}`, role: 'img', 'aria-label': `Reorder ${label}`, title: 'Drag to reorder', hidden });
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 32 32');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  for (const [cx, cy] of [[10, 6], [22, 6], [10, 16], [22, 16], [10, 26], [22, 26]]) {
+    const c = document.createElementNS(SVG_NS, 'circle');
+    c.setAttribute('cx', String(cx));
+    c.setAttribute('cy', String(cy));
+    c.setAttribute('r', '2.5');
+    svg.appendChild(c);
+  }
+  handle.appendChild(svg);
+  return handle;
+}
+
+let activeDrag = null;
+let dropMarker = null;
+const dropContainers = new WeakSet();
+
+// Where the dragged item would land: before or after the nearest other item, judged by the pointer.
+function findDropSlot(containerEl, draggedEl, x, y) {
+  const items = Array.from(containerEl.children).filter((c) => c.dataset.dragId && c !== draggedEl);
+  if (!items.length) return null;
+  let best = null;
+  for (const node of items) {
+    const r = node.getBoundingClientRect();
+    const dx = Math.max(r.left - x, 0, x - r.right);
+    const dy = Math.max(r.top - y, 0, y - r.bottom);
+    const d = dx * dx + dy * dy;
+    if (!best || d < best.d) best = { node, r, d };
+  }
+  // Items laid out side by side (a grid row or a horizontal strip) split left/right; a single column splits top/bottom.
+  const sideBySide = items.some((n) => n !== best.node && Math.abs(n.getBoundingClientRect().top - best.r.top) < 4);
+  const before = sideBySide ? x < best.r.left + best.r.width / 2 : y < best.r.top + best.r.height / 2;
+  return { node: best.node, rect: best.r, before, sideBySide };
+}
+
+function showDropMarker(slot) {
+  if (!dropMarker) {
+    dropMarker = el('div', { class: 'tc-drop-marker', 'aria-hidden': 'true' });
+    document.body.appendChild(dropMarker);
+  }
+  const { rect: r, before, sideBySide } = slot;
+  const gap = 6;
+  if (sideBySide) {
+    const left = before ? r.left - gap : r.right + gap;
+    Object.assign(dropMarker.style, { left: `${left - 2}px`, top: `${r.top}px`, width: '4px', height: `${r.height}px` });
+  } else {
+    const top = before ? r.top - gap : r.bottom + gap;
+    Object.assign(dropMarker.style, { left: `${r.left}px`, top: `${top - 2}px`, width: `${r.width}px`, height: '4px' });
+  }
+  dropMarker.hidden = false;
+}
+
+/**
+ * Sortable: drag-to-reorder for one item among its siblings (same parent, same `type`). `onReorder(ids)` gets the
+ * new order of the siblings' ids. With `handle` (a dragHandle placed in the item) the item drags by the handle only,
+ * so its text and buttons work as usual; without one, the whole item drags and an overlay handle is added.
+ * Returns the handle.
+ */
+export function sortable(node, { id, type, onReorder, label = '', handle = null } = {}) {
+  node.dataset.dragId = id;
+  node.classList.add('tc-sortable');
+  let grip = handle;
+  if (grip) {
+    node.setAttribute('draggable', 'false');
+    grip.addEventListener('pointerdown', () => node.setAttribute('draggable', 'true'));
+    grip.addEventListener('pointerup', () => node.setAttribute('draggable', 'false'));
+    node.addEventListener('dragend', () => node.setAttribute('draggable', 'false'));
+  } else {
+    node.setAttribute('draggable', 'true');
+    grip = dragHandle({ label: label || id, overlay: true });
+    node.classList.add('has-overlay-handle');
+    node.appendChild(grip);
+  }
+
+  node.addEventListener('dragstart', (e) => {
+    const containerEl = node.parentElement;
+    const initialOrder = containerEl ? Array.from(containerEl.children).map((c) => c.dataset.dragId).filter(Boolean).join(',') : '';
+    activeDrag = { type, draggedEl: node, containerEl, initialOrder, onReorder, slot: null };
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData(type, id);
+    e.dataTransfer.setData('text/plain', id);
+    document.body.classList.add('tc-is-dragging');
+    // Mark the source after the browser has taken its drag image, so the image stays solid.
+    requestFrame(() => node.classList.add('is-dragging'));
+    if (containerEl && !dropContainers.has(containerEl)) {
+      dropContainers.add(containerEl);
+      containerEl.addEventListener('dragover', (ev) => {
+        if (!activeDrag || activeDrag.containerEl !== containerEl || !ev.dataTransfer?.types?.includes(activeDrag.type)) return;
+        ev.preventDefault();
+        ev.dataTransfer.dropEffect = 'move';
+        activeDrag.slot = findDropSlot(containerEl, activeDrag.draggedEl, ev.clientX, ev.clientY);
+        if (activeDrag.slot) showDropMarker(activeDrag.slot);
+      });
+      containerEl.addEventListener('drop', (ev) => {
+        if (!activeDrag || activeDrag.containerEl !== containerEl) return;
+        ev.preventDefault();
+        const { slot, draggedEl, initialOrder, onReorder: commit } = activeDrag;
+        if (!slot) return;
+        if (slot.before) slot.node.before(draggedEl);
+        else slot.node.after(draggedEl);
+        const nextIds = Array.from(containerEl.children).map((c) => c.dataset.dragId).filter(Boolean);
+        if (nextIds.join(',') !== initialOrder) commit(nextIds);
+      });
+    }
+  });
+  node.addEventListener('dragend', () => {
+    node.classList.remove('is-dragging');
+    document.body.classList.remove('tc-is-dragging');
+    if (dropMarker) dropMarker.hidden = true;
+    activeDrag = null;
+  });
+  return grip;
+}

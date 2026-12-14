@@ -2108,95 +2108,9 @@ function renderInlineAvatarEditor(hostEl, currentAvatarUrl, onSaved, { targetNam
   );
 }
 
-let activeDrag = null;
-let dropMarker = null;
-const dropContainers = new WeakSet();
-
-// Where the dragged item would land: before or after the nearest other item, judged by the pointer.
-function findDropSlot(containerEl, draggedEl, x, y) {
-  const items = Array.from(containerEl.children).filter((c) => c.dataset.dragId && c !== draggedEl);
-  if (!items.length) return null;
-  let best = null;
-  for (const node of items) {
-    const r = node.getBoundingClientRect();
-    const dx = Math.max(r.left - x, 0, x - r.right);
-    const dy = Math.max(r.top - y, 0, y - r.bottom);
-    const d = dx * dx + dy * dy;
-    if (!best || d < best.d) best = { node, r, d };
-  }
-  // Items laid out side by side (a grid row or a horizontal strip) split left/right; a single column splits top/bottom.
-  const sideBySide = items.some((n) => n !== best.node && Math.abs(n.getBoundingClientRect().top - best.r.top) < 4);
-  const before = sideBySide ? x < best.r.left + best.r.width / 2 : y < best.r.top + best.r.height / 2;
-  return { node: best.node, rect: best.r, before, sideBySide };
-}
-
-function showDropMarker(slot) {
-  if (!dropMarker) {
-    dropMarker = document.createElement('div');
-    dropMarker.className = 'tc-drop-marker';
-    dropMarker.setAttribute('aria-hidden', 'true');
-    document.body.appendChild(dropMarker);
-  }
-  const { rect: r, before, sideBySide } = slot;
-  const gap = 6;
-  if (sideBySide) {
-    const left = before ? r.left - gap : r.right + gap;
-    Object.assign(dropMarker.style, { left: `${left - 2}px`, top: `${r.top}px`, width: '4px', height: `${r.height}px` });
-  } else {
-    const top = before ? r.top - gap : r.bottom + gap;
-    Object.assign(dropMarker.style, { left: `${r.left}px`, top: `${top - 2}px`, width: `${r.width}px`, height: '4px' });
-  }
-  dropMarker.hidden = false;
-}
-
-function hideDropMarker() {
-  if (dropMarker) dropMarker.hidden = true;
-}
-
-function attachDragReorder(elNode, mimeType, itemId, _getCurrentOrderedIds, onReordered) {
-  elNode.dataset.dragId = itemId;
-  elNode.setAttribute('draggable', 'true');
-
-  elNode.addEventListener('dragstart', (e) => {
-    const containerEl = elNode.parentElement;
-    const initialOrder = containerEl
-      ? Array.from(containerEl.children).map((c) => c.dataset.dragId).filter(Boolean).join(',')
-      : '';
-    activeDrag = { mimeType, draggedEl: elNode, containerEl, initialOrder, onReordered, slot: null };
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData(mimeType, itemId);
-    e.dataTransfer.setData('text/plain', itemId);
-    document.body.classList.add('tc-is-dragging');
-    // Mark the source after the browser has taken its drag image, so the image stays solid.
-    requestAnimationFrame(() => elNode.classList.add('is-dragging'));
-    if (containerEl && !dropContainers.has(containerEl)) {
-      dropContainers.add(containerEl);
-      containerEl.addEventListener('dragover', (ev) => {
-        if (!activeDrag || activeDrag.containerEl !== containerEl || !ev.dataTransfer?.types?.includes(activeDrag.mimeType)) return;
-        ev.preventDefault();
-        ev.dataTransfer.dropEffect = 'move';
-        activeDrag.slot = findDropSlot(containerEl, activeDrag.draggedEl, ev.clientX, ev.clientY);
-        if (activeDrag.slot) showDropMarker(activeDrag.slot);
-      });
-      containerEl.addEventListener('drop', (ev) => {
-        if (!activeDrag || activeDrag.containerEl !== containerEl) return;
-        ev.preventDefault();
-        const { slot, draggedEl, initialOrder, onReordered: commit } = activeDrag;
-        if (!slot) return;
-        if (slot.before) slot.node.before(draggedEl);
-        else slot.node.after(draggedEl);
-        const nextIds = Array.from(containerEl.children).map((c) => c.dataset.dragId).filter(Boolean);
-        if (nextIds.join(',') !== initialOrder) commit(nextIds);
-      });
-    }
-  });
-
-  elNode.addEventListener('dragend', () => {
-    elNode.classList.remove('is-dragging');
-    document.body.classList.remove('tc-is-dragging');
-    hideDropMarker();
-    activeDrag = null;
-  });
+/** Drag-to-reorder with the shared six-dot handle (ui.sortable); kept as a thin wrapper for the call sites below. */
+function attachDragReorder(elNode, mimeType, itemId, _getCurrentOrderedIds, onReordered, opts = {}) {
+  return ui.sortable(elNode, { id: itemId, type: mimeType, onReorder: onReordered, ...opts });
 }
 
 function normalizeVisibility(raw) {
@@ -2321,7 +2235,8 @@ function renderApps() {
           },
           request: () => api('/api/me/app-prefs', { method: 'PUT', body: JSON.stringify({ appOrder: nextIds }) })
         });
-      }
+      },
+      { label: appItem.name }
     );
     grid.appendChild(link);
   });
@@ -2829,7 +2744,8 @@ function renderProjects() {
           },
           request: () => api('/api/me/app-prefs', { method: 'PUT', body: JSON.stringify({ projectOrder: nextIds }) })
         });
-      }
+      },
+      { label: proj.name }
     );
     grid.appendChild(card);
   }
@@ -2887,7 +2803,7 @@ function renderShortcuts() {
         const byId = new Map(shortcuts.map((x, j) => [x.id || `s${j}`, x]));
         const next = ids.map((id) => byId.get(id)).filter(Boolean);
         saveConfigPatch({ shortcuts: next }, { key: 'shortcuts-order', saved: 'Shortcut order saved for everyone' });
-      });
+      }, { label: s.label });
     }
     row.appendChild(pill);
   });
@@ -4924,13 +4840,14 @@ function renderHomeLayoutSection(redraw) {
       const nextHidden = toggle.checked ? hidden.filter((h) => h !== id) : [...hidden, id];
       save(order, nextHidden, toggle.checked ? `${meta.label} shown` : `${meta.label} hidden from the home page`);
     });
+    const layoutHandle = ui.dragHandle({ label: meta.label, hidden: readOnly });
     const li = el('li', { class: `tc-layout-row tc-reorder-row${isHidden ? ' is-hidden' : ''}`, 'data-id': id }, [
-      el('span', { class: 'tc-drag-handle', title: 'Drag to reorder', 'aria-hidden': 'true', text: '⋮⋮' }),
+      layoutHandle,
       el('label', { class: 'tc-layout-show' }, [toggle, el('span', { text: meta.label })]),
       el('span', { class: 'tc-layout-state', text: isHidden ? 'Hidden' : '' }),
       el('span', { class: 'tc-layout-move' }, [upBtn, downBtn])
     ]);
-    if (!readOnly) attachDragReorder(li, 'application/x-tc-layout', id, null, (ids) => save(ids, hidden, 'Layout saved for everyone'));
+    if (!readOnly) attachDragReorder(li, 'application/x-tc-layout', id, null, (ids) => save(ids, hidden, 'Layout saved for everyone'), { handle: layoutHandle, label: meta.label });
     list.appendChild(li);
   });
   const isDefault = order.join() === HOME_SECTION_IDS.join() && hidden.length === 0;
@@ -6555,7 +6472,7 @@ Output a concise update with:
     const locked = orderLocked();
     const orderControls = total > 1
       ? el('span', { class: 'tc-skill-order' }, [
-          el('span', { class: 'tc-drag-handle', title: locked ? '' : 'Drag to reorder', 'aria-hidden': 'true', text: '⋮⋮', hidden: locked }),
+          ui.dragHandle({ label: title, hidden: locked }),
           el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', 'data-move': 'up', 'aria-label': `Move ${title} up`, title: 'Move up', text: '↑', disabled: locked || idx === 0, onClick: () => move(-1, 'up') }),
           el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', 'data-move': 'down', 'aria-label': `Move ${title} down`, title: 'Move down', text: '↓', disabled: locked || idx === total - 1, onClick: () => move(1, 'down') }),
           policyLockBadge('skillOrder')
@@ -6564,12 +6481,7 @@ Output a concise update with:
     card.setAttribute('role', 'listitem');
     if (total > 1 && !locked) {
       // Drag by the handle only, so the card's text and buttons work as usual.
-      attachDragReorder(card, 'application/x-tc-skill-order', s.name, null, (names) => saveOrder(names));
-      card.setAttribute('draggable', 'false');
-      const handle = orderControls.querySelector('.tc-drag-handle');
-      handle.addEventListener('pointerdown', () => card.setAttribute('draggable', 'true'));
-      handle.addEventListener('pointerup', () => card.setAttribute('draggable', 'false'));
-      card.addEventListener('dragend', () => card.setAttribute('draggable', 'false'));
+      attachDragReorder(card, 'application/x-tc-skill-order', s.name, null, (names) => saveOrder(names), { handle: orderControls.querySelector('.tc-drag-handle'), label: title });
     } else {
       card.dataset.dragId = s.name;
     }
@@ -7754,7 +7666,7 @@ function openEditShortcutsDrawer() {
         chk.addEventListener('change', () => { sc.adminOnly = chk.checked; });
 
         if (!sc.id) sc.id = `sc-${idx}-${Date.now()}`;
-        const handle = el('span', { class: 'tc-drag-handle', title: 'Drag to reorder', 'aria-hidden': 'true', text: '⋮⋮' });
+        const handle = ui.dragHandle({ label: sc.label || 'shortcut' });
         const row = el('div', { class: 'tc-list-box tc-reorder-row' }, [
             el('div', { style: 'display:grid;grid-template-columns:auto 1fr 1.4fr;gap:0.4rem;align-items:center;' }, [handle, lbl, url]),
             el('div', { style: 'display:flex;justify-content:space-between;align-items:center;' }, [
@@ -7771,11 +7683,7 @@ function openEditShortcutsDrawer() {
           const byId = new Map(draft.map((x) => [x.id, x]));
           draft = ids.map((id) => byId.get(id)).filter(Boolean);
           draw();
-        });
-        row.setAttribute('draggable', 'false');
-        handle.addEventListener('pointerdown', () => row.setAttribute('draggable', 'true'));
-        row.addEventListener('dragend', () => row.setAttribute('draggable', 'false'));
-        handle.addEventListener('pointerup', () => row.setAttribute('draggable', 'false'));
+        }, { handle, label: sc.label });
         listWrap.appendChild(row);
       });
     }

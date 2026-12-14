@@ -182,6 +182,7 @@ export function installDom() {
     activeElement: null,
     _observers: [],
     createElement: (tag) => new Element(doc, tag),
+    createElementNS: (_ns, tag) => new Element(doc, tag),
     createTextNode: (t) => new Text(doc, t),
     contains: (n) => doc.documentElement.contains(n),
     getElementById: (id) => doc.documentElement.querySelector(`#${id}`),

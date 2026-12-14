@@ -3456,8 +3456,6 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 .tc-skill-option-add .tc-skill-option-name { color: var(--tc-accent-blue); }
 
 /* Reorderable rows (Edit Shortcuts, page layout): drag by the handle; arrow buttons do the same from the keyboard. */
-.tc-drag-handle { cursor: grab; color: var(--tc-ink-secondary); font-size: 0.8rem; letter-spacing: -2px; padding: 0 0.2rem; user-select: none; }
-.tc-drag-handle:active { cursor: grabbing; }
 .tc-reorder-row.is-dragging { opacity: 0.4; }
 
 /* Consistent Customize links & Admin tools inside the View menu and Team panel */
@@ -3861,7 +3859,6 @@ a.tc-tag:hover { text-decoration: underline; }
 .tc-skill-order-list { display: flex; flex-direction: column; gap: 0.6rem; }
 .tc-skill-order { display: inline-flex; align-items: center; gap: 0.2rem; flex-shrink: 0; }
 .tc-skill-order .tc-btn-xs { min-width: 32px; min-height: 32px; padding: 0 0.4rem; }
-.tc-skill-order .tc-drag-handle { cursor: grab; padding: 0 0.3rem; color: var(--tc-ink-secondary); user-select: none; }
 
 /* Skill editor: Save and Cancel at the left, Delete at the far right (its own line on phones). */
 
@@ -3924,3 +3921,16 @@ a.tc-tag:hover { text-decoration: underline; }
 .tc-token-label { font-size: 0.85rem; }
 .tc-switch-field { display: flex; flex-direction: column; gap: 0.25rem; }
 .tc-switch-field > p { margin: 0; }
+
+/* DragHandle + Sortable (components.js): six-dot handle on hover and keyboard focus, always on touch; never shifts layout. */
+.tc-drag-handle { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 20px; width: 20px; height: 20px; color: var(--tc-ink-secondary); cursor: grab; user-select: none; opacity: 0; transition: opacity 120ms ease; touch-action: none; }
+.tc-drag-handle[hidden] { display: none; }
+.tc-drag-handle svg { width: 16px; height: 16px; fill: currentColor; }
+.tc-drag-handle:active, body.tc-is-dragging, .tc-sortable.is-dragging { cursor: grabbing; }
+.tc-sortable { position: relative; }
+.tc-sortable:hover .tc-drag-handle, .tc-sortable:focus-within .tc-drag-handle, .tc-sortable:focus-visible .tc-drag-handle { opacity: 1; }
+.tc-drag-handle.is-overlay { position: absolute; top: 4px; left: 4px; pointer-events: none; }
+.tc-shortcut-pill.has-overlay-handle { padding-left: 1.5rem; }
+.tc-shortcut-pill.has-overlay-handle .tc-drag-handle { top: 50%; transform: translateY(-50%); }
+@media (pointer: coarse) { .tc-drag-handle { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .tc-drag-handle { transition: none; } }
