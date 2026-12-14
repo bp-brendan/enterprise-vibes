@@ -19,6 +19,7 @@ locals {
   fleet_policy_defaults     = try(jsondecode(var.fleet_policy).defaults, {})
   orchestrate_auto_register = tobool(lookup(local.fleet_policy_defaults, "orchestrate.autoRegister", var.auto_register_orchestrate))
   orchestrate_register      = local.orchestrate_auto_register && var.orchestrate_instance_crn != ""
+  orchestrate_write_access  = tobool(lookup(local.fleet_policy_defaults, "orchestrate.writeAccess", var.orchestrate_write_access))
   orchestrate_crn_parts     = split(":", var.orchestrate_instance_crn)
   orchestrate_region        = length(local.orchestrate_crn_parts) > 7 ? local.orchestrate_crn_parts[5] : ""
   orchestrate_instance_guid = length(local.orchestrate_crn_parts) > 7 ? local.orchestrate_crn_parts[7] : ""

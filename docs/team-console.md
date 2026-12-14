@@ -72,21 +72,28 @@ Existing deployments never move. Teamspace looks for a group this configuration 
 
 ## Connect your AI coding agents
 
-Open **Work with AI** in the header and copy the one setup prompt into your agent; it downloads the Agent Kit, places the team skills and adds the MCP server.
+Open **Work with AI → Connect your agent**. There are two ways in.
 
-1. **Create a token** in **Work with AI → MCP tokens**. MCP tokens (`tc_mcp_…`) are read-only (unless an Admin turned on [agent actions](#agent-actions-governed-writes) and you choose a write key) and only a SHA-256 hash is stored. Admins create keys that last 7, 30 or 90 days. With `mcp_user_tokens_enabled` on (the default; Admins can switch it in Customize → AI), every signed-in member can also create up to 2 personal keys of 7 or 30 days, see and revoke only their own, and loses them automatically when removed from the team. At most 25 keys are active at once; the Team panel lists connected agents with their last use. Lost a prompt? Keys are stored hashed, so they can't be shown again: **Regenerate prompt** on a key issues a replacement with the same name, access and expiry choice, revokes the old key and shows the new prompt once. Any agent using the old key stops working until you paste the new prompt into it. Members can regenerate only their own keys; write keys still need agent actions on. Both the revoke and the new key appear in Activity.
+**Paste this URL (the default for coding agents).** Add `<console URL>/mcp` as a remote MCP server with no key or header, for example `claude mcp add --transport http teamspace <console URL>/mcp` in Claude Code, then authenticate (`/mcp` → Authenticate). The agent opens your browser, you sign in to Teamspace as usual (App ID or company SSO) and approve it on a consent screen that names the app, where it will send you back, and what it asks for: `mcp:read`, plus `mcp:write` only when an Admin turned on [agent actions](#agent-actions-governed-writes) and you may create write keys. There's no key to copy or store. **Copy prompt** gives the same setup plus the team skills.
+
+How it works (MCP authorization, spec 2025-06-18): `/mcp` answers `401` with `WWW-Authenticate: Bearer resource_metadata="<console URL>/.well-known/oauth-protected-resource"`; the Protected Resource Metadata names Teamspace as its authorization server (`/.well-known/oauth-authorization-server`). Clients register themselves (RFC 7591 dynamic client registration; public clients only, redirect URIs on loopback `http://127.0.0.1`, `localhost` or `[::1]`, any port, or `https`), then use the authorization code flow with PKCE (`S256` only) and a `resource` bound to this Teamspace's `/mcp`. Access tokens are opaque and last an hour; refresh tokens rotate on every use, and reusing an old one revokes the sign-in. Both are stored as SHA-256 hashes with the MCP keys, so each sign-in shows in **MCP tokens** (tagged OAuth) and **Manage team → Connected agents** with **Revoke**, counts toward the 25 active keys (up to 5 sign-ins per person; connecting the same app again replaces its earlier sign-in), stops when its owner leaves the team, and is audited. A sign-in lasts up to `mcp.oauthMaxSessionDays` (default 30, at most 7 with write access); then the agent signs in again. Registration and token requests are rate-limited. Clients that need a custom URL scheme for the redirect (not loopback or https) use a static key.
+
+**Static keys (Advanced / Orchestrate / CI).** For watsonx Orchestrate, CI jobs and agents without OAuth. The key is shown once and copied on its own (**Copy key — store it as TEAMSPACE_MCP_TOKEN**); the setup prompt, `AGENTS.md`, the curl lines and the Agent Kit's `mcp.json` refer to `${TEAMSPACE_MCP_TOKEN}` and never hold the key. Where to keep it: `export TEAMSPACE_MCP_TOKEN=tc_mcp_…` in your shell profile or a git-ignored `.env`; Claude Code expands `"Authorization": "Bearer ${TEAMSPACE_MCP_TOKEN}"` in `.mcp.json`; Cursor (`.cursor/mcp.json`) and IBM Bob (`.bob/mcp.json`) use `${env:TEAMSPACE_MCP_TOKEN}`. watsonx Orchestrate is the exception: it keeps the raw key in its own encrypted connection field.
+
+1. **Create a token** in **Work with AI → MCP tokens**. MCP tokens (`tc_mcp_…`) are read-only (unless an Admin turned on [agent actions](#agent-actions-governed-writes) and you choose a write key) and only a SHA-256 hash is stored. Admins create keys that last 7, 30 or 90 days. With `mcp_user_tokens_enabled` on (the default; Admins can switch it in Customize → AI), every signed-in member can also create up to 2 personal keys of 7 or 30 days, see and revoke only their own, and loses them automatically when removed from the team. At most 25 keys are active at once; the Team panel lists connected agents with their last use. Lost a key? Keys are stored hashed, so they can't be shown again: **Regenerate prompt** on a key issues a replacement with the same name, access and expiry choice, revokes the old key and shows the new key once. Put it in `TEAMSPACE_MCP_TOKEN` (the prompt doesn't change); any agent using the old key stops working until then. OAuth sign-ins have no Regenerate: revoke them, or sign in again from the agent. Members can regenerate only their own keys; write keys still need agent actions on. Both the revoke and the new key appear in Activity.
 2. **Download the Agent Kit,** or copy the MCP config. The kit (`team-console-agent-kit.zip`) contains:
    - `AGENTS.md`: a personalised guide with your team notes and guardrails;
    - `DESIGN.md`: the console's design tokens;
    - `WORKSPACE.md`: a snapshot of projects, outputs and status, made when you download it;
-   - `mcp.json`;
+   - `mcp.json` (server `teamspace`, header `Authorization: Bearer ${TEAMSPACE_MCP_TOKEN}`);
    - every enabled team skill under `skills/`.
-3. **Point your agent at** `POST <console URL>/mcp` with `Authorization: Bearer <token>` (`"type": "streamable-http"`).
+3. **Point your agent at** `POST <console URL>/mcp` with `Authorization: Bearer ${TEAMSPACE_MCP_TOKEN}` (`"type": "streamable-http"`).
 
-A token can only call `/mcp`, `/api/docs/*`, `/api/agent-kit.zip` and `/api/skills/bundle.zip`. Every other route returns `403`, and browsers on other origins are refused. Agents can read the team's context but can't change anything.
+A token (static key or OAuth access token) can only call `/mcp`, `/api/docs/*`, `/api/agent-kit.zip` and `/api/skills/bundle.zip`. Every other route returns `403`, and browsers on other origins are refused. Agents can read the team's context but can't change anything.
 
 **Admin controls** (Customize → AI, each one can be set or locked by the Platform Team's `fleet_policy`):
 
+- **Let coding agents sign in with OAuth** (`mcp.oauthEnabled`, on by default) and **Sign-in lasts (days)** (`mcp.oauthMaxSessionDays`, 1 to 90, default 30). Off, the OAuth metadata and endpoints answer `404`, `/mcp`'s `401` no longer points at them, and existing sign-ins stop working at once; static keys are unaffected. Members can sign in only while member self-service keys (`mcp.userTokens`) are on.
 - **Turn on the Teamspace MCP server** (`mcp.enabled`, on by default). Off, `/mcp` answers `503` with `{"error": "The Teamspace MCP server is turned off…", "code": "mcp_disabled"}`.
 - **What agents may read** (`mcp.scope.projects`, `mcp.scope.notes`, `mcp.scope.skills`, `mcp.scope.diagrams`, all on by default). A scope that's off drops its tools and resources from `tools/list` and `resources/list`, a direct call says an Admin turned it off, and `AGENTS.md` and `WORKSPACE.md` served over MCP leave it out. Diagrams off removes every `diagrams` field from projects and the catalog.
 - **Model for Ask** (`assistant.model`): one of the watsonx.ai models the deployment allows (the supported list plus the deployment's `watsonx_ai_model_id`). It's read-only when the Platform Team locked it.
@@ -97,9 +104,9 @@ A token can only call `/mcp`, `/api/docs/*`, `/api/agent-kit.zip` and `/api/skil
 
 ### watsonx Orchestrate
 
-Add Teamspace to your watsonx Orchestrate agents as a read-only remote MCP server:
+Add Teamspace to your watsonx Orchestrate agents as a remote MCP server. Orchestrate uses a static key, which you paste into Orchestrate's own connection field:
 
-1. In Teamspace, open **Work with AI → Connect your agent → watsonx Orchestrate → Create key for Orchestrate**. Copy the URL and the key, then **Test connection**: Teamspace calls its own `/mcp` the way Orchestrate does (`initialize`, then `tools/list`) and shows the latency and tool count.
+1. In Teamspace, open **Work with AI → Connect your agent → Advanced / Orchestrate / CI → watsonx Orchestrate → Create key for Orchestrate** (a 30-day read-only key). With agent actions on, tick **With write access** for a 7-day write key that acts for you, within your own permissions and each action's Allowed / Needs approval / Off rule; with agent actions off the option is disabled and says why. Copy the URL and the key, then **Test connection**: Teamspace calls its own `/mcp` the way Orchestrate does (`initialize`, then `tools/list`) and shows the latency and tool count.
 2. In Orchestrate, open **Manage → Connections → Add new connection**: name `teamspace`, type **Bearer Token**, Team credentials, the key for Draft and Live.
 3. Open your agent → **Toolset → Add tool → MCP server → Add MCP server → Remote MCP server**: the URL, transport **Streamable HTTP**, connection `teamspace`; import all tools.
 
@@ -115,6 +122,8 @@ Orchestrate gives a server 30 seconds to list its tools. Teamspace scales to zer
 - Orchestrate's MCP gateway is a preview feature. A failed registration never fails the deploy: the log shows `watsonx Orchestrate registration: failed (<step>: HTTP <code>)` and these guided steps. The `orchestrate_registration_status` output says whether it was attempted.
 
 **Guided fallback:** create a key in Teamspace (step 1), then in Orchestrate open **Manage → Connections**, add or open `teamspace`, set **Draft** and **Live** to **Team credentials**, type **Bearer token**, and paste the key. Then add the server under **AI gateway → MCP servers** or your agent's **Toolset → Add tool → MCP server → Remote MCP server** (URL, Streamable HTTP, connection `teamspace`). If Orchestrate says **"error fetching credentials"** (a known preview issue), the connection's Live environment has no Team credentials: set them as above and import again. After deleting the toolkit, re-adding it under the same name can return `409 Gateway name already exists` for a few minutes; wait and retry.
+
+**With write access at deploy (optional).** `orchestrate_write_access = true` (default false, hidden in every flavor) makes the deploy key a write key owned by the first `admin_emails` address: it acts as that person, only while an Admin has agent actions on, with every action governed and audited. Like every write key it expires after 7 days; the next deploy issues a fresh one, or create a 7-day write key in Connect your agent. The fleet key `orchestrate.writeAccess` replaces the input when the Platform Team sets it.
 
 Optional inputs: `orchestrate_instance_crn` makes the watsonx Orchestrate app tile (when its link is unchanged) and **Open Orchestrate** go to your instance. Teamspace never creates the instance; it changes it only when `auto_register_orchestrate` is on. `console_keep_warm` keeps one instance running (leaves the Code Engine free tier: roughly US$20–25 a month at list price; default off).
 
@@ -256,11 +265,7 @@ The folder is `teamspace/` by default. [`examples/teamspace-repo/teamspace/`](..
 | `console.json` | Title, brand (logo and colours), the apps with their visibility (`included`, `available`, `excluded`), order and optional use-case `categories` (`developer`, `ai-data`, `infra-ops`, `security`, `finops`, `admin`, `partner`), shortcuts, `aiMonthlyTokensPerPerson`, status pulse preferences (`ciAlerts`, `repoAlerts`), `pinnedOutputs`, `projectRepos` (project name or ID → `owner/name`) and an optional `governance` section (`prRequiredFor`) |
 | `notes.md` | Team notes; the first `#` heading is the title |
 | `skills/<name>/SKILL.md` | One folder per team skill, with `name`, `description` and `enabled` in the frontmatter (`enabled: false` keeps it as a template), plus the optional UI keys in [team skills](#team-skills) |
-<<<<<<< HEAD
-| `catalog.json` | `offerings`: team catalog offerings, each `{ name, label, source, version, flavors?, repo? }`. `ibmArchitectures`: IBM Cloud deployable architectures added from the console (`"source": "community"` on ones added from the community registry). `prune`: see below |
-=======
 | `catalog.json` | `offerings`: team catalog offerings, each `{ name, label, source, version, flavors?, repo?, ephemeral? }`. `ibmArchitectures`: IBM Cloud deployable architectures added from the console. `prune`: see below |
->>>>>>> origin/main
 | `README.md` | Written on export; explains the folder |
 
 The files never hold secrets, tokens, member emails, AI usage or anyone's personal preferences. Team membership stays in the IAM access groups. Uploaded logos stay in the console; use an `https://` image URL to keep a logo in the repo.
@@ -381,19 +386,6 @@ Give a project a repo in `console.json` (`"projectRepos": { "<project name or ID
 
 The Agent Kit's `AGENTS.md` and `/.well-known/llms.txt` name the repo and say that changes go through pull requests. The `get_team_repo` and `list_config_history` MCP tools are read-only. Read-only keys can't write anything, to Teamspace or to GitHub; write keys only take the governed [agent actions](#agent-actions-governed-writes), and an agent's skill proposal always opens a pull request.
 
-<<<<<<< HEAD
-## Community templates
-
-Admins see three tabs in **Start a project**: Team catalog, IBM Cloud catalog and Community. Members see only the team catalog, with no tab row. **Import an existing project** sits in the Team catalog tab for everyone. The server refuses members both catalogs (`GET /api/catalog/public-das` and `GET /api/catalog/community-das` return 403).
-
-The IBM Cloud catalog tab lists IBM Cloud's public deployable architectures from Catalog Management's public offerings list (`GET /api/v1-beta/offerings?digest=true`, no token): offerings with `product_kind: solution` in IBM's Public Catalog (`1082e7d2-5e2f-0a11-a3bc-f88a8e1931fc`) or tagged `ibm_created`, leaving out hidden and deprecated ones. Search covers the name, label, description, keywords and flavors; the list is kept for 15 minutes. One click deploy reads each flavor's latest version configuration. If the catalog can't be read, or comes back empty, the tab shows a curated list with the notice "Showing a curated list; IBM Cloud catalog search is unavailable right now".
-
-Every catalog list (Team catalog, IBM Cloud catalog, Community, Recommended, search results) shows free templates ($0 or Lite) first, then the rest, each group in its usual order.
-
-The Community tab lists the deployable architectures in IBM Cloud's community registry: the public Catalog Management catalog `7a4d68b4-cf8b-40cd-a3d1-f49aff526eb3` ("Community registry", for `ibm_community` approval type offerings). Teamspace reads its offerings list without a token, keeps it for 15 minutes, and leaves out hidden and deprecated offerings. If the registry can't be reached, the last good list keeps showing; with none, the tab shows the error with **Retry** (Admins see IBM's status and transaction ID). Tiles, filters (one click deploy, Free) and the empty state match the IBM Cloud catalog tab. Each tile's tag row reads Community, one click deploy, cost, then its flavors.
-
-**Add to team catalog** shows the diagram first and then takes the same path as adding from the IBM Cloud catalog: with a linked repo it's a governed change (a pull request by default). The team catalog item keeps a **Community** tag, and `list_team_catalog` reports it with `source: "community"`. Projects still start only from team catalog items.
-=======
 ## Starter templates
 
 Two thin, commented reference architectures live in [`starter-templates/`](../starter-templates/), each a catalog-importable Terraform module with its own `ibm_catalog.json`. Every input has a default, so both deploy in one click, and both carry the `teamspace:ephemeral_ready` tag.
@@ -402,7 +394,6 @@ Two thin, commented reference architectures live in [`starter-templates/`](../st
 - **Regulated squad microservice** (`regulated-microservice`): a private-endpoint Code Engine service, a bucket guarded by a context-based restriction, a least-privilege trusted profile, and `teamspace:layer:app`, `teamspace:layer:data` and `teamspace:layer:security` tags plus `squad:` and `data:` tags.
 
 Both reuse the account's Lite instances when they exist and set `force_delete = true` on their bucket, so undeploy and the self-destruct timer finish cleanly. The demo variation adds them for you; any team can add them through `team_catalog` or the repo's `catalog.json` (see [the README](../starter-templates/README.md)). A catalog.json offering may set `"ephemeral": true` to allow the timer, the same as the `teamspace:ephemeral_ready` tag.
->>>>>>> origin/main
 
 ## One click deploy templates
 
@@ -573,6 +564,8 @@ A Platform Team running many Teamspaces can set Admin settings for all of them w
 | `assistant.model` | Ask model | string (model id) | deployment default | yes |
 | `mcp.enabled` | MCP server | boolean | `true` | yes |
 | `mcp.userTokens` | MCP: member self-service keys | boolean | `true` | yes |
+| `mcp.oauthEnabled` | MCP: OAuth sign-in for agents | boolean | `true` | yes |
+| `mcp.oauthMaxSessionDays` | MCP: OAuth sign-in length (days) | integer 1–90 | none | yes |
 | `mcp.scope.projects` | MCP: projects and outputs | boolean | `true` | yes |
 | `mcp.scope.notes` | MCP: team notes | boolean | `true` | yes |
 | `mcp.scope.skills` | MCP: team skills | boolean | `true` | yes |
@@ -592,6 +585,7 @@ A Platform Team running many Teamspaces can set Admin settings for all of them w
 | `agents.actions.post_broadcast` | Agent action: Post a broadcast banner (Admin-owned keys only) | `allowed` / `approval` / `off` | `"off"` | yes |
 | `agents.actions.clear_broadcast` | Agent action: Clear the broadcast banner (Admin-owned keys only) | `allowed` / `approval` / `off` | `"off"` | yes |
 | `orchestrate.autoRegister` | watsonx Orchestrate auto-register | boolean | `auto_register_orchestrate` input | yes |
+| `orchestrate.writeAccess` | watsonx Orchestrate deploy key with write access | boolean | `orchestrate_write_access` input | yes |
 <!-- fleet-settings:end -->
 
 **Example: a customized fleet.** Every Teamspace gets the company look and a fixed AI budget, members can't mint their own MCP keys, agents need approval to start projects, and watsonx Orchestrate registration is on everywhere. Teams can still change the title, apps and everything not locked.

@@ -27,7 +27,10 @@ A few values must exist at runtime. Terraform generates or receives them and kee
 | --- | --- | --- | --- | --- |
 | `ev_agent_…` | Clubhouse | Owner, Agent Connect | 7, 30 or 90 days; up to 5 active | SHA-256 hash only; revocable |
 | `ev_deploy_…` | Clubhouse | Owner, Connect a repo | 30 to 365 days; up to 5 active; upload and version list only | SHA-256 hash only; revocable |
-| `tc_mcp_…` | Teamspace | Admin, Connect AI | 7, 30 or 90 days; up to 10 active; read-only | SHA-256 hash only; revocable |
+| `tc_mcp_…` | Teamspace | Admins and members, Connect your agent | 7, 30 or 90 days (write keys 1 or 7); up to 25 active; read-only unless agent actions are on | SHA-256 hash only; revocable; never in prompts or the Agent Kit (they refer to `${TEAMSPACE_MCP_TOKEN}`) |
+| `tc_oat_…` / `tc_ort_…` | Teamspace | MCP OAuth sign-in (consent after Teamspace sign-in) | access 1 hour; refresh rotates on each use, sign-in up to 30 days (`mcp.oauthMaxSessionDays`; 7 with write) | SHA-256 hash only; bound to this Teamspace's `/mcp`; refresh reuse revokes the sign-in; revocable, counted with the keys |
+
+Teamspace's MCP OAuth (authorization code + PKCE `S256` only, dynamic registration of public clients with loopback or https redirect URIs) checks the redirect URI before it redirects anywhere, binds the consent form to the signed-in session with an HMAC-signed, 10-minute request and refuses cross-origin posts, sends sign-in back only to the consent page, uses one-time 2-minute codes (a replayed code revokes what it issued), rate-limits registration and token requests, and never logs codes, verifiers or tokens. MCP keys and OAuth tokens are refused on `/api/*`.
 
 Each token is shown once when created. None of them can mint other tokens, manage sharing or users, or spend the watsonx.ai allowance.
 

@@ -608,7 +608,8 @@ resource "random_password" "mcp_api_token" {
   special = false
 }
 
-# Dedicated read-only MCP key for watsonx Orchestrate (auto_register_orchestrate). Teamspace stores only its hash at
+# Dedicated MCP key for watsonx Orchestrate (auto_register_orchestrate): read-only, or a 7-day write key owned by the
+# owner with orchestrate_write_access. Teamspace stores only its hash at
 # start as the "watsonx Orchestrate (deploy)" key; a release update rotates it and revokes the previous one.
 resource "random_password" "orchestrate_mcp_key" {
   count   = local.orchestrate_register ? 1 : 0
@@ -617,6 +618,7 @@ resource "random_password" "orchestrate_mcp_key" {
   keepers = {
     image = local.effective_image
     crn   = var.orchestrate_instance_crn
+    write = tostring(local.orchestrate_write_access)
   }
 }
 
@@ -861,6 +863,11 @@ resource "ibm_code_engine_app" "console" {
     type  = "literal"
     name  = "ORCHESTRATE_INSTANCE_CRN"
     value = var.orchestrate_instance_crn
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "ORCHESTRATE_WRITE_ACCESS"
+    value = tostring(local.orchestrate_register && local.orchestrate_write_access)
   }
   run_env_variables {
     type  = "literal"

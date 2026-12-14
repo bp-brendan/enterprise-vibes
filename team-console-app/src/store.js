@@ -335,6 +335,12 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
   if (incoming.notesMode === 'everyone' || incoming.notesMode === 'admins') next.notesMode = incoming.notesMode;
   if (typeof incoming.mcpEnabled === 'boolean') next.mcpEnabled = incoming.mcpEnabled;
   if (typeof incoming.mcpUserTokensEnabled === 'boolean') next.mcpUserTokensEnabled = incoming.mcpUserTokensEnabled;
+  if (typeof incoming.mcpOauthEnabled === 'boolean') next.mcpOauthEnabled = incoming.mcpOauthEnabled;
+  if (incoming.mcpOauthMaxSessionDays !== undefined) {
+    const days = Number(incoming.mcpOauthMaxSessionDays);
+    if (Number.isInteger(days) && days >= 1 && days <= 90) next.mcpOauthMaxSessionDays = days;
+    else if (strictUrls) throw httpError(400, 'OAuth sign-in length must be a whole number of days from 1 to 90.');
+  }
   if (incoming.agents !== undefined) next.agents = sanitizeAgentsPolicy(incoming.agents, base.agents);
   if (incoming.mcpScope && typeof incoming.mcpScope === 'object' && !Array.isArray(incoming.mcpScope)) {
     next.mcpScope = Object.fromEntries(MCP_SCOPES.map((k) => [k, incoming.mcpScope[k] !== false]));
@@ -646,6 +652,7 @@ const TOKEN_USAGE_KEY = '_meta/token-usage.json';
 const SESSION_EPOCH_KEY = '_meta/session-epoch.json';
 const BOOTSTRAP_KEY = '_meta/bootstrap.json';
 const MCP_TOKENS_KEY = '_meta/mcp-tokens.json';
+const OAUTH_KEY = '_meta/oauth.json';
 const USER_PREFS_KEY = '_meta/user-prefs.json';
 const CATALOG_SPEC_KEY = 'team-catalog-spec.json';
 const REPO_STATE_KEY = '_meta/repo-state.json';
@@ -1188,6 +1195,22 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     });
   }
 
+  /** MCP OAuth: registered clients and pending authorization codes (hashes only). Grants live with the MCP keys. */
+  async function getOauthState() {
+    const rec = await readJson(OAUTH_KEY, null);
+    return { clients: Array.isArray(rec?.clients) ? rec.clients : [], codes: Array.isArray(rec?.codes) ? rec.codes : [] };
+  }
+
+  async function updateOauthState(mutator) {
+    return writeLock.run(async () => {
+      const current = await getOauthState();
+      const next = await mutator({ clients: [...current.clients], codes: [...current.codes] });
+      if (!next) return current;
+      await writeJson(OAUTH_KEY, { clients: next.clients || [], codes: next.codes || [] });
+      return next;
+    });
+  }
+
   function sanitizeAvatarDataUrl(raw) {
     const val = String(raw || '').trim();
     if (!val) return '';
@@ -1565,6 +1588,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
 
   return {
     backend,
+    getOauthState,
+    updateOauthState,
     fleetPolicy,
     getBroadcast,
     saveBroadcast,
