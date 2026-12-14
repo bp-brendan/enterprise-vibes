@@ -618,7 +618,7 @@ resource "random_password" "orchestrate_mcp_key" {
   keepers = {
     image = local.effective_image
     crn   = var.orchestrate_instance_crn
-    write = tostring(var.orchestrate_write_access)
+    write = tostring(local.orchestrate_write_access)
   }
 }
 
@@ -867,7 +867,7 @@ resource "ibm_code_engine_app" "console" {
   run_env_variables {
     type  = "literal"
     name  = "ORCHESTRATE_WRITE_ACCESS"
-    value = tostring(local.orchestrate_register && var.orchestrate_write_access)
+    value = tostring(local.orchestrate_register && local.orchestrate_write_access)
   }
   run_env_variables {
     type  = "literal"

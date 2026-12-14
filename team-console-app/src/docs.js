@@ -1,3 +1,4 @@
+import { DEFAULT_THEME, FONTS, normalizeFonts, THEMES } from '../public/themes.js';
 import { buildTeamContextMd } from './context.js';
 
 function cleanOrigin(baseUrl) {
@@ -96,6 +97,7 @@ export function buildDesignMd({ consoleConfig }) {
   const light = tokens.light || {};
   const dark = tokens.dark || {};
   const shared = tokens.shared || {};
+  const fonts = normalizeFonts(consoleConfig?.fonts);
 
   const tokenRows = Object.keys(light).map((k) => `| \`${k}\` | \`${light[k]}\` | \`${dark[k] || light[k]}\` |`);
 
@@ -107,8 +109,10 @@ export function buildDesignMd({ consoleConfig }) {
     '## Visual System: Rounded Friendly Carbon',
     '',
     '- **Mode Behavior:** Automatically follows the OS preference via `@media (prefers-color-scheme: dark)`. Do **not** render a manual light/dark theme toggle.',
-    `- **Sans Font:** \`${shared['--tc-font-sans'] || "'IBM Plex Sans', sans-serif"}\``,
-    `- **Mono Font:** \`${shared['--tc-font-mono'] || "'IBM Plex Mono', monospace"}\``,
+    `- **Theme:** ${THEMES[consoleConfig?.theme]?.name || THEMES[DEFAULT_THEME].name}`,
+    `- **Text Font:** \`${FONTS[fonts.text].name}\``,
+    `- **Headings Font:** \`${FONTS[fonts.headings].name}\``,
+    `- **Code Font:** \`${FONTS[fonts.code].name}\``,
     `- **Card Radius:** \`${shared['--tc-radius-card'] || '20px'}\``,
     `- **Tile Radius:** \`${shared['--tc-radius-tile'] || '16px'}\``,
     `- **Pill Radius:** \`${shared['--tc-radius-pill'] || '999px'}\``,

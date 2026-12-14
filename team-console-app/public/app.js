@@ -1,12 +1,13 @@
 import { APP_ICONS, ASSISTANT_ICONS, BRAND_ICONS as BASE_BRAND_ICONS, createAppIconElement, UI_ICONS } from './icons.js';
 import { COMMON_CONSOLE_PAGES, consoleShortcutFromUrl } from './consoleLinks.js';
 import { agentActionsSettings, agentBadge, initAgentUi, keyAccessField, openAgentRequestsDrawer } from './agentActions.js';
-import { designTokensCss, isDarkSurface, readableInk } from './brandTokens.js';
+import { designTokensCss, hexContrast, isDarkSurface, readableInk } from './brandTokens.js';
+import { DEFAULT_FONTS, DEFAULT_THEME, FONT_ROLES, FONTS, fontCss, fontReadabilityWarnings, fontsForRole, normalizeFonts, TEXT_PAIRS, THEME_IDS, THEMES, themeShared, themeTokens } from './themes.js';
 import * as ui from './components.js';
 import { emptyCopy } from './emptyStates.js';
 import { activityHeadline, activityMeta } from './activityText.js';
 import { STARTER_NOTES } from './starterNotes.js';
-import { el, disclosure, scrollFade, skeletonLines } from './components.js';
+import { el, disclosure, notice as noticeBox, scrollFade, skeletonLines } from './components.js';
 
 /* Logo choices: the five brand marks plus generic Carbon glyphs the app already ships (keys c-<name>).
    Their exported <style> blocks reuse class names (.cls-1…) with different meanings, and on one page they override
@@ -419,6 +420,28 @@ function policyLockBadge(...fields) {
   return ui.lockBadge(fields.some(policyLocked));
 }
 
+/** Disable a control (or every control inside it) that fleet_policy locks, with the "Locked by Platform Team" tag before it. */
+function lockControls(node, ...fields) {
+  if (!fields.some(policyLocked)) return;
+  const controls = node.matches?.('input, select, textarea, button') ? [node] : [...node.querySelectorAll('input, select, textarea, button')];
+  for (const c of controls) c.disabled = true;
+  node.before(policyLockBadge(...fields));
+}
+
+/**
+ * A config patch without the settings fleet_policy locks, so Save and Reset change what they may and leave locked
+ * values alone (fonts keep their locked roles).
+ */
+function withoutLocked(patch) {
+  const out = {};
+  for (const [k, v] of Object.entries(patch)) {
+    if (k === 'fonts') out.fonts = Object.fromEntries(Object.entries(v).map(([r, id]) => [r, policyLocked(`fonts.${r}`) ? state.config?.fonts?.[r] : id]));
+    else if (k === 'tokens' && policyLocked('theme')) continue;
+    else if (!policyLocked(k)) out[k] = v;
+  }
+  return out;
+}
+
 /** An empty widget: copy from emptyStates.js for this viewer's role, plus its one action when `onAction` is given. */
 function emptyView(key, ctx = {}, onAction = null, { compact = true } = {}) {
   const copy = emptyCopy(key, { admin: isAdmin(), ...ctx });
@@ -477,6 +500,8 @@ function applyDesignTokens(cfg) {
   if (!tokens) return;
   document.documentElement.dataset.themeMode = isDarkSurface(tokens) ? 'dark' : 'light';
   $('tc-dynamic-tokens').textContent = designTokensCss(tokens);
+  const fontStyle = $('tc-dynamic-fonts');
+  if (fontStyle && cfg.fonts) fontStyle.textContent = fontCss(cfg.fonts);
 }
 
 function updateFavicon(cfg) {
@@ -5206,7 +5231,8 @@ function renderSampleDataSection(redraw) {
 
 function renderHomeLayoutSection(redraw) {
   const { order, hidden } = homeLayout();
-  const readOnly = repoReadOnly();
+  const layoutLocked = policyLocked('homeLayout.order') || policyLocked('homeLayout.hidden');
+  const readOnly = repoReadOnly() || layoutLocked;
   const list = el('ol', { class: 'tc-layout-list', 'aria-label': 'Home page sections, top to bottom' });
   const save = (nextOrder, nextHidden, msg) =>
     saveConfigPatch({ homeLayout: { order: nextOrder, hidden: nextHidden } }, { key: 'home-layout', redraw, saved: msg || savedWithRepoSync() });
@@ -5245,7 +5271,7 @@ function renderHomeLayoutSection(redraw) {
   resetBtn.addEventListener('click', () => save([...HOME_SECTION_IDS], [], 'Default layout restored'));
   return el('div', { class: 'tc-settings-section' }, [
     el('h3', { class: 'tc-settings-section-title', text: 'Page layout' }),
-    el('p', { class: 'tc-muted-sm', text: 'The order of sections on everyone\'s home page. Untick a section to hide it for the whole team. Changes save at once.' }),
+    el('p', { class: 'tc-muted-sm' }, ['The order of sections on everyone\'s home page. Untick a section to hide it for the whole team. Changes save at once. ', policyLockBadge('homeLayout.order', 'homeLayout.hidden')]),
     list,
     el('div', { class: 'tc-layout-foot' }, [resetBtn])
   ]);
@@ -5332,11 +5358,11 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
     }
 
     /** One color choice: IBM palette swatches plus Custom (hex). Writes light and dark tokens with readable text. */
-    function createSwatchPicker(labelText, role, currentLight) {
-      const defaults = state.me?.defaultTokens || { light: {}, dark: {} };
+    function createSwatchPicker(labelText, role, currentLight, themeSet = null) {
+      const defaults = themeSet || state.me?.defaultTokens || { light: {}, dark: {} };
       const tokenFor = { header: ['--tc-header-bg', '--tc-header-ink'], button: ['--tc-cta-bg', '--tc-cta-ink'], accent: [ACCENT_TOKEN, null] }[role];
       const norm = (v) => String(v || '').trim().toLowerCase();
-      const def = { id: 'default', name: 'Default', light: defaults.light[tokenFor[0]], dark: defaults.dark[tokenFor[0]] };
+      const def = { id: 'default', name: themeSet ? 'Theme color' : 'Default', light: defaults.light[tokenFor[0]], dark: defaults.dark[tokenFor[0]] };
       const options = [def, ...COLOR_PALETTE.filter((o) => norm(o.light) !== norm(def.light))];
       let chosen = options.find((o) => norm(o.light) === norm(currentLight))?.id || (currentLight ? 'custom' : 'default');
       let customHex = chosen === 'custom' ? String(currentLight).trim() : '';
@@ -5551,203 +5577,147 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         brandPicker.node
       ], { open: !focusSection || focusSection === 'identity' });
 
-      const defaults = state.me?.defaultTokens || { light: {}, dark: {}, shared: {} };
-      const QUICK_THEMES = [
-        {
-          id: 'default',
-          name: 'Default',
-          preview: { head: '#FFFFFF', canvas: '#F4F5F7', surface: '#FFFFFF', accent: '#0F62FE' },
-          build: () => structuredClone(defaults)
-        },
-        {
-          id: 'dark',
-          name: 'Dark Carbon',
-          preview: { head: '#262626', canvas: '#161616', surface: '#262626', accent: '#78A9FF' },
-          build: () => {
-            const darkSet = { ...defaults.dark, '--tc-cta-bg': '#0F62FE', '--tc-cta-ink': '#FFFFFF', '--tc-header-bg': '#262626', '--tc-header-ink': '#F4F4F4' };
-            return { light: { ...darkSet }, dark: { ...darkSet }, shared: { ...defaults.shared } };
-          }
-        },
-        {
-          id: 'midnight',
-          name: 'Midnight Navy',
-          preview: { head: '#080E1A', canvas: '#0B1220', surface: '#131E33', accent: '#4589FF' },
-          build: () => {
-            const midSet = {
-              ...defaults.dark,
-              '--tc-canvas': '#0B1220',
-              '--tc-surface': '#131E33',
-              '--tc-surface-subtle': '#0F182A',
-              '--tc-border': '#22324F',
-              '--tc-ink-primary': '#EEF2F9',
-              '--tc-ink-secondary': '#A7B6D0',
-              '--tc-cta-bg': '#4589FF',
-              '--tc-cta-ink': '#080E1A',
-              '--tc-accent-blue': '#78A9FF',
-              '--tc-header-bg': '#080E1A',
-              '--tc-header-ink': '#EEF2F9'
-            };
-            return { light: { ...midSet }, dark: { ...midSet }, shared: { ...defaults.shared } };
-          }
-        },
-        {
-          id: 'ibm-blue',
-          name: 'IBM Blue',
-          preview: { head: '#002D9C', canvas: '#EEF3FA', surface: '#FFFFFF', accent: '#0F62FE' },
-          build: () => ({
-            light: {
-              ...defaults.light,
-              '--tc-canvas': '#EEF3FA',
-              '--tc-surface-subtle': '#F4F7FC',
-              '--tc-border': '#D5E0F0',
-              '--tc-header-bg': '#002D9C',
-              '--tc-header-ink': '#FFFFFF',
-              '--tc-cta-bg': '#0F62FE',
-              '--tc-cta-ink': '#FFFFFF',
-              '--tc-accent-blue': '#0F62FE'
-            },
-            dark: {
-              ...defaults.dark,
-              '--tc-header-bg': '#001D6C',
-              '--tc-header-ink': '#FFFFFF',
-              '--tc-cta-bg': '#4589FF',
-              '--tc-cta-ink': '#FFFFFF',
-              '--tc-accent-blue': '#78A9FF'
-            },
-            shared: { ...defaults.shared }
-          })
-        },
-        {
-          id: 'warm-paper',
-          name: 'Warm Paper',
-          preview: { head: '#292524', canvas: '#F5F2EB', surface: '#FFFDF9', accent: '#B45309' },
-          build: () => ({
-            light: {
-              ...defaults.light,
-              '--tc-canvas': '#F5F2EB',
-              '--tc-surface': '#FFFDF9',
-              '--tc-surface-subtle': '#EFEAE0',
-              '--tc-border': '#E2DDD2',
-              '--tc-header-bg': '#292524',
-              '--tc-header-ink': '#FAFAF9',
-              '--tc-cta-bg': '#1C1917',
-              '--tc-cta-ink': '#FFFFFF',
-              '--tc-accent-blue': '#B45309'
-            },
-            dark: {
-              ...defaults.dark,
-              '--tc-canvas': '#1C1917',
-              '--tc-surface': '#292524',
-              '--tc-surface-subtle': '#211E1C',
-              '--tc-border': '#3F3A36',
-              '--tc-header-bg': '#292524',
-              '--tc-header-ink': '#FAFAF9',
-              '--tc-cta-bg': '#F5F2EB',
-              '--tc-cta-ink': '#1C1917',
-              '--tc-accent-blue': '#F59E0B'
-            },
-            shared: { ...defaults.shared }
-          })
-        },
-        {
-          id: 'forest',
-          name: 'Forest Teal',
-          preview: { head: '#004144', canvas: '#EFF5F4', surface: '#FFFFFF', accent: '#007D79' },
-          build: () => ({
-            light: {
-              ...defaults.light,
-              '--tc-canvas': '#EFF5F4',
-              '--tc-surface-subtle': '#E4EEEC',
-              '--tc-border': '#D0DFDD',
-              '--tc-header-bg': '#004144',
-              '--tc-header-ink': '#FFFFFF',
-              '--tc-cta-bg': '#005D5D',
-              '--tc-cta-ink': '#FFFFFF',
-              '--tc-accent-blue': '#007D79'
-            },
-            dark: {
-              ...defaults.dark,
-              '--tc-header-bg': '#002D2F',
-              '--tc-header-ink': '#FFFFFF',
-              '--tc-cta-bg': '#08BDBA',
-              '--tc-cta-ink': '#001D1E',
-              '--tc-accent-blue': '#3DDBD9'
-            },
-            shared: { ...defaults.shared }
-          })
-        }
-      ];
-
+      // Themes (Customize → Style): a preset fills every color in light and dark; swatches tweak on top of it.
+      const colorsLocked = policyLocked('theme') || policyLocked('tokens');
+      let draftTheme = THEMES[cfg.theme] ? cfg.theme : DEFAULT_THEME;
       let draftTokens = structuredClone(cfg.tokens);
-
-      // Three color choices from the IBM palette, each with a darker-mode partner; clicking updates the UI live right away.
-      const colorRows = {
-        header: createSwatchPicker('Header', 'header', cfg.tokens.light['--tc-header-bg']),
-        button: createSwatchPicker('Buttons', 'button', cfg.tokens.light['--tc-cta-bg']),
-        accent: createSwatchPicker('Accent (links and the sign-in header)', 'accent', cfg.tokens.light[ACCENT_TOKEN])
-      };
-
-      const normHex = (v) => String(v || '').trim().toLowerCase();
-      const themeButtons = [];
-      function syncThemeSelection() {
-        for (const { item, btn } of themeButtons) {
-          const t = item.build();
-          const match =
-            normHex(draftTokens.light?.['--tc-canvas']) === normHex(t.light?.['--tc-canvas']) &&
-            normHex(colorRows.header.getLight()) === normHex(t.light?.['--tc-header-bg']) &&
-            normHex(colorRows.accent.getLight()) === normHex(t.light?.[ACCENT_TOKEN]);
-          btn.classList.toggle('is-active', Boolean(match));
-          btn.setAttribute('aria-pressed', String(Boolean(match)));
-        }
+      let draftFonts = normalizeFonts(cfg.fonts);
+      const touched = new Set();
+      const themeSet = () => ({ ...themeTokens(draftTheme), shared: { ...(cfg.tokens.shared || {}), ...themeShared(draftTheme) } });
+      const colorRows = {};
+      const swatchBox = el('div', { class: 'tc-swatch-box' });
+      function buildSwatches() {
+        const set = themeSet();
+        colorRows.header = createSwatchPicker('Header', 'header', draftTokens.light['--tc-header-bg'], set);
+        colorRows.button = createSwatchPicker('Buttons', 'button', draftTokens.light['--tc-cta-bg'], set);
+        colorRows.accent = createSwatchPicker('Accent (links and the sign-in header)', 'accent', draftTokens.light[ACCENT_TOKEN], set);
+        for (const [role, row] of Object.entries(colorRows)) row.onChange(() => { touched.add(role); previewLive(); });
+        swatchBox.replaceChildren(...Object.values(colorRows).map((r) => r.node));
+        if (colorsLocked) swatchBox.querySelectorAll('button, input').forEach((n) => { n.disabled = true; });
+      }
+      /** The colors as they'd be saved: the draft plus only the swatches the Admin changed. */
+      function currentTokens() {
+        const t = structuredClone(draftTokens);
+        for (const role of touched) colorRows[role].writeTokens(t);
+        return t;
       }
 
-      const themeGrid = el('div', { class: 'tc-theme-grid', role: 'group', 'aria-label': 'Quick-set themes' });
-      for (const item of QUICK_THEMES) {
+      const themeButtons = [];
+      const themeGrid = el('div', { class: 'tc-theme-grid', role: 'group', 'aria-label': 'Themes' });
+      for (const id of THEME_IDS) {
+        const t = THEMES[id];
         const card = el(
           'button',
           {
             type: 'button',
             class: 'tc-theme-card',
+            disabled: colorsLocked,
             onClick: () => {
-              draftTokens = item.build();
-              colorRows.header.setValue(draftTokens.light?.['--tc-header-bg'] || '');
-              colorRows.button.setValue(draftTokens.light?.['--tc-cta-bg'] || '');
-              colorRows.accent.setValue(draftTokens.light?.[ACCENT_TOKEN] || '');
-              previewLiveColors();
+              draftTheme = id;
+              draftTokens = themeSet();
+              touched.clear();
+              buildSwatches();
+              previewLive();
             }
           },
           [
             el('div', { class: 'tc-theme-preview', 'aria-hidden': 'true' }, [
-              el('div', { class: 'tc-theme-preview-head', style: `background:${item.preview.head}` }),
-              el('div', { class: 'tc-theme-preview-body', style: `background:${item.preview.canvas}` }, [
-                el('span', { class: 'tc-theme-preview-card', style: `background:${item.preview.surface}` }),
-                el('span', { class: 'tc-theme-preview-accent', style: `background:${item.preview.accent}` })
+              el('div', { class: 'tc-theme-preview-head', style: `background:${t.light['--tc-header-bg']}` }),
+              el('div', { class: 'tc-theme-preview-body', style: `background:${t.light['--tc-canvas']}` }, [
+                el('span', { class: 'tc-theme-preview-card', style: `background:${t.light['--tc-surface']}` }),
+                el('span', { class: 'tc-theme-preview-accent', style: `background:${t.light[ACCENT_TOKEN]}` })
               ])
             ]),
-            el('span', { class: 'tc-theme-name', text: item.name })
+            el('span', { class: 'tc-theme-name', text: t.name })
           ]
         );
-        themeButtons.push({ item, btn: card });
+        themeButtons.push({ id, btn: card });
         themeGrid.appendChild(card);
       }
+      const contrastNote = el('p', { class: 'tc-muted-sm', role: 'status', style: 'margin:0;' });
 
-      function previewLiveColors() {
-        const previewTokens = structuredClone(draftTokens);
-        for (const row of Object.values(colorRows)) row.writeTokens(previewTokens);
-        applyDesignTokens({ ...cfg, tokens: previewTokens });
-        syncThemeSelection();
+      /** Live preview of colors and fonts, a contrast check of the tweaks, and the theme selection. */
+      function previewLive() {
+        const tokens = currentTokens();
+        applyDesignTokens({ ...cfg, tokens, fonts: draftFonts });
+        for (const { id, btn } of themeButtons) {
+          btn.classList.toggle('is-active', id === draftTheme);
+          btn.setAttribute('aria-pressed', String(id === draftTheme));
+        }
+        const low = [];
+        for (const m of ['light', 'dark']) {
+          for (const [fg, bg] of TEXT_PAIRS) if (hexContrast(tokens[m]?.[fg], tokens[m]?.[bg]) < 4.5) low.push(`${fg.replace('--tc-', '')} on ${bg.replace('--tc-', '')} (${m})`);
+        }
+        contrastNote.textContent = low.length ? `Low contrast: ${low.slice(0, 3).join(', ')}${low.length > 3 ? ` and ${low.length - 3} more` : ''}. Text needs 4.5:1 to pass WCAG AA.` : '';
+        contrastNote.hidden = !low.length;
         if (previewReady) updatePreview();
+        if (fontPreview) drawFontNotes();
       }
-      for (const row of Object.values(colorRows)) row.onChange(previewLiveColors);
-      syncThemeSelection();
+      const resetThemeBtn = el('button', {
+        type: 'button',
+        class: 'tc-btn-subtle tc-btn-xs',
+        text: 'Reset to theme',
+        disabled: colorsLocked,
+        onClick: () => {
+          draftTokens = themeSet();
+          touched.clear();
+          buildSwatches();
+          previewLive();
+        }
+      });
 
-      const colorAcc = settingsAccordion('Colors', 'Quick themes or fine-tune swatches to preview live on Teamspace', [
-        el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Quick themes' }), themeGrid]),
-        colorRows.header.node,
-        colorRows.button.node,
-        colorRows.accent.node,
-        el('span', { class: 'tc-muted-sm', text: 'Colors preview immediately; click Save below to apply for your team.' })
+      const colorAcc = settingsAccordion('Colors', 'Pick a theme, then tweak header, buttons and accent', [
+        el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label' }, ['Theme ', policyLockBadge('theme', 'tokens')]), themeGrid]),
+        swatchBox,
+        contrastNote,
+        el('div', {}, [resetThemeBtn]),
+        el('span', { class: 'tc-muted-sm', text: 'Each theme has a light and a dark set that follows the device. Colors preview immediately; click Save below to apply for your team.' })
       ], { open: focusSection === 'colors' });
+
+      // Fonts: three roles from the self-hosted set; only the chosen families are loaded.
+      const fontSelects = {};
+      const fontLabels = { text: 'Text', headings: 'Headings', code: 'Code' };
+      for (const role of FONT_ROLES) {
+        const locked = policyLocked(`fonts.${role}`);
+        const sel = el('select', { class: 'tc-input', id: `tc-font-${role}`, disabled: locked }, fontsForRole(role).map((id) => el('option', { value: id, text: FONTS[id].name })));
+        sel.value = draftFonts[role];
+        sel.addEventListener('change', () => {
+          draftFonts = normalizeFonts({ ...draftFonts, [role]: sel.value });
+          previewLive();
+        });
+        fontSelects[role] = el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', for: `tc-font-${role}` }, [`${fontLabels[role]} `, policyLockBadge(`fonts.${role}`)]), sel]);
+        fontSelects[role].select = sel;
+      }
+      const fontPreview = el('div', { class: 'tc-font-preview', 'aria-label': 'Font preview' }, [
+        el('h3', { class: 'tc-font-preview-heading', text: 'Team status at a glance' }),
+        el('p', { class: 'tc-font-preview-text', text: 'Projects, apps and notes in one place. Small labels read like this: 3 configs, updated 5m ago.' }),
+        el('code', { class: 'tc-font-preview-code', text: 'ibmcloud project list --output json' })
+      ]);
+      const fontNotes = el('div', { class: 'tc-font-notes' });
+      function drawFontNotes() {
+        fontNotes.replaceChildren(...fontReadabilityWarnings(draftFonts).map((text) => noticeBox({ tone: 'warning', title: 'Readability', text })));
+      }
+      const resetFontsBtn = el('button', {
+        type: 'button',
+        class: 'tc-btn-subtle tc-btn-xs',
+        text: 'Reset to IBM Plex',
+        onClick: () => {
+          draftFonts = normalizeFonts(Object.fromEntries(FONT_ROLES.map((r) => [r, policyLocked(`fonts.${r}`) ? draftFonts[r] : DEFAULT_FONTS[r]])));
+          for (const r of FONT_ROLES) fontSelects[r].select.value = draftFonts[r];
+          previewLive();
+        }
+      });
+      const fontAcc = settingsAccordion('Fonts', 'Text, headings and code, served from Teamspace itself', [
+        fontSelects.text,
+        fontSelects.headings,
+        fontSelects.code,
+        fontPreview,
+        fontNotes,
+        el('div', {}, [resetFontsBtn]),
+        el('span', { class: 'tc-muted-sm', text: 'Fonts preview immediately. The App ID sign-in page uses its own font; it takes your logo and accent color.' })
+      ], { open: focusSection === 'fonts' });
+      buildSwatches();
+      drawFontNotes();
 
       // AI Assistant identity (name & icon) lives in Style alongside console branding.
       const assistantNameIn = el('input', { type: 'text', class: 'tc-input', value: cfg.assistantName || 'Teamspace', maxlength: 60, placeholder: 'Teamspace' });
@@ -5817,17 +5787,17 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         class: 'tc-pill-cta tc-btn-sm',
         text: 'Save',
         onClick: (ev) => {
-          const nextTokens = structuredClone(draftTokens);
-          for (const row of Object.values(colorRows)) row.writeTokens(nextTokens);
-          saveLook({
+          saveLook(withoutLocked({
             title: titleIn.value,
             brandIcon: brandPicker.getKey(),
             customBrandIconUrl: brandPicker.getCustomUrl(),
             assistantName: assistantNameIn.value,
             assistantIcon: assistantPicker.getKey(),
             customAssistantIconUrl: assistantPicker.getCustomUrl(),
-            tokens: nextTokens
-          }, ev, 'Saved');
+            theme: draftTheme,
+            tokens: currentTokens(),
+            fonts: draftFonts
+          }), ev, 'Saved');
         }
       });
 
@@ -5836,23 +5806,29 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         class: 'tc-btn-subtle tc-btn-sm',
         text: 'Reset defaults',
         onClick: (ev) =>
-          saveLook({
+          saveLook(withoutLocked({
             title: 'Teamspace',
             brandIcon: 'team',
             customBrandIconUrl: '',
             assistantName: 'Teamspace',
             assistantIcon: 'spark',
             customAssistantIconUrl: '',
-            tokens: { light: state.me.defaultTokens.light, dark: state.me.defaultTokens.dark, shared: state.me.defaultTokens.shared }
-          }, ev, 'Defaults restored')
+            theme: DEFAULT_THEME,
+            tokens: { light: state.me.defaultTokens.light, dark: state.me.defaultTokens.dark, shared: state.me.defaultTokens.shared },
+            fonts: { ...DEFAULT_FONTS }
+          }), ev, 'Defaults restored')
       });
 
       saveBtn.disabled = repoReadOnly();
       resetBtn.disabled = repoReadOnly();
+      lockControls(titleIn, 'title');
+      lockControls(brandPicker.node, 'brandIcon', 'customBrandIconUrl');
+      lockControls(assistantNameIn, 'assistantName');
+      lockControls(assistantPicker.node, 'assistantIcon', 'customAssistantIconUrl');
       previewReady = true;
       updatePreview();
       const stickyFooter = el('div', { class: 'tc-drawer-sticky-footer' }, [saveBtn, resetBtn]);
-      panel.append(...repoSectionHead('config'), identityAcc, colorAcc, assistantAcc, loginAcc, stickyFooter);
+      panel.append(...repoSectionHead('config'), identityAcc, colorAcc, fontAcc, assistantAcc, loginAcc, stickyFooter);
       focusSection = '';
     }
 
@@ -6798,6 +6774,8 @@ Output a concise update with:
   ]);
   saveSkillBtn.disabled = repoReadOnly();
   delSkillBtn.disabled = repoReadOnly();
+  // Button labels are a fleet setting: a locked set keeps its labels, while the skill itself stays editable.
+  lockControls(buttonLabelIn, 'skillLabels');
 
   function openAddEditor(presetName = '') {
     editorMode = 'add';
@@ -7563,7 +7541,8 @@ function openAppsDrawer(initialTab = 'ibm') {
       // Two tabs, like the catalog and Skills panels: IBM Cloud apps (the bundled set) and the team's Custom apps.
       let tab = initialTab === 'custom' ? 'custom' : 'ibm';
       let editingId = null;
-      const readOnly = repoReadOnly();
+      const appsLocked = admin && policyLocked('apps');
+      const readOnly = repoReadOnly() || appsLocked;
       const isCustomApp = (a) => String(a.id || '').startsWith('custom-');
       const tabs = ui.tabs({
         label: 'App sets',
@@ -7992,8 +7971,10 @@ function openAppsDrawer(initialTab = 'ibm') {
         });
         customSection.append(toggleCustomBtn, customForm);
         toggleCustomBtn.hidden = readOnly;
+        if (appsLocked) body.append(policyLockBadge('apps'));
         body.append(tabs.element, infoBanner, customSection, ...(starterSlot ? [starterSlot] : []), chipSlot, searchIn, listWrap);
       } else {
+        if (appsLocked) body.append(policyLockBadge('apps'));
         body.append(tabs.element, infoBanner, ...(starterSlot ? [starterSlot] : []), chipSlot, searchIn, listWrap);
       }
 
@@ -8321,6 +8302,8 @@ function openEditShortcutsDrawer() {
     drawPicks();
 
     // Save always sits bottom left in the sticky footer; everything else goes to its right.
+    const scLock = policyLockBadge('shortcuts');
+    if (scLock) body.append(scLock);
     body.append(
       pasteForm,
       listWrap,
@@ -8343,6 +8326,7 @@ function openEditShortcutsDrawer() {
         })
       ])
     );
+    if (scLock) body.querySelectorAll('input, button:not(.tc-drawer-close)').forEach((n) => { n.disabled = true; });
   });
 }
 

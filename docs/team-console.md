@@ -123,7 +123,7 @@ Orchestrate gives a server 30 seconds to list its tools. Teamspace scales to zer
 
 **Guided fallback:** create a key in Teamspace (step 1), then in Orchestrate open **Manage → Connections**, add or open `teamspace`, set **Draft** and **Live** to **Team credentials**, type **Bearer token**, and paste the key. Then add the server under **AI gateway → MCP servers** or your agent's **Toolset → Add tool → MCP server → Remote MCP server** (URL, Streamable HTTP, connection `teamspace`). If Orchestrate says **"error fetching credentials"** (a known preview issue), the connection's Live environment has no Team credentials: set them as above and import again. After deleting the toolkit, re-adding it under the same name can return `409 Gateway name already exists` for a few minutes; wait and retry.
 
-**With write access at deploy (optional).** `orchestrate_write_access = true` (default false, hidden in every flavor) makes the deploy key a write key owned by the first `admin_emails` address: it acts as that person, only while an Admin has agent actions on, with every action governed and audited. Like every write key it expires after 7 days; the next deploy issues a fresh one, or create a 7-day write key in Connect your agent.
+**With write access at deploy (optional).** `orchestrate_write_access = true` (default false, hidden in every flavor) makes the deploy key a write key owned by the first `admin_emails` address: it acts as that person, only while an Admin has agent actions on, with every action governed and audited. Like every write key it expires after 7 days; the next deploy issues a fresh one, or create a 7-day write key in Connect your agent. The fleet key `orchestrate.writeAccess` replaces the input when the Platform Team sets it.
 
 Optional inputs: `orchestrate_instance_crn` makes the watsonx Orchestrate app tile (when its link is unchanged) and **Open Orchestrate** go to your instance. Teamspace never creates the instance; it changes it only when `auto_register_orchestrate` is on. `console_keep_warm` keeps one instance running (leaves the Code Engine free tier: roughly US$20–25 a month at list price; default off).
 
@@ -265,11 +265,7 @@ The folder is `teamspace/` by default. [`examples/teamspace-repo/teamspace/`](..
 | `console.json` | Title, brand (logo and colours), the apps with their visibility (`included`, `available`, `excluded`), order and optional use-case `categories` (`developer`, `ai-data`, `infra-ops`, `security`, `finops`, `admin`, `partner`), shortcuts, `aiMonthlyTokensPerPerson`, status pulse preferences (`ciAlerts`, `repoAlerts`), `pinnedOutputs`, `projectRepos` (project name or ID → `owner/name`) and an optional `governance` section (`prRequiredFor`) |
 | `notes.md` | Team notes; the first `#` heading is the title |
 | `skills/<name>/SKILL.md` | One folder per team skill, with `name`, `description` and `enabled` in the frontmatter (`enabled: false` keeps it as a template), plus the optional UI keys in [team skills](#team-skills) |
-<<<<<<< HEAD
-| `catalog.json` | `offerings`: team catalog offerings, each `{ name, label, source, version, flavors?, repo? }`. `ibmArchitectures`: IBM Cloud deployable architectures added from the console (`"source": "community"` on ones added from the community registry). `prune`: see below |
-=======
 | `catalog.json` | `offerings`: team catalog offerings, each `{ name, label, source, version, flavors?, repo?, ephemeral? }`. `ibmArchitectures`: IBM Cloud deployable architectures added from the console. `prune`: see below |
->>>>>>> origin/main
 | `README.md` | Written on export; explains the folder |
 
 The files never hold secrets, tokens, member emails, AI usage or anyone's personal preferences. Team membership stays in the IAM access groups. Uploaded logos stay in the console; use an `https://` image URL to keep a logo in the repo.
@@ -390,19 +386,6 @@ Give a project a repo in `console.json` (`"projectRepos": { "<project name or ID
 
 The Agent Kit's `AGENTS.md` and `/.well-known/llms.txt` name the repo and say that changes go through pull requests. The `get_team_repo` and `list_config_history` MCP tools are read-only. Read-only keys can't write anything, to Teamspace or to GitHub; write keys only take the governed [agent actions](#agent-actions-governed-writes), and an agent's skill proposal always opens a pull request.
 
-<<<<<<< HEAD
-## Community templates
-
-Admins see three tabs in **Start a project**: Team catalog, IBM Cloud catalog and Community. Members see only the team catalog, with no tab row. **Import an existing project** sits in the Team catalog tab for everyone. The server refuses members both catalogs (`GET /api/catalog/public-das` and `GET /api/catalog/community-das` return 403).
-
-The IBM Cloud catalog tab lists IBM Cloud's public deployable architectures from Catalog Management's public offerings list (`GET /api/v1-beta/offerings?digest=true`, no token): offerings with `product_kind: solution` in IBM's Public Catalog (`1082e7d2-5e2f-0a11-a3bc-f88a8e1931fc`) or tagged `ibm_created`, leaving out hidden and deprecated ones. Search covers the name, label, description, keywords and flavors; the list is kept for 15 minutes. One click deploy reads each flavor's latest version configuration. If the catalog can't be read, or comes back empty, the tab shows a curated list with the notice "Showing a curated list; IBM Cloud catalog search is unavailable right now".
-
-Every catalog list (Team catalog, IBM Cloud catalog, Community, Recommended, search results) shows free templates ($0 or Lite) first, then the rest, each group in its usual order.
-
-The Community tab lists the deployable architectures in IBM Cloud's community registry: the public Catalog Management catalog `7a4d68b4-cf8b-40cd-a3d1-f49aff526eb3` ("Community registry", for `ibm_community` approval type offerings). Teamspace reads its offerings list without a token, keeps it for 15 minutes, and leaves out hidden and deprecated offerings. If the registry can't be reached, the last good list keeps showing; with none, the tab shows the error with **Retry** (Admins see IBM's status and transaction ID). Tiles, filters (one click deploy, Free) and the empty state match the IBM Cloud catalog tab. Each tile's tag row reads Community, one click deploy, cost, then its flavors.
-
-**Add to team catalog** shows the diagram first and then takes the same path as adding from the IBM Cloud catalog: with a linked repo it's a governed change (a pull request by default). The team catalog item keeps a **Community** tag, and `list_team_catalog` reports it with `source: "community"`. Projects still start only from team catalog items.
-=======
 ## Starter templates
 
 Two thin, commented reference architectures live in [`starter-templates/`](../starter-templates/), each a catalog-importable Terraform module with its own `ibm_catalog.json`. Every input has a default, so both deploy in one click, and both carry the `teamspace:ephemeral_ready` tag.
@@ -411,7 +394,6 @@ Two thin, commented reference architectures live in [`starter-templates/`](../st
 - **Regulated squad microservice** (`regulated-microservice`): a private-endpoint Code Engine service, a bucket guarded by a context-based restriction, a least-privilege trusted profile, and `teamspace:layer:app`, `teamspace:layer:data` and `teamspace:layer:security` tags plus `squad:` and `data:` tags.
 
 Both reuse the account's Lite instances when they exist and set `force_delete = true` on their bucket, so undeploy and the self-destruct timer finish cleanly. The demo variation adds them for you; any team can add them through `team_catalog` or the repo's `catalog.json` (see [the README](../starter-templates/README.md)). A catalog.json offering may set `"ephemeral": true` to allow the timer, the same as the `teamspace:ephemeral_ready` tag.
->>>>>>> origin/main
 
 ## One click deploy templates
 
@@ -541,8 +523,90 @@ A Platform Team running many Teamspaces can set Admin settings for all of them w
 }
 ```
 
-- **Keys** are console.json paths and use the same schema as the team repo: `assistant.enabled`, `assistant.model`, `aiMonthlyTokensPerPerson`, `aiAllowanceRequests`, `notesMode` (`everyone` or `admins`), `sampleData` (demo mode), `skillOrder`, `statusPulse.ciAlerts`, `statusPulse.repoAlerts`, `broadcasts.enabled`, `mcp.enabled`, `mcp.userTokens`, `mcp.oauthEnabled`, `mcp.oauthMaxSessionDays` and `mcp.scope.projects`, `mcp.scope.notes`, `mcp.scope.skills`, `mcp.scope.diagrams`, and the self-destruct timer limits `ephemeral.defaultTtlHours`, `ephemeral.maxTtlHours`, `ephemeral.allowNever`, `ephemeral.maxActivePerUser`.
+- **Keys** are console.json paths and use the same schema as the team repo (`teamspace_config` takes the same settings in console.json shape). Every Admin setting is a key: look (title, logo, theme, colors, fonts), Home layout, apps and shortcuts, the AI assistant, MCP, agent actions, the self-destruct timer, notes and broadcasts. One key is applied by Terraform at deploy time: `orchestrate.autoRegister` replaces the `auto_register_orchestrate` input. The full list is in the table below; a CI test (`test/fleet-parity.test.js`) fails when a new console.json setting isn't a fleet key, or is missing from this table or the input descriptions.
+- **Not fleet keys:** per-project data (`pinnedOutputs`, `projectRepos`) and `governance.prRequiredFor`, which lives only in the team repo.
+- **Themes and colors.** Setting `brand.theme` applies the theme's full light and dark colors. Locking it also locks the colors, so Admins can't tweak them; set `brand.tokens` too to fix particular colors on top of the theme.
 - **defaults** apply when the policy changes, like `teamspace_config`; Admins can change them afterwards. With a team repo connected the repo stays the source of truth for defaults.
 - **locked** keys need a default. They always win: Customize shows them disabled with a **Locked by Platform Team** tag, the API answers `403` with the reason, and a repo import or pull request can't change them.
 - An invalid policy changes nothing and says why in Activity. Applies and changes are recorded there as *fleet-policy*.
 - Agents read the effective policy, read-only, as `fleetPolicy` in the MCP resource `team://config`.
+
+**Every fleet_policy key**
+
+<!-- fleet-settings:begin (generated by team-console-app/scripts/fleet-docs.js) -->
+| Key | Setting | Type | Default | Lockable |
+| --- | --- | --- | --- | --- |
+| `title` | Console title | string | `"Teamspace"` | yes |
+| `brand.icon` | Logo | `team` / `grid` / `compass` / `shield` / `spark` / `custom` | `"team"` | yes |
+| `brand.customIconUrl` | Custom logo URL | https URL or empty | none | yes |
+| `brand.theme` | Theme | `carbon-white` / `carbon-g10` / `carbon-g90` / `carbon-g100` / `high-contrast` / `ocean` / `forest` / `dusk` / `sand` | `"carbon-white"` | yes |
+| `brand.tokens` | Colors | object | the theme’s colors | yes |
+| `brand.fonts.text` | Text font | `plex-sans` / `plex-serif` / `inter` / `source-sans-3` / `atkinson` | `"plex-sans"` | yes |
+| `brand.fonts.headings` | Headings font | `plex-sans` / `plex-serif` / `inter` / `source-sans-3` / `atkinson` | `"plex-sans"` | yes |
+| `brand.fonts.code` | Code font | `plex-mono` / `jetbrains-mono` | `"plex-mono"` | yes |
+| `assistant.name` | Assistant name | string | `"Teamspace"` | yes |
+| `assistant.icon` | Assistant icon | `spark` / `bot` / `brain` / `orbit` / `compass` / `custom` | `"spark"` | yes |
+| `assistant.customIconUrl` | Custom assistant icon URL | https URL or empty | none | yes |
+| `homeLayout.order` | Home section order | array | `["ask","glance","apps","projects","shortcuts"]` | yes |
+| `homeLayout.hidden` | Hidden Home sections | array | none | yes |
+| `apps` | Apps | array | bundled set | yes |
+| `shortcuts` | Shortcuts | array | bundled set | yes |
+| `skillLabels` | Skill button labels | object | starter labels | yes |
+| `assistant.enabled` | AI assistant | boolean | `true` | yes |
+| `aiMonthlyTokensPerPerson` | AI tokens per person | integer 0–10000000 | `30000` | yes |
+| `aiAllowanceRequests` | AI allowance requests | boolean | `true` | yes |
+| `notesMode` | Team notes editing | `everyone` / `admins` | `"everyone"` | yes |
+| `sampleData` | Demo mode | boolean | `false` | yes |
+| `skillOrder` | Team skill order | array | none | yes |
+| `statusPulse.ciAlerts` | Status pulse CI alerts | boolean | `true` | yes |
+| `statusPulse.repoAlerts` | Status pulse repo alerts | boolean | `true` | yes |
+| `broadcasts.enabled` | Broadcast banners | boolean | `true` | yes |
+| `assistant.model` | Ask model | string (model id) | deployment default | yes |
+| `mcp.enabled` | MCP server | boolean | `true` | yes |
+| `mcp.userTokens` | MCP: member self-service keys | boolean | `true` | yes |
+| `mcp.oauthEnabled` | MCP: OAuth sign-in for agents | boolean | `true` | yes |
+| `mcp.oauthMaxSessionDays` | MCP: OAuth sign-in length (days) | integer 1–90 | none | yes |
+| `mcp.scope.projects` | MCP: projects and outputs | boolean | `true` | yes |
+| `mcp.scope.notes` | MCP: team notes | boolean | `true` | yes |
+| `mcp.scope.skills` | MCP: team skills | boolean | `true` | yes |
+| `mcp.scope.diagrams` | MCP: architecture diagrams | boolean | `true` | yes |
+| `ephemeral.defaultTtlHours` | Self-destruct timer: default | integer 1–2160 | `72` | yes |
+| `ephemeral.maxTtlHours` | Self-destruct timer: maximum | integer 1–2160 | `168` | yes |
+| `ephemeral.allowNever` | Self-destruct timer: allow Never | boolean | `false` | yes |
+| `ephemeral.maxActivePerUser` | Self-destruct timer: sandboxes per person | integer 0–100 | `3` | yes |
+| `agents.writeEnabled` | Agent actions | boolean | `false` | yes |
+| `agents.readOnly` | All agents read-only | boolean | `false` | yes |
+| `agents.actions.extend_self_destruct` | Agent action: Extend a self-destruct timer | `allowed` / `approval` / `off` | `"approval"` | yes |
+| `agents.actions.start_project_from_team_catalog` | Agent action: Start a project from the team catalog | `allowed` / `approval` / `off` | `"approval"` | yes |
+| `agents.actions.add_team_note` | Agent action: Add to team notes | `allowed` / `approval` / `off` | `"approval"` | yes |
+| `agents.actions.propose_skill` | Agent action: Propose a team skill (always reviewed) | `allowed` / `approval` / `off` | `"approval"` | yes |
+| `agents.actions.pin_project_output` | Agent action: Pin or unpin a project output | `allowed` / `approval` / `off` | `"allowed"` | yes |
+| `agents.actions.reorder_apps` | Agent action: Reorder the owner's own apps | `allowed` / `approval` / `off` | `"allowed"` | yes |
+| `agents.actions.post_broadcast` | Agent action: Post a broadcast banner (Admin-owned keys only) | `allowed` / `approval` / `off` | `"off"` | yes |
+| `agents.actions.clear_broadcast` | Agent action: Clear the broadcast banner (Admin-owned keys only) | `allowed` / `approval` / `off` | `"off"` | yes |
+| `orchestrate.autoRegister` | watsonx Orchestrate auto-register | boolean | `auto_register_orchestrate` input | yes |
+| `orchestrate.writeAccess` | watsonx Orchestrate deploy key with write access | boolean | `orchestrate_write_access` input | yes |
+<!-- fleet-settings:end -->
+
+**Example: a customized fleet.** Every Teamspace gets the company look and a fixed AI budget, members can't mint their own MCP keys, agents need approval to start projects, and watsonx Orchestrate registration is on everywhere. Teams can still change the title, apps and everything not locked.
+
+```json
+{
+  "defaults": {
+    "brand.theme": "ocean",
+    "brand.fonts.text": "atkinson",
+    "brand.fonts.headings": "plex-sans",
+    "brand.fonts.code": "jetbrains-mono",
+    "homeLayout.order": ["ask", "apps", "projects", "glance", "shortcuts"],
+    "assistant.enabled": true,
+    "aiMonthlyTokensPerPerson": 20000,
+    "mcp.userTokens": false,
+    "agents.writeEnabled": true,
+    "agents.actions.start_project_from_team_catalog": "approval",
+    "ephemeral.maxTtlHours": 72,
+    "notesMode": "admins",
+    "orchestrate.autoRegister": true
+  },
+  "locked": ["brand.theme", "aiMonthlyTokensPerPerson", "mcp.userTokens", "agents.actions.start_project_from_team_catalog", "ephemeral.maxTtlHours", "orchestrate.autoRegister"]
+}
+```

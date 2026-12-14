@@ -1,6 +1,7 @@
 import { DEFAULT_EPHEMERAL_POLICY } from './ephemeral.js';
 import { DEFAULT_AGENTS_POLICY } from './agentActions.js';
 import fs from 'node:fs';
+import { DEFAULT_FONTS, DEFAULT_THEME, themeShared, themeTokens } from '../public/themes.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -8,60 +9,14 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BUNDLED_DEFAULT_LINKS_PATH = path.resolve(__dirname, '..', 'config', 'default-links.json');
 
 export const DEFAULT_DESIGN_TOKENS = {
-  light: {
-    '--tc-canvas': '#F4F5F7',
-    '--tc-surface': '#FFFFFF',
-    '--tc-surface-subtle': '#F7F8FA',
-    '--tc-border': '#E6E8EC',
-    '--tc-ink-primary': '#161616',
-    '--tc-ink-secondary': '#525252',
-    '--tc-cta-bg': '#262626',
-    '--tc-cta-ink': '#FFFFFF',
-    '--tc-accent-blue': '#0F62FE',
-    '--tc-header-bg': '#FFFFFF',
-    '--tc-header-ink': '#161616',
-    '--tc-chip-new-bg': '#A7F0BA',
-    '--tc-chip-new-ink': '#0E6027',
-    '--tc-status-red-bg': '#FFD7D9',
-    '--tc-status-red-border': '#DA1E28',
-    '--tc-status-red-ink': '#750E13',
-    '--tc-status-yellow-bg': '#FCF4D6',
-    '--tc-status-yellow-border': '#F1C21B',
-    '--tc-status-yellow-ink': '#684E00',
-    '--tc-status-green-bg': '#DEFBE6',
-    '--tc-status-green-border': '#24A148',
-    '--tc-status-green-ink': '#0E6027'
-  },
-  dark: {
-    '--tc-canvas': '#161616',
-    '--tc-surface': '#262626',
-    '--tc-surface-subtle': '#1F1F1F',
-    '--tc-border': '#393939',
-    '--tc-ink-primary': '#F4F4F4',
-    '--tc-ink-secondary': '#C6C6C6',
-    '--tc-cta-bg': '#F4F4F4',
-    '--tc-cta-ink': '#161616',
-    '--tc-accent-blue': '#78A9FF',
-    '--tc-header-bg': '#262626',
-    '--tc-header-ink': '#F4F4F4',
-    '--tc-chip-new-bg': '#198038',
-    '--tc-chip-new-ink': '#DEFBE6',
-    '--tc-status-red-bg': '#520408',
-    '--tc-status-red-border': '#FA4D56',
-    '--tc-status-red-ink': '#FFD7D9',
-    '--tc-status-yellow-bg': '#483700',
-    '--tc-status-yellow-border': '#F1C21B',
-    '--tc-status-yellow-ink': '#FCF4D6',
-    '--tc-status-green-bg': '#044317',
-    '--tc-status-green-border': '#42BE65',
-    '--tc-status-green-ink': '#DEFBE6'
-  },
+  ...themeTokens(DEFAULT_THEME),
   shared: {
     '--tc-radius-card': '20px',
     '--tc-radius-tile': '16px',
     '--tc-radius-pill': '999px',
     '--tc-font-sans': "'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
-    '--tc-font-mono': "'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace"
+    '--tc-font-mono': "'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
+    ...themeShared(DEFAULT_THEME)
   }
 };
 
@@ -208,6 +163,8 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
     skillOrder: [],
     homeLayout: { order: ['ask', 'glance', 'apps', 'projects', 'shortcuts'], hidden: [] },
     projectRepos: {},
+    theme: DEFAULT_THEME,
+    fonts: { ...DEFAULT_FONTS },
     tokens: {
       light: { ...DEFAULT_DESIGN_TOKENS.light },
       dark: { ...DEFAULT_DESIGN_TOKENS.dark },

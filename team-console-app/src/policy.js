@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { httpError } from './errors.js';
 import { ADMIN_SETTINGS, FLEET_POLICY_SCHEMA, validate } from './repo/schemas.js';
+import { themeShared, themeTokens } from '../public/themes.js';
 
 /**
  * Fleet policy: the Platform Team's defaults and locks for Admin settings, from the deployment's fleet_policy input
@@ -12,6 +13,13 @@ import { ADMIN_SETTINGS, FLEET_POLICY_SCHEMA, validate } from './repo/schemas.js
  */
 export const LOCKED_BY = 'Platform Team';
 const EMPTY = Object.freeze({ defaults: {}, locked: [], hash: '', errors: [] });
+
+/** JSON with object keys sorted, so equal values compare equal whatever their key order. */
+function canonical(value) {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value && typeof value === 'object') return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${canonical(value[k])}`).join(',')}}`;
+  return JSON.stringify(value ?? null);
+}
 
 export function getPath(obj, dotted) {
   return dotted.split('.').reduce((o, k) => (o && typeof o === 'object' ? o[k] : undefined), obj);
@@ -51,17 +59,34 @@ export function policyActive(policy) {
   return Boolean(policy && (policy.locked.length || Object.keys(policy.defaults).length));
 }
 
-/** Console config fields (e.g. aiEnabled) that the policy locks. */
+/** Locked keys that are console settings (deploy-time keys such as orchestrate.autoRegister are Terraform's). */
+const consoleLocked = (policy) => (policy?.locked || []).filter((k) => ADMIN_SETTINGS[k]);
+
+/** Console config fields (e.g. aiEnabled) that the policy locks. A locked theme locks the colors with it. */
 export function lockedFields(policy) {
-  return (policy?.locked || []).map((k) => ADMIN_SETTINGS[k].field);
+  const fields = consoleLocked(policy).map((k) => ADMIN_SETTINGS[k].field);
+  if (fields.includes('theme') && !fields.includes('tokens')) fields.push('tokens');
+  return fields;
 }
 
 /** The effective config: locked values over the stored ones, plus a read-only summary for the UI and MCP. */
 export function applyLocks(cfg, policy) {
   if (!policyActive(policy)) return cfg;
   const out = { ...cfg };
-  for (const key of policy.locked) {
+  // A locked theme fixes the colors to the theme's own (no per-color tweaks), unless the policy also sets them.
+  if (policy.locked.includes('brand.theme') && !policy.locked.includes('brand.tokens')) {
+    const id = policy.defaults['brand.theme'];
+    out.tokens = { ...themeTokens(id), shared: { ...(cfg.tokens?.shared || {}), ...themeShared(id) } };
+  }
+  for (const key of consoleLocked(policy)) {
     const { field } = ADMIN_SETTINGS[key];
+    if (key === 'brand.tokens') {
+      // Colors merge over the current set per mode, so a policy may set only the tokens it cares about.
+      const base = out.tokens || {};
+      const want = policy.defaults[key] || {};
+      out.tokens = Object.fromEntries(['light', 'dark', 'shared'].map((m) => [m, { ...(base[m] || {}), ...(want[m] || {}) }]));
+      continue;
+    }
     const top = field.split('.')[0];
     if (field.includes('.')) out[top] = structuredClone(out[top] || {});
     setPath(out, field, policy.defaults[key]);
@@ -84,12 +109,14 @@ export function describePolicy(policy) {
 /** Refuse a console patch that would change a locked setting (unchanged values pass, as Customize sends every field). */
 export function assertNotLocked(patch, effectiveCfg, policy) {
   if (!policy?.locked?.length || !patch || typeof patch !== 'object') return;
-  for (const key of policy.locked) {
+  const keys = consoleLocked(policy);
+  if (keys.includes('brand.theme') && !keys.includes('brand.tokens')) keys.push('brand.tokens');
+  for (const key of keys) {
     const { field, label } = ADMIN_SETTINGS[key];
     if (!(field.split('.')[0] in patch)) continue;
     const next = getPath(patch, field);
     if (next === undefined) continue;
-    if (JSON.stringify(next) !== JSON.stringify(getPath(effectiveCfg, field))) {
+    if (canonical(next) !== canonical(getPath(effectiveCfg, field))) {
       throw httpError(403, `${label} is locked by the ${LOCKED_BY} (the deployment's fleet_policy), so it can't be changed here. Ask the ${LOCKED_BY} to change fleet_policy.`);
     }
   }
@@ -99,6 +126,7 @@ export function assertNotLocked(patch, effectiveCfg, policy) {
 export function defaultsPatch(policy, current = {}) {
   const patch = {};
   for (const [key, value] of Object.entries(policy.defaults)) {
+    if (!ADMIN_SETTINGS[key]) continue;
     const { field } = ADMIN_SETTINGS[key];
     const top = field.split('.')[0];
     if (field.includes('.') && !(top in patch)) patch[top] = structuredClone(current[top] || {});

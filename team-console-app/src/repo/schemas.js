@@ -1,4 +1,5 @@
 import { AGENT_ACTION_KEYS, AGENT_ACTIONS, AGENT_MODES } from '../agentActions.js';
+import { FONT_ROLES, fontsForRole, THEME_IDS } from '../../public/themes.js';
 /**
  * JSON schemas for the Teamspace repo folder, and a small validator for the subset of JSON Schema they use
  * (type, properties, required, additionalProperties, items, enum, const, pattern, minLength, maxLength,
@@ -74,6 +75,13 @@ export const CONSOLE_SCHEMA = {
       properties: {
         icon: { enum: ['team', 'grid', 'compass', 'shield', 'spark', 'custom'] },
         customIconUrl: { anyOf: [{ const: '' }, httpsUrl] },
+        // A theme preset (Customize → Style); tokens hold its colors plus any per-color tweaks.
+        theme: { enum: THEME_IDS },
+        fonts: {
+          type: 'object',
+          additionalProperties: false,
+          properties: Object.fromEntries(FONT_ROLES.map((role) => [role, { enum: fontsForRole(role) }]))
+        },
         tokens: {
           type: 'object',
           additionalProperties: false,
@@ -237,6 +245,22 @@ export const CONSOLE_SCHEMA = {
 const consoleProp = (dotted) => dotted.split('.').reduce((s, k) => s.properties[k], CONSOLE_SCHEMA);
 export const ADMIN_SETTINGS = Object.fromEntries(
   [
+    ['title', 'title', 'Console title'],
+    ['brand.icon', 'brandIcon', 'Logo'],
+    ['brand.customIconUrl', 'customBrandIconUrl', 'Custom logo URL'],
+    ['brand.theme', 'theme', 'Theme'],
+    ['brand.tokens', 'tokens', 'Colors'],
+    ['brand.fonts.text', 'fonts.text', 'Text font'],
+    ['brand.fonts.headings', 'fonts.headings', 'Headings font'],
+    ['brand.fonts.code', 'fonts.code', 'Code font'],
+    ['assistant.name', 'assistantName', 'Assistant name'],
+    ['assistant.icon', 'assistantIcon', 'Assistant icon'],
+    ['assistant.customIconUrl', 'customAssistantIconUrl', 'Custom assistant icon URL'],
+    ['homeLayout.order', 'homeLayout.order', 'Home section order'],
+    ['homeLayout.hidden', 'homeLayout.hidden', 'Hidden Home sections'],
+    ['apps', 'apps', 'Apps'],
+    ['shortcuts', 'shortcuts', 'Shortcuts'],
+    ['skillLabels', 'skillLabels', 'Skill button labels'],
     ['assistant.enabled', 'aiEnabled', 'AI assistant'],
     ['aiMonthlyTokensPerPerson', 'aiMonthlyTokensPerPerson', 'AI tokens per person'],
     ['aiAllowanceRequests', 'aiAllowanceRequests', 'AI allowance requests'],
@@ -267,6 +291,30 @@ export const ADMIN_SETTINGS = Object.fromEntries(
 export const ADMIN_SETTING_KEYS = Object.keys(ADMIN_SETTINGS);
 
 /**
+ * Deployment settings the Platform Team may set in fleet_policy that Terraform applies at deploy time (the app
+ * accepts and shows them, but they aren't console.json settings). A locked one ignores the matching deploy input.
+ */
+export const DEPLOY_SETTINGS = {
+  'orchestrate.autoRegister': { label: 'watsonx Orchestrate auto-register', input: 'auto_register_orchestrate', schema: { type: 'boolean' } },
+  'orchestrate.writeAccess': { label: 'watsonx Orchestrate deploy key with write access', input: 'orchestrate_write_access', schema: { type: 'boolean' } }
+};
+
+/**
+ * console.json paths that are not fleet settings, and why. Every other path in CONSOLE_SCHEMA must be a fleet_policy
+ * key (test/fleet-parity.test.js fails otherwise), so a new setting can't ship without fleet support.
+ */
+export const FLEET_EXCLUDED_PATHS = {
+  $schema: 'editor hint, not a setting',
+  version: 'file format version',
+  pinnedOutputs: "per-project data: each project's pinned outputs",
+  projectRepos: 'per-project data: the repo linked to each project',
+  'governance.prRequiredFor': 'lives only in the team repo, which already governs itself through pull requests'
+};
+
+/** Every fleet_policy key: console settings, then deploy-time settings. */
+export const FLEET_KEYS = [...ADMIN_SETTING_KEYS, ...Object.keys(DEPLOY_SETTINGS)];
+
+/**
  * The deployment's fleet_policy input: `defaults` (applied when the policy changes, like teamspace_config) and
  * `locked` (keys Admins can't change in the console, the API or the team repo). A locked key needs a default.
  */
@@ -278,9 +326,9 @@ export const FLEET_POLICY_SCHEMA = {
     defaults: {
       type: 'object',
       additionalProperties: false,
-      properties: Object.fromEntries(ADMIN_SETTING_KEYS.map((k) => [k, ADMIN_SETTINGS[k].schema]))
+      properties: Object.fromEntries([...ADMIN_SETTING_KEYS.map((k) => [k, ADMIN_SETTINGS[k].schema]), ...Object.entries(DEPLOY_SETTINGS).map(([k, d]) => [k, d.schema])])
     },
-    locked: { type: 'array', maxItems: ADMIN_SETTING_KEYS.length, items: { enum: ADMIN_SETTING_KEYS } }
+    locked: { type: 'array', maxItems: FLEET_KEYS.length, items: { enum: FLEET_KEYS } }
   }
 };
 
