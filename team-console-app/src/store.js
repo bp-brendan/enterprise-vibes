@@ -6,6 +6,7 @@ import { httpError, logError } from './errors.js';
 import { applyLocks, assertNotLocked, parseFleetPolicy } from './policy.js';
 import { ephemeralPolicy } from './ephemeral.js';
 import { createMutex } from './mutex.js';
+import { normalizeCatalogConfigVars } from './services/ibmCatalog.js';
 import { APP_CATEGORIES, MCP_SCOPES, MODEL_ID_PATTERN, REPO_NAME_RE, skillUiMeta } from './repo/schemas.js';
 import { ACCENT_TOKEN, fitsConsoleLogo, isValidHexColor, sanitizeLoginUi } from './services/ibmAppId.js';
 
@@ -229,6 +230,13 @@ class CosBackend {
     } while (continuationToken);
     return keys.sort();
   }
+}
+
+/** Sort skill names in place by the team's order (Work with AI → Skills); unlisted names keep their order after them. */
+export function sortBySkillOrder(names, order) {
+  const rank = new Map((Array.isArray(order) ? order : []).map((n, i) => [n, i]));
+  const at = new Map(names.map((n, i) => [n, i]));
+  return names.sort((a, b) => (rank.get(a) ?? 1e6 + at.get(a)) - (rank.get(b) ?? 1e6 + at.get(b)));
 }
 
 export function sanitizeSkillName(raw) {
@@ -531,15 +539,8 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
         addedAt: String(d.addedAt || '').trim().slice(0, 40),
         privateOfferingId: String(d.privateOfferingId || '').trim().slice(0, 100),
         ...(d.ephemeral === true ? { ephemeral: true } : {}),
-        variables: Array.isArray(d.variables)
-          ? d.variables.slice(0, 32).map((v) => ({
-              key: String(v?.key || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48),
-              label: String(v?.label || v?.key || '').trim().slice(0, 60),
-              default: String(v?.default ?? '').slice(0, 120),
-              required: Boolean(v?.required),
-              hidden: Boolean(v?.hidden)
-            })).filter((v) => v.key)
-          : [{ key: 'prefix', label: 'Prefix', default: 'team', required: false, hidden: false }]
+        // The same normalized input model as the catalog service (sensitive inputs never keep a value).
+        variables: normalizeCatalogConfigVars(Array.isArray(d.variables) ? d.variables : [{ key: 'prefix', label: 'Prefix', default: 'team', required: false, hidden: false }])
       });
     }
     next.teamCatalogDAs = cleanedDAs;
@@ -554,6 +555,11 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
       if (SKILL_NAME_RE.test(name) && label) labels[name] = label;
     }
     next.skillLabels = labels;
+  }
+
+  if (Array.isArray(incoming.skillOrder)) {
+    // The team's skill order (names; skills not listed follow alphabetically). Names of deleted skills are harmless.
+    next.skillOrder = [...new Set(incoming.skillOrder.map((n) => String(n || '').trim().toLowerCase()).filter((n) => SKILL_NAME_RE.test(n)))].slice(0, 100);
   }
 
   if (incoming.homeLayout && typeof incoming.homeLayout === 'object' && !Array.isArray(incoming.homeLayout)) {
@@ -833,6 +839,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
           .filter((n) => SKILL_NAME_RE.test(n))
       )
     ).sort();
+    sortBySkillOrder(skillNames, cfg.skillOrder);
 
     const out = [];
     for (const name of skillNames) {

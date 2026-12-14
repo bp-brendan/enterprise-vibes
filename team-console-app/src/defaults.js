@@ -201,6 +201,7 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
     statusPulse: { ciAlerts: true, repoAlerts: true },
     ephemeral: { ...DEFAULT_EPHEMERAL_POLICY },
     skillLabels: { ...DEFAULT_SKILL_LABELS },
+    skillOrder: [],
     homeLayout: { order: ['ask', 'glance', 'apps', 'projects', 'shortcuts'], hidden: [] },
     projectRepos: {},
     tokens: {

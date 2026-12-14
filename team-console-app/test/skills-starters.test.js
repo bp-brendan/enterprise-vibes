@@ -31,11 +31,13 @@ const ADMIN_SKILL = '---\nname: ops-only\ndescription: For Admins.\nvisibility: 
 test('SKILL.md frontmatter: UI keys validate, default sensibly and are stripped for agents', async () => {
   const text = await fs.readFile(new URL('../default-skills/catch-me-up/SKILL.md', import.meta.url), 'utf8');
   assert.deepEqual(validateSkillFile('catch-me-up', text).errors, []);
-  assert.deepEqual(skillUiMeta(text), { buttonLabel: 'Catch me up', showInChatBox: true, visibility: 'all', starter: true, fallbackMode: 'event_list' });
+  const { steps, ...meta } = skillUiMeta(text);
+  assert.deepEqual(meta, { buttonLabel: 'Catch me up', showInChatBox: true, visibility: 'all', starter: true, fallbackMode: 'event_list' });
+  assert.deepEqual(steps.map((st) => st.title), ['Needs action', 'What changed', 'Next steps']);
   const note = await fs.readFile(new URL('../default-skills/format-team-note/SKILL.md', import.meta.url), 'utf8');
   assert.equal(skillUiMeta(note).fallbackMode, 'raw_cleanup');
   // Unset keys: shown in the chat box, for everyone, hidden while Ask is unavailable.
-  assert.deepEqual(skillUiMeta('---\nname: x\ndescription: y\n---\nbody'), { buttonLabel: '', showInChatBox: true, visibility: 'all', starter: false, fallbackMode: 'hide' });
+  assert.deepEqual(skillUiMeta('---\nname: x\ndescription: y\n---\nbody'), { buttonLabel: '', showInChatBox: true, visibility: 'all', starter: false, fallbackMode: 'hide', steps: [] });
   const bad = validateSkillFile('x', '---\nname: x\ndescription: y\nvisibility: team\nfallback_mode: magic\n---\nbody');
   assert.deepEqual(bad.errors.map((e) => e.path).sort(), ['/fallback_mode', '/visibility']);
   const stripped = stripUiKeys(text);
@@ -116,7 +118,8 @@ test('catch-me-up: last seen moves only on dismiss, brief or activity; $0 event 
     assert.equal((await call(USER, '/api/me/seen')).data.newEvents, 1, 'members see team changes only');
 
     // Ask is on but watsonx.ai is not configured here: catch-me-up falls back to the plain list, at no cost.
-    const brief = await call(USER, '/api/chat', { method: 'POST', body: { skill: 'catch-me-up', prompt: '' } });
+    // catch-me-up is step by step; its first step carries the $0 event list.
+    const brief = await call(USER, '/api/chat', { method: 'POST', body: { skill: 'catch-me-up', prompt: '', step: 0 } });
     assert.equal(brief.status, 200);
     assert.equal(brief.data.modelUsed, 'none');
     assert.equal(brief.data.fallback.mode, 'event_list');

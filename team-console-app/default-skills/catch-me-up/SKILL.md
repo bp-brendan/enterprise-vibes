@@ -6,6 +6,16 @@ show_in_chat_box: true
 visibility: all
 starter: true
 fallback_mode: event_list
+steps:
+  - title: Needs action
+    prompt: Check Red Alert broadcasts, failed projects and PRs awaiting review first.
+    fallback: event_list
+    link: https://cloud.ibm.com/projects
+    link_label: Open IBM Cloud Projects
+  - title: What changed
+    prompt: Read what changed since your last visit, grouped by area, with who and when.
+  - title: Next steps
+    prompt: Act on the most urgent item first. Then open Activity for the rest.
 ---
 
 # Catch me up

@@ -1,5 +1,6 @@
 import { APP_ICONS, ASSISTANT_ICONS, BRAND_ICONS as BASE_BRAND_ICONS, createAppIconElement, UI_ICONS } from './icons.js';
 import { COMMON_CONSOLE_PAGES, consoleShortcutFromUrl } from './consoleLinks.js';
+import { designTokensCss, isDarkSurface, readableInk } from './brandTokens.js';
 
 /* Logo choices: the five brand marks plus generic Carbon glyphs the app already ships (keys c-<name>).
    Their exported <style> blocks reuse class names (.cls-1…) with different meanings, and on one page they override
@@ -32,6 +33,9 @@ const BRAND_ICONS = Object.fromEntries([
   ...Object.entries(BASE_BRAND_ICONS),
   ...Object.entries(GENERIC_LOGO_GLYPHS).filter(([, svg]) => svg).map(([k, svg]) => [`c-${k}`, svg])
 ].map(([k, svg]) => [k, k === 'team' ? svg : cleanGlyph(svg)]));
+
+// If the page can't load the team's look, never leave the server-rendered logo slot hidden.
+setTimeout(() => document.documentElement.classList.remove('tc-brand-pending'), 6000);
 
 const state = {
   me: null,
@@ -74,6 +78,26 @@ function el(tag, attrs = {}, children = []) {
     node.appendChild(typeof child === 'string' ? document.createTextNode(child) : child);
   }
   return node;
+}
+
+/**
+ * An expandable bar. The whole bar is one button (aria-expanded, at least 44px tall) that shows or hides the body,
+ * so it works by touch, mouse and keyboard anywhere on the bar, not just on the chevron. `caret` adds the shared ▾.
+ */
+let disclosureSeq = 0;
+function disclosure({ className = '', headClass = '', bodyClass = '', head = [], body = [], open = false, id = '', caret = true, onToggle = null } = {}) {
+  const bodyId = `tc-disclosure-${++disclosureSeq}`;
+  const btn = el('button', { type: 'button', class: `tc-disclosure-btn${caret ? ' has-caret' : ''}${headClass ? ` ${headClass}` : ''}`, 'aria-expanded': String(open), 'aria-controls': bodyId }, head);
+  const bodyEl = el('div', { class: bodyClass, id: bodyId, hidden: !open }, body);
+  const wrap = el('div', { class: `tc-disclosure${className ? ` ${className}` : ''}${open ? ' is-open' : ''}`, ...(id ? { id } : {}) }, [btn, bodyEl]);
+  wrap.setOpen = (next) => {
+    wrap.classList.toggle('is-open', next);
+    btn.setAttribute('aria-expanded', String(next));
+    bodyEl.hidden = !next;
+    if (onToggle) onToggle(next, bodyEl);
+  };
+  btn.addEventListener('click', () => wrap.setOpen(btn.getAttribute('aria-expanded') !== 'true'));
+  return wrap;
 }
 
 /** Use-case tags for apps and catalog entries, in chip order (matches APP_CATEGORIES on the server). */
@@ -517,67 +541,8 @@ function formatRelativeTime(iso) {
 function applyDesignTokens(cfg) {
   const tokens = cfg?.tokens;
   if (!tokens) return;
-  const lightCanvas = tokens.light?.['--tc-canvas'] || '#F4F5F7';
-  const darkSurfaceTheme = /^#[0-9a-fA-F]{6}$/.test(lightCanvas) && readableInk(lightCanvas) === '#FFFFFF';
-  document.documentElement.dataset.themeMode = darkSurfaceTheme ? 'dark' : 'light';
-  const schemeLine = darkSurfaceTheme ? '  color-scheme: dark;\n' : '';
-  const lightLines = Object.entries(tokens.light || {}).map(([k, v]) => `  ${k}: ${v};`).join('\n');
-  const sharedLines = Object.entries(tokens.shared || {}).map(([k, v]) => `  ${k}: ${v};`).join('\n');
-  const darkLines = Object.entries({ ...(tokens.dark || {}), ...headerButtonTokens(tokens.dark) }).map(([k, v]) => `  ${k}: ${v};`).join('\n');
-  const headerLines = Object.entries(headerButtonTokens(tokens.light)).map(([k, v]) => `  ${k}: ${v};`).join('\n');
-  $('tc-dynamic-tokens').textContent = `:root {\n${schemeLine}${lightLines}\n${headerLines}\n${sharedLines}\n}\n@media (prefers-color-scheme: dark) {\n  :root {\n${darkLines}\n  }\n}`;
-}
-
-function hexRgb(hex) {
-  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
-  return m ? [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16)) : null;
-}
-function rgbHex(rgb) {
-  return `#${rgb.map((c) => Math.round(Math.max(0, Math.min(255, c))).toString(16).padStart(2, '0')).join('')}`;
-}
-function relLuminance(rgb) {
-  const [r, g, b] = rgb.map((c) => {
-    const v = c / 255;
-    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-function contrastRatio(a, b) {
-  const [hi, lo] = [relLuminance(a), relLuminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-}
-
-/**
- * Header button colors for one token set: the header color mixed 12% toward its ink (20% on hover, 26% for the
- * border), so buttons read as a quiet tint of the header. When that would drop the text below 4.5:1 (mid-tone custom
- * headers), the tint is reduced, then taken the other way (darker under light text, lighter under dark text), and
- * as a last resort the ink switches to whichever of white or near-black reads better.
- */
-function headerButtonTokens(set) {
-  const bg = hexRgb(set?.['--tc-header-bg']);
-  if (!bg) return {};
-  const mixToward = (target, p) => bg.map((c, i) => c * (1 - p) + target[i] * p);
-  const attempt = (ink) => {
-    const away = relLuminance(ink) > 0.5 ? [0, 0, 0] : [255, 255, 255];
-    const options = [[ink, 0.12, 0.2], [ink, 0.08, 0.14], [ink, 0.05, 0.09], [away, 0.12, 0.2]];
-    for (const [target, base, hover] of options) {
-      const btn = mixToward(target, base);
-      const hov = mixToward(target, hover);
-      if (contrastRatio(ink, btn) >= 4.5 && contrastRatio(ink, hov) >= 4.5) {
-        return { ink, btn, hov, border: mixToward(target, Math.min(0.3, hover + 0.08)) };
-      }
-    }
-    return null;
-  };
-  const own = hexRgb(set['--tc-header-ink']);
-  const fallback = hexRgb(readableInk(rgbHex(bg)));
-  const out = (own && attempt(own)) || attempt(fallback) || { ink: fallback, btn: bg, hov: bg, border: mixToward(fallback, 0.3) };
-  return {
-    '--tc-hb-ink': rgbHex(out.ink),
-    '--tc-hb-bg': rgbHex(out.btn),
-    '--tc-hb-hover': rgbHex(out.hov),
-    '--tc-hb-border': rgbHex(out.border)
-  };
+  document.documentElement.dataset.themeMode = isDarkSurface(tokens) ? 'dark' : 'light';
+  $('tc-dynamic-tokens').textContent = designTokensCss(tokens);
 }
 
 function updateFavicon(cfg) {
@@ -693,7 +658,7 @@ function renderBroadcast() {
   const meta = `${b.poster ? `${b.poster} · ` : ''}${formatWhen(b.updatedAt)}${b.expiresAt ? ` · until ${formatWhen(b.expiresAt)}` : ''}`;
   const actions = el('div', { class: 'tc-broadcast-actions' }, [
     b.runbookUrl && !collapsed ? createExternalLink(b.runbookUrl, 'Runbook ↗', { className: 'tc-broadcast-link' }) : null,
-    isAdmin() && !collapsed ? el('button', { type: 'button', class: 'tc-broadcast-btn', text: 'Edit', onClick: () => openBroadcastDrawer() }) : null,
+    isAdmin() && !collapsed && !b.sample ? el('button', { type: 'button', class: 'tc-broadcast-btn', text: 'Edit', onClick: () => openBroadcastDrawer() }) : null,
     b.severity === 'warning'
       ? el('button', {
           type: 'button',
@@ -728,7 +693,7 @@ function renderBroadcast() {
       : null
   ]);
   banner.append(
-    el('span', { class: 'tc-broadcast-tag', text: b.label }),
+    el('span', { class: 'tc-broadcast-tag', text: b.sample ? `${b.label} · Sample` : b.label }),
     el('div', { class: 'tc-broadcast-body' }, [
       el('p', { class: 'tc-broadcast-text', text: b.text }),
       collapsed ? null : el('span', { class: 'tc-broadcast-meta', text: meta })
@@ -1143,21 +1108,15 @@ function openViewMenu() {
       type: 'checkbox',
       checked: sampleOn,
       disabled: policyLocked('sampleData') || repoReadOnly(),
-      'aria-label': 'Demo sample projects'
+      role: 'switch',
+      'aria-label': 'Demo mode'
     });
-    demoChk.addEventListener('change', () => {
-      saveConfigPatch(
-        { sampleData: demoChk.checked },
-        { key: 'sample-data', saved: demoChk.checked ? 'Sample demo projects on for everyone' : 'Sample demo projects hidden' }
-      ).then((r) => {
-        if (r?.ok !== false) loadProjects().then(renderProjects);
-      });
-    });
+    demoChk.addEventListener('change', () => saveDemoMode(demoChk.checked, { control: demoChk }));
     demoFoot = el('div', { class: 'tc-view-menu-foot' }, [
       el('label', { class: 'tc-view-demo-row' }, [
         el('span', {}, [
-          el('strong', { style: 'font-size:0.76rem;display:block;', text: 'Demo sample projects' }),
-          el('span', { class: 'tc-muted-sm', text: 'Show marked sample projects alongside live ones' })
+          el('strong', { style: 'font-size:0.76rem;display:block;', text: 'Demo mode' }),
+          el('span', { class: 'tc-muted-sm', text: 'Sample content on Home for demos; nothing real changes' })
         ]),
         demoChk
       ])
@@ -1200,6 +1159,7 @@ function renderBrandAndHeader() {
   } else {
     iconEl.innerHTML = BRAND_ICONS[cfg?.brandIcon] || BRAND_ICONS.team;
   }
+  document.documentElement.classList.remove('tc-brand-pending');
 
   // With Ask off, the card stays for skills that run without AI ($0 fallbacks), minus the question box.
   const fallbackOnly = !aiEnabled && pillSkills().length > 0;
@@ -1436,6 +1396,12 @@ function renderNotes() {
   renderMarkdownInto(body, notes?.markdown || '');
   view.appendChild(body);
   footer.hidden = false;
+  if (notes?.sample) {
+    // Demo mode: sample notes only while the team has none. Editing starts the team's own notes.
+    footer.textContent = '';
+    footer.append(el('span', { class: 'tc-sample-tag', text: 'Sample' }), ' Demo mode notes. Your own notes replace them. ', el('button', { type: 'button', class: 'tc-link-btn', text: 'Write your notes', onClick: () => $('tc-notes-edit-btn').click() }));
+    return;
+  }
   footer.textContent = notes?.updatedBy
     ? `Last edited by ${notes.updatedBy} · ${formatRelativeTime(notes?.updatedAt)}`
     : '';
@@ -1556,9 +1522,14 @@ function askUnavailable() {
   return state.config?.aiEnabled === false || state.aiUsage?.aiEnabled === false || Boolean(state.aiUsage?.blocked);
 }
 
-/** Skills with a $0 fallback (fallback_mode event_list or raw_cleanup) still run while Ask is unavailable. */
+/** Skills with a $0 fallback (fallback_mode event_list or raw_cleanup, or steps) still run while Ask is unavailable. */
 function hasFallback(sk) {
-  return sk?.fallbackMode === 'event_list' || sk?.fallbackMode === 'raw_cleanup';
+  return sk?.fallbackMode === 'event_list' || sk?.fallbackMode === 'raw_cleanup' || (Array.isArray(sk?.steps) && sk.steps.length > 1);
+}
+
+/** The team's skill order set by an Admin, or [] for the default. */
+function teamSkillOrder() {
+  return Array.isArray(state.config?.skillOrder) ? state.config.skillOrder : [];
 }
 
 /** Run a skill from its button: raw_cleanup skills need the person's text first, so they prefill the box instead. */
@@ -1751,7 +1722,7 @@ const PILL_ORDER = ['catch-me-up', 'what-needs-attention', 'deploy-first-project
 function pillSkills() {
   const projects = Array.isArray(state.projects) ? state.projects : [];
   const hasAlerts = (state.status?.blocks || []).some((b) => b.tone === 'red' || b.tone === 'yellow');
-  const hasNotes = Boolean(String(state.notes?.markdown || '').trim());
+  const hasNotes = !state.notes?.sample && Boolean(String(state.notes?.markdown || '').trim());
   const hasApps = (state.config?.apps || []).some((a) => normalizeVisibility(a.visibility) === 'included');
   const fits = {
     'what-needs-attention': hasAlerts,
@@ -1761,10 +1732,12 @@ function pillSkills() {
   };
   const rank = (name) => (PILL_ORDER.includes(name) ? PILL_ORDER.indexOf(name) : PILL_ORDER.length);
   const unavailable = askUnavailable();
-  return enabledSkills()
+  const list = enabledSkills()
     .filter((sk) => sk.showInChatBox !== false && fits[sk.name] !== false)
-    .filter((sk) => !unavailable || hasFallback(sk))
-    .sort((a, b) => rank(a.name) - rank(b.name) || (skillLabel(a.name) || a.name).localeCompare(skillLabel(b.name) || b.name));
+    .filter((sk) => !unavailable || hasFallback(sk));
+  // An Admin's order (Work with AI → Skills) is the team default; the server already lists skills in it.
+  if (teamSkillOrder().length) return list;
+  return list.sort((a, b) => rank(a.name) - rank(b.name) || (skillLabel(a.name) || a.name).localeCompare(skillLabel(b.name) || b.name));
 }
 
 /**
@@ -3092,16 +3065,6 @@ const COLOR_PALETTE = [
 ];
 
 /** White or near-black text, whichever reads better on a hex background (WCAG relative luminance). */
-function readableInk(hex) {
-  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
-  if (!m) return '#FFFFFF';
-  const [r, g, b] = [0, 2, 4].map((i) => {
-    const c = parseInt(m[1].slice(i, i + 2), 16) / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  });
-  const L = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return (1.05 / (L + 0.05)) >= ((L + 0.05) / (0.0161 + 0.05)) ? '#FFFFFF' : '#161616';
-}
 
 const ACCENT_TOKEN = '--tc-accent-blue';
 
@@ -3316,30 +3279,90 @@ function withRestoreDefault(input, defaultValue, label) {
   return wrap;
 }
 
-/** The right control for a catalog input from its default: toggle, number, list, JSON/multiline or text. */
+/** A catalog input's default as form text: JSON for arrays and objects, '' for none. */
+function catalogDefaultText(v) {
+  if (v.sensitive || v.defaultTooLarge || v.default === undefined || v.default === null) return '';
+  return typeof v.default === 'object' ? JSON.stringify(v.default, null, 2) : String(v.default);
+}
+
+/** True when a required input has no default, so the person must fill it in. */
+function catalogInputNeedsValue(v) {
+  const has = typeof v.hasDefault === 'boolean' ? v.hasDefault : String(v.default ?? '').trim() !== '';
+  return Boolean(v.required) && !has && !v.readOnly;
+}
+
+/** The input's kind (from the server's normalized model; older saved templates fall back to the default's shape). */
+function catalogInputKind(v) {
+  if (v.kind) return v.kind;
+  if (v.sensitive) return 'secret';
+  if (Array.isArray(v.options) && v.options.length) return 'select';
+  const t = catalogDefaultText(v).trim();
+  if (/^(true|false)$/i.test(t)) return 'boolean';
+  if (/^[[{]/.test(t)) return 'json';
+  if (t !== '' && Number.isFinite(Number(t))) return 'number';
+  return 'string';
+}
+
+/**
+ * The control for a catalog input, by kind: password (masked, never prefilled), switch, number, select, JSON editor
+ * (with a parse check) or text. Read-only inputs come locked.
+ */
 function catalogInputControl(v) {
-  const def = String(v.default ?? '');
-  const t = def.trim();
-  const locked = Boolean(v.locked || v.readonly || v.readOnly);
+  const kind = catalogInputKind(v);
+  const def = catalogDefaultText(v);
+  const locked = Boolean(v.locked || v.readonly || v.readOnly || v.defaultTooLarge);
+  const aria = v.label || v.key;
   let input;
-  if (/^(true|false)$/i.test(t)) {
-    input = el('input', { type: 'checkbox', class: 'tc-toggle-input', 'aria-label': v.label || v.key });
-    input.checked = t.toLowerCase() === 'true';
-    input.disabled = locked;
-  } else if (Array.isArray(v.options) && v.options.length) {
-    input = el('select', { class: 'tc-select', 'aria-label': v.label || v.key }, v.options.map((o) => el('option', { value: String(o.value ?? o), text: String(o.label ?? o.value ?? o) })));
+  if (kind === 'secret') {
+    input = el('input', { type: 'password', class: 'tc-input', autocomplete: 'new-password', spellcheck: 'false', 'aria-label': aria, placeholder: v.hasDefault ? 'Leave empty to keep the catalog’s value' : 'Enter a value' });
+  } else if (kind === 'boolean') {
+    input = el('input', { type: 'checkbox', role: 'switch', class: 'tc-toggle-input', 'aria-label': aria });
+    input.checked = def.trim().toLowerCase() === 'true';
+  } else if (kind === 'select') {
+    input = el('select', { class: 'tc-select', 'aria-label': aria }, [
+      ...(def === '' ? [el('option', { value: '', text: 'Choose…' })] : []),
+      ...v.options.map((o) => el('option', { value: String(o.value ?? o), text: String(o.label ?? o.value ?? o) }))
+    ]);
     input.value = def;
-    input.disabled = locked;
-  } else if (/^[[{]/.test(t) || def.includes('\n')) {
-    input = el('textarea', { class: 'tc-input tc-code-input', rows: '3', 'aria-label': v.label || v.key });
+  } else if (kind === 'json') {
+    input = el('textarea', { class: 'tc-input tc-code-input', rows: String(Math.min(8, Math.max(3, def.split('\n').length))), spellcheck: 'false', 'aria-label': aria });
     input.value = def;
-  } else if (t !== '' && Number.isFinite(Number(t))) {
-    input = el('input', { type: 'number', class: 'tc-input', step: 'any', value: def, 'aria-label': v.label || v.key });
+    input.dataset.json = '1';
+    const check = () => {
+      let ok = true;
+      if (input.value.trim()) {
+        try { JSON.parse(input.value); } catch { ok = false; }
+      }
+      input.setAttribute('aria-invalid', String(!ok));
+      input.setCustomValidity(ok ? '' : 'Enter valid JSON');
+    };
+    input.addEventListener('input', check);
+  } else if (kind === 'number') {
+    input = el('input', { type: 'number', class: 'tc-input', step: 'any', value: def, 'aria-label': aria });
   } else {
-    input = el('input', { type: 'text', class: 'tc-input', value: def, 'aria-label': v.label || v.key });
+    input = el('input', { type: 'text', class: 'tc-input', value: def, 'aria-label': aria });
   }
-  if (locked && 'readOnly' in input && input.tagName !== 'SELECT') input.readOnly = true;
+  if (catalogInputNeedsValue(v) && kind !== 'boolean') input.required = true;
+  if (locked) {
+    if (input.tagName === 'SELECT' || input.type === 'checkbox') input.disabled = true;
+    else input.readOnly = true;
+  }
   return input;
+}
+
+/** How a catalog input reads in the summary: masked secrets, On/Off, compact JSON, or the value. */
+function catalogInputSummary(v) {
+  const kind = catalogInputKind(v);
+  if (kind === 'secret') return v.hasDefault ? '•••••••• (set in the catalog)' : 'Not set';
+  if (v.defaultTooLarge) return 'Catalog default (too large to show here)';
+  const def = catalogDefaultText(v);
+  if (kind === 'boolean') return def.trim().toLowerCase() === 'true' ? 'On' : 'Off';
+  if (kind === 'select') return String(v.options.find((o) => String(o.value) === def)?.label ?? (def || '—'));
+  if (kind === 'json') {
+    const compact = (() => { try { return JSON.stringify(JSON.parse(def)); } catch { return def; } })();
+    return compact.length > 80 ? `${compact.slice(0, 77)}…` : compact || '—';
+  }
+  return def === '' ? '—' : def.length > 80 ? `${def.slice(0, 77)}…` : def;
 }
 
 /** "3 days" or "12 hours". */
@@ -3556,7 +3579,7 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
         } else {
           const head = el('div', { class: 'tc-chat-msg-head' }, [
             el('div', { class: 'tc-chat-msg-ident' }, [createAssistantAvatar(), el('strong', { text: assistantName })]),
-            el('button', {
+            msg.flow ? null : el('button', {
               type: 'button',
               class: 'tc-chat-copy-btn',
               text: msg.skill?.name ? 'Copy as Markdown' : 'Copy',
@@ -3569,22 +3592,27 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
             const skName = msg.skill.name;
             const skTitle = msg.skill.label || skillLabel(skName) || `/${skName}`;
             const toggleText = el('span', { class: 'tc-chat-skill-toggle', text: 'View skill' });
-            const bodyWrap = el('div', { class: 'tc-chat-skill-body' });
-            const details = el('details', { class: 'tc-chat-skill-details' }, [
-              el('summary', { class: 'tc-chat-skill-summary' }, [
+            let loaded = false;
+            let bodyWrap = null;
+            const details = disclosure({
+              className: 'tc-chat-skill-details',
+              headClass: 'tc-chat-skill-summary',
+              bodyClass: 'tc-chat-skill-body',
+              caret: false,
+              head: [
                 el('span', { class: 'tc-chat-skill-run-meta' }, [
-                  el('span', { class: 'tc-muted-sm', text: 'Ran' }),
+                  el('span', { class: 'tc-muted-sm', text: msg.flow ? 'Running' : 'Ran' }),
                   el('span', { class: 'tc-chat-skill-pill', text: skTitle }),
                   skTitle !== `/${skName}` ? el('span', { class: 'tc-chat-skill-cmd', text: `/${skName}` }) : null
                 ]),
                 toggleText
-              ]),
-              bodyWrap
-            ]);
-            let loaded = false;
-            details.addEventListener('toggle', async () => {
-              toggleText.textContent = details.open ? 'Hide skill' : 'View skill';
-              if (!details.open || loaded) return;
+              ],
+              onToggle: (open, bodyEl) => showSkillBody(open, bodyEl)
+            });
+            async function showSkillBody(open, bodyEl) {
+              bodyWrap = bodyEl;
+              toggleText.textContent = open ? 'Hide skill' : 'View skill';
+              if (!open || loaded) return;
               loaded = true;
               if (msg.skill.content) {
                 bodyWrap.replaceChildren(skillViewer(msg.skill.content));
@@ -3598,13 +3626,17 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
               } catch (err) {
                 bodyWrap.replaceChildren(el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: err.message }));
               }
-            });
+            }
             box.appendChild(details);
           }
+          if (msg.flow) box.appendChild(flowHead(msg.flow));
           const contentWrap = el('div');
           renderMarkdownInto(contentWrap, msg.content);
           box.appendChild(contentWrap);
-          if (msg.fallback) box.appendChild(el('p', { class: 'tc-muted-sm tc-chat-fallback-note', text: msg.fallback.mode === 'event_list' ? 'Ask is unavailable, so this is the plain list of changes (no AI, no tokens).' : 'Ask is unavailable, so this is a plain tidy-up (no AI, no tokens).' }));
+          if (msg.fallback) {
+            const note = { event_list: 'Ask is unavailable, so this is the plain list of changes (no AI, no tokens).', steps: 'Ask is unavailable, so these are the step’s plain instructions (no AI, no tokens).' }[msg.fallback.mode] || 'Ask is unavailable, so this is a plain tidy-up (no AI, no tokens).';
+            box.appendChild(el('p', { class: 'tc-muted-sm tc-chat-fallback-note', text: note }));
+          }
           if (Array.isArray(msg.actions) && msg.actions.length) {
             const actRow = el('div', { class: 'tc-btn-group', style: 'margin-top:0.65rem;flex-wrap:wrap;' });
             for (const act of msg.actions) {
@@ -3637,10 +3669,13 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
                 actRow.appendChild(reqBtn);
               } else if (act.type === 'open-new-project') {
                 actRow.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label, onClick: openNewProjectDrawer }));
+              } else if (act.type === 'open-notes') {
+                actRow.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: act.label, onClick: () => { closeOverlays(); document.getElementById('tc-notes-heading')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }));
               }
             }
             box.appendChild(actRow);
           }
+          if (msg.flow) box.appendChild(flowNav(msg));
         }
         messagesEl.appendChild(box);
       }
@@ -3666,6 +3701,81 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
 
       syncSendState();
       messagesEl.scrollTop = messagesEl.scrollHeight;
+      if (focusFlow && !sending) {
+        const target = [...messagesEl.querySelectorAll(`[data-flow-nav="${focusFlow}"]`)].pop();
+        focusFlow = '';
+        target?.focus();
+      }
+    }
+
+    /* Step-by-step skills: one card per run that shows a step at a time. Steps already fetched are kept in the card,
+       so Back and Next don't spend tokens twice; the flow lives in this chat and ends with New chat. */
+    let focusFlow = '';
+    function flowHead(flow) {
+      const title = flow.steps[flow.index]?.title || flow.titles[flow.index] || '';
+      return el('div', { class: 'tc-flow-head' }, [
+        el('span', { class: 'tc-flow-count', text: `Step ${flow.index + 1} of ${flow.total}` }),
+        title ? el('strong', { class: 'tc-flow-title', text: title }) : null,
+        el('span', { class: 'tc-flow-dots', 'aria-hidden': 'true' }, Array.from({ length: flow.total }, (_, i) => el('span', { class: `tc-flow-dot${i === flow.index ? ' is-current' : i < flow.index ? ' is-done' : ''}` })))
+      ]);
+    }
+    function flowNav(msg) {
+      const flow = msg.flow;
+      const last = flow.index >= flow.total - 1;
+      return el('div', { class: 'tc-flow-nav', role: 'group', 'aria-label': `Step ${flow.index + 1} of ${flow.total}` }, [
+        el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', 'data-flow-nav': 'back', text: '← Back', disabled: sending || flow.index === 0, onClick: () => showFlowStep(msg, flow.index - 1, 'back') }),
+        el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Copy', onClick: (e) => copyText(msg.content, 'Copied as Markdown', e.currentTarget) }),
+        last
+          ? el('span', { class: 'tc-flow-done tc-muted-sm', text: 'Last step' })
+          : el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm tc-flow-next', 'data-flow-nav': 'next', text: `Next: ${flow.titles[flow.index + 1] || 'next step'} →`, disabled: sending, onClick: () => showFlowStep(msg, flow.index + 1, 'next') })
+      ]);
+    }
+    async function showFlowStep(msg, index, focusOn = 'next') {
+      const flow = msg.flow;
+      if (index < 0 || index >= flow.total || sending) return;
+      const show = (st) => {
+        flow.index = index;
+        msg.content = st.content;
+        msg.actions = st.actions;
+        msg.fallback = st.fallback;
+      };
+      focusFlow = index >= flow.total - 1 && focusOn === 'next' ? 'back' : focusOn;
+      if (flow.steps[index]) {
+        show(flow.steps[index]);
+        drawMessages();
+        return;
+      }
+      sending = true;
+      activeSkill = { name: flow.skill, label: `${skillLabel(flow.skill) || `/${flow.skill}`} · step ${index + 1} of ${flow.total}` };
+      drawMessages();
+      try {
+        const history = flow.steps.slice(0, index).filter(Boolean).map((st) => ({ role: 'assistant', content: st.content })).slice(-4);
+        const resp = await api('/api/chat', { method: 'POST', body: JSON.stringify({ prompt: flow.args, skill: flow.skill, step: index, history }) });
+        if (resp.skill) msg.skill = resp.skill;
+        if (resp.step?.total) flow.total = resp.step.total;
+        flow.steps[index] = { content: resp.reply, actions: resp.actions || [], fallback: resp.fallback || null, title: resp.step?.title || flow.titles[index] || '' };
+        show(flow.steps[index]);
+        if (enabledSkills().find((s) => s.name === flow.skill)?.fallbackMode === 'event_list') markCaughtUp('brief');
+        if (resp.allowance) {
+          state.aiUsage = { ...resp.allowance, aiEnabled: true };
+          renderAiMeter();
+        }
+      } catch (err) {
+        if (err.status === 429 && err.data?.allowance) {
+          state.aiUsage = { ...err.data.allowance, aiEnabled: true };
+          renderAiMeter();
+        }
+        showToast(err.message);
+        if (!flow.steps.some(Boolean)) {
+          flow.index = index;
+          msg.content = `Error: ${err.message}`;
+          msg.actions = [];
+        }
+      } finally {
+        sending = false;
+        activeSkill = null;
+        drawMessages();
+      }
     }
 
     async function sendPrompt(text, { detail = false } = {}) {
@@ -3677,6 +3787,21 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
       }
       const cmd = parseSkillCommand(q);
       const localSkill = cmd ? enabledSkills().find((s) => s.name === cmd.skill) : null;
+      if (localSkill && !detail && Array.isArray(localSkill.steps) && localSkill.steps.length > 1) {
+        state.chatHistory.push({ role: 'user', content: q, skill: cmd.skill });
+        const flowMsg = {
+          role: 'assistant',
+          content: '',
+          actions: [],
+          prompt: q,
+          skill: { name: cmd.skill, label: skillLabel(cmd.skill) || '', summary: localSkill.summary || '', content: '' },
+          flow: { skill: cmd.skill, args: cmd.args, total: localSkill.steps.length, titles: localSkill.steps.map((st) => st.title), index: 0, steps: [] }
+        };
+        state.chatHistory.push(flowMsg);
+        await showFlowStep(flowMsg, 0);
+        input.focus();
+        return;
+      }
       activeSkill = cmd ? { name: cmd.skill, label: skillLabel(cmd.skill) || `/${cmd.skill}` } : null;
       state.chatHistory.push({ role: 'user', content: detail ? `More detail: ${q}` : q, skill: cmd?.skill || '' });
       sending = true;
@@ -3740,7 +3865,9 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
 async function saveToTeamNotes(text, btn) {
   if (btn) btn.disabled = true;
   try {
-    const current = await api('/api/notes');
+    const fetched = await api('/api/notes');
+    // Demo mode's sample notes are never saved as the team's own.
+    const current = fetched.sample ? { title: 'Team Notes', markdown: '' } : fetched;
     const markdown = `${String(current.markdown || '').trimEnd()}\n\n${text}\n`.trimStart();
     const saved = await api('/api/notes', { method: 'PUT', body: JSON.stringify({ title: current.title, markdown }) });
     const governed = await afterRepoEdit(saved, 'Saved to Team Notes');
@@ -4069,19 +4196,82 @@ function openNewProjectDrawer(initialTab = 'team') {
           el('div', {}, [el('label', { class: 'tc-label', text: 'Project Name' }), nameIn]),
           el('div', {}, [el('label', { class: 'tc-label', text: 'Target Region' }), withRestoreDefault(regIn, selectedOffering.region || state.me?.region || 'us-south', 'Target Region')])
         );
+        // Template inputs: the catalog's values as a read-only summary, so most people change nothing and just Start.
+        // Required inputs with no default are the only ones editable up front. Edit settings opens the rest (Restore
+        // default per field); hidden inputs sit under Advanced, for Admins only.
         const varInputs = {};
-        for (const v of selectedOffering.variables || []) {
+        const allVars = (selectedOffering.variables || []).filter((v) => v && v.key);
+        const mustFill = allVars.filter((v) => !v.hidden && catalogInputNeedsValue(v));
+        const shownVars = allVars.filter((v) => !v.hidden && !catalogInputNeedsValue(v));
+        const advancedVars = isAdmin() ? allVars.filter((v) => v.hidden) : [];
+        const fieldFor = (v) => {
           const inp = catalogInputControl(v);
-          varInputs[v.key] = inp;
+          varInputs[v.key] = { input: inp, v };
           const label = v.label || v.key;
-          form.appendChild(el('div', {}, [el('label', { class: 'tc-label', text: label }), withRestoreDefault(inp, v.default ?? '', label)]));
+          const id = `tc-cat-in-${v.key}`;
+          inp.id = id;
+          const helpId = v.description ? `${id}-help` : '';
+          if (helpId) inp.setAttribute('aria-describedby', helpId);
+          const locked = v.readOnly || v.defaultTooLarge;
+          return el('div', { class: 'tc-cat-field' }, [
+            el('label', { class: 'tc-label', for: id }, [
+              label,
+              catalogInputNeedsValue(v) ? el('span', { class: 'tc-tag tc-tag-red tc-cat-required', text: 'Required' }) : null,
+              locked ? el('span', { class: 'tc-tag tc-tag-gray', text: 'Set by your catalog' }) : null
+            ]),
+            withRestoreDefault(inp, v.sensitive ? undefined : catalogDefaultText(v), label),
+            v.description ? el('p', { id: helpId, class: 'tc-muted-sm tc-cat-help', text: v.description }) : null
+          ]);
+        };
+        const summaryRow = (v) => [
+          el('dt', {}, [v.label || v.key, v.readOnly ? el('span', { class: 'tc-tag tc-tag-gray', text: 'Set by your catalog' }) : null]),
+          el('dd', {}, [el('span', { text: catalogInputSummary(v) }), v.description ? el('span', { class: 'tc-muted-sm tc-cat-help', text: v.description }) : null])
+        ];
+        if (mustFill.length) {
+          form.appendChild(el('div', { class: 'tc-cat-must' }, [
+            el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: mustFill.length === 1 ? 'This template needs one value from you:' : `This template needs ${mustFill.length} values from you:` }),
+            ...mustFill.map(fieldFor)
+          ]));
+        }
+        if (shownVars.length || advancedVars.length) {
+          let editing = false;
+          const summary = el('dl', { class: 'tc-cat-summary', 'aria-label': 'Template settings' }, shownVars.flatMap(summaryRow));
+          const editor = el('div', { class: 'tc-cat-editor', hidden: true });
+          const toggle = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', 'aria-expanded': 'false', text: 'Edit settings' });
+          toggle.addEventListener('click', () => {
+            editing = !editing;
+            if (editing && !editor.childElementCount) {
+              editor.append(...shownVars.map(fieldFor));
+              if (advancedVars.length) {
+                editor.append(disclosure({
+                  className: 'tc-settings-details tc-cat-advanced',
+                  bodyClass: 'tc-settings-details-body',
+                  head: [el('span', { text: `Advanced (${advancedVars.length} hidden ${advancedVars.length === 1 ? 'input' : 'inputs'}, Admins only)` })],
+                  body: advancedVars.map(fieldFor)
+                }));
+              }
+            }
+            editor.hidden = !editing;
+            summary.hidden = editing;
+            toggle.setAttribute('aria-expanded', String(editing));
+            toggle.textContent = editing ? 'Show summary' : 'Edit settings';
+          });
+          form.appendChild(el('div', { class: 'tc-cat-settings' }, [
+            el('div', { class: 'tc-cat-settings-head' }, [
+              el('span', { class: 'tc-label', style: 'margin:0;', text: 'Template settings' }),
+              toggle
+            ]),
+            el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Set by your Team Catalog. Most projects need no changes.' }),
+            summary,
+            editor
+          ]));
         }
         // Self-destruct timer: only on templates that allow it, with the team's policy (default, max, Never).
         const sd = selectedOffering.ephemeralReady ? cat.selfDestruct : null;
         let ttlSel = null;
         let customIn = null;
         let syncTimerLimits = () => {};
-        const submitBtn = el('button', { type: 'submit', class: 'tc-pill-cta', text: 'Create project' });
+        const submitBtn = el('button', { type: 'submit', class: 'tc-pill-cta', text: 'Start project' });
         if (sd) {
           const pol = sd.policy;
           const lockedBy = (k) => (sd.locked?.[k] ? 'Locked by Platform Team' : 'Set by your Admin');
@@ -4145,8 +4335,17 @@ function openNewProjectDrawer(initialTab = 'team') {
         form.addEventListener('submit', (e) => {
           e.preventDefault();
           const offering = selectedOffering;
+          // Only values changed from the catalog's defaults are sent (secrets only when typed), so its defaults stay in charge.
           const inputs = {};
-          for (const [k, inp] of Object.entries(varInputs)) inputs[k] = fieldValue(inp);
+          for (const [k, { input: inp, v }] of Object.entries(varInputs)) {
+            if (v.readOnly || v.defaultTooLarge) continue;
+            const value = fieldValue(inp);
+            if (v.sensitive) {
+              if (value !== '') inputs[k] = value;
+            } else if (normalizeInputValue(value) !== normalizeInputValue(catalogDefaultText(v))) {
+              inputs[k] = value;
+            }
+          }
           const payload = {
             name: nameIn.value,
             region: regIn.value,
@@ -4852,25 +5051,38 @@ function openTeamDrawer() {
 }
 
 /** Customize → Style: reorder the home page sections and hide any the team doesn't need. Saves at once. */
-/** Customize → Content & layout: sample projects next to the real ones, for trying Teamspace or showing it to someone. */
+/** Turn Demo mode on or off for everyone, then reload Home so the sample content appears or goes. */
+function saveDemoMode(on, { redraw = null, control = null } = {}) {
+  return saveConfigPatch({ sampleData: on }, {
+    key: 'sample-data',
+    redraw,
+    control,
+    saved: on ? 'Demo mode on: Home shows sample content for everyone' : 'Demo mode off: sample content removed'
+  }).then((r) => {
+    if (r?.ok !== false) loadWorkspace().catch(() => {});
+    return r;
+  });
+}
+
+/**
+ * Customize → Content & layout: Demo mode. Fills Home with sample projects, notes, a broadcast, status and activity
+ * for demos; never touches real IBM Cloud resources or real settings, and turning it off removes every sample.
+ */
 function renderSampleDataSection(redraw) {
   const on = state.config?.sampleData === true;
-  const demo = Boolean(state.me?.demoMode);
-  const toggle = el('input', { type: 'checkbox', checked: demo || on, disabled: demo || repoReadOnly() || policyLocked('sampleData') });
-  toggle.addEventListener('change', () => {
-    saveConfigPatch({ sampleData: toggle.checked }, { key: 'sample-data', redraw, saved: toggle.checked ? 'Sample projects shown for everyone' : 'Sample projects hidden' }).then((r) => {
-      if (r?.ok !== false) loadProjects().then(renderProjects);
-    });
-  });
+  const localDemo = Boolean(state.me?.demoMode);
+  const locked = policyLocked('sampleData');
+  const toggle = el('input', { type: 'checkbox', role: 'switch', checked: localDemo || on, disabled: localDemo || repoReadOnly() || locked, 'aria-describedby': 'tc-demo-mode-help' });
+  toggle.addEventListener('change', () => saveDemoMode(toggle.checked, { redraw, control: toggle }));
   return el('div', { class: 'tc-settings-section' }, [
-    el('h3', { class: 'tc-settings-section-title', text: 'Sample data' }),
-    el('label', { class: 'tc-layout-show' }, [toggle, el('span', { text: 'Show sample projects' }), policyLockBadge('sampleData')]),
-    el('p', {
-      class: 'tc-muted-sm',
-      text: demo
-        ? 'Always on in demo mode.'
-        : 'Adds a few marked sample projects next to your real ones, for everyone, to try Teamspace or show it off. Nothing is created in IBM Cloud. Can also be set with the deployment’s show_sample_data input.'
-    })
+    el('h3', { class: 'tc-settings-section-title', text: 'Demo mode' }),
+    el('label', { class: 'tc-layout-show tc-demo-switch' }, [toggle, el('strong', { text: 'Demo mode' }), policyLockBadge('sampleData')]),
+    el('div', { id: 'tc-demo-mode-help', class: 'tc-muted-sm tc-demo-help' }, localDemo
+      ? [el('p', { text: 'Always on in this local preview.' })]
+      : [
+          el('p', { text: 'Fills Home with sample projects, Team Notes, a broadcast banner, Status Pulse alerts and Activity, so you can show Teamspace to someone. Everyone sees it, and every sample is marked.' }),
+          el('p', { text: 'It never touches real IBM Cloud resources or real settings: nothing is created, deployed or saved to the team repo. Your own notes and broadcasts always win over the samples. Turning it off removes all sample content at once.' })
+        ])
   ]);
 }
 
@@ -4939,17 +5151,22 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
     const panel = el('div', { class: 'tc-settings-panel' });
 
     function settingsAccordion(title, subtitle, children, { open = false, id = '' } = {}) {
-      const det = el('details', { class: 'tc-settings-accordion', ...(open ? { open: true } : {}), ...(id ? { id } : {}) }, [
-        el('summary', { class: 'tc-settings-accordion-head' }, [
-          el('div', { class: 'tc-settings-accordion-meta' }, [
+      return disclosure({
+        className: 'tc-settings-accordion',
+        headClass: 'tc-settings-accordion-head',
+        bodyClass: 'tc-settings-accordion-body',
+        caret: false,
+        open,
+        id,
+        head: [
+          el('span', { class: 'tc-settings-accordion-meta' }, [
             el('span', { class: 'tc-settings-accordion-title', text: title }),
             subtitle ? el('span', { class: 'tc-muted-sm', text: subtitle }) : null
           ]),
           el('span', { class: 'tc-settings-accordion-caret', 'aria-hidden': 'true' })
-        ]),
-        el('div', { class: 'tc-settings-accordion-body' }, children)
-      ]);
-      return det;
+        ],
+        body: children
+      });
     }
 
     // Collapsible sections. Every .tc-settings-section title becomes a toggle. Picking a tab with no unsaved edits
@@ -5852,7 +6069,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         panel.append(
           ...repoSectionHead('config'),
           settingsAccordion('Page layout', 'Order and visibility of sections on Home', [...homeLayoutBlock.childNodes].slice(1), { open: true }),
-          settingsAccordion('Sample data', 'Show marked demo projects alongside live ones', [...sampleBlock.childNodes].slice(1), { open: false })
+          settingsAccordion('Demo mode', 'Fill Home with sample content for demos', [...sampleBlock.childNodes].slice(1), { open: false })
         );
       }
       else if (tab === 'broadcast') renderBroadcastPanel(panel, renderPanel);
@@ -6216,15 +6433,18 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
       const audit = repo.audit || [];
       if (audit.length) {
         parts.push(
-          el('details', { class: 'tc-settings-section' }, [
-            el('summary', { class: 'tc-settings-section-title', text: 'Audit log' }),
-            ...audit.map((a) =>
+          disclosure({
+            className: 'tc-settings-section tc-settings-audit',
+            headClass: 'tc-settings-section-title',
+            bodyClass: 'tc-settings-audit-body',
+            head: [el('span', { text: 'Audit log' })],
+            body: audit.map((a) =>
               el('span', {
                 class: 'tc-muted-sm',
                 text: `${formatRelativeTime(a.at)} · ${a.action}${a.pr ? ` #${a.pr}` : ''}${a.commitSha ? ` · ${a.commitSha.slice(0, 7)}` : ''} · ${a.actor}${a.detail ? ` · ${a.detail}` : ''}`
               })
             )
-          ])
+          })
         );
       }
 
@@ -6303,7 +6523,11 @@ function skillViewer(content) {
 function skillMetaLine(s) {
   const parts = [];
   if (s.showInChatBox !== false && (s.buttonLabel || s.name)) parts.push('Button in Ask');
-  if (hasFallback(s)) parts.push(s.fallbackMode === 'event_list' ? '$0 fallback: change list' : '$0 fallback: plain tidy-up');
+  const steps = Array.isArray(s.steps) ? s.steps.length : 0;
+  if (steps > 1) parts.push(`${steps} steps`);
+  if (s.fallbackMode === 'event_list') parts.push('$0 fallback: change list');
+  else if (s.fallbackMode === 'raw_cleanup') parts.push('$0 fallback: plain tidy-up');
+  else if (steps > 1) parts.push('$0 fallback: step instructions');
   if (s.visibility === 'admin') parts.push('Admins only');
   return parts.length ? el('div', { class: 'tc-skill-meta', text: parts.join(' · ') }) : null;
 }
@@ -6318,6 +6542,14 @@ async function renderSkillsTab(panel, renderPanel, isCurrent, { openAdd = false,
   let editingOriginalLabel = '';
 
   const tabs = el('div', { class: 'tc-subtabs', role: 'tablist' });
+  // Team skills, Starter skills and Add skill share one row; Add skill wraps under the tabs on phones.
+  const addBtn = el('button', {
+    type: 'button',
+    class: 'tc-pill-cta tc-btn-sm tc-skills-add',
+    text: '+ Add skill',
+    disabled: repoReadOnly(),
+    onClick: () => openAddEditor()
+  });
   const tabTeam = el('button', { type: 'button', class: 'tc-subtab', role: 'tab' });
   const tabStarter = el('button', { type: 'button', class: 'tc-subtab', role: 'tab' });
   tabs.append(tabTeam, tabStarter);
@@ -6338,12 +6570,20 @@ async function renderSkillsTab(panel, renderPanel, isCurrent, { openAdd = false,
     hidden: true,
     onClick: async () => {
       if (!editorMode || editorMode === 'add') return;
+      // Two clicks, like Unlink: the first arms it, the second deletes.
+      if (delSkillBtn.dataset.confirm !== '1') {
+        delSkillBtn.dataset.confirm = '1';
+        delSkillBtn.textContent = 'Click again to delete';
+        return;
+      }
+      delSkillBtn.disabled = true;
       try {
         const deleted = await api(`/api/skills/${encodeURIComponent(editorMode)}`, { method: 'DELETE' });
         state.me = await api('/api/me');
         await afterRepoEdit(deleted, `Deleted skill ${editorMode}`);
         renderPanel();
       } catch (err) {
+        delSkillBtn.disabled = false;
         showToast(err.message);
       }
     }
@@ -6415,18 +6655,21 @@ Output a concise update with:
       contentArea.focus();
     }
   });
+  const resetDelete = () => {
+    delete delSkillBtn.dataset.confirm;
+    delSkillBtn.textContent = 'Delete skill';
+    delSkillBtn.disabled = repoReadOnly();
+  };
+  // Save (primary) and Cancel at the left under the editor; Delete at the far right, on its own line on phones.
   const editorCard = el('div', { class: 'tc-list-box tc-skill-editor-card', hidden: true }, [
-    el('div', { class: 'tc-skill-editor-head' }, [
-      editorTitleEl,
-      el('div', { class: 'tc-btn-group' }, [
-        insertTemplateBtn,
-        el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Cancel', onClick: closeEditor })
-      ])
-    ]),
+    el('div', { class: 'tc-skill-editor-head' }, [editorTitleEl, insertTemplateBtn]),
     el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Folder name' }), nameIn]),
     el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Button text in Ask' }), buttonLabelIn]),
     el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'SKILL.md Markdown' }), contentArea]),
-    el('div', { class: 'tc-btn-group' }, [saveSkillBtn, delSkillBtn])
+    el('div', { class: 'tc-skill-editor-actions' }, [
+      el('div', { class: 'tc-btn-group' }, [saveSkillBtn, el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Cancel', onClick: closeEditor })]),
+      el('div', { class: 'tc-skill-editor-delete' }, [delSkillBtn])
+    ])
   ]);
   saveSkillBtn.disabled = repoReadOnly();
   delSkillBtn.disabled = repoReadOnly();
@@ -6442,6 +6685,9 @@ Output a concise update with:
     contentArea.value = '';
     insertTemplateBtn.hidden = false;
     delSkillBtn.hidden = true;
+    resetDelete();
+    activeTab = state.skillsTab = 'team';
+    drawTabs();
     renderTab();
     nameIn.focus();
   }
@@ -6459,6 +6705,7 @@ Output a concise update with:
       contentArea.value = sk.content || '';
       insertTemplateBtn.hidden = true;
       delSkillBtn.hidden = false;
+      resetDelete();
       renderTab();
       panel.closest('.tc-drawer-body')?.scrollTo({ top: 0, behavior: 'smooth' });
       contentArea.focus();
@@ -6468,6 +6715,7 @@ Output a concise update with:
   }
 
   function drawTabs() {
+    addBtn.hidden = Boolean(editorMode);
     tabTeam.textContent = `Team skills (${state.skills.length})`;
     tabStarter.textContent = `Starter skills (${starters.length})`;
     tabTeam.classList.toggle('is-active', activeTab === 'team');
@@ -6489,7 +6737,7 @@ Output a concise update with:
     renderTab();
   }
 
-  function teamCard(s) {
+  function teamCard(s, idx = 0) {
     const chk = el('input', { type: 'checkbox', 'aria-label': `Turn ${s.name} on` });
     chk.checked = Boolean(s.enabled);
     const title = skillLabel(s.name) || s.name;
@@ -6539,8 +6787,37 @@ Output a concise update with:
       gh ? createExternalLink(gh, 'Edit in GitHub ↗', { className: 'tc-btn-subtle tc-btn-xs' }) : null
     ]);
 
+    const total = state.skills.length;
+    const move = (delta, dir) => {
+      const names = state.skills.map((x) => x.name);
+      names.splice(idx + delta, 0, names.splice(idx, 1)[0]);
+      moveFocus = dir;
+      saveOrder(names, s.name);
+    };
+    const locked = orderLocked();
+    const orderControls = total > 1
+      ? el('span', { class: 'tc-skill-order' }, [
+          el('span', { class: 'tc-drag-handle', title: locked ? '' : 'Drag to reorder', 'aria-hidden': 'true', text: '⋮⋮', hidden: locked }),
+          el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', 'data-move': 'up', 'aria-label': `Move ${title} up`, title: 'Move up', text: '↑', disabled: locked || idx === 0, onClick: () => move(-1, 'up') }),
+          el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', 'data-move': 'down', 'aria-label': `Move ${title} down`, title: 'Move down', text: '↓', disabled: locked || idx === total - 1, onClick: () => move(1, 'down') }),
+          policyLockBadge('skillOrder')
+        ])
+      : null;
+    card.setAttribute('role', 'listitem');
+    if (total > 1 && !locked) {
+      // Drag by the handle only, so the card's text and buttons work as usual.
+      attachDragReorder(card, 'application/x-tc-skill-order', s.name, null, (names) => saveOrder(names));
+      card.setAttribute('draggable', 'false');
+      const handle = orderControls.querySelector('.tc-drag-handle');
+      handle.addEventListener('pointerdown', () => card.setAttribute('draggable', 'true'));
+      handle.addEventListener('pointerup', () => card.setAttribute('draggable', 'false'));
+      card.addEventListener('dragend', () => card.setAttribute('draggable', 'false'));
+    } else {
+      card.dataset.dragId = s.name;
+    }
     card.append(
       el('div', { class: 'tc-skill-card-head' }, [
+        orderControls,
         el('label', { class: 'tc-skill-card-toggle' }, [
           chk,
           el('span', { class: 'tc-skill-card-title-wrap' }, [
@@ -6621,17 +6898,13 @@ Output a concise update with:
       for (const s of starters) content.appendChild(starterCard(s));
       return;
     }
-    const addBtn = el('button', {
-      type: 'button',
-      class: 'tc-pill-cta tc-btn-sm',
-      text: '+ Add skill',
-      hidden: Boolean(editorMode),
-      disabled: repoReadOnly(),
-      onClick: openAddEditor
-    });
-    const skillGuide = el('details', { class: 'tc-skill-guide' }, [
-      el('summary', { text: 'How skills & Team Notes work with AI' }),
-      el('div', { class: 'tc-skill-guide-body' }, [
+    drawTabs();
+    const skillGuide = disclosure({
+      className: 'tc-skill-guide',
+      headClass: 'tc-skill-guide-head',
+      bodyClass: 'tc-skill-guide-body',
+      head: [el('span', { text: 'How skills & Team Notes work with AI' })],
+      body: [
         el('div', { class: 'tc-skill-guide-block' }, [
           el('strong', { text: 'SKILL.md syntax' }),
           el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Optional YAML frontmatter at the top configures behavior; the Markdown below is sent as the system playbook whenever the skill runs:' }),
@@ -6639,7 +6912,8 @@ Output a concise update with:
             el('li', {}, [el('code', { text: 'name' }), ', ', el('code', { text: 'description' }), ': Shown in the ', el('code', { text: '/' }), ' menu and passed to connected MCP agents.']),
             el('li', {}, [el('code', { text: 'button_label' }), ', ', el('code', { text: 'show_in_chat_box' }), ': Adds a 1-click pill under Ask (', el('code', { text: 'true' }), ' / ', el('code', { text: 'false' }), ').']),
             el('li', {}, [el('code', { text: 'visibility' }), ': ', el('code', { text: 'all' }), ' (default, shared via MCP) or ', el('code', { text: 'admin' }), ' (Admin-only, hidden from MCP).']),
-            el('li', {}, [el('code', { text: 'fallback_mode' }), ': Zero-token fallback when Ask is off or capped (', el('code', { text: 'event_list' }), ', ', el('code', { text: 'raw_cleanup' }), ', or ', el('code', { text: 'hide' }), ').'])
+            el('li', {}, [el('code', { text: 'fallback_mode' }), ': Zero-token fallback when Ask is off or capped (', el('code', { text: 'event_list' }), ', ', el('code', { text: 'raw_cleanup' }), ', or ', el('code', { text: 'hide' }), ').']),
+            el('li', {}, [el('code', { text: 'steps' }), ': A step-by-step flow (2 to 8 steps, each with ', el('code', { text: 'title' }), ' and ', el('code', { text: 'prompt' }), ', optional ', el('code', { text: 'link' }), ' or ', el('code', { text: 'open' }), '). Ask shows one step at a time with Next and Back; without AI each step shows its instructions.'])
           ])
         ]),
         el('div', { class: 'tc-skill-guide-block' }, [
@@ -6650,14 +6924,9 @@ Output a concise update with:
           el('strong', { text: 'What the model sees automatically' }),
           el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Every Ask turn and enabled skill automatically receives the current Workspace posture, Team Notes (with its custom heading), Status Pulse, active Broadcast, Apps, Projects & outputs (never member emails, secrets, or MCP personal pins).' })
         ])
-      ])
-    ]);
-    content.appendChild(
-      el('div', { class: 'tc-skills-toolbar' }, [
-        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Markdown playbooks (SKILL.md) for Ask and connected agents.' }),
-        addBtn
-      ])
-    );
+      ]
+    });
+    content.appendChild(el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Markdown playbooks (SKILL.md) for Ask and connected agents. Drag or use Move up and Move down to set the team’s order for Ask, the / menu and MCP.' }));
     content.appendChild(skillGuide);
     editorCard.hidden = !editorMode;
     content.appendChild(editorCard);
@@ -6673,12 +6942,26 @@ Output a concise update with:
       );
       return;
     }
-    for (const s of state.skills) content.appendChild(teamCard(s));
+    const orderList = el('div', { class: 'tc-skill-order-list', role: 'list', 'aria-label': 'Team skills, in team order' });
+    state.skills.forEach((s, idx) => orderList.appendChild(teamCard(s, idx)));
+    content.appendChild(orderList);
   }
+
+  /** Save the team's skill order (an everyday edit: saves now, syncs to the repo in the background). */
+  function saveOrder(names, movedName = '') {
+    const byName = new Map(state.skills.map((x) => [x.name, x]));
+    state.skills = names.map((n) => byName.get(n)).filter(Boolean);
+    saveConfigPatch({ skillOrder: names }, { key: 'skill-order', saved: savedWithRepoSync() });
+    renderHeroChips();
+    renderTab();
+    if (movedName) panel.querySelector(`[data-drag-id="${CSS.escape(movedName)}"] [data-move="${moveFocus}"]`)?.focus();
+  }
+  let moveFocus = '';
+  const orderLocked = () => repoReadOnly() || policyLocked('skillOrder');
 
   drawTabs();
   renderTab();
-  panel.append(...repoSectionHead('skills'), tabs, content);
+  panel.append(...repoSectionHead('skills'), el('div', { class: 'tc-skills-tabrow' }, [tabs, addBtn]), content);
   if (openAdd && !repoReadOnly()) {
     openAddEditor(initialName);
     requestAnimationFrame(() => nameIn.focus());
@@ -6706,17 +6989,19 @@ async function renderConnectTab(panel, { admin, canMint, setupPrompt, kitUrl, op
     text: 'One prompt connects IBM Bob, Claude Code, Cursor or any MCP agent to this Teamspace: the Agent Kit, your Team Skills and a read-only MCP server. The key can read projects, notes and skills, never change them.'
   });
 
-  const advanced = el('details', { class: 'tc-settings-details' }, [
-    el('summary', { text: 'Advanced' }),
-    el('div', { class: 'tc-settings-details-body' }, [
+  const advanced = disclosure({
+    className: 'tc-settings-details',
+    bodyClass: 'tc-settings-details-body',
+    head: [el('span', { text: 'Advanced' })],
+    body: [
       el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'The prompt without a key, for an agent that already has one, and the Agent Kit to set up by hand.' }),
       el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
         el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Copy prompt without a key', onClick: (e) => copyText(setupPrompt, 'Copied prompt', e.currentTarget) }),
         el('a', { class: 'tc-btn-subtle tc-btn-sm', href: kitUrl, download: 'teamspace-agent-kit.zip', text: 'Download Agent Kit' })
       ]),
       collapsiblePrompt(setupPrompt)
-    ])
-  ]);
+    ]
+  });
 
   if (!canMint) {
     panel.append(
@@ -7716,7 +8001,7 @@ function setupNotesEditor() {
   function setEditing(active) {
     state.notesEditing = active;
     if (active) {
-      const empty = !String(state.notes?.markdown || '').trim();
+      const empty = Boolean(state.notes?.sample) || !String(state.notes?.markdown || '').trim();
       if (headingIn) headingIn.value = state.notes?.heading || 'Team Notes';
       titleIn.value = empty ? STARTER_NOTES.title : state.notes?.title || '';
       area.value = empty ? STARTER_NOTES.markdown : state.notes?.markdown || '';
