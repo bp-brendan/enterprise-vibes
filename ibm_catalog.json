@@ -836,7 +836,7 @@
             },
             {
               "key": "next_step_primary_url",
-              "description": "Studio URL."
+              "description": "Open your studio (same as studio_url)."
             },
             {
               "key": "next_step_secondary_label",
@@ -848,15 +848,19 @@
             },
             {
               "key": "studio_launch_url",
-              "description": "One-time magic launch URL for instant first-visit access to the Enterprise Vibes Studio."
+              "description": "Sensitive. One-time link that signs the deployer into the studio on the first visit, without a password. Reveal it in the configuration's Outputs."
             },
             {
               "key": "studio_url",
-              "description": "Permanent URL of the App ID protected Enterprise Vibes Studio."
+              "description": "Open your studio (bookmark it). First visit: use the sensitive studio_launch_url instead; later, sign in here as the owner (normally the deploying IBM Cloud user's email) with Google or your App ID password."
+            },
+            {
+              "key": "site_url",
+              "description": "Your hosted site on its own address. Opens for everyone in 'public' sharing and for signed-in people in 'users'; otherwise create share links in the studio."
             },
             {
               "key": "hosted_site_url",
-              "description": "Bare URL of the hosted site on its separate origin. Serves pages to everyone only when Sharing is Public; otherwise use share links from the Studio."
+              "description": "Deprecated: use site_url (same value)."
             },
             {
               "key": "site_origin_url",
@@ -1738,7 +1742,7 @@
             },
             {
               "key": "next_step_primary_url",
-              "description": "Studio URL."
+              "description": "Open your studio (same as studio_url)."
             },
             {
               "key": "next_step_secondary_label",
@@ -1750,15 +1754,19 @@
             },
             {
               "key": "studio_launch_url",
-              "description": "One-time magic launch URL for instant first-visit access to the Enterprise Vibes Studio."
+              "description": "Sensitive. One-time link that signs the deployer into the studio on the first visit, without a password. Reveal it in the configuration's Outputs."
             },
             {
               "key": "studio_url",
-              "description": "Permanent URL of the App ID protected Enterprise Vibes Studio."
+              "description": "Open your studio (bookmark it). First visit: use the sensitive studio_launch_url instead; later, sign in here as the owner (normally the deploying IBM Cloud user's email) with Google or your App ID password."
+            },
+            {
+              "key": "site_url",
+              "description": "Your hosted site on its own address. Opens for everyone in 'public' sharing and for signed-in people in 'users'; otherwise create share links in the studio."
             },
             {
               "key": "hosted_site_url",
-              "description": "Bare URL of the hosted site on its separate origin. Serves pages to everyone only when Sharing is Public; otherwise use share links from the Studio."
+              "description": "Deprecated: use site_url (same value)."
             },
             {
               "key": "site_origin_url",
@@ -2667,7 +2675,7 @@
             },
             {
               "key": "next_step_primary_url",
-              "description": "Studio URL."
+              "description": "Open your studio (same as studio_url)."
             },
             {
               "key": "next_step_secondary_label",
@@ -2679,15 +2687,19 @@
             },
             {
               "key": "studio_launch_url",
-              "description": "One-time magic launch URL for instant first-visit access to the Enterprise Vibes Studio."
+              "description": "Sensitive. One-time link that signs the deployer into the studio on the first visit, without a password. Reveal it in the configuration's Outputs."
             },
             {
               "key": "studio_url",
-              "description": "Permanent URL of the App ID protected Enterprise Vibes Studio."
+              "description": "Open your studio (bookmark it). First visit: use the sensitive studio_launch_url instead; later, sign in here as the owner (normally the deploying IBM Cloud user's email) with Google or your App ID password."
+            },
+            {
+              "key": "site_url",
+              "description": "Your hosted site on its own address. Opens for everyone in 'public' sharing and for signed-in people in 'users'; otherwise create share links in the studio."
             },
             {
               "key": "hosted_site_url",
-              "description": "Bare URL of the hosted site on its separate origin. Serves pages to everyone only when Sharing is Public; otherwise use share links from the Studio."
+              "description": "Deprecated: use site_url (same value)."
             },
             {
               "key": "site_origin_url",
@@ -4304,12 +4316,40 @@
           ],
           "outputs": [
             {
+              "key": "next_steps_text",
+              "description": "What to do first after deploy."
+            },
+            {
+              "key": "next_step_primary_label",
+              "description": "Primary next-step button label (Open Teamspace)."
+            },
+            {
+              "key": "next_step_primary_url",
+              "description": "Open Teamspace (same as teamspace_url)."
+            },
+            {
+              "key": "next_step_secondary_label",
+              "description": "Secondary next-step button label (Open the Team Catalog)."
+            },
+            {
+              "key": "next_step_secondary_url",
+              "description": "The private Team Catalog in the IBM Cloud console."
+            },
+            {
+              "key": "teamspace_url",
+              "description": "Open Teamspace, your team's home page (bookmark and share it). First visit: use the sensitive teamspace_launch_url instead; later, sign in with your IBM Cloud email. Only Teamspace Users and Admins access group members get in."
+            },
+            {
+              "key": "teamspace_launch_url",
+              "description": "Sensitive. One-time link that signs the deployer in as Admin on the first visit, without a password. Reveal it in the configuration's Outputs."
+            },
+            {
               "key": "console_url",
-              "description": "URL of the deployed Teamspace launchpad."
+              "description": "Deprecated: use teamspace_url (same value)."
             },
             {
               "key": "console_launch_url",
-              "description": "One-time launch URL granting instant Admin sign-in on first visit."
+              "description": "Deprecated: use teamspace_launch_url (same value)."
             },
             {
               "key": "team_catalog_id",
@@ -5137,12 +5177,40 @@
           ],
           "outputs": [
             {
+              "key": "next_steps_text",
+              "description": "What to do first after deploy."
+            },
+            {
+              "key": "next_step_primary_label",
+              "description": "Primary next-step button label (Open Teamspace)."
+            },
+            {
+              "key": "next_step_primary_url",
+              "description": "Open Teamspace (same as teamspace_url)."
+            },
+            {
+              "key": "next_step_secondary_label",
+              "description": "Secondary next-step button label (Open the Team Catalog)."
+            },
+            {
+              "key": "next_step_secondary_url",
+              "description": "The private Team Catalog in the IBM Cloud console."
+            },
+            {
+              "key": "teamspace_url",
+              "description": "Open Teamspace, your team's home page (bookmark and share it). First visit: use the sensitive teamspace_launch_url instead; later, sign in with your IBM Cloud email. Only Teamspace Users and Admins access group members get in."
+            },
+            {
+              "key": "teamspace_launch_url",
+              "description": "Sensitive. One-time link that signs the deployer in as Admin on the first visit, without a password. Reveal it in the configuration's Outputs."
+            },
+            {
               "key": "console_url",
-              "description": "URL of the deployed Teamspace launchpad."
+              "description": "Deprecated: use teamspace_url (same value)."
             },
             {
               "key": "console_launch_url",
-              "description": "One-time launch URL granting instant Admin sign-in on first visit."
+              "description": "Deprecated: use teamspace_launch_url (same value)."
             },
             {
               "key": "team_catalog_id",
@@ -5970,12 +6038,40 @@
           ],
           "outputs": [
             {
+              "key": "next_steps_text",
+              "description": "What to do first after deploy."
+            },
+            {
+              "key": "next_step_primary_label",
+              "description": "Primary next-step button label (Open Teamspace)."
+            },
+            {
+              "key": "next_step_primary_url",
+              "description": "Open Teamspace (same as teamspace_url)."
+            },
+            {
+              "key": "next_step_secondary_label",
+              "description": "Secondary next-step button label (Open the Team Catalog)."
+            },
+            {
+              "key": "next_step_secondary_url",
+              "description": "The private Team Catalog in the IBM Cloud console."
+            },
+            {
+              "key": "teamspace_url",
+              "description": "Open Teamspace, your team's home page (bookmark and share it). First visit: use the sensitive teamspace_launch_url instead; later, sign in with your IBM Cloud email. Only Teamspace Users and Admins access group members get in."
+            },
+            {
+              "key": "teamspace_launch_url",
+              "description": "Sensitive. One-time link that signs the deployer in as Admin on the first visit, without a password. Reveal it in the configuration's Outputs."
+            },
+            {
               "key": "console_url",
-              "description": "URL of the deployed Teamspace launchpad."
+              "description": "Deprecated: use teamspace_url (same value)."
             },
             {
               "key": "console_launch_url",
-              "description": "One-time launch URL granting instant Admin sign-in on first visit."
+              "description": "Deprecated: use teamspace_launch_url (same value)."
             },
             {
               "key": "team_catalog_id",

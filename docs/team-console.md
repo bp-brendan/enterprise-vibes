@@ -21,6 +21,14 @@ Teamspace is your team's home page for IBM Cloud work, and it gives every teamma
 | **Team** | Invite people by email and set them as User or Admin. Roles are IBM Cloud access groups, so access stays governed in IAM. With invites off, Admins can still add people who are already in the account. |
 | **Shortcuts and branding** | Quick links to everyday console pages (by default Resource list, Projects, Access groups, Support cases and Catalog), the console's title and logo (preset or your own), and the sign-in page's look. In Edit Shortcuts, paste any `cloud.ibm.com` link: the label comes from the page (`/iam/groups` becomes Access groups) and account-specific query parameters are removed. Or pick a common page from the list. |
 
+### Open Teamspace after you deploy
+
+1. When the deploy finishes in IBM Cloud Projects, the configuration shows its next steps with an **Open Teamspace** link (the `next_step_primary_url` output) and an **Open the Team Catalog** link. If you don't see them, open the configuration's **Outputs**: `teamspace_url` is the address to bookmark and share with your team, and `next_steps_text` repeats these steps.
+2. **First visit:** `teamspace_launch_url` is a sensitive output, so Projects hides it. Reveal it in the Outputs list and open it: it signs the deployer in once as Admin, without a password.
+3. **Later visits:** sign in at `teamspace_url` with your IBM Cloud email (Google, or email and password). Only people in the Teamspace `Users` or `Admins` access group get in; invite teammates from the **Team** panel.
+
+`console_url` and `console_launch_url` are deprecated aliases of `teamspace_url` and `teamspace_launch_url` and keep working.
+
 ### What a fresh deploy looks like
 
 A new console shows only what's really in your account: no sample projects, notes or status items. Empty areas say so plainly instead of showing made-up examples; create a project from the team catalog or write the first Team Note to fill them.

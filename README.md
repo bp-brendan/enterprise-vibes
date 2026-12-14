@@ -69,10 +69,10 @@ Prefer Terraform? See [`solutions/quickstart/README.md`](solutions/quickstart/RE
 
 ## After you deploy
 
-1. **Open your studio.** In Projects, click **Open your studio** (the `next_step_primary_url` output). The `next_steps_text` output repeats these steps.
+1. **Open your studio.** When the deploy finishes, IBM Cloud Projects shows the configuration's next steps with an **Open your studio** link (the `next_step_primary_url` output). If you don't see it, open the configuration's **Outputs** and use `studio_url`; `site_url` is your hosted site. The `next_steps_text` output repeats these steps. (`hosted_site_url` still works as a deprecated alias of `site_url`.)
 2. **First visit: use the one-time launch link.** The `studio_launch_url` output is marked sensitive, so Projects hides its value. Find it in the configuration's outputs and use the reveal control to show it (the exact control varies by console version; you need access to the project). Open it and click **Continue to studio**. The button is there so link scanners in chat or email tools cannot use up the link. It works once.
 3. **Set up sign-in if asked.** If no owner email was known at deploy time (common when Projects deploys with a trusted profile), the studio shows **Set up sign-in**. Enter your email; the studio creates your App ID user and shows a password **once**. Save it.
-4. **Later visits:** go to `studio_url` and sign in with Google if you use Google for IBM Cloud, or with your email and password. To set your password, use the link in the email you get after deploying (check spam), or **Email me a link to set my password** on the sign-in page. Sessions last 12 hours; **Sign Out** ends every open session.
+4. **Later visits:** go to `studio_url` (bookmark it) and sign in with Google if you use Google for IBM Cloud, or with your email and password. To set your password, use the link in the email you get after deploying (check spam), or **Email me a link to set my password** on the sign-in page. Sessions last 12 hours; **Sign Out** ends every open session.
 
 ### Sign-in options
 

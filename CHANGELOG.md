@@ -2,6 +2,10 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+- **Open your studio from Projects.** New `site_url` output for the hosted site (`hosted_site_url` stays as a deprecated alias with the same value). `studio_url`, `site_url` and `studio_launch_url` descriptions now say what to do first: open the sensitive launch link once (reveal it in the configuration's Outputs), then bookmark `studio_url` and sign in as the owner. Projects keeps showing the **Open your studio** next step from the `next_step_*` outputs; the catalog manifest's output descriptions match.
+
 ## v2.4.2
 
 - **The image follows the version.** `app_image_reference` now defaults to empty and both apps run `enterprise-vibes:v<release>` from `solutions/quickstart/release.tf`, so a catalog Update no longer keeps a stored old image. A stored older official tag is treated as a stale default; other values (a digest, another registry) stay deliberate overrides.
