@@ -119,6 +119,26 @@ export async function buildWorkspaceContext(config, contextData = {}, prompt = '
   ].filter((line) => line !== '').join('\n');
 }
 
+/**
+ * The whole system prompt Ask sends to watsonx.ai: the workspace context plus, for a skill run, the skill's own
+ * instructions (one step of a step-by-step skill). Allowance estimates price this same text.
+ */
+export async function buildChatSystemPrompt(config, contextData = {}, prompt = '', { skill = null, detail = false } = {}) {
+  return [
+    await buildWorkspaceContext(config, contextData, prompt, { skill }),
+    ...(skill
+      ? [
+          '',
+          `## Running team skill: ${skill.name}`,
+          'The user ran this skill. Use the workspace state above in place of MCP tool calls. Where the skill needs something you cannot see, say what to check and where.',
+          ...(skill.step ? [stepInstruction(skill.step)] : [SKILL_FORMAT_INSTRUCTION]),
+          ...(detail ? [SKILL_DETAIL_INSTRUCTION] : []),
+          String(skill.content || '').slice(0, 6000)
+        ]
+      : [])
+  ].join('\n');
+}
+
 /** For one step of a step-by-step skill: answer only that step, briefly, without the whole Output template. */
 export function stepInstruction(step) {
   return [
@@ -482,19 +502,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
       throw err;
     }
 
-    const systemPrompt = [
-      await buildWorkspaceContext(config, contextData, cleanPrompt, { skill }),
-      ...(skill
-        ? [
-            '',
-            `## Running team skill: ${skill.name}`,
-            'The user ran this skill. Use the workspace state above in place of MCP tool calls. Where the skill needs something you cannot see, say what to check and where.',
-            ...(skill.step ? [stepInstruction(skill.step)] : [SKILL_FORMAT_INSTRUCTION]),
-            ...(detail ? [SKILL_DETAIL_INSTRUCTION] : []),
-            String(skill.content || '').slice(0, 6000)
-          ]
-        : [])
-    ].join('\n');
+    const systemPrompt = await buildChatSystemPrompt(config, contextData, cleanPrompt, { skill, detail });
     const maxTokens = detail ? DETAIL_MAX_TOKENS : DEFAULT_MAX_TOKENS;
     const messages = [
       { role: 'system', content: systemPrompt },

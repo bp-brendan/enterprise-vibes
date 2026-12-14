@@ -5677,6 +5677,18 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
       const barFill = el('div', { class: 'tc-cap-bar-fill' });
       const mathUsage = el('div', { class: 'tc-cap-math-line' });
       const mathPool = el('div', { class: 'tc-muted-sm', id: 'tc-ai-cap-help' });
+      // Real per-request costs (GET /api/ai/estimates): the prompt Ask sends today, blended with this month's use.
+      let estimates = null;
+      const mathBasis = el('div', { class: 'tc-muted-sm', hidden: true });
+      const breakdownBody = el('ul', { class: 'tc-cap-breakdown' });
+      const breakdown = disclosure({ className: 'tc-cap-breakdown-wrap', head: [el('span', { text: 'How this is worked out' })], body: [breakdownBody] });
+      breakdown.hidden = true;
+      const runsFor = (tokens) => {
+        const q = Math.max(0, Math.floor(tokens / estimates.perQuestion));
+        const runs = estimates.skillRun > 0 ? Math.max(0, Math.floor(tokens / estimates.skillRun)) : 0;
+        const qText = `${formatTokens(q)} ${q === 1 ? 'question' : 'questions'}`;
+        return runs ? `${qText} or ${formatTokens(runs)} skill ${runs === 1 ? 'run' : 'runs'}` : qText;
+      };
 
       function syncCapPlanner(rawVal) {
         const val = Math.max(0, Math.floor(Number(rawVal) || 0));
@@ -5693,7 +5705,9 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
           const teamMaxQ = Math.max(1, Math.round(teamLimit / 500));
           barFill.style.width = '100%';
           barFill.className = 'tc-cap-bar-fill is-neutral';
-          mathUsage.textContent = `Uncapped per person — shares ~${formatTokens(teamMinQ)}–${formatTokens(teamMaxQ)} Ask questions total (~500–1,000 tokens each).`;
+          mathUsage.textContent = estimates
+            ? `Uncapped per person: ≈ ${runsFor(teamLimit)} across the team each month.`
+            : `Uncapped per person — shares ~${formatTokens(teamMinQ)}–${formatTokens(teamMaxQ)} Ask questions total (~500–1,000 tokens each).`;
           mathPool.textContent = `Any member can draw from the shared ${formatTokens(teamLimit)}-token monthly pool until the team stops.`;
           return;
         }
@@ -5704,7 +5718,9 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         const pct = Math.round((worstTotal / teamLimit) * 100);
         barFill.style.width = `${Math.min(100, pct)}%`;
         barFill.className = `tc-cap-bar-fill ${pct > 100 ? 'is-yellow' : 'is-green'}`;
-        mathUsage.textContent = `~${formatTokens(qMin)}–${formatTokens(qMax)} Ask questions per person/month (~500–1,000 tokens each).`;
+        mathUsage.textContent = estimates
+          ? `≈ ${runsFor(val)} per person per month.`
+          : `~${formatTokens(qMin)}–${formatTokens(qMax)} Ask questions per person/month (~500–1,000 tokens each).`;
         if (worstTotal <= teamLimit) {
           const headroom = teamLimit - worstTotal;
           mathPool.textContent = `${memberCount} ${memberCount === 1 ? 'member' : 'members'} × ${formatTokens(val)} = ${formatTokens(worstTotal)} (${pct}% of ${formatTokens(teamLimit)} pool · ${formatTokens(headroom)} headroom). Everyone can hit their cap.`;
@@ -5728,6 +5744,26 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
       capSlider.addEventListener('input', () => syncCapPlanner(capSlider.value));
       capIn.addEventListener('input', () => syncCapPlanner(capIn.value));
       syncCapPlanner(capValue);
+      api('/api/ai/estimates')
+        .then((est) => {
+          if (!est?.perQuestion) return;
+          estimates = est;
+          mathBasis.textContent = est.observed
+            ? `Based on your team's last ${formatTokens(est.observed.requests)} ${est.observed.requests === 1 ? 'question' : 'questions'} this month (≈ ${formatTokens(est.observed.avgTokens)} tokens each)${est.basis === 'blended' ? ', blended with what Ask sends today' : ''}.`
+            : `Estimated from what Ask sends today: your workspace context, team notes and skills (≈ ${formatTokens(est.perQuestion)} tokens a question).`;
+          mathBasis.hidden = false;
+          const [lo, hi] = est.ask.range || [est.ask.tokens, est.ask.tokens];
+          const items = [
+            `Plain question ≈ ${formatTokens(est.ask.tokens)} tokens (${formatTokens(lo)}–${formatTokens(hi)} depending on the question; “more detail” ≈ ${formatTokens(est.ask.detailTokens)}).`,
+            ...(est.skills || []).slice(0, 5).map((sk) => `/${sk.name} ≈ ${formatTokens(sk.tokens)} tokens a run${sk.steps ? ` (${sk.steps} steps)` : ''}${sk.adminOnly ? ', admins only' : ''}.`),
+            'Agents over MCP (IBM Bob, Claude Code, watsonx Orchestrate) use their own model, so they don’t spend these watsonx.ai tokens.',
+            'Counts are approximate and follow your workspace as it grows; they refresh every 5 minutes.'
+          ];
+          breakdownBody.replaceChildren(...items.map((text) => el('li', { text })));
+          breakdown.hidden = false;
+          syncCapPlanner(capIn.value);
+        })
+        .catch(() => {});
 
       const capPlanner = el('div', { class: 'tc-cap-planner' }, [
         el('div', { class: 'tc-cap-head' }, [
@@ -5739,7 +5775,9 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         el('div', { class: 'tc-cap-math' }, [
           el('div', { class: 'tc-cap-bar', 'aria-hidden': 'true' }, [barFill]),
           mathUsage,
-          mathPool
+          mathBasis,
+          mathPool,
+          breakdown
         ])
       ]);
       const usageBox = el('div', { class: 'tc-list-box', style: 'display:flex;flex-direction:column;gap:0.4rem;' }, [

@@ -57,7 +57,8 @@ const API_ROUTES = [
   ['DELETE', '/api/mcp-tokens/x'],
   ['POST', '/api/mcp-tokens/x/regenerate', {}],
   ['POST', '/api/chat', { prompt: 'hi' }],
-  ['GET', '/api/ai/usage']
+  ['GET', '/api/ai/usage'],
+  ['GET', '/api/ai/estimates']
 ];
 
 test('mcp-readonly tokens get 403 on every /api/* route except the allowed ones', async () => {
