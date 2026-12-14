@@ -4,6 +4,8 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+- **Notes card:** no second "Team Notes" heading inside the card; a note's title shows only when it says something the card heading doesn't.
+
 - **watsonx Orchestrate.** Work with AI → Connect your agent → **watsonx Orchestrate** creates a 30-day key, shows the MCP URL and the exact Orchestrate steps, and **Test connection** calls Teamspace's own `/mcp` as Orchestrate does (`initialize`, `tools/list`) and shows latency and tool count.
 - **MCP compatibility.** `initialize` negotiates MCP `2025-11-25`, `2025-06-18`, `2025-03-26` or `2024-11-05` (was fixed at `2024-11-05`), returns `Mcp-Session-Id`, checks `MCP-Protocol-Version` (`400` when unsupported), answers SSE-only clients with one `text/event-stream` message, and accepts the key as `X-API-Key`. Still stateless, POST only, bearer keys only.
 - **Agent calls in Activity.** Each MCP `tools/call` is audited (tool, key owner and name, client, `traceparent`, Orchestrate `agent_id`/`tenant_id`) in its own log (500 calls, 30 days), shown to Admins under **Activity → Agent calls** with a filter by agent.
