@@ -14,6 +14,8 @@ Checks:
 - paid add-ons (PAID_ADDONS) are optional, off by default, and offered only on the flavors listed for them:
   never on Quickstart;
 - every starter template in starter-templates/<name>/ has the same input/output parity with its own ibm_catalog.json;
+- image inputs (IMAGE_INPUTS) have an empty default in the catalog and in Terraform, so catalog updates never
+  keep a pinned image, and each release.tf release_version matches its changelog (and package.json);
 - placeholders such as TODO-... in dependency IDs are reported as warnings (they must be replaced before the
   product is onboarded; see docs/catalog-listing/isv-publishing-runbook.md).
 """
@@ -32,6 +34,35 @@ PAID_ADDONS = {
     "enterprise-vibes-devsecops": {"carbon", "internal-tools"},
 }
 NEVER_OFFER_PAID_ADDONS_ON = {"quickstart"}
+
+# Image inputs must default to "" so the image follows release.tf's release_version. IBM Cloud catalog updates
+# keep a workspace's stored hidden inputs, so a pinned default would keep running the old image after an update.
+IMAGE_INPUTS = {"app_image_reference"}
+# release.tf -> (changelog whose newest "## vX.Y.Z" heading must match, package.json that must match or None)
+RELEASE_FILES = {
+    "modules/team-console-core/release.tf": ("team-console-app/CHANGELOG.md", "team-console-app/package.json"),
+    "solutions/quickstart/release.tf": ("CHANGELOG.md", None),
+}
+
+
+def check_image_defaults_and_versions(failures):
+    for path in [p for p in RELEASE_FILES] + ["solutions/team-console/variables.tf", "solutions/quickstart/variables.tf",
+                                              "modules/team-console-core/variables.tf"]:
+        if path.endswith("variables.tf"):
+            text = open(path).read()
+            for key in IMAGE_INPUTS:
+                m = re.search(r'variable "%s" \{.*?\n\s*default\s*=\s*"([^"]*)"' % key, text, re.S)
+                if not m or m.group(1) != "":
+                    failures.append(f'{path}: variable {key} must default to "" (the image follows release.tf)')
+            continue
+        changelog, pkg = RELEASE_FILES[path]
+        m = re.search(r'release_version\s*=\s*"(\d+\.\d+\.\d+)"', open(path).read())
+        released = re.search(r"^## v(\d+\.\d+\.\d+)\s*$", open(changelog).read(), re.M)
+        if not m or not released or m.group(1) != released.group(1):
+            failures.append(f"{path}: release_version {m and m.group(1)} must match the newest {changelog} release "
+                            f"{released and released.group(1)}")
+        if pkg and m and json.load(open(pkg)).get("version") != m.group(1):
+            failures.append(f"{pkg}: version must equal {path} release_version {m.group(1)}")
 
 
 def terraform_names(workdir):
@@ -80,6 +111,7 @@ def main():
     failures, warnings = [], []
     products = {p["name"]: p for p in catalog["products"]}
     checked = check_starter_templates(failures)
+    check_image_defaults_and_versions(failures)
 
     for product in catalog["products"]:
         for flavor in product["flavors"]:
@@ -98,6 +130,9 @@ def main():
             # Flavors may share a working_directory and differ only in default_value (e.g. carbon presets
             # design_system); every preset must still be one of the input's listed options.
             for c in flavor.get("configuration", []):
+                if c["key"] in IMAGE_INPUTS and c.get("default_value", "") != "":
+                    failures.append(f'{name}: {c["key"]} must have an empty default_value (pinned images survive '
+                                    "catalog updates); the image follows release.tf")
                 opts = [o["value"] for o in c.get("options", [])]
                 if opts and c.get("default_value") is not None and c["default_value"] not in opts:
                     failures.append(f'{name}: {c["key"]} default_value {c["default_value"]!r} not in options {opts}')

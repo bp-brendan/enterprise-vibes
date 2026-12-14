@@ -228,12 +228,7 @@ locals {
   ))
   project_console_url = var.project_id != null && trimspace(var.project_id) != "" ? "https://cloud.ibm.com/projects/${trimspace(var.project_id)}" : "https://cloud.ibm.com/projects"
 
-  # Container image. Releases publish ghcr.io/bp-brendan/enterprise-vibes:vX.Y.Z and CI prints the pushed
-  # digest in the job summary; production catalog releases should pin by digest
-  # (ghcr.io/bp-brendan/enterprise-vibes@sha256:<digest>) so a re-pushed tag can never change a running deploy.
-  # Build-from-source was removed in v2.0.0 (the build never ran and had no registry secret); the old
-  # inputs remain only so existing workspaces keep planning cleanly.
-  effective_image = var.app_image_reference
+  # Container image: see release.tf (effective_image follows the release unless deliberately overridden).
 
   deprecated_build_inputs_set = var.enable_build_from_source || var.icr_namespace != null || var.source_repo_url != "https://github.com/bp-brendan/enterprise-vibes" || var.source_repo_branch != "main"
 }

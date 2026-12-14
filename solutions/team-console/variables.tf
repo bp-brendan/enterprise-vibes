@@ -70,8 +70,8 @@ variable "resource_tags" {
 
 variable "app_image_reference" {
   type        = string
-  description = "Container image for the Teamspace Code Engine app."
-  default     = "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.6.0"
+  description = "Advanced override for the Teamspace container image. Leave empty (default) so the image always follows this release (team-console:v<release version>), including after catalog updates. An older official release tag is ignored as a stale catalog default; to run an older image on purpose, pin it by digest."
+  default     = ""
 }
 
 variable "enable_watsonx_ai" {

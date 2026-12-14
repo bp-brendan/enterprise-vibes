@@ -4,6 +4,15 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+## v2.6.1
+
+**In short:** catalog updates now really upgrade the console, and they keep your sign-in page look.
+
+- **The image follows the version.** `app_image_reference` now defaults to empty, and the console runs `team-console:v<release>` from the version baked into the release (`modules/team-console-core/release.tf`). Before, a catalog Update kept the workspace's stored image (for example `team-console:v2.5.1`), so the console kept running the old release. A stored older official tag is now treated as a stale default and replaced; any other value (another registry, a digest, a newer tag) is still used as a deliberate override. To run an older official image on purpose, pin it by digest.
+- **Updates keep the sign-in page look.** Terraform sets the App ID sign-in page header colour, tab title and footnote only when it creates them (`lifecycle.ignore_changes`); after that Customize → sign-in page owns them. Existing deployments see no change in the plan for these.
+- **`/healthz` reports `version`**, so you can check which release a console runs.
+- **CI:** `ci/validate_catalog.py` fails on a pinned image default in `ibm_catalog.json` or Terraform, and when `release.tf`, this changelog and `package.json` disagree.
+
 ## v2.6.0
 
 **In short:** a new **Demo** flavor for sellers and TechZone ($0, 24-hour self-destruct by default) with two starter templates; **watsonx Orchestrate** can connect to Teamspace's MCP server with a guided setup and connection test; agents can make **governed changes** (off by default, per-action Allowed / Needs approval / Off, full audit and Undo); Admins get a **Community** tab in Start a project; sso-cbr and Demo deploy into their **own resource group**; security fixes for log out, sign-in without a users group and project creation; and a consistent, accessible UI (shared components, empty states, two-click confirms, drag handles).

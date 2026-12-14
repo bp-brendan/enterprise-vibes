@@ -2,6 +2,10 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+- **The image follows the version (ships in the next release).** `app_image_reference` now defaults to empty and both apps run `enterprise-vibes:v<release>` from `solutions/quickstart/release.tf`, so a catalog Update no longer keeps a stored old image. A stored older official tag is treated as a stale default; other values (a digest, another registry) stay deliberate overrides.
+
 ## v2.4.1
 
 - **Undeploy works on a used site.** The site bucket is created with `force_delete`, so destroying a deployment that holds files no longer fails with BucketNotEmpty. Export a ZIP first to keep the site.

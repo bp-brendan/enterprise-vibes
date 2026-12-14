@@ -26,6 +26,7 @@ test('HTTP server serves UI, enforces User vs Admin permissions, and streams ski
     assert.equal(health.status, 200);
     const healthJson = await health.json();
     assert.equal(healthJson.ok, true);
+    assert.match(healthJson.version, /^\d+\.\d+\.\d+$/);
 
     const htmlRes = await fetch(`${srv.baseUrl}/`);
     assert.equal(htmlRes.status, 200);
