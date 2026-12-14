@@ -57,7 +57,7 @@ test('demo mode still shows the sample projects', async () => {
   assert.match(projects.map((p) => p.name).join(' '), SAMPLE_PROJECT_NAMES);
 });
 
-test('HTTP: /api/projects is 503 with a code, and Status Pulse says so, without sample data', async () => {
+test('HTTP: /api/projects is 503 with a code, and status pulse says so, without sample data', async () => {
   const srv = await startServer(PROD_ENV, { iamService: fakeIamService() });
   try {
     const cookie = srv.cookieFor('user@corp.example');
@@ -108,7 +108,7 @@ test('watsonx.ai outside demo mode answers with an honest error, not a sample re
   }
 });
 
-test('a fresh real deploy starts with empty Team Notes and no sample pins', async () => {
+test('a fresh real deploy starts with empty team notes and no sample pins', async () => {
   const dir = await makeTempDir('tc-fresh-');
   try {
     const store = createStore(loadConfig({ STORAGE_MODE: 'local', DATA_DIR: dir, DEMO_MODE: 'false' }));
@@ -122,11 +122,11 @@ test('a fresh real deploy starts with empty Team Notes and no sample pins', asyn
   }
 });
 
-test('Team Catalog reports an unreachable private catalog instead of hiding it', async () => {
+test('Team catalog reports an unreachable private catalog instead of hiding it', async () => {
   const cfg = loadConfig({ DEMO_MODE: 'false', TEAM_CATALOG_ID: 'cat-1' });
   const catalog = await createCatalogService(cfg, { iamClient: noIam, fetchImpl: offlineFetch }).getTeamCatalog();
   assert.deepEqual(catalog.privateOfferings, []);
-  assert.match(catalog.privateOfferingsError, /Can't reach your Team Catalog/);
+  assert.match(catalog.privateOfferingsError, /Can't reach your team catalog/);
 
   const noCatalog = await createCatalogService(loadConfig({ DEMO_MODE: 'false' }), { iamClient: noIam, fetchImpl: offlineFetch }).getTeamCatalog();
   assert.equal(noCatalog.privateOfferingsError, null);
@@ -140,7 +140,7 @@ test('sign-in page sync without App ID access says so, and does not claim demo m
   assert.doesNotMatch(result.message, /demo/i);
 });
 
-test('Status Pulse on a fresh deploy with no projects and no notices is "All clear"', async () => {
+test('Status pulse on a fresh deploy with no projects and no notices is "All clear"', async () => {
   const cfg = loadConfig({ DEMO_MODE: 'false', DISABLE_LIVE_STATUS_FETCH: 'true' });
   const pulse = await createStatusService(cfg, { projectsService: { listProjects: async () => [] } }).getStatusPulse({ apps: [], appsCount: 12 });
   assert.equal(pulse.blocks.length, 1);

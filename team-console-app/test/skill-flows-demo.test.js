@@ -267,9 +267,10 @@ test('project create sends only changed inputs to IBM Cloud Projects', async () 
   }, {}, { projectsService });
 });
 
-test('app.js: skills order, tab row, editor actions, two-click delete, whole-bar toggles, step flow, Demo mode, template summary', async () => {
+test('app.js: skills order, tab row, editor actions, two-click delete, whole-bar toggles, step flow, demo mode, template summary', async () => {
   const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-  assert.match(js, /function disclosure\(/);
+  const comp = await fs.readFile(new URL('../public/components.js', import.meta.url), 'utf8');
+  assert.match(comp, /export function disclosure\(/);
   assert.doesNotMatch(js, /el\('details'/, 'every expandable bar is a button');
   assert.match(js, /class: 'tc-skills-tabrow'/);
   assert.match(js, /'Click again to delete'/);
@@ -279,7 +280,7 @@ test('app.js: skills order, tab row, editor actions, two-click delete, whole-bar
   assert.match(js, /`Move \$\{title\} up`/);
   assert.match(js, /Step \$\{flow\.index \+ 1\} of \$\{flow\.total\}/);
   assert.match(js, /text: 'Demo mode'/);
-  assert.match(js, /text: 'Edit settings'/);
+  assert.match(js, /labels: \['Edit settings', 'Show summary'\]/);
   assert.match(js, /'Set by your catalog'/);
   assert.doesNotMatch(js, /DEMO_MODE/);
   const css = await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
@@ -289,12 +290,13 @@ test('app.js: skills order, tab row, editor actions, two-click delete, whole-bar
 test('Customize: every section starts collapsed when a tab opens, kept open across save redraws', async () => {
   const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   const drawer = js.slice(js.indexOf('function openSettingsDrawer('), js.indexOf('function createColorTokenControl('));
-  // One open-state set for both section kinds (accordions and h3 sections), cleared on a tab change without unsaved edits.
+  // One section kind (ui.collapsibleSection via settingsAccordion), one open-state set, cleared on a tab change without unsaved edits.
   assert.match(drawer, /open: openSections\.has\(title\)/);
   assert.match(drawer, /onToggle: \(isOpen\) => \(isOpen \? openSections\.add\(title\) : openSections\.delete\(title\)\)/);
   assert.match(drawer, /if \(open && focusSection\) openSections\.add\(title\)/, 'only a deep link opens a section');
-  assert.match(drawer, /const open = openSections\.has\(name\)/);
+  assert.match(drawer, /ui\.collapsibleSection\(/);
+  assert.doesNotMatch(drawer, /foldSections|tc-settings-fold|MutationObserver/, 'no second, retrofitted section kind');
   assert.match(drawer, /if \(!unsaved\) openSections\.clear\(\)/);
   const css = await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
-  assert.match(css, /\.tc-settings-fold \{[^}]*min-height: 44px/);
+  assert.match(css, /\.tc-disclosure-btn \{[^}]*min-height: 44px/);
 });

@@ -107,7 +107,7 @@ export function projectsUnavailableError(detail = '') {
 }
 
 /**
- * For callers that should keep working without projects (Status Pulse, Ask, agent docs):
+ * For callers that should keep working without projects (status pulse, Ask, agent docs):
  * returns { projects, error } instead of throwing when Projects can't be reached.
  */
 export async function safeListProjects(projectsService) {

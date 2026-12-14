@@ -818,7 +818,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     const fallback = buildDefaultNotes(config);
     const saved = await readJson(NOTES_KEY, fallback);
     return {
-      heading: String(saved?.heading || 'Team Notes').slice(0, 60),
+      heading: String(saved?.heading || 'Team notes').slice(0, 60),
       title: String(saved?.title || fallback.title).slice(0, 120),
       markdown: String(saved?.markdown ?? fallback.markdown),
       updatedBy: String(saved?.updatedBy || (saved?.markdown ? 'Team' : '')),
@@ -831,7 +831,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     return writeLock.run(async () => {
       const current = await getNotes();
       const next = {
-        heading: typeof heading === 'string' && heading.trim() ? heading.trim().slice(0, 60) : current.heading || 'Team Notes',
+        heading: typeof heading === 'string' && heading.trim() ? heading.trim().slice(0, 60) : current.heading || 'Team notes',
         title: typeof title === 'string' && title.trim() ? title.trim().slice(0, 120) : current.title,
         markdown: typeof markdown === 'string' ? markdown.slice(0, 50_000) : current.markdown,
         updatedBy: String(actorName || 'Team member').slice(0, 80),
@@ -1248,7 +1248,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     return out;
   }
 
-  /** Team Catalog offerings declared in the repo's catalog.json (tarball sources). */
+  /** Team catalog offerings declared in the repo's catalog.json (tarball sources). */
   async function getCatalogSpec() {
     const rec = await readJson(CATALOG_SPEC_KEY, null);
     return {
@@ -1297,7 +1297,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
       const currentNotes = await getNotes();
       if (currentNotes.title !== notes.title || currentNotes.markdown !== notes.markdown) {
         await writeJson(NOTES_KEY, {
-          title: String(notes.title || 'Team Notes').slice(0, 120),
+          title: String(notes.title || 'Team notes').slice(0, 120),
           markdown: String(notes.markdown || '').slice(0, 50_000),
           updatedBy: String(notesAuthor).slice(0, 80),
           updatedAt: appliedAt
@@ -1515,7 +1515,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
       const currentNotes = await getNotes();
       const nextNotes = target.notes
         ? {
-            heading: String(target.notes.heading || currentNotes.heading || 'Team Notes').slice(0, 60),
+            heading: String(target.notes.heading || currentNotes.heading || 'Team notes').slice(0, 60),
             title: String(target.notes.title || currentNotes.title).slice(0, 120),
             markdown: String(target.notes.markdown ?? ''),
             updatedBy: String(actor || 'Admin').slice(0, 80),

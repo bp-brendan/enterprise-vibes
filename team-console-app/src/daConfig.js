@@ -37,10 +37,10 @@ export function parseDaConfig(raw) {
 function describe(da) {
   const parts = [];
   if (da.console) parts.push(`settings (${Object.keys(da.console).join(', ')})`);
-  if (da.notes) parts.push('Team Notes');
+  if (da.notes) parts.push('team notes');
   const n = Object.keys(da.skills).length;
-  if (n) parts.push(`${n} Team Skill${n === 1 ? '' : 's'}`);
-  if (da.catalog) parts.push('Team Catalog');
+  if (n) parts.push(`${n} team skill${n === 1 ? '' : 's'}`);
+  if (da.catalog) parts.push('team catalog');
   return parts.join(', ');
 }
 

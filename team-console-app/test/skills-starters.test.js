@@ -65,7 +65,7 @@ test('$0 fallbacks: event list filters by time and audience; raw cleanup tidies 
   assert.equal(rawCleanup('   '), '');
 });
 
-test('Starter vs Team skills: starters list, copy into the team, Admin-only visibility, MCP strips UI keys', async () => {
+test('Starter vs team skills: starters list, copy into the team, Admin-only visibility, MCP strips UI keys', async () => {
   await withServer(async ({ srv, call }) => {
     const starters = await call(ADMIN, '/api/skills/starters');
     assert.equal(starters.status, 200);
@@ -113,7 +113,7 @@ test('catch-me-up: last seen moves only on dismiss, brief or activity; $0 event 
     assert.ok(first);
 
     await new Promise((r) => setTimeout(r, 5));
-    await srv.store.appendAudit({ action: 'edit', actor: 'Ana', detail: 'Updated Team Notes' });
+    await srv.store.appendAudit({ action: 'edit', actor: 'Ana', detail: 'Updated team notes' });
     await srv.store.appendAudit({ action: 'allowance-request', actor: 'Ben', detail: 'Asked for more AI tokens' });
     assert.equal((await call(USER, '/api/me/seen')).data.newEvents, 1, 'members see team changes only');
 
@@ -123,7 +123,7 @@ test('catch-me-up: last seen moves only on dismiss, brief or activity; $0 event 
     assert.equal(brief.status, 200);
     assert.equal(brief.data.modelUsed, 'none');
     assert.equal(brief.data.fallback.mode, 'event_list');
-    assert.match(brief.data.reply, /Ana: Updated Team Notes/);
+    assert.match(brief.data.reply, /Ana: Updated team notes/);
     assert.doesNotMatch(brief.data.reply, /AI tokens/);
     const usage = await srv.store.getTokenUsage();
     assert.equal(usage.totalTokens || 0, 0);
@@ -144,7 +144,7 @@ test('catch-me-up: last seen moves only on dismiss, brief or activity; $0 event 
   });
 });
 
-test('app.js: Starter vs Team skills tabs mirror the catalog, with GitHub deep links and the catch-up rules', async () => {
+test('app.js: Starter vs team skills tabs mirror the catalog, with GitHub deep links and the catch-up rules', async () => {
   const src = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   assert.match(src, /`Team skills \(\$\{state\.skills\.length\}\)`/);
   assert.match(src, /`Starter skills \(\$\{starters\.length\}\)`/);

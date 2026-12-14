@@ -70,7 +70,7 @@ test('locked settings win over stored values, refuse changes and survive a repo 
     // A repo import can't change a locked value.
     await store.applyRepoModel({
       configPatch: { aiEnabled: true, aiMonthlyTokensPerPerson: 99999, title: 'From repo' },
-      notes: { title: 'Team Notes', markdown: '' },
+      notes: { title: 'Team notes', markdown: '' },
       skills: {},
       catalogSpec: {}
     });

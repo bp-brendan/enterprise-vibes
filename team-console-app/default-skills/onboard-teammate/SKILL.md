@@ -3,7 +3,7 @@ name: onboard-teammate
 description: Guide new engineers through Teamspace orientation, service locations, role verification, MCP setup, and sandbox project creation.
 steps:
   - title: Know the team
-    prompt: Read Team Notes, then find your daily apps and projects on Home.
+    prompt: Read team notes, then find your daily apps and projects on Home.
     open: notes
   - title: Check your access
     prompt: Users launch apps, edit notes and create projects. Admins also manage members and settings.
@@ -20,7 +20,7 @@ steps:
 Purpose: a first-day checklist built from this workspace's real apps, notes and projects.
 
 ## Uses
-- Team Notes (MCP `get_team_notes`)
+- Team notes (MCP `get_team_notes`)
 - Included apps and shortcuts (MCP `list_team_apps_and_shortcuts`)
 - Projects and regions (MCP `list_projects_and_exports`)
 - Workspace posture: members, MCP on or off
@@ -30,7 +30,7 @@ Purpose: a first-day checklist built from this workspace's real apps, notes and 
 **Welcome to <workspace>: your first hour**
 
 ### Know the team
-- Team Notes: <one key rule or agreement>
+- Team notes: <one key rule or agreement>
 - Daily apps: <up to 4 Included apps>
 - Projects: <up to 4 names (region)>
 
@@ -45,9 +45,9 @@ Purpose: a first-day checklist built from this workspace's real apps, notes and 
 ## Rules
 - Use only Included apps. Never recommend Excluded apps.
 - Copy app, project and region names exactly. Missing: "Not in your workspace."
-- Users launch apps, edit Team Notes, pin outputs, use Ask and create projects from the Team Catalog.
-- Admins also manage members, Customize, Team Skills and Admin-only shortcuts.
-- Next steps, at most 4: read Team Notes, connect an agent in **Work with AI**, sandbox via **+ New project**.
+- Users launch apps, edit team notes, pin outputs, use Ask and create projects from the team catalog.
+- Admins also manage members, Customize, team skills and Admin-only shortcuts.
+- Next steps, at most 4: read team notes, connect an agent in **Work with AI**, sandbox via **+ New project**.
 - Bullets at most 12 words. No preamble. Under 180 words.
 
 ## Example
@@ -55,7 +55,7 @@ Purpose: a first-day checklist built from this workspace's real apps, notes and 
 **Welcome to Platform Team: your first hour**
 
 ### Know the team
-- Team Notes: no prod deploys on Fridays
+- Team notes: no prod deploys on Fridays
 - Daily apps: Code Engine, Cloud Logs, Projects
 - Projects: web-dev (eu-de), payments-prod (us-south)
 
@@ -64,7 +64,7 @@ Purpose: a first-day checklist built from this workspace's real apps, notes and 
 - **Admin**: also manage members, skills and the look
 
 ### Next steps
-1. Read Team Notes on Home.
+1. Read team notes on Home.
 2. Connect your coding agent in **Work with AI**.
 3. Create a sandbox with **+ New project**.
 ```

@@ -200,7 +200,7 @@ test('owner limits: a member key can never do more than the member could in the 
   }
 });
 
-test('approval queue: pending request, Status Pulse item, approve applies as the owner, deny and double-decide', async () => {
+test('approval queue: pending request, status pulse item, approve applies as the owner, deny and double-decide', async () => {
   const srv = await startServer(PROD_ENV, { iamService: fakeIamService() });
   try {
     await setAgents(srv, { writeEnabled: true, actions: { add_team_note: 'approval', post_broadcast: 'approval' } });

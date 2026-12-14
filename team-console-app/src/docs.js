@@ -15,7 +15,7 @@ export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSk
     '',
     `> Workspace AI Assistant: **${assistantName}** · Region: \`${config?.region || 'us-south'}\``,
     '',
-    '## 1. Shared Team Notes (Read & Heed First)',
+    '## 1. Shared team notes (Read & Heed First)',
     '',
     notes?.title ? `### ${notes.title}` : '',
     notes?.markdown
@@ -35,10 +35,10 @@ export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSk
     '- `get_project_outputs` — Detailed outputs and pinned keys for a single project',
     '- `list_team_catalog` — Team Private Catalog & curated IBM Cloud Deployable Architectures',
     '- `list_team_apps_and_shortcuts` — Team app launcher links and shortcuts',
-    '- `list_team_skills` — Enabled Team Skills (`SKILL.md` summaries)',
+    '- `list_team_skills` — Enabled team skills (`SKILL.md` summaries)',
     '- `get_team_skill` — Full Markdown instructions for a skill',
-    '- `get_team_notes` — Live Shared Team Notes',
-    '- `get_urgent_status` — Urgent Status Pulse across team projects, IBM Cloud notices, and custom app status feeds',
+    '- `get_team_notes` — Live Shared team notes',
+    '- `get_urgent_status` — Urgent status pulse across team projects, IBM Cloud notices, and custom app status feeds',
     '- `get_team_repo` — The GitHub repo holding this Teamspace configuration as code, its sync mode and pending pull requests',
     '- `list_config_history` — Recent commits to the Teamspace configuration folder',
     '',
@@ -51,18 +51,18 @@ export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSk
     ...(repo?.connected
       ? [
           '### Configuration as code',
-          `- Teamspace configuration (apps, shortcuts, Team Notes, Team Skills, Team Catalog) lives in \`${repo.repo}\` on branch \`${repo.branch}\`, folder \`${repo.path}/\` (${repo.folderUrl}).`,
+          `- Teamspace configuration (apps, shortcuts, team notes, team skills, team catalog) lives in \`${repo.repo}\` on branch \`${repo.branch}\`, folder \`${repo.path}/\` (${repo.folderUrl}).`,
           '- To change it, open a pull request to that folder; Teamspace applies it after merge. Never commit secrets, tokens or member emails there.',
-          '- Team Notes and pinned outputs are the exception: they are edited in Teamspace and synced to the repo in the background.',
+          '- Team notes and pinned outputs are the exception: they are edited in Teamspace and synced to the repo in the background.',
           '- MCP tokens are read-only and cannot write to Teamspace or the repo.',
           ''
         ]
       : []),
-    '## 3. Enabled Team Skills',
+    '## 3. Enabled team skills',
     '',
     ...(skillNames.length
       ? enabledSkills.map((s) => `- **${s.name}**: ${s.summary || 'Team skill'} (\`team://skills/${s.name}\`)`)
-      : ['- _No Team Skills currently enabled._']),
+      : ['- _No team skills currently enabled._']),
     '',
     '## 4. IBM Cloud Environment & Guardrails',
     '',
@@ -122,9 +122,42 @@ export function buildDesignMd({ consoleConfig }) {
     '- **Viewports:** Support phone (`360px`), tablet (`768px`), and desktop (`1200px+`) cleanly with `<meta name="viewport" content="width=device-width, initial-scale=1">` and zero horizontal page overflow.',
     '- **Touch Targets:** Keep interactive pills, buttons, and controls comfortable (`>= 44px` on horizontal strips/mobile actions).',
     '- **Horizontal Strips:** Project cards (in compact mode) and Shortcut pills scroll smoothly inside their own horizontal overflow container.',
-    '- **Outbound Safety:** Route every external link through `target="_blank" rel="noopener noreferrer"` and validate `https://`-only URLs.'
+    '- **Outbound Safety:** Route every external link through `target="_blank" rel="noopener noreferrer"` and validate `https://`-only URLs.',
+    '',
+    ...COMPONENTS_MD
   ].join('\n');
 }
+
+/**
+ * The Components section of DESIGN.md: Teamspace's own UI is built from public/components.js, one function per
+ * pattern (options object in, DOM node out, text via textContent). Build the same patterns the same way.
+ */
+export const COMPONENTS_MD = [
+  '## Components',
+  '',
+  'Teamspace builds every repeated control from one function in `public/components.js`, so a pattern looks and behaves the same everywhere. Each takes an options object and returns DOM nodes; text is set with `textContent`, never parsed HTML. Tests (`test/components.test.js`) fail if a copy is hand-rolled elsewhere.',
+  '',
+  '| Component | Use it for | Usage |',
+  '| --- | --- | --- |',
+  "| `el` | Any element | `el('p', { class: 'tc-muted-sm', text })` |",
+  '| `disclosure` | An expandable bar: the whole bar is one 44px button with `aria-expanded` | `disclosure({ head, body, open, onToggle })` |',
+  '| `collapsibleSection` | Every titled settings section (all of Customize); starts collapsed | `collapsibleSection({ title, subtitle, children, open })` |',
+  '| `toggleButton` | A button that shows or hides something else (Edit settings, Show full prompt, Rollback…) | `toggleButton({ labels: [closed, open], controls, onToggle })` |',
+  "| `tabs` | Tab rows (`tabs`), pill sub-tabs (`subtabs`) and the segmented content switcher (`switcher`): `role=tab`, `aria-selected`, roving tabindex, Arrow/Home/End | `tabs({ items, value, variant, panel, onChange })` → `{ element, select, setLabel }` |",
+  '| `confirmButton` | Destructive actions: first click arms, second confirms; disarms after 4s, on Esc or blur | `confirmButton({ text, confirmText, onConfirm })` |',
+  '| `scrollFade` | Faint edge fades on any scroller, only toward hidden content (none at the start); mask-image, so clicks pass through | `scrollFade(node, { axis: \'x\' \| \'y\' })` |',
+  '| `filterChips` | Single-select chip row (`role=radiogroup`) that scrolls sideways | `filterChips({ options, value, onChange })` |',
+  '| `emptyState` | An empty widget: one short sentence on how content appears, at most one action; copy lives in `public/emptyStates.js`, worded per role | `emptyState({ title, text, action, compact })` |',
+  '| `errorState` | A widget that could not load, with Retry | `errorState({ title, text, onRetry })` |',
+  '| `skeletonLines` | Loading placeholders (hidden from screen readers) | `skeletonLines([90, 70])` |',
+  '| `lockBadge` | "Locked by Platform Team" beside a control fleet_policy sets | `lockBadge(locked)` |',
+  '| `switchField` | A switch with its label, optional badge and a one-line explanation (`aria-describedby`) | `switchField({ label, help, checked, onChange })` |',
+  '| `actionRow` | Save/Cancel on the left, a destructive action on the right (own line on phones) | `actionRow({ start, end })` |',
+  '| `notice` | Inline callouts inside a panel (`info` or `warning`) | `notice({ tone, title, text, children })` |',
+  '| `keyRow` | One key or token: label, tags, meta, status dot, actions | `keyRow({ label, tags, meta, status, actions })` |',
+  '| `toast` | Short message at the bottom of the page, optionally one action (Retry) | `toast(host, message, { action })` |',
+  '| `createDrawer` | The one right-hand panel shell: one open at a time, opens at the top, traps focus, returns focus on close | `createDrawer({ drawer, backdrop, body, title, subtitle, closeBtn })` → `{ open, close }` |'
+];
 
 export function buildWorkspaceMd({ baseUrl, config, projects = [], catalog = {}, statusPulse = {}, context = null }) {
   const origin = cleanOrigin(baseUrl);
@@ -170,13 +203,13 @@ export function buildWorkspaceMd({ baseUrl, config, projects = [], catalog = {},
     '',
     `Live workspace snapshot from \`${origin}\`.`,
     '',
-    '## Status Pulse',
+    '## Status pulse',
     ...(blocks.length ? blocks.map((b) => `- **[${String(b.tone || 'neutral').toUpperCase()}] ${b.badge}:** ${b.text}`) : ['- All systems operational']),
     '',
     '## Active IBM Cloud Projects & Outputs',
     ...projectSections,
     '',
-    '## Team Catalog',
+    '## Team catalog',
     `- **Private Offerings:** ${privateOfferings.length ? privateOfferings.map((o) => o.label).join(', ') : 'None yet'}`,
     `- **Curated IBM Cloud DAs:** ${curatedOfferings.length ? curatedOfferings.map((o) => o.label).join(', ') : 'None'}`,
     '',
@@ -206,11 +239,11 @@ export function buildAgentSetupPrompt({ baseUrl, config, consoleConfig, enabledS
   return [
     `Set up this project to use my "${title}" Teamspace (read-only).`,
     `1. Download the Agent Kit: curl -sSL -H "Authorization: ${authHeader}" "${origin}/api/agent-kit.zip" -o /tmp/teamspace-kit.zip`,
-    `   It holds AGENTS.md, DESIGN.md, WORKSPACE.md, mcp.json and the ${skillCount} enabled Team Skills under skills/.`,
+    `   It holds AGENTS.md, DESIGN.md, WORKSPACE.md, mcp.json and the ${skillCount} enabled team skills under skills/.`,
     '2. Unpack it here. Put the skills where your tooling expects them: .bob/skills/ for IBM Bob, .claude/skills/ for Claude Code; otherwise keep skills/ and reference them from AGENTS.md.',
     `3. Add the MCP server from mcp.json: ${origin}/mcp, type streamable-http, header "Authorization: ${authHeader}".${tokenNote}`,
     '   Never commit the token; keep it in local, git-ignored config.',
-    '4. Read AGENTS.md first, then follow the Team Skills.',
+    '4. Read AGENTS.md first, then follow the team skills.',
     '5. Check the connection with the get_team_notes and list_projects_and_exports tools.',
     `6. Optional: refresh the skills later from ${origin}/api/skills/bundle.zip (same header).`
   ].join('\n');

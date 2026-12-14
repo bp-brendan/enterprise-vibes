@@ -46,7 +46,7 @@ const INSIGHTS_TTL_MS = 2 * 60 * 1000;
 const CAPABILITY_TTL_MS = 5 * 60 * 1000;
 const PENDING_REFRESH_MS = 2 * 60 * 1000;
 const BACKGROUND_SYNC_DELAY_MS = 15 * 1000;
-const SECTION_LABELS = { config: 'console settings', notes: 'Team Notes', skills: 'Team Skills', catalog: 'Team Catalog' };
+const SECTION_LABELS = { config: 'console settings', notes: 'team notes', skills: 'team skills', catalog: 'team catalog' };
 
 /** A display name that never carries an email address into GitHub. */
 export function displayName(actor) {
@@ -76,7 +76,7 @@ const CATEGORY_LABELS = {
   apps: 'apps',
   shortcuts: 'shortcuts',
   ai: 'AI settings',
-  notes: 'Team Notes',
+  notes: 'team notes',
   pins: 'pins',
   'skills-toggle': 'skill switches'
 };
@@ -103,7 +103,7 @@ function repoError(statusCode, message, code) {
   return err;
 }
 
-/** Make the Team Catalog's IBM Cloud architectures match `wanted` (adds and removes); returns the new list. */
+/** Make the team catalog's IBM Cloud architectures match `wanted` (adds and removes); returns the new list. */
 export async function reconcileTeamCatalogDAs({ catalogService, current, wanted = [], actor = 'GitHub' }) {
   let teamDAs = Array.isArray(current) ? [...current] : [];
   const wantedIds = new Set(wanted.map((w) => w.id.toLowerCase()));
@@ -258,7 +258,7 @@ export function createRepoSync({
   /**
    * Apply a validated repo model. For everyday categories that aren't governed, a console value that changed
    * since the last sync is kept (the next background commit writes it); untouched values follow the repo.
-   * Team Notes and pins in an empty console (a redeploy or restore) always take the repo's.
+   * Team notes and pins in an empty console (a redeploy or restore) always take the repo's.
    * Returns { catalogSync, synced } where `synced` is the new last-synced snapshot.
    */
   async function applyModel(parsed, meta) {
@@ -302,7 +302,7 @@ export function createRepoSync({
     if (!model.catalog) model.catalog = catalogJsonFromState(await store.getCatalogSpec(), cfg.teamCatalogDAs);
     const configPatch = configPatchFromConsoleJson(model.console, cfg);
 
-    // IBM Cloud architectures listed in catalog.json become the console's Team Catalog entries.
+    // IBM Cloud architectures listed in catalog.json become the console's team catalog entries.
     const teamDAs = await reconcileTeamCatalogDAs({ catalogService, current: cfg.teamCatalogDAs, wanted: model.catalog.ibmArchitectures, actor: 'GitHub' });
     configPatch.teamCatalogDAs = teamDAs;
 
@@ -323,8 +323,8 @@ export function createRepoSync({
         keepNames: teamDAs.map((d) => d.name)
       });
     } catch (err) {
-      logError('Team Catalog sync from repo failed', err);
-      catalogSync = { synced: false, error: "Can't update the Team Catalog right now.", results: [] };
+      logError('Team catalog sync from repo failed', err);
+      catalogSync = { synced: false, error: "Can't update the team catalog right now.", results: [] };
     }
     await store.saveCatalogSpec({ lastSync: { ...catalogSync, at: new Date(now()).toISOString(), commitSha: meta.sha } });
 
@@ -978,7 +978,7 @@ export function createRepoSync({
     return out;
   }
 
-  /** Yellow Status Pulse items: a repo config that failed validation, and failing CI on project repos. */
+  /** Yellow status pulse items: a repo config that failed validation, and failing CI on project repos. */
   async function pulseBlocks({ projects = [], consoleConfig } = {}) {
     const blocks = [];
     const prefs = consoleConfig?.statusPulse || {};
@@ -1030,7 +1030,7 @@ export function createRepoSync({
     return blocks;
   }
 
-  /** Add repo blocks to a Status Pulse result (before the green summary). */
+  /** Add repo blocks to a status pulse result (before the green summary). */
   function mergePulse(pulse, blocks) {
     if (!pulse || !blocks.length) return pulse;
     const nonGreen = pulse.blocks.filter((b) => b.tone !== 'green');

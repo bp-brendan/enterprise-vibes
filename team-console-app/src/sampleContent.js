@@ -1,10 +1,10 @@
 /**
  * Demo mode (Customize → Content & layout, console.json `sampleData`, the deployment's show_sample_data input): sample
  * content added to what Home shows, for demos. Sample projects come from the projects service; this module holds the
- * rest: Team Notes (only while the team has none), a broadcast banner (only while none is posted), and Activity.
+ * rest: team notes (only while the team has none), a broadcast banner (only while none is posted), and Activity.
  *
  * Nothing here is ever stored, synced to the team repo or sent to IBM Cloud: it is built on each read, every item is
- * marked `sample: true`, and turning Demo mode off removes it all at once. Real settings and real content are never
+ * marked `sample: true`, and turning demo mode off removes it all at once. Real settings and real content are never
  * touched.
  */
 
@@ -51,7 +51,7 @@ export function sampleBroadcast(now = new Date()) {
 export function sampleActivity(now = new Date()) {
   return [
     { at: ago(now, 18), action: 'edit', actor: 'Ben (sample)', detail: 'Sample: included watsonx.ai on Home', sample: true },
-    { at: ago(now, 42), action: 'edit', actor: 'Maya (sample)', detail: 'Sample: updated Team Notes (release week)', sample: true },
+    { at: ago(now, 42), action: 'edit', actor: 'Maya (sample)', detail: 'Sample: updated team notes (release week)', sample: true },
     { at: ago(now, 95), action: 'broadcast-post', actor: 'Maya (sample)', detail: 'Sample: posted an Info broadcast about sandbox maintenance', sample: true },
     { at: ago(now, 26 * 60), action: 'apply', actor: 'GitHub (sample)', detail: 'Sample: applied teamspace/skills from the team repo', sample: true },
     { at: ago(now, 50 * 60), action: 'edit', actor: 'Ana (sample)', detail: 'Sample: turned on the catch-me-up skill', sample: true }

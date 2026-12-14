@@ -70,7 +70,7 @@ test('sticky resources: kms keys, VPCs, registry namespaces and buckets without 
   assert.deepEqual(stickyResourcesFromState(state), [{ type: 'ibm_cos_bucket', name: 'data' }, { type: 'ibm_is_vpc', name: 'vpc' }]);
 });
 
-test('Status Pulse: 2-hour warning with Extend for the owner, failed teardown with the transaction ID, nothing when off', () => {
+test('Status pulse: 2-hour warning with Extend for the owner, failed teardown with the transaction ID, nothing when off', () => {
   const now = new Date('2026-12-12T10:00:00Z');
   const projects = [
     { id: 'a', name: 'soon', consoleUrl: 'https://cloud.ibm.com/projects/a', selfDestruct: { expiresAt: new Date(now.getTime() + 100 * 60 * 1000).toISOString(), owner: 'me' } },

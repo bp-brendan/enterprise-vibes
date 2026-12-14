@@ -65,14 +65,14 @@ test('MCP scope: tools, resources and docs follow the projects, notes, skills an
     assert.ok(tools.includes('list_team_skills') && tools.includes('list_team_catalog'));
     const notes = await rpc('tools/call', { name: 'get_team_notes', arguments: {} });
     assert.equal(notes.data.result.isError, true);
-    assert.match(notes.data.result.content[0].text, /turned off Team Notes/);
+    assert.match(notes.data.result.content[0].text, /turned off team notes/);
     const resources = (await rpc('resources/list')).data.result.resources.map((r) => r.uri);
     assert.ok(!resources.includes('team://notes') && !resources.includes('team://projects') && !resources.includes('team://docs/WORKSPACE.md'));
     assert.ok(resources.some((u) => u.startsWith('team://skills/')));
     const read = await rpc('resources/read', { uri: 'team://notes' });
     assert.equal(read.data.result.isError, true);
     // AGENTS.md over MCP leaves the notes out.
-    await srv.store.saveNotes({ title: 'Team Notes', markdown: 'SECRET-PLAN-NOTE' }, 'Ana');
+    await srv.store.saveNotes({ title: 'Team notes', markdown: 'SECRET-PLAN-NOTE' }, 'Ana');
     const agents = await rpc('resources/read', { uri: 'team://docs/AGENTS.md' });
     assert.doesNotMatch(agents.data.result.contents[0].text, /SECRET-PLAN-NOTE/);
 

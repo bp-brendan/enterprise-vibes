@@ -3,7 +3,7 @@
  * watsonx.ai unreachable). No model call and no tokens.
  *
  * - event_list: the Activity entries since the person last caught up, newest first.
- * - raw_cleanup: the person's text tidied into a Team Notes entry (whitespace, bullets, a dated heading).
+ * - raw_cleanup: the person's text tidied into a team notes entry (whitespace, bullets, a dated heading).
  * - hide: no fallback; the UI hides the skill's button while Ask is unavailable.
  */
 
@@ -47,7 +47,7 @@ export function structuredReply({ headline, sections = [], next = [] }) {
 const EVENT_LIMIT = 12;
 
 /**
- * The catch-me-up $0 reply, in the skill's template: headline, Needs action (broadcast and red or yellow Status Pulse
+ * The catch-me-up $0 reply, in the skill's template: headline, Needs action (broadcast and red or yellow status pulse
  * items), What changed (the Activity entries), Next steps.
  */
 export function eventListReply({ events = [], since, broadcast = null, urgent = [] }) {
@@ -72,7 +72,7 @@ export function eventListReply({ events = [], since, broadcast = null, urgent = 
 
 const SECRET_RE = /\b(ev_agent_|ev_deploy_|tc_mcp_)[A-Za-z0-9_-]+|\b(?:api[_-]?key|apikey|password|secret|token)\s*[:=]\s*\S+/gi;
 
-/** Tidy rough notes into a Team Notes entry without a model: trims, normalizes bullets, adds a dated heading. */
+/** Tidy rough notes into a team notes entry without a model: trims, normalizes bullets, adds a dated heading. */
 export function rawCleanup(text, now = new Date()) {
   const raw = String(text || '').replace(/\r\n?/g, '\n').trim();
   if (!raw) return '';

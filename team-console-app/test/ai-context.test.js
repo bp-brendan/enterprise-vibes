@@ -43,9 +43,9 @@ test('AI context: apps by visibility, personal pins only in session docs, projec
     assert.match(agentsMd, /Your Home order: Included Tool, Optional Tool/);
     assert.match(agentsMd, /prod-internal-radio/);
     assert.match(agentsMd, /`cos_bucket`: `prod-radio-media-us-south` \(pinned\)/);
-    // The diagram shows for the project (deployed from Enterprise Vibes) and the Team Catalog item.
+    // The diagram shows for the project (deployed from Enterprise Vibes) and the team catalog item.
     const diagramHits = agentsMd.split(DIAGRAM_CAPTION).length - 1;
-    assert.ok(diagramHits >= 2, 'diagram caption for the project and the Team Catalog item');
+    assert.ok(diagramHits >= 2, 'diagram caption for the project and the team catalog item');
     assert.ok(agentsMd.includes(DIAGRAM_URL));
 
     const workspaceMd = await (await fetch(`${srv.baseUrl}/WORKSPACE.md`, { headers: { Cookie: user } })).text();
