@@ -147,6 +147,8 @@ export const CONSOLE_SCHEMA = {
         }
       }
     },
+    // The team's skill order (Work with AI → Skills): Ask buttons, the / menu and MCP list skills in this order.
+    skillOrder: { type: 'array', maxItems: 100, items: { type: 'string', pattern: SKILL_NAME_PATTERN } },
     skillLabels: {
       type: 'object',
       propertyNames: { pattern: '^[a-z0-9][a-z0-9-]{0,63}$' },
@@ -221,7 +223,8 @@ export const ADMIN_SETTINGS = Object.fromEntries(
     ['aiMonthlyTokensPerPerson', 'aiMonthlyTokensPerPerson', 'AI tokens per person'],
     ['aiAllowanceRequests', 'aiAllowanceRequests', 'AI allowance requests'],
     ['notesMode', 'notesMode', 'Team Notes editing'],
-    ['sampleData', 'sampleData', 'Sample projects'],
+    ['sampleData', 'sampleData', 'Demo mode'],
+    ['skillOrder', 'skillOrder', 'Team skill order'],
     ['statusPulse.ciAlerts', 'statusPulse.ciAlerts', 'Status Pulse CI alerts'],
     ['statusPulse.repoAlerts', 'statusPulse.repoAlerts', 'Status Pulse repo alerts'],
     ['broadcasts.enabled', 'broadcastsEnabled', 'Broadcast banners'],
@@ -305,6 +308,10 @@ export const CATALOG_SCHEMA = {
   }
 };
 
+export const MAX_SKILL_STEPS = 8;
+/** Places in Teamspace a skill step can open (`open:`), besides an https `link:`. */
+export const STEP_OPEN_TARGETS = ['work-with-ai', 'mcp-tokens', 'new-project', 'notes'];
+
 export const SKILL_FRONTMATTER_SCHEMA = {
   $id: 'teamspace/skills/<name>/SKILL.md (frontmatter)',
   type: 'object',
@@ -320,7 +327,27 @@ export const SKILL_FRONTMATTER_SCHEMA = {
     starter: { type: 'boolean' },
     fallback_mode: { enum: ['event_list', 'raw_cleanup', 'hide'] },
     // Reserved for a later home-page card; accepted and ignored for now.
-    home_card: { type: 'string', maxLength: 80 }
+    home_card: { type: 'string', maxLength: 80 },
+    // A step-by-step flow: Ask runs one step at a time (Next / Back), and the $0 fallback shows each step's instructions.
+    steps: {
+      type: 'array',
+      minItems: 2,
+      maxItems: MAX_SKILL_STEPS,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['title', 'prompt'],
+        properties: {
+          title: { type: 'string', minLength: 1, maxLength: 60 },
+          prompt: { type: 'string', minLength: 1, maxLength: 600 },
+          instructions: { type: 'string', minLength: 1, maxLength: 600 },
+          link: { type: 'string', format: 'https-url', maxLength: 500 },
+          link_label: { type: 'string', minLength: 1, maxLength: 40 },
+          open: { enum: STEP_OPEN_TARGETS },
+          fallback: { enum: ['event_list'] }
+        }
+      }
+    }
   }
 };
 
@@ -415,16 +442,71 @@ function parseScalar(raw) {
   return v;
 }
 
-/** Parse the simple `key: value` frontmatter used by SKILL.md files. Returns null when there is none. */
+/**
+ * Parse the simple `key: value` frontmatter used by SKILL.md files, plus one level of list of maps (for `steps:`):
+ *
+ *   steps:
+ *     - title: Check MCP
+ *       prompt: Say whether MCP is on.
+ *
+ * Returns null when there is none.
+ */
 export function parseFrontmatter(content) {
   const m = String(content || '').match(FRONTMATTER_RE);
   if (!m) return null;
   const data = {};
+  let listKey = '';
+  let item = null;
   for (const line of m[1].split(/\r?\n/)) {
     const kv = line.match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
-    if (kv) data[kv[1]] = parseScalar(kv[2]);
+    if (kv) {
+      item = null;
+      listKey = kv[2].trim() === '' ? kv[1] : '';
+      data[kv[1]] = listKey ? [] : parseScalar(kv[2]);
+      continue;
+    }
+    if (!listKey) continue;
+    const first = line.match(/^\s+-\s+([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
+    if (first) {
+      item = { [first[1]]: parseScalar(first[2]) };
+      data[listKey].push(item);
+      continue;
+    }
+    const more = line.match(/^\s+([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
+    if (more && item) item[more[1]] = parseScalar(more[2]);
   }
+  // A key with no value and no list under it stays an empty string, as before.
+  for (const [k, v] of Object.entries(data)) if (Array.isArray(v) && !v.length) data[k] = '';
   return data;
+}
+
+/** A skill's steps from its frontmatter, cleaned (title, prompt, optional instructions, link, open, fallback); [] when it has none. */
+export function skillSteps(fm) {
+  const raw = Array.isArray(fm?.steps) ? fm.steps : [];
+  const steps = raw
+    .filter((st) => st && typeof st.title === 'string' && st.title.trim() && typeof st.prompt === 'string' && st.prompt.trim())
+    .slice(0, MAX_SKILL_STEPS)
+    .map((st) => ({
+      title: st.title.trim().slice(0, 60),
+      prompt: st.prompt.trim().slice(0, 600),
+      ...(typeof st.instructions === 'string' && st.instructions.trim() ? { instructions: st.instructions.trim().slice(0, 600) } : {}),
+      ...(isHttpsUrl(st.link) ? { link: String(st.link), linkLabel: typeof st.link_label === 'string' && st.link_label.trim() ? st.link_label.trim().slice(0, 40) : 'Open in IBM Cloud' } : {}),
+      ...(STEP_OPEN_TARGETS.includes(st.open) ? { open: st.open } : {}),
+      ...(st.fallback === 'event_list' ? { fallback: 'event_list' } : {})
+    }));
+  return steps.length >= 2 ? steps : [];
+}
+
+/**
+ * A SKILL.md as agents read it over MCP: no UI-only keys, and, for a step-by-step skill, its steps spelled out as a
+ * numbered `## Steps` section (the frontmatter list stays too), so any agent can follow them in order.
+ */
+export function skillTextForAgents(content) {
+  const text = stripUiKeys(content);
+  const steps = skillSteps(parseFrontmatter(text));
+  if (!steps.length || /^## Steps\s*$/m.test(text.replace(FRONTMATTER_RE, ''))) return text;
+  const lines = steps.map((st, i) => `${i + 1}. **${st.title}**: ${st.prompt}${st.link ? ` (${st.link})` : ''}`);
+  return `${text.replace(/\s+$/, '')}\n\n## Steps\nRun these one at a time, in order; finish each before the next.\n${lines.join('\n')}\n`;
 }
 
 /** Remove the `enabled:` line from a SKILL.md frontmatter (the console tracks it separately). */
@@ -465,7 +547,8 @@ export function skillUiMeta(content) {
     showInChatBox: fm.show_in_chat_box !== false,
     visibility: fm.visibility === 'admin' ? 'admin' : 'all',
     starter: fm.starter === true,
-    fallbackMode: ['event_list', 'raw_cleanup', 'hide'].includes(fm.fallback_mode) ? fm.fallback_mode : 'hide'
+    fallbackMode: ['event_list', 'raw_cleanup', 'hide'].includes(fm.fallback_mode) ? fm.fallback_mode : 'hide',
+    steps: skillSteps(fm)
   };
 }
 

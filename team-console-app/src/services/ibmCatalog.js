@@ -203,9 +203,123 @@ function hasDefault(value) {
   return true;
 }
 
-/** True when every required input in a configuration list has a default or prefilled value. */
+/** True when every required input in a configuration list has a default or prefilled value (same model as the form). */
 function inputsPrefilled(list) {
-  return list.every((i) => !i || !i.required || hasDefault(i.default_value ?? i.value ?? i.default));
+  return list.map((i) => normalizeCatalogInput(i)).every((i) => !i || !i.required || i.hasDefault);
+}
+
+/* ---------- Catalog inputs: one normalized model for the Start a project form, One click and project creation ---------- */
+
+export const MAX_CATALOG_INPUTS = 200;
+export const MAX_DEFAULT_BYTES = 8192;
+
+function isSensitiveInput(v) {
+  return v?.sensitive === true || v?.secure === true || /password|secure/i.test(String(v?.type || ''));
+}
+function isReadOnlyInput(v) {
+  const cc = v?.custom_config || {};
+  return v?.readOnly === true || v?.read_only === true || v?.readonly === true || cc.readonly === true || cc.read_only === true || cc.config_constraints?.readonly === true;
+}
+/** How the form shows an input: secret, boolean, number, select, json (arrays and objects) or string. */
+function inputKind(type, options, def) {
+  if (options.length) return 'select';
+  const t = String(type || '').toLowerCase();
+  if (/bool/.test(t) || (!t && typeof def === 'boolean')) return 'boolean';
+  if (/^(int|integer|float|number|double)$/.test(t) || (!t && typeof def === 'number')) return 'number';
+  if (/^(array|object|list|map|set|tuple)/.test(t) || (!t && def !== null && typeof def === 'object')) return 'json';
+  return 'string';
+}
+
+/**
+ * One catalog input (a Catalog Management or ibm_catalog.json `configuration` entry, or an already normalized one):
+ * key, label, description, type, kind, required, hidden, readOnly, sensitive, options and the default.
+ * - Sensitive inputs (password or secure types) never carry a value: `hasDefault` says whether the catalog has one.
+ * - Defaults keep their type and full value up to MAX_DEFAULT_BYTES; a larger one is left out and flagged
+ *   (`defaultTooLarge`), so the form doesn't offer it and the catalog's own default applies.
+ */
+export function normalizeCatalogInput(v) {
+  const key = String(v?.key || v?.name || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  if (!key) return null;
+  const sensitive = isSensitiveInput(v);
+  const rawOptions = Array.isArray(v?.options) ? v.options : Array.isArray(v?.custom_config?.config_constraints?.options) ? v.custom_config.config_constraints.options : [];
+  const options = rawOptions
+    .map((o) => (o && typeof o === 'object' ? { label: String(o.displayname ?? o.label ?? o.value ?? '').slice(0, 80), value: o.value } : { label: String(o).slice(0, 80), value: o }))
+    .filter((o) => o.value !== undefined && o.value !== null && typeof o.value !== 'object')
+    .slice(0, 100);
+  const raw = v?.default_value ?? v?.default ?? v?.value;
+  const has = v?.hasDefault === true || hasDefault(raw);
+  const type = String(v?.type || '').trim().toLowerCase().slice(0, 40);
+  const out = {
+    key,
+    label: String(v?.display_name || v?.label || key).trim().slice(0, 80),
+    ...(String(v?.description || '').trim() ? { description: String(v.description).trim().slice(0, 400) } : {}),
+    ...(type ? { type } : {}),
+    kind: sensitive ? 'secret' : inputKind(type, options, raw),
+    required: Boolean(v?.required),
+    hidden: Boolean(v?.hidden),
+    ...(isReadOnlyInput(v) ? { readOnly: true } : {}),
+    ...(sensitive ? { sensitive: true } : {}),
+    ...(options.length ? { options } : {}),
+    hasDefault: has
+  };
+  if (sensitive) return out;
+  if (!has) return { ...out, default: '' };
+  const size = Buffer.byteLength(typeof raw === 'string' ? raw : JSON.stringify(raw) || '', 'utf8');
+  if (size > MAX_DEFAULT_BYTES || v?.defaultTooLarge === true) return { ...out, defaultTooLarge: true };
+  return { ...out, default: raw };
+}
+
+/** Same JSON for two input values ("3" and 3, "true" and true count as the same). */
+function sameInputValue(a, b, kind) {
+  if (kind === 'json') {
+    const norm = (x) => { try { return JSON.stringify(typeof x === 'string' ? JSON.parse(x) : x); } catch { return String(x); } };
+    return norm(a) === norm(b);
+  }
+  return String(a ?? '').trim() === String(b ?? '').trim();
+}
+
+/**
+ * The inputs to send to IBM Cloud Projects for a new config: only the ones the person changed from the catalog's
+ * default, so Catalog Management defaults stay authoritative. Values are checked and typed (number, boolean, JSON);
+ * read-only inputs can't be changed (400); sensitive values pass through only when set, and are never echoed.
+ * Inputs the template doesn't define are dropped.
+ */
+export function inputsToSend(variables, submitted) {
+  const given = submitted && typeof submitted === 'object' && !Array.isArray(submitted) ? submitted : {};
+  const out = {};
+  for (const v of (Array.isArray(variables) ? variables : []).map(normalizeCatalogInput).filter(Boolean)) {
+    if (!(v.key in given)) continue;
+    const value = given[v.key];
+    if (value === undefined || value === null) continue;
+    if (v.sensitive) {
+      if (String(value) !== '') out[v.key] = String(value);
+      continue;
+    }
+    if (v.defaultTooLarge) continue;
+    if (v.hasDefault ? sameInputValue(value, v.default, v.kind) : String(value).trim() === '') continue;
+    const label = v.label || v.key;
+    if (v.readOnly) throw httpError(400, `${label} is set by your catalog and can't be changed.`);
+    if (v.kind === 'number') {
+      const n = Number(value);
+      if (String(value).trim() === '' || !Number.isFinite(n)) throw httpError(400, `${label} must be a number.`);
+      out[v.key] = n;
+    } else if (v.kind === 'boolean') {
+      out[v.key] = value === true || String(value).toLowerCase() === 'true';
+    } else if (v.kind === 'json') {
+      try {
+        out[v.key] = typeof value === 'string' ? JSON.parse(value) : value;
+      } catch {
+        throw httpError(400, `${label} must be valid JSON.`);
+      }
+    } else if (v.kind === 'select') {
+      const opt = v.options.find((o) => String(o.value) === String(value));
+      if (!opt) throw httpError(400, `${label} must be one of: ${v.options.map((o) => o.label).join(', ')}.`);
+      out[v.key] = opt.value;
+    } else {
+      out[v.key] = String(value);
+    }
+  }
+  return out;
 }
 
 /**
@@ -258,16 +372,7 @@ export function diagramsFrom(holder) {
 /** Map Catalog Management / ibm_catalog.json configuration entries into normalized input variables. */
 export function normalizeCatalogConfigVars(cfg) {
   const list = Array.isArray(cfg) ? cfg : [];
-  return list
-    .map((v) => ({
-      key: String(v?.key || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48),
-      label: String(v?.label || v?.key || '').trim().slice(0, 60),
-      default: String(v?.default_value ?? v?.default ?? '').slice(0, 120),
-      required: Boolean(v?.required),
-      hidden: Boolean(v?.hidden)
-    }))
-    .filter((v) => v.key)
-    .slice(0, 32);
+  return list.map(normalizeCatalogInput).filter(Boolean).slice(0, MAX_CATALOG_INPUTS);
 }
 
 /** Name, latest version, variations and diagrams of a Catalog Management offering. */
@@ -667,14 +772,8 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     }
 
     const variables = Array.isArray(source.variables) && source.variables.length
-      ? source.variables.map((v) => ({
-          key: String(v?.key || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48),
-          label: String(v?.label || v?.key || '').trim().slice(0, 60),
-          default: String(v?.default ?? '').slice(0, 120),
-          required: Boolean(v?.required),
-          hidden: Boolean(v?.hidden)
-        })).filter((v) => v.key)
-      : [{ key: 'prefix', label: 'Prefix', default: 'team', required: false, hidden: false }];
+      ? normalizeCatalogConfigVars(source.variables)
+      : normalizeCatalogConfigVars([{ key: 'prefix', label: 'Prefix', default: 'team', required: false, hidden: false }]);
     const entry = {
       id: String(source.id || targetId).replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 80),
       catalogId: config.teamCatalogId || source.catalogId || 'ibm-cloud-curated',

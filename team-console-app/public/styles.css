@@ -158,6 +158,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   flex-shrink: 0;
 }
 
+/* Built-in logo glyphs are drawn by the page; the server-rendered page holds their place until then (no flash, no shift). */
+.tc-brand-pending .tc-brand-icon { visibility: hidden; }
+
 .tc-brand-icon img {
   width: 24px;
   height: 24px;
@@ -1639,7 +1642,6 @@ input:disabled + span,
   list-style: none;
   user-select: none;
 }
-.tc-chat-skill-summary::-webkit-details-marker { display: none; }
 .tc-chat-skill-run-meta {
   display: inline-flex;
   align-items: center;
@@ -1932,18 +1934,9 @@ input:disabled + span,
   padding: 0.85rem 1rem;
 }
 
-.tc-settings-details summary {
-  cursor: pointer;
+.tc-settings-details > .tc-disclosure-btn {
   font-size: 0.85rem;
   font-weight: 600;
-  list-style: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.tc-settings-details summary::-webkit-details-marker {
-  display: none;
 }
 
 .tc-settings-details-body {
@@ -3184,7 +3177,7 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 }
 .tc-settings-accordion-head::-webkit-details-marker { display: none; }
 .tc-settings-accordion-head:hover { background: var(--tc-surface-subtle); border-radius: 12px; }
-.tc-settings-accordion[open] > .tc-settings-accordion-head {
+.tc-settings-accordion.is-open > .tc-settings-accordion-head {
   border-bottom: 1px solid var(--tc-border);
   border-radius: 12px 12px 0 0;
 }
@@ -3209,7 +3202,7 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   transition: transform 160ms ease;
   margin-right: 2px;
 }
-.tc-settings-accordion[open] > .tc-settings-accordion-head .tc-settings-accordion-caret {
+.tc-settings-accordion.is-open > .tc-settings-accordion-head .tc-settings-accordion-caret {
   transform: rotate(-135deg);
 }
 .tc-settings-accordion-body {
@@ -3226,10 +3219,9 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   background: var(--tc-surface-subtle);
   padding: 0.65rem 0.85rem;
 }
-.tc-skill-guide summary {
+.tc-skill-guide-head {
   font-size: 0.82rem;
   font-weight: 600;
-  cursor: pointer;
   color: var(--tc-ink-primary);
 }
 .tc-skill-guide-body {
@@ -3801,6 +3793,7 @@ a.tc-tag:hover { text-decoration: underline; }
 .tc-tag-green { background: var(--tc-status-green-bg); color: var(--tc-status-green-ink); }
 .tc-tag-blue { background: var(--tc-info-bg); color: color-mix(in srgb, var(--tc-info-border) 70%, var(--tc-ink-primary)); }
 .tc-tag-gray { background: var(--tc-surface-subtle); color: var(--tc-ink-secondary); border: 1px solid var(--tc-border); }
+.tc-tag-red { background: var(--tc-status-red-bg); color: var(--tc-status-red-ink); }
 .tc-back-btn { align-self: flex-start; min-height: 36px; }
 @media (pointer: coarse) { .tc-back-btn { min-height: 44px; } }
 
@@ -3843,3 +3836,78 @@ a.tc-tag:hover { text-decoration: underline; }
 .tc-ttl-policy-src { color: var(--tc-ink-secondary); font-size: 0.74rem; }
 .tc-field-note { margin: 0; font-size: 0.8rem; color: var(--tc-ink-secondary); }
 .tc-field-note.is-blocking { color: var(--tc-status-red-ink); font-weight: 500; }
+
+/* Expandable bars: the whole bar is one button (see disclosure() in app.js). */
+.tc-disclosure-btn {
+  appearance: none;
+  background: none;
+  border: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+.tc-disclosure-btn:focus-visible { outline: 2px solid var(--tc-accent-blue); outline-offset: 2px; border-radius: 8px; }
+.tc-disclosure-btn.has-caret::after { content: '▾'; margin-left: auto; font-size: 0.85em; transition: transform 120ms ease; }
+.tc-disclosure-btn.has-caret[aria-expanded="false"]::after { transform: rotate(-90deg); }
+.tc-skill-guide, .tc-settings-details { padding-top: 0; padding-bottom: 0; }
+.tc-skill-guide.is-open, .tc-settings-details.is-open { padding-bottom: 0.75rem; }
+.tc-skill-guide-body, .tc-settings-details-body { margin-top: 0.15rem; }
+.tc-settings-audit { display: flex; flex-direction: column; gap: 0.3rem; }
+.tc-settings-audit-body { display: flex; flex-direction: column; gap: 0.3rem; }
+
+/* Work with AI → Skills: tabs and Add skill on one row; Add skill wraps under the tabs on phones. */
+.tc-skills-tabrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; }
+.tc-skills-tabrow .tc-subtabs { flex: 1 1 auto; min-width: 0; }
+.tc-skills-tabrow .tc-skills-add { flex: 0 0 auto; min-height: 44px; }
+@media (max-width: 480px) {
+  .tc-skills-tabrow .tc-subtabs { flex-basis: 100%; }
+}
+.tc-skill-order-list { display: flex; flex-direction: column; gap: 0.6rem; }
+.tc-skill-order { display: inline-flex; align-items: center; gap: 0.2rem; flex-shrink: 0; }
+.tc-skill-order .tc-btn-xs { min-width: 32px; min-height: 32px; padding: 0 0.4rem; }
+.tc-skill-order .tc-drag-handle { cursor: grab; padding: 0 0.3rem; color: var(--tc-ink-secondary); user-select: none; }
+
+/* Skill editor: Save and Cancel at the left, Delete at the far right (its own line on phones). */
+.tc-skill-editor-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.tc-skill-editor-delete { margin-left: auto; }
+.tc-skill-editor-actions .tc-btn-sm { min-height: 44px; }
+@media (max-width: 480px) {
+  .tc-skill-editor-delete { flex-basis: 100%; margin-left: 0; display: flex; justify-content: flex-end; }
+}
+
+/* Step-by-step skills in chat */
+.tc-flow-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.6rem; margin: 0.15rem 0 0.45rem; }
+.tc-flow-count { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: var(--tc-ink-secondary); }
+.tc-flow-title { font-size: 0.9rem; }
+.tc-flow-dots { display: inline-flex; gap: 4px; margin-left: auto; }
+.tc-flow-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--tc-border); }
+.tc-flow-dot.is-done { background: color-mix(in srgb, var(--tc-accent-blue) 45%, var(--tc-border)); }
+.tc-flow-dot.is-current { background: var(--tc-accent-blue); }
+.tc-flow-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin-top: 0.7rem; padding-top: 0.6rem; border-top: 1px solid var(--tc-border); }
+.tc-flow-nav .tc-btn-sm { min-height: 44px; }
+.tc-flow-next { margin-left: auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tc-flow-done { margin-left: auto; }
+.tc-demo-help p { margin: 0 0 0.35rem; }
+
+/* Start a project: template settings as a read-only summary until "Edit settings". */
+.tc-cat-settings, .tc-cat-must { display: flex; flex-direction: column; gap: 0.5rem; border: 1px solid var(--tc-border); border-radius: 12px; padding: 0.75rem 0.85rem; background: var(--tc-surface-subtle); }
+.tc-cat-settings-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
+.tc-cat-settings-head .tc-btn-sm { min-height: 44px; }
+.tc-cat-summary { display: grid; grid-template-columns: minmax(0, 40%) minmax(0, 1fr); gap: 0.35rem 0.75rem; margin: 0; font-size: 0.82rem; }
+.tc-cat-summary dt { font-weight: 600; display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; overflow-wrap: anywhere; }
+.tc-cat-summary dd { margin: 0; display: flex; flex-direction: column; gap: 0.1rem; overflow-wrap: anywhere; font-family: var(--tc-font-mono); font-size: 0.78rem; }
+.tc-cat-summary dd .tc-cat-help { font-family: var(--tc-font-sans); }
+@media (max-width: 480px) { .tc-cat-summary { grid-template-columns: 1fr; } .tc-cat-summary dd { margin-bottom: 0.35rem; } }
+.tc-cat-editor { display: flex; flex-direction: column; gap: 0.65rem; }
+.tc-cat-field .tc-label { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.tc-cat-help { margin: 0.2rem 0 0; }
+.tc-cat-field [aria-invalid="true"] { border-color: var(--tc-status-red-border); }
