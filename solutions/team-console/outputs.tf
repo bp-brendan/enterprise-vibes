@@ -12,7 +12,12 @@ output "teamspace_launch_url" {
 }
 
 output "next_steps_text" {
-  description = "What to do first after deploy."
+  description = "Short next step shown in IBM Cloud Projects. The full guide is the getting_started output."
+  value       = "Open Teamspace. First visit: use the sensitive teamspace_launch_url output to sign in once as Admin. More in the getting_started output."
+}
+
+output "getting_started" {
+  description = "Full first-run guide. The short version is next_steps_text."
   value = join("\n", [
     "Your Teamspace is ready.",
     "1. First visit: reveal the sensitive teamspace_launch_url output (Outputs list) and open it. It signs you in once as Admin, without a password.",
