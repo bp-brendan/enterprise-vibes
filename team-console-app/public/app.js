@@ -1,5 +1,6 @@
 import { APP_ICONS, ASSISTANT_ICONS, BRAND_ICONS as BASE_BRAND_ICONS, createAppIconElement, UI_ICONS } from './icons.js';
 import { COMMON_CONSOLE_PAGES, consoleShortcutFromUrl } from './consoleLinks.js';
+import { agentActionsSettings, agentBadge, initAgentUi, keyAccessField, openAgentRequestsDrawer } from './agentActions.js';
 
 /* Logo choices: the five brand marks plus generic Carbon glyphs the app already ships (keys c-<name>).
    Their exported <style> blocks reuse class names (.cls-1…) with different meanings, and on one page they override
@@ -622,7 +623,13 @@ function skeletonLines(widths = [90, 75, 60]) {
   return el('div', { class: 'tc-skel-stack', 'aria-hidden': 'true' }, widths.map((w) => el('span', { class: 'tc-skel tc-skel-line', style: `width:${w}%` })));
 }
 
+// Governed agent actions (public/agentActions.js) use app.js helpers; all are hoisted function declarations.
+initAgentUi({ el, api, showToast, openDrawer, formatRelativeTime, isAdmin, saveConfigPatch, policyLocked, policyLockBadge, repoReadOnly });
+
 const ACTIVITY_LABELS = {
+  'agent-action': 'Agent action',
+  'agent-request': 'Agent request',
+  'agent-undo': 'Agent action undone',
   'deploy-config': 'Deployment settings',
   'allowance-request': 'Asked for more AI tokens',
   edit: 'Changed in Teamspace',
@@ -1037,7 +1044,8 @@ function openActivityDrawer() {
               a.detail ? el('p', { class: 'tc-activity-detail', text: a.detail }) : null,
               el('div', { class: 'tc-activity-meta' }, [
                 actorAvatar,
-                el('span', { class: 'tc-muted-sm', text: metaText })
+                el('span', { class: 'tc-muted-sm', text: metaText }),
+                agentBadge(a.agent)
               ]),
               canRollback ? confirmWrap : null
             ])
@@ -1869,6 +1877,14 @@ function renderStatusPulse() {
         extendButton(b)
       ]);
       stack.appendChild(row);
+      continue;
+    }
+    if (b.actionType === 'agent-requests') {
+      stack.appendChild(el('button', { type: 'button', class: `tc-status-block ${toneClass}`, onClick: () => openAgentRequestsDrawer() }, [
+        el('span', { class: 'tc-status-dot', 'aria-hidden': 'true' }),
+        body,
+        el('span', { class: 'tc-status-arrow', 'aria-hidden': 'true', text: '›' })
+      ]));
       continue;
     }
     if (b.actionType === 'outputs' && b.projectId) {
@@ -5904,7 +5920,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
           })
         ])
       ]);
-      panel.append(...repoSectionHead('config'), aiAcc, mcpAcc, sdSection, connectAiRow);
+      panel.append(...repoSectionHead('config'), aiAcc, mcpAcc, agentActionsSettings(cfg, { settingsAccordion }), sdSection, connectAiRow);
     }
 
     function renderPanel() {
@@ -6815,6 +6831,12 @@ async function renderConnectTab(panel, { admin, canMint, setupPrompt, kitUrl, op
         el('option', { value: '30', selected: true, text: '30 days' })
       ];
   const ttlSel = el('select', { class: 'tc-select' }, ttlChoices);
+  // Write keys (agent actions) only when an Admin turned them on; they last 1 or 7 days.
+  const access = state.config?.agents?.writeEnabled && !state.config?.agents?.readOnly ? keyAccessField() : null;
+  access?.sel.addEventListener('change', () => {
+    const write = access.sel.value === 'write';
+    ttlSel.replaceChildren(...(write ? [['1', '1 day'], ['7', '7 days']] : admin ? [['7', '7 days'], ['30', '30 days'], ['90', '90 days']] : [['7', '7 days'], ['30', '30 days']]).map(([v, t]) => el('option', { value: v, text: t, selected: v === '7' })));
+  });
   const reveal = el('div', { class: 'tc-settings-section', hidden: true });
   const genBtn = el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm', text: 'Generate prompt' });
   const form = el('form', { class: 'tc-settings-section' }, [
@@ -6826,6 +6848,7 @@ async function renderConnectTab(panel, { admin, canMint, setupPrompt, kitUrl, op
       el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Key name' }), labelIn]),
       el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Expires after' }), ttlSel])
     ]),
+    access ? access.field : null,
     el('div', { class: 'tc-btn-group' }, [genBtn])
   ]);
   form.addEventListener('submit', async (e) => {
@@ -6834,7 +6857,7 @@ async function renderConnectTab(panel, { admin, canMint, setupPrompt, kitUrl, op
     try {
       const minted = await api('/api/mcp-tokens', {
         method: 'POST',
-        body: JSON.stringify({ label: labelIn.value.trim() || 'Coding agent', ttlDays: Number(ttlSel.value) })
+        body: JSON.stringify({ label: labelIn.value.trim() || 'Coding agent', ttlDays: Number(ttlSel.value), access: access?.sel.value || 'read' })
       });
       labelIn.value = '';
       const template = state.me?.agentSetupPromptTemplate || setupPrompt;
@@ -6961,7 +6984,10 @@ async function renderTokensTab(panel, { admin, onKeysChanged }) {
       listEl.appendChild(
         el('div', { class: 'tc-token-row' }, [
           el('div', { class: 'tc-token-main' }, [
-            el('strong', { style: 'font-size:0.85rem;', text: t.label }),
+            el('div', { style: 'display:flex;align-items:center;gap:0.4rem;' }, [
+              el('strong', { style: 'font-size:0.85rem;', text: t.label }),
+              t.access === 'write' ? el('span', { class: 'tc-tag tc-tag-blue', title: 'Can take agent actions for its owner', text: 'Write' }) : null
+            ]),
             el('div', { class: 'tc-token-meta', text: metaText }),
             el('div', { class: 'tc-token-status' }, [
               el('span', { class: `tc-agent-dot ${t.lastUsedAt ? (recent ? 'is-recent' : 'is-used') : 'is-idle'}`, 'aria-hidden': 'true' }),

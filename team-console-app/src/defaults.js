@@ -1,4 +1,5 @@
 import { DEFAULT_EPHEMERAL_POLICY } from './ephemeral.js';
+import { DEFAULT_AGENTS_POLICY } from './agentActions.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -186,6 +187,8 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
     // People who run out of AI tokens can ask an Admin for more (Customize → AI). Admins can turn it off.
     aiAllowanceRequests: true,
     notesMode: 'everyone',
+    // Governed agent writes (Customize → AI → Agent actions): off until an Admin turns them on.
+    agents: { writeEnabled: false, readOnly: false, actions: { ...DEFAULT_AGENTS_POLICY.actions } },
     // Projects outside Teamspace's resource group that an Admin added (by ID).
     importedProjects: [],
     assistantName: 'Teamspace',

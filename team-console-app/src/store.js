@@ -6,6 +6,7 @@ import { httpError, logError } from './errors.js';
 import { applyLocks, assertNotLocked, parseFleetPolicy } from './policy.js';
 import { ephemeralPolicy } from './ephemeral.js';
 import { createMutex } from './mutex.js';
+import { agentContext, agentMeta, sanitizeAgentsPolicy } from './agentActions.js';
 import { APP_CATEGORIES, MCP_SCOPES, MODEL_ID_PATTERN, REPO_NAME_RE, skillUiMeta } from './repo/schemas.js';
 import { ACCENT_TOKEN, fitsConsoleLogo, isValidHexColor, sanitizeLoginUi } from './services/ibmAppId.js';
 
@@ -316,6 +317,7 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
   if (incoming.notesMode === 'everyone' || incoming.notesMode === 'admins') next.notesMode = incoming.notesMode;
   if (typeof incoming.mcpEnabled === 'boolean') next.mcpEnabled = incoming.mcpEnabled;
   if (typeof incoming.mcpUserTokensEnabled === 'boolean') next.mcpUserTokensEnabled = incoming.mcpUserTokensEnabled;
+  if (incoming.agents !== undefined) next.agents = sanitizeAgentsPolicy(incoming.agents, base.agents);
   if (incoming.mcpScope && typeof incoming.mcpScope === 'object' && !Array.isArray(incoming.mcpScope)) {
     next.mcpScope = Object.fromEntries(MCP_SCOPES.map((k) => [k, incoming.mcpScope[k] !== false]));
   }
@@ -632,6 +634,10 @@ const MCP_AUDIT_KEY = '_meta/mcp-audit.json';
 const MAX_MCP_AUDIT_ENTRIES = 500;
 const MCP_AUDIT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_SNAPSHOTS = 20;
+// Governed agent writes: approval requests and the per-action record (before/after, undo data).
+const AGENT_REQUESTS_KEY = '_meta/agent-requests.json';
+const AGENT_ACTIONS_KEY = '_meta/agent-actions.json';
+const MAX_AGENT_ACTIONS = 300;
 
 const LEGACY_DEFAULT_NAME = 'Team Console';
 
@@ -1345,10 +1351,19 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
   }
 
   async function appendAudit(entry) {
+    // Entries written while an agent action runs carry the agent badge (and the action id for undo).
+    const agentCtx = agentContext.getStore();
+    const agent = agentMeta(entry.agent || agentCtx?.agent);
+    const agentActionId = String(entry.agentActionId || agentCtx?.actionId || '').slice(0, 64);
+    const undoable = entry.undoable === true || Boolean(agentCtx?.undoable && !entry.agentActionId);
     return writeLock.run(async () => {
       const rec = await readJson(AUDIT_LOG_KEY, null);
       const entries = Array.isArray(rec?.entries) ? rec.entries : [];
       const clean = {
+        ...(agent ? { agent } : {}),
+        ...(agent && agentActionId ? { agentActionId } : {}),
+        ...(agent && agentActionId && undoable ? { undoable: true } : {}),
+        ...(agent && entry.outcome ? { outcome: String(entry.outcome).slice(0, 20) } : {}),
         at: new Date().toISOString(),
         action: String(entry.action || 'event').slice(0, 40),
         actor: String(entry.actor || 'Teamspace').slice(0, 120),
@@ -1366,6 +1381,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
         return counts[k] <= MAX_AUDIT_ENTRIES_PER_KIND;
       });
       await writeJson(AUDIT_LOG_KEY, { entries: kept });
+      if (agentCtx && agent) agentCtx.written.push(clean);
       return clean;
     });
   }
@@ -1400,6 +1416,38 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
       const entries = (Array.isArray(rec?.entries) ? rec.entries : []).filter((e) => Date.parse(e.at) >= cutoff);
       await writeJson(MCP_AUDIT_KEY, { entries: [...clean.reverse(), ...entries].slice(0, MAX_MCP_AUDIT_ENTRIES) });
       return clean;
+    });
+  }
+
+  async function getAgentRequests() {
+    const rec = await readJson(AGENT_REQUESTS_KEY, null);
+    return Array.isArray(rec?.requests) ? rec.requests : [];
+  }
+  async function updateAgentRequests(mutator) {
+    return writeLock.run(async () => {
+      const next = await mutator(await getAgentRequests());
+      if (Array.isArray(next)) await writeJson(AGENT_REQUESTS_KEY, { requests: next });
+      return next;
+    });
+  }
+  async function getAgentActions() {
+    const rec = await readJson(AGENT_ACTIONS_KEY, null);
+    return Array.isArray(rec?.actions) ? rec.actions : [];
+  }
+  async function appendAgentAction(record) {
+    const at = new Date().toISOString();
+    // before/after are short text views (notes, pins, broadcast), never secrets.
+    const view = (v) => (v === null || v === undefined ? null : JSON.parse(JSON.stringify(v, (k, x) => (typeof x === 'string' ? x.slice(0, 4000) : x))));
+    const clean = { ...record, at, before: view(record.before), after: view(record.after) };
+    return writeLock.run(async () => {
+      await writeJson(AGENT_ACTIONS_KEY, { actions: [clean, ...(await getAgentActions())].slice(0, MAX_AGENT_ACTIONS) });
+      return clean;
+    });
+  }
+  async function updateAgentAction(id, patch) {
+    return writeLock.run(async () => {
+      const list = await getAgentActions();
+      await writeJson(AGENT_ACTIONS_KEY, { actions: list.map((a) => (a.id === id ? { ...a, ...patch } : a)) });
     });
   }
 
@@ -1500,6 +1548,11 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     appendAudit,
     getMcpAuditLog,
     appendMcpAudit,
+    getAgentRequests,
+    updateAgentRequests,
+    getAgentActions,
+    appendAgentAction,
+    updateAgentAction,
     getConfig,
     updateConfig,
     getRecommendedSaas,

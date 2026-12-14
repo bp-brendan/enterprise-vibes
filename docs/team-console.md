@@ -43,7 +43,7 @@ Both cost $0 on free plans.
 
 Open **Work with AI** in the header and copy the one setup prompt into your agent; it downloads the Agent Kit, places the Team Skills and adds the MCP server.
 
-1. **Create a token** in **Work with AI → MCP tokens**. MCP tokens (`tc_mcp_…`) are read-only and only a SHA-256 hash is stored. Admins create keys that last 7, 30 or 90 days. With `mcp_user_tokens_enabled` on (the default; Admins can switch it in Customize → AI), every signed-in member can also create up to 2 personal keys of 7 or 30 days, see and revoke only their own, and loses them automatically when removed from the team. At most 25 keys are active at once; the Team panel lists connected agents with their last use.
+1. **Create a token** in **Work with AI → MCP tokens**. MCP tokens (`tc_mcp_…`) are read-only (unless an Admin turned on [agent actions](#agent-actions-governed-writes) and you choose a write key) and only a SHA-256 hash is stored. Admins create keys that last 7, 30 or 90 days. With `mcp_user_tokens_enabled` on (the default; Admins can switch it in Customize → AI), every signed-in member can also create up to 2 personal keys of 7 or 30 days, see and revoke only their own, and loses them automatically when removed from the team. At most 25 keys are active at once; the Team panel lists connected agents with their last use.
 2. **Download the Agent Kit,** or copy the MCP config. The kit (`team-console-agent-kit.zip`) contains:
    - `AGENTS.md`: a personalised guide with your Team Notes and guardrails;
    - `DESIGN.md`: the console's design tokens;
@@ -94,6 +94,27 @@ Optional inputs: `orchestrate_instance_crn` makes the watsonx Orchestrate app ti
 | `get_urgent_status` | Read the Status Pulse: urgent, needs attention, and healthy, plus the Admin's broadcast banner when it's shared with AI and IBM Cloud notices that affect your projects (`ibmCloud`) |
 | `get_team_repo` | See the linked GitHub repo, branch, folder, sync mode, last applied commit and pull requests waiting for review |
 | `list_config_history` | List recent commits to the configuration folder |
+
+### Agent actions (governed writes)
+
+Off by default. An Admin turns them on in **Customize → AI → Agent actions** (`agents.writeEnabled`), then sets each action to **Allowed**, **Needs approval** or **Off**. **All agents read-only** (`agents.readOnly`) is the kill switch. Every value is a console.json setting in the `ai` category (an everyday edit) and can be defaulted or locked with `fleet_policy` (`agents.writeEnabled`, `agents.readOnly`, `agents.actions.<action>`).
+
+- **Write keys.** In **Work with AI → MCP tokens**, once actions are on, a person can create a write key (key type *Write*): it lasts 1 or 7 days, is owned by that person and labelled per agent, at most 2 per person, and shows a **Write** tag in the key list (revocable like any key). Read-only keys are unchanged. Neither kind can call `/api/*`.
+- **Never more than the owner.** Each tool calls the same server function as the matching UI action, as the key's owner with the role they have now (a demoted Admin's key loses Admin actions at once; a removed member's key stops). Notes follow `notesMode`, pins and notes follow repo governance, broadcasts need an Admin-owned key. Write tools appear in `tools/list` only when the key may use them. Each key may make 6 writes a minute and 60 an hour.
+- **Approval queue.** *Needs approval* returns `pending_approval` with a `requestId`. Admins see the request in Status Pulse and in **Agent requests** (also opened from Customize), and approve or deny it there; approving applies it as the owner through the same code path. The owner sees their agent's requests in Status Pulse; the agent checks with `get_agent_request`. Requests expire after 7 days.
+- **Audit and undo.** Every agent action is in Activity with an **Agent** badge (person, agent label, client, `traceparent`, Orchestrate `agent_id`/`tenant_id`, approver) and a record of before and after. **Undo** (in Agent requests; Admins or the key owner) reverses notes, pins, broadcasts, app order and timer extensions, if nothing changed since.
+- **Every UI write is mapped.** A test fails when a mutating `/api` route is neither the UI side of an agent tool nor in the explicit people-only list (`src/agentActions.js`).
+
+| Tool | Does | Default |
+| --- | --- | --- |
+| `extend_self_destruct` | Extend a project's timer by 24 hours (project owner or Admin) | Needs approval |
+| `start_project_from_team_catalog` | Start a project from a Team Catalog template, timer policy applied | Needs approval |
+| `add_team_note` | Append Markdown to Team Notes | Needs approval |
+| `propose_skill` | Propose a Team Skill: always a pull request with a repo, otherwise an Admin approves | Needs approval |
+| `pin_project_output` | Pin or unpin a project output | Allowed |
+| `reorder_apps` | Reorder the owner's own Apps grid | Allowed |
+| `post_broadcast` / `clear_broadcast` | Post or clear the broadcast banner (Admin-owned keys only) | Off |
+| `get_agent_request` | Check a request this key created | Always (write keys) |
 
 **One picture for people and agents.** Ask, Team Skills, `AGENTS.md`, `WORKSPACE.md` and the MCP tools read the same workspace context: apps and shortcuts, projects with deployed resources and last deploys, Status Pulse, IBM Cloud status (marked with its cache age), recent team changes, the Team Catalog (with One click), Team Notes, Team Skills, broadcasts shared with AI, fleet policy locks and the config repo. Each section is capped to stay within the watsonx.ai Lite allowance, a skill gets only the sections its `## Uses` list names (for example "deployed resources", "IBM Cloud status", "recent team changes"), and anything Teamspace can't reach shows as "unavailable" rather than guessed. Sensitive outputs stay masked, emails and tokens never appear, members and MCP tokens see only team-wide Activity entries, and the MCP scope switches apply to all of it.
 
@@ -294,7 +315,7 @@ Give a project a repo in `console.json` (`"projectRepos": { "<project name or ID
 
 ### Agents and the repo
 
-The Agent Kit's `AGENTS.md` and `/.well-known/llms.txt` name the repo and say that changes go through pull requests. The `get_team_repo` and `list_config_history` MCP tools are read-only; MCP tokens still can't write anything, to Teamspace or to GitHub.
+The Agent Kit's `AGENTS.md` and `/.well-known/llms.txt` name the repo and say that changes go through pull requests. The `get_team_repo` and `list_config_history` MCP tools are read-only. Read-only keys can't write anything, to Teamspace or to GitHub; write keys only take the governed [agent actions](#agent-actions-governed-writes), and an agent's skill proposal always opens a pull request.
 
 ## One click deploy templates
 
