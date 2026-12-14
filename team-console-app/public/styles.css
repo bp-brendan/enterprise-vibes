@@ -3691,7 +3691,7 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 .tc-status-open { display: flex; align-items: flex-start; gap: 0.65rem; flex: 1 1 14rem; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; min-height: 44px; }
 .tc-status-split .tc-pill-cta { min-height: 44px; }
 .tc-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-/* Team Notes and Status Pulse keep a steady height on Home and scroll inside, so a long note or a busy day
+/* Team notes and status pulse keep a steady height on Home and scroll inside, so a long note or a busy day
    doesn't push Apps and Projects off the screen. The editor isn't capped (the textarea sizes itself). */
 .tc-notes-view,
 .tc-status-stack {

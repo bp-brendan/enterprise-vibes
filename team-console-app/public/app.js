@@ -1294,7 +1294,7 @@ function renderNotes() {
   const readOnly = notesReadOnlyReason();
   const headingEl = $('tc-notes-heading');
   if (headingEl) headingEl.textContent = notes?.heading || 'Team notes';
-  const view = $('tc-notes-view');
+  const view = scrollFade($('tc-notes-view'), { axis: 'y' });
   view.textContent = '';
   const badgeSlot = $('tc-notes-repo-badge');
   if (badgeSlot) {
@@ -1505,7 +1505,7 @@ async function loadSkills() {
  */
 function attachSkillPicker(input, onRun) {
   const host = input.closest('.tc-skill-picker-host') || input.parentElement;
-  const list = el('div', { class: 'tc-skill-picker', role: 'listbox', 'aria-label': 'Team skills', hidden: true });
+  const list = scrollFade(el('div', { class: 'tc-skill-picker', role: 'listbox', 'aria-label': 'Team skills', hidden: true }), { axis: 'y' });
   host.appendChild(list);
   const listId = `tc-skill-picker-${Math.random().toString(36).slice(2, 8)}`;
   list.id = listId;
@@ -3261,7 +3261,7 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
     let sending = false;
     let activeSkill = null;
     const shell = el('div', { class: 'tc-chat-shell' });
-    const messagesEl = el('div', { class: 'tc-chat-messages', role: 'log', 'aria-live': 'polite' });
+    const messagesEl = scrollFade(el('div', { class: 'tc-chat-messages', role: 'log', 'aria-live': 'polite' }), { axis: 'y' });
 
     const form = el('form', { class: 'tc-chat-composer tc-skill-picker-host is-above' });
     const input = el('textarea', {
