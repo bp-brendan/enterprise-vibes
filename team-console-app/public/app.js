@@ -1,11 +1,12 @@
 import { APP_ICONS, ASSISTANT_ICONS, BRAND_ICONS as BASE_BRAND_ICONS, createAppIconElement, UI_ICONS } from './icons.js';
 import { COMMON_CONSOLE_PAGES, consoleShortcutFromUrl } from './consoleLinks.js';
-import { agentActionsSettings, agentBadge, initAgentUi, keyAccessField, openAgentRequestsDrawer } from './agentActions.js';
+import { AGENT_ACTION_LABELS, agentActionsSettings, agentBadge, initAgentUi, keyAccessField, openAgentRequestsDrawer } from './agentActions.js';
 import { designTokensCss, hexContrast, isDarkSurface, readableInk } from './brandTokens.js';
 import { DEFAULT_FONTS, DEFAULT_THEME, FONT_ROLES, FONTS, fontCss, fontReadabilityWarnings, fontsForRole, normalizeFonts, TEXT_PAIRS, THEME_IDS, THEMES, themeShared, themeTokens } from './themes.js';
 import * as ui from './components.js';
+import { band as uiBand } from './components.js';
 import { emptyCopy } from './emptyStates.js';
-import { activityHeadline, activityMeta } from './activityText.js';
+import { activityHeadline, activityMeta, mergeActivity, readsHeadline } from './activityText.js';
 import { STARTER_NOTES } from './starterNotes.js';
 import { el, disclosure, notice as noticeBox, scrollFade, skeletonLines } from './components.js';
 
@@ -816,56 +817,19 @@ function openBroadcastDrawer() {
   openSettingsDrawer('broadcast');
 }
 
-/* Activity → Agent calls: per-call MCP audit (tool, key owner, client, agent), filterable by agent. */
-function renderAgentCalls(wrap, calls) {
-  wrap.textContent = '';
-  if (!calls.length) return;
-  const agentOf = (c) => c.agentId || c.clientName || c.tokenLabel || 'Unknown agent';
-  const agents = [...new Set(calls.map(agentOf))];
-  const filter = el('select', { class: 'tc-select', 'aria-label': 'Filter agent calls by agent' }, [
-    el('option', { value: '', text: `All agents (${agents.length})` }),
-    ...agents.map((a) => el('option', { value: a, text: a }))
-  ]);
-  const rows = el('div', { class: 'tc-activity-list' });
-  const draw = () => {
-    rows.textContent = '';
-    for (const c of calls.filter((x) => !filter.value || agentOf(x) === filter.value).slice(0, 50)) {
-      const meta = [agentOf(c), c.owner, c.tenantId ? `tenant ${c.tenantId}` : '', formatRelativeTime(c.at)].filter(Boolean).join(' · ');
-      rows.append(
-        el('div', { class: 'tc-activity-row', title: c.traceparent ? `traceparent ${c.traceparent}` : '' }, [
-          el('strong', { style: 'font-size:0.85rem;', text: `${c.tool}${c.ok === false ? ' (failed)' : ''}` }),
-          el('div', { class: 'tc-muted-sm', text: meta })
-        ])
-      );
-    }
-  };
-  filter.addEventListener('change', draw);
-  wrap.append(
-    disclosure({
-      className: 'tc-settings-details',
-      bodyClass: 'tc-settings-details-body',
-      head: [el('span', { text: `Agent calls (${calls.length}, last 30 days)` })],
-      body: [filter, rows]
-    })
-  );
-  draw();
-}
-
 function openActivityDrawer() {
   openDrawer('activity', 'Activity', 'Changes to this Teamspace’s setup, with snapshot rollback', 460, async (body) => {
     const list = el('div', { class: 'tc-activity-list', 'aria-busy': 'true' }, [skeletonLines([85, 70, 80, 60, 75])]);
-    const agentWrap = el('div');
-    body.append(list, agentWrap);
+    body.append(list);
 
     async function loadAndRender() {
       try {
         const res = await fetch('/api/activity', { credentials: 'same-origin' });
         if (!res.ok) throw new Error(String(res.status));
         const { entries = [], mcpCalls = [], repoConnected = false, rollbackGoverned = false } = await res.json();
-        renderAgentCalls(agentWrap, mcpCalls);
         list.textContent = '';
         list.removeAttribute('aria-busy');
-        if (!entries.length) {
+        if (!entries.length && !mcpCalls.length) {
           list.append(emptyView('activity'));
           return;
         }
@@ -880,7 +844,7 @@ function openActivityDrawer() {
         if (state.me?.user) addPerson(state.me.user);
         for (const m of state.team?.members || []) addPerson(m);
 
-        for (const a of entries) {
+        const entryRow = (a) => {
           const canRollbackSnapshot = Boolean(a.snapshotId);
           const canRollbackRepo = !canRollbackSnapshot && repoConnected && Boolean(a.commitSha);
           const canRollback = canRollbackSnapshot || canRollbackRepo;
@@ -891,7 +855,9 @@ function openActivityDrawer() {
           const matched = people.get(actorKeyEmail) || people.get(actorKeyName) || null;
           const actorDisplay = matched?.name || a.actor || 'Teamspace';
           // Secondary line: who, where it came from (Teamspace, repo, deployment, agent), then PR / commit.
-          const metaText = [activityMeta(a, { actor: actorDisplay }), a.pr ? `PR #${a.pr}` : '', a.commitSha ? a.commitSha.slice(0, 7) : ''].filter(Boolean).join(' · ');
+          // An agent's action reads "via <agent> for <owner>", in the same row layout as people's changes.
+          const who = a.agent ? `via ${a.agent.label || a.agent.clientName || 'an agent'} for ${actorDisplay}` : actorDisplay;
+          const metaText = [activityMeta(a, { actor: who }), a.pr ? `PR #${a.pr}` : '', a.commitSha ? a.commitSha.slice(0, 7) : ''].filter(Boolean).join(' · ');
           const headline = activityHeadline(a);
           const actorAvatar = createAvatarElement({
             name: actorDisplay,
@@ -963,7 +929,7 @@ function openActivityDrawer() {
             rowActions.append(openBtn);
           }
 
-          list.append(
+          return (
             el('div', { class: 'tc-activity-row' }, [
               el('div', { class: 'tc-activity-top' }, [
                 el('strong', { class: 'tc-activity-headline', text: headline }),
@@ -982,7 +948,52 @@ function openActivityDrawer() {
               canRollback ? confirmWrap : null
             ])
           );
-        }
+        };
+
+        // An agent's read-only MCP calls, one row per agent per hour, in the same list and row layout.
+        const readsRow = (g) => {
+          const owner = people.get(String(g.owner || '').toLowerCase());
+          const ownerName = owner?.name || g.owner || 'its owner';
+          const failed = g.calls.filter((c) => c.ok === false).length;
+          const detail = el('ul', { class: 'tc-activity-calls', hidden: true }, g.calls.slice(0, 50).map((c) =>
+            el('li', { class: 'tc-muted-sm', title: c.traceparent ? `traceparent ${c.traceparent}` : '', text: `${c.tool}${c.ok === false ? ' (failed)' : ''} · ${formatRelativeTime(c.at)}` })
+          ));
+          const toggle = ui.toggleButton({ labels: ['Show calls', 'Hide calls'], className: 'tc-btn-subtle tc-btn-xs', onToggle: (open) => { detail.hidden = !open; } });
+          return el('div', { class: 'tc-activity-row tc-activity-row-agent' }, [
+            el('div', { class: 'tc-activity-top' }, [
+              el('strong', { class: 'tc-activity-headline', text: readsHeadline(g) }),
+              el('div', { style: 'display:flex;align-items:center;gap:0.45rem;' }, [
+                el('span', { class: 'tc-muted-sm', title: new Date(g.at).toLocaleString(), text: formatRelativeTime(g.at) }),
+                toggle
+              ])
+            ]),
+            failed ? el('p', { class: 'tc-activity-detail', text: `${failed} call${failed === 1 ? '' : 's'} failed.` }) : null,
+            el('div', { class: 'tc-activity-meta' }, [
+              el('span', { class: 'tc-activity-agent-icon', 'aria-hidden': 'true', text: '◆' }),
+              el('span', { class: 'tc-muted-sm', text: `via ${g.agent} for ${ownerName} · Agent` }),
+              agentBadge({ label: g.agent })
+            ]),
+            detail
+          ]);
+        };
+
+        const draw = (who) => {
+          rows.textContent = '';
+          const items = mergeActivity(entries, mcpCalls, { writeTools: Object.keys(AGENT_ACTION_LABELS), who });
+          if (!items.length) rows.append(ui.emptyState({ compact: true, text: who === 'agents' ? 'No agent activity yet.' : 'No changes by people yet.' }));
+          for (const item of items) rows.append(item.kind === 'reads' ? readsRow(item) : entryRow(item.entry));
+        };
+        const rows = el('div', { class: 'tc-activity-rows' });
+        list.append(
+          ui.filterChips({
+            label: 'Show activity by',
+            options: [['all', 'All'], ['people', 'People'], ['agents', 'Agents']],
+            value: 'all',
+            onChange: (v) => draw(v)
+          }),
+          rows
+        );
+        draw('all');
       } catch {
         list.textContent = '';
         list.removeAttribute('aria-busy');
@@ -2294,9 +2305,10 @@ const APP_STARTER_SETS = [
  * "Start from a use case": Admins pick one or more starter sets (tiles) and add them in one go; every app in them
  * becomes Included for the whole team. A toast offers Undo. On an empty Home and in Manage apps → IBM Cloud apps.
  */
-function renderAppStarterSets(allApps, { compact = false } = {}) {
+function renderAppStarterSets(allApps, { compact = false, instant = false } = {}) {
   const byId = new Map(allApps.map((a) => [a.id, a]));
   const sets = APP_STARTER_SETS.map((set) => ({ ...set, apps: set.apps.filter((id) => byId.has(id)) })).filter((set) => set.apps.length);
+  if (instant) return renderInstantStarterSets(sets, byId);
   const picked = new Set();
   const addBtn = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Add apps', disabled: true });
   const included = (id) => normalizeVisibility(byId.get(id)?.visibility) === 'included';
@@ -2342,6 +2354,34 @@ function renderAppStarterSets(allApps, { compact = false } = {}) {
   ]);
 }
 
+/**
+ * The Admin's empty Apps area (a fresh install includes no apps): one tile per use case; clicking one fills the Apps
+ * area with its apps at once (Included for everyone), with Undo in the toast.
+ */
+function renderInstantStarterSets(sets, byId) {
+  const pick = (set) => {
+    const before = state.config?.apps || [];
+    const wanted = new Set(set.apps);
+    const nextApps = before.map((a) => (wanted.has(a.id) ? { ...a, visibility: 'included' } : a));
+    saveConfigPatch({ apps: nextApps }, { key: 'app-starter', saved: `Added ${set.apps.length} apps` }).then((r) => {
+      if (!r?.ok) return;
+      showToast(`Added ${set.apps.length} apps for ${set.name.toLowerCase()}`, {
+        action: { label: 'Undo', onClick: () => saveConfigPatch({ apps: before }, { key: 'app-starter', saved: 'Apps put back' }) }
+      });
+    });
+  };
+  return el('div', { class: 'tc-app-starter tc-app-starter-home' }, [
+    el('p', { class: 'tc-app-starter-lead', text: 'Pick what your team works on — you can change it anytime.' }),
+    el('div', { class: 'tc-app-starter-grid' }, sets.map((set) =>
+      el('button', { type: 'button', class: 'tc-tile tc-starter-tile', disabled: isInFlight('app-starter'), onClick: () => pick(set) }, [
+        el('span', { class: 'tc-tile-title', text: set.name }),
+        el('span', { class: 'tc-tile-text', text: set.blurb }),
+        el('span', { class: 'tc-tile-meta', text: set.apps.map((id) => byId.get(id).name).join(' · ') })
+      ])
+    ))
+  ]);
+}
+
 function renderApps() {
   const grid = $('tc-apps-grid');
   grid.textContent = '';
@@ -2366,7 +2406,8 @@ function renderApps() {
 
   if (visibleApps.length === 0) {
     if (isAdmin() && allApps.length) {
-      grid.appendChild(renderAppStarterSets(allApps));
+      grid.classList.remove('is-capped');
+      grid.appendChild(renderAppStarterSets(allApps, { instant: true }));
       return;
     }
     grid.appendChild(availableApps.length > 0
@@ -2431,12 +2472,12 @@ function renderApps() {
 }
 
 const APP_TILE_MIN = 176;
-const APP_ROWS_CAP = 3;
+const APP_ROWS_CAP = 2;
 const APP_PAGE_PEEK = 24;
 
 /**
  * Grid layout for Apps: two tiles a row on phones, at least three from 601px, more as the width allows (tiles
- * stay 176-240px wide). Past three rows the tiles go into pages that scroll sideways: each tile is placed on its
+ * stay 176-240px wide). Past two rows (at every width) the tiles go into pages that scroll sideways: each tile is placed on its
  * page so a page reads left to right, top to bottom, and the first tile of each page is a snap point. Re-run on resize.
  */
 function layoutAppsGrid() {
@@ -5699,11 +5740,11 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         fontSelects[role] = el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', for: `tc-font-${role}` }, [`${fontLabels[role]} `, policyLockBadge(`fonts.${role}`)]), sel]);
         fontSelects[role].select = sel;
       }
-      const fontPreview = el('div', { class: 'tc-font-preview', 'aria-label': 'Font preview' }, [
+      const fontPreview = uiBand([
         el('h3', { class: 'tc-font-preview-heading', text: 'Team status at a glance' }),
         el('p', { class: 'tc-font-preview-text', text: 'Projects, apps and notes in one place. Small labels read like this: 3 configs, updated 5m ago.' }),
         el('code', { class: 'tc-font-preview-code', text: 'ibmcloud project list --output json' })
-      ]);
+      ], { className: 'tc-font-preview', label: 'Font preview' });
       const fontNotes = el('div', { class: 'tc-font-notes' });
       function drawFontNotes() {
         fontNotes.replaceChildren(...fontReadabilityWarnings(draftFonts).map((text) => noticeBox({ tone: 'warning', title: 'Readability', text })));
@@ -5984,17 +6025,15 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         ]),
         presetsRow,
         el('div', { class: 'tc-cap-control-row' }, [capSlider, capIn]),
-        el('div', { class: 'tc-cap-math' }, [
+        uiBand([
           el('div', { class: 'tc-cap-bar', 'aria-hidden': 'true' }, [barFill]),
           mathUsage,
           mathBasis,
           mathPool,
           breakdown
-        ])
+        ], { className: 'tc-cap-math' })
       ]);
-      const usageBox = el('div', { class: 'tc-list-box', style: 'display:flex;flex-direction:column;gap:0.4rem;' }, [
-        skeletonLines([60, 90, 90, 75])
-      ]);
+      const usageBox = uiBand([skeletonLines([60, 90, 90, 75])]);
       api('/api/ai/usage')
         .then((usage) => {
           usageBox.textContent = '';
@@ -6040,7 +6079,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
           modelSel.appendChild(el('option', { value: '', text: 'Couldn’t load the model list' }));
         });
 
-      const styleRefCard = el('div', { class: 'tc-team-admin-row' }, [
+      const styleRefCard = uiBand([el('div', { class: 'tc-band-row' }, [
         el('span', { class: 'tc-muted-sm', text: `Assistant name ("${cfg.assistantName || 'Teamspace'}") and icon are set in Style.` }),
         el('button', {
           type: 'button',
@@ -6052,7 +6091,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
             renderPanel();
           }
         })
-      ]);
+      ])]);
 
       const aiSubFields = el('div', { style: 'display:flex;flex-direction:column;gap:0.75rem;', hidden: !aiEnabledChk.checked }, [
         styleRefCard,
@@ -6547,24 +6586,12 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         ])
       );
 
-      // Audit
-      const audit = repo.audit || [];
-      if (audit.length) {
-        parts.push(
-          disclosure({
-            className: 'tc-settings-section tc-settings-audit',
-            headClass: 'tc-settings-section-title',
-            bodyClass: 'tc-settings-audit-body',
-            head: [el('span', { text: 'Audit log' })],
-            body: audit.map((a) =>
-              el('span', {
-                class: 'tc-muted-sm',
-                text: `${formatRelativeTime(a.at)} · ${a.action}${a.pr ? ` #${a.pr}` : ''}${a.commitSha ? ` · ${a.commitSha.slice(0, 7)}` : ''} · ${a.actor}${a.detail ? ` · ${a.detail}` : ''}`
-              })
-            )
-          })
-        );
-      }
+      // Repo applies, exports and rollbacks are in Activity (with rollback), so there's no second log here.
+      parts.push(el('p', { class: 'tc-muted-sm', style: 'margin:0;' }, [
+        'Every repo apply, export and rollback is in ',
+        el('button', { type: 'button', class: 'tc-link-btn', text: 'Activity', onClick: () => openActivityDrawer() }),
+        '.'
+      ]));
 
       if (section === 'webhook') panel.append(...webhookParts);
       else panel.append(...parts);
@@ -7302,7 +7329,7 @@ function renderOrchestrateSection({ onKeysChanged, openTokens }) {
           step('Orchestrate waits 30 seconds for the tool list. Run Test connection first so Teamspace is awake.')
         ]),
         el('p', { class: 'tc-muted-sm', style: 'margin:0;' }, [
-          'Calls appear in Activity under Agent calls. Revoke the key anytime in ',
+          'Its calls appear in Activity with an Agent badge. Revoke the key anytime in ',
           el('button', { type: 'button', class: 'tc-link-btn', text: 'MCP tokens', onClick: openTokens }),
           '.'
         ])

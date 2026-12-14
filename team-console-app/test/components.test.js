@@ -591,3 +591,29 @@ test('Customize → AI → Agent actions: next-steps notices for write keys and 
   assert.match(agentJs, /closest\('\.tc-info-callout'\)\?\.remove\(\)/, 'dismissible');
   assert.match(appJs, /initAgentUi\(\{[^}]*openConnectAiDrawer \}\)/);
 });
+
+test('band: a tinted strip with no inner border, used for the AI allowance estimate and the font preview', () => {
+  const b = ui.band([ui.el('p', { text: 'x' })], { className: 'tc-cap-math', label: 'Estimate' });
+  assert.equal(b.className, 'tc-band tc-cap-math');
+  assert.equal(b.getAttribute('aria-label'), 'Estimate');
+  assert.match(stylesCss, /\.tc-band,[\s\S]*?border: 0;\s*border-radius: 0;/);
+  assert.match(appJs, /uiBand\(\[\n\s*el\('div', \{ class: 'tc-cap-bar'/);
+  assert.match(appJs, /className: 'tc-font-preview'/);
+  assert.doesNotMatch(appJs, /head: \[el\('span', \{ text: 'Audit log' \}\)\]/, 'repo events live in Activity');
+});
+
+test('linkPreview: icon or fallback, name, host, note; loading state', () => {
+  const fallback = ui.el('span', { class: 'fb' });
+  const t = ui.linkPreview({ name: 'Acme', hostname: 'acme.example', note: 'Using the standard icon.', fallback });
+  assert.equal(t.getAttribute('role'), 'status');
+  assert.match(t.textContent, /Acme.*acme\.example.*standard icon/);
+  assert.ok(t.querySelector('.fb'));
+  assert.match(ui.linkPreview({ hostname: 'a.example', loading: true }).textContent, /reading the page/);
+});
+
+test('empty Admin Home: one-click use-case tiles with Undo; apps cap at two rows then scroll sideways', () => {
+  assert.match(appJs, /Pick what your team works on — you can change it anytime\./);
+  assert.match(appJs, /grid\.appendChild\(renderAppStarterSets\(allApps, \{ instant: true \}\)\)/);
+  assert.match(appJs, /action: \{ label: 'Undo', onClick: \(\) => saveConfigPatch\(\{ apps: before \}/);
+  assert.match(appJs, /const APP_ROWS_CAP = 2;/);
+});

@@ -25,7 +25,8 @@ export const ACTIVITY_FALLBACKS = {
   'broadcast-clear': 'Cleared a broadcast',
   'broadcast-edit': 'Changed a broadcast',
   'broadcast-keep': 'Kept a broadcast',
-  'sign-out-all': 'Signed everyone out'
+  'sign-out-all': 'Signed everyone out',
+  'url-preview': 'Previewed a link'
 };
 
 const REPO_ACTIONS = new Set(['apply', 'apply-failed', 'background-sync', 'connect', 'disconnect', 'export', 'export-pr', 'rollback-pr']);
@@ -106,4 +107,47 @@ export function activityHeadline(entry) {
 export function activityMeta(entry, { actor = '', time = '' } = {}) {
   const who = actor || entry?.actor || 'Teamspace';
   return [who, ACTIVITY_SOURCE_LABELS[activitySource(entry)], time].filter(Boolean).join(' · ');
+}
+
+const HOUR_MS = 3600 * 1000;
+/** The agent's name for an MCP call: its agent id, MCP client name or key label. */
+export function callAgentName(call) {
+  return String(call?.agentId || call?.clientName || call?.tokenLabel || 'Agent');
+}
+
+/**
+ * One chronological Activity list (newest first) from the audit entries and the MCP call log. Write actions are
+ * already audit entries (with their Agent badge), so only read-only calls are added, folded into one row per agent per
+ * clock hour ("Claude Code read 12 items"). Items: { kind: 'entry', at, entry } or
+ * { kind: 'reads', at, agent, owner, calls }. `who` filters: 'all', 'people' or 'agents'.
+ */
+export function mergeActivity(entries = [], calls = [], { writeTools = [], who = 'all' } = {}) {
+  const writes = new Set(writeTools);
+  const items = (Array.isArray(entries) ? entries : []).map((entry) => ({ kind: 'entry', at: entry.at, entry, agent: Boolean(entry.agent) }));
+  const groups = new Map();
+  for (const c of Array.isArray(calls) ? calls : []) {
+    if (!c || writes.has(c.tool)) continue;
+    const t = Date.parse(c.at || '');
+    if (!Number.isFinite(t)) continue;
+    const agent = callAgentName(c);
+    const key = `${agent}\u0000${c.owner || ''}\u0000${Math.floor(t / HOUR_MS)}`;
+    const g = groups.get(key) || { kind: 'reads', at: c.at, agent, owner: c.owner || '', calls: [] };
+    g.calls.push(c);
+    if (Date.parse(g.at) < t) g.at = c.at;
+    groups.set(key, g);
+  }
+  for (const g of groups.values()) {
+    g.calls.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+    items.push({ ...g, agent: g.agent, isAgent: true });
+  }
+  const isAgent = (i) => i.kind === 'reads' || i.agent === true;
+  return items
+    .filter((i) => who === 'all' || (who === 'agents' ? isAgent(i) : !isAgent(i)))
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+}
+
+/** "Claude Code read 12 items" (failed calls are counted in the detail, not the heading). */
+export function readsHeadline(group) {
+  const n = group.calls.length;
+  return `${group.agent} read ${n} item${n === 1 ? '' : 's'}`;
 }

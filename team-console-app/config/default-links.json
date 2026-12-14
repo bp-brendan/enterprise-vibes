@@ -8,7 +8,7 @@
       "url": "https://paver.cloud.ibm.com/",
       "icon": "paver",
       "badge": "New",
-      "visibility": "included",
+      "visibility": "available",
       "statusKeywords": [
         "paver"
       ],
@@ -24,7 +24,7 @@
       "url": "https://dataplatform.cloud.ibm.com/wx/home",
       "icon": "watsonx",
       "badge": "",
-      "visibility": "included",
+      "visibility": "available",
       "statusKeywords": [
         "watsonx.ai",
         "watson machine learning",
@@ -42,7 +42,7 @@
       "url": "https://cloud.ibm.com/watsonx/overview",
       "icon": "orchestrate",
       "badge": "",
-      "visibility": "included",
+      "visibility": "available",
       "statusKeywords": [
         "orchestrate"
       ],
@@ -57,7 +57,7 @@
       "url": "https://quantum.cloud.ibm.com/",
       "icon": "quantum",
       "badge": "",
-      "visibility": "included",
+      "visibility": "available",
       "statusKeywords": [
         "quantum"
       ],
@@ -73,7 +73,7 @@
       "url": "https://cloud.ibm.com/kubernetes/overview?platformType=openshift",
       "icon": "openshift",
       "badge": "",
-      "visibility": "included",
+      "visibility": "available",
       "statusUrl": "https://status.redhat.com/api/v2/summary.json",
       "statusComponent": "OpenShift",
       "statusKeywords": [
@@ -93,7 +93,7 @@
       "url": "https://cloud.ibm.com/codeengine/overview",
       "icon": "codeengine",
       "badge": "",
-      "visibility": "included",
+      "visibility": "available",
       "statusKeywords": [
         "code engine"
       ],
@@ -109,7 +109,7 @@
       "url": "https://cloud.ibm.com/infrastructure/overview",
       "icon": "infrastructure",
       "badge": "",
-      "visibility": "included",
+      "visibility": "available",
       "statusKeywords": [
         "vpc",
         "virtual server",
@@ -126,7 +126,7 @@
       "url": "https://cloud.ibm.com/observability/overview",
       "icon": "observability",
       "badge": "",
-      "visibility": "included",
+      "visibility": "available",
       "statusKeywords": [
         "cloud logs",
         "monitoring",
@@ -177,7 +177,7 @@
       "url": "https://cloud.ibm.com/automation/schematics/terraform",
       "icon": "schematics",
       "badge": "",
-      "visibility": "included",
+      "visibility": "available",
       "statusKeywords": [
         "schematics"
       ],
@@ -193,7 +193,7 @@
       "url": "https://cloud.ibm.com/power/overview",
       "icon": "power",
       "badge": "",
-      "visibility": "included",
+      "visibility": "available",
       "statusKeywords": [
         "power virtual server",
         "power systems"

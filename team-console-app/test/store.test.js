@@ -19,9 +19,9 @@ test('seeds config, notes, and the starter team skills on first boot', async () 
     const cfg = await store.getConfig();
     assert.equal(cfg.title, 'Teamspace');
     assert.equal(cfg.apps.length, 35);
-    // Admin and platform apps (Security & Compliance, Cloudability, billing, IAM, support...) start Available.
-    assert.equal(cfg.apps.filter((a) => a.visibility === 'included').length, 10);
-    assert.equal(cfg.apps.filter((a) => a.visibility === 'available').length, 25);
+    // A fresh install includes no apps: the Admin's Home offers the use-case starter sets instead.
+    assert.equal(cfg.apps.filter((a) => a.visibility === 'included').length, 0);
+    assert.equal(cfg.apps.filter((a) => a.visibility === 'available').length, 35);
     assert.equal(cfg.apps.some((a) => a.visibility === 'included' && (a.categories || []).some((c) => ['admin', 'finops', 'security'].includes(c))), false);
     assert.equal(cfg.apps.some((a) => String(a.url).includes('/catalog/')), false);
     assert.equal(cfg.shortcuts.length, 5);

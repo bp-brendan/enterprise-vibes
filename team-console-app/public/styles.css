@@ -2674,7 +2674,7 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   margin: calc(-1 * var(--tc-tile-bleed));
   scroll-padding-inline: var(--tc-tile-bleed);
 }
-/* Compact apps: pages of up to three rows (two tiles a row on phones) that scroll sideways. app.js places each
+/* Compact apps: pages of up to two rows (two tiles a row on phones) that scroll sideways. app.js places each
    tile on its page, so tiles read left to right, top to bottom within a page, and each page snaps into place. */
 .tc-apps-grid.is-capped {
   grid-template-columns: repeat(var(--tc-app-cols), var(--tc-app-col-w));
@@ -4161,3 +4161,27 @@ a.tc-tag:hover { text-decoration: underline; }
 
 /* Header title that would be cut on a phone: logo only, title kept for screen readers (fitBrandTitle). */
 .tc-brand.is-logo-only .tc-brand-title { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
+/* Empty Admin Home: one click per use-case set (no check box; it applies at once). */
+.tc-app-starter-lead { margin: 0; font-size: 0.92rem; color: var(--tc-ink-secondary); }
+.tc-starter-tile { padding-right: 0.9rem; }
+
+/* Band (components.js band): a full-width tinted strip within the parent, never a bordered box inside a box.
+   Parents publish their side padding as --tc-pad-x; the band bleeds to their edges and keeps that padding inside. */
+.tc-drawer-body { --tc-pad-x: 1.25rem; }
+.tc-settings-accordion-body { --tc-pad-x: 0.9rem; }
+.tc-list-box { --tc-pad-x: 0.85rem; }
+.tc-band,
+.tc-band.tc-cap-math,
+.tc-band.tc-font-preview {
+  margin-inline: calc(-1 * var(--tc-pad-x, 0.9rem));
+  padding: 0.75rem var(--tc-pad-x, 0.9rem);
+  background: var(--tc-surface-subtle);
+  border: 0;
+  border-radius: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.tc-list-box .tc-band { background: var(--tc-surface); }
+.tc-band-row { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; }

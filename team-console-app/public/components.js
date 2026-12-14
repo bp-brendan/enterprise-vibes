@@ -879,3 +879,12 @@ export function linkPreview({ name = '', hostname = '', note = '', iconUrl = '',
     !loading && iconUrl && onClearIcon ? el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Use standard icon', onClick: onClearIcon }) : null
   ]);
 }
+
+/**
+ * Band: a full-width tinted strip inside a card, panel section or drawer, instead of a bordered grey box nested in
+ * one (no inner border or radius). It bleeds to the parent's edges (the parent sets --tc-pad-x to its side padding)
+ * and keeps that padding inside, so text lines up with the rest of the section.
+ */
+export function band(children = [], { className = '', label = '' } = {}) {
+  return el('div', { class: `tc-band${className ? ` ${className}` : ''}`, role: label ? 'group' : null, 'aria-label': label || null }, children);
+}
