@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { FONT_ROLES, FONTS, fontsForRole, normalizeFonts, THEME_IDS, THEMES, themeShared, themeTokens } from '../public/themes.js';
 import { buildDefaultConfig, buildDefaultNotes, DEFAULT_DESIGN_TOKENS, migrateDefaultShortcuts, resolveDefaultLinks } from './defaults.js';
 import { httpError, logError } from './errors.js';
 import { applyLocks, assertNotLocked, parseFleetPolicy } from './policy.js';
@@ -282,6 +283,15 @@ function sanitizeColorOrToken(val, fallback) {
   return s;
 }
 
+/**
+ * A patch that switches theme without colors of its own (fleet_policy defaults, teamspace_config, the API) takes the
+ * new theme's colors. Customize sends the theme with its colors (and any tweaks), which are kept as sent.
+ */
+export function withThemeTokens(patch, current) {
+  if (!patch || typeof patch.theme !== 'string' || !THEMES[patch.theme] || patch.tokens || patch.theme === current?.theme) return patch;
+  return { ...patch, tokens: { ...themeTokens(patch.theme), shared: { ...(current?.tokens?.shared || {}), ...themeShared(patch.theme) } } };
+}
+
 /** Home page sections an admin can reorder or hide. */
 export const HOME_SECTIONS = ['ask', 'glance', 'apps', 'projects', 'shortcuts'];
 
@@ -371,6 +381,18 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
           .filter((s) => SKILL_NAME_RE.test(s))
       )
     ).slice(0, 100);
+  }
+
+  if (typeof incoming.theme === 'string' && THEMES[incoming.theme]) next.theme = incoming.theme;
+  else if (incoming.theme !== undefined && strictUrls) throw httpError(400, `Theme must be one of: ${THEME_IDS.join(', ')}.`);
+  if (incoming.fonts && typeof incoming.fonts === 'object' && !Array.isArray(incoming.fonts)) {
+    if (strictUrls) {
+      for (const role of FONT_ROLES) {
+        const id = incoming.fonts[role];
+        if (id !== undefined && !FONTS[id]?.roles.includes(role)) throw httpError(400, `The ${role} font must be one of: ${fontsForRole(role).join(', ')}.`);
+      }
+    }
+    next.fonts = normalizeFonts({ ...next.fonts, ...incoming.fonts });
   }
 
   if (incoming.tokens && typeof incoming.tokens === 'object') {
@@ -780,6 +802,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     const linksManifest = await getResolvedLinks();
     return writeLock.run(async () => {
       const current = await getConfig();
+      patch = withThemeTokens(patch, current);
       assertNotLocked(patch, current, fleetPolicy);
       const chosen = typeof patch?.brandIcon === 'string' ? { brandIconChosen: true } : {};
       const updated = sanitizeConsoleConfig({ ...current, ...patch, ...chosen }, buildDefaultConfig(config, linksManifest), { strictUrls: true });
@@ -810,6 +833,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     await ensureInitialized();
     const linksManifest = await getResolvedLinks();
     const current = await getConfig();
+    patch = withThemeTokens(patch, current);
     assertNotLocked(patch, current, fleetPolicy);
     const chosen = typeof patch?.brandIcon === 'string' ? { brandIconChosen: true } : {};
     return sanitizeConsoleConfig({ ...current, ...patch, ...chosen }, buildDefaultConfig(config, linksManifest), { strictUrls: true });

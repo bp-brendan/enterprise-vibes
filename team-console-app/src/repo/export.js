@@ -6,6 +6,7 @@
  * Only team configuration goes into the repo: never secrets, tokens, member emails, AI usage or anyone's
  * personal preferences. Uploaded (data:) images stay in the console; the repo only holds https URLs.
  */
+import { DEFAULT_FONTS, DEFAULT_THEME, FONT_ROLES, normalizeFonts, themeShared, themeTokens } from '../../public/themes.js';
 import {
   CATALOG_SCHEMA,
   CONSOLE_SCHEMA,
@@ -70,6 +71,9 @@ export function consoleJsonFromConfig(cfg) {
     brand: {
       icon: cfg.brandIcon || 'team',
       customIconUrl: httpsOrEmpty(cfg.customBrandIconUrl),
+      // Written only when not the defaults, so repos from before themes and fonts don't change.
+      ...(cfg.theme && cfg.theme !== DEFAULT_THEME ? { theme: cfg.theme } : {}),
+      ...(cfg.fonts && FONT_ROLES.some((r) => normalizeFonts(cfg.fonts)[r] !== DEFAULT_FONTS[r]) ? { fonts: normalizeFonts(cfg.fonts) } : {}),
       tokens: {
         light: { ...(cfg.tokens?.light || {}) },
         dark: { ...(cfg.tokens?.dark || {}) },
@@ -146,7 +150,11 @@ export function configPatchFromConsoleJson(json, currentCfg = {}) {
     // An uploaded logo can't live in the repo; keep it when the repo still asks for the custom logo.
     const keepUploaded = json.brand.icon === 'custom' && !json.brand.customIconUrl && String(currentCfg.customBrandIconUrl || '').startsWith('data:');
     patch.customBrandIconUrl = keepUploaded ? currentCfg.customBrandIconUrl : json.brand.customIconUrl || '';
+    patch.theme = json.brand.theme || DEFAULT_THEME;
+    patch.fonts = normalizeFonts(json.brand.fonts || {});
+    // A theme without colors of its own takes the theme's colors.
     if (json.brand.tokens) patch.tokens = json.brand.tokens;
+    else if (json.brand.theme) patch.tokens = { ...themeTokens(json.brand.theme), shared: { ...(currentCfg.tokens?.shared || {}), ...themeShared(json.brand.theme) } };
   }
   if (json.assistant) {
     if (typeof json.assistant.enabled === 'boolean') patch.aiEnabled = json.assistant.enabled;

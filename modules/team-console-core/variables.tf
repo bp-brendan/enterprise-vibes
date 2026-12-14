@@ -258,7 +258,7 @@ variable "provider_visibility" {
 
 variable "teamspace_config" {
   type        = string
-  description = "Optional Teamspace settings as JSON, in the same shape as the team repo's console.json (title, brand, assistant, aiMonthlyTokensPerPerson, apps, shortcuts, statusPulse, homeLayout, skillLabels, sampleData). Only the keys you set are applied. Applied when this value changes; a redeploy with the same value keeps Admins' edits."
+  description = "Optional Teamspace settings as JSON, in the same shape as the team repo's console.json (title, brand with theme, fonts and colors, assistant, aiMonthlyTokensPerPerson, apps, shortcuts, statusPulse, homeLayout, skillLabels, notesMode, mcp, agents, ephemeral, broadcasts, skillOrder, sampleData). Only the keys you set are applied. Applied when this value changes; a redeploy with the same value keeps Admins' edits."
   default     = ""
   nullable    = false
 
@@ -270,7 +270,7 @@ variable "teamspace_config" {
 
 variable "fleet_policy" {
   type        = string
-  description = "Optional Platform Team policy for Admin settings, as JSON: {\"defaults\": {...}, \"locked\": [...]}. Keys are console.json paths: assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, assistant.model, mcp.enabled, mcp.userTokens, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams. Defaults are applied when this value changes; locked keys need a default and can't be changed in Teamspace, its API or the team repo. Empty (the default) changes nothing."
+  description = "Optional Platform Team policy for Admin settings, as JSON: {\"defaults\": {...}, \"locked\": [...]}. Keys are console.json paths: title, brand.icon, brand.customIconUrl, brand.theme, brand.tokens, brand.fonts.text, brand.fonts.headings, brand.fonts.code, assistant.name, assistant.icon, assistant.customIconUrl, homeLayout.order, homeLayout.hidden, apps, shortcuts, skillLabels, assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, assistant.model, mcp.enabled, mcp.userTokens, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams, ephemeral.defaultTtlHours, ephemeral.maxTtlHours, ephemeral.allowNever, ephemeral.maxActivePerUser, agents.writeEnabled, agents.readOnly, agents.actions.extend_self_destruct, agents.actions.start_project_from_team_catalog, agents.actions.add_team_note, agents.actions.propose_skill, agents.actions.pin_project_output, agents.actions.reorder_apps, agents.actions.post_broadcast, agents.actions.clear_broadcast, orchestrate.autoRegister. The orchestrate.autoRegister key is applied at deploy and replaces auto_register_orchestrate. Defaults are applied when this value changes; locked keys need a default and can't be changed in Teamspace, its API or the team repo. Empty (the default) changes nothing."
   default     = ""
   nullable    = false
 
