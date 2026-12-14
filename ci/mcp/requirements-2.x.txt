@@ -1,0 +1,2 @@
+# CI only (ci.yml mcp-conformance): the official Python MCP SDK, 2.x line.
+mcp>=2,<3

@@ -1,0 +1,226 @@
+// Headless browser smoke test for Teamspace (DEMO_MODE) and the Enterprise Vibes Clubhouse studio (local storage,
+// mock watsonx.ai, one-time launch link). CI only: Playwright and axe-core are dev dependencies of ci/e2e, never of
+// the apps. For each app and viewport (360, 768, 1440): load Home, open every drawer and its tabs, fail on console
+// errors, uncaught page errors or serious/critical axe-core violations, and save screenshots.
+//
+//   node smoke.mjs [teamspace|clubhouse ...]     (default: both)
+//   SCREENSHOT_DIR=shots  AXE_ALLOW=rule-id,rule-id (temporarily downgrade named axe rules to warnings)
+import { spawn } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { AxeBuilder } from '@axe-core/playwright';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const SHOTS = path.resolve(process.env.SCREENSHOT_DIR || 'screenshots');
+const VIEWPORTS = [
+  { name: '360', width: 360, height: 780 },
+  { name: '768', width: 768, height: 1024 },
+  { name: '1440', width: 1440, height: 900 }
+];
+const AXE_ALLOW = new Set((process.env.AXE_ALLOW || '').split(',').map((s) => s.trim()).filter(Boolean));
+const BASELINE = JSON.parse(await fs.readFile(new URL('./axe-baseline.json', import.meta.url), 'utf8')).known;
+const baselineUsed = new Set();
+// Requests to the outside world are blocked (CI must not depend on them), so their failures are not app errors.
+const IGNORED_CONSOLE = [/net::ERR_/, /Failed to load resource/];
+
+const failures = [];
+const warnings = [];
+const summary = [];
+
+function fail(msg) { failures.push(msg); console.log(`FAIL ${msg}`); }
+
+async function startServer({ name, cwd, port, env }) {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), `e2e-${name}-`));
+  const child = spawn(process.execPath, ['src/index.js'], {
+    cwd: path.join(ROOT, cwd),
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, PORT: String(port), DATA_DIR: dataDir, LOCAL_DATA_DIR: dataDir, ...env },
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  let log = '';
+  child.stdout.on('data', (d) => { log += d; });
+  child.stderr.on('data', (d) => { log += d; });
+  const base = `http://127.0.0.1:${port}`;
+  for (let i = 0; i < 60; i += 1) {
+    if (child.exitCode !== null) throw new Error(`${name} exited early:\n${log}`);
+    try { await fetch(`${base}/healthz`); return { base, stop: () => child.kill(), log: () => log }; } catch { /* not up yet */ }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  child.kill();
+  throw new Error(`${name} did not start:\n${log}`);
+}
+
+async function newPage(browser, vp, base) {
+  const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, reducedMotion: 'reduce' });
+  // Only the local server is reachable: no CDN, IBM Cloud or analytics calls from CI.
+  await context.route((url) => !url.href.startsWith(base) && !url.href.startsWith('data:') && !url.href.startsWith('blob:'), (r) => r.abort());
+  const page = await context.newPage();
+  const errors = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !IGNORED_CONSOLE.some((re) => re.test(m.text()))) errors.push(`console: ${m.text()}`);
+  });
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  return { context, page, errors };
+}
+
+async function axe(page, label, include) {
+  // preload: false stops axe fetching cross-origin stylesheets itself, which the apps' CSP (connect-src 'self') blocks.
+  let builder = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).options({ preload: false });
+  if (include) builder = builder.include(include);
+  const { violations } = await builder.analyze();
+  for (const v of violations) {
+    if (v.impact !== 'serious' && v.impact !== 'critical') continue;
+    const nodes = v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ');
+    const msg = `${label}: axe ${v.impact} ${v.id} (${v.nodes.length}x) ${nodes}`;
+    const where = label.split(' ').filter((_, i) => i !== 1).join(' '); // drop the viewport
+    // An entry matches its step exactly, or every tab of a drawer when it ends in " ›".
+    const known = BASELINE.findIndex((b) => b.rule === v.id && (b.where === where || (b.where.endsWith(' ›') && where.startsWith(b.where))));
+    if (known >= 0) baselineUsed.add(known);
+    if (AXE_ALLOW.has(v.id) || known >= 0) { warnings.push(msg); console.log(`WARN ${msg}`); } else fail(msg);
+  }
+}
+
+async function shot(page, app, vp, step) {
+  const file = path.join(SHOTS, app, `${vp.name}-${step}.png`);
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await page.screenshot({ path: file, fullPage: step === 'home' });
+}
+
+function checkErrors(errors, label) {
+  for (const e of errors.splice(0)) fail(`${label}: ${e}`);
+}
+
+/** Open a drawer, check it, click through its tabs, close it. */
+async function drawer(page, { app, vp, errors, name, open, root, close, reveal }) {
+  const label = `${app} ${vp.name} ${name}`;
+  let btn = page.locator(open).first();
+  if (!(await btn.isVisible().catch(() => false)) && reveal) btn = await reveal();
+  if (!(await btn.isVisible().catch(() => false))) { fail(`${label}: opener ${open} not visible`); return; }
+  await btn.click();
+  const panel = page.locator(root).first();
+  try { await panel.waitFor({ state: 'visible', timeout: 5000 }); } catch { fail(`${label}: ${root} did not open`); return; }
+  await page.waitForTimeout(300);
+  await shot(page, app, vp, name);
+  await axe(page, label, root);
+  const tabs = panel.locator('[role="tab"]:visible');
+  const count = await tabs.count();
+  for (let i = 0; i < count; i += 1) {
+    const tab = tabs.nth(i);
+    // Counts in tab labels ("Team Catalog (8)") change with data, so they are left out of names.
+    const tabName = ((await tab.textContent()) || `tab${i}`).replace(/\(\d+\)|\d+/g, '').trim().replace(/\W+/g, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 24);
+    await tab.click();
+    await page.waitForTimeout(200);
+    await shot(page, app, vp, `${name}-${tabName}`);
+    if (vp.name === '1440') await axe(page, `${label} › ${tabName}`, root);
+  }
+  checkErrors(errors, label);
+  await close();
+  await page.waitForTimeout(150);
+  summary.push(`${label}: ${count} tab(s)`);
+}
+
+async function teamspace(browser) {
+  const srv = await startServer({ name: 'teamspace', cwd: 'team-console-app', port: 8191, env: { DEMO_MODE: 'true', WATSONX_MOCK: 'true' } });
+  try {
+    for (const vp of VIEWPORTS) {
+      const { context, page, errors } = await newPage(browser, vp, srv.base);
+      await page.goto(`${srv.base}/`, { waitUntil: 'networkidle' });
+      await page.locator('#tc-hero-heading').waitFor({ state: 'visible' });
+      await shot(page, 'teamspace', vp, 'home');
+      await axe(page, `teamspace ${vp.name} home`);
+      checkErrors(errors, `teamspace ${vp.name} home`);
+      const close = async () => {
+        await page.locator('#tc-drawer-close').click();
+        await page.locator('#tc-drawer').waitFor({ state: 'hidden', timeout: 3000 }).catch(() => fail(`teamspace ${vp.name}: drawer did not close`));
+      };
+      const common = { app: 'teamspace', vp, errors, root: '#tc-drawer', close };
+      // Customize lives in the view menu (the role chip in the header).
+      const customize = '#tc-view-menu [role="menuitem"]:has-text("Customize")';
+      const revealViewMenu = async () => { await page.locator('#tc-role-chip').click(); return page.locator(customize).first(); };
+      await drawer(page, { ...common, name: 'customize', open: customize, reveal: revealViewMenu });
+      await drawer(page, { ...common, name: 'work-with-ai', open: '#tc-btn-connect-ai' });
+      await drawer(page, { ...common, name: 'manage-team', open: '#tc-btn-team' });
+      await drawer(page, { ...common, name: 'start-a-project', open: '#tc-btn-new-project' });
+      await drawer(page, { ...common, name: 'manage-apps', open: '#tc-btn-apps-picker' });
+      await context.close();
+    }
+  } finally { srv.stop(); }
+}
+
+async function clubhouse(browser) {
+  const token = 'e2e-launch-token-0123456789abcdef';
+  const srv = await startServer({
+    name: 'clubhouse', cwd: 'app', port: 8192,
+    env: { WATSONX_MOCK: 'true', BOOTSTRAP_TOKEN: token, SESSION_SECRET: 'e2e-session-secret-0123456789abcdef0123', PUBLIC_BASE_URL: 'http://127.0.0.1:8192' } // pragma: allowlist secret
+  });
+  try {
+    for (const vp of VIEWPORTS) {
+      const { context, page, errors } = await newPage(browser, vp, srv.base);
+      if (vp === VIEWPORTS[0]) {
+        await page.goto(`${srv.base}/auth/bootstrap?token=${token}`);
+        await page.locator('form[action="/auth/bootstrap"] button').click();
+        await page.waitForURL(/\/studio/);
+        await fs.writeFile(path.join(os.tmpdir(), 'clubhouse-state.json'), JSON.stringify(await context.storageState()));
+      } else {
+        await context.addCookies(JSON.parse(await fs.readFile(path.join(os.tmpdir(), 'clubhouse-state.json'), 'utf8')).cookies);
+        await page.goto(`${srv.base}/studio`);
+      }
+      await page.waitForLoadState('networkidle');
+      await page.locator('#uploadToggle').waitFor({ state: 'visible' });
+      await shot(page, 'clubhouse', vp, 'home');
+      await axe(page, `clubhouse ${vp.name} home`);
+      checkErrors(errors, `clubhouse ${vp.name} home`);
+      for (const [name, toggle, panel, menuLabel] of [
+        ['upload', '#uploadToggle', '#uploadPanel', 'Upload'],
+        ['code', '#codeToggle', '#codeFlyout', 'Code'],
+        ['ai-builder', '#aiToggle', '#aiFlyout', 'AI builder'],
+        ['share-export', '#shareToggle', '#sharePanel', 'Share & export']
+      ]) {
+        // Panels slide in with .is-open; on narrow screens the header buttons move into the ⋮ menu.
+        const open = page.locator(`${panel}.is-open`);
+        const close = async () => {
+          await page.keyboard.press('Escape');
+          if (await open.count()) await page.locator(toggle).click();
+          await open.waitFor({ state: 'detached', timeout: 3000 }).catch(() => fail(`clubhouse ${vp.name} ${name}: did not close`));
+        };
+        if (await open.count()) await close(); // e.g. Upload opens by itself on an empty site
+        const reveal = async () => {
+          if (await page.locator('#moreMenu.hidden').count()) await page.locator('#moreMenuBtn').click();
+          return page.locator('#moreUtils button', { hasText: menuLabel }).first();
+        };
+        await drawer(page, { app: 'clubhouse', vp, errors, name, open: toggle, root: `${panel}.is-open`, close, reveal });
+      }
+      await context.close();
+    }
+  } finally { srv.stop(); }
+}
+
+const targets = process.argv.slice(2).length ? process.argv.slice(2) : ['teamspace', 'clubhouse'];
+const browser = await chromium.launch();
+const started = Date.now();
+try {
+  for (const t of targets) {
+    if (t === 'teamspace') await teamspace(browser);
+    else if (t === 'clubhouse') await clubhouse(browser);
+    else throw new Error(`unknown target ${t}`);
+  }
+} finally { await browser.close(); }
+
+BASELINE.forEach((b, i) => {
+  const appRan = targets.includes(b.where.split(' ')[0]);
+  if (appRan && !baselineUsed.has(i)) warnings.push(`axe-baseline.json entry no longer needed: ${b.rule} @ ${b.where} (remove it)`);
+});
+
+const report = [
+  `## Browser smoke (${targets.join(', ')}) in ${Math.round((Date.now() - started) / 1000)}s`,
+  '', failures.length ? `**${failures.length} failure(s)**` : 'All checks passed.', '',
+  ...failures.map((f) => `- FAIL ${f}`), '',
+  `<details><summary>${warnings.length} warning(s): known axe findings in axe-baseline.json</summary>`, '',
+  ...warnings.map((w) => `- ${w}`), '', '</details>', '',
+  '<details><summary>Drawers checked</summary>', '', ...summary.map((s) => `- ${s}`), '', '</details>', ''
+].join('\n');
+if (process.env.GITHUB_STEP_SUMMARY) await fs.appendFile(process.env.GITHUB_STEP_SUMMARY, report);
+console.log(report);
+process.exit(failures.length ? 1 : 0);
