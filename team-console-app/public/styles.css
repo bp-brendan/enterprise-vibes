@@ -4092,3 +4092,7 @@ a.tc-tag:hover { text-decoration: underline; }
 .tc-unsaved-prompt { position: fixed; inset: 0; z-index: 1100; display: flex; align-items: flex-start; justify-content: center; padding: 15vh 1rem 1rem; background: color-mix(in srgb, #000 28%, transparent); }
 .tc-unsaved-card { display: flex; flex-direction: column; gap: 0.85rem; max-width: 420px; width: 100%; padding: 1rem 1.1rem; border-radius: 12px; border: 1px solid var(--tc-border); background: var(--tc-surface); box-shadow: var(--tc-shadow-lifted); }
 .tc-unsaved-card .tc-btn-group { flex-wrap: wrap; }
+
+/* Manage team: a member just added gets a short accent highlight (no motion under prefers-reduced-motion). */
+.tc-list-box.is-new-flash { background: color-mix(in srgb, var(--tc-accent-blue) 12%, var(--tc-surface)); transition: background-color 600ms ease; }
+@media (prefers-reduced-motion: reduce) { .tc-list-box.is-new-flash { transition: none; } }

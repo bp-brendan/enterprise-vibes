@@ -566,3 +566,13 @@ test('loading skeletons: shared helpers that wait ~150ms and stop pulsing for re
     assert.match(appJs.slice(start, start + 1500), /ui\.skeleton(List|Chips)\(/, fn);
   }
 });
+
+test('Manage team: a successful add returns to the cleared list with the new row highlighted and tagged New; a failure stays with an inline error', () => {
+  const start = appJs.indexOf('function openTeamDrawer(');
+  const drawer = appJs.slice(start, appJs.indexOf('\n/* ', start + 10));
+  assert.match(drawer, /recentlyAdded\.set\(submittedEmail\.toLowerCase\(\), Date\.now\(\)\);\n\s*teamQuery = '';\n\s*searchIn\.value = '';\n\s*drawMembers\(\);/);
+  assert.match(drawer, /showToast\(`Added \$\{who\} as \$\{selectedRole === 'admin' \? 'Admin' : 'User'\}`\)/);
+  assert.match(drawer, /isNew \? el\('span', \{ class: 'tc-tag tc-tag-blue', text: 'New' \}\) : null/);
+  assert.match(drawer, /addError\.replaceChildren\(ui\.notice\(\{ tone: 'warning', title: 'Not added'/);
+  assert.match(drawer, /scrollTo\?\.\(\{ top: 0 \}\)/);
+});

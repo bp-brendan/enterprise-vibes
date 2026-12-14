@@ -4737,6 +4737,9 @@ function openTeamDrawer() {
     const searchRow = el('div', { class: 'tc-team-search-row' }, [searchIn]);
     body.append(searchRow);
     const selfEmail = String(state.me?.user?.email || '').toLowerCase();
+    // Members added in this browser session (email → when), for the "New" tag and the highlight.
+    if (!state.recentlyAddedMembers) state.recentlyAddedMembers = new Map();
+    const recentlyAdded = state.recentlyAddedMembers;
     const avatarEditorBox = el('div', { class: 'tc-list-box', hidden: true });
     let avatarTargetEmail = '';
     const listWrap = el('div', { style: 'display:flex;flex-direction:column;gap:0.65rem;' });
@@ -4874,8 +4877,11 @@ function openTeamDrawer() {
             })
           );
         }
+        // Added in this session: a "New" tag for the session, and a short highlight right after the add.
+        const isNew = recentlyAdded.has(memberEmail);
+        const flash = isNew && Date.now() - recentlyAdded.get(memberEmail) < 3000;
         listWrap.appendChild(
-          el('div', { class: 'tc-list-box' }, [
+          el('div', { class: `tc-list-box${flash ? ' is-new-flash' : ''}`, ...(isNew ? { 'data-new-member': '1' } : {}) }, [
             el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:0.6rem;' }, [
               el('div', { style: 'display:flex;align-items:center;gap:0.65rem;min-width:0;flex:1;' }, [
                 avatarEl,
@@ -4891,6 +4897,7 @@ function openTeamDrawer() {
             // Role (and pending) on the left, actions on the right, on one aligned row.
             el('div', { class: 'tc-member-foot' }, [
               el('div', { class: 'tc-member-pills' }, [
+                isNew ? el('span', { class: 'tc-tag tc-tag-blue', text: 'New' }) : null,
                 m.status === 'PENDING' ? el('span', { class: 'tc-state-pill tone-yellow', text: 'Pending invite' }) : null,
                 el('span', { class: `tc-state-pill ${m.role === 'admin' ? 'tone-green' : 'tone-neutral'}`, text: m.role === 'admin' ? 'Admin' : 'User' })
               ]),
@@ -4915,6 +4922,7 @@ function openTeamDrawer() {
       }, [el('span', { class: 'tc-team-add-plus', 'aria-hidden': 'true', text: '+' }), el('span', { text: invitesOn ? 'Invite' : 'Add' })]);
 
       const addBox = el('form', { class: 'tc-list-box', hidden: true });
+      const addError = el('div', { class: 'tc-add-error', role: 'alert' });
       const emailIn = el('input', { type: 'email', class: 'tc-input', placeholder: 'colleague@company.com', required: true });
       const roleSel = el('select', { class: 'tc-select' }, [
         el('option', { value: 'user', text: 'User Access Group (standard access)' }),
@@ -4992,6 +5000,7 @@ function openTeamDrawer() {
       addBox.append(
         el('strong', { style: 'font-size:0.88rem;', text: invitesOn ? 'Add or invite team member' : 'Add team member' }),
         ...(invitesOffNote ? [invitesOffNote] : []),
+        addError,
         suggestSelect,
         emailIn,
         roleSel,
@@ -5007,6 +5016,7 @@ function openTeamDrawer() {
         emailIn.value = '';
         suggestSelect.value = '';
         updateLookupHint();
+        addError.replaceChildren();
         addBox.hidden = true;
         toggleAddBtn.hidden = false;
         optimisticTeamEdit({
@@ -5027,11 +5037,24 @@ function openTeamDrawer() {
           request: () => api('/api/team/members', { method: 'POST', body: JSON.stringify({ email: submittedEmail, role: selectedRole }) }),
           saved: (resp) => (resp?.member?.invited ? `Invited ${submittedEmail} (${group} Access Group)` : `Added ${submittedEmail} to the ${group} Access Group`)
         }).then((r) => {
-          if (r.ok || r.busy) return;
-          // Put the form back as it was so the Admin can fix the address.
+          if (r.busy) return;
+          if (r.ok) {
+            // Back to the plain team list: search cleared, scrolled to the top, the new row highlighted and tagged New.
+            const who = r.data?.member?.name || submittedEmail;
+            recentlyAdded.set(submittedEmail.toLowerCase(), Date.now());
+            teamQuery = '';
+            searchIn.value = '';
+            drawMembers();
+            $('tc-drawer-body')?.scrollTo?.({ top: 0 });
+            showToast(`Added ${who} as ${selectedRole === 'admin' ? 'Admin' : 'User'}`);
+            setTimeout(() => listWrap.querySelector('.is-new-flash')?.classList.remove('is-new-flash'), 3000);
+            return;
+          }
+          // Stay in the invite view with the error inline, the form as it was, so the Admin can fix the address.
           emailIn.value = submittedEmail;
           roleSel.value = selectedRole;
           updateLookupHint();
+          addError.replaceChildren(ui.notice({ tone: 'warning', title: 'Not added', text: r.error?.message || 'IBM Cloud didn’t accept that. Check the address and try again.' }));
           addBox.hidden = false;
           toggleAddBtn.hidden = true;
         });
