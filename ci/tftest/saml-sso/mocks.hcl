@@ -10,9 +10,9 @@ mock_provider "ibm" {
   }
   # Resource group IDs are validated as 32 characters.
   mock_resource "ibm_resource_group" {
-    defaults = { id = "0123456789abcdef0123456789abcdef" }
+    defaults = { id = "0123456789abcdef0123456789abcdef" } # pragma: allowlist secret
   }
   mock_data "ibm_resource_group" {
-    defaults = { id = "0123456789abcdef0123456789abcdef" }
+    defaults = { id = "0123456789abcdef0123456789abcdef" } # pragma: allowlist secret
   }
 }
