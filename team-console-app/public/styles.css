@@ -3976,3 +3976,6 @@ a.tc-tag:hover { text-decoration: underline; }
    32px icon row, so the corner lines up with the icon on the left. */
 .tc-app-tile .tc-drag-handle.is-overlay { top: calc(1rem + 6px); right: 1.05rem; }
 .tc-app-tile .tc-app-tile-badges { top: 1rem; right: 1.05rem; height: 32px; }
+/* Drag dots are a quiet hint: lighter than secondary text, darkening when the pointer is on the dots themselves. */
+.tc-drag-handle { color: color-mix(in srgb, var(--tc-ink-secondary) 55%, transparent); }
+.tc-drag-handle:hover, .tc-drag-handle:focus-visible, .tc-drag-handle:active { color: var(--tc-ink-secondary); }
