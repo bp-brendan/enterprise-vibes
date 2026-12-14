@@ -187,6 +187,7 @@ export function catalogJsonFromState(catalogSpec = {}, teamCatalogDAs = []) {
       if (d.category) entry.category = d.category;
       if (isHttpsUrl(d.consoleUrl)) entry.consoleUrl = d.consoleUrl;
       if (d.ephemeral === true) entry.ephemeral = true;
+      if (d.source === 'community') entry.source = 'community';
       return entry;
     })
   };

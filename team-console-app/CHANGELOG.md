@@ -4,6 +4,9 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+- **Community templates.** Start a project has a **Community** tab for Admins (Team catalog | IBM Cloud catalog | Community | Import existing) listing the deployable architectures in IBM Cloud's community registry (public Catalog Management catalog `7a4d68b4-…`, cached 15 minutes, last good list kept during an outage). Same tiles, filters and empty state as the IBM Cloud catalog; **Add to team catalog** takes the same governed path. Items added from it keep a **Community** tag (`"source": "community"` in `catalog.json`). Members still see only Team catalog | Import existing, and `GET /api/catalog/community-das` returns 403 for them. Projects still start only from team catalog items.
+- **MCP:** `list_team_catalog` items carry `source` (`ibm`, `community` or `custom`).
+
 - **UI components.** Repeated controls now come from one module, `public/components.js` (listed in DESIGN.md → Components): collapsible section, disclosure, toggle button, tabs, confirm button, scroll fade, filter chips, empty/error/loading states, lock badge, switch field, action row, notice, key row, tile, card and section headers, drag handle/sortable, toast and the drawer shell. Tests fail if a copy is hand-rolled in `app.js`.
 - **Customize sections are built one way.** The Broadcast and Webhook tabs used a second, retrofitted kind of collapsible section; every tab now uses the same one, all collapsed when a tab opens.
 - **Tabs everywhere are accessible.** Start a project, Customize and Manage apps tabs now have `role=tab`, `aria-selected` and arrow keys, like the Work with AI switcher.

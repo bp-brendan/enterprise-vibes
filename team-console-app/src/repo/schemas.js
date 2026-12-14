@@ -319,7 +319,9 @@ export const CATALOG_SCHEMA = {
           category: { type: 'string', maxLength: 48 },
           consoleUrl: httpsUrl,
           // Allow the self-destruct timer for projects started from this template.
-          ephemeral: { type: 'boolean' }
+          ephemeral: { type: 'boolean' },
+          // Where it was added from: the IBM Cloud catalog (default) or the IBM Cloud community registry.
+          source: { type: 'string', enum: ['ibm', 'community'] }
         }
       }
     }

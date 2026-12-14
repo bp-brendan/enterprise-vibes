@@ -3823,20 +3823,34 @@ function openNewProjectDrawer(initialTab = 'team') {
     let teamFilter = null;
     const previewOpen = new Set();
     const previews = new Map();
-    let activeTab = (isAdmin() ? ['team', 'ibm', 'import'] : ['team', 'import']).includes(initialTab) ? initialTab : 'team';
+    // The IBM Cloud community registry (Community tab), loaded on first open and searched on the server.
+    let communityDAs = [];
+    let commTotal = null;
+    let commNextOffset = null;
+    let loadingCommunity = false;
+    let communityError = '';
+    let commSeq = 0;
+    let commFilter = null;
+    let activeTab = (isAdmin() ? ['team', 'ibm', 'community', 'import'] : ['team', 'import']).includes(initialTab) ? initialTab : 'team';
     let selectedOffering = null;
     let searchQuery = '';
 
     const tabs = ui.tabs({
       label: 'Start a project from',
       value: activeTab,
-      // Members see the team catalog and Import existing; the IBM Cloud catalog tab is Admin-only (the server agrees).
-      items: [{ key: 'team', label: 'Team catalog' }, isAdmin() ? { key: 'ibm', label: 'IBM Cloud catalog' } : null, { key: 'import', label: 'Import existing' }].filter(Boolean),
+      // Members see the team catalog and Import existing; the IBM Cloud catalog and Community tabs are Admin-only (the server agrees).
+      items: [
+        { key: 'team', label: 'Team catalog' },
+        isAdmin() ? { key: 'ibm', label: 'IBM Cloud catalog' } : null,
+        isAdmin() ? { key: 'community', label: 'Community' } : null,
+        { key: 'import', label: 'Import existing' }
+      ].filter(Boolean),
       onChange: (key) => {
         activeTab = key;
         selectedOffering = null;
         // The search box filters whichever tab is open: re-run the live search for this query.
         if (key === 'ibm') loadPublic();
+        else if (key === 'community') loadCommunity();
         else renderTab();
       }
     });
@@ -3847,6 +3861,33 @@ function openNewProjectDrawer(initialTab = 'team') {
     function updateTabCounts() {
       tabs.setLabel('team', `Team catalog (${(cat.privateOfferings || []).length})`);
       tabs.setLabel('ibm', `IBM Cloud catalog (${pubTotal})`);
+      tabs.setLabel('community', commTotal === null ? 'Community' : `Community (${commTotal})`);
+    }
+
+    /** One page of the community registry search (debounced by the search box; "Load more" appends). */
+    async function loadCommunity({ append = false } = {}) {
+      if (!isAdmin()) return;
+      const seq = ++commSeq;
+      const q = searchQuery.trim();
+      const offset = append ? commNextOffset || 0 : 0;
+      loadingCommunity = true;
+      if (!append && activeTab === 'community') renderTab();
+      try {
+        const page = await api(`/api/catalog/community-das?q=${encodeURIComponent(q)}&offset=${offset}&limit=20`);
+        if (seq !== commSeq) return;
+        communityDAs = append ? [...communityDAs, ...(page.architectures || [])] : page.architectures || [];
+        commTotal = Number.isFinite(page.total) ? page.total : communityDAs.length;
+        commNextOffset = Number.isFinite(page.nextOffset) ? page.nextOffset : null;
+        communityError = '';
+      } catch (err) {
+        if (seq === commSeq) communityError = err.message || 'Can’t reach the community registry right now.';
+      } finally {
+        if (seq === commSeq) {
+          loadingCommunity = false;
+          updateTabCounts();
+          renderTab();
+        }
+      }
     }
     updateTabCounts();
 
@@ -3887,6 +3928,7 @@ function openNewProjectDrawer(initialTab = 'team') {
       updateTabCounts();
       renderTab();
       if (isAdmin()) await loadPublic();
+      if (isAdmin() && commTotal !== null) await loadCommunity();
     }
 
     /**
@@ -3895,14 +3937,18 @@ function openNewProjectDrawer(initialTab = 'team') {
      */
     function daTags(item) {
       const out = [];
+      const community = item.source === 'community';
+      if (community) out.push(el('span', { class: 'tc-tag tc-tag-purple', title: 'From the IBM Cloud community registry.', text: 'Community' }));
       if (item.oneClick) {
         const flavors = (item.oneClickFlavors || []).join(', ');
         out.push(el('span', { class: 'tc-tag tc-tag-green', title: `Every required input has a default, so it deploys without filling anything in${flavors ? ` (${flavors})` : ''}.`, text: 'One click deploy' }));
       }
-      const flavor = String(item.flavor || '').trim();
-      if (flavor) out.push(el('span', { class: 'tc-tag tc-tag-blue', text: flavor }));
+      // Community registry tiles list their flavors (up to three) after the cost; other tiles show the one flavor first.
+      const flavors = community && item.variations?.length ? item.variations.slice(0, 3) : [String(item.flavor || '').trim()].filter(Boolean);
+      if (!community) for (const f of flavors) out.push(el('span', { class: 'tc-tag tc-tag-blue', text: f }));
       if (item.cost?.free) out.push(el('span', { class: 'tc-tag tc-tag-green', text: item.cost.label }));
       else if (item.cost) out.push(createExternalLink(item.cost.url, item.cost.label, { className: 'tc-tag tc-tag-gray' }));
+      if (community) for (const f of flavors) out.push(el('span', { class: 'tc-tag tc-tag-blue', text: f }));
       if (item.verified) out.push(el('span', { class: 'tc-tag tc-tag-gray', text: 'IBM-verified' }));
       if (item.ephemeralReady) out.push(el('span', { class: 'tc-tag tc-tag-gray', title: 'Projects started from this template can run on a self-destruct timer.', text: 'Self-destruct timer' }));
       return out.length ? el('div', { class: 'tc-tag-group', role: 'list', 'aria-label': 'Tags' }, out.map((t) => (t.setAttribute('role', 'listitem'), t))) : null;
@@ -4207,6 +4253,40 @@ function openNewProjectDrawer(initialTab = 'team') {
         return;
       }
 
+      if (activeTab === 'community') {
+        // The community registry is searched on the server; same filters, tiles and empty state as the IBM Cloud catalog.
+        const q = searchQuery.trim();
+        if (commFilter === null && communityDAs.length) commFilter = communityDAs.some((d) => d.oneClick) ? 'one-click' : 'all';
+        const chips = createFilterChips({
+          value: commFilter || 'all',
+          label: 'Filter community templates: one click deploy or free',
+          leading: [['one-click', 'One click deploy'], ['free', 'Free']],
+          onChange: (v) => {
+            commFilter = v;
+            renderTab();
+          }
+        });
+        if (commFilter !== null) commFilter = chips.value;
+        content.append(
+          el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Deployable architectures from the IBM Cloud community registry. Add one to the team catalog to start projects from it.' }),
+          chips.element
+        );
+        const list = communityDAs.filter((d) => (commFilter !== 'free' || Boolean(d.cost?.free)) && (commFilter !== 'one-click' || Boolean(d.oneClick)));
+        if (communityError && !communityDAs.length) {
+          content.appendChild(ui.errorState({ compact: true, title: 'Can’t reach the community registry right now', text: communityError, retryText: 'Retry', onRetry: () => loadCommunity() }));
+          return;
+        }
+        if (loadingCommunity && !communityDAs.length) content.appendChild(skeletonLines([85, 70, 80, 55]));
+        else if (!list.length) content.appendChild(emptyView('catalogNoMatch', { mode: commFilter === 'free' ? 'free' : commFilter === 'one-click' ? 'one-click' : '', query: q }));
+        for (const item of list) content.appendChild(daCard(item));
+        if (commNextOffset !== null) {
+          content.appendChild(
+            el('button', { type: 'button', class: 'tc-btn-subtle', style: 'align-self:center;', text: loadingCommunity ? 'Loading…' : 'Load more', disabled: loadingCommunity, onClick: () => loadCommunity({ append: true }) })
+          );
+        }
+        return;
+      }
+
       const rawList = cat.privateOfferings || [];
       const q = searchQuery.trim().toLowerCase();
       if (teamFilter === null && rawList.length) teamFilter = rawList.some((d) => d.oneClick) ? 'one-click' : 'all';
@@ -4297,15 +4377,17 @@ function openNewProjectDrawer(initialTab = 'team') {
                 optimistic({
                   key: `team-da:${item.id}`,
                   apply: () => {
-                    const before = { team: cat.privateOfferings, pub: publicDAs };
+                    const before = { team: cat.privateOfferings, pub: publicDAs, comm: communityDAs };
                     const same = (d) => d.id === item.id || (item.name && d.name === item.name);
                     cat.privateOfferings = (cat.privateOfferings || []).filter((d) => !same(d));
                     publicDAs = publicDAs.map((d) => (same(d) ? { ...d, inTeamCatalog: false } : d));
+                    communityDAs = communityDAs.map((d) => (same(d) ? { ...d, inTeamCatalog: false } : d));
                     updateTabCounts();
                     renderTab();
                     return () => {
                       cat.privateOfferings = before.team;
                       publicDAs = before.pub;
+                      communityDAs = before.comm;
                       updateTabCounts();
                       renderTab();
                     };
@@ -4350,15 +4432,16 @@ function openNewProjectDrawer(initialTab = 'team') {
       }
 
       const addToTeam = () => {
-        const { cost, verified, recommended: _rec, categories, inTeamCatalog, ...payload } = item;
+        const { cost, verified, recommended: _rec, categories, inTeamCatalog, keywords: _kw, versionLocator: _vl, ...payload } = item;
         return optimistic({
           key: `team-da:${item.id}`,
           apply: () => {
-            const before = { team: cat.privateOfferings, pub: publicDAs, rec: recommended };
+            const before = { team: cat.privateOfferings, pub: publicDAs, rec: recommended, comm: communityDAs };
             const mark = (d) => (d.id === item.id ? { ...d, inTeamCatalog: true } : d);
             cat.privateOfferings = [...(cat.privateOfferings || []), { ...item, inTeamCatalog: true }];
             publicDAs = publicDAs.map(mark);
             recommended = recommended.map(mark);
+            communityDAs = communityDAs.map(mark);
             previewOpen.delete(item.id);
             updateTabCounts();
             renderTab();
@@ -4366,6 +4449,7 @@ function openNewProjectDrawer(initialTab = 'team') {
               cat.privateOfferings = before.team;
               publicDAs = before.pub;
               recommended = before.rec;
+              communityDAs = before.comm;
               updateTabCounts();
               renderTab();
             };
@@ -4378,7 +4462,7 @@ function openNewProjectDrawer(initialTab = 'team') {
 
       actions.appendChild(createExternalLink(item.consoleUrl, 'Open in IBM Cloud Console ↗', { className: 'tc-btn-subtle tc-btn-xs' }));
 
-      const showPreview = activeTab === 'ibm' && previewOpen.has(item.id);
+      const showPreview = (activeTab === 'ibm' || activeTab === 'community') && previewOpen.has(item.id);
       // Title, a short description, one tag row, then the actions: the same shape on every tile.
       return el('div', { class: 'tc-list-box tc-da-card' }, [
         el('strong', { class: 'tc-da-title', text: item.label }),
@@ -4391,12 +4475,13 @@ function openNewProjectDrawer(initialTab = 'team') {
 
     searchIn.addEventListener('input', () => {
       searchQuery = searchIn.value;
-      if (activeTab !== 'ibm') {
+      if (activeTab !== 'ibm' && activeTab !== 'community') {
         renderTab();
         return;
       }
       clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => loadPublic(), 300);
+      if (activeTab === 'community') searchTimer = setTimeout(() => loadCommunity(), 300);
+      else searchTimer = setTimeout(() => loadPublic(), 300);
     });
     body.append(tabs.element, searchIn, content);
     renderTab();

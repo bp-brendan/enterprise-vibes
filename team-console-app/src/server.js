@@ -644,7 +644,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         ...(!existing?.variables?.length && arch?.variables?.length ? { variables: arch.variables } : {})
       };
       if (existing) Object.assign(existing, extra);
-      else list.push({ id: o.name, name: o.name, label: o.label, description: o.description || '', consoleUrl: catalog.teamCatalogUrl, inTeamCatalog: true, ...extra });
+      else list.push({ id: o.name, name: o.name, label: o.label, description: o.description || '', consoleUrl: catalog.teamCatalogUrl, inTeamCatalog: true, source: 'custom', ...extra });
     }
     return catalog;
   }
@@ -1764,6 +1764,19 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 200, page.offset === 0 && !q.trim() ? { ...page, recommended: await catalogService.recommendedDAs(consoleConfig) } : page);
         }
 
+        if (pathname === '/api/catalog/community-das' && method === 'GET') {
+          // The IBM Cloud community registry's deployable architectures, filtered and paged. Admin-only, like the
+          // IBM Cloud catalog: members start projects from the team catalog (or import one).
+          if (session?.role !== 'admin') throw httpError(403, 'Only Admins browse the community registry. Start a project from your team catalog, or ask an Admin to add a template.');
+          const consoleConfig = await store.getConfig();
+          return sendJson(res, 200, await catalogService.searchCommunityDAs({
+            q: url.searchParams.get('q') || '',
+            offset: url.searchParams.get('offset') || 0,
+            limit: url.searchParams.get('limit') || 20,
+            consoleConfig
+          }));
+        }
+
         if (pathname === '/api/catalog/architecture-preview' && method === 'GET') {
           const arch = await catalogService.previewArchitecture(url.searchParams.get('id'));
           return sendJson(res, 200, { architecture: arch || null });
@@ -1785,6 +1798,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
                 if (body.description) entry.description = String(body.description).trim().slice(0, 220);
                 if (body.category) entry.category = String(body.category).trim().slice(0, 48);
                 if (typeof body.consoleUrl === 'string' && body.consoleUrl.startsWith('https://')) entry.consoleUrl = body.consoleUrl;
+                if (body.source === 'community') entry.source = 'community';
                 list.push(entry);
               }
               return model;

@@ -39,6 +39,7 @@ const API_ROUTES = [
   ['GET', '/api/projects/x/outputs'],
   ['GET', '/api/catalog'],
   ['GET', '/api/catalog/public-das'],
+  ['GET', '/api/catalog/community-das'],
   ['POST', '/api/catalog/team-das', { id: 'x' }],
   ['DELETE', '/api/catalog/team-das/x'],
   ['GET', '/api/team'],

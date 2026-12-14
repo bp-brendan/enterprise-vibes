@@ -3810,6 +3810,10 @@ a.tc-tag:hover { text-decoration: underline; }
 .tc-tag-blue { background: var(--tc-info-bg); color: color-mix(in srgb, var(--tc-info-border) 70%, var(--tc-ink-primary)); }
 .tc-tag-gray { background: var(--tc-surface-subtle); color: var(--tc-ink-secondary); border: 1px solid var(--tc-border); }
 .tc-tag-red { background: var(--tc-status-red-bg); color: var(--tc-status-red-ink); }
+/* Carbon purple tag: community registry templates. */
+:root { --tc-tag-purple-bg: #E8DAFF; --tc-tag-purple-ink: #6929C4; }
+@media (prefers-color-scheme: dark) { :root { --tc-tag-purple-bg: #491D8B; --tc-tag-purple-ink: #E8DAFF; } }
+.tc-tag-purple { background: var(--tc-tag-purple-bg); color: var(--tc-tag-purple-ink); }
 .tc-back-btn { align-self: flex-start; min-height: 36px; }
 @media (pointer: coarse) { .tc-back-btn { min-height: 44px; } }
 
