@@ -12,14 +12,44 @@ never phones home.
 
 ## What it does
 
-- **OSB routes** (Basic auth, `X-Broker-API-Version` 2.11+ required, otherwise `412`):
+- **Broker authentication** (`BROKER_AUTH_MODE`, default `both`): IBM's recommended **Bearer CRN** scheme, with
+  Basic as a deprecated fallback. Resource Controller sends `Authorization: Bearer <IAM access token>`; the broker
+  verifies the RS256 signature with WebCrypto against IAM's keyset (`https://iam.cloud.ibm.com/identity/keys`, cached
+  per isolate, re-read every 6 hours and on an unknown `kid` at most once a minute), checks `exp`/`iat`/`nbf` (60 s
+  skew), `iss` = `https://iam.cloud.ibm.com/identity` (`BROKER_TOKEN_ISSUERS`), `aud` only if
+  `BROKER_TOKEN_AUDIENCE` is set (IBM's CRN tokens carry none), and that the identity (`sub` with `sub_type: CRN`, or
+  `iam_id` = `crn-<crn>`) is one of `ALLOWED_BROKER_CRNS`. Service ID entries (`ServiceId-...`) match IBM's older
+  Bearer (API key) scheme. Claim checks run before the RSA verify, so junk tokens cost almost no CPU. Empty
+  `ALLOWED_BROKER_CRNS` fails closed. `basic` accepts only Basic, `bearer_crn` only Bearer CRN.
+- **OSB routes** (`X-Broker-API-Version` 2.11+ required, otherwise `412`):
   `GET /v2/catalog`, `PUT|PATCH|DELETE|GET /v2/service_instances/:id`, `GET /v2/service_instances/:id/last_operation`.
   Every operation is synchronous: `201` created, `200` identical repeat or plan change, `409` same ID with different
   attributes, `410` deleting something already gone. Bindings are refused (`bindable: false`).
 - **Provision context**: stores `context.account_id`, `crn`, `platform`, `resource_group_crn` and the region (from
-  `context.region` or the CRN), plus the IAM ID from `X-Broker-API-Originating-Identity` and the API version.
+  `context.region`, else the CRN's location, else `target_crn`'s, else the first supported location), plus the IAM ID
+  from `X-Broker-API-Originating-Identity` and the API version.
+- **Locations**: `SUPPORTED_LOCATIONS` (default `us-south`) is listed in the catalog metadata (`locations`, service
+  and plans); a provision in any other location is refused with `400 UnsupportedLocation`. Usage records carry the
+  instance's region. Add a location here and on the plan in Partner Center together.
+- **IBM lifecycle extension** (required by IBM): `GET` and `PUT /bluemix_v1/service_instances/:id`
+  (`?service_id&plan_id`, body `{ "enabled": bool, "initiator_id", "reason_code" }`, response
+  `{ "active", "enabled" }`, `410` for unknown or deleted instances). Disabling (`IBMCLOUD_ACCT_SUSPEND`,
+  `IBMCLOUD_RECLAMATION_SCHEDULE`, ...) closes the open plan period, so metering stops at that instant; enabling
+  (`IBMCLOUD_ACCT_ACTIVATE`, `IBMCLOUD_RECLAMATION_RESTORE`, ...) opens a new period on the current plan. A plan change
+  while disabled is recorded and takes effect on enable. Every call is logged in `state_changes`. **Reclamation**:
+  a deleted instance is first disabled (`IBMCLOUD_RECLAMATION_SCHEDULE`, soft delete; a restore re-enables it), and
+  the final reclaim arrives as the normal OSB `DELETE`, which soft-deletes the row (`deleted_at`).
 - **Dashboard**: `dashboard_url` points at `/dashboard/:id` on the same Worker, a static page with "open your
   Teamspace" steps. It reads no data.
+- **Dashboard SSO (optional, off)**: with `DASHBOARD_SSO_ENABLED=true`, `DASHBOARD_CLIENT_ID` and the secret
+  `DASHBOARD_CLIENT_SECRET` (from Partner Center → Brokers → *Set up IBM Cloud SSO*, redirect URL
+  `https://broker.madewithbestpractice.com/dashboard/callback`, or `DASHBOARD_REDIRECT_URI`), the catalog gains
+  `dashboard_client` (`id`, `redirect_uri`; the secret is never returned) and `/dashboard/:id` follows IBM's
+  authentication flow: discover `authorization_endpoint` (cached 1 hour), redirect with `client_id`, `redirect_uri`,
+  `response_type=code` and a `state` bound to a `__Host-` cookie, then `/dashboard/callback` exchanges the code
+  (`grant_type=authorization_code`, `response_type=cloud_iam`, `account=<instance account>`) and shows the page only if
+  the token's `account.bss` is the instance's account. Tokens are not stored. If IAM discovery fails, the static page
+  is shown.
 - **Metering** (cron `5 * * * *`): every completed clock hour of Standard time becomes one usage record per instance
   (`quantity` = hours on Standard in that hour, so a mid-hour plan change or deletion bills the exact fraction). Records
   are queued in D1 (`UNIQUE(instance_id, window_start)` keeps it idempotent) and sent to
@@ -43,6 +73,8 @@ never phones home.
 - **D1 free tier** (5 M rows read, 100 k rows written a day): about 2 writes per Standard instance-hour (queue insert and
   update), so roughly 2,000 Standard instances fit.
 - **Two cron triggers**, no Durable Objects, Queues, KV or paid add-ons.
+- **Bearer CRN** adds at most one subrequest (the IAM keyset) on a cold isolate; imported keys are cached in memory, so
+  a warm request is one RSA verify (well under 1 ms).
 
 ## Test
 
@@ -53,12 +85,15 @@ cd teamspace-broker && npm test   # Node.js 22.13+, uses node:sqlite as a D1 sta
 ## Deploy (not done yet: do these by hand when the service is registered)
 
 1. `npx wrangler d1 create teamspace-broker`, then put the `database_id` in `wrangler.toml`.
-2. `npx wrangler d1 migrations apply teamspace-broker --remote`
+2. `npx wrangler d1 migrations apply teamspace-broker --remote` (applies `0001.sql` and `0002.sql`, the lifecycle state)
 3. Secrets: `npx wrangler secret put BROKER_USER`, `BROKER_PASSWORD` (long random value), `IBM_METERING_APIKEY` (API key
    of the provider **service ID** that Partner Center authorizes for metering), optionally `ALERT_WEBHOOK`.
 4. Partner Center gives the service and plan IDs: set `SERVICE_ID`, `LITE_PLAN_ID`, `STANDARD_PLAN_ID` in `wrangler.toml`.
-5. Uncomment the `routes` line (custom domain `broker.madewithbestpractice.com`), then `npx wrangler deploy`.
-6. Check `https://broker.madewithbestpractice.com/health` and
+5. Set `ALLOWED_BROKER_CRNS` in `wrangler.toml` to the broker CRN Partner Center shows. Keep `BROKER_AUTH_MODE = "both"`
+   until Partner Center's broker uses Bearer CRN and a test provision succeeds, then set `"bearer_crn"` and remove the
+   Basic secrets.
+6. Uncomment the `routes` line (custom domain `broker.madewithbestpractice.com`), then `npx wrangler deploy`.
+7. Check `https://broker.madewithbestpractice.com/health` and
    `curl -u "$BROKER_USER:$BROKER_PASSWORD" -H 'X-Broker-API-Version: 2.12' https://broker.madewithbestpractice.com/v2/catalog`.
 
 ## Partner Center registration
@@ -67,9 +102,23 @@ cd teamspace-broker && npm test   # Node.js 22.13+, uses node:sqlite as a D1 sta
 2. **Plans**: `lite` (Lite pricing, $0) and `standard` (Paid, metered). Paid plans can't go live until the Digital
    Platform Reseller Agreement is approved.
 3. **Metric** on `standard`: `INSTANCE_HOURS`, unit "instance-hour", graduated tiers per account per month (below).
-4. **Broker**: URL `https://broker.madewithbestpractice.com`, authentication **Basic**, the `BROKER_USER` and
-   `BROKER_PASSWORD` values. Plan updateable: yes. Bindable: no.
+4. **Broker**: URL `https://broker.madewithbestpractice.com`, authentication scheme **Bearer CRN** (no username or
+   password; copy the broker CRN into `ALLOWED_BROKER_CRNS`). Basic still works while `BROKER_AUTH_MODE = "both"`.
+   Plan updateable: yes. Bindable: no. Location(s): the same list as `SUPPORTED_LOCATIONS`.
 5. **Metering**: authorize the provider service ID whose API key is `IBM_METERING_APIKEY` to submit usage.
+
+### Metering validation evidence
+
+Partner Center asks for evidence that metered usage rates correctly (*Pricing → Test estimation and metering*):
+
+1. After the initial pricing approval, provision a Standard instance in a test account and copy its CRN.
+2. Dry run: `node scripts/submit-test-usage.mjs --service-id <service ID> --plan <standard plan ID> --instance <CRN>`
+   prints the exact record (last full hour, `INSTANCE_HOURS` = 1, region `us-south`).
+3. Send it: `IBM_METERING_APIKEY=... node scripts/submit-test-usage.mjs ... --send`. Each record must come back `201`;
+   anything else, fix and resend. Screenshot the output (the submitted JSON and response).
+4. Enter the same usage in *Test estimation and metering* → **Calculate cost**, screenshot the estimate.
+5. After IBM's processing delay, screenshot **Manage → Billing and usage → Usage** in the test account showing the
+   rated usage, and upload all three screenshots.
 
 ### Pricing
 
@@ -87,6 +136,10 @@ The tier breakpoints are a proposal: confirm them in Partner Center before publi
 
 - [ ] `npm test` passes; CI green.
 - [ ] `/health` is `200` with no runs; `/v2/catalog` without auth is `401`; with `X-Broker-API-Version: 1.0` is `412`.
+- [ ] Partner Center broker on Bearer CRN: test provision succeeds; a Basic call fails once `BROKER_AUTH_MODE = "bearer_crn"`.
+- [ ] Suspend and reactivate (or delete and restore within reclamation): `GET /bluemix_v1/...` shows `enabled`, no
+      usage for the disabled hours, `state_changes` rows written.
+- [ ] Provision in a location outside `SUPPORTED_LOCATIONS` is refused.
 - [ ] Partner Center test provision of Lite in a test account → `201`, row in `instances`, dashboard link opens.
 - [ ] Second Lite in the same account is refused by IBM (and by the broker).
 - [ ] Provision Standard, wait for the next hourly run: one `usage_queue` row per hour, `status = 'sent'`; the usage
@@ -107,5 +160,8 @@ The tier breakpoints are a proposal: confirm them in Partner Center before publi
 - Reconciliation assumes the provider service ID can list customer instances of the service through Resource
   Controller (`GET /v2/resource_instances?resource_id=`). Normally that API lists only the caller's own account; if
   IBM offers providers a different endpoint, set `RESOURCE_CONTROLLER_URL` or adapt `listInstancesPage`.
+- Bearer CRN claims follow IBM's sample token (no `aud`; `client_id` `resource-controller`); the extension endpoint
+  shapes follow IBM's OSB API reference. That reclamation disables first and deletes last is inferred from IBM's
+  reason codes (`IBMCLOUD_RECLAMATION_SCHEDULE`/`_RESTORE`); confirm with a Partner Center test.
 - IBM's exact `X-Broker-API-Originating-Identity` payload (assumed `ibmcloud <base64 {"iam_id": ...}>`) and whether
   `context.region` is sent (the broker falls back to the CRN's location).
