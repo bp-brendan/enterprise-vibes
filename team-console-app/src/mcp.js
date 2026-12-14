@@ -135,7 +135,7 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'list_team_catalog',
-    description: 'List private offerings in the team catalog plus curated IBM Cloud Deployable Architectures. Each item has oneClick (true for one click deploy: a flavor deploys with zero user inputs because every required input has a default) and oneClickFlavors.',
+    description: 'List private offerings in the team catalog plus curated IBM Cloud Deployable Architectures. Each item has source (ibm: added from the IBM Cloud catalog; community: added from the IBM Cloud community registry; custom: the team\'s own Private Catalog or repo offering), oneClick (true for one click deploy: a flavor deploys with zero user inputs because every required input has a default) and oneClickFlavors.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {

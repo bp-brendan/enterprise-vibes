@@ -251,7 +251,7 @@ export function buildTeamContextMd({
     out.push('## Team catalog');
     if (!items.length) out.push('- Empty.');
     for (const o of items.slice(0, 30)) {
-      const kind = ibmIds.has(String(o.id || o.name).toLowerCase()) ? 'IBM architecture' : 'offering';
+      const kind = o.source === 'community' ? 'community architecture' : ibmIds.has(String(o.id || o.name).toLowerCase()) ? 'IBM architecture' : 'offering';
       const meta = [o.version, o.variations?.length ? `variations: ${o.variations.join(', ')}` : ''].filter(Boolean).join('; ');
       out.push(`- **${o.label || o.name}** [${kind}${o.oneClick ? ', one click deploy' : ''}]${meta ? ` (${meta})` : ''}${o.description ? `: ${truncate(o.description, 160)}` : ''}${o.consoleUrl ? ` · ${o.consoleUrl}` : ''}`);
       out.push(...diagramLines(o.diagrams));

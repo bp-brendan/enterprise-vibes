@@ -542,6 +542,7 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
         addedAt: String(d.addedAt || '').trim().slice(0, 40),
         privateOfferingId: String(d.privateOfferingId || '').trim().slice(0, 100),
         ...(d.ephemeral === true ? { ephemeral: true } : {}),
+        ...(d.source === 'community' ? { source: 'community' } : {}),
         // The same normalized input model as the catalog service (sensitive inputs never keep a value).
         variables: normalizeCatalogConfigVars(Array.isArray(d.variables) ? d.variables : [{ key: 'prefix', label: 'Prefix', default: 'team', required: false, hidden: false }])
       });

@@ -285,6 +285,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
    */
   async function markSelfDestruct(catalog, cfg, viewer = null) {
     const info = selfDestructInfo(cfg);
+    await flagSpecEphemeral(catalog);
     for (const o of catalog.privateOfferings || []) o.ephemeralReady = Boolean(info) && isEphemeralEligible(o);
     if (info && viewer?.email && info.policy.maxActivePerUser > 0) {
       const owner = ownerOf(viewer);
@@ -334,11 +335,20 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     });
   }
 
+  /** Offerings the Team Catalog spec (catalog.json or the team_catalog input) marks `ephemeral: true` allow the timer too. */
+  async function flagSpecEphemeral(catalog) {
+    const spec = await store.getCatalogSpec().catch(() => ({ offerings: [] }));
+    const names = new Set((spec.offerings || []).filter((o) => o?.ephemeral === true).map((o) => String(o.name || '').toLowerCase()));
+    if (!names.size) return catalog;
+    for (const o of catalog.privateOfferings || []) if (names.has(String(o.name || '').toLowerCase())) o.ephemeral = true;
+    return catalog;
+  }
+
   /** The team catalog item a create request names (by catalogId + offeringId, and flavor when given), or a 400. */
   async function teamCatalogItemFor(body, cfg) {
     const offeringKey = String(body?.offeringId || '').trim().toLowerCase();
     if (!offeringKey) throw httpError(400, 'Pick a template from the team catalog to start a project.');
-    const catalog = await catalogService.getTeamCatalog(cfg);
+    const catalog = await flagSpecEphemeral(await catalogService.getTeamCatalog(cfg));
     const item = (catalog.privateOfferings || []).find((o) => [o.id, o.privateOfferingId].some((v) => v && String(v).toLowerCase() === offeringKey));
     if (!item) throw httpError(400, "Projects can only be started from the team catalog, and this template isn't in it. Ask an Admin to add it.");
     const catalogKey = String(body?.catalogId || '').trim().toLowerCase();
@@ -644,7 +654,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         ...(!existing?.variables?.length && arch?.variables?.length ? { variables: arch.variables } : {})
       };
       if (existing) Object.assign(existing, extra);
-      else list.push({ id: o.name, name: o.name, label: o.label, description: o.description || '', consoleUrl: catalog.teamCatalogUrl, inTeamCatalog: true, ...extra });
+      else list.push({ id: o.name, name: o.name, label: o.label, description: o.description || '', consoleUrl: catalog.teamCatalogUrl, inTeamCatalog: true, source: 'custom', ...extra });
     }
     return catalog;
   }
@@ -1764,6 +1774,19 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 200, page.offset === 0 && !q.trim() ? { ...page, recommended: await catalogService.recommendedDAs(consoleConfig) } : page);
         }
 
+        if (pathname === '/api/catalog/community-das' && method === 'GET') {
+          // The IBM Cloud community registry's deployable architectures, filtered and paged. Admin-only, like the
+          // IBM Cloud catalog: members start projects from the team catalog (or import one).
+          if (session?.role !== 'admin') throw httpError(403, 'Only Admins browse the community registry. Start a project from your team catalog, or ask an Admin to add a template.');
+          const consoleConfig = await store.getConfig();
+          return sendJson(res, 200, await catalogService.searchCommunityDAs({
+            q: url.searchParams.get('q') || '',
+            offset: url.searchParams.get('offset') || 0,
+            limit: url.searchParams.get('limit') || 20,
+            consoleConfig
+          }));
+        }
+
         if (pathname === '/api/catalog/architecture-preview' && method === 'GET') {
           const arch = await catalogService.previewArchitecture(url.searchParams.get('id'));
           return sendJson(res, 200, { architecture: arch || null });
@@ -1785,6 +1808,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
                 if (body.description) entry.description = String(body.description).trim().slice(0, 220);
                 if (body.category) entry.category = String(body.category).trim().slice(0, 48);
                 if (typeof body.consoleUrl === 'string' && body.consoleUrl.startsWith('https://')) entry.consoleUrl = body.consoleUrl;
+                if (body.source === 'community') entry.source = 'community';
                 list.push(entry);
               }
               return model;

@@ -1,0 +1,36 @@
+name: Starter templates release
+
+# starter-vX.Y.Z tags package each starter-templates/<name>/ folder as <name>.tar.gz (ibm_catalog.json at the root)
+# and attach them to a GitHub release, so a Team Catalog can import them by URL. The demo flavor's team_catalog
+# preset points at starter-v1.0.0; see starter-templates/README.md.
+on:
+  push:
+    tags: ['starter-v*']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package and release starter templates
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Package each template
+        run: |
+          mkdir -p dist
+          for dir in starter-templates/*/; do
+            name=$(basename "$dir")
+            [ -f "$dir/ibm_catalog.json" ] || continue
+            tar --exclude='.terraform' --exclude='.tflint.hcl' -czf "dist/$name.tar.gz" -C "$dir" .
+            echo "Packaged $name"
+          done
+      - name: Create the release with the tarballs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --latest=false --title "Starter templates ${TAG#starter-}" --notes "Teamspace starter templates for a Team Catalog. See starter-templates/README.md."
+          gh release upload "$TAG" dist/*.tar.gz --clobber

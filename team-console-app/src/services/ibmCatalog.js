@@ -151,6 +151,22 @@ const ESTIMATOR_URL = 'https://cloud.ibm.com/estimator';
 const VERIFIED_TAGS = ['ibm_created', 'ibm_verified', 'ibm_certified', 'ibm_badge_verified', 'verified'];
 
 /**
+ * IBM Cloud's community registry: the public Catalog Management catalog for `ibm_community` approval type offerings
+ * (label "Community registry"). Its offerings list is public, so no token is sent. `digest=true` keeps a page small.
+ */
+export const COMMUNITY_CATALOG_ID = '7a4d68b4-cf8b-40cd-a3d1-f49aff526eb3';
+const COMMUNITY_CACHE_MS = 15 * 60 * 1000;
+const COMMUNITY_RETRY_MS = 60 * 1000;
+const COMMUNITY_MAX = 500;
+const COMMUNITY_UNAVAILABLE = "Can't reach the IBM Cloud community registry right now. Try again in a minute.";
+// Demo mode (no IBM Cloud calls): a few real community registry offerings, so the tab isn't empty.
+const DEMO_COMMUNITY_OFFERINGS = [
+  { id: '63641cec-6093-4b4f-b7b0-98d2f4185cd6-global', name: 'deploy-arch-ibm-account-infra-base', label: 'Cloud automation for account configuration', short_description: 'Creates and configures basic settings for an IBM Cloud account', flavors: ['Resource groups only', 'Resource groups with account settings'] },
+  { id: 'c24ae512-8b25-43d7-8fb3-4173c7e94472-global', name: 'roks-rhoai', label: 'OpenShift AI on IBM Cloud', short_description: 'Deploys the Red Hat OpenShift AI add-on into an OpenShift on IBM Cloud cluster with GPU worker nodes.', flavors: ['Basic'] },
+  { id: '137000f7-e552-464f-866c-a1b5a3bc8d56-global', name: 'roks-tryit', label: 'Red Hat OpenShift on IBM Cloud Starters', short_description: 'Deploys a Simple Red Hat OpenShift cluster.', flavors: ['Simple'] }
+].map((o) => ({ ...o, kinds: [{ versions: o.flavors.map((label) => ({ flavor: { label } })) }] }));
+
+/**
  * The Recommended set in the team catalog picker, resolved at runtime by name or ID (first candidate found
  * wins; an entry with none found is skipped). `categories` are the apps panel's role chips.
  */
@@ -358,7 +374,7 @@ function cleanQuery(raw) {
 
 /** Diagrams (URL, caption, description) from a Catalog Management version or an ibm_catalog.json flavor. */
 export function diagramsFrom(holder) {
-  const list = holder?.solution_info?.architecture?.diagrams || holder?.architecture?.diagrams || [];
+  const list = holder?.solution_info?.architecture?.diagrams || holder?.solution_info?.architecture_diagrams || holder?.architecture?.diagrams || [];
   return (Array.isArray(list) ? list : [])
     .map((d) => ({
       url: String(d?.diagram?.url || d?.diagram?.url_proxy?.url || d?.url || '').trim(),
@@ -407,6 +423,16 @@ export function architectureFromIbmCatalogJson(json, productName = '') {
     ...(variables ? { variables } : {}),
     oneClickFlavors: oneClickFlavors(product)
   };
+}
+
+/**
+ * Where a team catalog item came from: `community` (added from the community registry), `ibm` (added from the
+ * IBM Cloud catalog) or `custom` (the team's own Private Catalog or repo offerings).
+ */
+export function catalogSource(item, savedTeamDAs = []) {
+  if (item?.source === 'community' || item?.catalogId === COMMUNITY_CATALOG_ID) return 'community';
+  const key = (d) => String(d?.id || d?.name || '').toLowerCase();
+  return savedTeamDAs.some((d) => key(d) === key(item)) ? 'ibm' : 'custom';
 }
 
 export function createCatalogService(config, { iamClient, fetchImpl = globalThis.fetch } = {}) {
@@ -652,12 +678,144 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     return markInTeam(recommendedCache.value, consoleConfig);
   }
 
+  /* ---------- Community registry ---------- */
+
+  let communityCache = null;
+  const communityItems = new Map();
+
+  /** A community registry offering (Catalog Management digest) as a picker item, tagged `source: 'community'`. */
+  function fromCommunityOffering(o) {
+    const versions = (Array.isArray(o?.kinds) ? o.kinds : []).flatMap((k) => (Array.isArray(k?.versions) ? k.versions : []));
+    const live = versions.filter((v) => v?.deprecated !== true);
+    const variations = [...new Set(live.map((v) => String(v?.flavor?.label || v?.flavor?.name || '').trim()).filter(Boolean))].slice(0, 10);
+    const name = String(o.name).trim().slice(0, 80);
+    const offeringId = String(o.id || name).replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 70);
+    const latest = live[live.length - 1] || null;
+    const item = {
+      id: `cr-${offeringId}`,
+      catalogId: COMMUNITY_CATALOG_ID,
+      source: 'community',
+      name,
+      label: String(o.label || name).slice(0, 90),
+      category: 'Community',
+      description: String(o.short_description || 'Community registry deployable architecture.').slice(0, 220),
+      flavor: variations[0] || '',
+      variations,
+      region: config.region || 'us-south',
+      provider: String(o?.provider_info?.name || '').slice(0, 60),
+      consoleUrl: `https://cloud.ibm.com/catalog/${COMMUNITY_CATALOG_ID}/architecture/${encodeURIComponent(name)}-${encodeURIComponent(offeringId)}`,
+      ...(typeof latest?.version_locator === 'string' && /^[\w.-]{1,160}$/.test(latest.version_locator) ? { versionLocator: latest.version_locator } : {}),
+      keywords: (Array.isArray(o.keywords) ? o.keywords : []).map((k) => String(k || '').toLowerCase().slice(0, 40)).slice(0, 20),
+      variables: [
+        { key: 'prefix', label: 'Prefix', default: 'team', required: false },
+        { key: 'region', label: 'Region', default: config.region || 'us-south', required: false }
+      ]
+    };
+    return withOneClick({ ...item, cost: costBadge(o) }, o);
+  }
+
+  /**
+   * Every deployable architecture in the community registry (cached 15 minutes). A failure is kept for a minute and
+   * the last good list keeps serving; with none, `error` is the upstream error (src/upstream.js).
+   */
+  async function communityOfferings() {
+    if (communityCache && Date.now() - communityCache.at < (communityCache.error ? COMMUNITY_RETRY_MS : COMMUNITY_CACHE_MS)) return communityCache;
+    let raw = null;
+    let error = null;
+    if (config.demoMode) raw = DEMO_COMMUNITY_OFFERINGS;
+    else {
+      try {
+        raw = [];
+        let total = Infinity;
+        while (raw.length < Math.min(total, COMMUNITY_MAX)) {
+          const url = `${config.catalogApiUrl}/api/v1-beta/catalogs/${COMMUNITY_CATALOG_ID}/offerings?digest=true&limit=100&offset=${raw.length}`;
+          const res = await fetchImpl(url, { headers: { Accept: 'application/json' } });
+          if (!res.ok) {
+            throw upstreamError('IBM Cloud Catalog Management', res, { bodyText: await res.text().catch(() => ''), message: COMMUNITY_UNAVAILABLE });
+          }
+          const data = await res.json();
+          const list = Array.isArray(data?.resources) ? data.resources : [];
+          raw.push(...list);
+          total = Number.isFinite(data?.total_count) ? data.total_count : raw.length;
+          if (!list.length) break;
+        }
+      } catch (err) {
+        logError('Community registry lookup failed', err);
+        error = err.upstream ? err : httpError(502, COMMUNITY_UNAVAILABLE);
+        raw = null;
+      }
+    }
+    if (raw) {
+      const items = raw
+        .filter((o) => o && String(o.name || '').trim() && o.hidden !== true && !lowerTags(o).includes('ibm_deprecated'))
+        .filter((o) => !o.product_kind || o.product_kind === 'solution')
+        .map(fromCommunityOffering)
+        .sort((a, b) => a.label.localeCompare(b.label));
+      communityItems.clear();
+      for (const it of items) communityItems.set(it.id, it);
+      communityCache = { at: Date.now(), items, error: null };
+    } else {
+      communityCache = { at: Date.now(), items: communityCache?.items || null, error };
+    }
+    return communityCache;
+  }
+
+  /**
+   * Search the community registry's deployable architectures: `{ architectures, total, offset, limit, nextOffset,
+   * live, stale? }`, filtered and paged here (the registry is small). Throws the upstream error when it can't be read.
+   */
+  async function searchCommunityDAs({ q = '', offset = 0, limit = 20, consoleConfig = null } = {}) {
+    const query = cleanQuery(q);
+    const off = Math.max(0, Math.min(5000, Number.parseInt(offset, 10) || 0));
+    const lim = Math.max(1, Math.min(50, Number.parseInt(limit, 10) || 20));
+    const cache = await communityOfferings();
+    if (!cache.items) throw cache.error || httpError(502, COMMUNITY_UNAVAILABLE);
+    const words = query.toLowerCase().split(' ').filter(Boolean);
+    const all = cache.items.filter((c) => {
+      const text = `${c.label} ${c.name} ${c.description} ${c.variations.join(' ')} ${c.keywords.join(' ')}`.toLowerCase();
+      return words.every((w) => text.includes(w));
+    });
+    const items = all.slice(off, off + lim);
+    return {
+      architectures: markInTeam(items, consoleConfig),
+      total: all.length,
+      offset: off,
+      limit: lim,
+      nextOffset: off + lim < all.length ? off + lim : null,
+      live: !config.demoMode,
+      ...(cache.error ? { stale: true } : {})
+    };
+  }
+
+  /** A community registry item's diagrams, from its latest version (the public version lookup needs no token). */
+  async function communityArchitecture(item) {
+    const fallback = { name: item.label, version: '', variations: item.variations, diagrams: [], catalogUrl: item.consoleUrl };
+    if (config.demoMode || !item.versionLocator) return fallback;
+    const key = `community:${item.versionLocator}`;
+    const hit = archCache.get(key);
+    if (hit && Date.now() - hit.at < ARCH_CACHE_MS) return hit.value;
+    let value = fallback;
+    try {
+      const res = await fetchImpl(`${config.catalogApiUrl}/api/v1-beta/versions/${encodeURIComponent(item.versionLocator)}`, { headers: { Accept: 'application/json' } });
+      if (res.ok) {
+        const arch = architectureFromOffering(await res.json());
+        value = { ...arch, name: item.label, variations: item.variations, catalogUrl: item.consoleUrl };
+      }
+    } catch (err) {
+      logError('Community registry version lookup failed', err);
+    }
+    archCache.set(key, { at: Date.now(), value });
+    return value;
+  }
+
   /** Diagrams for the picker preview: curated or catalog data first, then the shared architecture lookup. */
   async function previewArchitecture(id) {
     const key = String(id || '').trim();
     if (!key) return null;
     const curated = curatedFor(key);
     if (curated) return curatedArchitecture(curated);
+    const community = communityItems.get(key);
+    if (community) return communityArchitecture(community);
     const gc = gcItems.get(key);
     if (gc?.diagrams?.length) return { name: gc.label, version: '', variations: [], diagrams: gc.diagrams, catalogUrl: gc.consoleUrl };
     const arch = await getArchitecture(key).catch(() => null);
@@ -691,6 +849,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       mergedPrivate.push({
         ...(curated ? { version: curated.version, variations: curated.variations, diagrams: curated.diagrams } : {}),
         ...item,
+        source: catalogSource(item, savedTeamDAs),
         ...(vars ? { variables: vars } : {}),
         ...oneClick,
         ...(live?.tags?.length ? { tags: live.tags } : {}),
@@ -709,7 +868,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
         : 'https://cloud.ibm.com/content-mgmt/catalogs',
       privateOfferings: mergedPrivate,
       privateOfferingsError,
-      curatedOfferings: publicDAs
+      curatedOfferings: publicDAs.map((d) => ({ ...d, source: 'ibm' }))
     };
   }
 
@@ -788,6 +947,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       addedBy: String(actorEmail || 'Admin').slice(0, 120),
       addedAt: new Date().toISOString(),
       privateOfferingId,
+      ...(source.source === 'community' ? { source: 'community' } : {}),
       ...(source.ephemeral === true ? { ephemeral: true } : {}),
       variables
     };
@@ -923,6 +1083,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     getTeamCatalog,
     listPublicCatalogDAs,
     searchPublicDAs,
+    searchCommunityDAs,
     recommendedDAs,
     previewArchitecture,
     addDaToTeamCatalog,
