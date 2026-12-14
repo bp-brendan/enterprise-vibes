@@ -5,12 +5,12 @@ compatibility_date = "2026-12-01"
 workers_dev = false
 
 # Set when deploying (needs the madewithbestpractice.com zone on this Cloudflare account):
-# routes = [{ pattern = "broker.madewithbestpractice.com", custom_domain = true }]
+routes = [{ pattern = "broker.madewithbestpractice.com", custom_domain = true }]
 
 [[d1_databases]]
 binding = "DB"
 database_name = "teamspace-broker"
-database_id = "00000000-0000-0000-0000-000000000000" # replace with the ID from `wrangler d1 create teamspace-broker`
+database_id = "f2d54c47-4c67-4337-93a3-59c22fcef55d"
 migrations_dir = "migrations"
 
 # Two cron triggers (free plan allows a handful): hourly metering (+ reconciliation catch-up), daily reconciliation.
