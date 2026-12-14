@@ -32,7 +32,8 @@ const nextId = (prefix) => `${prefix}-${++seq}`;
 export function disclosure({ className = '', headClass = '', bodyClass = '', head = [], body = [], open = false, id = '', caret = true, onToggle = null } = {}) {
   const bodyId = nextId('tc-disclosure');
   const btn = el('button', { type: 'button', class: `tc-disclosure-btn${caret ? ' has-caret' : ''}${headClass ? ` ${headClass}` : ''}`, 'aria-expanded': String(open), 'aria-controls': bodyId }, head);
-  const bodyEl = el('div', { class: bodyClass, id: bodyId, hidden: !open }, body);
+  // Every disclosure body uses the helper text size (tc-disclosure-body), so explainers match across drawers.
+  const bodyEl = el('div', { class: `tc-disclosure-body${bodyClass ? ` ${bodyClass}` : ''}`, id: bodyId, hidden: !open }, body);
   const wrap = el('div', { class: `tc-disclosure${className ? ` ${className}` : ''}${open ? ' is-open' : ''}`, ...(id ? { id } : {}) }, [btn, bodyEl]);
   wrap.setOpen = (next) => {
     wrap.classList.toggle('is-open', next);
@@ -323,9 +324,190 @@ export function errorState({ title, text = '', onRetry = null, retryText = 'Try 
   ]);
 }
 
-/** LoadingState: skeleton lines for a panel that is still loading; shapes, not text, hidden from screen readers. */
+/**
+ * ReorderControls: the right-hand end of a reorderable row: an optional drag handle, then Move up and Move down icon
+ * buttons (44px targets, "Move <label> up/down"), disabled at the list ends or when `disabled`. `onMove(-1 | 1, dir)`.
+ */
+export function reorderControls({ label = 'item', index = 0, total = 1, disabled = false, onMove = null, handle = null, extra = [] } = {}) {
+  const btn = (dir) => el('button', {
+    type: 'button',
+    class: 'tc-reorder-btn',
+    'data-move': dir,
+    'aria-label': `Move ${label} ${dir}`,
+    title: dir === 'up' ? 'Move up' : 'Move down',
+    text: dir === 'up' ? '↑' : '↓',
+    disabled: disabled || (dir === 'up' ? index <= 0 : index >= total - 1),
+    onClick: () => onMove?.(dir === 'up' ? -1 : 1, dir)
+  });
+  return el('span', { class: 'tc-reorder' }, [handle, btn('up'), btn('down'), ...extra].filter(Boolean));
+}
+
+/**
+ * UnsavedPrompt: an in-page alert dialog (never window.confirm): "You have unsaved changes in <section>." with
+ * Save, Discard and Keep editing. Escape or Keep editing closes it. Returns the dialog element (already shown).
+ */
+export function unsavedPrompt({ section = 'this panel', onSave = null, onDiscard = null, onKeep = null, host = null } = {}) {
+  const titleId = nextId('tc-unsaved');
+  let dlg = null;
+  const done = (fn) => () => {
+    dlg.remove();
+    fn?.();
+  };
+  const keepBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Keep editing' });
+  const discardBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm tc-btn-danger', text: 'Discard' });
+  const saveBtn = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Save', hidden: !onSave });
+  dlg = el('div', { class: 'tc-unsaved-prompt', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': titleId }, [
+    el('div', { class: 'tc-unsaved-card' }, [
+      el('strong', { id: titleId, text: `You have unsaved changes in ${section}.` }),
+      el('div', { class: 'tc-btn-group' }, [saveBtn, discardBtn, keepBtn])
+    ])
+  ]);
+  keepBtn.addEventListener('click', done(onKeep));
+  discardBtn.addEventListener('click', done(onDiscard));
+  saveBtn.addEventListener('click', done(onSave));
+  dlg.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(onKeep)(); }
+  });
+  (host || document.body).appendChild(dlg);
+  (onSave ? saveBtn : keepBtn).focus();
+  return dlg;
+}
+
+/* ---------- Copy: one control for code blocks, inline code, prompts, URLs and keys ---------- */
+
+let liveRegion = null;
+/** Say something to screen readers (one shared polite live region). */
+export function announce(msg) {
+  if (typeof document === 'undefined') return;
+  if (!liveRegion || !liveRegion.isConnected) {
+    liveRegion = el('div', { class: 'tc-sr-only', role: 'status', 'aria-live': 'polite' });
+    document.body.appendChild(liveRegion);
+  }
+  liveRegion.textContent = '';
+  requestFrame(() => { liveRegion.textContent = msg; });
+}
+
+const ICON_NS = 'http://www.w3.org/2000/svg';
+function svgIcon(paths) {
+  const svg = document.createElementNS(ICON_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 32 32');
+  svg.setAttribute('width', '16');
+  svg.setAttribute('height', '16');
+  svg.setAttribute('fill', 'currentColor');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const d of paths) {
+    const p = document.createElementNS(ICON_NS, 'path');
+    p.setAttribute('d', d);
+    svg.appendChild(p);
+  }
+  return svg;
+}
+const COPY_PATHS = ['M28,10V28H10V10H28m0-2H10a2,2,0,0,0-2,2V28a2,2,0,0,0,2,2H28a2,2,0,0,0,2-2V10a2,2,0,0,0-2-2Z', 'M4,18H2V4A2,2,0,0,1,4,2H18V4H4Z'];
+const CHECK_PATHS = ['M13 24 4 15 5.414 13.586 13 21.171 26.586 7.586 28 9 13 24z'];
+
+/** Copy `text` to the clipboard; resolves true when it worked. Announces "Copied" (or the failure) to screen readers. */
+export async function copyToClipboard(text, { announceText = 'Copied' } = {}) {
+  try {
+    await navigator.clipboard.writeText(String(text));
+    announce(announceText);
+    return true;
+  } catch {
+    announce('Copy failed. Select the text and copy it instead.');
+    return false;
+  }
+}
+
+/**
+ * CopyButton: copies the exact text (a string or a function returning one). Icon only by default (`label` adds text);
+ * swaps to a check and "Copied" for 1.4 s and announces it. `onCopied` runs after a successful copy (e.g. a toast).
+ */
+export function copyButton({ text, label = '', ariaLabel = 'Copy', title = '', className = 'tc-copy-btn', onCopied = null } = {}) {
+  const btn = el('button', { type: 'button', class: className, 'aria-label': ariaLabel, title: title || ariaLabel });
+  const paint = (copied) => {
+    btn.replaceChildren(svgIcon(copied ? CHECK_PATHS : COPY_PATHS), ...(label ? [el('span', { text: copied ? 'Copied' : label })] : []));
+    btn.classList.toggle('is-copied', copied);
+    btn.setAttribute('aria-label', copied ? 'Copied' : ariaLabel);
+  };
+  paint(false);
+  let timer = null;
+  btn.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    const value = typeof text === 'function' ? text() : text;
+    if (!(await copyToClipboard(value))) return;
+    paint(true);
+    onCopied?.();
+    clearTimeout(timer);
+    timer = setTimeout(() => paint(false), 1400);
+  });
+  return btn;
+}
+
+/** A code block with a copy button at its top-right (always shown on touch, on hover or focus with a mouse). */
+export function codeBlock(code, { className = 'tc-md-code' } = {}) {
+  return el('div', { class: 'tc-code-block' }, [
+    el('pre', { class: className }, [el('code', { text: code })]),
+    copyButton({ text: code, ariaLabel: 'Copy code', className: 'tc-copy-btn tc-code-copy' })
+  ]);
+}
+
+/** Inline code that copies itself on click or Enter, with a subtle hover cue. */
+export function copyableCode(text) {
+  const code = el('code', { class: 'tc-code-inline-copy', role: 'button', tabindex: '0', title: 'Click to copy', 'aria-label': `${text}, click to copy`, text });
+  const run = async () => {
+    if (!(await copyToClipboard(text))) return;
+    code.classList.add('is-copied');
+    code.title = 'Copied';
+    setTimeout(() => { code.classList.remove('is-copied'); code.title = 'Click to copy'; }, 1400);
+  };
+  code.addEventListener('click', run);
+  code.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); run(); }
+  });
+  return code;
+}
+
+/*
+ * Loading skeletons: shapes, not text, hidden from screen readers, sized like the content they stand in for so nothing
+ * shifts when it arrives. Every skeleton waits ~150ms before showing (CSS, .tc-skel-wrap), so fast loads never flicker;
+ * the gentle pulse stops under prefers-reduced-motion. Use the one that matches the component.
+ */
+const skelWrap = (cls, children) => el('div', { class: `tc-skel-wrap ${cls}`, 'aria-hidden': 'true', 'data-skeleton': '1' }, children);
+const bar = (cls, style = '') => el('span', { class: `tc-skel ${cls}`, ...(style ? { style } : {}) });
+
+/** Skeleton lines (text paragraphs, short lists). */
 export function skeletonLines(widths = [90, 75, 60]) {
-  return el('div', { class: 'tc-skel-stack', 'aria-hidden': 'true' }, widths.map((w) => el('span', { class: 'tc-skel tc-skel-line', style: `width:${w}%` })));
+  return skelWrap('tc-skel-stack', widths.map((w) => bar('tc-skel-line', `width:${w}%`)));
+}
+
+/** Skeleton tiles (app tiles, catalog tiles): `count` cards in the tile grid's shape. */
+export function skeletonTile({ count = 3, height = 118 } = {}) {
+  return skelWrap('tc-skel-tiles', Array.from({ length: count }, () => el('div', { class: 'tc-skel-tile', style: `min-height:${height}px` }, [bar('tc-skel-line', 'width:55%;height:12px'), bar('tc-skel-line', 'width:90%'), bar('tc-skel-line', 'width:70%'), bar('tc-skel-chip', 'width:40%;height:22px')])));
+}
+
+/** Skeleton card header (title left, an action right), the height of a real card header. */
+export function skeletonCardHeader() {
+  return skelWrap('tc-skel-head', [bar('tc-skel-line', 'width:40%;height:14px'), bar('tc-skel-chip', 'width:5.5rem;height:32px')]);
+}
+
+/** Skeleton list rows (members, keys, activity, requests): avatar or icon, two lines, a trailing action. */
+export function skeletonList({ rows = 3 } = {}) {
+  return skelWrap('tc-skel-list', Array.from({ length: rows }, () => el('div', { class: 'tc-skel-row' }, [bar('tc-skel-icon'), el('div', { class: 'tc-skel-row-text' }, [bar('tc-skel-line', 'width:60%;height:11px'), bar('tc-skel-line', 'width:85%')]), bar('tc-skel-chip', 'width:4rem;height:28px')])));
+}
+
+/** Skeleton table (outputs, resources): a header row and `rows` rows of `cols` cells. */
+export function skeletonTable({ rows = 4, cols = 3 } = {}) {
+  const row = (h) => el('div', { class: 'tc-skel-trow', style: `grid-template-columns:repeat(${cols},1fr)` }, Array.from({ length: cols }, (_, i) => bar('tc-skel-line', `width:${h ? 50 : 70 - i * 10}%;height:${h ? 9 : 11}px`)));
+  return skelWrap('tc-skel-table', [row(true), ...Array.from({ length: rows }, () => row(false))]);
+}
+
+/** Skeleton form (settings, inputs): `fields` label + field pairs and a button. */
+export function skeletonForm({ fields = 3 } = {}) {
+  return skelWrap('tc-skel-stack tc-skel-form', [...Array.from({ length: fields }, () => [bar('tc-skel-label'), bar('tc-skel-field', 'height:40px')]).flat(), bar('tc-skel-button', 'height:36px')]);
+}
+
+/** Skeleton chips or tabs (filter rows, tab rows, the skill row). */
+export function skeletonChips({ count = 4, height = 34 } = {}) {
+  return skelWrap('tc-skel-chips', Array.from({ length: count }, (_, i) => bar('tc-skel-chip', `width:${[6, 8, 5.5, 7][i % 4]}rem;height:${height}px`)));
 }
 
 /** LockBadge: the "Locked by Platform Team" tag beside a control the fleet_policy sets, or null when not locked. */

@@ -1,6 +1,7 @@
 import { activeBroadcast, viewForAgents } from './broadcast.js';
 import { VISIBILITY_LABELS, activityForAgents, describeApps } from './context.js';
 import { eventsSince } from './skillFallback.js';
+import { notesForAgents } from '../public/starterNotes.js';
 import { httpError, isExposable, logError } from './errors.js';
 import { parseFrontmatter, skillInputs, skillTextForAgents } from './repo/schemas.js';
 import { WRITE_TOOL_NAMES } from './agentActions.js';
@@ -381,7 +382,8 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
         return agentSkill(store, skillName);
       }
       case 'get_team_notes':
-        return store.getNotes();
+        // The starter example on Home is UI only: no notes (or untouched starter text) reads as "No team notes yet."
+        return notesForAgents(await store.getNotes());
       case 'get_urgent_status': {
         const cfg = await store.getConfig();
         let pulse = await statusService.getStatusPulse({ apps: cfg.apps, appsCount: cfg.apps.length });
@@ -464,7 +466,7 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
       return { contents: [{ uri: target, mimeType: 'application/json', text: JSON.stringify(pulse, null, 2) }] };
     }
     if (target === 'team://notes') {
-      const notes = await store.getNotes();
+      const notes = notesForAgents(await store.getNotes());
       return { contents: [{ uri: target, mimeType: 'application/json', text: JSON.stringify(notes, null, 2) }] };
     }
     if (target.startsWith('team://skills/')) {

@@ -63,8 +63,40 @@ export function headerButtonTokens(set) {
     '--tc-hb-ink': rgbHex(out.ink),
     '--tc-hb-bg': rgbHex(out.btn),
     '--tc-hb-hover': rgbHex(out.hov),
-    '--tc-hb-border': rgbHex(out.border)
+    '--tc-hb-border': rgbHex(out.border),
+    ...viewDotTokens(rgbHex(out.btn), rgbHex(out.hov))
   };
+}
+
+// Admin view's dot: a vivid Carbon purple or magenta, whichever stands out most on the header button.
+const ADMIN_DOT_CHOICES = ['#A56EFF', '#8A3FFC', '#EE5396', '#D02670', '#6929C4'];
+
+/**
+ * The view switcher's status dot for a header button color (and its hover): a 2px ring in white or near-black, whichever
+ * contrasts more with the button (at least 3:1 non-text contrast on both), around a fixed fill per view: Admin a vivid
+ * purple or magenta, Regular a neutral gray. The label says the view too, so color is never the only cue.
+ */
+export function viewDotTokens(btnHex, hoverHex = btnHex) {
+  const btn = hexRgb(btnHex);
+  if (!btn) return {};
+  const hov = hexRgb(hoverHex) || btn;
+  const white = [255, 255, 255];
+  const ink = [22, 22, 22];
+  const worst = (c) => Math.min(contrastRatio(c, btn), contrastRatio(c, hov));
+  const ring = worst(white) >= worst(ink) ? white : ink;
+  const admin = ADMIN_DOT_CHOICES.map(hexRgb).sort((a, b) => contrastRatio(b, ring) - contrastRatio(a, ring))[0];
+  return {
+    '--tc-hb-dot-ring': rgbHex(ring),
+    '--tc-hb-dot-admin': rgbHex(admin),
+    '--tc-hb-dot-regular': ring === white ? '#8D8D8D' : '#6F6F6F'
+  };
+}
+
+/** Contrast ratio of two #rrggbb colors (WCAG), for tests and checks. */
+export function hexContrast(a, b) {
+  const x = hexRgb(a);
+  const y = hexRgb(b);
+  return x && y ? contrastRatio(x, y) : 0;
 }
 
 

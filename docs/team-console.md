@@ -384,7 +384,11 @@ The Agent Kit's `AGENTS.md` and `/.well-known/llms.txt` name the repo and say th
 <<<<<<< HEAD
 ## Community templates
 
-Admins see four tabs in **Start a project**: Team catalog, IBM Cloud catalog, Community and Import existing. Members see only Team catalog and Import existing, and the server refuses them both catalogs (`GET /api/catalog/public-das` and `GET /api/catalog/community-das` return 403).
+Admins see three tabs in **Start a project**: Team catalog, IBM Cloud catalog and Community. Members see only the team catalog, with no tab row. **Import an existing project** sits in the Team catalog tab for everyone. The server refuses members both catalogs (`GET /api/catalog/public-das` and `GET /api/catalog/community-das` return 403).
+
+The IBM Cloud catalog tab lists IBM Cloud's public deployable architectures from Catalog Management's public offerings list (`GET /api/v1-beta/offerings?digest=true`, no token): offerings with `product_kind: solution` in IBM's Public Catalog (`1082e7d2-5e2f-0a11-a3bc-f88a8e1931fc`) or tagged `ibm_created`, leaving out hidden and deprecated ones. Search covers the name, label, description, keywords and flavors; the list is kept for 15 minutes. One click deploy reads each flavor's latest version configuration. If the catalog can't be read, or comes back empty, the tab shows a curated list with the notice "Showing a curated list; IBM Cloud catalog search is unavailable right now".
+
+Every catalog list (Team catalog, IBM Cloud catalog, Community, Recommended, search results) shows free templates ($0 or Lite) first, then the rest, each group in its usual order.
 
 The Community tab lists the deployable architectures in IBM Cloud's community registry: the public Catalog Management catalog `7a4d68b4-cf8b-40cd-a3d1-f49aff526eb3` ("Community registry", for `ibm_community` approval type offerings). Teamspace reads its offerings list without a token, keeps it for 15 minutes, and leaves out hidden and deprecated offerings. If the registry can't be reached, the last good list keeps showing; with none, the tab shows the error with **Retry** (Admins see IBM's status and transaction ID). Tiles, filters (one click deploy, Free) and the empty state match the IBM Cloud catalog tab. Each tile's tag row reads Community, one click deploy, cost, then its flavors.
 
