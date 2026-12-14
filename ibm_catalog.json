@@ -588,8 +588,8 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.4.1",
-              "description": "Container image for both apps. Pin by digest for production (ghcr.io/bp-brendan/enterprise-vibes@sha256:...)."
+              "default_value": "",
+              "description": "Advanced override. Leave empty so the image follows this release, also after updates. To pin, use a digest (ghcr.io/bp-brendan/enterprise-vibes@sha256:...)."
             },
             {
               "key": "enable_build_from_source",
@@ -1490,8 +1490,8 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.4.1",
-              "description": "Container image for both apps. Pin by digest for production (ghcr.io/bp-brendan/enterprise-vibes@sha256:...)."
+              "default_value": "",
+              "description": "Advanced override. Leave empty so the image follows this release, also after updates. To pin, use a digest (ghcr.io/bp-brendan/enterprise-vibes@sha256:...)."
             },
             {
               "key": "enable_build_from_source",
@@ -2419,8 +2419,8 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes:v2.4.1",
-              "description": "Container image for both apps. Pin by digest for production (ghcr.io/bp-brendan/enterprise-vibes@sha256:...)."
+              "default_value": "",
+              "description": "Advanced override. Leave empty so the image follows this release, also after updates. To pin, use a digest (ghcr.io/bp-brendan/enterprise-vibes@sha256:...)."
             },
             {
               "key": "enable_build_from_source",
@@ -4190,8 +4190,8 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.6.0",
-              "description": "Container image reference for the Teamspace Code Engine app."
+              "default_value": "",
+              "description": "Advanced override. Leave empty so the image follows this release, also after updates. To pin an older image, use a digest."
             },
             {
               "key": "resource_tags",
@@ -5006,8 +5006,8 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.6.0",
-              "description": "Container image reference for the Teamspace Code Engine app."
+              "default_value": "",
+              "description": "Advanced override. Leave empty so the image follows this release, also after updates. To pin an older image, use a digest."
             },
             {
               "key": "resource_tags",
@@ -5822,8 +5822,8 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.6.0",
-              "description": "Container image reference for the Teamspace Code Engine app."
+              "default_value": "",
+              "description": "Advanced override. Leave empty so the image follows this release, also after updates. To pin an older image, use a digest."
             },
             {
               "key": "resource_tags",

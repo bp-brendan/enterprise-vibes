@@ -489,6 +489,10 @@ npm test
 
 Change settings through the project configuration in IBM Cloud Projects (open the hidden inputs, then **Validate** and **Deploy**), not by editing resources in the console. Projects reports manual edits as drift and the next deploy reverts them.
 
+### Updating to a new version
+
+A catalog **Update** runs the image of the new version: `app_image_reference` is empty by default and the image follows the release (`team-console:v<version>`, from `modules/team-console-core/release.tf`). A workspace that still stores an older official tag (from versions before 2.6.1) is upgraded too; you can also clear that value in the workspace variables. Set `app_image_reference` only to override deliberately, such as a digest (`…/team-console@sha256:…`) or your own registry. The sign-in page look you set in **Customize** is kept: Terraform sets it only when it creates it. Check the running release at `<console>/healthz` (`version`).
+
 ### Fleet policy: settings the Platform Team sets or locks
 
 A Platform Team running many Teamspaces can set Admin settings for all of them with the `fleet_policy` input (JSON). Empty, the default, changes nothing.

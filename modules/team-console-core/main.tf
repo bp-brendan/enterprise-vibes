@@ -441,6 +441,11 @@ resource "ibm_appid_theme_color" "console" {
   count        = local.create_appid_instance ? 1 : 0
   tenant_id    = local.appid_guid
   header_color = "#161616"
+
+  # Initial value only: admins own the sign-in page look in Customize, and the console writes it to App ID.
+  lifecycle {
+    ignore_changes = [header_color]
+  }
 }
 
 resource "ibm_appid_theme_text" "console" {
@@ -448,6 +453,11 @@ resource "ibm_appid_theme_text" "console" {
   tenant_id = local.appid_guid
   tab_title = "${local.clean_team_name} — Sign In"
   footnote  = "${local.clean_team_name} · Powered by IBM Cloud App ID"
+
+  # Initial values only (see ibm_appid_theme_color.console): updates must not reset Customize → sign-in page.
+  lifecycle {
+    ignore_changes = [tab_title, footnote]
+  }
 }
 
 module "saml_sso" {
@@ -624,7 +634,7 @@ resource "ibm_code_engine_secret" "app_secrets" {
 resource "ibm_code_engine_app" "console" {
   project_id                         = ibm_code_engine_project.this.project_id
   name                               = local.console_app_name
-  image_reference                    = var.app_image_reference
+  image_reference                    = local.effective_image
   image_port                         = 8080
   run_as_user                        = 1000
   run_compute_resource_token_enabled = true
@@ -960,7 +970,7 @@ resource "ibm_code_engine_job" "teardown" {
   count                              = local.teardown_enabled ? 1 : 0
   project_id                         = ibm_code_engine_project.this.project_id
   name                               = local.teardown_job_name
-  image_reference                    = var.app_image_reference
+  image_reference                    = local.effective_image
   run_as_user                        = 1000
   run_mode                           = "task"
   run_compute_resource_token_enabled = true
@@ -1090,7 +1100,7 @@ resource "terraform_data" "console_warmup" {
   depends_on = [time_sleep.iam_propagation]
 
   triggers_replace = {
-    image    = var.app_image_reference
+    image    = local.effective_image
     endpoint = ibm_code_engine_app.console.endpoint
   }
 

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { createAuthManager, createSamlStatus } from './auth.js';
 import { assertSafeRuntimeMode, loadConfig } from './config.js';
 import { DEFAULT_DESIGN_TOKENS } from './defaults.js';
+import { readFileSync } from 'node:fs';
 import { buildAgentsMd, buildAgentSetupPrompt, buildDesignMd, buildWorkspaceMd } from './docs.js';
 import { createIamClient } from './iam.js';
 import { httpError, isExposable, logError, publicErrorInfo } from './errors.js';
@@ -45,6 +46,9 @@ import {
   selfDestructPulseBlocks,
   ttlChoices
 } from './ephemeral.js';
+
+// Release version baked into the image (package.json is bumped with every tc-vX.Y.Z tag).
+const APP_VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 
 const MAX_JSON_BODY_BYTES = 1024 * 1024; // 1 MB
 
@@ -1024,6 +1028,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       if (pathname === '/healthz' && method === 'GET') {
         return sendJson(res, 200, {
           ok: true,
+          version: APP_VERSION,
           demoMode: config.demoMode,
           storageMode: config.storageMode,
           watsonxMock: config.watsonxMock
