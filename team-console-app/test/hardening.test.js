@@ -817,7 +817,7 @@ test('UI refinements: 2-row project cap, import tab, status popover, L1/L2 tabs,
   assert.match(js, /focusSection = 'assistant';\s*renderPanel\(\);/);
   assert.match(css, /\.tc-chat-msg\.user \.tc-chat-skill-tag/);
   assert.match(css, /\.tc-assistant-avatar/);
-  assert.match(css, /\.tc-projects-grid\.is-capped\.has-more-right/);
+  assert.match(css, /:is\(\.tc-apps-grid, \.tc-projects-grid[^)]*\)\.has-more-right/);
   assert.match(css, /\.tc-view-outputs-link[\s\S]*?color:\s*var\(--tc-ink-secondary\)/);
   assert.match(css, /\.tc-subtabs[\s\S]*\.tc-subtab\.is-active/);
   assert.match(css, /@media \(max-width: 700px\)[\s\S]*\.tc-nav-label \{ display: none; \}/);

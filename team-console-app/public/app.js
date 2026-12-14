@@ -1,4 +1,5 @@
 import { APP_ICONS, ASSISTANT_ICONS, BRAND_ICONS as BASE_BRAND_ICONS, createAppIconElement, UI_ICONS } from './icons.js';
+import { COMMON_CONSOLE_PAGES, consoleShortcutFromUrl } from './consoleLinks.js';
 
 /* Logo choices: the five brand marks plus generic Carbon glyphs the app already ships (keys c-<name>).
    Their exported <style> blocks reuse class names (.cls-1…) with different meanings, and on one page they override
@@ -132,6 +133,8 @@ function createFilterChips({ items = [], value = 'all', onChange, label = 'Filte
   paint();
   const wrap = el('div', { class: 'tc-chip-scroller' }, [row]);
   wrap.hidden = options.length <= 1;
+  // The row only has a width once it is on the page.
+  requestAnimationFrame(() => updateScrollFade(row));
   return { element: wrap, get value() { return current; } };
 }
 
@@ -1764,15 +1767,29 @@ function pillSkills() {
     .sort((a, b) => rank(a.name) - rank(b.name) || (skillLabel(a.name) || a.name).localeCompare(skillLabel(b.name) || b.name));
 }
 
-/** Fade the right edge of a sideways-scrolling chip row only while more chips are hidden to the right. */
-function updateChipFade(row) {
+/**
+ * Fade an edge of a sideways scroller only while more content hides that way: has-more-left once it has scrolled,
+ * has-more-right until the end. Content that fits gets neither.
+ */
+function updateScrollFade(row) {
   if (!row) return;
-  const more = row.scrollWidth - row.clientWidth - row.scrollLeft > 4;
-  row.classList.toggle('has-more-right', more);
+  const rest = row.scrollWidth - row.clientWidth;
+  row.classList.toggle('has-more-left', rest > 4 && row.scrollLeft > 4);
+  row.classList.toggle('has-more-right', rest > 4 && rest - row.scrollLeft > 4);
   if (!row.dataset.fadeWired) {
     row.dataset.fadeWired = '1';
-    row.addEventListener('scroll', () => updateChipFade(row), { passive: true });
-    window.addEventListener('resize', () => updateChipFade(row));
+    row.addEventListener('scroll', () => updateScrollFade(row), { passive: true });
+    window.addEventListener('resize', () => updateScrollFade(row));
+  }
+}
+
+/** Status Pulse: fade the top of the list once it has scrolled, so notices fade as they pass under the header. */
+function updateTopFade(list) {
+  if (!list) return;
+  list.classList.toggle('has-more-top', list.scrollTop > 2);
+  if (!list.dataset.topFadeWired) {
+    list.dataset.topFadeWired = '1';
+    list.addEventListener('scroll', () => updateTopFade(list), { passive: true });
   }
 }
 
@@ -1783,7 +1800,7 @@ function renderHeroChips() {
   for (const s of pillSkills()) {
     row.appendChild(skillPill(s, { 'data-skill': s.name }));
   }
-  updateChipFade(row);
+  updateScrollFade(row);
   renderCatchUpNudge();
 }
 
@@ -1804,13 +1821,7 @@ function renderStatusPulse() {
       // "Self-destructs in 1h 40m — Extend +24h": the block opens the project; the button extends the timer.
       const row = el('div', { class: `tc-status-block ${toneClass} tc-status-split` }, [
         el('button', { type: 'button', class: 'tc-status-open', onClick: () => openProjectOutputsDrawer(b.projectId) }, [el('span', { class: 'tc-status-dot', 'aria-hidden': 'true' }), body]),
-        el('button', {
-          type: 'button',
-          class: 'tc-pill-cta tc-btn-xs',
-          text: 'Extend +24h',
-          disabled: isInFlight(`extend:${b.projectId}`),
-          onClick: (ev) => extendSelfDestruct(b.projectId, ev.currentTarget)
-        })
+        extendButton(b)
       ]);
       stack.appendChild(row);
       continue;
@@ -1838,9 +1849,30 @@ function renderStatusPulse() {
       stack.appendChild(link);
     }
   }
+  updateTopFade(stack);
 }
 
-async function extendSelfDestruct(projectId, control) {
+/**
+ * Extend +24h, capped up front by the team's longest timer: "Extend +6h" when less than a day is left under the cap,
+ * disabled with the reason once the timer is already at the maximum. The server still enforces it.
+ */
+function extendButton(b) {
+  const hours = Number.isFinite(b.extendHours) ? b.extendHours : 24;
+  const capped = hours < 24;
+  const atMax = hours <= 0;
+  const max = Number(b.maxTtlHours) ? formatHours(b.maxTtlHours) : '';
+  return el('button', {
+    type: 'button',
+    class: 'tc-pill-cta tc-btn-xs',
+    text: atMax ? 'At team maximum' : `Extend +${hours}h`,
+    title: atMax ? `Already at your team's longest timer${max ? ` (${max})` : ''}` : capped ? `Capped at your team's longest timer${max ? ` (${max})` : ''}` : '',
+    'aria-label': atMax ? `Can't extend: already at your team's longest timer${max ? ` of ${max}` : ''}` : `Extend timer by ${hours} hours${capped ? ', capped by your team' : ''}`,
+    disabled: atMax || isInFlight(`extend:${b.projectId}`),
+    onClick: (ev) => extendSelfDestruct(b.projectId, ev.currentTarget, hours)
+  });
+}
+
+async function extendSelfDestruct(projectId, control, hours = 24) {
   return optimistic({
     key: `extend:${projectId}`,
     control,
@@ -1852,7 +1884,7 @@ async function extendSelfDestruct(projectId, control) {
       renderProjects();
       renderStatusPulse();
     },
-    saved: 'Timer extended by 24 hours'
+    saved: `Timer extended by ${hours} hour${hours === 1 ? '' : 's'}`
   });
 }
 
@@ -2412,36 +2444,52 @@ function renderApps() {
 
 const APP_TILE_MIN = 176;
 const APP_ROWS_CAP = 3;
+const APP_PAGE_PEEK = 24;
 
 /**
- * Grid layout for Apps: caps at three rows and scrolls sideways when there are more apps than fit. Re-run on resize.
+ * Grid layout for Apps: two tiles a row on phones, at least three from 601px, more as the width allows (tiles
+ * stay 176-240px wide). Past three rows the tiles go into pages that scroll sideways: each tile is placed on its
+ * page so a page reads left to right, top to bottom, and the first tile of each page is a snap point. Re-run on resize.
  */
 function layoutAppsGrid() {
   const grid = $('tc-apps-grid');
   if (!grid) return;
-  const tiles = grid.querySelectorAll('.tc-app-tile').length;
-  const width = grid.clientWidth;
-  const gap = parseFloat(getComputedStyle(grid).columnGap) || 13.6;
-  // Match the CSS breakpoints: two columns up to 980px wide, one up to 600px.
+  const tiles = [...grid.querySelectorAll('.tc-app-tile')];
+  const cs = getComputedStyle(grid);
+  const width = grid.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+  const gap = parseFloat(cs.columnGap) || 13.6;
+  // Match the CSS breakpoint: two columns up to 600px wide.
   const fit = window.matchMedia('(max-width: 600px)').matches
-    ? 1
-    : window.matchMedia('(max-width: 980px)').matches
-      ? 2
-      : Math.max(1, Math.floor((width + gap) / (APP_TILE_MIN + gap)));
-  const overflows = tiles > fit * APP_ROWS_CAP;
+    ? 2
+    : Math.max(3, Math.floor((width + gap) / (APP_TILE_MIN + gap)));
+  const perPage = fit * APP_ROWS_CAP;
+  const overflows = tiles.length > perPage;
   grid.classList.toggle('is-capped', overflows);
   if (overflows) {
-    const colW = (width - (fit - 1) * gap) / fit;
-    grid.style.setProperty('--tc-app-cols', String(Math.ceil(tiles / APP_ROWS_CAP)));
+    // The next page peeks in at the right edge, so it's plain there is more to swipe to.
+    const colW = (width - (fit - 1) * gap - APP_PAGE_PEEK) / fit;
+    const pages = Math.ceil(tiles.length / perPage);
+    grid.style.setProperty('--tc-app-cols', String(pages * fit));
     grid.style.setProperty('--tc-app-col-w', `${colW.toFixed(2)}px`);
+    tiles.forEach((tile, i) => {
+      const within = i % perPage;
+      tile.style.gridRow = String(Math.floor(within / fit) + 1);
+      tile.style.gridColumn = String(Math.floor(i / perPage) * fit + (within % fit) + 1);
+      tile.classList.toggle('is-page-start', within === 0);
+    });
   } else {
     grid.style.removeProperty('--tc-app-cols');
     grid.style.removeProperty('--tc-app-col-w');
+    for (const tile of tiles) {
+      tile.style.removeProperty('grid-row');
+      tile.style.removeProperty('grid-column');
+      tile.classList.remove('is-page-start');
+    }
   }
-  updateChipFade(grid);
+  updateScrollFade(grid);
   if (!grid.dataset.resizeWired && 'ResizeObserver' in window) {
     grid.dataset.resizeWired = '1';
-    let lastW = width;
+    let lastW = grid.clientWidth;
     new ResizeObserver(() => {
       if (Math.abs(grid.clientWidth - lastW) < 2) return;
       lastW = grid.clientWidth;
@@ -2690,7 +2738,7 @@ function layoutProjectsGrid() {
     grid.style.removeProperty('--tc-project-cols');
     grid.style.removeProperty('--tc-project-col-w');
   }
-  updateChipFade(grid);
+  updateScrollFade(grid);
   if (!grid.dataset.resizeWired && 'ResizeObserver' in window) {
     grid.dataset.resizeWired = '1';
     let lastW = width;
@@ -3018,8 +3066,8 @@ function renderAll() {
   renderProjects();
   renderShortcuts();
   requestAnimationFrame(() => {
-    updateChipFade($('tc-projects-grid'));
-    updateChipFade(document.querySelector('.tc-shortcuts-row'));
+    updateScrollFade($('tc-projects-grid'));
+    updateScrollFade(document.querySelector('.tc-shortcuts-row'));
   });
 }
 
@@ -3181,6 +3229,18 @@ function openDrawer(key, title, subtitle, widthPx, renderFn) {
   const body = $('tc-drawer-body');
   body.textContent = '';
   renderFn(body);
+  // Every panel opens at its top, never at the last panel's scroll position (again next frame, for async renders).
+  resetDrawerScroll();
+  requestAnimationFrame(resetDrawerScroll);
+  if (!drawer.dataset.tabScrollWired) {
+    // A tab switch inside a panel starts at the top too. Tab handlers run first; this runs as the click bubbles.
+    drawer.dataset.tabScrollWired = '1';
+    drawer.addEventListener('click', (e) => {
+      if (!e.target.closest?.('.tc-tab, .tc-subtab, [role="tab"]')) return;
+      resetDrawerScroll();
+      requestAnimationFrame(resetDrawerScroll);
+    });
+  }
   backdrop.hidden = false;
   drawer.hidden = false;
   if (alreadyOpen) {
@@ -3196,6 +3256,97 @@ function openDrawer(key, title, subtitle, widthPx, renderFn) {
   }
   // Focus the close button unless the panel already put focus somewhere inside itself (a search box, say).
   if (!drawer.contains(document.activeElement)) $('tc-drawer-close').focus({ preventScroll: true });
+}
+
+/** Scroll the open panel, and any scroller inside it, back to the top. */
+function resetDrawerScroll() {
+  const body = $('tc-drawer-body');
+  if (!body) return;
+  body.scrollTop = 0;
+  for (const node of body.querySelectorAll('*')) {
+    if (node.scrollTop > 0) node.scrollTop = 0;
+  }
+}
+
+/** A value as compared with its default: trimmed, true/false and numbers normalized, JSON re-serialized. */
+function normalizeInputValue(value) {
+  const t = String(value ?? '').trim();
+  if (/^(true|false)$/i.test(t)) return t.toLowerCase();
+  if (t !== '' && Number.isFinite(Number(t))) return String(Number(t));
+  if (/^[[{]/.test(t)) {
+    try {
+      return JSON.stringify(JSON.parse(t));
+    } catch {
+      // not JSON: compare as text
+    }
+  }
+  return t;
+}
+const fieldValue = (input) => (input.type === 'checkbox' ? String(input.checked) : input.value);
+
+/**
+ * Wrap a field with a "Restore default" control that shows only while the value differs from its default
+ * (compared normalized) and puts the default back. Read-only and locked fields get no control.
+ */
+function withRestoreDefault(input, defaultValue, label) {
+  const wrap = el('div', { class: 'tc-restore-wrap' }, [input]);
+  if (input.readOnly || input.disabled || defaultValue === undefined || defaultValue === null) return wrap;
+  const shown = String(defaultValue) === '' ? 'empty' : String(defaultValue).slice(0, 60);
+  const btn = el('button', {
+    type: 'button',
+    class: 'tc-restore-btn',
+    'aria-label': `Restore default for ${label}`,
+    title: `Restore default (${shown})`,
+    text: '↺ Default',
+    hidden: true
+  });
+  const sync = () => { btn.hidden = normalizeInputValue(fieldValue(input)) === normalizeInputValue(defaultValue); };
+  btn.addEventListener('click', () => {
+    if (input.type === 'checkbox') input.checked = normalizeInputValue(defaultValue) === 'true';
+    else input.value = String(defaultValue);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    sync();
+    input.focus();
+  });
+  input.addEventListener('input', sync);
+  input.addEventListener('change', sync);
+  wrap.append(btn);
+  sync();
+  return wrap;
+}
+
+/** The right control for a catalog input from its default: toggle, number, list, JSON/multiline or text. */
+function catalogInputControl(v) {
+  const def = String(v.default ?? '');
+  const t = def.trim();
+  const locked = Boolean(v.locked || v.readonly || v.readOnly);
+  let input;
+  if (/^(true|false)$/i.test(t)) {
+    input = el('input', { type: 'checkbox', class: 'tc-toggle-input', 'aria-label': v.label || v.key });
+    input.checked = t.toLowerCase() === 'true';
+    input.disabled = locked;
+  } else if (Array.isArray(v.options) && v.options.length) {
+    input = el('select', { class: 'tc-select', 'aria-label': v.label || v.key }, v.options.map((o) => el('option', { value: String(o.value ?? o), text: String(o.label ?? o.value ?? o) })));
+    input.value = def;
+    input.disabled = locked;
+  } else if (/^[[{]/.test(t) || def.includes('\n')) {
+    input = el('textarea', { class: 'tc-input tc-code-input', rows: '3', 'aria-label': v.label || v.key });
+    input.value = def;
+  } else if (t !== '' && Number.isFinite(Number(t))) {
+    input = el('input', { type: 'number', class: 'tc-input', step: 'any', value: def, 'aria-label': v.label || v.key });
+  } else {
+    input = el('input', { type: 'text', class: 'tc-input', value: def, 'aria-label': v.label || v.key });
+  }
+  if (locked && 'readOnly' in input && input.tagName !== 'SELECT') input.readOnly = true;
+  return input;
+}
+
+/** "3 days" or "12 hours". */
+function formatHours(h) {
+  const n = Number(h) || 0;
+  if (n >= 24 && n % 24 === 0) return `${n / 24} day${n === 24 ? '' : 's'}`;
+  return `${n} hour${n === 1 ? '' : 's'}`;
 }
 
 /* 1. ProjectOutputsDrawer (460px) */
@@ -3772,8 +3923,10 @@ function openNewProjectDrawer(initialTab = 'team') {
     let loadingPublic = false;
     let searchSeq = 0;
     let searchTimer = null;
-    let recCategory = 'free';
-    let teamFilter = 'all';
+    // One click deploy is the default filter on both catalog tabs, or All when nothing deploys in one click.
+    // Decided once the list has loaded (null until then), so a later change by the person sticks.
+    let recCategory = null;
+    let teamFilter = null;
     const previewOpen = new Set();
     const previews = new Map();
     let activeTab = ['team', 'ibm', 'import'].includes(initialTab) ? initialTab : 'team';
@@ -3833,18 +3986,23 @@ function openNewProjectDrawer(initialTab = 'team') {
       await loadPublic();
     }
 
-    /** Cost and IBM-verified badges from the catalog metadata. */
-    function daBadges(item) {
+    /**
+     * One tag group, same place and order on every tile: One click deploy, the flavor (Quickstart and the like),
+     * cost, IBM-verified, then Self-destruct timer. Carbon-style tags; nothing renders when there are none.
+     */
+    function daTags(item) {
       const out = [];
-      if (item.cost?.free) out.push(el('span', { class: 'tc-state-pill tone-green', text: item.cost.label }));
-      else if (item.cost) out.push(createExternalLink(item.cost.url, item.cost.label, { className: 'tc-state-pill tone-neutral' }));
-      if (item.verified) out.push(el('span', { class: 'tc-state-pill tone-neutral', text: 'IBM-verified' }));
-      if (item.ephemeralReady) out.push(el('span', { class: 'tc-state-pill tone-neutral', title: 'Projects started from this template can run on a self-destruct timer.', text: 'Self-destruct timer' }));
       if (item.oneClick) {
         const flavors = (item.oneClickFlavors || []).join(', ');
-        out.push(el('span', { class: 'tc-state-pill tone-green', title: `Every required input has a default, so it deploys without filling anything in${flavors ? ` (${flavors})` : ''}.`, text: 'One click' }));
+        out.push(el('span', { class: 'tc-tag tc-tag-green', title: `Every required input has a default, so it deploys without filling anything in${flavors ? ` (${flavors})` : ''}.`, text: 'One click deploy' }));
       }
-      return out.length ? el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;gap:0.35rem;' }, out) : null;
+      const flavor = String(item.flavor || '').trim();
+      if (flavor) out.push(el('span', { class: 'tc-tag tc-tag-blue', text: flavor }));
+      if (item.cost?.free) out.push(el('span', { class: 'tc-tag tc-tag-green', text: item.cost.label }));
+      else if (item.cost) out.push(createExternalLink(item.cost.url, item.cost.label, { className: 'tc-tag tc-tag-gray' }));
+      if (item.verified) out.push(el('span', { class: 'tc-tag tc-tag-gray', text: 'IBM-verified' }));
+      if (item.ephemeralReady) out.push(el('span', { class: 'tc-tag tc-tag-gray', title: 'Projects started from this template can run on a self-destruct timer.', text: 'Self-destruct timer' }));
+      return out.length ? el('div', { class: 'tc-tag-group', role: 'list', 'aria-label': 'Tags' }, out.map((t) => (t.setAttribute('role', 'listitem'), t))) : null;
     }
 
     /** The architecture diagram (URL, caption, description), with an Add button for Admins. */
@@ -3888,6 +4046,8 @@ function openNewProjectDrawer(initialTab = 'team') {
       tabTeam.classList.toggle('is-active', activeTab === 'team');
       tabIbm.classList.toggle('is-active', activeTab === 'ibm');
       tabImport.classList.toggle('is-active', activeTab === 'import');
+      // Once a template is picked, the tabs and filters step aside; Back brings them back.
+      tabs.hidden = Boolean(selectedOffering);
       searchIn.hidden = activeTab === 'import' || Boolean(selectedOffering);
       content.textContent = '';
 
@@ -3901,51 +4061,92 @@ function openNewProjectDrawer(initialTab = 'team') {
         const nameIn = el('input', { type: 'text', class: 'tc-input', required: true, value: `${selectedOffering.name}-dev` });
         const regIn = el('input', { type: 'text', class: 'tc-input', value: selectedOffering.region || state.me?.region || 'us-south' });
         form.append(
-          el('button', { type: 'button', class: 'tc-btn-subtle', style: 'align-self:flex-start;', text: '← Back to offerings', onClick: () => { selectedOffering = null; renderTab(); } }),
+          el('button', { type: 'button', class: 'tc-btn-subtle tc-back-btn', text: 'Back', onClick: () => { selectedOffering = null; renderTab(); } }),
           el('div', { class: 'tc-list-box' }, [
             el('strong', { text: selectedOffering.label }),
             el('span', { class: 'tc-muted-sm', text: selectedOffering.description })
           ]),
           el('div', {}, [el('label', { class: 'tc-label', text: 'Project Name' }), nameIn]),
-          el('div', {}, [el('label', { class: 'tc-label', text: 'Target Region' }), regIn])
+          el('div', {}, [el('label', { class: 'tc-label', text: 'Target Region' }), withRestoreDefault(regIn, selectedOffering.region || state.me?.region || 'us-south', 'Target Region')])
         );
         const varInputs = {};
         for (const v of selectedOffering.variables || []) {
-          const inp = el('input', { type: 'text', class: 'tc-input', value: v.default || '' });
+          const inp = catalogInputControl(v);
           varInputs[v.key] = inp;
-          form.appendChild(el('div', {}, [el('label', { class: 'tc-label', text: v.label || v.key }), inp]));
+          const label = v.label || v.key;
+          form.appendChild(el('div', {}, [el('label', { class: 'tc-label', text: label }), withRestoreDefault(inp, v.default ?? '', label)]));
         }
         // Self-destruct timer: only on templates that allow it, with the team's policy (default, max, Never).
         const sd = selectedOffering.ephemeralReady ? cat.selfDestruct : null;
         let ttlSel = null;
         let customIn = null;
+        let syncTimerLimits = () => {};
+        const submitBtn = el('button', { type: 'submit', class: 'tc-pill-cta', text: 'Create project' });
         if (sd) {
           const pol = sd.policy;
+          const lockedBy = (k) => (sd.locked?.[k] ? 'Locked by Platform Team' : 'Set by your Admin');
           const def = (sd.choices.find((c) => c.hours === pol.defaultTtlHours) || {}).id || 'custom';
-          ttlSel = el('select', { class: 'tc-input', 'aria-describedby': 'tc-ttl-help' }, sd.choices.map((c) => el('option', { value: c.id, text: c.label, selected: c.id === def ? true : undefined })));
+          // Never stays in the list when the team doesn't allow it, disabled with the reason, so nobody asks for it blind.
+          const options = sd.choices.map((c) => el('option', { value: c.id, text: c.label, selected: c.id === def ? true : undefined }));
+          if (!pol.allowNever) options.push(el('option', { value: 'never', text: `Never (not allowed: ${lockedBy('allowNever').toLowerCase()})`, disabled: true }));
+          ttlSel = el('select', { class: 'tc-input', 'aria-describedby': 'tc-ttl-policy tc-ttl-help' }, options);
           customIn = el('input', { type: 'number', class: 'tc-input', min: '1', max: String(pol.maxTtlHours), step: '1', value: String(pol.defaultTtlHours), 'aria-label': 'Custom timer in hours', hidden: def !== 'custom' });
-          ttlSel.addEventListener('change', () => { customIn.hidden = ttlSel.value !== 'custom'; });
+          const ttlNote = el('p', { class: 'tc-field-note', role: 'status', hidden: true });
+          const usage = sd.usage;
+          const atLimit = Boolean(usage && usage.limit > 0 && usage.mine >= usage.limit);
+          const policyRows = [
+            ['Team default', formatHours(pol.defaultTtlHours), lockedBy('defaultTtlHours')],
+            ['Longest allowed', formatHours(pol.maxTtlHours), lockedBy('maxTtlHours')],
+            ['Never', pol.allowNever ? 'Allowed' : 'Not allowed', lockedBy('allowNever')],
+            pol.maxActivePerUser > 0
+              ? ['Your sandboxes', usage ? `${usage.mine} of ${usage.limit} sandboxes in use` : `Up to ${pol.maxActivePerUser} at a time`, lockedBy('maxActivePerUser')]
+              : null
+          ].filter(Boolean);
+          const policyBox = el('dl', { id: 'tc-ttl-policy', class: 'tc-ttl-policy' }, policyRows.flatMap(([k, v, src]) => [
+            el('dt', { text: k }),
+            el('dd', {}, [el('span', { text: v }), el('span', { class: 'tc-ttl-policy-src', text: src })])
+          ]));
+          syncTimerLimits = () => {
+            const never = ttlSel.value === 'never';
+            customIn.hidden = ttlSel.value !== 'custom';
+            let note = '';
+            if (!customIn.hidden && Number(customIn.value) > pol.maxTtlHours) {
+              customIn.value = String(pol.maxTtlHours);
+              note = `Your team allows up to ${formatHours(pol.maxTtlHours)}, so the timer is set to that.`;
+            }
+            if (atLimit && !never) {
+              note = `You have ${usage.mine} of ${usage.limit} sandboxes running, the most your team allows. Extend or tear one down first${pol.allowNever ? ', or choose Never' : ''}.`;
+            }
+            ttlNote.textContent = note;
+            ttlNote.hidden = !note;
+            ttlNote.classList.toggle('is-blocking', atLimit && !never);
+            submitBtn.disabled = atLimit && !never;
+          };
+          ttlSel.addEventListener('change', syncTimerLimits);
+          customIn.addEventListener('change', syncTimerLimits);
           form.appendChild(
-            el('div', {}, [
+            el('div', { class: 'tc-ttl-field' }, [
               el('label', { class: 'tc-label', text: 'Self-destruct timer' }),
-              ttlSel,
+              policyBox,
+              withRestoreDefault(ttlSel, def, 'Self-destruct timer'),
               customIn,
+              ttlNote,
               el('p', {
                 id: 'tc-ttl-help',
                 class: 'tc-muted-sm',
                 style: 'margin:0.3rem 0 0;',
-                text: `When it runs out, Teamspace undeploys the project's configurations (the project itself stays). Up to ${pol.maxTtlHours} hours${pol.maxActivePerUser ? `, ${pol.maxActivePerUser} at a time per person` : ''}.${sd.mode === 'warn-only' ? ' Teardown is in warn-only mode here: you get the warning, nothing is removed.' : ''}`
+                text: `When it runs out, Teamspace undeploys the project's configurations (the project itself stays).${sd.mode === 'warn-only' ? ' Teardown is in warn-only mode here: you get the warning, nothing is removed.' : ''}`
               })
             ])
           );
         }
-        const submitBtn = el('button', { type: 'submit', class: 'tc-pill-cta', text: 'Create project' });
         form.appendChild(submitBtn);
+        syncTimerLimits();
         form.addEventListener('submit', (e) => {
           e.preventDefault();
           const offering = selectedOffering;
           const inputs = {};
-          for (const [k, inp] of Object.entries(varInputs)) inputs[k] = inp.value;
+          for (const [k, inp] of Object.entries(varInputs)) inputs[k] = fieldValue(inp);
           const payload = {
             name: nameIn.value,
             region: regIn.value,
@@ -4001,6 +4202,9 @@ function openNewProjectDrawer(initialTab = 'team') {
         const q = searchQuery.trim();
         const recNames = new Set();
         // Free is the first tab and the default: $0 templates only, across recommended and all templates.
+        if (recCategory === null && (recommended.length || publicDAs.length)) {
+          recCategory = [...recommended, ...publicDAs].some((d) => d.oneClick) ? 'one-click' : 'all';
+        }
         const freeOnly = recCategory === 'free';
         const oneClickOnly = recCategory === 'one-click';
         const priceOk = (d) => (!freeOnly || Boolean(d.cost?.free)) && (!oneClickOnly || Boolean(d.oneClick));
@@ -4008,15 +4212,15 @@ function openNewProjectDrawer(initialTab = 'team') {
         const drawRec = () => recList.replaceChildren(...recommended.filter((r) => (freeOnly || oneClickOnly ? priceOk(r) : matchesCategory(r, recCategory))).map(daCard));
         const chips = createFilterChips({
           items: recommended,
-          value: recCategory,
-          label: 'Filter templates: free, or recommended by role',
-          leading: [['free', 'Free'], ['one-click', 'One click']],
+          value: recCategory || 'all',
+          label: 'Filter templates: one click deploy, free, or recommended by role',
+          leading: [['one-click', 'One click deploy'], ['free', 'Free']],
           onChange: (v) => {
             recCategory = v;
             renderTab();
           }
         });
-        recCategory = chips.value;
+        if (recCategory !== null) recCategory = chips.value;
         content.append(chips.element);
         if (!q && recommended.length) {
           for (const r of recommended) recNames.add(r.name);
@@ -4025,7 +4229,7 @@ function openNewProjectDrawer(initialTab = 'team') {
         }
         const rest = publicDAs.filter((d) => !recNames.has(d.name) && priceOk(d));
         if (loadingPublic && !publicDAs.length) content.appendChild(skeletonLines([85, 70, 80, 55]));
-        else if (!rest.length) content.appendChild(el('p', { class: 'tc-muted-sm', text: freeOnly ? 'No free matches here. Choose All to see paid templates too.' : oneClickOnly ? 'No one-click matches here. Choose All to see templates that need inputs.' : q ? 'No matching templates found.' : 'Nothing else to show.' }));
+        else if (!rest.length) content.appendChild(el('p', { class: 'tc-muted-sm', text: freeOnly ? 'No free matches here. Choose All to see paid templates too.' : oneClickOnly ? 'No one click deploy matches here. Choose All to see templates that need inputs.' : q ? 'No matching templates found.' : 'Nothing else to show.' }));
         for (const item of rest) content.appendChild(daCard(item));
         if (nextOffset !== null) {
           content.appendChild(
@@ -4037,11 +4241,12 @@ function openNewProjectDrawer(initialTab = 'team') {
 
       const rawList = cat.privateOfferings || [];
       const q = searchQuery.trim().toLowerCase();
+      if (teamFilter === null && rawList.length) teamFilter = rawList.some((d) => d.oneClick) ? 'one-click' : 'all';
       if (rawList.length) {
         const teamChips = createFilterChips({
-          value: teamFilter,
+          value: teamFilter || 'all',
           label: 'Filter Team Catalog templates',
-          trailing: [['one-click', 'One click']],
+          leading: [['one-click', 'One click deploy']],
           onChange: (v) => {
             teamFilter = v;
             renderTab();
@@ -4212,14 +4417,11 @@ function openNewProjectDrawer(initialTab = 'team') {
       actions.appendChild(createExternalLink(item.consoleUrl, 'Open in IBM Cloud Console ↗', { className: 'tc-btn-subtle tc-btn-xs' }));
 
       const showPreview = activeTab === 'ibm' && previewOpen.has(item.id);
-      return el('div', { class: 'tc-list-box' }, [
-        el('div', { style: 'display:flex;justify-content:space-between;gap:0.5rem;align-items:center;' }, [
-          el('strong', { text: item.label }),
-          item.cost ? null : el('span', { class: 'tc-badge-new', text: item.flavor || 'Architecture' })
-        ]),
-        item.category ? el('span', { class: 'tc-muted-sm', style: 'font-weight:600;', text: item.category }) : null,
-        el('span', { class: 'tc-muted-sm', text: item.description }),
-        daBadges(item),
+      // Title, a short description, one tag row, then the actions: the same shape on every tile.
+      return el('div', { class: 'tc-list-box tc-da-card' }, [
+        el('strong', { class: 'tc-da-title', text: item.label }),
+        item.description ? el('p', { class: 'tc-da-desc', title: item.description, text: item.description }) : null,
+        daTags(item),
         showPreview ? previewBox(item, isAdmin() && !item.inTeamCatalog ? addToTeam : null) : null,
         actions
       ]);
@@ -4271,7 +4473,9 @@ function openTeamDrawer() {
     const admin = isAdmin();
     let teamQuery = '';
     const searchIn = el('input', { type: 'search', class: 'tc-input', placeholder: 'Filter team by name, email, or role…', 'aria-label': 'Filter team members' });
-    body.append(searchIn);
+    // Admins get "Add or invite" to the right of the filter (it stacks under it on the narrowest phones).
+    const searchRow = el('div', { class: 'tc-team-search-row' }, [searchIn]);
+    body.append(searchRow);
     const selfEmail = String(state.me?.user?.email || '').toLowerCase();
     const avatarEditorBox = el('div', { class: 'tc-list-box', hidden: true });
     let avatarTargetEmail = '';
@@ -4435,8 +4639,7 @@ function openTeamDrawer() {
       const addSection = el('div', { style: 'display:flex;flex-direction:column;gap:0.55rem;' });
       const toggleAddBtn = el('button', {
         type: 'button',
-        class: 'tc-btn-subtle',
-        style: 'align-self:flex-start;',
+        class: 'tc-btn-subtle tc-team-add-btn',
         text: invitesOn ? '+ Add or invite member' : '+ Add member'
       });
 
@@ -4569,7 +4772,8 @@ function openTeamDrawer() {
         });
       });
 
-      addSection.append(toggleAddBtn, addBox);
+      searchRow.append(toggleAddBtn);
+      addSection.append(addBox);
       body.append(addSection);
     }
 
@@ -6003,7 +6207,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
               )
             : [el('span', { class: 'tc-muted-sm', text: 'No custom apps yet.' })]),
           el('div', { class: 'tc-btn-group' }, [
-            el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Add or edit in Manage Apps', onClick: openAppsDrawer })
+            el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Add or edit in Manage Apps', onClick: () => openAppsDrawer('custom') })
           ])
         ])
       );
@@ -6717,7 +6921,7 @@ function openConnectAiDrawer(initialTab, { openAddSkill = false, initialName = '
 }
 
 /* 6b. Unified Apps Drawer (460px right panel — checkmarks/pins + Admin Included/Available/Excluded + custom add) */
-function openAppsDrawer() {
+function openAppsDrawer(initialTab = 'ibm') {
   const admin = isAdmin();
   openDrawer(
     'apps',
@@ -6729,6 +6933,29 @@ function openAppsDrawer() {
     (body) => {
       let query = '';
       let category = 'all';
+      // Two tabs, like the catalog and Skills panels: IBM Cloud apps (the bundled set) and the team's Custom apps.
+      let tab = initialTab === 'custom' ? 'custom' : 'ibm';
+      let editingId = null;
+      const readOnly = repoReadOnly();
+      const isCustomApp = (a) => String(a.id || '').startsWith('custom-');
+      const tabs = el('div', { class: 'tc-tabs', role: 'tablist', 'aria-label': 'App sets' });
+      function drawTabs() {
+        const customCount = (state.config?.apps || []).filter((a) => isCustomApp(a) && (admin || normalizeVisibility(a.visibility) !== 'excluded')).length;
+        tabs.replaceChildren(...[['ibm', 'IBM Cloud apps'], ['custom', `Custom apps (${customCount})`]].map(([key, text]) => el('button', {
+          type: 'button',
+          role: 'tab',
+          'aria-selected': String(tab === key),
+          class: `tc-tab${tab === key ? ' is-active' : ''}`,
+          text,
+          onClick: () => {
+            if (tab === key) return;
+            tab = key;
+            query = '';
+            searchIn.value = '';
+            showTab();
+          }
+        })));
+      }
       const searchIn = el('input', { type: 'search', class: 'tc-input', placeholder: 'Search IBM Cloud & SaaS apps...' });
       const chipSlot = el('div');
       function drawChips() {
@@ -6811,19 +7038,27 @@ function openAppsDrawer() {
         const apps = (state.config?.apps || [])
           .filter((a) => {
             if (!admin && normalizeVisibility(a.visibility) === 'excluded') return false;
-            if (!matchesCategory(a, category)) return false;
+            if ((tab === 'custom') !== isCustomApp(a)) return false;
+            if (tab === 'ibm' && !matchesCategory(a, category)) return false;
             if (!q) return true;
             return `${a.name} ${a.description} ${a.url}`.toLowerCase().includes(q);
           })
           // A to Z. Admins also keep Included on top, Available in the middle and Excluded at the bottom.
-          .map((a) => ({ a, rank: admin ? VIS_RANK[normalizeVisibility(a.visibility)] ?? 1 : 0 }))
-          .sort((x, y) => x.rank - y.rank || x.a.name.localeCompare(y.a.name, undefined, { sensitivity: 'base', numeric: true }))
+          // Custom apps keep the team's order (Admins reorder them); IBM Cloud apps sort as below.
+          .map((a, i) => ({ a, i, rank: admin && tab === 'ibm' ? VIS_RANK[normalizeVisibility(a.visibility)] ?? 1 : 0 }))
+          .sort((x, y) => (tab === 'custom' ? x.i - y.i : x.rank - y.rank || x.a.name.localeCompare(y.a.name, undefined, { sensitivity: 'base', numeric: true })))
           .map(({ a }) => a);
 
         if (!apps.length) {
-          listWrap.appendChild(el('p', { class: 'tc-muted-sm', text: 'No matching apps.' }));
+          listWrap.appendChild(el('p', {
+            class: 'tc-muted-sm',
+            text: tab === 'custom' && !q
+              ? admin ? 'No custom apps yet. Add your team’s own tools (any https:// link) and choose who sees them.' : 'Your Admins haven’t added any custom apps yet.'
+              : 'No matching apps.'
+          }));
           return;
         }
+        const customIds = (state.config?.apps || []).filter(isCustomApp).map((a) => a.id);
 
         for (const appItem of apps) {
           const vis = normalizeVisibility(appItem.visibility);
@@ -6935,10 +7170,19 @@ function openAppsDrawer() {
                 }
               });
             }
-            const footerRow = el('div', { style: 'display:flex;align-items:center;gap:0.45rem;' }, [
-              el('div', { style: 'flex:1;' }, [seg]),
+            const pos = customIds.indexOf(appItem.id);
+            const customTools = isCustom && !readOnly
+              ? [
+                  el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Edit', 'aria-label': `Edit ${appItem.name}`, onClick: () => openCustomForm(appItem) }),
+                  el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: '↑', title: 'Move up', 'aria-label': `Move ${appItem.name} up`, disabled: pos <= 0 || isInFlight('app-order-custom'), onClick: () => moveCustom(appItem.id, -1) }),
+                  el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: '↓', title: 'Move down', 'aria-label': `Move ${appItem.name} down`, disabled: pos === customIds.length - 1 || isInFlight('app-order-custom'), onClick: () => moveCustom(appItem.id, 1) })
+                ]
+              : [];
+            const footerRow = el('div', { class: 'tc-app-picker-footer' }, [
+              el('div', { class: 'tc-app-picker-seg' }, [seg]),
               statusBtn,
-              isCustom
+              ...customTools,
+              isCustom && !readOnly
                 ? el('button', {
                     type: 'button',
                     class: 'tc-btn-subtle tc-btn-xs tc-btn-danger',
@@ -6946,7 +7190,7 @@ function openAppsDrawer() {
                     disabled: isInFlight(`app-vis:${appItem.id}`),
                     onClick: () => {
                       const nextApps = (state.config?.apps || []).filter((a) => a.id !== appItem.id);
-                      saveConfigPatch({ apps: nextApps }, { redraw: drawList, key: `app-vis:${appItem.id}`, saved: `Removed ${appItem.name}` });
+                      saveConfigPatch({ apps: nextApps }, { redraw: () => (drawTabs(), drawList()), key: `app-vis:${appItem.id}`, saved: `Removed ${appItem.name}` });
                     }
                   })
                 : null
@@ -6990,8 +7234,23 @@ function openAppsDrawer() {
         drawList();
       });
 
+      let customSection = null;
+      let openCustomForm = () => {};
+      const readOnlyNote = admin && readOnly ? repoReadOnlyNotice() : null;
+      /** Move a custom app up or down among the custom apps (a team setting, so it may go to the repo). */
+      function moveCustom(id, dir) {
+        const apps = [...(state.config?.apps || [])];
+        const idxs = apps.map((a, i) => (isCustomApp(a) ? i : -1)).filter((i) => i >= 0);
+        const at = idxs.findIndex((i) => apps[i].id === id);
+        const to = at + dir;
+        if (at < 0 || to < 0 || to >= idxs.length) return;
+        [apps[idxs[at]], apps[idxs[to]]] = [apps[idxs[to]], apps[idxs[at]]];
+        saveConfigPatch({ apps }, { redraw: () => drawList(true), key: 'app-order-custom', saved: 'Custom app order saved for everyone' });
+      }
+
       if (admin) {
-        const customSection = el('div', { style: 'display:flex;flex-direction:column;gap:0.55rem;' });
+        customSection = el('div', { style: 'display:flex;flex-direction:column;gap:0.55rem;' });
+        if (readOnlyNote) customSection.append(readOnlyNote);
         const toggleCustomBtn = el('button', {
           type: 'button',
           class: 'tc-btn-subtle',
@@ -7019,28 +7278,44 @@ function openAppsDrawer() {
           el('label', { class: 'tc-cat-check' }, [el('input', { type: 'checkbox', value: id }), el('span', { text })])
         );
         const catField = el('fieldset', { class: 'tc-cat-fieldset' }, [el('legend', { class: 'tc-muted-sm', text: 'Use cases (optional)' }), ...catBoxes]);
-        const cancelCustomBtn = el('button', {
-          type: 'button',
-          class: 'tc-btn-subtle tc-btn-sm',
-          text: 'Cancel',
-          onClick: () => {
-            customForm.hidden = true;
-            toggleCustomBtn.hidden = false;
-            customForm.reset();
-          }
-        });
+        const closeCustomForm = () => {
+          customForm.hidden = true;
+          toggleCustomBtn.hidden = readOnly;
+          customForm.reset();
+          editingId = null;
+        };
+        const cancelCustomBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Cancel', onClick: closeCustomForm });
+        const formTitle = el('strong', { style: 'font-size:0.86rem;', text: 'Add a custom app' });
+        const formSubmit = el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm', text: 'Add app' });
 
-        toggleCustomBtn.addEventListener('click', () => {
+        /** Open the form empty (add) or filled in from an app (edit). */
+        openCustomForm = (appItem = null) => {
+          customForm.reset();
+          editingId = appItem?.id || null;
+          formTitle.textContent = appItem ? `Edit ${appItem.name}` : 'Add a custom app';
+          formSubmit.textContent = appItem ? 'Save app' : 'Add app';
+          if (appItem) {
+            nameIn.value = appItem.name || '';
+            descIn.value = appItem.description || '';
+            urlIn.value = appItem.url || '';
+            statusUrlIn.value = appItem.statusUrl || '';
+            iconIn.value = APP_ICONS[appItem.icon] ? appItem.icon : 'paver';
+            visIn.value = normalizeVisibility(appItem.visibility);
+            badgeIn.value = appItem.badge || '';
+            for (const b of catBoxes) {
+              const input = b.querySelector('input');
+              input.checked = (appItem.categories || []).includes(input.value);
+            }
+          }
           customForm.hidden = false;
           toggleCustomBtn.hidden = true;
+          customForm.scrollIntoView({ block: 'nearest' });
           nameIn.focus();
-        });
+        };
+        toggleCustomBtn.addEventListener('click', () => openCustomForm());
 
         customForm.append(
-          el('div', { style: 'display:flex;justify-content:space-between;align-items:center;' }, [
-            el('strong', { style: 'font-size:0.86rem;', text: 'Add Custom Direct App' }),
-            cancelCustomBtn
-          ]),
+          el('div', { style: 'display:flex;justify-content:space-between;align-items:center;' }, [formTitle, cancelCustomBtn]),
           nameIn,
           descIn,
           urlIn,
@@ -7050,45 +7325,65 @@ function openAppsDrawer() {
           visIn,
           badgeIn,
           catField,
-          el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm', text: 'Add app' })
+          formSubmit
         );
         customForm.addEventListener('submit', (e) => {
           e.preventDefault();
-          const submitBtn = customForm.querySelector('button[type="submit"]');
+          const url = urlIn.value.trim();
+          if (!/^https:\/\//i.test(url)) {
+            showToast('App links must start with https://');
+            urlIn.focus();
+            return;
+          }
+          const fields = {
+            name: nameIn.value.trim(),
+            description: descIn.value.trim(),
+            url,
+            statusUrl: statusUrlIn.value.trim(),
+            icon: iconIn.value || 'paver',
+            badge: badgeIn.value.trim(),
+            visibility: visIn.value,
+            categories: catBoxes.map((b) => b.querySelector('input')).filter((i) => i.checked).map((i) => i.value)
+          };
+          const current = state.config?.apps || [];
+          const editing = editingId;
+          const nextApps = editing
+            ? current.map((a) => (a.id === editing ? { ...a, ...fields } : a))
+            : [...current, { id: `custom-${Date.now()}`, ...fields }];
           saveConfigPatch(
-            {
-              apps: [
-                ...(state.config?.apps || []),
-                {
-                  id: `custom-${Date.now()}`,
-                  name: nameIn.value,
-                  description: descIn.value,
-                  url: urlIn.value,
-                  statusUrl: statusUrlIn.value.trim(),
-                  icon: iconIn.value || 'paver',
-                  badge: badgeIn.value,
-                  visibility: visIn.value,
-                  categories: catBoxes.map((b) => b.querySelector('input')).filter((i) => i.checked).map((i) => i.value)
-                }
-              ]
-            },
-            { redraw: () => (drawChips(), drawList()), control: submitBtn, key: 'app-add', saved: `Added ${nameIn.value}` }
+            { apps: nextApps },
+            { redraw: () => (drawTabs(), drawChips(), drawList()), control: formSubmit, key: 'app-add', saved: editing ? `Saved ${fields.name}` : `Added ${fields.name}` }
           ).then((r) => {
             // The form stays filled in if the save failed, so the Admin can fix it and retry.
-            if (!r.ok) return;
-            customForm.reset();
-            customForm.hidden = true;
-            toggleCustomBtn.hidden = false;
+            if (r.ok) closeCustomForm();
           });
         });
         customSection.append(toggleCustomBtn, customForm);
-        body.append(infoBanner, customSection, chipSlot, searchIn, listWrap);
+        toggleCustomBtn.hidden = readOnly;
+        body.append(tabs, infoBanner, customSection, chipSlot, searchIn, listWrap);
       } else {
-        body.append(infoBanner, chipSlot, searchIn, listWrap);
+        body.append(tabs, infoBanner, chipSlot, searchIn, listWrap);
+      }
+
+      function showTab() {
+        drawTabs();
+        const custom = tab === 'custom';
+        chipSlot.hidden = custom;
+        if (customSection) customSection.hidden = !custom;
+        if (readOnlyNote) readOnlyNote.hidden = !custom;
+        searchIn.placeholder = custom ? 'Search custom apps...' : 'Search IBM Cloud & SaaS apps...';
+        infoBanner.textContent = custom
+          ? admin
+            ? 'Your team’s own tools. Included apps appear on everyone’s Home; Available apps can be pinned by members; Excluded apps stay hidden.'
+            : 'Tools your Admins added. Pin Available ones to show them on your Home grid.'
+          : admin
+            ? 'Included apps appear on everyone’s Home; Available apps can be pinned by members; Excluded apps stay hidden.'
+            : 'Pin apps to show them on your Teamspace Home grid. All app tiles open directly in IBM Cloud.';
+        drawList();
       }
 
       drawChips();
-      drawList();
+      showTab();
     }
   );
 }
@@ -7282,7 +7577,18 @@ function openEditShortcutsDrawer() {
         const chk = el('input', { type: 'checkbox' });
         chk.checked = Boolean(sc.adminOnly);
         lbl.addEventListener('input', () => { sc.label = lbl.value; });
-        url.addEventListener('input', () => { sc.url = url.value; });
+        url.addEventListener('input', () => {
+          sc.url = url.value;
+          // A console link names itself while the label is still the placeholder (or its own earlier guess).
+          const parsed = consoleShortcutFromUrl(url.value);
+          if (parsed.ok && (!sc.label.trim() || sc.label === 'New link' || sc.label === sc.autoLabel)) {
+            sc.label = lbl.value = sc.autoLabel = parsed.label;
+          }
+        });
+        url.addEventListener('change', () => {
+          const parsed = consoleShortcutFromUrl(url.value);
+          if (parsed.ok) sc.url = url.value = parsed.url;
+        });
         chk.addEventListener('change', () => { sc.adminOnly = chk.checked; });
 
         if (!sc.id) sc.id = `sc-${idx}-${Date.now()}`;
@@ -7294,7 +7600,7 @@ function openEditShortcutsDrawer() {
               el('span', { class: 'tc-btn-group' }, [
                 el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', 'aria-label': `Move ${sc.label} up`, text: '↑', disabled: idx === 0, onClick: () => { draft.splice(idx - 1, 0, draft.splice(idx, 1)[0]); draw(); } }),
                 el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', 'aria-label': `Move ${sc.label} down`, text: '↓', disabled: idx === draft.length - 1, onClick: () => { draft.splice(idx + 1, 0, draft.splice(idx, 1)[0]); draw(); } }),
-                el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs tc-btn-danger', text: 'Remove', onClick: () => { draft.splice(idx, 1); draw(); } })
+                el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs tc-btn-danger', text: 'Remove', onClick: () => { draft.splice(idx, 1); draw(); drawPicks(); } })
               ])
             ])
           ]);
@@ -7311,10 +7617,61 @@ function openEditShortcutsDrawer() {
         listWrap.appendChild(row);
       });
     }
+    // Add an IBM Cloud page: paste any cloud.ibm.com link (labelled from its path, account noise removed) or pick one.
+    const pasteIn = el('input', { type: 'url', class: 'tc-input', placeholder: 'Paste a cloud.ibm.com link', 'aria-label': 'IBM Cloud console link', 'aria-describedby': 'tc-sc-paste-hint' });
+    const pasteHint = el('div', { id: 'tc-sc-paste-hint', class: 'tc-muted-sm', 'aria-live': 'polite', text: 'The label comes from the page, e.g. /iam/groups → Access groups.' });
+    const pasteAdd = el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm tc-sc-paste-add', text: 'Add', disabled: true });
+    const pickRow = el('div', { class: 'tc-sc-picks', role: 'group', 'aria-label': 'Common IBM Cloud pages' });
+    const sameUrl = (a, b) => String(a || '').replace(/\/+$/, '') === String(b || '').replace(/\/+$/, '');
+    function addShortcut(label, url) {
+      if (draft.some((x) => sameUrl(x.url, url))) {
+        showToast(`${label} is already a shortcut`);
+        return;
+      }
+      draft.push({ id: `sc-${Date.now()}`, label, url, adminOnly: false });
+      draw();
+      drawPicks();
+    }
+    function drawPicks() {
+      const picks = COMMON_CONSOLE_PAGES.filter((p) => !draft.some((x) => sameUrl(x.url, `https://cloud.ibm.com${p.path}`)));
+      pickRow.replaceChildren(...picks.map((p) => el('button', {
+        type: 'button',
+        class: 'tc-filter-chip tc-sc-pick',
+        text: `+ ${p.label}`,
+        title: `https://cloud.ibm.com${p.path}`,
+        onClick: () => addShortcut(p.label, `https://cloud.ibm.com${p.path}`)
+      })));
+    }
+    function updatePaste() {
+      const v = pasteIn.value.trim();
+      const parsed = consoleShortcutFromUrl(v);
+      pasteAdd.disabled = !parsed.ok;
+      pasteHint.classList.toggle('is-error', Boolean(v) && !parsed.ok);
+      pasteHint.textContent = !v
+        ? 'The label comes from the page, e.g. /iam/groups → Access groups.'
+        : parsed.ok ? `Adds “${parsed.label}” → ${parsed.url}` : parsed.error;
+    }
+    pasteIn.addEventListener('input', updatePaste);
+    const pasteForm = el('form', { class: 'tc-list-box tc-sc-paste' }, [
+      el('strong', { style: 'font-size:0.86rem;', text: 'Add an IBM Cloud page' }),
+      el('div', { class: 'tc-sc-paste-row' }, [pasteIn, pasteAdd]),
+      pasteHint,
+      pickRow
+    ]);
+    pasteForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const parsed = consoleShortcutFromUrl(pasteIn.value);
+      if (!parsed.ok) return;
+      addShortcut(parsed.label, parsed.url);
+      pasteIn.value = '';
+      updatePaste();
+    });
     draw();
+    drawPicks();
 
     // Save always sits bottom left in the sticky footer; everything else goes to its right.
     body.append(
+      pasteForm,
       listWrap,
       el('div', { class: 'tc-drawer-sticky-footer' }, [
         el('button', {

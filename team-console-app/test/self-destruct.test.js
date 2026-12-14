@@ -88,6 +88,13 @@ test('Status Pulse: 2-hour warning with Extend for the owner, failed teardown wi
   assert.equal(failed.badge, 'Teardown failed');
   assert.equal(failed.transactionId, 'txn-123');
   assert.ok(!blocks.some((b) => b.projectId === 'b' || b.projectId === 'd'));
+  // With the policy, Extend says what it would add: capped at now + max, 0 once at the max.
+  const pol = { defaultTtlHours: 2, maxTtlHours: 4, allowNever: false, maxActivePerUser: 3 };
+  const capped = selfDestructPulseBlocks({ projects, mode: 'on', now, viewerOwner: 'me', policy: pol }).find((b) => b.id === 'self-destruct-a');
+  assert.equal(capped.extendHours, 2);
+  assert.equal(capped.maxTtlHours, 4);
+  const atMax = selfDestructPulseBlocks({ projects, mode: 'on', now, viewerOwner: 'me', policy: { ...pol, maxTtlHours: 1 } }).find((b) => b.id === 'self-destruct-a');
+  assert.equal(atMax.extendHours, 0);
   assert.equal(selfDestructPulseBlocks({ projects, mode: 'on', now, viewerOwner: 'someone-else' }).find((b) => b.id === 'self-destruct-a').actionType, 'outputs');
   assert.deepEqual(selfDestructPulseBlocks({ projects, mode: 'off', now }), []);
 });
@@ -183,6 +190,12 @@ test('only templates an Admin allowed get a timer; tags carry the expiry and an 
     assert.equal(owner, `${OWNER_TAG}:${ownerHash(TEST_SESSION_SECRET, 'user@corp.example')}`);
     assert.ok(!tags.join(' ').includes('corp.example'), 'never the email');
 
+    // The picker learns the limit and the member's own usage up front (a count only), and whether values are locked.
+    const after = (await (await call(user, 'GET', '/api/catalog')).json()).selfDestruct;
+    assert.deepEqual(after.usage, { mine: 1, limit: 1 });
+    assert.equal(after.locked.maxTtlHours, false);
+    assert.ok(!JSON.stringify(after).includes('corp.example'), 'no emails or owner hashes');
+
     res = await create('sandbox-two');
     assert.equal(res.status, 409, 'max sandboxes per person');
 
@@ -241,7 +254,10 @@ test('project tiles tick from expiresAt in the browser: one shared timer, paused
   assert.match(app, /finalHour \? 1000 : 60_000/);
   assert.match(app, /'Torn down'/);
   assert.match(app, /'Self-destruct timer'/);
-  assert.match(app, /'Extend \+24h'/);
+  assert.match(app, /`Extend \+\$\{hours\}h`/, 'Extend says how much it adds');
+  assert.match(app, /'At team maximum'/);
+  assert.match(app, /of \$\{usage\.limit\} sandboxes running/, 'the sandbox limit shows before Start');
+  assert.match(app, /Locked by Platform Team/);
   assert.match(app, /'Allow self-destruct timer'/);
   assert.doesNotMatch(app.slice(app.indexOf('function scheduleCountdowns')), /^\s*api\('\/api\/projects'\)/m, 'no server polling for the countdown');
 });

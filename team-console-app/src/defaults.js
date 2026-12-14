@@ -128,8 +128,44 @@ export async function resolveDefaultLinks(config, { fetchImpl = globalThis.fetch
 export function applyCatalogLinkToShortcuts(shortcuts, config) {
   const catalogUrl = config?.teamCatalogId
     ? `https://cloud.ibm.com/catalog#private_catalog?catalogId=${encodeURIComponent(config.teamCatalogId)}`
-    : 'https://cloud.ibm.com/content-mgmt/catalogs';
+    : 'https://cloud.ibm.com/catalog';
   return (shortcuts || []).map((s) => (s.id === 'team-catalog' ? { ...s, url: catalogUrl } : { ...s }));
+}
+
+/**
+ * Default shortcuts that duplicated an App tile once billing, IAM, account and the like became Apps (before
+ * default-links 1.4.0). A saved shortcut still equal to one of these (same id and URL) was never changed by the team,
+ * so it is retired; anything a team added or edited is kept.
+ */
+export const RETIRED_DEFAULT_SHORTCUTS = [
+  { id: 'support-center', url: 'https://cloud.ibm.com/unifiedsupport/supportcenter' },
+  { id: 'iam-access', url: 'https://cloud.ibm.com/iam/overview' },
+  { id: 'billing-usage', url: 'https://cloud.ibm.com/billing' },
+  { id: 'account', url: 'https://cloud.ibm.com/account' },
+  { id: 'enterprise', url: 'https://cloud.ibm.com/enterprise' },
+  { id: 'cbr', url: 'https://cloud.ibm.com/context-based-restrictions' }
+];
+
+/**
+ * Retire untouched app-duplicating defaults from saved shortcuts. When any were retired, the current defaults the
+ * team doesn't have yet (by id or URL) are added at the end, so the row keeps its everyday pages. Idempotent.
+ */
+export function migrateDefaultShortcuts(shortcuts, defaults) {
+  if (!Array.isArray(shortcuts)) return shortcuts;
+  // The old "Catalogs" default opened Catalog Management (now an App); untouched, it becomes today's Catalog default.
+  const catalogDefault = (defaults || []).find((d) => d.id === 'team-catalog');
+  if (catalogDefault && shortcuts.some((s) => s?.id === 'team-catalog' && s.label === 'Catalogs' && s.url === 'https://cloud.ibm.com/content-mgmt/catalogs')) {
+    shortcuts = shortcuts.map((s) => (s?.id === 'team-catalog' && s.label === 'Catalogs' && s.url === 'https://cloud.ibm.com/content-mgmt/catalogs' ? { ...s, label: catalogDefault.label, url: catalogDefault.url } : s));
+  }
+  const retired = (s) => RETIRED_DEFAULT_SHORTCUTS.some((r) => s && s.id === r.id && String(s.url || '').replace(/\/+$/, '') === r.url);
+  if (!shortcuts.some(retired)) return shortcuts;
+  const kept = shortcuts.filter((s) => !retired(s));
+  const ids = new Set(kept.map((s) => s?.id));
+  const urls = new Set(kept.map((s) => String(s?.url || '').replace(/\/+$/, '')));
+  for (const d of defaults || []) {
+    if (!ids.has(d.id) && !urls.has(String(d.url).replace(/\/+$/, ''))) kept.push({ ...d });
+  }
+  return kept;
 }
 
 export function buildDefaultShortcuts(config, manifest = BUNDLED_LINKS) {
