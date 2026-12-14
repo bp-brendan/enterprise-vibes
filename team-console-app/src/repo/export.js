@@ -132,10 +132,13 @@ export function consoleJsonFromConfig(cfg) {
   if (agents) out.agents = agents;
   // Likewise MCP: written only when something is turned off.
   const scopeOff = Object.entries(cfg.mcpScope || {}).filter(([, v]) => v === false);
-  if (cfg.mcpEnabled === false || cfg.mcpUserTokensEnabled === false || scopeOff.length) {
+  const oauthDays = Number.isInteger(cfg.mcpOauthMaxSessionDays) && cfg.mcpOauthMaxSessionDays !== 30 ? cfg.mcpOauthMaxSessionDays : null;
+  if (cfg.mcpEnabled === false || cfg.mcpUserTokensEnabled === false || cfg.mcpOauthEnabled === false || oauthDays || scopeOff.length) {
     out.mcp = {
       enabled: cfg.mcpEnabled !== false,
       ...(cfg.mcpUserTokensEnabled === false ? { userTokens: false } : {}),
+      ...(cfg.mcpOauthEnabled === false ? { oauthEnabled: false } : {}),
+      ...(oauthDays ? { oauthMaxSessionDays: oauthDays } : {}),
       scope: Object.fromEntries(['projects', 'notes', 'skills', 'diagrams'].map((k) => [k, cfg.mcpScope?.[k] !== false]))
     };
   }
@@ -173,6 +176,8 @@ export function configPatchFromConsoleJson(json, currentCfg = {}) {
   patch.agents = sanitizeAgentsPolicy(json.agents || {}, {});
   patch.mcpEnabled = json.mcp?.enabled !== false;
   if (typeof json.mcp?.userTokens === 'boolean') patch.mcpUserTokensEnabled = json.mcp.userTokens;
+  patch.mcpOauthEnabled = json.mcp?.oauthEnabled !== false;
+  patch.mcpOauthMaxSessionDays = Number.isInteger(json.mcp?.oauthMaxSessionDays) ? json.mcp.oauthMaxSessionDays : 30;
   patch.mcpScope = Object.fromEntries(['projects', 'notes', 'skills', 'diagrams'].map((k) => [k, json.mcp?.scope?.[k] !== false]));
   if (json.apps) patch.apps = json.apps;
   if (json.shortcuts) patch.shortcuts = json.shortcuts;

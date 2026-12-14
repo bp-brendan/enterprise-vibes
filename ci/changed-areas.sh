@@ -34,4 +34,4 @@ flag catalog '^(ibm_catalog\.json|solutions/|modules/|ci/validate_catalog\.py|re
 flag go '^tests/'
 flag docs '(\.md$|^ci/check_links\.py)'
 flag e2e '^(app/(src|public)/|team-console-app/(src|public)/|ci/e2e/)'
-flag mcp '^(team-console-app/src/|ci/mcp/)'
+flag mcp '^(team-console-app/src/|team-console-app/test/mcp-(python-sdk|oauth-python)\.test\.js|ci/mcp/)'

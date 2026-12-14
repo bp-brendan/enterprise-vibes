@@ -309,7 +309,8 @@ export function createAuthManager(
       lastClientVersion: rec.lastClientVersion || '',
       useCount: Number(rec.useCount || 0),
       active: isTokenActive(rec, currentMs),
-      ...(rec.source === 'deploy' ? { source: 'deploy' } : {})
+      ...(rec.source === 'deploy' ? { source: 'deploy' } : {}),
+      ...(rec.source === 'oauth' ? { source: 'oauth', clientName: rec.clientName || '', scope: rec.scope || 'mcp:read' } : {})
     };
   }
 
@@ -338,7 +339,8 @@ export function createAuthManager(
         lastUsedAt: t.lastUsedAt,
         lastClientName: t.lastClientName,
         lastClientVersion: t.lastClientVersion,
-        useCount: t.useCount
+        useCount: t.useCount,
+        ...(t.source === 'oauth' ? { oauth: true } : {})
       }));
   }
 
@@ -380,6 +382,7 @@ export function createAuthManager(
       const idx = existing.findIndex((rec) => rec.id === id);
       if (idx === -1) throw httpError(404, `MCP token not found: ${id}`);
       const old = existing[idx];
+      if (old.source === 'oauth') throw httpError(409, 'This agent signed in with OAuth: reconnect it from the agent, or revoke it here.');
       if (!isAdmin && (!actor || String(old.ownerEmail || '').toLowerCase() !== actor)) {
         throw httpError(403, 'You can only regenerate prompts for your own MCP keys.');
       }
@@ -420,11 +423,11 @@ export function createAuthManager(
     await store.updateMcpTokens((existing) => {
       const activeList = existing.filter((rec) => isTokenActive(rec, currentMs));
       const own = activeList.filter((rec) => String(rec.ownerEmail || '').toLowerCase() === cleanEmail);
-      if (write && own.filter((rec) => rec.access === 'write').length >= MAX_WRITE_KEYS_PER_PERSON) {
+      if (write && own.filter((rec) => rec.access === 'write' && rec.source !== 'oauth').length >= MAX_WRITE_KEYS_PER_PERSON) {
         throw httpError(400, `Maximum of ${MAX_WRITE_KEYS_PER_PERSON} active write keys per person reached; revoke one first.`);
       }
       if (!write && roleNorm === 'user' && cleanEmail) {
-        const ownActive = own.filter((rec) => rec.access !== 'write').length;
+        const ownActive = own.filter((rec) => rec.access !== 'write' && rec.source !== 'oauth').length;
         if (ownActive >= 2) {
           throw httpError(400, 'Maximum of 2 active personal MCP keys reached; revoke an existing key first.');
         }
@@ -443,8 +446,11 @@ export function createAuthManager(
    * Regenerate works. A new secret (redeploy with a rotated key) revokes the previous deploy key; a key the team
    * revoked or regenerated is never brought back on restart.
    */
-  async function ensureDeployMcpKey(raw) {
+  async function ensureDeployMcpKey(raw, { write = false, ownerEmail = '' } = {}) {
     const token = String(raw || '').trim();
+    // A write key always has a person behind it (the owner, admin_emails[0]) and is short-lived like any write key.
+    const owner = String(ownerEmail || '').trim().toLowerCase();
+    const writeKey = Boolean(write && owner);
     if (!/^tc_mcp_[A-Za-z0-9_-]{20,80}$/.test(token) || !store?.updateMcpTokens) return { changed: false };
     const hash = hashToken(token);
     let changed = false;
@@ -453,7 +459,15 @@ export function createAuthManager(
       const currentMs = now();
       const stampedAt = new Date(currentMs).toISOString();
       const next = existing.map((rec) => (rec.source === 'deploy' && isTokenActive(rec, currentMs) ? { ...rec, revokedAt: stampedAt } : rec));
-      const { record } = newMcpTokenRecord({ label: DEPLOY_KEY_LABEL, ttlDays: 90, ownerEmail: '', ownerName: 'Deploy', ownerRole: 'admin', write: false, currentMs });
+      const { record } = newMcpTokenRecord({
+        label: DEPLOY_KEY_LABEL,
+        ttlDays: writeKey ? Math.max(...WRITE_KEY_TTLS) : 90,
+        ownerEmail: writeKey ? owner : '',
+        ownerName: writeKey ? cleanStr(owner.split('@')[0], 80) : 'Deploy',
+        ownerRole: 'admin',
+        write: writeKey,
+        currentMs
+      });
       record.prefix = `${token.slice(0, 14)}…`;
       record.hash = hash;
       record.source = 'deploy';
@@ -540,7 +554,11 @@ export function createAuthManager(
     return count;
   }
 
-  async function authenticateBearer(raw) {
+  /**
+   * `resource` is this Teamspace's MCP URL for the request: OAuth access tokens are bound to the resource they were
+   * issued for (RFC 8707) and expire after an hour; static keys are not bound.
+   */
+  async function authenticateBearer(raw, { resource = '' } = {}) {
     if (!raw) return null;
     if (config.mcpApiToken && timingSafeEqualStr(raw, config.mcpApiToken)) {
       return {
@@ -558,6 +576,9 @@ export function createAuthManager(
       const tokens = await store.getMcpTokens();
       const currentMs = now();
       const matched = tokens.find((rec) => isTokenActive(rec, currentMs) && timingSafeEqualStr(rec.hash, incomingHash));
+      const oauth = matched?.source === 'oauth';
+      if (oauth && (!matched.accessExpiresAt || Date.parse(matched.accessExpiresAt) <= currentMs)) return null;
+      if (oauth && (!resource || matched.resource !== resource)) return null;
       if (matched) {
         return {
           email: `agent+${matched.id}@team-console`,
@@ -568,7 +589,8 @@ export function createAuthManager(
           tokenId: matched.id,
           ownerEmail: matched.ownerEmail || '',
           ownerName: matched.ownerName || '',
-          method: 'mcp-token',
+          method: oauth ? 'mcp-oauth' : 'mcp-token',
+          ...(oauth ? { clientId: matched.clientId } : {}),
           isBrowser: false
         };
       }
@@ -593,7 +615,7 @@ export function createAuthManager(
   async function authenticateRequest(req) {
     const authHeader = String(req.headers.authorization || '').trim();
     if (authHeader && /^bearer\s+/i.test(authHeader)) {
-      return authenticateBearer(authHeader.replace(/^bearer\s+/i, '').trim());
+      return authenticateBearer(authHeader.replace(/^bearer\s+/i, '').trim(), { resource: `${getBaseUrl(req)}/mcp` });
     }
 
     const cookieSession = await verifySessionCookie(req);
@@ -673,13 +695,15 @@ export function createAuthManager(
     return `${proto}://${host}`;
   }
 
-  async function createOidcLogin(req, isHttps) {
+  async function createOidcLogin(req, isHttps, returnTo = '') {
     if (!isAppIdConfigured) return null;
     const state = base64UrlEncode(crypto.randomBytes(24));
     const nonce = base64UrlEncode(crypto.randomBytes(24));
     const codeVerifier = base64UrlEncode(crypto.randomBytes(32));
     const codeChallenge = base64UrlEncode(crypto.createHash('sha256').update(codeVerifier).digest());
-    const cookieValue = signValue('oidc', { s: state, v: codeVerifier, n: nonce, exp: now() + OIDC_STATE_TTL_MS });
+    // Only the MCP OAuth consent page may ask to come back after sign-in (no open redirect).
+    const back = safeReturnTo(returnTo);
+    const cookieValue = signValue('oidc', { s: state, v: codeVerifier, n: nonce, ...(back ? { r: back } : {}), exp: now() + OIDC_STATE_TTL_MS });
     const redirectUri = `${getBaseUrl(req)}/auth/callback`;
     const qs = new URLSearchParams({
       client_id: config.appIdClientId,
@@ -699,6 +723,11 @@ export function createAuthManager(
         isHttps
       })
     };
+  }
+
+  function safeReturnTo(raw) {
+    const v = String(raw || '');
+    return v.length <= 3000 && /^\/oauth\/authorize\?[\x21-\x7e]*$/.test(v) ? v : '';
   }
 
   function buildClearOidcCookieHeader(isHttps) {
@@ -799,7 +828,8 @@ export function createAuthManager(
     const claimPicture = String(claims.picture || '').trim();
     return {
       ok: true,
-      session: await createSessionPayload(email, displayName, provider === 'saml' ? 'saml-sso' : 'appid-oidc', null, claimPicture)
+      session: await createSessionPayload(email, displayName, provider === 'saml' ? 'saml-sso' : 'appid-oidc', null, claimPicture),
+      returnTo: safeReturnTo(stored.r)
     };
   }
 
@@ -824,6 +854,10 @@ export function createAuthManager(
   }
 
   return {
+    signValue,
+    verifyValue,
+    hashToken,
+    isTokenActive,
     requireFreshAdmin,
     isAppIdConfigured,
     isBootstrapConfigured,

@@ -19,7 +19,9 @@ export function catalog(env) {
           displayName: 'Teamspace',
           documentationUrl: 'https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/team-console.md',
           providerDisplayName: 'Made with Best Practice',
+          locations: cfg.locations,
         },
+        ...(cfg.sso.enabled ? { dashboard_client: { id: cfg.sso.clientId, redirect_uri: cfg.sso.redirectUri } } : {}),
         plans: [
           {
             id: cfg.plans.lite,
@@ -27,7 +29,7 @@ export function catalog(env) {
             description: 'One free Teamspace per IBM Cloud account.',
             free: true,
             bindable: false,
-            metadata: { displayName: 'Lite' },
+            metadata: { displayName: 'Lite', locations: cfg.locations },
           },
           {
             id: cfg.plans.standard,
@@ -35,7 +37,7 @@ export function catalog(env) {
             description: 'Each additional Teamspace, billed per instance-hour (US$49 a month for a full month).',
             free: false,
             bindable: false,
-            metadata: { displayName: 'Standard' },
+            metadata: { displayName: 'Standard', locations: cfg.locations },
           },
         ],
       },
@@ -86,7 +88,10 @@ export async function provision(request, env, id, meta, now) {
   const accountId = str(ctx.account_id, 128);
   if (!accountId) return osbError(400, 'context.account_id is required');
   const crn = str(ctx.crn, 512);
-  const region = str(ctx.region, 64) || regionFromCrn(crn) || 'global';
+  const region = str(ctx.region, 64) || regionFromCrn(crn) || regionFromCrn(str(ctx.target_crn, 512)) || cfg.locations[0];
+  if (!cfg.locations.includes(region)) {
+    return osbError(400, `Teamspace is not offered in ${region}. Choose one of: ${cfg.locations.join(', ')}.`, 'UnsupportedLocation');
+  }
   const origin = new URL(request.url).origin;
 
   const existing = await getInstance(env.DB, id);
@@ -136,11 +141,15 @@ export async function update(request, env, id, meta, now) {
   if (plan === 'lite' && cfg.enforceOneLite && (await otherActiveLite(env.DB, existing.account_id, id))) {
     return osbError(422, LITE_TAKEN, 'LiteLimitReached');
   }
-  await env.DB.batch([
+  // A disabled instance has no open period: record the new plan, and enabling opens a period on it.
+  const periods = existing.enabled === 0 ? [] : [
     env.DB.prepare('UPDATE plan_periods SET end_ms = ? WHERE instance_id = ? AND end_ms IS NULL').bind(now, id),
     env.DB.prepare('INSERT INTO plan_periods (instance_id, plan, plan_id, start_ms) VALUES (?, ?, ?, ?)').bind(
       id, plan, body.plan_id, now
     ),
+  ];
+  await env.DB.batch([
+    ...periods,
     env.DB.prepare(
       'UPDATE instances SET plan = ?, plan_id = ?, originating_iam_id = COALESCE(?, originating_iam_id), api_version = ?, updated_at = ? WHERE id = ?'
     ).bind(plan, body.plan_id, meta.identity?.iamId ?? null, meta.version, now, id),
@@ -184,4 +193,56 @@ export async function fetchInstance(request, env, id) {
 
 export function requestMeta(request, version) {
   return { version, identity: parseOriginatingIdentity(request.headers.get('x-broker-api-originating-identity')) };
+}
+
+// IBM Cloud extension: GET/PUT /bluemix_v1/service_instances/:id. IBM disables an instance on account suspension
+// (IBMCLOUD_ACCT_SUSPEND), when a deleted instance enters reclamation (IBMCLOUD_RECLAMATION_SCHEDULE) or on admin
+// request, and enables it again on reactivation or restore (IBMCLOUD_ACCT_ACTIVATE, IBMCLOUD_RECLAMATION_RESTORE).
+// Final reclamation arrives as a normal OSB DELETE. Response body: { active, enabled, last_active }.
+const stateBody = (row) => ({ active: row.enabled !== 0, enabled: row.enabled !== 0 });
+
+function checkServiceQuery(request, cfg) {
+  const sid = new URL(request.url).searchParams.get('service_id');
+  return !sid || sid === cfg.serviceId;
+}
+
+export async function getState(request, env, id) {
+  const cfg = config(env);
+  if (!checkServiceQuery(request, cfg)) return osbError(400, 'Unknown service_id');
+  const existing = await getInstance(env.DB, id);
+  if (!existing || existing.deleted_at) return json({}, 410);
+  return json(stateBody(existing));
+}
+
+export async function putState(request, env, id, meta, now) {
+  const cfg = config(env);
+  if (!checkServiceQuery(request, cfg)) return osbError(400, 'Unknown service_id');
+  const { body, error } = await readBody(request);
+  if (error) return osbError(400, error);
+  if (typeof body.enabled !== 'boolean') return osbError(400, 'enabled (boolean) is required');
+  const existing = await getInstance(env.DB, id);
+  if (!existing || existing.deleted_at) return json({}, 410);
+  const reason = str(body.reason_code, 64);
+  const initiator = str(body.initiator_id, 200) || meta.identity?.iamId || null;
+  const want = body.enabled ? 1 : 0;
+  const stmts = [
+    env.DB.prepare('INSERT INTO state_changes (instance_id, enabled, reason_code, initiator, at) VALUES (?, ?, ?, ?, ?)').bind(
+      id, want, reason, initiator, now
+    ),
+    env.DB.prepare(
+      'UPDATE instances SET enabled = ?, state_reason = ?, state_initiator = ?, state_changed_at = ?, updated_at = ? WHERE id = ?'
+    ).bind(want, reason, initiator, now, now, id),
+  ];
+  if (existing.enabled !== want) {
+    // Disabling closes the open plan period (metering stops at this instant); enabling opens a new one.
+    stmts.push(
+      want
+        ? env.DB.prepare('INSERT INTO plan_periods (instance_id, plan, plan_id, start_ms) VALUES (?, ?, ?, ?)').bind(
+            id, existing.plan, existing.plan_id, now
+          )
+        : env.DB.prepare('UPDATE plan_periods SET end_ms = ? WHERE instance_id = ? AND end_ms IS NULL').bind(now, id)
+    );
+  }
+  await env.DB.batch(stmts);
+  return json(stateBody({ enabled: want }));
 }

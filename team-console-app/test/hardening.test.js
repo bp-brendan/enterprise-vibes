@@ -293,10 +293,8 @@ test('externalized default-links.json and strict https:// URL validation reject 
     const cfg = await (await fetch(`${srv.baseUrl}/api/config`)).json();
     assert.ok(me.recommendedSaas.length >= 8);
     assert.ok(me.agentSetupPrompt.includes('/api/agent-kit.zip'));
-    // Work with AI fills this template with a freshly generated key: the slot is there even in demo mode, with no
-    // "ask for a key" note left over.
-    assert.match(me.agentSetupPromptTemplate, /Authorization: Bearer <YOUR_SCOPED_MCP_TOKEN>/);
-    assert.doesNotMatch(me.agentSetupPromptTemplate, /demo-local-token|Ask me for a key/);
+    assert.equal(me.agentSetupPromptTemplate, undefined);
+    assert.equal(me.mcpTokenEnv, 'TEAMSPACE_MCP_TOKEN');
     assert.ok(me.docsUrls?.design?.endsWith('/DESIGN.md'));
     assert.equal(me.logoutUrl, '/auth/logout');
     assert.equal(me.recommendedSaas.some((a) => String(a.url).includes('/catalog')), false);
@@ -465,7 +463,8 @@ test('Work with AI drawer: Connect your agent generates a key into the prompt; S
   assert.match(js, /className: 'tc-chat-skill-details'/);
   assert.match(css, /\.tc-output-link:hover[\s\S]*?color:\s*var\(--tc-ink-secondary\)[\s\S]*?text-decoration:\s*underline/);
   assert.doesNotMatch(js, /Create scoped read-only MCP token|Mint New Read-Only Token/);
-  assert.match(js, /agentSetupPromptTemplate/);
+  assert.match(js, /function keyRevealBlock/);
+  assert.doesNotMatch(js, /agentSetupPromptTemplate|YOUR_SCOPED_MCP_TOKEN/);
   assert.match(js, /text: 'Generate prompt'/);
   assert.match(js, /function collapsiblePrompt/);
 });

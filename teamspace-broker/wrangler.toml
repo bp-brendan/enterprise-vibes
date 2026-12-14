@@ -25,6 +25,14 @@ LITE_PLAN_ID = "teamspace-lite-plan-id"
 STANDARD_PLAN_ID = "teamspace-standard-plan-id"
 PUBLIC_URL = "https://broker.madewithbestpractice.com"
 ENFORCE_ONE_LITE = "true"
+# Broker auth: "both" (Bearer CRN or Basic) until Partner Center's broker is switched to Bearer CRN, then "bearer_crn". # pragma: allowlist secret
+BROKER_AUTH_MODE = "both" # pragma: allowlist secret
+# The broker CRN(s) Partner Center shows for this broker (comma-separated); Bearer CRN tokens must carry one of them.
+ALLOWED_BROKER_CRNS = ""
+# Global catalog locations this broker serves (comma-separated).
+SUPPORTED_LOCATIONS = "us-south"
+# Optional IBM Cloud SSO on the dashboard: set "true" with DASHBOARD_CLIENT_ID (+ secret DASHBOARD_CLIENT_SECRET).
+DASHBOARD_SSO_ENABLED = "false"
 
 # Secrets (never in this file): wrangler secret put BROKER_USER | BROKER_PASSWORD | IBM_METERING_APIKEY
-# ALERT_WEBHOOK (optional, Slack-compatible incoming webhook URL) is set the same way.
+# ALERT_WEBHOOK (optional, Slack-compatible incoming webhook URL) and DASHBOARD_CLIENT_SECRET (optional) are set the same way.

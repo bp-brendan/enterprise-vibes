@@ -21,6 +21,7 @@ export const ACTIVITY_FALLBACKS = {
   'rollback-pr': 'Opened a rollback pull request',
   'mcp-token-create': 'Created an MCP key',
   'mcp-token-revoke': 'Revoked an MCP key',
+  'mcp-oauth-connect': 'Connected an agent with OAuth',
   'broadcast-clear': 'Cleared a broadcast',
   'broadcast-edit': 'Changed a broadcast',
   'broadcast-keep': 'Kept a broadcast',

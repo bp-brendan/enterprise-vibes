@@ -10,12 +10,13 @@ import { createAuthManager, createSamlStatus } from './auth.js';
 import { assertSafeRuntimeMode, loadConfig } from './config.js';
 import { DEFAULT_DESIGN_TOKENS } from './defaults.js';
 import { readFileSync } from 'node:fs';
-import { buildAgentsMd, buildAgentSetupPrompt, buildDesignMd, buildWorkspaceMd } from './docs.js';
+import { buildAgentOauthPrompt, buildAgentsMd, buildAgentSetupPrompt, buildDesignMd, buildWorkspaceMd, MCP_TOKEN_CLIENT_NOTES, MCP_TOKEN_ENV, MCP_TOKEN_REF } from './docs.js';
 import { createIamClient } from './iam.js';
 import { httpError, isExposable, logError, publicErrorInfo } from './errors.js';
 import { errorPayload } from './upstream.js';
 import { IBM_STATUS_URL, OUTAGE_CODE, asOutage, createOutageTracker, serviceFetch, wrapIamClient } from './outage.js';
 import { buildLlmsTxt, createMcpHandler, scopeContext, SUPPORTED_PROTOCOL_VERSIONS } from './mcp.js';
+import { createOAuthServer, oauthPolicyOf } from './oauth.js';
 import { applyOrchestrateTile, mcpCallContext, orchestrateInstanceUrl, testMcpConnection, toolCallAuditEntries } from './orchestrate.js';
 import { ACCENT_TOKEN, createAppIdUiService, fitsConsoleLogo, isValidHexColor, loginUiFromStyles } from './services/ibmAppId.js';
 import { createCatalogService, inputsToSend } from './services/ibmCatalog.js';
@@ -168,6 +169,8 @@ const CONFIG_FIELD_LABELS = {
   aiModelId: 'Ask model',
   mcpEnabled: 'MCP server',
   mcpUserTokensEnabled: 'MCP member keys',
+  mcpOauthEnabled: 'MCP OAuth sign-in',
+  mcpOauthMaxSessionDays: 'MCP OAuth sign-in length',
   mcpScope: 'MCP scope',
   agents: 'agent actions',
   teamCatalogDAs: 'Team catalog'
@@ -967,6 +970,13 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     }
   };
   for (const k of Object.keys(AGENT_ACTIONS)) if (!agentActionDefs[k]) throw new Error(`Agent action ${k} has no server function`);
+  const oauthServer = createOAuthServer({ config, store, auth, ...(overrides.oauthLimiter ? { limiter: overrides.oauthLimiter } : {}) });
+  /** Bearer or cookie session; OAuth sign-ins stop working at once when an Admin or the fleet policy turns OAuth off. */
+  async function authenticateAgentRoute(req) {
+    const session = await auth.authenticateRequest(req);
+    if (session?.method === 'mcp-oauth' && !oauthPolicyOf(await store.getConfig()).enabled) return null;
+    return session;
+  }
   const agentWrites = createAgentWriteRunner({ store, actions: agentActionDefs, ownerSession: (sess) => auth.ownerSessionFor(sess), ...(overrides.agentRateLimiter ? { limiter: overrides.agentRateLimiter } : {}) });
 
   const mcp = createMcpHandler({
@@ -1100,6 +1110,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         });
       }
 
+      if (await oauthServer.handle(req, res, url)) return;
+
       if (pathname === '/.well-known/llms.txt' && method === 'GET') {
         const base = auth.getBaseUrl(req);
         return sendText(res, 200, buildLlmsTxt(base, config, await repoSync.describeForAgents()));
@@ -1107,7 +1119,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
       const docRouteMatch = pathname.match(/^\/(?:api\/docs\/)?(AGENTS\.md|DESIGN\.md|WORKSPACE\.md)$/);
       if (docRouteMatch && method === 'GET') {
-        const session = await auth.authenticateRequest(req);
+        const session = await authenticateAgentRoute(req);
         if (!session && !config.demoMode) {
           return sendJson(res, 401, { error: 'Authentication required.' });
         }
@@ -1118,7 +1130,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       }
 
       if (pathname === '/api/agent-kit.zip' && method === 'GET') {
-        const session = await auth.authenticateRequest(req);
+        const session = await authenticateAgentRoute(req);
         if (!session && !config.demoMode) {
           return sendJson(res, 401, { error: 'Authentication required.' });
         }
@@ -1138,7 +1150,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
                 type: 'streamable-http',
                 url: `${base}/mcp`,
                 headers: {
-                  Authorization: config.demoMode ? 'Bearer demo-local-token' : 'Bearer <YOUR_SCOPED_MCP_TOKEN>'
+                  // Never the key itself: Claude Code expands ${VAR} here; Cursor and IBM Bob want ${env:VAR}.
+                  Authorization: config.demoMode ? 'Bearer demo-local-token' : `Bearer ${MCP_TOKEN_REF}`
                 }
               }
             }
@@ -1179,9 +1192,11 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         // Orchestrate's "API Key" connection type sends the key in a header instead of Authorization: Bearer.
         const apiKeyHeader = String(req.headers['x-api-key'] || '').trim();
         if (!req.headers.authorization && /^tc_mcp_[A-Za-z0-9_-]{20,80}$/.test(apiKeyHeader)) req.headers.authorization = `Bearer ${apiKeyHeader}`;
-        const session = await auth.authenticateRequest(req);
+        const session = await authenticateAgentRoute(req);
         if (!session) {
-          return sendJson(res, 401, { error: 'Bearer token or session required for /mcp.' });
+          // MCP authorization: point the client at the Protected Resource Metadata so it can sign in with OAuth.
+          const challenge = await oauthServer.challenge(auth.getBaseUrl(req), { invalidToken: /^bearer\s+\S/i.test(String(req.headers.authorization || '')) });
+          return sendJson(res, 401, { error: 'Bearer token or session required for /mcp.' }, { 'WWW-Authenticate': challenge });
         }
         if (method === 'DELETE') {
           const sid = String(req.headers['mcp-session-id'] || '').trim().slice(0, 64);
@@ -1278,7 +1293,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       // Auth routes
       if (pathname === '/auth/login' && method === 'GET') {
         if (config.demoMode) return sendRedirect(res, '/');
-        const login = await auth.createOidcLogin(req, isHttps);
+        const login = await auth.createOidcLogin(req, isHttps, url.searchParams.get('return') || '');
         if (!login) return sendText(res, 503, 'App ID OIDC is not configured yet.');
         return sendRedirect(res, login.url, [login.cookie]);
       }
@@ -1293,7 +1308,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             'Set-Cookie': clearOidc
           });
         }
-        return sendRedirect(res, '/', [clearOidc, auth.buildSessionCookieHeader(result.session, isHttps)]);
+        return sendRedirect(res, result.returnTo || '/', [clearOidc, auth.buildSessionCookieHeader(result.session, isHttps)]);
       }
 
       if (pathname === '/auth/logout' && method === 'POST') {
@@ -1326,7 +1341,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
       // Skills bundle ZIP (publicly downloadable by CLI/curl if demoMode or authenticated)
       if (pathname === '/api/skills/bundle.zip' && method === 'GET') {
-        const session = await auth.authenticateRequest(req);
+        const session = await authenticateAgentRoute(req);
         if (!session && !config.demoMode) {
           return sendJson(res, 401, { error: 'Authentication required.' });
         }
@@ -1429,15 +1444,11 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
               consoleConfig,
               enabledSkills
             }),
-            // Same prompt with the key slot left as a placeholder (and no "ask for a key" note), for the UI to fill
-            // with a freshly generated key.
-            agentSetupPromptTemplate: buildAgentSetupPrompt({
-              baseUrl: base,
-              config,
-              consoleConfig,
-              enabledSkills,
-              token: '<YOUR_SCOPED_MCP_TOKEN>'
-            }),
+            // MCP OAuth (the default for coding agents): paste the URL, sign in and approve in the browser.
+            mcpOauthEnabled: oauthPolicyOf(consoleConfig).enabled && !config.demoMode,
+            agentOauthPrompt: buildAgentOauthPrompt({ baseUrl: base, config, consoleConfig, enabledSkills }),
+            mcpTokenEnv: MCP_TOKEN_ENV,
+            mcpTokenClientNotes: MCP_TOKEN_CLIENT_NOTES,
             ownerSignin: config.ownerSignin,
             loginUrl: '/auth/login',
             logoutUrl: '/auth/logout',
@@ -2382,7 +2393,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   // The deploy-time watsonx Orchestrate key (auto_register_orchestrate): hash stored as a normal revocable MCP key.
   const deployKeyReady = config.orchestrateMcpKey
     ? Promise.resolve()
-        .then(() => auth.ensureDeployMcpKey?.(config.orchestrateMcpKey))
+        .then(() => auth.ensureDeployMcpKey?.(config.orchestrateMcpKey, { write: config.orchestrateWriteAccess, ownerEmail: config.adminEmail }))
         .then((r) => r?.changed && console.log(JSON.stringify({ level: 'info', msg: 'watsonx Orchestrate deploy key stored (hash only)' })))
         .catch((err) => logError('watsonx Orchestrate deploy key', err))
     : Promise.resolve();

@@ -5121,7 +5121,7 @@ function openTeamDrawer() {
         const recent = Boolean(usedMs && nowMs - usedMs < 24 * 60 * 60 * 1000);
         // Owner, access and last active: no client-name tags (they mostly read "mcp").
         const statusText = ag.lastUsedAt ? `${recent ? 'Active' : 'Last active'} ${formatRelativeTime(ag.lastUsedAt)}` : 'Not connected yet';
-        const ownerText = ag.ownerName ? `Key by ${ag.ownerName}` : 'Shared key';
+        const ownerText = ag.oauth ? `Signed in by ${ag.ownerName || 'a team member'} (OAuth)` : ag.ownerName ? `Key by ${ag.ownerName}` : 'Shared key';
         const accessText = ag.write ? 'Read and write' : 'Read-only';
         const revoke = ag.canRevoke
           ? ui.confirmButton({
@@ -6105,6 +6105,8 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
 
       const mcpChk = el('input', { type: 'checkbox', checked: cfg.mcpEnabled !== false, disabled: policyLocked('mcpEnabled') || repoReadOnly() });
       const mcpUserTokensChk = el('input', { type: 'checkbox', checked: cfg.mcpUserTokensEnabled !== false, disabled: policyLocked('mcpUserTokensEnabled') || repoReadOnly() });
+      const oauthChk = el('input', { type: 'checkbox', checked: cfg.mcpOauthEnabled !== false, disabled: policyLocked('mcpOauthEnabled') || repoReadOnly() });
+      const oauthDaysIn = el('input', { type: 'number', class: 'tc-input', min: '1', max: '90', step: '1', value: String(cfg.mcpOauthMaxSessionDays || 30), disabled: policyLocked('mcpOauthMaxSessionDays') || repoReadOnly() });
       const scopeLabels = { projects: 'Projects and outputs', notes: 'Team notes', skills: 'Team skills', diagrams: 'Architecture diagrams' };
       const scopeChks = Object.fromEntries(
         Object.keys(scopeLabels).map((k) => [k, el('input', { type: 'checkbox', checked: cfg.mcpScope?.[k] !== false, disabled: policyLocked(`mcpScope.${k}`) || repoReadOnly() })])
@@ -6116,6 +6118,11 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
           policyLockBadge('mcpUserTokensEnabled')
         ]),
         el('span', { class: 'tc-muted-sm', style: 'margin:-0.15rem 0 0.25rem 1.45rem;', text: 'Up to 2 personal keys per member (7 or 30 days). Revoked automatically if someone leaves the team.' }),
+        el('label', { class: 'tc-layout-show' }, [oauthChk, el('span', { text: 'Let coding agents sign in with OAuth (Paste this URL)' }), policyLockBadge('mcpOauthEnabled')]),
+        el('div', { class: 'tc-field', style: 'margin-left:1.45rem;max-width:14rem;' }, [
+          el('label', { class: 'tc-label' }, [el('span', { text: 'Sign-in lasts (days)' }), policyLockBadge('mcpOauthMaxSessionDays')]),
+          oauthDaysIn
+        ]),
         el('span', { class: 'tc-muted-sm', text: 'Connected agents may read:' }),
         ...Object.entries(scopeLabels).map(([k, label]) => el('label', { class: 'tc-layout-show' }, [scopeChks[k], el('span', { text: label }), policyLockBadge(`mcpScope.${k}`)]))
       ]);
@@ -6135,6 +6142,8 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
                 {
                   mcpEnabled: mcpChk.checked,
                   mcpUserTokensEnabled: mcpUserTokensChk.checked,
+                  mcpOauthEnabled: oauthChk.checked,
+                  mcpOauthMaxSessionDays: Math.min(90, Math.max(1, Math.round(Number(oauthDaysIn.value) || 30))),
                   mcpScope: Object.fromEntries(Object.entries(scopeChks).map(([k, c]) => [k, c.checked]))
                 },
                 { control: ev.currentTarget, saved: mcpChk.checked ? 'MCP settings saved' : 'MCP server turned off' }
@@ -7071,13 +7080,29 @@ function collapsiblePrompt(text) {
   return el('div', { class: 'tc-prompt-box' }, [pre, toggle]);
 }
 
-/* Connect tab (Work with AI drawer). Admins and members (when member keys are on) generate a prompt with a new
-   read-only MCP key already in it, shown once. When member keys are off, non-admins get the placeholder prompt. */
+/** A new key, shown once and copied on its own (never inside a prompt), with where to keep it per client. */
+function keyRevealBlock(token, { title = 'Your key (shown once)' } = {}) {
+  const envName = state.me?.mcpTokenEnv || 'TEAMSPACE_MCP_TOKEN';
+  const notes = state.me?.mcpTokenClientNotes || [];
+  return el('div', { class: 'tc-settings-section' }, [
+    el('label', { class: 'tc-label', text: title }),
+    el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
+      el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: `Copy key — store it as ${envName}`, onClick: (e) => copyText(token, 'Copied key', e.currentTarget) })
+    ]),
+    notes.length
+      ? el('ul', { class: 'tc-muted-sm', style: 'margin:0;padding-left:1.2rem;' }, notes.map(([client, note]) => el('li', {}, [el('strong', { text: `${client}: ` }), note])))
+      : null,
+    el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Teamspace keeps only a hash of the key. Never paste it into a prompt, a file you commit or a chat.' })
+  ]);
+}
+
+/* Connect tab (Work with AI drawer). Admins and members (when member keys are on) generate a read-only MCP key, shown
+   once and copied on its own; the prompt refers to ${TEAMSPACE_MCP_TOKEN} and never holds the key. */
 async function renderConnectTab(panel, { admin, canMint, setupPrompt, kitUrl, openTokens, onKeysChanged }) {
   const intro = el('p', {
     class: 'tc-muted-sm',
     style: 'margin:0;',
-    text: 'One prompt connects IBM Bob, Claude Code, Cursor or any MCP agent to this Teamspace: the Agent Kit, your team skills and a read-only MCP server. The key can read projects, notes and skills, never change them.'
+    text: 'One prompt connects IBM Bob, Claude Code, Cursor or any MCP agent to this Teamspace: the Agent Kit, your team skills and a read-only MCP server. The key is shown once and copied on its own; the prompt reads it from TEAMSPACE_MCP_TOKEN.'
   });
 
   const advanced = disclosure({
@@ -7085,9 +7110,9 @@ async function renderConnectTab(panel, { admin, canMint, setupPrompt, kitUrl, op
     bodyClass: 'tc-settings-details-body',
     head: [el('span', { text: 'Advanced' })],
     body: [
-      el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'The prompt without a key, for an agent that already has one, and the Agent Kit to set up by hand.' }),
+      el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'The prompt for an agent that already has a key in TEAMSPACE_MCP_TOKEN, and the Agent Kit to set up by hand.' }),
       el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
-        el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Copy prompt without a key', onClick: (e) => copyText(setupPrompt, 'Copied prompt', e.currentTarget) }),
+        el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Copy prompt', onClick: (e) => copyText(setupPrompt, 'Copied prompt', e.currentTarget) }),
         el('a', { class: 'tc-btn-subtle tc-btn-sm', href: kitUrl, download: 'teamspace-agent-kit.zip', text: 'Download Agent Kit' })
       ]),
       collapsiblePrompt(setupPrompt)
@@ -7097,7 +7122,7 @@ async function renderConnectTab(panel, { admin, canMint, setupPrompt, kitUrl, op
   if (!canMint) {
     panel.append(
       intro,
-      ui.notice({ text: 'Ask an Admin for a key, then paste this prompt into your agent and put the key in place of <YOUR_SCOPED_MCP_TOKEN>.' }),
+      ui.notice({ text: 'Ask an Admin for a key and store it as TEAMSPACE_MCP_TOKEN, then paste this prompt into your agent.' }),
       el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
         el('button', { type: 'button', class: 'tc-pill-cta', text: 'Copy prompt', onClick: (e) => copyText(setupPrompt, 'Copied prompt', e.currentTarget) }),
         el('a', { class: 'tc-btn-subtle tc-btn-sm', href: kitUrl, download: 'teamspace-agent-kit.zip', text: 'Download Agent Kit' })
@@ -7148,16 +7173,15 @@ async function renderConnectTab(panel, { admin, canMint, setupPrompt, kitUrl, op
         body: JSON.stringify({ label: labelIn.value.trim() || 'Coding agent', ttlDays: Number(ttlSel.value), access: access?.sel.value || 'read' })
       });
       labelIn.value = '';
-      const template = state.me?.agentSetupPromptTemplate || setupPrompt;
-      const prompt = template.replaceAll('<YOUR_SCOPED_MCP_TOKEN>', minted.token);
       reveal.replaceChildren(
-        el('label', { class: 'tc-label', text: 'Your prompt' }),
-        collapsiblePrompt(prompt),
+        keyRevealBlock(minted.token),
+        el('label', { class: 'tc-label', text: 'Your prompt (no key in it)' }),
+        collapsiblePrompt(setupPrompt),
         el('div', { class: 'tc-btn-group' }, [
-          el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Copy prompt', onClick: (e) => copyText(prompt, 'Copied prompt', e.currentTarget) })
+          el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Copy prompt', onClick: (e) => copyText(setupPrompt, 'Copied prompt', e.currentTarget) })
         ]),
         el('p', { class: 'tc-muted-sm', style: 'margin:0;' }, [
-          'Shown once. Revoke the key anytime in ',
+          'Revoke the key anytime in ',
           el('button', { type: 'button', class: 'tc-link-btn', text: 'MCP tokens', onClick: openTokens }),
           '.'
         ])
@@ -7172,7 +7196,56 @@ async function renderConnectTab(panel, { admin, canMint, setupPrompt, kitUrl, op
     }
   });
 
-  panel.append(intro, form, reveal, renderOrchestrateSection({ onKeysChanged, openTokens }), advanced);
+  if (!state.me?.mcpOauthEnabled) {
+    panel.append(intro, form, reveal, renderOrchestrateSection({ onKeysChanged, openTokens }), advanced);
+    return;
+  }
+  // MCP OAuth is the default for coding agents; static keys are for watsonx Orchestrate, CI and clients without OAuth.
+  intro.textContent = 'Connect IBM Bob, Claude Code, Cursor or any MCP agent to this Teamspace: your team skills and a read-only MCP server.';
+  panel.append(
+    intro,
+    renderOauthSection(openTokens),
+    disclosure({
+      className: 'tc-settings-details',
+      bodyClass: 'tc-settings-details-body',
+      head: [el('span', { text: 'Advanced / Orchestrate / CI: static keys' })],
+      body: [
+        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'For watsonx Orchestrate, CI jobs and agents that can’t sign in with OAuth. The key is shown once; the prompt reads it from TEAMSPACE_MCP_TOKEN.' }),
+        form,
+        reveal,
+        renderOrchestrateSection({ onKeysChanged, openTokens }),
+        advanced
+      ]
+    })
+  );
+}
+
+/* Connect your agent → Paste this URL: MCP OAuth sign-in, nothing to copy but the URL. */
+function renderOauthSection(openTokens) {
+  const mcpUrl = state.me?.mcpUrl || `${location.origin}/mcp`;
+  const prompt = state.me?.agentOauthPrompt || '';
+  const cmd = `claude mcp add --transport http teamspace ${mcpUrl}`;
+  const codeRow = (text, label) => el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;align-items:center;' }, [
+    el('code', { text, style: 'word-break:break-all;' }),
+    el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: label, onClick: (e) => copyText(text, 'Copied', e.currentTarget) })
+  ]);
+  return el('div', { class: 'tc-settings-section' }, [
+    el('h3', { class: 'tc-settings-section-title', text: 'Paste this URL' }),
+    el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Add it as a remote MCP server in your coding agent. The agent opens your browser, you sign in to Teamspace and approve: no key to copy or store.' }),
+    codeRow(mcpUrl, 'Copy URL'),
+    el('label', { class: 'tc-label', text: 'Claude Code' }),
+    codeRow(cmd, 'Copy command'),
+    el('label', { class: 'tc-label', text: 'Or a prompt that also sets up the team skills' }),
+    collapsiblePrompt(prompt),
+    el('div', { class: 'tc-btn-group' }, [
+      el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Copy prompt', onClick: (e) => copyText(prompt, 'Copied prompt', e.currentTarget) })
+    ]),
+    el('p', { class: 'tc-muted-sm', style: 'margin:0;' }, [
+      'Read-only unless agent actions are on and you approve write access. Each sign-in shows in ',
+      el('button', { type: 'button', class: 'tc-link-btn', text: 'MCP tokens', onClick: openTokens }),
+      ', where you can revoke it.'
+    ])
+  ]);
 }
 
 /* Connect your agent → watsonx Orchestrate: a key, the URL, the exact Orchestrate steps and a server-side Test connection. */
@@ -7182,10 +7255,18 @@ function renderOrchestrateSection({ onKeysChanged, openTokens }) {
   const out = el('div', { class: 'tc-settings-details-body', hidden: true });
   const createBtn = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Create key for Orchestrate' });
   const step = (text) => el('li', { class: 'tc-muted-sm', text });
+  // With write access: only when an Admin turned agent actions on (and not read-only); a 7-day write key.
+  const writesOn = Boolean(state.config?.agents?.writeEnabled && !state.config?.agents?.readOnly);
+  const writeChk = el('input', { type: 'checkbox', disabled: !writesOn });
+  const writeField = el('label', { class: 'tc-layout-show', title: writesOn ? '' : 'Agent actions are off' }, [
+    writeChk,
+    el('span', { text: writesOn ? 'With write access (agent actions, 7-day key)' : 'With write access: turn on agent actions in Customize → AI first' })
+  ]);
   createBtn.addEventListener('click', async () => {
     createBtn.disabled = true;
     try {
-      const minted = await api('/api/mcp-tokens', { method: 'POST', body: JSON.stringify({ label: 'watsonx Orchestrate', ttlDays: 30 }) });
+      const write = writesOn && writeChk.checked;
+      const minted = await api('/api/mcp-tokens', { method: 'POST', body: JSON.stringify(write ? { label: 'watsonx Orchestrate (write)', ttlDays: 7, access: 'write' } : { label: 'watsonx Orchestrate', ttlDays: 30 }) });
       const result = el('p', { class: 'tc-muted-sm', role: 'status', style: 'margin:0;' });
       const testBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Test connection' });
       testBtn.addEventListener('click', async () => {
@@ -7215,7 +7296,7 @@ function renderOrchestrateSection({ onKeysChanged, openTokens }) {
         ]),
         result,
         el('ol', { style: 'margin:0;padding-left:1.2rem;display:flex;flex-direction:column;gap:0.25rem;' }, [
-          step('In watsonx Orchestrate, open Manage → Connections → Add new connection. Name it teamspace, choose Bearer Token, Team credentials, and paste the key for both Draft and Live.'),
+          step('In watsonx Orchestrate, open Manage → Connections → Add new connection. Name it teamspace, choose Bearer Token, Team credentials, and paste the key for both Draft and Live. Orchestrate keeps the key in its own encrypted field: this is the one place you paste the raw key.'),
           step('Open your agent in Agent Builder → Toolset → Add tool → MCP server → Add MCP server → Remote MCP server.'),
           step('Paste the URL, choose Streamable HTTP as the transport and the teamspace connection, then import all tools.'),
           step('Orchestrate waits 30 seconds for the tool list. Run Test connection first so Teamspace is awake.')
@@ -7239,7 +7320,8 @@ function renderOrchestrateSection({ onKeysChanged, openTokens }) {
     bodyClass: 'tc-settings-details-body',
     head: [el('span', { text: 'watsonx Orchestrate' })],
     body: [
-      el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Add Teamspace to your Orchestrate agents as a read-only remote MCP server. Creates a 30-day key for Orchestrate.' }),
+      el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Add Teamspace to your Orchestrate agents as a remote MCP server. Creates a 30-day read-only key, or a 7-day write key that acts for you within the team’s agent action rules. Orchestrate can’t use OAuth sign-in here: it keeps the raw key in its own connection field.' }),
+      writeField,
       el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
         createBtn,
         instanceUrl ? el('a', { class: 'tc-btn-subtle tc-btn-sm', href: instanceUrl, target: '_blank', rel: 'noopener', text: 'Open Orchestrate' }) : null
@@ -7250,24 +7332,18 @@ function renderOrchestrateSection({ onKeysChanged, openTokens }) {
 }
 
 /* MCP tokens tab (Work with AI drawer): active keys with last-used activity & revoke. */
-const REGENERATE_CONFIRM = 'This replaces the key. Any agent using the old key stops working until you paste the new prompt into it.';
-const REGENERATED_NOTE = 'New key created — paste this prompt into your agent again (the old key no longer works).';
+const REGENERATE_CONFIRM = 'This replaces the key. Any agent using the old key stops working until you give it the new key.';
+const REGENERATED_NOTE = 'New key created — put it in TEAMSPACE_MCP_TOKEN and restart your agent (the old key no longer works).';
 
 async function renderTokensTab(panel, { admin, onKeysChanged }) {
   const listEl = el('div', { style: 'display:flex;flex-direction:column;gap:0.5rem;' });
   // Regenerate prompt: the new key's prompt, shown once above the list.
   const reveal = el('div', { class: 'tc-settings-section', hidden: true });
   function showRegenerated(minted) {
-    const template = state.me?.agentSetupPromptTemplate || '';
-    const prompt = template ? template.replaceAll('<YOUR_SCOPED_MCP_TOKEN>', minted.token) : minted.token;
     reveal.replaceChildren(
       ui.notice({ tone: 'warning', title: REGENERATED_NOTE }),
-      el('label', { class: 'tc-label', text: template ? `Your prompt for ${minted.record.label}` : `New key for ${minted.record.label}` }),
-      collapsiblePrompt(prompt),
-      el('div', { class: 'tc-btn-group' }, [
-        el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: template ? 'Copy prompt' : 'Copy key', onClick: (e) => copyText(prompt, template ? 'Copied prompt' : 'Copied key', e.currentTarget) })
-      ]),
-      el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Shown once. Teamspace keeps only a hash of the key.' })
+      keyRevealBlock(minted.token, { title: `New key for ${minted.record.label} (shown once)` }),
+      el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'The prompt hasn’t changed: it reads the key from TEAMSPACE_MCP_TOKEN. watsonx Orchestrate: paste the new key into its teamspace connection.' })
     );
     reveal.hidden = false;
     reveal.scrollIntoView?.({ block: 'nearest' });
@@ -7289,7 +7365,7 @@ async function renderTokensTab(panel, { admin, onKeysChanged }) {
       const metaText = [
         t.prefix,
         admin ? (t.ownerName || t.ownerEmail) : '',
-        t.expiresAt ? `expires ${new Date(t.expiresAt).toLocaleDateString()}` : ''
+        t.expiresAt ? `${t.source === 'oauth' ? 'sign-in ends' : 'expires'} ${new Date(t.expiresAt).toLocaleDateString()}` : ''
       ].filter(Boolean).join(' · ');
       const statusText = t.lastUsedAt
         ? `${t.lastClientName ? `${t.lastClientName} · ` : ''}Last used ${formatRelativeTime(t.lastUsedAt)}`
@@ -7299,11 +7375,14 @@ async function renderTokensTab(panel, { admin, onKeysChanged }) {
       const row = listEl.appendChild(
         ui.keyRow({
           label: t.label,
-          tags: [t.access === 'write' ? el('span', { class: 'tc-tag tc-tag-blue', title: 'Can take agent actions for its owner', text: 'Write' }) : null],
+          tags: [
+            t.source === 'oauth' ? el('span', { class: 'tc-tag', title: 'Signed in with OAuth: short-lived tokens that refresh until the sign-in ends', text: 'OAuth' }) : null,
+            t.access === 'write' ? el('span', { class: 'tc-tag tc-tag-blue', title: 'Can take agent actions for its owner', text: 'Write' }) : null
+          ],
           meta: metaText,
           status: { text: statusText, tone: t.lastUsedAt ? (recent ? 'recent' : 'used') : 'idle' },
           actions: [
-            ui.confirmButton({
+            t.source === 'oauth' ? null : ui.confirmButton({
               text: 'Regenerate prompt',
               confirmText: 'Click again to replace the key',
               className: 'tc-btn-subtle tc-btn-xs',

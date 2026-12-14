@@ -277,7 +277,7 @@ variable "teamspace_config" {
 
 variable "fleet_policy" {
   type        = string
-  description = "Optional Platform Team policy for Admin settings, as JSON: {\"defaults\": {...}, \"locked\": [...]}. Keys are console.json paths: title, brand.icon, brand.customIconUrl, brand.theme, brand.tokens, brand.fonts.text, brand.fonts.headings, brand.fonts.code, assistant.name, assistant.icon, assistant.customIconUrl, homeLayout.order, homeLayout.hidden, apps, shortcuts, skillLabels, assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, assistant.model, mcp.enabled, mcp.userTokens, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams, ephemeral.defaultTtlHours, ephemeral.maxTtlHours, ephemeral.allowNever, ephemeral.maxActivePerUser, agents.writeEnabled, agents.readOnly, agents.actions.extend_self_destruct, agents.actions.start_project_from_team_catalog, agents.actions.add_team_note, agents.actions.propose_skill, agents.actions.pin_project_output, agents.actions.reorder_apps, agents.actions.post_broadcast, agents.actions.clear_broadcast, orchestrate.autoRegister. The orchestrate.autoRegister key is applied at deploy and replaces auto_register_orchestrate. Defaults are applied when this value changes; locked keys need a default and can't be changed in Teamspace, its API or the team repo. Empty (the default) changes nothing."
+  description = "Optional Platform Team policy for Admin settings, as JSON: {\"defaults\": {...}, \"locked\": [...]}. Keys are console.json paths: title, brand.icon, brand.customIconUrl, brand.theme, brand.tokens, brand.fonts.text, brand.fonts.headings, brand.fonts.code, assistant.name, assistant.icon, assistant.customIconUrl, homeLayout.order, homeLayout.hidden, apps, shortcuts, skillLabels, assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, assistant.model, mcp.enabled, mcp.userTokens, mcp.oauthEnabled, mcp.oauthMaxSessionDays, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams, ephemeral.defaultTtlHours, ephemeral.maxTtlHours, ephemeral.allowNever, ephemeral.maxActivePerUser, agents.writeEnabled, agents.readOnly, agents.actions.extend_self_destruct, agents.actions.start_project_from_team_catalog, agents.actions.add_team_note, agents.actions.propose_skill, agents.actions.pin_project_output, agents.actions.reorder_apps, agents.actions.post_broadcast, agents.actions.clear_broadcast, orchestrate.autoRegister, orchestrate.writeAccess. The orchestrate.autoRegister and orchestrate.writeAccess keys are applied at deploy and replace auto_register_orchestrate and orchestrate_write_access. Defaults are applied when this value changes; locked keys need a default and can't be changed in Teamspace, its API or the team repo. Empty (the default) changes nothing."
   default     = ""
   nullable    = false
 
@@ -359,6 +359,13 @@ variable "orchestrate_instance_crn" {
 variable "auto_register_orchestrate" {
   type        = bool
   description = "When true and orchestrate_instance_crn is set, the deploy registers Teamspace in that watsonx Orchestrate instance as the remote MCP server \"teamspace\" (Streamable HTTP, <console>/mcp) with a dedicated read-only MCP key labelled \"watsonx Orchestrate (deploy)\" (stored hashed, revocable, rotated on each release update). Uses the deployer's IAM token, which needs access to the instance. Orchestrate's MCP gateway is a preview feature: a failed registration never fails the deploy; follow the guided steps instead. Default false (true in the Demo flavor)."
+  default     = false
+  nullable    = false
+}
+
+variable "orchestrate_write_access" {
+  type        = bool
+  description = "When true (with auto_register_orchestrate), the deploy key \"watsonx Orchestrate (deploy)\" may also take governed agent actions as the owner (the first admin_emails address), never beyond what that person can do in Teamspace and only while an Admin has agent actions on; every action follows its Allowed / Needs approval / Off rule and is audited. Like every write key it expires after 7 days: the next deploy issues a fresh one, or create a 7-day write key in Connect your agent → watsonx Orchestrate. fleet_policy's orchestrate.writeAccess replaces this input. Default false (read-only)."
   default     = false
   nullable    = false
 }
