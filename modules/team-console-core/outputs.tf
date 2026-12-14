@@ -119,3 +119,12 @@ output "orchestrate_guided_steps_url" {
   description = "Guided steps to add Teamspace to watsonx Orchestrate by hand (also the fallback when deploy-time registration fails)."
   value       = local.orchestrate_guided_steps
 }
+
+output "access_group_members" {
+  description = "IBMids in the Users and Admins access groups as Terraform last saw them, and the IAM IDs it adds as seeds. Terraform only adds members; it never removes one (see ci/tftest/team-console/members.tftest.hcl)."
+  value = {
+    users      = try(ibm_iam_access_group_members.seed_users[0].ibm_ids, [])
+    admins     = try(ibm_iam_access_group_members.seed_admins[0].ibm_ids, [])
+    seed_added = try(terraform_data.seed_members[0].triggers_replace.iam_ids, [])
+  }
+}

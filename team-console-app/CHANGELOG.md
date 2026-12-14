@@ -4,6 +4,12 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+## v2.7.1
+
+**In short:** updating Teamspace no longer removes people from its access groups.
+
+- **Updates keep invited members.** An update (seen going to 2.7.0) removed members added through Teamspace's invite from the Teamspace Users and Admins IAM access groups, because `ibm_iam_access_group_members` treats every member Terraform didn't seed as drift. Terraform now only adds: the seeded deployer and `admin_emails` are added when the groups are created, and anyone added to `admin_emails` later is added by an add-only IAM call (`terraform_data.seed_members`). Terraform never removes a member; remove people in Teamspace or IBM Cloud IAM. The resource addresses are unchanged, so the update moves no state and replaces nothing. A new plan test (`ci/tftest/team-console/members.tftest.hcl`) fails if an update would drop a member Terraform didn't name. People removed by the 2.7.0 update need inviting again.
+
 ## v2.7.0
 
 **In short:** agents connect more safely and more easily (OAuth sign-in by URL, prompts that never hold a key, watsonx Orchestrate with governed write access), admins get link previews, starter use cases, themes and fonts, and the home page is calmer, more accessible and works on a phone. It also says plainly when IBM Cloud itself is having trouble.
