@@ -5,7 +5,49 @@ description: Walk a team with no projects yet through creating and deploying its
 
 # Deploy our first project
 
-1. Call `list_team_catalog` and recommend one approved offering that is free on Lite plans, saying why it fits.
-2. Explain the three steps in Teamspace: **+ New project**, pick the offering, then Validate and Deploy in IBM Cloud Projects.
-3. Name what the team needs first: the right resource group and the role to create projects (Teamspace Users can).
-4. Point to where the outputs will appear afterwards (Projects on the home page) so teammates and agents can reuse them.
+Purpose: pick one approved Team Catalog offering and walk the team through its first deploy.
+
+## Uses
+- Team Catalog offerings (MCP `list_team_catalog`)
+- Projects, to check whether any exist (MCP `list_projects_and_exports`)
+- Team Notes, for rules about regions or resource groups
+
+## Output template
+```markdown
+**Start with <offering>**: <why it fits, under 12 words>
+
+### Before you start
+- <resource group, role or Team Notes rule>
+
+### Steps
+1. Click **+ New project** in Teamspace.
+2. Pick **<offering>** and name the project.
+3. Validate, then Deploy, in IBM Cloud Projects.
+
+### Next steps
+1. <where outputs appear and who can reuse them>
+```
+
+## Rules
+- Recommend exactly one offering, copied exactly from the Team Catalog. Prefer Lite or free plans.
+- Team Catalog empty or not shown: say "Your Team Catalog is empty." Suggest an Admin adds an offering. Never invent offerings.
+- Projects already exist: say so and list up to 3 by exact name.
+- Teamspace Users can create projects; follow Team Notes for region and resource group.
+- Outputs appear on the project card on Home; agents read them with `get_project_outputs`.
+- Bullets at most 12 words. No preamble. Under 150 words.
+
+## Example
+```markdown
+**Start with Code Engine App**: free on Lite, deploys in minutes
+
+### Before you start
+- Use resource group `team-dev` (Team Notes).
+
+### Steps
+1. Click **+ New project** in Teamspace.
+2. Pick **Code Engine App** and name it `web-dev`.
+3. Validate, then Deploy, in IBM Cloud Projects.
+
+### Next steps
+1. Find `app_url` on the **web-dev** card on Home.
+```

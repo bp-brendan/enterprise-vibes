@@ -10,9 +10,40 @@ fallback_mode: raw_cleanup
 
 # Format a team note
 
-1. Take the text the person gave after the command. If there is none, ask them to paste their rough notes.
-2. Write one Markdown entry: a `###` heading with a short title and today's date, then the content as short bullets.
-3. Keep every fact, name, link and number exactly as given. Don't invent owners, dates or decisions.
-4. End with an **Actions** list (owner and item) only when the notes contain actions.
-5. Never include secrets, API keys or tokens; replace any with `[removed]` and say so.
-6. Reply with the entry only, so the person can choose **Save to Team Notes**.
+Purpose: turn the person's rough notes into one Team Notes entry, ready to save.
+
+## Uses
+- Only the text the person typed after the command. Nothing else.
+
+## Output template
+```markdown
+### <Short title> (<YYYY-MM-DD>)
+
+- <fact, decision or update>
+- <fact, decision or update>
+
+**Actions**
+- <owner>: <action> (<due date if given>)
+```
+
+## Rules
+- No text given: ask them to paste their rough notes. Stop there.
+- Title at most 6 words. Use today's date.
+- One fact per bullet, at most 12 words where possible.
+- Keep every name, link, number and date exactly as given.
+- Never invent owners, dates or decisions.
+- Add **Actions** only when the notes contain actions. Unknown owner: write "Owner?".
+- Replace secrets, API keys or tokens with `[removed]` and add `_Secrets were removed._`
+- Reply with the entry only: no preamble, no closing line.
+
+## Example
+Input: `retro - deploys slow, ana to look at caching by fri. decided: freeze prod on wednesdays`
+```markdown
+### Sprint retro (2026-12-14)
+
+- Deploys are slow.
+- Decided: freeze prod deploys on Wednesdays.
+
+**Actions**
+- Ana: look at caching (by Friday)
+```

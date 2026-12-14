@@ -1529,6 +1529,16 @@ input:disabled + span,
   border-radius: 5px;
   background: var(--tc-surface-subtle);
 }
+/* Skill answers: headings, tables (scroll inside their own box) and fenced code, from renderMarkdownInto. */
+.tc-chat-msg h3 { margin: 0.75rem 0 0.3rem; font-size: 0.9rem; font-weight: 600; }
+.tc-chat-msg h3:first-child { margin-top: 0; }
+.tc-md-table-wrap { overflow-x: auto; margin: 0.4rem 0 0.6rem; border: 1px solid var(--tc-border); border-radius: 8px; }
+.tc-md-table { border-collapse: collapse; width: 100%; font-size: 0.8rem; }
+.tc-md-table th, .tc-md-table td { padding: 0.35rem 0.55rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--tc-border); }
+.tc-md-table th { background: var(--tc-surface-subtle); font-weight: 600; white-space: nowrap; }
+.tc-md-table tr:last-child td { border-bottom: 0; }
+.tc-md-code { margin: 0.4rem 0 0.6rem; padding: 0.6rem 0.75rem; overflow-x: auto; border-radius: 8px; background: var(--tc-surface-subtle); }
+.tc-md-code code { padding: 0; background: none; white-space: pre; }
 .tc-chat-msg.user {
   background: var(--tc-accent-blue);
   border-color: var(--tc-accent-blue);

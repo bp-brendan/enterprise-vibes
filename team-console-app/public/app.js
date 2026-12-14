@@ -1281,6 +1281,15 @@ function appendInlineFormatted(container, text) {
   if (last < text.length) container.appendChild(document.createTextNode(text.slice(last)));
 }
 
+/** A Markdown table row's cells: `| a | b |` → ['a', 'b']. */
+function splitTableRow(line) {
+  return line.replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+}
+
+/**
+ * Markdown to DOM with text nodes only (never innerHTML): headings, bullet and numbered lists, tables (in a scrolling
+ * wrapper), fenced code blocks, and the inline bold, italic, code and http(s) links of appendInlineFormatted.
+ */
 function renderMarkdownInto(container, markdown) {
   container.textContent = '';
   const lines = String(markdown || '').split('\n');
@@ -1295,10 +1304,46 @@ function renderMarkdownInto(container, markdown) {
     }
   };
 
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
     if (!line) {
       flushList();
+      continue;
+    }
+    if (line.startsWith('```')) {
+      flushList();
+      const code = [];
+      while (++i < lines.length && !lines[i].trim().startsWith('```')) code.push(lines[i]);
+      container.appendChild(el('pre', { class: 'tc-md-code' }, [el('code', { text: code.join('\n') })]));
+      continue;
+    }
+    // A table: a header row, then a |---|---| separator row, then body rows.
+    if (line.startsWith('|') && /^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?$/.test((lines[i + 1] || '').trim())) {
+      flushList();
+      const head = splitTableRow(line);
+      const table = el('table', { class: 'tc-md-table' });
+      const hr = el('tr');
+      for (const cell of head) {
+        const th = el('th', { scope: 'col' });
+        appendInlineFormatted(th, cell);
+        hr.appendChild(th);
+      }
+      table.appendChild(el('thead', {}, [hr]));
+      const tbody = el('tbody');
+      i += 1;
+      while (i + 1 < lines.length && lines[i + 1].trim().startsWith('|')) {
+        i += 1;
+        const tr = el('tr');
+        const cells = splitTableRow(lines[i].trim());
+        head.forEach((_, c) => {
+          const td = el('td');
+          appendInlineFormatted(td, cells[c] || '');
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      }
+      table.appendChild(tbody);
+      container.appendChild(el('div', { class: 'tc-md-table-wrap' }, [table]));
       continue;
     }
     if (line.startsWith('### ') || line.startsWith('## ') || line.startsWith('# ')) {
@@ -3363,8 +3408,9 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
             el('button', {
               type: 'button',
               class: 'tc-chat-copy-btn',
-              text: 'Copy',
-              onClick: (e) => copyText(msg.content, 'Copied reply', e.currentTarget)
+              text: msg.skill?.name ? 'Copy as Markdown' : 'Copy',
+              title: 'Copy this reply as Markdown',
+              onClick: (e) => copyText(msg.content, 'Copied as Markdown', e.currentTarget)
             })
           ]);
           box.appendChild(head);

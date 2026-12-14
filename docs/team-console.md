@@ -93,7 +93,34 @@ Shared `SKILL.md` instructions that every agent on the team follows. Admins mana
 A new deploy starts with the starter skills in Team skills, including two that work without AI:
 
 - **Catch me up** (`catch-me-up`): a short brief of what changed since your last visit. Teamspace keeps when each person last caught up; loading the page doesn't move it, only dismissing the "changes since your last visit" nudge, reading a brief, or a few minutes of active use. With Ask off or out of allowance it shows the plain list of changes from Activity, at no cost (members see team changes only, never Admin-only entries).
-- **Format a team note** (`format-team-note`): tidies rough notes into a dated Team Notes entry with **Save to Team Notes**. Saving follows notes governance: it saves at once, or opens a pull request when the repo requires one for notes. With Ask unavailable it does a plain tidy-up (bullets, spacing, a dated heading, secrets removed), at no cost.
+- **Format a team note** (`format-team-note`): tidies rough notes into a dated Team Notes entry with **Save to Team Notes**. Saving follows notes governance: it saves at once, or opens a pull request when the repo requires one for notes. With Ask unavailable it does a plain tidy-up (bullets, spacing, a dated heading, an **Actions** list for lines such as `action:` or `todo:`, secrets removed), at no cost.
+
+Every skill answers in the same shape, so replies are quick to scan and easy to paste: a **bold headline**, at most three short sections (bullets, or a small table for projects and outputs), then numbered **Next steps**. The $0 fallbacks and demo replies use it too; the catch-me-up list adds a **Needs action** section for a broadcast or red and yellow Status Pulse items. Ask renders the Markdown (headings, lists, tables, code, links) without running any HTML, and **Copy as Markdown** copies a skill reply as-is.
+
+#### Write a skill that answers well
+
+The starter skills follow one layout that small models such as IBM Granite follow reliably. Copy it for your own skills:
+
+```markdown
+# <Title>
+
+Purpose: <one line: what the answer gives the person>.
+
+## Uses
+- <workspace data the skill reads> (MCP `<tool>`)
+
+## Output template
+(a fenced Markdown block: bold headline, up to 3 ### sections, ### Next steps)
+
+## Rules
+- <4 to 10 short, imperative lines: copy names exactly, never invent IDs or URLs,
+  write "Not in your workspace." when data is missing, stay under 150 words>
+
+## Example
+(one filled-in answer, in a fenced Markdown block)
+```
+
+When Ask runs a skill, it sends the workspace sections the skill mentions (projects, Team Catalog, repo, shortcuts) and a short format instruction, and leaves other skills' text out. Keep a skill under about 2,500 characters so the workspace still fits; Ask's brief answers stop at 400 tokens, and **More detail** keeps the template and adds a few bullets.
 
 Optional frontmatter keys shape how Teamspace shows a skill. Agents never see them: they're removed when a skill is served over MCP.
 

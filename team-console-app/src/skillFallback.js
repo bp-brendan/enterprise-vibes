@@ -29,13 +29,45 @@ export function eventLines(events) {
   return events.map((e) => `- ${when(e.at)} · ${e.actor || 'Teamspace'}: ${String(e.detail || e.action).replace(/\s+/g, ' ').trim()}`);
 }
 
-export function eventListReply({ events, since, broadcast = null }) {
-  const head = since ? `Since your last visit (${when(since)}):` : 'Recent changes in this Teamspace:';
-  const lines = [];
-  if (broadcast?.text) lines.push(`**${broadcast.severityLabel || 'Broadcast'}:** ${broadcast.text}`, '');
-  if (events.length) lines.push(head, '', ...eventLines(events));
-  else lines.push(since ? 'Nothing has changed since your last visit.' : 'No recent changes.');
-  return lines.join('\n');
+/**
+ * The shape every skill answer shares (and the default SKILL.md templates ask for): a bold headline, up to three
+ * `###` sections of bullets, then numbered Next steps. Empty sections are dropped.
+ */
+export function structuredReply({ headline, sections = [], next = [] }) {
+  const out = [`**${String(headline || '').trim()}**`];
+  for (const sec of sections) {
+    const lines = (sec?.lines || []).filter(Boolean);
+    if (lines.length) out.push('', `### ${sec.title}`, ...lines);
+  }
+  const steps = next.filter(Boolean);
+  if (steps.length) out.push('', '### Next steps', ...steps.map((s, i) => `${i + 1}. ${s}`));
+  return out.join('\n');
+}
+
+const EVENT_LIMIT = 12;
+
+/**
+ * The catch-me-up $0 reply, in the skill's template: headline, Needs action (broadcast and red or yellow Status Pulse
+ * items), What changed (the Activity entries), Next steps.
+ */
+export function eventListReply({ events = [], since, broadcast = null, urgent = [] }) {
+  const n = events.length;
+  const plural = `${n} change${n === 1 ? '' : 's'}`;
+  const headline = since ? (n ? `${plural} since ${when(since)}` : `Nothing new since ${when(since)}`) : n ? `${plural} recently` : 'No recent changes';
+  const action = [
+    ...(broadcast?.text ? [`- **${broadcast.severityLabel || 'Broadcast'}:** ${broadcast.text}`] : []),
+    ...(Array.isArray(urgent) ? urgent : []).filter((b) => b && (b.tone === 'red' || b.tone === 'yellow')).map((b) => `- **${b.badge}**: ${String(b.text || '').replace(/\s+/g, ' ').trim()}`)
+  ];
+  const changed = eventLines(events.slice(0, EVENT_LIMIT));
+  if (n > EVENT_LIMIT) changed.push(`- …and ${n - EVENT_LIMIT} more in **Activity**`);
+  return structuredReply({
+    headline,
+    sections: [
+      { title: 'Needs action', lines: action },
+      { title: 'What changed', lines: changed }
+    ],
+    next: [action.length ? 'Check the items under **Needs action** first.' : '', n ? 'Open **Activity** for the full log and rollback.' : 'Run **What needs attention** for live project status.']
+  });
 }
 
 const SECRET_RE = /\b(ev_agent_|ev_deploy_|tc_mcp_)[A-Za-z0-9_-]+|\b(?:api[_-]?key|apikey|password|secret|token)\s*[:=]\s*\S+/gi;
@@ -61,7 +93,16 @@ export function rawCleanup(text, now = new Date()) {
   const title = first.length > 0 && first.length <= 60 && cleanLines.length > 1 ? first : 'Team note';
   const body = title === first ? cleanLines.slice(1) : cleanLines;
   const date = now.toISOString().slice(0, 10);
-  return [`### ${title} (${date})`, '', ...body.map((l) => (l && !/^(- |\d+\. |#)/.test(l) ? `- ${l.trim()}` : l)), ...(removed ? ['', '_Secrets were removed._'] : [])]
+  // Lines that read as actions ("action: ...", "todo ...", "AI: ...") move to an **Actions** list, like the skill's template.
+  const ACTION_RE = /^(?:- |\d+\. )?(?:\[ \]\s*|(?:action(?: item)?s?|todo|to-do)\s*[:\-]\s*|ai:\s*)(.+)$/i;
+  const facts = [];
+  const actions = [];
+  for (const l of body) {
+    const m = l.trim().match(ACTION_RE);
+    if (m) actions.push(`- ${m[1].trim()}`);
+    else facts.push(l && !/^(- |\d+\. |#)/.test(l) ? `- ${l.trim()}` : l);
+  }
+  return [`### ${title} (${date})`, '', ...facts, ...(actions.length ? ['', '**Actions**', ...actions] : []), ...(removed ? ['', '_Secrets were removed._'] : [])]
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
