@@ -136,3 +136,17 @@ test('catalog sync is skipped in demo mode', async () => {
   const result = await service.syncRepoOfferings({ offerings: OFFERINGS });
   assert.equal(result.skipped, 'demo');
 });
+
+test('the demo flavor presets a valid self-destruct policy and starter templates that allow the timer', async () => {
+  const catalogJson = JSON.parse(await fs.readFile(path.join(path.dirname(fileURLToPath(import.meta.url)), '../../ibm_catalog.json'), 'utf8'));
+  const demo = catalogJson.products.find((p) => p.name === 'team-console').flavors.find((f) => f.name === 'demo');
+  const preset = Object.fromEntries(demo.configuration.map((c) => [c.key, c.default_value]));
+  assert.equal(preset.show_sample_data, true);
+  assert.equal(preset.ephemeral_teardown_mode, 'on');
+  assert.equal(preset.console_keep_warm, false, 'the demo flavor stays $0 by default');
+  const { model, errors } = modelFromFiles(new Map([['console.json', JSON.stringify({ version: 1, title: 'Teamspace', ...JSON.parse(preset.teamspace_config) })], ['catalog.json', preset.team_catalog]]));
+  assert.deepEqual(errors, []);
+  assert.deepEqual(model.console.ephemeral, { defaultTtlHours: 24, maxTtlHours: 72, allowNever: false });
+  assert.deepEqual(model.catalog.offerings.map((o) => [o.name, o.ephemeral]), [['serverless-ai-starter', true], ['regulated-microservice', true]]);
+  for (const o of model.catalog.offerings) assert.equal(isAllowedCatalogSource(o.source), true, o.source);
+});

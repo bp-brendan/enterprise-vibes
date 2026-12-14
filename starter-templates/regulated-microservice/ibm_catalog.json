@@ -1,0 +1,244 @@
+{
+  "products": [
+    {
+      "name": "regulated-microservice",
+      "label": "Regulated squad microservice",
+      "product_kind": "solution",
+      "tags": [
+        "teamspace:ephemeral_ready",
+        "starter",
+        "free-tier",
+        "code-engine",
+        "compliance"
+      ],
+      "keywords": [
+        "teamspace",
+        "starter",
+        "free-tier"
+      ],
+      "short_description": "A private Code Engine service with a guarded bucket and a least-privilege identity, tagged by layer. $0 on free plans.",
+      "long_description": "A private Code Engine service with a guarded bucket and a least-privilege identity, tagged by layer. $0 on free plans. A thin, commented reference architecture from Teamspace's starter templates: copy it and replace the sample app with your own. Every bucket is emptied on destroy, so undeploy and Teamspace's self-destruct timer always finish.",
+      "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/tree/main/starter-templates/regulated-microservice",
+      "provider_name": "Teamspace starter templates",
+      "features": [
+        {
+          "title": "Private by default",
+          "description": "The service has a private endpoint only, scales to zero and has no public URL."
+        },
+        {
+          "title": "Guarded data",
+          "description": "Its own bucket, encrypted at rest, reachable only from the Code Engine project through a context-based restriction."
+        },
+        {
+          "title": "Tagged by layer",
+          "description": "teamspace:layer:app, data and security tags plus squad and data classification, for audits and Teamspace."
+        }
+      ],
+      "flavors": [
+        {
+          "name": "quickstart",
+          "label": "Quickstart ($0)",
+          "index": 1,
+          "install_type": "fullstack",
+          "working_directory": ".",
+          "terraform_version": "1.12.2",
+          "short_description": "A private Code Engine service with a guarded bucket and a least-privilege identity, tagged by layer. $0 on free plans.",
+          "iam_permissions": [
+            {
+              "service_name": "Resource group only",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Viewer"
+              ],
+              "notes": "Viewer on the target resource group."
+            },
+            {
+              "service_name": "cloud-object-storage",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Editor",
+                "crn:v1:bluemix:public:iam::::serviceRole:Manager"
+              ],
+              "notes": "Create or reuse the Object Storage Lite instance and create the bucket."
+            },
+            {
+              "service_name": "codeengine",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Editor",
+                "crn:v1:bluemix:public:iam::::serviceRole:Manager"
+              ],
+              "notes": "Create the Code Engine project and app."
+            },
+            {
+              "service_name": "iam-identity",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Create the trusted profile, its policies and its Code Engine link."
+            },
+            {
+              "service_name": "context-based-restrictions",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Create the network zone and bucket rule."
+            },
+            {
+              "service_name": "Tagging",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Editor"
+              ],
+              "notes": "Attach teamspace:layer tags to the project and bucket."
+            }
+          ],
+          "architecture": {
+            "features": [
+              {
+                "title": "Private by default",
+                "description": "The service has a private endpoint only, scales to zero and has no public URL."
+              },
+              {
+                "title": "Guarded data",
+                "description": "Its own bucket, encrypted at rest, reachable only from the Code Engine project through a context-based restriction."
+              },
+              {
+                "title": "Tagged by layer",
+                "description": "teamspace:layer:app, data and security tags plus squad and data classification, for audits and Teamspace."
+              }
+            ]
+          },
+          "configuration": [
+            {
+              "key": "ibmcloud_api_key"
+            },
+            {
+              "key": "prefix",
+              "display_name": "Prefix",
+              "type": "string",
+              "required": false,
+              "default_value": "squad-svc",
+              "description": "Short prefix for resource names. A random 4-character suffix is added, so the template deploys more than once per account."
+            },
+            {
+              "key": "region",
+              "display_name": "Region",
+              "type": "string",
+              "required": false,
+              "default_value": "us-south",
+              "description": "Region for Code Engine and the bucket. Pick the one your data residency rules require.",
+              "custom_config": {
+                "type": "region",
+                "grouping": "deployment",
+                "original_grouping": "deployment"
+              }
+            },
+            {
+              "key": "resource_group_name",
+              "display_name": "Resource Group",
+              "type": "string",
+              "required": false,
+              "default_value": "",
+              "description": "Resource group to deploy into. Empty uses the account's default group. Teamspace projects usually pass the team's group.",
+              "custom_config": {
+                "type": "resource_group",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "identifier": "rg_name"
+                }
+              }
+            },
+            {
+              "key": "existing_cos_instance_crn",
+              "display_name": "Existing Object Storage CRN",
+              "type": "string",
+              "required": false,
+              "default_value": "",
+              "description": "Optional Object Storage instance CRN. Empty reuses the account's Lite instance if there is one, else creates one (Lite allows one per account)."
+            },
+            {
+              "key": "app_image",
+              "display_name": "App Image",
+              "type": "string",
+              "required": false,
+              "default_value": "icr.io/codeengine/helloworld",
+              "description": "Container image for the app. The default is IBM's public Code Engine sample; replace it with your own."
+            },
+            {
+              "key": "squad",
+              "display_name": "Squad",
+              "type": "string",
+              "required": false,
+              "default_value": "squad-a",
+              "description": "Squad that owns the service, added as the squad:<name> tag."
+            },
+            {
+              "key": "data_classification",
+              "display_name": "Data Classification",
+              "type": "string",
+              "required": false,
+              "default_value": "internal",
+              "description": "Data classification tag for the service and its bucket (data:<value>).",
+              "options": [
+                {
+                  "displayname": "Public",
+                  "value": "public"
+                },
+                {
+                  "displayname": "Internal",
+                  "value": "internal"
+                },
+                {
+                  "displayname": "Confidential",
+                  "value": "confidential"
+                },
+                {
+                  "displayname": "Restricted",
+                  "value": "restricted"
+                }
+              ]
+            },
+            {
+              "key": "cbr_enforcement_mode",
+              "display_name": "Bucket Network Rule",
+              "type": "string",
+              "required": false,
+              "default_value": "report",
+              "description": "Context-based restriction on the bucket ($0): \"report\" (default) logs access from outside the Code Engine project, \"enabled\" blocks it, \"disabled\" adds no rule.",
+              "options": [
+                {
+                  "displayname": "Report only",
+                  "value": "report"
+                },
+                {
+                  "displayname": "Enforced",
+                  "value": "enabled"
+                },
+                {
+                  "displayname": "Off",
+                  "value": "disabled"
+                }
+              ]
+            }
+          ],
+          "outputs": [
+            {
+              "key": "private_endpoint",
+              "description": "Private endpoint of the service (IBM Cloud private network only; no public URL)."
+            },
+            {
+              "key": "bucket_name",
+              "description": "The service's Object Storage bucket."
+            },
+            {
+              "key": "trusted_profile_id",
+              "description": "Trusted profile the service runs as (Writer on its bucket only)."
+            },
+            {
+              "key": "layers",
+              "description": "What each teamspace:layer tag covers in this deployment."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -92,7 +92,7 @@ repos:
         description: Same check as CI. Inputs and outputs of every flavor match its working_directory; add-on dependency rules hold.
         entry: python3 ci/validate_catalog.py
         language: system
-        files: ^(ibm_catalog\.json|solutions/.*\.tf|ci/validate_catalog\.py)$
+        files: ^(ibm_catalog\.json|solutions/.*\.tf|starter-templates/.*|ci/validate_catalog\.py)$
         pass_filenames: false
   # NB: Always run this hook last (see https://github.com/terraform-ibm-modules/common-dev-assets/issues/1333)
   - repo: https://github.com/ibm/detect-secrets

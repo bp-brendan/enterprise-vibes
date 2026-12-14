@@ -261,3 +261,23 @@ test('project tiles tick from expiresAt in the browser: one shared timer, paused
   assert.match(app, /'Allow self-destruct timer'/);
   assert.doesNotMatch(app.slice(app.indexOf('function scheduleCountdowns')), /^\s*api\('\/api\/projects'\)/m, 'no server polling for the countdown');
 });
+
+test('a Team Catalog spec offering marked ephemeral (the demo flavor starters) allows the timer', async () => {
+  const projectsService = fakeProjects();
+  const starter = { id: 'off-1', privateOfferingId: 'off-1', name: 'serverless-ai-starter', label: '$0 Serverless AI starter', catalogId: 'cat-1', tags: [] };
+  const catalogService = { getTeamCatalog: async () => ({ privateOfferings: [{ ...starter }], ibmArchitectures: [] }), syncRepoOfferings: async () => ({ synced: false }) };
+  const srv = await startServer({ ...PROD_ENV, EPHEMERAL_TEARDOWN_MODE: 'on' }, { iamService: fakeIamService({ resolveMembership: async () => 'user' }), projectsService, catalogService });
+  try {
+    const user = srv.cookieFor('user@corp.example', 'user');
+    const call = (method, p, body) => fetch(`${srv.baseUrl}${p}`, { method, headers: { Cookie: user, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    const create = (name) => call('POST', '/api/projects', { name, offeringId: 'off-1', catalogId: 'cat-1', selfDestruct: { choice: '24h' } });
+    assert.equal((await create('before')).status, 400, 'not allowed until the spec marks it');
+    await srv.store.saveCatalogSpec({ offerings: [{ name: 'serverless-ai-starter', label: 'x', source: 'https://github.com/a/b/archive/v1.0.0.tar.gz', version: '1.0.0', ephemeral: true }] });
+    const cat = await (await call('GET', '/api/catalog')).json();
+    assert.equal(cat.privateOfferings[0].ephemeralReady, true);
+    assert.equal((await create('after')).status, 201);
+    assert.ok(projectsService.tagCalls[0][2].some((t) => t.startsWith(`${EXPIRES_TAG}:`)));
+  } finally {
+    await srv.close();
+  }
+});
