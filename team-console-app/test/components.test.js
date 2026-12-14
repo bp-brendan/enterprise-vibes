@@ -254,6 +254,46 @@ test('tile: a pressable card for pick-several choices (app starter sets on Home 
   assert.match(appJs, /text: 'Start from a use case'/, 'also offered in Manage Apps');
 });
 
+test('cardHeader / sectionHeader: title left, actions right, every action a headerButton', () => {
+  const edit = ui.headerButton({ text: 'Edit', id: 'x-edit' });
+  const card = ui.cardHeader({ title: 'Team notes', titleId: 'x-h', actions: [edit, null] });
+  assert.ok(card.classList.contains('tc-card-head'));
+  assert.equal(card.children[0].tagName, 'H2');
+  assert.ok(card.children[1].classList.contains('tc-head-actions'));
+  assert.equal(edit.className, 'tc-head-btn');
+  const sec = ui.sectionHeader({ title: 'Apps', actions: [ui.headerButton({ text: 'Manage apps' })] });
+  assert.ok(sec.classList.contains('tc-section-head'));
+  assert.equal(ui.headerButton({ text: 'Show all', pressed: false }).getAttribute('aria-pressed'), 'false');
+});
+
+test('guard: every header button on Home is one size and style (tc-head-btn inside tc-head-actions)', async () => {
+  const html = await read('index.html');
+  let heads = 0;
+  for (const m of html.matchAll(/<div class="tc-(?:card|section)-head">/g)) {
+    // The head block, up to its matching </div>.
+    let depth = 0;
+    let end = m.index;
+    const re = /<div\b|<\/div>/g;
+    re.lastIndex = m.index;
+    for (let t = re.exec(html); t; t = re.exec(html)) {
+      depth += t[0] === '</div>' ? -1 : 1;
+      if (depth === 0) { end = t.index; break; }
+    }
+    const block = html.slice(m.index, end);
+    heads += 1;
+    for (const b of block.matchAll(/<button\b[^>]*>/g)) {
+      assert.match(b[0], /class="tc-head-btn"/, `header button uses the one header style: ${b[0]}`);
+      assert.ok(block.indexOf('<div class="tc-head-actions">') < b.index, 'inside tc-head-actions');
+    }
+  }
+  assert.ok(heads >= 5, 'Team notes, Status pulse, Apps, Projects and Shortcuts headers');
+  // One height, padding, type and radius; a 44px hit area on touch; actions wrap under the title when narrow.
+  assert.match(stylesCss, /\.tc-head-btn \{[^}]*height: 32px;[^}]*padding: 0 0\.75rem;[^}]*font-size: 0\.8rem;/);
+  assert.match(stylesCss, /@media \(pointer: coarse\) \{ \.tc-head-btn::after/);
+  assert.match(stylesCss, /\.tc-card-head, \.tc-section-head \{[^}]*flex-wrap: wrap;/);
+  assert.doesNotMatch(appJs, /tc-section-actions|tc-card-head-actions/);
+});
+
 test('toast: message, one action, live region host', () => {
   const host = mount(ui.el('div', { hidden: true }));
   let retried = 0;

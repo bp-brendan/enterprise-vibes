@@ -647,3 +647,24 @@ export function tile({ title, text = '', meta = '', selected = false, disabled =
   btn.classList.toggle('is-selected', Boolean(selected));
   return btn;
 }
+
+/**
+ * HeaderButton: the one button style for card and section headers (Carbon small ghost-like, 32px visual, a 44px hit
+ * area on touch). Use it for every action in cardHeader / sectionHeader so they share height, padding and type.
+ */
+export function headerButton({ text, id = '', onClick = null, hidden = false, pressed = null, ariaLabel = '' } = {}) {
+  return el('button', { type: 'button', class: 'tc-head-btn', id: id || null, hidden, text, onClick, 'aria-pressed': pressed === null ? null : String(pressed), 'aria-label': ariaLabel || null });
+}
+
+function header(kind, { title, titleId = '', actions = [] } = {}) {
+  return el('div', { class: kind }, [
+    el('h2', { class: 'tc-section-title', id: titleId || null, text: title }),
+    el('div', { class: 'tc-head-actions' }, actions.filter(Boolean))
+  ]);
+}
+
+/** CardHeader: title left, actions right, inside a card (Team notes, Status pulse). Actions are headerButton()s. */
+export const cardHeader = (opts) => header('tc-card-head', opts);
+
+/** SectionHeader: title left, actions right, for Home sections outside cards (Apps, Projects, Shortcuts). */
+export const sectionHeader = (opts) => header('tc-section-head', opts);

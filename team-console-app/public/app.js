@@ -1127,7 +1127,7 @@ function renderBrandAndHeader() {
   $('tc-btn-edit-shortcuts').hidden = !admin;
   const pickerBtn = $('tc-btn-apps-picker');
   if (pickerBtn) {
-    pickerBtn.textContent = admin ? 'Manage Apps' : 'Customize Apps';
+    pickerBtn.textContent = admin ? 'Manage apps' : 'Customize apps';
   }
 }
 
@@ -2134,7 +2134,7 @@ const APP_STARTER_SETS = [
 
 /**
  * "Start from a use case": Admins pick one or more starter sets (tiles) and add them in one go; every app in them
- * becomes Included for the whole team. A toast offers Undo. On an empty Home and in Manage Apps → IBM Cloud apps.
+ * becomes Included for the whole team. A toast offers Undo. On an empty Home and in Manage apps → IBM Cloud apps.
  */
 function renderAppStarterSets(allApps, { compact = false } = {}) {
   const byId = new Map(allApps.map((a) => [a.id, a]));
@@ -2166,7 +2166,7 @@ function renderAppStarterSets(allApps, { compact = false } = {}) {
   return el('div', { class: `tc-app-starter${compact ? '' : ' tc-card'}` }, [
     el('div', {}, [
       el('h3', { class: 'tc-settings-section-title', style: 'margin:0;', text: 'Start from a use case' }),
-      el('p', { class: 'tc-muted-sm', style: 'margin:0.2rem 0 0;', text: 'Pick one or more sets. Their apps show on everyone’s Home; change any of them later in Manage Apps.' })
+      el('p', { class: 'tc-muted-sm', style: 'margin:0.2rem 0 0;', text: 'Pick one or more sets. Their apps show on everyone’s Home; change any of them later in Manage apps.' })
     ]),
     el('div', { class: 'tc-app-starter-grid' }, sets.map((set) =>
       ui.tile({
@@ -6139,7 +6139,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
               )
             : [emptyView('statusFeeds')]),
           el('div', { class: 'tc-btn-group' }, [
-            el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Add or edit in Manage Apps', onClick: () => openAppsDrawer('custom') })
+            el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Add or edit in Manage apps', onClick: () => openAppsDrawer('custom') })
           ])
         ])
       );
@@ -7678,7 +7678,7 @@ function openProfileDrawer() {
 }
 
 function openEditShortcutsDrawer() {
-  openDrawer('edit-shortcuts', 'Edit Shortcuts', 'Configure shortcut pills and Admin-only visibility', 460, (body) => {
+  openDrawer('edit-shortcuts', 'Edit shortcuts', 'Configure shortcut pills and Admin-only visibility', 460, (body) => {
     let draft = structuredClone(state.config.shortcuts || []);
     const listWrap = el('div', { style: 'display:flex;flex-direction:column;gap:0.55rem;' });
 
