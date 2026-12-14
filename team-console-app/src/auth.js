@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import { OWNER_SIGNIN_MODES } from './config.js';
 import { httpError, logError } from './errors.js';
 import { MAX_WRITE_KEYS_PER_PERSON, WRITE_KEY_TTLS } from './agentActions.js';
+import { outageError } from './outage.js';
+import { createRoleGrace, graceMessage, isIamOutage, lowerRole } from './roleGrace.js';
 
 const COOKIE_NAME = 'tc_session';
 const OIDC_COOKIE_NAME = 'tc_oidc';
@@ -104,8 +106,9 @@ export function createSamlStatus(config, { iamClient, fetchImpl = globalThis.fet
 
 export function createAuthManager(
   config,
-  { store, iamService = null, samlStatus = null, fetchImpl = globalThis.fetch, now = () => Date.now() } = {}
+  { store, iamService = null, samlStatus = null, fetchImpl = globalThis.fetch, now = () => Date.now(), roleGrace = null } = {}
 ) {
+  const grace = roleGrace || createRoleGrace({ store, now });
   const signingSecret = config.sessionSecret || crypto.randomBytes(32).toString('hex');
   const isAppIdConfigured = Boolean(config.appIdOauthServerUrl && config.appIdClientId && config.appIdClientSecret);
   const isBootstrapConfigured = Boolean(config.bootstrapToken);
@@ -183,19 +186,53 @@ export function createAuthManager(
   const NO_GROUP_REASON =
     "Sign-in is closed: this Teamspace has no users access group (the deployment's USERS_ACCESS_GROUP_ID is empty). An Admin listed in admin_emails can still sign in; ask your Platform Team to redeploy with the access group set.";
 
+  /** Ask IAM for a person's role; every answer IAM gives is remembered (or forgotten) for the outage grace window. */
+  async function askIam(normalized) {
+    const m = { role: await iamService.resolveMembership(normalized), iamId: iamService.iamIdFor?.(normalized) || '' };
+    if (!config.demoMode) {
+      if (m.role === 'admin' || m.role === 'user') grace.remember({ iamId: m.iamId, email: normalized, role: m.role });
+      else grace.forget({ iamId: m.iamId, email: normalized });
+    }
+    return m.role;
+  }
+
   async function resolveMembershipForEmail(email, fallbackRole = 'user') {
     const normalized = String(email || '').trim().toLowerCase();
     if (!normalized) return 'none';
     if (config.adminEmails.includes(normalized)) return 'admin';
     if (iamService?.resolveMembership) {
       try {
-        return await iamService.resolveMembership(normalized);
+        return await askIam(normalized);
       } catch (err) {
         logError('IAM membership resolution failed', err);
         return config.demoMode ? fallbackRole : 'none';
       }
     }
     return config.demoMode ? fallbackRole : 'none';
+  }
+
+  /**
+   * A signed-in person's role for this request. When IAM is unavailable (5xx, timeout, no connection) they keep the
+   * role last verified for them within 15 minutes, never higher than `ceiling` (their session's role), and the
+   * result carries `grace`. An explicit answer (not a member, a 403 from IAM) is 'none' at once.
+   */
+  async function membershipWithGrace(email, ceiling = 'user') {
+    const normalized = String(email || '').trim().toLowerCase();
+    if (!normalized) return { role: 'none' };
+    if (config.adminEmails.includes(normalized)) return { role: 'admin' };
+    if (!iamService?.resolveMembership) return { role: 'none' };
+    try {
+      return { role: await askIam(normalized) };
+    } catch (err) {
+      logError('IAM membership resolution failed', err);
+      if (!isIamOutage(err)) {
+        grace.forget({ email: normalized });
+        return { role: 'none' };
+      }
+      const hit = await grace.lookup({ email: normalized });
+      if (!hit) return { role: 'none' };
+      return { role: lowerRole(hit.role, ceiling), grace: { since: new Date(hit.verifiedAt).toISOString(), message: graceMessage(hit.verifiedAt) } };
+    }
   }
 
   function demoUserFromRequest(req) {
@@ -229,9 +266,9 @@ export function createAuthManager(
       return null;
     }
     if (!config.demoMode) {
-      const membership = await resolveMembershipForEmail(payload.email, 'none');
+      const { role: membership, grace: iamGrace } = await membershipWithGrace(payload.email, payload.role === 'admin' ? 'admin' : 'user');
       if (membership === 'none') return null;
-      return { ...payload, role: membership, isBrowser: true };
+      return { ...payload, role: membership, isBrowser: true, ...(iamGrace ? { iamGrace } : {}) };
     }
     const role = await resolveMembershipForEmail(payload.email, payload.role || 'user');
     return { ...payload, role: role === 'none' ? (payload.role || 'user') : role, isBrowser: true };
@@ -741,7 +778,21 @@ export function createAuthManager(
     }
   }
 
+  /**
+   * requireAdmin, plus a fresh IAM check: an Admin running on a cached role (IAM unavailable) can't do destructive
+   * Admin actions until IAM answers again.
+   */
+  function requireFreshAdmin(session) {
+    requireAdmin(session);
+    if (session.iamGrace) {
+      const err = outageError('iam', {}, 'Teamspace');
+      err.message = `${err.message.split(',')[0]}, so Teamspace can’t confirm you’re still an Admin. This action needs a fresh check; try again in a few minutes.`;
+      throw err;
+    }
+  }
+
   return {
+    requireFreshAdmin,
     isAppIdConfigured,
     isBootstrapConfigured,
     authenticateRequest,

@@ -13,6 +13,8 @@ Teamspace is your team's home page for IBM Cloud work, and it gives every teamma
 | **Status pulse** | What needs attention: failed deploys and drift across your projects, plus IBM Cloud status notices from the last 14 days. Notices are filtered to the regions and services your team uses; turn on **Show all** to see every notice. An active IBM Cloud incident that touches IAM, Object Storage, App ID, Projects, Code Engine or the catalog (global or in your region) leads the pulse and shows as one IBM Cloud notice at the top of the page, separate from team broadcasts: it can be shrunk but not dismissed while it lasts. |
 
 **When IBM Cloud is down.** If an action fails because IAM, Projects, the catalog, Object Storage or App ID isn't answering (a 5xx, a timeout or no connection), Teamspace says so plainly, for example "IBM Cloud sign-in (IAM) isn't responding right now, so Teamspace can't reach your projects. This is on IBM Cloud's side; try again in a few minutes.", with an **IBM Cloud status ↗** link. Reads are retried once first. Admins also see the IBM Cloud status code and transaction ID to quote to IBM support.
+
+**Staying signed in when IAM is down.** Teamspace checks each person's access group membership on every request. If IAM can't answer (a 5xx, a timeout or no connection), people who were verified in the last 15 minutes keep that role instead of being signed out, and the IBM Cloud notice says "IAM unavailable — using your role from 14:32 UTC". A cached role never raises anyone's role, and anyone not verified in the last 15 minutes is still signed out. A clear answer from IAM still applies at once: someone removed from the access groups, or a 403 from IAM, loses access straight away. Destructive Admin actions (sign everyone out, roll back Activity or the repo, change or remove a member, remove a team catalog template or skill) need a fresh IAM check, so they're refused with the outage message until IAM answers again.
 | **Broadcast banners** | Admins post one message at the very top of everyone's Home: **Info**, **Warning** or **Red Alert**, with an optional runbook link. See [broadcast banners](#broadcast-banners). |
 | **Team notes** | One shared, editable note on Home for releases, sandboxes and reminders. |
 | **Ask Teamspace** | When an Admin has Ask on, an AI assistant (IBM Granite on watsonx.ai Lite) that knows your projects, outputs, notes and skills. Each person has a monthly allowance, shown as a meter under Ask. See [AI allowance](#ai-allowance). |
@@ -142,6 +144,8 @@ Off by default. An Admin turns them on in **Customize → AI → Agent actions**
 - `team://docs/AGENTS.md`, `team://docs/DESIGN.md` and `team://docs/WORKSPACE.md`;
 - `team://config`, `team://projects` and `team://notes`;
 - `team://skills/<name>`, one skill's instructions.
+
+**MCP prompts:** every enabled team skill that members can see (Admin-only skills excepted) is also a prompt in `prompts/list` and `prompts/get`, named after the skill and described by its `description`, so clients such as watsonx Orchestrate can offer it directly. Arguments come from the skill's optional `inputs:` frontmatter (`name`, `description`, `required`), plus `step` (run one step of a step-by-step skill) and an optional free-text `request`. `prompts/get` returns the same text agents read from `get_team_skill`, with the inputs filled in and a note for any area an Admin turned off for MCP; with `mcp.scope.skills` off there are no prompts.
 
 **Also available:**
 - a public discovery file at `GET <console URL>/.well-known/llms.txt`;

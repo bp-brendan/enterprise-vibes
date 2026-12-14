@@ -221,6 +221,20 @@ async function api(url, opts = {}) {
   if (opts.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
   const res = await fetch(url, { ...opts, headers });
   const data = await res.json().catch(() => ({}));
+  // IAM is down and the server is using this person's last verified role: say so in the IBM Cloud notice.
+  const iamGrace = res.headers?.get?.('X-Teamspace-Iam-Grace');
+  if (iamGrace) {
+    let text = iamGrace;
+    try {
+      text = decodeURIComponent(iamGrace);
+    } catch {
+      /* keep raw */
+    }
+    if (state.liveOutage?.text !== text) {
+      state.liveOutage = { text, at: Date.now() };
+      renderBroadcast();
+    } else state.liveOutage.at = Date.now();
+  }
   if (!res.ok) {
     // Admins get the upstream IBM Cloud status and IDs to quote to IBM support; members only get a quiet message.
     const err = new Error(`${data?.error || `Request failed (${res.status})`}${data?.upstream ? ` ${upstreamText(data.upstream)}` : ''}`);

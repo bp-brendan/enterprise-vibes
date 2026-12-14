@@ -635,6 +635,7 @@ const BROADCAST_KEY = '_meta/broadcast.json';
 const MAX_AUDIT_ENTRIES_PER_KIND = 200;
 const REVOKED_SESSIONS_KEY = '_meta/revoked-sessions.json';
 const MAX_REVOKED_SESSIONS = 2000;
+const ROLE_CACHE_KEY = '_meta/verified-roles.json';
 // Per-call MCP audit (agents such as watsonx Orchestrate): its own file and retention, so busy agents never push
 // Admin changes out of Activity.
 const MCP_AUDIT_KEY = '_meta/mcp-audit.json';
@@ -1119,6 +1120,16 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     });
   }
 
+  /** Last successfully verified role per IAM id ({ iamId, email, role, verifiedAt }), for the IAM outage grace window. */
+  async function getVerifiedRoles() {
+    const rec = await readJson(ROLE_CACHE_KEY, null);
+    return Array.isArray(rec?.entries) ? rec.entries.filter((e) => e && typeof e.iamId === 'string' && typeof e.verifiedAt === 'number') : [];
+  }
+
+  async function saveVerifiedRoles(entries) {
+    return writeLock.run(() => writeJson(ROLE_CACHE_KEY, { entries: (Array.isArray(entries) ? entries : []).slice(0, 2000) }));
+  }
+
   async function isBootstrapConsumed(tokenHash) {
     const rec = await readJson(BOOTSTRAP_KEY, null);
     if (!rec) return false;
@@ -1546,6 +1557,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     getAuditLog,
     getRevokedSessions,
     revokeSession,
+    getVerifiedRoles,
+    saveVerifiedRoles,
     previewSnapshot,
     saveSnapshot,
     listSnapshots,
