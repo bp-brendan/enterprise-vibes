@@ -1,0 +1,206 @@
+/**
+ * Theme presets and the self-hosted font set, shared by the page (Customize previews) and the server (first paint,
+ * validation, fleet policy). No DOM: plain data and functions.
+ *
+ * A theme is a full light and dark token set from the IBM Design Language palette. Picking one fills the tokens;
+ * per-color tweaks go on top, and "Reset to theme" puts the theme's values back. Status colors keep their meaning
+ * (red, yellow, green) in every theme. test/themes.test.js checks WCAG AA contrast for every theme in both modes.
+ */
+
+const STATUS_LIGHT = {
+  '--tc-chip-new-bg': '#A7F0BA',
+  '--tc-chip-new-ink': '#0E6027',
+  '--tc-status-red-bg': '#FFD7D9',
+  '--tc-status-red-border': '#DA1E28',
+  '--tc-status-red-ink': '#750E13',
+  '--tc-status-yellow-bg': '#FCF4D6',
+  '--tc-status-yellow-border': '#F1C21B',
+  '--tc-status-yellow-ink': '#684E00',
+  '--tc-status-green-bg': '#DEFBE6',
+  '--tc-status-green-border': '#24A148',
+  '--tc-status-green-ink': '#0E6027'
+};
+const STATUS_DARK = {
+  '--tc-chip-new-bg': '#198038',
+  '--tc-chip-new-ink': '#DEFBE6',
+  '--tc-status-red-bg': '#520408',
+  '--tc-status-red-border': '#FA4D56',
+  '--tc-status-red-ink': '#FFD7D9',
+  '--tc-status-yellow-bg': '#483700',
+  '--tc-status-yellow-border': '#F1C21B',
+  '--tc-status-yellow-ink': '#FCF4D6',
+  '--tc-status-green-bg': '#044317',
+  '--tc-status-green-border': '#42BE65',
+  '--tc-status-green-ink': '#DEFBE6'
+};
+
+/** One mode's tokens, in the order Customize lists them, plus the status set for a light or dark surface. */
+function mode(darkSurface, [canvas, surface, subtle, border, ink, ink2, ctaBg, ctaInk, accent, headerBg, headerInk, focus]) {
+  return {
+    '--tc-canvas': canvas,
+    '--tc-surface': surface,
+    '--tc-surface-subtle': subtle,
+    '--tc-border': border,
+    '--tc-ink-primary': ink,
+    '--tc-ink-secondary': ink2,
+    '--tc-cta-bg': ctaBg,
+    '--tc-cta-ink': ctaInk,
+    '--tc-accent-blue': accent,
+    '--tc-header-bg': headerBg,
+    '--tc-header-ink': headerInk,
+    '--tc-focus': focus,
+    ...(darkSurface ? STATUS_DARK : STATUS_LIGHT)
+  };
+}
+
+// Carbon Gray 100, the dark partner of the light Carbon themes (and Teamspace's dark look before themes).
+const G100 = ['#161616', '#262626', '#1F1F1F', '#393939', '#F4F4F4', '#C6C6C6', '#F4F4F4', '#161616', '#78A9FF', '#262626', '#F4F4F4', '#78A9FF'];
+const G90 = ['#262626', '#393939', '#333333', '#525252', '#F4F4F4', '#C6C6C6', '#78A9FF', '#161616', '#78A9FF', '#161616', '#F4F4F4', '#FFFFFF'];
+
+/** id → { name, highContrast?, preview, light, dark }. The first is the default. */
+export const THEMES = {
+  'carbon-white': {
+    name: 'Carbon White',
+    light: mode(false, ['#F4F5F7', '#FFFFFF', '#F7F8FA', '#E6E8EC', '#161616', '#525252', '#262626', '#FFFFFF', '#0F62FE', '#FFFFFF', '#161616', '#0F62FE']),
+    dark: mode(true, G100)
+  },
+  'carbon-g10': {
+    name: 'Carbon Gray 10',
+    light: mode(false, ['#F4F4F4', '#FFFFFF', '#E8E8E8', '#C6C6C6', '#161616', '#525252', '#0F62FE', '#FFFFFF', '#0F62FE', '#FFFFFF', '#161616', '#0F62FE']),
+    dark: mode(true, G90)
+  },
+  'carbon-g90': {
+    name: 'Carbon Gray 90',
+    light: mode(true, G90),
+    dark: mode(true, G90)
+  },
+  'carbon-g100': {
+    name: 'Carbon Gray 100',
+    light: mode(true, G100),
+    dark: mode(true, G100)
+  },
+  'high-contrast': {
+    name: 'High contrast',
+    highContrast: true,
+    light: mode(false, ['#FFFFFF', '#FFFFFF', '#F4F4F4', '#6F6F6F', '#000000', '#393939', '#000000', '#FFFFFF', '#0043CE', '#000000', '#FFFFFF', '#0043CE']),
+    dark: mode(true, ['#000000', '#161616', '#0B0B0B', '#A8A8A8', '#FFFFFF', '#E0E0E0', '#FFFFFF', '#000000', '#A6C8FF', '#000000', '#FFFFFF', '#FFFFFF'])
+  },
+  ocean: {
+    name: 'Ocean',
+    light: mode(false, ['#EDF5FF', '#FFFFFF', '#F4F7FC', '#D0E2FF', '#161616', '#525252', '#0F62FE', '#FFFFFF', '#0F62FE', '#002D9C', '#FFFFFF', '#0043CE']),
+    dark: mode(true, ['#001141', '#001D6C', '#00184F', '#0043CE', '#F4F4F4', '#C6C6C6', '#78A9FF', '#001141', '#A6C8FF', '#001141', '#FFFFFF', '#A6C8FF'])
+  },
+  forest: {
+    name: 'Forest',
+    light: mode(false, ['#EFF5F4', '#FFFFFF', '#E4EEEC', '#C2D9D6', '#161616', '#4D5358', '#0E6027', '#FFFFFF', '#005D5D', '#004144', '#FFFFFF', '#005D5D']),
+    dark: mode(true, ['#081A1C', '#022B30', '#04211F', '#005D5D', '#F4F4F4', '#C6C6C6', '#42BE65', '#071908', '#3DDBD9', '#081A1C', '#FFFFFF', '#3DDBD9'])
+  },
+  dusk: {
+    name: 'Dusk',
+    light: mode(false, ['#F6F2FF', '#FFFFFF', '#F6F2FF', '#E8DAFF', '#161616', '#525252', '#6929C4', '#FFFFFF', '#8A3FFC', '#31135E', '#FFFFFF', '#8A3FFC']),
+    dark: mode(true, ['#1C0F30', '#31135E', '#261142', '#491D8B', '#F4F4F4', '#C6C6C6', '#BE95FF', '#1C0F30', '#D4BBFF', '#1C0F30', '#FFFFFF', '#D4BBFF'])
+  },
+  sand: {
+    name: 'Sand',
+    light: mode(false, ['#F7F3F2', '#FFFFFF', '#F2EDEC', '#E5E0DF', '#171414', '#565151', '#272525', '#FFFFFF', '#8A3800', '#3C3838', '#FFFFFF', '#8A3800']),
+    dark: mode(true, ['#171414', '#272525', '#1F1C1C', '#3C3838', '#F7F3F2', '#CAC5C4', '#F7F3F2', '#171414', '#FF832B', '#272525', '#F7F3F2', '#FF832B'])
+  }
+};
+export const THEME_IDS = Object.keys(THEMES);
+export const DEFAULT_THEME = 'carbon-white';
+
+/** Shared (mode-independent) tokens a theme sets: the focus ring is wider in High contrast. */
+export function themeShared(id) {
+  return { '--tc-focus-width': THEMES[id]?.highContrast ? '3px' : '2px' };
+}
+
+/** A theme's full token set (fresh copies), or the default theme's for an unknown id. */
+export function themeTokens(id) {
+  const t = THEMES[id] || THEMES[DEFAULT_THEME];
+  return { light: { ...t.light }, dark: { ...t.dark } };
+}
+
+/**
+ * The text pairs that must reach WCAG AA (4.5:1) and the UI pairs that must reach 3:1, as [foreground, background]
+ * token names. High-contrast themes also need visible borders.
+ */
+export const TEXT_PAIRS = [
+  ['--tc-ink-primary', '--tc-canvas'],
+  ['--tc-ink-primary', '--tc-surface'],
+  ['--tc-ink-primary', '--tc-surface-subtle'],
+  ['--tc-ink-secondary', '--tc-canvas'],
+  ['--tc-ink-secondary', '--tc-surface'],
+  ['--tc-ink-secondary', '--tc-surface-subtle'],
+  ['--tc-accent-blue', '--tc-canvas'],
+  ['--tc-accent-blue', '--tc-surface'],
+  ['--tc-cta-ink', '--tc-cta-bg'],
+  ['--tc-header-ink', '--tc-header-bg'],
+  ['--tc-chip-new-ink', '--tc-chip-new-bg'],
+  ['--tc-status-red-ink', '--tc-status-red-bg'],
+  ['--tc-status-yellow-ink', '--tc-status-yellow-bg'],
+  ['--tc-status-green-ink', '--tc-status-green-bg']
+];
+export const UI_PAIRS = [
+  ['--tc-focus', '--tc-canvas'],
+  ['--tc-focus', '--tc-surface'],
+  ['--tc-cta-bg', '--tc-surface']
+];
+export const HIGH_CONTRAST_UI_PAIRS = [
+  ['--tc-border', '--tc-surface'],
+  ['--tc-border', '--tc-canvas']
+];
+
+/* Fonts: self-hosted .woff2 (latin subset) under public/fonts/<id>/, each family with its SIL OFL 1.1 licence. */
+export const FONTS = {
+  'plex-sans': { name: 'IBM Plex Sans', roles: ['text', 'headings'], weights: [400, 500, 600], fallback: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" },
+  'plex-serif': { name: 'IBM Plex Serif', roles: ['text', 'headings'], weights: [400, 500, 600], fallback: "Georgia, 'Times New Roman', serif", thinAtSmallSizes: true },
+  inter: { name: 'Inter', roles: ['text', 'headings'], weights: [400, 500, 600], fallback: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" },
+  'source-sans-3': { name: 'Source Sans 3', roles: ['text', 'headings'], weights: [400, 500, 600], fallback: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif", thinAtSmallSizes: true },
+  atkinson: { name: 'Atkinson Hyperlegible', roles: ['text', 'headings'], weights: [400, 700], fallback: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" },
+  'plex-mono': { name: 'IBM Plex Mono', roles: ['code'], weights: [400, 500, 600], fallback: 'ui-monospace, SFMono-Regular, Menlo, monospace' },
+  'jetbrains-mono': { name: 'JetBrains Mono', roles: ['code'], weights: [400, 500, 600], fallback: 'ui-monospace, SFMono-Regular, Menlo, monospace' }
+};
+export const FONT_IDS = Object.keys(FONTS);
+export const FONT_ROLES = ['text', 'headings', 'code'];
+export const DEFAULT_FONTS = Object.freeze({ text: 'plex-sans', headings: 'plex-sans', code: 'plex-mono' });
+export const fontsForRole = (role) => FONT_IDS.filter((id) => FONTS[id].roles.includes(role));
+
+/** { text, headings, code } with known fonts allowed in each role; anything else falls back to Plex. */
+export function normalizeFonts(raw) {
+  const out = {};
+  for (const role of FONT_ROLES) {
+    const id = raw && typeof raw === 'object' ? raw[role] : undefined;
+    out[role] = FONTS[id]?.roles.includes(role) ? id : DEFAULT_FONTS[role];
+  }
+  return out;
+}
+
+const stack = (id) => `'${FONTS[id].name}', ${FONTS[id].fallback}`;
+const fontUrl = (id, weight) => `fonts/${id}/${weight}.woff2`;
+/** The weight each role uses most: body text regular, headings semibold (bold where 600 isn't shipped). */
+const roleWeight = (id, role) => (role === 'headings' ? (FONTS[id].weights.includes(600) ? 600 : Math.max(...FONTS[id].weights)) : 400);
+
+/** @font-face rules for only the chosen families (font-display: swap), then the three font variables. */
+export function fontCss(raw) {
+  const fonts = normalizeFonts(raw);
+  const faces = [...new Set(Object.values(fonts))].flatMap((id) =>
+    FONTS[id].weights.map((w) => `@font-face { font-family: '${FONTS[id].name}'; font-style: normal; font-weight: ${w}; font-display: swap; src: url('${fontUrl(id, w)}') format('woff2'); }`)
+  );
+  return `${faces.join('\n')}\n:root {\n  --tc-font-sans: ${stack(fonts.text)};\n  --tc-font-heading: ${stack(fonts.headings)};\n  --tc-font-mono: ${stack(fonts.code)};\n}`;
+}
+
+/** The files to preload for first paint: body text regular and the headings weight. */
+export function fontPreloads(raw) {
+  const fonts = normalizeFonts(raw);
+  return [...new Set([fontUrl(fonts.text, 400), fontUrl(fonts.headings, roleWeight(fonts.headings, 'headings'))])];
+}
+
+/** Plain-language warnings for choices that read poorly (thin strokes at Teamspace's small text sizes). */
+export function fontReadabilityWarnings(raw) {
+  const fonts = normalizeFonts(raw);
+  const out = [];
+  if (FONTS[fonts.text].thinAtSmallSizes) {
+    out.push(`${FONTS[fonts.text].name} has thin strokes at small sizes (labels and tags are 12–13px), so body text may be hard to read. It works well for headings; for text, IBM Plex Sans, Inter or Atkinson Hyperlegible read better.`);
+  }
+  return out;
+}

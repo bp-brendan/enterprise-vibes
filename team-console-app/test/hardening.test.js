@@ -818,7 +818,7 @@ test('UI refinements: 2-row project cap, import tab, status popover, L1/L2 tabs,
   assert.match(js, /\/add-skill/);
   assert.match(js, /function createAssistantAvatar/);
   assert.match(js, /tok\.startsWith\('_'\) && tok\.endsWith\('_'\)/);
-  assert.match(js, /QUICK_THEMES = \[[\s\S]*id: 'dark'[\s\S]*Dark Carbon/);
+  assert.match(js, /for \(const id of THEME_IDS\)/);
   assert.match(js, /Even split[\s\S]*class: 'tc-cap-planner'/);
   assert.doesNotMatch(js, /statusLabel\.textContent = enabled \? 'On' : 'Off'/);
   assert.match(js, /variant: 'subtabs'/);

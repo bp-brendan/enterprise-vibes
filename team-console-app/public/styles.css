@@ -14,6 +14,7 @@
   --tc-radius-pill: 999px;
   --tc-font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --tc-font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --tc-font-heading: var(--tc-font-sans);
   --tc-status-red-bg: #FFD7D9;
   --tc-status-red-border: #DA1E28;
   --tc-status-red-ink: #750E13;
@@ -82,8 +83,10 @@ a {
 
 a:hover { text-decoration: underline; }
 
+h1, h2, h3, h4, .tc-section-title, .tc-drawer-title { font-family: var(--tc-font-heading, var(--tc-font-sans)); }
+
 button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
-  outline: 2px solid var(--tc-accent-blue);
+  outline: var(--tc-focus-width, 2px) solid var(--tc-focus, var(--tc-accent-blue));
   outline-offset: 2px;
 }
 
@@ -4104,3 +4107,19 @@ a.tc-tag:hover { text-decoration: underline; }
 /* Manage team: a member just added gets a short accent highlight (no motion under prefers-reduced-motion). */
 .tc-list-box.is-new-flash { background: color-mix(in srgb, var(--tc-accent-blue) 12%, var(--tc-surface)); transition: background-color 600ms ease; }
 @media (prefers-reduced-motion: reduce) { .tc-list-box.is-new-flash { transition: none; } }
+
+/* Customize → Style → Fonts: a live sample of the three roles. */
+.tc-font-preview {
+  border: 1px solid var(--tc-border);
+  border-radius: var(--tc-radius-tile);
+  background: var(--tc-surface-subtle);
+  padding: 0.75rem 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.tc-font-preview-heading { margin: 0; font-size: 1.05rem; font-weight: 600; }
+.tc-font-preview-text { margin: 0; font-size: 0.82rem; color: var(--tc-ink-secondary); }
+.tc-font-preview-code { font-family: var(--tc-font-mono); font-size: 0.78rem; overflow-wrap: anywhere; }
+.tc-font-notes:empty { display: none; }
