@@ -364,6 +364,17 @@ $0 on free plans for a typical team. The one allowance to watch is App ID sign-i
 
 Check current prices on IBM's App ID catalog page: <https://cloud.ibm.com/catalog/services/app-id>.
 
+### Teamspace subscription (coming)
+
+Teamspace is also being registered as an IBM Cloud service (`teamspace`) so a subscription shows on your IBM Cloud bill:
+**Lite** is free, one per account, and **Standard** is US$49 a month per Teamspace, billed by the hour it exists.
+Teamspace never reports usage itself: billing is based only on the service instance existing.
+
+Until the service is in the catalog nothing changes. Two hidden inputs are ready for it: `create_service_instance`
+(default `false`) creates the subscription, and `teamspace_plan` (`lite` by default, or `standard`) picks the plan. With
+`lite`, a deploy stops early if the account already has a free Teamspace: set `teamspace_plan = standard`. The service
+broker that bills Standard lives in [`teamspace-broker/`](../teamspace-broker/README.md).
+
 ## Run it locally
 
 ```bash

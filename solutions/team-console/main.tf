@@ -41,4 +41,6 @@ module "team_console_core" {
   enable_project_discovery        = var.enable_project_discovery
   mcp_user_tokens_enabled         = var.mcp_user_tokens_enabled
   ephemeral_teardown_mode         = var.ephemeral_teardown_mode
+  teamspace_plan                  = var.teamspace_plan
+  create_service_instance         = var.create_service_instance
 }
