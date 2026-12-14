@@ -74,4 +74,3 @@ export function agentClientFor(...names) {
   const own = names.map((v) => String(v ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()).find((v) => v && normalizeClientName(v) !== 'mcp');
   return own ? { ...OTHER_CLIENT, name: own.slice(0, 64) } : OTHER_CLIENT;
 }
-
