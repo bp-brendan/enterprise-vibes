@@ -523,3 +523,18 @@ test('reorderable rows: toggle and name left, handle and Move up / Move down (44
   assert.match(appJs, /el\('label', \{ class: 'tc-skill-card-toggle' \}[\s\S]{0,400}\]\),\n\s*orderControls\n/, 'skills: order controls come after the toggle and name');
   assert.ok((appJs.match(/ui\.reorderControls\(/g) || []).length >= 3, 'skills, custom apps and shortcuts share it');
 });
+
+test('unsaved changes: explicit-save panels ask (in page) before closing, switching Customize tabs or opening another drawer; beforeunload only while dirty', () => {
+  assert.match(componentsJs, /export function unsavedPrompt\(/);
+  assert.match(componentsJs, /role: 'alertdialog'/);
+  assert.match(componentsJs, /You have unsaved changes in \$\{section\}\./);
+  assert.match(componentsJs, /text: 'Keep editing'/);
+  assert.doesNotMatch(appJs, /window\.confirm\(|[^.\w]confirm\(['"`]/, 'never window.confirm');
+  assert.match(appJs, /function closeOverlays\(\) \{\n\s*guardUnsaved\(/, 'X, Escape and the overlay all go through closeOverlays');
+  assert.match(appJs, /if \(state\.activeDrawer && isDirty\(\)\) \{\n\s*guardUnsaved\(\(\) => openDrawer\(/);
+  assert.match(appJs, /'data-dirty-section': 'Customize'/);
+  assert.match(appJs, /'data-dirty-section': 'the skill editor'/);
+  assert.match(appJs, /'data-dirty-section': 'the template inputs'/);
+  assert.match(appJs, /guardUnsaved\(\(\) => \{ tabs\.select\(key, \{ silent: true \}\); selectTab\(key\); \}\)/);
+  assert.match(appJs, /window\.addEventListener\('beforeunload', \(e\) => \{\n\s*if \(!isDirty\(\) && !state\.notesEditing\) return;/);
+});

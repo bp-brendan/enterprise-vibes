@@ -328,6 +328,9 @@ async function optimistic({ key = '', apply, request, reconcile, rollback, contr
   try {
     const data = await request();
     if (key) inFlight.delete(key);
+    // A save from the dirty panel means its edits are kept.
+    if (dirty.root && control && dirty.root.contains(control)) clearDirty();
+    else if (dirty.root && dirty.root.contains(document.activeElement)) clearDirty();
     if (reconcile) await reconcile(data);
     if (data?.pendingReview) {
       await afterRepoEdit(data);
@@ -3125,13 +3128,80 @@ function drawerController() {
   return drawerShell;
 }
 
+/* ---------- Unsaved changes ----------
+   Panels with an explicit Save mark their editable area with data-dirty-section="<name>" (Customize, the skill editor,
+   template inputs). Typing there makes the drawer dirty until a save succeeds, the panel re-renders (Reset, Cancel) or
+   the person discards. Closing the drawer, switching Customize tabs or opening another drawer while dirty asks first,
+   in the page (ui.unsavedPrompt), and the browser warns before leaving the page. */
+const dirty = { section: '', root: null };
+function markDirty(section, root) {
+  dirty.section = section;
+  dirty.root = root;
+}
+function clearDirty() {
+  dirty.section = '';
+  dirty.root = null;
+}
+function isDirty() {
+  return Boolean(dirty.section && dirty.root && dirty.root.isConnected && !dirty.root.closest('[hidden]'));
+}
+document.addEventListener('input', trackDirtyEvent, true);
+document.addEventListener('change', trackDirtyEvent, true);
+function trackDirtyEvent(e) {
+  const t = e.target;
+  if (!(t instanceof Element) || t.matches('input[type="search"]')) return;
+  const root = t.closest('[data-dirty-section]');
+  if (root) markDirty(root.dataset.dirtySection, root);
+}
+window.addEventListener('beforeunload', (e) => {
+  if (!isDirty() && !state.notesEditing) return;
+  e.preventDefault();
+  e.returnValue = '';
+});
+
+/** Run `proceed` now, or after the person answers the unsaved-changes prompt (Save runs the panel's Save first). */
+function guardUnsaved(proceed) {
+  if (!isDirty()) {
+    clearDirty();
+    proceed();
+    return;
+  }
+  const root = dirty.root;
+  const saveBtn = [...root.querySelectorAll('button')].find((b) => !b.disabled && b.offsetParent !== null && /^save\b/i.test(b.textContent.trim()));
+  ui.unsavedPrompt({
+    section: dirty.section,
+    onSave: saveBtn
+      ? async () => {
+          saveBtn.click();
+          await new Promise((r) => setTimeout(r, 0));
+          await settleSaves();
+          clearDirty();
+          proceed();
+        }
+      : null,
+    onDiscard: () => {
+      clearDirty();
+      proceed();
+    },
+    onKeep: () => root.querySelector('input, textarea, select')?.focus()
+  });
+}
+
 function closeOverlays() {
-  state.activeDrawer = null;
-  drawerController().close();
-  if (state.config) applyDesignTokens(state.config);
+  guardUnsaved(() => {
+    state.activeDrawer = null;
+    drawerController().close();
+    if (state.config) applyDesignTokens(state.config);
+  });
 }
 
 function openDrawer(key, title, subtitle, widthPx, renderFn) {
+  // Opening another drawer (or a deep link) while this one has unsaved edits asks first.
+  if (state.activeDrawer && isDirty()) {
+    guardUnsaved(() => openDrawer(key, title, subtitle, widthPx, renderFn));
+    return;
+  }
+  clearDirty();
   closeProjectStatusPopover();
   state.activeDrawer = key;
   drawerController().open(key, title, subtitle, widthPx, renderFn);
@@ -4147,7 +4217,7 @@ function openNewProjectDrawer(initialTab = 'team') {
       }
 
       if (selectedOffering) {
-        const form = el('form', { style: 'display:flex;flex-direction:column;gap:0.75rem;' });
+        const form = el('form', { style: 'display:flex;flex-direction:column;gap:0.75rem;', 'data-dirty-section': 'the template inputs' });
         const nameIn = el('input', { type: 'text', class: 'tc-input', required: true, value: `${selectedOffering.name}-dev` });
         const regIn = el('input', { type: 'text', class: 'tc-input', value: selectedOffering.region || state.me?.region || 'us-south' });
         form.append(
@@ -5168,7 +5238,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
   openDrawer('settings', 'Customize', 'Style, content and layout, broadcast banner, AI assistant, repo and webhook', 460, (body) => {
     let tab = ['look', 'layout', 'broadcast', 'ai', 'repo', 'webhook'].includes(initialTab) ? initialTab : 'look';
     let focusSection = section || '';
-    const panel = el('div', { class: 'tc-settings-panel' });
+    const panel = el('div', { class: 'tc-settings-panel', 'data-dirty-section': 'Customize' });
     const tabs = ui.tabs({
       label: 'Customize sections',
       value: tab,
@@ -5181,7 +5251,13 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         { key: 'repo', label: 'Repo' },
         { key: 'webhook', label: 'Webhook' }
       ],
-      onChange: (key) => selectTab(key)
+      // Switching tabs with unsaved edits asks first (Keep editing stays on the current tab).
+      onChange: (key) => {
+        if (!isDirty()) return selectTab(key);
+        const current = tab;
+        tabs.select(current, { silent: true });
+        guardUnsaved(() => { tabs.select(key, { silent: true }); selectTab(key); });
+      }
     });
 
 
@@ -6676,7 +6752,7 @@ Output a concise update with:
     delSkillBtn.disabled = repoReadOnly();
   };
   // Save (primary) and Cancel at the left under the editor; Delete at the far right, on its own line on phones.
-  const editorCard = el('div', { class: 'tc-list-box tc-skill-editor-card', hidden: true }, [
+  const editorCard = el('div', { class: 'tc-list-box tc-skill-editor-card', hidden: true, 'data-dirty-section': 'the skill editor' }, [
     el('div', { class: 'tc-skill-editor-head' }, [editorTitleEl, insertTemplateBtn]),
     el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Folder name' }), nameIn]),
     el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Button text in Ask' }), buttonLabelIn]),

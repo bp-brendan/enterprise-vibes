@@ -342,6 +342,37 @@ export function reorderControls({ label = 'item', index = 0, total = 1, disabled
   return el('span', { class: 'tc-reorder' }, [handle, btn('up'), btn('down'), ...extra].filter(Boolean));
 }
 
+/**
+ * UnsavedPrompt: an in-page alert dialog (never window.confirm): "You have unsaved changes in <section>." with
+ * Save, Discard and Keep editing. Escape or Keep editing closes it. Returns the dialog element (already shown).
+ */
+export function unsavedPrompt({ section = 'this panel', onSave = null, onDiscard = null, onKeep = null, host = null } = {}) {
+  const titleId = nextId('tc-unsaved');
+  let dlg = null;
+  const done = (fn) => () => {
+    dlg.remove();
+    fn?.();
+  };
+  const keepBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Keep editing' });
+  const discardBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm tc-btn-danger', text: 'Discard' });
+  const saveBtn = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Save', hidden: !onSave });
+  dlg = el('div', { class: 'tc-unsaved-prompt', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': titleId }, [
+    el('div', { class: 'tc-unsaved-card' }, [
+      el('strong', { id: titleId, text: `You have unsaved changes in ${section}.` }),
+      el('div', { class: 'tc-btn-group' }, [saveBtn, discardBtn, keepBtn])
+    ])
+  ]);
+  keepBtn.addEventListener('click', done(onKeep));
+  discardBtn.addEventListener('click', done(onDiscard));
+  saveBtn.addEventListener('click', done(onSave));
+  dlg.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(onKeep)(); }
+  });
+  (host || document.body).appendChild(dlg);
+  (onSave ? saveBtn : keepBtn).focus();
+  return dlg;
+}
+
 /* ---------- Copy: one control for code blocks, inline code, prompts, URLs and keys ---------- */
 
 let liveRegion = null;

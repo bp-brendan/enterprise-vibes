@@ -4074,3 +4074,8 @@ a.tc-tag:hover { text-decoration: underline; }
   flex-direction: column;
   gap: 0.2rem;
 }
+
+/* Unsaved changes prompt (components.js unsavedPrompt): an in-page alert dialog above the drawer. */
+.tc-unsaved-prompt { position: fixed; inset: 0; z-index: 1100; display: flex; align-items: flex-start; justify-content: center; padding: 15vh 1rem 1rem; background: color-mix(in srgb, #000 28%, transparent); }
+.tc-unsaved-card { display: flex; flex-direction: column; gap: 0.85rem; max-width: 420px; width: 100%; padding: 1rem 1.1rem; border-radius: 12px; border: 1px solid var(--tc-border); background: var(--tc-surface); box-shadow: var(--tc-shadow-lifted); }
+.tc-unsaved-card .tc-btn-group { flex-wrap: wrap; }
