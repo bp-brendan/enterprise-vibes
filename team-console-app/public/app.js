@@ -548,13 +548,12 @@ function renderBroadcast() {
     b.runbookUrl && !collapsed ? createExternalLink(b.runbookUrl, 'Runbook ↗', { className: 'tc-broadcast-link' }) : null,
     isAdmin() && !collapsed && !b.sample ? el('button', { type: 'button', class: 'tc-broadcast-btn', text: 'Edit', onClick: () => openBroadcastDrawer() }) : null,
     b.severity === 'warning'
-      ? el('button', {
-          type: 'button',
-          class: 'tc-broadcast-btn',
-          'aria-expanded': String(!collapsed),
-          text: collapsed ? 'Show' : 'Shrink',
-          onClick: () => {
-            if (collapsed) localStorage.removeItem(broadcastCollapsedKey(b));
+      ? ui.toggleButton({
+          labels: ['Show', 'Shrink'],
+          expanded: !collapsed,
+          className: 'tc-broadcast-btn',
+          onToggle: (open) => {
+            if (open) localStorage.removeItem(broadcastCollapsedKey(b));
             else localStorage.setItem(broadcastCollapsedKey(b), '1');
             renderBroadcast();
           }
@@ -809,11 +808,10 @@ function openActivityDrawer() {
           });
 
           if (canRollback) {
-            const openBtn = el('button', {
-              type: 'button',
-              class: 'tc-btn-subtle tc-btn-xs',
-              text: 'Rollback…',
-              'aria-expanded': 'false'
+            const openBtn = ui.toggleButton({
+              labels: ['Rollback…', 'Rollback…'],
+              className: 'tc-btn-subtle tc-btn-xs',
+              onToggle: (open) => { confirmWrap.hidden = !open; }
             });
             const cancelBtn = el('button', {
               type: 'button',
@@ -821,7 +819,7 @@ function openActivityDrawer() {
               text: 'Cancel',
               onClick: () => {
                 confirmWrap.hidden = true;
-                openBtn.setAttribute('aria-expanded', 'false');
+                openBtn.setExpanded(false);
               }
             });
             const execBtn = el('button', {
@@ -868,11 +866,6 @@ function openActivityDrawer() {
               el('ul', { class: 'tc-limits-list' }, impactPoints.map((pt) => el('li', { text: pt }))),
               el('div', { class: 'tc-btn-group', style: 'margin-top:0.4rem;' }, [execBtn, cancelBtn])
             );
-            openBtn.addEventListener('click', () => {
-              const next = confirmWrap.hidden;
-              confirmWrap.hidden = !next;
-              openBtn.setAttribute('aria-expanded', String(next));
-            });
             rowActions.append(openBtn);
           }
 
@@ -4087,12 +4080,9 @@ function openNewProjectDrawer(initialTab = 'team') {
           ]));
         }
         if (shownVars.length || advancedVars.length) {
-          let editing = false;
           const summary = el('dl', { class: 'tc-cat-summary', 'aria-label': 'Template settings' }, shownVars.flatMap(summaryRow));
           const editor = el('div', { class: 'tc-cat-editor', hidden: true });
-          const toggle = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', 'aria-expanded': 'false', text: 'Edit settings' });
-          toggle.addEventListener('click', () => {
-            editing = !editing;
+          const toggle = ui.toggleButton({ labels: ['Edit settings', 'Show summary'], onToggle: (editing) => {
             if (editing && !editor.childElementCount) {
               editor.append(...shownVars.map(fieldFor));
               if (advancedVars.length) {
@@ -4106,9 +4096,7 @@ function openNewProjectDrawer(initialTab = 'team') {
             }
             editor.hidden = !editing;
             summary.hidden = editing;
-            toggle.setAttribute('aria-expanded', String(editing));
-            toggle.textContent = editing ? 'Show summary' : 'Edit settings';
-          });
+          } });
           form.appendChild(el('div', { class: 'tc-cat-settings' }, [
             el('div', { class: 'tc-cat-settings-head' }, [
               el('span', { class: 'tc-label', style: 'margin:0;', text: 'Template settings' }),
@@ -4413,15 +4401,14 @@ function openNewProjectDrawer(initialTab = 'team') {
         } else {
           // Adding shows the diagram first; with a linked repo it's a governed change (a PR by default).
           actions.appendChild(
-            el('button', {
-              type: 'button',
-              class: 'tc-btn-subtle tc-btn-xs',
-              text: previewOpen.has(item.id) ? 'Hide preview' : '+ Add to Team Catalog',
-              'aria-expanded': String(previewOpen.has(item.id)),
+            ui.toggleButton({
+              labels: ['+ Add to Team Catalog', 'Hide preview'],
+              expanded: previewOpen.has(item.id),
+              className: 'tc-btn-subtle tc-btn-xs',
               disabled: isInFlight(`team-da:${item.id}`),
-              onClick: () => {
-                if (previewOpen.has(item.id)) previewOpen.delete(item.id);
-                else previewOpen.add(item.id);
+              onToggle: (open) => {
+                if (open) previewOpen.add(item.id);
+                else previewOpen.delete(item.id);
                 renderTab();
               }
             })
@@ -4429,14 +4416,13 @@ function openNewProjectDrawer(initialTab = 'team') {
         }
       } else if (activeTab === 'ibm') {
         actions.appendChild(
-          el('button', {
-            type: 'button',
-            class: 'tc-btn-subtle tc-btn-xs',
-            text: previewOpen.has(item.id) ? 'Hide diagram' : 'Preview diagram',
-            'aria-expanded': String(previewOpen.has(item.id)),
-            onClick: () => {
-              if (previewOpen.has(item.id)) previewOpen.delete(item.id);
-              else previewOpen.add(item.id);
+          ui.toggleButton({
+            labels: ['Preview diagram', 'Hide diagram'],
+            expanded: previewOpen.has(item.id),
+            className: 'tc-btn-subtle tc-btn-xs',
+            onToggle: (open) => {
+              if (open) previewOpen.add(item.id);
+              else previewOpen.delete(item.id);
               renderTab();
             }
           })
@@ -6580,13 +6566,12 @@ Output a concise update with:
       });
     });
 
-    const viewBtn = el('button', {
-      type: 'button',
-      class: 'tc-btn-subtle tc-btn-xs',
-      text: viewing.has(`team:${s.name}`) ? 'Hide SKILL.md' : 'View SKILL.md',
-      'aria-expanded': String(viewing.has(`team:${s.name}`))
+    const viewBtn = ui.toggleButton({
+      labels: ['View SKILL.md', 'Hide SKILL.md'],
+      expanded: viewing.has(`team:${s.name}`),
+      className: 'tc-btn-subtle tc-btn-xs',
+      onToggle: () => toggleViewer(`team:${s.name}`, async () => (await api(`/api/skills/${encodeURIComponent(s.name)}`)).content, viewBtn)
     });
-    viewBtn.addEventListener('click', () => toggleViewer(`team:${s.name}`, async () => (await api(`/api/skills/${encodeURIComponent(s.name)}`)).content, viewBtn));
     const editBtn = el('button', {
       type: 'button',
       class: 'tc-btn-subtle tc-btn-xs',
@@ -6652,13 +6637,12 @@ Output a concise update with:
 
   function starterCard(s) {
     const key = `starter:${s.name}`;
-    const viewBtn = el('button', {
-      type: 'button',
-      class: 'tc-btn-subtle tc-btn-xs',
-      text: viewing.has(key) ? 'Hide SKILL.md' : 'View SKILL.md',
-      'aria-expanded': String(viewing.has(key))
+    const viewBtn = ui.toggleButton({
+      labels: ['View SKILL.md', 'Hide SKILL.md'],
+      expanded: viewing.has(key),
+      className: 'tc-btn-subtle tc-btn-xs',
+      onToggle: () => toggleViewer(key, async () => s.content || (await api(`/api/skills/starters/${encodeURIComponent(s.name)}`)).content, viewBtn)
     });
-    viewBtn.addEventListener('click', () => toggleViewer(key, async () => s.content || (await api(`/api/skills/starters/${encodeURIComponent(s.name)}`)).content, viewBtn));
     const headerAction = s.inTeam
       ? el('span', { class: 'tc-skill-state is-added', text: 'In Team skills' })
       : el('button', {
@@ -6790,11 +6774,11 @@ Output a concise update with:
 /** A long prompt shown as its first few lines, with a toggle to read the rest. */
 function collapsiblePrompt(text) {
   const pre = el('pre', { class: 'tc-code-pre tc-prompt-collapsed', tabindex: '0', text, id: `tc-prompt-${Math.random().toString(36).slice(2, 8)}` });
-  const toggle = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs tc-prompt-toggle', text: 'Show full prompt', 'aria-expanded': 'false', 'aria-controls': pre.id });
-  toggle.addEventListener('click', () => {
-    const open = pre.classList.toggle('tc-prompt-collapsed') === false;
-    toggle.textContent = open ? 'Show less' : 'Show full prompt';
-    toggle.setAttribute('aria-expanded', String(open));
+  const toggle = ui.toggleButton({
+    labels: ['Show full prompt', 'Show less'],
+    controls: pre.id,
+    className: 'tc-btn-subtle tc-btn-xs tc-prompt-toggle',
+    onToggle: (open) => pre.classList.toggle('tc-prompt-collapsed', !open)
   });
   return el('div', { class: 'tc-prompt-box' }, [pre, toggle]);
 }

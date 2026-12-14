@@ -280,7 +280,7 @@ test('app.js: skills order, tab row, editor actions, two-click delete, whole-bar
   assert.match(js, /`Move \$\{title\} up`/);
   assert.match(js, /Step \$\{flow\.index \+ 1\} of \$\{flow\.total\}/);
   assert.match(js, /text: 'Demo mode'/);
-  assert.match(js, /text: 'Edit settings'/);
+  assert.match(js, /labels: \['Edit settings', 'Show summary'\]/);
   assert.match(js, /'Set by your catalog'/);
   assert.doesNotMatch(js, /DEMO_MODE/);
   const css = await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
