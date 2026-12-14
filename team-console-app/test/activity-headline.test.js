@@ -48,3 +48,18 @@ test('the view switcher dot keeps at least 3:1 against any header button (ring),
     assert.notEqual(t['--tc-hb-dot-admin'], t['--tc-hb-dot-regular']);
   }
 });
+
+test('agents never read the Home starter example as team notes', async () => {
+  const { STARTER_NOTES, notesForAgents, isStarterOrEmptyNotes } = await import('../public/starterNotes.js');
+  assert.equal(isStarterOrEmptyNotes(''), true);
+  assert.equal(isStarterOrEmptyNotes(`  ${STARTER_NOTES.markdown.replace(/\n/g, '\n\n')} `), true, 'saved unchanged from the editor');
+  const starter = notesForAgents({ heading: 'Team notes', title: 'x', markdown: STARTER_NOTES.markdown });
+  assert.equal(starter.markdown, '');
+  assert.equal(starter.message, 'No team notes yet.');
+  const real = { markdown: '- Release Friday' };
+  assert.equal(notesForAgents(real), real);
+  const { buildTeamContextMd } = await import('../src/context.js');
+  const md = String(buildTeamContextMd({ notes: { markdown: STARTER_NOTES.markdown }, sections: ['notes'] }));
+  assert.doesNotMatch(md, /v1\.4 goes to production/, 'Ask and skills never see the starter as facts');
+  assert.match(md, /No team notes yet/);
+});

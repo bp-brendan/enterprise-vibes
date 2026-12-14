@@ -5,6 +5,7 @@ import { designTokensCss, isDarkSurface, readableInk } from './brandTokens.js';
 import * as ui from './components.js';
 import { emptyCopy } from './emptyStates.js';
 import { activityHeadline, activityMeta } from './activityText.js';
+import { STARTER_NOTES } from './starterNotes.js';
 import { el, disclosure, scrollFade, skeletonLines } from './components.js';
 
 /* Logo choices: the five brand marks plus generic Carbon glyphs the app already ships (keys c-<name>).
@@ -1327,19 +1328,7 @@ function renderMarkdownInto(container, markdown) {
   flushList();
 }
 
-/* Shown while a team has no notes yet: what team notes are for, as examples to edit. */
-const STARTER_NOTES = {
-  title: '',
-  markdown: [
-    'Notes everyone on the team sees on Home, and that Ask and connected agents can read. For example:',
-    '',
-    '- **Release:** v1.4 goes to production Thursday; freeze from Wednesday noon',
-    '- **Sandbox:** use `dev-sandbox-vpc` for experiments; it is torn down every Friday',
-    '- **On call this week:** Sam (primary), Priya (backup)',
-    '- **Runbook:** how to roll back a deploy, linked from the team wiki',
-    '- **Reminder:** architecture review Thursdays at 10:00'
-  ].join('\n')
-};
+/* Shown while a team has no notes yet: what team notes are for, as examples to edit (public/starterNotes.js). */
 
 /** Why team notes are read-only for this person, or '' when they can edit them (the server enforces the same rule). */
 function notesReadOnlyReason() {

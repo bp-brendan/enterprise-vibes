@@ -987,7 +987,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   let assetVersionPromise = null;
   function assetVersion() {
     if (!assetVersionPromise) {
-      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'components.js', 'emptyStates.js', 'activityText.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
+      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
         .then((bufs) => {
           const h = createHash('sha256');
           for (const b of bufs) h.update(b);
@@ -1019,7 +1019,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         );
       } else if (clean === 'app.js') {
         const v = await assetVersion();
-        content = Buffer.from(content.toString('utf8').replace(/from '\.\/(icons|consoleLinks|agentActions|brandTokens|components|emptyStates|activityText)\.js';/g, (_, name) => `from './${name}.js?v=${v}';`), 'utf8');
+        content = Buffer.from(content.toString('utf8').replace(/from '\.\/(icons|consoleLinks|agentActions|brandTokens|components|emptyStates|activityText|starterNotes)\.js';/g, (_, name) => `from './${name}.js?v=${v}';`), 'utf8');
       }
       // index.html revalidates every time; versioned assets are immutable; anything else gets a short max-age.
       const versioned = /(?:^|[?&])v=[a-f0-9]{6,}/.test(String(search || '').replace(/^\?/, ''));
@@ -1085,7 +1085,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         const mcpJson = JSON.stringify(
           {
             mcpServers: {
-              'team-console': {
+              teamspace: {
                 type: 'streamable-http',
                 url: `${base}/mcp`,
                 headers: {

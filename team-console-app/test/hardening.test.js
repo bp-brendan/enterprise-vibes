@@ -500,7 +500,7 @@ test('empty team notes show editable example notes that live only in the page', 
   const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   const { buildDefaultNotes } = await import('../src/defaults.js');
   assert.equal(buildDefaultNotes({ demoMode: false }).markdown, '', 'the stored default stays empty, so Ask and agents never see examples as facts');
-  assert.match(js, /const STARTER_NOTES = \{/);
+  assert.match(js, /import \{ STARTER_NOTES \} from '\.\/starterNotes\.js';/);
   assert.match(js, /area\.value = empty \? STARTER_NOTES\.markdown/);
 });
 

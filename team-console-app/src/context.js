@@ -7,6 +7,7 @@
  * includes secrets, tokens or member emails.
  */
 import { activityHeadline, activitySource } from '../public/activityText.js';
+import { isStarterOrEmptyNotes } from '../public/starterNotes.js';
 
 export const VISIBILITY_LABELS = {
   included: "Included (on everyone's Home)",
@@ -266,7 +267,8 @@ export function buildTeamContextMd({
   }
 
   if (want.has('notes')) {
-    const md = String(notes?.markdown || '').trim();
+    // The untouched starter example is UI only; Ask and agents see "No team notes yet."
+    const md = isStarterOrEmptyNotes(notes?.markdown) ? '' : String(notes?.markdown || '').trim();
     const heading = notes?.heading && !/^team notes$/i.test(notes.heading) ? `Team notes (${notes.heading})` : 'Team notes';
     out.push(`## ${heading}`);
     if (notes?.title) out.push(`### ${notes.title}`);
