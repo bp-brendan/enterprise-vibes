@@ -65,7 +65,7 @@ test('checkPreviewUrl allows https on 443 only, without credentials or internal 
   assert.equal(checkPreviewUrl('https://example.com/a#x').href, 'https://example.com/a');
   assert.equal(checkPreviewUrl('https://example.com:443/').href, 'https://example.com/');
   for (const bad of [
-    'http://example.com', 'ftp://example.com', 'file:///etc/passwd', 'javascript:alert(1)', 'https://user:pw@example.com',
+    'http://example.com', 'ftp://example.com', 'file:///etc/passwd', 'javascript:alert(1)', 'https://user:pw@example.com', // pragma: allowlist secret
     'https://example.com:8443/', 'https://127.0.0.1/', 'https://[::1]/', 'https://169.254.169.254/latest/meta-data',
     'https://[::ffff:169.254.169.254]/', 'https://localhost/', 'https://intranet/', 'https://printer.local/', 'https://metadata.google.internal/', 'not a url'
   ]) assert.throws(() => checkPreviewUrl(bad), (e) => e instanceof PreviewError && e.blocked, bad);
