@@ -3572,6 +3572,23 @@
           "description": "Fleet policy locks settings (Locked by Platform Team). Roles in IAM, no stored keys, IBM error IDs for Admins. $0 on free plans."
         }
       ],
+      "media": [
+        {
+          "type": "image",
+          "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/docs/catalog-listing/screenshots/teamspace/collages/home-admins-and-members.png",
+          "caption": "Home for admins and members: broadcasts, status pulse, team notes, apps and projects, on desktop and phone"
+        },
+        {
+          "type": "image",
+          "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/docs/catalog-listing/screenshots/teamspace/collages/start-a-project-one-click-deploy.png",
+          "caption": "Start a project with one click deploy from the team catalog"
+        },
+        {
+          "type": "image",
+          "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/docs/catalog-listing/screenshots/teamspace/collages/agents-skills-mcp-approvals.png",
+          "caption": "Agents: team skills, one-prompt MCP setup and admin-approved agent actions"
+        }
+      ],
       "flavors": [
         {
           "name": "quickstart",
