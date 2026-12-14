@@ -4,6 +4,12 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+## v2.6.0
+
+**In short:** a new **Demo** flavor for sellers and TechZone ($0, 24-hour self-destruct by default) with two starter templates; **watsonx Orchestrate** can connect to Teamspace's MCP server with a guided setup and connection test; agents can make **governed changes** (off by default, per-action Allowed / Needs approval / Off, full audit and Undo); Admins get a **Community** tab in Start a project; sso-cbr and Demo deploy into their **own resource group**; security fixes for log out, sign-in without a users group and project creation; and a consistent, accessible UI (shared components, empty states, two-click confirms, drag handles).
+
+### Highlights
+
 - **Drag dots** on tiles appear at the top right on hover; badges in that corner slide left to make room.
 
 - **Community templates.** Start a project has a **Community** tab for Admins (Team catalog | IBM Cloud catalog | Community | Import existing) listing the deployable architectures in IBM Cloud's community registry (public Catalog Management catalog `7a4d68b4-…`, cached 15 minutes, last good list kept during an outage). Same tiles, filters and empty state as the IBM Cloud catalog; **Add to team catalog** takes the same governed path. Items added from it keep a **Community** tag (`"source": "community"` in `catalog.json`). Members still see only Team catalog | Import existing, and `GET /api/catalog/community-das` returns 403 for them. Projects still start only from team catalog items.

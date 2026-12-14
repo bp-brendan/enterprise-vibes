@@ -4190,7 +4190,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.5.1",
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.6.0",
               "description": "Container image reference for the Teamspace Code Engine app."
             },
             {
@@ -5006,7 +5006,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.5.1",
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.6.0",
               "description": "Container image reference for the Teamspace Code Engine app."
             },
             {
@@ -5822,7 +5822,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.5.1",
+              "default_value": "ghcr.io/bp-brendan/enterprise-vibes/team-console:v2.6.0",
               "description": "Container image reference for the Teamspace Code Engine app."
             },
             {
