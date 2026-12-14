@@ -17,6 +17,11 @@ export const STALE_AFTER_MS = 72 * 3600 * 1000;
 const MAX_AHEAD_MS = 30 * 24 * 3600 * 1000;
 const PRESET_MS = { '1h': 3600 * 1000, '4h': 4 * 3600 * 1000, '24h': 24 * 3600 * 1000 };
 export const SEVERITY_LABELS = { info: 'Info', warning: 'Warning', red_alert: 'Red Alert' };
+/** Where a broadcast sits in a Red / Yellow triage: Red Alert is Red, Warning is Yellow, Info is neither. */
+export const SEVERITY_TONES = { info: '', warning: 'yellow', red_alert: 'red' };
+export function broadcastTone(b) {
+  return SEVERITY_TONES[b?.severity] || '';
+}
 
 export function broadcastsEnabled(cfg) {
   return cfg?.broadcastsEnabled !== false;
@@ -106,6 +111,7 @@ export function viewForAgents(b) {
   return {
     severity: b.severity,
     label: SEVERITY_LABELS[b.severity],
+    tone: broadcastTone(b) || 'info',
     text: b.text,
     runbookUrl: b.runbookUrl || '',
     postedBy: b.poster,

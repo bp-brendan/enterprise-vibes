@@ -853,3 +853,29 @@ export const cardHeader = (opts) => header('tc-card-head', opts);
 
 /** SectionHeader: title left, actions right, for Home sections outside cards (Apps, Projects, Shortcuts). */
 export const sectionHeader = (opts) => header('tc-section-head', opts);
+
+/**
+ * LinkPreview: the tile shown after an Admin pastes a link for a custom app or shortcut. Icon (a stored icon, else
+ * the given fallback node), name, hostname and an optional note; `onClearIcon` adds a "use the standard icon" button.
+ * `loading` shows a skeleton line. The name and description stay editable in the form's own fields.
+ */
+export function linkPreview({ name = '', hostname = '', note = '', iconUrl = '', fallback = null, themeColor = '', loading = false, onClearIcon = null } = {}) {
+  const icon = el('span', { class: 'tc-link-preview-icon', 'aria-hidden': 'true' });
+  if (themeColor && /^#[0-9a-f]{3,6}$/i.test(themeColor)) icon.style.setProperty('--tc-preview-tint', themeColor);
+  if (iconUrl) {
+    const img = el('img', { src: iconUrl, alt: '', width: '32', height: '32' });
+    img.addEventListener('error', () => icon.replaceChildren(...(fallback ? [fallback] : [])));
+    icon.append(img);
+  } else if (fallback) icon.append(fallback);
+  return el('div', { class: `tc-link-preview${loading ? ' is-loading' : ''}`, role: 'status', 'aria-live': 'polite' }, [
+    icon,
+    el('span', { class: 'tc-link-preview-body' }, loading
+      ? [el('span', { class: 'tc-link-preview-name', text: 'reading the page…' }), el('span', { class: 'tc-link-preview-host', text: hostname })]
+      : [
+          el('span', { class: 'tc-link-preview-name', text: name || hostname }),
+          el('span', { class: 'tc-link-preview-host', text: hostname }),
+          note ? el('span', { class: 'tc-link-preview-note', text: note }) : null
+        ]),
+    !loading && iconUrl && onClearIcon ? el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Use standard icon', onClick: onClearIcon }) : null
+  ]);
+}

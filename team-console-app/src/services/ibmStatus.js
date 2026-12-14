@@ -1,4 +1,4 @@
-import { safeListProjects } from './ibmProjects.js';
+import { safeListProjects, stateLabel } from './ibmProjects.js';
 import { platformIncident } from '../outage.js';
 
 const IBM_CLOUD_STATUS_RSS_URL = 'https://cloud.ibm.com/status/api/notifications/feed.rss';
@@ -556,7 +556,7 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
           projectId: p.id,
           projectName: p.name,
           badge: `${urgentCount} Urgent`,
-          text: `${p.name}: ${p.status}`,
+          text: `${p.name}: ${stateLabel(p.status)}`,
           actionType: 'outputs',
           url: p.consoleUrl
         });

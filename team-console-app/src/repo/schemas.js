@@ -47,6 +47,7 @@ export function isAllowedCatalogSource(raw) {
 }
 
 const httpsUrl = { type: 'string', format: 'https-url', maxLength: 500 };
+const ICON_ID = { type: 'string', pattern: '^[a-f0-9]{32}$' };
 
 /**
  * Change categories a team can require pull requests for (console.json `governance.prRequiredFor`).
@@ -148,6 +149,7 @@ export const CONSOLE_SCHEMA = {
           icon: { type: 'string', pattern: '^[A-Za-z0-9-]{1,32}$' },
           badge: { type: 'string', maxLength: 20 },
           visibility: { enum: ['included', 'available', 'excluded'] },
+          iconId: ICON_ID,
           statusUrl: httpsUrl,
           statusComponent: { type: 'string', maxLength: 80 },
           statusKeywords: { type: 'array', maxItems: 10, items: { type: 'string', maxLength: 48 } },
@@ -166,7 +168,8 @@ export const CONSOLE_SCHEMA = {
           id: { type: 'string', pattern: ID_PATTERN },
           label: { type: 'string', minLength: 1, maxLength: 50 },
           url: httpsUrl,
-          adminOnly: { type: 'boolean' }
+          adminOnly: { type: 'boolean' },
+          iconId: ICON_ID
         }
       }
     },

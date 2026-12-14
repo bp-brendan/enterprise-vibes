@@ -110,3 +110,25 @@ test('fleet_policy can turn broadcasts off and lock them', async () => {
     assert.equal((await call(ADMIN, '/api/config', { method: 'PUT', body: { broadcastsEnabled: true } })).status, 403);
   });
 });
+
+test('triage: a Warning broadcast is Yellow and a Red Alert is Red, in the context and the demo skill reply', async () => {
+  const { mockSkillReply } = await import('../src/services/watsonx.js');
+  const warning = viewForAgents(buildBroadcast({ severity: 'warning', text: 'Slow builds today' }, { actor: 'Ana' }));
+  assert.equal(warning.tone, 'yellow');
+  const reply = mockSkillReply({ name: 'what-needs-attention' }, { broadcast: warning, projects: [] }).reply;
+  assert.match(reply, /### Yellow\n- \*\*Warning:\*\* Slow builds today/);
+  assert.doesNotMatch(reply, /### Red/);
+  const red = viewForAgents(buildBroadcast({ severity: 'red_alert', text: 'Prod down' }, { actor: 'Ana' }));
+  assert.match(mockSkillReply({ name: 'what-needs-attention' }, { broadcast: red, projects: [] }).reply, /### Red\n- \*\*Red Alert:\*\* Prod down/);
+  const info = viewForAgents(buildBroadcast({ severity: 'info', text: 'Lunch at noon' }, { actor: 'Ana' }));
+  assert.match(mockSkillReply({ name: 'what-needs-attention' }, { broadcast: info, projects: [] }).reply, /^\*\*All clear\*\*/);
+  assert.match(buildTeamContextMd({ broadcast: warning }), /Triage: counts as YELLOW \(not red\)/);
+});
+
+test('project states read as plain words everywhere ("deploy_failed" → "Deploy failed")', async () => {
+  const { stateLabel } = await import('../src/services/ibmProjects.js');
+  assert.equal(stateLabel('deploy_failed'), 'Deploy failed');
+  assert.equal(stateLabel('INSTALLED_FAILED'), 'Install failed');
+  assert.equal(stateLabel('some_new_state'), 'Some new state');
+  assert.equal(stateLabel(''), 'Unknown');
+});

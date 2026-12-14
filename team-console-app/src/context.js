@@ -8,6 +8,7 @@
  */
 import { activityHeadline, activitySource } from '../public/activityText.js';
 import { isStarterOrEmptyNotes } from '../public/starterNotes.js';
+import { stateLabel } from './services/ibmProjects.js';
 
 export const VISIBILITY_LABELS = {
   included: "Included (on everyone's Home)",
@@ -133,6 +134,8 @@ export function buildTeamContextMd({
     out.push(
       '## Team broadcast (from an Admin)',
       `- [${broadcast.label || broadcast.severity}] ${broadcast.text}${broadcast.runbookUrl ? ` · Runbook: ${broadcast.runbookUrl}` : ''}`,
+      // Spelled out so triage skills file it under the right heading: a Warning is Yellow, never Red.
+      `- Triage: ${{ red_alert: 'counts as RED', warning: 'counts as YELLOW (not red)', info: 'informational; not red or yellow' }[broadcast.severity] || 'informational; not red or yellow'}.`,
       `- Posted by ${broadcast.postedBy || 'an Admin'} at ${broadcast.postedAt}${broadcast.expiresAt ? `, until ${broadcast.expiresAt}` : ', until cleared'}.`,
       ''
     );
@@ -200,7 +203,7 @@ export function buildTeamContextMd({
       }
       for (const c of r.configs || []) {
         const last = c.lastDeploy ? `, last deploy ${c.lastDeploy.result || 'unknown'}${c.lastDeploy.at ? ` ${when(c.lastDeploy.at) || c.lastDeploy.at}` : ''}` : '';
-        lines.push(`- **${p.name}** / ${c.name} (${c.state || 'unknown'}${last})`);
+        lines.push(`- **${p.name}** / ${c.name} (${stateLabel(c.state)}${last})`);
         for (const n of (c.needsAttention || []).slice(0, 2)) lines.push(`  - Attention: ${truncate(n, 160)}`);
         if (c.resourcesUnavailable) {
           lines.push('  - Resources unavailable right now.');

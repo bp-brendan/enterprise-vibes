@@ -584,6 +584,18 @@ const APP_ICON_COLORS = {
   'ibm-enterprise': '#0072c3', 'ibm-cbr': '#9f1853', 'ibm-resource-list': '#005d5d', 'ibm-cloud-support': '#0f62fe'
 };
 export function createAppIconElement(appItem) {
+  // An icon stored by a link preview (served from this origin); the Carbon icon if it fails to load.
+  if (/^[a-f0-9]{32}$/.test(String(appItem?.iconId || ''))) {
+    const img = document.createElement('img');
+    img.className = 'tc-app-icon-img';
+    img.src = `/app-icons/${appItem.iconId}`;
+    img.alt = '';
+    img.width = 32;
+    img.height = 32;
+    img.loading = 'lazy';
+    img.addEventListener('error', () => img.replaceWith(createAppIconElement({ ...appItem, iconId: '' })));
+    return img;
+  }
   const vendoredPath = appItem?.id ? VENDORED_APP_ICONS[appItem.id] : null;
   if (vendoredPath) {
     const span = document.createElement('span');

@@ -30,6 +30,7 @@ Purpose: list what is broken or at risk right now, most urgent first, with one n
 
 ## Rules
 - Red (failed, outage) before Yellow (needs attention, degraded, notices).
+- A team broadcast goes under its own severity: Red Alert under Red, Warning under Yellow, Info in neither.
 - One bullet per item; at most 12 words before the link.
 - Copy project, app and region names exactly. Use only links shown in the workspace.
 - Drop a section that has no items. Never pad with healthy items.

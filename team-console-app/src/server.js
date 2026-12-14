@@ -34,7 +34,8 @@ import { fontCss, fontPreloads } from '../public/themes.js';
 import { eventListReply, eventLines, eventsSince, isAskUnavailable, rawCleanup, stepFallbackReply } from './skillFallback.js';
 import { sampleBroadcast, sampleNotes, withSampleActivity } from './sampleContent.js';
 import { createZip } from './zip.js';
-import { AGENT_ACTIONS, agentsPolicyOf, createAgentWriteRunner } from './agentActions.js';
+import { AGENT_ACTIONS, agentsPolicyOf, createAgentWriteRunner, createRateLimiter } from './agentActions.js';
+import { createUrlPreviewer, iconIdFor, PreviewError } from './urlPreview.js';
 import {
   EXPIRES_TAG,
   OWNER_TAG,
@@ -233,6 +234,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     return { config: saved, loginUiSync };
   }
   const statusService = overrides.statusService || createStatusService(config, { projectsService });
+  // URL previews for custom apps and shortcuts (src/urlPreview.js): Admin only, rate-limited, audited.
+  const urlPreviewer = overrides.urlPreviewer || createUrlPreviewer();
+  const previewLimiter = createRateLimiter({ perMinute: 10, perHour: 120 });
   const watsonxService = overrides.watsonxService || createWatsonxService(config, { iamClient, store });
   /** Allowance estimates priced from the current workspace context, cached for 5 minutes. */
   let aiEstimatesCache = null;
@@ -1032,6 +1036,16 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     return assetVersionPromise;
   }
 
+  /** /favicon.ico: the team's uploaded logo when it is a PNG/JPEG/WEBP data URL, else the Teamspace mark. */
+  async function serveFavicon(res) {
+    const cfg = await store.getConfig().catch(() => null);
+    const logo = cfg?.brandIcon === 'custom' ? String(cfg.customBrandIconUrl || '') : '';
+    const m = logo.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/i);
+    const [type, data] = m ? [m[1].toLowerCase(), Buffer.from(m[2], 'base64')] : ['image/png', await fs.readFile(path.join(config.publicDir, 'brand/teamspace-logo.png'))];
+    res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'public, max-age=3600' });
+    res.end(data);
+  }
+
   async function serveStatic(res, relPath, search = '') {
     const clean = relPath === '/' ? 'index.html' : relPath.replace(/^\/+/, '');
     if (clean.includes('..') || clean.includes('\0')) return sendText(res, 404, 'Not found');
@@ -1343,6 +1357,35 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         const isAdmin = session.role === 'admin';
         // IAM unavailable: the session runs on its last verified role; every response says so for the banner.
         if (session.iamGrace) res.setHeader('X-Teamspace-Iam-Grace', encodeURIComponent(session.iamGrace.message));
+
+        if (pathname === '/api/url-preview' && method === 'POST') {
+          auth.requireAdmin(session);
+          if (!previewLimiter.take(session.email || 'admin')) throw httpError(429, 'Too many link previews. Wait a minute and try again.');
+          const body = await readJsonBody(req);
+          let result;
+          try {
+            result = await urlPreviewer.preview(String(body?.url || '').slice(0, 2000));
+          } catch (err) {
+            if (err instanceof PreviewError) throw httpError(400, err.message);
+            throw err;
+          }
+          let iconId = null;
+          if (result.icon) {
+            iconId = iconIdFor(result.icon.data);
+            await store.putAppIcon(iconId, result.icon).catch((err) => {
+              iconId = null;
+              logError('Link preview icon', err);
+            });
+          }
+          await store.appendAudit({
+            action: 'url-preview',
+            actor: String(session.name || session.email || 'An Admin'),
+            actorEmail: String(session.email || '').toLowerCase(),
+            detail: `Previewed a link to ${result.hostname}${result.ok ? '' : ' (no preview)'}`
+          }).catch((err) => logError('Activity log', err));
+          const { icon, ...rest } = result;
+          return sendJson(res, 200, { ...rest, iconId });
+        }
 
         if (pathname === '/api/me' && method === 'GET') {
           const base = auth.getBaseUrl(req);
@@ -2257,6 +2300,15 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         const session = await auth.authenticateRequest(req);
         if (!session && pathname === '/' && !config.demoMode && auth.isAppIdConfigured) {
           return sendRedirect(res, '/auth/login');
+        }
+        if (pathname === '/favicon.ico') return serveFavicon(res);
+        const iconMatch = pathname.match(/^\/app-icons\/([a-f0-9]{32})$/);
+        if (iconMatch) {
+          if (!session && !config.demoMode) return sendText(res, 401, 'Sign in required.');
+          const icon = await store.getAppIcon(iconMatch[1]);
+          if (!icon) return sendText(res, 404, 'Not found');
+          res.writeHead(200, { 'Content-Type': icon.type, 'Cache-Control': 'private, max-age=31536000, immutable', 'Content-Security-Policy': "default-src 'none'; sandbox" });
+          return res.end(icon.data);
         }
         return serveStatic(res, pathname, url.search);
       }
