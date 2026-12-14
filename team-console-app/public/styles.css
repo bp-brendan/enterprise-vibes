@@ -2740,7 +2740,7 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 }
 /* Popovers and menus (skill typeahead, pickers) carry their own surface: a mask would make that surface see-through
    at the faded edge and let the page show through. They never mask; the fade is a sticky overlay that blends to the
-   popover's own surface colour, inside the popover. */
+   popover's own surface color, inside the popover. */
 .tc-popover-surface.tc-scroll-fade-y:is(.has-more-top, .has-more-bottom) { -webkit-mask-image: none; mask-image: none; }
 .tc-popover-surface.tc-scroll-fade-y::before,
 .tc-popover-surface.tc-scroll-fade-y::after {
