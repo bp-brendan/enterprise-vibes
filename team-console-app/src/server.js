@@ -1755,6 +1755,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
         if (pathname === '/api/catalog/public-das' && method === 'GET') {
           // Live, paginated search over public deployable architectures; the Recommended set on the first page.
+          // Admin-only: members start projects from the team catalog (or import one), never from the IBM Cloud catalog.
+          if (session?.role !== 'admin') throw httpError(403, 'Only Admins browse the IBM Cloud catalog. Start a project from your team catalog, or ask an Admin to add a template.');
           const consoleConfig = await store.getConfig();
           const q = url.searchParams.get('q') || '';
           const offset = url.searchParams.get('offset') || 0;

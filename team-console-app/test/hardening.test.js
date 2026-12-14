@@ -235,7 +235,11 @@ test('DEMO_MODE=false fails closed: 401 unauthenticated on /api/* and /mcp, 403 
     });
     assert.equal(adminAddDa.status, 201);
 
-    const pubDas = await (await fetch(`${srv.baseUrl}/api/catalog/public-das`, { headers: { Cookie: userCookie } })).json();
+    // Members never browse the IBM Cloud catalog (they start from the team catalog or import a project).
+    const userPub = await fetch(`${srv.baseUrl}/api/catalog/public-das`, { headers: { Cookie: userCookie } });
+    assert.equal(userPub.status, 403);
+    assert.match((await userPub.json()).error, /Only Admins browse the IBM Cloud catalog/);
+    const pubDas = await (await fetch(`${srv.baseUrl}/api/catalog/public-das`, { headers: { Cookie: adminCookie } })).json();
     const vpcDa = pubDas.architectures.find((a) => a.id === 'da-vpc-landing-zone');
     assert.equal(vpcDa?.inTeamCatalog, true);
 

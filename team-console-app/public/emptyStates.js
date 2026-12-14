@@ -40,7 +40,7 @@ export function emptyCopy(key, ctx = {}) {
       return { text: 'Posted, updated and cleared broadcasts show here, newest first.' };
     case 'teamCatalog':
       return admin
-        ? { title: 'Your team catalog is empty', text: 'Add templates from the IBM Cloud Catalog tab so teammates can start projects from them.', actionLabel: 'Browse IBM Cloud Catalog' }
+        ? { title: 'Your team catalog is empty', text: 'Add templates from the IBM Cloud catalog tab so teammates can start projects from them.', actionLabel: 'Browse IBM Cloud catalog' }
         : { title: 'Your team catalog is empty', text: 'Ask an Admin to add templates. You can still import a project you already have.', actionLabel: 'Import a project' };
     case 'catalogNoMatch':
       if (ctx.mode === 'one-click') return { text: 'No one click deploy templates here. Choose All to see templates that need inputs.' };

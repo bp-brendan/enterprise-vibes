@@ -3878,14 +3878,15 @@ function openNewProjectDrawer(initialTab = 'team') {
     let teamFilter = null;
     const previewOpen = new Set();
     const previews = new Map();
-    let activeTab = ['team', 'ibm', 'import'].includes(initialTab) ? initialTab : 'team';
+    let activeTab = (isAdmin() ? ['team', 'ibm', 'import'] : ['team', 'import']).includes(initialTab) ? initialTab : 'team';
     let selectedOffering = null;
     let searchQuery = '';
 
     const tabs = ui.tabs({
       label: 'Start a project from',
       value: activeTab,
-      items: [{ key: 'team', label: 'Team catalog' }, { key: 'ibm', label: 'IBM Cloud Catalog' }, { key: 'import', label: 'Import existing' }],
+      // Members see the team catalog and Import existing; the IBM Cloud catalog tab is Admin-only (the server agrees).
+      items: [{ key: 'team', label: 'Team catalog' }, isAdmin() ? { key: 'ibm', label: 'IBM Cloud catalog' } : null, { key: 'import', label: 'Import existing' }].filter(Boolean),
       onChange: (key) => {
         activeTab = key;
         selectedOffering = null;
@@ -3900,12 +3901,13 @@ function openNewProjectDrawer(initialTab = 'team') {
 
     function updateTabCounts() {
       tabs.setLabel('team', `Team catalog (${(cat.privateOfferings || []).length})`);
-      tabs.setLabel('ibm', `IBM Cloud Catalog (${pubTotal})`);
+      tabs.setLabel('ibm', `IBM Cloud catalog (${pubTotal})`);
     }
     updateTabCounts();
 
     /** One page of the live public search (debounced by the search box; "Load more" appends). */
     async function loadPublic({ append = false } = {}) {
+      if (!isAdmin()) return;
       const seq = ++searchSeq;
       const q = searchQuery.trim();
       const offset = append ? nextOffset || 0 : 0;
@@ -3939,7 +3941,7 @@ function openNewProjectDrawer(initialTab = 'team') {
       cat.selfDestruct = nextCat.selfDestruct || null;
       updateTabCounts();
       renderTab();
-      await loadPublic();
+      if (isAdmin()) await loadPublic();
     }
 
     /**
@@ -4292,7 +4294,7 @@ function openNewProjectDrawer(initialTab = 'team') {
         );
       }
       if (activeTab === 'team' && rawList.length === 0) {
-        // Admins add templates from the IBM Cloud Catalog tab (or Add your templates above); members ask an Admin.
+        // Admins add templates from the IBM Cloud catalog tab (or Add your templates above); members ask an Admin.
         content.appendChild(emptyView('teamCatalog', {}, () => tabs.select(isAdmin() ? 'ibm' : 'import'), { compact: false }));
         return;
       }
@@ -6254,7 +6256,7 @@ function repoSectionHead(section) {
   return out;
 }
 
-/* Team skills panel (Work with AI drawer, Admin only). Mirrors the team catalog vs IBM Cloud Catalog split:
+/* Team skills panel (Work with AI drawer, Admin only). Mirrors the team catalog vs IBM Cloud catalog split:
    "Team skills" are the team's own (from the repo or Teamspace); "Starter skills" are the templates Teamspace ships. */
 
 /** The GitHub page for a skill in the team repo: edit an existing SKILL.md, or create one. */
