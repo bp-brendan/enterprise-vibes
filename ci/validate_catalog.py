@@ -13,6 +13,7 @@ Checks:
   product in this file; on our side for IBM's own deployable architectures);
 - paid add-ons (PAID_ADDONS) are optional, off by default, and offered only on the flavors listed for them:
   never on Quickstart;
+- every starter template in starter-templates/<name>/ has the same input/output parity with its own ibm_catalog.json;
 - placeholders such as TODO-... in dependency IDs are reported as warnings (they must be replaced before the
   product is onboarded; see docs/catalog-listing/isv-publishing-runbook.md).
 """
@@ -23,6 +24,7 @@ import re
 import sys
 
 CATALOG = "ibm_catalog.json"
+STARTERS = "starter-templates"
 
 # Add-on product name -> the main-product flavors allowed to offer it. Paid add-ons must stay optional and off
 # by default, and are never offered on the $0 Quickstart flavor.
@@ -44,13 +46,40 @@ def terraform_names(workdir):
     return tf_vars, tf_outs
 
 
+def check_starter_templates(failures):
+    """Each starter template (starter-templates/<name>/) is its own catalog-importable product: same parity checks."""
+    checked = 0
+    for name in sorted(os.listdir(STARTERS)) if os.path.isdir(STARTERS) else []:
+        path = os.path.join(STARTERS, name, "ibm_catalog.json")
+        if not os.path.isfile(path):
+            continue
+        with open(path) as f:
+            starter = json.load(f)
+        for product in starter["products"]:
+            for flavor in product["flavors"]:
+                workdir = os.path.normpath(os.path.join(STARTERS, name, flavor["working_directory"]))
+                tf_vars, tf_outs = terraform_names(workdir)
+                cfg = {c["key"] for c in flavor.get("configuration", [])}
+                outs = {o["key"] for o in flavor.get("outputs", [])}
+                label = f'{path}: {product["name"]}/{flavor["name"]}'
+                if cfg != tf_vars:
+                    failures.append(f"{label}: configuration/variables mismatch {sorted(cfg ^ tf_vars)}")
+                if outs != tf_outs:
+                    failures.append(f"{label}: outputs mismatch {sorted(outs ^ tf_outs)}")
+                if len(flavor.get("short_description", "")) > 130:
+                    failures.append(f"{label}: short_description is over 130 characters")
+                checked += 1
+                print(f"{label}: {len(cfg)} variables, {len(outs)} outputs")
+    return checked
+
+
 def main():
     with open(CATALOG) as f:
         catalog = json.load(f)
 
     failures, warnings = [], []
     products = {p["name"]: p for p in catalog["products"]}
-    checked = 0
+    checked = check_starter_templates(failures)
 
     for product in catalog["products"]:
         for flavor in product["flavors"]:

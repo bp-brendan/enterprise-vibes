@@ -50,6 +50,11 @@ output "resource_group_id" {
   value       = module.team_console_core.resource_group_id
 }
 
+output "resource_group_note" {
+  description = "Which resource group Teamspace uses and why (for example, the default group on a Lite account)."
+  value       = module.team_console_core.resource_group_note
+}
+
 output "cos_bucket_name" {
   description = "Cloud Object Storage bucket holding console configuration, Team Notes, and Team Skills."
   value       = module.team_console_core.cos_bucket_name

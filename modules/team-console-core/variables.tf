@@ -43,6 +43,18 @@ variable "existing_resource_group_name" {
   default     = null
 }
 
+variable "resource_group_mode" {
+  type        = string
+  description = "Where Teamspace puts its resources when existing_resource_group_name is empty: \"dedicated\" (default) creates <prefix>-teamspace-<id> and scopes the Users and Admins access groups and Team Catalog projects to it; \"default\" uses the account's default resource group. A deployment that already has its own group keeps it in either mode, so upgrades never move it. On a Lite account (one resource group allowed) \"dedicated\" falls back to the default group and says so in resource_group_note."
+  default     = "dedicated"
+  nullable    = false
+
+  validation {
+    condition     = contains(["dedicated", "default"], var.resource_group_mode)
+    error_message = "resource_group_mode must be \"dedicated\" or \"default\"."
+  }
+}
+
 variable "resource_tags" {
   type        = list(string)
   description = "IBM Cloud resource tags applied to provisioned resources."

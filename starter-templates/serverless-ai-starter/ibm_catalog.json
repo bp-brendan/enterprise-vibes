@@ -1,0 +1,199 @@
+{
+  "products": [
+    {
+      "name": "serverless-ai-starter",
+      "label": "$0 Serverless AI starter",
+      "product_kind": "solution",
+      "tags": [
+        "teamspace:ephemeral_ready",
+        "starter",
+        "free-tier",
+        "code-engine",
+        "watsonx"
+      ],
+      "keywords": [
+        "teamspace",
+        "starter",
+        "free-tier"
+      ],
+      "short_description": "A scale-to-zero Code Engine app with its own bucket and watsonx.ai Lite, behind a scoped trusted profile. $0 on free plans.",
+      "long_description": "A scale-to-zero Code Engine app with its own bucket and watsonx.ai Lite, behind a scoped trusted profile. $0 on free plans. A thin, commented reference architecture from Teamspace's starter templates: copy it and replace the sample app with your own. Every bucket is emptied on destroy, so undeploy and Teamspace's self-destruct timer always finish.",
+      "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/tree/main/starter-templates/serverless-ai-starter",
+      "provider_name": "Teamspace starter templates",
+      "features": [
+        {
+          "title": "Serverless app",
+          "description": "A Code Engine app that scales to zero, so an idle deployment costs nothing."
+        },
+        {
+          "title": "Storage and AI",
+          "description": "Its own Object Storage bucket (emptied on destroy) and watsonx.ai Runtime Lite, reused when the account already has them."
+        },
+        {
+          "title": "No API keys",
+          "description": "The app runs as a trusted profile with Writer on its bucket and watsonx.ai only."
+        }
+      ],
+      "flavors": [
+        {
+          "name": "quickstart",
+          "label": "Quickstart ($0)",
+          "index": 1,
+          "install_type": "fullstack",
+          "working_directory": ".",
+          "terraform_version": "1.12.2",
+          "short_description": "A scale-to-zero Code Engine app with its own bucket and watsonx.ai Lite, behind a scoped trusted profile. $0 on free plans.",
+          "iam_permissions": [
+            {
+              "service_name": "Resource group only",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Viewer"
+              ],
+              "notes": "Viewer on the target resource group."
+            },
+            {
+              "service_name": "cloud-object-storage",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Editor",
+                "crn:v1:bluemix:public:iam::::serviceRole:Manager"
+              ],
+              "notes": "Create or reuse the Object Storage Lite instance and create the bucket."
+            },
+            {
+              "service_name": "codeengine",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Editor",
+                "crn:v1:bluemix:public:iam::::serviceRole:Manager"
+              ],
+              "notes": "Create the Code Engine project and app."
+            },
+            {
+              "service_name": "iam-identity",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Create the trusted profile, its policies and its Code Engine link."
+            },
+            {
+              "service_name": "pm-20",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Editor"
+              ],
+              "notes": "Create or reuse watsonx.ai Runtime Lite."
+            }
+          ],
+          "architecture": {
+            "features": [
+              {
+                "title": "Serverless app",
+                "description": "A Code Engine app that scales to zero, so an idle deployment costs nothing."
+              },
+              {
+                "title": "Storage and AI",
+                "description": "Its own Object Storage bucket (emptied on destroy) and watsonx.ai Runtime Lite, reused when the account already has them."
+              },
+              {
+                "title": "No API keys",
+                "description": "The app runs as a trusted profile with Writer on its bucket and watsonx.ai only."
+              }
+            ]
+          },
+          "configuration": [
+            {
+              "key": "ibmcloud_api_key"
+            },
+            {
+              "key": "prefix",
+              "display_name": "Prefix",
+              "type": "string",
+              "required": false,
+              "default_value": "ai-starter",
+              "description": "Short prefix for resource names. A random 4-character suffix is added, so the template deploys more than once per account."
+            },
+            {
+              "key": "region",
+              "display_name": "Region",
+              "type": "string",
+              "required": false,
+              "default_value": "us-south",
+              "description": "Region for Code Engine, the bucket and watsonx.ai (watsonx.ai Lite runs in these five).",
+              "custom_config": {
+                "type": "region",
+                "grouping": "deployment",
+                "original_grouping": "deployment"
+              }
+            },
+            {
+              "key": "resource_group_name",
+              "display_name": "Resource Group",
+              "type": "string",
+              "required": false,
+              "default_value": "",
+              "description": "Resource group to deploy into. Empty uses the account's default group. Teamspace projects usually pass the team's group.",
+              "custom_config": {
+                "type": "resource_group",
+                "grouping": "deployment",
+                "original_grouping": "deployment",
+                "config_constraints": {
+                  "identifier": "rg_name"
+                }
+              }
+            },
+            {
+              "key": "existing_cos_instance_crn",
+              "display_name": "Existing Object Storage CRN",
+              "type": "string",
+              "required": false,
+              "default_value": "",
+              "description": "Optional Object Storage instance CRN. Empty reuses the account's Lite instance if there is one, else creates one (Lite allows one per account)."
+            },
+            {
+              "key": "existing_watsonx_ai_runtime_crn",
+              "display_name": "Existing watsonx.ai Runtime CRN",
+              "type": "string",
+              "required": false,
+              "default_value": "",
+              "description": "Optional watsonx.ai Runtime instance CRN. Empty reuses a Lite instance in the region if there is one, else creates one."
+            },
+            {
+              "key": "app_image",
+              "display_name": "App Image",
+              "type": "string",
+              "required": false,
+              "default_value": "icr.io/codeengine/helloworld",
+              "description": "Container image for the app. The default is IBM's public Code Engine sample; replace it with your own."
+            },
+            {
+              "key": "resource_tags",
+              "display_name": "Resource Tags",
+              "type": "array",
+              "required": false,
+              "default_value": [
+                "starter:serverless-ai"
+              ],
+              "description": "Tags for the resources this template creates. Teamspace adds its own project tags (owner, self-destruct timer) to the project."
+            }
+          ],
+          "outputs": [
+            {
+              "key": "app_url",
+              "description": "Public URL of the Code Engine app (it wakes on the first request)."
+            },
+            {
+              "key": "bucket_name",
+              "description": "Object Storage bucket the app reads and writes."
+            },
+            {
+              "key": "watsonx_ai_runtime_crn",
+              "description": "watsonx.ai Runtime instance the app may call (created or reused Lite)."
+            },
+            {
+              "key": "trusted_profile_id",
+              "description": "Trusted profile the app runs as (bucket Writer and watsonx.ai Writer only)."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

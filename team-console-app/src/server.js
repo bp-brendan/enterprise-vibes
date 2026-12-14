@@ -283,6 +283,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
    */
   async function markSelfDestruct(catalog, cfg, viewer = null) {
     const info = selfDestructInfo(cfg);
+    await flagSpecEphemeral(catalog);
     for (const o of catalog.privateOfferings || []) o.ephemeralReady = Boolean(info) && isEphemeralEligible(o);
     if (info && viewer?.email && info.policy.maxActivePerUser > 0) {
       const owner = ownerOf(viewer);
@@ -332,11 +333,20 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     });
   }
 
+  /** Offerings the Team Catalog spec (catalog.json or the team_catalog input) marks `ephemeral: true` allow the timer too. */
+  async function flagSpecEphemeral(catalog) {
+    const spec = await store.getCatalogSpec().catch(() => ({ offerings: [] }));
+    const names = new Set((spec.offerings || []).filter((o) => o?.ephemeral === true).map((o) => String(o.name || '').toLowerCase()));
+    if (!names.size) return catalog;
+    for (const o of catalog.privateOfferings || []) if (names.has(String(o.name || '').toLowerCase())) o.ephemeral = true;
+    return catalog;
+  }
+
   /** The Team Catalog item a create request names (by catalogId + offeringId, and flavor when given), or a 400. */
   async function teamCatalogItemFor(body, cfg) {
     const offeringKey = String(body?.offeringId || '').trim().toLowerCase();
     if (!offeringKey) throw httpError(400, 'Pick a template from the Team Catalog to start a project.');
-    const catalog = await catalogService.getTeamCatalog(cfg);
+    const catalog = await flagSpecEphemeral(await catalogService.getTeamCatalog(cfg));
     const item = (catalog.privateOfferings || []).find((o) => [o.id, o.privateOfferingId].some((v) => v && String(v).toLowerCase() === offeringKey));
     if (!item) throw httpError(400, "Projects can only be started from the Team Catalog, and this template isn't in it. Ask an Admin to add it.");
     const catalogKey = String(body?.catalogId || '').trim().toLowerCase();

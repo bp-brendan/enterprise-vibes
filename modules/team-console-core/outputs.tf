@@ -50,6 +50,11 @@ output "resource_group_id" {
   value       = local.resource_group_id
 }
 
+output "resource_group_note" {
+  description = "Which resource group Teamspace uses and why (for example, the default group on a Lite account)."
+  value       = local.resource_group_note
+}
+
 output "cos_bucket_name" {
   description = "Name of the Cloud Object Storage bucket persisting Teamspace config, notes, and skills."
   value       = ibm_cos_bucket.config.bucket_name
