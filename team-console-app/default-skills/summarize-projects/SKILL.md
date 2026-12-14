@@ -10,6 +10,8 @@ Purpose: one scannable view of every project, its state and the outputs people u
 ## Uses
 - Projects: name, region, state, configs, attention messages, console link (MCP `list_projects_and_exports`)
 - Outputs, pinned first (MCP `get_project_outputs`)
+- Deployed resources and last deploy result per config (MCP `get_project_resources`)
+- Recent team changes for deploys (MCP `get_recent_activity`)
 
 ## Output template
 ```markdown

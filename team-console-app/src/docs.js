@@ -80,7 +80,7 @@ export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSk
           '',
           '## 5. Workspace context',
           '',
-          buildTeamContextMd({ ...context, sections: ['apps', 'shortcuts', 'projects', 'attention', 'catalog', 'repo', 'workspace', 'activity'] })
+          buildTeamContextMd({ ...context, sections: ['apps', 'shortcuts', 'projects', 'resources', 'attention', 'ibmstatus', 'catalog', 'repo', 'workspace', 'fleet', 'activity'] })
         ]
       : [])
   ]
@@ -150,6 +150,11 @@ export function buildWorkspaceMd({ baseUrl, config, projects = [], catalog = {},
       `Live workspace snapshot from \`${origin}\`.`,
       '',
       buildTeamContextMd(context),
+      '',
+      '## More detail over MCP (read-only)',
+      '- `get_project_resources` (project_id): configurations, last deploy, attention items and deployed resources (type, name, CRN, region, status).',
+      '- `get_recent_activity` (limit, since): recent team changes, newest first.',
+      '- `get_ibm_cloud_status`: IBM Cloud incidents, degradations and maintenance, team-affecting first.',
       '',
       '## IBM Cloud CLI Quick Reference',
       '```bash',

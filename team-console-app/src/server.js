@@ -17,7 +17,8 @@ import { buildLlmsTxt, createMcpHandler, scopeContext } from './mcp.js';
 import { ACCENT_TOKEN, createAppIdUiService, fitsConsoleLogo, isValidHexColor, loginUiFromStyles } from './services/ibmAppId.js';
 import { createCatalogService } from './services/ibmCatalog.js';
 import { createIamService } from './services/ibmIam.js';
-import { createProjectsService, parseProjectRef, projectImportSteps, safeListProjects } from './services/ibmProjects.js';
+import { SECTION_CAPS, activityForAgents } from './context.js';
+import { PROJECTS_UNAVAILABLE_MESSAGE, createProjectsService, parseProjectRef, projectImportSteps, safeListProjects } from './services/ibmProjects.js';
 import { createStatusService } from './services/ibmStatus.js';
 import { createWatsonxService } from './services/watsonx.js';
 import { catalogJsonFromState, consoleJsonFromConfig } from './repo/export.js';
@@ -414,23 +415,37 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     return catalog;
   }
 
-  /** Everything the AI context needs, gathered once; `prefs` (a signed-in person's app prefs) adds their pins. */
-  async function gatherAgentContext({ prefs = null } = {}) {
+  /** Each project's configurations and deployed resources (capped, cached by the service); unavailable ones are marked, never invented. */
+  async function projectResourcesFor(projects) {
+    if (!projectsService.getProjectResources) return {};
+    const list = (projects || []).slice(0, SECTION_CAPS.resourceProjects);
+    const pairs = await Promise.all(
+      list.map(async (p) => [p.id, await projectsService.getProjectResources(p.id).catch(() => ({ id: p.id, unavailable: true, configs: [] }))])
+    );
+    return Object.fromEntries(pairs);
+  }
+
+  /**
+   * Everything the AI context needs, gathered once; `prefs` (a signed-in person's app prefs) adds their pins, and
+   * `admin` lets Admins see every Activity entry (members and MCP tokens see only team-wide changes).
+   */
+  async function gatherAgentContext({ prefs = null, admin = false } = {}) {
     const consoleConfig = await store.getConfig();
     const [notes, skills, projectsResult, catalog, repo, teamResult, rawAudit] = await Promise.all([
       store.getNotes(),
       store.listEnabledSkills(),
-      safeListProjects(projectsService),
+      safeListProjects(projectsService).catch((err) => (logError('AI context projects', err), { projects: [], error: PROJECTS_UNAVAILABLE_MESSAGE })),
       catalogService.getTeamCatalog(consoleConfig),
       repoSync.describeForAgents(),
       iamService.listTeam().catch(() => null),
-      store.getAuditLog(30).catch(() => [])
+      store.getAuditLog(60).catch(() => null)
     ]);
     const projects = catalogService.resolveProjectArchitectures
       ? await catalogService.resolveProjectArchitectures(projectsResult.projects).catch(() => projectsResult.projects)
       : projectsResult.projects;
     await addRepoOfferingDiagrams(catalog);
-    const [statusPulse, ci] = await Promise.all([
+    const resources = await projectResourcesFor(projects);
+    const [statusPulse, ci, ibmStatus] = await Promise.all([
       statusWithRepo(consoleConfig, {
         apps: consoleConfig.apps,
         appsCount: consoleConfig.apps.length,
@@ -439,7 +454,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       }).catch(() => ({ blocks: [] })),
       Object.keys(consoleConfig.projectRepos || {}).length
         ? repoSync.insights({ projects, consoleConfig }).catch(() => ({ projects: {} }))
-        : { projects: {} }
+        : { projects: {} },
+      statusService.getIbmCloudStatus
+        ? statusService.getIbmCloudStatus({ projects, resourcesByProject: resources }).catch(() => ({ available: false, reason: 'IBM Cloud status feed unavailable right now.', notices: [] }))
+        : null
     ]);
     const broadcast = viewForAgents(await activeBroadcast(store, consoleConfig).catch(() => null));
     const members = Array.isArray(teamResult?.members) ? teamResult.members : [];
@@ -451,9 +469,11 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       broadcastsEnabled: consoleConfig.broadcastsEnabled !== false,
       aiModelId: consoleConfig.aiModelId || config.watsonxModelId || ''
     };
-    const safeActions = new Set(['edit', 'broadcast-post', 'broadcast-edit', 'broadcast-clear', 'apply', 'rollback', 'fleet-policy', 'deploy-config', 'export']);
-    const recentActivity = (rawAudit || []).filter((e) => safeActions.has(e.action)).slice(0, 8);
-    return { consoleConfig, notes, skills, projects, catalog, repo, statusPulse, projectCi: ci.projects || {}, prefs, broadcast, workspace, recentActivity };
+    const recentActivity = rawAudit === null ? null : activityForAgents(admin ? rawAudit : eventsSince(rawAudit, '', { admin: false, limit: 60 }), { limit: 20 });
+    return {
+      consoleConfig, notes, skills, projects, catalog, repo, statusPulse, projectCi: ci.projects || {}, prefs, broadcast, workspace, recentActivity,
+      resources, ibmStatus, projectsUnavailable: projectsResult.error || ''
+    };
   }
 
   /** A signed-in person's app prefs for session-based docs; MCP tokens are team-level and get none. */
@@ -1506,7 +1526,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           if (askOff && !wantsSkill) {
             return sendJson(res, 403, { error: 'AI features are disabled by your Teamspace admin.' });
           }
-          const ctx = await gatherAgentContext({ prefs: await personalPrefs(session) });
+          const ctx = await gatherAgentContext({ prefs: await personalPrefs(session), admin: isAdmin });
           // "/skill-name" runs one of the team's enabled skills; turned-off, unknown or Admin-only (for members) skills are refused.
           let skill = null;
           if (wantsSkill) {

@@ -10,6 +10,7 @@ Purpose: a go or no-go checklist before approving a pull request or cutting a re
 ## Uses
 - Team Notes, for freezes and release rules (MCP `get_team_notes`)
 - Status Pulse and failing projects (MCP `get_urgent_status`)
+- IBM Cloud incidents or maintenance in the release's regions (MCP `get_ibm_cloud_status`)
 - Config repo pull requests, if listed
 - The diff or release the person pasted, if any
 

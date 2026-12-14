@@ -64,10 +64,12 @@ export function parseRssOrAtomNotices(xmlText, { maxAgeMs = MAX_NOTICE_AGE_MS } 
       continue;
     }
 
+    const pubTs = Date.parse(pubRaw || '');
     notices.push({
       tone,
       category: category || (tone === 'red' ? 'incident' : 'maintenance'),
       title: title.slice(0, 140),
+      ...(Number.isFinite(pubTs) ? { publishedAt: new Date(pubTs).toISOString() } : {}),
       searchText: `${title} ${description}`.toLowerCase(),
       url: safeUrl
     });
@@ -333,7 +335,7 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
       });
       if (!res.ok) {
         const errResult = { kind: 'http-error', statusCode: res.status };
-        feedCache.set(url, { value: errResult, expiresAt: Date.now() + CACHE_TTL_MS });
+        feedCache.set(url, { value: errResult, at: Date.now(), expiresAt: Date.now() + CACHE_TTL_MS });
         return errResult;
       }
       const contentType = String(res.headers?.get?.('content-type') || '').toLowerCase();
@@ -348,7 +350,7 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
       } else {
         parsed = { kind: 'xml', data: bodyText };
       }
-      feedCache.set(url, { value: parsed, expiresAt: Date.now() + CACHE_TTL_MS });
+      feedCache.set(url, { value: parsed, at: Date.now(), expiresAt: Date.now() + CACHE_TTL_MS });
       return parsed;
     } catch {
       return null;
@@ -617,5 +619,64 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
     };
   }
 
-  return { getStatusPulse };
+  /**
+   * IBM Cloud status for AI: incidents, degradations and planned maintenance from the IBM Cloud status feed (cached
+   * CACHE_TTL_MS; `ageSeconds` says how old), each with its regions, services, publish time and the team projects it
+   * may affect. Notices that touch the team's projects come first; unrelated ones are capped. Never throws.
+   */
+  async function getIbmCloudStatus({ projects = null, resourcesByProject = {}, unrelatedCap = 3 } = {}) {
+    let list = projects;
+    if (!list) list = (await safeListProjects(projectsService).catch(() => ({ projects: [] }))).projects;
+    let raw;
+    let fetchedAt = Date.now();
+    if (config.demoMode) {
+      raw = DEMO_IBM_NOTICES.map((n) => ({ ...n, searchText: n.title.toLowerCase() }));
+    } else if (config.disableLiveStatusFetch) {
+      return { available: false, reason: 'IBM Cloud status checks are off in this Teamspace.', notices: [] };
+    } else {
+      const feed = await fetchCached(IBM_CLOUD_STATUS_RSS_URL, 'application/rss+xml, application/xml, text/xml');
+      if (feed?.kind !== 'xml') return { available: false, reason: 'IBM Cloud status feed unavailable right now.', notices: [] };
+      fetchedAt = feedCache.get(IBM_CLOUD_STATUS_RSS_URL)?.at || fetchedAt;
+      raw = parseRssOrAtomNotices(feed.data);
+    }
+    const perProject = (Array.isArray(list) ? list : []).map((p) => {
+      const types = (resourcesByProject[p.id]?.configs || []).flatMap((c) => (c.resources || []).map((r) => `${r.type} ${r.name}`));
+      const regions = new Set([String(p.region || '').toLowerCase(), ...(resourcesByProject[p.id]?.configs || []).flatMap((c) => (c.resources || []).map((r) => String(r.region || '').toLowerCase()))].filter((r) => r && r !== 'global'));
+      return { name: p.name, regions, keywords: projectServiceKeywords([{ ...p, outputs: [...(p.outputs || []), ...types.map((t) => ({ key: t }))] }]) };
+    });
+    const notices = raw.map((n) => {
+      const text = n.searchText || n.title.toLowerCase();
+      const regions = [...detectNoticeRegions(text)];
+      const isGlobal = GLOBAL_NOTICE_RE.test(text) || regions.length === 0;
+      const services = PROJECT_SERVICE_HINTS.flatMap((h) => h.keywords).concat(PLATFORM_KEYWORDS).filter((kw, i, a) => a.indexOf(kw) === i && textHasKeyword(text, kw));
+      const affects = [];
+      for (const p of perProject) {
+        const region = regions.find((r) => p.regions.has(r)) || (isGlobal ? [...p.regions][0] || '' : '');
+        if (!region && !isGlobal) continue;
+        if (![...p.keywords, ...PLATFORM_KEYWORDS].some((kw) => textHasKeyword(text, kw))) continue;
+        affects.push({ project: p.name, region: region || 'global' });
+      }
+      const kind = n.tone === 'red' ? (/degrad/.test(text) ? 'degradation' : 'incident') : 'maintenance';
+      return { kind, tone: n.tone, title: n.title, url: n.url, ...(n.publishedAt ? { publishedAt: n.publishedAt } : {}), regions: isGlobal && !regions.length ? ['global'] : regions, services, affects };
+    });
+    const order = (n) => (n.affects.length ? 0 : 2) + (n.tone === 'red' ? 0 : 1);
+    notices.sort((a, b) => order(a) - order(b) || String(b.publishedAt || '').localeCompare(String(a.publishedAt || '')));
+    const related = notices.filter((n) => n.affects.length);
+    const unrelated = notices.filter((n) => !n.affects.length);
+    return {
+      available: true,
+      source: 'IBM Cloud status feed',
+      cachedAt: new Date(fetchedAt).toISOString(),
+      ageSeconds: Math.max(0, Math.round((Date.now() - fetchedAt) / 1000)),
+      notices: [...related.slice(0, MAX_ALL_NOTICES), ...unrelated.slice(0, unrelatedCap)],
+      unrelatedHidden: Math.max(0, unrelated.length - unrelatedCap)
+    };
+  }
+
+  return { getStatusPulse, getIbmCloudStatus };
 }
+
+const DEMO_IBM_NOTICES = [
+  { tone: 'red', category: 'incident', title: 'Degraded performance: Code Engine app deployments in us-south (Dallas)', url: 'https://cloud.ibm.com/status', publishedAt: '2026-12-14T08:10:00.000Z' },
+  { tone: 'yellow', category: 'maintenance', title: 'PLANNED: Object Storage maintenance in eu-de (Frankfurt)', url: 'https://cloud.ibm.com/status', publishedAt: '2026-12-13T12:00:00.000Z' }
+];
