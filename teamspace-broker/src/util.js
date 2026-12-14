@@ -74,6 +74,14 @@ export function regionFromCrn(crn) {
   return parts.length >= 6 && parts[0] === 'crn' && parts[5] ? parts[5] : null;
 }
 
+// Never hang on IBM: every outbound call carries a deadline (an aborted fetch rejects, and callers treat it as a
+// retryable failure). Keeps request handlers inside IBM's broker timeout and cron runs inside Workers' wall clock.
+export const FETCH_TIMEOUT_MS = 10_000;
+export function withTimeout(init = {}, ms = FETCH_TIMEOUT_MS) {
+  if (init.signal || typeof AbortSignal === 'undefined' || !AbortSignal.timeout) return init;
+  return { ...init, signal: AbortSignal.timeout(ms) };
+}
+
 // Counts outbound fetches so one invocation stays under the free plan's 50-subrequest cap.
 export class Budget {
   constructor(max, fetchImpl) {
@@ -87,7 +95,7 @@ export class Budget {
   async fetch(url, init) {
     if (this.used >= this.max) throw new BudgetExceeded();
     this.used++;
-    return this.fetchImpl(url, init);
+    return this.fetchImpl(url, withTimeout(init));
   }
 }
 export class BudgetExceeded extends Error {

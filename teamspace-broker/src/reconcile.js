@@ -7,6 +7,9 @@ import { startRun, finishRun, raiseAlert } from './monitor.js';
 import { BudgetExceeded } from './util.js';
 
 const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+// state_reason the broker writes when it stops metering an instance Resource Controller no longer bills.
+export const ORPHAN_REASON = 'BROKER_RECONCILE_ORPHAN';
 
 async function getState(db) {
   try {
@@ -38,6 +41,7 @@ export async function continueReconcile(ctx, reserve = 1) {
   let status = 'partial';
   let detail = null;
   let drift = 0;
+  let orphans = null;
   try {
     while (ctx.budget.remaining() > reserve) {
       const page = await listInstancesPage(ctx, state.start);
@@ -53,6 +57,7 @@ export async function continueReconcile(ctx, reserve = 1) {
       stmts.push(saveState(db, state));
       await db.batch(stmts);
       if (!page.next) {
+        orphans = await handleOrphans(ctx, state);
         drift = await finishPass(ctx, state);
         status = 'ok';
         detail = `pass ${state.gen} complete: ${drift} drift finding(s)`;
@@ -72,7 +77,13 @@ export async function continueReconcile(ctx, reserve = 1) {
   if (status === 'ok' && drift > 0) {
     await raiseAlert(ctx, 'drift', `Reconciliation pass ${state.gen} found ${drift} instance(s) out of step with IBM Cloud. See the drift table.`);
   }
-  return { status, drift, gen: state.gen };
+  if (orphans && orphans.stopped.length) {
+    await raiseAlert(ctx, 'orphan', `Stopped metering ${orphans.stopped.length} instance(s) that Resource Controller no longer lists as active (state_reason ${ORPHAN_REASON}).`);
+  }
+  if (orphans && orphans.held) {
+    await raiseAlert(ctx, 'orphan_guard', `Reconciliation found ${orphans.held} orphan(s) but the Resource Controller list looked incomplete; metering was NOT stopped. Review the drift table.`);
+  }
+  return { status, drift, gen: state.gen, stopped: orphans ? orphans.stopped.length : 0, resumed: orphans ? orphans.resumed.length : 0 };
 }
 
 async function finishPass(ctx, state) {
@@ -80,17 +91,18 @@ async function finishPass(ctx, state) {
   const now = ctx.now();
   const g = state.gen;
   const live = "COALESCE(s.state, '') <> 'removed'";
+  const billable = "COALESCE(s.state, '') NOT IN ('removed', 'pending_reclamation')";
   const match = '(s.guid = i.id OR s.crn = i.resource_instance_crn)';
   await db.batch([
     db.prepare(
       `INSERT INTO drift (gen, instance_id, kind, detail, detected_at)
-       SELECT ?, i.id, 'missing_in_ibm', 'active in broker, not live in Resource Controller', ? FROM instances i
-       WHERE i.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM recon_seen s WHERE ${match} AND ${live})`
+       SELECT ?, i.id, 'missing_in_ibm', 'active in broker, not active in Resource Controller', ? FROM instances i
+       WHERE i.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM recon_seen s WHERE ${match} AND ${billable})`
     ).bind(g, now),
     db.prepare(
       `INSERT INTO drift (gen, instance_id, kind, detail, detected_at)
        SELECT ?, s.guid, 'missing_in_broker', 'state ' || COALESCE(s.state, '?'), ? FROM recon_seen s
-       WHERE ${live} AND NOT EXISTS (SELECT 1 FROM instances i WHERE i.deleted_at IS NULL AND ${match})`
+       WHERE ${billable} AND NOT EXISTS (SELECT 1 FROM instances i WHERE i.deleted_at IS NULL AND ${match})`
     ).bind(g, now),
     db.prepare(
       `INSERT INTO drift (gen, instance_id, kind, detail, detected_at)
@@ -105,4 +117,56 @@ async function finishPass(ctx, state) {
   ]);
   const row = await db.prepare('SELECT COUNT(*) AS n FROM drift WHERE gen = ?').bind(g).first();
   return row.n;
+}
+
+// Orphans: instances the broker still meters (enabled, not deleted) that Resource Controller no longer lists as
+// billable (absent, removed or pending reclamation), e.g. a DELETE or reclamation disable IBM never delivered.
+// Metering stops now (open plan period closed, instance disabled with ORPHAN_REASON, logged in state_changes).
+// Instances created in the last hour are skipped (Resource Controller lists are eventually consistent). If the list
+// looks incomplete (nothing seen at all while several would be stopped) nothing is stopped and an alert is raised.
+// Self-healing: an instance stopped this way that Resource Controller lists as active again is resumed.
+async function handleOrphans(ctx, state) {
+  const db = ctx.env.DB;
+  const now = ctx.now();
+  const match = '(s.guid = i.id OR s.crn = i.resource_instance_crn)';
+  const billable = "COALESCE(s.state, '') NOT IN ('removed', 'pending_reclamation')";
+  const [{ results: orphans }, { results: back }, seen] = await Promise.all([
+    db.prepare(
+      `SELECT i.id FROM instances i WHERE i.deleted_at IS NULL AND i.enabled = 1 AND i.created_at < ?
+       AND NOT EXISTS (SELECT 1 FROM recon_seen s WHERE ${match} AND ${billable})`
+    ).bind((state.started_at || now) - HOUR_MS).all(),
+    db.prepare(
+      `SELECT i.id, i.plan, i.plan_id FROM instances i WHERE i.deleted_at IS NULL AND i.enabled = 0 AND i.state_reason = ?
+       AND EXISTS (SELECT 1 FROM recon_seen s WHERE ${match} AND s.state = 'active')`
+    ).bind(ORPHAN_REASON).all(),
+    db.prepare('SELECT COUNT(*) AS n FROM recon_seen').first(),
+  ]);
+  const out = { stopped: [], resumed: back.map((r) => r.id), held: 0 };
+  let stop = orphans;
+  if (seen.n === 0 && orphans.length > 1) {
+    out.held = orphans.length;
+    stop = [];
+  }
+  const stmts = [];
+  for (const { id } of stop) {
+    out.stopped.push(id);
+    stmts.push(
+      db.prepare('UPDATE plan_periods SET end_ms = ? WHERE instance_id = ? AND end_ms IS NULL').bind(now, id),
+      db.prepare('UPDATE instances SET enabled = 0, state_reason = ?, state_initiator = ?, state_changed_at = ?, updated_at = ? WHERE id = ?')
+        .bind(ORPHAN_REASON, 'broker-reconcile', now, now, id),
+      db.prepare('INSERT INTO state_changes (instance_id, enabled, reason_code, initiator, at) VALUES (?, 0, ?, ?, ?)')
+        .bind(id, ORPHAN_REASON, 'broker-reconcile', now)
+    );
+  }
+  for (const r of back) {
+    stmts.push(
+      db.prepare('INSERT INTO plan_periods (instance_id, plan, plan_id, start_ms) VALUES (?, ?, ?, ?)').bind(r.id, r.plan, r.plan_id, now),
+      db.prepare("UPDATE instances SET enabled = 1, state_reason = 'BROKER_RECONCILE_ACTIVE', state_initiator = ?, state_changed_at = ?, updated_at = ? WHERE id = ?")
+        .bind('broker-reconcile', now, now, r.id),
+      db.prepare("INSERT INTO state_changes (instance_id, enabled, reason_code, initiator, at) VALUES (?, 1, 'BROKER_RECONCILE_ACTIVE', ?, ?)")
+        .bind(r.id, 'broker-reconcile', now)
+    );
+  }
+  if (stmts.length) await db.batch(stmts);
+  return out;
 }

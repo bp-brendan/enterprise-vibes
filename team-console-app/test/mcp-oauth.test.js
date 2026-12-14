@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { fakeIamService, PROD_ENV, startServer } from './helpers.js';
+import { privateUseScheme, validRedirectUri } from '../src/oauth.js';
 
 // MCP authorization (2025-06-18): discovery, dynamic client registration, authorization code + PKCE with a consent
 // screen after Teamspace sign-in, rotating refresh tokens, revocation and policy gates, driven by a fake client.
@@ -68,6 +69,62 @@ function mcpCall(srv, token, method = 'tools/list', headers = {}) {
   });
 }
 
+test('redirect URIs: RFC 8252 private-use schemes (reverse-DNS or allowlisted), never script, data or file', () => {
+  for (const ok of [
+    'cursor://anysphere.cursor-retrieval/oauth/callback',
+    'vscode://vscode.github-authentication/did-authenticate',
+    'vscode-insiders://vscode.github-authentication/cb',
+    'com.example.agent:/oauth2redirect',
+    'io.github.someone.agent://callback?x=1',
+    'http://127.0.0.1:4111/cb',
+    'https://vscode.dev/redirect'
+  ]) assert.equal(validRedirectUri(ok), true, ok);
+  for (const bad of [
+    'javascript:alert(1)',
+    'JavaScript://%0aalert(1)',
+    'data:text/html,<script>x</script>',
+    'file:///etc/passwd',
+    'blob:https://x.example/1',
+    'vbscript:msgbox',
+    'myagent://callback',
+    'claude://cb',
+    'com..example:/cb',
+    'com.example.:/cb',
+    'com.example.app:/cb#frag',
+    'com.example.app://user:pw@host/cb', // pragma: allowlist secret
+    'com.example app:/cb',
+    'http://evil.example/cb',
+    'ftp://files.example/cb'
+  ]) assert.equal(validRedirectUri(bad), false, bad);
+  assert.equal(privateUseScheme('Cursor://anysphere.cursor-retrieval/cb'), 'cursor');
+  assert.equal(privateUseScheme('https://x.example'), null);
+});
+
+test('a Cursor-style private-use redirect completes with PKCE S256 and exact matching', async () => {
+  const srv = await start();
+  try {
+    const CURSOR = 'cursor://anysphere.cursor-retrieval/oauth/user-teamspace/callback';
+    const client = await (await register(srv, { client_name: 'Cursor', redirect_uris: [CURSOR] })).json();
+    assert.match(client.client_id, /^tcc_/);
+    const { verifier, challenge } = pkce();
+    // Plain PKCE is still refused for app schemes.
+    const plain = await fetch(authorizeUrl(srv, client.client_id, { challenge, method: 'plain', redirectUri: CURSOR }), { headers: { Cookie: admin(srv) }, redirect: 'manual' });
+    assert.equal(plain.status, 302);
+    assert.equal(new URL(plain.headers.get('location')).searchParams.get('error'), 'invalid_request');
+    // A different path on the same scheme is not the registered redirect: no redirect at all.
+    const other = await fetch(authorizeUrl(srv, client.client_id, { challenge, redirectUri: 'cursor://anysphere.cursor-retrieval/oauth/other/callback' }), { headers: { Cookie: admin(srv) }, redirect: 'manual' });
+    assert.equal(other.status, 400);
+    const { html, location } = await consent(srv, client.client_id, { cookie: admin(srv), challenge, redirectUri: CURSOR });
+    assert.match(html, /the cursor app on this computer/);
+    assert.equal(`${location.protocol}//${location.host}${location.pathname}`, CURSOR);
+    const res = await tokenRequest(srv, { grant_type: 'authorization_code', code: location.searchParams.get('code'), redirect_uri: CURSOR, client_id: client.client_id, code_verifier: verifier, resource: `${srv.baseUrl}/mcp` });
+    assert.equal(res.status, 200);
+    assert.match((await res.json()).access_token, /^tc_oat_/);
+  } finally {
+    await srv.close();
+  }
+});
+
 test('discovery: 401 on /mcp points at Protected Resource Metadata, which points at the authorization server', async () => {
   const srv = await start();
   try {
@@ -92,7 +149,7 @@ test('discovery: 401 on /mcp points at Protected Resource Metadata, which points
   }
 });
 
-test('dynamic client registration: public clients with loopback or https redirect URIs only', async () => {
+test('dynamic client registration: public clients with loopback, https or app-scheme redirect URIs only', async () => {
   const srv = await start();
   try {
     const ok = await register(srv, { redirect_uris: [REDIRECT, 'https://vscode.dev/redirect', 'http://localhost:7777/cb', 'http://[::1]:9000/cb'] });
@@ -103,7 +160,8 @@ test('dynamic client registration: public clients with loopback or https redirec
     assert.equal(client.client_secret, undefined);
     for (const [meta, why] of [
       [{ redirect_uris: ['http://evil.example/cb'] }, 'non-loopback http'],
-      [{ redirect_uris: ['cursor://anysphere/cb'] }, 'custom scheme'],
+      [{ redirect_uris: ['myagent://cb'] }, 'bare custom scheme without a dot'],
+      [{ redirect_uris: ['javascript:alert(1)'] }, 'javascript scheme'],
       [{ redirect_uris: ['https://ok.example/cb#frag'] }, 'fragment'],
       [{ redirect_uris: ['https://user:pw@ok.example/cb'] }, 'credentials'], // pragma: allowlist secret
       [{ redirect_uris: [] }, 'none'],

@@ -3411,6 +3411,13 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   border-radius: 12px;
   background: var(--tc-surface-subtle);
 }
+/* Agent client icons (agentClients.js): Carbon icons tinted to the UI; the product name is always in text. */
+.tc-agent-icon.is-neutral, .tc-agent-client.is-neutral .tc-agent-client-icon { color: var(--tc-ink-secondary); }
+.tc-agent-icon.is-purple, .tc-agent-client.is-purple .tc-agent-client-icon { color: var(--tc-tag-purple-ink); }
+.tc-agent-client { display: inline-flex; align-items: center; gap: 0.3rem; min-width: 0; }
+.tc-agent-client-icon { display: inline-flex; flex-shrink: 0; color: var(--tc-accent-blue); }
+.tc-agent-client-icon svg { width: 14px; height: 14px; }
+.tc-filter-chip .tc-agent-client-icon { margin-right: 0.3rem; vertical-align: -2px; }
 .tc-agent-ident {
   display: flex;
   align-items: center;
@@ -4185,3 +4192,8 @@ a.tc-tag:hover { text-decoration: underline; }
 }
 .tc-list-box .tc-band { background: var(--tc-surface); }
 .tc-band-row { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; flex-wrap: wrap; }
+
+/* Footer: version, support link and the independence statement, small and muted. */
+.tc-footer { max-width: 1200px; margin: 0 auto; padding: 1.5rem 1.25rem 2rem; color: var(--tc-ink-secondary); font-size: 0.75rem; line-height: 1.5; }
+.tc-footer p { margin: 0 0 0.25rem; }
+.tc-footer a { color: inherit; text-decoration: underline; }

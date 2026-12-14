@@ -110,3 +110,23 @@ test('locked look settings: a locked theme fixes the colors, fonts and title ref
     await fs.promises.rm(dir, { recursive: true, force: true });
   }
 });
+
+test('back-compat: auto_register_orchestrate and orchestrate_write_access still exist everywhere and map to the fleet keys', () => {
+  const locals = read('modules/team-console-core/locals.tf');
+  assert.match(locals, /lookup\(local\.fleet_policy_defaults, "orchestrate\.autoRegister", var\.auto_register_orchestrate\)/);
+  assert.match(locals, /lookup\(local\.fleet_policy_defaults, "orchestrate\.writeAccess", var\.orchestrate_write_access\)/);
+  assert.equal(DEPLOY_SETTINGS['orchestrate.writeAccess'].input, 'orchestrate_write_access');
+  for (const f of ['modules/team-console-core/variables.tf', 'solutions/team-console/variables.tf']) {
+    for (const v of ['auto_register_orchestrate', 'orchestrate_write_access']) assert.match(read(f), new RegExp(`variable "${v}"`), `${f}: ${v}`);
+  }
+  assert.match(read('solutions/team-console/main.tf'), /auto_register_orchestrate\s+= var\.auto_register_orchestrate/);
+  assert.match(read('solutions/team-console/main.tf'), /orchestrate_write_access\s+= var\.orchestrate_write_access/);
+  const main = read('modules/team-console-core/main.tf');
+  assert.match(main, /name {2}= "ORCHESTRATE_WRITE_ACCESS"\n\s+value = tostring\(local\.orchestrate_register && local\.orchestrate_write_access\)/);
+  const catalog = JSON.parse(read('ibm_catalog.json'));
+  const tc = catalog.products.find((p) => p.name === 'team-console');
+  for (const flavor of tc.flavors) {
+    const keys = flavor.configuration.map((c) => c.key);
+    for (const v of ['auto_register_orchestrate', 'orchestrate_write_access']) assert.ok(keys.includes(v), `${flavor.name}: ${v}`);
+  }
+});

@@ -1036,7 +1036,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   let assetVersionPromise = null;
   function assetVersion() {
     if (!assetVersionPromise) {
-      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'themes.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
+      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'themes.js', 'agentClients.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
         .then((bufs) => {
           const h = createHash('sha256');
           for (const b of bufs) h.update(b);
@@ -1078,7 +1078,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         );
       } else if (clean === 'app.js') {
         const v = await assetVersion();
-        content = Buffer.from(content.toString('utf8').replace(/from '\.\/(icons|consoleLinks|agentActions|brandTokens|themes|components|emptyStates|activityText|starterNotes)\.js';/g, (_, name) => `from './${name}.js?v=${v}';`), 'utf8');
+        content = Buffer.from(content.toString('utf8').replace(/from '\.\/(icons|consoleLinks|agentActions|brandTokens|themes|agentClients|components|emptyStates|activityText|starterNotes)\.js';/g, (_, name) => `from './${name}.js?v=${v}';`), 'utf8');
       }
       // index.html revalidates every time; versioned assets are immutable; anything else gets a short max-age.
       const versioned = /(?:^|[?&])v=[a-f0-9]{6,}/.test(String(search || '').replace(/^\?/, ''));
@@ -1430,6 +1430,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             apiBaseUrl: base,
             mcpUrl: `${base}/mcp`,
             orchestrateInstanceUrl: orchestrateInstanceUrl(config.orchestrateInstanceCrn) || null,
+            // orchestrate_write_access: the deploy key stays read-only; Teamspace asks an Admin to create a write key.
+            ...(config.orchestrateWriteAccess ? { orchestrateWriteRequested: true } : {}),
             skillsBundleUrl: `${base}/api/skills/bundle.zip`,
             agentKitUrl: `${base}/api/agent-kit.zip`,
             docsUrls: {
@@ -2393,7 +2395,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   // The deploy-time watsonx Orchestrate key (auto_register_orchestrate): hash stored as a normal revocable MCP key.
   const deployKeyReady = config.orchestrateMcpKey
     ? Promise.resolve()
-        .then(() => auth.ensureDeployMcpKey?.(config.orchestrateMcpKey, { write: config.orchestrateWriteAccess, ownerEmail: config.adminEmail }))
+        .then(() => auth.ensureDeployMcpKey?.(config.orchestrateMcpKey))
         .then((r) => r?.changed && console.log(JSON.stringify({ level: 'info', msg: 'watsonx Orchestrate deploy key stored (hash only)' })))
         .catch((err) => logError('watsonx Orchestrate deploy key', err))
     : Promise.resolve();

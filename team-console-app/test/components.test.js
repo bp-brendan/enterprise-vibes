@@ -500,7 +500,9 @@ test('Manage team: short Invite button, last-Admin guard, sectionHeader for agen
   assert.match(drawer, /disabled: busy \|\| lastAdmin/);
   assert.match(drawer, /ui\.sectionHeader\(\{\n\s*title: `Connected agents \(\$\{agents\.length\}\)`/);
   assert.match(drawer, /'Agents connected to this Teamspace over MCP'/);
-  assert.doesNotMatch(drawer, /ag\.lastClientName/, 'no "mcp" client tags');
+  assert.doesNotMatch(drawer, /text: ag\.lastClientName/, 'no raw "mcp" client tags');
+  assert.match(drawer, /agentClientFor\(ag\.lastClientName, ag\.clientName, ag\.label\)/, 'known clients only, as icon + product name');
+  assert.match(drawer, /client\.id !== 'other'/);
   assert.match(drawer, /confirmText: 'Revoke key\? This agent stops working immediately\.'/);
   assert.match(drawer, /api\(`\/api\/mcp-tokens\/\$\{encodeURIComponent\(ag\.id\)\}`, \{ method: 'DELETE' \}\)/);
   assert.match(drawer, /'IAM users ↗'/);

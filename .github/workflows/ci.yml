@@ -5,7 +5,7 @@ name: Enterprise Vibes CI
 on:
   push:
     branches: [main]
-    # v* releases Enterprise Vibes Clubhouse; tc-v* releases Team Console.
+    # v* releases Enterprise Vibes Clubhouse; tc-v* releases Teamspace.
     tags: ['v*', 'tc-v*']
   pull_request:
     branches: [main]
@@ -65,7 +65,7 @@ jobs:
         run: node ci/check-da-kit.mjs app/src
 
   team-console-app-tests:
-    name: Team Console Node.js 22 App Tests
+    name: Teamspace Node.js 22 App Tests
     needs: changes
     if: needs.changes.outputs.teamspace == 'true'
     runs-on: ubuntu-latest
@@ -75,7 +75,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-      - name: Run zero-dependency Team Console test suite with coverage (lines/branches/functions floors)
+      - name: Run zero-dependency Teamspace test suite with coverage (lines/branches/functions floors)
         run: ci/node-coverage.sh team-console-app 87 72 79
       - name: Shared da-kit files are unedited
         run: node ci/check-da-kit.mjs team-console-app/src
@@ -498,9 +498,9 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   team-console-container-publish:
-    name: Build & Push Team Console Container
+    name: Build & Push Teamspace Container
     needs: [app-tests, team-console-app-tests, catalog-and-diagram-validation, terraform-lint, tflint, go-vet]
-    # Team Console has its own release line: tc-vX.Y.Z tags publish team-console:vX.Y.Z.
+    # Teamspace has its own release line: tc-vX.Y.Z tags publish team-console:vX.Y.Z.
     if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/tc-v') || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 20
