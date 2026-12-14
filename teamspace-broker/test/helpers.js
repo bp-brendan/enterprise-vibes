@@ -3,7 +3,7 @@ import { handleRequest } from '../src/index.js';
 export const auth = (u = 'broker', p = 's3cret-pass') => 'Basic ' + btoa(`${u}:${p}`); // pragma: allowlist secret
 export const identity = (iam = 'IBMid-123') => 'ibmcloud ' + btoa(JSON.stringify({ iam_id: iam }));
 
-export async function call(env, method, path, { body, headers = {}, now } = {}) {
+export async function call(env, method, path, { body, headers = {}, now, fetch } = {}) {
   const req = new Request('https://broker.example.com' + path, {
     method,
     headers: {
@@ -15,7 +15,7 @@ export async function call(env, method, path, { body, headers = {}, now } = {}) 
     },
     body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
   });
-  const res = await handleRequest(req, env, now ?? Date.UTC(2027, 0, 4));
+  const res = await handleRequest(req, env, now ?? Date.UTC(2027, 0, 4), fetch);
   const text = await res.text();
   let json = null;
   try {

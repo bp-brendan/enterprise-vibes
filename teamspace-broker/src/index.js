@@ -1,15 +1,18 @@
 // Teamspace Open Service Broker on Cloudflare Workers (free plan): plain ES modules, no dependencies.
 import { config } from './config.js';
-import { json, osbError, checkBasicAuth, checkApiVersion, Budget } from './util.js';
-import { catalog, provision, update, deprovision, lastOperation, fetchInstance, requestMeta } from './osb.js';
-import { dashboardPage } from './dashboard.js';
+import { json, osbError, checkApiVersion, Budget } from './util.js';
+import { authenticate, challenge } from './auth.js';
+import { catalog, provision, update, deprovision, lastOperation, fetchInstance, requestMeta, getState, putState } from './osb.js';
+import { dashboardPage, ssoStart, ssoCallback } from './dashboard.js';
 import { health } from './monitor.js';
 import { runMetering } from './metering.js';
 import { startReconcile, continueReconcile } from './reconcile.js';
 
 export const DAILY_CRON = '17 3 * * *';
 
-export async function handleRequest(request, env, now = Date.now()) {
+const globalFetch = (url, init) => fetch(url, init);
+
+export async function handleRequest(request, env, now = Date.now(), fetchImpl = globalFetch) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, '') || '/';
   const method = request.method;
@@ -17,6 +20,10 @@ export async function handleRequest(request, env, now = Date.now()) {
   if (path === '/health' && method === 'GET') {
     const body = await health(env, now);
     return json(body, body.status === 'ok' ? 200 : 503);
+  }
+  if (path === '/dashboard/callback' && method === 'GET') {
+    const cfg = config(env);
+    return cfg.sso.enabled ? ssoCallback(request, env, cfg, fetchImpl, now) : new Response('Not found', { status: 404 });
   }
   const dash = /^\/dashboard\/([^/]+)$/.exec(path);
   if (dash && method === 'GET') {
@@ -26,12 +33,30 @@ export async function handleRequest(request, env, now = Date.now()) {
     } catch {
       id = '';
     }
-    return /^[A-Za-z0-9._:-]{1,200}$/.test(id) ? dashboardPage(id) : new Response('Not found', { status: 404 });
+    if (!/^[A-Za-z0-9._:-]{1,200}$/.test(id)) return new Response('Not found', { status: 404 });
+    const cfg = config(env);
+    return cfg.sso.enabled ? ssoStart(cfg, id, fetchImpl, now) : dashboardPage(id);
   }
-  if (!path.startsWith('/v2/')) return new Response('Not found', { status: 404 });
+  const ext = /^\/bluemix_v1\/service_instances\/([^/]+)$/.exec(path);
+  if (!path.startsWith('/v2/') && !ext) return new Response('Not found', { status: 404 });
 
-  if (!checkBasicAuth(request, env)) {
-    return json({ description: 'Unauthorized' }, 401, { 'www-authenticate': 'Basic realm="teamspace-broker"' });
+  const auth = await authenticate(request, env, config(env), fetchImpl, now);
+  if (!auth.ok) {
+    return json({ description: 'Unauthorized' }, 401, { 'www-authenticate': challenge(env) });
+  }
+  if (ext) {
+    // IBM extension: X-Broker-API-Version is optional here; validate it only when sent.
+    let id;
+    try {
+      id = decodeURIComponent(ext[1]);
+    } catch {
+      return osbError(400, 'Invalid instance_id');
+    }
+    const hv = request.headers.get('x-broker-api-version');
+    const meta = requestMeta(request, hv);
+    if (method === 'GET') return getState(request, env, id);
+    if (method === 'PUT') return putState(request, env, id, meta, now);
+    return osbError(405, 'Method not allowed');
   }
   const v = checkApiVersion(request);
   if (!v.ok) return osbError(412, v.reason);

@@ -21,6 +21,19 @@ export function config(env = {}) {
     maxBatchesPerRun: Number(env.MAX_METERING_BATCHES) || 10,
     maxCatchUpHours: Number(env.MAX_CATCH_UP_HOURS) || 48,
     maxAttempts: Number(env.MAX_METERING_ATTEMPTS) || 12,
+    // Bearer CRN: IAM's keyset and the issuer(s) IAM puts in broker tokens. BROKER_TOKEN_AUDIENCE is only checked
+    // when set (IBM's CRN tokens carry no aud claim today).
+    jwksUrl: env.IAM_JWKS_URL || `${(env.IAM_URL || 'https://iam.cloud.ibm.com').replace(/\/+$/, '')}/identity/keys`,
+    tokenIssuers: (env.BROKER_TOKEN_ISSUERS || 'https://iam.cloud.ibm.com/identity').split(/[\s,]+/).filter(Boolean),
+    tokenAudience: env.BROKER_TOKEN_AUDIENCE || null,
+    // Global catalog locations this broker serves; provisions elsewhere are refused.
+    locations: (env.SUPPORTED_LOCATIONS || 'us-south').split(/[\s,]+/).map((s) => s.trim()).filter(Boolean),
+    // Optional IBM Cloud SSO on the dashboard (needs a client ID from Partner Center first). Off by default.
+    sso: {
+      enabled: env.DASHBOARD_SSO_ENABLED === 'true' && !!env.DASHBOARD_CLIENT_ID && !!env.DASHBOARD_CLIENT_SECRET,
+      clientId: env.DASHBOARD_CLIENT_ID || null,
+      redirectUri: env.DASHBOARD_REDIRECT_URI || `${(env.PUBLIC_URL || '').replace(/\/+$/, '')}/dashboard/callback`,
+    },
   };
 }
 

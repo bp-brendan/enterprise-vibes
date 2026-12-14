@@ -2,7 +2,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 
-const MIGRATION = readFileSync(new URL('../migrations/0001.sql', import.meta.url), 'utf8');
+const MIGRATION = ['0001.sql', '0002.sql'].map((f) => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8')).join('\n');
 
 class Stmt {
   constructor(db, sql, args = []) {
