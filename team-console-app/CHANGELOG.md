@@ -4,6 +4,8 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+- **Drag dots** on tiles appear at the top right on hover; badges in that corner slide left to make room.
+
 - **UI components.** Repeated controls now come from one module, `public/components.js` (listed in DESIGN.md → Components): collapsible section, disclosure, toggle button, tabs, confirm button, scroll fade, filter chips, empty/error/loading states, lock badge, switch field, action row, notice, key row, tile, card and section headers, drag handle/sortable, toast and the drawer shell. Tests fail if a copy is hand-rolled in `app.js`.
 - **Customize sections are built one way.** The Broadcast and Webhook tabs used a second, retrofitted kind of collapsible section; every tab now uses the same one, all collapsed when a tab opens.
 - **Tabs everywhere are accessible.** Start a project, Customize and Manage apps tabs now have `role=tab`, `aria-selected` and arrow keys, like the Work with AI switcher.

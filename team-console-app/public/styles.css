@@ -3960,8 +3960,15 @@ a.tc-tag:hover { text-decoration: underline; }
 .tc-drag-handle:active, body.tc-is-dragging, .tc-sortable.is-dragging { cursor: grabbing; }
 .tc-sortable { position: relative; }
 .tc-sortable:hover .tc-drag-handle, .tc-sortable:focus-within .tc-drag-handle, .tc-sortable:focus-visible .tc-drag-handle { opacity: 1; }
-.tc-drag-handle.is-overlay { position: absolute; top: 4px; left: 4px; pointer-events: none; }
+.tc-drag-handle.is-overlay { position: absolute; top: 4px; right: 4px; left: auto; pointer-events: none; }
 .tc-shortcut-pill.has-overlay-handle { padding-left: 1.5rem; }
 .tc-shortcut-pill.has-overlay-handle .tc-drag-handle { top: 50%; transform: translateY(-50%); }
 @media (pointer: coarse) { .tc-drag-handle { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .tc-drag-handle { transition: none; } }
+
+/* Drag dots sit top right on tiles; badges in that corner slide left to make room while the dots show. */
+.tc-app-tile-badges { transition: right 120ms ease; }
+.tc-sortable:hover .tc-app-tile-badges,
+.tc-sortable:focus-within .tc-app-tile-badges { right: calc(0.8rem + 22px); }
+@media (pointer: coarse) { .tc-sortable .tc-app-tile-badges { right: calc(0.8rem + 22px); } }
+@media (prefers-reduced-motion: reduce) { .tc-app-tile-badges { transition: none; } }
