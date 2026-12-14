@@ -3932,7 +3932,7 @@
               "required": false,
               "hidden": true,
               "default_value": true,
-              "description": "When true (default), team members can mint up to 2 personal read-only MCP keys (7 or 30 days) for their own coding agents. Admins can override this in Customize \u2192 AI."
+              "description": "When true (default), team members can mint up to 2 personal read-only MCP keys (7 or 30 days) for their own coding agents. Admins can override this in Customize → AI."
             },
             {
               "key": "show_sample_data",
@@ -3965,7 +3965,7 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "Optional CRN of your team's watsonx Orchestrate instance. The Orchestrate app tile and Connect your agent \u2192 watsonx Orchestrate then open that instance. Teamspace never creates or changes it."
+              "description": "Optional CRN of your team's watsonx Orchestrate instance. The Orchestrate app tile and Connect your agent → watsonx Orchestrate then open that instance. Teamspace never creates or changes it."
             },
             {
               "key": "console_keep_warm",
@@ -3974,7 +3974,7 @@
               "required": false,
               "hidden": true,
               "default_value": false,
-              "description": "Keeps one Teamspace instance running so agents such as watsonx Orchestrate (30-second limit) never hit a cold start. Leaves the Code Engine free tier: roughly US$20\u201325 a month at list price. Default false."
+              "description": "Keeps one Teamspace instance running so agents such as watsonx Orchestrate (30-second limit) never hit a cold start. Leaves the Code Engine free tier: roughly US$20–25 a month at list price. Default false."
             },
             {
               "key": "ephemeral_teardown_mode",
@@ -4748,7 +4748,7 @@
               "required": false,
               "hidden": true,
               "default_value": true,
-              "description": "When true (default), team members can mint up to 2 personal read-only MCP keys (7 or 30 days) for their own coding agents. Admins can override this in Customize \u2192 AI."
+              "description": "When true (default), team members can mint up to 2 personal read-only MCP keys (7 or 30 days) for their own coding agents. Admins can override this in Customize → AI."
             },
             {
               "key": "show_sample_data",
@@ -4781,7 +4781,7 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "Optional CRN of your team's watsonx Orchestrate instance. The Orchestrate app tile and Connect your agent \u2192 watsonx Orchestrate then open that instance. Teamspace never creates or changes it."
+              "description": "Optional CRN of your team's watsonx Orchestrate instance. The Orchestrate app tile and Connect your agent → watsonx Orchestrate then open that instance. Teamspace never creates or changes it."
             },
             {
               "key": "console_keep_warm",
@@ -4790,7 +4790,7 @@
               "required": false,
               "hidden": true,
               "default_value": false,
-              "description": "Keeps one Teamspace instance running so agents such as watsonx Orchestrate (30-second limit) never hit a cold start. Leaves the Code Engine free tier: roughly US$20\u201325 a month at list price. Default false."
+              "description": "Keeps one Teamspace instance running so agents such as watsonx Orchestrate (30-second limit) never hit a cold start. Leaves the Code Engine free tier: roughly US$20–25 a month at list price. Default false."
             },
             {
               "key": "ephemeral_teardown_mode",
@@ -5564,7 +5564,7 @@
               "required": false,
               "hidden": true,
               "default_value": true,
-              "description": "When true (default), team members can mint up to 2 personal read-only MCP keys (7 or 30 days) for their own coding agents. Admins can override this in Customize \u2192 AI."
+              "description": "When true (default), team members can mint up to 2 personal read-only MCP keys (7 or 30 days) for their own coding agents. Admins can override this in Customize → AI."
             },
             {
               "key": "show_sample_data",
@@ -5606,7 +5606,7 @@
               "required": false,
               "hidden": true,
               "default_value": false,
-              "description": "Off by default to stay $0: the first visit after a quiet spell takes 10\u201330 seconds. Open Teamspace a minute before a live Orchestrate demo, or switch this on (roughly US$20\u201325 a month at list price) and off again afterwards."
+              "description": "Off by default to stay $0: the first visit after a quiet spell takes 10–30 seconds. Open Teamspace a minute before a live Orchestrate demo, or switch this on (roughly US$20–25 a month at list price) and off again afterwards."
             },
             {
               "key": "ephemeral_teardown_mode",
@@ -5895,6 +5895,34 @@
                 }
               ],
               "description": "IBM Cloud Terraform provider API visibility."
+            },
+            {
+              "key": "teamspace_plan",
+              "display_name": "Teamspace plan",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "lite",
+              "options": [
+                {
+                  "displayname": "Lite (free, one per account)",
+                  "value": "lite"
+                },
+                {
+                  "displayname": "Standard (US$49/month per Teamspace)",
+                  "value": "standard"
+                }
+              ],
+              "description": "Teamspace subscription plan: Lite is free, one per IBM Cloud account; Standard is US$49 a month per Teamspace, billed by the hour. Used only when create_service_instance is true."
+            },
+            {
+              "key": "create_service_instance",
+              "display_name": "Create Teamspace subscription",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": false,
+              "description": "Create the Teamspace subscription (IBM Cloud service instance of \"teamspace\" on teamspace_plan). Off until the Teamspace service is in the IBM Cloud catalog. With Lite, the deploy stops early if the account already has a free Teamspace."
             }
           ],
           "outputs": [
