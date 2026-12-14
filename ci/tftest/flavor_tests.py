@@ -58,6 +58,11 @@ def main(solution):
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "flavors.tftest.hcl"), "w") as f:
         f.write(open(mocks).read() + "\n" + "\n".join(runs))
+    # Hand-written tests beside mocks.hcl (ci/tftest/<solution>/*.tftest.hcl) run with the same mocks.
+    for name in sorted(os.listdir(os.path.dirname(mocks))):
+        if name.endswith(".tftest.hcl"):
+            with open(os.path.join(out_dir, name), "w") as f:
+                f.write(open(mocks).read() + "\n" + open(os.path.join(os.path.dirname(mocks), name)).read())
     print(f"{sol}: {len(runs)} flavor run(s)")
 
 

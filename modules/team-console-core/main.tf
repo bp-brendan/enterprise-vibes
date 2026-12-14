@@ -108,17 +108,75 @@ resource "ibm_iam_access_group" "team_admins" {
   tags        = local.effective_tags
 }
 
-# Seed deployer / initial admins into both Users and Admins groups
+# Seed the deployer and initial Admins into both groups, additively. ibm_iam_access_group_members reads back
+# every member of the group, so on its own it treats people invited through Teamspace as drift and removes them
+# on the next update. It therefore seeds only when the group is created (ignore_changes), and
+# terraform_data.seed_members adds seeds named later with an add-only API call. Terraform never removes a member.
+# The addresses are unchanged from earlier releases, so an upgrade needs no state moves and replaces nothing.
 resource "ibm_iam_access_group_members" "seed_users" {
   count           = length(local.seed_admin_emails) > 0 ? 1 : 0
   access_group_id = ibm_iam_access_group.team_users.id
   ibm_ids         = local.seed_admin_emails
+
+  lifecycle {
+    ignore_changes = [ibm_ids]
+  }
 }
 
 resource "ibm_iam_access_group_members" "seed_admins" {
   count           = length(local.seed_admin_emails) > 0 ? 1 : 0
   access_group_id = ibm_iam_access_group.team_admins.id
   ibm_ids         = local.seed_admin_emails
+
+  lifecycle {
+    ignore_changes = [ibm_ids]
+  }
+}
+
+data "ibm_iam_users" "seed" {
+  count = length(local.seed_admin_emails) > 0 ? 1 : 0
+}
+
+locals {
+  # IAM IDs of seeded people who are already users in the account (login ID or email matches).
+  seed_iam_ids = sort(distinct([
+    for u in try(data.ibm_iam_users.seed[0].users, []) : u.iam_id
+    if contains(local.seed_admin_emails, lower(try(u.user_id, ""))) || contains(local.seed_admin_emails, lower(try(u.email, "")))
+  ]))
+}
+
+# Add-only: runs again when the seed list changes. Adding someone who is already a member is harmless.
+resource "terraform_data" "seed_members" {
+  count = length(local.seed_iam_ids) > 0 ? 1 : 0
+
+  triggers_replace = {
+    iam_ids   = local.seed_iam_ids
+    users_id  = ibm_iam_access_group.team_users.id
+    admins_id = ibm_iam_access_group.team_admins.id
+  }
+
+  provisioner "local-exec" {
+    command = <<-EOT
+      set -u
+      for g in "$USERS_GROUP" "$ADMINS_GROUP"; do
+        code=$(curl -sS -o /dev/null -w '%%{http_code}' -X PUT "https://iam.cloud.ibm.com/v2/groups/$g/members" \
+          -H "Authorization: $IAM_TOKEN" -H "Content-Type: application/json" --data "$MEMBERS_JSON") || code=000
+        case "$code" in
+          2*|409) echo "Seeded members present in access group $g (HTTP $code)" ;;
+          *) echo "WARNING: could not add seeded members to access group $g (HTTP $code). Add them in IBM Cloud IAM." ;;
+        esac
+      done
+      exit 0
+    EOT
+    environment = {
+      USERS_GROUP  = ibm_iam_access_group.team_users.id
+      ADMINS_GROUP = ibm_iam_access_group.team_admins.id
+      IAM_TOKEN    = nonsensitive(local.deployer_iam_token)
+      MEMBERS_JSON = jsonencode({ members = [for id in local.seed_iam_ids : { iam_id = id, type = "user" }] })
+    }
+  }
+
+  depends_on = [ibm_iam_access_group_members.seed_users, ibm_iam_access_group_members.seed_admins]
 }
 
 # Users Access Group policies
