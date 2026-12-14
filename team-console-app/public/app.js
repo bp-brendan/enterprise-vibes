@@ -6809,13 +6809,9 @@ Output a concise update with:
       saveOrder(names, s.name);
     };
     const locked = orderLocked();
+    // Toggle and name on the left; drag handle and Move up / Move down at the right end of the row.
     const orderControls = total > 1
-      ? el('span', { class: 'tc-skill-order' }, [
-          ui.dragHandle({ label: title, hidden: locked }),
-          el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', 'data-move': 'up', 'aria-label': `Move ${title} up`, title: 'Move up', text: '↑', disabled: locked || idx === 0, onClick: () => move(-1, 'up') }),
-          el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', 'data-move': 'down', 'aria-label': `Move ${title} down`, title: 'Move down', text: '↓', disabled: locked || idx === total - 1, onClick: () => move(1, 'down') }),
-          policyLockBadge('skillOrder')
-        ])
+      ? ui.reorderControls({ label: title, index: idx, total, disabled: locked, onMove: move, handle: ui.dragHandle({ label: title, hidden: locked }), extra: [policyLockBadge('skillOrder')] })
       : null;
     card.setAttribute('role', 'listitem');
     if (total > 1 && !locked) {
@@ -6826,14 +6822,14 @@ Output a concise update with:
     }
     card.append(
       el('div', { class: 'tc-skill-card-head' }, [
-        orderControls,
         el('label', { class: 'tc-skill-card-toggle' }, [
           chk,
           el('span', { class: 'tc-skill-card-title-wrap' }, [
             el('strong', { class: 'tc-skill-card-title', text: title }),
             title !== s.name ? el('span', { class: 'tc-skill-card-slug', text: `/${s.name}` }) : null
           ])
-        ])
+        ]),
+        orderControls
       ]),
       el('div', { class: 'tc-skill-card-body' }, [
         s.summary ? el('p', { class: 'tc-skill-card-summary', text: s.summary }) : null,
@@ -7625,11 +7621,13 @@ function openAppsDrawer(initialTab = 'ibm') {
             const pos = customIds.indexOf(appItem.id);
             const customTools = isCustom && !readOnly
               ? [
-                  el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Edit', 'aria-label': `Edit ${appItem.name}`, onClick: () => openCustomForm(appItem) }),
-                  el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: '↑', title: 'Move up', 'aria-label': `Move ${appItem.name} up`, disabled: pos <= 0 || isInFlight('app-order-custom'), onClick: () => moveCustom(appItem.id, -1) }),
-                  el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: '↓', title: 'Move down', 'aria-label': `Move ${appItem.name} down`, disabled: pos === customIds.length - 1 || isInFlight('app-order-custom'), onClick: () => moveCustom(appItem.id, 1) })
+                  el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Edit', 'aria-label': `Edit ${appItem.name}`, onClick: () => openCustomForm(appItem) })
                 ]
               : [];
+            // Move up / Move down sit at the right end of the row, like every reorderable list.
+            const customOrder = isCustom && !readOnly && customIds.length > 1
+              ? ui.reorderControls({ label: appItem.name, index: pos, total: customIds.length, disabled: isInFlight('app-order-custom'), onMove: (d) => moveCustom(appItem.id, d) })
+              : null;
             const footerRow = el('div', { class: 'tc-app-picker-footer' }, [
               el('div', { class: 'tc-app-picker-seg' }, [seg]),
               statusBtn,
@@ -7645,7 +7643,8 @@ function openAppsDrawer(initialTab = 'ibm') {
                       saveConfigPatch({ apps: nextApps }, { redraw: () => (drawTabs(), drawList()), key: `app-vis:${appItem.id}`, saved: `Removed ${appItem.name}` });
                     }
                   })
-                : null
+                : null,
+              customOrder
             ]);
             card.appendChild(footerRow);
             if (statusEditor) card.appendChild(statusEditor);
@@ -8062,14 +8061,20 @@ function openEditShortcutsDrawer() {
 
         if (!sc.id) sc.id = `sc-${idx}-${Date.now()}`;
         const handle = ui.dragHandle({ label: sc.label || 'shortcut' });
+        // Toggle (Admin-only) and fields on the left; drag handle and Move up / Move down at the right end.
         const row = el('div', { class: 'tc-list-box tc-reorder-row' }, [
-            el('div', { style: 'display:grid;grid-template-columns:auto 1fr 1.4fr;gap:0.4rem;align-items:center;' }, [handle, lbl, url]),
-            el('div', { style: 'display:flex;justify-content:space-between;align-items:center;' }, [
+            el('div', { style: 'display:grid;grid-template-columns:1fr 1.4fr;gap:0.4rem;align-items:center;' }, [lbl, url]),
+            el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:0.5rem;' }, [
               el('label', { class: 'tc-muted-sm', style: 'display:inline-flex;align-items:center;gap:0.4rem;' }, [chk, document.createTextNode('Admin-only')]),
-              el('span', { class: 'tc-btn-group' }, [
-                el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', 'aria-label': `Move ${sc.label} up`, text: '↑', disabled: idx === 0, onClick: () => { draft.splice(idx - 1, 0, draft.splice(idx, 1)[0]); draw(); } }),
-                el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', 'aria-label': `Move ${sc.label} down`, text: '↓', disabled: idx === draft.length - 1, onClick: () => { draft.splice(idx + 1, 0, draft.splice(idx, 1)[0]); draw(); } }),
-                el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs tc-btn-danger', text: 'Remove', onClick: () => { draft.splice(idx, 1); draw(); drawPicks(); } })
+              el('span', { class: 'tc-btn-group', style: 'align-items:center;' }, [
+                el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs tc-btn-danger', text: 'Remove', onClick: () => { draft.splice(idx, 1); draw(); drawPicks(); } }),
+                ui.reorderControls({
+                  label: sc.label || 'shortcut',
+                  index: idx,
+                  total: draft.length,
+                  handle,
+                  onMove: (d) => { draft.splice(idx + d, 0, draft.splice(idx, 1)[0]); draw(); }
+                })
               ])
             ])
           ]);

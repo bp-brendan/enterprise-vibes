@@ -277,7 +277,7 @@ test('app.js: skills order, tab row, editor actions, two-click delete, whole-bar
   const delHandler = js.slice(js.indexOf('const delSkillBtn'), js.indexOf('const saveSkillBtn'));
   assert.doesNotMatch(delHandler, /confirm\(/);
   assert.match(js, /saveConfigPatch\(\{ skillOrder: names \}/);
-  assert.match(js, /`Move \$\{title\} up`/);
+  assert.match(js, /ui\.reorderControls\(\{ label: title, index: idx, total, disabled: locked, onMove: move/);
   assert.match(js, /Step \$\{flow\.index \+ 1\} of \$\{flow\.total\}/);
   assert.match(js, /text: 'Demo mode'/);
   assert.match(js, /labels: \['Edit settings', 'Show summary'\]/);

@@ -324,6 +324,24 @@ export function errorState({ title, text = '', onRetry = null, retryText = 'Try 
   ]);
 }
 
+/**
+ * ReorderControls: the right-hand end of a reorderable row: an optional drag handle, then Move up and Move down icon
+ * buttons (44px targets, "Move <label> up/down"), disabled at the list ends or when `disabled`. `onMove(-1 | 1, dir)`.
+ */
+export function reorderControls({ label = 'item', index = 0, total = 1, disabled = false, onMove = null, handle = null, extra = [] } = {}) {
+  const btn = (dir) => el('button', {
+    type: 'button',
+    class: 'tc-reorder-btn',
+    'data-move': dir,
+    'aria-label': `Move ${label} ${dir}`,
+    title: dir === 'up' ? 'Move up' : 'Move down',
+    text: dir === 'up' ? '↑' : '↓',
+    disabled: disabled || (dir === 'up' ? index <= 0 : index >= total - 1),
+    onClick: () => onMove?.(dir === 'up' ? -1 : 1, dir)
+  });
+  return el('span', { class: 'tc-reorder' }, [handle, btn('up'), btn('down'), ...extra].filter(Boolean));
+}
+
 /* ---------- Copy: one control for code blocks, inline code, prompts, URLs and keys ---------- */
 
 let liveRegion = null;

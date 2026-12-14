@@ -513,3 +513,13 @@ test('disclosure bodies use the helper text size by default (skills explainer an
   assert.match(componentsJs, /class: `tc-disclosure-body\$\{bodyClass \? ` \$\{bodyClass\}` : ''\}`/);
   assert.match(css, /\.tc-disclosure-body:not\([^)]*\) \{ font-size: 0\.79rem; line-height: 1\.45;/);
 });
+
+test('reorderable rows: toggle and name left, handle and Move up / Move down (44px, labelled) right', async () => {
+  const css = await (await import('node:fs/promises')).readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
+  assert.match(componentsJs, /export function reorderControls\(/);
+  assert.match(componentsJs, /'aria-label': `Move \$\{label\} \$\{dir\}`/);
+  assert.match(componentsJs, /disabled: disabled \|\| \(dir === 'up' \? index <= 0 : index >= total - 1\)/);
+  assert.match(css, /\.tc-reorder-btn \{ min-width: 44px; min-height: 44px;/);
+  assert.match(appJs, /el\('label', \{ class: 'tc-skill-card-toggle' \}[\s\S]{0,400}\]\),\n\s*orderControls\n/, 'skills: order controls come after the toggle and name');
+  assert.ok((appJs.match(/ui\.reorderControls\(/g) || []).length >= 3, 'skills, custom apps and shortcuts share it');
+});

@@ -3959,6 +3959,11 @@ a.tc-tag:hover { text-decoration: underline; }
   .tc-skills-tabrow .tc-subtabs { flex-basis: 100%; }
 }
 .tc-skill-order-list { display: flex; flex-direction: column; gap: 0.6rem; }
+/* ReorderControls (components.js): handle, then Move up / Move down, at the right end of a row, vertically centered. */
+.tc-reorder { display: inline-flex; align-items: center; gap: 0.15rem; flex-shrink: 0; margin-left: auto; }
+.tc-reorder-btn { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--tc-ink-secondary); font-size: 1rem; cursor: pointer; }
+.tc-reorder-btn:hover:not(:disabled), .tc-reorder-btn:focus-visible { background: var(--tc-surface-subtle); color: var(--tc-ink-primary); }
+.tc-reorder-btn:disabled { opacity: 0.35; cursor: default; }
 .tc-skill-order { display: inline-flex; align-items: center; gap: 0.2rem; flex-shrink: 0; }
 .tc-skill-order .tc-btn-xs { min-width: 32px; min-height: 32px; padding: 0 0.4rem; }
 
