@@ -33,7 +33,7 @@ export function agentBadge(agent) {
 
 /** Customize → AI: master switch, kill switch and a mode per action (each lockable by fleet_policy). */
 export function agentActionsSettings(cfg, { settingsAccordion }) {
-  const { el, saveConfigPatch, policyLocked, policyLockBadge, repoReadOnly } = h;
+  const { el, ui, saveConfigPatch, policyLocked, policyLockBadge, repoReadOnly } = h;
   const a = cfg.agents || {};
   const enabledChk = el('input', { type: 'checkbox', checked: a.writeEnabled === true, disabled: policyLocked('agents.writeEnabled') || repoReadOnly() });
   const readOnlyChk = el('input', { type: 'checkbox', checked: a.readOnly === true, disabled: policyLocked('agents.readOnly') || repoReadOnly() });
@@ -80,7 +80,7 @@ export function agentActionsSettings(cfg, { settingsAccordion }) {
 
 /** Approval queue and recent agent actions: Admins see all and approve or deny; others see their own keys'. */
 export function openAgentRequestsDrawer() {
-  const { el, api, showToast, openDrawer, formatRelativeTime, isAdmin } = h;
+  const { el, ui, emptyView, api, showToast, openDrawer, formatRelativeTime, isAdmin } = h;
   openDrawer('agent-requests', 'Agent requests', 'Agent actions waiting for approval, and what agents did', 460, async (body) => {
     const wrap = el('div', { class: 'tc-activity-list', 'aria-busy': 'true' });
     body.append(wrap);
@@ -89,7 +89,7 @@ export function openAgentRequestsDrawer() {
       try {
         data = await api('/api/agent-requests');
       } catch (err) {
-        wrap.textContent = err.message;
+        wrap.replaceChildren(ui.errorState({ compact: true, title: 'Couldn’t load agent requests', text: err.message, onRetry: load }));
         return;
       }
       wrap.textContent = '';
@@ -114,7 +114,7 @@ export function openAgentRequestsDrawer() {
         });
       const pending = data.requests.filter((r) => r.status === 'pending');
       wrap.append(el('h3', { class: 'tc-settings-section-title', text: `Waiting (${pending.length})` }));
-      if (!pending.length) wrap.append(el('p', { class: 'tc-muted-sm', text: 'Nothing waiting.' }));
+      if (!pending.length) wrap.append(emptyView('agentRequestsPending'));
       for (const r of pending) {
         wrap.append(
           el('div', { class: 'tc-activity-row' }, [
@@ -140,7 +140,7 @@ export function openAgentRequestsDrawer() {
         }
       }
       wrap.append(el('h3', { class: 'tc-settings-section-title', text: 'Recent agent actions' }));
-      if (!data.actions.length) wrap.append(el('p', { class: 'tc-muted-sm', text: 'No agent actions yet.' }));
+      if (!data.actions.length) wrap.append(emptyView('agentActions'));
       for (const a of data.actions) {
         const note = a.undoneAt ? ' (undone)' : a.outcome === 'failed' ? ' (failed)' : a.outcome === 'pending-review' ? ' (pull request)' : '';
         wrap.append(el('div', { class: 'tc-activity-row' }, [

@@ -3,6 +3,7 @@ import { COMMON_CONSOLE_PAGES, consoleShortcutFromUrl } from './consoleLinks.js'
 import { agentActionsSettings, agentBadge, initAgentUi, keyAccessField, openAgentRequestsDrawer } from './agentActions.js';
 import { designTokensCss, isDarkSurface, readableInk } from './brandTokens.js';
 import * as ui from './components.js';
+import { emptyCopy } from './emptyStates.js';
 import { el, disclosure, scrollFade, skeletonLines } from './components.js';
 
 /* Logo choices: the five brand marks plus generic Carbon glyphs the app already ships (keys c-<name>).
@@ -379,6 +380,17 @@ function policyLockBadge(...fields) {
   return ui.lockBadge(fields.some(policyLocked));
 }
 
+/** An empty widget: copy from emptyStates.js for this viewer's role, plus its one action when `onAction` is given. */
+function emptyView(key, ctx = {}, onAction = null, { compact = true } = {}) {
+  const copy = emptyCopy(key, { admin: isAdmin(), ...ctx });
+  return ui.emptyState({
+    title: copy.title || '',
+    text: copy.text,
+    compact,
+    action: copy.actionLabel && onAction ? { label: copy.actionLabel, onClick: onAction } : null
+  });
+}
+
 function repoReadOnlyNotice() {
   if (!repoReadOnly()) return null;
   return el('div', { class: 'tc-info-callout' }, [
@@ -470,7 +482,7 @@ function brandFaviconSvg(rawSvg, accent, ownBackground = false) {
 }
 
 // Governed agent actions (public/agentActions.js) use app.js helpers; all are hoisted function declarations.
-initAgentUi({ el, ui, api, showToast, openDrawer, formatRelativeTime, isAdmin, saveConfigPatch, policyLocked, policyLockBadge, repoReadOnly });
+initAgentUi({ el, ui, emptyView, api, showToast, openDrawer, formatRelativeTime, isAdmin, saveConfigPatch, policyLocked, policyLockBadge, repoReadOnly });
 
 const ACTIVITY_LABELS = {
   'agent-action': 'Agent action',
@@ -716,7 +728,7 @@ function renderBroadcastPanel(body, onRefresh = () => {}, section = (title, subt
             el('span', { class: 'tc-muted-sm', text: `${formatWhen(h.at)} · ${h.detail}` })
           ])
         )
-      : [ui.emptyState({ compact: true, text: 'Posted, updated and cleared broadcasts show here, newest first.' })])
+      : [emptyView('broadcastHistory')])
   );
 }
 
@@ -774,7 +786,7 @@ function openActivityDrawer() {
         list.textContent = '';
         list.removeAttribute('aria-busy');
         if (!entries.length) {
-          list.append(el('p', { class: 'tc-muted-sm', text: 'Nothing yet. Changes to settings, notes, apps, or repo syncs appear here.' }));
+          list.append(emptyView('activity'));
           return;
         }
         const people = new Map();
@@ -891,7 +903,7 @@ function openActivityDrawer() {
       } catch {
         list.textContent = '';
         list.removeAttribute('aria-busy');
-        list.append(el('p', { class: 'tc-muted-sm', text: 'Can’t load the activity right now. Try again in a moment.' }));
+        list.append(ui.errorState({ compact: true, title: 'Can’t load the activity right now', text: 'Recent changes show here once it loads.', onRetry: loadAndRender }));
       }
     }
 
@@ -1309,14 +1321,9 @@ function renderNotes() {
     view.appendChild(sample);
     footer.hidden = false;
     footer.textContent = '';
-    if (readOnly) footer.append(`Example notes. ${readOnly}`);
-    else {
-      footer.append(
-        'Example notes. ',
-        el('button', { type: 'button', class: 'tc-link-btn', text: 'Edit them to make them yours', onClick: () => $('tc-notes-edit-btn').click() }),
-        '.'
-      );
-    }
+    const copy = emptyCopy('notes', { admin: isAdmin(), readOnly: Boolean(readOnly), mode: state.config?.notesMode });
+    footer.append(copy.text);
+    if (copy.actionLabel) footer.append(' ', el('button', { type: 'button', class: 'tc-link-btn', text: copy.actionLabel, onClick: () => $('tc-notes-edit-btn').click() }));
     return;
   }
   const body = el('div');
@@ -1734,6 +1741,8 @@ function renderStatusPulse() {
       stack.appendChild(link);
     }
   }
+  // All clear (or nothing to report): say what Status Pulse watches and when it checks again.
+  if (!blocks.length || blocks.every((b) => b.id === 'all-healthy')) stack.appendChild(emptyView('status'));
   scrollFade(stack, { axis: 'y' });
 }
 
@@ -2260,16 +2269,9 @@ function renderApps() {
       grid.appendChild(renderAppStarterSets(allApps));
       return;
     }
-    grid.appendChild(
-      el('div', { class: 'tc-card' }, [
-        el('p', {
-          class: 'tc-muted-sm',
-          text: availableApps.length > 0
-            ? 'No apps pinned to Home yet. Open the Apps drawer to pin apps.'
-            : 'No apps configured.'
-        })
-      ])
-    );
+    grid.appendChild(availableApps.length > 0
+      ? emptyView('apps', { mode: 'pin' }, () => openAppsDrawer(), { compact: false })
+      : emptyView('apps', {}, isAdmin() ? () => openAppsDrawer() : null, { compact: false }));
     return;
   }
 
@@ -2730,38 +2732,21 @@ function renderProjects() {
 
   if (state.projectsError) {
     grid.classList.remove('is-capped');
-    const retryBtn = el('button', {
-      type: 'button',
-      class: 'tc-btn-subtle tc-btn-sm',
-      text: 'Retry',
-      onClick: async () => {
-        retryBtn.disabled = true;
+    grid.appendChild(ui.errorState({
+      title: 'Can’t reach IBM Cloud Projects right now',
+      text: 'Your projects show here once Teamspace can reach IBM Cloud Projects again.',
+      retryText: 'Retry',
+      onRetry: async () => {
         await loadProjects();
         renderProjects();
       }
-    });
-    grid.appendChild(
-      el('div', { class: 'tc-card tc-empty-state', role: 'status' }, [
-        el('strong', { style: 'font-size:0.9rem;', text: 'Can’t reach IBM Cloud Projects right now' }),
-        el('p', { class: 'tc-muted-sm', text: 'Your projects will show here once the console can reach IBM Cloud Projects again.' }),
-        retryBtn
-      ])
-    );
+    }));
     return;
   }
 
   if (projects.length === 0) {
     grid.classList.remove('is-capped');
-    grid.appendChild(
-      el('div', { class: 'tc-card tc-empty-state' }, [
-        el('strong', { style: 'font-size:0.9rem;', text: 'No projects yet' }),
-        el('p', { class: 'tc-muted-sm', text: 'Create your first project from the Team Catalog, or bring in one you already have in IBM Cloud.' }),
-        el('div', { class: 'tc-btn-group', style: 'justify-content:center;flex-wrap:wrap;' }, [
-          el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: '+ New project', onClick: () => openNewProjectDrawer('team') }),
-          el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Import a project', onClick: () => openNewProjectDrawer('import') })
-        ])
-      ])
-    );
+    grid.appendChild(emptyView('projects', {}, () => openNewProjectDrawer('team'), { compact: false }));
     return;
   }
 
@@ -2771,7 +2756,7 @@ function renderProjects() {
 
     const previewBox = el('div', { class: 'tc-outputs-preview' });
     if (previewOutputs.length === 0) {
-      previewBox.appendChild(el('span', { class: 'tc-muted-sm', text: 'No outputs exported yet' }));
+      previewBox.appendChild(el('span', { class: 'tc-muted-sm', text: emptyCopy('outputs').text }));
     } else {
       for (const out of previewOutputs) {
         const row = el('div', { class: 'tc-output-preview-row' }, [
@@ -2892,6 +2877,7 @@ function renderShortcuts() {
   const shortcuts = state.config?.shortcuts || [];
   const admin = isAdmin();
   row.classList.toggle('is-reorderable', admin && shortcuts.length > 1);
+  if (!shortcuts.length) row.appendChild(emptyView('shortcuts'));
   shortcuts.forEach((s, i) => {
     const label = el('span', {}, [document.createTextNode(`${s.label} ↗`)]);
     const pill = createExternalLink(s.url, label, { className: 'tc-shortcut-pill' });
@@ -3296,7 +3282,7 @@ function openProjectOutputsDrawer(projectId) {
       // One list, pinned outputs first; the pin button shows which are pinned.
       renderGroup('', [...pinnedList, ...otherList]);
       if (!pinnedList.length && !otherList.length) {
-        listWrap.appendChild(el('p', { class: 'tc-muted-sm', text: 'No matching outputs.' }));
+        listWrap.appendChild(emptyView('outputs', { query: 'search' }));
       }
     }
 
@@ -4269,7 +4255,7 @@ function openNewProjectDrawer(initialTab = 'team') {
         }
         const rest = publicDAs.filter((d) => !recNames.has(d.name) && priceOk(d));
         if (loadingPublic && !publicDAs.length) content.appendChild(skeletonLines([85, 70, 80, 55]));
-        else if (!rest.length) content.appendChild(el('p', { class: 'tc-muted-sm', text: freeOnly ? 'No free matches here. Choose All to see paid templates too.' : oneClickOnly ? 'No one click deploy matches here. Choose All to see templates that need inputs.' : q ? 'No matching templates found.' : 'Nothing else to show.' }));
+        else if (!rest.length) content.appendChild(emptyView('catalogNoMatch', { mode: freeOnly ? 'free' : oneClickOnly ? 'one-click' : '', query: q }));
         for (const item of rest) content.appendChild(daCard(item));
         if (nextOffset !== null) {
           content.appendChild(
@@ -4311,21 +4297,13 @@ function openNewProjectDrawer(initialTab = 'team') {
         );
       }
       if (activeTab === 'team' && rawList.length === 0) {
-        content.appendChild(
-          el('div', { class: 'tc-list-box' }, [
-            el('strong', { text: 'Your Team Catalog is empty' }),
-            el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Add project templates from the IBM Cloud Catalog tab, or your own with Add your templates, so teammates can start governed projects in one click.' }),
-            el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
-              el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Browse IBM Cloud Catalog →', onClick: () => { activeTab = 'ibm'; renderTab(); } }),
-              createExternalLink(cat.teamCatalogManageUrl || cat.teamCatalogUrl, 'Add your templates ↗', { className: 'tc-btn-subtle tc-btn-xs' })
-            ])
-          ])
-        );
+        // Admins add templates from the IBM Cloud Catalog tab (or Add your templates above); members ask an Admin.
+        content.appendChild(emptyView('teamCatalog', {}, () => tabs.select(isAdmin() ? 'ibm' : 'import'), { compact: false }));
         return;
       }
 
       if (list.length === 0) {
-        content.appendChild(el('p', { class: 'tc-muted-sm', text: 'No matching templates found.' }));
+        content.appendChild(emptyView('catalogNoMatch', { mode: teamFilter === 'one-click' ? 'one-click' : '', query: q }));
         return;
       }
 
@@ -4537,23 +4515,16 @@ function openTeamDrawer() {
     function drawMembers() {
       listWrap.textContent = '';
       if (state.teamError) {
-        const retryBtn = el('button', {
-          type: 'button',
-          class: 'tc-btn-subtle tc-btn-sm',
-          text: 'Retry',
-          onClick: async () => {
-            retryBtn.disabled = true;
+        listWrap.appendChild(ui.errorState({
+          compact: true,
+          title: 'Can’t reach IBM Cloud access groups right now',
+          text: 'Team members show here once Teamspace can reach your Users and Admins access groups in IBM Cloud IAM.',
+          retryText: 'Retry',
+          onRetry: async () => {
             await loadTeam();
             drawMembers();
           }
-        });
-        listWrap.appendChild(
-          el('div', { class: 'tc-list-box tc-empty-state', role: 'status' }, [
-            el('strong', { style: 'font-size:0.88rem;', text: 'Can’t reach IBM Cloud access groups right now' }),
-            el('p', { class: 'tc-muted-sm', text: 'Team members will show here once the console can reach your Users and Admins access groups in IBM Cloud IAM.' }),
-            retryBtn
-          ])
-        );
+        }));
         return;
       }
       const allMembers = state.team?.members || [];
@@ -4563,7 +4534,7 @@ function openTeamDrawer() {
         ? allMembers.filter((m) => `${m.name || ''} ${m.email || ''} ${m.role || ''}`.toLowerCase().includes(q))
         : allMembers;
       if (!members.length) {
-        listWrap.appendChild(el('p', { class: 'tc-muted-sm', text: q ? `No team member matches "${teamQuery.trim()}".` : 'No team members yet.' }));
+        listWrap.appendChild(emptyView('teamSearch', { query: teamQuery }));
         return;
       }
       for (const m of members) {
@@ -4831,7 +4802,7 @@ function openTeamDrawer() {
       ]);
       agentsBox.appendChild(head);
       if (!agents.length) {
-        agentsBox.appendChild(el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'No coding agents connected yet.' }));
+        agentsBox.appendChild(emptyView('connectedAgents'));
         return;
       }
       const list = el('div', { class: 'tc-agents-list' });
@@ -5862,6 +5833,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
             ? 'Templates you allow in the Team Catalog offer a timer when someone starts a project. When it runs out, Teamspace undeploys the project’s configurations. These limits win over what people pick.'
             : 'Teardown is off for this deployment (ephemeral_teardown_mode), so no template offers a timer. The limits below apply once the Platform Team turns it on.'
         }),
+        state.catalog?.selfDestruct && !(state.projects || []).some((p) => p.selfDestruct) ? emptyView('sandboxes') : null,
         field('Default timer (hours)', defIn, 'defaultTtlHours'),
         field('Longest timer allowed (hours)', maxIn, 'maxTtlHours'),
         field('Projects on a timer per person (0 = no limit)', perIn, 'maxActivePerUser'),
@@ -6128,7 +6100,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
           .then(({ commits }) => {
             historyList.textContent = '';
             if (!commits.length) {
-              historyList.appendChild(el('span', { class: 'tc-muted-sm', text: `No commits touch ${repo.path}/ yet.` }));
+              historyList.appendChild(emptyView('repoHistory', { query: repo.path }));
               return;
             }
             commits.forEach((c, idx) => {
@@ -6233,7 +6205,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
                   el('code', { class: 'tc-repo-ellipsis', text: a.statusUrl || 'No status URL yet' })
                 ])
               )
-            : [ui.emptyState({ compact: true, text: 'No custom apps yet. Add one in Manage Apps and give it a status URL to see it here.' })]),
+            : [emptyView('statusFeeds')]),
           el('div', { class: 'tc-btn-group' }, [
             el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Add or edit in Manage Apps', onClick: () => openAppsDrawer('custom') })
           ])
@@ -6692,7 +6664,7 @@ Output a concise update with:
     if (activeTab === 'starter') {
       editorCard.hidden = true;
       content.appendChild(el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Templates included with Teamspace. Add one to your team skills to enable or customize it.' }));
-      if (!starters.length) content.appendChild(el('p', { class: 'tc-muted-sm', text: 'No starter skills in this build.' }));
+      if (!starters.length) content.appendChild(emptyView('starterSkills'));
       for (const s of starters) content.appendChild(starterCard(s));
       return;
     }
@@ -6729,15 +6701,7 @@ Output a concise update with:
     editorCard.hidden = !editorMode;
     content.appendChild(editorCard);
     if (!state.skills.length) {
-      content.appendChild(
-        el('div', { class: 'tc-list-box' }, [
-          el('strong', { text: 'Your team has no skills yet' }),
-          el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Click + Add skill above, or start from a template in Starter skills.' }),
-          el('div', { class: 'tc-btn-group' }, [
-            el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Browse Starter skills →', onClick: () => { activeTab = state.skillsTab = 'starter'; drawTabs(); renderTab(); } })
-          ])
-        ])
-      );
+      content.appendChild(emptyView('teamSkills', {}, () => { activeTab = state.skillsTab = 'starter'; drawTabs(); renderTab(); }));
       return;
     }
     const orderList = el('div', { class: 'tc-skill-order-list', role: 'list', 'aria-label': 'Team skills, in team order' });
@@ -6971,7 +6935,10 @@ async function renderTokensTab(panel, { admin, onKeysChanged }) {
     const active = (res.tokens || []).filter((t) => t.active);
     listEl.textContent = '';
     onKeysChanged?.(active.length);
-    if (!active.length) return;
+    if (!active.length) {
+      listEl.appendChild(emptyView('mcpKeys', { admin }));
+      return;
+    }
     const nowMs = Date.now();
     for (const t of active) {
       const usedMs = t.lastUsedAt ? Date.parse(t.lastUsedAt) : 0;
@@ -7254,12 +7221,7 @@ function openAppsDrawer(initialTab = 'ibm') {
           .map(({ a }) => a);
 
         if (!apps.length) {
-          listWrap.appendChild(el('p', {
-            class: 'tc-muted-sm',
-            text: tab === 'custom' && !q
-              ? admin ? 'No custom apps yet. Add your team’s own tools (any https:// link) and choose who sees them.' : 'Your Admins haven’t added any custom apps yet.'
-              : 'No matching apps.'
-          }));
+          listWrap.appendChild(tab === 'custom' ? emptyView('customApps', { query: q }) : emptyView('appsNoMatch', { query: q }));
           return;
         }
         const customIds = (state.config?.apps || []).filter(isCustomApp).map((a) => a.id);
