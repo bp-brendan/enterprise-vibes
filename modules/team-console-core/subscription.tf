@@ -37,6 +37,11 @@ data "http" "teamspace_lite" {
   }
 }
 
+# Teardown: `terraform destroy` (or undeploying this configuration in IBM Cloud Projects, including a self-destruct
+# undeploy) deletes this instance, and IBM then calls the broker (reclamation disable, then the final OSB DELETE),
+# which stops metering at that moment. Keep it deletable: no prevent_destroy, no ignore_changes, and nothing may
+# reference it, so it stays a leaf that Terraform destroys in its first wave even if other resources fail to delete
+# (teamspace-broker/test/teardown.test.js checks this).
 resource "ibm_resource_instance" "teamspace" {
   count             = var.create_service_instance ? 1 : 0
   name              = local.teamspace_instance_name
@@ -51,5 +56,10 @@ resource "ibm_resource_instance" "teamspace" {
       condition     = !local.check_teamspace_lite || length(local.other_teamspace_lite) == 0
       error_message = "Your account already has a free Teamspace; set teamspace_plan = standard (US$49/month per Teamspace)."
     }
+  }
+
+  timeouts {
+    create = "15m"
+    delete = "15m"
   }
 }

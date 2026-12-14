@@ -58,10 +58,23 @@ never phones home.
   raised. Lite instances submit nothing.
 - **Reconciliation** (cron `17 3 * * *`): reads IBM Resource Controller's instances of `SERVICE_ID` page by page and
   writes `drift` rows (`missing_in_ibm`, `missing_in_broker`, `plan_mismatch`). A pass that needs more pages than one
-  invocation allows resumes on the next hourly run.
-- **Monitoring**: `GET /health` (no auth, no customer data) shows the last metering and reconciliation runs, the usage
-  backlog and alerts in the last 24 hours; it returns `503` when degraded. Two metering failures in a row write one
-  `alerts` row and, if `ALERT_WEBHOOK` is set, POST `{ "text": ... }` to it.
+  invocation allows resumes on the next hourly run. **Orphans** (metered here, but absent, `removed` or
+  `pending_reclamation` in Resource Controller, and older than an hour) stop metering at once: the plan period closes
+  and the instance is disabled with `state_reason = BROKER_RECONCILE_ORPHAN` (logged in `state_changes`, `orphan`
+  alert). If one is listed `active` again later it resumes. An empty list never stops several instances at once
+  (`orphan_guard` alert instead).
+- **Stopping billing**: metering stops at the moment the broker accepts a DELETE or a disable (reclamation soft
+  delete, account suspension); the final partial hour is queued once (`UNIQUE(instance_id, window_start)`) and nothing
+  after. Duplicate or late DELETEs are `410`. See [RUNBOOK.md](RUNBOOK.md#teardown-and-billing-stop).
+- **Resilience**: stateless per request (all state in D1), every OSB call is idempotent, every outbound call has a
+  timeout (10 s; 5 s on request paths), and any D1 or IBM failure returns `503` with `Retry-After: 30` at once instead
+  of hanging. D1 batches are atomic, so IBM's retry after a `5xx` starts clean.
+- **Monitoring**: `GET /health` (no auth, no customer data) checks D1 (`"d1": "ok"`; `"status": "down"` when
+  unreachable), and shows the last metering and reconciliation runs (with `age_minutes`, `metering_stale` after 3 h),
+  the usage backlog, orphans stopped and alerts in the last 24 hours; it returns `503` when degraded or down. Two
+  metering failures in a row write one `alerts` row and, if `ALERT_WEBHOOK` is set, POST `{ "text": ... }` to it. A free
+  external check, [`.github/workflows/broker-uptime.yml`](../.github/workflows/broker-uptime.yml), reads `/health` every
+  30 minutes and opens a `broker-uptime` issue after three failed tries (see the runbook).
 
 ### Free-plan limits
 
@@ -95,6 +108,11 @@ cd teamspace-broker && npm test   # Node.js 22.13+, uses node:sqlite as a D1 sta
 6. Uncomment the `routes` line (custom domain `broker.madewithbestpractice.com`), then `npx wrangler deploy`.
 7. Check `https://broker.madewithbestpractice.com/health` and
    `curl -u "$BROKER_USER:$BROKER_PASSWORD" -H 'X-Broker-API-Version: 2.12' https://broker.madewithbestpractice.com/v2/catalog`.
+
+## Getting paid
+
+IBM pays monthly by EFT, on the last day of the second month after the usage month (March usage is paid on May 31).
+Usage must reach IBM's metering service to be paid, so keep the `usage_queue` backlog drained (see the runbook).
 
 ## Partner Center registration
 
