@@ -97,7 +97,7 @@ function statusServiceWith(feed, projects = PROJECTS) {
   });
 }
 
-test('Status Pulse lists only team notices by default and everything with showAll', async () => {
+test('Status pulse lists only team notices by default and everything with showAll', async () => {
   const feed = rss([
     ['Code Engine deploys failing in us-south', 'Code Engine'],
     ['Code Engine deploys failing in jp-tok', 'Code Engine'],
@@ -124,7 +124,7 @@ test('Status Pulse lists only team notices by default and everything with showAl
   assert.equal(all.noticeFilter.hidden, 0);
 });
 
-test('an Available app’s notices reach the Status Pulse once it is pinned', async () => {
+test('an Available app’s notices reach the status pulse once it is pinned', async () => {
   const svc = statusServiceWith(rss([['Event Streams outage in us-south', 'Event Streams']]));
   const unpinned = await svc.getStatusPulse({ apps: APPS, appsCount: 4 });
   assert.ok(!unpinned.blocks.some((b) => b.text.startsWith('Event Streams')));
@@ -146,7 +146,7 @@ test('out-of-region notices do not mark an app tile, and excluded apps never get
   assert.equal(pulse.blocks.at(-1).badge, 'All clear');
 });
 
-test('custom app JSON status API feeds Status Pulse and project attention pluralizes cleanly', async () => {
+test('custom app JSON status API feeds status pulse and project attention pluralizes cleanly', async () => {
   const cfg = loadConfig({ DEMO_MODE: 'false', DISABLE_LIVE_STATUS_FETCH: 'false', IBM_REGION: 'us-south' });
   const customApps = [
     {

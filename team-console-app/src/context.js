@@ -225,7 +225,7 @@ export function buildTeamContextMd({
         lines.push(`- [${String(st.tone || 'yellow').toUpperCase()}] ${st.label || 'App Status'}: ${st.title}`);
       }
     }
-    out.push('## Needs attention (Status Pulse)', ...(lines.length ? lines.slice(0, SECTION_CAPS.attention) : ['- Nothing pending; all healthy.']), '');
+    out.push('## Needs attention (status pulse)', ...(lines.length ? lines.slice(0, SECTION_CAPS.attention) : ['- Nothing pending; all healthy.']), '');
   }
 
   if (want.has('ibmstatus') && ibmStatus) {
@@ -248,7 +248,7 @@ export function buildTeamContextMd({
   if (want.has('catalog')) {
     const ibmIds = new Set((consoleConfig.teamCatalogDAs || []).map((d) => String(d.id || d.name).toLowerCase()));
     const items = catalog?.privateOfferings || [];
-    out.push('## Team Catalog');
+    out.push('## Team catalog');
     if (!items.length) out.push('- Empty.');
     for (const o of items.slice(0, 30)) {
       const kind = ibmIds.has(String(o.id || o.name).toLowerCase()) ? 'IBM architecture' : 'offering';
@@ -261,12 +261,12 @@ export function buildTeamContextMd({
   if (!diagrams && diagramCount) out.push(`Architecture diagrams: ${diagramCount} available (ask about architecture for captions and links).`, '');
 
   if (want.has('skills')) {
-    out.push('## Enabled Team Skills', ...(skills.length ? skills.map((s) => `- ${s.name}: ${truncate(s.summary || 'Team skill', 140)}`) : ['- None enabled.']), '');
+    out.push('## Enabled team skills', ...(skills.length ? skills.map((s) => `- ${s.name}: ${truncate(s.summary || 'Team skill', 140)}`) : ['- None enabled.']), '');
   }
 
   if (want.has('notes')) {
     const md = String(notes?.markdown || '').trim();
-    const heading = notes?.heading && notes.heading !== 'Team Notes' ? `Team Notes (${notes.heading})` : 'Team Notes';
+    const heading = notes?.heading && !/^team notes$/i.test(notes.heading) ? `Team notes (${notes.heading})` : 'Team notes';
     out.push(`## ${heading}`);
     if (notes?.title) out.push(`### ${notes.title}`);
     out.push(md ? truncate(md, notesLimit) : '_No team notes yet._');

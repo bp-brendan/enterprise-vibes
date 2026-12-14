@@ -120,7 +120,7 @@ test('a skill run: context follows the skill, other skill bodies stay out, and t
     statusPulse: { blocks: [] }
   };
   const sys = await buildWorkspaceContext({ teamName: 'T' }, ctx, 'Run the deploy-first-project skill for our workspace.', { skill: deployFirst });
-  assert.match(sys, /## Team Catalog\n- \*\*Code Engine App\*\*/, 'the skill mentions the Team Catalog, so it is included');
+  assert.match(sys, /## Team catalog\n- \*\*Code Engine App\*\*/, 'the skill mentions the team catalog, so it is included');
   assert.doesNotMatch(sys, /SECRET-BODY-OF-ANOTHER-SKILL/);
   assert.ok(!sys.includes(BREVITY_INSTRUCTION));
   // A plain question about skills still gets the bodies.

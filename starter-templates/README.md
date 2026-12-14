@@ -1,6 +1,6 @@
 # Teamspace starter templates
 
-Thin, commented reference architectures a team can deploy from its Team Catalog in one click and copy as the start of its own. Each folder is a complete Terraform module with its own `ibm_catalog.json`, so IBM Cloud Catalog Management can import it as a private offering.
+Thin, commented reference architectures a team can deploy from its team catalog in one click and copy as the start of its own. Each folder is a complete Terraform module with its own `ibm_catalog.json`, so IBM Cloud Catalog Management can import it as a private offering.
 
 | Template | What you get | Cost |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ Both:
 - set `force_delete = true` on their bucket, so undeploy and the self-destruct timer always finish;
 - deploy into the resource group named by `resource_group_name`, or the account's default group. The project itself lands in the team's resource group; to keep the template's resources there too, set `resource_group_name` under **Edit settings** to the team's group (a dedicated one is named `<prefix>-teamspace-<id>`).
 
-## Add them to a Team Catalog
+## Add them to a team catalog
 
 Each `starter-vX.Y.Z` tag of this repository publishes `<template>.tar.gz` (the folder, with `ibm_catalog.json` at its root) on a GitHub release. Pick one way:
 
@@ -46,7 +46,7 @@ Each `starter-vX.Y.Z` tag of this repository publishes `<template>.tar.gz` (the 
    ```
 
    `"ephemeral": true` allows the self-destruct timer, the same as the tag. Catalog changes are governed: with a team repo in pull-request mode they open a pull request.
-3. **IBM Cloud console:** Catalog management → your Team Catalog → **Add product** → Deployable architecture → *Public repository*, and paste the tarball URL. Teamspace picks it up on its next catalog read.
+3. **IBM Cloud console:** Catalog management → your team catalog → **Add product** → Deployable architecture → *Public repository*, and paste the tarball URL. Teamspace picks it up on its next catalog read.
 
 To use your own copy, fork the folder into your repo, change it, and point `source` at your release tarball (GitHub release or archive downloads, `codeload.github.com`, or Object Storage).
 

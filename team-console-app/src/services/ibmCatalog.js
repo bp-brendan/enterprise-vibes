@@ -151,7 +151,7 @@ const ESTIMATOR_URL = 'https://cloud.ibm.com/estimator';
 const VERIFIED_TAGS = ['ibm_created', 'ibm_verified', 'ibm_certified', 'ibm_badge_verified', 'verified'];
 
 /**
- * The Recommended set in the Team Catalog picker, resolved at runtime by name or ID (first candidate found
+ * The Recommended set in the team catalog picker, resolved at runtime by name or ID (first candidate found
  * wins; an entry with none found is skipped). `categories` are the apps panel's role chips.
  */
 export const RECOMMENDED_ARCHITECTURES = [
@@ -488,7 +488,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     return out;
   }
 
-  const PRIVATE_CATALOG_UNAVAILABLE = "Can't reach your Team Catalog in IBM Cloud right now.";
+  const PRIVATE_CATALOG_UNAVAILABLE = "Can't reach your team catalog in IBM Cloud right now.";
   let lastPrivateError = null;
 
   async function listLivePrivateOfferings() {
@@ -805,7 +805,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
         String(item.name || '').toLowerCase() === cleanId.toLowerCase()
     );
     if (!target) {
-      throw httpError(404, `Deployable Architecture "${cleanId}" is not in Team Catalog.`);
+      throw httpError(404, `Deployable Architecture "${cleanId}" is not in team catalog.`);
     }
 
     let synced = false;
@@ -830,7 +830,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
   }
 
   /**
-   * Make the private Team Catalog match the repo's catalog.json offerings, using the trusted profile.
+   * Make the private team catalog match the repo's catalog.json offerings, using the trusted profile.
    * Additive by default: an offering missing from the file is only removed when `prune` is true
    * (offerings named in `keepNames`, such as IBM Cloud architectures added in the console, are always kept).
    * Returns { synced, skipped?, results: [{ name, action, error? }] }.
@@ -849,7 +849,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     const headers = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
     const listRes = await fetchImpl(`${root}/offerings?limit=200`, { headers });
     if (!listRes.ok) {
-      return { synced: false, error: "Can't read the Team Catalog right now.", results: offerings.map((o) => ({ name: o.name, action: 'failed' })) };
+      return { synced: false, error: "Can't read the team catalog right now.", results: offerings.map((o) => ({ name: o.name, action: 'failed' })) };
     }
     const listData = await listRes.json().catch(() => ({}));
     const existing = Array.isArray(listData?.resources) ? listData.resources : [];
@@ -895,7 +895,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
         }
         results.push({ name: o.name, action: added ? 'version-added' : 'unchanged', version });
       } catch (err) {
-        logError(`Team Catalog sync failed for ${o.name}`, err);
+        logError(`Team catalog sync failed for ${o.name}`, err);
         results.push({ name: o.name, action: 'failed', error: "IBM Cloud didn't accept this offering; check its source URL and version." });
       }
     }
@@ -908,7 +908,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
           const res = await fetchImpl(`${root}/offerings/${encodeURIComponent(o.id)}`, { method: 'DELETE', headers });
           results.push({ name: o.name, action: res.ok || res.status === 404 ? 'removed' : 'failed' });
         } catch (err) {
-          logError(`Team Catalog prune failed for ${o.name}`, err);
+          logError(`Team catalog prune failed for ${o.name}`, err);
           results.push({ name: o.name, action: 'failed' });
         }
       }

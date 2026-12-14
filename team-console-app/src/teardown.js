@@ -12,7 +12,7 @@ const UNDEPLOY_FAILED = new Set(['undeploy_failed', 'undeploying_failed', 'unins
  *
  * Only projects carrying a teamspace-expires-at tag are looked at; anything without it is never touched. For each
  * expired project that isn't torn down or marked failed:
- * - warn-only: logged, nothing changes (Status Pulse shows the warning).
+ * - warn-only: logged, nothing changes (status pulse shows the warning).
  * - on: every deployed configuration is undeployed through IBM Cloud Projects (which runs the Schematics destroy).
  *   When all configurations are at rest, the project is tagged teamspace-torn-down:<ts>. The project is kept.
  *   A failed undeploy tags teamspace-teardown-failed:<ts> (plus the IBM transaction ID) and is not retried, so an

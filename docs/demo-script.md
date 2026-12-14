@@ -13,12 +13,12 @@ For IBM sellers, partners and TechZone sessions. It uses the **Demo for sellers 
 
 | Time | Show | Say |
 | --- | --- | --- |
-| 0:00 | **Home** in Demo mode: app tiles, sample projects with outputs and diagrams, Team Notes, the broadcast banner, Status Pulse | "This is the team's home page for IBM Cloud work. It runs in the customer's own account, on free plans, and links into cloud.ibm.com rather than replacing it. The marked items are sample content." |
+| 0:00 | **Home** in demo mode: app tiles, sample projects with outputs and diagrams, team notes, the broadcast banner, status pulse | "This is the team's home page for IBM Cloud work. It runs in the customer's own account, on free plans, and links into cloud.ibm.com rather than replacing it. The marked items are sample content." |
 | 0:30 | **Start a project** → **One click deploy** → **$0 Serverless AI starter**. Point at the tags: One click deploy, Quickstart, $0, Self-destruct timer. Leave the timer at **24 hours** and press **Start project** | "Admins choose approved templates. This one needs no inputs. Every sandbox gets a timer: 24 hours by default, 72 at most, and Never is off, so demo accounts clean themselves up." |
 | 1:15 | The new project tile with its live countdown, then **Status Pulse** | "The countdown lives in IBM Cloud tags on the project, so there's no extra database. Two hours before it ends the owner gets an Extend button; then an hourly job undeploys it through IBM Cloud Projects." |
 | 1:45 | **Ask**: run **Catch me up** | "The assistant knows the team's projects, notes and skills, and uses watsonx.ai Lite inside a fair monthly allowance." |
 | 2:15 | **Work with AI** → **Connect your agent** → IBM Bob, Claude or **watsonx Orchestrate** → **Test connection** | "Every coding agent, and Orchestrate, gets the same view through one read-only MCP server. Admins switch it on, off or narrow what it shares, and every agent call shows up in Activity." |
-| 2:45 | **Regulated squad microservice** tile in the Team Catalog | "For regulated teams: private endpoint, guarded bucket, least-privilege identity, tagged by layer for audit. Same one click, same $0." |
+| 2:45 | **Regulated squad microservice** tile in the team catalog | "For regulated teams: private endpoint, guarded bucket, least-privilege identity, tagged by layer for audit. Same one click, same $0." |
 
 ## After the session
 
@@ -28,5 +28,5 @@ For IBM sellers, partners and TechZone sessions. It uses the **Demo for sellers 
 ## If something goes wrong
 
 - **The page takes a while or shows 502/503:** it's waking from zero. Wait 30 seconds and reload.
-- **No templates in the Team Catalog:** the starter template release (`starter-v1.0.0`) must exist; see [starter-templates/README.md](../starter-templates/README.md). You can still show the flow in Demo mode with the sample projects.
+- **No templates in the team catalog:** the starter template release (`starter-v1.0.0`) must exist; see [starter-templates/README.md](../starter-templates/README.md). You can still show the flow in demo mode with the sample projects.
 - **The resource group note says "default resource group":** the account is Lite (one resource group allowed). Everything works; it just shares the default group.

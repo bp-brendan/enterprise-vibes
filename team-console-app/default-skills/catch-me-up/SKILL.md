@@ -24,7 +24,7 @@ Purpose: a short brief of what changed since the person's last visit, action ite
 
 ## Uses
 - "Events since your last visit" (Teamspace appends them below)
-- Status Pulse: "Needs attention" (MCP `get_urgent_status`)
+- Status pulse: "Needs attention" (MCP `get_urgent_status`)
 - Recent team changes: Activity, newest first (MCP `get_recent_activity`)
 - IBM Cloud status: notices that affect team projects (MCP `get_ibm_cloud_status`)
 - Team broadcast, if one is posted
@@ -47,7 +47,7 @@ Purpose: a short brief of what changed since the person's last visit, action ite
 ## Rules
 - Needs action first: Red Alert broadcast, failed or drifting projects, PRs awaiting review.
 - What changed: at most 5 bullets; group similar events ("3 app changes by Ana").
-- Areas: Settings, Apps, Team Notes, Skills, Catalog, Projects.
+- Areas: Settings, Apps, team notes, Skills, Catalog, Projects.
 - Use names, people and times exactly as in the events. Never invent events.
 - Skip the person's own changes unless they affect others.
 - Drop an empty section. Nothing changed: one line plus one useful next step.
@@ -63,7 +63,7 @@ Purpose: a short brief of what changed since the person's last visit, action ite
 
 ### What changed
 - Apps: 2 apps included on Home (Ana, 12 Dec)
-- Team Notes: on-call rota updated (Ben, 13 Dec)
+- Team notes: on-call rota updated (Ben, 13 Dec)
 
 ### Next steps
 1. Read the freeze broadcast before deploying.

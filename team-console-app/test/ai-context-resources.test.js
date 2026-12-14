@@ -73,7 +73,7 @@ test('redaction and activity scope filtering', () => {
   assert.equal(redactForAgents('mail bob@x.io key ghp_abcdefghijklmnopqrstuvwxyz'), 'mail [email hidden] key [token hidden]');
   const entries = [
     { at: '2026-12-14T09:00:00Z', action: 'deploy-config', actor: 'Ana', detail: 'Deployed config app' },
-    { at: '2026-12-14T10:00:00Z', action: 'edit', actor: 'Bo', detail: 'Updated Team Notes' },
+    { at: '2026-12-14T10:00:00Z', action: 'edit', actor: 'Bo', detail: 'Updated team notes' },
     { at: '2026-12-14T11:00:00Z', action: 'broadcast-clear', actor: 'Cy', detail: 'Cleared the broadcast' }
   ];
   const all = activityForAgents(entries);

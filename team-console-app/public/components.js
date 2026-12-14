@@ -1,0 +1,670 @@
+// Teamspace UI components: one function per repeated pattern, so the same control is never built two ways.
+// Zero dependencies, no framework. Every function takes an options object and returns DOM nodes; text is always set
+// with textContent (never innerHTML of data). Carbon-aligned: 44px touch targets come from the shared CSS classes,
+// focus rings from :focus-visible. DESIGN.md → Components lists each one with usage; test/components.test.js
+// checks them and keeps hand-rolled copies out of app.js.
+
+/** Build an element: `class`, `text`, `on<Event>` handlers and attributes; false/null/undefined attributes are skipped. */
+export function el(tag, attrs = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === 'class') node.className = v;
+    else if (k === 'text') node.textContent = v;
+    else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2).toLowerCase(), v);
+    else node.setAttribute(k, String(v));
+  }
+  for (const child of Array.isArray(children) ? children : [children]) {
+    if (child === null || child === undefined || child === false) continue;
+    node.appendChild(typeof child === 'string' ? document.createTextNode(child) : child);
+  }
+  return node;
+}
+
+let seq = 0;
+const nextId = (prefix) => `${prefix}-${++seq}`;
+
+/**
+ * Disclosure: an expandable bar. The whole bar is one button (aria-expanded + aria-controls, 44px tall) that shows
+ * or hides the body, so it works by touch, mouse and keyboard anywhere on the bar. `caret` adds the shared ▾.
+ * Returns the wrapper; `wrap.setOpen(bool)` opens or closes it from code. `onToggle(open, body)` runs on each change.
+ */
+export function disclosure({ className = '', headClass = '', bodyClass = '', head = [], body = [], open = false, id = '', caret = true, onToggle = null } = {}) {
+  const bodyId = nextId('tc-disclosure');
+  const btn = el('button', { type: 'button', class: `tc-disclosure-btn${caret ? ' has-caret' : ''}${headClass ? ` ${headClass}` : ''}`, 'aria-expanded': String(open), 'aria-controls': bodyId }, head);
+  const bodyEl = el('div', { class: bodyClass, id: bodyId, hidden: !open }, body);
+  const wrap = el('div', { class: `tc-disclosure${className ? ` ${className}` : ''}${open ? ' is-open' : ''}`, ...(id ? { id } : {}) }, [btn, bodyEl]);
+  wrap.setOpen = (next) => {
+    wrap.classList.toggle('is-open', next);
+    btn.setAttribute('aria-expanded', String(next));
+    bodyEl.hidden = !next;
+    if (onToggle) onToggle(next, bodyEl);
+  };
+  btn.addEventListener('click', () => wrap.setOpen(btn.getAttribute('aria-expanded') !== 'true'));
+  return wrap;
+}
+
+/**
+ * CollapsibleSection: the one way to build a titled settings section (Customize and every settings panel).
+ * A full-width bar with title, optional subtitle and caret; starts collapsed unless `open`. Built on disclosure().
+ */
+export function collapsibleSection({ title, subtitle = '', children = [], open = false, id = '', onToggle = null } = {}) {
+  return disclosure({
+    className: 'tc-settings-accordion',
+    headClass: 'tc-settings-accordion-head',
+    bodyClass: 'tc-settings-accordion-body',
+    caret: false,
+    open,
+    id,
+    onToggle,
+    head: [
+      el('span', { class: 'tc-settings-accordion-meta' }, [
+        el('span', { class: 'tc-settings-accordion-title', text: title }),
+        subtitle ? el('span', { class: 'tc-muted-sm', text: subtitle }) : null
+      ]),
+      el('span', { class: 'tc-settings-accordion-caret', 'aria-hidden': 'true' })
+    ],
+    body: children
+  });
+}
+
+/**
+ * ToggleButton: a small button that shows or hides something else ("Edit settings" / "Show summary", "Show full
+ * prompt", "Rollback…"). Keeps aria-expanded (and aria-controls when given) and its label in step.
+ * `labels` = [closedText, openText]. Returns the button; `btn.setExpanded(bool)` changes it from code.
+ * `onToggle(open)` runs after each click.
+ */
+export function toggleButton({ labels = ['Show', 'Hide'], expanded = false, controls = '', className = 'tc-btn-subtle tc-btn-sm', disabled = false, onToggle = null } = {}) {
+  const [closedText, openText] = labels;
+  const btn = el('button', { type: 'button', class: className, disabled, ...(controls ? { 'aria-controls': controls } : {}) });
+  btn.setExpanded = (open) => {
+    btn.setAttribute('aria-expanded', String(Boolean(open)));
+    btn.textContent = open ? openText : closedText;
+  };
+  btn.setExpanded(expanded);
+  btn.addEventListener('click', () => {
+    const open = btn.getAttribute('aria-expanded') !== 'true';
+    btn.setExpanded(open);
+    if (onToggle) onToggle(open);
+  });
+  return btn;
+}
+
+/**
+ * Tabs: a tablist of buttons (role=tab, aria-selected, roving tabindex, Arrow/Home/End keys) in one of three looks:
+ * 'tabs' (underlined, .tc-tab), 'subtabs' (pills, .tc-subtab) or 'switcher' (segmented, .tc-switch).
+ * `items` = [{ key, label }]. `onChange(key)` runs when the selection changes (by click or keyboard).
+ * Returns { element, select(key, { focus, silent }), setLabel(key, text), setItems(items), value }. `panel` (optional) gets role=tabpanel + aria-labelledby.
+ */
+const TAB_LOOKS = { tabs: ['tc-tabs', 'tc-tab'], subtabs: ['tc-subtabs', 'tc-subtab'], switcher: ['tc-content-switcher', 'tc-switch'] };
+export function tabs({ items = [], value, onChange = null, label = '', variant = 'tabs', className = '', panel = null } = {}) {
+  const [listClass, tabClass] = TAB_LOOKS[variant] || TAB_LOOKS.tabs;
+  const prefix = nextId('tc-tab');
+  const element = el('div', { class: `${listClass}${className ? ` ${className}` : ''}`, role: 'tablist', ...(label ? { 'aria-label': label } : {}) });
+  let list = items;
+  let current = value ?? items[0]?.key;
+  let buttons = [];
+  function paint() {
+    for (const b of buttons) {
+      const on = b.dataset.key === current;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-selected', String(on));
+      b.tabIndex = on ? 0 : -1;
+    }
+    if (panel) {
+      panel.setAttribute('role', 'tabpanel');
+      panel.setAttribute('aria-labelledby', `${prefix}-${current}`);
+    }
+  }
+  function draw() {
+    buttons = list.map(({ key, label: text }) => el('button', {
+      type: 'button',
+      role: 'tab',
+      id: `${prefix}-${key}`,
+      class: tabClass,
+      'data-key': key,
+      text,
+      onClick: () => select(key)
+    }));
+    element.replaceChildren(...buttons);
+    paint();
+  }
+  function select(key, { focus = false, silent = false } = {}) {
+    const changed = key !== current;
+    current = key;
+    paint();
+    if (focus) buttons.find((b) => b.dataset.key === key)?.focus();
+    if (changed && !silent && onChange) onChange(key);
+  }
+  element.addEventListener('keydown', (e) => {
+    const keys = list.map((i) => i.key);
+    const i = keys.indexOf(current);
+    const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: keys.length - 1 }[e.key];
+    if (next === undefined || !keys.length) return;
+    e.preventDefault();
+    select(keys[(next + keys.length) % keys.length], { focus: true });
+  });
+  draw();
+  // Tab rows scroll sideways on narrow screens: right fade only at the start, left fade only once scrolled.
+  // (The segmented switcher shrinks its labels instead of scrolling, so it gets none.)
+  if (variant !== 'switcher') scrollFade(element, { axis: 'x' });
+  return {
+    element,
+    select,
+    setLabel(key, text) {
+      list = list.map((i) => (i.key === key ? { ...i, label: text } : i));
+      const b = buttons.find((x) => x.dataset.key === key);
+      if (b) b.textContent = text;
+    },
+    setItems(next) {
+      list = next;
+      if (!list.some((i) => i.key === current)) current = list[0]?.key;
+      draw();
+    },
+    get value() { return current; }
+  };
+}
+
+/**
+ * ConfirmButton: a two-click confirm for destructive actions. The first click arms it (label changes to
+ * `confirmText`, .is-armed); a second click within `timeout` ms runs `onConfirm`; otherwise it disarms.
+ * Esc or moving focus away disarms too. While `onConfirm` (async) runs, the button is disabled.
+ */
+export function confirmButton({ text, confirmText = 'Click again to confirm', onConfirm, className = 'tc-btn-subtle tc-btn-xs tc-btn-danger', timeout = 4000, disabled = false, hidden = false, ariaLabel = '' } = {}) {
+  const btn = el('button', { type: 'button', class: className, text, disabled, hidden, ...(ariaLabel ? { 'aria-label': ariaLabel } : {}) });
+  let timer = null;
+  btn.disarm = () => {
+    clearTimeout(timer);
+    btn.classList.remove('is-armed');
+    btn.textContent = btn.dataset.text || text;
+  };
+  btn.setText = (next) => {
+    btn.dataset.text = next;
+    if (!btn.classList.contains('is-armed')) btn.textContent = next;
+  };
+  btn.addEventListener('click', async () => {
+    if (!btn.classList.contains('is-armed')) {
+      btn.classList.add('is-armed');
+      btn.textContent = confirmText;
+      clearTimeout(timer);
+      timer = setTimeout(btn.disarm, timeout);
+      return;
+    }
+    btn.disarm();
+    btn.disabled = true;
+    try {
+      await onConfirm?.();
+    } finally {
+      if (btn.isConnected !== false) btn.disabled = false;
+    }
+  });
+  btn.addEventListener('keydown', (e) => { if (e.key === 'Escape') btn.disarm(); });
+  btn.addEventListener('blur', () => btn.disarm());
+  return btn;
+}
+
+/**
+ * ScrollFade: subtle edge fades on a scroller, shown only while more content hides that way. axis 'x' sets
+ * has-more-left / has-more-right, 'y' sets has-more-top / has-more-bottom. The CSS draws them with mask-image, so
+ * nothing covers the content or blocks clicks. Re-checks on scroll, resize and content changes; safe to call again.
+ */
+export function scrollFade(node, { axis = 'x' } = {}) {
+  if (!node) return node;
+  node.classList.add(axis === 'y' ? 'tc-scroll-fade-y' : 'tc-scroll-fade-x');
+  // 1px tolerance and Math.ceil for fractional (zoomed) scroll positions; Math.abs keeps right-to-left rows right.
+  if (axis === 'y') {
+    const pos = Math.ceil(Math.abs(node.scrollTop));
+    const overflow = node.scrollHeight - node.clientHeight > 1;
+    node.classList.toggle('has-more-top', overflow && pos > 1);
+    node.classList.toggle('has-more-bottom', overflow && pos + node.clientHeight < node.scrollHeight - 1);
+  } else {
+    const pos = Math.ceil(Math.abs(node.scrollLeft));
+    const overflow = node.scrollWidth - node.clientWidth > 1;
+    node.classList.toggle('has-more-left', overflow && pos > 1);
+    node.classList.toggle('has-more-right', overflow && pos + node.clientWidth < node.scrollWidth - 1);
+  }
+  const flag = axis === 'y' ? 'fadeWiredY' : 'fadeWiredX';
+  if (!node.dataset[flag]) {
+    node.dataset[flag] = '1';
+    const update = () => scrollFade(node, { axis });
+    node.addEventListener('scroll', update, { passive: true });
+    if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('resize', update);
+    if (typeof ResizeObserver === 'function') {
+      const ro = new ResizeObserver(() => requestFrame(update));
+      ro.observe(node);
+      if (node.firstElementChild) ro.observe(node.firstElementChild);
+    }
+    if (typeof MutationObserver === 'function') new MutationObserver(() => requestFrame(update)).observe(node, { childList: true, subtree: true });
+    // Again once it is on the page and laid out, and after web fonts change the text widths.
+    requestFrame(update);
+    if (typeof document !== 'undefined' && document.fonts?.ready) document.fonts.ready.then(update).catch(() => {});
+  }
+  return node;
+}
+const requestFrame = (fn) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(fn) : setTimeout(fn, 0));
+
+/**
+ * FilterChips: a single-select, sideways-scrolling row of chips (role=radiogroup, roving tabindex, Arrow/Home/End).
+ * `options` = [[value, label]]. Hidden when there is only one option. Returns { element, value }.
+ */
+export function filterChips({ options = [], value = 'all', onChange = null, label = 'Filter' } = {}) {
+  let current = options.some(([id]) => id === value) ? value : options[0]?.[0];
+  const row = el('div', { class: 'tc-chip-row', role: 'radiogroup', 'aria-label': label });
+  const chips = options.map(([id, text]) =>
+    el('button', { type: 'button', class: 'tc-filter-chip', role: 'radio', 'data-value': id, text, onClick: () => select(id, false) })
+  );
+  function paint() {
+    for (const chip of chips) {
+      const on = chip.dataset.value === current;
+      chip.classList.toggle('is-active', on);
+      chip.setAttribute('aria-checked', String(on));
+      chip.tabIndex = on ? 0 : -1;
+    }
+  }
+  function select(id, focus) {
+    const chip = chips.find((c) => c.dataset.value === id);
+    if (focus && chip) {
+      chip.focus();
+      chip.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    }
+    if (id === current) return;
+    current = id;
+    paint();
+    if (onChange) onChange(id);
+  }
+  row.addEventListener('keydown', (ev) => {
+    const idx = chips.findIndex((c) => c.dataset.value === current);
+    const next = { ArrowRight: idx + 1, ArrowDown: idx + 1, ArrowLeft: idx - 1, ArrowUp: idx - 1, Home: 0, End: chips.length - 1 }[ev.key];
+    if (next === undefined || !chips.length) return;
+    ev.preventDefault();
+    select(chips[(next + chips.length) % chips.length].dataset.value, true);
+  });
+  row.append(...chips);
+  paint();
+  const element = el('div', { class: 'tc-chip-scroller' }, [row]);
+  element.hidden = options.length <= 1;
+  // The row only has a width once it is on the page.
+  requestFrame(() => scrollFade(row, { axis: 'x' }));
+  return { element, get value() { return current; } };
+}
+
+/**
+ * EmptyState: what an empty widget shows. One short sentence that says how or when content appears (`text`),
+ * an optional bold `title` and at most one `action` ({ label, onClick } or a ready node). `compact` drops the card
+ * look for small lists inside a panel. role=status so screen readers hear it when a list empties.
+ */
+export function emptyState({ title = '', text, action = null, compact = false, className = '' } = {}) {
+  const actionNode = !action ? null
+    : action.nodeType ? action
+      : el('button', { type: 'button', class: compact ? 'tc-btn-subtle tc-btn-sm' : 'tc-pill-cta tc-btn-sm', text: action.label, onClick: action.onClick });
+  return el('div', { class: `tc-empty-state${compact ? ' is-compact' : ' tc-card'}${className ? ` ${className}` : ''}`, role: 'status' }, [
+    title ? el('strong', { class: 'tc-empty-title', text: title }) : null,
+    el('p', { class: 'tc-muted-sm', text }),
+    actionNode
+  ]);
+}
+
+/** ErrorState: a widget that couldn't load. Says what failed, what will show once it works, and offers Retry. */
+export function errorState({ title, text = '', onRetry = null, retryText = 'Try again', compact = false, className = '' } = {}) {
+  const retry = onRetry ? el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: retryText }) : null;
+  if (retry) {
+    retry.addEventListener('click', async () => {
+      retry.disabled = true;
+      try { await onRetry(); } finally { retry.disabled = false; }
+    });
+  }
+  return el('div', { class: `tc-empty-state is-error${compact ? ' is-compact' : ' tc-card'}${className ? ` ${className}` : ''}`, role: 'status' }, [
+    el('strong', { class: 'tc-empty-title', text: title }),
+    text ? el('p', { class: 'tc-muted-sm', text }) : null,
+    retry
+  ]);
+}
+
+/** LoadingState: skeleton lines for a panel that is still loading; shapes, not text, hidden from screen readers. */
+export function skeletonLines(widths = [90, 75, 60]) {
+  return el('div', { class: 'tc-skel-stack', 'aria-hidden': 'true' }, widths.map((w) => el('span', { class: 'tc-skel tc-skel-line', style: `width:${w}%` })));
+}
+
+/** LockBadge: the "Locked by Platform Team" tag beside a control the fleet_policy sets, or null when not locked. */
+export function lockBadge(locked, { text = 'Locked by Platform Team', title = 'Set by the Platform Team in the deployment’s fleet_policy. Ask them to change it.' } = {}) {
+  if (!locked) return null;
+  return el('span', { class: 'tc-state-pill tone-neutral tc-policy-lock', title, text });
+}
+
+/**
+ * SwitchField: a checkbox switch with its label, an optional badge (e.g. lockBadge) and a one-line explanation
+ * tied to it by aria-describedby. Returns the row; `row.input` is the checkbox.
+ */
+export function switchField({ label, help = '', checked = false, disabled = false, onChange = null, badge = null, id = '', className = 'tc-layout-show' } = {}) {
+  const helpId = help ? nextId('tc-switch-help') : '';
+  const input = el('input', { type: 'checkbox', role: 'switch', checked, disabled, ...(id ? { id } : {}), ...(helpId ? { 'aria-describedby': helpId } : {}) });
+  if (onChange) input.addEventListener('change', () => onChange(input.checked, input));
+  const row = el('div', { class: 'tc-switch-field' }, [
+    el('label', { class: className }, [input, el('span', { text: label }), badge]),
+    help ? el('p', { class: 'tc-muted-sm', id: helpId, text: help }) : null
+  ]);
+  row.input = input;
+  return row;
+}
+
+/** ActionRow: Save/Cancel (or other primary actions) on the left, a destructive action on the right. */
+export function actionRow({ start = [], end = [], className = '' } = {}) {
+  return el('div', { class: `tc-action-row${className ? ` ${className}` : ''}` }, [
+    el('div', { class: 'tc-btn-group' }, start.filter(Boolean)),
+    end.filter(Boolean).length ? el('div', { class: 'tc-btn-group tc-action-row-end' }, end.filter(Boolean)) : null
+  ]);
+}
+
+/** Notice: an inline callout inside a panel (tone 'info' or 'warning'); title and text are plain text. */
+export function notice({ tone = 'info', title = '', text = '', children = [], className = '' } = {}) {
+  return el('div', { class: `tc-info-callout${tone === 'warning' ? ' is-warning' : ''}${className ? ` ${className}` : ''}` }, [
+    title ? el('strong', { class: 'tc-notice-title', text: title }) : null,
+    text ? el('p', { class: 'tc-muted-sm', style: 'margin:0;', text }) : null,
+    ...children
+  ]);
+}
+
+/**
+ * KeyRow: one key or token in a list: label (+ tags), a meta line, a status line with a dot, and actions on the right.
+ * `status` = { text, tone: 'recent' | 'used' | 'idle' }.
+ */
+export function keyRow({ label, tags = [], meta = '', status = null, actions = [] } = {}) {
+  return el('div', { class: 'tc-token-row' }, [
+    el('div', { class: 'tc-token-main' }, [
+      el('div', { class: 'tc-token-head' }, [el('strong', { class: 'tc-token-label', text: label }), ...tags.filter(Boolean)]),
+      meta ? el('div', { class: 'tc-token-meta', text: meta }) : null,
+      status ? el('div', { class: 'tc-token-status' }, [
+        el('span', { class: `tc-agent-dot is-${status.tone || 'idle'}`, 'aria-hidden': 'true' }),
+        el('span', { class: 'tc-muted-sm', text: status.text })
+      ]) : null
+    ]),
+    ...actions.filter(Boolean)
+  ]);
+}
+
+/**
+ * Toast: a short message at the bottom of the page in the given live-region host; `action` adds one button
+ * (for example Retry). Messages with an action stay 6s, others 2.2s.
+ */
+let toastTimer = null;
+let toastHideTimer = null;
+export function hideToast(host) {
+  clearTimeout(toastTimer);
+  host.classList.remove('is-open');
+  toastHideTimer = setTimeout(() => { host.hidden = true; }, 160);
+}
+export function toast(host, msg, { action = null } = {}) {
+  host.textContent = '';
+  host.appendChild(el('span', { text: msg }));
+  if (action?.label && typeof action.onClick === 'function') {
+    host.appendChild(el('button', {
+      type: 'button',
+      class: 'tc-toast-action',
+      text: action.label,
+      onClick: () => {
+        hideToast(host);
+        action.onClick();
+      }
+    }));
+  }
+  clearTimeout(toastTimer);
+  clearTimeout(toastHideTimer);
+  host.hidden = false;
+  requestFrame(() => host.classList.add('is-open'));
+  toastTimer = setTimeout(() => hideToast(host), action ? 6000 : 2200);
+}
+
+/**
+ * Drawer: the one right-hand panel shell. Strictly one open at a time: open() replaces the content, sets the width,
+ * remembers what had focus, starts at the top (again next frame, and on every tab switch inside it), animates in,
+ * traps Tab, and focuses the close button unless the content focused something itself. close() animates out and
+ * gives focus back. Elements: { drawer, backdrop, body, title, subtitle, closeBtn }.
+ * Hooks: onOpen() before each open, onClose() after each close.
+ */
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+export function createDrawer({ drawer, backdrop, body, title, subtitle, closeBtn, onOpen = null, onClose = null }) {
+  let key = null;
+  let opener = null;
+  let closeTimer = null;
+  function resetScroll() {
+    body.scrollTop = 0;
+    for (const node of body.querySelectorAll('*')) if (node.scrollTop > 0) node.scrollTop = 0;
+  }
+  function trap(e) {
+    if (e.key !== 'Tab' || !key) return;
+    const items = [...drawer.querySelectorAll(FOCUSABLE)].filter((n) => n.offsetParent !== null || n === document.activeElement);
+    if (!items.length) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (e.shiftKey && (document.activeElement === first || !drawer.contains(document.activeElement))) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (document.activeElement === last || !drawer.contains(document.activeElement))) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
+  drawer.addEventListener('keydown', trap);
+  // A tab switch inside a panel starts at the top too. Tab handlers run first; this runs as the click bubbles.
+  drawer.addEventListener('click', (e) => {
+    if (!e.target.closest?.('.tc-tab, .tc-subtab, [role="tab"]')) return;
+    resetScroll();
+    requestFrame(resetScroll);
+  });
+  scrollFade(body, { axis: 'y' });
+  function open(nextKey, titleText, subtitleText, widthPx, render) {
+    onOpen?.();
+    clearTimeout(closeTimer);
+    key = nextKey;
+    const alreadyOpen = !drawer.hidden;
+    if (!alreadyOpen || !opener) {
+      const active = document.activeElement;
+      opener = active && active !== document.body && !drawer.contains(active) ? active : null;
+    }
+    drawer.style.setProperty('--drawer-width', `${widthPx || 460}px`);
+    title.textContent = titleText;
+    subtitle.textContent = subtitleText || '';
+    body.textContent = '';
+    render(body);
+    // Every panel opens at its top, never at the last panel's scroll position (again next frame, for async renders).
+    resetScroll();
+    requestFrame(resetScroll);
+    backdrop.hidden = false;
+    drawer.hidden = false;
+    if (alreadyOpen) {
+      backdrop.classList.add('is-open');
+      drawer.classList.add('is-open');
+    } else {
+      // Flush styles in the closed state first, so the browser animates from it rather than jumping straight to open.
+      void drawer.offsetWidth;
+      requestFrame(() => {
+        backdrop.classList.add('is-open');
+        drawer.classList.add('is-open');
+      });
+    }
+    if (!drawer.contains(document.activeElement)) closeBtn.focus({ preventScroll: true });
+  }
+  function close() {
+    const wasOpen = Boolean(key);
+    key = null;
+    if (wasOpen && opener && document.contains(opener)) opener.focus({ preventScroll: true });
+    opener = null;
+    drawer.classList.remove('is-open');
+    backdrop.classList.remove('is-open');
+    clearTimeout(closeTimer);
+    closeTimer = setTimeout(() => {
+      if (!key) {
+        drawer.hidden = true;
+        backdrop.hidden = true;
+      }
+    }, 270);
+    onClose?.();
+  }
+  return { open, close, resetScroll, get key() { return key; } };
+}
+
+/**
+ * DragHandle: the Carbon "draggable" six-dot icon. Shown on hover and keyboard focus of its item, always on touch
+ * (no hover there). `overlay` places it in the item's top-left corner (absolute, so nothing shifts); otherwise it
+ * sits inline in reserved space. aria-label "Reorder <name>"; keyboard users keep the item's Move up / Move down.
+ */
+const SVG_NS = 'http://www.w3.org/2000/svg';
+export function dragHandle({ label = 'item', overlay = false, hidden = false } = {}) {
+  const handle = el('span', { class: `tc-drag-handle${overlay ? ' is-overlay' : ''}`, role: 'img', 'aria-label': `Reorder ${label}`, title: 'Drag to reorder', hidden });
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 32 32');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  for (const [cx, cy] of [[10, 6], [22, 6], [10, 16], [22, 16], [10, 26], [22, 26]]) {
+    const c = document.createElementNS(SVG_NS, 'circle');
+    c.setAttribute('cx', String(cx));
+    c.setAttribute('cy', String(cy));
+    c.setAttribute('r', '2.5');
+    svg.appendChild(c);
+  }
+  handle.appendChild(svg);
+  return handle;
+}
+
+let activeDrag = null;
+let dropMarker = null;
+const dropContainers = new WeakSet();
+
+// Where the dragged item would land: before or after the nearest other item, judged by the pointer.
+function findDropSlot(containerEl, draggedEl, x, y) {
+  const items = Array.from(containerEl.children).filter((c) => c.dataset.dragId && c !== draggedEl);
+  if (!items.length) return null;
+  let best = null;
+  for (const node of items) {
+    const r = node.getBoundingClientRect();
+    const dx = Math.max(r.left - x, 0, x - r.right);
+    const dy = Math.max(r.top - y, 0, y - r.bottom);
+    const d = dx * dx + dy * dy;
+    if (!best || d < best.d) best = { node, r, d };
+  }
+  // Items laid out side by side (a grid row or a horizontal strip) split left/right; a single column splits top/bottom.
+  const sideBySide = items.some((n) => n !== best.node && Math.abs(n.getBoundingClientRect().top - best.r.top) < 4);
+  const before = sideBySide ? x < best.r.left + best.r.width / 2 : y < best.r.top + best.r.height / 2;
+  return { node: best.node, rect: best.r, before, sideBySide };
+}
+
+function showDropMarker(slot) {
+  if (!dropMarker) {
+    dropMarker = el('div', { class: 'tc-drop-marker', 'aria-hidden': 'true' });
+    document.body.appendChild(dropMarker);
+  }
+  const { rect: r, before, sideBySide } = slot;
+  const gap = 6;
+  if (sideBySide) {
+    const left = before ? r.left - gap : r.right + gap;
+    Object.assign(dropMarker.style, { left: `${left - 2}px`, top: `${r.top}px`, width: '4px', height: `${r.height}px` });
+  } else {
+    const top = before ? r.top - gap : r.bottom + gap;
+    Object.assign(dropMarker.style, { left: `${r.left}px`, top: `${top - 2}px`, width: `${r.width}px`, height: '4px' });
+  }
+  dropMarker.hidden = false;
+}
+
+/**
+ * Sortable: drag-to-reorder for one item among its siblings (same parent, same `type`). `onReorder(ids)` gets the
+ * new order of the siblings' ids. With `handle` (a dragHandle placed in the item) the item drags by the handle only,
+ * so its text and buttons work as usual; without one, the whole item drags and an overlay handle is added.
+ * Returns the handle.
+ */
+export function sortable(node, { id, type, onReorder, label = '', handle = null } = {}) {
+  node.dataset.dragId = id;
+  node.classList.add('tc-sortable');
+  let grip = handle;
+  if (grip) {
+    node.setAttribute('draggable', 'false');
+    grip.addEventListener('pointerdown', () => node.setAttribute('draggable', 'true'));
+    grip.addEventListener('pointerup', () => node.setAttribute('draggable', 'false'));
+    node.addEventListener('dragend', () => node.setAttribute('draggable', 'false'));
+  } else {
+    node.setAttribute('draggable', 'true');
+    grip = dragHandle({ label: label || id, overlay: true });
+    node.classList.add('has-overlay-handle');
+    node.appendChild(grip);
+  }
+
+  node.addEventListener('dragstart', (e) => {
+    const containerEl = node.parentElement;
+    const initialOrder = containerEl ? Array.from(containerEl.children).map((c) => c.dataset.dragId).filter(Boolean).join(',') : '';
+    activeDrag = { type, draggedEl: node, containerEl, initialOrder, onReorder, slot: null };
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData(type, id);
+    e.dataTransfer.setData('text/plain', id);
+    document.body.classList.add('tc-is-dragging');
+    // Mark the source after the browser has taken its drag image, so the image stays solid.
+    requestFrame(() => node.classList.add('is-dragging'));
+    if (containerEl && !dropContainers.has(containerEl)) {
+      dropContainers.add(containerEl);
+      containerEl.addEventListener('dragover', (ev) => {
+        if (!activeDrag || activeDrag.containerEl !== containerEl || !ev.dataTransfer?.types?.includes(activeDrag.type)) return;
+        ev.preventDefault();
+        ev.dataTransfer.dropEffect = 'move';
+        activeDrag.slot = findDropSlot(containerEl, activeDrag.draggedEl, ev.clientX, ev.clientY);
+        if (activeDrag.slot) showDropMarker(activeDrag.slot);
+      });
+      containerEl.addEventListener('drop', (ev) => {
+        if (!activeDrag || activeDrag.containerEl !== containerEl) return;
+        ev.preventDefault();
+        const { slot, draggedEl, initialOrder, onReorder: commit } = activeDrag;
+        if (!slot) return;
+        if (slot.before) slot.node.before(draggedEl);
+        else slot.node.after(draggedEl);
+        const nextIds = Array.from(containerEl.children).map((c) => c.dataset.dragId).filter(Boolean);
+        if (nextIds.join(',') !== initialOrder) commit(nextIds);
+      });
+    }
+  });
+  node.addEventListener('dragend', () => {
+    node.classList.remove('is-dragging');
+    document.body.classList.remove('tc-is-dragging');
+    if (dropMarker) dropMarker.hidden = true;
+    activeDrag = null;
+  });
+  return grip;
+}
+
+/**
+ * Tile: a selectable card (a button with aria-pressed) with a title, one line of text and an optional meta line.
+ * `onToggle(selected)` runs on each press. Used for pick-several choices such as the app starter sets.
+ */
+export function tile({ title, text = '', meta = '', selected = false, disabled = false, onToggle = null, className = '' } = {}) {
+  const btn = el('button', { type: 'button', class: `tc-tile${className ? ` ${className}` : ''}`, 'aria-pressed': String(Boolean(selected)), disabled }, [
+    el('span', { class: 'tc-tile-check', 'aria-hidden': 'true' }),
+    el('span', { class: 'tc-tile-title', text: title }),
+    text ? el('span', { class: 'tc-tile-text', text }) : null,
+    meta ? el('span', { class: 'tc-tile-meta', text: meta }) : null
+  ]);
+  btn.addEventListener('click', () => {
+    const next = btn.getAttribute('aria-pressed') !== 'true';
+    btn.setAttribute('aria-pressed', String(next));
+    btn.classList.toggle('is-selected', next);
+    onToggle?.(next);
+  });
+  btn.classList.toggle('is-selected', Boolean(selected));
+  return btn;
+}
+
+/**
+ * HeaderButton: the one button style for card and section headers (Carbon small ghost-like, 32px visual, a 44px hit
+ * area on touch). Use it for every action in cardHeader / sectionHeader so they share height, padding and type.
+ */
+export function headerButton({ text, id = '', onClick = null, hidden = false, pressed = null, ariaLabel = '' } = {}) {
+  return el('button', { type: 'button', class: 'tc-head-btn', id: id || null, hidden, text, onClick, 'aria-pressed': pressed === null ? null : String(pressed), 'aria-label': ariaLabel || null });
+}
+
+function header(kind, { title, titleId = '', actions = [] } = {}) {
+  return el('div', { class: kind }, [
+    el('h2', { class: 'tc-section-title', id: titleId || null, text: title }),
+    el('div', { class: 'tc-head-actions' }, actions.filter(Boolean))
+  ]);
+}
+
+/** CardHeader: title left, actions right, inside a card (Team notes, Status pulse). Actions are headerButton()s. */
+export const cardHeader = (opts) => header('tc-card-head', opts);
+
+/** SectionHeader: title left, actions right, for Home sections outside cards (Apps, Projects, Shortcuts). */
+export const sectionHeader = (opts) => header('tc-section-head', opts);

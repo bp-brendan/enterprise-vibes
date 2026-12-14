@@ -1,31 +1,31 @@
 # Teamspace: owner and developer guide
 
-Teamspace is your team's home page for IBM Cloud work, and it gives every teammate's AI coding agent (IBM Bob, Claude, Cursor and others) the same view of that work. Home shows the apps you use (with role filters), your projects with their outputs and architecture diagrams, Team Notes and a Status Pulse of what needs attention. **Work with AI** gives any coding agent the Agent Kit, your Team Skills and a shared, read-only MCP server from one setup prompt. An AI assistant answers questions about your apps, projects and Team Catalog. You can keep the configuration as code in a GitHub repo, with history and rollback: everyday edits sync in the background, and catalog, skill and project changes go through pull requests. It runs in your own IBM Cloud account on free plans, and links out to `cloud.ibm.com` rather than replacing it.
+Teamspace is your team's home page for IBM Cloud work, and it gives every teammate's AI coding agent (IBM Bob, Claude, Cursor and others) the same view of that work. Home shows the apps you use (with role filters), your projects with their outputs and architecture diagrams, team notes and a status pulse of what needs attention. **Work with AI** gives any coding agent the Agent Kit, your team skills and a shared, read-only MCP server from one setup prompt. An AI assistant answers questions about your apps, projects and team catalog. You can keep the configuration as code in a GitHub repo, with history and rollback: everyday edits sync in the background, and catalog, skill and project changes go through pull requests. It runs in your own IBM Cloud account on free plans, and links out to `cloud.ibm.com` rather than replacing it.
 
 ## What your team gets
 
 | Area | What it does |
 | --- | --- |
-| **AI agents** | Every teammate's coding agent connects to the team's read-only MCP server, follows shared Team Skills, and can download an Agent Kit. See [Connect your AI coding agents](#connect-your-ai-coding-agents). |
+| **AI agents** | Every teammate's coding agent connects to the team's read-only MCP server, follows shared team skills, and can download an Agent Kit. See [Connect your AI coding agents](#connect-your-ai-coding-agents). |
 | **Apps** | Tiles that open IBM Cloud consoles in a new tab, each with a colour icon. Admins set each app to **Included** (on everyone's Home), **Available** (each person can pin it) or **Excluded**. Drag tiles to reorder them: a line shows exactly where a tile will land. Filter chips (Developer, AI & data, Infrastructure & ops and more) narrow the apps panel by use case. Manage Apps has two tabs: **IBM Cloud apps** and **Custom apps**, where Admins add, edit (name, `https://` link, icon, description, visibility), reorder and remove the team's own tools. Phones show two tiles a row; more than three rows scroll sideways in pages. New teams start with admin and platform apps (Billing & usage, Cloudability, Access (IAM), Security & Compliance, support and account pages) **Available**, not Included; Admins include them in Manage Apps, and a team's existing choices are never changed. |
-| **Projects** | Your IBM Cloud Projects with their status and outputs. Copy any output from the card. Choose which outputs show on a card in the project's outputs panel. Start a new project from the Team Catalog. |
-| **Team Catalog picker** | Admins search every public IBM Cloud deployable architecture live, starting from a Recommended set grouped by role. Each result shows a cost badge ("$0 on free plans" only when the catalog says so, otherwise "Paid, see estimate") and **IBM-verified** when the catalog marks it, and the architecture diagram shows before you add it. With a linked repo, adding is a governed change (a pull request by default). |
-| **Status Pulse** | What needs attention: failed deploys and drift across your projects, plus IBM Cloud status notices from the last 14 days. Notices are filtered to the regions and services your team uses; turn on **Show all** to see every notice. |
-| **Broadcast banners** | Admins post one message at the very top of everyone's Home: **Info**, **Warning** or **Red Alert**, with an optional runbook link. See [Broadcast banners](#broadcast-banners). |
-| **Team Notes** | One shared, editable note on Home for releases, sandboxes and reminders. |
+| **Projects** | Your IBM Cloud Projects with their status and outputs. Copy any output from the card. Choose which outputs show on a card in the project's outputs panel. Start a new project from the team catalog. |
+| **Team catalog picker** | Admins search every public IBM Cloud deployable architecture live, starting from a Recommended set grouped by role. Each result shows a cost badge ("$0 on free plans" only when the catalog says so, otherwise "Paid, see estimate") and **IBM-verified** when the catalog marks it, and the architecture diagram shows before you add it. With a linked repo, adding is a governed change (a pull request by default). |
+| **Status pulse** | What needs attention: failed deploys and drift across your projects, plus IBM Cloud status notices from the last 14 days. Notices are filtered to the regions and services your team uses; turn on **Show all** to see every notice. |
+| **Broadcast banners** | Admins post one message at the very top of everyone's Home: **Info**, **Warning** or **Red Alert**, with an optional runbook link. See [broadcast banners](#broadcast-banners). |
+| **Team notes** | One shared, editable note on Home for releases, sandboxes and reminders. |
 | **Ask Teamspace** | When an Admin has Ask on, an AI assistant (IBM Granite on watsonx.ai Lite) that knows your projects, outputs, notes and skills. Each person has a monthly allowance, shown as a meter under Ask. See [AI allowance](#ai-allowance). |
 | **Team** | Invite people by email and set them as User or Admin. Roles are IBM Cloud access groups, so access stays governed in IAM. With invites off, Admins can still add people who are already in the account. |
 | **Shortcuts and branding** | Quick links to everyday console pages (by default Resource list, Projects, Access groups, Support cases and Catalog), the console's title and logo (preset or your own), and the sign-in page's look. In Edit Shortcuts, paste any `cloud.ibm.com` link: the label comes from the page (`/iam/groups` becomes Access groups) and account-specific query parameters are removed. Or pick a common page from the list. |
 
 ### What a fresh deploy looks like
 
-A new console shows only what's really in your account: no sample projects, notes or status items. Empty areas say so plainly instead of showing made-up examples; create a project from the Team Catalog or write the first Team Note to fill them.
+A new console shows only what's really in your account: no sample projects, notes or status items. Empty areas say so plainly instead of showing made-up examples; create a project from the team catalog or write the first Team Note to fill them.
 
 The console's look (colors, title and an uploaded logo) is in the page as it's served, so it never flashes the default look before the team's.
 
 ### Demo mode
 
-To show Teamspace to someone, an Admin turns on **Customize → Content & layout → Demo mode** (or the deployment's `show_sample_data` input sets the starting value). Home then fills with marked sample content for everyone: sample projects with their Status Pulse alerts, Team Notes (only while the team has none), an Info broadcast banner (only while none is posted) and Activity entries. Demo mode never touches real IBM Cloud resources or real settings: nothing is created, deployed, stored or synced to the team repo, and turning it off removes all sample content at once. The Platform Team can lock it with `fleet_policy` (`sampleData`).
+To show Teamspace to someone, an Admin turns on **Customize → Content & layout → Demo mode** (or the deployment's `show_sample_data` input sets the starting value). Home then fills with marked sample content for everyone: sample projects with their status pulse alerts, team notes (only while the team has none), an Info broadcast banner (only while none is posted) and Activity entries. Demo mode never touches real IBM Cloud resources or real settings: nothing is created, deployed, stored or synced to the team repo, and turning it off removes all sample content at once. The Platform Team can lock it with `fleet_policy` (`sampleData`).
 
 ### AI allowance
 
@@ -42,9 +42,9 @@ All three cost $0 on free plans.
 
 | Variation | What it sets up |
 | --- | --- |
-| **Quickstart** (`quickstart`) | Everything above: a scale-to-zero Code Engine app, App ID sign-in, `Users` and `Admins` access groups (named after the team with a short unique suffix, such as `Teamspace - Users (a1b2)`, so one account can hold more than one console), a Team Catalog, and reused Lite Object Storage and watsonx.ai instances. |
+| **Quickstart** (`quickstart`) | Everything above: a scale-to-zero Code Engine app, App ID sign-in, `Users` and `Admins` access groups (named after the team with a short unique suffix, such as `Teamspace - Users (a1b2)`, so one account can hold more than one console), a team catalog, and reused Lite Object Storage and watsonx.ai instances. |
 | **Company SSO and Network Guardrails** (`sso-cbr`) | Everything in Quickstart, plus company sign-in (SAML 2.0) and context-based restrictions turned on (`cbr_enforcement_mode = "enabled"`), so only your Code Engine project, Schematics and optional admin IPs can reach the console's storage. |
-| **Demo for sellers and TechZone** (`demo`) | Everything in Quickstart, ready to show in a borrowed or used account: Demo mode on, the two [starter templates](#starter-templates) in the Team Catalog (One click deploy, self-destruct allowed), teardown on with a 24-hour default timer, 72 hours at most and no Never, and an optional `orchestrate_instance_crn`. `console_keep_warm` stays off ($0), so open Teamspace a minute before a live Orchestrate demo. Script: [demo-script.md](demo-script.md). |
+| **Demo for sellers and TechZone** (`demo`) | Everything in Quickstart, ready to show in a borrowed or used account: Demo mode on, the two [starter templates](#starter-templates) in the team catalog (One click deploy, self-destruct allowed), teardown on with a 24-hour default timer, 72 hours at most and no Never, and an optional `orchestrate_instance_crn`. `console_keep_warm` stays off ($0), so open Teamspace a minute before a live Orchestrate demo. Script: [demo-script.md](demo-script.md). |
 
 ### Resource groups
 
@@ -53,21 +53,21 @@ All three cost $0 on free plans.
 | Quickstart | `default`: the account's default resource group, so Lite accounts (one group) work. |
 | Company SSO and Network Guardrails, Demo | `dedicated`: a new `<prefix>-teamspace-<id>` group. |
 
-The Users and Admins access groups, the trusted profile's Projects access and the projects people start from the Team Catalog are all scoped to that group. To use a group you already have, set `existing_resource_group_name`; it wins over the mode. On a Lite account, `dedicated` falls back to the default group and the `resource_group_note` output (and a plan warning) says so.
+The Users and Admins access groups, the trusted profile's Projects access and the projects people start from the team catalog are all scoped to that group. To use a group you already have, set `existing_resource_group_name`; it wins over the mode. On a Lite account, `dedicated` falls back to the default group and the `resource_group_note` output (and a plan warning) says so.
 
 Existing deployments never move. Teamspace looks for a group this configuration already made (`<prefix>-<id>-rg` from earlier versions, or `<prefix>-teamspace-<id>`) and keeps using it whatever the mode, under its old name. So upgrading a Quickstart configuration that has its own group changes nothing, and a dedicated group is opt-in for existing configurations: a Quickstart configuration on the default group moves only if someone sets `resource_group_mode = "dedicated"`. Moving a running Teamspace between groups replaces its resources, so export the team repo (or Customize settings) first.
 
 ## Connect your AI coding agents
 
-Open **Work with AI** in the header and copy the one setup prompt into your agent; it downloads the Agent Kit, places the Team Skills and adds the MCP server.
+Open **Work with AI** in the header and copy the one setup prompt into your agent; it downloads the Agent Kit, places the team skills and adds the MCP server.
 
 1. **Create a token** in **Work with AI → MCP tokens**. MCP tokens (`tc_mcp_…`) are read-only (unless an Admin turned on [agent actions](#agent-actions-governed-writes) and you choose a write key) and only a SHA-256 hash is stored. Admins create keys that last 7, 30 or 90 days. With `mcp_user_tokens_enabled` on (the default; Admins can switch it in Customize → AI), every signed-in member can also create up to 2 personal keys of 7 or 30 days, see and revoke only their own, and loses them automatically when removed from the team. At most 25 keys are active at once; the Team panel lists connected agents with their last use.
 2. **Download the Agent Kit,** or copy the MCP config. The kit (`team-console-agent-kit.zip`) contains:
-   - `AGENTS.md`: a personalised guide with your Team Notes and guardrails;
+   - `AGENTS.md`: a personalised guide with your team notes and guardrails;
    - `DESIGN.md`: the console's design tokens;
    - `WORKSPACE.md`: a snapshot of projects, outputs and status, made when you download it;
    - `mcp.json`;
-   - every enabled Team Skill under `skills/`.
+   - every enabled team skill under `skills/`.
 3. **Point your agent at** `POST <console URL>/mcp` with `Authorization: Bearer <token>` (`"type": "streamable-http"`).
 
 A token can only call `/mcp`, `/api/docs/*`, `/api/agent-kit.zip` and `/api/skills/bundle.zip`. Every other route returns `403`, and browsers on other origins are refused. Agents can read the team's context but can't change anything.
@@ -105,11 +105,11 @@ Optional inputs: `orchestrate_instance_crn` makes the watsonx Orchestrate app ti
 | `get_project_resources` | See what one project deployed: each configuration's state, last deploy result and time, needs-attention items and resources (type, name, CRN, region, status) |
 | `get_recent_activity` | Read recent team changes, newest first (`limit`, `since`): deploys, config edits, repo syncs, broadcasts, skill and notes changes; no emails |
 | `get_ibm_cloud_status` | Read IBM Cloud incidents, degradations and maintenance, with the ones that may affect your projects first (cached; `ageSeconds` says how old) |
-| `list_team_catalog` | List the Team Catalog offerings and curated IBM deployable architectures, each with `oneClick` (deploys with zero inputs) |
+| `list_team_catalog` | List the team catalog offerings and curated IBM deployable architectures, each with `oneClick` (deploys with zero inputs) |
 | `list_team_apps_and_shortcuts` | List the team's apps and shortcuts |
-| `list_team_skills` / `get_team_skill` | List Team Skills, or read one skill's instructions |
-| `get_team_notes` | Read the shared Team Notes |
-| `get_urgent_status` | Read the Status Pulse: urgent, needs attention, and healthy, plus the Admin's broadcast banner when it's shared with AI and IBM Cloud notices that affect your projects (`ibmCloud`) |
+| `list_team_skills` / `get_team_skill` | List team skills, or read one skill's instructions |
+| `get_team_notes` | Read the shared team notes |
+| `get_urgent_status` | Read the status pulse: urgent, needs attention, and healthy, plus the Admin's broadcast banner when it's shared with AI and IBM Cloud notices that affect your projects (`ibmCloud`) |
 | `get_team_repo` | See the linked GitHub repo, branch, folder, sync mode, last applied commit and pull requests waiting for review |
 | `list_config_history` | List recent commits to the configuration folder |
 
@@ -119,22 +119,22 @@ Off by default. An Admin turns them on in **Customize → AI → Agent actions**
 
 - **Write keys.** In **Work with AI → MCP tokens**, once actions are on, a person can create a write key (key type *Write*): it lasts 1 or 7 days, is owned by that person and labelled per agent, at most 2 per person, and shows a **Write** tag in the key list (revocable like any key). Read-only keys are unchanged. Neither kind can call `/api/*`.
 - **Never more than the owner.** Each tool calls the same server function as the matching UI action, as the key's owner with the role they have now (a demoted Admin's key loses Admin actions at once; a removed member's key stops). Notes follow `notesMode`, pins and notes follow repo governance, broadcasts need an Admin-owned key. Write tools appear in `tools/list` only when the key may use them. Each key may make 6 writes a minute and 60 an hour.
-- **Approval queue.** *Needs approval* returns `pending_approval` with a `requestId`. Admins see the request in Status Pulse and in **Agent requests** (also opened from Customize), and approve or deny it there; approving applies it as the owner through the same code path. The owner sees their agent's requests in Status Pulse; the agent checks with `get_agent_request`. Requests expire after 7 days.
-- **Audit and undo.** Every agent action is in Activity with an **Agent** badge (person, agent label, client, `traceparent`, Orchestrate `agent_id`/`tenant_id`, approver) and a record of before and after. **Undo** (in Agent requests; Admins or the key owner) reverses notes, pins, broadcasts, app order and timer extensions, if nothing changed since.
+- **Approval queue.** *Needs approval* returns `pending_approval` with a `requestId`. Admins see the request in status pulse and in **agent requests** (also opened from Customize), and approve or deny it there; approving applies it as the owner through the same code path. The owner sees their agent's requests in status pulse; the agent checks with `get_agent_request`. Requests expire after 7 days.
+- **Audit and undo.** Every agent action is in Activity with an **Agent** badge (person, agent label, client, `traceparent`, Orchestrate `agent_id`/`tenant_id`, approver) and a record of before and after. **Undo** (in agent requests; Admins or the key owner) reverses notes, pins, broadcasts, app order and timer extensions, if nothing changed since.
 - **Every UI write is mapped.** A test fails when a mutating `/api` route is neither the UI side of an agent tool nor in the explicit people-only list (`src/agentActions.js`).
 
 | Tool | Does | Default |
 | --- | --- | --- |
 | `extend_self_destruct` | Extend a project's timer by 24 hours (project owner or Admin) | Needs approval |
-| `start_project_from_team_catalog` | Start a project from a Team Catalog template, timer policy applied | Needs approval |
-| `add_team_note` | Append Markdown to Team Notes | Needs approval |
-| `propose_skill` | Propose a Team Skill: always a pull request with a repo, otherwise an Admin approves | Needs approval |
+| `start_project_from_team_catalog` | Start a project from a team catalog template, timer policy applied | Needs approval |
+| `add_team_note` | Append Markdown to team notes | Needs approval |
+| `propose_skill` | Propose a team skill: always a pull request with a repo, otherwise an Admin approves | Needs approval |
 | `pin_project_output` | Pin or unpin a project output | Allowed |
 | `reorder_apps` | Reorder the owner's own Apps grid | Allowed |
 | `post_broadcast` / `clear_broadcast` | Post or clear the broadcast banner (Admin-owned keys only) | Off |
 | `get_agent_request` | Check a request this key created | Always (write keys) |
 
-**One picture for people and agents.** Ask, Team Skills, `AGENTS.md`, `WORKSPACE.md` and the MCP tools read the same workspace context: apps and shortcuts, projects with deployed resources and last deploys, Status Pulse, IBM Cloud status (marked with its cache age), recent team changes, the Team Catalog (with One click), Team Notes, Team Skills, broadcasts shared with AI, fleet policy locks and the config repo. Each section is capped to stay within the watsonx.ai Lite allowance, a skill gets only the sections its `## Uses` list names (for example "deployed resources", "IBM Cloud status", "recent team changes"), and anything Teamspace can't reach shows as "unavailable" rather than guessed. Sensitive outputs stay masked, emails and tokens never appear, members and MCP tokens see only team-wide Activity entries, and the MCP scope switches apply to all of it.
+**One picture for people and agents.** Ask, team skills, `AGENTS.md`, `WORKSPACE.md` and the MCP tools read the same workspace context: apps and shortcuts, projects with deployed resources and last deploys, status pulse, IBM Cloud status (marked with its cache age), recent team changes, the team catalog (with One click), team notes, team skills, broadcasts shared with AI, fleet policy locks and the config repo. Each section is capped to stay within the watsonx.ai Lite allowance, a skill gets only the sections its `## Uses` list names (for example "deployed resources", "IBM Cloud status", "recent team changes"), and anything Teamspace can't reach shows as "unavailable" rather than guessed. Sensitive outputs stay masked, emails and tokens never appear, members and MCP tokens see only team-wide Activity entries, and the MCP scope switches apply to all of it.
 
 **MCP resources:**
 - `team://docs/AGENTS.md`, `team://docs/DESIGN.md` and `team://docs/WORKSPACE.md`;
@@ -145,17 +145,17 @@ Off by default. An Admin turns them on in **Customize → AI → Agent actions**
 - a public discovery file at `GET <console URL>/.well-known/llms.txt`;
 - the skills on their own at `GET /api/skills/bundle.zip`.
 
-### Team Skills
+### Team skills
 
-Shared `SKILL.md` instructions that every agent on the team follows. Admins manage them in **Work with AI → Team Skills**, which has two tabs, like the Team Catalog:
+Shared `SKILL.md` instructions that every agent on the team follows. Admins manage them in **Work with AI → Team skills**, which has two tabs, like the team catalog:
 
 - **Team skills**: the team's own skills (from Teamspace or the team repo). Turn each on or off, set its button text, read its frontmatter and instructions, and, with a repo connected, **Edit in GitHub**.
-- **Starter skills**: the read-only templates that ship with Teamspace (`default-skills/`). **+ Add to team** copies one into Team skills (a governed change, so a pull request when the repo requires one), **Copy SKILL.md** copies it, and **Add in GitHub** opens a new file in the repo.
+- **Starter skills**: the read-only templates that ship with Teamspace (`default-skills/`). **+ Add to team** copies one into team skills (a governed change, so a pull request when the repo requires one), **Copy SKILL.md** copies it, and **Add in GitHub** opens a new file in the repo.
 
-A new deploy starts with the starter skills in Team skills, including two that work without AI:
+A new deploy starts with the starter skills in team skills, including two that work without AI:
 
 - **Catch me up** (`catch-me-up`): a short brief of what changed since your last visit. Teamspace keeps when each person last caught up; loading the page doesn't move it, only dismissing the "changes since your last visit" nudge, reading a brief, or a few minutes of active use. With Ask off or out of allowance it shows the plain list of changes from Activity, at no cost (members see team changes only, never Admin-only entries).
-- **Format a team note** (`format-team-note`): tidies rough notes into a dated Team Notes entry with **Save to Team Notes**. Saving follows notes governance: it saves at once, or opens a pull request when the repo requires one for notes. With Ask unavailable it does a plain tidy-up (bullets, spacing, a dated heading, an **Actions** list for lines such as `action:` or `todo:`, secrets removed), at no cost.
+- **Format a team note** (`format-team-note`): tidies rough notes into a dated team notes entry with **Save to team notes**. Saving follows notes governance: it saves at once, or opens a pull request when the repo requires one for notes. With Ask unavailable it does a plain tidy-up (bullets, spacing, a dated heading, an **Actions** list for lines such as `action:` or `todo:`, secrets removed), at no cost.
 
 **Step-by-step skills.** A skill that describes a sequence lists its steps in its frontmatter, and Ask runs it as a flow: one short answer per step with a **Step 2 of 4** indicator, **Back**, **Next** (named for the next step), **Copy**, and the step's own **Open in IBM Cloud** or Teamspace link. Steps already shown are kept, so going back costs nothing; the flow lives in the chat and **New chat** ends it. Without AI, each step shows its own instructions at no cost (a step with `fallback: event_list` shows the change list). Agents get the same steps over MCP as a numbered `## Steps` section, and `list_team_skills` lists each skill's step titles. Connect a coding agent, Catch me up, Deploy our first project and Onboard a teammate ship as flows.
 
@@ -174,7 +174,7 @@ Each step needs a `title` (60 characters) and a `prompt` (600; write it as an in
 
 **Skill order.** Admins drag skills, or use **Move up** and **Move down**, in **Work with AI → Skills**. The order is the team's default everywhere: Ask's buttons, the `/` menu and MCP's `list_team_skills`. It saves at once and syncs to the team repo as `skillOrder` in `console.json`; the Platform Team can lock it with `fleet_policy` (`skillOrder`). In the skill editor, **Save skill** and **Cancel** sit under the editor and **Delete skill** at the far right asks for a second click.
 
-Every skill answers in the same shape, so replies are quick to scan and easy to paste: a **bold headline**, at most three short sections (bullets, or a small table for projects and outputs), then numbered **Next steps**. The $0 fallbacks and demo replies use it too; the catch-me-up list adds a **Needs action** section for a broadcast or red and yellow Status Pulse items. Ask renders the Markdown (headings, lists, tables, code, links) without running any HTML, and **Copy as Markdown** copies a skill reply as-is.
+Every skill answers in the same shape, so replies are quick to scan and easy to paste: a **bold headline**, at most three short sections (bullets, or a small table for projects and outputs), then numbered **Next steps**. The $0 fallbacks and demo replies use it too; the catch-me-up list adds a **Needs action** section for a broadcast or red and yellow status pulse items. Ask renders the Markdown (headings, lists, tables, code, links) without running any HTML, and **Copy as Markdown** copies a skill reply as-is.
 
 #### Write a skill that answers well
 
@@ -199,7 +199,7 @@ Purpose: <one line: what the answer gives the person>.
 (one filled-in answer, in a fenced Markdown block)
 ```
 
-When Ask runs a skill, it sends the workspace sections the skill mentions (projects, Team Catalog, repo, shortcuts) and a short format instruction, and leaves other skills' text out. Keep a skill under about 2,500 characters so the workspace still fits; Ask's brief answers stop at 400 tokens, and **More detail** keeps the template and adds a few bullets.
+When Ask runs a skill, it sends the workspace sections the skill mentions (projects, team catalog, repo, shortcuts) and a short format instruction, and leaves other skills' text out. Keep a skill under about 2,500 characters so the workspace still fits; Ask's brief answers stop at 400 tokens, and **More detail** keeps the template and adds a few bullets.
 
 Optional frontmatter keys shape how Teamspace shows a skill. Agents never see them: they're removed when a skill is served over MCP.
 
@@ -216,9 +216,9 @@ Optional frontmatter keys shape how Teamspace shows a skill. Agents never see th
 ## Configuration as code (GitHub)
 
 Link a GitHub repo and the Teamspace configuration lives in a folder there. Your team gets:
-- **one place for AI context:** Team Notes and Team Skills sync with the repo, so agents and people read the same files;
-- **instant everyday edits, reviewed governed changes:** apps, look, notes and pins save at once and reach the repo in the background, while Team Catalog, Team Skill content and rollbacks go through pull requests (your team picks the list);
-- **Team Catalog offerings listed in code:** the private Team Catalog follows `catalog.json`;
+- **one place for AI context:** team notes and team skills sync with the repo, so agents and people read the same files;
+- **instant everyday edits, reviewed governed changes:** apps, look, notes and pins save at once and reach the repo in the background, while team catalog, team skill content and rollbacks go through pull requests (your team picks the list);
+- **Team catalog offerings listed in code:** the private team catalog follows `catalog.json`;
 - **a full audit trail:** every change is a commit with an author;
 - **rollback through version control:** restore any earlier version from **Customize → Repo**;
 - **redeploy from code:** a new deployment pointed at the same repo comes up with the same setup.
@@ -229,10 +229,10 @@ The folder is `teamspace/` by default. [`examples/teamspace-repo/teamspace/`](..
 
 | File | What it holds |
 | --- | --- |
-| `console.json` | Title, brand (logo and colours), the apps with their visibility (`included`, `available`, `excluded`), order and optional use-case `categories` (`developer`, `ai-data`, `infra-ops`, `security`, `finops`, `admin`, `partner`), shortcuts, `aiMonthlyTokensPerPerson`, Status Pulse preferences (`ciAlerts`, `repoAlerts`), `pinnedOutputs`, `projectRepos` (project name or ID → `owner/name`) and an optional `governance` section (`prRequiredFor`) |
-| `notes.md` | Team Notes; the first `#` heading is the title |
-| `skills/<name>/SKILL.md` | One folder per Team Skill, with `name`, `description` and `enabled` in the frontmatter (`enabled: false` keeps it as a template), plus the optional UI keys in [Team Skills](#team-skills) |
-| `catalog.json` | `offerings`: Team Catalog offerings, each `{ name, label, source, version, flavors?, repo?, ephemeral? }`. `ibmArchitectures`: IBM Cloud deployable architectures added from the console. `prune`: see below |
+| `console.json` | Title, brand (logo and colours), the apps with their visibility (`included`, `available`, `excluded`), order and optional use-case `categories` (`developer`, `ai-data`, `infra-ops`, `security`, `finops`, `admin`, `partner`), shortcuts, `aiMonthlyTokensPerPerson`, status pulse preferences (`ciAlerts`, `repoAlerts`), `pinnedOutputs`, `projectRepos` (project name or ID → `owner/name`) and an optional `governance` section (`prRequiredFor`) |
+| `notes.md` | Team notes; the first `#` heading is the title |
+| `skills/<name>/SKILL.md` | One folder per team skill, with `name`, `description` and `enabled` in the frontmatter (`enabled: false` keeps it as a template), plus the optional UI keys in [team skills](#team-skills) |
+| `catalog.json` | `offerings`: team catalog offerings, each `{ name, label, source, version, flavors?, repo?, ephemeral? }`. `ibmArchitectures`: IBM Cloud deployable architectures added from the console. `prune`: see below |
 | `README.md` | Written on export; explains the folder |
 
 The files never hold secrets, tokens, member emails, AI usage or anyone's personal preferences. Team membership stays in the IAM access groups. Uploaded logos stay in the console; use an `https://` image URL to keep a logo in the repo.
@@ -242,9 +242,9 @@ Every read is validated against a schema (`team-console-app/src/repo/schemas.js`
 - each file can be at most 256 KB, and `skills/` can hold at most 200 files;
 - catalog `source` URLs must be `https://` tarballs on `github.com` (`/archive/…` or `/releases/download/…`), on `codeload.github.com`, or on IBM Cloud (Object Storage or `*.cloud.ibm.com`).
 
-If anything fails, Teamspace applies nothing and keeps the last good configuration. The errors show in **Customize → Repo** and as a yellow item in the Status Pulse.
+If anything fails, Teamspace applies nothing and keeps the last good configuration. The errors show in **Customize → Repo** and as a yellow item in the status pulse.
 
-**Team Catalog sync.** After each apply, Teamspace imports any new offering or version from `catalog.json` into the deployment's private Team Catalog. It uses its own trusted profile, which already has `globalcatalog-collection` Editor. The sync only adds by default. To remove offerings that are no longer listed, set `"prune": true`; architectures added from the console's catalog picker are kept.
+**Team catalog sync.** After each apply, Teamspace imports any new offering or version from `catalog.json` into the deployment's private team catalog. It uses its own trusted profile, which already has `globalcatalog-collection` Editor. The sync only adds by default. To remove offerings that are no longer listed, set `"prune": true`; architectures added from the console's catalog picker are kept.
 
 ### Connect a repo
 
@@ -286,13 +286,13 @@ Your team decides which changes need review. Everything else saves at once.
 
 | Category | What it covers |
 | --- | --- |
-| `look` | Title, logo, colours and Status Pulse preferences |
+| `look` | Title, logo, colours and status pulse preferences |
 | `apps` | App visibility, order and custom apps |
 | `shortcuts` | Shortcuts |
 | `ai` | The AI switch, assistant name and icon, and the monthly allowance |
-| `notes` | Team Notes |
+| `notes` | Team notes |
 | `pins` | Pinned outputs and `projectRepos` links |
-| `skills-toggle` | Turning a Team Skill on or off |
+| `skills-toggle` | Turning a team skill on or off |
 
 The background commit writes only the fields that changed in Teamspace, onto the repo's current `console.json`, `notes.md` and `SKILL.md` files, so edits made on GitHub at the same time are kept.
 
@@ -300,8 +300,8 @@ The background commit writes only the fields that changed in Teamspace, onto the
 
 | Category | What it covers |
 | --- | --- |
-| `catalog` | Adding or removing Team Catalog offerings or IBM Cloud architectures, and `prune` |
-| `skills-content` | Creating, editing or deleting a Team Skill |
+| `catalog` | Adding or removing team catalog offerings or IBM Cloud architectures, and `prune` |
+| `skills-content` | Creating, editing or deleting a team skill |
 | `rollback` | Restoring the whole folder to an earlier commit |
 | `project-config` | Project deploys and configuration-input changes that Teamspace makes (reserved for an upcoming feature) |
 
@@ -313,7 +313,7 @@ The background commit writes only the fields that changed in Teamspace, onto the
 
 Any category above can go in the list. **Customize → Repo** shows the list in force, read-only; change it in `console.json`. When `notes` or `pins` is governed, only Admins can change them (their change opens the pull request); members see a short reason.
 
-**Who edits Team Notes.** **Customize → Content & layout → Team Notes editing**: *Everyone can edit* (default) or *Admins edit, members read* (`notesMode`: `everyone` or `admins` in `console.json`, lockable with `fleet_policy`). With Admins only, members see Team Notes read only and the server refuses their edits.
+**Who edits team notes.** **Customize → Content & layout → Team notes editing**: *Everyone can edit* (default) or *Admins edit, members read* (`notesMode`: `everyone` or `admins` in `console.json`, lockable with `fleet_policy`). With Admins only, members see team notes read only and the server refuses their edits.
 
 ### Sync modes
 
@@ -321,15 +321,15 @@ Any category above can go in the list. **Customize → Repo** shows the list in 
 | --- | --- |
 | `pull-request` (default) | Governed changes open pull requests and everyday edits commit in the background. A `governance` section in `console.json` replaces the default list. |
 | `direct` | No pull requests: every change commits straight to the branch (everyday edits in the background, the rest at once). A `governance` section in `console.json` still applies when present. |
-| `read-only` | Repo-managed sections can't be edited in Teamspace; they show **Managed in repo** and link to the folder. Team Notes and pins still save in Teamspace, but nothing reaches the repo. Without a token, any mode behaves as `read-only`. |
+| `read-only` | Repo-managed sections can't be edited in Teamspace; they show **Managed in repo** and link to the folder. Team notes and pins still save in Teamspace, but nothing reaches the repo. Without a token, any mode behaves as `read-only`. |
 
-Repo-managed sections are console settings, apps, shortcuts, Team Notes, Team Skills and the Team Catalog. The sign-in page look, uploaded images and each person's own app choices stay in the console.
+Repo-managed sections are console settings, apps, shortcuts, team notes, team skills and the team catalog. The sign-in page look, uploaded images and each person's own app choices stay in the console.
 
-Teamspace skips the background sync in `read-only` mode, without a token that can push, and while the folder is waiting for its first export; the edit still saves in Teamspace. If a sync fails (for example, GitHub is down), the edit stays saved, **Customize → Repo** shows why, a quiet grey item appears in the Status Pulse, and the next edit tries again.
+Teamspace skips the background sync in `read-only` mode, without a token that can push, and while the folder is waiting for its first export; the edit still saves in Teamspace. If a sync fails (for example, GitHub is down), the edit stays saved, **Customize → Repo** shows why, a quiet grey item appears in the status pulse, and the next edit tries again.
 
 ### When the repo and Teamspace both change
 
-Teamspace remembers the values it last synced with the repo. On import, a value you changed in Teamspace since then is kept, and the next background commit writes it to the repo. Every value you didn't touch follows the repo, so editing `console.json`, `notes.md` or a skill's `enabled` flag on GitHub updates a running Teamspace. Governed categories always follow the repo. Empty Team Notes or no pinned outputs (a redeploy or restore) are always filled from the repo.
+Teamspace remembers the values it last synced with the repo. On import, a value you changed in Teamspace since then is kept, and the next background commit writes it to the repo. Every value you didn't touch follows the repo, so editing `console.json`, `notes.md` or a skill's `enabled` flag on GitHub updates a running Teamspace. Governed categories always follow the repo. Empty team notes or no pinned outputs (a redeploy or restore) are always filled from the repo.
 
 ### Audit and roll back
 
@@ -343,11 +343,11 @@ Teamspace also keeps its own audit log (**Customize → Repo → Audit log**). I
 
 ### Redeploy or move a Teamspace from the repo
 
-Deploy a new Teamspace with the same `team_repo`, `team_repo_branch` and `team_repo_path`. On first boot it imports the whole folder, so you get the same apps, notes, skills and Team Catalog offerings. Add the people to the new access groups; membership is never stored in the repo. Then point the webhook at the new `repo_webhook_url` and secret. This is the way to recreate a Teamspace, or to move one to another account or region.
+Deploy a new Teamspace with the same `team_repo`, `team_repo_branch` and `team_repo_path`. On first boot it imports the whole folder, so you get the same apps, notes, skills and team catalog offerings. Add the people to the new access groups; membership is never stored in the repo. Then point the webhook at the new `repo_webhook_url` and secret. This is the way to recreate a Teamspace, or to move one to another account or region.
 
 ### Projects and repos
 
-Give a project a repo in `console.json` (`"projectRepos": { "<project name or ID>": "owner/name" }`). Catalog offerings can carry a `repo` field too. The project card then shows the repo's latest release tag and the CI status of its default branch, from the GitHub Actions API. Results are cached for 2 minutes. A failing CI run adds a yellow item to the Status Pulse unless `statusPulse.ciAlerts` is `false`.
+Give a project a repo in `console.json` (`"projectRepos": { "<project name or ID>": "owner/name" }`). Catalog offerings can carry a `repo` field too. The project card then shows the repo's latest release tag and the CI status of its default branch, from the GitHub Actions API. Results are cached for 2 minutes. A failing CI run adds a yellow item to the status pulse unless `statusPulse.ciAlerts` is `false`.
 
 ### Agents and the repo
 
@@ -364,7 +364,7 @@ Both reuse the account's Lite instances when they exist and set `force_delete = 
 
 ## One click deploy templates
 
-Both catalog views tag templates **One click deploy** when a flavor deploys with zero inputs: every required input in the offering version's configuration has a default or prefilled value (`__NOT_SET__` doesn't count). The tag shows only with that evidence, so public catalog search results without configuration data never get it. A **One click deploy** filter pill comes first on both catalog tabs and is the default when the panel opens (All when no template deploys in one click). Every template tile shows one tag row in the same order: One click deploy, flavor (such as Quickstart), cost, IBM-verified and Self-destruct timer. Picking a template hides the tabs and filters; **Back** brings them back.
+Both catalog views tag templates **one click deploy** when a flavor deploys with zero inputs: every required input in the offering version's configuration has a default or prefilled value (`__NOT_SET__` doesn't count). The tag shows only with that evidence, so public catalog search results without configuration data never get it. A **one click deploy** filter pill comes first on both catalog tabs and is the default when the panel opens (All when no template deploys in one click). Every template tile shows one tag row in the same order: one click deploy, flavor (such as Quickstart), cost, IBM-verified and self-destruct timer. Picking a template hides the tabs and filters; **Back** brings them back.
 
 The template's settings show as a read-only summary (label, value, help text) so most people change nothing and press **Start project**. Only required inputs with no default are editable up front, marked **Required**. **Edit settings** opens the rest, each with the right control: a switch for true/false, a number field, a list for inputs with options, a JSON editor that checks its syntax, and a masked field for passwords and secure values (never prefilled or shown). Inputs the catalog sets read-only are locked, marked **Set by your catalog**, and the server refuses changes to them. Hidden inputs sit under **Advanced**, for Admins only. Each changed input shows **Default** to restore it. Only inputs changed from the catalog's defaults are sent to IBM Cloud Projects, so Catalog Management stays the source of defaults; secret values pass straight through and are never stored, logged or shown to AI or MCP. Defaults are kept in full up to 8 KB (a larger one is left to the catalog and labelled), and every input is shown. One click deploy uses the same input model. Agents see `oneClick` and `oneClickFlavors` on every item from `list_team_catalog`.
 
@@ -373,14 +373,14 @@ The template's settings show as a read-only summary (label, value, help text) so
 Sandboxes that clean up after themselves, opt-in at every step:
 
 1. **The Platform Team turns teardown on** with the hidden input `ephemeral_teardown_mode`: `off` (default, nothing is offered), `warn-only` (timers and warnings, nothing is removed) or `on`.
-2. **An Admin allows the timer per template**: **Allow self-destruct timer** on an IBM Cloud architecture in the Team Catalog (`ephemeral: true` in the repo's `catalog.json`, governed like any catalog change), `ephemeral: true` on a `catalog.json` offering, or the Private Catalog offering tag `teamspace:ephemeral_ready`.
-3. **Whoever starts a project from that template picks** *Self-destruct timer*: 24 hours, 72 hours, 7 days, a custom number of hours, or Never when the team allows it.
+2. **An Admin allows the timer per template**: **Allow self-destruct timer** on an IBM Cloud architecture in the team catalog (`ephemeral: true` in the repo's `catalog.json`, governed like any catalog change), `ephemeral: true` on a `catalog.json` offering, or the Private Catalog offering tag `teamspace:ephemeral_ready`.
+3. **Whoever starts a project from that template picks** *self-destruct timer*: 24 hours, 72 hours, 7 days, a custom number of hours, or Never when the team allows it.
 
 The timer lives only in IBM Cloud tags on the project, so there's no separate database: `teamspace-expires-at:<UTC time, e.g. 2026-12-14T10:00Z>` and `teamspace-owner:<opaque hash>` (an HMAC of the member's sign-in, never the email).
 
 - **Limits** (Customize → AI → Self-destruct timer, each lockable through `fleet_policy`): default timer (72 hours), longest timer (168 hours; longer choices are capped), whether Never is allowed (off) and projects on a timer per person (3, counted from the owner tag; 0 = no limit). The policy wins over what people pick. Before anyone picks, the start panel shows the team default, the longest timer, whether Never is allowed and how many of their sandboxes are in use ("2 of 3 sandboxes in use"), each marked *Set by your Admin* or *Locked by Platform Team*; Never shows disabled when it isn't allowed, a custom value over the longest timer is capped with a note, and **Create project** is disabled at the sandbox limit (unless Never is chosen and allowed).
 - **Home** project tiles show a live countdown, such as "Self-destructs in 1d 4h 12m", computed in the browser from the expiry (no polling). It ticks once a minute, every second in the final hour, and pauses while the tab is hidden. Under 2 hours it turns amber with an "Under 2 hours" cue (announced once to screen readers), under 15 minutes red, and "Torn down" afterwards.
-- **Status Pulse** warns 2 hours ahead: "Self-destructs in 1h 40m — Extend +24h". The project's owner or an Admin can extend; an extension never goes past the longest timer from now, so the button says how much it adds ("Extend +6h") or **At team maximum** when it can't add any. It also flags resources that may not delete cleanly (`ibm_kms_key`, `ibm_is_vpc`, `ibm_cr_namespace`, `ibm_cos_bucket` without `force_delete`, read from the Schematics workspace state), and shows **Teardown failed** with the project link and the IBM transaction ID when an undeploy fails.
+- **Status pulse** warns 2 hours ahead: "Self-destructs in 1h 40m — Extend +24h". The project's owner or an Admin can extend; an extension never goes past the longest timer from now, so the button says how much it adds ("Extend +6h") or **At team maximum** when it can't add any. It also flags resources that may not delete cleanly (`ibm_kms_key`, `ibm_is_vpc`, `ibm_cr_namespace`, `ibm_cos_bucket` without `force_delete`, read from the Schematics workspace state), and shows **Teardown failed** with the project link and the IBM transaction ID when an undeploy fails.
 - **Teardown** (`on`): an hourly Code Engine job from the same image (`APP_ROLE=teardown`, same trusted profile) finds projects whose `teamspace-expires-at` has passed, undeploys each configuration through IBM Cloud Projects (not a raw Schematics destroy), and tags the project `teamspace-torn-down:<time>` once nothing is deployed. The project itself is kept. A failed undeploy is tagged `teamspace-teardown-failed:<time>` and isn't retried until an Admin removes that tag. Projects without the expiry tag are never touched.
 - **What it adds to your account** (only when the mode isn't `off`): the job, its hourly cron subscription and Schematics Reader in the Teamspace resource group. Undeploying and tagging use the Editor role Teamspace already has on its projects. The provider has no cron subscription resource, so the deploy creates it with the IBM Cloud CLI when it can and otherwise prints the one command to run: `ibmcloud ce subscription cron create --name <prefix>-teardown-hourly --destination-type job --destination <prefix>-teardown --schedule '7 * * * *'`. Event Notifications aren't used.
 
@@ -404,7 +404,7 @@ The console runs as its own identity (an IBM Cloud trusted profile), not as you.
 - **see and create projects in its resource group**;
 - **read and write its own config bucket** (settings, notes and skills);
 - **use watsonx.ai** for Ask;
-- **manage the Team Catalog** it created.
+- **manage the team catalog** it created.
 
 When you link a GitHub repo, the console also uses the `github_token` you give it. That token should reach only that one repo, and every GitHub call goes to `api.github.com`.
 
@@ -424,12 +424,12 @@ Set it back to `true` and deploy again to turn invites on.
 - **Sign-in sessions last 12 hours.** After that, people sign in again. **Log out** ends only your own session (it needs a signed-in, same-origin request, so another site can't sign anyone out). Admins also have **Sign everyone out** (profile menu), which ends every session and is recorded in Activity.
 - **Fail-closed sign-in:** every `/api/*` route needs a session whose email is in the team's `Users` or `Admins` access group. Anyone else gets `403`, and requests that aren't signed in get `401`. Without a users access group (`USERS_ACCESS_GROUP_ID` empty) sign-in is closed, except for Admins listed in `admin_emails`, instead of letting everyone in as a Member.
 - **Admins stay in charge:** the last Admin can't be demoted or removed, and Admins set by the deployment's `admin_emails` input can't be demoted in Teamspace (change `admin_emails` instead).
-- **Projects start only from the Team Catalog**, for Admins too. On a template that allows the self-destruct timer, the team's timer policy always applies (no choice means the default timer; Never only when allowed). Every project creation is recorded in Activity with who, the template, the flavor and the timer.
+- **Projects start only from the team catalog**, for Admins too. On a template that allows the self-destruct timer, the team's timer policy always applies (no choice means the default timer; Never only when allowed). Every project creation is recorded in Activity with who, the template, the flavor and the timer.
 - **Activity** keeps the latest 200 Admin entries and, separately, the latest 200 member entries, so member activity never pushes Admin actions out. It records Customize, notes, skills, catalog and sign-in page edits, team member invites, removals and role changes, team profile photos, project creation and rollbacks.
 - **No stored cloud keys:** the app swaps its Code Engine compute-resource token for short-lived IAM tokens through a trusted profile. The profile's access:
   - `iam-groups` Editor on the two team groups only;
   - `project` Viewer and Editor on the resource group;
-  - `globalcatalog-collection` Editor, for the Team Catalog;
+  - `globalcatalog-collection` Editor, for the team catalog;
   - `cloud-object-storage` Writer on the config bucket only;
   - watsonx.ai (`pm-20`) Viewer and Writer;
   - App ID Manager;
@@ -486,7 +486,7 @@ A Platform Team running many Teamspaces can set Admin settings for all of them w
 }
 ```
 
-- **Keys** are console.json paths and use the same schema as the team repo: `assistant.enabled`, `assistant.model`, `aiMonthlyTokensPerPerson`, `aiAllowanceRequests`, `notesMode` (`everyone` or `admins`), `sampleData` (Demo mode), `skillOrder`, `statusPulse.ciAlerts`, `statusPulse.repoAlerts`, `broadcasts.enabled`, `mcp.enabled` and `mcp.scope.projects`, `mcp.scope.notes`, `mcp.scope.skills`, `mcp.scope.diagrams`, and the self-destruct timer limits `ephemeral.defaultTtlHours`, `ephemeral.maxTtlHours`, `ephemeral.allowNever`, `ephemeral.maxActivePerUser`.
+- **Keys** are console.json paths and use the same schema as the team repo: `assistant.enabled`, `assistant.model`, `aiMonthlyTokensPerPerson`, `aiAllowanceRequests`, `notesMode` (`everyone` or `admins`), `sampleData` (demo mode), `skillOrder`, `statusPulse.ciAlerts`, `statusPulse.repoAlerts`, `broadcasts.enabled`, `mcp.enabled` and `mcp.scope.projects`, `mcp.scope.notes`, `mcp.scope.skills`, `mcp.scope.diagrams`, and the self-destruct timer limits `ephemeral.defaultTtlHours`, `ephemeral.maxTtlHours`, `ephemeral.allowNever`, `ephemeral.maxActivePerUser`.
 - **defaults** apply when the policy changes, like `teamspace_config`; Admins can change them afterwards. With a team repo connected the repo stays the source of truth for defaults.
 - **locked** keys need a default. They always win: Customize shows them disabled with a **Locked by Platform Team** tag, the API answers `403` with the reason, and a repo import or pull request can't change them.
 - An invalid policy changes nothing and says why in Activity. Applies and changes are recorded there as *fleet-policy*.

@@ -94,7 +94,7 @@ test('watsonx live call formats Granite payload and tracks token usage', async (
   }
 });
 
-test('team assistant reads and heeds Shared Team Notes and enabled skills', async () => {
+test('team assistant reads and heeds Shared team notes and enabled skills', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'tc-wx-notes-'));
   try {
     const cfg = loadConfig({
@@ -126,7 +126,7 @@ test('team assistant reads and heeds Shared Team Notes and enabled skills', asyn
     assert.match(sysPrompt, /Nova Helper/);
     assert.match(sysPrompt, /Release Freeze Guidance/);
     assert.match(sysPrompt, /Never deploy to prod-internal-radio on Fridays/);
-    assert.match(sysPrompt, /## Active Team Skills/);
+    assert.match(sysPrompt, /## Active team skills/);
     assert.match(sysPrompt, /project-export-lookup/);
 
     const resp = await wx.chat({ prompt: 'What are the release freeze rules for Fridays?', contextData });

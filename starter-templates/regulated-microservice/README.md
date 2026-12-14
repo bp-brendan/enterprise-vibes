@@ -10,4 +10,4 @@ The pattern a squad copies for a service that handles internal or regulated data
 
 Every tagged resource also gets `squad:<squad>` and `data:<data_classification>`. The CBR rule starts in `report` mode (logs only); set `cbr_enforcement_mode = "enabled"` once the logs look right. Everything is on $0 plans; Object Storage Lite is reused when the account has one.
 
-Deploy it from a Team Catalog (see [../README.md](../README.md)) or locally with `terraform init && terraform apply`.
+Deploy it from a team catalog (see [../README.md](../README.md)) or locally with `terraform init && terraform apply`.

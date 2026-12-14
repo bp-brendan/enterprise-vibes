@@ -7,4 +7,4 @@ A Code Engine app that scales to zero, its own Object Storage bucket and watsonx
 - **Inference:** watsonx.ai calls need a project or deployment space. Use your team's (Teamspace makes one) or create one in watsonx.ai and pass its ID to your app.
 - **Clean undeploy:** the bucket has `force_delete = true`.
 
-Deploy it from a Team Catalog (see [../README.md](../README.md)) or locally with `terraform init && terraform apply`.
+Deploy it from a team catalog (see [../README.md](../README.md)) or locally with `terraform init && terraform apply`.

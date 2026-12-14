@@ -106,18 +106,18 @@ function fakeProjects() {
   };
 }
 
-test('projects start only from Team Catalog items, the timer policy always applies and every creation is audited', async () => {
+test('projects start only from team catalog items, the timer policy always applies and every creation is audited', async () => {
   const projectsService = fakeProjects();
   const srv = await startServer({ ...PROD_ENV, EPHEMERAL_TEARDOWN_MODE: 'on' }, { iamService: fakeIamService(), projectsService });
   const call = caller(srv);
   const admin = srv.cookieFor(ADMIN, 'admin');
   const user = srv.cookieFor(USER, 'user');
   try {
-    // Not in the Team Catalog: refused for everyone, Admins included.
+    // Not in the team catalog: refused for everyone, Admins included.
     for (const who of [admin, user]) {
       const res = await call(who, 'POST', '/api/projects', { name: 'rogue', catalogId: 'ibm-cloud-public', offeringId: 'gc-anything' });
       assert.equal(res.status, 400);
-      assert.match(res.data.error, /Team Catalog/);
+      assert.match(res.data.error, /team catalog/);
     }
     assert.equal((await call(user, 'POST', '/api/projects', { name: 'no-template' })).status, 400);
     assert.equal(projectsService.projects.length, 0);
@@ -186,7 +186,7 @@ test('an Activity rollback opens a pull request when rollbacks are governed', as
   }
 });
 
-test('Team Notes: Admins can keep editing to themselves, the fleet policy can lock that, and governed notes are Admin-only like pins', async () => {
+test('Team notes: Admins can keep editing to themselves, the fleet policy can lock that, and governed notes are Admin-only like pins', async () => {
   const srv = await startServer(PROD_ENV, { iamService: fakeIamService() });
   const call = caller(srv);
   const admin = srv.cookieFor(ADMIN, 'admin');

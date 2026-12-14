@@ -235,7 +235,11 @@ test('DEMO_MODE=false fails closed: 401 unauthenticated on /api/* and /mcp, 403 
     });
     assert.equal(adminAddDa.status, 201);
 
-    const pubDas = await (await fetch(`${srv.baseUrl}/api/catalog/public-das`, { headers: { Cookie: userCookie } })).json();
+    // Members never browse the IBM Cloud catalog (they start from the team catalog or import a project).
+    const userPub = await fetch(`${srv.baseUrl}/api/catalog/public-das`, { headers: { Cookie: userCookie } });
+    assert.equal(userPub.status, 403);
+    assert.match((await userPub.json()).error, /Only Admins browse the IBM Cloud catalog/);
+    const pubDas = await (await fetch(`${srv.baseUrl}/api/catalog/public-das`, { headers: { Cookie: adminCookie } })).json();
     const vpcDa = pubDas.architectures.find((a) => a.id === 'da-vpc-landing-zone');
     assert.equal(vpcDa?.inTeamCatalog, true);
 
@@ -428,7 +432,7 @@ test('status service parses live IBM Cloud RSS and external Statuspage v2 feeds 
       { id: 'object-storage', name: 'Cloud Object Storage', visibility: 'available', statusKeywords: ['cloud object storage'] },
       { id: 'hashicorp-cloud', name: 'HashiCorp Cloud Platform', visibility: 'available', statusUrl: 'https://status.hashicorp.com/api/v2/summary.json' }
     ],
-    // Available apps only reach the Status Pulse list once this person pins them.
+    // Available apps only reach the status pulse list once this person pins them.
     pinnedAppIds: ['hashicorp-cloud']
   });
 
@@ -446,11 +450,12 @@ test('Work with AI drawer: Connect your agent generates a key into the prompt; S
   const css = await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
   assert.match(html, /<span class="tc-nav-label"><span class="tc-nav-label-long">Work with <\/span>AI<\/span>/);
   assert.doesNotMatch(html, /Connect AI/);
-  // One content switcher: Team skills | Starter skills | Connect your agent (MCP keys live inside Connect your agent).
+  // One content switcher: team skills | Starter skills | Connect your agent (MCP keys live inside Connect your agent).
   assert.match(js, /const labels = \{ team: 'Team skills', starter: 'Starter skills', connect: 'Connect your agent' \}/);
-  assert.match(js, /class: 'tc-content-switcher', role: 'tablist'/);
+  assert.match(js, /ui\.tabs\(\{ variant: 'switcher', label: 'Work with AI'/);
   assert.match(js, /\{ skills: lastSkills, tokens: 'connect' \}\[initialTab\]/, 'deep links to skills and tokens keep working');
-  assert.match(js, /ArrowRight: i \+ 1, ArrowLeft: i - 1, Home: 0, End: views\.length - 1/);
+  const comp = await fs.readFile(new URL('../public/components.js', import.meta.url), 'utf8');
+  assert.match(comp, /ArrowRight: i \+ 1, ArrowLeft: i - 1, Home: 0, End: keys\.length - 1/);
   assert.match(css, /\.tc-switch \{[^}]*min-height: 44px/);
   assert.doesNotMatch(js, /Admin settings →/);
   assert.match(js, /function createSettingsLink/);
@@ -465,7 +470,7 @@ test('Work with AI drawer: Connect your agent generates a key into the prompt; S
   assert.match(js, /function collapsiblePrompt/);
 });
 
-test('"/" outside a text field starts a Team Skill in the Ask box or open chat', async () => {
+test('"/" outside a text field starts a team skill in the Ask box or open chat', async () => {
   const fs = await import('node:fs/promises');
   const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   assert.match(js, /if \(e\.key === '\/' && !e\.metaKey && !e\.ctrlKey && !e\.altKey && !e\.defaultPrevented\) startSlashCommand\(e\)/);
@@ -487,10 +492,10 @@ test('empty Apps area offers Admins starter sets whose apps all exist; usage pil
   for (const id of ids) assert.ok(known.has(id), `starter app ${id} is a default app`);
   assert.match(js, /visibility: 'included'/);
   assert.match(js, /text: 'AI tokens'/);
-  assert.match(js, /text: 'Style' \}/);
+  assert.match(js, /\{ key: 'look', label: 'Style' \}/);
 });
 
-test('empty Team Notes show editable example notes that live only in the page', async () => {
+test('empty team notes show editable example notes that live only in the page', async () => {
   const fs = await import('node:fs/promises');
   const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   const { buildDefaultNotes } = await import('../src/defaults.js');
@@ -614,7 +619,7 @@ test('deployment inputs: applied when they change, skipped when the same, never 
   assert.equal((await first.store.getConfig()).title, 'Platform team');
   assert.equal((await first.store.getNotes()).title, 'Platform notes');
   assert.ok((await first.store.getAllSkillsForRepo())['release-checklist']);
-  assert.match((await first.store.getAuditLog(1))[0].detail, /^Applied settings \(title\), Team Notes, 1 Team Skill/);
+  assert.match((await first.store.getAuditLog(1))[0].detail, /^Applied settings \(title\), team notes, 1 team skill/);
 
   // An Admin renames it; a redeploy with the same inputs keeps the Admin's edit.
   await first.store.updateConfig({ title: 'Renamed by an Admin' });
@@ -639,7 +644,7 @@ test('deployment inputs: applied when they change, skipped when the same, never 
   assert.equal((await withRepo.store.getConfig()).title, 'Platform & SRE');
 });
 
-test('Admins get the Activity log and IBM Cloud deep links; the Team Catalog links to Catalog Management', async () => {
+test('Admins get the Activity log and IBM Cloud deep links; the team catalog links to Catalog Management', async () => {
   const { buildAdminLinks } = await import('../src/adminLinks.js');
   const groups = buildAdminLinks({ usersAccessGroupId: 'AccessGroupId-u', teamCatalogId: 'cat-1', watsonxProjectId: 'wx-1' });
   const urls = groups.flatMap((g) => g.items.map((i) => i.url));
@@ -816,13 +821,13 @@ test('UI refinements: 2-row project cap, import tab, status popover, L1/L2 tabs,
   assert.match(js, /QUICK_THEMES = \[[\s\S]*id: 'dark'[\s\S]*Dark Carbon/);
   assert.match(js, /Even split[\s\S]*class: 'tc-cap-planner'/);
   assert.doesNotMatch(js, /statusLabel\.textContent = enabled \? 'On' : 'Off'/);
-  assert.match(js, /class: 'tc-subtabs'/);
+  assert.match(js, /variant: 'subtabs'/);
   assert.match(js, /class: 'tc-activity-meta'/);
   assert.match(js, /id: 'tc-settings-acc-assistant'/);
   assert.match(js, /focusSection = 'assistant';\s*renderPanel\(\);/);
   assert.match(css, /\.tc-chat-msg\.user \.tc-chat-skill-tag/);
   assert.match(css, /\.tc-assistant-avatar/);
-  assert.match(css, /:is\(\.tc-apps-grid, \.tc-projects-grid[^)]*\)\.has-more-right/);
+  assert.match(css, /\.tc-scroll-fade-x\.has-more-right/);
   assert.match(css, /\.tc-view-outputs-link[\s\S]*?color:\s*var\(--tc-ink-secondary\)/);
   assert.match(css, /\.tc-subtabs[\s\S]*\.tc-subtab\.is-active/);
   assert.match(css, /@media \(max-width: 700px\)[\s\S]*\.tc-nav-label \{ display: none; \}/);
@@ -854,8 +859,11 @@ test('drawer a11y: focus goes to close, Tab is trapped, focus returns to the ope
     fs.readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
     fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8')
   ]);
-  assert.match(js, /\$\('tc-drawer-close'\)\.focus\(/);
-  assert.match(js, /\$\('tc-drawer'\)\.addEventListener\('keydown', trapDrawerFocus\)/);
-  assert.match(js, /drawerOpener\.focus\(/);
+  // The shell lives in components.js (createDrawer); app.js wires it to the drawer markup.
+  const comp = await fs.readFile(new URL('../public/components.js', import.meta.url), 'utf8');
+  assert.match(js, /closeBtn: \$\('tc-drawer-close'\)/);
+  assert.match(comp, /closeBtn\.focus\(/);
+  assert.match(comp, /drawer\.addEventListener\('keydown', trap\)/);
+  assert.match(comp, /opener\.focus\(/);
   assert.doesNotMatch(html, /id="tc-modal"|id="tc-notes-autosave"/);
 });

@@ -123,7 +123,7 @@ export const CONSOLE_SCHEMA = {
     aiMonthlyTokensPerPerson: { type: 'integer', minimum: 0, maximum: 10000000 },
     sampleData: { type: 'boolean' },
     aiAllowanceRequests: { type: 'boolean' },
-    // Who can edit Team Notes in the console: everyone (default) or Admins only.
+    // Who can edit team notes in the console: everyone (default) or Admins only.
     notesMode: { enum: ['everyone', 'admins'] },
     apps: {
       type: 'array',
@@ -186,7 +186,7 @@ export const CONSOLE_SCHEMA = {
         repoAlerts: { type: 'boolean' }
       }
     },
-    // Self-destruct timer policy (templates opt in per Team Catalog item). Hours; maxActivePerUser 0 = no limit.
+    // Self-destruct timer policy (templates opt in per team catalog item). Hours; maxActivePerUser 0 = no limit.
     ephemeral: {
       type: 'object',
       additionalProperties: false,
@@ -237,18 +237,18 @@ export const ADMIN_SETTINGS = Object.fromEntries(
     ['assistant.enabled', 'aiEnabled', 'AI assistant'],
     ['aiMonthlyTokensPerPerson', 'aiMonthlyTokensPerPerson', 'AI tokens per person'],
     ['aiAllowanceRequests', 'aiAllowanceRequests', 'AI allowance requests'],
-    ['notesMode', 'notesMode', 'Team Notes editing'],
+    ['notesMode', 'notesMode', 'Team notes editing'],
     ['sampleData', 'sampleData', 'Demo mode'],
     ['skillOrder', 'skillOrder', 'Team skill order'],
-    ['statusPulse.ciAlerts', 'statusPulse.ciAlerts', 'Status Pulse CI alerts'],
-    ['statusPulse.repoAlerts', 'statusPulse.repoAlerts', 'Status Pulse repo alerts'],
+    ['statusPulse.ciAlerts', 'statusPulse.ciAlerts', 'Status pulse CI alerts'],
+    ['statusPulse.repoAlerts', 'statusPulse.repoAlerts', 'Status pulse repo alerts'],
     ['broadcasts.enabled', 'broadcastsEnabled', 'Broadcast banners'],
     ['assistant.model', 'aiModelId', 'Ask model'],
     ['mcp.enabled', 'mcpEnabled', 'MCP server'],
     ['mcp.userTokens', 'mcpUserTokensEnabled', 'MCP: member self-service keys'],
     ['mcp.scope.projects', 'mcpScope.projects', 'MCP: projects and outputs'],
-    ['mcp.scope.notes', 'mcpScope.notes', 'MCP: Team Notes'],
-    ['mcp.scope.skills', 'mcpScope.skills', 'MCP: Team Skills'],
+    ['mcp.scope.notes', 'mcpScope.notes', 'MCP: team notes'],
+    ['mcp.scope.skills', 'mcpScope.skills', 'MCP: team skills'],
     ['mcp.scope.diagrams', 'mcpScope.diagrams', 'MCP: architecture diagrams'],
     ['ephemeral.defaultTtlHours', 'ephemeral.defaultTtlHours', 'Self-destruct timer: default'],
     ['ephemeral.maxTtlHours', 'ephemeral.maxTtlHours', 'Self-destruct timer: maximum'],
@@ -543,7 +543,7 @@ export function withEnabledFlag(content, name, enabled) {
   const text = stripEnabledFlag(content);
   const m = text.match(FRONTMATTER_RE);
   if (!m) {
-    return `---\nname: ${name}\ndescription: Team skill\nenabled: ${Boolean(enabled)}\n---\n\n${text}`;
+    return `---\nname: ${name}\ndescription: team skill\nenabled: ${Boolean(enabled)}\n---\n\n${text}`;
   }
   return text.replace(FRONTMATTER_RE, `---\n${m[1]}\nenabled: ${Boolean(enabled)}\n---\n`);
 }

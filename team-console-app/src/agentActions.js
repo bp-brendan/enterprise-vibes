@@ -14,9 +14,9 @@ export const AGENT_MODE_LABELS = { allowed: 'Allowed', approval: 'Needs approval
 
 export const AGENT_ACTIONS = {
   extend_self_destruct: { label: 'Extend a self-destruct timer', defaultMode: 'approval', undo: true },
-  start_project_from_team_catalog: { label: 'Start a project from the Team Catalog', defaultMode: 'approval', undo: false },
-  add_team_note: { label: 'Add to Team Notes', defaultMode: 'approval', undo: true },
-  propose_skill: { label: 'Propose a Team Skill (always reviewed)', defaultMode: 'approval', undo: false },
+  start_project_from_team_catalog: { label: 'Start a project from the team catalog', defaultMode: 'approval', undo: false },
+  add_team_note: { label: 'Add to team notes', defaultMode: 'approval', undo: true },
+  propose_skill: { label: 'Propose a team skill (always reviewed)', defaultMode: 'approval', undo: false },
   pin_project_output: { label: 'Pin or unpin a project output', defaultMode: 'allowed', undo: true },
   reorder_apps: { label: "Reorder the owner's own apps", defaultMode: 'allowed', undo: true },
   post_broadcast: { label: 'Post a broadcast banner (Admin-owned keys only)', defaultMode: 'off', undo: true, adminOnly: true },
@@ -137,11 +137,11 @@ export const WRITE_TOOL_DEFINITIONS = [
   },
   {
     name: 'start_project_from_team_catalog',
-    description: "Start a new IBM Cloud project from a Team Catalog template (list_team_catalog shows them), with the team's self-destruct timer policy applied. May return pending_approval.",
+    description: "Start a new IBM Cloud project from a team catalog template (list_team_catalog shows them), with the team's self-destruct timer policy applied. May return pending_approval.",
     inputSchema: {
       type: 'object',
       properties: {
-        offering_id: { ...str, description: 'Team Catalog item id (or private offering id).' },
+        offering_id: { ...str, description: 'Team catalog item id (or private offering id).' },
         catalog_id: { ...str, description: "Optional: the item's catalog id." },
         flavor_name: { ...str, description: 'Optional flavor name offered by the item.' },
         name: { ...str, description: 'Project name.' },
@@ -155,12 +155,12 @@ export const WRITE_TOOL_DEFINITIONS = [
   },
   {
     name: 'add_team_note',
-    description: 'Append a short Markdown entry to the end of Team Notes. Follows the team rule for who may edit notes and any pull-request review. May return pending_approval.',
+    description: 'Append a short Markdown entry to the end of team notes. Follows the team rule for who may edit notes and any pull-request review. May return pending_approval.',
     inputSchema: { type: 'object', properties: { text: { ...str, description: 'Markdown to append (at most 4,000 characters).' } }, required: ['text'], additionalProperties: false }
   },
   {
     name: 'propose_skill',
-    description: 'Propose a new or changed Team Skill (SKILL.md). Never applied directly: it opens a pull request when a team repo is linked, otherwise it waits for an Admin to approve it.',
+    description: 'Propose a new or changed team skill (SKILL.md). Never applied directly: it opens a pull request when a team repo is linked, otherwise it waits for an Admin to approve it.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -424,7 +424,7 @@ export function createAgentWriteRunner({ store, actions, ownerSession, limiter =
     };
   }
 
-  /** Status Pulse: Admins see requests waiting; an owner sees their agents' requests waiting or decided today. */
+  /** Status pulse: Admins see requests waiting; an owner sees their agents' requests waiting or decided today. */
   async function pulseBlocks(viewer) {
     if (!viewer?.email) return [];
     const list = await listRequests();

@@ -1,6 +1,6 @@
 ---
 name: format-team-note
-description: Turn rough notes (a meeting, an incident, a decision) into a tidy Team Notes entry ready to save.
+description: Turn rough notes (a meeting, an incident, a decision) into a tidy team notes entry ready to save.
 button_label: Format a team note
 show_in_chat_box: true
 visibility: all
@@ -10,7 +10,7 @@ fallback_mode: raw_cleanup
 
 # Format a team note
 
-Purpose: turn the person's rough notes into one Team Notes entry, ready to save.
+Purpose: turn the person's rough notes into one team notes entry, ready to save.
 
 ## Uses
 - Only the text the person typed after the command. Nothing else.

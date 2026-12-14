@@ -3,9 +3,9 @@
 
 export const AGENT_ACTION_LABELS = {
   extend_self_destruct: 'Extend a self-destruct timer',
-  start_project_from_team_catalog: 'Start a project from the Team Catalog',
-  add_team_note: 'Add to Team Notes',
-  propose_skill: 'Propose a Team Skill (always reviewed)',
+  start_project_from_team_catalog: 'Start a project from the team catalog',
+  add_team_note: 'Add to team notes',
+  propose_skill: 'Propose a team skill (always reviewed)',
   pin_project_output: 'Pin or unpin a project output',
   reorder_apps: "Reorder the owner's own apps",
   post_broadcast: 'Post a broadcast banner (Admin-owned keys only)',
@@ -33,10 +33,23 @@ export function agentBadge(agent) {
 
 /** Customize → AI: master switch, kill switch and a mode per action (each lockable by fleet_policy). */
 export function agentActionsSettings(cfg, { settingsAccordion }) {
-  const { el, saveConfigPatch, policyLocked, policyLockBadge, repoReadOnly } = h;
+  const { el, ui, saveConfigPatch, policyLocked, policyLockBadge, repoReadOnly } = h;
   const a = cfg.agents || {};
-  const enabledChk = el('input', { type: 'checkbox', checked: a.writeEnabled === true, disabled: policyLocked('agents.writeEnabled') || repoReadOnly() });
-  const readOnlyChk = el('input', { type: 'checkbox', checked: a.readOnly === true, disabled: policyLocked('agents.readOnly') || repoReadOnly() });
+  const enabledRow = ui.switchField({
+    label: 'Allow agent actions (write keys)',
+    help: 'An agent never does more than its owner could in Teamspace. Write keys last 1 or 7 days. Needs approval sends the action to an Admin first; every action shows in Activity with an Agent badge.',
+    checked: a.writeEnabled === true,
+    disabled: policyLocked('agents.writeEnabled') || repoReadOnly(),
+    badge: policyLockBadge('agents.writeEnabled')
+  });
+  const readOnlyRow = ui.switchField({
+    label: 'All agents read-only (kill switch)',
+    checked: a.readOnly === true,
+    disabled: policyLocked('agents.readOnly') || repoReadOnly(),
+    badge: policyLockBadge('agents.readOnly')
+  });
+  const enabledChk = enabledRow.input;
+  const readOnlyChk = readOnlyRow.input;
   const selects = Object.fromEntries(
     Object.keys(AGENT_ACTION_LABELS).map((k) => [
       k,
@@ -57,9 +70,8 @@ export function agentActionsSettings(cfg, { settingsAccordion }) {
   ]);
   enabledChk.addEventListener('change', () => { rows.hidden = !enabledChk.checked; });
   return settingsAccordion('Agent actions', 'Let agents with a write key act for their owner, within the owner’s own rights', [
-    el('label', { class: 'tc-layout-show' }, [enabledChk, el('span', { text: 'Allow agent actions (write keys)' }), policyLockBadge('agents.writeEnabled')]),
-    el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'An agent never does more than its owner could in Teamspace. Write keys last 1 or 7 days. Needs approval sends the action to an Admin first; every action shows in Activity with an Agent badge.' }),
-    el('label', { class: 'tc-layout-show' }, [readOnlyChk, el('span', { text: 'All agents read-only (kill switch)' }), policyLockBadge('agents.readOnly')]),
+    enabledRow,
+    readOnlyRow,
     rows,
     el('div', { class: 'tc-btn-group' }, [
       el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Agent requests', onClick: () => openAgentRequestsDrawer() }),
@@ -80,7 +92,7 @@ export function agentActionsSettings(cfg, { settingsAccordion }) {
 
 /** Approval queue and recent agent actions: Admins see all and approve or deny; others see their own keys'. */
 export function openAgentRequestsDrawer() {
-  const { el, api, showToast, openDrawer, formatRelativeTime, isAdmin } = h;
+  const { el, ui, emptyView, api, showToast, openDrawer, formatRelativeTime, isAdmin } = h;
   openDrawer('agent-requests', 'Agent requests', 'Agent actions waiting for approval, and what agents did', 460, async (body) => {
     const wrap = el('div', { class: 'tc-activity-list', 'aria-busy': 'true' });
     body.append(wrap);
@@ -89,7 +101,7 @@ export function openAgentRequestsDrawer() {
       try {
         data = await api('/api/agent-requests');
       } catch (err) {
-        wrap.textContent = err.message;
+        wrap.replaceChildren(ui.errorState({ compact: true, title: 'Couldn’t load agent requests', text: err.message, onRetry: load }));
         return;
       }
       wrap.textContent = '';
@@ -114,7 +126,7 @@ export function openAgentRequestsDrawer() {
         });
       const pending = data.requests.filter((r) => r.status === 'pending');
       wrap.append(el('h3', { class: 'tc-settings-section-title', text: `Waiting (${pending.length})` }));
-      if (!pending.length) wrap.append(el('p', { class: 'tc-muted-sm', text: 'Nothing waiting.' }));
+      if (!pending.length) wrap.append(emptyView('agentRequestsPending'));
       for (const r of pending) {
         wrap.append(
           el('div', { class: 'tc-activity-row' }, [
@@ -140,7 +152,7 @@ export function openAgentRequestsDrawer() {
         }
       }
       wrap.append(el('h3', { class: 'tc-settings-section-title', text: 'Recent agent actions' }));
-      if (!data.actions.length) wrap.append(el('p', { class: 'tc-muted-sm', text: 'No agent actions yet.' }));
+      if (!data.actions.length) wrap.append(emptyView('agentActions'));
       for (const a of data.actions) {
         const note = a.undoneAt ? ' (undone)' : a.outcome === 'failed' ? ' (failed)' : a.outcome === 'pending-review' ? ' (pull request)' : '';
         wrap.append(el('div', { class: 'tc-activity-row' }, [

@@ -36,7 +36,7 @@ test('this repo’s Teamspace catalog flavors deploy with zero inputs (every inp
   assert.ok(arch.oneClickFlavors.length >= 1);
 });
 
-test('the Team Catalog marks live private offerings One click from their version configuration', async () => {
+test('the team catalog marks live private offerings One click from their version configuration', async () => {
   const cfg = loadConfig({ STORAGE_MODE: 'local', DATA_DIR: '/tmp/unused', DEMO_MODE: 'false', TEAM_CATALOG_ID: 'cat-1' });
   const fetchImpl = async (url) => (String(url).includes('/catalogs/cat-1/offerings') ? jsonResponse({ resources: [OFFERING, { id: 'off-2', name: 'needs-inputs', kinds: [{ versions: [{ configuration: [{ key: 'k', required: true }] }] }] }] }) : jsonResponse({}, 404));
   const svc = createCatalogService(cfg, { iamClient, fetchImpl });

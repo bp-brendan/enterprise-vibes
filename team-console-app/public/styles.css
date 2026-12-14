@@ -498,12 +498,43 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   gap: 0.8rem;
 }
 
-.tc-card-head {
+.tc-card-head, .tc-section-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 0.5rem 0.75rem;
+  min-height: 32px;
 }
+/* CardHeader / SectionHeader actions (components.js): one button style, same gap, right-aligned; they wrap under
+   the title on narrow screens rather than squeezing it. */
+.tc-head-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.5rem; margin-left: auto; }
+.tc-head-actions:empty { display: none; }
+.tc-head-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  height: 32px;
+  padding: 0 0.75rem;
+  border: 1px solid var(--tc-border);
+  border-radius: 10px;
+  background: var(--tc-surface);
+  color: var(--tc-ink-primary);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tc-head-btn[hidden] { display: none; }
+.tc-head-btn:hover { background: var(--tc-surface-subtle); }
+.tc-head-btn:focus-visible { outline: 2px solid var(--tc-accent-blue); outline-offset: 2px; }
+.tc-head-btn[aria-pressed="true"] { background: var(--tc-surface-subtle); border-color: var(--tc-ink-secondary); }
+.tc-head-btn svg { width: 16px; height: 16px; }
+/* 44px hit area on touch without changing the 32px look. */
+@media (pointer: coarse) { .tc-head-btn::after { content: ''; position: absolute; inset: -6px 0; } }
 
 .tc-section-title {
   margin: 0;
@@ -714,14 +745,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   gap: 0.85rem;
 }
 
-.tc-section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-}
-
-.tc-section-actions { display: flex; align-items: center; gap: 0.5rem; }
 
 /* Apps Grid */
 .tc-apps-grid {
@@ -2022,7 +2045,7 @@ input:disabled + span,
     padding-inline: 1.1rem;
   }
   .tc-section-head { flex-wrap: wrap; }
-  .tc-section-actions { flex-wrap: wrap; }
+  .tc-head-actions { flex-wrap: wrap; }
 }
 
 @media (max-width: 520px) {
@@ -2680,27 +2703,28 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 .tc-chip-scroller .tc-chip-row::-webkit-scrollbar,
 #tc-hero-chips::-webkit-scrollbar,
 .tc-apps-grid.is-capped::-webkit-scrollbar { display: none; }
-/* Edge fades: a narrow, faint fade on an edge only while more content hides that way (app.js updateScrollFade
-   sets has-more-left / has-more-right from the scroll position). Content that fits gets no fade at all. */
-:is(.tc-apps-grid, .tc-projects-grid, .tc-shortcuts-row, .tc-chip-row, #tc-hero-chips) {
+/* ScrollFade (components.js scrollFade): a narrow, faint fade on an edge only while more content hides that way.
+   Drawn with mask-image, so nothing sits over the content or catches clicks; static, so nothing moves for
+   prefers-reduced-motion. Content that fits gets no fade at all. */
+.tc-scroll-fade-x, .tc-scroll-fade-y {
   --tc-fade-w: 20px;
-  --tc-fade-l: 0px;
-  --tc-fade-r: 0px;
-  --tc-fade-la: 1;
-  --tc-fade-ra: 1;
+  --tc-fade-a: 0px;
+  --tc-fade-b: 0px;
+  --tc-fade-aa: 1;
+  --tc-fade-ba: 1;
 }
-:is(.tc-apps-grid, .tc-projects-grid, .tc-shortcuts-row, .tc-chip-row, #tc-hero-chips).has-more-left { --tc-fade-l: var(--tc-fade-w); --tc-fade-la: 0.25; }
-:is(.tc-apps-grid, .tc-projects-grid, .tc-shortcuts-row, .tc-chip-row, #tc-hero-chips).has-more-right { --tc-fade-r: var(--tc-fade-w); --tc-fade-ra: 0.25; }
-:is(.tc-apps-grid, .tc-projects-grid, .tc-shortcuts-row, .tc-chip-row, #tc-hero-chips):is(.has-more-left, .has-more-right) {
-  -webkit-mask-image: linear-gradient(to right, rgba(0, 0, 0, var(--tc-fade-la)) 0, #000 var(--tc-fade-l), #000 calc(100% - var(--tc-fade-r)), rgba(0, 0, 0, var(--tc-fade-ra)) 100%);
-          mask-image: linear-gradient(to right, rgba(0, 0, 0, var(--tc-fade-la)) 0, #000 var(--tc-fade-l), #000 calc(100% - var(--tc-fade-r)), rgba(0, 0, 0, var(--tc-fade-ra)) 100%);
+.tc-scroll-fade-x.has-more-left, .tc-scroll-fade-y.has-more-top { --tc-fade-a: var(--tc-fade-w); --tc-fade-aa: 0.25; }
+.tc-scroll-fade-x.has-more-right, .tc-scroll-fade-y.has-more-bottom { --tc-fade-b: var(--tc-fade-w); --tc-fade-ba: 0.25; }
+.tc-scroll-fade-x:is(.has-more-left, .has-more-right) {
+  -webkit-mask-image: linear-gradient(to right, rgba(0, 0, 0, var(--tc-fade-aa)) 0, #000 var(--tc-fade-a), #000 calc(100% - var(--tc-fade-b)), rgba(0, 0, 0, var(--tc-fade-ba)) 100%);
+          mask-image: linear-gradient(to right, rgba(0, 0, 0, var(--tc-fade-aa)) 0, #000 var(--tc-fade-a), #000 calc(100% - var(--tc-fade-b)), rgba(0, 0, 0, var(--tc-fade-ba)) 100%);
 }
-
-/* Status Pulse: once the list scrolls, notices fade softly as they pass under the card's header. */
-.tc-status-stack.has-more-top {
-  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.2) 0, #000 22px);
-          mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.2) 0, #000 22px);
+.tc-scroll-fade-y:is(.has-more-top, .has-more-bottom) {
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--tc-fade-aa)) 0, #000 var(--tc-fade-a), #000 calc(100% - var(--tc-fade-b)), rgba(0, 0, 0, var(--tc-fade-ba)) 100%);
+          mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--tc-fade-aa)) 0, #000 var(--tc-fade-a), #000 calc(100% - var(--tc-fade-b)), rgba(0, 0, 0, var(--tc-fade-ba)) 100%);
 }
+/* A drawer with a sticky footer keeps its buttons fully visible: no bottom fade there. */
+.tc-drawer-body.tc-scroll-fade-y:has(.tc-drawer-sticky-footer) { --tc-fade-b: 0px; --tc-fade-ba: 1; }
 
 /* Skill panel & clean aligned skill cards (Work with AI → Skills) */
 .tc-skill-chip.has-label { font-family: inherit; font-size: 0.8rem; }
@@ -2935,12 +2959,15 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 0.6rem;
 }
-.tc-app-starter-card {
+/* Tile (components.js tile): a selectable card; pressed tiles show a check. */
+.tc-tile {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+  min-height: 44px;
   text-align: left;
-  padding: 0.8rem 0.9rem;
+  padding: 0.8rem 2.2rem 0.8rem 0.9rem;
   border: 1px solid var(--tc-border);
   border-radius: 12px;
   background: var(--tc-surface-subtle);
@@ -2949,11 +2976,16 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   cursor: pointer;
   transition: border-color 140ms ease, background 140ms ease;
 }
-.tc-app-starter-card:hover { border-color: var(--tc-accent-blue); background: var(--tc-surface); }
-.tc-app-starter-card:focus-visible { outline: 2px solid var(--tc-accent-blue); outline-offset: 2px; }
-.tc-app-starter-name { font-weight: 600; font-size: 0.88rem; color: var(--tc-ink-primary); }
-.tc-app-starter-blurb { font-size: 0.8rem; color: var(--tc-ink-secondary); }
-.tc-app-starter-apps { font-size: 0.74rem; color: var(--tc-ink-secondary); line-height: 1.4; }
+.tc-tile:hover { border-color: var(--tc-accent-blue); background: var(--tc-surface); }
+.tc-tile:focus-visible { outline: 2px solid var(--tc-accent-blue); outline-offset: 2px; }
+.tc-tile.is-selected { border-color: var(--tc-accent-blue); box-shadow: inset 0 0 0 1px var(--tc-accent-blue); background: var(--tc-surface); }
+.tc-tile-check { position: absolute; top: 0.7rem; right: 0.7rem; width: 18px; height: 18px; border: 1px solid var(--tc-border); border-radius: 4px; background: var(--tc-surface); }
+.tc-tile.is-selected .tc-tile-check { background: var(--tc-accent-blue); border-color: var(--tc-accent-blue); }
+.tc-tile.is-selected .tc-tile-check::after { content: ''; position: absolute; left: 5px; top: 1px; width: 5px; height: 10px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.tc-tile-title { font-weight: 600; font-size: 0.88rem; color: var(--tc-ink-primary); }
+.tc-tile-text { font-size: 0.8rem; color: var(--tc-ink-secondary); }
+.tc-tile-meta { font-size: 0.74rem; color: var(--tc-ink-secondary); line-height: 1.4; }
+@media (prefers-reduced-motion: reduce) { .tc-tile { transition: none; } }
 
 /* Example Team Notes shown before the team writes its own: a touch quieter than real notes. */
 .tc-notes-starter { color: var(--tc-ink-secondary); }
@@ -3455,8 +3487,6 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 .tc-skill-option-add .tc-skill-option-name { color: var(--tc-accent-blue); }
 
 /* Reorderable rows (Edit Shortcuts, page layout): drag by the handle; arrow buttons do the same from the keyboard. */
-.tc-drag-handle { cursor: grab; color: var(--tc-ink-secondary); font-size: 0.8rem; letter-spacing: -2px; padding: 0 0.2rem; user-select: none; }
-.tc-drag-handle:active { cursor: grabbing; }
 .tc-reorder-row.is-dragging { opacity: 0.4; }
 
 /* Consistent Customize links & Admin tools inside the View menu and Team panel */
@@ -3661,7 +3691,7 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 .tc-status-open { display: flex; align-items: flex-start; gap: 0.65rem; flex: 1 1 14rem; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; min-height: 44px; }
 .tc-status-split .tc-pill-cta { min-height: 44px; }
 .tc-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-/* Team Notes and Status Pulse keep a steady height on Home and scroll inside, so a long note or a busy day
+/* Team notes and status pulse keep a steady height on Home and scroll inside, so a long note or a busy day
    doesn't push Apps and Projects off the screen. The editor isn't capped (the textarea sizes itself). */
 .tc-notes-view,
 .tc-status-stack {
@@ -3683,20 +3713,6 @@ html { scroll-padding-top: calc(var(--tc-header-h, 4.5rem) + 0.75rem); }
 @media (prefers-color-scheme: dark) { :root { --tc-info-border: #78A9FF; --tc-info-bg: #001D6C; } }
 
 /* Customize: collapsible sections. The title is the toggle; a collapsed section shows only its title. */
-.tc-settings-fold {
-  all: unset;
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  width: 100%;
-  min-height: 44px;
-  cursor: pointer;
-  font: inherit;
-}
-.tc-settings-fold::after { content: '▾'; margin-left: auto; font-size: 0.8em; transition: transform 120ms ease; }
-.tc-settings-fold[aria-expanded="false"]::after { transform: rotate(-90deg); }
-.tc-settings-fold:focus-visible { outline: 2px solid var(--tc-accent-blue); outline-offset: 2px; border-radius: 2px; }
-.tc-settings-section.is-collapsed > :not(:first-child) { display: none; }
 
 /* Touch screens: every small button still gets a 44px target (WCAG 2.5.5). */
 @media (pointer: coarse) {
@@ -3874,15 +3890,8 @@ a.tc-tag:hover { text-decoration: underline; }
 .tc-skill-order-list { display: flex; flex-direction: column; gap: 0.6rem; }
 .tc-skill-order { display: inline-flex; align-items: center; gap: 0.2rem; flex-shrink: 0; }
 .tc-skill-order .tc-btn-xs { min-width: 32px; min-height: 32px; padding: 0 0.4rem; }
-.tc-skill-order .tc-drag-handle { cursor: grab; padding: 0 0.3rem; color: var(--tc-ink-secondary); user-select: none; }
 
 /* Skill editor: Save and Cancel at the left, Delete at the far right (its own line on phones). */
-.tc-skill-editor-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
-.tc-skill-editor-delete { margin-left: auto; }
-.tc-skill-editor-actions .tc-btn-sm { min-height: 44px; }
-@media (max-width: 480px) {
-  .tc-skill-editor-delete { flex-basis: 100%; margin-left: 0; display: flex; justify-content: flex-end; }
-}
 
 /* Step-by-step skills in chat */
 .tc-flow-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.6rem; margin: 0.15rem 0 0.45rem; }
@@ -3926,3 +3935,33 @@ a.tc-tag:hover { text-decoration: underline; }
   .tc-content-switcher { flex-basis: 100%; }
   .tc-switch { white-space: normal; }
 }
+
+/* Components (components.js): EmptyState, ErrorState, ActionRow, Notice, ConfirmButton, KeyRow. */
+.tc-empty-state.is-compact { gap: 0.4rem; padding: 0.15rem 0; }
+.tc-empty-title { font-size: 0.9rem; }
+.tc-empty-state.is-compact .tc-empty-title { font-size: 0.84rem; }
+.tc-action-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.tc-action-row .tc-btn-sm { min-height: 44px; }
+.tc-action-row-end { margin-left: auto; }
+@media (max-width: 480px) {
+  .tc-action-row-end { flex-basis: 100%; margin-left: 0; justify-content: flex-end; }
+}
+.tc-info-callout.is-warning { border-left-color: #f1c21b; }
+.tc-notice-title { font-size: 0.84rem; }
+.tc-token-head { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+.tc-token-label { font-size: 0.85rem; }
+.tc-switch-field { display: flex; flex-direction: column; gap: 0.25rem; }
+.tc-switch-field > p { margin: 0; }
+
+/* DragHandle + Sortable (components.js): six-dot handle on hover and keyboard focus, always on touch; never shifts layout. */
+.tc-drag-handle { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 20px; width: 20px; height: 20px; color: var(--tc-ink-secondary); cursor: grab; user-select: none; opacity: 0; transition: opacity 120ms ease; touch-action: none; }
+.tc-drag-handle[hidden] { display: none; }
+.tc-drag-handle svg { width: 16px; height: 16px; fill: currentColor; }
+.tc-drag-handle:active, body.tc-is-dragging, .tc-sortable.is-dragging { cursor: grabbing; }
+.tc-sortable { position: relative; }
+.tc-sortable:hover .tc-drag-handle, .tc-sortable:focus-within .tc-drag-handle, .tc-sortable:focus-visible .tc-drag-handle { opacity: 1; }
+.tc-drag-handle.is-overlay { position: absolute; top: 4px; left: 4px; pointer-events: none; }
+.tc-shortcut-pill.has-overlay-handle { padding-left: 1.5rem; }
+.tc-shortcut-pill.has-overlay-handle .tc-drag-handle { top: 50%; transform: translateY(-50%); }
+@media (pointer: coarse) { .tc-drag-handle { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .tc-drag-handle { transition: none; } }
