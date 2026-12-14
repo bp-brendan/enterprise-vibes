@@ -571,6 +571,10 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
         }
         case 'resources/list':
           return jsonRpcSuccess(id, { resources: await listResources() });
+        case 'resources/templates/list':
+          // No parameterised resources; an empty list (not "method not found") for clients that list templates
+          // whenever the resources capability is advertised, such as gateways built on the Python SDK.
+          return jsonRpcSuccess(id, { resourceTemplates: [] });
         case 'resources/read':
           return jsonRpcSuccess(id, await readResource(params?.uri));
         case 'prompts/list':
