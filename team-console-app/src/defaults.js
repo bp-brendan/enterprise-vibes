@@ -232,7 +232,7 @@ export function buildDefaultNotes(config) {
       markdown: [
         '- Deploying new Paver agent on `prod-internal-radio` ([docs/deploy-guide](https://cloud.ibm.com/docs/projects))',
         '- Team sandbox active on `dev-sandbox-vpc` with subnet `10.240.0.0/24`',
-        '- Connect IBM Bob via `/mcp` endpoint or [download Team Skills bundle](https://cloud.ibm.com/docs/codeengine)',
+        '- Connect IBM Bob via `/mcp` endpoint or [download team skills bundle](https://cloud.ibm.com/docs/codeengine)',
         '- Weekly DA architecture review on Thursdays at 10 AM EST'
       ].join('\n'),
       updatedBy: 'Maya',

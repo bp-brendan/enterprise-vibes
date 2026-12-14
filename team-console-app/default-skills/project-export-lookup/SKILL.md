@@ -10,7 +10,7 @@ Purpose: give the exact live value (URL, bucket, VPC or subnet ID) the person as
 ## Uses
 - Projects: name, region, state (MCP `list_projects_and_exports`)
 - Outputs and pinned outputs (MCP `get_project_outputs(project_id)`)
-- Status Pulse, to flag unhealthy projects (MCP `get_urgent_status`)
+- Status pulse, to flag unhealthy projects (MCP `get_urgent_status`)
 
 ## Output template
 ```markdown

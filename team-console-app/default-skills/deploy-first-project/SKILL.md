@@ -1,11 +1,11 @@
 ---
 name: deploy-first-project
-description: Walk a team with no projects yet through creating and deploying its first IBM Cloud project from the Team Catalog.
+description: Walk a team with no projects yet through creating and deploying its first IBM Cloud project from the team catalog.
 steps:
   - title: Pick an offering
-    prompt: Pick one approved Team Catalog offering, ideally on a Lite or free plan.
+    prompt: Pick one approved team catalog offering, ideally on a Lite or free plan.
   - title: Check the rules
-    prompt: Check Team Notes for region, resource group and role rules.
+    prompt: Check team notes for region, resource group and role rules.
   - title: Create the project
     prompt: Click + New project, pick the offering and name the project.
     open: new-project
@@ -17,19 +17,19 @@ steps:
 
 # Deploy our first project
 
-Purpose: pick one approved Team Catalog offering and walk the team through its first deploy.
+Purpose: pick one approved team catalog offering and walk the team through its first deploy.
 
 ## Uses
-- Team Catalog offerings (MCP `list_team_catalog`)
+- Team catalog offerings (MCP `list_team_catalog`)
 - Projects, to check whether any exist (MCP `list_projects_and_exports`)
-- Team Notes, for rules about regions or resource groups
+- Team notes, for rules about regions or resource groups
 
 ## Output template
 ```markdown
 **Start with <offering>**: <why it fits, under 12 words>
 
 ### Before you start
-- <resource group, role or Team Notes rule>
+- <resource group, role or team notes rule>
 
 ### Steps
 1. Click **+ New project** in Teamspace.
@@ -41,10 +41,10 @@ Purpose: pick one approved Team Catalog offering and walk the team through its f
 ```
 
 ## Rules
-- Recommend exactly one offering, copied exactly from the Team Catalog. Prefer Lite or free plans.
-- Team Catalog empty or not shown: say "Your Team Catalog is empty." Suggest an Admin adds an offering. Never invent offerings.
+- Recommend exactly one offering, copied exactly from the team catalog. Prefer Lite or free plans.
+- Team catalog empty or not shown: say "Your team catalog is empty." Suggest an Admin adds an offering. Never invent offerings.
 - Projects already exist: say so and list up to 3 by exact name.
-- Teamspace Users can create projects; follow Team Notes for region and resource group.
+- Teamspace Users can create projects; follow team notes for region and resource group.
 - Outputs appear on the project card on Home; agents read them with `get_project_outputs`.
 - Bullets at most 12 words. No preamble. Under 150 words.
 
@@ -53,7 +53,7 @@ Purpose: pick one approved Team Catalog offering and walk the team through its f
 **Start with Code Engine App**: free on Lite, deploys in minutes
 
 ### Before you start
-- Use resource group `team-dev` (Team Notes).
+- Use resource group `team-dev` (team notes).
 
 ### Steps
 1. Click **+ New project** in Teamspace.

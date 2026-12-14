@@ -8,7 +8,7 @@ description: Triage what needs attention now across team projects, apps, custom 
 Purpose: list what is broken or at risk right now, most urgent first, with one next step each.
 
 ## Uses
-- Status Pulse: "Needs attention" (MCP `get_urgent_status`)
+- Status pulse: "Needs attention" (MCP `get_urgent_status`)
 - Projects: state, attention messages, console links (MCP `list_projects_and_exports`)
 - Deployed resources: config state, last deploy, failed or tainted resources (MCP `get_project_resources`)
 - IBM Cloud status: incidents and maintenance, "affects <project>" first (MCP `get_ibm_cloud_status`)

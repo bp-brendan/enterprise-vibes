@@ -165,7 +165,7 @@ function safeExternalUrl(raw) {
 
 /**
  * Shared <ExternalLink> helper enforcing target="_blank" and rel="noopener noreferrer"
- * across Apps, Shortcuts, Console deep-links, Team Notes links, Status Pulse, and ChatDrawer.
+ * across Apps, Shortcuts, Console deep-links, team notes links, status pulse, and ChatDrawer.
  */
 function createExternalLink(url, content, { className = '', title = '' } = {}) {
   const a = document.createElement('a');
@@ -501,7 +501,7 @@ const ACTIVITY_LABELS = {
 };
 
 /** Admins: what changed Teamspace's setup and who did it (deployment inputs, repo applies, exports, rollbacks). */
-/* ---------- Broadcast banners ---------- */
+/* ---------- broadcast banners ---------- */
 
 const BROADCAST_SEVERITIES = [
   { id: 'info', label: 'Info', hint: 'Each person can dismiss it.' },
@@ -845,7 +845,7 @@ function openActivityDrawer() {
                 if (canRollbackSnapshot) {
                   await api('/api/activity/rollback', { method: 'POST', body: JSON.stringify({ snapshotId: a.snapshotId }) });
                   await loadWorkspace();
-                  showToast('Rolled back workspace settings & Team Notes');
+                  showToast('Rolled back workspace settings & team notes');
                 } else {
                   const r = await api('/api/repo/rollback', { method: 'POST', body: JSON.stringify({ sha: a.commitSha }) });
                   if (r.pendingReview) {
@@ -865,7 +865,7 @@ function openActivityDrawer() {
 
             const impactPoints = [
               canRollbackSnapshot
-                ? 'Restores workspace settings (Style, layout, Apps, Shortcuts, AI limits) and Team Notes to the snapshot saved right before this change.'
+                ? 'Restores workspace settings (Style, layout, Apps, Shortcuts, AI limits) and team notes to the snapshot saved right before this change.'
                 : `Reverts the linked GitHub repo folder to commit ${a.commitSha.slice(0, 7)}${rollbackGoverned ? ' via a pull request awaiting review' : ' and applies immediately'}.`,
               'Does NOT delete IBM Cloud Projects, IAM Access Groups, active MCP tokens, or member avatars.',
               repoConnected && canRollbackSnapshot
@@ -1269,7 +1269,7 @@ function renderMarkdownInto(container, markdown) {
   flushList();
 }
 
-/* Shown while a team has no notes yet: what Team Notes are for, as examples to edit. */
+/* Shown while a team has no notes yet: what team notes are for, as examples to edit. */
 const STARTER_NOTES = {
   title: '',
   markdown: [
@@ -1283,17 +1283,17 @@ const STARTER_NOTES = {
   ].join('\n')
 };
 
-/** Why Team Notes are read-only for this person, or '' when they can edit them (the server enforces the same rule). */
+/** Why team notes are read-only for this person, or '' when they can edit them (the server enforces the same rule). */
 function notesReadOnlyReason() {
   if (isAdmin() || state.config?.notesMode !== 'admins') return '';
-  return 'Read only: your Admins edit Team Notes.';
+  return 'Read only: your Admins edit team notes.';
 }
 
 function renderNotes() {
   const notes = state.notes;
   const readOnly = notesReadOnlyReason();
   const headingEl = $('tc-notes-heading');
-  if (headingEl) headingEl.textContent = notes?.heading || 'Team Notes';
+  if (headingEl) headingEl.textContent = notes?.heading || 'Team notes';
   const view = $('tc-notes-view');
   view.textContent = '';
   const badgeSlot = $('tc-notes-repo-badge');
@@ -1305,15 +1305,15 @@ function renderNotes() {
   const editBtnEl = $('tc-notes-edit-btn');
   if (editBtnEl && !state.notesEditing) editBtnEl.hidden = Boolean(readOnly);
   const hasNotes = Boolean(String(notes?.markdown || '').trim());
-  // A title that only repeats the card's own heading ("Team Notes", "Notes") adds nothing, so it isn't shown.
-  const cardTitle = String(view.closest('section, article')?.querySelector('h2')?.textContent || 'Team Notes').trim().toLowerCase();
+  // A title that only repeats the card's own heading ("Team notes", "Notes") adds nothing, so it isn't shown.
+  const cardTitle = String(view.closest('section, article')?.querySelector('h2')?.textContent || 'Team notes').trim().toLowerCase();
   const noteTitle = String(notes?.title || '').trim();
   if (noteTitle && hasNotes && !['team notes', 'notes', cardTitle].includes(noteTitle.toLowerCase())) {
     view.appendChild(el('h3', { text: noteTitle }));
   }
   const footer = $('tc-notes-footer');
   if (!hasNotes) {
-    // Nothing saved yet: show what Team Notes are for, as example notes the team edits into its own. They live only
+    // Nothing saved yet: show what team notes are for, as example notes the team edits into its own. They live only
     // in the page, so the AI assistant and agents never read them as real team facts.
     const sample = el('div', { class: 'tc-notes-starter' });
     renderMarkdownInto(sample, STARTER_NOTES.markdown);
@@ -1556,7 +1556,7 @@ function attachSkillPicker(input, onRun) {
     input.setAttribute('aria-activedescendant', `${listId}-${active}`);
     list.querySelector('.is-active')?.scrollIntoView({ block: 'nearest' });
   };
-  // Whoever can add Team Skills (Admins) gets "Add a Team Skill" (/add-skill) in the slash menu.
+  // Whoever can add team skills (Admins) gets "Add a team skill" (/add-skill) in the slash menu.
   const canAdd = () => isAdmin();
   const total = () => matches.length + (canAdd() ? 1 : 0);
   function addOption(i) {
@@ -1567,7 +1567,7 @@ function attachSkillPicker(input, onRun) {
       'aria-selected': String(i === active)
     }, [
       el('div', { class: 'tc-skill-option-head' }, [
-        el('span', { class: 'tc-skill-option-name', text: '+ Add a Team Skill' }),
+        el('span', { class: 'tc-skill-option-name', text: '+ Add a team skill' }),
         el('span', { class: 'tc-skill-option-label', text: '/add-skill' })
       ]),
       el('span', { class: 'tc-skill-option-desc', text: 'Write a playbook your team and its agents can run' })
@@ -1740,7 +1740,7 @@ function renderStatusPulse() {
       stack.appendChild(link);
     }
   }
-  // All clear (or nothing to report): say what Status Pulse watches and when it checks again.
+  // All clear (or nothing to report): say what status pulse watches and when it checks again.
   if (!blocks.length || blocks.every((b) => b.id === 'all-healthy')) stack.appendChild(emptyView('status'));
   scrollFade(stack, { axis: 'y' });
 }
@@ -2636,7 +2636,7 @@ function layoutProjectsGrid() {
   }
 }
 
-/* ---------- Self-destruct timer: live countdowns on project tiles ---------- */
+/* ---------- self-destruct timer: live countdowns on project tiles ---------- */
 
 const SD_AMBER_MS = 2 * 60 * 60 * 1000;
 const SD_RED_MS = 15 * 60 * 1000;
@@ -2895,7 +2895,7 @@ function renderShortcuts() {
 
 const HOME_SECTIONS = [
   { id: 'ask', label: 'Ask Teamspace' },
-  { id: 'glance', label: 'Team Notes & Status Pulse' },
+  { id: 'glance', label: 'Team notes & status pulse' },
   { id: 'apps', label: 'Apps' },
   { id: 'projects', label: 'Projects' },
   { id: 'shortcuts', label: 'Shortcuts' }
@@ -3221,7 +3221,7 @@ function openProjectOutputsDrawer(projectId) {
     const searchInput = el('input', { type: 'search', class: 'tc-input', placeholder: 'Filter outputs by key or value...' });
     const listWrap = el('div', { style: 'display:flex;flex-direction:column;gap:0.7rem;' });
 
-    // Everything in the Status Pulse about this project, plus any other attention events on it, at the top for
+    // Everything in the status pulse about this project, plus any other attention events on it, at the top for
     // reference: the item that opened the panel and whatever else is affecting the same project.
     const pulse = (state.status?.blocks || []).filter((b) => b.projectId === proj.id);
     const pulseText = new Set(pulse.map((b) => String(b.text || '')));
@@ -3312,7 +3312,7 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
     return;
   }
   const assistantName = state.config?.assistantName || 'Teamspace';
-  openDrawer('chat', `Ask ${assistantName}`, 'Grounded in your Status Pulse (refreshed every 2 minutes), Projects, Team Notes & Skills', 480, (body) => {
+  openDrawer('chat', `Ask ${assistantName}`, 'Grounded in your status pulse (refreshed every 2 minutes), Projects, team notes & Skills', 480, (body) => {
     let sending = false;
     let activeSkill = null;
     const shell = el('div', { class: 'tc-chat-shell' });
@@ -3383,7 +3383,7 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
           el('div', { class: 'tc-chat-msg-head' }, [
             el('div', { class: 'tc-chat-msg-ident' }, [createAssistantAvatar(), el('strong', { text: assistantName })])
           ]),
-          el('p', { text: 'Ask about Status Pulse alerts, project outputs, Team Catalog offerings, Team Notes, or connecting IBM Bob / Claude over MCP.' }),
+          el('p', { text: 'Ask about status pulse alerts, project outputs, team catalog offerings, team notes, or connecting IBM Bob / Claude over MCP.' }),
           el('div', { class: 'tc-chat-empty-chips' }, [
             ...pillSkills().map((sk) =>
               skillPill(sk, { onClick: () => runSkillFromButton(sk.name, { input, send: sendPrompt }) })
@@ -3687,18 +3687,18 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
   });
 }
 
-/** Append a formatted note to Team Notes. The server decides whether that saves now or opens a pull request (notes governance). */
+/** Append a formatted note to team notes. The server decides whether that saves now or opens a pull request (notes governance). */
 async function saveToTeamNotes(text, btn) {
   if (btn) btn.disabled = true;
   try {
     const fetched = await api('/api/notes');
     // Demo mode's sample notes are never saved as the team's own.
-    const current = fetched.sample ? { title: 'Team Notes', markdown: '' } : fetched;
+    const current = fetched.sample ? { title: 'Team notes', markdown: '' } : fetched;
     const markdown = `${String(current.markdown || '').trimEnd()}\n\n${text}\n`.trimStart();
     const saved = await api('/api/notes', { method: 'PUT', body: JSON.stringify({ title: current.title, markdown }) });
-    const governed = await afterRepoEdit(saved, 'Saved to Team Notes');
+    const governed = await afterRepoEdit(saved, 'Saved to team notes');
     if (!governed) state.notes = saved;
-    if (btn) btn.textContent = governed ? 'Pull request opened' : 'Saved to Team Notes';
+    if (btn) btn.textContent = governed ? 'Pull request opened' : 'Saved to team notes';
   } catch (err) {
     if (btn) btn.disabled = false;
     showToast(err.message);
@@ -3885,7 +3885,7 @@ function openNewProjectDrawer(initialTab = 'team') {
     const tabs = ui.tabs({
       label: 'Start a project from',
       value: activeTab,
-      items: [{ key: 'team', label: 'Team Catalog' }, { key: 'ibm', label: 'IBM Cloud Catalog' }, { key: 'import', label: 'Import existing' }],
+      items: [{ key: 'team', label: 'Team catalog' }, { key: 'ibm', label: 'IBM Cloud Catalog' }, { key: 'import', label: 'Import existing' }],
       onChange: (key) => {
         activeTab = key;
         selectedOffering = null;
@@ -3899,7 +3899,7 @@ function openNewProjectDrawer(initialTab = 'team') {
     const content = el('div', { style: 'display:flex;flex-direction:column;gap:0.85rem;' });
 
     function updateTabCounts() {
-      tabs.setLabel('team', `Team Catalog (${(cat.privateOfferings || []).length})`);
+      tabs.setLabel('team', `Team catalog (${(cat.privateOfferings || []).length})`);
       tabs.setLabel('ibm', `IBM Cloud Catalog (${pubTotal})`);
     }
     updateTabCounts();
@@ -3943,8 +3943,8 @@ function openNewProjectDrawer(initialTab = 'team') {
     }
 
     /**
-     * One tag group, same place and order on every tile: One click deploy, the flavor (Quickstart and the like),
-     * cost, IBM-verified, then Self-destruct timer. Carbon-style tags; nothing renders when there are none.
+     * One tag group, same place and order on every tile: one click deploy, the flavor (Quickstart and the like),
+     * cost, IBM-verified, then self-destruct timer. Carbon-style tags; nothing renders when there are none.
      */
     function daTags(item) {
       const out = [];
@@ -3976,7 +3976,7 @@ function openNewProjectDrawer(initialTab = 'team') {
         if (onConfirm) {
           parts.push(
             el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
-              el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Add to Team Catalog', disabled: isInFlight(`team-da:${item.id}`), onClick: onConfirm }),
+              el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Add to team catalog', disabled: isInFlight(`team-da:${item.id}`), onClick: onConfirm }),
               el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Cancel', onClick: () => { previewOpen.delete(item.id); renderTab(); } })
             ])
           );
@@ -4083,7 +4083,7 @@ function openNewProjectDrawer(initialTab = 'team') {
               el('span', { class: 'tc-label', style: 'margin:0;', text: 'Template settings' }),
               toggle
             ]),
-            el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Set by your Team Catalog. Most projects need no changes.' }),
+            el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Set by your team catalog. Most projects need no changes.' }),
             summary,
             editor
           ]));
@@ -4266,7 +4266,7 @@ function openNewProjectDrawer(initialTab = 'team') {
       if (rawList.length) {
         const teamChips = createFilterChips({
           value: teamFilter || 'all',
-          label: 'Filter Team Catalog templates',
+          label: 'Filter team catalog templates',
           leading: [['one-click', 'One click deploy']],
           onChange: (v) => {
             teamFilter = v;
@@ -4283,11 +4283,11 @@ function openNewProjectDrawer(initialTab = 'team') {
       });
 
       if (activeTab === 'team' && isAdmin()) {
-        // Straight to Catalog Management for this Team Catalog, where Add product brings in the team's own templates.
+        // Straight to Catalog Management for this team catalog, where Add product brings in the team's own templates.
         content.appendChild(
           el('div', { class: 'tc-btn-group tc-catalog-admin-bar' }, [
             createExternalLink(cat.teamCatalogManageUrl || cat.teamCatalogUrl, 'Add your templates ↗', { className: 'tc-btn-subtle tc-btn-xs' }),
-            createExternalLink(cat.teamCatalogManageUrl || cat.teamCatalogUrl, 'Manage Team Catalog ↗', { className: 'tc-btn-subtle tc-btn-xs' })
+            createExternalLink(cat.teamCatalogManageUrl || cat.teamCatalogUrl, 'Manage team catalog ↗', { className: 'tc-btn-subtle tc-btn-xs' })
           ])
         );
       }
@@ -4306,12 +4306,12 @@ function openNewProjectDrawer(initialTab = 'team') {
     }
 
     function daCard(item) {
-      // Projects start only from the Team Catalog (the server refuses anything else).
+      // Projects start only from the team catalog (the server refuses anything else).
       const launchable = activeTab === 'team' || item.inTeamCatalog;
       const actions = el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
         launchable
           ? el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Configure & launch', onClick: () => { selectedOffering = item; renderTab(); } })
-          : el('span', { class: 'tc-muted-sm', text: isAdmin() ? 'Add it to the Team Catalog to launch it.' : 'Ask an Admin to add it to the Team Catalog.' })
+          : el('span', { class: 'tc-muted-sm', text: isAdmin() ? 'Add it to the team catalog to launch it.' : 'Ask an Admin to add it to the team catalog.' })
       ]);
 
       if (isAdmin()) {
@@ -4365,17 +4365,17 @@ function openNewProjectDrawer(initialTab = 'team') {
                   },
                   request: () => api(`/api/catalog/team-das/${encodeURIComponent(item.id)}`, { method: 'DELETE' }),
                   reconcile: () => refreshCatalogData().catch(() => {}),
-                  saved: `Removed ${item.label} from Team Catalog`
+                  saved: `Removed ${item.label} from team catalog`
                 })
             })
           );
         } else if (item.inTeamCatalog) {
-          actions.appendChild(el('span', { class: 'tc-state-pill tone-green', text: '✓ In Team Catalog' }));
+          actions.appendChild(el('span', { class: 'tc-state-pill tone-green', text: '✓ In team catalog' }));
         } else {
           // Adding shows the diagram first; with a linked repo it's a governed change (a PR by default).
           actions.appendChild(
             ui.toggleButton({
-              labels: ['+ Add to Team Catalog', 'Hide preview'],
+              labels: ['+ Add to team catalog', 'Hide preview'],
               expanded: previewOpen.has(item.id),
               className: 'tc-btn-subtle tc-btn-xs',
               disabled: isInFlight(`team-da:${item.id}`),
@@ -4425,7 +4425,7 @@ function openNewProjectDrawer(initialTab = 'team') {
           },
           request: () => api('/api/catalog/team-das', { method: 'POST', body: JSON.stringify(payload) }),
           reconcile: () => refreshCatalogData().catch(() => {}),
-          saved: `Added ${item.label} to Team Catalog`
+          saved: `Added ${item.label} to team catalog`
         });
       };
 
@@ -4844,24 +4844,24 @@ function openTeamDrawer() {
   });
 }
 
-/** Customize → Content & layout: who can edit Team Notes (fleet_policy can lock it). */
+/** Customize → Content & layout: who can edit team notes (fleet_policy can lock it). */
 function renderNotesModeSection(redraw) {
-  const sel = el('select', { class: 'tc-select', 'aria-label': 'Who can edit Team Notes', disabled: repoReadOnly() || policyLocked('notesMode') }, [
+  const sel = el('select', { class: 'tc-select', 'aria-label': 'Who can edit team notes', disabled: repoReadOnly() || policyLocked('notesMode') }, [
     el('option', { value: 'everyone', text: 'Everyone can edit' }),
     el('option', { value: 'admins', text: 'Admins edit, members read' })
   ]);
   sel.value = state.config?.notesMode === 'admins' ? 'admins' : 'everyone';
   sel.addEventListener('change', () => {
-    saveConfigPatch({ notesMode: sel.value }, { key: 'notes-mode', redraw, saved: sel.value === 'admins' ? 'Only Admins can edit Team Notes now' : 'Everyone can edit Team Notes' }).then(() => renderNotes());
+    saveConfigPatch({ notesMode: sel.value }, { key: 'notes-mode', redraw, saved: sel.value === 'admins' ? 'Only Admins can edit team notes now' : 'Everyone can edit team notes' }).then(() => renderNotes());
   });
   return el('div', {}, [
     el('div', { class: 'tc-layout-show' }, [sel, policyLockBadge('notesMode')]),
-    el('p', { class: 'tc-muted-sm', text: 'With Admins only, members see Team Notes read only.' })
+    el('p', { class: 'tc-muted-sm', text: 'With Admins only, members see team notes read only.' })
   ]);
 }
 
 /** Customize → Style: reorder the home page sections and hide any the team doesn't need. Saves at once. */
-/** Turn Demo mode on or off for everyone, then reload Home so the sample content appears or goes. */
+/** Turn demo mode on or off for everyone, then reload Home so the sample content appears or goes. */
 function saveDemoMode(on, { redraw = null, control = null } = {}) {
   return saveConfigPatch({ sampleData: on }, {
     key: 'sample-data',
@@ -4875,7 +4875,7 @@ function saveDemoMode(on, { redraw = null, control = null } = {}) {
 }
 
 /**
- * Customize → Content & layout: Demo mode. Fills Home with sample projects, notes, a broadcast, status and activity
+ * Customize → Content & layout: demo mode. Fills Home with sample projects, notes, a broadcast, status and activity
  * for demos; never touches real IBM Cloud resources or real settings, and turning it off removes every sample.
  */
 function renderSampleDataSection(redraw) {
@@ -4890,7 +4890,7 @@ function renderSampleDataSection(redraw) {
     el('div', { id: 'tc-demo-mode-help', class: 'tc-muted-sm tc-demo-help' }, localDemo
       ? [el('p', { text: 'Always on in this local preview.' })]
       : [
-          el('p', { text: 'Fills Home with sample projects, Team Notes, a broadcast banner, Status Pulse alerts and Activity, so you can show Teamspace to someone. Everyone sees it, and every sample is marked.' }),
+          el('p', { text: 'Fills Home with sample projects, team notes, a broadcast banner, status pulse alerts and Activity, so you can show Teamspace to someone. Everyone sees it, and every sample is marked.' }),
           el('p', { text: 'It never touches real IBM Cloud resources or real settings: nothing is created, deployed or saved to the team repo. Your own notes and broadcasts always win over the samples. Turning it off removes all sample content at once.' })
         ])
   ]);
@@ -5765,7 +5765,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
 
       const mcpChk = el('input', { type: 'checkbox', checked: cfg.mcpEnabled !== false, disabled: policyLocked('mcpEnabled') || repoReadOnly() });
       const mcpUserTokensChk = el('input', { type: 'checkbox', checked: cfg.mcpUserTokensEnabled !== false, disabled: policyLocked('mcpUserTokensEnabled') || repoReadOnly() });
-      const scopeLabels = { projects: 'Projects and outputs', notes: 'Team Notes', skills: 'Team Skills', diagrams: 'Architecture diagrams' };
+      const scopeLabels = { projects: 'Projects and outputs', notes: 'Team notes', skills: 'Team skills', diagrams: 'Architecture diagrams' };
       const scopeChks = Object.fromEntries(
         Object.keys(scopeLabels).map((k) => [k, el('input', { type: 'checkbox', checked: cfg.mcpScope?.[k] !== false, disabled: policyLocked(`mcpScope.${k}`) || repoReadOnly() })])
       );
@@ -5819,7 +5819,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
           class: 'tc-muted-sm',
           style: 'margin:0;',
           text: state.catalog?.selfDestruct
-            ? 'Templates you allow in the Team Catalog offer a timer when someone starts a project. When it runs out, Teamspace undeploys the project’s configurations. These limits win over what people pick.'
+            ? 'Templates you allow in the team catalog offer a timer when someone starts a project. When it runs out, Teamspace undeploys the project’s configurations. These limits win over what people pick.'
             : 'Teardown is off for this deployment (ephemeral_teardown_mode), so no template offers a timer. The limits below apply once the Platform Team turns it on.'
         }),
         state.catalog?.selfDestruct && !(state.projects || []).some((p) => p.selfDestruct) ? emptyView('sandboxes') : null,
@@ -5855,7 +5855,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         panel.append(
           ...repoSectionHead('config'),
           settingsAccordion('Page layout', 'Order and visibility of sections on Home', [...homeLayoutBlock.childNodes].slice(1), { open: true }),
-          settingsAccordion('Team Notes editing', 'Who can edit Team Notes', [...notesBlock.childNodes], { open: false }),
+          settingsAccordion('Team notes editing', 'Who can edit team notes', [...notesBlock.childNodes], { open: false }),
           settingsAccordion('Demo mode', 'Fill Home with sample content for demos', [...sampleBlock.childNodes].slice(1), { open: false })
         );
       }
@@ -5871,7 +5871,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
 
       const explainBox = ui.notice({
         title: 'Configuration as code',
-        text: 'Link a GitHub repo and Teamspace keeps its settings, apps, Team Notes, Team Skills and Team Catalog in a folder there. Every change is a commit you can review, audit and roll back, and a new deployment pointed at the same repo starts with the same setup.'
+        text: 'Link a GitHub repo and Teamspace keeps its settings, apps, team notes, team skills and team catalog in a folder there. Every change is a commit you can review, audit and roll back, and a new deployment pointed at the same repo starts with the same setup.'
       });
 
       // Connection
@@ -6127,7 +6127,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
             historyList.appendChild(el('span', { class: 'tc-muted-sm', text: err.message }));
           });
 
-        // Team Catalog from catalog.json
+        // Team catalog from catalog.json
         const offerings = repo.catalog?.offerings || [];
         const syncResults = new Map((repo.catalog?.lastSync?.results || []).map((r) => [r.name, r]));
         const catalogRows = offerings.length
@@ -6147,7 +6147,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
             })
           : [el('span', { class: 'tc-muted-sm', text: 'catalog.json lists no offerings yet.' })];
         parts.push(
-          settingsAccordion('Team Catalog from catalog.json', `${offerings.length} ${offerings.length === 1 ? 'offering' : 'offerings'}`, [
+          settingsAccordion('Team catalog from catalog.json', `${offerings.length} ${offerings.length === 1 ? 'offering' : 'offerings'}`, [
             el('span', { class: 'tc-muted-sm', text: repo.catalog?.prune ? 'prune: true. Offerings missing from the file are removed.' : 'Additive: offerings are only added or updated. Set "prune": true to remove the rest.' }),
             ...catalogRows
           ])
@@ -6180,8 +6180,8 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
       ];
       const feedApps = (state.config?.apps || []).filter((a) => a.statusUrl || String(a.id || '').startsWith('custom-'));
       webhookParts.push(
-        settingsAccordion('App status feeds', 'Custom apps that feed the Status Pulse', [
-          el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'A custom app can feed the Status Pulse from a status URL: JSON like {"status":"ok|degraded|down","message":"…"}, Statuspage JSON or RSS. Teamspace checks it every few minutes; an error response shows as degraded or down.' }),
+        settingsAccordion('App status feeds', 'Custom apps that feed the status pulse', [
+          el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'A custom app can feed the status pulse from a status URL: JSON like {"status":"ok|degraded|down","message":"…"}, Statuspage JSON or RSS. Teamspace checks it every few minutes; an error response shows as degraded or down.' }),
           ...(feedApps.length
             ? feedApps.map((a) =>
                 el('div', { class: 'tc-repo-head' }, [
@@ -6254,7 +6254,7 @@ function repoSectionHead(section) {
   return out;
 }
 
-/* Team Skills panel (Work with AI drawer, Admin only). Mirrors the Team Catalog vs IBM Cloud Catalog split:
+/* Team skills panel (Work with AI drawer, Admin only). Mirrors the team catalog vs IBM Cloud Catalog split:
    "Team skills" are the team's own (from the repo or Teamspace); "Starter skills" are the templates Teamspace ships. */
 
 /** The GitHub page for a skill in the team repo: edit an existing SKILL.md, or create one. */
@@ -6310,7 +6310,7 @@ async function renderSkillsTab(panel, renderPanel, isCurrent, { openAdd = false,
     items: [{ key: 'team', label: 'Team skills' }, { key: 'starter', label: 'Starter skills' }],
     onChange: (key) => { activeTab = state.skillsTab = key; drawTabs(); renderTab(); }
   });
-  // Team skills, Starter skills and Add skill share one row; Add skill wraps under the tabs on phones.
+  // Team skills, starter skills and Add skill share one row; Add skill wraps under the tabs on phones.
   const addBtn = el('button', {
     type: 'button',
     class: 'tc-pill-cta tc-btn-sm tc-skills-add',
@@ -6384,18 +6384,18 @@ async function renderSkillsTab(panel, renderPanel, isCurrent, { openAdd = false,
   });
   const SKILL_TEMPLATE = `---
 name: weekly-standup
-description: Summarize open project risks, Team Notes, and recent changes into a 5-bullet standup.
+description: Summarize open project risks, team notes, and recent changes into a 5-bullet standup.
 button_label: Standup summary
 show_in_chat_box: true
 visibility: all
 fallback_mode: raw_cleanup
 ---
 
-Read the current Teamspace context carefully (Team Notes, Projects, Status Pulse, and recent Activity).
+Read the current Teamspace context carefully (team notes, Projects, status pulse, and recent Activity).
 
 Output a concise update with:
 1. **Needs attention** — Failed or Needs Attention projects and active incidents
-2. **In progress** — Key decisions or deadlines from Team Notes
+2. **In progress** — Key decisions or deadlines from team notes
 3. **Next actions** — Clear owner-ready follow-ups`;
 
   const closeEditor = () => {
@@ -6601,7 +6601,7 @@ Output a concise update with:
       onToggle: () => toggleViewer(key, async () => s.content || (await api(`/api/skills/starters/${encodeURIComponent(s.name)}`)).content, viewBtn)
     });
     const headerAction = s.inTeam
-      ? el('span', { class: 'tc-skill-state is-added', text: 'In Team skills' })
+      ? el('span', { class: 'tc-skill-state is-added', text: 'In team skills' })
       : el('button', {
           type: 'button',
           class: 'tc-pill-cta tc-btn-xs',
@@ -6611,7 +6611,7 @@ Output a concise update with:
             e.currentTarget.disabled = true;
             try {
               const saved = await api(`/api/skills/${encodeURIComponent(s.name)}`, { method: 'PUT', body: JSON.stringify({ content: s.content }) });
-              await afterRepoEdit(saved, `Added ${s.name} to Team skills`);
+              await afterRepoEdit(saved, `Added ${s.name} to team skills`);
               await loadSkills();
               renderHeroChips();
               if (isCurrent()) renderPanel();
@@ -6658,7 +6658,7 @@ Output a concise update with:
       className: 'tc-skill-guide',
       headClass: 'tc-skill-guide-head',
       bodyClass: 'tc-skill-guide-body',
-      head: [el('span', { text: 'How skills & Team Notes work with AI' })],
+      head: [el('span', { text: 'How skills & team notes work with AI' })],
       body: [
         el('div', { class: 'tc-skill-guide-block' }, [
           el('strong', { text: 'SKILL.md syntax' }),
@@ -6672,12 +6672,12 @@ Output a concise update with:
           ])
         ]),
         el('div', { class: 'tc-skill-guide-block' }, [
-          el('strong', { text: 'Team Notes format & /format-team-note' }),
-          el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Team Notes uses standard Markdown (`###` headings, bullets, links, inline code). Paste messy notes into Ask after `/format-team-note`: the assistant formats them cleanly with a dated heading and offers a 1-click Save to Team Notes button.' })
+          el('strong', { text: 'Team notes format & /format-team-note' }),
+          el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Team notes uses standard Markdown (`###` headings, bullets, links, inline code). Paste messy notes into Ask after `/format-team-note`: the assistant formats them cleanly with a dated heading and offers a 1-click Save to team notes button.' })
         ]),
         el('div', { class: 'tc-skill-guide-block' }, [
           el('strong', { text: 'What the model sees automatically' }),
-          el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Every Ask turn and enabled skill automatically receives the current Workspace posture, Team Notes (with its custom heading), Status Pulse, active Broadcast, Apps, Projects & outputs (never member emails, secrets, or MCP personal pins).' })
+          el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Every Ask turn and enabled skill automatically receives the current Workspace posture, team notes (with its custom heading), status pulse, active Broadcast, Apps, Projects & outputs (never member emails, secrets, or MCP personal pins).' })
         ])
       ]
     });
@@ -6738,7 +6738,7 @@ async function renderConnectTab(panel, { admin, canMint, setupPrompt, kitUrl, op
   const intro = el('p', {
     class: 'tc-muted-sm',
     style: 'margin:0;',
-    text: 'One prompt connects IBM Bob, Claude Code, Cursor or any MCP agent to this Teamspace: the Agent Kit, your Team Skills and a read-only MCP server. The key can read projects, notes and skills, never change them.'
+    text: 'One prompt connects IBM Bob, Claude Code, Cursor or any MCP agent to this Teamspace: the Agent Kit, your team skills and a read-only MCP server. The key can read projects, notes and skills, never change them.'
   });
 
   const advanced = disclosure({
@@ -6975,7 +6975,7 @@ async function renderTokensTab(panel, { admin, onKeysChanged }) {
   await refreshKeys();
 }
 
-/* 6. Work with AI drawer (460px right panel): one content switcher, Team skills | Starter skills | Connect your agent.
+/* 6. Work with AI drawer (460px right panel): one content switcher, team skills | Starter skills | Connect your agent.
    MCP keys live inside Connect your agent. Deep links: 'skills' (last skills view), 'team', 'starter', 'connect', 'tokens'. */
 function openConnectAiDrawer(initialTab, { openAddSkill = false, initialName = '' } = {}) {
   const aiOn = state.config?.aiEnabled !== false;
@@ -7018,7 +7018,7 @@ function openConnectAiDrawer(initialTab, { openAddSkill = false, initialName = '
       renderPanel();
       panel.closest('.tc-drawer-body')?.scrollTo({ top: 0 });
     }
-    // Skills views report their own switches (Browse Starter skills, Add skill) and counts back here.
+    // Skills views report their own switches (Browse starter skills, Add skill) and counts back here.
     const outer = {
       slot: addSlot,
       onView: (key, c) => {
@@ -7307,7 +7307,7 @@ function openAppsDrawer(initialTab = 'ibm') {
                 type: 'button',
                 class: 'tc-btn-subtle tc-btn-xs',
                 text: appItem.statusUrl ? 'Status ✓' : 'Status URL',
-                title: appItem.statusUrl ? `Status feed: ${appItem.statusUrl}` : 'Add status API / webhook URL to feed Status Pulse',
+                title: appItem.statusUrl ? `Status feed: ${appItem.statusUrl}` : 'Add status API / webhook URL to feed status pulse',
                 onClick: () => {
                   statusEditor.hidden = !statusEditor.hidden;
                   if (!statusEditor.hidden) statusInput.focus();
@@ -7409,7 +7409,7 @@ function openAppsDrawer(initialTab = 'ibm') {
         const statusUrlIn = el('input', { type: 'url', class: 'tc-input', placeholder: 'Status API / webhook URL (JSON, Statuspage, or RSS — optional)' });
         const statusHelp = el('div', {
           class: 'tc-muted-sm',
-          text: 'Optional: HTTPS endpoint returning {"status":"ok|degraded|down","message":"..."}, Statuspage JSON, or RSS to feed Status Pulse.'
+          text: 'Optional: HTTPS endpoint returning {"status":"ok|degraded|down","message":"..."}, Statuspage JSON, or RSS to feed status pulse.'
         });
         const iconIn = el('select', { class: 'tc-select' }, Object.keys(APP_ICONS).map((k) => el('option', { value: k, text: `Icon: ${k}` })));
         const visIn = el('select', { class: 'tc-select' }, [
@@ -7542,7 +7542,7 @@ function openProfileDrawer() {
   openDrawer('profile', user.name || 'Account & CLI', user.email || '', 460, (body) => {
     const methodLabel =
       user.method === 'demo-mode' || me.demoMode
-        ? 'Local Demo Mode'
+        ? 'Local demo mode'
         : user.method === 'saml'
           ? 'Company SSO (SAML 2.0)'
           : 'IBM Cloud App ID';
@@ -7632,7 +7632,7 @@ function openProfileDrawer() {
       ['Region', region],
       me.accountId ? ['Account ID', me.accountId] : null,
       me.resourceGroupId ? ['Resource Group ID', me.resourceGroupId] : null,
-      me.teamCatalogId ? ['Team Catalog ID', me.teamCatalogId] : null,
+      me.teamCatalogId ? ['Team catalog ID', me.teamCatalogId] : null,
       me.usersAccessGroupId ? ['Users Access Group ID', me.usersAccessGroupId] : null,
       me.adminsAccessGroupId ? ['Admins Access Group ID', me.adminsAccessGroupId] : null,
       ['Console API Base', me.apiBaseUrl || window.location.origin],
@@ -7855,7 +7855,7 @@ function openEditShortcutsDrawer() {
   });
 }
 
-/* Rich text Team Notes editor (clean in-place swap) */
+/* Rich text team notes editor (clean in-place swap) */
 function setupNotesEditor() {
   const editBtn = $('tc-notes-edit-btn');
   const cancelBtn = $('tc-notes-cancel-btn');
@@ -7877,7 +7877,7 @@ function setupNotesEditor() {
     state.notesEditing = active;
     if (active) {
       const empty = Boolean(state.notes?.sample) || !String(state.notes?.markdown || '').trim();
-      if (headingIn) headingIn.value = state.notes?.heading || 'Team Notes';
+      if (headingIn) headingIn.value = state.notes?.heading || 'Team notes';
       titleIn.value = empty ? STARTER_NOTES.title : state.notes?.title || '';
       area.value = empty ? STARTER_NOTES.markdown : state.notes?.markdown || '';
       updateCharCount();
@@ -7905,7 +7905,7 @@ function setupNotesEditor() {
     }
   });
 
-  // Team Notes save in the console at once (the repo, if any, catches up in the background).
+  // Team notes save in the console at once (the repo, if any, catches up in the background).
   form.addEventListener('submit', (e) => {
     e.preventDefault();
     const draft = { heading: headingIn ? headingIn.value : undefined, title: titleIn.value, markdown: area.value };
@@ -7916,8 +7916,8 @@ function setupNotesEditor() {
         const before = state.notes;
         state.notes = {
           ...before,
-          heading: draft.heading?.trim() || before?.heading || 'Team Notes',
-          title: draft.title.trim() || before?.title || 'Team Notes',
+          heading: draft.heading?.trim() || before?.heading || 'Team notes',
+          title: draft.title.trim() || before?.title || 'Team notes',
           markdown: draft.markdown,
           updatedBy: state.me?.user?.name || 'You',
           updatedAt: new Date().toISOString()
@@ -8018,7 +8018,7 @@ async function loadWorkspace() {
   });
 }
 
-/** "/" typed anywhere outside a text field starts a Team Skill: the cursor jumps into the Ask box (or the open chat) with
+/** "/" typed anywhere outside a text field starts a team skill: the cursor jumps into the Ask box (or the open chat) with
     "/" typed, so the skill type-ahead opens. Other drawers and dialogs keep "/" to themselves. */
 function startSlashCommand(e) {
   const t = e.target;

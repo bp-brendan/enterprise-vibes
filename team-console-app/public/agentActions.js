@@ -3,9 +3,9 @@
 
 export const AGENT_ACTION_LABELS = {
   extend_self_destruct: 'Extend a self-destruct timer',
-  start_project_from_team_catalog: 'Start a project from the Team Catalog',
-  add_team_note: 'Add to Team Notes',
-  propose_skill: 'Propose a Team Skill (always reviewed)',
+  start_project_from_team_catalog: 'Start a project from the team catalog',
+  add_team_note: 'Add to team notes',
+  propose_skill: 'Propose a team skill (always reviewed)',
   pin_project_output: 'Pin or unpin a project output',
   reorder_apps: "Reorder the owner's own apps",
   post_broadcast: 'Post a broadcast banner (Admin-owned keys only)',

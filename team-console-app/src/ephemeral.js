@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 
 /**
- * Self-destruct timer (code name: ephemeral TTL). Opt-in per Team Catalog template; the only record is a pair of IBM
+ * Self-destruct timer (code name: ephemeral TTL). Opt-in per team catalog template; the only record is a pair of IBM
  * Cloud tags on the project (no shadow database):
  *
  * - teamspace-expires-at:<ISO UTC, minute precision>   e.g. teamspace-expires-at:2026-12-14T10:00Z
@@ -93,7 +93,7 @@ export function ownerHash(secret, memberId) {
     .slice(0, 20);
 }
 
-/** True when a Team Catalog item allows the timer: its Admin flag, or the Private Catalog offering tag. */
+/** True when a team catalog item allows the timer: its Admin flag, or the Private Catalog offering tag. */
 export function isEphemeralEligible(item) {
   if (!item || typeof item !== 'object') return false;
   if (item.ephemeral === true) return true;
@@ -165,7 +165,7 @@ export function stickyResourcesFromState(state) {
 }
 
 /**
- * Status Pulse blocks for projects on a timer: the 2-hour warning (with Extend +24h), warn-only expiries,
+ * Status pulse blocks for projects on a timer: the 2-hour warning (with Extend +24h), warn-only expiries,
  * failed teardowns (with the IBM transaction ID) and sticky resources found for a project about to self-destruct.
  */
 export function selfDestructPulseBlocks({ projects = [], mode = 'off', now = new Date(), sticky = {}, viewerOwner = '', admin = false, policy = null }) {

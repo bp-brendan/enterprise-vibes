@@ -55,7 +55,7 @@ test('the slow actions use the optimistic helper', () => {
     'console settings and app visibility (saveConfigPatch)': 'function saveConfigPatch(',
     'pin an app to Home': 'function setPersonalPin(',
     'team member invite, promote and remove': 'function optimisticTeamEdit(',
-    'save Team Notes': "form.addEventListener('submit', (e) => {\n    e.preventDefault();\n    const draft",
+    'save team notes': "form.addEventListener('submit', (e) => {\n    e.preventDefault();\n    const draft",
     'Sync now': "text: isInFlight('repo-sync')",
     'create a project': "const pendingId = `pending-${Date.now()}`;"
   };
@@ -70,7 +70,7 @@ test('the slow actions use the optimistic helper', () => {
   assert.equal((teamDrawer.match(/optimisticTeamEdit\(\{/g) || []).length >= 3, true, 'promote, remove and invite are optimistic');
 
   const newProject = blockAfter('function openNewProjectDrawer(');
-  assert.match(newProject, /key: `team-da:\$\{item\.id\}`[\s\S]*method: 'DELETE'/, 'removing a Team Catalog architecture is optimistic');
+  assert.match(newProject, /key: `team-da:\$\{item\.id\}`[\s\S]*method: 'DELETE'/, 'removing a team catalog architecture is optimistic');
   assert.match(newProject, /key: `team-da:\$\{item\.id\}`[\s\S]*'\/api\/catalog\/team-das', \{ method: 'POST'/, 'adding one is optimistic');
   assert.match(newProject, /statusLabel: 'Creating…'/, 'a "Creating…" card shows at once');
 
@@ -85,7 +85,7 @@ test('nothing awaits a slow save before updating the page, and the repo badges s
   assert.doesNotMatch(appJs, /await togglePinOutput\(/);
   assert.match(appJs, /Pending review: PR #\$\{pr\.number\}/);
   assert.match(appJs, /'Managed in repo'/);
-  // Team Notes follow the console, so read-only repo mode no longer hides the editor.
+  // Team notes follow the console, so read-only repo mode no longer hides the editor.
   assert.doesNotMatch(blockAfter('function renderNotes('), /repoReadOnly\(\)/);
 });
 
@@ -108,13 +108,13 @@ test('the apps panel has single-select filter chips that scroll, take arrow keys
   assert.match(stylesCss, /@media \(pointer: coarse\) \{\s*\.tc-filter-chip \{\s*min-height: 44px;/);
 });
 
-test('the Team Catalog picker searches live with a debounce, pages with Load more, and previews the diagram before adding', () => {
+test('the team catalog picker searches live with a debounce, pages with Load more, and previews the diagram before adding', () => {
   const drawer = blockAfter('function openNewProjectDrawer(');
   assert.match(drawer, /setTimeout\(\(\) => loadPublic\(\), 300\)/);
   assert.match(drawer, /\/api\/catalog\/public-das\?q=\$\{encodeURIComponent\(q\)\}&offset=/);
   assert.match(drawer, /'Load more'/);
   assert.match(drawer, /leading: \[\['one-click', 'One click deploy'\], \['free', 'Free'\]\]/, 'One click deploy is the first filter, Free next to it');
-  assert.match(drawer, /leading: \[\['one-click', 'One click deploy'\]\]/, 'the Team Catalog tab filters One click deploy too');
+  assert.match(drawer, /leading: \[\['one-click', 'One click deploy'\]\]/, 'the team catalog tab filters one click deploy too');
   assert.match(drawer, /some\(\(d\) => d\.oneClick\) \? 'one-click' : 'all'/, 'One click deploy is the default filter, All when there are none');
   assert.match(drawer, /text: 'One click deploy'/, 'One click deploy tag on cards');
   assert.match(drawer, /tabs\.element\.hidden = Boolean\(selectedOffering\)/, 'tabs step aside once a template is picked');

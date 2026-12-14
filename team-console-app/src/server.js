@@ -143,20 +143,20 @@ const CONFIG_FIELD_LABELS = {
   customAssistantIconUrl: 'AI assistant',
   pinnedOutputs: 'pinned outputs',
   projectRepos: 'project repos',
-  statusPulse: 'Status Pulse preferences',
+  statusPulse: 'Status pulse preferences',
   ephemeral: 'self-destruct timer policy',
   homeLayout: 'home page layout',
   sampleData: 'Demo mode',
   aiAllowanceRequests: 'AI allowance requests',
   skillLabels: 'skill button text',
   skillOrder: 'skill order',
-  enabledSkills: 'Team Skills',
+  enabledSkills: 'Team skills',
   aiModelId: 'Ask model',
   mcpEnabled: 'MCP server',
   mcpUserTokensEnabled: 'MCP member keys',
   mcpScope: 'MCP scope',
   agents: 'agent actions',
-  teamCatalogDAs: 'Team Catalog'
+  teamCatalogDAs: 'Team catalog'
 };
 
 /** "update apps and shortcuts" style summary of a config patch, for commit messages and PR titles. */
@@ -264,7 +264,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     return { result: await unchanged(), pendingReview: outcome.pendingReview };
   }
 
-  /* ---------- Self-destruct timer ---------- */
+  /* ---------- self-destruct timer ---------- */
 
   const timersOn = () => config.ephemeralTeardownMode !== 'off';
   const ownerOf = (session) => ownerHash(config.sessionSecret, session?.email);
@@ -280,7 +280,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   }
 
   /**
-   * Mark the Team Catalog templates that allow the timer (Admin flag or offering tag). With a viewer, also how many
+   * Mark the team catalog templates that allow the timer (Admin flag or offering tag). With a viewer, also how many
    * sandboxes they have running against the per-person limit (a count only), so the picker can say so up front.
    */
   async function markSelfDestruct(catalog, cfg, viewer = null) {
@@ -334,29 +334,29 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     });
   }
 
-  /** The Team Catalog item a create request names (by catalogId + offeringId, and flavor when given), or a 400. */
+  /** The team catalog item a create request names (by catalogId + offeringId, and flavor when given), or a 400. */
   async function teamCatalogItemFor(body, cfg) {
     const offeringKey = String(body?.offeringId || '').trim().toLowerCase();
-    if (!offeringKey) throw httpError(400, 'Pick a template from the Team Catalog to start a project.');
+    if (!offeringKey) throw httpError(400, 'Pick a template from the team catalog to start a project.');
     const catalog = await catalogService.getTeamCatalog(cfg);
     const item = (catalog.privateOfferings || []).find((o) => [o.id, o.privateOfferingId].some((v) => v && String(v).toLowerCase() === offeringKey));
-    if (!item) throw httpError(400, "Projects can only be started from the Team Catalog, and this template isn't in it. Ask an Admin to add it.");
+    if (!item) throw httpError(400, "Projects can only be started from the team catalog, and this template isn't in it. Ask an Admin to add it.");
     const catalogKey = String(body?.catalogId || '').trim().toLowerCase();
     if (catalogKey && item.catalogId && catalogKey !== String(item.catalogId).toLowerCase()) {
-      throw httpError(400, "That template's catalog doesn't match the Team Catalog entry.");
+      throw httpError(400, "That template's catalog doesn't match the team catalog entry.");
     }
     const flavor = String(body?.flavorName || '').trim().toLowerCase();
     if (flavor) {
       const allowed = [item.flavor, ...(Array.isArray(item.flavors) ? item.flavors : []), ...(Array.isArray(item.oneClickFlavors) ? item.oneClickFlavors : [])]
         .map((f) => String((f && typeof f === 'object' ? f.label || f.name : f) || '').trim().toLowerCase())
         .filter(Boolean);
-      if (allowed.length && !allowed.includes(flavor)) throw httpError(400, `The ${item.label || item.name} template in the Team Catalog has no "${String(body.flavorName).slice(0, 60)}" flavor.`);
+      if (allowed.length && !allowed.includes(flavor)) throw httpError(400, `The ${item.label || item.name} template in the team catalog has no "${String(body.flavorName).slice(0, 60)}" flavor.`);
     }
     return item;
   }
 
   /**
-   * Create a project from a Team Catalog item (for Admins too). On a template that allows the self-destruct timer the
+   * Create a project from a team catalog item (for Admins too). On a template that allows the self-destruct timer the
    * team's policy always applies: no choice means the default timer, and Never only when the policy allows it.
    * Every creation is audited.
    */
@@ -365,7 +365,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const item = await teamCatalogItemFor(body, cfg);
     const choice = body?.selfDestruct && typeof body.selfDestruct === 'object' ? body.selfDestruct : null;
     const eligible = timersOn() && isEphemeralEligible(item);
-    if (choice && timersOn() && !eligible) throw httpError(400, "This template doesn't allow the self-destruct timer. Ask an Admin to allow it in the Team Catalog.");
+    if (choice && timersOn() && !eligible) throw httpError(400, "This template doesn't allow the self-destruct timer. Ask an Admin to allow it in the team catalog.");
     let timer = null;
     let owner = '';
     const policy = ephemeralPolicy(cfg);
@@ -383,7 +383,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
       }
     }
-    // Only the Team Catalog's own identifiers reach IBM Cloud, never ones from the request.
+    // Only the team catalog's own identifiers reach IBM Cloud, never ones from the request.
     const created = await projectsService.createProject({
       name: body?.name,
       description: body?.description,
@@ -456,19 +456,19 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
   /* ---------- UI actions that agents may also take (see src/agentActions.js) ---------- */
 
-  /** PUT /api/notes. Team Notes follow the console: save now, then sync to the repo in the background, unless
+  /** PUT /api/notes. Team notes follow the console: save now, then sync to the repo in the background, unless
    * the team requires pull requests for notes (governance.prRequiredFor in console.json). */
   async function saveTeamNotes(body, session) {
     const isAdmin = session.role === 'admin';
     if (!isAdmin && (await store.getConfig()).notesMode === 'admins') {
-      throw httpError(403, 'Only Admins can edit Team Notes here (Customize → Team Notes editing).');
+      throw httpError(403, 'Only Admins can edit team notes here (Customize → Team notes editing).');
     }
     if (await repoSync.isGoverned('notes')) {
       // Same rule as pins: a governed change opens a pull request, and only Admins propose those.
-      if (!isAdmin) throw httpError(403, 'Team Notes changes need a reviewed pull request here, so only Admins can change them.');
+      if (!isAdmin) throw httpError(403, 'Team notes changes need a reviewed pull request here, so only Admins can change them.');
       const edit = await managedEdit({
         session,
-        what: 'update Team Notes',
+        what: 'update team notes',
         buildNext: async (model) => ({ ...model, notes: { heading: String(body?.heading ?? model.notes.heading ?? ''), title: String(body?.title ?? model.notes.title), markdown: String(body?.markdown ?? '') } }),
         applyLocally: () => store.saveNotes(body, session.name || session.email),
         unchanged: () => store.getNotes()
@@ -476,7 +476,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       return withRepo(edit.result, edit);
     }
     const saved = await store.saveNotes(body, session.name || session.email);
-    if (session.agent) await recordEdit(session, 'updated Team Notes');
+    if (session.agent) await recordEdit(session, 'updated team notes');
     repoSync.scheduleBackgroundSync({ actor: session });
     return saved;
   }
@@ -626,7 +626,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     return result;
   }
 
-  /** Team Catalog offerings sourced from a repo get their diagrams from that repo's ibm_catalog.json. */
+  /** Team catalog offerings sourced from a repo get their diagrams from that repo's ibm_catalog.json. */
   async function addRepoOfferingDiagrams(catalog) {
     const spec = await store.getCatalogSpec().catch(() => ({ offerings: [] }));
     const list = catalog.privateOfferings || (catalog.privateOfferings = []);
@@ -788,7 +788,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       undo: (u, actor) => restoreTimer(u.projectId, u.previousTag, u.tag, actor)
     },
     start_project_from_team_catalog: {
-      describe: (a) => `start project "${String(a.name || '').slice(0, 60)}" from the Team Catalog template ${String(a.offering_id || '').slice(0, 60)}`,
+      describe: (a) => `start project "${String(a.name || '').slice(0, 60)}" from the team catalog template ${String(a.offering_id || '').slice(0, 60)}`,
       async check(a) {
         if (!String(a.name || '').trim()) throw httpError(400, 'name is required.');
         await teamCatalogItemFor({ offeringId: a.offering_id, catalogId: a.catalog_id, flavorName: a.flavor_name }, await store.getConfig());
@@ -801,13 +801,13 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       }
     },
     add_team_note: {
-      describe: (a) => `add to Team Notes: "${String(a.text || '').replace(/\s+/g, ' ').slice(0, 80)}"`,
+      describe: (a) => `add to team notes: "${String(a.text || '').replace(/\s+/g, ' ').slice(0, 80)}"`,
       async check(a, owner) {
         const text = String(a.text || '').trim();
         if (!text) throw httpError(400, 'text is required.');
         if (text.length > NOTE_MAX) throw httpError(400, `Keep a note to ${NOTE_MAX} characters.`);
-        if (owner.role !== 'admin' && (await store.getConfig()).notesMode === 'admins') throw httpError(403, 'Only Admins can edit Team Notes here, so this key can not add notes.');
-        if (owner.role !== 'admin' && (await repoSync.isGoverned('notes'))) throw httpError(403, 'Team Notes changes need a reviewed pull request here, so only Admins can change them.');
+        if (owner.role !== 'admin' && (await store.getConfig()).notesMode === 'admins') throw httpError(403, 'Only Admins can edit team notes here, so this key can not add notes.');
+        if (owner.role !== 'admin' && (await repoSync.isGoverned('notes'))) throw httpError(403, 'Team notes changes need a reviewed pull request here, so only Admins can change them.');
       },
       async apply(a, owner) {
         const before = await store.getNotes();
@@ -817,7 +817,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       },
       async undo(u, actor) {
         const now = await store.getNotes();
-        if (now.markdown !== u.expected) throw httpError(409, 'Team Notes changed since, so this can no longer be undone in one click. Edit Team Notes instead.');
+        if (now.markdown !== u.expected) throw httpError(409, 'Team notes changed since, so this can no longer be undone in one click. Edit team notes instead.');
         return saveTeamNotes({ markdown: u.markdown }, actor);
       }
     },
@@ -1775,7 +1775,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           const daName = String(body.name || daId).trim().slice(0, 80);
           const edit = await managedEdit({
             session,
-            what: `add ${String(body.label || daName).slice(0, 60)} to the Team Catalog`,
+            what: `add ${String(body.label || daName).slice(0, 60)} to the team catalog`,
             buildNext: async (model) => {
               const list = model.catalog.ibmArchitectures;
               if (!list.some((d) => d.id.toLowerCase() === daId.toLowerCase() || d.name.toLowerCase() === daName.toLowerCase())) {
@@ -1800,7 +1800,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
         const teamDaMatch = pathname.match(/^\/api\/catalog\/team-das\/([^/]+)$/);
         if (teamDaMatch && method === 'PATCH') {
-          // "Allow self-destruct timer" on a Team Catalog template (a catalog change: a PR by default with a repo).
+          // "Allow self-destruct timer" on a team catalog template (a catalog change: a PR by default with a repo).
           auth.requireAdmin(session);
           const id = decodeURIComponent(teamDaMatch[1]).toLowerCase();
           const body = await readJsonBody(req);
@@ -1810,16 +1810,16 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           const setFlag = (d) => (flag ? { ...d, ephemeral: true } : (({ ephemeral: _e, ...rest }) => rest)(d));
           const edit = await managedEdit({
             session,
-            what: `${flag ? 'allow' : 'stop'} the self-destruct timer on ${id.slice(0, 60)} in the Team Catalog`,
+            what: `${flag ? 'allow' : 'stop'} the self-destruct timer on ${id.slice(0, 60)} in the team catalog`,
             buildNext: async (model) => {
-              if (!model.catalog.ibmArchitectures.some(same)) throw httpError(404, `"${id}" is not an IBM Cloud architecture in the Team Catalog. Tag Private Catalog offerings teamspace:ephemeral_ready instead.`);
+              if (!model.catalog.ibmArchitectures.some(same)) throw httpError(404, `"${id}" is not an IBM Cloud architecture in the team catalog. Tag Private Catalog offerings teamspace:ephemeral_ready instead.`);
               model.catalog.ibmArchitectures = model.catalog.ibmArchitectures.map((d) => (same(d) ? setFlag(d) : d));
               return model;
             },
             applyLocally: async () => {
               const cfg = await store.getConfig();
               const list = cfg.teamCatalogDAs || [];
-              if (!list.some(same)) throw httpError(404, `"${id}" is not an IBM Cloud architecture in the Team Catalog. Tag Private Catalog offerings teamspace:ephemeral_ready instead.`);
+              if (!list.some(same)) throw httpError(404, `"${id}" is not an IBM Cloud architecture in the team catalog. Tag Private Catalog offerings teamspace:ephemeral_ready instead.`);
               await store.updateConfig({ teamCatalogDAs: list.map((d) => (same(d) ? setFlag(d) : d)) });
               return { ephemeral: flag };
             },
@@ -1832,14 +1832,14 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           const id = decodeURIComponent(teamDaMatch[1]);
           const edit = await managedEdit({
             session,
-            what: `remove ${id.slice(0, 60)} from the Team Catalog`,
+            what: `remove ${id.slice(0, 60)} from the team catalog`,
             buildNext: async (model) => {
               const before = model.catalog.ibmArchitectures.length;
               model.catalog.ibmArchitectures = model.catalog.ibmArchitectures.filter(
                 (d) => d.id.toLowerCase() !== id.toLowerCase() && d.name.toLowerCase() !== id.toLowerCase()
               );
               if (model.catalog.ibmArchitectures.length === before) {
-                throw httpError(404, `Deployable Architecture "${id}" is not in Team Catalog.`);
+                throw httpError(404, `Deployable Architecture "${id}" is not in team catalog.`);
               }
               return model;
             },
@@ -2023,7 +2023,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             const out = { ...payload, skill: skillMeta };
             if (stepMeta) {
               out.step = stepMeta;
-              const open = { 'work-with-ai': { type: 'open-connect-ai', label: 'Open Work with AI', tab: 'connect' }, 'mcp-tokens': { type: 'open-connect-ai', label: 'Open MCP tokens', tab: 'tokens' }, 'new-project': { type: 'open-new-project', label: 'Start a project' }, notes: { type: 'open-notes', label: 'Open Team Notes' } }[step.open];
+              const open = { 'work-with-ai': { type: 'open-connect-ai', label: 'Open Work with AI', tab: 'connect' }, 'mcp-tokens': { type: 'open-connect-ai', label: 'Open MCP tokens', tab: 'tokens' }, 'new-project': { type: 'open-new-project', label: 'Start a project' }, notes: { type: 'open-notes', label: 'Open team notes' } }[step.open];
               const extra = [...(open ? [open] : []), ...(step.link ? [{ type: 'external', label: step.linkLabel, url: step.link }] : [])];
               // Next / Back / Copy come from the page; the step's own Teamspace and IBM Cloud links come first.
               out.actions = [...extra, ...(out.actions || []).filter((a) => a.type !== 'more-detail' && !(a.type === 'external' && extra.some((e) => e.url === a.url)))];
@@ -2048,8 +2048,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
               reply = stepFallbackReply(step);
             } else {
               reply = rawCleanup(body.prompt);
-              if (reply) actions.push({ type: 'save-team-note', label: 'Save to Team Notes', text: reply });
-              else reply = `Paste your rough notes after /${skill.name} and I'll tidy them into a Team Notes entry.`;
+              if (reply) actions.push({ type: 'save-team-note', label: 'Save to team notes', text: reply });
+              else reply = `Paste your rough notes after /${skill.name} and I'll tidy them into a team notes entry.`;
             }
             return attachSkill({ reply, actions, modelUsed: 'none', fallback: { mode: fallbackMode, reason }, usage: null });
           };
@@ -2076,7 +2076,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           }
           if (listMode === 'event_list') await store.markSeen(session.email);
           if (fallbackMode === 'raw_cleanup' && String(body.prompt || '').trim() && result.reply) {
-            result.actions = [{ type: 'save-team-note', label: 'Save to Team Notes', text: result.reply }, ...(result.actions || [])];
+            result.actions = [{ type: 'save-team-note', label: 'Save to team notes', text: result.reply }, ...(result.actions || [])];
           }
           return sendJson(res, 200, attachSkill(result));
         }

@@ -70,7 +70,7 @@ const TOPIC_RE = {
 
 /**
  * The Ask assistant's system prompt: brief by default, and only the context the question needs.
- * Apps (with Included / Available / Excluded), Team Notes, workspace posture and what needs attention
+ * Apps (with Included / Available / Excluded), team notes, workspace posture and what needs attention
  * are always there; project, catalog, activity and skill detail when the question touches them.
  */
 export async function buildWorkspaceContext(config, contextData = {}, prompt = '', { skill = null } = {}) {
@@ -101,20 +101,20 @@ export async function buildWorkspaceContext(config, contextData = {}, prompt = '
     return `- **${s.name}**: ${s.summary}${body}`;
   });
   const notesMd = String(notes?.markdown || '').trim();
-  const notesHeading = notes?.heading && notes.heading !== 'Team Notes' ? ` — ${notes.heading}` : '';
+  const notesHeading = notes?.heading && !/^team notes$/i.test(notes.heading) ? ` — ${notes.heading}` : '';
 
   return [
     `You are "${assistantName}", the Teamspace AI Assistant for the "${consoleTitle}" workspace.`,
     skill ? 'Answer the team skill at the end in its Output template, briefly.' : BREVITY_INSTRUCTION,
-    'Use the workspace state below. Heed the Shared Team Notes as authoritative team guidance. Never recommend Excluded apps.',
+    'Use the workspace state below. Heed the Shared team notes as authoritative team guidance. Never recommend Excluded apps.',
     '',
-    `## Shared Team Notes${notesHeading} (Authoritative Team Guidance — Heed Closely)`,
+    `## Shared team notes${notesHeading} (Authoritative Team Guidance — Heed Closely)`,
     notes?.title ? `Title: ${notes.title}` : '',
     notesMd ? (notesMd.length > 2000 ? `${notesMd.slice(0, 2000)}… (truncated)` : notesMd) : '(empty)',
     '',
     contextMd,
     '',
-    '## Active Team Skills',
+    '## Active team skills',
     ...(skillLines.length ? skillLines : ['- None currently enabled'])
   ].filter((line) => line !== '').join('\n');
 }
@@ -155,12 +155,12 @@ export function mockSkillReply(skill, contextData = {}, prompt = '') {
     if (cleaned) {
       return {
         reply: cleaned,
-        actions: [{ type: 'save-team-note', label: 'Save to Team Notes', text: cleaned }],
+        actions: [{ type: 'save-team-note', label: 'Save to team notes', text: cleaned }],
         modelUsed: 'demo-mock'
       };
     }
     return {
-      reply: `Paste your rough notes after \`/${skill?.name || 'format-team-note'}\` and I'll format them into a clean Team Notes entry ready to save.`,
+      reply: `Paste your rough notes after \`/${skill?.name || 'format-team-note'}\` and I'll format them into a clean team notes entry ready to save.`,
       actions: [],
       modelUsed: 'demo-mock'
     };
@@ -177,7 +177,7 @@ export function mockSkillReply(skill, contextData = {}, prompt = '') {
       ],
       next: [
         urgent.length ? `Open **${flagged[0]?.name || 'the failing project'}** in IBM Cloud Projects.` : '',
-        parsedNotes.directives.length ? `Heed Team Notes: ${parsedNotes.directives[0]}` : '',
+        parsedNotes.directives.length ? `Heed team notes: ${parsedNotes.directives[0]}` : '',
         'Open **Activity** for the full log.'
       ]
     });
@@ -193,14 +193,14 @@ export function mockSkillReply(skill, contextData = {}, prompt = '') {
       sections: [
         { title: 'Red', lines: [broadcastLine, ...red] },
         { title: 'Yellow', lines: yellow },
-        ...(count ? [] : [{ title: 'Checked', lines: [`- Status Pulse and ${plural(projects.length, 'project')}`] }])
+        ...(count ? [] : [{ title: 'Checked', lines: [`- status pulse and ${plural(projects.length, 'project')}`] }])
       ],
       next: flagged.slice(0, 2).map((p) => `Open **${p.name}** in IBM Cloud Projects and check the failing config.`)
     });
   }
 
   if (/export|output|summar|project/.test(name)) {
-    if (!projects.length) return reply({ headline: 'No projects in your workspace yet', next: ['Click **+ New project** to deploy one from the Team Catalog.'] });
+    if (!projects.length) return reply({ headline: 'No projects in your workspace yet', next: ['Click **+ New project** to deploy one from the team catalog.'] });
     const ordered = [...flagged, ...projects.filter((p) => !flagged.includes(p))].slice(0, 8);
     const keys = (p) => {
       const pinned = new Set(contextData.consoleConfig?.pinnedOutputs?.[p.id] || []);
@@ -235,9 +235,9 @@ export function mockSkillReply(skill, contextData = {}, prompt = '') {
       headline: projects.length ? `${plural(projects.length, 'project')}, ${urgent.length ? `${urgent.length} needing attention` : 'all healthy'}` : 'Workspace has no projects yet',
       sections: [
         { title: 'Needs attention', lines: urgent.map((b) => `- **${b.badge}**: ${b.text}`) },
-        { title: 'Team Notes', lines: parsedNotes.lines.length ? [`- ${parsedNotes.lines[0]}`] : [] }
+        { title: 'Team notes', lines: parsedNotes.lines.length ? [`- ${parsedNotes.lines[0]}`] : [] }
       ],
-      next: [projects.length ? '' : 'Click **+ New project** to deploy one from the Team Catalog.']
+      next: [projects.length ? '' : 'Click **+ New project** to deploy one from the team catalog.']
     },
     []
   );
@@ -272,7 +272,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
     const noteHeedFooter = (() => {
       if (!parsedNotes.lines.length) return '';
       const salient = parsedNotes.directives.length ? parsedNotes.directives : parsedNotes.lines.slice(0, 2);
-      const heading = parsedNotes.title ? `**Heeding Team Notes (${parsedNotes.title}):**` : '**Heeding Team Notes:**';
+      const heading = parsedNotes.title ? `**Heeding team notes (${parsedNotes.title}):**` : '**Heeding team notes:**';
       return [heading, ...salient.slice(0, 3).map((l) => `- ${l}`)].join('\n');
     })();
 
@@ -283,9 +283,9 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
         : [];
       return {
         reply: [
-          `From **Team Notes${parsedNotes.title ? ` — ${parsedNotes.title}` : ''}** (updated by ${notes.updatedBy || 'Team'}):`,
+          `From **team notes${parsedNotes.title ? ` — ${parsedNotes.title}` : ''}** (updated by ${notes.updatedBy || 'Team'}):`,
           '',
-          ...(relevant.length ? relevant.map((l) => `- ${l}`) : ['(Team Notes are currently empty.)']),
+          ...(relevant.length ? relevant.map((l) => `- ${l}`) : ['(team notes are currently empty.)']),
           ...directivesBlock
         ].join('\n'),
         actions: [
@@ -328,17 +328,17 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
         reply: [
           `Here is a summary of **${consoleTitle}**'s active engineering practices and workspace standards:`,
           '',
-          `**Active Team Skills (${enabledSkills.length} enabled):**`,
+          `**Active team skills (${enabledSkills.length} enabled):**`,
           ...skillLines,
           '',
           '**Workspace Guardrails & Agent Kit:**',
           '- **Identity & Zero Static Keys:** Fail-closed App ID / SAML auth, IAM Access Groups (`Users` & `Admins`), and Code Engine Trusted Profile (`cr-token`).',
-          '- **Auto-Generated Docs:** `/AGENTS.md`, `/DESIGN.md`, and `/WORKSPACE.md` mirror your live Team Notes, design tokens, and enabled skills.',
+          '- **Auto-Generated Docs:** `/AGENTS.md`, `/DESIGN.md`, and `/WORKSPACE.md` mirror your live team notes, design tokens, and enabled skills.',
           noteHeedFooter ? `\n${noteHeedFooter}` : ''
         ].filter(Boolean).join('\n'),
         actions: [
           { type: 'open-connect-ai', label: 'Open Work with AI', tab: 'skills' },
-          { type: 'external', label: 'Open Team Catalog in IBM Cloud Console', url: contextData.catalog?.teamCatalogUrl || 'https://cloud.ibm.com/content-mgmt/catalogs' }
+          { type: 'external', label: 'Open team catalog in IBM Cloud Console', url: contextData.catalog?.teamCatalogUrl || 'https://cloud.ibm.com/content-mgmt/catalogs' }
         ],
         modelUsed: 'demo-mock'
       };
@@ -347,7 +347,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
     if (q.includes('recommend') || q.includes('da') || q.includes('catalog') || q.includes('template')) {
       return {
         reply: [
-          'Your private **Team Catalog** is ready — open **+ New project → Team Catalog** to publish team offerings, or start from **IBM Cloud Catalog**:',
+          'Your private **team catalog** is ready — open **+ New project → Team catalog** to publish team offerings, or start from **IBM Cloud Catalog**:',
           '- **Enterprise Vibes Clubhouse** (`$0 Lite`) — AI studio + hosted site on Code Engine & COS Lite',
           '- **watsonx.ai Studio & Runtime** (`$0 Lite`) — Granite inference workspace',
           '- **VPC Landing Zone (Quickstart)** — multi-zone VPC & subnet foundation',
@@ -355,7 +355,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
         ].filter(Boolean).join('\n'),
         actions: [
           { type: 'open-new-project', label: 'Open + New project' },
-          { type: 'external', label: 'Open Team Catalog in IBM Cloud Console', url: contextData.catalog?.teamCatalogUrl || 'https://cloud.ibm.com/content-mgmt/catalogs' }
+          { type: 'external', label: 'Open team catalog in IBM Cloud Console', url: contextData.catalog?.teamCatalogUrl || 'https://cloud.ibm.com/content-mgmt/catalogs' }
         ],
         modelUsed: 'demo-mock'
       };
@@ -374,7 +374,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
         '',
         ...summaryLines,
         '',
-        statusBlocks.length ? `**Status Pulse:** ${statusBlocks.map((b) => `${b.badge} (${b.text})`).join(' · ')}` : '',
+        statusBlocks.length ? `**Status pulse:** ${statusBlocks.map((b) => `${b.badge} (${b.text})`).join(' · ')}` : '',
         noteHeedFooter
       ].filter(Boolean).join('\n'),
       actions: [

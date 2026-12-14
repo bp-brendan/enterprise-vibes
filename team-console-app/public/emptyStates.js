@@ -13,18 +13,18 @@ export function emptyCopy(key, ctx = {}) {
     case 'projects':
       return {
         title: 'No projects yet',
-        text: 'Start one from the Team Catalog, or import a project you already have in IBM Cloud. Projects here are shared with the whole team.',
+        text: 'Start one from the team catalog, or import a project you already have in IBM Cloud. Projects here are shared with the whole team.',
         actionLabel: 'Start a project'
       };
     case 'notes':
-      if (ctx.readOnly) return { text: 'Example notes. Only Admins add Team Notes here; theirs replace these.' };
+      if (ctx.readOnly) return { text: 'Example notes. Only Admins add team notes here; theirs replace these.' };
       return {
-        text: admin && ctx.mode === 'admins' ? 'Example notes. Only Admins can edit Team Notes.' : 'Example notes. Everyone on the team sees what you save.',
+        text: admin && ctx.mode === 'admins' ? 'Example notes. Only Admins can edit team notes.' : 'Example notes. Everyone on the team sees what you save.',
         actionLabel: 'Edit them to make them yours'
       };
     case 'status':
       return {
-        text: 'Status Pulse watches the IBM Cloud status feed, your custom apps’ status feeds and your projects, and checks again each time Home loads.'
+        text: 'Status pulse watches the IBM Cloud status feed, your custom apps’ status feeds and your projects, and checks again each time Home loads.'
       };
     case 'activity':
       return { text: 'Nothing yet. Changes to settings, notes, apps and repo syncs show here, newest first.' };
@@ -40,15 +40,15 @@ export function emptyCopy(key, ctx = {}) {
       return { text: 'Posted, updated and cleared broadcasts show here, newest first.' };
     case 'teamCatalog':
       return admin
-        ? { title: 'Your Team Catalog is empty', text: 'Add templates from the IBM Cloud Catalog tab so teammates can start projects from them.', actionLabel: 'Browse IBM Cloud Catalog' }
-        : { title: 'Your Team Catalog is empty', text: 'Ask an Admin to add templates. You can still import a project you already have.', actionLabel: 'Import a project' };
+        ? { title: 'Your team catalog is empty', text: 'Add templates from the IBM Cloud Catalog tab so teammates can start projects from them.', actionLabel: 'Browse IBM Cloud Catalog' }
+        : { title: 'Your team catalog is empty', text: 'Ask an Admin to add templates. You can still import a project you already have.', actionLabel: 'Import a project' };
     case 'catalogNoMatch':
       if (ctx.mode === 'one-click') return { text: 'No one click deploy templates here. Choose All to see templates that need inputs.' };
       if (ctx.mode === 'free') return { text: 'No free templates here. Choose All to see paid ones too.' };
       return { text: q ? `No templates match “${q}”. Try a shorter search or another filter.` : 'Nothing else to show here.' };
     case 'teamSkills':
       return admin
-        ? { title: 'Your team has no skills yet', text: 'Add one with + Add skill, or start from a Starter skill. Turned-on skills guide Ask and connected agents.', actionLabel: 'Browse Starter skills' }
+        ? { title: 'Your team has no skills yet', text: 'Add one with + Add skill, or start from a starter skill. Turned-on skills guide Ask and connected agents.', actionLabel: 'Browse starter skills' }
         : { text: 'Your team has no skills yet. Admins add them, and turned-on skills guide Ask and connected agents.' };
     case 'starterSkills':
       return { text: 'This build ships no starter skills. Add your own with + Add skill.' };
@@ -79,9 +79,9 @@ export function emptyCopy(key, ctx = {}) {
     case 'connectedAgents':
       return { text: 'No coding agents connected yet. An agent shows here once it uses an MCP key.' };
     case 'sandboxes':
-      return { text: 'No projects are on a self-destruct timer. Pick a timer when starting a project from the Team Catalog; its countdown shows in Status Pulse.' };
+      return { text: 'No projects are on a self-destruct timer. Pick a timer when starting a project from the team catalog; its countdown shows in status pulse.' };
     case 'statusFeeds':
-      return { text: 'No custom apps yet. Add one in Manage Apps with a status URL to feed the Status Pulse.' };
+      return { text: 'No custom apps yet. Add one in Manage Apps with a status URL to feed the status pulse.' };
     case 'repoHistory':
       return { text: q ? `No commits touch ${q}/ yet. Changes synced to the repo show here.` : 'No commits yet. Changes synced to the repo show here.' };
     case 'outputs':

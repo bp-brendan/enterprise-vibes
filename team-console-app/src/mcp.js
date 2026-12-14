@@ -67,7 +67,7 @@ export function scopeContext(ctx, scope) {
     if (out.ibmStatus?.notices) out.ibmStatus = { ...out.ibmStatus, notices: out.ibmStatus.notices.map((n) => ({ ...n, affects: [] })) };
   }
   if (Array.isArray(out.recentActivity)) out.recentActivity = activityForAgents(out.recentActivity, { scope, limit: out.recentActivity.length });
-  if (!scope.notes) out.notes = { title: 'Team Notes', markdown: '' };
+  if (!scope.notes) out.notes = { title: 'Team notes', markdown: '' };
   if (!scope.skills) out.skills = [];
   if (!scope.diagrams) {
     out.projects = withoutDiagrams(out.projects || []);
@@ -77,7 +77,7 @@ export function scopeContext(ctx, scope) {
 }
 
 function outOfScope(area) {
-  return httpError(403, `An Admin turned off ${area === 'projects' ? 'projects and outputs' : area === 'notes' ? 'Team Notes' : 'Team Skills'} for MCP in this Teamspace.`);
+  return httpError(403, `An Admin turned off ${area === 'projects' ? 'projects and outputs' : area === 'notes' ? 'team notes' : 'team skills'} for MCP in this Teamspace.`);
 }
 
 export const MCP_SERVER_VERSION = '1.0.0';
@@ -135,7 +135,7 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'list_team_catalog',
-    description: 'List private offerings in the Team Catalog plus curated IBM Cloud Deployable Architectures. Each item has oneClick (true for one click deploy: a flavor deploys with zero user inputs because every required input has a default) and oneClickFlavors.',
+    description: 'List private offerings in the team catalog plus curated IBM Cloud Deployable Architectures. Each item has oneClick (true for one click deploy: a flavor deploys with zero user inputs because every required input has a default) and oneClickFlavors.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {
@@ -145,7 +145,7 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'list_team_skills',
-    description: 'List shared Team Skills (enabled by default; pass includeDisabled=true for templates).',
+    description: 'List shared team skills (enabled by default; pass includeDisabled=true for templates).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -156,7 +156,7 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'get_team_skill',
-    description: 'Read the full Markdown instructions of a specific Team Skill by name.',
+    description: 'Read the full Markdown instructions of a specific team skill by name.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -168,12 +168,12 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'get_team_notes',
-    description: 'Read the shared Team Notes editable by the team on the Teamspace home screen.',
+    description: 'Read the shared team notes editable by the team on the Teamspace home screen.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {
     name: 'get_urgent_status',
-    description: 'Get the Urgent Status Pulse across team Projects and Apps (Red urgent failures, Yellow attention/drift, Green operational summary), plus the Admin broadcast banner (info, warning or red_alert) when shared with AI.',
+    description: 'Get the Urgent status pulse across team Projects and Apps (Red urgent failures, Yellow attention/drift, Green operational summary), plus the Admin broadcast banner (info, warning or red_alert) when shared with AI.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {
@@ -210,8 +210,8 @@ export function buildLlmsTxt(baseUrl, config, repo = null) {
         '',
         '## Configuration as code',
         `- Teamspace configuration lives in https://github.com/${repo.repo} (branch \`${repo.branch}\`, folder \`${repo.path}/\`, sync mode \`${repo.syncMode}\`).`,
-        '- Propose changes to apps, shortcuts, Team Skills and the Team Catalog as pull requests to that folder; Teamspace applies them after merge.',
-        '- Team Notes and pinned outputs follow the console: people edit them in Teamspace, which commits them to the repo in the background.',
+        '- Propose changes to apps, shortcuts, team skills and the team catalog as pull requests to that folder; Teamspace applies them after merge.',
+        '- Team notes and pinned outputs follow the console: people edit them in Teamspace, which commits them to the repo in the background.',
         '- MCP tokens are read-only: use get_team_repo and list_config_history to inspect it.'
       ]
     : [];
@@ -235,14 +235,14 @@ export function buildLlmsTxt(baseUrl, config, repo = null) {
     '## MCP Resources',
     '- team://docs/AGENTS.md — Personalized Teamspace AGENTS.md',
     '- team://docs/DESIGN.md — Auto-generated DESIGN.md from live design tokens',
-    '- team://docs/WORKSPACE.md — Live Projects, Outputs, Status Pulse & CLI quick reference',
+    '- team://docs/WORKSPACE.md — Live Projects, Outputs, status pulse & CLI quick reference',
     '- team://config — Brand title, design tokens, apps, shortcuts, pinned output keys, and the effective fleet policy (settings the Platform Team locked)',
     '- team://projects — Active IBM Cloud Projects and their outputs',
-    '- team://status — Live Status Pulse (project alerts, IBM Cloud notices, and custom app status feeds)',
-    '- team://notes — Shared Team Notes (Markdown)',
-    '- team://skills/<name> — Individual shared Team Skill SKILL.md instructions',
+    '- team://status — Live status pulse (project alerts, IBM Cloud notices, and custom app status feeds)',
+    '- team://notes — Shared team notes (Markdown)',
+    '- team://skills/<name> — Individual shared team skill SKILL.md instructions',
     '',
-    '## Team Skills Bundle',
+    '## Team skills Bundle',
     `- ZIP download: ${origin}/api/skills/bundle.zip`,
     `- List JSON: ${origin}/api/skills`,
     ...repoLines
@@ -383,13 +383,13 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
     const scope = mcpScopeOf(await store.getConfig());
     const skills = scope.skills ? await agentSkills(store) : [];
     const all = [
-      { uri: 'team://docs/AGENTS.md', name: 'AGENTS.md', mimeType: 'text/markdown', description: 'Personalized Teamspace guide, Team Notes, MCP setup, and guardrails.' },
+      { uri: 'team://docs/AGENTS.md', name: 'AGENTS.md', mimeType: 'text/markdown', description: 'Personalized Teamspace guide, team notes, MCP setup, and guardrails.' },
       { uri: 'team://docs/DESIGN.md', name: 'DESIGN.md', mimeType: 'text/markdown', description: 'Auto-generated UI design system and token specification.' },
-      { uri: 'team://docs/WORKSPACE.md', name: 'WORKSPACE.md', mimeType: 'text/markdown', description: 'Live snapshot of Projects, Outputs, Status Pulse, and CLI commands.' },
+      { uri: 'team://docs/WORKSPACE.md', name: 'WORKSPACE.md', mimeType: 'text/markdown', description: 'Live snapshot of Projects, Outputs, status pulse, and CLI commands.' },
       { uri: 'team://config', name: 'Teamspace Config', mimeType: 'application/json', description: 'Apps, shortcuts, branding, tokens, pinned outputs, and fleetPolicy (Admin settings the Platform Team locked or defaulted; read-only).' },
       { uri: 'team://projects', name: 'Team Projects & Outputs', mimeType: 'application/json', description: 'Active IBM Cloud Projects and exported outputs.' },
-      { uri: 'team://status', name: 'Live Status Pulse', mimeType: 'application/json', description: 'Live project alerts, IBM Cloud notices, and custom app status feeds.' },
-      { uri: 'team://notes', name: 'Team Notes', mimeType: 'application/json', description: 'Shared Team Notes visible on the console home.' },
+      { uri: 'team://status', name: 'Live status pulse', mimeType: 'application/json', description: 'Live project alerts, IBM Cloud notices, and custom app status feeds.' },
+      { uri: 'team://notes', name: 'Team notes', mimeType: 'application/json', description: 'Shared team notes visible on the console home.' },
       ...skills.map((s) => ({
         uri: `team://skills/${s.name}`,
         name: `Skill: ${s.name}${s.enabled === false ? ' (Off)' : ''}`,

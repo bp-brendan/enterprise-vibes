@@ -198,7 +198,7 @@ export function scrubEmails(text) {
 }
 
 export function notesToMarkdown(notes) {
-  const title = String(notes?.title || 'Team Notes').trim() || 'Team Notes';
+  const title = String(notes?.title || 'Team notes').trim() || 'Team notes';
   const body = String(notes?.markdown || '').replace(/\s+$/, '');
   return `# ${title}\n\n${body}${body ? '\n' : ''}`;
 }
@@ -206,7 +206,7 @@ export function notesToMarkdown(notes) {
 export function notesFromMarkdown(text) {
   const raw = String(text || '').replace(/\r\n/g, '\n');
   const m = raw.match(/^#\s+(.+)\n?/);
-  if (!m) return { title: 'Team Notes', markdown: raw.trim() };
+  if (!m) return { title: 'Team notes', markdown: raw.trim() };
   return { title: m[1].trim().slice(0, 120), markdown: raw.slice(m[0].length).replace(/^\n+/, '').replace(/\s+$/, '') };
 }
 
@@ -219,15 +219,15 @@ export function buildReadme({ repoPath = 'teamspace', title = 'Teamspace' } = {}
     '',
     '| File | What it holds |',
     '| --- | --- |',
-    '| `console.json` | Title, brand (logo and colors), apps with their visibility and order, shortcuts, the AI allowance per person, Status Pulse preferences, pinned outputs and project repos |',
-    '| `notes.md` | Team Notes (the first `#` heading is the title) |',
-    '| `skills/<name>/SKILL.md` | One folder per Team Skill; `enabled: false` in the frontmatter keeps it as a template |',
-    '| `catalog.json` | Team Catalog offerings (https tarballs) and IBM Cloud deployable architectures. Removing an offering from the catalog needs `"prune": true` |',
+    '| `console.json` | Title, brand (logo and colors), apps with their visibility and order, shortcuts, the AI allowance per person, status pulse preferences, pinned outputs and project repos |',
+    '| `notes.md` | Team notes (the first `#` heading is the title) |',
+    '| `skills/<name>/SKILL.md` | One folder per team skill; `enabled: false` in the frontmatter keeps it as a template |',
+    '| `catalog.json` | Team catalog offerings (https tarballs) and IBM Cloud deployable architectures. Removing an offering from the catalog needs `"prune": true` |',
     '',
     '## How changes flow',
     '',
-    '- Everyday edits made in Teamspace (look, apps, shortcuts, AI settings, Team Notes, pins and skill switches) are committed here directly in the background, changing only the edited fields.',
-    '- Governed changes arrive as pull requests: by default Team Catalog changes, Team Skill content and rollbacks. Set `governance.prRequiredFor` in `console.json` to choose the list.',
+    '- Everyday edits made in Teamspace (look, apps, shortcuts, AI settings, team notes, pins and skill switches) are committed here directly in the background, changing only the edited fields.',
+    '- Governed changes arrive as pull requests: by default team catalog changes, team skill content and rollbacks. Set `governance.prRequiredFor` in `console.json` to choose the list.',
     '- Edits made here apply to Teamspace on the next push, except for a value someone changed in Teamspace since the last sync: Teamspace keeps that one and writes it back.',
     '- Merge a pull request to apply it. Teamspace keeps using this branch until then.',
     '- To roll back, use **Settings → Repo → Roll back to this version** in Teamspace, or revert the commit here.',

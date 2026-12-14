@@ -13,7 +13,7 @@ async function makeTempStore() {
   return { dir, store };
 }
 
-test('seeds config, notes, and the starter Team Skills on first boot', async () => {
+test('seeds config, notes, and the starter team skills on first boot', async () => {
   const { dir, store } = await makeTempStore();
   try {
     const cfg = await store.getConfig();
@@ -66,7 +66,7 @@ test('seeds config, notes, and the starter Team Skills on first boot', async () 
   }
 });
 
-test('persists Team Notes, custom config, pinned outputs, and skill CRUD', async () => {
+test('persists team notes, custom config, pinned outputs, and skill CRUD', async () => {
   const { dir, store } = await makeTempStore();
   try {
     const savedNotes = await store.saveNotes({ title: 'Sprint 14', markdown: '- Updated **release** link' }, 'Priya R.');

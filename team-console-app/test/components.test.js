@@ -338,3 +338,17 @@ test('components.js is served with the cache-busting version like the other modu
   assert.match(appJs, /from '\.\/components\.js';/);
   assert.doesNotMatch(componentsJs, /\.innerHTML\s*=/, 'components never parse HTML');
 });
+
+test('copy lint: feature names are lowercase mid-sentence in UI strings (sentence case only at the start)', () => {
+  const TERMS = ['Team skills?', 'Team Skills?', 'Starter [Ss]kills?', 'Team [Nn]otes', 'Team [Cc]atalog', 'Status [Pp]ulse', 'Self-destruct timers?', 'Agent requests', 'Demo [Mm]ode', 'One click deploy', 'Broadcast banners?', 'Agent actions', 'Connected agents'];
+  const midSentence = new RegExp(`[a-z0-9,;)] (?:${TERMS.join('|')})\\b`);
+  const titleCase = /\b(?:Team Skills?|Team Notes|Team Catalog|Status Pulse|Starter Skills?|Demo Mode)\b/;
+  const bad = [];
+  for (const [name, src] of [['app.js', appJs], ['agentActions.js', agentJs], ['emptyStates.js', emptyCopy.toString() + EMPTY_STATE_KEYS.map((k) => emptyCopy(k, {}).text).join('\n')]]) {
+    for (const m of src.matchAll(/'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g)) {
+      const str = m[0];
+      if (midSentence.test(str) || titleCase.test(str)) bad.push(`${name}: ${str.slice(0, 90)}`);
+    }
+  }
+  assert.deepEqual(bad, [], 'write "team notes", "team catalog", "status pulse"… in running text; "Team notes" only to start a sentence or label');
+});

@@ -116,7 +116,7 @@ test('an invalid repo folder applies nothing, keeps the last good config and sho
 
     const status = (await call('/api/status')).data;
     const block = status.blocks.find((b) => b.id === 'repo-config');
-    assert.ok(block, 'Status Pulse shows the repo problem');
+    assert.ok(block, 'Status pulse shows the repo problem');
     assert.equal(block.tone, 'yellow');
   } finally {
     await srv.close();
@@ -174,7 +174,7 @@ test('without a webhook secret the hook is refused outside demo mode, and demo m
   }
 });
 
-test('a Team Catalog add opens a PR in the default mode, keeps the catalog until merge, then applies it', async () => {
+test('a team catalog add opens a PR in the default mode, keeps the catalog until merge, then applies it', async () => {
   const { srv, github, call } = await startRepoServer();
   try {
     await srv.repoSync.importNow();
@@ -184,7 +184,7 @@ test('a Team Catalog add opens a PR in the default mode, keeps the catalog until
       headers: { Cookie: srv.cookieFor('user@corp.example', 'user'), 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: 'da-vpc', name: 'deploy-arch-vpc', label: 'VPC' })
     });
-    assert.equal(asUser.status, 403, 'adding to the Team Catalog is Admin-only');
+    assert.equal(asUser.status, 403, 'adding to the team catalog is Admin-only');
     const res = await call('/api/catalog/team-das', { method: 'POST', body: { id: 'da-vpc', name: 'deploy-arch-vpc', label: 'VPC' } });
     assert.equal(res.status, 201);
     assert.equal(res.data.pendingReview.number, 1);
@@ -192,8 +192,8 @@ test('a Team Catalog add opens a PR in the default mode, keeps the catalog until
     assert.deepEqual((await call('/api/config')).data.teamCatalogDAs || [], [], 'the console keeps the catalog until the PR merges');
 
     const pr = github.pulls[0];
-    assert.equal(pr.title, 'Teamspace: add VPC to the Team Catalog (by admin)');
-    assert.match(pr.body, /\*\*admin\*\* made this change in Teamspace: add VPC to the Team Catalog\./);
+    assert.equal(pr.title, 'Teamspace: add VPC to the team catalog (by admin)');
+    assert.match(pr.body, /\*\*admin\*\* made this change in Teamspace: add VPC to the team catalog\./);
     const changed = [...github.filesAt(github.branches.get(pr.head))].filter(([p, c]) => github.headFiles().get(p) !== c).map(([p]) => p);
     assert.deepEqual(changed, ['teamspace/catalog.json']);
     assert.deepEqual((await call('/api/repo')).data.pendingPrs.map((p) => [p.number, p.sections]), [[1, ['catalog']]]);
@@ -209,7 +209,7 @@ test('a Team Catalog add opens a PR in the default mode, keeps the catalog until
   }
 });
 
-test('a Team Skill content edit opens a PR in the default mode', async () => {
+test('a team skill content edit opens a PR in the default mode', async () => {
   const { srv, github, call } = await startRepoServer();
   try {
     await srv.repoSync.importNow();
@@ -329,7 +329,7 @@ test('governedChange opens a PR for project-config changes in the default mode',
   }
 });
 
-test('Team Notes and pin edits save at once and commit straight to the branch in the default mode', async () => {
+test('Team notes and pin edits save at once and commit straight to the branch in the default mode', async () => {
   const { srv, github, call } = await startRepoServer();
   try {
     await srv.repoSync.importNow();
@@ -340,7 +340,7 @@ test('Team Notes and pin edits save at once and commit straight to the branch in
     await srv.repoSync.whenIdle();
 
     assert.equal(github.pulls.length, 0, 'no pull request');
-    assert.equal(github.commit(github.head()).message, 'Teamspace: sync Team Notes (by admin)');
+    assert.equal(github.commit(github.head()).message, 'Teamspace: sync team notes (by admin)');
     assert.equal(github.headFiles().get('teamspace/notes.md'), '# Sprint 43 notes\n\n- New sprint\n');
 
     const pin = await call('/api/config/pinned-outputs', { method: 'PUT', body: { projectId: 'proj-radio', outputKey: 'health_url', pinned: true } });
@@ -386,7 +386,7 @@ test('a burst of quick edits becomes one background commit, credited to the late
 
     const head = github.commit(github.head());
     assert.equal(head.parents[0], before, 'exactly one commit');
-    assert.equal(head.message, 'Teamspace: sync Team Notes and pins (by user)');
+    assert.equal(head.message, 'Teamspace: sync team notes and pins (by user)');
     assert.match(github.headFiles().get('teamspace/notes.md'), /\nthree\n$/);
     assert.deepEqual(JSON.parse(github.headFiles().get('teamspace/console.json')).pinnedOutputs['proj-radio'], ['health_url', 'app_url']);
   } finally {
@@ -413,7 +413,7 @@ test('a background sync that loses a race for the branch reads it again once and
     await srv.repoSync.whenIdle();
     assert.equal(raced, true);
     const head = github.commit(github.head());
-    assert.equal(head.message, 'Teamspace: sync Team Notes (by admin)');
+    assert.equal(head.message, 'Teamspace: sync team notes (by admin)');
     assert.equal(github.commit(head.parents[0]).message, 'Meanwhile');
     assert.ok(github.headFiles().has('teamspace/skills/extra/SKILL.md'), 'the other push is kept');
     assert.match(github.headFiles().get('teamspace/notes.md'), /still lands/);
@@ -461,7 +461,7 @@ test('an import keeps non-empty console notes and pins, and fills empty ones fro
     assert.deepEqual((await call('/api/config')).data.pinnedOutputs, { 'proj-radio': ['app_url'], 'proj-other': ['url'] });
 
     // A console with no notes or pins (a redeploy or restore) takes the repo's.
-    await srv.store.saveNotes({ title: 'Team Notes', markdown: '' }, 'admin');
+    await srv.store.saveNotes({ title: 'Team notes', markdown: '' }, 'admin');
     await srv.store.updateConfig({ pinnedOutputs: {} });
     await srv.repoSync.importNow({ force: true });
     const notes = (await call('/api/notes')).data;
@@ -497,7 +497,7 @@ test('direct mode commits a catalog edit to the branch and applies it at once', 
     const res = await call('/api/catalog/team-das', { method: 'POST', body: { id: 'da-vpc', name: 'deploy-arch-vpc', label: 'VPC' } });
     assert.equal(res.status, 201);
     assert.equal(res.data.repoCommit, github.head());
-    assert.equal(github.commit(github.head()).message, 'Teamspace: add VPC to the Team Catalog (by admin)');
+    assert.equal(github.commit(github.head()).message, 'Teamspace: add VPC to the team catalog (by admin)');
     assert.deepEqual(JSON.parse(github.headFiles().get('teamspace/catalog.json')).ibmArchitectures.map((d) => d.id), ['da-vpc']);
     assert.deepEqual((await call('/api/config')).data.teamCatalogDAs.map((d) => d.id), ['da-vpc']);
     assert.equal(github.pulls.length, 0);
@@ -537,7 +537,7 @@ test('read-only mode, or no token, locks repo-managed sections in the console', 
         assert.equal(res.status, 403, `${method} ${pathname}`);
         assert.match(res.data.error, /Managed in repo/);
       }
-      // Team Notes and pins follow the console: they still save, and nothing is written to the repo.
+      // Team notes and pins follow the console: they still save, and nothing is written to the repo.
       const notes = await call('/api/notes', { method: 'PUT', body: { title: 'x', markdown: 'y' } });
       assert.equal(notes.status, 200);
       assert.equal(notes.data.markdown, 'y');
@@ -762,7 +762,7 @@ test('MCP get_team_repo and list_config_history are read-only views of the repo'
   }
 });
 
-test('project cards get the latest release and CI status, and failing CI adds a yellow Status Pulse item', async () => {
+test('project cards get the latest release and CI status, and failing CI adds a yellow status pulse item', async () => {
   const projectsService = {
     listProjects: async () => [
       { id: 'p1', name: 'prod-internal-radio', region: 'us-south', configCount: 1, status: 'deployed', statusLabel: 'Deployed', statusTone: 'green', outputs: [] }
@@ -813,7 +813,7 @@ test('demo mode can run against a built-in fake repo, including merge', async ()
   }
 });
 
-test('a folder without notes.md or catalog.json leaves the console notes and Team Catalog alone', async () => {
+test('a folder without notes.md or catalog.json leaves the console notes and team catalog alone', async () => {
   const fixture = await loadRepoFixture('valid');
   const { srv, call } = await startRepoServer({ files: { 'teamspace/console.json': fixture['teamspace/console.json'] } });
   try {

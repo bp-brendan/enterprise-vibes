@@ -18,7 +18,7 @@ export function buildAdminLinks(config = {}) {
     {
       group: 'Templates and projects',
       items: [
-        { label: 'Team Catalog: add your templates', url: config.teamCatalogId ? `https://cloud.ibm.com/content-mgmt/catalogs/${enc(config.teamCatalogId)}` : 'https://cloud.ibm.com/content-mgmt/catalogs', hint: 'Add product, versions and sharing' },
+        { label: 'Team catalog: add your templates', url: config.teamCatalogId ? `https://cloud.ibm.com/content-mgmt/catalogs/${enc(config.teamCatalogId)}` : 'https://cloud.ibm.com/content-mgmt/catalogs', hint: 'Add product, versions and sharing' },
         { label: 'All private catalogs', url: 'https://cloud.ibm.com/content-mgmt/catalogs' },
         { label: 'Projects', url: 'https://cloud.ibm.com/projects' },
         { label: 'Resource groups', url: 'https://cloud.ibm.com/account/resource-groups' }

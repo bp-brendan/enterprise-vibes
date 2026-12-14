@@ -20,7 +20,7 @@ Purpose: get the person's coding agent onto the team's MCP server and skills in 
 
 ## Uses
 - Workspace posture: MCP on or off
-- Enabled Team Skills (names)
+- Enabled team skills (names)
 - The agent the person named, if any
 
 ## Output template

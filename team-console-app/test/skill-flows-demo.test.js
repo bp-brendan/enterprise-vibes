@@ -267,7 +267,7 @@ test('project create sends only changed inputs to IBM Cloud Projects', async () 
   }, {}, { projectsService });
 });
 
-test('app.js: skills order, tab row, editor actions, two-click delete, whole-bar toggles, step flow, Demo mode, template summary', async () => {
+test('app.js: skills order, tab row, editor actions, two-click delete, whole-bar toggles, step flow, demo mode, template summary', async () => {
   const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   const comp = await fs.readFile(new URL('../public/components.js', import.meta.url), 'utf8');
   assert.match(comp, /export function disclosure\(/);
