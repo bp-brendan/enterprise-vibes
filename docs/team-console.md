@@ -493,7 +493,10 @@ Teamspace never reports usage itself: billing is based only on the service insta
 Until the service is in the catalog nothing changes. Two hidden inputs are ready for it: `create_service_instance`
 (default `false`) creates the subscription, and `teamspace_plan` (`lite` by default, or `standard`) picks the plan. With
 `lite`, a deploy stops early if the account already has a free Teamspace: set `teamspace_plan = standard`. The service
-broker that bills Standard lives in [`teamspace-broker/`](../teamspace-broker/README.md).
+broker that bills Standard lives in [`teamspace-broker/`](../teamspace-broker/README.md). It follows IBM's service
+framework: Bearer CRN broker authentication, the enable/disable lifecycle (billing pauses while an account is
+suspended or an instance awaits reclamation), a configurable list of locations and optional IBM Cloud SSO on the
+dashboard.
 
 ## Run it locally
 
