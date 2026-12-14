@@ -29,7 +29,7 @@ IBM Cloud has no per-user or per-project default region that the catalog or Terr
 
 ## After deploy
 
-IBM Cloud Projects shows the `next_steps_text` output and an **Open your studio** button (`next_step_primary_url`). For the first visit, reveal the sensitive `studio_launch_url` output, open it and click **Continue to studio** (the button stops link scanners from using up the one-time link). Later, sign in at `studio_url` with Google or with `admin_email` and your password: the deploy emails the owner a set-your-password link once (`resend_owner_password_email` sends another), and the sign-in page has **Email me a link to set my password**. The sensitive `admin_initial_password` output is the fallback. The first request after idle takes 10–20 seconds while the apps scale up from zero.
+IBM Cloud Projects shows the `next_steps_text` output and an **Open your studio** link (`next_step_primary_url`); the same address is the `studio_url` output, and your hosted site is `site_url` (`hosted_site_url` is a deprecated alias). For the first visit, reveal the sensitive `studio_launch_url` output, open it and click **Continue to studio** (the button stops link scanners from using up the one-time link). Later, sign in at `studio_url` with Google or with `admin_email` and your password: the deploy emails the owner a set-your-password link once (`resend_owner_password_email` sends another), and the sign-in page has **Email me a link to set my password**. The sensitive `admin_initial_password` output is the fallback. The first request after idle takes 10–20 seconds while the apps scale up from zero.
 
 **Owner email.** The owner is `admin_email`, or else the email in the deploying IAM token. Projects often authenticates with a trusted profile or service ID, whose token has no email. Then no App ID user is created at deploy time: after the launch link, the Studio asks for your email once and creates the App ID Cloud Directory user itself, already confirmed (the studio app gets `APPID_MANAGEMENT_URL`, `APPID_TENANT_ID` and, only in this case, App ID `Writer` on its instance). If you later set `admin_email` for an owner the Studio already created, Terraform will try to create the same user and fail; leave it empty in that case (or delete the user in App ID first).
 
@@ -43,7 +43,7 @@ IBM Cloud Projects shows the `next_steps_text` output and an **Open your studio*
 
 ## Sharing (`share_mode`)
 
-| `share_mode` | Bare site URL (`hosted_site_url`) | Share links (`/s/<token>/`) |
+| `share_mode` | Bare site URL (`site_url`) | Share links (`/s/<token>/`) |
 | --- | --- | --- |
 | `link` (default for new deployments) | not served | yes, created/revoked in the Studio, expiring |
 | `public` | open to anyone | yes |

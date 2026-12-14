@@ -36,7 +36,7 @@ Rotating `SHARE_SECRET` (for example by redeploying from scratch) also invalidat
 
 The owner picks a mode with the hidden `share_mode` input in IBM Cloud Projects (open the configuration's advanced or hidden inputs, change it, then **Validate** and **Deploy**).
 
-| `share_mode` | Bare site address (`hosted_site_url`) | Share links |
+| `share_mode` | Bare site address (`site_url`) | Share links |
 | --- | --- | --- |
 | `link` (default for new deployments) | Shows "Private site"; no pages | Yes |
 | `public` | Open to anyone, can be indexed | Yes |

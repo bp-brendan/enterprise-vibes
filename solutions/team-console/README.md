@@ -25,6 +25,14 @@ Set `team_repo` (plus `github_token` to save changes) to keep the Teamspace conf
    - a trusted profile, so no cloud keys are stored.
 2. **Company SSO and Network Guardrails:** Quickstart plus company sign-in (SAML 2.0) and context-based restrictions turned on for the console's storage.
 
+## After you deploy
+
+1. When the deploy finishes, IBM Cloud Projects shows the configuration's next steps with an **Open Teamspace** link (`next_step_primary_url`). If you don't see it, open the configuration's **Outputs** and use `teamspace_url`.
+2. First visit: reveal the sensitive `teamspace_launch_url` output in the same Outputs list and open it. It signs the deployer in once as Admin, without a password.
+3. Later visits: sign in at `teamspace_url` with your IBM Cloud email (Google, or email and password). Only members of the Teamspace `Users` or `Admins` access group get in.
+
+`console_url` and `console_launch_url` still work as deprecated aliases of `teamspace_url` and `teamspace_launch_url`.
+
 The [owner and developer guide](../../docs/team-console.md) covers:
 - every feature;
 - the MCP tools and read-only agent tokens;

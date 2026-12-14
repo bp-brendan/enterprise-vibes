@@ -38,7 +38,7 @@ Order: GitHub release → public image → private catalog import and validation
    - **Carbon** (Quickstart with `design_system = "carbon"`)
 4. For each flavor, check the configuration tab:
    - **Zero visible inputs** other than the reserved `ibmcloud_api_key` (supplied by the project's authentication, not typed). Everything else is hidden and prefilled; `region` defaults to `us-south`.
-   - Outputs include `next_steps_text`, `next_step_primary_url`, and the sensitive `studio_launch_url` and `admin_initial_password`.
+   - Outputs include `next_steps_text`, `next_step_primary_label` (**Open your studio**), `next_step_primary_url`, `studio_url`, `site_url`, and the sensitive `studio_launch_url` and `admin_initial_password`. Teamspace flavors show `next_steps_text`, **Open Teamspace** (`next_step_primary_url`), `teamspace_url` and the sensitive `teamspace_launch_url`. Projects shows the `next_step*` outputs as the deployment's next steps (the same output names terraform-ibm-modules DAs use); `console_url`, `console_launch_url` and `hosted_site_url` remain as deprecated aliases.
    - The architecture diagram and IAM permissions render.
 
 ## 3. Validate both flavors

@@ -1,6 +1,13 @@
+# Open your studio: IBM Cloud Projects shows next_steps_text and the next_step_* links (below) as the
+# deployment's "Next steps".
 output "studio_url" {
-  description = "URL of the Carbon-styled Enterprise Vibes Studio (App ID protected)."
+  description = "Open your studio: where you build, upload and share your site. Bookmark it. First visit: open the sensitive studio_launch_url output instead, which signs you in once without a password. After that, sign in here as the owner (admin_email, normally the deploying IBM Cloud user's email) with Google or your App ID password."
   value       = "${ibm_code_engine_app.studio.endpoint}/studio"
+}
+
+output "site_url" {
+  description = "Your hosted site, on its own address. Opens for everyone when share_mode is 'public', and for signed-in people (you and invited colleagues) when it is 'users'; in 'link' or 'private' mode the bare address serves no pages, so create share links in the studio's Share & export panel."
+  value       = "${trimsuffix(ibm_code_engine_app.site.endpoint, "/")}/"
 }
 
 output "site_origin_url" {
@@ -9,12 +16,12 @@ output "site_origin_url" {
 }
 
 output "hosted_site_url" {
-  description = "Bare URL of the hosted site. Opens for everyone when share_mode is 'public', and for signed-in people (you and invited colleagues) when it is 'users'; in 'link' or 'private' mode the bare URL serves no pages and visitors need a share link created in the Studio."
+  description = "Deprecated: use site_url (same value). Kept so existing consumers keep working."
   value       = "${trimsuffix(ibm_code_engine_app.site.endpoint, "/")}/"
 }
 
 output "studio_launch_url" {
-  description = "One-time magic launch URL giving the deploying user instant first-visit access to the Studio. Set rotate_bootstrap_token to a new value and deploy to get a fresh one (for example to claim sign-in when no owner email is set up)."
+  description = "Sensitive. One-time link that signs the deployer into the studio on the first visit, without a password. In IBM Cloud Projects, open the configuration's Outputs and reveal it; after it is used, sign in at studio_url. Set rotate_bootstrap_token to a new value and deploy to get a fresh one (for example to claim sign-in when no owner email is set up)."
   value       = "${ibm_code_engine_app.studio.endpoint}/auth/bootstrap?token=${random_password.bootstrap_token.result}"
   sensitive   = true
 }
