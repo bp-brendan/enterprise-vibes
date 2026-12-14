@@ -145,6 +145,9 @@ export function tabs({ items = [], value, onChange = null, label = '', variant =
     select(keys[(next + keys.length) % keys.length], { focus: true });
   });
   draw();
+  // Tab rows scroll sideways on narrow screens: right fade only at the start, left fade only once scrolled.
+  // (The segmented switcher shrinks its labels instead of scrolling, so it gets none.)
+  if (variant !== 'switcher') scrollFade(element, { axis: 'x' });
   return {
     element,
     select,
@@ -208,14 +211,17 @@ export function confirmButton({ text, confirmText = 'Click again to confirm', on
 export function scrollFade(node, { axis = 'x' } = {}) {
   if (!node) return node;
   node.classList.add(axis === 'y' ? 'tc-scroll-fade-y' : 'tc-scroll-fade-x');
+  // 1px tolerance and Math.ceil for fractional (zoomed) scroll positions; Math.abs keeps right-to-left rows right.
   if (axis === 'y') {
-    const rest = node.scrollHeight - node.clientHeight;
-    node.classList.toggle('has-more-top', rest > 2 && node.scrollTop > 2);
-    node.classList.toggle('has-more-bottom', rest > 2 && rest - node.scrollTop > 2);
+    const pos = Math.ceil(Math.abs(node.scrollTop));
+    const overflow = node.scrollHeight - node.clientHeight > 1;
+    node.classList.toggle('has-more-top', overflow && pos > 1);
+    node.classList.toggle('has-more-bottom', overflow && pos + node.clientHeight < node.scrollHeight - 1);
   } else {
-    const rest = node.scrollWidth - node.clientWidth;
-    node.classList.toggle('has-more-left', rest > 4 && node.scrollLeft > 4);
-    node.classList.toggle('has-more-right', rest > 4 && rest - node.scrollLeft > 4);
+    const pos = Math.ceil(Math.abs(node.scrollLeft));
+    const overflow = node.scrollWidth - node.clientWidth > 1;
+    node.classList.toggle('has-more-left', overflow && pos > 1);
+    node.classList.toggle('has-more-right', overflow && pos + node.clientWidth < node.scrollWidth - 1);
   }
   const flag = axis === 'y' ? 'fadeWiredY' : 'fadeWiredX';
   if (!node.dataset[flag]) {
@@ -224,11 +230,14 @@ export function scrollFade(node, { axis = 'x' } = {}) {
     node.addEventListener('scroll', update, { passive: true });
     if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('resize', update);
     if (typeof ResizeObserver === 'function') {
-      const ro = new ResizeObserver(update);
+      const ro = new ResizeObserver(() => requestFrame(update));
       ro.observe(node);
       if (node.firstElementChild) ro.observe(node.firstElementChild);
     }
     if (typeof MutationObserver === 'function') new MutationObserver(() => requestFrame(update)).observe(node, { childList: true, subtree: true });
+    // Again once it is on the page and laid out, and after web fonts change the text widths.
+    requestFrame(update);
+    if (typeof document !== 'undefined' && document.fonts?.ready) document.fonts.ready.then(update).catch(() => {});
   }
   return node;
 }

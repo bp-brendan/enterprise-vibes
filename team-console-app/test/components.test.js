@@ -1,0 +1,340 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import { installDom } from './dom-shim.js';
+
+const doc = installDom();
+const ui = await import('../public/components.js');
+const { emptyCopy, EMPTY_STATE_KEYS } = await import('../public/emptyStates.js');
+
+const read = (f) => fs.readFile(new URL(`../public/${f}`, import.meta.url), 'utf8');
+const [appJs, agentJs, componentsJs, stylesCss] = await Promise.all([read('app.js'), read('agentActions.js'), read('components.js'), read('styles.css')]);
+const tick = () => new Promise((r) => setTimeout(r, 5));
+const key = (node, k, extra = {}) => node.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, ...extra }));
+const mount = (node) => { doc.body.appendChild(node); return node; };
+
+/* ---------- DOM tests: one per component ---------- */
+
+test('el: attributes, class, text, handlers; skips false/null; never parses HTML', () => {
+  let clicked = 0;
+  const b = ui.el('button', { class: 'x', text: '<b>hi</b>', disabled: false, title: null, onClick: () => clicked++ });
+  assert.equal(b.className, 'x');
+  assert.equal(b.textContent, '<b>hi</b>');
+  assert.equal(b.hasAttribute('disabled'), false);
+  assert.equal(b.hasAttribute('title'), false);
+  b.click();
+  assert.equal(clicked, 1);
+});
+
+test('disclosure / collapsibleSection: one button toggles aria-expanded, aria-controls and the body', () => {
+  const states = [];
+  const sec = mount(ui.collapsibleSection({ title: 'Colors', subtitle: 'Quick themes', children: [ui.el('p', { text: 'body' })], onToggle: (o) => states.push(o) }));
+  const btn = sec.querySelector('button');
+  const body = sec.children[1];
+  assert.equal(btn.getAttribute('aria-expanded'), 'false');
+  assert.equal(btn.getAttribute('aria-controls'), body.id);
+  assert.equal(body.hidden, true, 'starts collapsed');
+  assert.match(btn.textContent, /Colors/);
+  btn.click();
+  assert.equal(btn.getAttribute('aria-expanded'), 'true');
+  assert.equal(body.hidden, false);
+  assert.ok(sec.classList.contains('is-open'));
+  sec.setOpen(false);
+  assert.equal(body.hidden, true);
+  assert.deepEqual(states, [true, false]);
+  const open = ui.collapsibleSection({ title: 'Open', open: true });
+  assert.equal(open.children[1].hidden, false);
+});
+
+test('toggleButton: label and aria-expanded follow the state', () => {
+  const seen = [];
+  const b = ui.toggleButton({ labels: ['Edit settings', 'Show summary'], controls: 'x1', onToggle: (o) => seen.push(o) });
+  assert.equal(b.textContent, 'Edit settings');
+  assert.equal(b.getAttribute('aria-expanded'), 'false');
+  assert.equal(b.getAttribute('aria-controls'), 'x1');
+  b.click();
+  assert.equal(b.textContent, 'Show summary');
+  assert.equal(b.getAttribute('aria-expanded'), 'true');
+  b.setExpanded(false);
+  assert.equal(b.textContent, 'Edit settings');
+  assert.deepEqual(seen, [true]);
+});
+
+test('tabs: role=tab, aria-selected, roving tabindex, arrows/Home/End, tabpanel link, labels update', () => {
+  const changes = [];
+  const panel = ui.el('div');
+  const t = ui.tabs({ items: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }, { key: 'c', label: 'C' }], value: 'a', panel, label: 'Sets', onChange: (k) => changes.push(k) });
+  mount(t.element);
+  const tabsEls = t.element.children;
+  assert.equal(t.element.getAttribute('role'), 'tablist');
+  assert.equal(t.element.getAttribute('aria-label'), 'Sets');
+  assert.deepEqual(tabsEls.map((b) => b.getAttribute('role')), ['tab', 'tab', 'tab']);
+  assert.deepEqual(tabsEls.map((b) => b.getAttribute('aria-selected')), ['true', 'false', 'false']);
+  assert.deepEqual(tabsEls.map((b) => b.tabIndex), [0, -1, -1]);
+  assert.equal(panel.getAttribute('role'), 'tabpanel');
+  assert.equal(panel.getAttribute('aria-labelledby'), tabsEls[0].id);
+  tabsEls[1].click();
+  assert.equal(t.value, 'b');
+  key(t.element, 'ArrowRight');
+  assert.equal(t.value, 'c');
+  assert.equal(doc.activeElement, tabsEls[2], 'focus follows the arrow');
+  key(t.element, 'ArrowRight');
+  assert.equal(t.value, 'a', 'wraps');
+  key(t.element, 'End');
+  assert.equal(t.value, 'c');
+  key(t.element, 'Home');
+  assert.equal(t.value, 'a');
+  assert.deepEqual(changes, ['b', 'c', 'a', 'c', 'a']);
+  t.select('b', { silent: true });
+  assert.equal(changes.length, 5, 'silent select does not call onChange');
+  t.setLabel('b', 'B (3)');
+  assert.equal(tabsEls[1].textContent, 'B (3)');
+  for (const [variant, cls] of [['tabs', 'tc-tab'], ['subtabs', 'tc-subtab'], ['switcher', 'tc-switch']]) {
+    assert.ok(ui.tabs({ variant, items: [{ key: 'x', label: 'X' }] }).element.children[0].classList.contains(cls));
+  }
+});
+
+test('confirmButton: first click arms, second runs once; it disarms after the timeout, on Esc and on blur', async () => {
+  let runs = 0;
+  const b = mount(ui.confirmButton({ text: 'Delete skill', confirmText: 'Click again to delete', timeout: 20, onConfirm: async () => { runs++; } }));
+  b.click();
+  assert.equal(b.textContent, 'Click again to delete');
+  assert.ok(b.classList.contains('is-armed'));
+  assert.equal(runs, 0);
+  b.click();
+  await tick();
+  assert.equal(runs, 1);
+  assert.equal(b.textContent, 'Delete skill');
+  assert.equal(b.disabled, false);
+  b.click();
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(b.textContent, 'Delete skill', 'times out');
+  b.click();
+  key(b, 'Escape');
+  assert.equal(b.classList.contains('is-armed'), false, 'Esc disarms');
+  b.click();
+  b.dispatchEvent(new Event('blur'));
+  assert.equal(b.classList.contains('is-armed'), false, 'blur disarms');
+  assert.equal(runs, 1);
+});
+
+test('scrollFade: sets edge classes only toward hidden content, on both axes', () => {
+  const y = ui.el('div');
+  Object.assign(y, { scrollHeight: 500, clientHeight: 200, scrollTop: 0 });
+  ui.scrollFade(y, { axis: 'y' });
+  assert.ok(y.classList.contains('tc-scroll-fade-y'));
+  assert.equal(y.classList.contains('has-more-top'), false);
+  assert.ok(y.classList.contains('has-more-bottom'));
+  y.scrollTop = 300;
+  y.dispatchEvent(new Event('scroll'));
+  assert.ok(y.classList.contains('has-more-top'));
+  assert.equal(y.classList.contains('has-more-bottom'), false);
+  const x = ui.el('div');
+  Object.assign(x, { scrollWidth: 100, clientWidth: 100 });
+  ui.scrollFade(x);
+  assert.equal(x.classList.contains('has-more-left') || x.classList.contains('has-more-right'), false, 'content that fits gets no fade');
+  // The CSS draws them with a mask (never an overlay that could catch clicks) at the same subtle strength.
+  assert.match(stylesCss, /\.tc-scroll-fade-y:is\(\.has-more-top, \.has-more-bottom\) \{[^}]*mask-image/);
+  assert.match(stylesCss, /\.tc-scroll-fade-x:is\(\.has-more-left, \.has-more-right\) \{[^}]*mask-image/);
+});
+
+test('scrollFade (horizontal): start shows only the right fade, middle both, end only the left; tolerant of fractions and RTL', () => {
+  const row = ui.el('div');
+  const at = (left) => {
+    row.scrollLeft = left;
+    row.dispatchEvent(new Event('scroll'));
+    return [row.classList.contains('has-more-left'), row.classList.contains('has-more-right')];
+  };
+  Object.assign(row, { scrollWidth: 600, clientWidth: 300, scrollLeft: 0 });
+  ui.scrollFade(row);
+  assert.deepEqual(at(0), [false, true], 'start: no left fade by default');
+  assert.deepEqual(at(0.6), [false, true], 'sub-pixel scroll is still the start');
+  assert.deepEqual(at(150), [true, true], 'middle');
+  assert.deepEqual(at(299.4), [true, false], 'end (fractional, rounded up)');
+  assert.deepEqual(at(-150), [true, true], 'right-to-left rows scroll negative');
+  // A tab row gets the same behaviour from ui.tabs.
+  assert.ok(ui.tabs({ items: [{ key: 'a', label: 'A' }] }).element.classList.contains('tc-scroll-fade-x'));
+});
+
+test('filterChips: radiogroup with roving tabindex and arrow keys; hidden with one option', () => {
+  const picks = [];
+  const c = ui.filterChips({ options: [['all', 'All'], ['dev', 'Developer']], onChange: (v) => picks.push(v) });
+  const row = c.element.children[0];
+  assert.equal(row.getAttribute('role'), 'radiogroup');
+  assert.equal(row.children[0].getAttribute('aria-checked'), 'true');
+  key(row, 'ArrowRight');
+  assert.equal(c.value, 'dev');
+  assert.deepEqual(picks, ['dev']);
+  assert.equal(ui.filterChips({ options: [['all', 'All']] }).element.hidden, true);
+});
+
+test('emptyState / errorState / skeletonLines: status role, text, at most one action, retry', async () => {
+  let acted = 0;
+  const e = ui.emptyState({ title: 'No projects yet', text: 'Start one.', action: { label: 'Start a project', onClick: () => acted++ } });
+  assert.equal(e.getAttribute('role'), 'status');
+  assert.equal(e.querySelectorAll('button').length, 1);
+  e.querySelector('button').click();
+  assert.equal(acted, 1);
+  assert.ok(ui.emptyState({ text: 'x', compact: true }).classList.contains('is-compact'));
+  let retried = 0;
+  const err = ui.errorState({ title: 'Can’t load', onRetry: async () => { retried++; } });
+  err.querySelector('button').click();
+  await tick();
+  assert.equal(retried, 1);
+  assert.equal(ui.skeletonLines([50]).getAttribute('aria-hidden'), 'true');
+});
+
+test('lockBadge, switchField, actionRow, notice, keyRow', () => {
+  assert.equal(ui.lockBadge(false), null);
+  assert.equal(ui.lockBadge(true).textContent, 'Locked by Platform Team');
+  const changes = [];
+  const sw = ui.switchField({ label: 'Allow broadcast banners', help: 'Saved at once.', onChange: (on) => changes.push(on) });
+  assert.equal(sw.input.getAttribute('role'), 'switch');
+  const helpId = sw.input.getAttribute('aria-describedby');
+  assert.ok(helpId && sw.querySelector(`#${helpId}`).textContent === 'Saved at once.');
+  sw.input.checked = true;
+  sw.input.dispatchEvent(new Event('change'));
+  assert.deepEqual(changes, [true]);
+  const save = ui.el('button', { text: 'Save' });
+  const del = ui.el('button', { text: 'Delete' });
+  const row = ui.actionRow({ start: [save, null], end: [del] });
+  assert.equal(row.children[0].children[0], save, 'primary actions on the left');
+  assert.ok(row.children[1].classList.contains('tc-action-row-end'), 'destructive action on the right');
+  assert.equal(ui.actionRow({ start: [save] }).children.length, 1);
+  const n = ui.notice({ tone: 'warning', title: 'Not applied', text: 'Bad file' });
+  assert.ok(n.classList.contains('tc-info-callout') && n.classList.contains('is-warning'));
+  assert.match(n.textContent, /Not applied.*Bad file/);
+  const k = ui.keyRow({ label: 'laptop', meta: 'tc_mcp_ab · expires', status: { text: 'Not used yet', tone: 'idle' }, actions: [ui.el('button', { text: 'Revoke' })] });
+  assert.ok(k.classList.contains('tc-token-row'));
+  assert.ok(k.querySelector('.tc-agent-dot.is-idle'));
+});
+
+test('toast: message, one action, live region host', () => {
+  const host = mount(ui.el('div', { hidden: true }));
+  let retried = 0;
+  ui.toast(host, 'Saved', { action: { label: 'Retry', onClick: () => retried++ } });
+  assert.equal(host.hidden, false);
+  assert.match(host.textContent, /Saved/);
+  host.querySelector('button').click();
+  assert.equal(retried, 1);
+});
+
+test('createDrawer: one shell; opens at the top, focuses close, traps Tab, gives focus back on close', async () => {
+  const opener = mount(ui.el('button', { text: 'Open' }));
+  const drawer = mount(ui.el('aside', { hidden: true }));
+  const backdrop = mount(ui.el('div', { hidden: true }));
+  const title = drawer.appendChild(ui.el('h2'));
+  const subtitle = drawer.appendChild(ui.el('p'));
+  const closeBtn = drawer.appendChild(ui.el('button', { text: '✕' }));
+  const body = drawer.appendChild(ui.el('div'));
+  const shell = ui.createDrawer({ drawer, backdrop, body, title, subtitle, closeBtn });
+  opener.focus();
+  body.scrollTop = 120;
+  let last = null;
+  shell.open('team', 'Team', 'Members', 460, (b) => { last = b.appendChild(ui.el('button', { text: 'Last' })); });
+  assert.equal(shell.key, 'team');
+  assert.equal(drawer.hidden, false);
+  assert.equal(title.textContent, 'Team');
+  assert.equal(body.scrollTop, 0, 'opens at the top');
+  assert.equal(doc.activeElement, closeBtn);
+  assert.ok(body.classList.contains('tc-scroll-fade-y'), 'drawer body gets the vertical scroll fade');
+  last.focus();
+  key(drawer, 'Tab');
+  assert.equal(doc.activeElement, closeBtn, 'Tab wraps to the first control');
+  shell.close();
+  assert.equal(shell.key, null);
+  assert.equal(doc.activeElement, opener, 'focus returns to the opener');
+  await new Promise((r) => setTimeout(r, 300));
+  assert.equal(drawer.hidden, true);
+});
+
+/* ---------- Empty states: every listed widget has friendly, role-aware copy ---------- */
+
+test('every empty widget renders an EmptyState with non-empty, plain copy for Admins and members', () => {
+  const widgets = ['projects', 'notes', 'status', 'activity', 'agentRequestsPending', 'agentActions', 'broadcastHistory', 'teamCatalog', 'catalogNoMatch', 'teamSkills', 'starterSkills', 'mcpKeys', 'apps', 'shortcuts', 'teamSearch', 'connectedAgents', 'sandboxes'];
+  for (const w of widgets) assert.ok(EMPTY_STATE_KEYS.includes(w), `${w} is a known empty state`);
+  for (const k of EMPTY_STATE_KEYS) {
+    for (const admin of [true, false]) {
+      for (const ctx of [{}, { query: 'zzz' }, { mode: 'one-click' }, { readOnly: true }]) {
+        const copy = emptyCopy(k, { admin, ...ctx });
+        assert.ok(copy.text && copy.text.trim().length > 10, `${k} (${admin ? 'Admin' : 'member'}) has text`);
+        assert.doesNotMatch(copy.text, /Team Console/i, `${k}: product name is Teamspace`);
+        assert.ok((copy.text.match(/!/g) || []).length === 0, `${k}: calm tone, no exclamation marks`);
+        assert.ok(copy.text.split(/(?<=[.?])\s/).length <= 3, `${k}: short`);
+        const node = ui.emptyState({ title: copy.title, text: copy.text, action: copy.actionLabel ? { label: copy.actionLabel, onClick() {} } : null });
+        assert.ok(node.textContent.includes(copy.text));
+        assert.ok(node.querySelectorAll('button').length <= 1, `${k}: at most one action`);
+      }
+    }
+    assert.ok(new RegExp(`emptyView\\('${k}'|emptyCopy\\('${k}'`).test(appJs + agentJs), `app uses the ${k} empty state`);
+  }
+  // Role-aware where the roles differ.
+  assert.notEqual(emptyCopy('teamCatalog', { admin: true }).text, emptyCopy('teamCatalog', { admin: false }).text);
+  assert.match(emptyCopy('teamCatalog', { admin: false }).text, /Ask an Admin/);
+  assert.match(emptyCopy('notes', { readOnly: true }).text, /Only Admins/);
+  assert.match(emptyCopy('catalogNoMatch', { mode: 'one-click' }).text, /one click deploy/i);
+  assert.match(emptyCopy('status').text, /each time Home loads/);
+});
+
+/* ---------- Guards: no hand-rolled copies of a component outside components.js ---------- */
+
+/** Name of the top-level function a match sits in, for the allowlists below. */
+function enclosingFunction(src, index) {
+  return [...src.slice(0, index).matchAll(/^(?:export )?(?:async )?function (\w+)/gm)].at(-1)?.[1] || '';
+}
+
+test('guard: aria-expanded toggles come from components.js (popovers and the combobox are allowlisted)', () => {
+  // Popovers and menus are not disclosures: they open over the page and close on outside click.
+  const ALLOW = {
+    closeViewMenu: 'role chip view menu (popover menu)',
+    openViewMenu: 'role chip view menu (popover menu)',
+    attachSkillPicker: 'slash-command combobox (aria-expanded belongs on the input)',
+    closeAiPopover: 'AI usage popover',
+    closeProjectStatusPopover: 'project status popover (aria-haspopup=dialog)',
+    openProjectStatusPopover: 'project status popover (aria-haspopup=dialog)',
+    renderProjects: 'project status pill that opens the status popover',
+    wireEvents: 'AI usage meter popover button'
+  };
+  for (const [name, src] of [['app.js', appJs], ['agentActions.js', agentJs]]) {
+    for (const m of src.matchAll(/aria-expanded/g)) {
+      const fn = enclosingFunction(src, m.index);
+      assert.ok(ALLOW[fn], `${name}: hand-rolled aria-expanded in ${fn || 'top level'}; use ui.disclosure / ui.collapsibleSection / ui.toggleButton`);
+    }
+  }
+  assert.doesNotMatch(appJs, /el\('details'/, 'every expandable bar is a button');
+  assert.doesNotMatch(appJs + stylesCss, /tc-settings-fold|foldSections/, 'one kind of collapsible section');
+});
+
+test('guard: two-click confirms are ui.confirmButton; no window.confirm', () => {
+  for (const src of [appJs, agentJs]) {
+    assert.doesNotMatch(src, /dataset\.confirm/);
+    assert.doesNotMatch(src, /\bconfirm\(/);
+    for (const m of src.matchAll(/'Click again[^']*'/g)) {
+      const line = src.slice(src.lastIndexOf('\n', m.index) + 1, src.indexOf('\n', m.index));
+      assert.match(line, /confirmText:/, `"${m[0]}" belongs to a ui.confirmButton`);
+    }
+  }
+});
+
+test('guard: one drawer shell, one tabs builder, one notice, one empty state', () => {
+  for (const src of [appJs, agentJs]) {
+    assert.doesNotMatch(src, /trapDrawerFocus|const FOCUSABLE|drawerOpener/, 'the drawer shell is ui.createDrawer');
+    assert.doesNotMatch(src, /role: 'tab'|'tablist'/, 'tabs come from ui.tabs');
+    assert.doesNotMatch(src, /class: 'tc-info-callout/, 'callouts are ui.notice');
+    assert.doesNotMatch(src, /class: '[^']*tc-empty-state/, 'empty widgets use ui.emptyState / ui.errorState');
+    assert.doesNotMatch(src, /class: 'tc-token-row'/, 'key rows are ui.keyRow');
+    assert.doesNotMatch(src, /function updateTopFade|has-more-top/, 'vertical fades are ui.scrollFade');
+  }
+  // The only dialog role outside the drawer markup is the status popover.
+  for (const m of appJs.matchAll(/role: 'dialog'/g)) assert.equal(enclosingFunction(appJs, m.index), 'openProjectStatusPopover');
+  assert.equal((appJs.match(/\$\('tc-drawer'\)/g) || []).length, 1, 'app.js wires the drawer markup once');
+  assert.match(componentsJs, /export function createDrawer\(/);
+});
+
+test('components.js is served with the cache-busting version like the other modules', async () => {
+  const server = await fs.readFile(new URL('../src/server.js', import.meta.url), 'utf8');
+  assert.match(server, /'components\.js', 'emptyStates\.js'\]/);
+  assert.match(server, /\|components\|emptyStates\)\\\.js';/);
+  assert.match(appJs, /from '\.\/components\.js';/);
+  assert.doesNotMatch(componentsJs, /\.innerHTML\s*=/, 'components never parse HTML');
+});
