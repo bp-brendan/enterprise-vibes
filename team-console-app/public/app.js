@@ -7265,10 +7265,18 @@ function renderOrchestrateSection({ onKeysChanged, openTokens }) {
   const out = el('div', { class: 'tc-settings-details-body', hidden: true });
   const createBtn = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Create key for Orchestrate' });
   const step = (text) => el('li', { class: 'tc-muted-sm', text });
+  // With write access: only when an Admin turned agent actions on (and not read-only); a 7-day write key.
+  const writesOn = Boolean(state.config?.agents?.writeEnabled && !state.config?.agents?.readOnly);
+  const writeChk = el('input', { type: 'checkbox', disabled: !writesOn });
+  const writeField = el('label', { class: 'tc-layout-show', title: writesOn ? '' : 'Agent actions are off' }, [
+    writeChk,
+    el('span', { text: writesOn ? 'With write access (agent actions, 7-day key)' : 'With write access: turn on agent actions in Customize → AI first' })
+  ]);
   createBtn.addEventListener('click', async () => {
     createBtn.disabled = true;
     try {
-      const minted = await api('/api/mcp-tokens', { method: 'POST', body: JSON.stringify({ label: 'watsonx Orchestrate', ttlDays: 30 }) });
+      const write = writesOn && writeChk.checked;
+      const minted = await api('/api/mcp-tokens', { method: 'POST', body: JSON.stringify(write ? { label: 'watsonx Orchestrate (write)', ttlDays: 7, access: 'write' } : { label: 'watsonx Orchestrate', ttlDays: 30 }) });
       const result = el('p', { class: 'tc-muted-sm', role: 'status', style: 'margin:0;' });
       const testBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Test connection' });
       testBtn.addEventListener('click', async () => {
@@ -7322,7 +7330,8 @@ function renderOrchestrateSection({ onKeysChanged, openTokens }) {
     bodyClass: 'tc-settings-details-body',
     head: [el('span', { text: 'watsonx Orchestrate' })],
     body: [
-      el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Add Teamspace to your Orchestrate agents as a read-only remote MCP server. Creates a 30-day key for Orchestrate.' }),
+      el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Add Teamspace to your Orchestrate agents as a remote MCP server. Creates a 30-day read-only key, or a 7-day write key that acts for you within the team’s agent action rules. Orchestrate can’t use OAuth sign-in here: it keeps the raw key in its own connection field.' }),
+      writeField,
       el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
         createBtn,
         instanceUrl ? el('a', { class: 'tc-btn-subtle tc-btn-sm', href: instanceUrl, target: '_blank', rel: 'noopener', text: 'Open Orchestrate' }) : null

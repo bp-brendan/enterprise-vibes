@@ -3989,6 +3989,15 @@
               "description": "When the Orchestrate instance CRN is set, the deploy adds Teamspace to that instance as the remote MCP server \"teamspace\" with its own read-only key (\"watsonx Orchestrate (deploy)\", revocable in Teamspace). Orchestrate's MCP gateway is in preview: if registration fails the deploy still succeeds and the guided steps apply. Uses the deployer's access to the instance."
             },
             {
+              "key": "orchestrate_write_access",
+              "display_name": "Orchestrate Deploy Key With Write Access",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": false,
+              "description": "With Register in watsonx Orchestrate at Deploy on, the deploy key may also take governed agent actions as the owner, only while an Admin has agent actions on and never beyond the owner's own permissions. Write keys expire after 7 days; each deploy issues a fresh one. Off by default (read-only)."
+            },
+            {
               "key": "console_keep_warm",
               "display_name": "Keep Teamspace Warm (paid)",
               "type": "boolean",
@@ -4850,6 +4859,15 @@
               "description": "When the Orchestrate instance CRN is set, the deploy adds Teamspace to that instance as the remote MCP server \"teamspace\" with its own read-only key (\"watsonx Orchestrate (deploy)\", revocable in Teamspace). Orchestrate's MCP gateway is in preview: if registration fails the deploy still succeeds and the guided steps apply. Uses the deployer's access to the instance."
             },
             {
+              "key": "orchestrate_write_access",
+              "display_name": "Orchestrate Deploy Key With Write Access",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": false,
+              "description": "With Register in watsonx Orchestrate at Deploy on, the deploy key may also take governed agent actions as the owner, only while an Admin has agent actions on and never beyond the owner's own permissions. Write keys expire after 7 days; each deploy issues a fresh one. Off by default (read-only)."
+            },
+            {
               "key": "console_keep_warm",
               "display_name": "Keep Teamspace Warm (paid)",
               "type": "boolean",
@@ -5709,6 +5727,15 @@
               "hidden": true,
               "default_value": true,
               "description": "When the Orchestrate instance CRN is set, the deploy adds Teamspace to that instance as the remote MCP server \"teamspace\" with its own read-only key (\"watsonx Orchestrate (deploy)\", revocable in Teamspace). Orchestrate's MCP gateway is in preview: if registration fails the deploy still succeeds and the guided steps apply. Uses the deployer's access to the instance."
+            },
+            {
+              "key": "orchestrate_write_access",
+              "display_name": "Orchestrate Deploy Key With Write Access",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": false,
+              "description": "With Register in watsonx Orchestrate at Deploy on, the deploy key may also take governed agent actions as the owner, only while an Admin has agent actions on and never beyond the owner's own permissions. Write keys expire after 7 days; each deploy issues a fresh one. Off by default (read-only)."
             },
             {
               "key": "console_keep_warm",

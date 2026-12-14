@@ -363,6 +363,13 @@ variable "auto_register_orchestrate" {
   nullable    = false
 }
 
+variable "orchestrate_write_access" {
+  type        = bool
+  description = "When true (with auto_register_orchestrate), the deploy key \"watsonx Orchestrate (deploy)\" may also take governed agent actions as the owner (the first admin_emails address), never beyond what that person can do in Teamspace and only while an Admin has agent actions on; every action follows its Allowed / Needs approval / Off rule and is audited. Like every write key it expires after 7 days: the next deploy issues a fresh one, or create a 7-day write key in Connect your agent → watsonx Orchestrate. Default false (read-only)."
+  default     = false
+  nullable    = false
+}
+
 variable "console_keep_warm" {
   type        = bool
   description = "When true, keeps one Teamspace instance running so agents such as watsonx Orchestrate never wait for a cold start (Orchestrate gives an MCP server 30 seconds to answer). This leaves the Code Engine free tier: one always-on 0.25 vCPU / 0.5 GB instance costs roughly US$20–25 a month at list price. Default false (scale to zero, no charge)."

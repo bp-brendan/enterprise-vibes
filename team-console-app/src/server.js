@@ -2334,7 +2334,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   // The deploy-time watsonx Orchestrate key (auto_register_orchestrate): hash stored as a normal revocable MCP key.
   const deployKeyReady = config.orchestrateMcpKey
     ? Promise.resolve()
-        .then(() => auth.ensureDeployMcpKey?.(config.orchestrateMcpKey))
+        .then(() => auth.ensureDeployMcpKey?.(config.orchestrateMcpKey, { write: config.orchestrateWriteAccess, ownerEmail: config.adminEmail }))
         .then((r) => r?.changed && console.log(JSON.stringify({ level: 'info', msg: 'watsonx Orchestrate deploy key stored (hash only)' })))
         .catch((err) => logError('watsonx Orchestrate deploy key', err))
     : Promise.resolve();

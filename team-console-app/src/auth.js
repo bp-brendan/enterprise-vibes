@@ -446,8 +446,11 @@ export function createAuthManager(
    * Regenerate works. A new secret (redeploy with a rotated key) revokes the previous deploy key; a key the team
    * revoked or regenerated is never brought back on restart.
    */
-  async function ensureDeployMcpKey(raw) {
+  async function ensureDeployMcpKey(raw, { write = false, ownerEmail = '' } = {}) {
     const token = String(raw || '').trim();
+    // A write key always has a person behind it (the owner, admin_emails[0]) and is short-lived like any write key.
+    const owner = String(ownerEmail || '').trim().toLowerCase();
+    const writeKey = Boolean(write && owner);
     if (!/^tc_mcp_[A-Za-z0-9_-]{20,80}$/.test(token) || !store?.updateMcpTokens) return { changed: false };
     const hash = hashToken(token);
     let changed = false;
@@ -456,7 +459,15 @@ export function createAuthManager(
       const currentMs = now();
       const stampedAt = new Date(currentMs).toISOString();
       const next = existing.map((rec) => (rec.source === 'deploy' && isTokenActive(rec, currentMs) ? { ...rec, revokedAt: stampedAt } : rec));
-      const { record } = newMcpTokenRecord({ label: DEPLOY_KEY_LABEL, ttlDays: 90, ownerEmail: '', ownerName: 'Deploy', ownerRole: 'admin', write: false, currentMs });
+      const { record } = newMcpTokenRecord({
+        label: DEPLOY_KEY_LABEL,
+        ttlDays: writeKey ? Math.max(...WRITE_KEY_TTLS) : 90,
+        ownerEmail: writeKey ? owner : '',
+        ownerName: writeKey ? cleanStr(owner.split('@')[0], 80) : 'Deploy',
+        ownerRole: 'admin',
+        write: writeKey,
+        currentMs
+      });
       record.prefix = `${token.slice(0, 14)}…`;
       record.hash = hash;
       record.source = 'deploy';

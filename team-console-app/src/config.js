@@ -132,6 +132,8 @@ export function loadConfig(env = process.env) {
     orchestrateInstanceCrn: cleanOrchestrateCrn(env.ORCHESTRATE_INSTANCE_CRN),
     // Deploy-time Orchestrate key (auto_register_orchestrate): stored hashed as a normal revocable MCP key at start.
     orchestrateMcpKey: (env.ORCHESTRATE_MCP_KEY || '').trim(),
+    // orchestrate_write_access: the deploy key may take governed agent actions as the owner (admin_emails[0]).
+    orchestrateWriteAccess: parseBool(env.ORCHESTRATE_WRITE_ACCESS, false),
     cbrEnforcementMode: (env.CBR_ENFORCEMENT_MODE || 'disabled').trim().toLowerCase(),
 
     // Configuration as code: the team's GitHub repo folder. The token and webhook secret come only from the

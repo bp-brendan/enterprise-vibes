@@ -77,3 +77,28 @@ test('Deploy registration script exists and never echoes the key', async () => {
   if (!script) return; // the app image ships without the Terraform module
   assert.ok(!/echo[^\n]*\$\{?MCP_KEY/.test(script));
 });
+
+test('Deploy key with orchestrate_write_access: a 7-day write key owned by the owner email; read-only without one', async () => {
+  const srv = await startServer({ ...PROD_ENV, ORCHESTRATE_MCP_KEY: KEY_A, ORCHESTRATE_WRITE_ACCESS: 'true', ADMIN_EMAILS: 'admin@corp.example' }, { iamService: fakeIamService() });
+  try {
+    await srv.deployKeyReady;
+    const [key] = await srv.auth.listMcpTokens();
+    assert.equal(key.access, 'write');
+    assert.equal(key.ownerEmail, 'admin@corp.example');
+    assert.equal(Math.round((Date.parse(key.expiresAt) - Date.parse(key.createdAt)) / 86400000), 7);
+    assert.equal((await listMcp(srv, KEY_A)).status, 200);
+    // No owner, no write: a write key always has a person behind it.
+    assert.deepEqual(await srv.auth.ensureDeployMcpKey(KEY_B, { write: true, ownerEmail: '' }), { changed: true });
+    const active = (await srv.auth.listMcpTokens()).filter((k) => k.active);
+    assert.equal(active.length, 1);
+    assert.equal(active[0].access, 'read');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('app.js: Orchestrate guided setup offers write access only when agent actions are on', async () => {
+  const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(js, /With write access: turn on agent actions in Customize → AI first/);
+  assert.match(js, /label: 'watsonx Orchestrate \(write\)', ttlDays: 7, access: 'write'/);
+});
