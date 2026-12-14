@@ -65,6 +65,27 @@ function ciText(ci) {
   return `CI ${ci.conclusion || ci.status || 'unknown'}${ci.branch ? ` on ${ci.branch}` : ''}`;
 }
 
+const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+const TOKEN_RE = /\b(?:tc_mcp|ev_agent|ev_deploy)_[A-Za-z0-9_-]+|\bgh[pousr]_[A-Za-z0-9]{20,}/g;
+
+/** Agents never see member emails or tokens, wherever they turn up (actors, details, broadcasts, notes). */
+export function redactForAgents(text) {
+  return String(text ?? '').replace(TOKEN_RE, '[token hidden]').replace(EMAIL_RE, '[email hidden]');
+}
+
+/** Per-section caps, so a busy workspace still fits the watsonx.ai Lite allowance. */
+export const SECTION_CAPS = { resourceProjects: 6, resourcesPerProject: 6, activity: 10, ibmStatus: 6, attention: 10, catalog: 30 };
+
+function when(iso) {
+  const d = new Date(iso || '');
+  return Number.isFinite(d.getTime()) ? `${d.toISOString().slice(0, 16).replace('T', ' ')} UTC` : '';
+}
+
+function ageText(seconds) {
+  const s = Number(seconds) || 0;
+  return s < 90 ? `${s}s` : `${Math.round(s / 60)} min`;
+}
+
 function truncate(text, max) {
   const s = String(text || '').trim();
   return s.length > max ? `${s.slice(0, max).trimEnd()}…` : s;
@@ -87,7 +108,10 @@ export function buildTeamContextMd({
   broadcast = null,
   workspace = null,
   recentActivity = [],
-  sections = ['apps', 'shortcuts', 'projects', 'attention', 'catalog', 'skills', 'notes', 'repo', 'workspace', 'activity'],
+  resources = {},
+  ibmStatus = null,
+  projectsUnavailable = '',
+  sections = ['apps', 'shortcuts', 'projects', 'resources', 'attention', 'ibmstatus', 'catalog', 'skills', 'notes', 'repo', 'workspace', 'fleet', 'activity'],
   projectDetail = true,
   outputsPerProject = 6,
   notesLimit = 1500,
@@ -134,7 +158,8 @@ export function buildTeamContextMd({
 
   if (want.has('projects')) {
     out.push('## Projects');
-    if (!projects.length) out.push('- No IBM Cloud Projects yet.');
+    if (projectsUnavailable) out.push(`- IBM Cloud Projects unavailable right now (${truncate(projectsUnavailable, 120)}).`);
+    else if (!projects.length) out.push('- No IBM Cloud Projects yet.');
     if (projects.length && !projectDetail) {
       out.push(`- ${projects.map((p) => `${p.name} (${p.region}, ${p.statusLabel || p.status || 'unknown'})`).join('; ')}`);
       out.push('- Ask about projects or outputs for details (or use the list_projects_and_exports MCP tool).');
@@ -162,6 +187,34 @@ export function buildTeamContextMd({
     out.push('');
   }
 
+  if (want.has('resources') && projects.length) {
+    const lines = [];
+    for (const p of projects.slice(0, SECTION_CAPS.resourceProjects)) {
+      const r = resources?.[p.id];
+      if (!r) continue;
+      if (r.unavailable) {
+        lines.push(`- **${p.name}**: resources unavailable right now.`);
+        continue;
+      }
+      for (const c of r.configs || []) {
+        const last = c.lastDeploy ? `, last deploy ${c.lastDeploy.result || 'unknown'}${c.lastDeploy.at ? ` ${when(c.lastDeploy.at) || c.lastDeploy.at}` : ''}` : '';
+        lines.push(`- **${p.name}** / ${c.name} (${c.state || 'unknown'}${last})`);
+        for (const n of (c.needsAttention || []).slice(0, 2)) lines.push(`  - Attention: ${truncate(n, 160)}`);
+        if (c.resourcesUnavailable) {
+          lines.push('  - Resources unavailable right now.');
+          continue;
+        }
+        const list = c.resources || [];
+        for (const res of list.slice(0, SECTION_CAPS.resourcesPerProject)) lines.push(`  - ${res.type} \`${res.name}\` (${res.region}, ${res.status})`);
+        const more = Math.max(c.resourceCount || list.length, list.length) - Math.min(list.length, SECTION_CAPS.resourcesPerProject);
+        if (more > 0) lines.push(`  - …${more} more (get_project_resources)`);
+        if (!list.length) lines.push('  - No deployed resources.');
+      }
+    }
+    if (projects.length > SECTION_CAPS.resourceProjects) lines.push(`- …${projects.length - SECTION_CAPS.resourceProjects} more projects (get_project_resources).`);
+    if (lines.length) out.push('## Deployed resources', ...lines, '');
+  }
+
   if (want.has('attention')) {
     const blocks = (statusPulse?.blocks || []).filter((b) => b.tone && b.tone !== 'green');
     const lines = blocks.map((b) => `- [${String(b.tone).toUpperCase()}] ${b.badge}: ${b.text}`);
@@ -172,7 +225,24 @@ export function buildTeamContextMd({
         lines.push(`- [${String(st.tone || 'yellow').toUpperCase()}] ${st.label || 'App Status'}: ${st.title}`);
       }
     }
-    out.push('## Needs attention (Status Pulse)', ...(lines.length ? lines : ['- Nothing pending; all healthy.']), '');
+    out.push('## Needs attention (Status Pulse)', ...(lines.length ? lines.slice(0, SECTION_CAPS.attention) : ['- Nothing pending; all healthy.']), '');
+  }
+
+  if (want.has('ibmstatus') && ibmStatus) {
+    out.push('## IBM Cloud status');
+    if (!ibmStatus.available) out.push(`- Unavailable: ${ibmStatus.reason || 'the status feed could not be read'}.`);
+    else {
+      out.push(`- From the IBM Cloud status feed, cached ${ageText(ibmStatus.ageSeconds)} ago.`);
+      const list = (ibmStatus.notices || []).slice(0, SECTION_CAPS.ibmStatus);
+      for (const n of list) {
+        const affects = n.affects?.length ? ` · affects ${n.affects.map((a) => `${a.project}, ${a.region}`).join('; ')}` : '';
+        out.push(`- [${n.kind}] ${n.title}${n.regions?.length ? ` (${n.regions.join(', ')})` : ''}${n.publishedAt ? ` · ${when(n.publishedAt)}` : ''}${affects} · ${n.url}`);
+      }
+      if (!list.length) out.push('- No active incidents or maintenance.');
+      const hidden = (ibmStatus.unrelatedHidden || 0) + Math.max(0, (ibmStatus.notices || []).length - list.length);
+      if (hidden) out.push(`- …${hidden} more notices unrelated to team projects (get_ibm_cloud_status).`);
+    }
+    out.push('');
   }
 
   if (want.has('catalog')) {
@@ -183,7 +253,7 @@ export function buildTeamContextMd({
     for (const o of items.slice(0, 30)) {
       const kind = ibmIds.has(String(o.id || o.name).toLowerCase()) ? 'IBM architecture' : 'offering';
       const meta = [o.version, o.variations?.length ? `variations: ${o.variations.join(', ')}` : ''].filter(Boolean).join('; ');
-      out.push(`- **${o.label || o.name}** [${kind}]${meta ? ` (${meta})` : ''}${o.description ? `: ${truncate(o.description, 160)}` : ''}${o.consoleUrl ? ` · ${o.consoleUrl}` : ''}`);
+      out.push(`- **${o.label || o.name}** [${kind}${o.oneClick ? ', one click deploy' : ''}]${meta ? ` (${meta})` : ''}${o.description ? `: ${truncate(o.description, 160)}` : ''}${o.consoleUrl ? ` · ${o.consoleUrl}` : ''}`);
       out.push(...diagramLines(o.diagrams));
     }
     out.push('');
@@ -213,12 +283,20 @@ export function buildTeamContextMd({
     out.push('## Workspace posture', `- ${parts.join(' · ')}`, '');
   }
 
-  if (want.has('activity') && Array.isArray(recentActivity) && recentActivity.length) {
-    out.push('## Recent team changes');
-    for (const e of recentActivity.slice(0, 8)) {
-      out.push(`- ${e.action}: ${truncate(e.detail || '', 160)} (${e.actor || 'Teamspace'})`);
+  if (want.has('fleet') && consoleConfig.fleetPolicy?.lockedFields?.length) {
+    out.push('## Fleet policy', `- The Platform Team locked: ${consoleConfig.fleetPolicy.lockedFields.slice(0, 12).join(', ')}. Admins can't change these here.`, '');
+  }
+
+  if (want.has('activity')) {
+    if (recentActivity === null) out.push('## Recent team changes', '- Activity log unavailable right now.', '');
+    else if (Array.isArray(recentActivity) && recentActivity.length) {
+      out.push('## Recent team changes (newest first)');
+      for (const e of recentActivity.slice(0, SECTION_CAPS.activity)) {
+        out.push(`- ${when(e.at) ? `${when(e.at)} · ` : ''}${e.actor || 'Teamspace'}: ${truncate(e.detail || e.action, 160)}`);
+      }
+      if (recentActivity.length > SECTION_CAPS.activity) out.push(`- …${recentActivity.length - SECTION_CAPS.activity} more (get_recent_activity).`);
+      out.push('');
     }
-    out.push('');
   }
 
   if (want.has('repo')) {
@@ -231,5 +309,30 @@ export function buildTeamContextMd({
     );
   }
 
-  return out.join('\n').trim();
+  return redactForAgents(out.join('\n').trim());
+}
+
+const ACTIVITY_AREAS = [
+  { area: 'projects', re: /\b(deploy|project|undeploy|output|self-destruct|timer)/i, actions: ['deploy-config', 'export'] },
+  { area: 'notes', re: /\bnotes?\b/i },
+  { area: 'skills', re: /\bskills?\b/i }
+];
+
+/** Which MCP scope area an Activity entry belongs to ('' for team-wide changes such as broadcasts or Customize). */
+export function activityArea(entry) {
+  for (const a of ACTIVITY_AREAS) {
+    if (a.actions?.includes(entry?.action) || a.re.test(String(entry?.detail || ''))) return a.area;
+  }
+  return '';
+}
+
+/** Activity entries as agents see them: no emails, newest first, only what the scope allows. */
+export function activityForAgents(entries = [], { scope = null, limit = 20, since = '' } = {}) {
+  const from = Date.parse(since || '') || 0;
+  return (Array.isArray(entries) ? entries : [])
+    .filter((e) => Date.parse(e?.at || '') > from)
+    .filter((e) => !scope || !activityArea(e) || scope[activityArea(e)] !== false)
+    .sort((a, b) => String(b.at).localeCompare(String(a.at)))
+    .slice(0, limit)
+    .map((e) => ({ at: e.at, action: e.action, actor: redactForAgents(e.actor || 'Teamspace'), detail: redactForAgents(String(e.detail || e.action).replace(/\s+/g, ' ').trim()) }));
 }

@@ -66,13 +66,18 @@ A token can only call `/mcp`, `/api/docs/*`, `/api/agent-kit.zip` and `/api/skil
 | --- | --- |
 | `list_projects_and_exports` | List the team's projects with region, status, config count and key outputs (and `expiresAt` for projects on a self-destruct timer) |
 | `get_project_outputs` | Read every output of one project, by ID or name |
+| `get_project_resources` | See what one project deployed: each configuration's state, last deploy result and time, needs-attention items and resources (type, name, CRN, region, status) |
+| `get_recent_activity` | Read recent team changes, newest first (`limit`, `since`): deploys, config edits, repo syncs, broadcasts, skill and notes changes; no emails |
+| `get_ibm_cloud_status` | Read IBM Cloud incidents, degradations and maintenance, with the ones that may affect your projects first (cached; `ageSeconds` says how old) |
 | `list_team_catalog` | List the Team Catalog offerings and curated IBM deployable architectures, each with `oneClick` (deploys with zero inputs) |
 | `list_team_apps_and_shortcuts` | List the team's apps and shortcuts |
 | `list_team_skills` / `get_team_skill` | List Team Skills, or read one skill's instructions |
 | `get_team_notes` | Read the shared Team Notes |
-| `get_urgent_status` | Read the Status Pulse: urgent, needs attention, and healthy, plus the Admin's broadcast banner when it's shared with AI |
+| `get_urgent_status` | Read the Status Pulse: urgent, needs attention, and healthy, plus the Admin's broadcast banner when it's shared with AI and IBM Cloud notices that affect your projects (`ibmCloud`) |
 | `get_team_repo` | See the linked GitHub repo, branch, folder, sync mode, last applied commit and pull requests waiting for review |
 | `list_config_history` | List recent commits to the configuration folder |
+
+**One picture for people and agents.** Ask, Team Skills, `AGENTS.md`, `WORKSPACE.md` and the MCP tools read the same workspace context: apps and shortcuts, projects with deployed resources and last deploys, Status Pulse, IBM Cloud status (marked with its cache age), recent team changes, the Team Catalog (with One click), Team Notes, Team Skills, broadcasts shared with AI, fleet policy locks and the config repo. Each section is capped to stay within the watsonx.ai Lite allowance, a skill gets only the sections its `## Uses` list names (for example "deployed resources", "IBM Cloud status", "recent team changes"), and anything Teamspace can't reach shows as "unavailable" rather than guessed. Sensitive outputs stay masked, emails and tokens never appear, members and MCP tokens see only team-wide Activity entries, and the MCP scope switches apply to all of it.
 
 **MCP resources:**
 - `team://docs/AGENTS.md`, `team://docs/DESIGN.md` and `team://docs/WORKSPACE.md`;

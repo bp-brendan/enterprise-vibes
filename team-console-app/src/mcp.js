@@ -1,5 +1,6 @@
 import { activeBroadcast, viewForAgents } from './broadcast.js';
-import { VISIBILITY_LABELS, describeApps } from './context.js';
+import { VISIBILITY_LABELS, activityForAgents, describeApps } from './context.js';
+import { eventsSince } from './skillFallback.js';
 import { httpError, isExposable, logError } from './errors.js';
 import { stripUiKeys } from './repo/schemas.js';
 
@@ -20,6 +21,7 @@ async function agentSkill(store, name) {
 const TOOL_SCOPE = {
   list_projects_and_exports: 'projects',
   get_project_outputs: 'projects',
+  get_project_resources: 'projects',
   get_team_notes: 'notes',
   list_team_skills: 'skills',
   get_team_skill: 'skills'
@@ -49,7 +51,13 @@ export function withoutDiagrams(value) {
 /** The agent context (Ask/AGENTS.md/WORKSPACE.md) limited to the MCP scope. */
 export function scopeContext(ctx, scope) {
   const out = { ...ctx };
-  if (!scope.projects) out.projects = [];
+  if (!scope.projects) {
+    out.projects = [];
+    out.resources = {};
+    out.projectsUnavailable = '';
+    if (out.ibmStatus?.notices) out.ibmStatus = { ...out.ibmStatus, notices: out.ibmStatus.notices.map((n) => ({ ...n, affects: [] })) };
+  }
+  if (Array.isArray(out.recentActivity)) out.recentActivity = activityForAgents(out.recentActivity, { scope, limit: out.recentActivity.length });
   if (!scope.notes) out.notes = { title: 'Team Notes', markdown: '' };
   if (!scope.skills) out.skills = [];
   if (!scope.diagrams) {
@@ -84,6 +92,33 @@ const TOOL_DEFINITIONS = [
       required: ['project_id'],
       additionalProperties: false
     }
+  },
+  {
+    name: 'get_project_resources',
+    description: "What a project deployed: each configuration's state, last deploy result and time, needs-attention items, and its resources (type, name, CRN, region, status) from IBM Cloud Projects. Returns unavailable: true when Projects can't be reached.",
+    inputSchema: {
+      type: 'object',
+      properties: { project_id: { type: 'string', description: 'Project ID or project name.' } },
+      required: ['project_id'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'get_recent_activity',
+    description: 'Recent team changes from the Activity log, newest first: deploys, config edits, repo syncs and rollbacks, broadcasts posted or cleared, skill and notes changes. No emails.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        limit: { type: 'integer', minimum: 1, maximum: 50, description: 'How many entries (default 20, max 50).' },
+        since: { type: 'string', description: 'Only entries after this ISO time.' }
+      },
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'get_ibm_cloud_status',
+    description: 'IBM Cloud incidents, degradations and planned maintenance (regions, services, publish time), notices that may affect team projects first with affects: [{project, region}], unrelated ones capped. Cached; ageSeconds says how old. available: false when the feed is unreachable.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {
     name: 'list_team_catalog',
@@ -211,6 +246,20 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
       return { ...p, pinnedKeys: cfg.pinnedOutputs?.[p.id] || [], ...(repo ? { repo } : {}) };
     });
   }
+  /** IBM Cloud status matched against team projects (project names only when projects are in MCP scope). */
+  async function ibmCloudStatus(scope) {
+    if (!statusService.getIbmCloudStatus) return { available: false, reason: 'IBM Cloud status unavailable.', notices: [] };
+    if (!scope.projects) {
+      const st = await statusService.getIbmCloudStatus({ projects: [] }).catch(() => null);
+      return st || { available: false, reason: 'IBM Cloud status feed unavailable right now.', notices: [] };
+    }
+    const projects = await projectsService.listProjects().catch(() => []);
+    const resourcesByProject = {};
+    if (projectsService.getProjectResources) {
+      await Promise.all(projects.slice(0, 6).map(async (p) => (resourcesByProject[p.id] = await projectsService.getProjectResources(p.id).catch(() => null))));
+    }
+    return (await statusService.getIbmCloudStatus({ projects, resourcesByProject }).catch(() => null)) || { available: false, reason: 'IBM Cloud status feed unavailable right now.', notices: [] };
+  }
   async function teamCatalog() {
     if (getCatalog) return getCatalog();
     return catalogService.getTeamCatalog(await store.getConfig());
@@ -226,12 +275,29 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
 
     const scope = mcpScopeOf(await store.getConfig());
     if (TOOL_SCOPE[name] && !scope[TOOL_SCOPE[name]]) throw outOfScope(TOOL_SCOPE[name]);
-    const result = await runTool(name, args);
+    const result = await runTool(name, args, scope);
     return scope.diagrams ? result : withoutDiagrams(result);
   }
 
-  async function runTool(name, args) {
+  async function runTool(name, args, scope) {
     switch (name) {
+      case 'get_project_resources': {
+        const projectId = String(args.project_id || '').trim();
+        if (!projectId) throw Object.assign(new Error('project_id is required'), { rpcCode: -32602 });
+        if (!projectsService.getProjectResources) return { id: projectId, unavailable: true, configs: [] };
+        return projectsService.getProjectResources(projectId);
+      }
+      case 'get_recent_activity': {
+        const limit = Math.min(50, Math.max(1, Number.parseInt(args.limit, 10) || 20));
+        const since = typeof args.since === 'string' ? args.since : '';
+        if (since && !Number.isFinite(Date.parse(since))) throw Object.assign(new Error('since must be an ISO date-time'), { rpcCode: -32602 });
+        const raw = await store.getAuditLog(200).catch(() => null);
+        if (raw === null) return { available: false, entries: [] };
+        // Team-level, like the member view: only team-wide changes, filtered by the MCP scope.
+        return { available: true, entries: activityForAgents(eventsSince(raw, '', { admin: false, limit: 200 }), { scope, limit, since }) };
+      }
+      case 'get_ibm_cloud_status':
+        return ibmCloudStatus(scope);
       case 'list_projects_and_exports':
         return { projects: await projectsForAgents() };
       case 'get_project_outputs': {
@@ -276,7 +342,12 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
         }
         // An Admin's broadcast, when they shared it with AI & MCP (on by default for Warning and Red Alert).
         const broadcast = viewForAgents(await activeBroadcast(store, cfg).catch(() => null));
-        return broadcast ? { broadcast, ...pulse } : pulse;
+        // IBM Cloud notices that may affect team projects (the full list is get_ibm_cloud_status).
+        const st = await ibmCloudStatus(scope);
+        const ibmCloud = st.available
+          ? { available: true, cachedAt: st.cachedAt, ageSeconds: st.ageSeconds, affecting: st.notices.filter((n) => n.affects?.length) }
+          : { available: false, reason: st.reason };
+        return broadcast ? { broadcast, ...pulse, ibmCloud } : { ...pulse, ibmCloud };
       }
       case 'get_team_repo':
         return repoSync ? repoSync.describeForAgents() : { connected: false };

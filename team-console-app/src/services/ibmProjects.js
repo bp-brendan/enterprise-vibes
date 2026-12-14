@@ -146,6 +146,57 @@ function classifyProjectState(configs = []) {
   return { status: 'draft', statusLabel: 'Draft', statusTone: 'neutral', needsAttentionState: [] };
 }
 
+const MAX_RESOURCE_CONFIGS = 5;
+const MAX_RESOURCES_PER_CONFIG = 25;
+const RESOURCE_CACHE_MS = 60 * 1000;
+
+/** Region from a CRN (crn:v1:bluemix:public:<service>:<region>:a/<account>:<instance>::). */
+export function crnRegion(crn) {
+  return String(crn || '').split(':')[5] || '';
+}
+
+/** Projects API resources, reduced to what agents need. */
+export function resourceList(items = []) {
+  return (Array.isArray(items) ? items : []).slice(0, MAX_RESOURCES_PER_CONFIG).map((r) => {
+    const crn = String(r?.resource_crn || '');
+    const type = String(r?.resource_type || crn.split(':')[4] || 'resource');
+    return {
+      type,
+      name: String(r?.resource_name || crn.split(':').filter(Boolean).pop() || type),
+      ...(crn ? { crn } : {}),
+      region: crnRegion(crn) || 'global',
+      status: r?.resource_tainted ? 'tainted' : String(r?.resource_status || 'active')
+    };
+  });
+}
+
+function demoResources(p) {
+  const r = p.region || 'us-south';
+  const crn = (svc, id) => `crn:v1:bluemix:public:${svc}:${r}:a/demo::${id}::`;
+  const byProject = {
+    'prod-internal-radio': [
+      { type: 'ibm_code_engine_app', name: 'radio-app', crn: crn('codeengine', 'radio-app'), region: r, status: 'failed' },
+      { type: 'ibm_cos_bucket', name: 'prod-radio-media-us-south', crn: crn('cloud-object-storage', 'bucket'), region: r, status: 'active' },
+      { type: 'ibm_iam_trusted_profile', name: 'radio-profile', region: 'global', status: 'active' }
+    ],
+    'dev-sandbox-vpc': [
+      { type: 'ibm_is_vpc', name: 'sandbox', crn: crn('is', 'vpc-sandbox'), region: r, status: 'active' },
+      { type: 'ibm_is_subnet', name: 'sandbox-subnet-1', crn: crn('is', 'subnet-1'), region: r, status: 'tainted' }
+    ]
+  };
+  const list = byProject[String(p.name).replace(/^sample-/, '')] || [];
+  const archs = p.architectures?.length ? p.architectures : [{ configName: 'main' }];
+  return archs.slice(0, 1).map((a) => ({
+    id: `${p.id}-cfg`,
+    name: a.configName || 'main',
+    state: p.statusTone === 'red' ? 'deploy_failed' : list.length ? 'deployed' : 'draft',
+    ...(list.length ? { lastDeploy: { result: p.statusTone === 'red' ? 'failed' : 'passed', at: '2026-12-13T16:20:00Z' } } : {}),
+    ...(p.needsAttentionState?.length ? { needsAttention: p.needsAttentionState.map((n) => n.message) } : {}),
+    resources: list,
+    resourceCount: list.length
+  }));
+}
+
 /** A project with its self-destruct timer (from its IBM Cloud tags), when it has one. */
 function withSelfDestruct(project, tags) {
   const selfDestruct = selfDestructFromTags(tags);
@@ -159,6 +210,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
   const timersOn = () => config.ephemeralTeardownMode && config.ephemeralTeardownMode !== 'off';
   const tagCache = new Map();
   const demoImportSeen = new Set();
+  const resourceCache = new Map();
 
   async function apiGet(path) {
     const token = await iamClient.getAccessToken();
@@ -393,6 +445,50 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     return out.slice(0, 20);
   }
 
+  /**
+   * What a project deployed, from IBM Cloud Projects: each configuration's state, last deploy result and time,
+   * attention items and resources (type, name, CRN, region, status). Cached a minute. Never throws: a config whose
+   * resources can't be read is marked `resourcesUnavailable`, and an unreachable API gives `{ unavailable: true }`.
+   */
+  async function getProjectResources(projectId) {
+    const key = String(projectId || '').trim();
+    if (!key) throw httpError(400, 'project_id is required');
+    const hit = resourceCache.get(key);
+    if (hit && hit.expiresAt > Date.now()) return hit.value;
+    let proj;
+    try {
+      proj = (await listProjects()).find((p) => p.id === key || p.name === key);
+    } catch (err) {
+      if (err?.code === 'projects_unavailable') return { id: key, unavailable: true, reason: PROJECTS_UNAVAILABLE_MESSAGE, configs: [] };
+      throw err;
+    }
+    if (!proj) throw httpError(404, `Project not found: ${key}`);
+    const head = { id: proj.id, name: proj.name, region: proj.region, status: proj.status, statusLabel: proj.statusLabel, ...(proj.expiresAt ? { expiresAt: proj.expiresAt } : {}) };
+    let value;
+    if (config.demoMode || proj.sample) {
+      value = { ...head, configs: demoResources(proj) };
+    } else {
+      const configs = [];
+      for (const c of (proj.configs || []).slice(0, MAX_RESOURCE_CONFIGS)) {
+        const base = `/v1/projects/${encodeURIComponent(proj.id)}/configs/${encodeURIComponent(c.id)}`;
+        const [detail, res] = await Promise.all([apiGet(base).catch(() => null), apiGet(`${base}/resources`).catch(() => null)]);
+        const last = detail?.last_deployed || null;
+        const attention = (proj.needsAttentionState || []).filter((n) => n.configName === c.name).map((n) => n.message);
+        configs.push({
+          id: c.id,
+          name: c.name,
+          state: String(detail?.state || c.state || ''),
+          ...(last ? { lastDeploy: { result: String(last.result || last.job?.summary?.plan_status || ''), at: String(last.job?.updated_at || last.updated_at || last.created_at || detail?.modified_at || '') } } : {}),
+          ...(attention.length ? { needsAttention: attention } : {}),
+          ...(res ? { resources: resourceList(res.resources), resourceCount: Number(res.resources_count ?? res.resources?.length ?? 0) } : { resources: [], resourcesUnavailable: true })
+        });
+      }
+      value = { ...head, configs };
+    }
+    resourceCache.set(key, { value, expiresAt: Date.now() + RESOURCE_CACHE_MS });
+    return value;
+  }
+
   async function getProjectOutputs(projectId) {
     const projects = await listProjects();
     const proj = projects.find((p) => p.id === projectId || p.name === projectId);
@@ -522,7 +618,8 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     attachTags,
     detachTags,
     undeployConfig,
-    stickyResources
+    stickyResources,
+    getProjectResources
   };
 }
 
