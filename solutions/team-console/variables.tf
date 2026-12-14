@@ -265,7 +265,7 @@ variable "teamspace_config" {
 
 variable "fleet_policy" {
   type        = string
-  description = "Optional Platform Team policy for Admin settings, as JSON: {\"defaults\": {...}, \"locked\": [...]}. Keys are console.json paths: assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, assistant.model, mcp.enabled, mcp.userTokens, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams. Defaults are applied when this value changes; locked keys need a default and can't be changed in Teamspace, its API or the team repo. Empty (the default) changes nothing."
+  description = "Optional Platform Team policy for Admin settings, as JSON: {\"defaults\": {...}, \"locked\": [...]}. Keys are console.json paths: assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, assistant.model, mcp.enabled, mcp.userTokens, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams. Defaults are applied when this value changes; locked keys need a default and can't be changed in Teamspace, its API or the team repo. Empty (the default) changes nothing."
   default     = ""
   nullable    = false
 
@@ -313,7 +313,7 @@ variable "team_skills" {
 
 variable "show_sample_data" {
   type        = bool
-  description = "Show a few marked sample projects next to the real ones, for trying Teamspace or demos. Admins can also switch this in Customize. Applied when this value changes."
+  description = "Demo mode: fill Home with marked sample projects, Team Notes, a broadcast banner, status and activity, for trying Teamspace or demos. Never touches real IBM Cloud resources or real settings; turning it off removes all sample content. Admins can also switch it in Customize unless fleet_policy locks sampleData. Applied when this value changes."
   default     = false
   nullable    = false
 }
@@ -329,6 +329,25 @@ variable "mcp_user_tokens_enabled" {
   type        = bool
   description = "When true (default), all signed-in team members can generate up to 2 personal read-only MCP keys (7 or 30 days) for their own coding agents. Admins can also toggle this in Customize → AI."
   default     = true
+  nullable    = false
+}
+
+variable "orchestrate_instance_crn" {
+  type        = string
+  description = "Optional CRN of a watsonx Orchestrate instance your team uses. When set, the watsonx Orchestrate app tile opens that instance and Connect your agent → watsonx Orchestrate links straight to it. Teamspace never creates or changes the instance; you add Teamspace as a remote MCP server in Orchestrate with the guided steps. Empty (the default) changes nothing."
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = var.orchestrate_instance_crn == "" || can(regex("^crn:v1:[a-z0-9-]+:[a-z]+:watsonx-orchestrate:[a-z0-9-]*:a/[0-9a-f]{32}:[0-9a-f-]{36}::$", var.orchestrate_instance_crn))
+    error_message = "orchestrate_instance_crn must be a watsonx Orchestrate instance CRN, such as crn:v1:bluemix:public:watsonx-orchestrate:us-south:a/<account id>:<instance id>::."
+  }
+}
+
+variable "console_keep_warm" {
+  type        = bool
+  description = "When true, keeps one Teamspace instance running so agents such as watsonx Orchestrate never wait for a cold start (Orchestrate gives an MCP server 30 seconds to answer). This leaves the Code Engine free tier: one always-on 0.25 vCPU / 0.5 GB instance costs roughly US$20–25 a month at list price. Default false (scale to zero, no charge)."
+  default     = false
   nullable    = false
 }
 

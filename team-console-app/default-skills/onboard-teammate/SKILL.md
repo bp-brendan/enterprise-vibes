@@ -1,6 +1,18 @@
 ---
 name: onboard-teammate
 description: Guide new engineers through Teamspace orientation, service locations, role verification, MCP setup, and sandbox project creation.
+steps:
+  - title: Know the team
+    prompt: Read Team Notes, then find your daily apps and projects on Home.
+    open: notes
+  - title: Check your access
+    prompt: Users launch apps, edit notes and create projects. Admins also manage members and settings.
+  - title: Connect your agent
+    prompt: Open Work with AI, copy the setup prompt and paste it into your coding agent.
+    open: work-with-ai
+  - title: Create a sandbox
+    prompt: Click + New project and pick a Lite offering for a sandbox.
+    open: new-project
 ---
 
 # Onboard a teammate

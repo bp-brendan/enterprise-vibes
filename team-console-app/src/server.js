@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import crypto, { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { applyDaConfig } from './daConfig.js';
 import { applyFleetPolicy, LOCKED_BY } from './policy.js';
@@ -13,9 +13,10 @@ import { buildAgentsMd, buildAgentSetupPrompt, buildDesignMd, buildWorkspaceMd }
 import { createIamClient } from './iam.js';
 import { httpError, isExposable, logError, publicErrorInfo } from './errors.js';
 import { errorPayload } from './upstream.js';
-import { buildLlmsTxt, createMcpHandler, scopeContext } from './mcp.js';
+import { buildLlmsTxt, createMcpHandler, scopeContext, SUPPORTED_PROTOCOL_VERSIONS } from './mcp.js';
+import { applyOrchestrateTile, mcpCallContext, orchestrateInstanceUrl, testMcpConnection, toolCallAuditEntries } from './orchestrate.js';
 import { ACCENT_TOKEN, createAppIdUiService, fitsConsoleLogo, isValidHexColor, loginUiFromStyles } from './services/ibmAppId.js';
-import { createCatalogService } from './services/ibmCatalog.js';
+import { createCatalogService, inputsToSend } from './services/ibmCatalog.js';
 import { createIamService } from './services/ibmIam.js';
 import { SECTION_CAPS, activityForAgents } from './context.js';
 import { PROJECTS_UNAVAILABLE_MESSAGE, createProjectsService, parseProjectRef, projectImportSteps, safeListProjects } from './services/ibmProjects.js';
@@ -25,7 +26,9 @@ import { catalogJsonFromState, consoleJsonFromConfig } from './repo/export.js';
 import { stripEnabledFlag, validateSkillFile, withEnabledFlag } from './repo/schemas.js';
 import { createRepoSync, displayName } from './repo/sync.js';
 import { createStore, sanitizeSkillName, togglePinnedOutput } from './store.js';
-import { eventListReply, eventLines, eventsSince, isAskUnavailable, rawCleanup } from './skillFallback.js';
+import { designTokensCss, isDarkSurface } from '../public/brandTokens.js';
+import { eventListReply, eventLines, eventsSince, isAskUnavailable, rawCleanup, stepFallbackReply } from './skillFallback.js';
+import { sampleBroadcast, sampleNotes, withSampleActivity } from './sampleContent.js';
 import { createZip } from './zip.js';
 import {
   EXPIRES_TAG,
@@ -142,9 +145,10 @@ const CONFIG_FIELD_LABELS = {
   statusPulse: 'Status Pulse preferences',
   ephemeral: 'self-destruct timer policy',
   homeLayout: 'home page layout',
-  sampleData: 'sample projects',
+  sampleData: 'Demo mode',
   aiAllowanceRequests: 'AI allowance requests',
   skillLabels: 'skill button text',
+  skillOrder: 'skill order',
   enabledSkills: 'Team Skills',
   aiModelId: 'Ask model',
   mcpEnabled: 'MCP server',
@@ -382,7 +386,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       name: body?.name,
       description: body?.description,
       region: body?.region,
-      inputs: body?.inputs,
+      // Only inputs changed from the template's defaults go to IBM Cloud Projects (Catalog Management stays the source
+      // of defaults); read-only inputs can't change and values are typed. Secret values pass through, never stored.
+      inputs: item.variables?.length ? inputsToSend(item.variables, body?.inputs) : body?.inputs,
       offeringName: item.label || item.name,
       catalogId: item.catalogId,
       offeringId: item.privateOfferingId || item.id,
@@ -519,13 +525,13 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   async function gatherAgentContext({ prefs = null, admin = false } = {}) {
     const consoleConfig = await store.getConfig();
     const [notes, skills, projectsResult, catalog, repo, teamResult, rawAudit] = await Promise.all([
-      store.getNotes(),
+      notesWithSamples(consoleConfig),
       store.listEnabledSkills(),
       safeListProjects(projectsService).catch((err) => (logError('AI context projects', err), { projects: [], error: PROJECTS_UNAVAILABLE_MESSAGE })),
       catalogService.getTeamCatalog(consoleConfig),
       repoSync.describeForAgents(),
       iamService.listTeam().catch(() => null),
-      store.getAuditLog(60).catch(() => null)
+      auditLog(60, consoleConfig).catch(() => null)
     ]);
     const projects = catalogService.resolveProjectArchitectures
       ? await catalogService.resolveProjectArchitectures(projectsResult.projects).catch(() => projectsResult.projects)
@@ -546,7 +552,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         ? statusService.getIbmCloudStatus({ projects, resourcesByProject: resources }).catch(() => ({ available: false, reason: 'IBM Cloud status feed unavailable right now.', notices: [] }))
         : null
     ]);
-    const broadcast = viewForAgents(await activeBroadcast(store, consoleConfig).catch(() => null));
+    const broadcast = viewForAgents((await activeBroadcast(store, consoleConfig).catch(() => null)) || (demoContentOn(consoleConfig) && broadcastsEnabled(consoleConfig) ? sampleBroadcast() : null));
     const members = Array.isArray(teamResult?.members) ? teamResult.members : [];
     const workspace = {
       region: config.region,
@@ -561,6 +567,22 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       consoleConfig, notes, skills, projects, catalog, repo, statusPulse, projectCi: ci.projects || {}, prefs, broadcast, workspace, recentActivity,
       resources, ibmStatus, projectsUnavailable: projectsResult.error || ''
     };
+  }
+
+  /**
+   * Demo mode (console `sampleData`): sample notes, a broadcast and Activity on top of the real ones, built on read and
+   * never stored (see sampleContent.js). The local DEMO_MODE has its own sample workspace, so it adds nothing there.
+   */
+  function demoContentOn(cfg) {
+    return cfg?.sampleData === true && !config.demoMode;
+  }
+  async function auditLog(limit, cfg = null) {
+    const consoleConfig = cfg || (await store.getConfig());
+    return withSampleActivity(await store.getAuditLog(limit), { on: demoContentOn(consoleConfig), limit });
+  }
+  async function notesWithSamples(cfg) {
+    const notes = await store.getNotes();
+    return demoContentOn(cfg) && !String(notes?.markdown || '').trim() ? { ...notes, ...sampleNotes() } : notes;
   }
 
   /** A signed-in person's app prefs for session-based docs; MCP tokens are team-level and get none. */
@@ -585,6 +607,14 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       return buildWorkspaceMd({ baseUrl, config, projects: ctx.projects, catalog: ctx.catalog, statusPulse: ctx.statusPulse, context: ctx });
     }
   };
+
+  // MCP session id → client name (from initialize), so per-call audit entries name the client. Bounded, in memory.
+  const mcpClients = new Map();
+  function rememberMcpClient(id, name) {
+    if (!id || !name) return;
+    mcpClients.set(id, String(name).slice(0, 64));
+    if (mcpClients.size > 500) mcpClients.delete(mcpClients.keys().next().value);
+  }
 
   const mcp = createMcpHandler({
     store,
@@ -613,11 +643,34 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   }
 
+  /**
+   * index.html with the team's look already in it, so the first paint isn't the default look: the design tokens as
+   * inline :root variables, the title in the header, and an uploaded logo (as the mark and the favicon). Built-in
+   * logo glyphs are drawn by the page; until then the mark is hidden in place (tc-brand-pending), so nothing jumps.
+   * Values are the store's validated ones and are escaped again here; token CSS keeps only plain values.
+   */
+  function brandIndexHtml(html, cfg) {
+    if (!cfg) return html;
+    const attr = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const logoUrl = cfg.brandIcon === 'custom' ? String(cfg.customBrandIconUrl || '') : '';
+    const safeLogo = /^data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/i.test(logoUrl) || /^https:\/\/[^\s<>"]{1,300}$/i.test(logoUrl) ? logoUrl : '';
+    let out = html
+      .replace('<style id="tc-dynamic-tokens"></style>', `<style id="tc-dynamic-tokens">${designTokensCss(cfg.tokens)}</style>`)
+      .replace('<html lang="en">', `<html lang="en" data-theme-mode="${isDarkSurface(cfg.tokens) ? 'dark' : 'light'}"${safeLogo ? '' : ' class="tc-brand-pending"'}>`)
+      .replace(/(<span class="tc-brand-title" id="tc-brand-title">)[^<]*(<\/span>)/, `$1${escapeHtmlText(cfg.title || config.teamName || 'Teamspace')}$2`);
+    if (safeLogo) {
+      out = out
+        .replace('<span class="tc-brand-icon" id="tc-brand-icon" aria-hidden="true"></span>', `<span class="tc-brand-icon" id="tc-brand-icon" aria-hidden="true"><img src="${attr(safeLogo)}" alt="" /></span>`)
+        .replace('<link rel="icon" id="tc-favicon" href="" />', `<link rel="icon" id="tc-favicon" href="${attr(safeLogo)}" />`);
+    }
+    return out;
+  }
+
   /** Short content hash of the front-end bundle; index.html and app.js reference assets with ?v=<hash> so a new release is never served stale. */
   let assetVersionPromise = null;
   function assetVersion() {
     if (!assetVersionPromise) {
-      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'consoleLinks.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
+      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'consoleLinks.js', 'brandTokens.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
         .then((bufs) => {
           const h = createHash('sha256');
           for (const b of bufs) h.update(b);
@@ -641,8 +694,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         const [cfg, v] = await Promise.all([store.getConfig().catch(() => null), assetVersion()]);
         const pageTitle = escapeHtmlText(cfg?.title || config.teamName || 'Teamspace');
         content = Buffer.from(
-          content
-            .toString('utf8')
+          brandIndexHtml(content.toString('utf8'), cfg)
             .replace(/<title>[^<]*<\/title>/i, `<title>${pageTitle}</title>`)
             .replace('href="styles.css"', `href="styles.css?v=${v}"`)
             .replace('src="app.js"', `src="app.js?v=${v}"`),
@@ -650,7 +702,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         );
       } else if (clean === 'app.js') {
         const v = await assetVersion();
-        content = Buffer.from(content.toString('utf8').replace(/from '\.\/(icons|consoleLinks)\.js';/g, (_, name) => `from './${name}.js?v=${v}';`), 'utf8');
+        content = Buffer.from(content.toString('utf8').replace(/from '\.\/(icons|consoleLinks|brandTokens)\.js';/g, (_, name) => `from './${name}.js?v=${v}';`), 'utf8');
       }
       // index.html revalidates every time; versioned assets are immutable; anything else gets a short max-age.
       const versioned = /(?:^|[?&])v=[a-f0-9]{6,}/.test(String(search || '').replace(/^\?/, ''));
@@ -746,6 +798,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       }
 
       if (pathname === '/mcp') {
+        // Streamable HTTP, stateless: POST only. No server-initiated GET stream (the spec allows 405 for GET) and
+        // no session teardown to do on DELETE.
         if (method !== 'POST') {
           return sendText(res, 405, 'Method Not Allowed', 'text/plain; charset=utf-8', { Allow: 'POST' });
         }
@@ -753,6 +807,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (origin && !config.demoMode && origin !== auth.getBaseUrl(req)) {
           return sendJson(res, 403, { error: 'Cross-origin browser requests to /mcp are forbidden.' });
         }
+        // Orchestrate's "API Key" connection type sends the key in a header instead of Authorization: Bearer.
+        const apiKeyHeader = String(req.headers['x-api-key'] || '').trim();
+        if (!req.headers.authorization && /^tc_mcp_[A-Za-z0-9_-]{20,80}$/.test(apiKeyHeader)) req.headers.authorization = `Bearer ${apiKeyHeader}`;
         const session = await auth.authenticateRequest(req);
         if (!session) {
           return sendJson(res, 401, { error: 'Bearer token or session required for /mcp.' });
@@ -768,21 +825,41 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             ...(lockedBy ? { lockedBy } : {})
           });
         }
+        const askedVersion = String(req.headers['mcp-protocol-version'] || '').trim();
+        if (askedVersion && !SUPPORTED_PROTOCOL_VERSIONS.includes(askedVersion)) {
+          return sendJson(res, 400, { jsonrpc: '2.0', id: null, error: { code: -32600, message: `Unsupported MCP-Protocol-Version: ${askedVersion.slice(0, 20)}. Supported: ${SUPPORTED_PROTOCOL_VERSIONS.join(', ')}.` } });
+        }
         const body = await readJsonBody(req);
+        const items = Array.isArray(body) ? body : [body];
+        const initMsg = items.find((m) => m && m.method === 'initialize');
+        const incomingSession = String(req.headers['mcp-session-id'] || '').trim().slice(0, 64);
+        const mcpSessionId = initMsg ? crypto.randomUUID() : /^[\x21-\x7e]+$/.test(incomingSession) ? incomingSession : '';
+        if (initMsg && mcpSessionId) rememberMcpClient(mcpSessionId, initMsg.params?.clientInfo?.name);
         if (session?.tokenId) {
-          const items = Array.isArray(body) ? body : [body];
-          const initMsg = items.find((m) => m && m.method === 'initialize');
           await auth.recordMcpTokenUsage(session.tokenId, {
             clientName: initMsg?.params?.clientInfo?.name || '',
             clientVersion: initMsg?.params?.clientInfo?.version || ''
           });
         }
         const rpcResponse = await mcp.handlePayload(body);
+        const audit = toolCallAuditEntries(body, rpcResponse, {
+          session,
+          clientName: mcpClients.get(mcpSessionId) || '',
+          ctx: mcpCallContext(req)
+        });
+        if (audit.length) await store.appendMcpAudit(audit).catch((err) => logError('MCP audit', err));
+        const sessionHeader = mcpSessionId ? { 'Mcp-Session-Id': mcpSessionId } : {};
         if (rpcResponse === null) {
-          res.writeHead(202);
+          res.writeHead(202, sessionHeader);
           return res.end();
         }
-        return sendJson(res, 200, rpcResponse);
+        // Clients that accept only an event stream (Accept: text/event-stream) get the reply as one SSE message.
+        const accept = String(req.headers.accept || '').toLowerCase();
+        if (accept.includes('text/event-stream') && !accept.includes('application/json') && !accept.includes('*/*')) {
+          res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', ...sessionHeader });
+          return res.end(`event: message\ndata: ${JSON.stringify(rpcResponse)}\n\n`);
+        }
+        return sendJson(res, 200, rpcResponse, sessionHeader);
       }
 
       // GitHub webhook: HMAC-checked (X-Hub-Signature-256), never a session.
@@ -915,6 +992,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             adminsAccessGroupId: config.adminsAccessGroupId || null,
             apiBaseUrl: base,
             mcpUrl: `${base}/mcp`,
+            orchestrateInstanceUrl: orchestrateInstanceUrl(config.orchestrateInstanceCrn) || null,
             skillsBundleUrl: `${base}/api/skills/bundle.zip`,
             agentKitUrl: `${base}/api/agent-kit.zip`,
             docsUrls: {
@@ -1013,7 +1091,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (pathname === '/api/activity' && method === 'GET') {
           auth.requireAdmin(session);
           return sendJson(res, 200, {
-            entries: await store.getAuditLog(100),
+            entries: await auditLog(100),
+            mcpCalls: await store.getMcpAuditLog(100),
             repoConnected: Boolean(await repoSync.getConnection()),
             rollbackGoverned: await repoSync.isGoverned('rollback')
           });
@@ -1045,6 +1124,16 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           await store.appendAudit({ action: 'rollback', actor, actorEmail: session.email || '', detail });
           if (await repoSync.getConnection()) repoSync.scheduleBackgroundSync({ actor: session });
           return sendJson(res, 200, { restored: true, ...out });
+        }
+        if (pathname === '/api/mcp/test-connection' && method === 'POST') {
+          // Connect your agent → Test connection: call this Teamspace's /mcp over loopback HTTP with the key the
+          // person just created (it is never stored in clear), the way Orchestrate does on import.
+          const body = await readJsonBody(req);
+          const token = String(body?.token || '').trim();
+          if (!/^tc_mcp_[A-Za-z0-9_-]{20,80}$/.test(token)) throw httpError(400, 'Paste the MCP key you just created (it starts with tc_mcp_).');
+          const port = server.address()?.port || config.port;
+          const result = await testMcpConnection({ mcpUrl: `http://127.0.0.1:${port}/mcp`, token, timeoutMs: 30_000 });
+          return sendJson(res, 200, { ...result, mcpUrl: `${auth.getBaseUrl(req)}/mcp` });
         }
         if (pathname === '/api/mcp-tokens' && method === 'GET') {
           const cfg = await store.getConfig();
@@ -1098,11 +1187,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
         if (pathname === '/api/broadcast' && method === 'GET') {
           const [cfg, prefs, stored] = await Promise.all([store.getConfig(), store.getUserPrefs(session.email), store.getBroadcast()]);
-          const live = broadcastsEnabled(cfg) && stored && !isExpired(stored) ? stored : null;
+          let live = broadcastsEnabled(cfg) && stored && !isExpired(stored) ? stored : null;
+          if (!live && broadcastsEnabled(cfg) && demoContentOn(cfg)) live = sampleBroadcast();
           const payload = {
             enabled: broadcastsEnabled(cfg),
             lockedBy: cfg.fleetPolicy?.lockedFields?.includes('broadcastsEnabled') ? LOCKED_BY : '',
-            broadcast: viewForMember(live, { isAdmin, dismissedVersion: prefs.dismissedBroadcast })
+            broadcast: live?.sample ? { ...viewForMember(live, { isAdmin, dismissedVersion: prefs.dismissedBroadcast }), sample: true, stale: false } : viewForMember(live, { isAdmin, dismissedVersion: prefs.dismissedBroadcast })
           };
           if (isAdmin) {
             payload.history = (await store.getAuditLog(200)).filter((e) => String(e.action).startsWith('broadcast')).slice(0, 10);
@@ -1144,7 +1234,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
 
         if (pathname === '/api/broadcast/dismiss' && method === 'POST') {
-          const b = await activeBroadcast(store);
+          const dismissCfg = await store.getConfig();
+          const b = (await activeBroadcast(store, dismissCfg)) || (demoContentOn(dismissCfg) && broadcastsEnabled(dismissCfg) ? sampleBroadcast() : null);
           if (!b) return sendJson(res, 200, { dismissed: false });
           if (b.severity !== 'info') throw httpError(400, 'Only Info broadcasts can be dismissed.');
           await store.updateUserPrefs(session.email, { dismissedBroadcast: viewForMember(b).version });
@@ -1157,7 +1248,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             store.getUserPrefs(session.email)
           ]);
           const filteredShortcuts = isAdmin ? cfg.shortcuts : cfg.shortcuts.filter((s) => !s.adminOnly);
-          const filteredApps = isAdmin ? cfg.apps : cfg.apps.filter((a) => a.visibility !== 'excluded');
+          const filteredApps = applyOrchestrateTile(isAdmin ? cfg.apps : cfg.apps.filter((a) => a.visibility !== 'excluded'), config.orchestrateInstanceCrn);
           return sendJson(res, 200, {
             ...cfg,
             apps: filteredApps,
@@ -1270,7 +1361,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
 
         if (pathname === '/api/notes' && method === 'GET') {
-          return sendJson(res, 200, await store.getNotes());
+          return sendJson(res, 200, await notesWithSamples(await store.getConfig()));
         }
 
         if (pathname === '/api/notes' && method === 'PUT') {
@@ -1585,7 +1676,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         // catch-up, reading a brief, or several minutes of activity (the page posts reason "active").
         if (pathname === '/api/me/seen' && method === 'GET') {
           const lastSeenAt = await store.getLastSeen(session.email);
-          const events = lastSeenAt ? eventsSince(await store.getAuditLog(200), lastSeenAt, { admin: isAdmin }) : [];
+          const events = lastSeenAt ? eventsSince(await auditLog(200), lastSeenAt, { admin: isAdmin }) : [];
           return sendJson(res, 200, { lastSeenAt, newEvents: events.length });
         }
         if (pathname === '/api/me/seen' && method === 'POST') {
@@ -1676,7 +1767,18 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             skill = (ctx.skills || []).find((s) => s.name === name && (isAdmin || s.visibility !== 'admin')) || null;
             if (!skill) throw httpError(404, `There's no team skill called "${name}" turned on in this Teamspace.`);
           }
-          const fallbackMode = skill && ['event_list', 'raw_cleanup'].includes(skill.fallbackMode) ? skill.fallbackMode : '';
+          // A step-by-step skill (`steps:` in SKILL.md) runs one step per request; the page keeps the flow's state.
+          const steps = Array.isArray(skill?.steps) ? skill.steps : [];
+          let step = null;
+          if (steps.length) {
+            const index = body.step === undefined ? 0 : body.step;
+            if (!Number.isInteger(index) || index < 0 || index >= steps.length) throw httpError(400, `step must be 0 to ${steps.length - 1}.`);
+            step = { ...steps[index], index, total: steps.length };
+          }
+          const stepMeta = step ? { index: step.index, total: step.total, title: step.title, ...(step.link ? { link: step.link, linkLabel: step.linkLabel } : {}), ...(step.open ? { open: step.open } : {}) } : null;
+          const listMode = skill && ['event_list', 'raw_cleanup'].includes(skill.fallbackMode) ? skill.fallbackMode : '';
+          // Every step has its own $0 fallback (its instructions); the event list belongs to the step marked for it.
+          const fallbackMode = step ? (listMode === 'event_list' && step.fallback === 'event_list' ? 'event_list' : 'steps') : listMode;
           if (askOff && !fallbackMode) {
             return sendJson(res, 403, { error: 'AI features are disabled by your Teamspace admin.' });
           }
@@ -1689,13 +1791,24 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
                 content: String(skill.content || '')
               }
             : null;
-          const attachSkill = (payload) => (skillMeta ? { ...payload, skill: skillMeta } : payload);
+          const attachSkill = (payload) => {
+            if (!skillMeta) return payload;
+            const out = { ...payload, skill: skillMeta };
+            if (stepMeta) {
+              out.step = stepMeta;
+              const open = { 'work-with-ai': { type: 'open-connect-ai', label: 'Open Work with AI', tab: 'connect' }, 'mcp-tokens': { type: 'open-connect-ai', label: 'Open MCP tokens', tab: 'tokens' }, 'new-project': { type: 'open-new-project', label: 'Start a project' }, notes: { type: 'open-notes', label: 'Open Team Notes' } }[step.open];
+              const extra = [...(open ? [open] : []), ...(step.link ? [{ type: 'external', label: step.linkLabel, url: step.link }] : [])];
+              // Next / Back / Copy come from the page; the step's own Teamspace and IBM Cloud links come first.
+              out.actions = [...extra, ...(out.actions || []).filter((a) => a.type !== 'more-detail' && !(a.type === 'external' && extra.some((e) => e.url === a.url)))];
+            }
+            return out;
+          };
 
           let since = null;
           let events = [];
-          if (fallbackMode === 'event_list') {
+          if (listMode === 'event_list') {
             since = await store.getLastSeen(session.email);
-            events = eventsSince(await store.getAuditLog(200), since || new Date(Date.now() - 7 * 86400000).toISOString(), { admin: isAdmin });
+            events = eventsSince(await auditLog(200, consoleConfig), since || new Date(Date.now() - 7 * 86400000).toISOString(), { admin: isAdmin });
           }
           /** The $0 reply: no model call, no tokens. */
           const fallback = async (reason) => {
@@ -1704,6 +1817,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             if (fallbackMode === 'event_list') {
               reply = eventListReply({ events, since, broadcast: ctx.broadcast ? { severityLabel: ctx.broadcast.label, text: ctx.broadcast.text } : null, urgent: ctx.statusPulse?.blocks || [] });
               await store.markSeen(session.email);
+            } else if (fallbackMode === 'steps') {
+              reply = stepFallbackReply(step);
             } else {
               reply = rawCleanup(body.prompt);
               if (reply) actions.push({ type: 'save-team-note', label: 'Save to Team Notes', text: reply });
@@ -1713,10 +1828,11 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           };
           if (askOff) return sendJson(res, 200, await fallback('ask-off'));
 
-          if (fallbackMode === 'event_list') {
+          if (listMode === 'event_list') {
             const list = events.length ? eventLines(events).join('\n') : '- Nothing in the Activity log since then.';
             skill = { ...skill, content: `${skill.content}\n\n## Events since your last visit (${since || 'the last 7 days'})\n${list}` };
           }
+          if (step) skill = { ...skill, step };
           let result;
           try {
             result = await watsonxService.chat({
@@ -1731,7 +1847,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             if (fallbackMode && isAskUnavailable(err)) return sendJson(res, 200, { ...(await fallback(err.code || 'unavailable')), allowance: err.allowance });
             throw err;
           }
-          if (fallbackMode === 'event_list') await store.markSeen(session.email);
+          if (listMode === 'event_list') await store.markSeen(session.email);
           if (fallbackMode === 'raw_cleanup' && String(body.prompt || '').trim() && result.reply) {
             result.actions = [{ type: 'save-team-note', label: 'Save to Team Notes', text: result.reply }, ...(result.actions || [])];
           }

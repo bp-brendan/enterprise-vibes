@@ -119,9 +119,23 @@ export async function buildWorkspaceContext(config, contextData = {}, prompt = '
   ].filter((line) => line !== '').join('\n');
 }
 
+/** For one step of a step-by-step skill: answer only that step, briefly, without the whole Output template. */
+export function stepInstruction(step) {
+  return [
+    `This skill runs step by step. Answer ONLY step ${step.index + 1} of ${step.total}: "${step.title}".`,
+    `Step instructions: ${step.prompt}`,
+    'Start with a bold headline, then at most 5 bullets or numbered actions. Under 90 words. Do not repeat earlier steps or preview later ones; the page shows Next and Back.'
+  ].join('\n');
+}
+
 /** Demo-mode reply for a skill run: workspace-grounded output in the skills' shared template (headline, sections, Next steps). */
 export function mockSkillReply(skill, contextData = {}, prompt = '') {
   const name = String(skill?.name || '').toLowerCase();
+  if (skill?.step && skill.step.fallback !== 'event_list') {
+    const st = skill.step;
+    const lines = String(st.prompt).split(/(?<=[.!?])\s+/).filter(Boolean).slice(0, 5).map((l) => `- ${l.trim()}`);
+    return { reply: `${structuredReply({ headline: st.title, sections: [{ title: 'Do this', lines }] })}\n\n_Demo output: a deployed Teamspace runs this step with watsonx.ai._`, actions: [], modelUsed: 'demo-mock' };
+  }
   const projects = Array.isArray(contextData.projects) ? contextData.projects : [];
   const blocks = Array.isArray(contextData.statusPulse?.blocks) ? contextData.statusPulse.blocks : [];
   const notes = contextData.notes || {};
@@ -475,7 +489,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
             '',
             `## Running team skill: ${skill.name}`,
             'The user ran this skill. Use the workspace state above in place of MCP tool calls. Where the skill needs something you cannot see, say what to check and where.',
-            SKILL_FORMAT_INSTRUCTION,
+            ...(skill.step ? [stepInstruction(skill.step)] : [SKILL_FORMAT_INSTRUCTION]),
             ...(detail ? [SKILL_DETAIL_INSTRUCTION] : []),
             String(skill.content || '').slice(0, 6000)
           ]

@@ -1,6 +1,18 @@
 ---
 name: deploy-first-project
 description: Walk a team with no projects yet through creating and deploying its first IBM Cloud project from the Team Catalog.
+steps:
+  - title: Pick an offering
+    prompt: Pick one approved Team Catalog offering, ideally on a Lite or free plan.
+  - title: Check the rules
+    prompt: Check Team Notes for region, resource group and role rules.
+  - title: Create the project
+    prompt: Click + New project, pick the offering and name the project.
+    open: new-project
+  - title: Validate and deploy
+    prompt: Validate, then Deploy, in IBM Cloud Projects. Outputs appear on the project card.
+    link: https://cloud.ibm.com/projects
+    link_label: Open IBM Cloud Projects
 ---
 
 # Deploy our first project

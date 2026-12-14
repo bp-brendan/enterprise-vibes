@@ -7,7 +7,7 @@ Teamspace is your team's home page for IBM Cloud work, and it gives every teamma
 | Area | What it does |
 | --- | --- |
 | **AI agents** | Every teammate's coding agent connects to the team's read-only MCP server, follows shared Team Skills, and can download an Agent Kit. See [Connect your AI coding agents](#connect-your-ai-coding-agents). |
-| **Apps** | Tiles that open IBM Cloud consoles in a new tab, each with a colour icon. Admins set each app to **Included** (on everyone's Home), **Available** (each person can pin it) or **Excluded**. Drag tiles to reorder them: a line shows exactly where a tile will land. Filter chips (Developer, AI & data, Infrastructure & ops and more) narrow the apps panel by use case. Manage Apps has two tabs: **IBM Cloud apps** and **Custom apps**, where Admins add, edit (name, `https://` link, icon, description, visibility), reorder and remove the team's own tools. Phones show two tiles a row; more than three rows scroll sideways in pages. |
+| **Apps** | Tiles that open IBM Cloud consoles in a new tab, each with a colour icon. Admins set each app to **Included** (on everyone's Home), **Available** (each person can pin it) or **Excluded**. Drag tiles to reorder them: a line shows exactly where a tile will land. Filter chips (Developer, AI & data, Infrastructure & ops and more) narrow the apps panel by use case. Manage Apps has two tabs: **IBM Cloud apps** and **Custom apps**, where Admins add, edit (name, `https://` link, icon, description, visibility), reorder and remove the team's own tools. Phones show two tiles a row; more than three rows scroll sideways in pages. New teams start with admin and platform apps (Billing & usage, Cloudability, Access (IAM), Security & Compliance, support and account pages) **Available**, not Included; Admins include them in Manage Apps, and a team's existing choices are never changed. |
 | **Projects** | Your IBM Cloud Projects with their status and outputs. Copy any output from the card. Choose which outputs show on a card in the project's outputs panel. Start a new project from the Team Catalog. |
 | **Team Catalog picker** | Admins search every public IBM Cloud deployable architecture live, starting from a Recommended set grouped by role. Each result shows a cost badge ("$0 on free plans" only when the catalog says so, otherwise "Paid, see estimate") and **IBM-verified** when the catalog marks it, and the architecture diagram shows before you add it. With a linked repo, adding is a governed change (a pull request by default). |
 | **Status Pulse** | What needs attention: failed deploys and drift across your projects, plus IBM Cloud status notices from the last 14 days. Notices are filtered to the regions and services your team uses; turn on **Show all** to see every notice. |
@@ -19,7 +19,13 @@ Teamspace is your team's home page for IBM Cloud work, and it gives every teamma
 
 ### What a fresh deploy looks like
 
-A new console shows only what's really in your account: no sample projects, notes or status items. Empty areas say so plainly instead of showing made-up examples; create a project from the Team Catalog or write the first Team Note to fill them. Sample team data appears only in local demo mode (`DEMO_MODE=true`), which the app refuses inside Code Engine.
+A new console shows only what's really in your account: no sample projects, notes or status items. Empty areas say so plainly instead of showing made-up examples; create a project from the Team Catalog or write the first Team Note to fill them.
+
+The console's look (colors, title and an uploaded logo) is in the page as it's served, so it never flashes the default look before the team's.
+
+### Demo mode
+
+To show Teamspace to someone, an Admin turns on **Customize → Content & layout → Demo mode** (or the deployment's `show_sample_data` input sets the starting value). Home then fills with marked sample content for everyone: sample projects with their Status Pulse alerts, Team Notes (only while the team has none), an Info broadcast banner (only while none is posted) and Activity entries. Demo mode never touches real IBM Cloud resources or real settings: nothing is created, deployed, stored or synced to the team repo, and turning it off removes all sample content at once. The Platform Team can lock it with `fleet_policy` (`sampleData`).
 
 ### AI allowance
 
@@ -59,6 +65,24 @@ A token can only call `/mcp`, `/api/docs/*`, `/api/agent-kit.zip` and `/api/skil
 - **Turn on the Teamspace MCP server** (`mcp.enabled`, on by default). Off, `/mcp` answers `503` with `{"error": "The Teamspace MCP server is turned off…", "code": "mcp_disabled"}`.
 - **What agents may read** (`mcp.scope.projects`, `mcp.scope.notes`, `mcp.scope.skills`, `mcp.scope.diagrams`, all on by default). A scope that's off drops its tools and resources from `tools/list` and `resources/list`, a direct call says an Admin turned it off, and `AGENTS.md` and `WORKSPACE.md` served over MCP leave it out. Diagrams off removes every `diagrams` field from projects and the catalog.
 - **Model for Ask** (`assistant.model`): one of the watsonx.ai models the deployment allows (the supported list plus the deployment's `watsonx_ai_model_id`). It's read-only when the Platform Team locked it.
+
+**Protocol.** Streamable HTTP, stateless: `POST /mcp` only (`GET` and `DELETE` answer `405`). `initialize` agrees on MCP `2025-11-25`, `2025-06-18`, `2025-03-26` or `2024-11-05` (the client's version when supported, otherwise the newest) and returns an `Mcp-Session-Id` header; later requests may send it and `MCP-Protocol-Version` (an unsupported version gets `400`). Replies are JSON, or one `text/event-stream` message when the client accepts only SSE. The key can also arrive as `X-API-Key`.
+
+**Agent calls in Activity.** Every `tools/call` is logged with the tool, the key's owner and name, the client name, and Orchestrate's `traceparent`, `agent_id` and `tenant_id` headers when sent. Admins see them under **Activity → Agent calls**, filterable by agent. They're kept apart from Admin changes (last 500 calls, 30 days), so busy agents never push changes out of Activity.
+
+### watsonx Orchestrate
+
+Add Teamspace to your watsonx Orchestrate agents as a read-only remote MCP server:
+
+1. In Teamspace, open **Work with AI → Connect your agent → watsonx Orchestrate → Create key for Orchestrate**. Copy the URL and the key, then **Test connection**: Teamspace calls its own `/mcp` the way Orchestrate does (`initialize`, then `tools/list`) and shows the latency and tool count.
+2. In Orchestrate, open **Manage → Connections → Add new connection**: name `teamspace`, type **Bearer Token**, Team credentials, the key for Draft and Live.
+3. Open your agent → **Toolset → Add tool → MCP server → Add MCP server → Remote MCP server**: the URL, transport **Streamable HTTP**, connection `teamspace`; import all tools.
+
+With the ADK instead: `orchestrate toolkits add --kind mcp --name teamspace --description "Teamspace (read-only)" --url <console URL>/mcp --transport streamable_http --tools "*" --app-id teamspace`.
+
+Orchestrate gives a server 30 seconds to list its tools. Teamspace scales to zero, so a cold start can take 10–30 seconds: run **Test connection** just before importing, or set `console_keep_warm` (paid, see below). Every deploy also wakes Teamspace once. The MCP switch, scopes and fleet policy apply to Orchestrate like any agent.
+
+Optional inputs: `orchestrate_instance_crn` makes the watsonx Orchestrate app tile (when its link is unchanged) and **Open Orchestrate** go to your instance. Teamspace never creates or changes the instance, and registers nothing in it: setup stays guided. `console_keep_warm` keeps one instance running (leaves the Code Engine free tier: roughly US$20–25 a month at list price; default off).
 
 ### MCP tools
 
@@ -100,6 +124,23 @@ A new deploy starts with the starter skills in Team skills, including two that w
 - **Catch me up** (`catch-me-up`): a short brief of what changed since your last visit. Teamspace keeps when each person last caught up; loading the page doesn't move it, only dismissing the "changes since your last visit" nudge, reading a brief, or a few minutes of active use. With Ask off or out of allowance it shows the plain list of changes from Activity, at no cost (members see team changes only, never Admin-only entries).
 - **Format a team note** (`format-team-note`): tidies rough notes into a dated Team Notes entry with **Save to Team Notes**. Saving follows notes governance: it saves at once, or opens a pull request when the repo requires one for notes. With Ask unavailable it does a plain tidy-up (bullets, spacing, a dated heading, an **Actions** list for lines such as `action:` or `todo:`, secrets removed), at no cost.
 
+**Step-by-step skills.** A skill that describes a sequence lists its steps in its frontmatter, and Ask runs it as a flow: one short answer per step with a **Step 2 of 4** indicator, **Back**, **Next** (named for the next step), **Copy**, and the step's own **Open in IBM Cloud** or Teamspace link. Steps already shown are kept, so going back costs nothing; the flow lives in the chat and **New chat** ends it. Without AI, each step shows its own instructions at no cost (a step with `fallback: event_list` shows the change list). Agents get the same steps over MCP as a numbered `## Steps` section, and `list_team_skills` lists each skill's step titles. Connect a coding agent, Catch me up, Deploy our first project and Onboard a teammate ship as flows.
+
+```yaml
+steps:
+  - title: Copy the setup prompt
+    prompt: Open Work with AI and copy the setup prompt for your agent.
+    open: work-with-ai          # or mcp-tokens, new-project, notes
+  - title: Validate and deploy
+    prompt: Validate, then Deploy, in IBM Cloud Projects.
+    link: https://cloud.ibm.com/projects
+    link_label: Open IBM Cloud Projects
+```
+
+Each step needs a `title` (60 characters) and a `prompt` (600; write it as an instruction the person can follow, Ask tailors it to the workspace); `instructions` overrides the no-AI text. A skill has 2 to 8 steps.
+
+**Skill order.** Admins drag skills, or use **Move up** and **Move down**, in **Work with AI → Skills**. The order is the team's default everywhere: Ask's buttons, the `/` menu and MCP's `list_team_skills`. It saves at once and syncs to the team repo as `skillOrder` in `console.json`; the Platform Team can lock it with `fleet_policy` (`skillOrder`). In the skill editor, **Save skill** and **Cancel** sit under the editor and **Delete skill** at the far right asks for a second click.
+
 Every skill answers in the same shape, so replies are quick to scan and easy to paste: a **bold headline**, at most three short sections (bullets, or a small table for projects and outputs), then numbered **Next steps**. The $0 fallbacks and demo replies use it too; the catch-me-up list adds a **Needs action** section for a broadcast or red and yellow Status Pulse items. Ask renders the Markdown (headings, lists, tables, code, links) without running any HTML, and **Copy as Markdown** copies a skill reply as-is.
 
 #### Write a skill that answers well
@@ -137,6 +178,7 @@ Optional frontmatter keys shape how Teamspace shows a skill. Agents never see th
 | `starter` | `true` or `false` | Marks a skill that came from the starter set |
 | `fallback_mode` | `hide` (default), `event_list` or `raw_cleanup` | What the skill does when Ask is off or out of allowance: hide its button, list recent changes, or tidy the text without AI |
 | `home_card` | text | Reserved for a later release; accepted and ignored |
+| `steps` | a list of steps (see above) | Runs the skill one step at a time in Ask; served to agents as a `## Steps` section |
 
 ## Configuration as code (GitHub)
 
@@ -280,7 +322,9 @@ The Agent Kit's `AGENTS.md` and `/.well-known/llms.txt` name the repo and say th
 
 ## One click deploy templates
 
-Both catalog views tag templates **One click deploy** when a flavor deploys with zero inputs: every required input in the offering version's configuration has a default or prefilled value (`__NOT_SET__` doesn't count). The tag shows only with that evidence, so public catalog search results without configuration data never get it. A **One click deploy** filter pill comes first on both catalog tabs and is the default when the panel opens (All when no template deploys in one click). Every template tile shows one tag row in the same order: One click deploy, flavor (such as Quickstart), cost, IBM-verified and Self-destruct timer. Picking a template hides the tabs and filters; **Back** brings them back. Each input shows **Default** to restore its default value once changed. Agents see `oneClick` and `oneClickFlavors` on every item from `list_team_catalog`.
+Both catalog views tag templates **One click deploy** when a flavor deploys with zero inputs: every required input in the offering version's configuration has a default or prefilled value (`__NOT_SET__` doesn't count). The tag shows only with that evidence, so public catalog search results without configuration data never get it. A **One click deploy** filter pill comes first on both catalog tabs and is the default when the panel opens (All when no template deploys in one click). Every template tile shows one tag row in the same order: One click deploy, flavor (such as Quickstart), cost, IBM-verified and Self-destruct timer. Picking a template hides the tabs and filters; **Back** brings them back.
+
+The template's settings show as a read-only summary (label, value, help text) so most people change nothing and press **Start project**. Only required inputs with no default are editable up front, marked **Required**. **Edit settings** opens the rest, each with the right control: a switch for true/false, a number field, a list for inputs with options, a JSON editor that checks its syntax, and a masked field for passwords and secure values (never prefilled or shown). Inputs the catalog sets read-only are locked, marked **Set by your catalog**, and the server refuses changes to them. Hidden inputs sit under **Advanced**, for Admins only. Each changed input shows **Default** to restore it. Only inputs changed from the catalog's defaults are sent to IBM Cloud Projects, so Catalog Management stays the source of defaults; secret values pass straight through and are never stored, logged or shown to AI or MCP. Defaults are kept in full up to 8 KB (a larger one is left to the catalog and labelled), and every input is shown. One click deploy uses the same input model. Agents see `oneClick` and `oneClickFlavors` on every item from `list_team_catalog`.
 
 ## Self-destruct timer
 
@@ -361,6 +405,7 @@ $0 on free plans for a typical team. The one allowance to watch is App ID sign-i
 - A console session lasts 12 hours, so most people sign in about once a working day. A team of 20 doing that uses roughly 440 events a month (20 × 22 working days), well inside the free 1,000.
 - A team of about 46 or more signing in every working day passes 1,000; App ID then bills per event. Company SSO (SAML) sign-ins count the same way and cost nothing extra.
 - watsonx.ai Lite, Object Storage Lite and the Code Engine free tier stop or scale to zero rather than bill; see [AI allowance](#ai-allowance).
+- `console_keep_warm` (off by default) is the one input that leaves the free tier: one always-on Teamspace instance, roughly US$20–25 a month.
 
 Check current prices on IBM's App ID catalog page: <https://cloud.ibm.com/catalog/services/app-id>.
 
@@ -399,7 +444,7 @@ A Platform Team running many Teamspaces can set Admin settings for all of them w
 }
 ```
 
-- **Keys** are console.json paths and use the same schema as the team repo: `assistant.enabled`, `assistant.model`, `aiMonthlyTokensPerPerson`, `aiAllowanceRequests`, `notesMode` (`everyone` or `admins`), `sampleData`, `statusPulse.ciAlerts`, `statusPulse.repoAlerts`, `broadcasts.enabled`, `mcp.enabled` and `mcp.scope.projects`, `mcp.scope.notes`, `mcp.scope.skills`, `mcp.scope.diagrams`, and the self-destruct timer limits `ephemeral.defaultTtlHours`, `ephemeral.maxTtlHours`, `ephemeral.allowNever`, `ephemeral.maxActivePerUser`.
+- **Keys** are console.json paths and use the same schema as the team repo: `assistant.enabled`, `assistant.model`, `aiMonthlyTokensPerPerson`, `aiAllowanceRequests`, `notesMode` (`everyone` or `admins`), `sampleData` (Demo mode), `skillOrder`, `statusPulse.ciAlerts`, `statusPulse.repoAlerts`, `broadcasts.enabled`, `mcp.enabled` and `mcp.scope.projects`, `mcp.scope.notes`, `mcp.scope.skills`, `mcp.scope.diagrams`, and the self-destruct timer limits `ephemeral.defaultTtlHours`, `ephemeral.maxTtlHours`, `ephemeral.allowNever`, `ephemeral.maxActivePerUser`.
 - **defaults** apply when the policy changes, like `teamspace_config`; Admins can change them afterwards. With a team repo connected the repo stays the source of truth for defaults.
 - **locked** keys need a default. They always win: Customize shows them disabled with a **Locked by Platform Team** tag, the API answers `403` with the reason, and a repo import or pull request can't change them.
 - An invalid policy changes nothing and says why in Activity. Applies and changes are recorded there as *fleet-policy*.

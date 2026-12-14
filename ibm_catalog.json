@@ -3936,11 +3936,11 @@
             },
             {
               "key": "show_sample_data",
-              "display_name": "Show Sample Projects",
+              "display_name": "Demo mode",
               "type": "boolean",
               "required": false,
               "default_value": false,
-              "description": "Show a few marked sample projects next to the real ones, for trying Teamspace or demos. Admins can also switch this in Customize."
+              "description": "Demo mode: fill Home with marked sample projects, Team Notes, a broadcast banner, status and activity, for trying Teamspace or demos. Never touches real IBM Cloud resources or real settings; turning it off removes all sample content. Admins can also switch it in Customize."
             },
             {
               "key": "teamspace_config",
@@ -3956,7 +3956,25 @@
               "type": "string",
               "required": false,
               "default_value": "",
-              "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, assistant.model, mcp.enabled, mcp.userTokens, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams. Locked settings show as \"Locked by Platform Team\" and can't be changed in Teamspace or the team repo."
+              "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, assistant.model, mcp.enabled, mcp.userTokens, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams. Locked settings show as \"Locked by Platform Team\" and can't be changed in Teamspace or the team repo."
+            },
+            {
+              "key": "orchestrate_instance_crn",
+              "display_name": "watsonx Orchestrate Instance CRN",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Optional CRN of your team's watsonx Orchestrate instance. The Orchestrate app tile and Connect your agent → watsonx Orchestrate then open that instance. Teamspace never creates or changes it."
+            },
+            {
+              "key": "console_keep_warm",
+              "display_name": "Keep Teamspace Warm (paid)",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": false,
+              "description": "Keeps one Teamspace instance running so agents such as watsonx Orchestrate (30-second limit) never hit a cold start. Leaves the Code Engine free tier: roughly US$20–25 a month at list price. Default false."
             },
             {
               "key": "ephemeral_teardown_mode",
@@ -4711,11 +4729,11 @@
             },
             {
               "key": "show_sample_data",
-              "display_name": "Show Sample Projects",
+              "display_name": "Demo mode",
               "type": "boolean",
               "required": false,
               "default_value": false,
-              "description": "Show a few marked sample projects next to the real ones, for trying Teamspace or demos. Admins can also switch this in Customize."
+              "description": "Demo mode: fill Home with marked sample projects, Team Notes, a broadcast banner, status and activity, for trying Teamspace or demos. Never touches real IBM Cloud resources or real settings; turning it off removes all sample content. Admins can also switch it in Customize."
             },
             {
               "key": "teamspace_config",
@@ -4731,7 +4749,25 @@
               "type": "string",
               "required": false,
               "default_value": "",
-              "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, assistant.model, mcp.enabled, mcp.userTokens, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams. Locked settings show as \"Locked by Platform Team\" and can't be changed in Teamspace or the team repo."
+              "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, assistant.model, mcp.enabled, mcp.userTokens, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams. Locked settings show as \"Locked by Platform Team\" and can't be changed in Teamspace or the team repo."
+            },
+            {
+              "key": "orchestrate_instance_crn",
+              "display_name": "watsonx Orchestrate Instance CRN",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Optional CRN of your team's watsonx Orchestrate instance. The Orchestrate app tile and Connect your agent → watsonx Orchestrate then open that instance. Teamspace never creates or changes it."
+            },
+            {
+              "key": "console_keep_warm",
+              "display_name": "Keep Teamspace Warm (paid)",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": false,
+              "description": "Keeps one Teamspace instance running so agents such as watsonx Orchestrate (30-second limit) never hit a cold start. Leaves the Code Engine free tier: roughly US$20–25 a month at list price. Default false."
             },
             {
               "key": "ephemeral_teardown_mode",

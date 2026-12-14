@@ -1,6 +1,17 @@
 ---
 name: connect-coding-agent
 description: Connect IBM Bob, Claude Code, Cursor or another coding agent to Teamspace over MCP with the team's skills.
+steps:
+  - title: Check MCP is on
+    prompt: Check MCP is on in workspace posture. If it is off, an Admin must turn it on first.
+  - title: Copy the setup prompt
+    prompt: Open Work with AI and copy the setup prompt for your agent.
+    open: work-with-ai
+  - title: Paste it into your agent
+    prompt: Paste the prompt into your agent. It adds the Agent Kit, team skills and MCP config.
+  - title: Try a team tool
+    prompt: Ask your agent to call get_urgent_status, or run an enabled team skill.
+    open: mcp-tokens
 ---
 
 # Connect a coding agent

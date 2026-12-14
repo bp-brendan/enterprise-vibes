@@ -2,11 +2,19 @@ import { activeBroadcast, viewForAgents } from './broadcast.js';
 import { VISIBILITY_LABELS, activityForAgents, describeApps } from './context.js';
 import { eventsSince } from './skillFallback.js';
 import { httpError, isExposable, logError } from './errors.js';
-import { stripUiKeys } from './repo/schemas.js';
+import { skillTextForAgents } from './repo/schemas.js';
 
 /** A skill as agents see it: no UI-only frontmatter or display fields, and no Admin-only skills. */
-function skillForAgents({ name, summary, bytes, enabled, content }) {
-  return { name, summary, ...(bytes !== undefined ? { bytes } : {}), enabled, ...(content !== undefined ? { content: stripUiKeys(content) } : {}) };
+function skillForAgents({ name, summary, bytes, enabled, content, steps }) {
+  return {
+    name,
+    summary,
+    ...(bytes !== undefined ? { bytes } : {}),
+    enabled,
+    // A step-by-step skill lists its step titles; get_team_skill spells the steps out in the text.
+    ...(Array.isArray(steps) && steps.length ? { steps: steps.map((st) => st.title) } : {}),
+    ...(content !== undefined ? { content: skillTextForAgents(content) } : {})
+  };
 }
 async function agentSkills(store) {
   return (await store.listSkills()).filter((s) => s.visibility !== 'admin');
@@ -72,7 +80,11 @@ function outOfScope(area) {
 }
 
 export const MCP_SERVER_VERSION = '1.0.0';
-const PROTOCOL_VERSION = '2024-11-05';
+// Newest first. initialize echoes the client's version when supported, otherwise offers the newest (MCP spec).
+export const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+export function negotiateProtocolVersion(requested) {
+  return SUPPORTED_PROTOCOL_VERSIONS.includes(requested) ? requested : SUPPORTED_PROTOCOL_VERSIONS[0];
+}
 const MAX_BATCH = 20;
 
 const TOOL_DEFINITIONS = [
@@ -442,7 +454,7 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
       switch (method) {
         case 'initialize':
           return jsonRpcSuccess(id, {
-            protocolVersion: PROTOCOL_VERSION,
+            protocolVersion: negotiateProtocolVersion(params?.protocolVersion),
             capabilities: { tools: {}, resources: {} },
             serverInfo: { name: config.teamName || 'Teamspace', version: MCP_SERVER_VERSION }
           });

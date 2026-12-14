@@ -43,4 +43,6 @@ module "team_console_core" {
   ephemeral_teardown_mode         = var.ephemeral_teardown_mode
   teamspace_plan                  = var.teamspace_plan
   create_service_instance         = var.create_service_instance
+  orchestrate_instance_crn        = var.orchestrate_instance_crn
+  console_keep_warm               = var.console_keep_warm
 }

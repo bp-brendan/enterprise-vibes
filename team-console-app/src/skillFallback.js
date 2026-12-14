@@ -112,3 +112,14 @@ export function rawCleanup(text, now = new Date()) {
 export function isAskUnavailable(err) {
   return ['ai_team_cap', 'ai_person_cap', 'watsonx_unavailable', 'ai_disabled'].includes(err?.code) || err?.statusCode === 502;
 }
+
+/**
+ * The $0 reply for one step of a step-by-step skill: the step's title as the headline, then its instructions (the
+ * SKILL.md `instructions:`, else its `prompt:`) as a short list, one sentence per bullet.
+ */
+export function stepFallbackReply(step) {
+  if (!step) return '';
+  const text = String(step.instructions || step.prompt || '').replace(/\s+/g, ' ').trim();
+  const lines = text.split(/(?<=[.!?])\s+(?=[A-Z0-9*`"'(])/).map((s) => s.trim()).filter(Boolean).map((s) => `- ${s}`);
+  return structuredReply({ headline: `Step ${step.index + 1} of ${step.total}: ${step.title}`, sections: [{ title: 'Do this', lines }] });
+}

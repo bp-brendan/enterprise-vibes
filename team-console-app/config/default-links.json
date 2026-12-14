@@ -1,5 +1,5 @@
 {
-  "version": "1.4.0",
+  "version": "1.5.0",
   "apps": [
     {
       "id": "ibm-paver",
@@ -144,7 +144,7 @@
       "url": "https://cloud.ibm.com/security-compliance/overview",
       "icon": "security",
       "badge": "",
-      "visibility": "included",
+      "visibility": "available",
       "statusKeywords": [
         "security and compliance"
       ],
@@ -159,7 +159,7 @@
       "url": "https://frontdoor.apptio.com/",
       "icon": "cloudability",
       "badge": "",
-      "visibility": "included",
+      "visibility": "available",
       "statusUrl": "https://status.apptio.com/api/v2/summary.json",
       "statusComponent": "Cloudability",
       "statusKeywords": [
