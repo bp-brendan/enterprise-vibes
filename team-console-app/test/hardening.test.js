@@ -448,9 +448,10 @@ test('Work with AI drawer: Connect your agent generates a key into the prompt; S
   assert.doesNotMatch(html, /Connect AI/);
   // One content switcher: Team skills | Starter skills | Connect your agent (MCP keys live inside Connect your agent).
   assert.match(js, /const labels = \{ team: 'Team skills', starter: 'Starter skills', connect: 'Connect your agent' \}/);
-  assert.match(js, /class: 'tc-content-switcher', role: 'tablist'/);
+  assert.match(js, /ui\.tabs\(\{ variant: 'switcher', label: 'Work with AI'/);
   assert.match(js, /\{ skills: lastSkills, tokens: 'connect' \}\[initialTab\]/, 'deep links to skills and tokens keep working');
-  assert.match(js, /ArrowRight: i \+ 1, ArrowLeft: i - 1, Home: 0, End: views\.length - 1/);
+  const comp = await fs.readFile(new URL('../public/components.js', import.meta.url), 'utf8');
+  assert.match(comp, /ArrowRight: i \+ 1, ArrowLeft: i - 1, Home: 0, End: keys\.length - 1/);
   assert.match(css, /\.tc-switch \{[^}]*min-height: 44px/);
   assert.doesNotMatch(js, /Admin settings →/);
   assert.match(js, /function createSettingsLink/);
@@ -487,7 +488,7 @@ test('empty Apps area offers Admins starter sets whose apps all exist; usage pil
   for (const id of ids) assert.ok(known.has(id), `starter app ${id} is a default app`);
   assert.match(js, /visibility: 'included'/);
   assert.match(js, /text: 'AI tokens'/);
-  assert.match(js, /text: 'Style' \}/);
+  assert.match(js, /\{ key: 'look', label: 'Style' \}/);
 });
 
 test('empty Team Notes show editable example notes that live only in the page', async () => {
@@ -816,7 +817,7 @@ test('UI refinements: 2-row project cap, import tab, status popover, L1/L2 tabs,
   assert.match(js, /QUICK_THEMES = \[[\s\S]*id: 'dark'[\s\S]*Dark Carbon/);
   assert.match(js, /Even split[\s\S]*class: 'tc-cap-planner'/);
   assert.doesNotMatch(js, /statusLabel\.textContent = enabled \? 'On' : 'Off'/);
-  assert.match(js, /class: 'tc-subtabs'/);
+  assert.match(js, /variant: 'subtabs'/);
   assert.match(js, /class: 'tc-activity-meta'/);
   assert.match(js, /id: 'tc-settings-acc-assistant'/);
   assert.match(js, /focusSection = 'assistant';\s*renderPanel\(\);/);

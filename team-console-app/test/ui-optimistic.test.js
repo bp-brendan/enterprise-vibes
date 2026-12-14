@@ -117,7 +117,7 @@ test('the Team Catalog picker searches live with a debounce, pages with Load mor
   assert.match(drawer, /leading: \[\['one-click', 'One click deploy'\]\]/, 'the Team Catalog tab filters One click deploy too');
   assert.match(drawer, /some\(\(d\) => d\.oneClick\) \? 'one-click' : 'all'/, 'One click deploy is the default filter, All when there are none');
   assert.match(drawer, /text: 'One click deploy'/, 'One click deploy tag on cards');
-  assert.match(drawer, /tabs\.hidden = Boolean\(selectedOffering\)/, 'tabs step aside once a template is picked');
+  assert.match(drawer, /tabs\.element\.hidden = Boolean\(selectedOffering\)/, 'tabs step aside once a template is picked');
   assert.doesNotMatch(drawer, /Back to offerings/);
   assert.match(drawer, /createFilterChips\(/);
   assert.match(drawer, /\/api\/catalog\/architecture-preview\?id=/);

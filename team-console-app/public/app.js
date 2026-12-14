@@ -3908,18 +3908,25 @@ function openNewProjectDrawer(initialTab = 'team') {
     let selectedOffering = null;
     let searchQuery = '';
 
-    const tabs = el('div', { class: 'tc-tabs' });
-    const tabTeam = el('button', { type: 'button', class: 'tc-tab is-active' });
-    const tabIbm = el('button', { type: 'button', class: 'tc-tab' });
-    const tabImport = el('button', { type: 'button', class: 'tc-tab', text: 'Import existing' });
-    tabs.append(tabTeam, tabIbm, tabImport);
+    const tabs = ui.tabs({
+      label: 'Start a project from',
+      value: activeTab,
+      items: [{ key: 'team', label: 'Team Catalog' }, { key: 'ibm', label: 'IBM Cloud Catalog' }, { key: 'import', label: 'Import existing' }],
+      onChange: (key) => {
+        activeTab = key;
+        selectedOffering = null;
+        // The search box filters whichever tab is open: re-run the live search for this query.
+        if (key === 'ibm') loadPublic();
+        else renderTab();
+      }
+    });
 
     const searchIn = el('input', { type: 'search', class: 'tc-input', placeholder: 'Filter templates...' });
     const content = el('div', { style: 'display:flex;flex-direction:column;gap:0.85rem;' });
 
     function updateTabCounts() {
-      tabTeam.textContent = `Team Catalog (${(cat.privateOfferings || []).length})`;
-      tabIbm.textContent = `IBM Cloud Catalog (${pubTotal})`;
+      tabs.setLabel('team', `Team Catalog (${(cat.privateOfferings || []).length})`);
+      tabs.setLabel('ibm', `IBM Cloud Catalog (${pubTotal})`);
     }
     updateTabCounts();
 
@@ -4018,11 +4025,9 @@ function openNewProjectDrawer(initialTab = 'team') {
     refreshCatalogData().catch(() => {});
 
     function renderTab() {
-      tabTeam.classList.toggle('is-active', activeTab === 'team');
-      tabIbm.classList.toggle('is-active', activeTab === 'ibm');
-      tabImport.classList.toggle('is-active', activeTab === 'import');
+      tabs.select(activeTab, { silent: true });
       // Once a template is picked, the tabs and filters step aside; Back brings them back.
-      tabs.hidden = Boolean(selectedOffering);
+      tabs.element.hidden = Boolean(selectedOffering);
       searchIn.hidden = activeTab === 'import' || Boolean(selectedOffering);
       content.textContent = '';
 
@@ -4487,19 +4492,7 @@ function openNewProjectDrawer(initialTab = 'team') {
       clearTimeout(searchTimer);
       searchTimer = setTimeout(() => loadPublic(), 300);
     });
-    tabTeam.addEventListener('click', () => { activeTab = 'team'; selectedOffering = null; renderTab(); });
-    tabIbm.addEventListener('click', () => {
-      activeTab = 'ibm';
-      selectedOffering = null;
-      // The search box filters whichever tab is open: re-run the live search for this query.
-      loadPublic();
-    });
-    tabImport.addEventListener('click', () => {
-      activeTab = 'import';
-      selectedOffering = null;
-      renderTab();
-    });
-    body.append(tabs, searchIn, content);
+    body.append(tabs.element, searchIn, content);
     renderTab();
   });
 }
@@ -5009,17 +5002,22 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
   openDrawer('settings', 'Customize', 'Style, content and layout, broadcast banner, AI assistant, repo and webhook', 460, (body) => {
     let tab = ['look', 'layout', 'broadcast', 'ai', 'repo', 'webhook'].includes(initialTab) ? initialTab : 'look';
     let focusSection = section || '';
-    const tabs = el('div', { class: 'tc-tabs' });
-    const tLook = el('button', { type: 'button', class: 'tc-tab', text: 'Style' });
-    const tLayout = el('button', { type: 'button', class: 'tc-tab', text: 'Content & layout' });
-    const tBroadcast = el('button', { type: 'button', class: 'tc-tab', text: 'Broadcast' });
-    const tAi = el('button', { type: 'button', class: 'tc-tab', text: 'AI' });
-    const tRepo = el('button', { type: 'button', class: 'tc-tab', text: 'Repo' });
-    const tWebhook = el('button', { type: 'button', class: 'tc-tab', text: 'Webhook' });
-    const tabButtons = { look: tLook, layout: tLayout, broadcast: tBroadcast, ai: tAi, repo: tRepo, webhook: tWebhook };
-    tabs.append(tLook, tLayout, tBroadcast, tAi, tRepo, tWebhook);
-
     const panel = el('div', { class: 'tc-settings-panel' });
+    const tabs = ui.tabs({
+      label: 'Customize sections',
+      value: tab,
+      panel,
+      items: [
+        { key: 'look', label: 'Style' },
+        { key: 'layout', label: 'Content & layout' },
+        { key: 'broadcast', label: 'Broadcast' },
+        { key: 'ai', label: 'AI' },
+        { key: 'repo', label: 'Repo' },
+        { key: 'webhook', label: 'Webhook' }
+      ],
+      onChange: (key) => selectTab(key)
+    });
+
 
     function settingsAccordion(title, subtitle, children, { open = false, id = '' } = {}) {
       // Every section starts collapsed when a tab opens; a redraw after a save keeps the ones the Admin opened.
@@ -5900,10 +5898,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
     }
 
     function renderPanel() {
-      for (const [key, btn] of Object.entries(tabButtons)) {
-        btn.classList.toggle('is-active', tab === key);
-        btn.setAttribute('aria-selected', String(tab === key));
-      }
+      tabs.select(tab, { silent: true });
       panel.textContent = '';
       if (tab === 'look') renderLookTab();
       else if (tab === 'layout') {
@@ -6295,12 +6290,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
       else panel.append(...parts);
     }
 
-    for (const [key, btn] of Object.entries(tabButtons)) {
-      btn.setAttribute('role', 'tab');
-      btn.addEventListener('click', () => selectTab(key));
-    }
-    tabs.setAttribute('role', 'tablist');
-    body.append(tabs, panel);
+    body.append(tabs.element, panel);
     renderPanel();
   });
 }
@@ -6384,7 +6374,13 @@ async function renderSkillsTab(panel, renderPanel, isCurrent, { openAdd = false,
   let editorMode = null; // null | 'add' | '<skill-name>'
   let editingOriginalLabel = '';
 
-  const tabs = el('div', { class: 'tc-subtabs', role: 'tablist' });
+  const tabs = ui.tabs({
+    variant: 'subtabs',
+    label: 'Skill sets',
+    value: activeTab,
+    items: [{ key: 'team', label: 'Team skills' }, { key: 'starter', label: 'Starter skills' }],
+    onChange: (key) => { activeTab = state.skillsTab = key; drawTabs(); renderTab(); }
+  });
   // Team skills, Starter skills and Add skill share one row; Add skill wraps under the tabs on phones.
   const addBtn = el('button', {
     type: 'button',
@@ -6393,9 +6389,6 @@ async function renderSkillsTab(panel, renderPanel, isCurrent, { openAdd = false,
     disabled: repoReadOnly(),
     onClick: () => openAddEditor()
   });
-  const tabTeam = el('button', { type: 'button', class: 'tc-subtab', role: 'tab' });
-  const tabStarter = el('button', { type: 'button', class: 'tc-subtab', role: 'tab' });
-  tabs.append(tabTeam, tabStarter);
   const content = el('div', { class: 'tc-skills-list' });
 
   const nameIn = el('input', { type: 'text', class: 'tc-input', placeholder: 'new-skill-name (lowercase-hyphens)' });
@@ -6559,15 +6552,12 @@ Output a concise update with:
 
   function drawTabs() {
     addBtn.hidden = Boolean(editorMode);
-    tabTeam.textContent = `Team skills (${state.skills.length})`;
-    tabStarter.textContent = `Starter skills (${starters.length})`;
-    tabTeam.classList.toggle('is-active', activeTab === 'team');
-    tabStarter.classList.toggle('is-active', activeTab === 'starter');
+    tabs.setLabel('team', `Team skills (${state.skills.length})`);
+    tabs.setLabel('starter', `Starter skills (${starters.length})`);
+    tabs.select(activeTab, { silent: true });
     // In Work with AI the drawer's content switcher shows Team / Starter; keep it in step.
     outer?.onView(activeTab, { team: state.skills.length, starter: starters.length });
   }
-  tabTeam.addEventListener('click', () => { activeTab = state.skillsTab = 'team'; drawTabs(); renderTab(); });
-  tabStarter.addEventListener('click', () => { activeTab = state.skillsTab = 'starter'; drawTabs(); renderTab(); });
 
   async function toggleViewer(key, load, btn) {
     if (viewing.has(key)) viewing.delete(key);
@@ -6810,7 +6800,7 @@ Output a concise update with:
     outer.slot.replaceChildren(addBtn);
     panel.append(...repoSectionHead('skills'), content);
   } else {
-    panel.append(...repoSectionHead('skills'), el('div', { class: 'tc-skills-tabrow' }, [tabs, addBtn]), content);
+    panel.append(...repoSectionHead('skills'), el('div', { class: 'tc-skills-tabrow' }, [tabs.element, addBtn]), content);
   }
   if (openAdd && !repoReadOnly()) {
     openAddEditor(initialName);
@@ -7099,36 +7089,20 @@ function openConnectAiDrawer(initialTab, { openAddSkill = false, initialName = '
     let scrollToKeys = initialTab === 'tokens';
     const counts = { team: null, starter: null, keys: 0 };
     const labels = { team: 'Team skills', starter: 'Starter skills', connect: 'Connect your agent' };
-    const switcher = el('div', { class: 'tc-content-switcher', role: 'tablist', 'aria-label': 'Work with AI' });
     const addSlot = el('div', { class: 'tc-switcher-add' });
-    const panel = el('div', { class: 'tc-settings-panel', role: 'tabpanel' });
+    const panel = el('div', { class: 'tc-settings-panel' });
+    const labelFor = (key) => {
+      const n = key === 'connect' ? (counts.keys || null) : counts[key];
+      return n === null || n === undefined ? labels[key] : `${labels[key]} (${n})`;
+    };
+    const switcher = ui.tabs({ variant: 'switcher', label: 'Work with AI', value: view, panel, items: views.map((key) => ({ key, label: labels[key] })), onChange: (key) => go(key) });
 
     function drawSwitcher() {
-      switcher.replaceChildren(...views.map((key) => {
-        const n = key === 'connect' ? (counts.keys || null) : counts[key];
-        return el('button', {
-          type: 'button',
-          role: 'tab',
-          id: `tc-wai-${key}`,
-          'aria-selected': String(key === view),
-          tabindex: key === view ? '0' : '-1',
-          class: `tc-switch${key === view ? ' is-active' : ''}`,
-          text: n === null || n === undefined ? labels[key] : `${labels[key]} (${n})`,
-          onClick: () => go(key)
-        });
-      }));
-      panel.setAttribute('aria-labelledby', `tc-wai-${view}`);
-      switcher.hidden = views.length < 2;
+      for (const key of views) switcher.setLabel(key, labelFor(key));
+      switcher.select(view, { silent: true });
+      switcher.element.hidden = views.length < 2;
       addSlot.hidden = view === 'connect';
     }
-    switcher.addEventListener('keydown', (e) => {
-      const i = views.indexOf(view);
-      const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: views.length - 1 }[e.key];
-      if (next === undefined) return;
-      e.preventDefault();
-      go(views[(next + views.length) % views.length]);
-      switcher.querySelector('[aria-selected="true"]')?.focus();
-    });
     function go(key) {
       if (key === view) return;
       view = key;
@@ -7183,7 +7157,7 @@ function openConnectAiDrawer(initialTab, { openAddSkill = false, initialName = '
         .catch((e) => showToast(e.message));
     }
 
-    body.append(el('div', { class: 'tc-switcher-row' }, [switcher, addSlot]), panel);
+    body.append(el('div', { class: 'tc-switcher-row' }, [switcher.element, addSlot]), panel);
     renderPanel();
     if (canMint) api('/api/mcp-tokens').then((res) => { counts.keys = (res.tokens || []).filter((t) => t.active).length; drawSwitcher(); }).catch(() => {});
   });
@@ -7207,23 +7181,21 @@ function openAppsDrawer(initialTab = 'ibm') {
       let editingId = null;
       const readOnly = repoReadOnly();
       const isCustomApp = (a) => String(a.id || '').startsWith('custom-');
-      const tabs = el('div', { class: 'tc-tabs', role: 'tablist', 'aria-label': 'App sets' });
+      const tabs = ui.tabs({
+        label: 'App sets',
+        value: tab,
+        items: [{ key: 'ibm', label: 'IBM Cloud apps' }, { key: 'custom', label: 'Custom apps' }],
+        onChange: (key) => {
+          tab = key;
+          query = '';
+          searchIn.value = '';
+          showTab();
+        }
+      });
       function drawTabs() {
         const customCount = (state.config?.apps || []).filter((a) => isCustomApp(a) && (admin || normalizeVisibility(a.visibility) !== 'excluded')).length;
-        tabs.replaceChildren(...[['ibm', 'IBM Cloud apps'], ['custom', `Custom apps (${customCount})`]].map(([key, text]) => el('button', {
-          type: 'button',
-          role: 'tab',
-          'aria-selected': String(tab === key),
-          class: `tc-tab${tab === key ? ' is-active' : ''}`,
-          text,
-          onClick: () => {
-            if (tab === key) return;
-            tab = key;
-            query = '';
-            searchIn.value = '';
-            showTab();
-          }
-        })));
+        tabs.setLabel('custom', `Custom apps (${customCount})`);
+        tabs.select(tab, { silent: true });
       }
       const searchIn = el('input', { type: 'search', class: 'tc-input', placeholder: 'Search IBM Cloud & SaaS apps...' });
       const chipSlot = el('div');
@@ -7629,9 +7601,9 @@ function openAppsDrawer(initialTab = 'ibm') {
         });
         customSection.append(toggleCustomBtn, customForm);
         toggleCustomBtn.hidden = readOnly;
-        body.append(tabs, infoBanner, customSection, chipSlot, searchIn, listWrap);
+        body.append(tabs.element, infoBanner, customSection, chipSlot, searchIn, listWrap);
       } else {
-        body.append(tabs, infoBanner, chipSlot, searchIn, listWrap);
+        body.append(tabs.element, infoBanner, chipSlot, searchIn, listWrap);
       }
 
       function showTab() {

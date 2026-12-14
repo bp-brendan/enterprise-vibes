@@ -94,7 +94,7 @@ export function toggleButton({ labels = ['Show', 'Hide'], expanded = false, cont
  * Tabs: a tablist of buttons (role=tab, aria-selected, roving tabindex, Arrow/Home/End keys) in one of three looks:
  * 'tabs' (underlined, .tc-tab), 'subtabs' (pills, .tc-subtab) or 'switcher' (segmented, .tc-switch).
  * `items` = [{ key, label }]. `onChange(key)` runs when the selection changes (by click or keyboard).
- * Returns { element, select(key), setItems(items), value }. `panel` (optional) gets role=tabpanel + aria-labelledby.
+ * Returns { element, select(key, { focus, silent }), setLabel(key, text), setItems(items), value }. `panel` (optional) gets role=tabpanel + aria-labelledby.
  */
 const TAB_LOOKS = { tabs: ['tc-tabs', 'tc-tab'], subtabs: ['tc-subtabs', 'tc-subtab'], switcher: ['tc-content-switcher', 'tc-switch'] };
 export function tabs({ items = [], value, onChange = null, label = '', variant = 'tabs', className = '', panel = null } = {}) {
@@ -148,6 +148,11 @@ export function tabs({ items = [], value, onChange = null, label = '', variant =
   return {
     element,
     select,
+    setLabel(key, text) {
+      list = list.map((i) => (i.key === key ? { ...i, label: text } : i));
+      const b = buttons.find((x) => x.dataset.key === key);
+      if (b) b.textContent = text;
+    },
     setItems(next) {
       list = next;
       if (!list.some((i) => i.key === current)) current = list[0]?.key;
