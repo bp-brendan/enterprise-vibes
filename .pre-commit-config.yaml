@@ -99,6 +99,8 @@ repos:
     rev: 0.13.1+ibm.64.dss
     hooks:
       - id: detect-secrets
+        # Wrapper: same check, but stale line numbers in .secrets.baseline no longer fail the hook (docs/ci.md).
+        entry: ci/detect-secrets-hook.sh
         args:
           [
             "--baseline",
@@ -107,7 +109,7 @@ repos:
             "--use-all-plugins",
           ]
         # da-kit.json and package-lock.json (ci/e2e) hold SHA hashes, not secrets.
-        exclude: (go\.sum|(^|/)da-kit\.json|(^|/)package-lock\.json)$
+        exclude: (go\.sum|(^|/)da-kit\.json|(^|/)package-lock\.json|(^|/)node_modules/.*)$
         # Same workaround as the TIM template for detect-secrets 0.13.1+ibm.64.dss, see https://github.com/IBM/detect-secrets/issues/182
         additional_dependencies:
           - boxsdk<4 # https://github.com/IBM/detect-secrets/issues/173

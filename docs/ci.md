@@ -27,7 +27,7 @@ Every job has `timeout-minutes`. Caches cover npm (`ci/e2e`), the Playwright bro
 | Docs links | `*.md` | Relative links and `#anchors` (offline). External links run nightly and only report (`ci/check_links.py --external`). |
 | Terraform Format, Validate, Test & Lock | `solutions/`, `modules/`, `starter-templates/` | `fmt`, `validate`, lock file. For each solution, a plan-only `terraform test` per catalog flavor with mocked providers (`ci/tftest/`). |
 | TFLint, Checkov (soft fail), Go vet | Terraform / `tests/` | Unchanged. |
-| Pre-commit hooks (IBM TIM) | every PR | fmt, validate, tflint, trivy, checkov, detect-secrets, shellcheck, hadolint, catalog. |
+| Pre-commit hooks (IBM TIM) | every PR | fmt, validate, tflint, trivy, checkov, detect-secrets (line-drift tolerant, see below), shellcheck, hadolint, catalog. |
 | SBOM & Trivy image scan | PRs touching an app, tags, nightly | CycloneDX SBOM and a Trivy scan, uploaded to the Security tab. |
 
 ## Coverage floors
@@ -41,6 +41,13 @@ Measured with Node's built-in coverage (`ci/node-coverage.sh <dir> <lines> <bran
 | `teamspace-broker/` | 97.0 | 84.9 | 91.8 | 92 / 80 / 86 |
 
 The floors sit about five points below the measured numbers, so normal changes pass and a big drop fails. Raise them as coverage grows.
+
+## Secret scanning without line-number churn
+
+IBM detect-secrets matches findings to `.secrets.baseline` by file and hashed secret, not by line. The stock hook still rewrote the baseline and failed whenever a known false positive moved, for example after an edit near the top of `ibm_catalog.json` or `app.js`. `ci/detect-secrets-hook.sh` is now the hook's entry. It runs the same scan against a temporary copy of the baseline and treats "only line numbers changed" as a pass. A new or unaudited secret still fails.
+
+- `ci/secrets-baseline.sh` refreshes the baseline. It rescans with the hook's own detect-secrets and the same exclusions (vendored Carbon, `da-kit.json`, `package-lock.json`, `go.sum`), keeps every audit decision and pins `generated_at`, so two runs give the same file. Run it when you add a reviewed false positive, then `detect-secrets audit .secrets.baseline`. You don't need it when lines merely move.
+- For test fixtures and examples, prefer an inline `pragma: allowlist secret` comment over a baseline entry.
 
 ## Running locally
 
