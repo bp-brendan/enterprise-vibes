@@ -1927,7 +1927,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (pathname === '/api/team' && method === 'GET') {
           const [userAvatars, connectedAgents] = await Promise.all([
             store.getAllUserAvatars(),
-            auth.listConnectedAgents()
+            auth.listConnectedAgents({ viewerEmail: session.email, viewerAdmin: isAdmin })
           ]);
           const team = await iamService.listTeam(userAvatars);
           const fixedAdmins = new Set((config.adminEmails || []).map((e) => String(e).toLowerCase()));

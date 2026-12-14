@@ -4645,22 +4645,24 @@ function openNewProjectDrawer(initialTab = 'team') {
 /** This Teamspace's address to share: a Copy link button in the Team panel's reference links (no long URL on screen). */
 function teamspaceLinkRow() {
   const url = `${window.location.origin}/`;
-  return el('button', {
-    type: 'button',
-    class: 'tc-btn-subtle tc-btn-xs',
-    title: url,
-    text: `Copy Teamspace link (${window.location.host})`,
-    onClick: (e) => copyText(url, 'Copied Teamspace link', e.currentTarget)
-  });
+  // Short label; the full address is in the tooltip only.
+  return ui.copyButton({ text: url, label: 'Copy Teamspace link', ariaLabel: 'Copy Teamspace link', title: url, className: 'tc-btn-subtle tc-btn-xs tc-copy-link', onCopied: () => showToast('Copied Teamspace link') });
 }
 
 function openTeamDrawer() {
   const teamTitle = isAdmin() ? 'Manage team' : 'Your team';
-  const teamSubtitle = isAdmin() ? 'Backed by additive IAM Access Groups (Users & Admins)' : 'Everyone in this Teamspace and how to reach them';
+  const teamSubtitle = isAdmin() ? 'Backed by IAM access groups (Users & Admins)' : 'Everyone in this Teamspace and how to reach them';
   openDrawer('team', teamTitle, teamSubtitle, 460, (body) => {
     const admin = isAdmin();
+    // Admin view: "Users" and "Admins" link to those exact access groups in the IBM Cloud console (plain text when
+    // the deployment didn't set an ID, as in demo or local runs).
+    const sub = $('tc-drawer-sub');
+    if (admin && sub) {
+      const groupLink = (id, label) => (id ? createExternalLink(`https://cloud.ibm.com/iam/groups/${encodeURIComponent(id)}`, `${label} ↗`, { className: 'tc-link-inline', title: `Open the ${label} access group in the IBM Cloud console` }) : label);
+      sub.replaceChildren('Backed by IAM access groups (', groupLink(state.me?.usersAccessGroupId, 'Users'), ' & ', groupLink(state.me?.adminsAccessGroupId, 'Admins'), ')');
+    }
     let teamQuery = '';
-    const searchIn = el('input', { type: 'search', class: 'tc-input', placeholder: 'Filter team by name, email, or role…', 'aria-label': 'Filter team members' });
+    const searchIn = el('input', { type: 'search', class: 'tc-input', placeholder: 'Filter by name, email or role', 'aria-label': 'Filter team members by name, email or role' });
     // Admins get "Add or invite" to the right of the filter (it stacks under it on the narrowest phones).
     const searchRow = el('div', { class: 'tc-team-search-row' }, [searchIn]);
     body.append(searchRow);
@@ -4755,19 +4757,22 @@ function openTeamDrawer() {
           ? makeMiniIconButton(UI_ICONS.copy, `Copy ${m.email}`, false, (e) => copyText(m.email, `Copied ${m.email}`, e.currentTarget))
           : null;
 
-        const actions = el('div', { class: 'tc-btn-group' });
+        const actions = el('div', { class: 'tc-btn-group tc-member-actions' });
         if (admin && !m.pending) {
           const nextRole = m.role === 'admin' ? 'user' : 'admin';
           const busy = isInFlight(`member:${m.iamId}`);
           // Admins from the deployment's admin_emails input can't be demoted here (the server answers 409).
           const fixed = m.fixedAdmin === true;
+          // The last Admin can't be demoted or removed (the server's guard answers 409 too).
+          const lastAdmin = m.role === 'admin' && allMembers.filter((x) => x.role === 'admin' && !x.pending).length <= 1;
+          const lastAdminReason = "The last Admin can't be demoted or removed";
           actions.appendChild(
             el('button', {
               type: 'button',
               class: 'tc-btn-subtle tc-btn-xs',
               text: m.role === 'admin' ? 'Demote' : 'Promote',
-              disabled: busy || fixed,
-              ...(fixed ? { title: "Set by the deployment's admin_emails input" } : {}),
+              disabled: busy || fixed || lastAdmin,
+              ...(fixed ? { title: "Set by the deployment's admin_emails input" } : lastAdmin ? { title: lastAdminReason, 'aria-label': `Demote ${m.name}: ${lastAdminReason}` } : {}),
               onClick: () =>
                 optimisticTeamEdit({
                   key: `member:${m.iamId}`,
@@ -4781,8 +4786,8 @@ function openTeamDrawer() {
             ui.confirmButton({
               text: 'Remove',
               confirmText: 'Click again to remove',
-              ariaLabel: `Remove ${m.name}`,
-              disabled: busy,
+              ariaLabel: lastAdmin ? `Remove ${m.name}: ${lastAdminReason}` : `Remove ${m.name}`,
+              disabled: busy || lastAdmin,
               onConfirm: () =>
                 optimisticTeamEdit({
                   key: `member:${m.iamId}`,
@@ -4806,12 +4811,15 @@ function openTeamDrawer() {
                   ])
                 ])
               ]),
-              el('div', { style: 'display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap;flex-shrink:0;' }, [
+            ]),
+            // Role (and pending) on the left, actions on the right, on one aligned row.
+            el('div', { class: 'tc-member-foot' }, [
+              el('div', { class: 'tc-member-pills' }, [
                 m.status === 'PENDING' ? el('span', { class: 'tc-state-pill tone-yellow', text: 'Pending invite' }) : null,
                 el('span', { class: `tc-state-pill ${m.role === 'admin' ? 'tone-green' : 'tone-neutral'}`, text: m.role === 'admin' ? 'Admin' : 'User' })
-              ])
-            ]),
-            admin ? actions : null
+              ]),
+              admin && actions.childNodes.length ? actions : null
+            ])
           ])
         );
       }
@@ -4821,11 +4829,14 @@ function openTeamDrawer() {
       // INVITES_ENABLED=false: only people already in the IBM Cloud account can be added; no invite by email.
       const invitesOn = state.me?.invitesEnabled !== false;
       const addSection = el('div', { style: 'display:flex;flex-direction:column;gap:0.55rem;' });
+      // Short label beside the filter; the full action is in the accessible name and tooltip.
+      const addLabel = invitesOn ? 'Add or invite a team member' : 'Add a team member';
       const toggleAddBtn = el('button', {
         type: 'button',
         class: 'tc-btn-subtle tc-team-add-btn',
-        text: invitesOn ? '+ Add or invite member' : '+ Add member'
-      });
+        'aria-label': addLabel,
+        title: addLabel
+      }, [el('span', { class: 'tc-team-add-plus', 'aria-hidden': 'true', text: '+' }), el('span', { text: invitesOn ? 'Invite' : 'Add' })]);
 
       const addBox = el('form', { class: 'tc-list-box', hidden: true });
       const emailIn = el('input', { type: 'email', class: 'tc-input', placeholder: 'colleague@company.com', required: true });
@@ -4960,21 +4971,20 @@ function openTeamDrawer() {
     function drawAgents() {
       agentsBox.textContent = '';
       const agents = Array.isArray(state.team?.connectedAgents) ? state.team.connectedAgents : [];
-      const head = el('div', { class: 'tc-agents-head' }, [
-        el('div', {}, [
-          el('strong', { style: 'font-size:0.86rem;', text: `Connected agents (${agents.length})` }),
-          el('div', { class: 'tc-muted-sm', text: 'Read-only MCP coding agents linked to this Teamspace' })
-        ]),
-        canMintAgents
-          ? el('button', {
-              type: 'button',
-              class: 'tc-btn-subtle tc-btn-xs',
-              text: agents.length ? 'Manage keys →' : 'Connect agent →',
-              onClick: () => openConnectAiDrawer(agents.length ? 'tokens' : 'connect')
-            })
-          : null
-      ]);
-      agentsBox.appendChild(head);
+      const head = ui.sectionHeader({
+        title: `Connected agents (${agents.length})`,
+        actions: [
+          canMintAgents
+            ? ui.headerButton({
+                text: agents.length ? 'Manage keys →' : 'Connect agent →',
+                ariaLabel: agents.length ? 'Manage MCP keys in Work with AI' : 'Connect an agent in Work with AI',
+                onClick: () => openConnectAiDrawer(agents.length ? 'tokens' : 'connect')
+              })
+            : null
+        ]
+      });
+      head.classList.add('tc-agents-head');
+      agentsBox.append(head, el('div', { class: 'tc-muted-sm tc-agents-sub', text: 'Agents connected to this Teamspace over MCP' }));
       if (!agents.length) {
         agentsBox.appendChild(emptyView('connectedAgents'));
         return;
@@ -4984,10 +4994,30 @@ function openTeamDrawer() {
       for (const ag of agents) {
         const usedMs = ag.lastUsedAt ? Date.parse(ag.lastUsedAt) : 0;
         const recent = Boolean(usedMs && nowMs - usedMs < 24 * 60 * 60 * 1000);
-        const statusText = ag.lastUsedAt
-          ? `${ag.lastClientName ? `${ag.lastClientName} · ` : ''}${recent ? 'Active' : 'Last active'} ${formatRelativeTime(ag.lastUsedAt)}`
-          : 'Not connected yet';
+        // Owner, access and last active: no client-name tags (they mostly read "mcp").
+        const statusText = ag.lastUsedAt ? `${recent ? 'Active' : 'Last active'} ${formatRelativeTime(ag.lastUsedAt)}` : 'Not connected yet';
         const ownerText = ag.ownerName ? `Key by ${ag.ownerName}` : 'Shared key';
+        const accessText = ag.write ? 'Read and write' : 'Read-only';
+        const revoke = ag.canRevoke
+          ? ui.confirmButton({
+              text: 'Revoke',
+              confirmText: 'Revoke key? This agent stops working immediately.',
+              ariaLabel: `Revoke ${ag.label}`,
+              onConfirm: () => optimistic({
+                key: `mcp-revoke:${ag.id}`,
+                apply: () => {
+                  const before = state.team;
+                  state.team = { ...(before || {}), connectedAgents: (before?.connectedAgents || []).filter((x) => x.id !== ag.id) };
+                  drawAgents();
+                  return () => { state.team = before; drawAgents(); };
+                },
+                // The same route and rules as Work with AI → MCP keys (Admins any key, members their own; audited).
+                request: () => api(`/api/mcp-tokens/${encodeURIComponent(ag.id)}`, { method: 'DELETE' }),
+                reconcile: async () => { await loadTeam(); drawAgents(); },
+                saved: `Revoked ${ag.label}`
+              })
+            })
+          : null;
         list.appendChild(
           el('div', { class: 'tc-agent-row' }, [
             el('div', { class: 'tc-agent-ident' }, [
@@ -4995,13 +5025,14 @@ function openTeamDrawer() {
               el('div', { style: 'min-width:0;flex:1;' }, [
                 el('div', { style: 'display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap;' }, [
                   el('strong', { style: 'font-size:0.85rem;', text: ag.label }),
-                  ag.lastClientName ? el('span', { class: 'tc-badge-new', text: ag.lastClientName }) : null
+                  el('span', { class: `tc-tag ${ag.write ? 'tc-tag-yellow' : 'tc-tag-gray'}`, text: accessText })
                 ]),
                 el('div', { class: 'tc-token-status' }, [
                   el('span', { class: `tc-agent-dot ${ag.lastUsedAt ? (recent ? 'is-recent' : 'is-used') : 'is-idle'}`, 'aria-hidden': 'true' }),
                   el('span', { class: 'tc-muted-sm', text: `${ownerText} · ${statusText}` })
                 ])
-              ])
+              ]),
+              revoke
             ])
           ])
         );
@@ -5012,10 +5043,13 @@ function openTeamDrawer() {
     body.append(avatarEditorBox, listWrap, agentsBox);
     // Reference links: IAM Users (Admins) and this Teamspace's own link to share.
     body.appendChild(
-      el('div', { class: 'tc-btn-group' }, [
-        admin ? createExternalLink('https://cloud.ibm.com/iam/users', 'Open IAM Users in IBM Cloud Console ↗', { className: 'tc-btn-subtle tc-btn-xs' }) : null,
-        teamspaceLinkRow()
-      ])
+      ui.actionRow({
+        className: 'tc-team-foot',
+        start: [
+          admin ? createExternalLink('https://cloud.ibm.com/iam/users', 'IAM users ↗', { className: 'tc-btn-subtle tc-btn-xs', title: 'Open IAM users in the IBM Cloud console' }) : null,
+          teamspaceLinkRow()
+        ]
+      })
     );
     searchIn.addEventListener('input', () => {
       teamQuery = searchIn.value;

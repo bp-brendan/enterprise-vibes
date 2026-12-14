@@ -3791,9 +3791,24 @@ html { scroll-padding-top: calc(var(--tc-header-h, 4.5rem) + 0.75rem); }
 .tc-team-search-row > .tc-input { flex: 1 1 auto; min-width: 0; min-height: 44px; }
 .tc-team-search-row > .tc-team-add-btn { flex: none; min-height: 44px; white-space: nowrap; }
 .tc-team-search-row > .tc-team-add-btn[hidden] { display: none; }
-@media (max-width: 360px) {
+@media (max-width: 399px) {
   .tc-team-search-row { flex-direction: column; align-items: stretch; }
 }
+.tc-team-add-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.3rem; }
+.tc-team-add-plus { font-weight: 600; font-size: 1.05em; line-height: 1; }
+/* Member card: role pills left, actions right, one aligned row. */
+.tc-member-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.45rem; }
+.tc-member-pills { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
+.tc-member-actions { margin-left: auto; flex-wrap: nowrap; }
+.tc-member-actions .tc-btn-xs { white-space: nowrap; }
+.tc-member-email-row .tc-mini-btn { align-self: center; }
+.tc-agents-head.tc-section-head { margin: 0; }
+.tc-agents-head .tc-section-title { font-size: 0.86rem; }
+.tc-agents-head .tc-head-btn { white-space: nowrap; }
+.tc-agents-sub { margin-top: -0.35rem; }
+.tc-agent-ident > .tc-btn-danger, .tc-agent-ident > .tc-confirm-wrap { margin-left: auto; flex: none; }
+.tc-team-foot .tc-btn-xs { white-space: nowrap; }
+.tc-link-inline { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 
 /* Edit Shortcuts: paste a console link or pick a common page. */
 .tc-sc-paste { gap: 0.5rem; }

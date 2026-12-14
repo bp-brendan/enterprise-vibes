@@ -488,3 +488,22 @@ test('Ask placeholders lead with the skill hint, skip IBM jargon, and have a sho
   assert.match(appJs, /function syncAskPlaceholder\(\)/);
   assert.match(appJs, /narrowPlaceholder\(\) \? 'Type \/ for a skill, or ask…'/);
 });
+
+test('Manage team: short Invite button, last-Admin guard, sectionHeader for agents, compact footer, access-group links, revoke', () => {
+  const start = appJs.indexOf('function openTeamDrawer(');
+  const drawer = appJs.slice(start, appJs.indexOf('\n/* ', start + 10));
+  assert.match(drawer, /placeholder: 'Filter by name, email or role'/);
+  assert.match(drawer, /el\('span', \{ text: invitesOn \? 'Invite' : 'Add' \}\)/);
+  assert.match(drawer, /'aria-label': addLabel/);
+  assert.match(drawer, /const lastAdminReason = "The last Admin can't be demoted or removed";/);
+  assert.match(drawer, /disabled: busy \|\| fixed \|\| lastAdmin/);
+  assert.match(drawer, /disabled: busy \|\| lastAdmin/);
+  assert.match(drawer, /ui\.sectionHeader\(\{\n\s*title: `Connected agents \(\$\{agents\.length\}\)`/);
+  assert.match(drawer, /'Agents connected to this Teamspace over MCP'/);
+  assert.doesNotMatch(drawer, /ag\.lastClientName/, 'no "mcp" client tags');
+  assert.match(drawer, /confirmText: 'Revoke key\? This agent stops working immediately\.'/);
+  assert.match(drawer, /api\(`\/api\/mcp-tokens\/\$\{encodeURIComponent\(ag\.id\)\}`, \{ method: 'DELETE' \}\)/);
+  assert.match(drawer, /'IAM users ↗'/);
+  assert.match(drawer, /https:\/\/cloud\.ibm\.com\/iam\/groups\/\$\{encodeURIComponent\(id\)\}/);
+  assert.match(appJs, /'Backed by IAM access groups \(Users & Admins\)'/);
+});
