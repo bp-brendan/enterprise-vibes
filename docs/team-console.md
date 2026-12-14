@@ -37,6 +37,7 @@ watsonx.ai Lite gives the account 300,000 tokens a month. Teamspace shares them 
 - **Per person:** each teammate can use up to 30,000 tokens a month by default. Admins change this in the console's settings (config key `aiMonthlyTokensPerPerson`); `0` means no per-person cap.
 - **Team-wide stop:** Ask stops for everyone when the team reaches 300,000 tokens in the month, so the Lite plan is never exceeded. It starts again the next month.
 - **Meter:** a meter under Ask shows how much of your own allowance you've used this month.
+- **What the allowance buys:** next to the allowance in Customize → AI, Admins see "≈ X questions or Y skill runs per person per month", updated as they type. It prices the prompt Ask really sends today (shared workspace context, team notes, the skill's own SKILL.md, each step of a step-by-step skill) plus the reply cap (400 tokens; 1,200 for "More detail"), so it grows with your workspace; once the team has asked questions this month it says "based on your team's last N questions" and moves toward what was actually used. *How this is worked out* lists a plain question's cost and the heaviest skills. Admins only (`GET /api/ai/estimates`, refreshed every 5 minutes; no emails).
 
 Agents connected over MCP don't use the allowance: MCP tools read team context and never call watsonx.ai.
 

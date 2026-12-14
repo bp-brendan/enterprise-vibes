@@ -24,6 +24,7 @@ import { SECTION_CAPS, activityForAgents } from './context.js';
 import { PROJECTS_UNAVAILABLE_MESSAGE, createProjectsService, parseProjectRef, projectImportSteps, safeListProjects } from './services/ibmProjects.js';
 import { createStatusService } from './services/ibmStatus.js';
 import { createWatsonxService } from './services/watsonx.js';
+import { blendWithUsage, computeAiEstimates } from './aiEstimates.js';
 import { catalogJsonFromState, consoleJsonFromConfig } from './repo/export.js';
 import { stripEnabledFlag, validateSkillFile, withEnabledFlag } from './repo/schemas.js';
 import { createRepoSync, displayName } from './repo/sync.js';
@@ -226,6 +227,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   }
   const statusService = overrides.statusService || createStatusService(config, { projectsService });
   const watsonxService = overrides.watsonxService || createWatsonxService(config, { iamClient, store });
+  /** Allowance estimates priced from the current workspace context, cached for 5 minutes. */
+  let aiEstimatesCache = null;
   const samlStatus = overrides.samlStatus || createSamlStatus(config, { iamClient });
   const auth = overrides.auth || createAuthManager(config, { store, iamService, samlStatus });
   // Destructive Admin actions need a fresh IAM check, not a role kept from before an IAM outage (src/roleGrace.js).
@@ -2160,6 +2163,17 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             deploymentDefault: config.watsonxModelId,
             lockedBy: cfg.fleetPolicy?.lockedFields?.includes('aiModelId') ? LOCKED_BY : ''
           });
+        }
+
+        // What a question or skill run costs, from the prompt Ask really sends; Admins plan the allowance with it.
+        if (pathname === '/api/ai/estimates' && method === 'GET') {
+          auth.requireAdmin(session);
+          if (!aiEstimatesCache || Date.now() - aiEstimatesCache.at > 5 * 60 * 1000) {
+            const ctx = await gatherAgentContext({ admin: true });
+            aiEstimatesCache = { at: Date.now(), value: await computeAiEstimates(config, ctx) };
+          }
+          const usage = await store.getTokenUsage();
+          return sendJson(res, 200, blendWithUsage(aiEstimatesCache.value, usage, { mock: config.watsonxMock === true }));
         }
 
         if (pathname === '/api/ai/usage' && method === 'GET') {

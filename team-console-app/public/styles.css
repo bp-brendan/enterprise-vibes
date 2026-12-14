@@ -3985,3 +3985,14 @@ a.tc-tag:hover { text-decoration: underline; }
 /* Drag dots are a quiet hint: lighter than secondary text, darkening when the pointer is on the dots themselves. */
 .tc-drag-handle { color: color-mix(in srgb, var(--tc-ink-secondary) 55%, transparent); }
 .tc-drag-handle:hover, .tc-drag-handle:focus-visible, .tc-drag-handle:active { color: var(--tc-ink-secondary); }
+
+/* Customize → AI: how the allowance estimate is worked out */
+.tc-cap-breakdown {
+  margin: 0.25rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.78rem;
+  color: var(--tc-ink-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
