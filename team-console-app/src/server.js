@@ -30,6 +30,7 @@ import { designTokensCss, isDarkSurface } from '../public/brandTokens.js';
 import { eventListReply, eventLines, eventsSince, isAskUnavailable, rawCleanup, stepFallbackReply } from './skillFallback.js';
 import { sampleBroadcast, sampleNotes, withSampleActivity } from './sampleContent.js';
 import { createZip } from './zip.js';
+import { AGENT_ACTIONS, agentsPolicyOf, createAgentWriteRunner } from './agentActions.js';
 import {
   EXPIRES_TAG,
   OWNER_TAG,
@@ -154,6 +155,7 @@ const CONFIG_FIELD_LABELS = {
   mcpEnabled: 'MCP server',
   mcpUserTokensEnabled: 'MCP member keys',
   mcpScope: 'MCP scope',
+  agents: 'agent actions',
   teamCatalogDAs: 'Team Catalog'
 };
 
@@ -237,7 +239,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     await store.appendAudit({ action: 'edit', actor, actorEmail, detail: text.charAt(0).toUpperCase() + text.slice(1), ...(kind ? { kind } : {}), ...extra }).catch((err) => logError('Activity log', err));
   }
 
-  async function managedEdit({ session, what, buildNext, applyLocally, unchanged }) {
+  async function managedEdit({ session, what, buildNext, applyLocally, unchanged, forceReview = false }) {
     const actor = String(session?.name || session?.email || 'An Admin');
     const conn = await repoSync.getConnection();
     // No repo, or a repo folder that hasn't been exported yet: the console stays the source of truth.
@@ -250,7 +252,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     await repoSync.assertWritable(conn);
     const snapshotId = await store.saveSnapshot({ label: what, actor }).catch(() => null);
     const next = await buildNext(await repoSync.currentModel());
-    const outcome = await repoSync.proposeChange({ next, what, actor: session, applyLocally });
+    const outcome = await repoSync.proposeChange({ next, what, actor: session, applyLocally, forceReview });
     if (outcome.mode === 'background') {
       await recordEdit(session, what, snapshotId ? { snapshotId } : {});
       return { result: outcome.result, repoSyncing: true };
@@ -434,7 +436,146 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     await projectsService.attachTags(proj.id, [tag], { crn: proj.crn });
     stickyCache.delete(proj.id);
     await recordEdit(session, `extended the self-destruct timer on ${proj.name}`);
-    return { projectId: proj.id, expiresAt: new Date(`${formatExpiry(next).slice(0, -1)}:00Z`).toISOString() };
+    return { projectId: proj.id, expiresAt: new Date(`${formatExpiry(next).slice(0, -1)}:00Z`).toISOString(), previousTag: proj.selfDestruct.expiresTag, tag };
+  }
+
+  /** Undo an extension: put the earlier expiry tag back (same owner-or-Admin rule as Extend). */
+  async function restoreTimer(projectId, previousTag, currentTag, session) {
+    if (!timersOn()) throw httpError(404, 'Self-destruct timers are off for this Teamspace.');
+    const { projects } = await safeListProjects(projectsService);
+    const proj = projects.find((p) => p.id === projectId);
+    if (!proj?.selfDestruct || proj.selfDestruct.tornDownAt) throw httpError(404, 'That project has no self-destruct timer running.');
+    if (session.role !== 'admin' && proj.selfDestruct.owner !== ownerOf(session)) throw httpError(403, 'Only the person who started this project, or an Admin, can change its timer.');
+    if (String(proj.selfDestruct.expiresTag).toLowerCase() !== String(currentTag).toLowerCase()) throw httpError(409, 'The timer changed since, so this extension can no longer be undone.');
+    await projectsService.detachTags(proj.id, [proj.selfDestruct.expiresTag], { crn: proj.crn });
+    await projectsService.attachTags(proj.id, [previousTag], { crn: proj.crn });
+    stickyCache.delete(proj.id);
+    await recordEdit(session, `undid the timer extension on ${proj.name}`);
+    return { projectId: proj.id };
+  }
+
+  /* ---------- UI actions that agents may also take (see src/agentActions.js) ---------- */
+
+  /** PUT /api/notes. Team Notes follow the console: save now, then sync to the repo in the background, unless
+   * the team requires pull requests for notes (governance.prRequiredFor in console.json). */
+  async function saveTeamNotes(body, session) {
+    const isAdmin = session.role === 'admin';
+    if (!isAdmin && (await store.getConfig()).notesMode === 'admins') {
+      throw httpError(403, 'Only Admins can edit Team Notes here (Customize → Team Notes editing).');
+    }
+    if (await repoSync.isGoverned('notes')) {
+      // Same rule as pins: a governed change opens a pull request, and only Admins propose those.
+      if (!isAdmin) throw httpError(403, 'Team Notes changes need a reviewed pull request here, so only Admins can change them.');
+      const edit = await managedEdit({
+        session,
+        what: 'update Team Notes',
+        buildNext: async (model) => ({ ...model, notes: { heading: String(body?.heading ?? model.notes.heading ?? ''), title: String(body?.title ?? model.notes.title), markdown: String(body?.markdown ?? '') } }),
+        applyLocally: () => store.saveNotes(body, session.name || session.email),
+        unchanged: () => store.getNotes()
+      });
+      return withRepo(edit.result, edit);
+    }
+    const saved = await store.saveNotes(body, session.name || session.email);
+    if (session.agent) await recordEdit(session, 'updated Team Notes');
+    repoSync.scheduleBackgroundSync({ actor: session });
+    return saved;
+  }
+
+  /** PUT /api/config/pinned-outputs. Pins save now and sync in the background, unless pins are governed. */
+  async function pinOutput(body, session) {
+    if (await repoSync.isGoverned('pins')) {
+      if (session.role !== 'admin') throw httpError(403, 'Pins need a reviewed pull request here, so only Admins can change them.');
+      const edit = await managedEdit({
+        session,
+        what: `${body.pinned === false ? 'unpin' : 'pin'} ${String(body.outputKey || 'an output').slice(0, 40)}`,
+        buildNext: async (model) => {
+          const preview = await store.previewConfig({ pinnedOutputs: togglePinnedOutput(model.console.pinnedOutputs, body.projectId, body.outputKey, body.pinned) });
+          model.console = { ...model.console, pinnedOutputs: consoleJsonFromConfig(preview).pinnedOutputs };
+          return model;
+        },
+        applyLocally: async () => (await store.updatePinnedOutputs(body.projectId, body.outputKey, body.pinned)),
+        unchanged: async () => (await store.getConfig()).pinnedOutputs || {}
+      });
+      return withRepo({ pinnedOutputs: edit.result }, edit);
+    }
+    const pinnedOutputs = await store.updatePinnedOutputs(body.projectId, body.outputKey, body.pinned);
+    if (session.agent) await recordEdit(session, `${body.pinned === false ? 'unpinned' : 'pinned'} ${String(body.outputKey).slice(0, 40)}`);
+    repoSync.scheduleBackgroundSync({ actor: session });
+    return { pinnedOutputs };
+  }
+
+  /** PUT /api/me/app-prefs: the signed-in person's own app choices and order. */
+  async function saveAppPrefs(body, session) {
+    const patch = {};
+    if (body.optionalAppIds !== undefined) {
+      const cfg = await store.getConfig();
+      const optionalSet = new Set(cfg.apps.filter((a) => a.visibility === 'available').map((a) => a.id));
+      const requested = Array.isArray(body.optionalAppIds) ? body.optionalAppIds : [];
+      patch.optionalAppIds = requested.filter((id) => optionalSet.has(id));
+    }
+    if (Array.isArray(body.appOrder)) patch.appOrder = body.appOrder;
+    if (Array.isArray(body.projectOrder)) patch.projectOrder = body.projectOrder;
+    return store.updateUserPrefs(session.email, patch);
+  }
+
+  /** PUT /api/broadcast (Admins). */
+  async function postBroadcast(body, session) {
+    auth.requireAdmin(session);
+    const cfg = await store.getConfig();
+    if (!broadcastsEnabled(cfg)) {
+      throw httpError(403, cfg.fleetPolicy?.lockedFields?.includes('broadcastsEnabled') ? `Broadcast banners are turned off by the ${LOCKED_BY} (fleet_policy).` : 'Broadcast banners are turned off. Turn them on in Customize first.');
+    }
+    const prev = await activeBroadcast(store, cfg);
+    const next = buildBroadcast(body, { actor: displayName(session), prev });
+    await store.saveBroadcast(next);
+    const expires = next.expiresAt ? `until ${next.expiresAt}` : 'until cleared';
+    await store.appendAudit({ action: prev ? 'broadcast-edit' : 'broadcast-post', actor: displayName(session), actorEmail: session.email || '', detail: `${SEVERITY_LABELS[next.severity]} ${expires}: ${next.text}` });
+    return { prev, next };
+  }
+
+  /** DELETE /api/broadcast (Admins). */
+  async function clearBroadcast(session) {
+    auth.requireAdmin(session);
+    const prev = await store.getBroadcast();
+    await store.saveBroadcast(null);
+    if (prev) await store.appendAudit({ action: 'broadcast-clear', actor: displayName(session), actorEmail: session.email || '', detail: `Cleared ${SEVERITY_LABELS[prev.severity] || ''}: ${prev.text}`.slice(0, 300) });
+    return { prev };
+  }
+
+  /** Undo for an agent's broadcast change: put the earlier banner back (or clear it). Admins only, like the UI. */
+  async function restoreBroadcast(prev, session) {
+    auth.requireAdmin(session);
+    if (!prev) return clearBroadcast(session);
+    await store.saveBroadcast(prev);
+    await store.appendAudit({ action: 'broadcast-edit', actor: displayName(session), actorEmail: session.email || '', detail: `Restored ${SEVERITY_LABELS[prev.severity] || ''}: ${prev.text}`.slice(0, 300) });
+    return { restored: true };
+  }
+
+  /** PUT /api/skills/<name> (Admins). `forceReview` always opens a pull request (an agent's proposal). */
+  async function saveSkill(rawName, rawContent, session, { forceReview = false, approved = false } = {}) {
+    if (!approved) auth.requireAdmin(session);
+    const name = sanitizeSkillName(rawName);
+    const content = String(rawContent ?? '');
+    if (await repoSync.getConnection()) {
+      // Skills saved to the repo must pass the same checks the import applies.
+      const { errors } = validateSkillFile(name, withEnabledFlag(content, name, true));
+      if (errors.length) throw httpError(400, `SKILL.md ${errors[0].path === '/' ? '' : `${errors[0].path} `}${errors[0].message}.`);
+    }
+    const edit = await managedEdit({
+      session,
+      what: `${forceReview ? 'propose' : 'update'} the ${name} skill`,
+      forceReview,
+      buildNext: async (model) => {
+        if (!content.trim()) throw httpError(400, 'Skill content cannot be empty.');
+        if (Buffer.byteLength(content, 'utf8') > 256 * 1024) throw httpError(400, 'Skill file is too large (max 256 KB).');
+        const existing = model.skills[name];
+        model.skills[name] = { content: stripEnabledFlag(content), enabled: existing ? existing.enabled : true };
+        return model;
+      },
+      applyLocally: () => store.putSkill(name, content),
+      unchanged: async () => store.getSkill(name).catch(() => ({ name, content: '', enabled: false }))
+    });
+    return withRepo(edit.result, edit);
   }
 
   /**
@@ -587,7 +728,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
   /** A signed-in person's app prefs for session-based docs; MCP tokens are team-level and get none. */
   async function personalPrefs(session) {
-    if (!session || session.scope === 'mcp-readonly' || !session.email) return null;
+    if (!session || String(session.scope || '').startsWith('mcp') || !session.email) return null;
     return store.getUserPrefs(session.email).catch(() => null);
   }
 
@@ -616,7 +757,152 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     if (mcpClients.size > 500) mcpClients.delete(mcpClients.keys().next().value);
   }
 
+  /*
+   * Governed agent writes: each action calls the same function as its UI route, as the key's owner (current role).
+   * check() refuses up front what the owner could never do, so nothing waits for approval in vain.
+   */
+  const NOTE_MAX = 4000;
+  /** True when a linked, writable team repo can take a pull request now. */
+  const repoCanReview = async () => {
+    const conn = await repoSync.getConnection();
+    if (!conn || (await repoSync.isAwaitingExport())) return false;
+    return repoSync.assertWritable(conn).then(() => true, () => false);
+  };
+  const sameEmail = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();
+  const agentActionDefs = {
+    extend_self_destruct: {
+      describe: (a) => `extend the self-destruct timer on project ${String(a.project_id || '').slice(0, 64)}`,
+      async check(a, owner) {
+        if (!String(a.project_id || '').trim()) throw httpError(400, 'project_id is required.');
+        if (!timersOn()) throw httpError(404, 'Self-destruct timers are off for this Teamspace.');
+        const { projects } = await safeListProjects(projectsService);
+        const proj = projects.find((p) => p.id === a.project_id);
+        if (!proj?.selfDestruct || proj.selfDestruct.tornDownAt) throw httpError(404, 'That project has no self-destruct timer running.');
+        if (owner.role !== 'admin' && proj.selfDestruct.owner !== ownerOf(owner)) throw httpError(403, 'Only the person who started this project, or an Admin, can extend its timer.');
+      },
+      async apply(a, owner) {
+        const out = await extendTimer(String(a.project_id), owner);
+        const { previousTag, tag, ...result } = out;
+        return { result, before: { expiresTag: previousTag }, after: { expiresTag: tag }, undo: { projectId: out.projectId, previousTag, tag } };
+      },
+      undo: (u, actor) => restoreTimer(u.projectId, u.previousTag, u.tag, actor)
+    },
+    start_project_from_team_catalog: {
+      describe: (a) => `start project "${String(a.name || '').slice(0, 60)}" from the Team Catalog template ${String(a.offering_id || '').slice(0, 60)}`,
+      async check(a) {
+        if (!String(a.name || '').trim()) throw httpError(400, 'name is required.');
+        await teamCatalogItemFor({ offeringId: a.offering_id, catalogId: a.catalog_id, flavorName: a.flavor_name }, await store.getConfig());
+      },
+      async apply(a, owner) {
+        const hours = Number.parseInt(a.self_destruct_hours, 10);
+        const body = { offeringId: a.offering_id, catalogId: a.catalog_id, flavorName: a.flavor_name, name: a.name, description: a.description, region: a.region, ...(hours > 0 ? { selfDestruct: { choice: 'custom', customHours: hours } } : {}) };
+        const out = await createProjectWithTimer(body, owner);
+        return { result: out, after: { projectId: out.project?.id, name: out.project?.name } };
+      }
+    },
+    add_team_note: {
+      describe: (a) => `add to Team Notes: "${String(a.text || '').replace(/\s+/g, ' ').slice(0, 80)}"`,
+      async check(a, owner) {
+        const text = String(a.text || '').trim();
+        if (!text) throw httpError(400, 'text is required.');
+        if (text.length > NOTE_MAX) throw httpError(400, `Keep a note to ${NOTE_MAX} characters.`);
+        if (owner.role !== 'admin' && (await store.getConfig()).notesMode === 'admins') throw httpError(403, 'Only Admins can edit Team Notes here, so this key can not add notes.');
+        if (owner.role !== 'admin' && (await repoSync.isGoverned('notes'))) throw httpError(403, 'Team Notes changes need a reviewed pull request here, so only Admins can change them.');
+      },
+      async apply(a, owner) {
+        const before = await store.getNotes();
+        const markdown = `${String(before.markdown || '').replace(/\s+$/, '')}\n\n${String(a.text).trim()}`.trimStart();
+        const result = await saveTeamNotes({ markdown }, owner);
+        return { result: { updatedAt: result.updatedAt || null, ...(result.pendingReview ? { pendingReview: result.pendingReview } : {}) }, before: { markdown: before.markdown }, after: { markdown }, undo: { markdown: before.markdown, expected: markdown } };
+      },
+      async undo(u, actor) {
+        const now = await store.getNotes();
+        if (now.markdown !== u.expected) throw httpError(409, 'Team Notes changed since, so this can no longer be undone in one click. Edit Team Notes instead.');
+        return saveTeamNotes({ markdown: u.markdown }, actor);
+      }
+    },
+    propose_skill: {
+      describe: (a) => `propose the ${sanitizeSkillName(a.name)} skill`,
+      async check(a) {
+        sanitizeSkillName(a.name);
+        const content = String(a.content || '');
+        if (!content.trim()) throw httpError(400, 'Skill content cannot be empty.');
+        if (Buffer.byteLength(content, 'utf8') > 256 * 1024) throw httpError(400, 'Skill file is too large (max 256 KB).');
+        const { errors } = validateSkillFile(sanitizeSkillName(a.name), withEnabledFlag(content, sanitizeSkillName(a.name), true));
+        if (errors.length) throw httpError(400, `SKILL.md ${errors[0].path === '/' ? '' : `${errors[0].path} `}${errors[0].message}.`);
+      },
+      // A pull request straight away only for an Admin-owned key with a writable team repo; otherwise an Admin approves.
+      canPullRequest: async (owner) => owner.role === 'admin' && (await repoCanReview()),
+      async apply(a, owner) {
+        const repo = await repoCanReview();
+        const approved = Boolean(owner.agent?.approvedBy);
+        if (!repo && !approved) throw httpError(409, 'Skill proposals need an Admin to approve them.');
+        const result = await saveSkill(a.name, a.content, owner, { forceReview: Boolean(repo), approved });
+        return { result: { name: result.name || sanitizeSkillName(a.name), ...(result.pendingReview ? { pendingReview: result.pendingReview } : {}) } };
+      }
+    },
+    pin_project_output: {
+      describe: (a) => `${a.pinned === false ? 'unpin' : 'pin'} output ${String(a.output_key || '').slice(0, 60)} on project ${String(a.project_id || '').slice(0, 64)}`,
+      async check(a, owner) {
+        if (!String(a.project_id || '').trim() || !String(a.output_key || '').trim()) throw httpError(400, 'project_id and output_key are required.');
+        if (owner.role !== 'admin' && (await repoSync.isGoverned('pins'))) throw httpError(403, 'Pins need a reviewed pull request here, so only Admins can change them.');
+      },
+      async apply(a, owner) {
+        const pinned = a.pinned !== false;
+        const before = ((await store.getConfig()).pinnedOutputs || {})[a.project_id] || [];
+        const result = await pinOutput({ projectId: a.project_id, outputKey: a.output_key, pinned }, owner);
+        const changed = before.includes(a.output_key) !== pinned;
+        return { result, before: { pinned: before.includes(a.output_key) }, after: { pinned }, undo: changed ? { projectId: a.project_id, outputKey: a.output_key, pinned: !pinned } : null };
+      },
+      undo: (u, actor) => pinOutput(u, actor)
+    },
+    reorder_apps: {
+      describe: (a) => `reorder their apps (${(Array.isArray(a.app_ids) ? a.app_ids : []).length} moved)`,
+      async check(a) {
+        if (!Array.isArray(a.app_ids) || !a.app_ids.length) throw httpError(400, 'app_ids must list at least one app id.');
+      },
+      async apply(a, owner) {
+        const prefs = await store.getUserPrefs(owner.email);
+        const ids = (await store.getConfig()).apps.map((x) => x.id);
+        const wanted = [...new Set(a.app_ids.map(String))].filter((id) => ids.includes(id));
+        const rest = (prefs.appOrder?.length ? prefs.appOrder : ids).filter((id) => !wanted.includes(id));
+        const appOrder = [...wanted, ...rest];
+        await saveAppPrefs({ appOrder }, owner);
+        return { result: { appOrder }, before: { appOrder: prefs.appOrder || [] }, after: { appOrder }, undo: { email: owner.email, appOrder: prefs.appOrder || [] } };
+      },
+      async undo(u, actor) {
+        if (!sameEmail(actor.email, u.email)) throw httpError(403, 'Only the key owner can undo a change to their own apps.');
+        return saveAppPrefs({ appOrder: u.appOrder }, actor);
+      }
+    },
+    post_broadcast: {
+      describe: (a) => `post a ${String(a.severity || '')} broadcast: "${String(a.text || '').slice(0, 80)}"`,
+      async check(a, owner) {
+        auth.requireAdmin(owner);
+        buildBroadcast({ severity: a.severity, text: a.text, runbookUrl: a.runbook_url, expiry: a.expiry || '4h' }, { actor: 'check' });
+        if (!broadcastsEnabled(await store.getConfig())) throw httpError(403, 'Broadcast banners are turned off in this Teamspace.');
+      },
+      async apply(a, owner) {
+        const { prev, next } = await postBroadcast({ severity: a.severity, text: a.text, runbookUrl: a.runbook_url, expiry: a.expiry || '4h' }, owner);
+        return { result: { broadcast: viewForMember(next, { isAdmin: true }) }, before: prev ? { text: prev.text, severity: prev.severity } : null, after: { text: next.text, severity: next.severity }, undo: { prev: prev || null, id: next.id } };
+      },
+      undo: (u, actor) => restoreBroadcast(u.prev, actor)
+    },
+    clear_broadcast: {
+      describe: () => 'clear the broadcast banner',
+      check: async (_a, owner) => auth.requireAdmin(owner),
+      async apply(_a, owner) {
+        const { prev } = await clearBroadcast(owner);
+        return { result: { cleared: Boolean(prev) }, before: prev ? { text: prev.text, severity: prev.severity } : null, after: null, undo: prev ? { prev } : null };
+      },
+      undo: (u, actor) => restoreBroadcast(u.prev, actor)
+    }
+  };
+  for (const k of Object.keys(AGENT_ACTIONS)) if (!agentActionDefs[k]) throw new Error(`Agent action ${k} has no server function`);
+  const agentWrites = createAgentWriteRunner({ store, actions: agentActionDefs, ownerSession: (sess) => auth.ownerSessionFor(sess), ...(overrides.agentRateLimiter ? { limiter: overrides.agentRateLimiter } : {}) });
+
   const mcp = createMcpHandler({
+    agentWrites,
     store,
     projectsService,
     catalogService,
@@ -636,7 +922,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const projects = hasProjectRepos ? (await safeListProjects(projectsService)).projects : [];
     const blocks = await repoSync.pulseBlocks({ projects, consoleConfig: cfg }).catch(() => []);
     const timerBlocks = await selfDestructBlocks(options.viewer).catch((err) => (logError('Self-destruct pulse', err), []));
-    return repoSync.mergePulse(pulse, [...timerBlocks, ...blocks]);
+    const agentBlocks = await agentWrites.pulseBlocks(options.viewer).catch((err) => (logError('Agent requests pulse', err), []));
+    return repoSync.mergePulse(pulse, [...agentBlocks, ...timerBlocks, ...blocks]);
   }
 
   function escapeHtmlText(str) {
@@ -670,7 +957,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   let assetVersionPromise = null;
   function assetVersion() {
     if (!assetVersionPromise) {
-      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'consoleLinks.js', 'brandTokens.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
+      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
         .then((bufs) => {
           const h = createHash('sha256');
           for (const b of bufs) h.update(b);
@@ -702,7 +989,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         );
       } else if (clean === 'app.js') {
         const v = await assetVersion();
-        content = Buffer.from(content.toString('utf8').replace(/from '\.\/(icons|consoleLinks|brandTokens)\.js';/g, (_, name) => `from './${name}.js?v=${v}';`), 'utf8');
+        content = Buffer.from(content.toString('utf8').replace(/from '\.\/(icons|consoleLinks|agentActions|brandTokens)\.js';/g, (_, name) => `from './${name}.js?v=${v}';`), 'utf8');
       }
       // index.html revalidates every time; versioned assets are immutable; anything else gets a short max-age.
       const versioned = /(?:^|[?&])v=[a-f0-9]{6,}/.test(String(search || '').replace(/^\?/, ''));
@@ -841,7 +1128,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             clientVersion: initMsg?.params?.clientInfo?.version || ''
           });
         }
-        const rpcResponse = await mcp.handlePayload(body);
+        const rpcResponse = await mcp.handlePayload(body, { session, clientName: mcpClients.get(mcpSessionId) || initMsg?.params?.clientInfo?.name || '', ctx: mcpCallContext(req) });
         const audit = toolCallAuditEntries(body, rpcResponse, {
           session,
           clientName: mcpClients.get(mcpSessionId) || '',
@@ -961,7 +1248,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             loginUrl: '/auth/login'
           });
         }
-        if (session.scope === 'mcp-readonly') {
+        if (String(session.scope || '').startsWith('mcp')) {
           return sendJson(res, 403, { error: 'Scoped MCP tokens may only call /mcp, /api/docs/*, /api/agent-kit.zip, and /api/skills/bundle.zip.' });
         }
         const isAdmin = session.role === 'admin';
@@ -1047,22 +1334,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
 
         if (pathname === '/api/me/app-prefs' && method === 'PUT') {
-          const body = await readJsonBody(req);
-          const patch = {};
-          if (body.optionalAppIds !== undefined) {
-            const cfg = await store.getConfig();
-            const optionalSet = new Set(cfg.apps.filter((a) => a.visibility === 'available').map((a) => a.id));
-            const requested = Array.isArray(body.optionalAppIds) ? body.optionalAppIds : [];
-            patch.optionalAppIds = requested.filter((id) => optionalSet.has(id));
-          }
-          if (Array.isArray(body.appOrder)) {
-            patch.appOrder = body.appOrder;
-          }
-          if (Array.isArray(body.projectOrder)) {
-            patch.projectOrder = body.projectOrder;
-          }
-          const saved = await store.updateUserPrefs(session.email, patch);
-          return sendJson(res, 200, saved);
+          return sendJson(res, 200, await saveAppPrefs(await readJsonBody(req), session));
         }
 
         if (pathname === '/api/ai/allowance-request' && method === 'POST') {
@@ -1155,19 +1427,24 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             return sendJson(res, 503, { error: 'The Teamspace MCP server is currently turned off by your Admin.', code: 'mcp_disabled' });
           }
           const body = await readJsonBody(req);
+          if (body.access === 'write') {
+            const ap = agentsPolicyOf(cfg);
+            if (!ap.writeEnabled || ap.readOnly) return sendJson(res, 403, { error: 'Write keys need agent actions turned on by an Admin (Customize → AI → Agent actions).' });
+          }
           const created = await auth.createMcpToken({
             label: body.label,
             ttlDays: body.ttlDays ?? 30,
             ownerEmail: session.email,
             ownerName: session.name || session.email,
-            ownerRole: isAdmin ? 'admin' : 'user'
+            ownerRole: isAdmin ? 'admin' : 'user',
+            access: body.access === 'write' ? 'write' : 'read'
           });
           await store.appendAudit({
             action: 'mcp-token-create',
             ...(isAdmin ? {} : { kind: 'member' }),
             actor: displayName(session),
             actorEmail: session.email,
-            detail: `Created MCP key "${created.record.label}" (${created.record.prefix})`
+            detail: `Created ${created.record.access === 'write' ? 'write ' : ''}MCP key "${created.record.label}" (${created.record.prefix})`
           }).catch(() => {});
           return sendJson(res, 201, created);
         }
@@ -1183,6 +1460,27 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             detail: `Revoked MCP key ${tokId}`
           }).catch(() => {});
           return sendJson(res, 200, result);
+        }
+
+        // Governed agent writes: approval queue and recent agent actions (Admins see all, others their own keys').
+        if (pathname === '/api/agent-requests' && method === 'GET') {
+          const cfgNow = await store.getConfig();
+          return sendJson(res, 200, { ...(await agentWrites.overview(session)), policy: agentsPolicyOf(cfgNow) });
+        }
+        const agentReqMatch = pathname.match(/^\/api\/agent-requests\/([^/]+)\/approve$/);
+        if (agentReqMatch && method === 'POST') {
+          auth.requireAdmin(session);
+          return sendJson(res, 200, await agentWrites.decide(decodeURIComponent(agentReqMatch[1]), session, true));
+        }
+        const agentDenyMatch = pathname.match(/^\/api\/agent-requests\/([^/]+)\/deny$/);
+        if (agentDenyMatch && method === 'POST') {
+          auth.requireAdmin(session);
+          const body = await readJsonBody(req).catch(() => ({}));
+          return sendJson(res, 200, await agentWrites.decide(decodeURIComponent(agentDenyMatch[1]), session, false, body?.reason));
+        }
+        const agentUndoMatch = pathname.match(/^\/api\/agent-actions\/([^/]+)\/undo$/);
+        if (agentUndoMatch && method === 'POST') {
+          return sendJson(res, 200, await agentWrites.undo(decodeURIComponent(agentUndoMatch[1]), session));
         }
 
         if (pathname === '/api/broadcast' && method === 'GET') {
@@ -1202,23 +1500,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
         if (pathname === '/api/broadcast' && method === 'PUT') {
           auth.requireAdmin(session);
-          const cfg = await store.getConfig();
-          if (!broadcastsEnabled(cfg)) {
-            throw httpError(403, cfg.fleetPolicy?.lockedFields?.includes('broadcastsEnabled') ? `Broadcast banners are turned off by the ${LOCKED_BY} (fleet_policy).` : 'Broadcast banners are turned off. Turn them on in Customize first.');
-          }
-          const prev = await activeBroadcast(store, cfg);
-          const next = buildBroadcast(await readJsonBody(req), { actor: displayName(session), prev });
-          await store.saveBroadcast(next);
-          const expires = next.expiresAt ? `until ${next.expiresAt}` : 'until cleared';
-          await store.appendAudit({ action: prev ? 'broadcast-edit' : 'broadcast-post', actor: displayName(session), actorEmail: session.email || '', detail: `${SEVERITY_LABELS[next.severity]} ${expires}: ${next.text}` });
+          const { next } = await postBroadcast(await readJsonBody(req), session);
           return sendJson(res, 200, { enabled: true, broadcast: viewForMember(next, { isAdmin: true }) });
         }
 
         if (pathname === '/api/broadcast' && method === 'DELETE') {
-          auth.requireAdmin(session);
-          const prev = await store.getBroadcast();
-          await store.saveBroadcast(null);
-          if (prev) await store.appendAudit({ action: 'broadcast-clear', actor: displayName(session), actorEmail: session.email || '', detail: `Cleared ${SEVERITY_LABELS[prev.severity] || ''}: ${prev.text}`.slice(0, 300) });
+          await clearBroadcast(session);
           return sendJson(res, 200, { broadcast: null });
         }
 
@@ -1302,27 +1589,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
 
         if (pathname === '/api/config/pinned-outputs' && method === 'PUT') {
-          // Pins follow the console: save now, then sync to the repo in the background, unless the team
-          // requires pull requests for pins (governance.prRequiredFor in console.json).
-          const body = await readJsonBody(req);
-          if (await repoSync.isGoverned('pins')) {
-            if (!isAdmin) throw httpError(403, 'Pins need a reviewed pull request here, so only Admins can change them.');
-            const edit = await managedEdit({
-              session,
-              what: `${body.pinned === false ? 'unpin' : 'pin'} ${String(body.outputKey || 'an output').slice(0, 40)}`,
-              buildNext: async (model) => {
-                const preview = await store.previewConfig({ pinnedOutputs: togglePinnedOutput(model.console.pinnedOutputs, body.projectId, body.outputKey, body.pinned) });
-                model.console = { ...model.console, pinnedOutputs: consoleJsonFromConfig(preview).pinnedOutputs };
-                return model;
-              },
-              applyLocally: async () => (await store.updatePinnedOutputs(body.projectId, body.outputKey, body.pinned)),
-              unchanged: async () => (await store.getConfig()).pinnedOutputs || {}
-            });
-            return sendJson(res, 200, withRepo({ pinnedOutputs: edit.result }, edit));
-          }
-          const pinnedOutputs = await store.updatePinnedOutputs(body.projectId, body.outputKey, body.pinned);
-          repoSync.scheduleBackgroundSync({ actor: session });
-          return sendJson(res, 200, { pinnedOutputs });
+          return sendJson(res, 200, await pinOutput(await readJsonBody(req), session));
         }
 
         if (pathname === '/api/login-ui' && method === 'PUT') {
@@ -1365,27 +1632,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
 
         if (pathname === '/api/notes' && method === 'PUT') {
-          // Team Notes follow the console: save now, then sync to the repo in the background, unless the
-          // team requires pull requests for notes (governance.prRequiredFor in console.json).
-          const body = await readJsonBody(req);
-          if (!isAdmin && (await store.getConfig()).notesMode === 'admins') {
-            throw httpError(403, 'Only Admins can edit Team Notes here (Customize → Team Notes editing).');
-          }
-          if (await repoSync.isGoverned('notes')) {
-            // Same rule as pins: a governed change opens a pull request, and only Admins propose those.
-            if (!isAdmin) throw httpError(403, 'Team Notes changes need a reviewed pull request here, so only Admins can change them.');
-            const edit = await managedEdit({
-              session,
-              what: 'update Team Notes',
-              buildNext: async (model) => ({ ...model, notes: { heading: String(body?.heading ?? model.notes.heading ?? ''), title: String(body?.title ?? model.notes.title), markdown: String(body?.markdown ?? '') } }),
-              applyLocally: () => store.saveNotes(body, session.name || session.email),
-              unchanged: () => store.getNotes()
-            });
-            return sendJson(res, 200, withRepo(edit.result, edit));
-          }
-          const saved = await store.saveNotes(body, session.name || session.email);
-          repoSync.scheduleBackgroundSync({ actor: session });
-          return sendJson(res, 200, saved);
+          return sendJson(res, 200, await saveTeamNotes(await readJsonBody(req), session));
         }
 
         // Configuration as code (GitHub)
@@ -1713,27 +1960,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (skillMatch && method === 'PUT') {
           auth.requireAdmin(session);
           const body = await readJsonBody(req);
-          const name = sanitizeSkillName(decodeURIComponent(skillMatch[1]));
-          const content = String(body.content ?? '');
-          if (await repoSync.getConnection()) {
-            // Skills saved to the repo must pass the same checks the import applies.
-            const { errors } = validateSkillFile(name, withEnabledFlag(content, name, true));
-            if (errors.length) throw httpError(400, `SKILL.md ${errors[0].path === '/' ? '' : `${errors[0].path} `}${errors[0].message}.`);
-          }
-          const edit = await managedEdit({
-            session,
-            what: `update the ${name} skill`,
-            buildNext: async (model) => {
-              if (!content.trim()) throw httpError(400, 'Skill content cannot be empty.');
-              if (Buffer.byteLength(content, 'utf8') > 256 * 1024) throw httpError(400, 'Skill file is too large (max 256 KB).');
-              const existing = model.skills[name];
-              model.skills[name] = { content: stripEnabledFlag(content), enabled: existing ? existing.enabled : true };
-              return model;
-            },
-            applyLocally: () => store.putSkill(name, content),
-            unchanged: async () => store.getSkill(name).catch(() => ({ name, content: '', enabled: false }))
-          });
-          return sendJson(res, 200, withRepo(edit.result, edit));
+          return sendJson(res, 200, await saveSkill(decodeURIComponent(skillMatch[1]), body.content, session));
         }
         if (skillMatch && method === 'DELETE') {
           auth.requireAdmin(session);
@@ -1901,7 +2128,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       // Upstream (IBM Cloud) failures: Admins see the upstream status and IBM transaction/request IDs; members a quiet message.
       if (err?.upstream) {
         const who = await auth.authenticateRequest(req).catch(() => null);
-        const payload = errorPayload(err, { admin: who?.role === 'admin' && who?.scope !== 'mcp-readonly' });
+        const payload = errorPayload(err, { admin: who?.role === 'admin' && !String(who?.scope || '').startsWith('mcp') });
         return sendJson(res, payload.status, { ...payload.body, ...extra });
       }
       return sendJson(res, info.status, { error: info.message, ...extra });

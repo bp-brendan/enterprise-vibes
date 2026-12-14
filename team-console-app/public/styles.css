@@ -3911,3 +3911,18 @@ a.tc-tag:hover { text-decoration: underline; }
 .tc-cat-field .tc-label { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
 .tc-cat-help { margin: 0.2rem 0 0; }
 .tc-cat-field [aria-invalid="true"] { border-color: var(--tc-status-red-border); }
+
+/* Work with AI: one Carbon-style content switcher (Team skills | Starter skills | Connect your agent), Add skill on the right. */
+.tc-switcher-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; margin-bottom: 0.75rem; }
+.tc-content-switcher { display: flex; flex: 1 1 auto; min-width: 0; border: 1px solid var(--tc-border); border-radius: 6px; overflow: hidden; }
+.tc-switch { flex: 1 1 0; min-height: 44px; padding: 0.4rem 0.6rem; border: 0; border-left: 1px solid var(--tc-border); background: var(--tc-surface); color: var(--tc-ink-secondary); font: inherit; font-size: 0.84rem; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tc-switch:first-child { border-left: 0; }
+.tc-switch:hover { background: var(--tc-surface-subtle); color: var(--tc-ink-primary); }
+.tc-switch.is-active { background: var(--tc-ink-primary); color: var(--tc-surface); }
+.tc-switch:focus-visible { outline: 2px solid var(--tc-info-border); outline-offset: -2px; }
+.tc-switcher-add { flex: 0 0 auto; }
+.tc-switcher-add .tc-skills-add { min-height: 44px; }
+@media (max-width: 520px) {
+  .tc-content-switcher { flex-basis: 100%; }
+  .tc-switch { white-space: normal; }
+}

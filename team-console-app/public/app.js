@@ -1,5 +1,6 @@
 import { APP_ICONS, ASSISTANT_ICONS, BRAND_ICONS as BASE_BRAND_ICONS, createAppIconElement, UI_ICONS } from './icons.js';
 import { COMMON_CONSOLE_PAGES, consoleShortcutFromUrl } from './consoleLinks.js';
+import { agentActionsSettings, agentBadge, initAgentUi, keyAccessField, openAgentRequestsDrawer } from './agentActions.js';
 import { designTokensCss, isDarkSurface, readableInk } from './brandTokens.js';
 
 /* Logo choices: the five brand marks plus generic Carbon glyphs the app already ships (keys c-<name>).
@@ -587,7 +588,13 @@ function skeletonLines(widths = [90, 75, 60]) {
   return el('div', { class: 'tc-skel-stack', 'aria-hidden': 'true' }, widths.map((w) => el('span', { class: 'tc-skel tc-skel-line', style: `width:${w}%` })));
 }
 
+// Governed agent actions (public/agentActions.js) use app.js helpers; all are hoisted function declarations.
+initAgentUi({ el, api, showToast, openDrawer, formatRelativeTime, isAdmin, saveConfigPatch, policyLocked, policyLockBadge, repoReadOnly });
+
 const ACTIVITY_LABELS = {
+  'agent-action': 'Agent action',
+  'agent-request': 'Agent request',
+  'agent-undo': 'Agent action undone',
   'deploy-config': 'Deployment settings',
   'allowance-request': 'Asked for more AI tokens',
   edit: 'Changed in Teamspace',
@@ -1004,7 +1011,8 @@ function openActivityDrawer() {
               a.detail ? el('p', { class: 'tc-activity-detail', text: a.detail }) : null,
               el('div', { class: 'tc-activity-meta' }, [
                 actorAvatar,
-                el('span', { class: 'tc-muted-sm', text: metaText })
+                el('span', { class: 'tc-muted-sm', text: metaText }),
+                agentBadge(a.agent)
               ]),
               canRollback ? confirmWrap : null
             ])
@@ -1846,6 +1854,14 @@ function renderStatusPulse() {
         extendButton(b)
       ]);
       stack.appendChild(row);
+      continue;
+    }
+    if (b.actionType === 'agent-requests') {
+      stack.appendChild(el('button', { type: 'button', class: `tc-status-block ${toneClass}`, onClick: () => openAgentRequestsDrawer() }, [
+        el('span', { class: 'tc-status-dot', 'aria-hidden': 'true' }),
+        body,
+        el('span', { class: 'tc-status-arrow', 'aria-hidden': 'true', text: '›' })
+      ]));
       continue;
     }
     if (b.actionType === 'outputs' && b.projectId) {
@@ -6129,7 +6145,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
           })
         ])
       ]);
-      panel.append(...repoSectionHead('config'), aiAcc, mcpAcc, sdSection, connectAiRow);
+      panel.append(...repoSectionHead('config'), aiAcc, mcpAcc, agentActionsSettings(cfg, { settingsAccordion }), sdSection, connectAiRow);
     }
 
     function renderPanel() {
@@ -6610,12 +6626,12 @@ function skillMetaLine(s) {
   return parts.length ? el('div', { class: 'tc-skill-meta', text: parts.join(' · ') }) : null;
 }
 
-async function renderSkillsTab(panel, renderPanel, isCurrent, { openAdd = false, initialName = '' } = {}) {
+async function renderSkillsTab(panel, renderPanel, isCurrent, { openAdd = false, initialName = '', view = '', outer = null } = {}) {
   const [skillsData, startersData] = await Promise.all([api('/api/skills'), api('/api/skills/starters').catch(() => ({ starters: [] }))]);
   state.skills = skillsData.skills || [];
   const starters = startersData.starters || [];
   const viewing = new Map();
-  let activeTab = openAdd ? 'team' : state.skillsTab === 'starter' ? 'starter' : 'team';
+  let activeTab = openAdd ? 'team' : view || (state.skillsTab === 'starter' ? 'starter' : 'team');
   let editorMode = null; // null | 'add' | '<skill-name>'
   let editingOriginalLabel = '';
 
@@ -6798,6 +6814,8 @@ Output a concise update with:
     tabStarter.textContent = `Starter skills (${starters.length})`;
     tabTeam.classList.toggle('is-active', activeTab === 'team');
     tabStarter.classList.toggle('is-active', activeTab === 'starter');
+    // In Work with AI the drawer's content switcher shows Team / Starter; keep it in step.
+    outer?.onView(activeTab, { team: state.skills.length, starter: starters.length });
   }
   tabTeam.addEventListener('click', () => { activeTab = state.skillsTab = 'team'; drawTabs(); renderTab(); });
   tabStarter.addEventListener('click', () => { activeTab = state.skillsTab = 'starter'; drawTabs(); renderTab(); });
@@ -7039,7 +7057,12 @@ Output a concise update with:
 
   drawTabs();
   renderTab();
-  panel.append(...repoSectionHead('skills'), el('div', { class: 'tc-skills-tabrow' }, [tabs, addBtn]), content);
+  if (outer) {
+    outer.slot.replaceChildren(addBtn);
+    panel.append(...repoSectionHead('skills'), content);
+  } else {
+    panel.append(...repoSectionHead('skills'), el('div', { class: 'tc-skills-tabrow' }, [tabs, addBtn]), content);
+  }
   if (openAdd && !repoReadOnly()) {
     openAddEditor(initialName);
     requestAnimationFrame(() => nameIn.focus());
@@ -7108,6 +7131,12 @@ async function renderConnectTab(panel, { admin, canMint, setupPrompt, kitUrl, op
         el('option', { value: '30', selected: true, text: '30 days' })
       ];
   const ttlSel = el('select', { class: 'tc-select' }, ttlChoices);
+  // Write keys (agent actions) only when an Admin turned them on; they last 1 or 7 days.
+  const access = state.config?.agents?.writeEnabled && !state.config?.agents?.readOnly ? keyAccessField() : null;
+  access?.sel.addEventListener('change', () => {
+    const write = access.sel.value === 'write';
+    ttlSel.replaceChildren(...(write ? [['1', '1 day'], ['7', '7 days']] : admin ? [['7', '7 days'], ['30', '30 days'], ['90', '90 days']] : [['7', '7 days'], ['30', '30 days']]).map(([v, t]) => el('option', { value: v, text: t, selected: v === '7' })));
+  });
   const reveal = el('div', { class: 'tc-settings-section', hidden: true });
   const genBtn = el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm', text: 'Generate prompt' });
   const form = el('form', { class: 'tc-settings-section' }, [
@@ -7119,6 +7148,7 @@ async function renderConnectTab(panel, { admin, canMint, setupPrompt, kitUrl, op
       el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Key name' }), labelIn]),
       el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Expires after' }), ttlSel])
     ]),
+    access ? access.field : null,
     el('div', { class: 'tc-btn-group' }, [genBtn])
   ]);
   form.addEventListener('submit', async (e) => {
@@ -7127,7 +7157,7 @@ async function renderConnectTab(panel, { admin, canMint, setupPrompt, kitUrl, op
     try {
       const minted = await api('/api/mcp-tokens', {
         method: 'POST',
-        body: JSON.stringify({ label: labelIn.value.trim() || 'Coding agent', ttlDays: Number(ttlSel.value) })
+        body: JSON.stringify({ label: labelIn.value.trim() || 'Coding agent', ttlDays: Number(ttlSel.value), access: access?.sel.value || 'read' })
       });
       labelIn.value = '';
       const template = state.me?.agentSetupPromptTemplate || setupPrompt;
@@ -7256,7 +7286,10 @@ async function renderTokensTab(panel, { admin, onKeysChanged }) {
       listEl.appendChild(
         el('div', { class: 'tc-token-row' }, [
           el('div', { class: 'tc-token-main' }, [
-            el('strong', { style: 'font-size:0.85rem;', text: t.label }),
+            el('div', { style: 'display:flex;align-items:center;gap:0.4rem;' }, [
+              el('strong', { style: 'font-size:0.85rem;', text: t.label }),
+              t.access === 'write' ? el('span', { class: 'tc-tag tc-tag-blue', title: 'Can take agent actions for its owner', text: 'Write' }) : null
+            ]),
             el('div', { class: 'tc-token-meta', text: metaText }),
             el('div', { class: 'tc-token-status' }, [
               el('span', { class: `tc-agent-dot ${t.lastUsedAt ? (recent ? 'is-recent' : 'is-used') : 'is-idle'}`, 'aria-hidden': 'true' }),
@@ -7295,7 +7328,8 @@ async function renderTokensTab(panel, { admin, onKeysChanged }) {
   await refreshKeys();
 }
 
-/* 6. Work with AI drawer (460px right panel): Skills | Connect your agent | MCP tokens */
+/* 6. Work with AI drawer (460px right panel): one content switcher, Team skills | Starter skills | Connect your agent.
+   MCP keys live inside Connect your agent. Deep links: 'skills' (last skills view), 'team', 'starter', 'connect', 'tokens'. */
 function openConnectAiDrawer(initialTab, { openAddSkill = false, initialName = '' } = {}) {
   const aiOn = state.config?.aiEnabled !== false;
   const admin = isAdmin();
@@ -7309,51 +7343,100 @@ function openConnectAiDrawer(initialTab, { openAddSkill = false, initialName = '
   let autoOpenAddSkill = Boolean(openAddSkill);
   let autoSkillName = String(initialName || '');
   openDrawer('connect-ai', 'Work with AI', 'Skills, and connecting your coding agent', 460, (body) => {
-    let keyCount = 0;
-    let tab = initialTab || (admin ? 'skills' : 'connect');
-    const labels = { connect: 'Connect your agent', skills: 'Skills', tokens: 'MCP tokens' };
-    const tabs = el('div', { class: 'tc-tabs' });
-    const panel = el('div', { class: 'tc-settings-panel' });
-    const available = () => [admin ? 'skills' : null, aiOn || admin ? 'connect' : null, canMint && keyCount > 0 ? 'tokens' : null].filter(Boolean);
-    const go = (key) => { tab = key; renderPanel(); };
-    const refreshKeyCount = () => api('/api/mcp-tokens')
-      .then((res) => onKeysChanged((res.tokens || []).filter((t) => t.active).length))
-      .catch(() => {});
-    const onKeysChanged = (count) => {
-      if (count === keyCount) return;
-      keyCount = count;
-      if (!keyCount && tab === 'tokens') go('connect');
-      else drawTabs();
-    };
+    const views = [admin ? 'team' : null, admin ? 'starter' : null, aiOn || admin ? 'connect' : null].filter(Boolean);
+    const lastSkills = autoOpenAddSkill || state.skillsTab !== 'starter' ? 'team' : 'starter';
+    const wanted = { skills: lastSkills, tokens: 'connect' }[initialTab] || initialTab;
+    let view = views.includes(wanted) ? wanted : views[0];
+    let scrollToKeys = initialTab === 'tokens';
+    const counts = { team: null, starter: null, keys: 0 };
+    const labels = { team: 'Team skills', starter: 'Starter skills', connect: 'Connect your agent' };
+    const switcher = el('div', { class: 'tc-content-switcher', role: 'tablist', 'aria-label': 'Work with AI' });
+    const addSlot = el('div', { class: 'tc-switcher-add' });
+    const panel = el('div', { class: 'tc-settings-panel', role: 'tabpanel' });
 
-    function drawTabs() {
-      const list = available();
-      if (!list.includes(tab)) tab = list[0];
-      tabs.replaceChildren(...list.map((key) => el('button', {
-        type: 'button',
-        class: `tc-tab${key === tab ? ' is-active' : ''}`,
-        text: key === 'tokens' && keyCount > 0 ? `${labels[key]} (${keyCount})` : labels[key],
-        onClick: () => go(key)
-      })));
-      tabs.hidden = list.length < 2;
+    function drawSwitcher() {
+      switcher.replaceChildren(...views.map((key) => {
+        const n = key === 'connect' ? (counts.keys || null) : counts[key];
+        return el('button', {
+          type: 'button',
+          role: 'tab',
+          id: `tc-wai-${key}`,
+          'aria-selected': String(key === view),
+          tabindex: key === view ? '0' : '-1',
+          class: `tc-switch${key === view ? ' is-active' : ''}`,
+          text: n === null || n === undefined ? labels[key] : `${labels[key]} (${n})`,
+          onClick: () => go(key)
+        });
+      }));
+      panel.setAttribute('aria-labelledby', `tc-wai-${view}`);
+      switcher.hidden = views.length < 2;
+      addSlot.hidden = view === 'connect';
+    }
+    switcher.addEventListener('keydown', (e) => {
+      const i = views.indexOf(view);
+      const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: views.length - 1 }[e.key];
+      if (next === undefined) return;
+      e.preventDefault();
+      go(views[(next + views.length) % views.length]);
+      switcher.querySelector('[aria-selected="true"]')?.focus();
+    });
+    function go(key) {
+      if (key === view) return;
+      view = key;
+      if (key !== 'connect') state.skillsTab = key;
+      renderPanel();
+      panel.closest('.tc-drawer-body')?.scrollTo({ top: 0 });
+    }
+    // Skills views report their own switches (Browse Starter skills, Add skill) and counts back here.
+    const outer = {
+      slot: addSlot,
+      onView: (key, c) => {
+        Object.assign(counts, c);
+        if (view === 'connect') return drawSwitcher();
+        view = key;
+        drawSwitcher();
+      }
+    };
+    const keysSection = el('div', { id: 'tc-wai-keys' });
+    const showKeys = () => keysSection.scrollIntoView({ block: 'start' });
+    const refreshKeys = () => {
+      if (!canMint) return Promise.resolve();
+      return renderKeys().catch((e) => showToast(e.message));
+    };
+    async function renderKeys() {
+      const wrap = el('div');
+      await renderTokensTab(wrap, { admin, onKeysChanged: (n) => { counts.keys = n; drawSwitcher(); } });
+      keysSection.replaceChildren(el('h3', { class: 'tc-settings-section-title', text: 'MCP keys' }), wrap);
     }
 
     function renderPanel() {
-      drawTabs();
+      drawSwitcher();
       panel.textContent = '';
-      if (tab === 'skills') {
+      addSlot.textContent = '';
+      if (view === 'team' || view === 'starter') {
         const openAdd = autoOpenAddSkill;
         const presetName = autoSkillName;
         autoOpenAddSkill = false;
         autoSkillName = '';
-        renderSkillsTab(panel, renderPanel, () => state.activeDrawer === 'connect-ai' && tab === 'skills', { openAdd, initialName: presetName }).catch((e) => showToast(e.message));
-      } else if (tab === 'tokens') renderTokensTab(panel, { admin, onKeysChanged }).catch((e) => showToast(e.message));
-      else renderConnectTab(panel, { admin, canMint, setupPrompt, kitUrl, onKeysChanged: refreshKeyCount, openTokens: () => go('tokens') }).catch((e) => showToast(e.message));
+        renderSkillsTab(panel, renderPanel, () => state.activeDrawer === 'connect-ai' && view !== 'connect', { openAdd, initialName: presetName, view, outer }).catch((e) => showToast(e.message));
+        return;
+      }
+      renderConnectTab(panel, { admin, canMint, setupPrompt, kitUrl, onKeysChanged: refreshKeys, openTokens: showKeys })
+        .then(async () => {
+          if (!canMint) return;
+          panel.append(keysSection);
+          await refreshKeys();
+          if (scrollToKeys) {
+            scrollToKeys = false;
+            showKeys();
+          }
+        })
+        .catch((e) => showToast(e.message));
     }
 
-    body.append(tabs, panel);
+    body.append(el('div', { class: 'tc-switcher-row' }, [switcher, addSlot]), panel);
     renderPanel();
-    if (canMint) refreshKeyCount();
+    if (canMint) api('/api/mcp-tokens').then((res) => { counts.keys = (res.tokens || []).filter((t) => t.active).length; drawSwitcher(); }).catch(() => {});
   });
 }
 

@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { OWNER_SIGNIN_MODES } from './config.js';
 import { httpError, logError } from './errors.js';
+import { MAX_WRITE_KEYS_PER_PERSON, WRITE_KEY_TTLS } from './agentActions.js';
 
 const COOKIE_NAME = 'tc_session';
 const OIDC_COOKIE_NAME = 'tc_oidc';
@@ -261,6 +262,7 @@ export function createAuthManager(
       ownerEmail: rec.ownerEmail || '',
       ownerName: rec.ownerName || '',
       ownerRole: rec.ownerRole || 'admin',
+      access: rec.access === 'write' ? 'write' : 'read',
       createdAt: rec.createdAt,
       expiresAt: rec.expiresAt,
       revokedAt: rec.revokedAt || null,
@@ -297,17 +299,20 @@ export function createAuthManager(
       }));
   }
 
-  async function createMcpToken({ label, ttlDays = 30, ownerEmail = '', ownerName = '', ownerRole = 'admin' } = {}) {
+  async function createMcpToken({ label, ttlDays = 30, ownerEmail = '', ownerName = '', ownerRole = 'admin', access = 'read' } = {}) {
     if (!store?.updateMcpTokens) throw new Error('Store does not support MCP tokens');
     const roleNorm = ownerRole === 'user' ? 'user' : 'admin';
-    const allowedTtls = roleNorm === 'user' ? [7, 30] : [7, 30, 90];
+    const write = access === 'write';
+    // Write keys (governed agent actions) are short-lived and always owned by a person.
+    const allowedTtls = write ? WRITE_KEY_TTLS : roleNorm === 'user' ? [7, 30] : [7, 30, 90];
     const parsedTtl = Number(ttlDays);
     if (!allowedTtls.includes(parsedTtl)) {
       throw httpError(
         400,
-        roleNorm === 'user' ? 'Member MCP keys must expire after 7 or 30 days.' : 'ttlDays must be one of 7, 30, or 90.'
+        write ? `Write keys must expire after ${WRITE_KEY_TTLS.join(' or ')} days.` : roleNorm === 'user' ? 'Member MCP keys must expire after 7 or 30 days.' : 'ttlDays must be one of 7, 30, or 90.'
       );
     }
+    if (write && !String(ownerEmail || '').trim()) throw httpError(400, 'A write key needs an owner.');
     const cleanEmail = String(ownerEmail || '').trim().toLowerCase().slice(0, 160);
     const cleanName = cleanStr(ownerName || cleanEmail.split('@')[0] || '', 80);
     const cleanLabel = cleanStr(label, 64) || 'Team AI Agent';
@@ -322,6 +327,7 @@ export function createAuthManager(
       ownerEmail: cleanEmail,
       ownerName: cleanName,
       ownerRole: roleNorm,
+      ...(write ? { access: 'write' } : {}),
       createdAt: new Date(currentMs).toISOString(),
       expiresAt: new Date(currentMs + parsedTtl * 24 * 60 * 60 * 1000).toISOString(),
       revokedAt: null,
@@ -332,8 +338,12 @@ export function createAuthManager(
     };
     await store.updateMcpTokens((existing) => {
       const activeList = existing.filter((rec) => isTokenActive(rec, currentMs));
-      if (roleNorm === 'user' && cleanEmail) {
-        const ownActive = activeList.filter((rec) => String(rec.ownerEmail || '').toLowerCase() === cleanEmail).length;
+      const own = activeList.filter((rec) => String(rec.ownerEmail || '').toLowerCase() === cleanEmail);
+      if (write && own.filter((rec) => rec.access === 'write').length >= MAX_WRITE_KEYS_PER_PERSON) {
+        throw httpError(400, `Maximum of ${MAX_WRITE_KEYS_PER_PERSON} active write keys per person reached; revoke one first.`);
+      }
+      if (!write && roleNorm === 'user' && cleanEmail) {
+        const ownActive = own.filter((rec) => rec.access !== 'write').length;
         if (ownActive >= 2) {
           throw httpError(400, 'Maximum of 2 active personal MCP keys reached; revoke an existing key first.');
         }
@@ -447,15 +457,30 @@ export function createAuthManager(
           name: matched.label,
           initials: 'AI',
           role: 'user',
-          scope: 'mcp-readonly',
+          scope: matched.access === 'write' ? 'mcp-write' : 'mcp-readonly',
           tokenId: matched.id,
           ownerEmail: matched.ownerEmail || '',
+          ownerName: matched.ownerName || '',
           method: 'mcp-token',
           isBrowser: false
         };
       }
     }
     return null;
+  }
+
+  /**
+   * The person behind a write key, with their role as it is now (never the role the key was created with). Null when
+   * they left the team or the key is no longer active, so an agent never does more than its owner could in the UI.
+   */
+  async function ownerSessionFor({ ownerEmail, ownerName, tokenId } = {}) {
+    const email = String(ownerEmail || '').trim().toLowerCase();
+    if (!email || !store?.getMcpTokens) return null;
+    const rec = (await store.getMcpTokens()).find((r) => r.id === tokenId);
+    if (!rec || !isTokenActive(rec, now()) || String(rec.ownerEmail || '').toLowerCase() !== email) return null;
+    const role = await resolveMembershipForEmail(email, rec.ownerRole === 'admin' ? 'admin' : 'user');
+    if (role === 'none') return null;
+    return { email, name: cleanStr(ownerName || rec.ownerName || email.split('@')[0], 80), role: role === 'admin' ? 'admin' : 'user', method: 'agent', tokenId: rec.id };
   }
 
   async function authenticateRequest(req) {
@@ -699,6 +724,7 @@ export function createAuthManager(
     createMcpToken,
     recordMcpTokenUsage,
     revokeMcpToken,
+    ownerSessionFor,
     revokeTokensForOwner
   };
 }
