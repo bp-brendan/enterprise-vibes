@@ -75,7 +75,8 @@ async function axe(page, label, include) {
     const nodes = v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ');
     const msg = `${label}: axe ${v.impact} ${v.id} (${v.nodes.length}x) ${nodes}`;
     const where = label.split(' ').filter((_, i) => i !== 1).join(' '); // drop the viewport
-    const known = BASELINE.findIndex((b) => b.rule === v.id && b.where === where);
+    // An entry matches its step exactly, or every tab of a drawer when it ends in " ›".
+    const known = BASELINE.findIndex((b) => b.rule === v.id && (b.where === where || (b.where.endsWith(' ›') && where.startsWith(b.where))));
     if (known >= 0) baselineUsed.add(known);
     if (AXE_ALLOW.has(v.id) || known >= 0) { warnings.push(msg); console.log(`WARN ${msg}`); } else fail(msg);
   }
@@ -107,7 +108,8 @@ async function drawer(page, { app, vp, errors, name, open, root, close, reveal }
   const count = await tabs.count();
   for (let i = 0; i < count; i += 1) {
     const tab = tabs.nth(i);
-    const tabName = ((await tab.textContent()) || `tab${i}`).trim().replace(/\W+/g, '-').toLowerCase().slice(0, 24);
+    // Counts in tab labels ("Team Catalog (8)") change with data, so they are left out of names.
+    const tabName = ((await tab.textContent()) || `tab${i}`).replace(/\(\d+\)|\d+/g, '').trim().replace(/\W+/g, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 24);
     await tab.click();
     await page.waitForTimeout(200);
     await shot(page, app, vp, `${name}-${tabName}`);
@@ -134,7 +136,10 @@ async function teamspace(browser) {
         await page.locator('#tc-drawer').waitFor({ state: 'hidden', timeout: 3000 }).catch(() => fail(`teamspace ${vp.name}: drawer did not close`));
       };
       const common = { app: 'teamspace', vp, errors, root: '#tc-drawer', close };
-      await drawer(page, { ...common, name: 'customize', open: '#tc-btn-settings' });
+      // Customize lives in the view menu (the role chip in the header).
+      const customize = '#tc-view-menu [role="menuitem"]:has-text("Customize")';
+      const revealViewMenu = async () => { await page.locator('#tc-role-chip').click(); return page.locator(customize).first(); };
+      await drawer(page, { ...common, name: 'customize', open: customize, reveal: revealViewMenu });
       await drawer(page, { ...common, name: 'work-with-ai', open: '#tc-btn-connect-ai' });
       await drawer(page, { ...common, name: 'manage-team', open: '#tc-btn-team' });
       await drawer(page, { ...common, name: 'start-a-project', open: '#tc-btn-new-project' });
