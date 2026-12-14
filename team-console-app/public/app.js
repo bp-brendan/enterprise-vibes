@@ -5391,7 +5391,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         fallbackKey: 'spark',
         labelText: 'AI Assistant Icon'
       });
-      const assistantAcc = settingsAccordion('AI Assistant', 'Assistant display name and icon shown in Ask & Chat', [
+      const assistantAcc = settingsAccordion('AI assistant', 'Assistant display name and icon shown in Ask & Chat', [
         el('div', { class: 'tc-field' }, [
           el('label', { class: 'tc-label', text: 'Assistant Name' }),
           assistantNameIn
@@ -5701,7 +5701,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
             await refreshAiUsage();
           })
       });
-      const aiAcc = settingsAccordion('Team AI Assistant', 'Enable Ask, token allowances & model choice', [
+      const aiAcc = settingsAccordion('Team AI assistant', 'Enable Ask, token allowances & model choice', [
         el('label', { style: 'display:flex;align-items:center;gap:0.5rem;font-size:0.84rem;cursor:pointer;' }, [
           aiEnabledChk,
           el('span', { text: 'Enable Home Ask Box, Chat drawer, and Work with AI' }),
@@ -7019,7 +7019,7 @@ function openAppsDrawer(initialTab = 'ibm') {
   const admin = isAdmin();
   openDrawer(
     'apps',
-    admin ? 'Manage Team Apps' : 'Customize Your Apps',
+    admin ? 'Manage team apps' : 'Customize your apps',
     admin
       ? 'Set Included, Available, or Excluded for the team'
       : 'Pin available direct IBM Cloud UIs to your Teamspace Home grid',
