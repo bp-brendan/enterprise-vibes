@@ -438,7 +438,7 @@ test('copy lint: feature names are lowercase mid-sentence in UI strings (sentenc
   assert.deepEqual(bad, [], 'write "team notes", "team catalog", "status pulse"… in running text; "Team notes" only to start a sentence or label');
 });
 
-test('Start a project: members get Team catalog and Import existing only; IBM Cloud catalog is Admin-only', () => {
+test('Start a project: members get the Team catalog (with import) only; IBM Cloud catalog is Admin-only', () => {
   assert.match(appJs, /isAdmin\(\) \? \{ key: 'ibm', label: 'IBM Cloud catalog' \} : null/);
   assert.match(appJs, /async function loadPublic\(\{ append = false \} = \{\}\) \{\n\s*if \(!isAdmin\(\)\) return;/);
 });

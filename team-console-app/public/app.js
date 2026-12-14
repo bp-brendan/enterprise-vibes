@@ -3870,6 +3870,8 @@ function openNewProjectDrawer(initialTab = 'team') {
       : (cat.curatedOfferings || []);
     let recommended = Array.isArray(state.recommendedDAs) ? state.recommendedDAs : [];
     let pubTotal = publicDAs.length;
+    // Set when the server fell back to its curated list (IBM Cloud catalog unreachable or empty).
+    let pubNotice = '';
     let nextOffset = null;
     let loadingPublic = false;
     let searchSeq = 0;
@@ -3888,23 +3890,25 @@ function openNewProjectDrawer(initialTab = 'team') {
     let communityError = '';
     let commSeq = 0;
     let commFilter = null;
-    let activeTab = (isAdmin() ? ['team', 'ibm', 'community', 'import'] : ['team', 'import']).includes(initialTab) ? initialTab : 'team';
+    // Import an existing project lives inside the Team catalog tab; the old 'import' deep link opens it there.
+    let importOpen = initialTab === 'import';
+    let activeTab = (isAdmin() ? ['team', 'ibm', 'community'] : ['team']).includes(initialTab) ? initialTab : 'team';
     let selectedOffering = null;
     let searchQuery = '';
 
     const tabs = ui.tabs({
       label: 'Start a project from',
       value: activeTab,
-      // Members see the team catalog and Import existing; the IBM Cloud catalog and Community tabs are Admin-only (the server agrees).
+      // Members see only the team catalog (no tab row); the IBM Cloud catalog and Community tabs are Admin-only (the server agrees).
       items: [
         { key: 'team', label: 'Team catalog' },
         isAdmin() ? { key: 'ibm', label: 'IBM Cloud catalog' } : null,
-        isAdmin() ? { key: 'community', label: 'Community' } : null,
-        { key: 'import', label: 'Import existing' }
+        isAdmin() ? { key: 'community', label: 'Community' } : null
       ].filter(Boolean),
       onChange: (key) => {
         activeTab = key;
         selectedOffering = null;
+        importOpen = false;
         // The search box filters whichever tab is open: re-run the live search for this query.
         if (key === 'ibm') loadPublic();
         else if (key === 'community') loadCommunity();
@@ -3961,6 +3965,7 @@ function openNewProjectDrawer(initialTab = 'team') {
         if (seq !== searchSeq) return;
         publicDAs = append ? [...publicDAs, ...(page.architectures || [])] : page.architectures || [];
         if (page.recommended) recommended = state.recommendedDAs = page.recommended;
+        pubNotice = typeof page.notice === 'string' ? page.notice : '';
         pubTotal = Number.isFinite(page.total) ? page.total : publicDAs.length;
         nextOffset = Number.isFinite(page.nextOffset) ? page.nextOffset : null;
         if (!q) state.publicCatalogDAs = publicDAs;
@@ -4051,12 +4056,15 @@ function openNewProjectDrawer(initialTab = 'team') {
     function renderTab() {
       tabs.select(activeTab, { silent: true });
       // Once a template is picked, the tabs and filters step aside; Back brings them back.
-      tabs.element.hidden = Boolean(selectedOffering);
-      searchIn.hidden = activeTab === 'import' || Boolean(selectedOffering);
+      tabs.element.hidden = Boolean(selectedOffering) || importOpen || !isAdmin();
+      searchIn.hidden = importOpen || Boolean(selectedOffering);
       content.textContent = '';
 
-      if (activeTab === 'import' && !selectedOffering) {
-        renderImportProjectPanel(content);
+      if (importOpen && !selectedOffering) {
+        content.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-back-btn', text: 'Back to team catalog', onClick: () => { importOpen = false; activeTab = 'team'; renderTab(); } }));
+        const panel = el('div', { style: 'display:flex;flex-direction:column;gap:0.85rem;' });
+        content.appendChild(panel);
+        renderImportProjectPanel(panel);
         return;
       }
 
@@ -4272,6 +4280,7 @@ function openNewProjectDrawer(initialTab = 'team') {
         // The public catalog is searched live on the server; Recommended leads when there's no query.
         const q = searchQuery.trim();
         const recNames = new Set();
+        if (pubNotice) content.appendChild(ui.notice({ tone: 'warning', text: pubNotice }));
         // Free is the first tab and the default: $0 templates only, across recommended and all templates.
         if (recCategory === null && (recommended.length || publicDAs.length)) {
           recCategory = [...recommended, ...publicDAs].some((d) => d.oneClick) ? 'one-click' : 'all';
@@ -4366,18 +4375,24 @@ function openNewProjectDrawer(initialTab = 'team') {
         return `${item.label} ${item.name} ${item.description} ${item.category || ''}`.toLowerCase().includes(q);
       });
 
-      if (activeTab === 'team' && isAdmin()) {
-        // Straight to Catalog Management for this team catalog, where Add product brings in the team's own templates.
-        content.appendChild(
-          el('div', { class: 'tc-btn-group tc-catalog-admin-bar' }, [
-            createExternalLink(cat.teamCatalogManageUrl || cat.teamCatalogUrl, 'Add your templates ↗', { className: 'tc-btn-subtle tc-btn-xs' }),
-            createExternalLink(cat.teamCatalogManageUrl || cat.teamCatalogUrl, 'Manage team catalog ↗', { className: 'tc-btn-subtle tc-btn-xs' })
-          ])
-        );
-      }
-      if (activeTab === 'team' && rawList.length === 0) {
-        // Admins add templates from the IBM Cloud catalog tab (or Add your templates above); members ask an Admin.
-        content.appendChild(emptyView('teamCatalog', {}, () => tabs.select(isAdmin() ? 'ibm' : 'import'), { compact: false }));
+      // Everyone can bring in a project that already exists in IBM Cloud; Admins also get Catalog Management links
+      // for this team catalog, where Add product brings in the team's own templates.
+      const openImport = () => { importOpen = true; selectedOffering = null; renderTab(); };
+      content.appendChild(
+        ui.actionRow({
+          className: 'tc-catalog-admin-bar',
+          start: [el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', id: 'tc-np-import', text: 'Import an existing project', onClick: openImport })],
+          end: isAdmin()
+            ? [
+                createExternalLink(cat.teamCatalogManageUrl || cat.teamCatalogUrl, 'Add your templates ↗', { className: 'tc-btn-subtle tc-btn-xs' }),
+                createExternalLink(cat.teamCatalogManageUrl || cat.teamCatalogUrl, 'Manage team catalog ↗', { className: 'tc-btn-subtle tc-btn-xs' })
+              ]
+            : []
+        })
+      );
+      if (rawList.length === 0) {
+        // Admins add templates from the IBM Cloud catalog tab (or Add your templates above); members import or ask an Admin.
+        content.appendChild(emptyView('teamCatalog', {}, () => (isAdmin() ? tabs.select('ibm') : openImport()), { compact: false }));
         return;
       }
 
@@ -4517,7 +4532,10 @@ function openNewProjectDrawer(initialTab = 'team') {
         });
       };
 
-      actions.appendChild(createExternalLink(item.consoleUrl, 'Open in IBM Cloud Console ↗', { className: 'tc-btn-subtle tc-btn-xs' }));
+      // The item's own catalog page (not a console page), so the label says catalog.
+      const catalogLink = createExternalLink(item.consoleUrl, 'Open in IBM Cloud catalog ↗', { className: 'tc-btn-subtle tc-btn-xs', title: `Open ${item.label} in IBM Cloud catalog` });
+      catalogLink.setAttribute('aria-label', `Open ${item.label} in IBM Cloud catalog (opens in a new tab)`);
+      actions.appendChild(catalogLink);
 
       const showPreview = (activeTab === 'ibm' || activeTab === 'community') && previewOpen.has(item.id);
       // Title, a short description, one tag row, then the actions: the same shape on every tile.

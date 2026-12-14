@@ -811,7 +811,7 @@ test('UI refinements: 2-row project cap, import tab, status popover, L1/L2 tabs,
   assert.match(js, /const PROJECT_ROWS_CAP = 2;/);
   assert.match(js, /grid\.classList\.toggle\('is-capped', overflows\)/);
   assert.match(js, /function openProjectStatusPopover/);
-  assert.match(js, /Import existing/);
+  assert.match(js, /Import an existing project/);
   assert.match(js, /openConnectAiDrawer\('skills', \{ openAddSkill: true/);
   assert.match(js, /attachSkillPicker\(input, \(name\) => runSkillFromButton\(name/);
   assert.match(js, /attachSkillPicker\(\$\('tc-hero-input'\), \(name\) => runSkillFromButton\(name\)\)/);
