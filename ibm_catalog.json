@@ -828,7 +828,11 @@
           "outputs": [
             {
               "key": "next_steps_text",
-              "description": "Plain-English next steps after deploy."
+              "description": "Short next step shown in IBM Cloud Projects."
+            },
+            {
+              "key": "getting_started",
+              "description": "Full first-run guide: sign-in, sharing, data and backups."
             },
             {
               "key": "next_step_primary_label",
@@ -1734,7 +1738,11 @@
           "outputs": [
             {
               "key": "next_steps_text",
-              "description": "Plain-English next steps after deploy."
+              "description": "Short next step shown in IBM Cloud Projects."
+            },
+            {
+              "key": "getting_started",
+              "description": "Full first-run guide: sign-in, sharing, data and backups."
             },
             {
               "key": "next_step_primary_label",
@@ -2667,7 +2675,11 @@
           "outputs": [
             {
               "key": "next_steps_text",
-              "description": "Plain-English next steps after deploy."
+              "description": "Short next step shown in IBM Cloud Projects."
+            },
+            {
+              "key": "getting_started",
+              "description": "Full first-run guide: sign-in, sharing, data and backups."
             },
             {
               "key": "next_step_primary_label",
@@ -4326,7 +4338,11 @@
           "outputs": [
             {
               "key": "next_steps_text",
-              "description": "What to do first after deploy."
+              "description": "Short next step shown in IBM Cloud Projects."
+            },
+            {
+              "key": "getting_started",
+              "description": "Full first-run guide: sign-in, sharing, data and backups."
             },
             {
               "key": "next_step_primary_label",
@@ -5196,7 +5212,11 @@
           "outputs": [
             {
               "key": "next_steps_text",
-              "description": "What to do first after deploy."
+              "description": "Short next step shown in IBM Cloud Projects."
+            },
+            {
+              "key": "getting_started",
+              "description": "Full first-run guide: sign-in, sharing, data and backups."
             },
             {
               "key": "next_step_primary_label",
@@ -6066,7 +6086,11 @@
           "outputs": [
             {
               "key": "next_steps_text",
-              "description": "What to do first after deploy."
+              "description": "Short next step shown in IBM Cloud Projects."
+            },
+            {
+              "key": "getting_started",
+              "description": "Full first-run guide: sign-in, sharing, data and backups."
             },
             {
               "key": "next_step_primary_label",
