@@ -98,6 +98,7 @@ export function openAgentRequestsDrawer() {
     body.append(wrap);
     async function load() {
       let data;
+      wrap.replaceChildren(ui.skeletonList({ rows: 3 }));
       try {
         data = await api('/api/agent-requests');
       } catch (err) {

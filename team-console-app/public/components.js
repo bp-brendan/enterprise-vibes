@@ -466,9 +466,48 @@ export function copyableCode(text) {
   return code;
 }
 
-/** LoadingState: skeleton lines for a panel that is still loading; shapes, not text, hidden from screen readers. */
+/*
+ * Loading skeletons: shapes, not text, hidden from screen readers, sized like the content they stand in for so nothing
+ * shifts when it arrives. Every skeleton waits ~150ms before showing (CSS, .tc-skel-wrap), so fast loads never flicker;
+ * the gentle pulse stops under prefers-reduced-motion. Use the one that matches the component.
+ */
+const skelWrap = (cls, children) => el('div', { class: `tc-skel-wrap ${cls}`, 'aria-hidden': 'true', 'data-skeleton': '1' }, children);
+const bar = (cls, style = '') => el('span', { class: `tc-skel ${cls}`, ...(style ? { style } : {}) });
+
+/** Skeleton lines (text paragraphs, short lists). */
 export function skeletonLines(widths = [90, 75, 60]) {
-  return el('div', { class: 'tc-skel-stack', 'aria-hidden': 'true' }, widths.map((w) => el('span', { class: 'tc-skel tc-skel-line', style: `width:${w}%` })));
+  return skelWrap('tc-skel-stack', widths.map((w) => bar('tc-skel-line', `width:${w}%`)));
+}
+
+/** Skeleton tiles (app tiles, catalog tiles): `count` cards in the tile grid's shape. */
+export function skeletonTile({ count = 3, height = 118 } = {}) {
+  return skelWrap('tc-skel-tiles', Array.from({ length: count }, () => el('div', { class: 'tc-skel-tile', style: `min-height:${height}px` }, [bar('tc-skel-line', 'width:55%;height:12px'), bar('tc-skel-line', 'width:90%'), bar('tc-skel-line', 'width:70%'), bar('tc-skel-chip', 'width:40%;height:22px')])));
+}
+
+/** Skeleton card header (title left, an action right), the height of a real card header. */
+export function skeletonCardHeader() {
+  return skelWrap('tc-skel-head', [bar('tc-skel-line', 'width:40%;height:14px'), bar('tc-skel-chip', 'width:5.5rem;height:32px')]);
+}
+
+/** Skeleton list rows (members, keys, activity, requests): avatar or icon, two lines, a trailing action. */
+export function skeletonList({ rows = 3 } = {}) {
+  return skelWrap('tc-skel-list', Array.from({ length: rows }, () => el('div', { class: 'tc-skel-row' }, [bar('tc-skel-icon'), el('div', { class: 'tc-skel-row-text' }, [bar('tc-skel-line', 'width:60%;height:11px'), bar('tc-skel-line', 'width:85%')]), bar('tc-skel-chip', 'width:4rem;height:28px')])));
+}
+
+/** Skeleton table (outputs, resources): a header row and `rows` rows of `cols` cells. */
+export function skeletonTable({ rows = 4, cols = 3 } = {}) {
+  const row = (h) => el('div', { class: 'tc-skel-trow', style: `grid-template-columns:repeat(${cols},1fr)` }, Array.from({ length: cols }, (_, i) => bar('tc-skel-line', `width:${h ? 50 : 70 - i * 10}%;height:${h ? 9 : 11}px`)));
+  return skelWrap('tc-skel-table', [row(true), ...Array.from({ length: rows }, () => row(false))]);
+}
+
+/** Skeleton form (settings, inputs): `fields` label + field pairs and a button. */
+export function skeletonForm({ fields = 3 } = {}) {
+  return skelWrap('tc-skel-stack tc-skel-form', [...Array.from({ length: fields }, () => [bar('tc-skel-label'), bar('tc-skel-field', 'height:40px')]).flat(), bar('tc-skel-button', 'height:36px')]);
+}
+
+/** Skeleton chips or tabs (filter rows, tab rows, the skill row). */
+export function skeletonChips({ count = 4, height = 34 } = {}) {
+  return skelWrap('tc-skel-chips', Array.from({ length: count }, (_, i) => bar('tc-skel-chip', `width:${[6, 8, 5.5, 7][i % 4]}rem;height:${height}px`)));
 }
 
 /** LockBadge: the "Locked by Platform Team" tag beside a control the fleet_policy sets, or null when not locked. */

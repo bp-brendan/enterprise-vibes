@@ -4779,6 +4779,12 @@ function openTeamDrawer() {
         }));
         return;
       }
+      if (!state.team) {
+        // Still loading: member rows in their real shape.
+        listWrap.appendChild(ui.skeletonList({ rows: 4 }));
+        loadTeam().then(() => { if (state.team) drawMembers(); }).catch(() => {});
+        return;
+      }
       const allMembers = state.team?.members || [];
       $('tc-team-count').textContent = String(allMembers.length);
       const q = teamQuery.trim().toLowerCase();
@@ -6199,7 +6205,9 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
     }
 
     async function renderRepoTab(section = 'repo') {
-      const repo = await api('/api/repo');
+      const skel = ui.skeletonForm({ fields: 3 });
+      panel.append(skel);
+      const repo = await api('/api/repo').finally(() => skel.remove());
       state.repo = repo;
       const readOnly = repo.connected && repo.effectiveMode === 'read-only';
 
@@ -6629,6 +6637,9 @@ function skillMetaLine(s) {
 }
 
 async function renderSkillsTab(panel, renderPanel, isCurrent, { openAdd = false, initialName = '', view = '', outer = null } = {}) {
+  // Skeleton: the tab row and skill cards, until the skills load.
+  const skel = el('div', { class: 'tc-skel-host' }, [ui.skeletonChips({ count: 2 }), ui.skeletonList({ rows: 4 })]);
+  panel.append(skel);
   const [skillsData, startersData] = await Promise.all([api('/api/skills'), api('/api/skills/starters').catch(() => ({ starters: [] }))]);
   state.skills = skillsData.skills || [];
   const starters = startersData.starters || [];
@@ -7033,6 +7044,7 @@ Output a concise update with:
 
   drawTabs();
   renderTab();
+  skel.remove();
   if (outer) {
     outer.slot.replaceChildren(addBtn);
     panel.append(...repoSectionHead('skills'), content);
@@ -7259,6 +7271,7 @@ async function renderTokensTab(panel, { admin, onKeysChanged }) {
     reveal.scrollIntoView?.({ block: 'nearest' });
   }
   async function refreshKeys() {
+    if (!listEl.childElementCount) listEl.append(ui.skeletonList({ rows: 2 }));
     const res = await api('/api/mcp-tokens');
     const active = (res.tokens || []).filter((t) => t.active);
     listEl.textContent = '';

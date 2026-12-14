@@ -3162,6 +3162,19 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 @keyframes tc-skel-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
 .tc-skel { animation: tc-skel-pulse 1.6s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .tc-skel { animation: none; } }
+/* Skeletons appear only after ~150ms (no flicker on fast loads); appearing is instant, so nothing moves for reduced motion. */
+@keyframes tc-skel-appear { to { visibility: visible; } }
+.tc-skel-wrap { visibility: hidden; animation: tc-skel-appear 0s linear 150ms forwards; }
+.tc-skel-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 0.75rem; }
+.tc-skel-tile { display: flex; flex-direction: column; gap: 0.55rem; padding: 0.9rem; border: 1px solid var(--tc-border); border-radius: 12px; }
+.tc-skel-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 40px; }
+.tc-skel-list { display: flex; flex-direction: column; gap: 0.6rem; }
+.tc-skel-row { display: flex; align-items: center; gap: 0.65rem; min-height: 56px; padding: 0.55rem 0.7rem; border: 1px solid var(--tc-border); border-radius: 12px; }
+.tc-skel-row-text { flex: 1; display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.tc-skel-table { display: flex; flex-direction: column; gap: 0.7rem; }
+.tc-skel-trow { display: grid; gap: 0.75rem; }
+.tc-skel-chips { display: flex; gap: 0.5rem; overflow: hidden; }
+.tc-skel-form { gap: 0.45rem; }
 .tc-skel-stack { display: flex; flex-direction: column; gap: 0.55rem; padding: 0.2rem 0; }
 .tc-skel-line { height: 10px; }
 .tc-skel-icon { width: 28px; height: 28px; border-radius: 8px; }

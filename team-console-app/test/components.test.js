@@ -538,3 +538,31 @@ test('unsaved changes: explicit-save panels ask (in page) before closing, switch
   assert.match(appJs, /guardUnsaved\(\(\) => \{ tabs\.select\(key, \{ silent: true \}\); selectTab\(key\); \}\)/);
   assert.match(appJs, /window\.addEventListener\('beforeunload', \(e\) => \{\n\s*if \(!isDirty\(\) && !state\.notesEditing\) return;/);
 });
+
+test('loading skeletons: shared helpers that wait ~150ms and stop pulsing for reduced motion; every fetch-driven panel uses one', async () => {
+  const fsp = await import('node:fs/promises');
+  const css = await fsp.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
+  const agentJs = await fsp.readFile(new URL('../public/agentActions.js', import.meta.url), 'utf8');
+  for (const name of ['skeletonLines', 'skeletonTile', 'skeletonCardHeader', 'skeletonList', 'skeletonTable', 'skeletonForm', 'skeletonChips']) {
+    assert.match(componentsJs, new RegExp(`export function ${name}\\(`));
+  }
+  assert.match(css, /\.tc-skel-wrap \{ visibility: hidden; animation: tc-skel-appear 0s linear 150ms forwards; \}/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{ \.tc-skel \{ animation: none; \} \}/);
+  // Guard: an open*/render* function that GETs from /api shows a skeleton first, unless allowlisted with a reason.
+  const ALLOW = {
+    openChatDrawer: 'loads a skill on demand inside a sent message; the chat shows its typing indicator',
+    openConnectAiDrawer: 'fetches only the MCP key count for a tab badge; the panels themselves (renderTokensTab, renderSkillsTab) show skeletons'
+  };
+  const missing = [];
+  for (const chunk of appJs.split(/\n(?=(?:async )?function )/)) {
+    const m = chunk.match(/^(?:async )?function (\w+)/);
+    if (!m || !/^(open|render)/.test(m[1])) continue;
+    if (/api\((['`])\/api\/[^'`]*\1\)/.test(chunk) && !/skeleton\w*\(/.test(chunk) && !ALLOW[m[1]]) missing.push(m[1]);
+  }
+  assert.deepEqual(missing, [], 'add a ui.skeleton*() before the data arrives, or allowlist with a reason');
+  assert.match(agentJs, /wrap\.replaceChildren\(ui\.skeletonList\(\{ rows: 3 \}\)\);/, 'agent requests');
+  for (const fn of ['renderSkillsTab', 'renderTokensTab']) {
+    const start = appJs.indexOf(`async function ${fn}(`);
+    assert.match(appJs.slice(start, start + 1500), /ui\.skeleton(List|Chips)\(/, fn);
+  }
+});
