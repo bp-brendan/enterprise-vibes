@@ -2,12 +2,20 @@ import { activeBroadcast, viewForAgents } from './broadcast.js';
 import { VISIBILITY_LABELS, activityForAgents, describeApps } from './context.js';
 import { eventsSince } from './skillFallback.js';
 import { httpError, isExposable, logError } from './errors.js';
-import { stripUiKeys } from './repo/schemas.js';
+import { skillTextForAgents } from './repo/schemas.js';
 import { WRITE_TOOL_NAMES } from './agentActions.js';
 
 /** A skill as agents see it: no UI-only frontmatter or display fields, and no Admin-only skills. */
-function skillForAgents({ name, summary, bytes, enabled, content }) {
-  return { name, summary, ...(bytes !== undefined ? { bytes } : {}), enabled, ...(content !== undefined ? { content: stripUiKeys(content) } : {}) };
+function skillForAgents({ name, summary, bytes, enabled, content, steps }) {
+  return {
+    name,
+    summary,
+    ...(bytes !== undefined ? { bytes } : {}),
+    enabled,
+    // A step-by-step skill lists its step titles; get_team_skill spells the steps out in the text.
+    ...(Array.isArray(steps) && steps.length ? { steps: steps.map((st) => st.title) } : {}),
+    ...(content !== undefined ? { content: skillTextForAgents(content) } : {})
+  };
 }
 async function agentSkills(store) {
   return (await store.listSkills()).filter((s) => s.visibility !== 'admin');

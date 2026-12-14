@@ -452,7 +452,7 @@ test('Work with AI drawer: Connect your agent generates a key into the prompt; S
   assert.match(js, /text: '\+ Add skill'/);
   assert.match(js, /class: 'tc-skill-card/);
   assert.match(js, /function outputExternalUrl/);
-  assert.match(js, /class: 'tc-chat-skill-details'/);
+  assert.match(js, /className: 'tc-chat-skill-details'/);
   assert.match(css, /\.tc-output-link:hover[\s\S]*?color:\s*var\(--tc-ink-secondary\)[\s\S]*?text-decoration:\s*underline/);
   assert.doesNotMatch(js, /Create scoped read-only MCP token|Mint New Read-Only Token/);
   assert.match(js, /agentSetupPromptTemplate/);

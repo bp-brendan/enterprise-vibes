@@ -39,6 +39,7 @@ export const CONSOLE_FIELD_CATEGORY = {
   mcp: 'ai',
   agents: 'ai',
   skillLabels: 'skills-toggle',
+  skillOrder: 'skills-toggle',
   assistant: 'ai',
   aiMonthlyTokensPerPerson: 'ai',
   apps: 'apps',
@@ -108,6 +109,7 @@ export function consoleJsonFromConfig(cfg) {
       repoAlerts: cfg.statusPulse?.repoAlerts !== false
     },
     skillLabels: { ...(cfg.skillLabels || {}) },
+    ...(Array.isArray(cfg.skillOrder) && cfg.skillOrder.length ? { skillOrder: [...cfg.skillOrder] } : {}),
     homeLayout: {
       order: [...(cfg.homeLayout?.order || [])],
       hidden: [...(cfg.homeLayout?.hidden || [])]
@@ -169,6 +171,7 @@ export function configPatchFromConsoleJson(json, currentCfg = {}) {
   patch.ephemeral = ephemeralPolicy({ ephemeral: json.ephemeral || {} });
   if (json.homeLayout) patch.homeLayout = json.homeLayout;
   if (json.skillLabels) patch.skillLabels = json.skillLabels;
+  if (Array.isArray(json.skillOrder)) patch.skillOrder = json.skillOrder;
   patch.pinnedOutputs = json.pinnedOutputs || {};
   patch.projectRepos = json.projectRepos || {};
   return patch;
