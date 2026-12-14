@@ -1,7 +1,7 @@
 // Broker authentication. IBM's recommended scheme is "Bearer CRN": Resource Controller sends an IAM access token
 // (JWT, RS256) whose identity is the broker's CRN. We verify it with WebCrypto against IAM's published keys and
 // check the identity against ALLOWED_BROKER_CRNS. Basic stays as a fallback (BROKER_AUTH_MODE=basic|bearer_crn|both).
-import { checkBasicAuth } from './util.js';
+import { checkBasicAuth, withTimeout } from './util.js';
 
 const SKEW_S = 60;
 const JWKS_TTL_MS = 6 * 3_600_000; // re-read IAM's keyset at most every 6 hours unless a kid is missing
@@ -39,7 +39,7 @@ async function importJwk(jwk) {
 }
 
 async function loadKeys(url, fetchImpl, now) {
-  const res = await fetchImpl(url, { headers: { accept: 'application/json' } });
+  const res = await fetchImpl(url, withTimeout({ headers: { accept: 'application/json' } }, 5000));
   if (!res.ok) throw new Error(`IAM keys HTTP ${res.status}`);
   const body = await res.json();
   for (const k of Array.isArray(body.keys) ? body.keys : []) {

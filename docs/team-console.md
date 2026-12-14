@@ -500,6 +500,11 @@ framework: Bearer CRN broker authentication, the enable/disable lifecycle (billi
 suspended or an instance awaits reclamation), a configurable list of locations and optional IBM Cloud SSO on the
 dashboard.
 
+**Stopping billing.** Undeploying Teamspace (`terraform destroy`, or undeploying its configuration in IBM Cloud
+Projects, including a self-destruct undeploy) deletes the `teamspace` service instance. IBM then tells the broker,
+which stops metering at that moment: the last partial hour is billed once and nothing after. A restore during IBM's
+reclamation period resumes billing. See the broker's [runbook](../teamspace-broker/RUNBOOK.md).
+
 ## Run it locally
 
 ```bash
