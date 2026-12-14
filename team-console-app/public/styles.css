@@ -192,11 +192,19 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .tc-role-chip.is-static { cursor: default; }
 
 .tc-role-dot {
-  width: 7px;
-  height: 7px;
+  width: 10px;
+  height: 10px;
+  flex: none;
   border-radius: 50%;
   background: var(--tc-accent-blue);
 }
+/* The view switcher's dot in the header: a fixed fill per view inside a 2px ring that contrasts with the header button
+   (brandTokens.js viewDotTokens picks white or near-black per theme, at least 3:1). */
+.tc-header .tc-role-dot {
+  background: var(--tc-hb-dot-admin, #8A3FFC);
+  box-shadow: 0 0 0 2px var(--tc-hb-dot-ring, var(--tc-header-btn-ink));
+}
+.tc-header .tc-role-chip.is-regular .tc-role-dot { background: var(--tc-hb-dot-regular, #8D8D8D); }
 
 .tc-nav-btn {
   display: inline-flex;

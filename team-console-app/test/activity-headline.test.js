@@ -36,3 +36,15 @@ test('MCP get_recent_activity entries carry the same summary', () => {
   assert.equal(e.summary, 'Updated brand colors');
   assert.equal(e.source, 'teamspace');
 });
+
+test('the view switcher dot keeps at least 3:1 against any header button (ring), with a vivid Admin fill', async () => {
+  const { headerButtonTokens, hexContrast } = await import('../public/brandTokens.js');
+  const headers = ['#FFFFFF', '#F4F4F4', '#161616', '#262626', '#0F62FE', '#002D9C', '#808080', '#FFB000', '#DA1E28', '#24A148', '#8A3FFC', '#004144', '#E0E0E0', '#6F6F6F'];
+  for (const bg of headers) {
+    const t = headerButtonTokens({ '--tc-header-bg': bg, '--tc-header-ink': '#FFFFFF' });
+    assert.ok(hexContrast(t['--tc-hb-dot-ring'], t['--tc-hb-bg']) >= 3, `ring on ${bg}`);
+    assert.ok(hexContrast(t['--tc-hb-dot-ring'], t['--tc-hb-hover']) >= 3, `ring on ${bg} hover`);
+    assert.match(t['--tc-hb-dot-admin'], /^#(A56EFF|8A3FFC|EE5396|D02670|6929C4)$/i);
+    assert.notEqual(t['--tc-hb-dot-admin'], t['--tc-hb-dot-regular']);
+  }
+});
