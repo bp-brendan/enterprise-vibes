@@ -1382,7 +1382,7 @@ function renderMarkdownInto(container, markdown) {
 
 /* Shown while a team has no notes yet: what Team Notes are for, as examples to edit. */
 const STARTER_NOTES = {
-  title: 'Team Notes',
+  title: '',
   markdown: [
     'Notes everyone on the team sees on Home, and that Ask and connected agents can read. For example:',
     '',
@@ -1416,14 +1416,16 @@ function renderNotes() {
   const editBtnEl = $('tc-notes-edit-btn');
   if (editBtnEl && !state.notesEditing) editBtnEl.hidden = Boolean(readOnly);
   const hasNotes = Boolean(String(notes?.markdown || '').trim());
-  if (notes?.title && hasNotes) {
-    view.appendChild(el('h3', { text: notes.title }));
+  // A title that only repeats the card's own heading ("Team Notes", "Notes") adds nothing, so it isn't shown.
+  const cardTitle = String(view.closest('section, article')?.querySelector('h2')?.textContent || 'Team Notes').trim().toLowerCase();
+  const noteTitle = String(notes?.title || '').trim();
+  if (noteTitle && hasNotes && !['team notes', 'notes', cardTitle].includes(noteTitle.toLowerCase())) {
+    view.appendChild(el('h3', { text: noteTitle }));
   }
   const footer = $('tc-notes-footer');
   if (!hasNotes) {
     // Nothing saved yet: show what Team Notes are for, as example notes the team edits into its own. They live only
     // in the page, so the AI assistant and agents never read them as real team facts.
-    view.appendChild(el('h3', { text: STARTER_NOTES.title }));
     const sample = el('div', { class: 'tc-notes-starter' });
     renderMarkdownInto(sample, STARTER_NOTES.markdown);
     view.appendChild(sample);
