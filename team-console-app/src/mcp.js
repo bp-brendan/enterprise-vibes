@@ -2,7 +2,7 @@ import { activeBroadcast, viewForAgents } from './broadcast.js';
 import { VISIBILITY_LABELS, activityForAgents, describeApps } from './context.js';
 import { eventsSince } from './skillFallback.js';
 import { httpError, isExposable, logError } from './errors.js';
-import { skillTextForAgents } from './repo/schemas.js';
+import { parseFrontmatter, skillInputs, skillTextForAgents } from './repo/schemas.js';
 import { WRITE_TOOL_NAMES } from './agentActions.js';
 
 /** A skill as agents see it: no UI-only frontmatter or display fields, and no Admin-only skills. */
@@ -25,6 +25,34 @@ async function agentSkill(store, name) {
   if (skill.visibility === 'admin') throw Object.assign(new Error(`Skill not found: ${skill.name}`), { rpcCode: -32602 });
   return skillForAgents(skill);
 }
+
+/* ---------- Team skills as MCP prompts (prompts/list, prompts/get) ---------- */
+
+const MAX_ARG_CHARS = 2000;
+
+/** The prompt arguments for a skill: its `inputs:`, a `step` for step-by-step skills, and a free-text `request`. */
+function promptArguments(skill) {
+  const inputs = skillInputs(parseFrontmatter(skill.content || '') || {});
+  const args = inputs.map((it) => ({ name: it.name, description: it.description, required: it.required }));
+  const steps = Array.isArray(skill.steps) ? skill.steps : [];
+  if (steps.length && !args.some((a) => a.name === 'step')) {
+    const titles = steps.map((st, i) => `${i + 1}. ${st.title}`).join('; ');
+    args.push({ name: 'step', description: `Run only this step, 1–${steps.length} (${titles}). Leave empty to run every step in order.`, required: false });
+  }
+  if (!args.some((a) => a.name === 'request')) {
+    args.push({ name: 'request', description: 'What you need from this skill, in your own words (optional): a project, app, person or question to focus on.', required: false });
+  }
+  return args;
+}
+
+/** A prompt description for prompts/list. watsonx Orchestrate and other clients need one for every prompt. */
+function promptDescription(skill) {
+  const base = String(skill.summary || '').trim() || `Run the team skill "${skill.name}" from this Teamspace.`;
+  const steps = Array.isArray(skill.steps) ? skill.steps.length : 0;
+  return `${base}${/[.!?]$/.test(base) ? '' : '.'} Team skill${steps ? `, ${steps} steps` : ''}; uses live Teamspace data over MCP.`.slice(0, 1024);
+}
+
+const SCOPE_AREA_LABELS = { projects: 'projects and outputs', notes: 'team notes', diagrams: 'architecture diagrams' };
 
 /** Which MCP scope (Admin setting mcp.scope.*) each tool and resource needs. Diagrams are a field, not a tool. */
 const TOOL_SCOPE = {
@@ -242,6 +270,9 @@ export function buildLlmsTxt(baseUrl, config, repo = null) {
     '- team://notes — Shared team notes (Markdown)',
     '- team://skills/<name> — Individual shared team skill SKILL.md instructions',
     '',
+    '## MCP prompts',
+    '- prompts/list and prompts/get: every enabled team skill is also a prompt named after the skill, with arguments from its inputs, a `step` for step-by-step skills, and an optional `request`.',
+    '',
     '## Team skills Bundle',
     `- ZIP download: ${origin}/api/skills/bundle.zip`,
     `- List JSON: ${origin}/api/skills`,
@@ -444,6 +475,68 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
     throw Object.assign(new Error(`Unknown resource URI: ${target}`), { rpcCode: -32602 });
   }
 
+  /** Enabled, member-visible team skills (starter or team-authored), when skills are in MCP scope. */
+  async function promptSkills(scope) {
+    if (!scope.skills) return [];
+    return (await agentSkills(store)).filter((s) => s.enabled === true);
+  }
+
+  async function listPrompts() {
+    const scope = mcpScopeOf(await store.getConfig());
+    const skills = await promptSkills(scope);
+    const out = [];
+    for (const s of skills) {
+      const full = await store.getSkill(s.name).catch(() => null);
+      if (!full) continue;
+      out.push({ name: s.name, title: s.buttonLabel || s.name, description: promptDescription(full), arguments: promptArguments(full) });
+    }
+    return out;
+  }
+
+  async function getPrompt(name, rawArgs = {}) {
+    const promptName = String(name || '').trim();
+    if (!promptName) throw Object.assign(new Error('Prompt name is required'), { rpcCode: -32602 });
+    if (!rawArgs || typeof rawArgs !== 'object' || Array.isArray(rawArgs)) throw Object.assign(new Error('Prompt arguments must be an object'), { rpcCode: -32602 });
+    const scope = mcpScopeOf(await store.getConfig());
+    if (!scope.skills) throw outOfScope('skills');
+    const notFound = () => Object.assign(new Error(`Prompt not found: ${promptName}`), { rpcCode: -32602 });
+    const skill = await store.getSkill(promptName).catch(() => null);
+    if (!skill || skill.visibility === 'admin' || skill.enabled !== true) throw notFound();
+
+    const defs = promptArguments(skill);
+    const values = {};
+    for (const d of defs) {
+      const v = rawArgs[d.name];
+      const text = v === undefined || v === null ? '' : String(v).trim().slice(0, MAX_ARG_CHARS);
+      if (d.required && !text) throw Object.assign(new Error(`Missing required argument: ${d.name}`), { rpcCode: -32602 });
+      if (text) values[d.name] = text;
+    }
+    const steps = Array.isArray(skill.steps) ? skill.steps : [];
+    let stepLine = '';
+    if (values.step && steps.length && !skillInputs(parseFrontmatter(skill.content || '') || {}).some((it) => it.name === 'step')) {
+      const n = Number(values.step);
+      if (!Number.isInteger(n) || n < 1 || n > steps.length) throw Object.assign(new Error(`step must be a number from 1 to ${steps.length}`), { rpcCode: -32602 });
+      const st = steps[n - 1];
+      stepLine = `Run only step ${n} of ${steps.length}: **${st.title}**: ${st.prompt}${st.link ? ` (${st.link})` : ''}`;
+      delete values.step;
+    }
+    const off = Object.keys(SCOPE_AREA_LABELS).filter((k) => !scope[k]).map((k) => SCOPE_AREA_LABELS[k]);
+    const request = values.request;
+    delete values.request;
+    const lines = [
+      `Run the Teamspace team skill "${skill.name}" below. Read live values (projects, outputs, notes, status) with this Teamspace's MCP tools; never guess them.`,
+      ...(off.length ? [`An Admin turned off ${off.join(', ')} for MCP in this Teamspace: don't ask for or invent them.`] : []),
+      ...(Object.keys(values).length ? ['', 'Inputs:', ...Object.entries(values).map(([k, v]) => `- ${k}: ${v}`)] : []),
+      ...(stepLine ? ['', stepLine] : []),
+      ...(request ? ['', `Request: ${request}`] : []),
+      '',
+      '---',
+      '',
+      skillTextForAgents(skill.content)
+    ];
+    return { description: promptDescription(skill), messages: [{ role: 'user', content: { type: 'text', text: lines.join('\n') } }] };
+  }
+
   async function handleOne(message, call = {}) {
     if (!message || typeof message !== 'object' || Array.isArray(message)) {
       return jsonRpcError(null, -32600, 'Invalid JSON-RPC request object.');
@@ -461,7 +554,7 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
         case 'initialize':
           return jsonRpcSuccess(id, {
             protocolVersion: negotiateProtocolVersion(params?.protocolVersion),
-            capabilities: { tools: {}, resources: {} },
+            capabilities: { tools: {}, resources: {}, prompts: {} },
             serverInfo: { name: config.teamName || 'Teamspace', version: MCP_SERVER_VERSION }
           });
         case 'ping':
@@ -480,6 +573,10 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
           return jsonRpcSuccess(id, { resources: await listResources() });
         case 'resources/read':
           return jsonRpcSuccess(id, await readResource(params?.uri));
+        case 'prompts/list':
+          return jsonRpcSuccess(id, { prompts: await listPrompts() });
+        case 'prompts/get':
+          return jsonRpcSuccess(id, await getPrompt(params?.name, params?.arguments || {}));
         default:
           return jsonRpcError(id, -32601, `Method not found: ${method}`);
       }

@@ -138,7 +138,9 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
       ]);
     } catch (err) {
       logError('IAM access group listing failed', err);
-      throw iamUnavailableError('access groups');
+      // Keep what IAM said (status, IDs; outage or explicit 403) so sign-in checks can tell an outage from a denial.
+      if (err?.outage) throw err;
+      throw keepUpstream(iamUnavailableError('access groups'), err);
     }
     // Names and photos are a nicety: without them, members still show by IAM ID.
     const accountUsers = await listAccountUsers().catch(() => []);
@@ -171,21 +173,35 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
     };
   }
 
+  // The IAM id each email last resolved to, so sign-in checks can key their outage grace cache by IAM id.
+  const iamIds = new Map();
+  const iamIdFor = (email) => iamIds.get(String(email || '').trim().toLowerCase()) || '';
+
   async function resolveMembership(email) {
+    const m = await resolveMember(email);
     const target = String(email || '').trim().toLowerCase();
-    if (!target) return 'none';
-    if (config.adminEmails.includes(target)) return 'admin';
+    if (m.iamId) iamIds.set(target, m.iamId);
+    else iamIds.delete(target);
+    if (iamIds.size > 5000) iamIds.delete(iamIds.keys().next().value);
+    return m.role;
+  }
+
+  /** { role, iamId } for an email: 'admin', 'user' or 'none'. Throws when IAM can't be asked. */
+  async function resolveMember(email) {
+    const target = String(email || '').trim().toLowerCase();
+    if (!target) return { role: 'none', iamId: '' };
+    if (config.adminEmails.includes(target)) return { role: 'admin', iamId: '' };
     if (config.demoMode) {
       const m = demoMembers.find((x) => x.email.toLowerCase() === target);
-      if (!m) return 'user';
-      return m.role === 'admin' ? 'admin' : 'user';
+      if (!m) return { role: 'user', iamId: '' };
+      return { role: m.role === 'admin' ? 'admin' : 'user', iamId: m.iamId };
     }
     // Fail closed: sample members never grant access outside demo mode.
-    if (!teamReady()) return 'none';
+    if (!teamReady()) return { role: 'none', iamId: '' };
     const team = await listTeam();
     const match = team.members.find((m) => String(m.email || '').toLowerCase() === target);
-    if (!match) return 'none';
-    return match.role === 'admin' ? 'admin' : 'user';
+    if (!match) return { role: 'none', iamId: '' };
+    return { role: match.role === 'admin' ? 'admin' : 'user', iamId: match.iamId || '' };
   }
 
   async function resolveRole(email) {
@@ -360,6 +376,8 @@ export function createIamService(config, { iamClient, fetchImpl = globalThis.fet
     listTeam,
     listAccountUsers,
     resolveMembership,
+    resolveMember,
+    iamIdFor,
     resolveRole,
     addMember,
     setMemberRole,

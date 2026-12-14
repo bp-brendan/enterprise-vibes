@@ -331,6 +331,7 @@ export const CATALOG_SCHEMA = {
 };
 
 export const MAX_SKILL_STEPS = 8;
+export const MAX_SKILL_INPUTS = 5;
 /** Places in Teamspace a skill step can open (`open:`), besides an https `link:`. */
 export const STEP_OPEN_TARGETS = ['work-with-ai', 'mcp-tokens', 'new-project', 'notes'];
 
@@ -350,6 +351,21 @@ export const SKILL_FRONTMATTER_SCHEMA = {
     fallback_mode: { enum: ['event_list', 'raw_cleanup', 'hide'] },
     // Reserved for a later home-page card; accepted and ignored for now.
     home_card: { type: 'string', maxLength: 80 },
+    // Named inputs an agent fills in when it runs the skill as an MCP prompt (prompts/get arguments).
+    inputs: {
+      type: 'array',
+      maxItems: MAX_SKILL_INPUTS,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['name', 'description'],
+        properties: {
+          name: { type: 'string', pattern: '^[a-z][a-z0-9_]{0,31}$' },
+          description: { type: 'string', minLength: 1, maxLength: 200 },
+          required: { type: 'boolean' }
+        }
+      }
+    },
     // A step-by-step flow: Ask runs one step at a time (Next / Back), and the $0 fallback shows each step's instructions.
     steps: {
       type: 'array',
@@ -517,6 +533,17 @@ export function skillSteps(fm) {
       ...(st.fallback === 'event_list' ? { fallback: 'event_list' } : {})
     }));
   return steps.length >= 2 ? steps : [];
+}
+
+/** A skill's named inputs from its frontmatter (name, description, required), cleaned; [] when it has none. */
+export function skillInputs(fm) {
+  const raw = Array.isArray(fm?.inputs) ? fm.inputs : [];
+  const seen = new Set();
+  return raw
+    .filter((it) => it && /^[a-z][a-z0-9_]{0,31}$/.test(String(it.name || '')) && typeof it.description === 'string' && it.description.trim())
+    .filter((it) => !seen.has(it.name) && seen.add(it.name))
+    .slice(0, MAX_SKILL_INPUTS)
+    .map((it) => ({ name: it.name, description: it.description.trim().slice(0, 200), required: it.required === true }));
 }
 
 /**
