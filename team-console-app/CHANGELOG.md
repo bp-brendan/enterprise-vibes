@@ -4,6 +4,10 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+## v2.7.0
+
+**In short:** agents connect more safely and more easily (OAuth sign-in by URL, prompts that never hold a key, watsonx Orchestrate with governed write access), admins get link previews, starter use cases, themes and fonts, and the home page is calmer, more accessible and works on a phone. It also says plainly when IBM Cloud itself is having trouble.
+
 - **Link previews for custom apps and shortcuts.** When an Admin pastes an https link into Add a custom app or Edit shortcuts, Teamspace reads the page's `<head>` on the server (`POST /api/url-preview`, `src/urlPreview.js`) for a name (og:site_name, og:title or a tidied `<title>`), a description, the theme colour and the best icon, and shows an editable preview tile. The fetch is guarded against SSRF: https on port 443 only, no credentials, every address resolved and refused if private, loopback, link-local, CGNAT, multicast, reserved or metadata (IPv4 and IPv6, mapped and NAT64 forms), the connection pinned to the checked address, at most 3 redirects each re-checked, 5 s, 512 KB, no cookies. Icons are PNG, ICO or WebP only (SVG refused), checked by magic bytes, scaled to 64 px when large, capped at 32 KB and stored in Teamspace (served from `/app-icons/<id>` on the app origin). Login walls and failures fall back to the Carbon icon and the hostname. Admin only, 10 a minute, recorded in Activity. Apps and shortcuts gain an optional `iconId` in console.json.
 - **Warnings are Yellow.** What needs attention filed a Warning broadcast under Red; broadcasts now go under their own severity (Red Alert → Red, Warning → Yellow, Info neither) in the demo reply, the Ask context and the skill's rules.
 - **Plain-word project states.** The status pulse, project chips and Ask context say "Deploy failed", "Install failed"… instead of `deploy_failed`.
