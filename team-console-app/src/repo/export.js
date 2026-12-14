@@ -33,6 +33,7 @@ export const CONSOLE_FIELD_CATEGORY = {
   homeLayout: 'look',
   sampleData: 'look',
   aiAllowanceRequests: 'ai',
+  notesMode: 'notes',
   broadcasts: 'notes',
   mcp: 'ai',
   skillLabels: 'skills-toggle',
@@ -82,6 +83,7 @@ export function consoleJsonFromConfig(cfg) {
     aiMonthlyTokensPerPerson: Number.isInteger(cfg.aiMonthlyTokensPerPerson) ? cfg.aiMonthlyTokensPerPerson : 30000,
     sampleData: cfg.sampleData === true,
     aiAllowanceRequests: cfg.aiAllowanceRequests !== false,
+    ...(cfg.notesMode === 'admins' ? { notesMode: 'admins' } : {}),
     apps: (cfg.apps || []).map((a) => {
       const app = {
         id: a.id,
@@ -150,6 +152,7 @@ export function configPatchFromConsoleJson(json, currentCfg = {}) {
   if (json.aiMonthlyTokensPerPerson !== undefined) patch.aiMonthlyTokensPerPerson = json.aiMonthlyTokensPerPerson;
   if (typeof json.sampleData === 'boolean') patch.sampleData = json.sampleData;
   if (typeof json.aiAllowanceRequests === 'boolean') patch.aiAllowanceRequests = json.aiAllowanceRequests;
+  patch.notesMode = json.notesMode === 'admins' ? 'admins' : 'everyone';
   patch.broadcastsEnabled = json.broadcasts?.enabled !== false;
   patch.mcpEnabled = json.mcp?.enabled !== false;
   if (typeof json.mcp?.userTokens === 'boolean') patch.mcpUserTokensEnabled = json.mcp.userTokens;

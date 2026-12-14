@@ -149,11 +149,38 @@ export function createAuthManager(
     return value;
   }
 
-  async function logout() {
+  // Per-session sign-out: the session id goes on a short denylist until the cookie would have expired anyway.
+  let revokedCache = null;
+  async function revokedSessionIds() {
+    if (revokedCache && now() - revokedCache.at < EPOCH_CACHE_MS) return revokedCache.ids;
+    const list = store?.getRevokedSessions ? await store.getRevokedSessions() : [];
+    revokedCache = { ids: new Set(list.map((r) => r.sid)), at: now() };
+    return revokedCache.ids;
+  }
+
+  /** Sign out the caller's own session only. Returns false when the request carries no valid session. */
+  async function logout(req) {
+    const cookies = parseCookies(req?.headers?.cookie || '');
+    const payload = verifyValue('session', cookies[COOKIE_NAME]);
+    if (!payload) return false;
+    if (payload.sid && store?.revokeSession) {
+      await store.revokeSession(payload.sid, payload.exp);
+      (await revokedSessionIds()).add(payload.sid);
+    }
+    return true;
+  }
+
+  /** Admin action: end every session (bumps the global session epoch). */
+  async function signOutEveryone() {
     if (!store?.bumpSessionEpoch) return;
     const value = await store.bumpSessionEpoch();
     epochCache = { value, at: now() };
   }
+
+  /** Outside demo mode, sign-in needs the Users access group; without it only admin_emails Admins get in. */
+  const membershipUnconfigured = () => !config.demoMode && !config.usersAccessGroupId;
+  const NO_GROUP_REASON =
+    "Sign-in is closed: this Teamspace has no users access group (the deployment's USERS_ACCESS_GROUP_ID is empty). An Admin listed in admin_emails can still sign in; ask your Platform Team to redeploy with the access group set.";
 
   async function resolveMembershipForEmail(email, fallbackRole = 'user') {
     const normalized = String(email || '').trim().toLowerCase();
@@ -167,7 +194,7 @@ export function createAuthManager(
         return config.demoMode ? fallbackRole : 'none';
       }
     }
-    return config.demoMode || !config.usersAccessGroupId ? fallbackRole : 'none';
+    return config.demoMode ? fallbackRole : 'none';
   }
 
   function demoUserFromRequest(req) {
@@ -193,7 +220,14 @@ export function createAuthManager(
     if (!payload) return null;
     const epoch = await getEpoch();
     if ((payload.ep ?? 0) !== epoch) return null;
-    if (!config.demoMode && config.usersAccessGroupId) {
+    if (payload.sid && (await revokedSessionIds()).has(payload.sid)) return null;
+    if (membershipUnconfigured()) {
+      // Fail closed: only admin_emails Admins and the one-time launch link's Admin keep a session.
+      if (config.adminEmails.includes(String(payload.email || '').toLowerCase())) return { ...payload, role: 'admin', isBrowser: true };
+      if (payload.method === 'bootstrap-launch-url' && payload.role === 'admin') return { ...payload, isBrowser: true };
+      return null;
+    }
+    if (!config.demoMode) {
       const membership = await resolveMembershipForEmail(payload.email, 'none');
       if (membership === 'none') return null;
       return { ...payload, role: membership, isBrowser: true };
@@ -452,6 +486,7 @@ export function createAuthManager(
       ...(safePicture ? { avatarUrl: safePicture } : {}),
       role,
       method,
+      sid: crypto.randomBytes(16).toString('hex'),
       ep: await getEpoch()
     };
   }
@@ -613,6 +648,10 @@ export function createAuthManager(
     }
     const email = String(claims.email || '').trim().toLowerCase();
     if (!email) return { ok: false, status: 403, reason: 'Signed-in identity did not provide an email.' };
+    if (membershipUnconfigured() && !config.adminEmails.includes(email)) {
+      logError('Sign-in refused', new Error('USERS_ACCESS_GROUP_ID is not set; only admin_emails Admins can sign in.'));
+      return { ok: false, status: 503, reason: NO_GROUP_REASON };
+    }
     if (!config.demoMode && config.usersAccessGroupId) {
       const membership = await resolveMembershipForEmail(email, 'none');
       if (membership === 'none') {
@@ -653,6 +692,7 @@ export function createAuthManager(
     handleOidcCallback,
     verifyIdToken,
     logout,
+    signOutEveryone,
     listMcpTokens,
     listConnectedAgents,
     createMcpToken,

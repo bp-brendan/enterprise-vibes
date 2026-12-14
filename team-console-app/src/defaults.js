@@ -185,6 +185,7 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
     sampleData: false,
     // People who run out of AI tokens can ask an Admin for more (Customize → AI). Admins can turn it off.
     aiAllowanceRequests: true,
+    notesMode: 'everyone',
     // Projects outside Teamspace's resource group that an Admin added (by ID).
     importedProjects: [],
     assistantName: 'Teamspace',

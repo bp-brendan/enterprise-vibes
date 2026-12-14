@@ -108,6 +108,8 @@ export const CONSOLE_SCHEMA = {
     aiMonthlyTokensPerPerson: { type: 'integer', minimum: 0, maximum: 10000000 },
     sampleData: { type: 'boolean' },
     aiAllowanceRequests: { type: 'boolean' },
+    // Who can edit Team Notes in the console: everyone (default) or Admins only.
+    notesMode: { enum: ['everyone', 'admins'] },
     apps: {
       type: 'array',
       maxItems: 60,
@@ -218,6 +220,7 @@ export const ADMIN_SETTINGS = Object.fromEntries(
     ['assistant.enabled', 'aiEnabled', 'AI assistant'],
     ['aiMonthlyTokensPerPerson', 'aiMonthlyTokensPerPerson', 'AI tokens per person'],
     ['aiAllowanceRequests', 'aiAllowanceRequests', 'AI allowance requests'],
+    ['notesMode', 'notesMode', 'Team Notes editing'],
     ['sampleData', 'sampleData', 'Sample projects'],
     ['statusPulse.ciAlerts', 'statusPulse.ciAlerts', 'Status Pulse CI alerts'],
     ['statusPulse.repoAlerts', 'statusPulse.repoAlerts', 'Status Pulse repo alerts'],

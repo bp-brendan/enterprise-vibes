@@ -236,7 +236,9 @@ The background commit writes only the fields that changed in Teamspace, onto the
 "governance": { "prRequiredFor": ["catalog", "skills-content", "rollback", "project-config", "apps"] }
 ```
 
-Any category above can go in the list. **Customize → Repo** shows the list in force, read-only; change it in `console.json`.
+Any category above can go in the list. **Customize → Repo** shows the list in force, read-only; change it in `console.json`. When `notes` or `pins` is governed, only Admins can change them (their change opens the pull request); members see a short reason.
+
+**Who edits Team Notes.** **Customize → Content & layout → Team Notes editing**: *Everyone can edit* (default) or *Admins edit, members read* (`notesMode`: `everyone` or `admins` in `console.json`, lockable with `fleet_policy`). With Admins only, members see Team Notes read only and the server refuses their edits.
 
 ### Sync modes
 
@@ -259,6 +261,8 @@ Teamspace remembers the values it last synced with the repo. On import, a value 
 **Customize → Repo → History** lists the last 20 commits that touched the folder, with author, date, message and a link. Each earlier commit has **Roll back to this version**:
 - when `rollback` is governed (the default), it opens a pull request that restores the folder exactly as it was at that commit;
 - otherwise (for example in `direct` mode) it commits that restore and applies it.
+
+**Activity → Roll back** follows the same rule: when `rollback` is governed it opens a pull request with the restored settings and notes, and nothing changes until it merges.
 
 Teamspace also keeps its own audit log (**Customize → Repo → Audit log**). It records every apply, failed apply, export, background sync of notes and pins, and rollback, with the commit SHA and who did it.
 
@@ -331,8 +335,11 @@ Set it back to `true` and deploy again to turn invites on.
 
 ## Security
 
-- **Sign-in sessions last 12 hours.** After that, people sign in again.
-- **Fail-closed sign-in:** every `/api/*` route needs a session whose email is in the team's `Users` or `Admins` access group. Anyone else gets `403`, and requests that aren't signed in get `401`.
+- **Sign-in sessions last 12 hours.** After that, people sign in again. **Log out** ends only your own session (it needs a signed-in, same-origin request, so another site can't sign anyone out). Admins also have **Sign everyone out** (profile menu), which ends every session and is recorded in Activity.
+- **Fail-closed sign-in:** every `/api/*` route needs a session whose email is in the team's `Users` or `Admins` access group. Anyone else gets `403`, and requests that aren't signed in get `401`. Without a users access group (`USERS_ACCESS_GROUP_ID` empty) sign-in is closed, except for Admins listed in `admin_emails`, instead of letting everyone in as a Member.
+- **Admins stay in charge:** the last Admin can't be demoted or removed, and Admins set by the deployment's `admin_emails` input can't be demoted in Teamspace (change `admin_emails` instead).
+- **Projects start only from the Team Catalog**, for Admins too. On a template that allows the self-destruct timer, the team's timer policy always applies (no choice means the default timer; Never only when allowed). Every project creation is recorded in Activity with who, the template, the flavor and the timer.
+- **Activity** keeps the latest 200 Admin entries and, separately, the latest 200 member entries, so member activity never pushes Admin actions out. It records Customize, notes, skills, catalog and sign-in page edits, team member invites, removals and role changes, team profile photos, project creation and rollbacks.
 - **No stored cloud keys:** the app swaps its Code Engine compute-resource token for short-lived IAM tokens through a trusted profile. The profile's access:
   - `iam-groups` Editor on the two team groups only;
   - `project` Viewer and Editor on the resource group;
@@ -381,7 +388,7 @@ A Platform Team running many Teamspaces can set Admin settings for all of them w
 }
 ```
 
-- **Keys** are console.json paths and use the same schema as the team repo: `assistant.enabled`, `assistant.model`, `aiMonthlyTokensPerPerson`, `aiAllowanceRequests`, `sampleData`, `statusPulse.ciAlerts`, `statusPulse.repoAlerts`, `broadcasts.enabled`, `mcp.enabled` and `mcp.scope.projects`, `mcp.scope.notes`, `mcp.scope.skills`, `mcp.scope.diagrams`, and the self-destruct timer limits `ephemeral.defaultTtlHours`, `ephemeral.maxTtlHours`, `ephemeral.allowNever`, `ephemeral.maxActivePerUser`.
+- **Keys** are console.json paths and use the same schema as the team repo: `assistant.enabled`, `assistant.model`, `aiMonthlyTokensPerPerson`, `aiAllowanceRequests`, `notesMode` (`everyone` or `admins`), `sampleData`, `statusPulse.ciAlerts`, `statusPulse.repoAlerts`, `broadcasts.enabled`, `mcp.enabled` and `mcp.scope.projects`, `mcp.scope.notes`, `mcp.scope.skills`, `mcp.scope.diagrams`, and the self-destruct timer limits `ephemeral.defaultTtlHours`, `ephemeral.maxTtlHours`, `ephemeral.allowNever`, `ephemeral.maxActivePerUser`.
 - **defaults** apply when the policy changes, like `teamspace_config`; Admins can change them afterwards. With a team repo connected the repo stays the source of truth for defaults.
 - **locked** keys need a default. They always win: Customize shows them disabled with a **Locked by Platform Team** tag, the API answers `403` with the reason, and a repo import or pull request can't change them.
 - An invalid policy changes nothing and says why in Activity. Applies and changes are recorded there as *fleet-policy*.
