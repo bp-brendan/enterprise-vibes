@@ -367,3 +367,22 @@ variable "ephemeral_teardown_mode" {
     error_message = "ephemeral_teardown_mode must be \"off\", \"warn-only\" or \"on\"."
   }
 }
+
+variable "teamspace_plan" {
+  type        = string
+  description = "Teamspace subscription plan: \"lite\" (default; free, one per IBM Cloud account) or \"standard\" (US$49/month per Teamspace, billed by the hour). Used only when create_service_instance is true."
+  default     = "lite"
+  nullable    = false
+
+  validation {
+    condition     = contains(["lite", "standard"], var.teamspace_plan)
+    error_message = "teamspace_plan must be \"lite\" or \"standard\"."
+  }
+}
+
+variable "create_service_instance" {
+  type        = bool
+  description = "Create the Teamspace subscription (an IBM Cloud service instance of \"teamspace\" on teamspace_plan). Off by default until the Teamspace service is registered in the IBM Cloud catalog."
+  default     = false
+  nullable    = false
+}

@@ -1,3 +1,4 @@
+import { AGENT_ACTION_KEYS, AGENT_ACTIONS, AGENT_MODES } from '../agentActions.js';
 /**
  * JSON schemas for the Teamspace repo folder, and a small validator for the subset of JSON Schema they use
  * (type, properties, required, additionalProperties, items, enum, const, pattern, minLength, maxLength,
@@ -102,6 +103,20 @@ export const CONSOLE_SCHEMA = {
           type: 'object',
           additionalProperties: false,
           properties: { projects: { type: 'boolean' }, notes: { type: 'boolean' }, skills: { type: 'boolean' }, diagrams: { type: 'boolean' } }
+        }
+      }
+    },
+    // Governed agent writes: master switch, kill switch ("All agents read-only") and a mode per action.
+    agents: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        writeEnabled: { type: 'boolean' },
+        readOnly: { type: 'boolean' },
+        actions: {
+          type: 'object',
+          additionalProperties: false,
+          properties: Object.fromEntries(AGENT_ACTION_KEYS.map((k) => [k, { enum: AGENT_MODES }]))
         }
       }
     },
@@ -238,7 +253,10 @@ export const ADMIN_SETTINGS = Object.fromEntries(
     ['ephemeral.defaultTtlHours', 'ephemeral.defaultTtlHours', 'Self-destruct timer: default'],
     ['ephemeral.maxTtlHours', 'ephemeral.maxTtlHours', 'Self-destruct timer: maximum'],
     ['ephemeral.allowNever', 'ephemeral.allowNever', 'Self-destruct timer: allow Never'],
-    ['ephemeral.maxActivePerUser', 'ephemeral.maxActivePerUser', 'Self-destruct timer: sandboxes per person']
+    ['ephemeral.maxActivePerUser', 'ephemeral.maxActivePerUser', 'Self-destruct timer: sandboxes per person'],
+    ['agents.writeEnabled', 'agents.writeEnabled', 'Agent actions'],
+    ['agents.readOnly', 'agents.readOnly', 'All agents read-only'],
+    ...AGENT_ACTION_KEYS.map((k) => [`agents.actions.${k}`, `agents.actions.${k}`, `Agent action: ${AGENT_ACTIONS[k].label}`])
   ].map(([key, field, label]) => [key, { field, label, schema: consoleProp(key) }])
 );
 export const ADMIN_SETTING_KEYS = Object.keys(ADMIN_SETTINGS);

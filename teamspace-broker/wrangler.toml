@@ -1,0 +1,30 @@
+# Teamspace Open Service Broker: Cloudflare Workers free plan (no Durable Objects, Queues or paid features).
+name = "teamspace-broker"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+
+# Set when deploying (needs the madewithbestpractice.com zone on this Cloudflare account):
+# routes = [{ pattern = "broker.madewithbestpractice.com", custom_domain = true }]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "teamspace-broker"
+database_id = "00000000-0000-0000-0000-000000000000" # replace with the ID from `wrangler d1 create teamspace-broker`
+migrations_dir = "migrations"
+
+# Two cron triggers (free plan allows a handful): hourly metering (+ reconciliation catch-up), daily reconciliation.
+# The daily expression must equal DAILY_CRON in src/index.js.
+[triggers]
+crons = ["5 * * * *", "17 3 * * *"]
+
+[vars]
+# Replace with the IDs Partner Center shows for the "teamspace" service and its plans (global catalog IDs).
+SERVICE_ID = "teamspace-service-id"
+LITE_PLAN_ID = "teamspace-lite-plan-id"
+STANDARD_PLAN_ID = "teamspace-standard-plan-id"
+PUBLIC_URL = "https://broker.madewithbestpractice.com"
+ENFORCE_ONE_LITE = "true"
+
+# Secrets (never in this file): wrangler secret put BROKER_USER | BROKER_PASSWORD | IBM_METERING_APIKEY
+# ALERT_WEBHOOK (optional, Slack-compatible incoming webhook URL) is set the same way.

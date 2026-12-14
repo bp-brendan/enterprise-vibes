@@ -4263,6 +4263,34 @@
                 }
               ],
               "description": "IBM Cloud Terraform provider API visibility."
+            },
+            {
+              "key": "teamspace_plan",
+              "display_name": "Teamspace plan",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "lite",
+              "options": [
+                {
+                  "displayname": "Lite (free, one per account)",
+                  "value": "lite"
+                },
+                {
+                  "displayname": "Standard (US$49/month per Teamspace)",
+                  "value": "standard"
+                }
+              ],
+              "description": "Teamspace subscription plan: Lite is free, one per IBM Cloud account; Standard is US$49 a month per Teamspace, billed by the hour. Used only when create_service_instance is true."
+            },
+            {
+              "key": "create_service_instance",
+              "display_name": "Create Teamspace subscription",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": false,
+              "description": "Create the Teamspace subscription (IBM Cloud service instance of \"teamspace\" on teamspace_plan). Off until the Teamspace service is in the IBM Cloud catalog. With Lite, the deploy stops early if the account already has a free Teamspace."
             }
           ],
           "outputs": [
@@ -5051,6 +5079,34 @@
                 }
               ],
               "description": "IBM Cloud Terraform provider API visibility."
+            },
+            {
+              "key": "teamspace_plan",
+              "display_name": "Teamspace plan",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "lite",
+              "options": [
+                {
+                  "displayname": "Lite (free, one per account)",
+                  "value": "lite"
+                },
+                {
+                  "displayname": "Standard (US$49/month per Teamspace)",
+                  "value": "standard"
+                }
+              ],
+              "description": "Teamspace subscription plan: Lite is free, one per IBM Cloud account; Standard is US$49 a month per Teamspace, billed by the hour. Used only when create_service_instance is true."
+            },
+            {
+              "key": "create_service_instance",
+              "display_name": "Create Teamspace subscription",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": false,
+              "description": "Create the Teamspace subscription (IBM Cloud service instance of \"teamspace\" on teamspace_plan). Off until the Teamspace service is in the IBM Cloud catalog. With Lite, the deploy stops early if the account already has a free Teamspace."
             }
           ],
           "outputs": [

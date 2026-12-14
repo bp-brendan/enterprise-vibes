@@ -20,6 +20,7 @@ import {
 } from './schemas.js';
 
 import { ephemeralPolicy } from '../ephemeral.js';
+import { agentsJsonFromConfig, sanitizeAgentsPolicy } from '../agentActions.js';
 
 export const REPO_FILES = ['console.json', 'notes.md', 'catalog.json', 'README.md'];
 
@@ -36,6 +37,7 @@ export const CONSOLE_FIELD_CATEGORY = {
   notesMode: 'notes',
   broadcasts: 'notes',
   mcp: 'ai',
+  agents: 'ai',
   skillLabels: 'skills-toggle',
   skillOrder: 'skills-toggle',
   assistant: 'ai',
@@ -120,6 +122,9 @@ export function consoleJsonFromConfig(cfg) {
   // The self-destruct timer policy: written only when it differs from the defaults.
   const eph = ephemeralPolicy(cfg);
   if (JSON.stringify(eph) !== JSON.stringify(ephemeralPolicy({}))) out.ephemeral = eph;
+  // Agent actions: written only when they differ from the defaults (off).
+  const agents = agentsJsonFromConfig(cfg);
+  if (agents) out.agents = agents;
   // Likewise MCP: written only when something is turned off.
   const scopeOff = Object.entries(cfg.mcpScope || {}).filter(([, v]) => v === false);
   if (cfg.mcpEnabled === false || cfg.mcpUserTokensEnabled === false || scopeOff.length) {
@@ -156,6 +161,7 @@ export function configPatchFromConsoleJson(json, currentCfg = {}) {
   if (typeof json.aiAllowanceRequests === 'boolean') patch.aiAllowanceRequests = json.aiAllowanceRequests;
   patch.notesMode = json.notesMode === 'admins' ? 'admins' : 'everyone';
   patch.broadcastsEnabled = json.broadcasts?.enabled !== false;
+  patch.agents = sanitizeAgentsPolicy(json.agents || {}, {});
   patch.mcpEnabled = json.mcp?.enabled !== false;
   if (typeof json.mcp?.userTokens === 'boolean') patch.mcpUserTokensEnabled = json.mcp.userTokens;
   patch.mcpScope = Object.fromEntries(['projects', 'notes', 'skills', 'diagrams'].map((k) => [k, json.mcp?.scope?.[k] !== false]));

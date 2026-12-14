@@ -3,6 +3,7 @@ import { VISIBILITY_LABELS, activityForAgents, describeApps } from './context.js
 import { eventsSince } from './skillFallback.js';
 import { httpError, isExposable, logError } from './errors.js';
 import { skillTextForAgents } from './repo/schemas.js';
+import { WRITE_TOOL_NAMES } from './agentActions.js';
 
 /** A skill as agents see it: no UI-only frontmatter or display fields, and no Admin-only skills. */
 function skillForAgents({ name, summary, bytes, enabled, content, steps }) {
@@ -248,7 +249,7 @@ export function buildLlmsTxt(baseUrl, config, repo = null) {
   ].join('\n');
 }
 
-export function createMcpHandler({ store, projectsService, catalogService, statusService, config, docsBuilder = null, repoSync = null, getCatalog = null }) {
+export function createMcpHandler({ store, projectsService, catalogService, statusService, config, docsBuilder = null, repoSync = null, getCatalog = null, agentWrites = null }) {
   /** Projects with pinned output keys, linked repo and each configuration's deployable architecture (diagrams included). */
   async function projectsForAgents() {
     const [raw, cfg] = await Promise.all([projectsService.listProjects(), store.getConfig()]);
@@ -277,7 +278,7 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
     return catalogService.getTeamCatalog(await store.getConfig());
   }
 
-  async function executeTool(name, args = {}) {
+  async function executeTool(name, args = {}, call = {}) {
     if (typeof name !== 'string' || !name) {
       throw Object.assign(new Error('Tool name is required'), { rpcCode: -32602 });
     }
@@ -285,6 +286,11 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
       throw Object.assign(new Error('Tool arguments must be an object'), { rpcCode: -32602 });
     }
 
+    // Governed agent writes: write keys only, through the same server functions as the UI (src/agentActions.js).
+    if (WRITE_TOOL_NAMES.has(name)) {
+      if (!agentWrites) throw Object.assign(new Error(`Unknown MCP tool: ${name}`), { rpcCode: -32601 });
+      return agentWrites.run(name, args, call);
+    }
     const scope = mcpScopeOf(await store.getConfig());
     if (TOOL_SCOPE[name] && !scope[TOOL_SCOPE[name]]) throw outOfScope(TOOL_SCOPE[name]);
     const result = await runTool(name, args, scope);
@@ -438,7 +444,7 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
     throw Object.assign(new Error(`Unknown resource URI: ${target}`), { rpcCode: -32602 });
   }
 
-  async function handleOne(message) {
+  async function handleOne(message, call = {}) {
     if (!message || typeof message !== 'object' || Array.isArray(message)) {
       return jsonRpcError(null, -32600, 'Invalid JSON-RPC request object.');
     }
@@ -462,11 +468,12 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
           return jsonRpcSuccess(id, {});
         case 'tools/list': {
           const scope = mcpScopeOf(await store.getConfig());
-          return jsonRpcSuccess(id, { tools: TOOL_DEFINITIONS.filter((t) => !TOOL_SCOPE[t.name] || scope[TOOL_SCOPE[t.name]]) });
+          const writeTools = agentWrites && call.session ? await agentWrites.toolsFor(call.session) : [];
+          return jsonRpcSuccess(id, { tools: [...TOOL_DEFINITIONS.filter((t) => !TOOL_SCOPE[t.name] || scope[TOOL_SCOPE[t.name]]), ...writeTools] });
         }
         case 'tools/call': {
           const toolName = params?.name;
-          const result = await executeTool(toolName, params?.arguments || {});
+          const result = await executeTool(toolName, params?.arguments || {}, call);
           return jsonRpcSuccess(id, toolResult(result));
         }
         case 'resources/list':
@@ -488,18 +495,19 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
     }
   }
 
-  async function handlePayload(payload) {
+  /** `call` = { session, clientName, ctx } for write tools and their audit; read tools ignore it. */
+  async function handlePayload(payload, call = {}) {
     if (Array.isArray(payload)) {
       if (payload.length === 0) return jsonRpcError(null, -32600, 'Empty batch request');
       if (payload.length > MAX_BATCH) return jsonRpcError(null, -32600, `Batch size exceeds max ${MAX_BATCH}`);
       const results = [];
       for (const item of payload) {
-        const res = await handleOne(item);
+        const res = await handleOne(item, call);
         if (res !== null) results.push(res);
       }
       return results.length > 0 ? results : null;
     }
-    return handleOne(payload);
+    return handleOne(payload, call);
   }
 
   return { handlePayload, TOOL_DEFINITIONS };

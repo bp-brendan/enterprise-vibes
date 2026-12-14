@@ -446,7 +446,12 @@ test('Work with AI drawer: Connect your agent generates a key into the prompt; S
   const css = await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
   assert.match(html, /<span class="tc-nav-label"><span class="tc-nav-label-long">Work with <\/span>AI<\/span>/);
   assert.doesNotMatch(html, /Connect AI/);
-  assert.match(js, /const labels = \{ connect: 'Connect your agent', skills: 'Skills', tokens: 'MCP tokens' \}/);
+  // One content switcher: Team skills | Starter skills | Connect your agent (MCP keys live inside Connect your agent).
+  assert.match(js, /const labels = \{ team: 'Team skills', starter: 'Starter skills', connect: 'Connect your agent' \}/);
+  assert.match(js, /class: 'tc-content-switcher', role: 'tablist'/);
+  assert.match(js, /\{ skills: lastSkills, tokens: 'connect' \}\[initialTab\]/, 'deep links to skills and tokens keep working');
+  assert.match(js, /ArrowRight: i \+ 1, ArrowLeft: i - 1, Home: 0, End: views\.length - 1/);
+  assert.match(css, /\.tc-switch \{[^}]*min-height: 44px/);
   assert.doesNotMatch(js, /Admin settings →/);
   assert.match(js, /function createSettingsLink/);
   assert.match(js, /text: '\+ Add skill'/);
@@ -546,7 +551,7 @@ test('panels: token tab counts keys, outputs are one list pinned-first, status r
   const fs = await import('node:fs/promises');
   const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   const css = await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
-  assert.match(js, /keyCount > 0 \? `\$\{labels\[key\]\} \(\$\{keyCount\}\)`/, 'MCP tokens (N) when one or more keys exist');
+  assert.match(js, /key === 'connect' \? \(counts\.keys \|\| null\)/, 'Connect your agent (N) when one or more keys exist');
   assert.match(js, /renderGroup\('', \[\.\.\.pinnedList, \.\.\.otherList\]\)/);
   assert.doesNotMatch(js, /'Pinned to card'|'All outputs'/);
   assert.match(js, /\(state\.status\?\.blocks \|\| \[\]\)\.filter\(\(b\) => b\.projectId === proj\.id\)/);

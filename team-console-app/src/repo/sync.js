@@ -523,13 +523,14 @@ export function createRepoSync({
    * edits open a pull request (the console keeps its state until merge); others commit directly.
    * Returns { mode: 'background'|'direct'|'pull-request', pendingReview?, commitSha?, noChange?, result? }.
    */
-  async function proposeChange({ next, what, actor, applyLocally, governedAs = '' }) {
+  async function proposeChange({ next, what, actor, applyLocally, governedAs = '', forceReview = false }) {
     const conn = await requireConnection();
     await assertWritable(conn);
     const governed = governedList(conn, await store.getRepoState());
     const categories = changedCategories(await currentModel(), next);
     // governedAs: the change as a whole is of that kind (such as a rollback), whatever fields it touches.
-    const review = Boolean(governedAs && governed.includes(governedAs)) || categories.some((c) => governed.includes(c));
+    // forceReview: always a pull request (an agent's skill proposal), whatever the team's governance list says.
+    const review = forceReview || Boolean(governedAs && governed.includes(governedAs)) || categories.some((c) => governed.includes(c));
     if (!review && categories.length && categories.every((c) => EVERYDAY_CATEGORIES.includes(c))) {
       const result = applyLocally ? await applyLocally() : undefined;
       scheduleBackgroundSync({ actor });

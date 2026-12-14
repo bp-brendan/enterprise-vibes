@@ -63,7 +63,7 @@ export function applyLocks(cfg, policy) {
   for (const key of policy.locked) {
     const { field } = ADMIN_SETTINGS[key];
     const top = field.split('.')[0];
-    if (field.includes('.')) out[top] = { ...(out[top] || {}) };
+    if (field.includes('.')) out[top] = structuredClone(out[top] || {});
     setPath(out, field, policy.defaults[key]);
   }
   out.fleetPolicy = describePolicy(policy);
