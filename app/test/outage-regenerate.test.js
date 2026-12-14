@@ -56,7 +56,7 @@ test('studio: Object Storage 5xx is named; scale-to-zero wake errors stay separa
 
 test('Agent Connect: Regenerate prompt replaces the key (same label and expiry), the old key stops working', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'evibes-regen-'));
-  const srv = await start({ localDataDir: dir, sessionSecret: 'regen-session-secret-xyz', shareSecret: 'regen-share' });
+  const srv = await start({ localDataDir: dir, sessionSecret: 'regen-session-secret-xyz', shareSecret: 'regen-share' }); // pragma: allowlist secret
   const works = async (token) => (await fetch(`${srv.baseUrl}/api/site`, { headers: { Authorization: `Bearer ${token}` } })).status === 200;
   try {
     const first = await srv.auth.createAgentToken({ label: 'Cursor IDE', ttlDays: 90 });
