@@ -147,7 +147,7 @@ test('chat renderer: tables and fenced code render as DOM nodes, never innerHTML
   const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   const start = js.indexOf('function splitTableRow');
   const renderer = js.slice(start, js.indexOf('/* Shown while a team has no notes yet', start));
-  assert.ok(start > 0 && renderer.includes("el('table', { class: 'tc-md-table' })") && renderer.includes("el('pre', { class: 'tc-md-code' }"));
+  assert.ok(start > 0 && renderer.includes("el('table', { class: 'tc-md-table' })") && renderer.includes('ui.codeBlock(code.join'));
   assert.doesNotMatch(renderer, /\.innerHTML\s*=|insertAdjacentHTML/);
   assert.match(js, /text: msg\.skill\?\.name \? 'Copy as Markdown' : 'Copy'/);
 });

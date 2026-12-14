@@ -1565,6 +1565,20 @@ input:disabled + span,
 .tc-md-table tr:last-child td { border-bottom: 0; }
 .tc-md-code { margin: 0.4rem 0 0.6rem; padding: 0.6rem 0.75rem; overflow-x: auto; border-radius: 8px; background: var(--tc-surface-subtle); }
 .tc-md-code code { padding: 0; background: none; white-space: pre; }
+.tc-code-block { position: relative; }
+.tc-code-block .tc-md-code { padding-right: 2.6rem; }
+.tc-copy-btn { display: inline-flex; align-items: center; gap: 0.3rem; min-width: 32px; min-height: 32px; justify-content: center; padding: 0.25rem 0.4rem; border: 1px solid var(--tc-border, transparent); border-radius: 6px; background: var(--tc-surface, #fff); color: var(--tc-ink-secondary); cursor: pointer; }
+.tc-copy-btn:hover, .tc-copy-btn:focus-visible { color: var(--tc-ink-primary); }
+.tc-copy-btn.is-copied { color: var(--tc-accent-green, #198038); }
+.tc-code-copy { position: absolute; top: 0.35rem; right: 0.35rem; }
+/* Code block copy: always visible on touch; on hover or keyboard focus with a mouse. */
+@media (hover: hover) and (pointer: fine) {
+  .tc-code-block .tc-code-copy { opacity: 0; transition: opacity 120ms ease; }
+  .tc-code-block:hover .tc-code-copy, .tc-code-block:focus-within .tc-code-copy { opacity: 1; }
+}
+.tc-code-inline-copy { cursor: copy; border-radius: 4px; transition: background-color 120ms ease; }
+.tc-code-inline-copy:hover, .tc-code-inline-copy:focus-visible { background: color-mix(in srgb, var(--tc-accent-blue) 12%, var(--tc-surface-subtle)); outline-offset: 1px; }
+.tc-code-inline-copy.is-copied { background: color-mix(in srgb, var(--tc-accent-green, #198038) 16%, transparent); }
 .tc-chat-msg.user {
   background: var(--tc-accent-blue);
   border-color: var(--tc-accent-blue);

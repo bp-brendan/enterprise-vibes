@@ -323,6 +323,99 @@ export function errorState({ title, text = '', onRetry = null, retryText = 'Try 
   ]);
 }
 
+/* ---------- Copy: one control for code blocks, inline code, prompts, URLs and keys ---------- */
+
+let liveRegion = null;
+/** Say something to screen readers (one shared polite live region). */
+export function announce(msg) {
+  if (typeof document === 'undefined') return;
+  if (!liveRegion || !liveRegion.isConnected) {
+    liveRegion = el('div', { class: 'tc-sr-only', role: 'status', 'aria-live': 'polite' });
+    document.body.appendChild(liveRegion);
+  }
+  liveRegion.textContent = '';
+  requestFrame(() => { liveRegion.textContent = msg; });
+}
+
+const ICON_NS = 'http://www.w3.org/2000/svg';
+function svgIcon(paths) {
+  const svg = document.createElementNS(ICON_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 32 32');
+  svg.setAttribute('width', '16');
+  svg.setAttribute('height', '16');
+  svg.setAttribute('fill', 'currentColor');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const d of paths) {
+    const p = document.createElementNS(ICON_NS, 'path');
+    p.setAttribute('d', d);
+    svg.appendChild(p);
+  }
+  return svg;
+}
+const COPY_PATHS = ['M28,10V28H10V10H28m0-2H10a2,2,0,0,0-2,2V28a2,2,0,0,0,2,2H28a2,2,0,0,0,2-2V10a2,2,0,0,0-2-2Z', 'M4,18H2V4A2,2,0,0,1,4,2H18V4H4Z'];
+const CHECK_PATHS = ['M13 24 4 15 5.414 13.586 13 21.171 26.586 7.586 28 9 13 24z'];
+
+/** Copy `text` to the clipboard; resolves true when it worked. Announces "Copied" (or the failure) to screen readers. */
+export async function copyToClipboard(text, { announceText = 'Copied' } = {}) {
+  try {
+    await navigator.clipboard.writeText(String(text));
+    announce(announceText);
+    return true;
+  } catch {
+    announce('Copy failed. Select the text and copy it instead.');
+    return false;
+  }
+}
+
+/**
+ * CopyButton: copies the exact text (a string or a function returning one). Icon only by default (`label` adds text);
+ * swaps to a check and "Copied" for 1.4 s and announces it. `onCopied` runs after a successful copy (e.g. a toast).
+ */
+export function copyButton({ text, label = '', ariaLabel = 'Copy', title = '', className = 'tc-copy-btn', onCopied = null } = {}) {
+  const btn = el('button', { type: 'button', class: className, 'aria-label': ariaLabel, title: title || ariaLabel });
+  const paint = (copied) => {
+    btn.replaceChildren(svgIcon(copied ? CHECK_PATHS : COPY_PATHS), ...(label ? [el('span', { text: copied ? 'Copied' : label })] : []));
+    btn.classList.toggle('is-copied', copied);
+    btn.setAttribute('aria-label', copied ? 'Copied' : ariaLabel);
+  };
+  paint(false);
+  let timer = null;
+  btn.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    const value = typeof text === 'function' ? text() : text;
+    if (!(await copyToClipboard(value))) return;
+    paint(true);
+    onCopied?.();
+    clearTimeout(timer);
+    timer = setTimeout(() => paint(false), 1400);
+  });
+  return btn;
+}
+
+/** A code block with a copy button at its top-right (always shown on touch, on hover or focus with a mouse). */
+export function codeBlock(code, { className = 'tc-md-code' } = {}) {
+  return el('div', { class: 'tc-code-block' }, [
+    el('pre', { class: className }, [el('code', { text: code })]),
+    copyButton({ text: code, ariaLabel: 'Copy code', className: 'tc-copy-btn tc-code-copy' })
+  ]);
+}
+
+/** Inline code that copies itself on click or Enter, with a subtle hover cue. */
+export function copyableCode(text) {
+  const code = el('code', { class: 'tc-code-inline-copy', role: 'button', tabindex: '0', title: 'Click to copy', 'aria-label': `${text}, click to copy`, text });
+  const run = async () => {
+    if (!(await copyToClipboard(text))) return;
+    code.classList.add('is-copied');
+    code.title = 'Copied';
+    setTimeout(() => { code.classList.remove('is-copied'); code.title = 'Click to copy'; }, 1400);
+  };
+  code.addEventListener('click', run);
+  code.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); run(); }
+  });
+  return code;
+}
+
 /** LoadingState: skeleton lines for a panel that is still loading; shapes, not text, hidden from screen readers. */
 export function skeletonLines(widths = [90, 75, 60]) {
   return el('div', { class: 'tc-skel-stack', 'aria-hidden': 'true' }, widths.map((w) => el('span', { class: 'tc-skel tc-skel-line', style: `width:${w}%` })));

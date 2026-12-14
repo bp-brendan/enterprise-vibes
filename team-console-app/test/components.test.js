@@ -453,3 +453,20 @@ test('Customize has no header gear: Admin view → Customize is the entry, and t
   assert.match(appJs, /customizeBtn\.tabIndex = adminOn \? 0 : -1;/, 'keyboard reachable in Admin view');
   assert.match(appJs, /function createSettingsLink\(/, 'in-page links still open Customize');
 });
+
+test('copyButton: code blocks and inline code in notes and chat copy their exact text, with Copied feedback and an announcement', () => {
+  assert.match(componentsJs, /export function copyButton\(/);
+  assert.match(componentsJs, /export function codeBlock\(/);
+  assert.match(componentsJs, /export function copyableCode\(/);
+  assert.match(componentsJs, /'aria-live': 'polite'/);
+  assert.match(componentsJs, /navigator\.clipboard\.writeText\(String\(text\)\)/);
+  assert.match(appJs, /container\.appendChild\(ui\.copyableCode\(tok\.slice\(1, -1\)\)\);/, 'inline code (renderMarkdownInto: notes and chat)');
+  assert.match(appJs, /container\.appendChild\(ui\.codeBlock\(code\.join\('\\n'\)\)\);/, 'fenced code blocks');
+  assert.match(appJs, /await ui\.copyToClipboard\(text\)/, 'copyText (prompts, URLs, keys) uses the same copy');
+});
+
+test('the Ask skill row ends with a Manage skills chip for people who can manage skills', () => {
+  assert.match(appJs, /if \(canManageSkills\(\)\) row\.appendChild\(manageSkillsChip\(\)\);\n\s*updateScrollFade\(row\);/);
+  assert.match(appJs, /const canManageSkills = \(\) => isAdmin\(\);/);
+  assert.match(appJs, /openConnectAiDrawer\('team'\)/);
+});

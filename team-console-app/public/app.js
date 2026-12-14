@@ -187,7 +187,8 @@ function showToast(msg, { action = null } = {}) {
 
 async function copyText(text, label = 'Copied to clipboard', triggerEl = null) {
   try {
-    await navigator.clipboard.writeText(String(text));
+    // The shared copy (ui.copyToClipboard) also announces "Copied" to screen readers.
+    if (!(await ui.copyToClipboard(text))) throw new Error('copy failed');
     if (triggerEl && typeof triggerEl.classList !== 'undefined') {
       if (triggerEl._copyTimer) clearTimeout(triggerEl._copyTimer);
       if (!triggerEl.dataset.origHtml) triggerEl.dataset.origHtml = triggerEl.innerHTML;
@@ -1199,7 +1200,7 @@ function appendInlineFormatted(container, text) {
     } else if ((tok.startsWith('*') && tok.endsWith('*')) || (tok.startsWith('_') && tok.endsWith('_'))) {
       container.appendChild(el('em', { text: tok.slice(1, -1) }));
     } else if (tok.startsWith('`') && tok.endsWith('`')) {
-      container.appendChild(el('code', { text: tok.slice(1, -1) }));
+      container.appendChild(ui.copyableCode(tok.slice(1, -1)));
     } else if (tok.startsWith('[')) {
       const lm = tok.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
       if (lm) {
@@ -1246,7 +1247,7 @@ function renderMarkdownInto(container, markdown) {
       flushList();
       const code = [];
       while (++i < lines.length && !lines[i].trim().startsWith('```')) code.push(lines[i]);
-      container.appendChild(el('pre', { class: 'tc-md-code' }, [el('code', { text: code.join('\n') })]));
+      container.appendChild(ui.codeBlock(code.join('\n')));
       continue;
     }
     // A table: a header row, then a |---|---| separator row, then body rows.
