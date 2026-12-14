@@ -68,7 +68,7 @@ test('invites on: a new email address gets an IBM Cloud invite into the Users gr
 test('demo mode honours INVITES_ENABLED=false too', async () => {
   const iam = createIamService(loadConfig({ DEMO_MODE: 'true', INVITES_ENABLED: 'false' }));
   await assert.rejects(iam.addMember({ email: 'stranger@corp.example' }), { code: 'invites_disabled' });
-  const added = await iam.addMember({ email: 'samira@team-console.demo' });
+  const added = await iam.addMember({ email: 'samira@teamspace.example' });
   assert.equal(added.invited, false);
 });
 

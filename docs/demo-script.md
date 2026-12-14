@@ -1,10 +1,10 @@
 # Teamspace demo script (3 minutes)
 
-For IBM sellers, partners and TechZone sessions. It uses the **Demo for sellers and TechZone** variation (`demo` flavor), which costs $0 on free plans.
+For demos and trials. It uses the **Demo (sample content, 24-hour self-destruct)** variation (`demo` flavor), which costs $0 on free plans.
 
 ## Before the session (10 minutes, once)
 
-1. In the IBM Cloud catalog, open **Teamspace**, pick **Demo for sellers and TechZone ($0)** and deploy. Nothing needs filling in. In a used or borrowed account it reuses the Lite Object Storage and watsonx.ai instances and puts everything in its own `<prefix>-teamspace-<id>` resource group, so it's easy to find and remove.
+1. In the IBM Cloud catalog, open **Teamspace**, pick **Demo (sample content, 24-hour self-destruct)** and deploy. Nothing needs filling in. In a used or borrowed account it reuses the Lite Object Storage and watsonx.ai instances and puts everything in its own `<prefix>-teamspace-<id>` resource group, so it's easy to find and remove.
 2. Optional, for the Orchestrate moment: paste a watsonx Orchestrate instance CRN (a free trial works) into `orchestrate_instance_crn`. The Demo flavor then registers Teamspace in that instance as the MCP server `teamspace` during the deploy (`auto_register_orchestrate`, on by default here), with its own read-only key. Check the `orchestrate_registration_status` output; if it didn't work, use the [guided steps](team-console.md#watsonx-orchestrate) (two minutes).
 3. Open the one-time launch link from the deployment outputs (`teamspace_launch_url`). You're the Admin.
 4. **One minute before you present**, open Teamspace once. It scales to zero to stay free, so the first visit after a quiet spell takes 10 to 30 seconds. (`console_keep_warm` removes that wait but costs roughly US$20 to 25 a month, so leave it off unless you need it.)

@@ -51,7 +51,7 @@ IBM allows **one Lite instance per account** of Cloud Object Storage, watsonx.ai
 
 ## Summary for a budget owner
 
-- No purchase order, no new vendor: it runs in your existing IBM Cloud account under your existing IBM Cloud terms.
+- It runs in your own IBM Cloud account on free plans, and the IBM Cloud services it uses stay under your existing IBM Cloud terms.
 - \$0 estimated with defaults (including the Internal Tools flavor); the only way to be billed is to exceed the Code Engine or App ID free allowances, or to choose a paid plan or add-on. Lite plans (Object Storage, Cloudant, watsonx.ai) stop at their limits instead of billing.
 - Tear down any time from IBM Cloud Projects.
 

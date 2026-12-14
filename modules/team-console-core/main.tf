@@ -36,10 +36,12 @@ data "http" "resource_groups" {
   }
 }
 
-# Account type, best effort: Lite accounts allow one resource group, so "dedicated" falls back to the default group.
+# Account type, best effort, from the public Account Management API (GET /v1/accounts/{id}).
+# Lite accounts allow one resource group, so "dedicated" falls back to the default group. If the call fails or
+# the type is missing, Teamspace tries to create its own group as usual.
 data "http" "account" {
   count = !local.use_existing_rg && var.resource_group_mode == "dedicated" && local.deployer_account_id != "" && var.provider_visibility != "private" ? 1 : 0
-  url   = "https://accounts.cloud.ibm.com/coe/v2/accounts/${local.deployer_account_id}"
+  url   = "https://accounts.cloud.ibm.com/v1/accounts/${local.deployer_account_id}"
 
   request_headers = {
     Accept        = "application/json"

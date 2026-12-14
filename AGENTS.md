@@ -99,6 +99,17 @@ To publish on every push, the owner opens Studio → **Code** → **Connect a re
 - Keep the app dependency-free. Keep `ibm_catalog.json` inputs in step with `solutions/quickstart/variables.tf` for every flavor (CI checks parity).
 - Doc style: lead with what the user gets; IBM service names come second. The product name is "Enterprise Vibes Clubhouse".
 
+## Compliance and Partner Center guardrails
+
+Check every PR, doc, UI string and catalog change against these. `python3 ci/check_compliance.py` (run in CI) enforces the mechanical ones.
+
+- Use only publicly documented IBM Cloud APIs, Terraform providers and public Carbon resources. Flag anything undocumented, internal or taken from IBM SDK source but not in public docs.
+- No internal IBM terminology, codenames, unreleased roadmap, internal URLs (w3 intranet, IBM GitHub Enterprise or Box, `*.test.cloud.ibm.com`) or `@ibm.com` addresses anywhere, git config included.
+- Position both products as independent layers that extend IBM Cloud (Projects, Private Catalogs, IAM Trusted Profiles) and watsonx, never as a replacement or fix for the console, Projects or Catalog. Use IBM trademarks accurately and only as integration targets. Keep the independence statement ("An independent product by Best Practice. Not affiliated with or endorsed by IBM. …") in the README, guides, catalog long descriptions and sign-in page.
+- Catalog display names (product and flavor labels, feature titles): at most 60 characters; no "IBM Cloud", no company name, no former names ("Team Console"), no pricing (`$`, "paid"). Pricing lives in descriptions and Partner Center plans.
+- Support and security contacts are role-based (`hello@madewithbestpractice.com`), never personal emails or phone numbers. Keep the support boundary in [docs/support.md](docs/support.md): we support the apps, DAs and broker; IBM Cloud services go to IBM Cloud Support with the transaction ID Teamspace shows Admins.
+- Demo and test data use fictional names and `teamspace.example`-style domains. Internal working notes stay out of git.
+
 ## 8. Teamspace (sibling deployable architecture)
 
 This repo also holds **Teamspace**: a team home page for IBM Cloud work with a shared, read-only MCP server and team skills. App: `team-console-app/` (zero-dependency Node.js 22). Terraform: `solutions/team-console/` and `modules/team-console-core/`. Catalog product: `team-console` (flavors `quickstart` and `sso-cbr`). Guide: [docs/team-console.md](docs/team-console.md).

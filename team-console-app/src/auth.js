@@ -246,8 +246,8 @@ export function createAuthManager(
     const role = roleRaw === 'user' ? 'user' : 'admin';
     return {
       // The User view is a stand-in, not one of the demo team members.
-      email: role === 'admin' ? 'brendan@team-console.demo' : 'user@team-console.demo',
-      name: role === 'admin' ? 'Brendan F.' : 'Artificial User',
+      email: role === 'admin' ? 'alex@teamspace.example' : 'user@teamspace.example',
+      name: role === 'admin' ? 'Alex B.' : 'Artificial User',
       initials: role === 'admin' ? 'BF' : 'AU',
       role,
       method: 'demo-mode',

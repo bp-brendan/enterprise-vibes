@@ -71,7 +71,7 @@ Two IBM Cloud Code Engine apps (studio and site, scale to zero) · Cloud Object 
 ## Copy-paste note for a manager or security reviewer
 
 > I'd like to run **Enterprise Vibes Clubhouse** in our IBM Cloud account. Short version:
-> - **Cost:** free plans only by default; IBM Cloud Projects shows a \$0 estimate before deploy. We'd only pay if we went past the Code Engine or App ID free allowances. No PO, no new vendor.
+> - **Cost:** free plans only by default; IBM Cloud Projects shows a \$0 estimate before deploy. We'd only pay if we went past the Code Engine or App ID free allowances. It runs in our own IBM Cloud account on free plans.
 > - **Access:** one owner (me), self sign-up off. Pages run on a separate address that can't use the studio session. No cloud API keys are stored; the apps use short-lived IBM Cloud identities with access to one bucket.
 > - **What leaves the account:** the app has no telemetry. The container image is pulled from GitHub Container Registry (we can pin it by digest).
 > - **Limits to know:** a personal tool, not certified for any compliance framework. The network rule starts in report-only mode. Lite storage can be deleted after 30 days of no development activity, so I'll keep ZIP backups.

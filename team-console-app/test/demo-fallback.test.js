@@ -84,11 +84,11 @@ test('IAM team service outside demo mode never returns or trusts sample people',
   const iam = createIamService(loadConfig({ ...PROD_ENV, ACCOUNT_ID: 'acct-1' }), { iamClient: noIam });
   await assert.rejects(iam.listTeam(), { statusCode: 503 });
   await assert.rejects(iam.listAccountUsers(), { statusCode: 503 });
-  await assert.rejects(iam.addMember({ email: 'samira@team-console.demo' }), { statusCode: 503 });
+  await assert.rejects(iam.addMember({ email: 'samira@teamspace.example' }), { statusCode: 503 });
   await assert.rejects(iam.setMemberRole('IBMid-6620003PR', 'admin'), { statusCode: 503 });
   await assert.rejects(iam.removeMember('IBMid-6620003PR'), { statusCode: 503 });
   // The demo admin's email must not resolve to anything in production.
-  assert.equal(await iam.resolveMembership('brendan@team-console.demo'), 'none');
+  assert.equal(await iam.resolveMembership('alex@teamspace.example'), 'none');
 });
 
 test('watsonx.ai outside demo mode answers with an honest error, not a sample reply', async () => {
