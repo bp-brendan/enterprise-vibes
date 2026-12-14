@@ -94,7 +94,12 @@ output "design_mode" {
 
 # Post-deploy "next steps" outputs, shown by IBM Cloud Projects (same names as terraform-ibm-modules DAs).
 output "next_steps_text" {
-  description = "Plain-English next steps after deploy."
+  description = "Short next step shown in IBM Cloud Projects. The full guide is the getting_started output."
+  value       = "Open your studio. First visit: use the sensitive studio_launch_url output to sign in once. More in the getting_started output."
+}
+
+output "getting_started" {
+  description = "Full first-run guide (sign-in, sharing, data, backups). The short version is next_steps_text."
   value = join("\n", compact([
     "Your Enterprise Vibes Clubhouse studio is ready.",
     "1. For your first visit, open the studio_launch_url output (marked sensitive: reveal it in the Outputs list). It signs you in once without a password.",
