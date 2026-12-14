@@ -3959,6 +3959,24 @@
               "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, sampleData, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, assistant.model, mcp.enabled, mcp.userTokens, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams. Locked settings show as \"Locked by Platform Team\" and can't be changed in Teamspace or the team repo."
             },
             {
+              "key": "orchestrate_instance_crn",
+              "display_name": "watsonx Orchestrate Instance CRN",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Optional CRN of your team's watsonx Orchestrate instance. The Orchestrate app tile and Connect your agent → watsonx Orchestrate then open that instance. Teamspace never creates or changes it."
+            },
+            {
+              "key": "console_keep_warm",
+              "display_name": "Keep Teamspace Warm (paid)",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": false,
+              "description": "Keeps one Teamspace instance running so agents such as watsonx Orchestrate (30-second limit) never hit a cold start. Leaves the Code Engine free tier: roughly US$20–25 a month at list price. Default false."
+            },
+            {
               "key": "ephemeral_teardown_mode",
               "display_name": "Self-Destruct Timer Teardown",
               "type": "string",
@@ -4704,6 +4722,24 @@
               "required": false,
               "default_value": "",
               "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, sampleData, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, assistant.model, mcp.enabled, mcp.userTokens, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams. Locked settings show as \"Locked by Platform Team\" and can't be changed in Teamspace or the team repo."
+            },
+            {
+              "key": "orchestrate_instance_crn",
+              "display_name": "watsonx Orchestrate Instance CRN",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Optional CRN of your team's watsonx Orchestrate instance. The Orchestrate app tile and Connect your agent → watsonx Orchestrate then open that instance. Teamspace never creates or changes it."
+            },
+            {
+              "key": "console_keep_warm",
+              "display_name": "Keep Teamspace Warm (paid)",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": false,
+              "description": "Keeps one Teamspace instance running so agents such as watsonx Orchestrate (30-second limit) never hit a cold start. Leaves the Code Engine free tier: roughly US$20–25 a month at list price. Default false."
             },
             {
               "key": "ephemeral_teardown_mode",

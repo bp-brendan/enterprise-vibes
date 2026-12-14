@@ -72,7 +72,11 @@ function outOfScope(area) {
 }
 
 export const MCP_SERVER_VERSION = '1.0.0';
-const PROTOCOL_VERSION = '2024-11-05';
+// Newest first. initialize echoes the client's version when supported, otherwise offers the newest (MCP spec).
+export const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+export function negotiateProtocolVersion(requested) {
+  return SUPPORTED_PROTOCOL_VERSIONS.includes(requested) ? requested : SUPPORTED_PROTOCOL_VERSIONS[0];
+}
 const MAX_BATCH = 20;
 
 const TOOL_DEFINITIONS = [
@@ -442,7 +446,7 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
       switch (method) {
         case 'initialize':
           return jsonRpcSuccess(id, {
-            protocolVersion: PROTOCOL_VERSION,
+            protocolVersion: negotiateProtocolVersion(params?.protocolVersion),
             capabilities: { tools: {}, resources: {} },
             serverInfo: { name: config.teamName || 'Teamspace', version: MCP_SERVER_VERSION }
           });

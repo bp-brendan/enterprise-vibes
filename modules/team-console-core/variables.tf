@@ -325,6 +325,25 @@ variable "mcp_user_tokens_enabled" {
   nullable    = false
 }
 
+variable "orchestrate_instance_crn" {
+  type        = string
+  description = "Optional CRN of a watsonx Orchestrate instance your team uses. When set, the watsonx Orchestrate app tile opens that instance and Connect your agent → watsonx Orchestrate links straight to it. Teamspace never creates or changes the instance; you add Teamspace as a remote MCP server in Orchestrate with the guided steps. Empty (the default) changes nothing."
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = var.orchestrate_instance_crn == "" || can(regex("^crn:v1:[a-z0-9-]+:[a-z]+:watsonx-orchestrate:[a-z0-9-]*:a/[0-9a-f]{32}:[0-9a-f-]{36}::$", var.orchestrate_instance_crn))
+    error_message = "orchestrate_instance_crn must be a watsonx Orchestrate instance CRN, such as crn:v1:bluemix:public:watsonx-orchestrate:us-south:a/<account id>:<instance id>::."
+  }
+}
+
+variable "console_keep_warm" {
+  type        = bool
+  description = "When true, keeps one Teamspace instance running so agents such as watsonx Orchestrate never wait for a cold start (Orchestrate gives an MCP server 30 seconds to answer). This leaves the Code Engine free tier: one always-on 0.25 vCPU / 0.5 GB instance costs roughly US$20–25 a month at list price. Default false (scale to zero, no charge)."
+  default     = false
+  nullable    = false
+}
+
 variable "ephemeral_teardown_mode" {
   type        = string
   description = "Self-destruct timer teardown: \"off\" (default; no template offers a timer), \"warn-only\" (timers and warnings, nothing is removed) or \"on\" (an hourly Code Engine job undeploys the configurations of projects whose self-destruct timer ran out, through IBM Cloud Projects, and tags them torn down; the projects are kept). Only projects tagged teamspace-expires-at are ever touched. When not off, Teamspace also gets the job, its cron subscription and Schematics Reader in its resource group (to flag resources that may not delete cleanly)."

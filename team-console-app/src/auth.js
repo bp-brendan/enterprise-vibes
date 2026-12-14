@@ -415,6 +415,7 @@ export function createAuthManager(
           role: 'user',
           scope: 'mcp-readonly',
           tokenId: matched.id,
+          ownerEmail: matched.ownerEmail || '',
           method: 'mcp-token',
           isBrowser: false
         };

@@ -1,3 +1,4 @@
+import { cleanOrchestrateCrn } from './orchestrate.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -127,6 +128,8 @@ export function loadConfig(env = process.env) {
     bootstrapToken: (env.BOOTSTRAP_TOKEN || '').trim(),
     mcpApiToken: (env.MCP_API_TOKEN || '').trim(),
     mcpUserTokensEnabled: parseBool(env.MCP_USER_TOKENS_ENABLED, true),
+    // Optional watsonx Orchestrate instance (tile deep link + guided setup). Never created or changed by Teamspace.
+    orchestrateInstanceCrn: cleanOrchestrateCrn(env.ORCHESTRATE_INSTANCE_CRN),
     cbrEnforcementMode: (env.CBR_ENFORCEMENT_MODE || 'disabled').trim().toLowerCase(),
 
     // Configuration as code: the team's GitHub repo folder. The token and webhook secret come only from the

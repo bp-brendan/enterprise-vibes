@@ -876,16 +876,51 @@ function openBroadcastDrawer() {
   openSettingsDrawer('broadcast');
 }
 
+/* Activity → Agent calls: per-call MCP audit (tool, key owner, client, agent), filterable by agent. */
+function renderAgentCalls(wrap, calls) {
+  wrap.textContent = '';
+  if (!calls.length) return;
+  const agentOf = (c) => c.agentId || c.clientName || c.tokenLabel || 'Unknown agent';
+  const agents = [...new Set(calls.map(agentOf))];
+  const filter = el('select', { class: 'tc-select', 'aria-label': 'Filter agent calls by agent' }, [
+    el('option', { value: '', text: `All agents (${agents.length})` }),
+    ...agents.map((a) => el('option', { value: a, text: a }))
+  ]);
+  const rows = el('div', { class: 'tc-activity-list' });
+  const draw = () => {
+    rows.textContent = '';
+    for (const c of calls.filter((x) => !filter.value || agentOf(x) === filter.value).slice(0, 50)) {
+      const meta = [agentOf(c), c.owner, c.tenantId ? `tenant ${c.tenantId}` : '', formatRelativeTime(c.at)].filter(Boolean).join(' · ');
+      rows.append(
+        el('div', { class: 'tc-activity-row', title: c.traceparent ? `traceparent ${c.traceparent}` : '' }, [
+          el('strong', { style: 'font-size:0.85rem;', text: `${c.tool}${c.ok === false ? ' (failed)' : ''}` }),
+          el('div', { class: 'tc-muted-sm', text: meta })
+        ])
+      );
+    }
+  };
+  filter.addEventListener('change', draw);
+  wrap.append(
+    el('details', { class: 'tc-settings-details' }, [
+      el('summary', { text: `Agent calls (${calls.length}, last 30 days)` }),
+      el('div', { class: 'tc-settings-details-body' }, [filter, rows])
+    ])
+  );
+  draw();
+}
+
 function openActivityDrawer() {
   openDrawer('activity', 'Activity', 'Changes to this Teamspace’s setup, with snapshot rollback', 460, async (body) => {
     const list = el('div', { class: 'tc-activity-list', 'aria-busy': 'true' }, [skeletonLines([85, 70, 80, 60, 75])]);
-    body.append(list);
+    const agentWrap = el('div');
+    body.append(list, agentWrap);
 
     async function loadAndRender() {
       try {
         const res = await fetch('/api/activity', { credentials: 'same-origin' });
         if (!res.ok) throw new Error(String(res.status));
-        const { entries = [], repoConnected = false, rollbackGoverned = false } = await res.json();
+        const { entries = [], mcpCalls = [], repoConnected = false, rollbackGoverned = false } = await res.json();
+        renderAgentCalls(agentWrap, mcpCalls);
         list.textContent = '';
         list.removeAttribute('aria-busy');
         if (!entries.length) {
@@ -6791,7 +6826,79 @@ async function renderConnectTab(panel, { admin, canMint, setupPrompt, kitUrl, op
     }
   });
 
-  panel.append(intro, form, reveal, advanced);
+  panel.append(intro, form, reveal, renderOrchestrateSection({ onKeysChanged, openTokens }), advanced);
+}
+
+/* Connect your agent → watsonx Orchestrate: a key, the URL, the exact Orchestrate steps and a server-side Test connection. */
+function renderOrchestrateSection({ onKeysChanged, openTokens }) {
+  const mcpUrl = state.me?.mcpUrl || `${location.origin}/mcp`;
+  const instanceUrl = state.me?.orchestrateInstanceUrl || '';
+  const out = el('div', { class: 'tc-settings-details-body', hidden: true });
+  const createBtn = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Create key for Orchestrate' });
+  const step = (text) => el('li', { class: 'tc-muted-sm', text });
+  createBtn.addEventListener('click', async () => {
+    createBtn.disabled = true;
+    try {
+      const minted = await api('/api/mcp-tokens', { method: 'POST', body: JSON.stringify({ label: 'watsonx Orchestrate', ttlDays: 30 }) });
+      const result = el('p', { class: 'tc-muted-sm', role: 'status', style: 'margin:0;' });
+      const testBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Test connection' });
+      testBtn.addEventListener('click', async () => {
+        testBtn.disabled = true;
+        result.textContent = 'Testing…';
+        try {
+          const r = await api('/api/mcp/test-connection', { method: 'POST', body: JSON.stringify({ token: minted.token }) });
+          result.textContent = r.ok
+            ? `Connected in ${(r.ms / 1000).toFixed(1)} s: ${r.tools.length} tools, MCP ${r.protocolVersion}.${r.slow ? ' Slow: Orchestrate allows 30 s, so open Teamspace just before importing.' : ''}`
+            : `Failed (${r.status || 'no answer'}): ${r.error || 'unknown error'} after ${(r.ms / 1000).toFixed(1)} s.`;
+        } catch (err) {
+          result.textContent = err.message;
+        } finally {
+          testBtn.disabled = false;
+        }
+      });
+      out.replaceChildren(
+        el('label', { class: 'tc-label', text: 'MCP server URL' }),
+        el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
+          el('code', { text: mcpUrl, style: 'word-break:break-all;' }),
+          el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Copy URL', onClick: (e) => copyText(mcpUrl, 'Copied URL', e.currentTarget) })
+        ]),
+        el('label', { class: 'tc-label', text: 'Bearer token (shown once)' }),
+        el('div', { class: 'tc-btn-group' }, [
+          el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Copy key', onClick: (e) => copyText(minted.token, 'Copied key', e.currentTarget) }),
+          testBtn
+        ]),
+        result,
+        el('ol', { style: 'margin:0;padding-left:1.2rem;display:flex;flex-direction:column;gap:0.25rem;' }, [
+          step('In watsonx Orchestrate, open Manage → Connections → Add new connection. Name it teamspace, choose Bearer Token, Team credentials, and paste the key for both Draft and Live.'),
+          step('Open your agent in Agent Builder → Toolset → Add tool → MCP server → Add MCP server → Remote MCP server.'),
+          step('Paste the URL, choose Streamable HTTP as the transport and the teamspace connection, then import all tools.'),
+          step('Orchestrate waits 30 seconds for the tool list. Run Test connection first so Teamspace is awake.')
+        ]),
+        el('p', { class: 'tc-muted-sm', style: 'margin:0;' }, [
+          'Calls appear in Activity under Agent calls. Revoke the key anytime in ',
+          el('button', { type: 'button', class: 'tc-link-btn', text: 'MCP tokens', onClick: openTokens }),
+          '.'
+        ])
+      );
+      out.hidden = false;
+      onKeysChanged?.();
+    } catch (err) {
+      showToast(err.message);
+    } finally {
+      createBtn.disabled = false;
+    }
+  });
+  return el('details', { class: 'tc-settings-details' }, [
+    el('summary', { text: 'watsonx Orchestrate' }),
+    el('div', { class: 'tc-settings-details-body' }, [
+      el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Add Teamspace to your Orchestrate agents as a read-only remote MCP server. Creates a 30-day key for Orchestrate.' }),
+      el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
+        createBtn,
+        instanceUrl ? el('a', { class: 'tc-btn-subtle tc-btn-sm', href: instanceUrl, target: '_blank', rel: 'noopener', text: 'Open Orchestrate' }) : null
+      ].filter(Boolean)),
+      out
+    ])
+  ]);
 }
 
 /* MCP tokens tab (Work with AI drawer): active keys with last-used activity & revoke. */
