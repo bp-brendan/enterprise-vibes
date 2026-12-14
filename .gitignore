@@ -28,3 +28,6 @@ coverage/
 
 # Local MCP client config (may contain an agent token)
 .bob/mcp.json
+
+# CI-generated terraform test folders (ci/tftest/flavor_tests.py)
+tftest-ci/

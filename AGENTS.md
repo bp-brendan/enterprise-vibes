@@ -93,6 +93,7 @@ To publish on every push, the owner opens Studio → **Code** → **Connect a re
 ## 7. Working on this repository
 
 - App tests: `cd app && npm test` (Node.js 22, no `npm install`). Local run: `WATSONX_MOCK=true npm start`.
+- CI (free GitHub-hosted runners, per-area PR filters, nightly full run) and how to run each check locally: [docs/ci.md](docs/ci.md).
 - Checks: `pre-commit run --all-files` (IBM terraform-ibm-modules hooks; needs terraform, tflint, trivy, hadolint, shellcheck) and `python3 ci/validate_catalog.py`. Live deploy tests in `tests/` run only from the manual *Deploy tests* workflow.
 - The DevSecOps add-on is paid: keep it optional, off by default, and off the Quickstart flavor (`ci/validate_catalog.py` enforces this).
 - Keep the app dependency-free. Keep `ibm_catalog.json` inputs in step with `solutions/quickstart/variables.tf` for every flavor (CI checks parity).
