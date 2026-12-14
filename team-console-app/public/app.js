@@ -1029,6 +1029,7 @@ function openViewMenu() {
       el('span', { class: 'tc-view-option-desc', text: 'Style, layout, AI limits & repo' })
     ])
   ]);
+  // The only way into Customize from the header (no gear button): Admin view → Customize. Links elsewhere use createSettingsLink.
   customizeBtn.addEventListener('click', () => { closeViewMenu(); openSettingsDrawer(); });
 
   const broadcastBtn = el('button', { type: 'button', class: 'tc-view-option tc-view-action', role: 'menuitem' }, [
@@ -1181,7 +1182,6 @@ function renderBrandAndHeader() {
 
   const admin = isAdmin();
   reserveHeaderSlot($('tc-btn-activity'), admin);
-  reserveHeaderSlot($('tc-btn-settings'), admin);
   $('tc-btn-edit-shortcuts').hidden = !admin;
   const pickerBtn = $('tc-btn-apps-picker');
   if (pickerBtn) {
@@ -8284,7 +8284,6 @@ function startSlashCommand(e) {
 function wireEvents() {
   $('tc-icon-team').innerHTML = UI_ICONS.team;
   $('tc-icon-connect').innerHTML = UI_ICONS.connect;
-  $('tc-icon-settings').innerHTML = UI_ICONS.settings;
   $('tc-icon-activity').innerHTML = UI_ICONS.activity;
   $('tc-icon-spark').innerHTML = ASSISTANT_ICONS.spark;
 
@@ -8352,7 +8351,6 @@ function wireEvents() {
 
   $('tc-btn-team').addEventListener('click', openTeamDrawer);
   $('tc-btn-connect-ai').addEventListener('click', () => openConnectAiDrawer());
-  $('tc-btn-settings').addEventListener('click', openSettingsDrawer);
   $('tc-btn-activity').addEventListener('click', openActivityDrawer);
   $('tc-user-avatar').addEventListener('click', openProfileDrawer);
   $('tc-btn-new-project').addEventListener('click', () => openNewProjectDrawer('team'));

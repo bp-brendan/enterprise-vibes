@@ -442,3 +442,14 @@ test('Start a project: members get the Team catalog (with import) only; IBM Clou
   assert.match(appJs, /isAdmin\(\) \? \{ key: 'ibm', label: 'IBM Cloud catalog' \} : null/);
   assert.match(appJs, /async function loadPublic\(\{ append = false \} = \{\}\) \{\n\s*if \(!isAdmin\(\)\) return;/);
 });
+
+test('Customize has no header gear: Admin view → Customize is the entry, and the header keeps no empty slot for it', async () => {
+  const html = await (await import('node:fs/promises')).readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.doesNotMatch(html, /tc-btn-settings|tc-icon-settings/);
+  assert.doesNotMatch(appJs, /tc-btn-settings/);
+  assert.match(appJs, /const customizeBtn = el\('button', \{ type: 'button', class: 'tc-view-option tc-view-action', role: 'menuitem' \}/);
+  assert.match(appJs, /el\('span', \{ class: 'tc-view-option-title', text: 'Customize' \}\)/);
+  assert.match(appJs, /customizeBtn\.addEventListener\('click', \(\) => \{ closeViewMenu\(\); openSettingsDrawer\(\); \}\);/);
+  assert.match(appJs, /customizeBtn\.tabIndex = adminOn \? 0 : -1;/, 'keyboard reachable in Admin view');
+  assert.match(appJs, /function createSettingsLink\(/, 'in-page links still open Customize');
+});
