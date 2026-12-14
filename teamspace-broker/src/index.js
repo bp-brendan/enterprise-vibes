@@ -60,7 +60,7 @@ export async function handleRequest(request, env, now = Date.now()) {
   return osbError(404, 'Not found');
 }
 
-export function jobContext(env, fetchImpl = fetch, now = () => Date.now()) {
+export function jobContext(env, fetchImpl = (url, init) => fetch(url, init), now = () => Date.now()) {
   const cfg = config(env);
   return { env, cfg, now, budget: new Budget(cfg.maxSubrequests, fetchImpl), token: null };
 }
@@ -87,6 +87,7 @@ export default {
     }
   },
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(handleScheduled(event.cron, env, fetch, () => Date.now()));
+    // Wrap fetch: passing the global unbound can throw "Illegal invocation" in Workers.
+    ctx.waitUntil(handleScheduled(event.cron, env, (url, init) => fetch(url, init), () => Date.now()));
   },
 };
