@@ -228,6 +228,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   const watsonxService = overrides.watsonxService || createWatsonxService(config, { iamClient, store });
   const samlStatus = overrides.samlStatus || createSamlStatus(config, { iamClient });
   const auth = overrides.auth || createAuthManager(config, { store, iamService, samlStatus });
+  // Destructive Admin actions need a fresh IAM check, not a role kept from before an IAM outage (src/roleGrace.js).
+  const requireFreshAdmin = (session) => (auth.requireFreshAdmin || auth.requireAdmin)(session);
   const repoSync =
     overrides.repoSync ||
     createRepoSync({
@@ -1278,6 +1280,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 403, { error: 'Scoped MCP tokens may only call /mcp, /api/docs/*, /api/agent-kit.zip, and /api/skills/bundle.zip.' });
         }
         const isAdmin = session.role === 'admin';
+        // IAM unavailable: the session runs on its last verified role; every response says so for the banner.
+        if (session.iamGrace) res.setHeader('X-Teamspace-Iam-Grace', encodeURIComponent(session.iamGrace.message));
 
         if (pathname === '/api/me' && method === 'GET') {
           const base = auth.getBaseUrl(req);
@@ -1294,7 +1298,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
               initials: session.initials,
               avatarUrl: userPrefs.avatarDataUrl || session.avatarUrl || '',
               role: session.role,
-              method: session.method || (config.demoMode ? 'demo' : 'appid-oidc')
+              method: session.method || (config.demoMode ? 'demo' : 'appid-oidc'),
+              ...(session.iamGrace ? { iamGrace: { ...session.iamGrace } } : {})
             },
             demoMode: config.demoMode,
             region: config.region,
@@ -1379,7 +1384,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
 
         if (pathname === '/api/sessions/sign-out-all' && method === 'POST') {
-          auth.requireAdmin(session);
+          requireFreshAdmin(session);
           if (!isSameOriginRequest(req, auth.getBaseUrl(req))) throw httpError(403, 'Cross-origin requests are refused.');
           await auth.signOutEveryone();
           await store.appendAudit({ action: 'sign-out-all', actor: displayName(session), actorEmail: session.email || '', detail: 'Signed everyone out of Teamspace (every session, including their own).' });
@@ -1396,7 +1401,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           });
         }
         if (pathname === '/api/activity/rollback' && method === 'POST') {
-          auth.requireAdmin(session);
+          requireFreshAdmin(session);
           const body = await readJsonBody(req);
           const snapshotId = String(body?.snapshotId || '').trim();
           if (!snapshotId) throw httpError(400, 'snapshotId is required.');
@@ -1706,7 +1711,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 200, { commits: await repoSync.history() });
         }
         if (pathname === '/api/repo/rollback' && method === 'POST') {
-          auth.requireAdmin(session);
+          requireFreshAdmin(session);
           const body = await readJsonBody(req);
           return sendJson(res, 200, await repoSync.rollback({ sha: body.sha, actor: session }));
         }
@@ -1892,7 +1897,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 200, withRepo({ id, ephemeral: edit.result.ephemeral }, edit));
         }
         if (teamDaMatch && method === 'DELETE') {
-          auth.requireAdmin(session);
+          requireFreshAdmin(session);
           const id = decodeURIComponent(teamDaMatch[1]);
           const edit = await managedEdit({
             session,
@@ -1943,7 +1948,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
         const memberMatch = pathname.match(/^\/api\/team\/members\/([^/]+)$/);
         if (memberMatch && method === 'PATCH') {
-          auth.requireAdmin(session);
+          requireFreshAdmin(session);
           const body = await readJsonBody(req);
           const memberId = decodeURIComponent(memberMatch[1]);
           const target = await guardAdminChange(memberId, body.role === 'admin' ? 'promote' : 'demote');
@@ -1953,7 +1958,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
 
         if (memberMatch && method === 'DELETE') {
-          auth.requireAdmin(session);
+          requireFreshAdmin(session);
           const memberId = decodeURIComponent(memberMatch[1]);
           const removedMember = await guardAdminChange(memberId, 'remove');
           const out = await iamService.removeMember(memberId);
@@ -2027,7 +2032,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 200, await saveSkill(decodeURIComponent(skillMatch[1]), body.content, session));
         }
         if (skillMatch && method === 'DELETE') {
-          auth.requireAdmin(session);
+          requireFreshAdmin(session);
           const name = sanitizeSkillName(decodeURIComponent(skillMatch[1]));
           const edit = await managedEdit({
             session,
