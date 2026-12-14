@@ -86,14 +86,14 @@ export function fakeFetch(handlers) {
   return f;
 }
 
-export const iamOk = ['/identity/token', () => ({ body: { access_token: 'tok', expires_in: 3600 } })];
+export const iamOk = ['/identity/token', () => ({ body: { access_token: 'tok', expires_in: 3600 } })]; // pragma: allowlist secret
 
 export function env(extra = {}) {
   return {
     DB: new FakeD1(),
     BROKER_USER: 'broker',
-    BROKER_PASSWORD: 's3cret-pass',
-    IBM_METERING_APIKEY: 'apikey',
+    BROKER_PASSWORD: 's3cret-pass', // pragma: allowlist secret
+    IBM_METERING_APIKEY: 'apikey', // pragma: allowlist secret
     SERVICE_ID: 'svc-1',
     LITE_PLAN_ID: 'plan-lite',
     STANDARD_PLAN_ID: 'plan-std',

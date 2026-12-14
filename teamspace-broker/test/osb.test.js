@@ -19,11 +19,11 @@ test('catalog: teamspace service, lite + standard, not bindable, plan updateable
 test('auth: missing, wrong user, wrong password and unset secrets are 401', async () => {
   const e = mkEnv();
   assert.equal((await call(e, 'GET', '/v2/catalog', { headers: { authorization: '' } })).status, 401);
-  assert.equal((await call(e, 'GET', '/v2/catalog', { headers: { authorization: auth('x', 's3cret-pass') } })).status, 401);
-  const r = await call(e, 'GET', '/v2/catalog', { headers: { authorization: auth('broker', 'nope') } });
+  assert.equal((await call(e, 'GET', '/v2/catalog', { headers: { authorization: auth('x', 's3cret-pass') } })).status, 401); // pragma: allowlist secret
+  const r = await call(e, 'GET', '/v2/catalog', { headers: { authorization: auth('broker', 'nope') } }); // pragma: allowlist secret
   assert.equal(r.status, 401);
   assert.match(r.headers.get('www-authenticate'), /Basic/);
-  assert.equal((await call(mkEnv({ BROKER_PASSWORD: '' }), 'GET', '/v2/catalog', { headers: { authorization: auth('broker', '') } })).status, 401);
+  assert.equal((await call(mkEnv({ BROKER_PASSWORD: '' }), 'GET', '/v2/catalog', { headers: { authorization: auth('broker', '') } })).status, 401); // pragma: allowlist secret
   assert.equal(safeEqual('abc', 'abc'), true);
   assert.equal(safeEqual('abc', 'abd'), false);
   assert.equal(safeEqual('abc', 'abcd'), false);

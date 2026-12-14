@@ -14,7 +14,7 @@ export async function iamToken(ctx) {
   const res = await ctx.budget.fetch(`${ctx.cfg.iamUrl}/identity/token`, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
-    body: new URLSearchParams({ grant_type: 'urn:ibm:params:oauth:grant-type:apikey', apikey: ctx.env.IBM_METERING_APIKEY }),
+    body: new URLSearchParams({ grant_type: 'urn:ibm:params:oauth:grant-type:apikey', apikey: ctx.env.IBM_METERING_APIKEY }), // pragma: allowlist secret
   });
   if (!res.ok) throw new IbmError(`IAM token request failed: HTTP ${res.status}`, res.status);
   const body = await res.json();

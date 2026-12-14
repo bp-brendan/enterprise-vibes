@@ -36,7 +36,7 @@ test('metering: Standard instance-hours are submitted once per hour with IBM rec
   assert.equal(r.metering.sent, 2);
   const post = f.calls.find((c) => c.url.includes('/usage'));
   assert.equal(post.url, 'https://billing.cloud.ibm.com/v4/metering/resources/svc-1/usage');
-  assert.equal(post.init.headers.authorization, 'Bearer tok');
+  assert.equal(post.init.headers.authorization, 'Bearer tok'); // pragma: allowlist secret
   const body = JSON.parse(post.init.body);
   assert.deepEqual(body[0], {
     resource_instance_id: 'crn:v1:bluemix:public:teamspace:us-south:a/a:std::',
