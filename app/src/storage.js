@@ -126,9 +126,9 @@ export const STARTER_HTML = `<!doctype html>
     <h1>Your site goes here</h1>
     <p class="visitor-only">This site is being set up. Check back soon.</p>
     <div class="studio-only">
-      <div id="drop" class="drop" role="button" tabindex="0" aria-describedby="dropHint">
+      <div id="drop" class="drop">
         <div class="drop-title">Drop an HTML file or a ZIP of your site.</div>
-        <button id="pick" type="button" tabindex="-1">Choose file</button>
+        <button id="pick" type="button" aria-describedby="dropHint">Choose file</button>
         <div id="dropHint" class="drop-sub">Up to 20 MB. A ZIP replaces your whole site; every upload saves a version.</div>
       </div>
       <input id="files" type="file" multiple hidden accept=".html,.htm,.zip,.css,.js,.mjs,.json,.svg,.png,.jpg,.jpeg,.gif,.webp,.ico,.txt,.md,.woff,.woff2,.xml" />
@@ -161,10 +161,9 @@ export const STARTER_HTML = `<!doctype html>
         studio.postMessage({ type: 'ev-starter-files', files: items }, studioOrigin, items.map((i) => i.data));
       }
 
+      // The whole zone opens the file picker on click; the Choose file button is the one keyboard control
+      // (a focusable zone around a button would nest interactive controls).
       drop.addEventListener('click', () => input.click());
-      drop.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); }
-      });
       input.addEventListener('change', () => { send(input.files); input.value = ''; });
 
       let depth = 0;

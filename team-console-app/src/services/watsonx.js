@@ -3,6 +3,7 @@ import { httpError, logError } from '../errors.js';
 import { upstreamError } from '../upstream.js';
 import { createMutex } from '../mutex.js';
 import { rawCleanup, structuredReply } from '../skillFallback.js';
+import { broadcastTone } from '../broadcast.js';
 
 export const SUPPORTED_MODELS = [
   { id: 'ibm/granite-4-h-small', label: 'Granite 4.0 H Small (Recommended)' },
@@ -207,11 +208,15 @@ export function mockSkillReply(skill, contextData = {}, prompt = '') {
     const red = urgent.filter((b) => b.tone === 'red').map((b) => `- **${b.badge}**: ${b.text}`);
     const yellow = urgent.filter((b) => b.tone === 'yellow').map((b) => `- **${b.badge}**: ${b.text}`);
     for (const p of flagged) (p.statusTone === 'red' ? red : yellow).push(`- **${p.name}** (${p.region}): ${p.statusLabel}${p.consoleUrl ? ` · ${p.consoleUrl}` : ''}`);
+    // A broadcast goes under its own tone: Red Alert is Red, Warning is Yellow, Info is not triage.
+    const tone = broadcastTone(broadcast);
+    if (broadcastLine && tone === 'red') red.unshift(broadcastLine);
+    if (broadcastLine && tone === 'yellow') yellow.unshift(broadcastLine);
     const count = red.length + yellow.length;
     return reply({
       headline: count ? `${plural(count, 'item')} need${count === 1 ? 's' : ''} attention` : 'All clear',
       sections: [
-        { title: 'Red', lines: [broadcastLine, ...red] },
+        { title: 'Red', lines: red },
         { title: 'Yellow', lines: yellow },
         ...(count ? [] : [{ title: 'Checked', lines: [`- status pulse and ${plural(projects.length, 'project')}`] }])
       ],

@@ -868,7 +868,7 @@
       changes.className = 'bx-btn bx-btn--ghost bx-btn--sm';
       changes.type = 'button';
       changes.textContent = 'Changes';
-      changes.setAttribute('aria-label', `Show what changed in the version from ${when}`);
+      changes.setAttribute('aria-label', `Changes in the version from ${when}`);
       changes.addEventListener('click', () => openVersionCompare(ver, older, changes));
 
       const pin = document.createElement('button');

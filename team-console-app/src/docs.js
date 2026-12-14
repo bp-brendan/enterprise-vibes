@@ -162,6 +162,8 @@ export const COMPONENTS_MD = [
   '| `notice` | Inline callouts inside a panel (`info` or `warning`) | `notice({ tone, title, text, children })` |',
   '| `keyRow` | One key or token: label, tags, meta, status dot, actions | `keyRow({ label, tags, meta, status, actions })` |',
   '| `toast` | Short message at the bottom of the page, optionally one action (Retry) | `toast(host, message, { action })` |',
+  '| `band` | A tinted strip inside a card, settings section or drawer (estimates, previews, a note with an action): full width, no inner border or radius, never a grey box nested in a box | `band(children, { className, label })` |',
+  '| `linkPreview` | The tile after an Admin pastes a link for a custom app or shortcut: stored icon (or the Carbon fallback), name, hostname, a note when the page could not be read | `linkPreview({ name, hostname, iconUrl, fallback, note, loading, onClearIcon })` |',
   '| `createDrawer` | The one right-hand panel shell: one open at a time, opens at the top, traps focus, returns focus on close | `createDrawer({ drawer, backdrop, body, title, subtitle, closeBtn })` → `{ open, close }` |'
 ];
 

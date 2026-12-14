@@ -2056,7 +2056,7 @@ body.flyout-switching .flyout, body.flyout-switching .flyout.is-open, body.flyou
 .tb-btn--primary { background: var(--cds-interactive, #0f62fe); color: #fff; }
 .tb-btn--primary:hover { background: #0050e6; }
 .tb-btn--primary:disabled { background: var(--cds-layer-selected, #393939); color: var(--cds-text-secondary); cursor: not-allowed; }
-.tb-kbd { font-size: 11px; opacity: 0.75; }
+.tb-kbd { font-size: 11px; }
 
 /* People, Data and Connect a repo panels: the forms stack inside the panel width. */
 .people-body .share-field,

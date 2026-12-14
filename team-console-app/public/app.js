@@ -1,12 +1,13 @@
 import { APP_ICONS, ASSISTANT_ICONS, BRAND_ICONS as BASE_BRAND_ICONS, createAppIconElement, UI_ICONS } from './icons.js';
 import { COMMON_CONSOLE_PAGES, consoleShortcutFromUrl } from './consoleLinks.js';
-import { agentActionsSettings, agentBadge, initAgentUi, keyAccessField, openAgentRequestsDrawer } from './agentActions.js';
+import { AGENT_ACTION_LABELS, agentActionsSettings, agentBadge, initAgentUi, keyAccessField, openAgentRequestsDrawer } from './agentActions.js';
 import { designTokensCss, hexContrast, isDarkSurface, readableInk } from './brandTokens.js';
 import { DEFAULT_FONTS, DEFAULT_THEME, FONT_ROLES, FONTS, fontCss, fontReadabilityWarnings, fontsForRole, normalizeFonts, TEXT_PAIRS, THEME_IDS, THEMES, themeShared, themeTokens } from './themes.js';
 import * as ui from './components.js';
+import { band as uiBand } from './components.js';
 import { agentClientById, agentClientFor, PICKER_CLIENTS } from './agentClients.js';
 import { emptyCopy } from './emptyStates.js';
-import { activityHeadline, activityMeta } from './activityText.js';
+import { activityHeadline, activityMeta, mergeActivity, readsHeadline } from './activityText.js';
 import { STARTER_NOTES } from './starterNotes.js';
 import { el, disclosure, notice as noticeBox, scrollFade, skeletonLines } from './components.js';
 
@@ -834,59 +835,19 @@ function openBroadcastDrawer() {
   openSettingsDrawer('broadcast');
 }
 
-/* Activity → Agent calls: per-call MCP audit (tool, key owner, client, agent), filterable by agent. */
-function renderAgentCalls(wrap, calls) {
-  wrap.textContent = '';
-  if (!calls.length) return;
-  const agentOf = (c) => c.agentId || agentClientFor(c.clientName, c.tokenLabel).name || 'Unknown agent';
-  const agents = [...new Set(calls.map(agentOf))];
-  const filter = el('select', { class: 'tc-select', 'aria-label': 'Filter agent calls by agent' }, [
-    el('option', { value: '', text: `All agents (${agents.length})` }),
-    ...agents.map((a) => el('option', { value: a, text: a }))
-  ]);
-  const rows = el('div', { class: 'tc-activity-list' });
-  const draw = () => {
-    rows.textContent = '';
-    for (const c of calls.filter((x) => !filter.value || agentOf(x) === filter.value).slice(0, 50)) {
-      const meta = [c.agentId ? `agent ${c.agentId}` : '', c.owner, c.tenantId ? `tenant ${c.tenantId}` : '', formatRelativeTime(c.at)].filter(Boolean).join(' · ');
-      rows.append(
-        el('div', { class: 'tc-activity-row', title: c.traceparent ? `traceparent ${c.traceparent}` : '' }, [
-          el('div', { style: 'display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap;' }, [
-            el('strong', { style: 'font-size:0.85rem;', text: `${c.tool}${c.ok === false ? ' (failed)' : ''}` }),
-            agentClientTag(agentClientFor(c.clientName, c.tokenLabel), { title: c.clientName || '' })
-          ]),
-          el('div', { class: 'tc-muted-sm', text: meta })
-        ])
-      );
-    }
-  };
-  filter.addEventListener('change', draw);
-  wrap.append(
-    disclosure({
-      className: 'tc-settings-details',
-      bodyClass: 'tc-settings-details-body',
-      head: [el('span', { text: `Agent calls (${calls.length}, last 30 days)` })],
-      body: [filter, rows]
-    })
-  );
-  draw();
-}
-
 function openActivityDrawer() {
   openDrawer('activity', 'Activity', 'Changes to this Teamspace’s setup, with snapshot rollback', 460, async (body) => {
     const list = el('div', { class: 'tc-activity-list', 'aria-busy': 'true' }, [skeletonLines([85, 70, 80, 60, 75])]);
-    const agentWrap = el('div');
-    body.append(list, agentWrap);
+    body.append(list);
 
     async function loadAndRender() {
       try {
         const res = await fetch('/api/activity', { credentials: 'same-origin' });
         if (!res.ok) throw new Error(String(res.status));
         const { entries = [], mcpCalls = [], repoConnected = false, rollbackGoverned = false } = await res.json();
-        renderAgentCalls(agentWrap, mcpCalls);
         list.textContent = '';
         list.removeAttribute('aria-busy');
-        if (!entries.length) {
+        if (!entries.length && !mcpCalls.length) {
           list.append(emptyView('activity'));
           return;
         }
@@ -901,7 +862,7 @@ function openActivityDrawer() {
         if (state.me?.user) addPerson(state.me.user);
         for (const m of state.team?.members || []) addPerson(m);
 
-        for (const a of entries) {
+        const entryRow = (a) => {
           const canRollbackSnapshot = Boolean(a.snapshotId);
           const canRollbackRepo = !canRollbackSnapshot && repoConnected && Boolean(a.commitSha);
           const canRollback = canRollbackSnapshot || canRollbackRepo;
@@ -912,7 +873,9 @@ function openActivityDrawer() {
           const matched = people.get(actorKeyEmail) || people.get(actorKeyName) || null;
           const actorDisplay = matched?.name || a.actor || 'Teamspace';
           // Secondary line: who, where it came from (Teamspace, repo, deployment, agent), then PR / commit.
-          const metaText = [activityMeta(a, { actor: actorDisplay }), a.pr ? `PR #${a.pr}` : '', a.commitSha ? a.commitSha.slice(0, 7) : ''].filter(Boolean).join(' · ');
+          // An agent's action reads "via <agent> for <owner>", in the same row layout as people's changes.
+          const who = a.agent ? `via ${a.agent.label || a.agent.clientName || 'an agent'} for ${actorDisplay}` : actorDisplay;
+          const metaText = [activityMeta(a, { actor: who }), a.pr ? `PR #${a.pr}` : '', a.commitSha ? a.commitSha.slice(0, 7) : ''].filter(Boolean).join(' · ');
           const headline = activityHeadline(a);
           const actorAvatar = createAvatarElement({
             name: actorDisplay,
@@ -984,7 +947,7 @@ function openActivityDrawer() {
             rowActions.append(openBtn);
           }
 
-          list.append(
+          return (
             el('div', { class: 'tc-activity-row' }, [
               el('div', { class: 'tc-activity-top' }, [
                 el('strong', { class: 'tc-activity-headline', text: headline }),
@@ -1003,7 +966,52 @@ function openActivityDrawer() {
               canRollback ? confirmWrap : null
             ])
           );
-        }
+        };
+
+        // An agent's read-only MCP calls, one row per agent per hour, in the same list and row layout.
+        const readsRow = (g) => {
+          const owner = people.get(String(g.owner || '').toLowerCase());
+          const ownerName = owner?.name || g.owner || 'its owner';
+          const failed = g.calls.filter((c) => c.ok === false).length;
+          const detail = el('ul', { class: 'tc-activity-calls', hidden: true }, g.calls.slice(0, 50).map((c) =>
+            el('li', { class: 'tc-muted-sm', title: c.traceparent ? `traceparent ${c.traceparent}` : '', text: `${c.tool}${c.ok === false ? ' (failed)' : ''} · ${formatRelativeTime(c.at)}` })
+          ));
+          const toggle = ui.toggleButton({ labels: ['Show calls', 'Hide calls'], className: 'tc-btn-subtle tc-btn-xs', onToggle: (open) => { detail.hidden = !open; } });
+          return el('div', { class: 'tc-activity-row tc-activity-row-agent' }, [
+            el('div', { class: 'tc-activity-top' }, [
+              el('strong', { class: 'tc-activity-headline', text: readsHeadline(g) }),
+              el('div', { style: 'display:flex;align-items:center;gap:0.45rem;' }, [
+                el('span', { class: 'tc-muted-sm', title: new Date(g.at).toLocaleString(), text: formatRelativeTime(g.at) }),
+                toggle
+              ])
+            ]),
+            failed ? el('p', { class: 'tc-activity-detail', text: `${failed} call${failed === 1 ? '' : 's'} failed.` }) : null,
+            el('div', { class: 'tc-activity-meta' }, [
+              agentClientTag(agentClientFor(g.calls[0]?.clientName, g.calls[0]?.tokenLabel), { title: g.calls[0]?.clientName || '' }),
+              el('span', { class: 'tc-muted-sm', text: `via ${g.agent} for ${ownerName} · Agent` }),
+              agentBadge({ label: g.agent })
+            ]),
+            detail
+          ]);
+        };
+
+        const draw = (who) => {
+          rows.textContent = '';
+          const items = mergeActivity(entries, mcpCalls, { writeTools: Object.keys(AGENT_ACTION_LABELS), who });
+          if (!items.length) rows.append(ui.emptyState({ compact: true, text: who === 'agents' ? 'No agent activity yet.' : 'No changes by people yet.' }));
+          for (const item of items) rows.append(item.kind === 'reads' ? readsRow(item) : entryRow(item.entry));
+        };
+        const rows = el('div', { class: 'tc-activity-rows' });
+        list.append(
+          ui.filterChips({
+            label: 'Show activity by',
+            options: [['all', 'All'], ['people', 'People'], ['agents', 'Agents']],
+            value: 'all',
+            onChange: (v) => draw(v)
+          }),
+          rows
+        );
+        draw('all');
       } catch {
         list.textContent = '';
         list.removeAttribute('aria-busy');
@@ -1180,6 +1188,7 @@ function renderBrandAndHeader() {
   const assistantName = cfg?.assistantName || 'Teamspace';
 
   $('tc-brand-title').textContent = title;
+  fitBrandTitle();
   document.title = title;
   updateFavicon(cfg);
 
@@ -1226,6 +1235,9 @@ function renderBrandAndHeader() {
     avatarUrl: user?.avatarUrl || ''
   });
   $('tc-user-avatar').title = `${user?.name || 'User'} (${user?.email || ''}) — Account, CLI & sign out`;
+  // The name starts with what the button shows (initials, or nothing for a photo): WCAG 2.5.3.
+  const avatarText = $('tc-user-avatar').textContent.trim();
+  $('tc-user-avatar').setAttribute('aria-label', `${avatarText ? `${avatarText}: ` : ''}account, CLI and sign out`);
 
   const admin = isAdmin();
   reserveHeaderSlot($('tc-btn-activity'), admin);
@@ -1519,13 +1531,15 @@ function catchUpIdleText() {
 function paintCatchUpPill(pill, label, countText) {
   const idle = catchUpIdle();
   pill.classList.toggle('is-inactive', idle);
+  // The accessible name is the visible text plus a screen-reader-only tail (WCAG 2.5.3: the label is in the name).
+  const tail = pill.querySelector('.tc-sr-only') || pill.appendChild(el('span', { class: 'tc-sr-only' }));
   if (idle) {
     pill.setAttribute('aria-disabled', 'true');
-    pill.setAttribute('aria-label', catchUpIdleText());
+    tail.textContent = `: ${catchUpIdleText()}`;
     pill.title = catchUpIdleText();
   } else {
     pill.removeAttribute('aria-disabled');
-    pill.setAttribute('aria-label', `${label} (${countText}), runs /catch-me-up`);
+    tail.textContent = '';
     pill.title = pill.dataset.summary || 'Run the catch-me-up skill';
   }
 }
@@ -1548,16 +1562,11 @@ function skillPill(sk, attrs = {}) {
     : label
       ? el('span', { class: 'tc-skill-chip-label', text: label })
       : null;
-  const aria = isCatchUp
-    ? `${label || 'Catch me up'} (${countText}), runs /${sk.name}`
-    : label
-      ? `${label}, runs /${sk.name}`
-      : `Run /${sk.name}`;
+  // No aria-label: the name is the visible label and /command, so speech users can say what they see (WCAG 2.5.3).
   const pill = el('button', {
     type: 'button',
     class: `tc-suggest-chip tc-skill-chip${label || isCatchUp ? ' has-label' : ''}`,
     title: sk.summary || `Run the ${sk.name} skill`,
-    'aria-label': aria,
     ...attrs
   }, [
     topRow,
@@ -1931,7 +1940,8 @@ function extendButton(b) {
     class: 'tc-pill-cta tc-btn-xs',
     text: atMax ? 'At team maximum' : `Extend +${hours}h`,
     title: atMax ? `Already at your team's longest timer${max ? ` (${max})` : ''}` : capped ? `Capped at your team's longest timer${max ? ` (${max})` : ''}` : '',
-    'aria-label': atMax ? `Can't extend: already at your team's longest timer${max ? ` of ${max}` : ''}` : `Extend timer by ${hours} hours${capped ? ', capped by your team' : ''}`,
+    // The name starts with the visible text (WCAG 2.5.3), then spells it out.
+    'aria-label': atMax ? `At team maximum: already at your team's longest timer${max ? ` of ${max}` : ''}` : `Extend +${hours}h: extend the timer by ${hours} hours${capped ? ', capped by your team' : ''}`,
     disabled: atMax || isInFlight(`extend:${b.projectId}`),
     onClick: (ev) => extendSelfDestruct(b.projectId, ev.currentTarget, hours)
   });
@@ -2040,7 +2050,6 @@ function renderAiMeter() {
     wrap.hidden = false;
     btn.textContent = '';
     // Say plainly that this is a token allowance and how much is left; the color light alone was easy to miss.
-    const left = (used, cap) => (cap > 0 ? `${Math.max(0, Math.round(100 - (used / cap) * 100))}% left` : 'no cap');
     const pctText = (used, cap) => (cap > 0 ? `${Math.max(0, Math.round(100 - (used / cap) * 100))}%` : 'no cap');
     const item = (tone, who, used, cap, extraClass = '') =>
       el('span', { class: `tc-ai-pill-item${extraClass ? ` ${extraClass}` : ''}` }, [
@@ -2050,18 +2059,20 @@ function renderAiMeter() {
         cap > 0 ? el('span', { class: 'tc-ai-pill-unit', text: 'left' }) : null
       ]);
     btn.title = `Monthly AI token allowance, resets ${resets}. Click for details.`;
+    btn.removeAttribute('aria-label');
     btn.append(el('span', { class: 'tc-ai-pill-label', text: 'AI tokens' }));
+    // The name is the visible text, then the reset date for screen readers (WCAG 2.5.3).
+    const resetTail = () => el('span', { class: 'tc-sr-only', text: `, resets ${resets}` });
     if (admin) {
-      btn.setAttribute('aria-label', `AI tokens: you ${left(myUsed, myCap)}, team ${left(teamUsed, teamLimit)}. Resets ${resets}.`);
       btn.append(
         item(myTone, 'You', myUsed, myCap),
         el('span', { class: 'tc-ai-pill-sep', 'aria-hidden': 'true', text: '·' }),
-        item(teamTone, 'Team', teamUsed, teamLimit, 'is-secondary')
+        item(teamTone, 'Team', teamUsed, teamLimit, 'is-secondary'),
+        resetTail()
       );
     } else {
-      btn.setAttribute('aria-label', `AI tokens: you ${left(myUsed, myCap)}. Resets ${resets}.`);
       // Non-admins only have their own allowance, so no "You".
-      btn.append(item(myTone, '', myUsed, myCap));
+      btn.append(item(myTone, '', myUsed, myCap), resetTail());
     }
   }
 
@@ -2193,11 +2204,15 @@ function createAvatarElement({ name, email, initials, avatarUrl, size = 'sm', ed
         type: 'button',
         class: cls,
         title: 'Change avatar photo',
-        'aria-label': 'Change avatar photo',
         onClick: onEdit
       })
     : el('span', { class: cls, title: name || email || '' });
   renderAvatarContent(node, { name, email, initials, avatarUrl });
+  // The name starts with the initials the button shows (WCAG 2.5.3), then says what it does.
+  if (editable) {
+    const shown = node.textContent.trim();
+    node.setAttribute('aria-label', `${shown ? `${shown}: ` : ''}change avatar photo${name || email ? ` for ${name || email}` : ''}`);
+  }
   if (editable) {
     const overlay = el('span', { class: 'tc-avatar-pencil-overlay', 'aria-hidden': 'true' });
     overlay.innerHTML = UI_ICONS.pencil;
@@ -2308,9 +2323,10 @@ const APP_STARTER_SETS = [
  * "Start from a use case": Admins pick one or more starter sets (tiles) and add them in one go; every app in them
  * becomes Included for the whole team. A toast offers Undo. On an empty Home and in Manage apps → IBM Cloud apps.
  */
-function renderAppStarterSets(allApps, { compact = false } = {}) {
+function renderAppStarterSets(allApps, { compact = false, instant = false } = {}) {
   const byId = new Map(allApps.map((a) => [a.id, a]));
   const sets = APP_STARTER_SETS.map((set) => ({ ...set, apps: set.apps.filter((id) => byId.has(id)) })).filter((set) => set.apps.length);
+  if (instant) return renderInstantStarterSets(sets, byId);
   const picked = new Set();
   const addBtn = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Add apps', disabled: true });
   const included = (id) => normalizeVisibility(byId.get(id)?.visibility) === 'included';
@@ -2356,6 +2372,34 @@ function renderAppStarterSets(allApps, { compact = false } = {}) {
   ]);
 }
 
+/**
+ * The Admin's empty Apps area (a fresh install includes no apps): one tile per use case; clicking one fills the Apps
+ * area with its apps at once (Included for everyone), with Undo in the toast.
+ */
+function renderInstantStarterSets(sets, byId) {
+  const pick = (set) => {
+    const before = state.config?.apps || [];
+    const wanted = new Set(set.apps);
+    const nextApps = before.map((a) => (wanted.has(a.id) ? { ...a, visibility: 'included' } : a));
+    saveConfigPatch({ apps: nextApps }, { key: 'app-starter', saved: `Added ${set.apps.length} apps` }).then((r) => {
+      if (!r?.ok) return;
+      showToast(`Added ${set.apps.length} apps for ${set.name.toLowerCase()}`, {
+        action: { label: 'Undo', onClick: () => saveConfigPatch({ apps: before }, { key: 'app-starter', saved: 'Apps put back' }) }
+      });
+    });
+  };
+  return el('div', { class: 'tc-app-starter tc-app-starter-home' }, [
+    el('p', { class: 'tc-app-starter-lead', text: 'Pick what your team works on — you can change it anytime.' }),
+    el('div', { class: 'tc-app-starter-grid' }, sets.map((set) =>
+      el('button', { type: 'button', class: 'tc-tile tc-starter-tile', disabled: isInFlight('app-starter'), onClick: () => pick(set) }, [
+        el('span', { class: 'tc-tile-title', text: set.name }),
+        el('span', { class: 'tc-tile-text', text: set.blurb }),
+        el('span', { class: 'tc-tile-meta', text: set.apps.map((id) => byId.get(id).name).join(' · ') })
+      ])
+    ))
+  ]);
+}
+
 function renderApps() {
   const grid = $('tc-apps-grid');
   grid.textContent = '';
@@ -2380,7 +2424,8 @@ function renderApps() {
 
   if (visibleApps.length === 0) {
     if (isAdmin() && allApps.length) {
-      grid.appendChild(renderAppStarterSets(allApps));
+      grid.classList.remove('is-capped');
+      grid.appendChild(renderAppStarterSets(allApps, { instant: true }));
       return;
     }
     grid.appendChild(availableApps.length > 0
@@ -2445,12 +2490,12 @@ function renderApps() {
 }
 
 const APP_TILE_MIN = 176;
-const APP_ROWS_CAP = 3;
+const APP_ROWS_CAP = 2;
 const APP_PAGE_PEEK = 24;
 
 /**
  * Grid layout for Apps: two tiles a row on phones, at least three from 601px, more as the width allows (tiles
- * stay 176-240px wide). Past three rows the tiles go into pages that scroll sideways: each tile is placed on its
+ * stay 176-240px wide). Past two rows (at every width) the tiles go into pages that scroll sideways: each tile is placed on its
  * page so a page reads left to right, top to bottom, and the first tile of each page is a snap point. Re-run on resize.
  */
 function layoutAppsGrid() {
@@ -2997,7 +3042,10 @@ function renderShortcuts() {
   row.classList.toggle('is-reorderable', admin && shortcuts.length > 1);
   if (!shortcuts.length) row.appendChild(emptyView('shortcuts'));
   shortcuts.forEach((s, i) => {
-    const label = el('span', {}, [document.createTextNode(`${s.label} ↗`)]);
+    const label = el('span', {}, [
+      /^[a-f0-9]{32}$/.test(String(s.iconId || '')) ? el('img', { class: 'tc-shortcut-icon', src: `/app-icons/${s.iconId}`, alt: '', width: '16', height: '16', loading: 'lazy', onError: (e) => e.target.remove() }) : null,
+      document.createTextNode(`${s.label} ↗`)
+    ]);
     const pill = createExternalLink(s.url, label, { className: 'tc-shortcut-pill' });
     // Admins drag a shortcut into place; the new order saves for everyone.
     if (admin && shortcuts.length > 1) {
@@ -4718,7 +4766,8 @@ function openNewProjectDrawer(initialTab = 'team') {
 
       // The item's own catalog page (not a console page), so the label says catalog.
       const catalogLink = createExternalLink(item.consoleUrl, 'Open in IBM Cloud catalog ↗', { className: 'tc-btn-subtle tc-btn-xs', title: `Open ${item.label} in IBM Cloud catalog` });
-      catalogLink.setAttribute('aria-label', `Open ${item.label} in IBM Cloud catalog (opens in a new tab)`);
+      // Visible text first, then which item and the new tab for screen readers (WCAG 2.5.3).
+      catalogLink.append(el('span', { class: 'tc-sr-only', text: `: ${item.label} (opens in a new tab)` }));
       actions.appendChild(catalogLink);
 
       const showPreview = (activeTab === 'ibm' || activeTab === 'community') && previewOpen.has(item.id);
@@ -5112,7 +5161,7 @@ function openTeamDrawer() {
           canMintAgents
             ? ui.headerButton({
                 text: agents.length ? 'Manage keys →' : 'Connect agent →',
-                ariaLabel: agents.length ? 'Manage MCP keys in Work with AI' : 'Connect an agent in Work with AI',
+                ariaLabel: agents.length ? 'Manage keys → in Work with AI' : 'Connect agent → in Work with AI',
                 onClick: () => openConnectAiDrawer(agents.length ? 'tokens' : 'connect')
               })
             : null
@@ -5723,11 +5772,11 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         fontSelects[role] = el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', for: `tc-font-${role}` }, [`${fontLabels[role]} `, policyLockBadge(`fonts.${role}`)]), sel]);
         fontSelects[role].select = sel;
       }
-      const fontPreview = el('div', { class: 'tc-font-preview', 'aria-label': 'Font preview' }, [
+      const fontPreview = uiBand([
         el('h3', { class: 'tc-font-preview-heading', text: 'Team status at a glance' }),
         el('p', { class: 'tc-font-preview-text', text: 'Projects, apps and notes in one place. Small labels read like this: 3 configs, updated 5m ago.' }),
         el('code', { class: 'tc-font-preview-code', text: 'ibmcloud project list --output json' })
-      ]);
+      ], { className: 'tc-font-preview', label: 'Font preview' });
       const fontNotes = el('div', { class: 'tc-font-notes' });
       function drawFontNotes() {
         fontNotes.replaceChildren(...fontReadabilityWarnings(draftFonts).map((text) => noticeBox({ tone: 'warning', title: 'Readability', text })));
@@ -6008,17 +6057,15 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         ]),
         presetsRow,
         el('div', { class: 'tc-cap-control-row' }, [capSlider, capIn]),
-        el('div', { class: 'tc-cap-math' }, [
+        uiBand([
           el('div', { class: 'tc-cap-bar', 'aria-hidden': 'true' }, [barFill]),
           mathUsage,
           mathBasis,
           mathPool,
           breakdown
-        ])
+        ], { className: 'tc-cap-math' })
       ]);
-      const usageBox = el('div', { class: 'tc-list-box', style: 'display:flex;flex-direction:column;gap:0.4rem;' }, [
-        skeletonLines([60, 90, 90, 75])
-      ]);
+      const usageBox = uiBand([skeletonLines([60, 90, 90, 75])]);
       api('/api/ai/usage')
         .then((usage) => {
           usageBox.textContent = '';
@@ -6064,7 +6111,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
           modelSel.appendChild(el('option', { value: '', text: 'Couldn’t load the model list' }));
         });
 
-      const styleRefCard = el('div', { class: 'tc-team-admin-row' }, [
+      const styleRefCard = uiBand([el('div', { class: 'tc-band-row' }, [
         el('span', { class: 'tc-muted-sm', text: `Assistant name ("${cfg.assistantName || 'Teamspace'}") and icon are set in Style.` }),
         el('button', {
           type: 'button',
@@ -6076,7 +6123,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
             renderPanel();
           }
         })
-      ]);
+      ])]);
 
       const aiSubFields = el('div', { style: 'display:flex;flex-direction:column;gap:0.75rem;', hidden: !aiEnabledChk.checked }, [
         styleRefCard,
@@ -6571,24 +6618,12 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         ])
       );
 
-      // Audit
-      const audit = repo.audit || [];
-      if (audit.length) {
-        parts.push(
-          disclosure({
-            className: 'tc-settings-section tc-settings-audit',
-            headClass: 'tc-settings-section-title',
-            bodyClass: 'tc-settings-audit-body',
-            head: [el('span', { text: 'Audit log' })],
-            body: audit.map((a) =>
-              el('span', {
-                class: 'tc-muted-sm',
-                text: `${formatRelativeTime(a.at)} · ${a.action}${a.pr ? ` #${a.pr}` : ''}${a.commitSha ? ` · ${a.commitSha.slice(0, 7)}` : ''} · ${a.actor}${a.detail ? ` · ${a.detail}` : ''}`
-              })
-            )
-          })
-        );
-      }
+      // Repo applies, exports and rollbacks are in Activity (with rollback), so there's no second log here.
+      parts.push(el('p', { class: 'tc-muted-sm', style: 'margin:0;' }, [
+        'Every repo apply, export and rollback is in ',
+        el('button', { type: 'button', class: 'tc-link-btn', text: 'Activity', onClick: () => openActivityDrawer() }),
+        '.'
+      ]));
 
       if (section === 'webhook') panel.append(...webhookParts);
       else panel.append(...parts);
@@ -7346,7 +7381,7 @@ function renderOrchestrateSection({ onKeysChanged, openTokens }) {
           step('Orchestrate waits 30 seconds for the tool list. Run Test connection first so Teamspace is awake.')
         ]),
         el('p', { class: 'tc-muted-sm', style: 'margin:0;' }, [
-          'Calls appear in Activity under Agent calls. Revoke the key anytime in ',
+          'Its calls appear in Activity with an Agent badge. Revoke the key anytime in ',
           el('button', { type: 'button', class: 'tc-link-btn', text: 'MCP tokens', onClick: openTokens }),
           '.'
         ])
@@ -7935,7 +7970,17 @@ function openAppsDrawer(initialTab = 'ibm') {
         const customForm = el('form', { class: 'tc-list-box', hidden: true });
         const nameIn = el('input', { type: 'text', class: 'tc-input', placeholder: 'App name', required: true });
         const descIn = el('input', { type: 'text', class: 'tc-input', placeholder: 'Short description' });
-        const urlIn = el('input', { type: 'url', class: 'tc-input', placeholder: 'https://...', required: true });
+        const urlIn = el('input', { type: 'url', class: 'tc-input', placeholder: 'https://... (paste to preview)', 'aria-label': 'App link', required: true });
+        const previewSlot = el('div', { class: 'tc-link-preview-slot' });
+        const preview = linkPreviewer(previewSlot, {
+          fallbackIcon: () => createAppIconElement({ icon: iconIn.value || 'paver' }),
+          onResult: (r) => {
+            if (r.ok && r.name && !nameIn.value.trim()) nameIn.value = r.name.slice(0, 60);
+            else if (!r.ok && !nameIn.value.trim() && r.hostname) nameIn.value = r.hostname.slice(0, 60);
+            if (r.description && !descIn.value.trim()) descIn.value = r.description.slice(0, 100);
+          }
+        });
+        urlIn.addEventListener('paste', () => setTimeout(() => preview.run(urlIn.value), 0));
         const statusUrlIn = el('input', { type: 'url', class: 'tc-input', placeholder: 'Status API / webhook URL (JSON, Statuspage, or RSS — optional)' });
         const statusHelp = el('div', {
           class: 'tc-muted-sm',
@@ -7957,6 +8002,7 @@ function openAppsDrawer(initialTab = 'ibm') {
           toggleCustomBtn.hidden = readOnly;
           customForm.reset();
           editingId = null;
+          preview.clear();
         };
         const cancelCustomBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Cancel', onClick: closeCustomForm });
         const formTitle = el('strong', { style: 'font-size:0.86rem;', text: 'Add a custom app' });
@@ -7965,6 +8011,7 @@ function openAppsDrawer(initialTab = 'ibm') {
         /** Open the form empty (add) or filled in from an app (edit). */
         openCustomForm = (appItem = null) => {
           customForm.reset();
+          preview.clear();
           editingId = appItem?.id || null;
           formTitle.textContent = appItem ? `Edit ${appItem.name}` : 'Add a custom app';
           formSubmit.textContent = appItem ? 'Save app' : 'Add app';
@@ -7976,6 +8023,7 @@ function openAppsDrawer(initialTab = 'ibm') {
             iconIn.value = APP_ICONS[appItem.icon] ? appItem.icon : 'paver';
             visIn.value = normalizeVisibility(appItem.visibility);
             badgeIn.value = appItem.badge || '';
+            preview.showSaved(appItem);
             for (const b of catBoxes) {
               const input = b.querySelector('input');
               input.checked = (appItem.categories || []).includes(input.value);
@@ -7990,9 +8038,10 @@ function openAppsDrawer(initialTab = 'ibm') {
 
         customForm.append(
           formTitle,
+          urlIn,
+          previewSlot,
           nameIn,
           descIn,
-          urlIn,
           statusUrlIn,
           statusHelp,
           iconIn,
@@ -8015,6 +8064,7 @@ function openAppsDrawer(initialTab = 'ibm') {
             url,
             statusUrl: statusUrlIn.value.trim(),
             icon: iconIn.value || 'paver',
+            iconId: preview.iconId || undefined,
             badge: badgeIn.value.trim(),
             visibility: visIn.value,
             categories: catBoxes.map((b) => b.querySelector('input')).filter((i) => i.checked).map((i) => i.value)
@@ -8313,17 +8363,31 @@ function openEditShortcutsDrawer() {
       });
     }
     // Add an IBM Cloud page: paste any cloud.ibm.com link (labelled from its path, account noise removed) or pick one.
-    const pasteIn = el('input', { type: 'url', class: 'tc-input', placeholder: 'Paste a cloud.ibm.com link', 'aria-label': 'IBM Cloud console link', 'aria-describedby': 'tc-sc-paste-hint' });
+    const pasteIn = el('input', { type: 'url', class: 'tc-input', placeholder: 'Paste a cloud.ibm.com or other https link', 'aria-label': 'Link to add', 'aria-describedby': 'tc-sc-paste-hint' });
     const pasteHint = el('div', { id: 'tc-sc-paste-hint', class: 'tc-muted-sm', 'aria-live': 'polite', text: 'The label comes from the page, e.g. /iam/groups → Access groups.' });
+    // Other https links: on paste, the server reads the page for a name and an icon (linkPreviewer).
+    const previewSlot = el('div', { class: 'tc-link-preview-slot' });
+    let previewLabel = '';
+    const preview = linkPreviewer(previewSlot, {
+      onResult: (r) => {
+        previewLabel = String(r.name || r.hostname || '').slice(0, 50);
+        updatePaste();
+      }
+    });
+    pasteIn.addEventListener('paste', () => setTimeout(() => {
+      previewLabel = '';
+      if (!consoleShortcutFromUrl(pasteIn.value.trim()).ok) preview.run(pasteIn.value);
+    }, 0));
+    const otherLink = (v) => /^https:\/\/[^/\s]+\.[^/\s]+/i.test(v) && !consoleShortcutFromUrl(v).ok;
     const pasteAdd = el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm tc-sc-paste-add', text: 'Add', disabled: true });
     const pickRow = el('div', { class: 'tc-sc-picks', role: 'group', 'aria-label': 'Common IBM Cloud pages' });
     const sameUrl = (a, b) => String(a || '').replace(/\/+$/, '') === String(b || '').replace(/\/+$/, '');
-    function addShortcut(label, url) {
+    function addShortcut(label, url, iconId = null) {
       if (draft.some((x) => sameUrl(x.url, url))) {
         showToast(`${label} is already a shortcut`);
         return;
       }
-      draft.push({ id: `sc-${Date.now()}`, label, url, adminOnly: false });
+      draft.push({ id: `sc-${Date.now()}`, label, url, adminOnly: false, ...(iconId ? { iconId } : {}) });
       draw();
       drawPicks();
     }
@@ -8340,25 +8404,31 @@ function openEditShortcutsDrawer() {
     function updatePaste() {
       const v = pasteIn.value.trim();
       const parsed = consoleShortcutFromUrl(v);
-      pasteAdd.disabled = !parsed.ok;
-      pasteHint.classList.toggle('is-error', Boolean(v) && !parsed.ok);
+      const other = otherLink(v);
+      if (!other) preview.clear();
+      pasteAdd.disabled = !parsed.ok && !other;
+      pasteHint.classList.toggle('is-error', Boolean(v) && !parsed.ok && !other);
       pasteHint.textContent = !v
         ? 'The label comes from the page, e.g. /iam/groups → Access groups.'
-        : parsed.ok ? `Adds “${parsed.label}” → ${parsed.url}` : parsed.error;
+        : parsed.ok ? `Adds “${parsed.label}” → ${parsed.url}` : other ? `Adds “${previewLabel || new URL(v).hostname}” → ${v}` : parsed.error;
     }
     pasteIn.addEventListener('input', updatePaste);
     const pasteForm = el('form', { class: 'tc-list-box tc-sc-paste' }, [
-      el('strong', { style: 'font-size:0.86rem;', text: 'Add an IBM Cloud page' }),
+      el('strong', { style: 'font-size:0.86rem;', text: 'Add a link' }),
       el('div', { class: 'tc-sc-paste-row' }, [pasteIn, pasteAdd]),
+      previewSlot,
       pasteHint,
       pickRow
     ]);
     pasteForm.addEventListener('submit', (e) => {
       e.preventDefault();
-      const parsed = consoleShortcutFromUrl(pasteIn.value);
-      if (!parsed.ok) return;
-      addShortcut(parsed.label, parsed.url);
+      const v = pasteIn.value.trim();
+      const parsed = consoleShortcutFromUrl(v);
+      if (parsed.ok) addShortcut(parsed.label, parsed.url);
+      else if (otherLink(v)) addShortcut(previewLabel || new URL(v).hostname, v, preview.iconId);
+      else return;
       pasteIn.value = '';
+      previewLabel = '';
       updatePaste();
     });
     draw();
@@ -8392,6 +8462,79 @@ function openEditShortcutsDrawer() {
     if (scLock) body.querySelectorAll('input, button:not(.tc-drawer-close)').forEach((n) => { n.disabled = true; });
   });
 }
+
+/**
+ * Link previews (Admins, on paste only): POST /api/url-preview reads the page's <head> on the server and stores its
+ * icon. `slot` shows the preview tile; `onResult({ name, description, iconId, hostname, ok })` fills the form. A
+ * login wall or an unreachable site still gives a tile: the standard icon and the hostname.
+ */
+function linkPreviewer(slot, { onResult, fallbackIcon = () => createAppIconElement({ icon: 'internet' }) } = {}) {
+  let seq = 0;
+  let iconId = null;
+  const show = (opts) => slot.replaceChildren(ui.linkPreview({ fallback: fallbackIcon(), ...opts }));
+  const api_ = {
+    get iconId() { return iconId; },
+    clear() { seq += 1; iconId = null; slot.replaceChildren(); },
+    /** Show a saved icon again when a form opens for editing. */
+    showSaved({ iconId: id, name, url }) {
+      iconId = id || null;
+      let host = '';
+      try { host = new URL(url).hostname.replace(/^www\./, ''); } catch { /* not a URL */ }
+      if (iconId) show({ name, hostname: host, iconUrl: `/app-icons/${iconId}`, onClearIcon: clearIcon });
+      else slot.replaceChildren();
+    },
+    async run(raw) {
+      const url = String(raw || '').trim();
+      if (!isAdmin() || !/^https:\/\/[^/\s]+/i.test(url)) return null;
+      const mine = ++seq;
+      let host = '';
+      try { host = new URL(url).hostname.replace(/^www\./, ''); } catch { return null; }
+      show({ hostname: host, loading: true });
+      let r;
+      try {
+        r = await api('/api/url-preview', { method: 'POST', body: JSON.stringify({ url }) });
+      } catch (err) {
+        r = { ok: false, hostname: host, reason: err.message };
+      }
+      if (mine !== seq) return null;
+      iconId = r.iconId || null;
+      show({
+        name: r.name || r.hostname || host,
+        hostname: r.hostname || host,
+        iconUrl: iconId ? `/app-icons/${iconId}` : '',
+        themeColor: r.themeColor || '',
+        note: r.ok ? '' : `${r.reason || 'The page couldn’t be read.'} Using the standard icon.`,
+        onClearIcon: clearIcon
+      });
+      onResult?.({ ...r, iconId });
+      return r;
+    }
+  };
+  function clearIcon() {
+    iconId = null;
+    const img = slot.querySelector('.tc-link-preview-icon');
+    img?.replaceChildren(fallbackIcon());
+    slot.querySelector('.tc-link-preview .tc-btn-subtle')?.remove();
+  }
+  return api_;
+}
+
+/**
+ * Phone header: the title shrinks first (CSS); if it still would be cut ("Teamsp…"), only the logo shows and the
+ * title stays in the link's accessible name (visually hidden), so nothing reads as truncated.
+ */
+function fitBrandTitle() {
+  const link = $('tc-brand-link');
+  const title = $('tc-brand-title');
+  if (!link || !title) return;
+  link.classList.remove('is-logo-only');
+  if (title.scrollWidth > title.clientWidth + 1) link.classList.add('is-logo-only');
+}
+let brandFitTimer = 0;
+window.addEventListener('resize', () => { clearTimeout(brandFitTimer); brandFitTimer = setTimeout(fitBrandTitle, 100); });
+document.fonts?.ready?.then(() => fitBrandTitle());
+// Footer version: /healthz is public and cheap; the footer keeps "Teamspace" if it can't be read.
+fetch('/healthz').then((r) => r.json()).then((h) => { if (h?.version && $('tc-footer-version')) $('tc-footer-version').textContent = `Teamspace v${h.version}`; }).catch(() => {});
 
 /* Rich text team notes editor (clean in-place swap) */
 function setupNotesEditor() {

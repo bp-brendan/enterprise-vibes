@@ -7,6 +7,7 @@ import { httpError, logError } from './errors.js';
 import { applyLocks, assertNotLocked, parseFleetPolicy } from './policy.js';
 import { ephemeralPolicy } from './ephemeral.js';
 import { createMutex } from './mutex.js';
+import { sniffImage } from './urlPreview.js';
 import { agentContext, agentMeta, sanitizeAgentsPolicy } from './agentActions.js';
 import { normalizeCatalogConfigVars } from './services/ibmCatalog.js';
 import { APP_CATEGORIES, MCP_SCOPES, MODEL_ID_PATTERN, REPO_NAME_RE, skillUiMeta } from './repo/schemas.js';
@@ -485,6 +486,7 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
         icon: String(a.icon || 'paver').replace(/[^a-z0-9-]/gi, '').slice(0, 32) || 'paver',
         badge: String(a.badge || '').trim().slice(0, 20),
         visibility: normalizeVis(a.visibility),
+        ...(/^[a-f0-9]{32}$/.test(String(a.iconId || '')) ? { iconId: a.iconId } : {}),
         ...(statusUrl ? { statusUrl } : {}),
         ...(statusComponent ? { statusComponent } : {}),
         ...(statusKeywords.length ? { statusKeywords } : {}),
@@ -514,7 +516,8 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
           id: String(s.id || `sc-${idx + 1}`).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) || `sc-${idx + 1}`,
           label,
           url,
-          adminOnly: Boolean(s.adminOnly)
+          adminOnly: Boolean(s.adminOnly),
+          ...(/^[a-f0-9]{32}$/.test(String(s.iconId || '')) ? { iconId: s.iconId } : {})
         };
       })
       .filter((s) => s.label);
@@ -1402,6 +1405,21 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     return writeJson(BROADCAST_KEY, b);
   }
 
+  /** Icons fetched by URL previews, by content id (served from /app-icons/<id>, never hot-linked). */
+  const ICON_ID_RE = /^[a-f0-9]{32}$/;
+  const ICON_TYPES = ['image/png', 'image/x-icon', 'image/webp'];
+  async function putAppIcon(id, { type, data }) {
+    if (!ICON_ID_RE.test(id) || !ICON_TYPES.includes(type) || !Buffer.isBuffer(data)) throw httpError(400, 'Invalid icon.');
+    await backend.putObject(`_meta/app-icons/${id}`, data, type);
+    return id;
+  }
+  async function getAppIcon(id) {
+    if (!ICON_ID_RE.test(String(id || ''))) return null;
+    const data = await backend.getObject(`_meta/app-icons/${id}`);
+    const type = data && sniffImage(data);
+    return type ? { type, data } : null;
+  }
+
   async function getFleetPolicyState() {
     const rec = await readJson('_meta/fleet-policy-state.json', null);
     return rec && typeof rec === 'object' ? rec : {};
@@ -1592,6 +1610,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     updateOauthState,
     fleetPolicy,
     getBroadcast,
+    putAppIcon,
+    getAppIcon,
     saveBroadcast,
     getFleetPolicyState,
     saveFleetPolicyState,

@@ -57,10 +57,9 @@ Optional: run the live tests in [`tests/`](../../tests/README.md) (`go test -p 1
 
 ## 4. Run the catalog validator (`icat`)
 
-Use IBM's [ibm_catalog_validator_tool](https://github.com/terraform-ibm-modules/ibm_catalog_validator_tool). It needs an IBM Cloud API key in `IBMCLOUD_API_KEY`. From a checkout of the release tag:
+Use IBM's catalog validator (`icat`). Its source repository isn't publicly reachable, so work from the copy IBM gives you during partner onboarding, unpacked at `/path/to/icat`. It needs an IBM Cloud API key in `IBMCLOUD_API_KEY`. From a checkout of the release tag:
 
 ```bash
-git clone --depth 1 https://github.com/terraform-ibm-modules/ibm_catalog_validator_tool.git /path/to/icat
 python3 -m venv /path/to/icat-venv && /path/to/icat-venv/bin/pip install -e /path/to/icat
 export IBMCLOUD_API_KEY=...        # do not commit or log it
 /path/to/icat-venv/bin/icat init ibm_catalog.json

@@ -10,7 +10,7 @@ const DEMO_PROJECTS = [
     region: 'us-south',
     configCount: 2,
     status: 'deploy_failed',
-    statusLabel: 'Failed',
+    statusLabel: 'Deploy failed',
     statusTone: 'red',
     needsAttentionState: [{ event_id: 'deploy_failed', message: 'Last deployment failed in us-south' }],
     consoleUrl: 'https://cloud.ibm.com/projects/proj-radio',
@@ -120,6 +120,39 @@ export async function safeListProjects(projectsService) {
   }
 }
 
+/** IBM Cloud Projects states in plain words ("deploy_failed" → "Deploy failed"), for every place people read them. */
+const STATE_WORDS = {
+  deploy_failed: 'Deploy failed',
+  installed_failed: 'Install failed',
+  deleting_failed: 'Delete failed',
+  uninstalling_failed: 'Uninstall failed',
+  undeploying_failed: 'Undeploy failed',
+  undeploy_failed: 'Undeploy failed',
+  validating_failed: 'Validation failed',
+  validated: 'Validated',
+  validating: 'Validating',
+  deploying: 'Deploying',
+  deployed: 'Deployed',
+  installed: 'Installed',
+  installing: 'Installing',
+  approved: 'Approved',
+  draft: 'Draft',
+  deleted: 'Deleted',
+  deleting: 'Deleting',
+  undeploying: 'Undeploying',
+  needs_attention: 'Needs attention',
+  applied: 'Applied',
+  apply_failed: 'Apply failed',
+  superseded: 'Superseded'
+};
+export function stateLabel(state) {
+  const k = String(state || '').trim().toLowerCase();
+  if (!k) return 'Unknown';
+  if (STATE_WORDS[k]) return STATE_WORDS[k];
+  const words = k.replace(/[_-]+/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 function classifyProjectState(configs = []) {
   const states = configs.map((c) => String(c?.state || '').toLowerCase());
   const attention = [];
@@ -129,14 +162,14 @@ function classifyProjectState(configs = []) {
         attention.push({
           configName: c.name || c.id,
           event_id: item.event_id || 'attention',
-          message: item.message || item.event_id || 'Needs attention'
+          message: item.message || (item.event_id ? stateLabel(item.event_id) : 'Needs attention')
         });
       }
     }
   }
   const failed = states.find((s) => ['deploy_failed', 'installed_failed', 'deleting_failed', 'uninstalling_failed'].includes(s));
   if (failed) {
-    return { status: failed, statusLabel: 'Failed', statusTone: 'red', needsAttentionState: attention };
+    return { status: failed, statusLabel: stateLabel(failed), statusTone: 'red', needsAttentionState: attention };
   }
   if (attention.length > 0) {
     return { status: 'needs_attention', statusLabel: 'Needs Attention', statusTone: 'yellow', needsAttentionState: attention };

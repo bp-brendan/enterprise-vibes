@@ -98,6 +98,7 @@ export const PEOPLE_ONLY = new Set([
   'PATCH /api/team/members/:id',
   'DELETE /api/team/members/:id',
   // Admin setup: Customize, sign-in page, repo, rollback, catalog and skill switches.
+  'POST /api/url-preview',
   'PUT /api/config',
   'PUT /api/login-ui',
   'PUT /api/repo',

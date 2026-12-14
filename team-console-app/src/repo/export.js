@@ -101,13 +101,14 @@ export function consoleJsonFromConfig(cfg) {
         badge: a.badge || '',
         visibility: a.visibility || 'included'
       };
+      if (a.iconId) app.iconId = a.iconId;
       if (a.statusUrl) app.statusUrl = a.statusUrl;
       if (a.statusComponent) app.statusComponent = a.statusComponent;
       if (Array.isArray(a.statusKeywords) && a.statusKeywords.length) app.statusKeywords = [...a.statusKeywords];
       if (Array.isArray(a.categories) && a.categories.length) app.categories = [...a.categories];
       return app;
     }),
-    shortcuts: (cfg.shortcuts || []).map((s) => ({ id: s.id, label: s.label, url: s.url, adminOnly: Boolean(s.adminOnly) })),
+    shortcuts: (cfg.shortcuts || []).map((s) => ({ id: s.id, label: s.label, url: s.url, adminOnly: Boolean(s.adminOnly), ...(s.iconId ? { iconId: s.iconId } : {}) })),
     statusPulse: {
       ciAlerts: cfg.statusPulse?.ciAlerts !== false,
       repoAlerts: cfg.statusPulse?.repoAlerts !== false

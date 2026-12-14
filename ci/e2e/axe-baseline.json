@@ -1,13 +1,6 @@
 {
   "_comment": "Known serious/critical axe-core findings, reported as warnings instead of failures until fixed. Match is rule + '<app> <step>' (any viewport). Remove an entry once the smoke test says it is no longer needed. New rules or new places still fail.",
   "known": [
-    { "rule": "label-content-name-mismatch", "where": "teamspace home", "note": "Avatar, AI meter and skill chips: aria-label differs from visible text (WCAG 2.5.3)" },
-    { "rule": "label-content-name-mismatch", "where": "teamspace manage-team", "note": "Editable avatars titled 'Change avatar photo' show initials" },
-    { "rule": "label-content-name-mismatch", "where": "teamspace start-a-project ›", "note": "Template card link buttons (Details/Docs ↗): aria-label differs from visible text" },
-    { "rule": "select-name", "where": "teamspace work-with-ai › connect-your-agent", "note": "A <select> without an accessible name" },
-    { "rule": "label-content-name-mismatch", "where": "clubhouse home", "note": "#saveBtn aria-label 'Save & Deploy' vs visible 'Deploy ⌘S'" },
-    { "rule": "label-content-name-mismatch", "where": "clubhouse code › history", "note": "Version row action buttons" },
-    { "rule": "color-contrast", "where": "clubhouse home", "note": ".tb-kbd shortcut hint on the Deploy button" },
-    { "rule": "nested-interactive", "where": "clubhouse home", "note": "#drop zone inside the preview frame is focusable inside another control" }
+    { "rule": "select-name", "where": "teamspace work-with-ai › connect-your-agent", "note": "A <select> without an accessible name (Connect your agent is being reworked separately)" }
   ]
 }

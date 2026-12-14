@@ -52,6 +52,6 @@ test('UI: the client shows in the picker, Connected agents, MCP keys and Activit
   assert.match(app, /ui\.filterChips\(\{\n\s*label: 'Your agent'/);
   assert.match(app, /agentClientFor\(ag\.lastClientName, ag\.clientName, ag\.label\)/);
   assert.match(app, /agentClientFor\(t\.lastClientName, t\.clientName, t\.label\)/);
-  assert.match(app, /agentClientTag\(agentClientFor\(c\.clientName, c\.tokenLabel\)/);
+  assert.match(app, /agentClientTag\(agentClientFor\(g\.calls\[0\]\?\.clientName, g\.calls\[0\]\?\.tokenLabel\)/, 'Activity: the folded agent row shows its client');
   assert.match(actions, /h\.agentClientFor\(agent\.clientName, agent\.label\)/);
 });
