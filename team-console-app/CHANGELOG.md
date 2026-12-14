@@ -4,6 +4,9 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+- **Community templates.** Start a project has a **Community** tab for Admins (Team catalog | IBM Cloud catalog | Community | Import existing) listing the deployable architectures in IBM Cloud's community registry (public Catalog Management catalog `7a4d68b4-…`, cached 15 minutes, last good list kept during an outage). Same tiles, filters and empty state as the IBM Cloud catalog; **Add to team catalog** takes the same governed path. Items added from it keep a **Community** tag (`"source": "community"` in `catalog.json`). Members still see only Team catalog | Import existing, and `GET /api/catalog/community-das` returns 403 for them. Projects still start only from team catalog items.
+- **MCP:** `list_team_catalog` items carry `source` (`ibm`, `community` or `custom`).
+
 - **Demo flavor for sellers and TechZone (`demo`, $0).** Demo mode on, the two starter templates in the team catalog (One click deploy, self-destruct allowed), teardown on with a 24-hour default timer, 72 hours at most and Never off, a visible `orchestrate_instance_crn`, and `console_keep_warm` off with its cost explained. Same five feature titles as the other flavors for the catalog's Compare view. Script: `docs/demo-script.md`.
 - **Starter templates** in `starter-templates/`: **$0 Serverless AI starter** (Code Engine, Object Storage, watsonx.ai Lite, scoped trusted profile) and **Regulated squad microservice** (private endpoint, CBR-guarded bucket, least-privilege profile, `teamspace:layer:*` tags). Each is catalog-importable with its own `ibm_catalog.json`, reuses Lite instances, and sets `force_delete = true` on its bucket. `starter-vX.Y.Z` tags publish them as release tarballs; `ci/validate_catalog.py` checks their input parity.
 - **`ephemeral: true` on catalog.json offerings** allows the self-destruct timer for that offering, like the `teamspace:ephemeral_ready` tag.

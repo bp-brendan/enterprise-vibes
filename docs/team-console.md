@@ -105,7 +105,7 @@ Optional inputs: `orchestrate_instance_crn` makes the watsonx Orchestrate app ti
 | `get_project_resources` | See what one project deployed: each configuration's state, last deploy result and time, needs-attention items and resources (type, name, CRN, region, status) |
 | `get_recent_activity` | Read recent team changes, newest first (`limit`, `since`): deploys, config edits, repo syncs, broadcasts, skill and notes changes; no emails |
 | `get_ibm_cloud_status` | Read IBM Cloud incidents, degradations and maintenance, with the ones that may affect your projects first (cached; `ageSeconds` says how old) |
-| `list_team_catalog` | List the team catalog offerings and curated IBM deployable architectures, each with `oneClick` (deploys with zero inputs) |
+| `list_team_catalog` | List the team catalog offerings and curated IBM deployable architectures, each with `source` (`ibm`, `community` or `custom`) and `oneClick` (deploys with zero inputs) |
 | `list_team_apps_and_shortcuts` | List the team's apps and shortcuts |
 | `list_team_skills` / `get_team_skill` | List team skills, or read one skill's instructions |
 | `get_team_notes` | Read the shared team notes |
@@ -232,7 +232,11 @@ The folder is `teamspace/` by default. [`examples/teamspace-repo/teamspace/`](..
 | `console.json` | Title, brand (logo and colours), the apps with their visibility (`included`, `available`, `excluded`), order and optional use-case `categories` (`developer`, `ai-data`, `infra-ops`, `security`, `finops`, `admin`, `partner`), shortcuts, `aiMonthlyTokensPerPerson`, status pulse preferences (`ciAlerts`, `repoAlerts`), `pinnedOutputs`, `projectRepos` (project name or ID → `owner/name`) and an optional `governance` section (`prRequiredFor`) |
 | `notes.md` | Team notes; the first `#` heading is the title |
 | `skills/<name>/SKILL.md` | One folder per team skill, with `name`, `description` and `enabled` in the frontmatter (`enabled: false` keeps it as a template), plus the optional UI keys in [team skills](#team-skills) |
+<<<<<<< HEAD
+| `catalog.json` | `offerings`: team catalog offerings, each `{ name, label, source, version, flavors?, repo? }`. `ibmArchitectures`: IBM Cloud deployable architectures added from the console (`"source": "community"` on ones added from the community registry). `prune`: see below |
+=======
 | `catalog.json` | `offerings`: team catalog offerings, each `{ name, label, source, version, flavors?, repo?, ephemeral? }`. `ibmArchitectures`: IBM Cloud deployable architectures added from the console. `prune`: see below |
+>>>>>>> origin/main
 | `README.md` | Written on export; explains the folder |
 
 The files never hold secrets, tokens, member emails, AI usage or anyone's personal preferences. Team membership stays in the IAM access groups. Uploaded logos stay in the console; use an `https://` image URL to keep a logo in the repo.
@@ -353,6 +357,15 @@ Give a project a repo in `console.json` (`"projectRepos": { "<project name or ID
 
 The Agent Kit's `AGENTS.md` and `/.well-known/llms.txt` name the repo and say that changes go through pull requests. The `get_team_repo` and `list_config_history` MCP tools are read-only. Read-only keys can't write anything, to Teamspace or to GitHub; write keys only take the governed [agent actions](#agent-actions-governed-writes), and an agent's skill proposal always opens a pull request.
 
+<<<<<<< HEAD
+## Community templates
+
+Admins see four tabs in **Start a project**: Team catalog, IBM Cloud catalog, Community and Import existing. Members see only Team catalog and Import existing, and the server refuses them both catalogs (`GET /api/catalog/public-das` and `GET /api/catalog/community-das` return 403).
+
+The Community tab lists the deployable architectures in IBM Cloud's community registry: the public Catalog Management catalog `7a4d68b4-cf8b-40cd-a3d1-f49aff526eb3` ("Community registry", for `ibm_community` approval type offerings). Teamspace reads its offerings list without a token, keeps it for 15 minutes, and leaves out hidden and deprecated offerings. If the registry can't be reached, the last good list keeps showing; with none, the tab shows the error with **Retry** (Admins see IBM's status and transaction ID). Tiles, filters (one click deploy, Free) and the empty state match the IBM Cloud catalog tab. Each tile's tag row reads Community, one click deploy, cost, then its flavors.
+
+**Add to team catalog** shows the diagram first and then takes the same path as adding from the IBM Cloud catalog: with a linked repo it's a governed change (a pull request by default). The team catalog item keeps a **Community** tag, and `list_team_catalog` reports it with `source: "community"`. Projects still start only from team catalog items.
+=======
 ## Starter templates
 
 Two thin, commented reference architectures live in [`starter-templates/`](../starter-templates/), each a catalog-importable Terraform module with its own `ibm_catalog.json`. Every input has a default, so both deploy in one click, and both carry the `teamspace:ephemeral_ready` tag.
@@ -361,6 +374,7 @@ Two thin, commented reference architectures live in [`starter-templates/`](../st
 - **Regulated squad microservice** (`regulated-microservice`): a private-endpoint Code Engine service, a bucket guarded by a context-based restriction, a least-privilege trusted profile, and `teamspace:layer:app`, `teamspace:layer:data` and `teamspace:layer:security` tags plus `squad:` and `data:` tags.
 
 Both reuse the account's Lite instances when they exist and set `force_delete = true` on their bucket, so undeploy and the self-destruct timer finish cleanly. The demo variation adds them for you; any team can add them through `team_catalog` or the repo's `catalog.json` (see [the README](../starter-templates/README.md)). A catalog.json offering may set `"ephemeral": true` to allow the timer, the same as the `teamspace:ephemeral_ready` tag.
+>>>>>>> origin/main
 
 ## One click deploy templates
 
