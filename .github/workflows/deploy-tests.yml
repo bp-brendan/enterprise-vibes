@@ -4,6 +4,8 @@ name: Deploy tests (on demand)
 # the IBMCLOUD_API_KEY repository secret, so they run ONLY when started by hand (Actions -> Deploy tests -> Run
 # workflow), never on pull requests or pushes. Pick the branch to test in the Run workflow form; it must be pushed,
 # because IBM Cloud Projects imports it from GitHub. See tests/README.md.
+# Cost: the tests use the secret's account on IBM Cloud free (Lite) plans and tear down what they create; the
+# runner is a free GitHub-hosted one. Keep `on:` to workflow_dispatch only (docs/ci.md; ci.yml never calls this).
 on:
   workflow_dispatch:
     inputs:

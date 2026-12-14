@@ -1,0 +1,2 @@
+# CI only (ci.yml mcp-conformance): the official Python MCP SDK, 1.x line (watsonx Orchestrate today).
+mcp>=1.20,<2

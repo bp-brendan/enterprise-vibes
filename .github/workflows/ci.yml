@@ -1,5 +1,7 @@
 name: Enterprise Vibes CI
 
+# Free by design (docs/ci.md): GitHub-hosted ubuntu-latest runners only (free for public repositories), no paid
+# SaaS, no IBM Cloud credentials. Live IBM Cloud deploy tests are in deploy-tests.yml and only run by hand.
 on:
   push:
     branches: [main]
@@ -7,38 +9,74 @@ on:
     tags: ['v*', 'tc-v*']
   pull_request:
     branches: [main]
+  # Nightly full run on main: every job regardless of paths, plus the external link check.
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
 
 # Least privilege by default; only container-publish gets packages: write.
 permissions:
   contents: read
 
+# A new push to a pull request cancels its older run. Runs on main and tags always finish (they publish images).
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # Third-party actions are pinned to full commit SHAs (tag noted alongside).
 jobs:
+  # Which areas a pull request touches; every other event runs everything (ci/changed-areas.sh).
+  changes:
+    name: Changed areas
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      clubhouse: ${{ steps.areas.outputs.clubhouse }}
+      teamspace: ${{ steps.areas.outputs.teamspace }}
+      broker: ${{ steps.areas.outputs.broker }}
+      terraform: ${{ steps.areas.outputs.terraform }}
+      catalog: ${{ steps.areas.outputs.catalog }}
+      go: ${{ steps.areas.outputs.go }}
+      docs: ${{ steps.areas.outputs.docs }}
+      e2e: ${{ steps.areas.outputs.e2e }}
+      mcp: ${{ steps.areas.outputs.mcp }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - id: areas
+        run: ci/changed-areas.sh
+
+  # Coverage floors sit a few points under the measured numbers and fail on a big drop (docs/ci.md).
   app-tests:
     name: Node.js 22 App Tests
+    needs: changes
+    if: needs.changes.outputs.clubhouse == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-      - name: Run zero-dependency test suite
-        working-directory: app
-        run: npm test
+      - name: Run zero-dependency test suite with coverage (lines/branches/functions floors)
+        run: ci/node-coverage.sh app 88 77 88
       - name: Shared da-kit files are unedited
         run: node ci/check-da-kit.mjs app/src
 
   team-console-app-tests:
     name: Team Console Node.js 22 App Tests
+    needs: changes
+    if: needs.changes.outputs.teamspace == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-      - name: Run zero-dependency Team Console test suite
-        working-directory: team-console-app
-        run: npm test
+      - name: Run zero-dependency Team Console test suite with coverage (lines/branches/functions floors)
+        run: ci/node-coverage.sh team-console-app 87 72 79
       # watsonx Orchestrate and other clients use the official Python MCP SDK: run its static-key and OAuth clients
       # (1.x and 2.x) against Teamspace. Test-only; the app itself stays dependency-free.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -57,19 +95,104 @@ jobs:
 
   teamspace-broker-tests:
     name: Teamspace Broker Node.js 22 Tests
+    needs: changes
+    if: needs.changes.outputs.broker == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-      - name: Run zero-dependency broker test suite (OSB, metering, reconciliation)
-        working-directory: teamspace-broker
-        run: npm test
+      - name: Run zero-dependency broker test suite (OSB, metering, reconciliation) with coverage
+        run: ci/node-coverage.sh teamspace-broker 92 80 86
+
+  # Headless Chromium against both apps on localhost (Teamspace DEMO_MODE, Clubhouse local storage with mock
+  # watsonx.ai): Home at 360/768/1440, every drawer and tab, console errors, axe-core (serious/critical fail unless
+  # listed in ci/e2e/axe-baseline.json). Playwright is a dev dependency of ci/e2e only; the apps stay zero-dependency.
+  browser-smoke:
+    name: Browser smoke & accessibility (Playwright + axe)
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: ci/e2e/package-lock.json
+      - name: Install Playwright and axe-core (CI only)
+        working-directory: ci/e2e
+        run: npm ci --no-audit --no-fund
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: pw-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('ci/e2e/package-lock.json') }}
+      # ubuntu-latest already has Chrome's system libraries, so skip the slow apt step (--with-deps).
+      - name: Install headless Chromium
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        working-directory: ci/e2e
+        run: npx playwright install --only-shell chromium
+      - name: Smoke test Teamspace and the Clubhouse studio
+        working-directory: ci/e2e
+        env:
+          SCREENSHOT_DIR: ${{ runner.temp }}/screenshots
+        run: node smoke.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: browser-smoke-screenshots
+          path: ${{ runner.temp }}/screenshots
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # The official Python MCP SDK (used by watsonx Orchestrate and most Python agents), 1.x and 2.x lines, against a
+  # local Teamspace: initialize, list/call tools, prompts and resources.
+  mcp-conformance:
+    name: MCP conformance (Python SDK ${{ matrix.sdk }})
+    needs: changes
+    if: needs.changes.outputs.mcp == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        sdk: ['1.x', '2.x']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: ci/mcp/requirements-${{ matrix.sdk }}.txt
+      - name: Install the mcp SDK (CI only)
+        run: python -m pip install --disable-pip-version-check -r ci/mcp/requirements-${{ matrix.sdk }}.txt
+      - name: Start Teamspace (DEMO_MODE, local storage)
+        working-directory: team-console-app
+        run: |
+          DEMO_MODE=true PORT=8181 DATA_DIR="$RUNNER_TEMP/tc-data" nohup node src/index.js > "$RUNNER_TEMP/teamspace.log" 2>&1 &
+          for i in $(seq 1 40); do curl -sf http://127.0.0.1:8181/healthz >/dev/null && exit 0; sleep 0.5; done
+          cat "$RUNNER_TEMP/teamspace.log"; exit 1
+      - name: Run the conformance client
+        run: |
+          python -m pip show mcp | grep -i '^version' | tee -a "$GITHUB_STEP_SUMMARY"
+          python -I ci/mcp/conformance.py http://127.0.0.1:8181/mcp
+      - name: Teamspace log
+        if: failure()
+        run: cat "$RUNNER_TEMP/teamspace.log"
 
   catalog-and-diagram-validation:
     name: Catalog Manifest & Carbon SVG Validation
+    needs: changes
+    if: needs.changes.outputs.catalog == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check the SVG diagrams are well-formed XML
@@ -95,11 +218,37 @@ jobs:
             echo "attempt $attempt: HTTP $code"; sleep 5
           done
           echo "::warning::Could not reach App ID to check the logo"
+      - name: Starter templates have a valid ibm_catalog.json
+        run: |
+          for f in starter-templates/*/ibm_catalog.json; do
+            python3 -c 'import json,sys; c=json.load(open(sys.argv[1])); assert c["products"] and all(p.get("flavors") for p in c["products"]), "no products/flavors"' "$f" && echo "ok $f"
+          done
+
+  # Relative links and #anchors in every Markdown file (offline). External links are checked nightly only.
+  docs-links:
+    name: Docs links (${{ github.event_name == 'schedule' && 'internal + external' || 'internal' }})
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Internal links and anchors
+        run: python3 ci/check_links.py
+      - name: External links (nightly; report only)
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        run: python3 ci/check_links.py --external
 
   # Every deployable architecture (one per catalog product) and the shared modules they use.
   terraform-lint:
-    name: Terraform Format, Validate & Lock (${{ matrix.dir }})
+    name: Terraform Format, Validate, Test & Lock (${{ matrix.dir }})
+    needs: changes
+    if: needs.changes.outputs.terraform == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TF_PLUGIN_CACHE_DIR: ${{ github.workspace }}/.terraform-plugin-cache
     strategy:
       fail-fast: false
       matrix:
@@ -109,6 +258,12 @@ jobs:
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: '1.12.2'
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .terraform-plugin-cache
+          key: tf-providers-${{ runner.os }}-${{ matrix.dir }}-${{ hashFiles(format('{0}/.terraform.lock.hcl', matrix.dir), format('{0}/*.tf', matrix.dir)) }}
+          restore-keys: tf-providers-${{ runner.os }}-${{ matrix.dir }}-
+      - run: mkdir -p .terraform-plugin-cache
       - name: Terraform fmt check
         working-directory: ${{ matrix.dir }}
         run: terraform fmt -check -recursive -diff
@@ -121,6 +276,14 @@ jobs:
         run: |
           terraform init -backend=false -input=false
           terraform validate
+      # Plan-only, mocked providers, one run per catalog flavor with its prefilled inputs: no IBM Cloud credentials.
+      - name: Terraform test (plan per catalog flavor, mocked providers)
+        if: startsWith(matrix.dir, 'solutions/')
+        env:
+          DIR: ${{ matrix.dir }}
+        run: |
+          python3 ci/tftest/flavor_tests.py "$DIR"
+          cd "$DIR" && terraform test -test-directory=tftest-ci
       # solutions/devsecops-addon uses no providers, so it has no lock file; starter templates ship as tarballs without one.
       - name: Generate multi-platform provider lock file
         if: matrix.dir != 'solutions/devsecops-addon' && !startsWith(matrix.dir, 'starter-templates/')
@@ -147,7 +310,10 @@ jobs:
 
   tflint:
     name: TFLint (${{ matrix.dir }})
+    needs: changes
+    if: needs.changes.outputs.terraform == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -157,8 +323,14 @@ jobs:
       - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6.3.2
         with:
           tflint_version: v0.66.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.tflint.d/plugins
+          key: tflint-${{ runner.os }}-${{ hashFiles('**/.tflint.hcl') }}
       - name: Run tflint
         working-directory: ${{ matrix.dir }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           tflint --init
           tflint --format compact
@@ -173,6 +345,7 @@ jobs:
     name: Pre-commit hooks (IBM TIM)
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       HADOLINT_VERSION: v2.15.1
       HADOLINT_SHA256: c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507 # pragma: allowlist secret
@@ -181,6 +354,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: .pre-commit-config.yaml
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: '1.12.2'
@@ -207,7 +382,10 @@ jobs:
 
   checkov:
     name: Checkov (soft fail)
+    needs: changes
+    if: needs.changes.outputs.terraform == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: bridgecrewio/checkov-action@99bb2caf247dfd9f03cf984373bc6043d4e32ebf # v12.1347.0
@@ -219,13 +397,17 @@ jobs:
 
   go-vet:
     name: Go Tests Vet (no cloud)
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: tests/go.mod
-          cache: false
+          cache: true
+          cache-dependency-path: tests/go.sum
       - name: go mod tidy && go vet
         working-directory: tests
         run: |
@@ -237,7 +419,10 @@ jobs:
   # IBMCLOUD_API_KEY), so this only runs when the ICAT_IBMCLOUD_API_KEY repository secret is set.
   icat:
     name: IBM Catalog Analysis Tool (optional)
+    needs: changes
+    if: needs.changes.outputs.catalog == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     continue-on-error: true
     env:
       IBMCLOUD_API_KEY: ${{ secrets.ICAT_IBMCLOUD_API_KEY }}
@@ -268,6 +453,7 @@ jobs:
     needs: [app-tests, team-console-app-tests, catalog-and-diagram-validation, terraform-lint, tflint, go-vet]
     if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
       packages: write
@@ -327,6 +513,7 @@ jobs:
     # Team Console has its own release line: tc-vX.Y.Z tags publish team-console:vX.Y.Z.
     if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/tc-v') || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
       packages: write
@@ -368,8 +555,12 @@ jobs:
   # Terraform, so the IaC SARIF scan below runs on release tags only, to record the released posture.
   image-sbom-and-scan:
     name: SBOM & Trivy image scan (${{ matrix.image }})
-    if: github.event_name == 'pull_request' || startsWith(github.ref, 'refs/tags/')
+    needs: changes
+    if: >-
+      startsWith(github.ref, 'refs/tags/') || github.event_name == 'schedule' ||
+      (github.event_name == 'pull_request' && (needs.changes.outputs.clubhouse == 'true' || needs.changes.outputs.teamspace == 'true'))
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
       security-events: write
@@ -420,6 +611,7 @@ jobs:
     name: Trivy IaC scan (release record)
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       security-events: write

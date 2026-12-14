@@ -1,0 +1,62 @@
+# CI
+
+Every check runs free: this repository is public, so GitHub-hosted `ubuntu-latest` runners cost nothing. No job uses larger or self-hosted runners, a paid service or IBM Cloud credentials. The live IBM Cloud deploy tests are the one exception, and they only run when you start them.
+
+## When jobs run
+
+| Event | What runs |
+| --- | --- |
+| Pull request to `main` | `Changed areas` decides which jobs the diff needs (`ci/changed-areas.sh`). A change under `.github/workflows/` or to the shared CI scripts runs everything. A new push cancels the older run. |
+| Push to `main`, `v*` / `tc-v*` tags | Everything, then the container publish jobs. These runs always finish. |
+| Nightly (04:23 UTC) and *Run workflow* | Everything, plus external link checks and image scans, to catch changes that cross areas. |
+| `deploy-tests.yml` | Manual only (`workflow_dispatch`). Deploys to the `IBMCLOUD_API_KEY` secret's own account on free (Lite) plans and removes what it creates. |
+| `starter-templates.yml` | `starter-v*` tags only. Packages the starter templates. |
+
+Every job has `timeout-minutes`. Caches cover npm (`ci/e2e`), the Playwright browser, pip, Go modules, Terraform providers, TFLint plugins and pre-commit.
+
+## Jobs
+
+| Job | Area (PR filter) | Checks |
+| --- | --- | --- |
+| Node.js 22 App Tests | `app/` | `node --test` with built-in coverage. Fails below the floor. |
+| Team Console App Tests | `team-console-app/`, Teamspace Terraform, catalog | Same as above, plus fleet_policy key parity (`test/fleet-keys-parity.test.js`) and the da-kit check. |
+| Teamspace Broker Tests | `teamspace-broker/` | Same as above. |
+| Browser smoke & accessibility | app or Teamspace `src/`, `public/`, `ci/e2e/` | Headless Chromium with Playwright and axe-core, installed in the job only. Loads Teamspace (`DEMO_MODE`) and the Clubhouse studio (local storage, mock watsonx.ai, launch link) at 360, 768 and 1440 px, then opens every drawer and tab. Fails on console or page errors and on serious or critical axe findings not listed in `ci/e2e/axe-baseline.json`. Screenshots are uploaded as an artifact. |
+| MCP conformance | Teamspace `src/`, `ci/mcp/` | The official Python `mcp` SDK, 1.x and 2.x, runs initialize, tools, prompts, resources and call_tool against a local Teamspace (`ci/mcp/conformance.py`). |
+| Catalog Manifest & SVG Validation | catalog, solutions, modules | `ci/validate_catalog.py` (Terraform parity per flavor, paid add-on rules), SVG well-formedness, App ID logo firewall, starter-template manifests. |
+| Docs links | `*.md` | Relative links and `#anchors` (offline). External links run nightly and only report (`ci/check_links.py --external`). |
+| Terraform Format, Validate, Test & Lock | `solutions/`, `modules/`, `starter-templates/` | `fmt`, `validate`, lock file. For each solution, a plan-only `terraform test` per catalog flavor with mocked providers (`ci/tftest/`). |
+| TFLint, Checkov (soft fail), Go vet | Terraform / `tests/` | Unchanged. |
+| Pre-commit hooks (IBM TIM) | every PR | fmt, validate, tflint, trivy, checkov, detect-secrets (line-drift tolerant, see below), shellcheck, hadolint, catalog. |
+| SBOM & Trivy image scan | PRs touching an app, tags, nightly | CycloneDX SBOM and a Trivy scan, uploaded to the Security tab. |
+
+## Coverage floors
+
+Measured with Node's built-in coverage (`ci/node-coverage.sh <dir> <lines> <branches> <functions>`). Each job's summary shows the totals and the per-file table.
+
+| Suite | Lines | Branches | Functions | Floor (L/B/F) |
+| --- | --- | --- | --- | --- |
+| `app/` | 93.4 | 82.6 | 93.5 | 88 / 77 / 88 |
+| `team-console-app/` | 91.8 | 77.2 | 84.3 | 87 / 72 / 79 |
+| `teamspace-broker/` | 97.0 | 84.9 | 91.8 | 92 / 80 / 86 |
+
+The floors sit about five points below the measured numbers, so normal changes pass and a big drop fails. Raise them as coverage grows.
+
+## Secret scanning without line-number churn
+
+IBM detect-secrets matches findings to `.secrets.baseline` by file and hashed secret, not by line. The stock hook still rewrote the baseline and failed whenever a known false positive moved, for example after an edit near the top of `ibm_catalog.json` or `app.js`. `ci/detect-secrets-hook.sh` is now the hook's entry. It runs the same scan against a temporary copy of the baseline and treats "only line numbers changed" as a pass. A new or unaudited secret still fails.
+
+- `ci/secrets-baseline.sh` refreshes the baseline. It rescans with the hook's own detect-secrets and the same exclusions (vendored Carbon, `da-kit.json`, `package-lock.json`, `go.sum`), keeps every audit decision and pins `generated_at`, so two runs give the same file. Run it when you add a reviewed false positive, then `detect-secrets audit .secrets.baseline`. You don't need it when lines merely move.
+- For test fixtures and examples, prefer an inline `pragma: allowlist secret` comment over a baseline entry.
+
+## Running locally
+
+```sh
+ci/node-coverage.sh team-console-app 87 72 79
+cd ci/e2e && npm ci && npx playwright install chromium && node smoke.mjs   # or: node smoke.mjs teamspace
+python3 -m pip install 'mcp<2' && python3 ci/mcp/conformance.py http://127.0.0.1:8181/mcp   # Teamspace on :8181 with DEMO_MODE=true
+python3 ci/tftest/flavor_tests.py solutions/quickstart && cd solutions/quickstart && terraform init -backend=false && terraform test -test-directory=tftest-ci
+python3 ci/check_links.py [--external]
+```
+
+When you fix an accessibility finding, delete its entry from `ci/e2e/axe-baseline.json`. The smoke test warns about entries that no longer match anything.
