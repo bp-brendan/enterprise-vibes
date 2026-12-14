@@ -46,4 +46,5 @@ module "team_console_core" {
   create_service_instance         = var.create_service_instance
   orchestrate_instance_crn        = var.orchestrate_instance_crn
   console_keep_warm               = var.console_keep_warm
+  auto_register_orchestrate       = var.auto_register_orchestrate
 }

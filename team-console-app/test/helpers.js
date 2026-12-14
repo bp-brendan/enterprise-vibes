@@ -47,7 +47,7 @@ export async function startServer(envOverrides = {}, overrides = {}) {
     ...envOverrides
   };
   const cfg = loadConfig(env);
-  const { server, auth, store, config, repoSync, mcp, fleetPolicyReady } = createTeamConsoleServer(cfg, {
+  const { server, auth, store, config, repoSync, mcp, fleetPolicyReady, deployKeyReady } = createTeamConsoleServer(cfg, {
     env: envOverrides,
     catalogService: createCatalogService(cfg, { fetchImpl: offlineFetch }),
     ...overrides
@@ -68,8 +68,10 @@ export async function startServer(envOverrides = {}, overrides = {}) {
         .split(';')[0];
     },
     fleetPolicyReady,
+    deployKeyReady,
     async close() {
       await fleetPolicyReady?.catch(() => {});
+      await deployKeyReady?.catch(() => {});
       repoSync?.cancelBackgroundSync?.();
       await repoSync?.whenIdle?.().catch(() => {});
       await new Promise((resolve) => server.close(resolve));

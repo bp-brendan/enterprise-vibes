@@ -3965,7 +3965,16 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "Optional CRN of your team's watsonx Orchestrate instance. The Orchestrate app tile and Connect your agent → watsonx Orchestrate then open that instance. Teamspace never creates or changes it."
+              "description": "Optional CRN of your team's watsonx Orchestrate instance. The Orchestrate app tile and Connect your agent → watsonx Orchestrate then open that instance. Teamspace never creates it, and changes it only when auto_register_orchestrate is on."
+            },
+            {
+              "key": "auto_register_orchestrate",
+              "display_name": "Register in watsonx Orchestrate at Deploy",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": false,
+              "description": "When the Orchestrate instance CRN is set, the deploy adds Teamspace to that instance as the remote MCP server \"teamspace\" with its own read-only key (\"watsonx Orchestrate (deploy)\", revocable in Teamspace). Orchestrate's MCP gateway is in preview: if registration fails the deploy still succeeds and the guided steps apply. Uses the deployer's access to the instance."
             },
             {
               "key": "console_keep_warm",
@@ -4369,6 +4378,14 @@
             {
               "key": "repo_webhook_secret",
               "description": "Secret to enter in the GitHub webhook so Teamspace can verify each delivery."
+            },
+            {
+              "key": "orchestrate_registration_status",
+              "description": "watsonx Orchestrate deploy-time registration: off, or attempted (the deploy log line \"watsonx Orchestrate registration:\" has the result)."
+            },
+            {
+              "key": "orchestrate_guided_steps_url",
+              "description": "Guided steps to add Teamspace to watsonx Orchestrate by hand, also the fallback when registration fails."
             },
             {
               "key": "repo_next_steps",
@@ -4781,7 +4798,16 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "Optional CRN of your team's watsonx Orchestrate instance. The Orchestrate app tile and Connect your agent → watsonx Orchestrate then open that instance. Teamspace never creates or changes it."
+              "description": "Optional CRN of your team's watsonx Orchestrate instance. The Orchestrate app tile and Connect your agent → watsonx Orchestrate then open that instance. Teamspace never creates it, and changes it only when auto_register_orchestrate is on."
+            },
+            {
+              "key": "auto_register_orchestrate",
+              "display_name": "Register in watsonx Orchestrate at Deploy",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": false,
+              "description": "When the Orchestrate instance CRN is set, the deploy adds Teamspace to that instance as the remote MCP server \"teamspace\" with its own read-only key (\"watsonx Orchestrate (deploy)\", revocable in Teamspace). Orchestrate's MCP gateway is in preview: if registration fails the deploy still succeeds and the guided steps apply. Uses the deployer's access to the instance."
             },
             {
               "key": "console_keep_warm",
@@ -5185,6 +5211,14 @@
             {
               "key": "repo_webhook_secret",
               "description": "Secret to enter in the GitHub webhook so Teamspace can verify each delivery."
+            },
+            {
+              "key": "orchestrate_registration_status",
+              "description": "watsonx Orchestrate deploy-time registration: off, or attempted (the deploy log line \"watsonx Orchestrate registration:\" has the result)."
+            },
+            {
+              "key": "orchestrate_guided_steps_url",
+              "description": "Guided steps to add Teamspace to watsonx Orchestrate by hand, also the fallback when registration fails."
             },
             {
               "key": "repo_next_steps",
@@ -5600,6 +5634,15 @@
               "description": "Optional. Paste your watsonx Orchestrate instance CRN (a free trial works) to show Teamspace as a remote MCP server in Orchestrate. Teamspace never creates or changes it."
             },
             {
+              "key": "auto_register_orchestrate",
+              "display_name": "Register in watsonx Orchestrate at Deploy",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": true,
+              "description": "When the Orchestrate instance CRN is set, the deploy adds Teamspace to that instance as the remote MCP server \"teamspace\" with its own read-only key (\"watsonx Orchestrate (deploy)\", revocable in Teamspace). Orchestrate's MCP gateway is in preview: if registration fails the deploy still succeeds and the guided steps apply. Uses the deployer's access to the instance."
+            },
+            {
               "key": "console_keep_warm",
               "display_name": "Keep Teamspace Warm (paid)",
               "type": "boolean",
@@ -6001,6 +6044,14 @@
             {
               "key": "repo_webhook_secret",
               "description": "Secret to enter in the GitHub webhook so Teamspace can verify each delivery."
+            },
+            {
+              "key": "orchestrate_registration_status",
+              "description": "watsonx Orchestrate deploy-time registration: off, or attempted (the deploy log line \"watsonx Orchestrate registration:\" has the result)."
+            },
+            {
+              "key": "orchestrate_guided_steps_url",
+              "description": "Guided steps to add Teamspace to watsonx Orchestrate by hand, also the fallback when registration fails."
             },
             {
               "key": "repo_next_steps",
