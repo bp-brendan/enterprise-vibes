@@ -1165,10 +1165,10 @@ resource "terraform_data" "orchestrate_register" {
       ORCHESTRATE_API = local.orchestrate_api_base
       # nonsensitive() only so Terraform shows the script's status line (it would suppress all output otherwise);
       # provisioner environments are never printed, and the script never echoes either value.
-      IAM_TOKEN       = nonsensitive(local.deployer_iam_token)
-      MCP_URL         = "${ibm_code_engine_app.console.endpoint}/mcp"
-      MCP_KEY         = nonsensitive(local.orchestrate_mcp_key)
-      GUIDE_URL       = local.orchestrate_guided_steps
+      IAM_TOKEN = nonsensitive(local.deployer_iam_token)
+      MCP_URL   = "${ibm_code_engine_app.console.endpoint}/mcp"
+      MCP_KEY   = nonsensitive(local.orchestrate_mcp_key)
+      GUIDE_URL = local.orchestrate_guided_steps
     }
   }
 }
