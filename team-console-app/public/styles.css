@@ -2680,27 +2680,28 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 .tc-chip-scroller .tc-chip-row::-webkit-scrollbar,
 #tc-hero-chips::-webkit-scrollbar,
 .tc-apps-grid.is-capped::-webkit-scrollbar { display: none; }
-/* Edge fades: a narrow, faint fade on an edge only while more content hides that way (app.js updateScrollFade
-   sets has-more-left / has-more-right from the scroll position). Content that fits gets no fade at all. */
-:is(.tc-apps-grid, .tc-projects-grid, .tc-shortcuts-row, .tc-chip-row, #tc-hero-chips) {
+/* ScrollFade (components.js scrollFade): a narrow, faint fade on an edge only while more content hides that way.
+   Drawn with mask-image, so nothing sits over the content or catches clicks; static, so nothing moves for
+   prefers-reduced-motion. Content that fits gets no fade at all. */
+.tc-scroll-fade-x, .tc-scroll-fade-y {
   --tc-fade-w: 20px;
-  --tc-fade-l: 0px;
-  --tc-fade-r: 0px;
-  --tc-fade-la: 1;
-  --tc-fade-ra: 1;
+  --tc-fade-a: 0px;
+  --tc-fade-b: 0px;
+  --tc-fade-aa: 1;
+  --tc-fade-ba: 1;
 }
-:is(.tc-apps-grid, .tc-projects-grid, .tc-shortcuts-row, .tc-chip-row, #tc-hero-chips).has-more-left { --tc-fade-l: var(--tc-fade-w); --tc-fade-la: 0.25; }
-:is(.tc-apps-grid, .tc-projects-grid, .tc-shortcuts-row, .tc-chip-row, #tc-hero-chips).has-more-right { --tc-fade-r: var(--tc-fade-w); --tc-fade-ra: 0.25; }
-:is(.tc-apps-grid, .tc-projects-grid, .tc-shortcuts-row, .tc-chip-row, #tc-hero-chips):is(.has-more-left, .has-more-right) {
-  -webkit-mask-image: linear-gradient(to right, rgba(0, 0, 0, var(--tc-fade-la)) 0, #000 var(--tc-fade-l), #000 calc(100% - var(--tc-fade-r)), rgba(0, 0, 0, var(--tc-fade-ra)) 100%);
-          mask-image: linear-gradient(to right, rgba(0, 0, 0, var(--tc-fade-la)) 0, #000 var(--tc-fade-l), #000 calc(100% - var(--tc-fade-r)), rgba(0, 0, 0, var(--tc-fade-ra)) 100%);
+.tc-scroll-fade-x.has-more-left, .tc-scroll-fade-y.has-more-top { --tc-fade-a: var(--tc-fade-w); --tc-fade-aa: 0.25; }
+.tc-scroll-fade-x.has-more-right, .tc-scroll-fade-y.has-more-bottom { --tc-fade-b: var(--tc-fade-w); --tc-fade-ba: 0.25; }
+.tc-scroll-fade-x:is(.has-more-left, .has-more-right) {
+  -webkit-mask-image: linear-gradient(to right, rgba(0, 0, 0, var(--tc-fade-aa)) 0, #000 var(--tc-fade-a), #000 calc(100% - var(--tc-fade-b)), rgba(0, 0, 0, var(--tc-fade-ba)) 100%);
+          mask-image: linear-gradient(to right, rgba(0, 0, 0, var(--tc-fade-aa)) 0, #000 var(--tc-fade-a), #000 calc(100% - var(--tc-fade-b)), rgba(0, 0, 0, var(--tc-fade-ba)) 100%);
 }
-
-/* Status Pulse: once the list scrolls, notices fade softly as they pass under the card's header. */
-.tc-status-stack.has-more-top {
-  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.2) 0, #000 22px);
-          mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.2) 0, #000 22px);
+.tc-scroll-fade-y:is(.has-more-top, .has-more-bottom) {
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--tc-fade-aa)) 0, #000 var(--tc-fade-a), #000 calc(100% - var(--tc-fade-b)), rgba(0, 0, 0, var(--tc-fade-ba)) 100%);
+          mask-image: linear-gradient(to bottom, rgba(0, 0, 0, var(--tc-fade-aa)) 0, #000 var(--tc-fade-a), #000 calc(100% - var(--tc-fade-b)), rgba(0, 0, 0, var(--tc-fade-ba)) 100%);
 }
+/* A drawer with a sticky footer keeps its buttons fully visible: no bottom fade there. */
+.tc-drawer-body.tc-scroll-fade-y:has(.tc-drawer-sticky-footer) { --tc-fade-b: 0px; --tc-fade-ba: 1; }
 
 /* Skill panel & clean aligned skill cards (Work with AI → Skills) */
 .tc-skill-chip.has-label { font-family: inherit; font-size: 0.8rem; }

@@ -2,6 +2,8 @@ import { APP_ICONS, ASSISTANT_ICONS, BRAND_ICONS as BASE_BRAND_ICONS, createAppI
 import { COMMON_CONSOLE_PAGES, consoleShortcutFromUrl } from './consoleLinks.js';
 import { agentActionsSettings, agentBadge, initAgentUi, keyAccessField, openAgentRequestsDrawer } from './agentActions.js';
 import { designTokensCss, isDarkSurface, readableInk } from './brandTokens.js';
+import * as ui from './components.js';
+import { el, disclosure, scrollFade, skeletonLines } from './components.js';
 
 /* Logo choices: the five brand marks plus generic Carbon glyphs the app already ships (keys c-<name>).
    Their exported <style> blocks reuse class names (.cls-1…) with different meanings, and on one page they override
@@ -65,42 +67,6 @@ const state = {
 
 const $ = (id) => document.getElementById(id);
 
-function el(tag, attrs = {}, children = []) {
-  const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) {
-    if (v === undefined || v === null || v === false) continue;
-    if (k === 'class') node.className = v;
-    else if (k === 'text') node.textContent = v;
-    else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2).toLowerCase(), v);
-    else node.setAttribute(k, String(v));
-  }
-  for (const child of Array.isArray(children) ? children : [children]) {
-    if (child === null || child === undefined) continue;
-    node.appendChild(typeof child === 'string' ? document.createTextNode(child) : child);
-  }
-  return node;
-}
-
-/**
- * An expandable bar. The whole bar is one button (aria-expanded, at least 44px tall) that shows or hides the body,
- * so it works by touch, mouse and keyboard anywhere on the bar, not just on the chevron. `caret` adds the shared ▾.
- */
-let disclosureSeq = 0;
-function disclosure({ className = '', headClass = '', bodyClass = '', head = [], body = [], open = false, id = '', caret = true, onToggle = null } = {}) {
-  const bodyId = `tc-disclosure-${++disclosureSeq}`;
-  const btn = el('button', { type: 'button', class: `tc-disclosure-btn${caret ? ' has-caret' : ''}${headClass ? ` ${headClass}` : ''}`, 'aria-expanded': String(open), 'aria-controls': bodyId }, head);
-  const bodyEl = el('div', { class: bodyClass, id: bodyId, hidden: !open }, body);
-  const wrap = el('div', { class: `tc-disclosure${className ? ` ${className}` : ''}${open ? ' is-open' : ''}`, ...(id ? { id } : {}) }, [btn, bodyEl]);
-  wrap.setOpen = (next) => {
-    wrap.classList.toggle('is-open', next);
-    btn.setAttribute('aria-expanded', String(next));
-    bodyEl.hidden = !next;
-    if (onToggle) onToggle(next, bodyEl);
-  };
-  btn.addEventListener('click', () => wrap.setOpen(btn.getAttribute('aria-expanded') !== 'true'));
-  return wrap;
-}
-
 /** Use-case tags for apps and catalog entries, in chip order (matches APP_CATEGORIES on the server). */
 const APP_CATEGORY_LABELS = {
   developer: 'Developer',
@@ -112,55 +78,11 @@ const APP_CATEGORY_LABELS = {
   partner: 'Partner & seller'
 };
 
-/**
- * A single-select, horizontally scrolling row of filter chips ("All" first). Only categories with at least
- * one item are shown. Arrow keys, Home and End move between chips (roving tabindex).
- */
+/** Use-case filter chips over `items`: "All" first, then only the categories at least one item has (ui.filterChips). */
 function createFilterChips({ items = [], value = 'all', onChange, label = 'Filter by use case', leading = [], trailing = [] }) {
   const present = new Set(items.flatMap((i) => (Array.isArray(i.categories) ? i.categories : [])));
   const options = [...leading, ['all', 'All'], ...trailing, ...Object.entries(APP_CATEGORY_LABELS).filter(([id]) => present.has(id))];
-  let current = options.some(([id]) => id === value) ? value : 'all';
-  const row = el('div', { class: 'tc-chip-row', role: 'radiogroup', 'aria-label': label });
-  const chips = options.map(([id, text]) =>
-    el('button', { type: 'button', class: 'tc-filter-chip', role: 'radio', 'data-value': id, text, onClick: () => select(id, false) })
-  );
-  function paint() {
-    for (const chip of chips) {
-      const on = chip.dataset.value === current;
-      chip.classList.toggle('is-active', on);
-      chip.setAttribute('aria-checked', String(on));
-      chip.tabIndex = on ? 0 : -1;
-    }
-  }
-  function select(id, focus) {
-    const chip = chips.find((c) => c.dataset.value === id);
-    if (focus && chip) {
-      chip.focus();
-      chip.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    }
-    if (id === current) return;
-    current = id;
-    paint();
-    if (onChange) onChange(id);
-  }
-  row.addEventListener('keydown', (ev) => {
-    const idx = chips.findIndex((c) => c.dataset.value === current);
-    let next = null;
-    if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') next = (idx + 1) % chips.length;
-    else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp') next = (idx - 1 + chips.length) % chips.length;
-    else if (ev.key === 'Home') next = 0;
-    else if (ev.key === 'End') next = chips.length - 1;
-    if (next === null) return;
-    ev.preventDefault();
-    select(chips[next].dataset.value, true);
-  });
-  row.append(...chips);
-  paint();
-  const wrap = el('div', { class: 'tc-chip-scroller' }, [row]);
-  wrap.hidden = options.length <= 1;
-  // The row only has a width once it is on the page.
-  requestAnimationFrame(() => updateScrollFade(row));
-  return { element: wrap, get value() { return current; } };
+  return ui.filterChips({ options, value, onChange, label });
 }
 
 /** True when an item matches a chip value ('all' matches everything). */
@@ -256,40 +178,9 @@ function createExternalLink(url, content, { className = '', title = '' } = {}) {
   return a;
 }
 
-let toastTimer = null;
-let toastHideTimer = null;
-function hideToast() {
-  const t = $('tc-toast');
-  clearTimeout(toastTimer);
-  t.classList.remove('is-open');
-  toastHideTimer = setTimeout(() => {
-    t.hidden = true;
-  }, 160);
-}
-
-/** A short message at the bottom of the page; `action` adds one button (for example Retry). */
+/** A short message at the bottom of the page; `action` adds one button (for example Retry). See ui.toast. */
 function showToast(msg, { action = null } = {}) {
-  const t = $('tc-toast');
-  t.textContent = '';
-  t.appendChild(el('span', { text: msg }));
-  if (action?.label && typeof action.onClick === 'function') {
-    t.appendChild(
-      el('button', {
-        type: 'button',
-        class: 'tc-toast-action',
-        text: action.label,
-        onClick: () => {
-          hideToast();
-          action.onClick();
-        }
-      })
-    );
-  }
-  clearTimeout(toastTimer);
-  clearTimeout(toastHideTimer);
-  t.hidden = false;
-  requestAnimationFrame(() => t.classList.add('is-open'));
-  toastTimer = setTimeout(hideToast, action ? 6000 : 2200);
+  ui.toast($('tc-toast'), msg, { action });
 }
 
 async function copyText(text, label = 'Copied to clipboard', triggerEl = null) {
@@ -485,12 +376,7 @@ function policyLocked(field) {
 
 /** "Locked by Platform Team" tag beside a locked control, or nothing. */
 function policyLockBadge(...fields) {
-  if (!fields.some(policyLocked)) return null;
-  return el('span', {
-    class: 'tc-state-pill tone-neutral tc-policy-lock',
-    title: 'Set by the Platform Team in the deployment’s fleet_policy. Ask them to change it.',
-    text: 'Locked by Platform Team'
-  });
+  return ui.lockBadge(fields.some(policyLocked));
 }
 
 function repoReadOnlyNotice() {
@@ -583,13 +469,8 @@ function brandFaviconSvg(rawSvg, accent, ownBackground = false) {
     `<svg x="6" y="6" width="20" height="20" viewBox="${viewBox}" fill="#ffffff" color="#ffffff">${inner}</svg></svg>`;
 }
 
-/** Skeleton lines for a panel that is still loading: shapes, not text, hidden from screen readers. */
-function skeletonLines(widths = [90, 75, 60]) {
-  return el('div', { class: 'tc-skel-stack', 'aria-hidden': 'true' }, widths.map((w) => el('span', { class: 'tc-skel tc-skel-line', style: `width:${w}%` })));
-}
-
 // Governed agent actions (public/agentActions.js) use app.js helpers; all are hoisted function declarations.
-initAgentUi({ el, api, showToast, openDrawer, formatRelativeTime, isAdmin, saveConfigPatch, policyLocked, policyLockBadge, repoReadOnly });
+initAgentUi({ el, ui, api, showToast, openDrawer, formatRelativeTime, isAdmin, saveConfigPatch, policyLocked, policyLockBadge, repoReadOnly });
 
 const ACTIVITY_LABELS = {
   'agent-action': 'Agent action',
@@ -1797,31 +1678,8 @@ function pillSkills() {
   return list.sort((a, b) => rank(a.name) - rank(b.name) || (skillLabel(a.name) || a.name).localeCompare(skillLabel(b.name) || b.name));
 }
 
-/**
- * Fade an edge of a sideways scroller only while more content hides that way: has-more-left once it has scrolled,
- * has-more-right until the end. Content that fits gets neither.
- */
-function updateScrollFade(row) {
-  if (!row) return;
-  const rest = row.scrollWidth - row.clientWidth;
-  row.classList.toggle('has-more-left', rest > 4 && row.scrollLeft > 4);
-  row.classList.toggle('has-more-right', rest > 4 && rest - row.scrollLeft > 4);
-  if (!row.dataset.fadeWired) {
-    row.dataset.fadeWired = '1';
-    row.addEventListener('scroll', () => updateScrollFade(row), { passive: true });
-    window.addEventListener('resize', () => updateScrollFade(row));
-  }
-}
-
-/** Status Pulse: fade the top of the list once it has scrolled, so notices fade as they pass under the header. */
-function updateTopFade(list) {
-  if (!list) return;
-  list.classList.toggle('has-more-top', list.scrollTop > 2);
-  if (!list.dataset.topFadeWired) {
-    list.dataset.topFadeWired = '1';
-    list.addEventListener('scroll', () => updateTopFade(list), { passive: true });
-  }
-}
+/** Edge fades on a sideways scroller (ui.scrollFade, axis x). */
+const updateScrollFade = (row) => scrollFade(row, { axis: 'x' });
 
 function renderHeroChips() {
   const row = $('tc-hero-chips');
@@ -1887,7 +1745,7 @@ function renderStatusPulse() {
       stack.appendChild(link);
     }
   }
-  updateTopFade(stack);
+  scrollFade(stack, { axis: 'y' });
 }
 
 /**
@@ -3197,103 +3055,32 @@ function saveConfigPatch(patch, { redraw = null, control = null, key = 'config',
   });
 }
 
-/* Unified Right-Hand Drawers (strictly one active at a time) */
-let overlayCloseTimer = null;
-let drawerOpener = null;
-
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
-
-/** Keep Tab and Shift+Tab inside the open drawer. */
-function trapDrawerFocus(e) {
-  if (e.key !== 'Tab' || !state.activeDrawer) return;
-  const drawer = $('tc-drawer');
-  const items = [...drawer.querySelectorAll(FOCUSABLE)].filter((n) => n.offsetParent !== null || n === document.activeElement);
-  if (!items.length) return;
-  const first = items[0];
-  const last = items[items.length - 1];
-  if (e.shiftKey && (document.activeElement === first || !drawer.contains(document.activeElement))) {
-    e.preventDefault();
-    last.focus();
-  } else if (!e.shiftKey && (document.activeElement === last || !drawer.contains(document.activeElement))) {
-    e.preventDefault();
-    first.focus();
+/* Unified right-hand drawer (strictly one active at a time): the shell is ui.createDrawer. */
+let drawerShell = null;
+function drawerController() {
+  if (!drawerShell) {
+    drawerShell = ui.createDrawer({
+      drawer: $('tc-drawer'),
+      backdrop: $('tc-backdrop'),
+      body: $('tc-drawer-body'),
+      title: $('tc-drawer-title'),
+      subtitle: $('tc-drawer-sub'),
+      closeBtn: $('tc-drawer-close')
+    });
   }
+  return drawerShell;
 }
 
 function closeOverlays() {
-  const wasOpen = Boolean(state.activeDrawer);
   state.activeDrawer = null;
-  // Give focus back to whatever opened the drawer.
-  if (wasOpen && drawerOpener && document.contains(drawerOpener)) drawerOpener.focus({ preventScroll: true });
-  drawerOpener = null;
+  drawerController().close();
   if (state.config) applyDesignTokens(state.config);
-  const drawer = $('tc-drawer');
-  const backdrop = $('tc-backdrop');
-  drawer.classList.remove('is-open');
-  backdrop.classList.remove('is-open');
-  clearTimeout(overlayCloseTimer);
-  overlayCloseTimer = setTimeout(() => {
-    if (!state.activeDrawer) {
-      drawer.hidden = true;
-      backdrop.hidden = true;
-    }
-  }, 270);
 }
 
 function openDrawer(key, title, subtitle, widthPx, renderFn) {
   closeProjectStatusPopover();
-  clearTimeout(overlayCloseTimer);
   state.activeDrawer = key;
-  const drawer = $('tc-drawer');
-  const backdrop = $('tc-backdrop');
-  const alreadyOpen = !drawer.hidden;
-  if (!alreadyOpen || !drawerOpener) {
-    const active = document.activeElement;
-    drawerOpener = active && active !== document.body && !drawer.contains(active) ? active : null;
-  }
-  drawer.style.setProperty('--drawer-width', `${widthPx || 460}px`);
-  $('tc-drawer-title').textContent = title;
-  $('tc-drawer-sub').textContent = subtitle || '';
-  const body = $('tc-drawer-body');
-  body.textContent = '';
-  renderFn(body);
-  // Every panel opens at its top, never at the last panel's scroll position (again next frame, for async renders).
-  resetDrawerScroll();
-  requestAnimationFrame(resetDrawerScroll);
-  if (!drawer.dataset.tabScrollWired) {
-    // A tab switch inside a panel starts at the top too. Tab handlers run first; this runs as the click bubbles.
-    drawer.dataset.tabScrollWired = '1';
-    drawer.addEventListener('click', (e) => {
-      if (!e.target.closest?.('.tc-tab, .tc-subtab, [role="tab"]')) return;
-      resetDrawerScroll();
-      requestAnimationFrame(resetDrawerScroll);
-    });
-  }
-  backdrop.hidden = false;
-  drawer.hidden = false;
-  if (alreadyOpen) {
-    backdrop.classList.add('is-open');
-    drawer.classList.add('is-open');
-  } else {
-    // Flush styles in the closed state first, so the browser animates from it rather than jumping straight to open.
-    void drawer.offsetWidth;
-    requestAnimationFrame(() => {
-      backdrop.classList.add('is-open');
-      drawer.classList.add('is-open');
-    });
-  }
-  // Focus the close button unless the panel already put focus somewhere inside itself (a search box, say).
-  if (!drawer.contains(document.activeElement)) $('tc-drawer-close').focus({ preventScroll: true });
-}
-
-/** Scroll the open panel, and any scroller inside it, back to the top. */
-function resetDrawerScroll() {
-  const body = $('tc-drawer-body');
-  if (!body) return;
-  body.scrollTop = 0;
-  for (const node of body.querySelectorAll('*')) {
-    if (node.scrollTop > 0) node.scrollTop = 0;
-  }
+  drawerController().open(key, title, subtitle, widthPx, renderFn);
 }
 
 /** A value as compared with its default: trimmed, true/false and numbers normalized, JSON re-serialized. */
@@ -8503,7 +8290,6 @@ function wireEvents() {
 
   $('tc-drawer-close').addEventListener('click', closeOverlays);
   $('tc-backdrop').addEventListener('click', closeOverlays);
-  $('tc-drawer').addEventListener('keydown', trapDrawerFocus);
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closeAiPopover();

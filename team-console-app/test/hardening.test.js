@@ -822,7 +822,7 @@ test('UI refinements: 2-row project cap, import tab, status popover, L1/L2 tabs,
   assert.match(js, /focusSection = 'assistant';\s*renderPanel\(\);/);
   assert.match(css, /\.tc-chat-msg\.user \.tc-chat-skill-tag/);
   assert.match(css, /\.tc-assistant-avatar/);
-  assert.match(css, /:is\(\.tc-apps-grid, \.tc-projects-grid[^)]*\)\.has-more-right/);
+  assert.match(css, /\.tc-scroll-fade-x\.has-more-right/);
   assert.match(css, /\.tc-view-outputs-link[\s\S]*?color:\s*var\(--tc-ink-secondary\)/);
   assert.match(css, /\.tc-subtabs[\s\S]*\.tc-subtab\.is-active/);
   assert.match(css, /@media \(max-width: 700px\)[\s\S]*\.tc-nav-label \{ display: none; \}/);
@@ -854,8 +854,11 @@ test('drawer a11y: focus goes to close, Tab is trapped, focus returns to the ope
     fs.readFile(new URL('../public/index.html', import.meta.url), 'utf8'),
     fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8')
   ]);
-  assert.match(js, /\$\('tc-drawer-close'\)\.focus\(/);
-  assert.match(js, /\$\('tc-drawer'\)\.addEventListener\('keydown', trapDrawerFocus\)/);
-  assert.match(js, /drawerOpener\.focus\(/);
+  // The shell lives in components.js (createDrawer); app.js wires it to the drawer markup.
+  const comp = await fs.readFile(new URL('../public/components.js', import.meta.url), 'utf8');
+  assert.match(js, /closeBtn: \$\('tc-drawer-close'\)/);
+  assert.match(comp, /closeBtn\.focus\(/);
+  assert.match(comp, /drawer\.addEventListener\('keydown', trap\)/);
+  assert.match(comp, /opener\.focus\(/);
   assert.doesNotMatch(html, /id="tc-modal"|id="tc-notes-autosave"/);
 });

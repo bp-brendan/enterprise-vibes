@@ -6,6 +6,7 @@ import path from 'node:path';
 const PUBLIC_DIR = path.resolve('public');
 const appJs = await fs.readFile(path.join(PUBLIC_DIR, 'app.js'), 'utf8');
 const indexHtml = await fs.readFile(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
+const componentsJs = await fs.readFile(path.join(PUBLIC_DIR, 'components.js'), 'utf8');
 const stylesCss = await fs.readFile(path.join(PUBLIC_DIR, 'styles.css'), 'utf8');
 
 /** The body of the function that `marker` starts (from its `) {` to the matching brace). */
@@ -90,9 +91,10 @@ test('nothing awaits a slow save before updating the page, and the repo badges s
 
 test('the apps panel has single-select filter chips that scroll, take arrow keys and grow to 44 px on touch', () => {
   const chips = blockAfter('function createFilterChips(');
-  assert.match(chips, /role: 'radiogroup'/);
-  assert.match(chips, /ArrowRight/);
-  assert.match(chips, /ArrowLeft/);
+  assert.match(chips, /ui\.filterChips\(/);
+  assert.match(componentsJs, /role: 'radiogroup'/);
+  assert.match(componentsJs, /ArrowRight/);
+  assert.match(componentsJs, /ArrowLeft/);
   assert.match(chips, /present\.has\(id\)/, 'only categories with at least one app are shown');
   for (const label of ['Developer', 'AI & data', 'Infrastructure & ops', 'Security & compliance', 'FinOps & billing', 'Admin & account', 'Partner & seller']) {
     assert.ok(appJs.includes(`'${label}'`), label);
