@@ -118,10 +118,11 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('ci/e2e/package-lock.json') }}
+      # ubuntu-latest already has Chrome's system libraries, so skip the slow apt step (--with-deps).
       - name: Install headless Chromium
+        if: steps.pw-cache.outputs.cache-hit != 'true'
         working-directory: ci/e2e
-        run: |
-          if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then npx playwright install-deps chromium; else npx playwright install --with-deps --only-shell chromium; fi
+        run: npx playwright install --only-shell chromium
       - name: Smoke test Teamspace and the Clubhouse studio
         working-directory: ci/e2e
         env:

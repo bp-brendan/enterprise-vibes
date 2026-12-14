@@ -14,7 +14,8 @@ fi
 
 # actions/checkout gives the PR merge commit; its first parent is the base branch.
 files="$(git diff --name-only HEAD^1 HEAD)"
-echo "Changed files:"; echo "$files" | sed 's/^/  /'
+echo "Changed files:"
+while IFS= read -r f; do echo "  $f"; done <<< "$files"
 
 any() { echo "$files" | grep -Eq "$1"; }
 # CI plumbing changes run everything.
