@@ -3291,6 +3291,8 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   border-radius: 10px;
   background: var(--tc-surface);
 }
+.tc-token-row { flex-wrap: wrap; }
+.tc-token-row.is-replaced { opacity: 0.6; }
 .tc-token-main {
   min-width: 0;
   flex: 1;

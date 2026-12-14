@@ -9,6 +9,7 @@ import { CARBON_VERSION, designFields, getCarbonTemplate, listCarbonTemplates, v
 import { loadConfig } from './config.js';
 import { httpError, logError, publicErrorInfo } from './errors.js';
 import { createIamClient } from './iam.js';
+import { IBM_STATUS_URL, OUTAGE_CODE, asOutage, createOutageTracker, serviceFetch, wrapIamClient } from './outage.js';
 import { ACCESS_DESCRIPTIONS, ACCESS_MODES, MAX_COLLECTIONS } from './data/rules.js';
 import { MAX_DOC_BYTES, MAX_LIMIT, createDataService } from './data/service.js';
 import { createDataStore } from './data/store.js';
@@ -279,6 +280,15 @@ function parseRequestUrl(rawUrl) {
   return new URL(`http://localhost${abs.pathname}${abs.search}`);
 }
 
+/** Owner-visible security events (agent keys) go to the app log as structured lines (IBM Cloud Logs keeps them). */
+function logAudit(action, detail) {
+  try {
+    console.log(JSON.stringify({ level: 'info', msg: 'audit', action, detail, at: new Date().toISOString() }));
+  } catch {
+    // never throw from logging
+  }
+}
+
 export function createApp(overrides = {}, deps = {}) {
   const config = { ...loadConfig(), ...overrides };
   if (overrides.shareMode === undefined && overrides.publicHostedSite !== undefined) {
@@ -293,8 +303,16 @@ export function createApp(overrides = {}, deps = {}) {
   config.studioOrigin = String(config.studioOrigin || '').replace(/\/+$/, '');
 
   const fetchImpl = deps.fetchImpl || globalThis.fetch;
-  const iamClient = deps.iamClient || createIamClient(config, { fetchImpl, productLabel: 'The studio' });
-  const storage = deps.storage || createStorage(config, { iamClient, fetchImpl });
+  // IBM Cloud outages: IAM and Object Storage calls get a timeout and one retry for reads, and failures say plainly
+  // that IBM Cloud is down (src/outage.js). Scale-to-zero wake errors are separate (the studio page retries those).
+  const outageTracker = createOutageTracker();
+  const viaOutage = (key) => serviceFetch(fetchImpl, key, { tracker: outageTracker, ...(deps.outageRetryDelayMs !== undefined ? { retryDelayMs: deps.outageRetryDelayMs } : {}) });
+  const iamClient = wrapIamClient(
+    deps.iamClient || createIamClient(config, { fetchImpl: viaOutage('iam'), productLabel: 'The studio', ...(deps.iamRetryWindowMs !== undefined ? { retryWindowMs: deps.iamRetryWindowMs } : {}) }),
+    outageTracker,
+    'the studio'
+  );
+  const storage = deps.storage || createStorage(config, { iamClient, fetchImpl: viaOutage('cos') });
   const watsonx = deps.watsonx || createWatsonxClient(config, { iamClient, storage, fetchImpl });
   const userDirectory = deps.userDirectory || createUserDirectory(config, { storage });
   // Company SSO (SAML) discovery: only the studio handles App ID callbacks, so only it reads App ID's SAML settings.
@@ -1520,6 +1538,16 @@ export function createApp(overrides = {}, deps = {}) {
       return sendJson(res, 201, created);
     }
 
+    // Regenerate prompt: a replacement key (same label and expiry choice); the old key is revoked. Both are logged.
+    const regenMatch = pathname.match(/^\/api\/agent\/tokens\/([a-zA-Z0-9_-]+)\/regenerate$/);
+    if (regenMatch && method === 'POST') {
+      if (!session.isOwnerBrowser) return ownerOnly('Agent tokens');
+      const regenerated = await auth.regenerateAgentToken(regenMatch[1]);
+      logAudit('agent-token-revoke', `Replaced access key "${regenerated.replaced.label}" (${regenerated.replaced.prefix}) to regenerate its prompt`);
+      logAudit('agent-token-create', `Created access key "${regenerated.record.label}" (${regenerated.record.prefix}) to replace ${regenerated.replaced.prefix}`);
+      return sendJson(res, 201, regenerated);
+    }
+
     const revokeMatch = pathname.match(/^\/api\/agent\/tokens\/([a-zA-Z0-9_-]+)$/);
     if (revokeMatch && method === 'DELETE') {
       if (!session.isOwnerBrowser) return ownerOnly('Agent tokens');
@@ -1932,6 +1960,11 @@ export function createApp(overrides = {}, deps = {}) {
         return;
       }
       if (pathname.startsWith('/api/')) {
+        // IBM Cloud is down (IAM or Object Storage): the plain message and the status link, with the upstream status.
+        const outage = asOutage(err, 'the studio');
+        if (outage) {
+          return sendJson(res, 503, { error: outage.message, code: OUTAGE_CODE, outage: true, statusUrl: IBM_STATUS_URL, upstream: { ...outage.upstream } });
+        }
         // Carbon enforce mode: 422 carries the violations so the studio/agent can fix them.
         const design = err?.designReport && info.status === 422 ? { designReport: err.designReport } : {};
         return sendJson(res, info.status, { error: info.message, ...design });

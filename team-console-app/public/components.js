@@ -170,13 +170,15 @@ export function tabs({ items = [], value, onChange = null, label = '', variant =
  * `confirmText`, .is-armed); a second click within `timeout` ms runs `onConfirm`; otherwise it disarms.
  * Esc or moving focus away disarms too. While `onConfirm` (async) runs, the button is disabled.
  */
-export function confirmButton({ text, confirmText = 'Click again to confirm', onConfirm, className = 'tc-btn-subtle tc-btn-xs tc-btn-danger', timeout = 4000, disabled = false, hidden = false, ariaLabel = '' } = {}) {
+export function confirmButton({ text, confirmText = 'Click again to confirm', onConfirm, className = 'tc-btn-subtle tc-btn-xs tc-btn-danger', timeout = 4000, disabled = false, hidden = false, ariaLabel = '', onArmChange = null } = {}) {
   const btn = el('button', { type: 'button', class: className, text, disabled, hidden, ...(ariaLabel ? { 'aria-label': ariaLabel } : {}) });
   let timer = null;
   btn.disarm = () => {
     clearTimeout(timer);
+    const was = btn.classList.contains('is-armed');
     btn.classList.remove('is-armed');
     btn.textContent = btn.dataset.text || text;
+    if (was) onArmChange?.(false);
   };
   btn.setText = (next) => {
     btn.dataset.text = next;
@@ -186,6 +188,7 @@ export function confirmButton({ text, confirmText = 'Click again to confirm', on
     if (!btn.classList.contains('is-armed')) {
       btn.classList.add('is-armed');
       btn.textContent = confirmText;
+      onArmChange?.(true);
       clearTimeout(timer);
       timer = setTimeout(btn.disarm, timeout);
       return;
