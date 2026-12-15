@@ -14,6 +14,8 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 - The viewer has no toolbar row: zoom (−, +, Fit, 1:1) sits on the navigator above the minimap, and Refresh, Open in IBM Cloud, Full screen and **Download ▾** sit in the panel header next to Close, so the diagram gets the space.
 - **Download ▾ → For IBM Cloud catalog** always embeds IBM Plex Sans; when fitting the 1584px artboard would shrink text under 12px, it warns and offers the overview (one box per service) or the full diagram anyway.
 
+**Dragging on Home feels lighter.** App tiles, project tiles and shortcut pills keep the normal pointer on hover; the grab cursor appears only after a short press-and-hold or once you start moving, and the drag image is just the rounded tile or pill (no square corners from the row behind it).
+
 **Profile drawer, reworked.**
 
 - The header shows your photo (or initials) with **Change** under it, your name with an **Admin** tag for Admins, and your email.

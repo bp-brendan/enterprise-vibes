@@ -3594,7 +3594,6 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 .tc-admin-link { font-size: 0.88rem; font-weight: 600; }
 .tc-catalog-admin-bar { flex-wrap: wrap; margin-bottom: 0.2rem; }
 
-.tc-shortcuts-row.is-reorderable .tc-shortcut-pill:active { cursor: grabbing; }
 .tc-shortcuts-row.is-reorderable .tc-shortcut-pill.is-dragging { opacity: 0.4; }
 
 .tc-skill-option-add { border-top: 1px solid var(--tc-border); }
@@ -4103,10 +4102,15 @@ a.tc-tag:hover { text-decoration: underline; }
 .tc-switch-field { display: flex; flex-direction: column; gap: 0.25rem; }
 .tc-switch-field > p { margin: 0; }
 
-/* Sortable (components.js): the whole item drags, no handle icon. Grab cursor on the draggable surface, grabbing while
-   dragging; interactive and text children keep their own cursor. */
-.tc-sortable { position: relative; cursor: grab; }
+/* Sortable (components.js): the whole item drags, no handle icon. Hover keeps the normal cursor (tiles are links, so
+   a pointer); the grab cursor appears only once someone presses and holds or starts moving (is-grab-armed), and
+   grabbing while dragging. Interactive and text children keep their own cursor; explicit .tc-drag-handle grabs on hover. */
+.tc-sortable { position: relative; }
+.tc-sortable.is-grab-armed, .tc-sortable.is-grab-armed * { cursor: grabbing; }
 body.tc-is-dragging, body.tc-is-dragging *, .tc-sortable.is-dragging { cursor: grabbing; }
+/* The drag image (components.js dragPreview): only the item itself, on a transparent off-screen holder. */
+.tc-drag-preview-holder { position: fixed; top: -10000px; left: -10000px; padding: 0; margin: 0; background: transparent; pointer-events: none; }
+.tc-drag-preview { margin: 0 !important; transform: none !important; opacity: 1 !important; box-shadow: none !important; outline: none !important; background-clip: padding-box; overflow: hidden; }
 .tc-sortable :is(a[href], button, [role="button"], summary, .tc-code-inline-copy, .tc-copy-btn) { cursor: pointer; }
 .tc-sortable :is(input:not([type="checkbox"]):not([type="radio"]), textarea, [contenteditable], .tc-copy-field-text) { cursor: text; }
 .tc-sortable :is(input[type="checkbox"], input[type="radio"], label, select) { cursor: pointer; }
