@@ -4,7 +4,7 @@
       "name": "enterprise-vibes",
       "label": "Enterprise Vibes Clubhouse",
       "product_kind": "solution",
-      "version": "2.1.2",
+      "version": "2.5.0",
       "tags": [
         "ai",
         "code-engine",
@@ -2825,7 +2825,7 @@
       "name": "enterprise-vibes-saml-sso",
       "label": "Enterprise Vibes Clubhouse: Company SSO (SAML)",
       "product_kind": "solution",
-      "version": "2.1.2",
+      "version": "2.5.0",
       "tags": [
         "security",
         "app-id",
@@ -3079,7 +3079,7 @@
       "name": "enterprise-vibes-devsecops",
       "label": "Enterprise Vibes Clubhouse: DevSecOps pipelines",
       "product_kind": "solution",
-      "version": "2.1.2",
+      "version": "2.5.0",
       "tags": [
         "dev_ops",
         "security",
@@ -3505,7 +3505,7 @@
       "name": "team-console",
       "label": "Workplane",
       "product_kind": "solution",
-      "version": "1.0.0",
+      "version": "2.8.3",
       "tags": [
         "ai",
         "code-engine",
@@ -3529,7 +3529,7 @@
         "free-tier"
       ],
       "short_description": "A team home page for IBM Cloud, plus one prompt that gives every coding agent your projects, skills and notes. $0 on free plans.",
-      "long_description": "Your team's home page for IBM Cloud work, which gives every teammate's AI coding agent (IBM Bob, Claude, Cursor and others) the same view of that work. It runs in your own account on free plans and links into cloud.ibm.com rather than replacing it.\n\n### Home\n\n- App tiles, shortcuts, every project with its outputs and architecture diagram, Team Notes and a Status Pulse.\n- Broadcast banners from Admins, shown first on Home and to AI.\n\n### AI that knows your team\n\n- Ask runs Team skills and Starter skills such as **Catch me up** and **Format a team note**, from a button or with `/skill-name`.\n- Work with AI gives any coding agent one prompt, key included: the Agent Kit, your Team Skills and a read-only MCP server.\n\n### Governed self-service\n\n- Admins pick approved templates for the Team Catalog. **One click deploy** templates need no inputs. Workplane validates, approves and deploys them through IBM Cloud Projects and shows each stage on the project. IBM Cloud Projects deploys with a trusted profile Workplane creates for it (free; `one_click_deploy_profile`, on by default). It trusts only the projects Workplane creates and creates resources only in Workplane's resource group (teams add policies to its Deploys access group for templates that need more). The IAM Identity Administrator role IBM requires is account-wide, so a deploy with it can manage the account's service IDs, API keys and trusted profiles. Only Workplane and Admins can deploy with it (members are view-only in IBM Cloud Projects); turn it off if that's too much.\n- **Governed deploys:** members request a deploy and Workplane runs it under your team's rules, so nobody skips the guardrails. Each step is recorded in Activity, and members hold no deploy rights in IBM Cloud, so a stolen member login can look but not change. Workplane's own identity and Admins still hold that access, and this covers only Workplane's projects.\n- An opt-in self-destruct timer tears down short-lived projects, with a live countdown on each one.\n- Keep the configuration in GitHub with history and rollback; governed changes go through pull requests.\n\n### Run by a Platform Team\n\n- Fleet policy sets and locks Admin settings across teams, shown as \"Locked by Platform Team\".\n- Admins see IBM's transaction and request IDs when a cloud call fails, ready for a support case.\n\n### Secure by design\n\n- Roles are IBM Cloud access groups, sign-in uses App ID, and no cloud keys are stored.\n- The app runs as its own trusted profile. It manages its two team groups, App ID, config bucket, Team Catalog and its own Code Engine project's secrets; creates, validates, approves, deploys, tags and undeploys projects and reads Schematics state in its resource group; invites people into the account (unless `enable_invites = false`); and uses watsonx.ai. Optional extras: one Secrets Manager secret (an AI provider key) and Event Notifications.\n- Members are view-only in IBM Cloud Projects (Viewer on the resource group's projects): they start and deploy projects through Workplane, which acts as its own identity. Admins keep Administrator. Neither Users nor Admins can read the config bucket directly.\n- The **Company SSO & Network Guardrails** flavor adds SAML 2.0 sign-in and enforced context-based restrictions.\n- The **Demo** flavor is ready for demos and trials: sample content, two One click starter templates, a 24-hour self-destruct timer and its own resource group.\n\nAn independent product by Best Practice. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.",
+      "long_description": "Your team's home page for IBM Cloud work, which gives every teammate's AI coding agent (IBM Bob, Claude, Cursor and others) the same view of that work. It runs in your own Pay-As-You-Go (or Subscription) account on free plans and links into cloud.ibm.com rather than replacing it.\n\n### Home\n\n- App tiles, shortcuts, every project with its outputs and architecture diagram, Team Notes and a Status Pulse.\n- Broadcast banners from Admins, shown first on Home and to AI.\n\n### AI that knows your team\n\n- Ask runs Team skills and Starter skills such as **Catch me up** and **Format a team note**, from a button or with `/skill-name`.\n- Work with AI gives any coding agent one prompt, key included: the Agent Kit, your Team Skills and a read-only MCP server.\n\n### Governed self-service\n\n- Admins pick approved templates for the Team Catalog. **One click deploy** templates need no inputs. Workplane validates, approves and deploys them through IBM Cloud Projects and shows each stage on the project. IBM Cloud Projects deploys with a trusted profile Workplane creates for it (free; `one_click_deploy_profile`, on by default). It trusts only the projects Workplane creates and creates resources only in Workplane's resource group (teams add policies to its Deploys access group for templates that need more). The IAM Identity Administrator role IBM requires is account-wide, so a deploy with it can manage the account's service IDs, API keys and trusted profiles. Only Workplane and Admins can deploy with it (members are view-only in IBM Cloud Projects); turn it off if that's too much.\n- **Governed deploys:** members request a deploy and Workplane runs it under your team's rules, so nobody skips the guardrails. Each step is recorded in Activity, and members hold no deploy rights in IBM Cloud, so a stolen member login can look but not change. Workplane's own identity and Admins still hold that access, and this covers only Workplane's projects.\n- An opt-in self-destruct timer tears down short-lived projects, with a live countdown on each one.\n- Keep the configuration in GitHub with history and rollback; governed changes go through pull requests.\n\n### Run by a Platform Team\n\n- Fleet policy sets and locks Admin settings across teams, shown as \"Locked by Platform Team\".\n- Admins see IBM's transaction and request IDs when a cloud call fails, ready for a support case.\n\n### Secure by design\n\n- Roles are IBM Cloud access groups, sign-in uses App ID, and no cloud keys are stored.\n- The app runs as its own trusted profile. It manages its two team groups, App ID, config bucket, Team Catalog and its own Code Engine project's secrets; creates, validates, approves, deploys, tags and undeploys projects (and their Schematics workspaces) in its resource group; invites people into the account (unless `enable_invites = false`); and uses watsonx.ai. Optional extras: one Secrets Manager secret (an AI provider key) and Event Notifications.\n- Members are view-only in IBM Cloud Projects (Viewer on the resource group's projects): they start and deploy projects through Workplane, which acts as its own identity. Admins keep Administrator. Neither Users nor Admins can read the config bucket directly.\n- The **Company SSO & Network Guardrails** flavor adds SAML 2.0 sign-in and enforced context-based restrictions.\n- The **Demo** flavor is ready for demos and trials: sample content, two One click starter templates, a 24-hour self-destruct timer and its own resource group.\n\nAn independent product by Best Practice. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.",
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/team-console.md",
       "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/team-console-icon.svg",
       "provider_name": "Best Practice",
@@ -3595,9 +3595,9 @@
             {
               "service_name": "Resource group only",
               "role_crns": [
-                "crn:v1:bluemix:public:iam::::role:Viewer"
+                "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Viewer on the target resource group (or Editor on Resource group account management to create a new resource group)."
+              "notes": "Administrator on the Workplane resource group: the deployment gives Workplane's trusted profile Viewer on the group itself (IBM Cloud requires it to create projects there), and the Users and Deploys access groups Viewer. To create a new resource group, also Editor on Resource group account management."
             },
             {
               "service_name": "iam-identity",
@@ -3639,14 +3639,14 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the private Team Catalog: Users Viewer, Admins Administrator, the trusted profile Editor."
+              "notes": "Create the private Team Catalog: Users Viewer, Admins Administrator, the trusted profile Editor. With one_click_deploy_profile, the Deploys access group gets Editor on that one catalog, so IBM Cloud Projects can read its draft versions."
             },
             {
               "service_name": "schematics",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Give the trusted profile Schematics Reader in the Workplane resource group (live architecture diagrams, self-destruct cleanup check)."
+              "notes": "Give the trusted profile Schematics Reader, Editor and Manager in the Workplane resource group: Editor and Manager are what IBM documents for creating projects (their workspaces live there); Reader covers live architecture diagrams and the self-destruct cleanup check."
             },
             {
               "service_name": "codeengine",
@@ -3728,7 +3728,7 @@
               },
               {
                 "title": "Roles in IAM",
-                "description": "Invite people as Users or Admins; each role is an IBM Cloud access group. Runs in the default resource group, so Lite accounts work."
+                "description": "Invite people as Users or Admins; each role is an IBM Cloud access group. Runs in the account's default resource group."
               },
               {
                 "title": "Governed deploys: members ask, Workplane deploys",
@@ -4339,7 +4339,7 @@
                   "value": "default"
                 }
               ],
-              "description": "Used when Existing Resource Group Name is empty. dedicated: Workplane creates its own resource group and scopes the Users and Admins access groups and Team Catalog projects to it (Lite accounts fall back to the default group). default: the account's default group. A deployment that already has its own group keeps it, so upgrades never move it."
+              "description": "Used when Existing Resource Group Name is empty. dedicated: Workplane creates its own resource group and scopes the Users and Admins access groups and Team Catalog projects to it (if the account allows only one group, the default group is used). default: the account's default group. A deployment that already has its own group keeps it, so upgrades never move it."
             },
             {
               "key": "existing_cos_instance_crn",
@@ -4563,7 +4563,15 @@
             },
             {
               "key": "resource_group_note",
-              "description": "Which resource group Workplane uses and why (for example, the default group on a Lite account)."
+              "description": "Which resource group Workplane uses and why."
+            },
+            {
+              "key": "projects_authorizations_note",
+              "description": "Empty when IBM Cloud Projects is set up in this account; otherwise the one-time step an account administrator takes before projects can deploy."
+            },
+            {
+              "key": "deploy_lite_note",
+              "description": "Empty unless the account's free Lite instances are in a resource group one click deploys can't reach; then which ones, and how to allow it."
             },
             {
               "key": "cos_bucket_name",
@@ -4629,9 +4637,9 @@
             {
               "service_name": "Resource group only",
               "role_crns": [
-                "crn:v1:bluemix:public:iam::::role:Viewer"
+                "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Viewer on the target resource group (or Editor on Resource group account management to create a new resource group)."
+              "notes": "Administrator on the Workplane resource group: the deployment gives Workplane's trusted profile Viewer on the group itself (IBM Cloud requires it to create projects there), and the Users and Deploys access groups Viewer. To create a new resource group, also Editor on Resource group account management."
             },
             {
               "service_name": "iam-identity",
@@ -4673,14 +4681,14 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the private Team Catalog: Users Viewer, Admins Administrator, the trusted profile Editor."
+              "notes": "Create the private Team Catalog: Users Viewer, Admins Administrator, the trusted profile Editor. With one_click_deploy_profile, the Deploys access group gets Editor on that one catalog, so IBM Cloud Projects can read its draft versions."
             },
             {
               "service_name": "schematics",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Give the trusted profile Schematics Reader in the Workplane resource group (live architecture diagrams, self-destruct cleanup check)."
+              "notes": "Give the trusted profile Schematics Reader, Editor and Manager in the Workplane resource group: Editor and Manager are what IBM documents for creating projects (their workspaces live there); Reader covers live architecture diagrams and the self-destruct cleanup check."
             },
             {
               "service_name": "codeengine",
@@ -5373,7 +5381,7 @@
                   "value": "default"
                 }
               ],
-              "description": "Used when Existing Resource Group Name is empty. dedicated: Workplane creates its own resource group and scopes the Users and Admins access groups and Team Catalog projects to it (Lite accounts fall back to the default group). default: the account's default group. A deployment that already has its own group keeps it, so upgrades never move it."
+              "description": "Used when Existing Resource Group Name is empty. dedicated: Workplane creates its own resource group and scopes the Users and Admins access groups and Team Catalog projects to it (if the account allows only one group, the default group is used). default: the account's default group. A deployment that already has its own group keeps it, so upgrades never move it."
             },
             {
               "key": "existing_cos_instance_crn",
@@ -5597,7 +5605,15 @@
             },
             {
               "key": "resource_group_note",
-              "description": "Which resource group Workplane uses and why (for example, the default group on a Lite account)."
+              "description": "Which resource group Workplane uses and why."
+            },
+            {
+              "key": "projects_authorizations_note",
+              "description": "Empty when IBM Cloud Projects is set up in this account; otherwise the one-time step an account administrator takes before projects can deploy."
+            },
+            {
+              "key": "deploy_lite_note",
+              "description": "Empty unless the account's free Lite instances are in a resource group one click deploys can't reach; then which ones, and how to allow it."
             },
             {
               "key": "cos_bucket_name",
@@ -5663,9 +5679,9 @@
             {
               "service_name": "Resource group only",
               "role_crns": [
-                "crn:v1:bluemix:public:iam::::role:Viewer"
+                "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Viewer on the target resource group (or Editor on Resource group account management to create a new resource group)."
+              "notes": "Administrator on the Workplane resource group: the deployment gives Workplane's trusted profile Viewer on the group itself (IBM Cloud requires it to create projects there), and the Users and Deploys access groups Viewer. To create a new resource group, also Editor on Resource group account management."
             },
             {
               "service_name": "iam-identity",
@@ -5707,14 +5723,14 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the private Team Catalog: Users Viewer, Admins Administrator, the trusted profile Editor."
+              "notes": "Create the private Team Catalog: Users Viewer, Admins Administrator, the trusted profile Editor. With one_click_deploy_profile, the Deploys access group gets Editor on that one catalog, so IBM Cloud Projects can read its draft versions."
             },
             {
               "service_name": "schematics",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Give the trusted profile Schematics Reader in the Workplane resource group (live architecture diagrams, self-destruct cleanup check)."
+              "notes": "Give the trusted profile Schematics Reader, Editor and Manager in the Workplane resource group: Editor and Manager are what IBM documents for creating projects (their workspaces live there); Reader covers live architecture diagrams and the self-destruct cleanup check."
             },
             {
               "service_name": "codeengine",
@@ -6407,7 +6423,7 @@
                   "value": "default"
                 }
               ],
-              "description": "Used when Existing Resource Group Name is empty. dedicated: Workplane creates its own resource group and scopes the Users and Admins access groups and Team Catalog projects to it (Lite accounts fall back to the default group). default: the account's default group. A deployment that already has its own group keeps it, so upgrades never move it."
+              "description": "Used when Existing Resource Group Name is empty. dedicated: Workplane creates its own resource group and scopes the Users and Admins access groups and Team Catalog projects to it (if the account allows only one group, the default group is used). default: the account's default group. A deployment that already has its own group keeps it, so upgrades never move it."
             },
             {
               "key": "existing_cos_instance_crn",
@@ -6631,7 +6647,15 @@
             },
             {
               "key": "resource_group_note",
-              "description": "Which resource group Workplane uses and why (for example, the default group on a Lite account)."
+              "description": "Which resource group Workplane uses and why."
+            },
+            {
+              "key": "projects_authorizations_note",
+              "description": "Empty when IBM Cloud Projects is set up in this account; otherwise the one-time step an account administrator takes before projects can deploy."
+            },
+            {
+              "key": "deploy_lite_note",
+              "description": "Empty unless the account's free Lite instances are in a resource group one click deploys can't reach; then which ones, and how to allow it."
             },
             {
               "key": "cos_bucket_name",
