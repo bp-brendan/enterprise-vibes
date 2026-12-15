@@ -9,7 +9,7 @@ import { DEFAULT_DIAGRAM_STYLE, layoutGraph, parseDiagramStyle, renderSvg, toMer
 import { validateSkillFile } from '../src/repo/schemas.js';
 import { fakeIamService, jsonResponse, makeTempDir, PROD_ENV, startServer } from './helpers.js';
 
-const SECRET = 'S3cr3t-value-that-must-never-leak';
+const SECRET = 'S3cr3t-value-that-must-never-leak'; // pragma: allowlist secret
 const SKILL = await fs.readFile(new URL('../default-skills/carbon-diagram-style/SKILL.md', import.meta.url), 'utf8');
 
 /** A Terraform v4 state with secrets in attributes, outputs, data sources, for_each keys and helper resources. */
