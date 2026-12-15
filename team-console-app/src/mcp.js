@@ -281,7 +281,7 @@ export function buildLlmsTxt(baseUrl, config, repo = null) {
     '- team://docs/WORKSPACE.md — Live Projects, Outputs, status pulse & CLI quick reference',
     '- team://config — Brand title, design tokens, apps, shortcuts, pinned output keys, and the effective fleet policy (settings the Platform Team locked)',
     '- team://projects — Active IBM Cloud Projects and their outputs',
-    '- team://status — Live status pulse (project alerts, IBM Cloud notices, and custom app status feeds)',
+    '- team://status — Live status pulse (project alerts and IBM Cloud notices)',
     '- team://notes — Shared team notes (Markdown)',
     '- team://skills/<name> — Individual shared team skill SKILL.md instructions',
     '',
@@ -454,7 +454,7 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
       { uri: 'team://docs/WORKSPACE.md', name: 'WORKSPACE.md', mimeType: 'text/markdown', description: 'Live snapshot of Projects, Outputs, status pulse, and CLI commands.' },
       { uri: 'team://config', name: 'Teamspace Config', mimeType: 'application/json', description: 'Apps, shortcuts, branding, tokens, pinned outputs, and fleetPolicy (Admin settings the Platform Team locked or defaulted; read-only).' },
       { uri: 'team://projects', name: 'Team Projects & Outputs', mimeType: 'application/json', description: 'Active IBM Cloud Projects and exported outputs.' },
-      { uri: 'team://status', name: 'Live status pulse', mimeType: 'application/json', description: 'Live project alerts, IBM Cloud notices, and custom app status feeds.' },
+      { uri: 'team://status', name: 'Live status pulse', mimeType: 'application/json', description: 'Live project alerts and IBM Cloud notices.' },
       { uri: 'team://notes', name: 'Team notes', mimeType: 'application/json', description: 'Shared team notes visible on the console home.' },
       ...skills.map((s) => ({
         uri: `team://skills/${s.name}`,

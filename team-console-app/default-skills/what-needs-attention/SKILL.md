@@ -1,6 +1,6 @@
 ---
 name: what-needs-attention
-description: Triage what needs attention now across team projects, apps, custom app status feeds and IBM Cloud notices, most urgent first.
+description: Triage what needs attention now across team projects, apps and IBM Cloud notices, most urgent first.
 ---
 
 # What needs attention

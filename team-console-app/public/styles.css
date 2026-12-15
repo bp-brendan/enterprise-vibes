@@ -4606,3 +4606,13 @@ svg[data-icon-pack] { flex: none; overflow: visible; }
 .tc-custom-app-form { display: flex; flex-direction: column; gap: 0.85rem; }
 .tc-custom-app-form .tc-cat-fieldset { margin: 0; }
 .tc-custom-app-form .tc-icon-picker > .tc-muted-sm { font-size: 0.8rem; font-weight: 600; color: var(--tc-ink-primary); }
+
+/* Drag handle on explicit reorder lists: grab cursor, left of Move up / Move down. */
+.tc-drag-handle { cursor: grab; }
+.tc-drag-handle:active { cursor: grabbing; }
+.tc-layout-move .tc-drag-handle { min-width: 44px; min-height: 44px; }
+
+/* Horizontal scrollers: no visible scrollbar; edge fades, snap, swipe and keyboard carry the affordance. */
+.tc-scroll-fade-x, .tc-chip-row, .tc-shortcuts-row, .tc-tabs, .tc-subtabs, .tc-code-pre, .tc-icon-preset-row, #tc-hero-chips, .tc-swatch-row, .tc-md-code, .tc-md-table-wrap, .tc-copy-field-text, .tc-content-switcher { scrollbar-width: none; }
+.tc-scroll-fade-x::-webkit-scrollbar, .tc-chip-row::-webkit-scrollbar, .tc-shortcuts-row::-webkit-scrollbar, .tc-tabs::-webkit-scrollbar, .tc-subtabs::-webkit-scrollbar, .tc-code-pre::-webkit-scrollbar, .tc-icon-preset-row::-webkit-scrollbar, #tc-hero-chips::-webkit-scrollbar, .tc-swatch-row::-webkit-scrollbar, .tc-md-code::-webkit-scrollbar, .tc-md-table-wrap::-webkit-scrollbar, .tc-copy-field-text::-webkit-scrollbar, .tc-content-switcher::-webkit-scrollbar { display: none; }
+html, body { overflow-x: clip; }

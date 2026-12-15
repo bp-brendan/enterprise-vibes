@@ -414,7 +414,7 @@ export function errorState({ title, text = '', onRetry = null, retryText = 'Try 
  * ReorderControls: the right-hand end of a reorderable row: an optional drag handle, then Move up and Move down icon
  * buttons (44px targets, "Move <label> up/down"), disabled at the list ends or when `disabled`. `onMove(-1 | 1, dir)`.
  */
-export function reorderControls({ label = 'item', index = 0, total = 1, disabled = false, onMove = null, extra = [] } = {}) {
+export function reorderControls({ label = 'item', index = 0, total = 1, disabled = false, onMove = null, before = null, extra = [] } = {}) {
   const btn = (dir) => el('button', {
     type: 'button',
     class: 'tc-reorder-btn',
@@ -425,7 +425,7 @@ export function reorderControls({ label = 'item', index = 0, total = 1, disabled
     disabled: disabled || (dir === 'up' ? index <= 0 : index >= total - 1),
     onClick: () => onMove?.(dir === 'up' ? -1 : 1, dir)
   });
-  return el('span', { class: 'tc-reorder' }, [btn('up'), btn('down'), ...extra].filter(Boolean));
+  return el('span', { class: 'tc-reorder' }, [before, btn('up'), btn('down'), ...extra].filter(Boolean));
 }
 
 /**
@@ -1061,7 +1061,9 @@ export function sortable(node, { id, type, onReorder, label = '' } = {}) {
   // Links are draggable by default; the item drags instead, unless the press started on an interactive child.
   node.addEventListener('pointerdown', (e) => {
     const hit = e.target?.closest?.(NOT_A_DRAG);
-    node.setAttribute('draggable', hit && hit !== node ? 'false' : 'true');
+    // The visible drag handle (data-drag-handle) is a button but always starts a drag.
+    const handle = e.target?.closest?.('[data-drag-handle]');
+    node.setAttribute('draggable', hit && hit !== node && !handle ? 'false' : 'true');
   });
   node.addEventListener('pointerup', () => node.setAttribute('draggable', 'true'));
 

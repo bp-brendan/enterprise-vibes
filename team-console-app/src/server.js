@@ -1319,6 +1319,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         const raw = await readRawBody(req, MAX_WEBHOOK_BODY_BYTES);
         const check = repoSync.verifySignature(raw, req.headers['x-hub-signature-256']);
         if (!check.ok) {
+          repoSync.noteDelivery?.(req.headers['x-github-event'], 'rejected', check.reason === 'not-configured' ? 'no secret configured' : 'invalid signature');
           return check.reason === 'not-configured'
             ? sendJson(res, 503, { error: 'The repo webhook secret is not configured.' })
             : sendJson(res, 401, { error: 'Invalid webhook signature.' });

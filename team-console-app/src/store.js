@@ -521,18 +521,7 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
       }
       seenIds.add(idKey);
       seenUrls.add(urlKey);
-      let statusUrl = '';
-      if (typeof a.statusUrl === 'string' && a.statusUrl.trim()) {
-        if (strictUrls) {
-          statusUrl = requireHttpsUrl(a.statusUrl, `App "${name || idx + 1}" status feed URL`);
-        } else {
-          try {
-            statusUrl = requireHttpsUrl(a.statusUrl);
-          } catch {
-            statusUrl = '';
-          }
-        }
-      }
+      // Custom app status feeds were removed (CHANGELOG): a stored statusUrl is ignored and dropped on save.
       const statusComponent = typeof a.statusComponent === 'string' ? a.statusComponent.trim().slice(0, 80) : '';
       const statusKeywords = Array.isArray(a.statusKeywords)
         ? a.statusKeywords.map((kw) => String(kw || '').trim().toLowerCase().slice(0, 48)).filter(Boolean).slice(0, 10)
@@ -550,7 +539,6 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
         badge: String(a.badge || '').trim().slice(0, 20),
         visibility: normalizeVis(a.visibility),
         ...(/^[a-f0-9]{32}$/.test(String(a.iconId || '')) ? { iconId: a.iconId } : {}),
-        ...(statusUrl ? { statusUrl } : {}),
         ...(statusComponent ? { statusComponent } : {}),
         ...(statusKeywords.length ? { statusKeywords } : {}),
         ...(categories.length ? { categories } : {})
