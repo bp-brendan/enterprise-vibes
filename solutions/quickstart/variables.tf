@@ -260,7 +260,7 @@ variable "allowed_admin_ips" {
 
 variable "rotate_bootstrap_token" {
   type        = string
-  description = "Change this to any new value (for example today's date) to issue a new one-time studio_launch_url on the next deploy, even if the old link was used or expired. The new link works once, for 7 days. Use it whenever you can't sign in, for example when no owner email is set up or no email arrives. Leave null to keep the current link."
+  description = "Change this to any new value (for example today's date) to issue a new one-time studio_launch_url on the next deploy, even if the old link was used or expired. The new link works once, for 7 days. Use it whenever you can't sign in, for example when no owner email is set up or no email arrives. Leave null to keep the current link. Don't clear it afterwards: that issues a new link too."
   default     = null
 }
 
@@ -272,7 +272,7 @@ variable "owner_claim_window_open" {
 
 variable "rotate_admin_password" {
   type        = string
-  description = "Change this to any new value (for example today's date) to replace the password on the owner's App ID user with a new random one that nobody can see, on the next deploy. It stops any password in use, including one you set yourself and the generated one that versions up to v2.5.0 showed as an output. Afterwards sign in with Google, or set a new password from the emailed link. Leave null to keep the current password."
+  description = "Change this to any new value (for example today's date) to replace the password on the owner's App ID user with a new random one that nobody can see, on the next deploy. It stops any password in use, including one you set yourself and the generated one that versions up to v2.5.0 showed as an output. Afterwards sign in with Google, or set a new password from the emailed link. Leave null to keep the current password. Don't clear it afterwards: that replaces the password again."
   default     = null
 }
 

@@ -129,3 +129,26 @@ run "new_launch_link_keeps_the_password" {
     error_message = "A new launch link must not reset the owner's password."
   }
 }
+
+# A new owner email is an intended change. New deployments use it in lower case, whichever case App ID keeps.
+run "owner_email_in_lower_case" {
+  command = plan
+
+  providers = {
+    ibm     = ibm
+    http    = http
+    restapi = restapi
+    random  = random.real
+    time    = time.real
+  }
+
+  variables {
+    rotate_bootstrap_token = "2026-12-15"
+    admin_email            = "New.Owner@Example.com"
+  }
+
+  assert {
+    condition     = ibm_appid_cloud_directory_user.owner[0].user_name == "new.owner@example.com" && one(ibm_appid_cloud_directory_user.owner[0].email).value == "new.owner@example.com"
+    error_message = "A new deployment must create the owner's App ID user in lower case, or App ID's own spelling could look like a change and reset the password."
+  }
+}

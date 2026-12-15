@@ -5,9 +5,9 @@ All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic ver
 ## Unreleased
 
 - **No password in the outputs.** The `admin_initial_password` output is gone. It showed a generated password that stayed valid, to anyone who could read the configuration's outputs. App ID still needs a password to create the owner's user, so one is generated and never shown. You get in with Google, the emailed set-your-password link, **Forgot password?**, or the launch link.
-- **The launch link expires after 7 days.** `studio_launch_url` works once, within 7 days of being issued, checked against the server's clock. An expired link says what to do, or takes you in if you're already signed in. For a new one, change `rotate_bootstrap_token` to any new value and deploy: that works at any time, so you can't be locked out.
-- **`rotate_admin_password` now only stops the current password.** It puts a new random password, which nobody can see, on the owner's App ID user, even if you had set your own. Use it to retire a password you no longer trust.
-- **A redeploy never undoes your password because App ID locked the account.** App ID's temporary lock after failed sign-ins no longer counts as a change to the owner's user.
+- **The launch link expires after 7 days.** `studio_launch_url` works once, within 7 days of being issued, checked against the server's clock. An expired link says what to do, or takes you in if you're already signed in. For a new one, change `rotate_bootstrap_token` to any new value and deploy: that works at any time, so you can't be locked out. Don't clear the input afterwards, which issues a new link too. A new link doesn't end sessions the old one started, so if a link may have been stolen, also choose **Sign Out**, which ends every studio session.
+- **`rotate_admin_password` now only stops the current password.** It puts a new random password, which nobody can see, on the owner's App ID user, even if you had set your own. Clearing the input does the same. Use it to retire a password you no longer trust.
+- **A redeploy doesn't undo your password because the App ID account changed.** A lock after failed sign-ins, a new display name or status, or turning the account off no longer counts as a change to the owner's user. New deployments also create that user with a lower-case email, so a difference in letter case can't cause one.
 
 **Updating an existing deployment**
 

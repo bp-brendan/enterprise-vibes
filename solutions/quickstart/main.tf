@@ -207,10 +207,11 @@ resource "ibm_appid_cloud_directory_user" "owner" {
     primary = true
   }
 
-  # Every update of this user sends the generated password again, which would undo a password the owner set. App ID sets
-  # locked_until itself after failed sign-ins, so that alone must never cause an update.
+  # Every update of this user sends the generated password again, which would undo a password the owner set. So only the
+  # email (a new owner) and the password (rotate_admin_password) may cause one, never what App ID or an administrator
+  # changes: the lock after failed sign-ins, the name, the status, or turning the account off.
   lifecycle {
-    ignore_changes = [locked_until]
+    ignore_changes = [active, display_name, locked_until, status]
   }
 
   depends_on = [ibm_appid_idp_cloud_directory.single_user]
@@ -600,8 +601,9 @@ resource "random_password" "session_secret" {
   special = false
 
   # State-generation marker read by local.legacy_state (see locals.tf). ignore_changes keeps v1 states at
-  # null keepers and new states at this value forever; the secret itself is never replaced by this.
-  keepers = { state_generation = "v2" }
+  # null keepers and other states at the value they were created with ("v2" up to v2.5.0, then "v3"); the secret
+  # itself is never replaced by this.
+  keepers = { state_generation = "v3" }
 
   lifecycle {
     ignore_changes = [keepers]

@@ -391,7 +391,7 @@ variable "orchestrate_write_access" {
 
 variable "rotate_bootstrap_token" {
   type        = string
-  description = "Change this to any new value (for example today's date) to issue a new one-time workplane_launch_url on the next deploy, even if the old link was used or expired. The new link works once, for 7 days. Use it when no Admin can sign in. Leave null to keep the current link."
+  description = "Change this to any new value (for example today's date) to issue a new one-time workplane_launch_url on the next deploy, even if the old link was used or expired. The new link works once, for 7 days. Use it when no Admin can sign in. Leave null to keep the current link. Don't clear it afterwards: that issues a new link too."
   default     = null
 }
 
