@@ -4,6 +4,12 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+**Team catalog: one variation at a time** ([docs/team-console.md](../docs/team-console.md#team-catalog-import)).
+
+- **Add to team catalog** adds one variation. A template with several shows a small single-choice picker: each variation's name, a short "Best for …" line, and One click deploy / Free tags; the variation you were viewing (else the one click one) is preselected, and variations already added show **In team catalog ✓**. **Add another variation** adds more later.
+- Each variation is its own tile, titled "<Template> — <Variation>" (e.g. "Teamspace — Quickstart"), with its own team settings and **Update available**. Under the hood every variation of a template shares one private offering in Catalog Management, imported as its own flavor; removing a tile keeps the offering while another variation uses it.
+- Multi-flavor entries added before this stay as they are (no split, nothing lost) and say which variations they include. `catalog.json` gains `variation` and `templateLabel`.
+
 **Team catalog: real imports, team settings and upstream updates** ([docs/team-console.md](../docs/team-console.md#team-catalog-import)).
 
 - Adding an IBM Cloud catalog or community architecture now imports the chosen version (every flavor) into the private team catalog in the background, from the public version's source package, through Catalog Management's public API (`POST /catalogs/{id}/import/offerings`, `POST /catalogs/{id}/offerings/{id}/version`). It's a real private offering, visible in the IBM Cloud console, and deploys from the team catalog use it. No more empty offering shells.

@@ -4309,6 +4309,8 @@ function openNewProjectDrawer(initialTab = 'team') {
     let pubChipsShown = false;
     let commChipsShown = false;
     const previewOpen = new Set();
+    // "Add to team catalog" for a template with several variations: tile id → the variation picked in the picker.
+    const variationPick = new Map();
     // One click deploy tiles whose small Deploy confirm is open.
     const deployConfirm = new Set();
     const previews = new Map();
@@ -5157,7 +5159,8 @@ function openNewProjectDrawer(initialTab = 'team') {
      */
     function daCard(item) {
       // Projects start only from the team catalog (the server refuses anything else).
-      const launchable = activeTab === 'team' || item.inTeamCatalog;
+      // A template with several variations launches from its variation tiles on the team tab.
+      const launchable = activeTab === 'team' || (item.inTeamCatalog && (item.variationInfo || []).length <= 1);
       const admin = isAdmin();
       const onTeamTab = activeTab === 'team';
       // Import state (team catalog tab): Importing… until the private copy is ready; a failure keeps the entry with Retry.
@@ -5186,6 +5189,9 @@ function openNewProjectDrawer(initialTab = 'team') {
           : admin
             ? el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Retry import', disabled: isInFlight(`team-da-import:${item.id}`), onClick: (e) => retryImport(e.currentTarget) })
             : el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Not ready yet', disabled: true, 'aria-disabled': 'true' });
+      } else if (!onTeamTab && admin && item.inTeamCatalog && variationsLeft(item).length) {
+        // Some variations of this template are in the team catalog; another one can still be added (its own tile).
+        primary = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Add another variation', disabled: isInFlight(`team-da:${item.id}`), onClick: (e) => { e.stopPropagation(); addToTeam(); } });
       } else if (launchable && item.oneClick) {
         primary = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Deploy', onClick: () => { if (deployConfirm.has(item.id)) deployConfirm.delete(item.id); else deployConfirm.add(item.id); renderTab(); } });
       } else if (launchable) {
@@ -5203,6 +5209,8 @@ function openNewProjectDrawer(initialTab = 'team') {
       else if (onTeamTab && item.updating?.error) status = statusLine([item.updating.error], ' is-blocking');
       else if (onTeamTab && item.updating) status = statusLine([el('span', { class: 'tc-sync-dot is-busy', 'aria-hidden': 'true' }), `Updating to v${item.updating.version}… (v${item.version || '?'} still deploys)`]);
       const extra = [];
+      // Entries added before one-variation tiles keep every flavor they imported (kept as they were, nothing lost).
+      if (onTeamTab && !item.variation && (item.privateVersions || []).length > 1) extra.push(el('span', { class: 'tc-muted-sm', title: 'Added before each variation got its own tile. It keeps working as it is; remove it and add variations one at a time if you prefer.', text: `Includes ${item.privateVersions.length} variations: ${item.privateVersions.map((v) => v.label || v.flavor).join(', ')}` }));
       if (onTeamTab && justReady.has(item.id) && item.importState === 'ready' && !item.updating) extra.push(el('span', { class: 'tc-tag tc-tag-quiet', text: 'Ready ✓' }));
       if (onTeamTab && admin && item.updating?.error) extra.push(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Retry update', onClick: (e) => retryImport(e.currentTarget) }));
       if (onTeamTab && admin && item.importState === 'shell') {
@@ -5251,15 +5259,29 @@ function openNewProjectDrawer(initialTab = 'team') {
           saved: on ? 'Self-destruct timer allowed' : 'Self-destruct timer turned off for this template'
         });
 
-      const addToTeam = () => {
-        const { cost, verified, recommended: _rec, categories, inTeamCatalog, keywords: _kw, versionLocator: _vl, ...payload } = item;
+      const addToTeam = (variation = null) => {
+        const several = (item.variationInfo || []).length > 1;
+        // Several variations: pick ONE first (small single-choice picker), then import only that one.
+        if (several && !variation) {
+          if (variationPick.has(item.id)) variationPick.delete(item.id);
+          else variationPick.set(item.id, defaultVariation(item));
+          renderTab();
+          return null;
+        }
+        const one = variation || (item.variationInfo || [])[0] || null;
+        const { cost, verified, recommended: _rec, categories, inTeamCatalog, keywords: _kw, versionLocator: _vl, variationInfo: _vi, teamVariations: _tv, ...payload } = item;
+        if (one) Object.assign(payload, { variation: { name: one.name, label: one.label }, templateLabel: item.label });
+        const tileId = one && several ? `${item.id}--${variationSlugOf(one.name)}` : item.id;
+        const tileLabel = one && several ? `${item.label} — ${one.label}` : item.label;
+        variationPick.delete(item.id);
         return optimistic({
           key: `team-da:${item.id}`,
           apply: () => {
             const before = { team: cat.privateOfferings, pub: publicDAs, rec: recommended, comm: communityDAs };
-            const mark = (d) => (d.id === item.id ? { ...d, inTeamCatalog: true } : d);
+            const added = one ? [one.name, one.label].map((x) => String(x).toLowerCase()) : [];
+            const mark = (d) => (d.id === item.id ? { ...d, inTeamCatalog: true, teamVariations: [...new Set([...(d.teamVariations || []), ...added])] } : d);
             // The tile shows up at once as "Importing…"; the private copy is made in the background.
-            cat.privateOfferings = [...(cat.privateOfferings || []), { ...item, inTeamCatalog: true, importState: 'importing', addedBy: state.me?.user?.email || '' }];
+            cat.privateOfferings = [...(cat.privateOfferings || []), { ...item, id: tileId, label: tileLabel, ...(one ? { flavor: one.label, variation: { name: one.name, label: one.label } } : {}), inTeamCatalog: true, importState: 'importing', addedBy: state.me?.user?.email || '' }];
             publicDAs = publicDAs.map(mark);
             recommended = recommended.map(mark);
             communityDAs = communityDAs.map(mark);
@@ -5277,7 +5299,7 @@ function openNewProjectDrawer(initialTab = 'team') {
           },
           request: () => api('/api/catalog/team-das', { method: 'POST', body: JSON.stringify(payload) }),
           reconcile: () => refreshCatalogData().catch(() => {}),
-          saved: `Added ${item.label} to team catalog · importing`
+          saved: `Added ${tileLabel} to team catalog · importing`
         });
       };
 
@@ -5305,7 +5327,64 @@ function openNewProjectDrawer(initialTab = 'team') {
         showPreview ? previewBox(item, null) : null,
         el('div', { class: 'tc-btn-group tc-da-actions' }, [primary, inTeam, hint, ...extra].filter(Boolean)),
         status,
-        deployConfirm.has(item.id) ? deployConfirmBox(item) : null
+        deployConfirm.has(item.id) ? deployConfirmBox(item) : null,
+        !onTeamTab && variationPick.has(item.id) ? variationPicker(item, addToTeam) : null
+      ]);
+    }
+
+    const variationSlugOf = (name) => String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+    const inTeam = (item, v) => (item.teamVariations || []).some((t) => [v.name, v.label].some((x) => String(x).toLowerCase() === t));
+    const isOneClick = (item, v) => (item.oneClickFlavors || []).some((f) => [v.name, v.label].some((x) => String(x).toLowerCase() === String(f).toLowerCase()));
+    /** Variations of a template not yet in the team catalog. */
+    function variationsLeft(item) {
+      const list = item.variationInfo || [];
+      return list.length > 1 ? list.filter((v) => !inTeam(item, v)) : [];
+    }
+    /** The variation to preselect: the one being viewed, else the one click one, else the first not yet added. */
+    function defaultVariation(item) {
+      const left = variationsLeft(item).length ? variationsLeft(item) : item.variationInfo || [];
+      const viewed = left.find((v) => [v.name, v.label].includes(item.viewingVariation || item.flavor));
+      return viewed || left.find((v) => isOneClick(item, v)) || left[0] || null;
+    }
+
+    /**
+     * The single-choice variation picker: name, a muted "Best for …" line and tags (One click deploy, Free) per
+     * option; variations already added show "In team catalog ✓" and can't be picked again.
+     */
+    function variationPicker(item, add) {
+      const group = `tc-var-${variationSlugOf(item.id)}`;
+      const picked = variationPick.get(item.id);
+      const free = Boolean(item.cost?.free);
+      const options = (item.variationInfo || []).map((v) => {
+        const done = inTeam(item, v);
+        const input = el('input', { type: 'radio', name: group, value: v.name, disabled: done, ...(picked && picked.name === v.name && !done ? { checked: true } : {}), onChange: () => variationPick.set(item.id, v) });
+        const tags = [
+          isOneClick(item, v) ? el('span', { class: 'tc-tag tc-tag-quiet', text: 'One click deploy' }) : null,
+          free ? el('span', { class: 'tc-tag tc-tag-quiet', text: 'Free' }) : null,
+          done ? el('span', { class: 'tc-tag tc-tag-quiet', text: 'In team catalog ✓' }) : null
+        ].filter(Boolean);
+        return el('label', { class: `tc-var-option${done ? ' is-done' : ''}` }, [
+          input,
+          el('span', { class: 'tc-var-text' }, [
+            el('span', { class: 'tc-var-row' }, [el('strong', { text: v.label }), ...tags]),
+            v.bestFor ? el('span', { class: 'tc-muted-sm', text: v.bestFor }) : null
+          ])
+        ]);
+      });
+      const confirm = el('button', {
+        type: 'button',
+        class: 'tc-pill-cta tc-btn-sm',
+        text: 'Add variation',
+        disabled: !variationsLeft(item).length || isInFlight(`team-da:${item.id}`),
+        onClick: () => {
+          const v = variationPick.get(item.id);
+          if (v && !inTeam(item, v)) add(v);
+        }
+      });
+      return el('fieldset', { class: 'tc-var-picker' }, [
+        el('legend', { text: `Which variation of ${item.label}?` }),
+        ...options,
+        el('div', { class: 'tc-btn-group' }, [confirm, el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Cancel', onClick: () => { variationPick.delete(item.id); renderTab(); } })])
       ]);
     }
 

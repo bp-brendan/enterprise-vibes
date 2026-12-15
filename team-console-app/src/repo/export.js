@@ -211,6 +211,10 @@ export function catalogJsonFromState(catalogSpec = {}, teamCatalogDAs = []) {
       if (isHttpsUrl(d.consoleUrl)) entry.consoleUrl = d.consoleUrl;
       if (d.ephemeral === true) entry.ephemeral = true;
       if (d.source === 'community') entry.source = 'community';
+      if (d.variation?.name) {
+        entry.variation = d.variation.label || d.variation.name;
+        if (d.templateLabel) entry.templateLabel = d.templateLabel;
+      }
       // Where it was imported from, the version the team is on and the team's settings for it.
       if (d.upstream?.catalogId && d.upstream?.offeringId) {
         entry.catalogId = d.upstream.catalogId;
