@@ -215,6 +215,8 @@ export function openAgentRequestsDrawer() {
         for (const r of decided) {
           wrap.append(el('div', { class: 'tc-activity-row' }, [
             el('span', { style: 'font-size:0.84rem;', text: `${r.describe}: ${r.status}` }),
+            // Why it expired (timed out, or the key that asked was revoked or expired) or why it failed.
+            r.statusMessage || r.error ? el('div', { class: 'tc-muted-sm', text: r.statusMessage || r.error }) : null,
             el('div', { class: 'tc-muted-sm', text: [r.agent?.label, r.decidedBy ? `by ${r.decidedBy}` : '', r.decidedAt ? formatRelativeTime(r.decidedAt) : ''].filter(Boolean).join(' · ') })
           ]));
         }

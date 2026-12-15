@@ -4,6 +4,8 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 
 ## Unreleased
 
+**MCP security fixes.** `team://config` (and `list_team_apps_and_shortcuts`, `team://docs/*` over MCP) follow the caller: a member's key or OAuth sign-in, the shared deploy-time Orchestrate key and an Admin key whose owner lost the Admin role get the member view (no excluded apps, Admin-only shortcuts or Admin settings); nothing over MCP carries a secret. With `mcp.scope.projects` off, `get_urgent_status`, `team://status` and `team://config` drop project alerts, names and pinned outputs. Approving an agent request re-checks the agents policy at that moment (refused with the reason, and left waiting, if writes, the action or the owner's Admin role were turned off); a request expires with its key or sign-in and is cancelled when that key is revoked or replaced. The key store never prunes an active key or sign-in. `team://docs/*` link to the Workplane's own URL instead of `localhost:8080` when `PUBLIC_BASE_URL` isn't set. Activity names a revoked key by its label and owner.
+
 **Teamspace is now Workplane.** The name "Teamspace" is taken, so the product is renamed everywhere people see it: the page title and header, sign-in page, Ask ("Ask Workplane"), Connect prompts, the Agent Kit (AGENTS.md, WORKSPACE.md, DESIGN.md), skills, MCP server info and tool descriptions, notifications, the catalog listing, Terraform descriptions and the docs. Nobody runs it in production yet, so there are no aliases or migrations:
 
 - Outputs: `workplane_url` and `workplane_launch_url` replace `teamspace_url`, `teamspace_launch_url`, `console_url` and `console_launch_url`.
