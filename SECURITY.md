@@ -19,6 +19,7 @@ A few values must exist at runtime. Terraform generates or receives them and kee
 | Session secret | Both | Signs session cookies and short-lived state |
 | App ID client secret | Both | Owner (and colleague) sign-in through App ID |
 | GitHub token (optional) | Teamspace | Fine-grained token for `team_repo` only (Contents and Pull requests). This is the one deliberate exception to "no stored keys": GitHub has no IBM Trusted Profile equivalent. Leave it empty and Teamspace only reads a public repo. |
+| AI provider key (optional) | Teamspace | Only with `ai_provider = "openai_compatible"` and no `llm_api_key_secret_crn`: the `llm_api_key` input for an OpenAI-compatible endpoint. A second documented exception, like the GitHub token; prefer a Secrets Manager secret (`llm_api_key_secret_crn`), which Teamspace reads at runtime with its trusted profile (SecretsReader on that one secret) so nothing is stored in Code Engine. Use a key scoped to this use and set a spend cap with the provider. The key is never logged, sent to the browser, MCP or AI context, and only sent to `llm_base_url`. |
 | Webhook HMAC secret (optional) | Both | Verifies GitHub webhook calls (`X-Hub-Signature-256`) |
 
 ## Access tokens
