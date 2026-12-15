@@ -2950,68 +2950,48 @@ const APP_STARTER_SETS = [
   { id: 'partner', category: 'partner', name: 'Partner & ISV', blurb: 'List and sell your software on IBM Cloud.', apps: ['partner-center', 'partner-plus', 'ibm-projects', 'schematics', 'code-engine'] }
 ];
 
+/** The starter sets whose apps this deployment knows, each with its apps in order of use for that work. */
+function starterSets(allApps) {
+  const known = new Set(allApps.map((a) => a.id));
+  return APP_STARTER_SETS.map((set) => ({ ...set, apps: set.apps.filter((id) => known.has(id)) })).filter((set) => set.apps.length);
+}
+
 /**
- * "Start from a use case": Admins pick one or more starter sets (tiles) and add them in one go; every app in them
- * becomes Included for the whole team. A toast offers Undo. On an empty Home and in Manage apps → IBM Cloud apps.
+ * Turn on `ids` for everyone, in that order. Apps already on keep their places first, so adding a second use case
+ * never reshuffles Home; the newly added ones follow, then everything that is still off.
  */
-function renderAppStarterSets(allApps, { compact = false, instant = false } = {}) {
-  const byId = new Map(allApps.map((a) => [a.id, a]));
-  const sets = APP_STARTER_SETS.map((set) => ({ ...set, apps: set.apps.filter((id) => byId.has(id)) })).filter((set) => set.apps.length);
-  if (instant) return renderInstantStarterSets(sets, byId);
-  const picked = new Set();
-  const addBtn = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Add apps', disabled: true });
-  const included = (id) => normalizeVisibility(byId.get(id)?.visibility) === 'included';
-  const paint = () => {
-    const ids = new Set([...picked].flatMap((sid) => sets.find((x) => x.id === sid).apps).filter((id) => !included(id)));
-    addBtn.disabled = !picked.size || isInFlight('app-starter');
-    addBtn.textContent = picked.size ? (ids.size ? `Add ${ids.size} ${ids.size === 1 ? 'app' : 'apps'}` : 'Already added') : 'Add apps';
-    if (picked.size && !ids.size) addBtn.disabled = true;
-    return ids;
-  };
-  addBtn.addEventListener('click', () => {
-    const wanted = paint();
-    if (!wanted.size) return;
-    const before = state.config?.apps || [];
-    const names = sets.filter((x) => picked.has(x.id)).map((x) => x.name.toLowerCase());
-    // Replace: put the apps back as they were before this session's set, then add the new picks.
-    const base = replaceChk?.checked && state.appStarter?.before ? state.appStarter.before : before;
-    const nextApps = base.map((a) => (wanted.has(a.id) ? { ...a, visibility: 'included' } : a));
-    // The page updates at once (optimistic); the toast with Undo follows once the save lands.
-    saveConfigPatch({ apps: nextApps }, { key: 'app-starter', saved: `Added ${wanted.size} apps` }).then((r) => {
-      if (!r?.ok) return;
-      const prev = state.appStarter;
-      state.appStarter = { name: sets.filter((x) => picked.has(x.id)).map((x) => x.name).join(', '), before: replaceChk?.checked && prev?.before ? prev.before : before };
-      renderApps();
-      showToast(`Added ${wanted.size} apps for ${names.join(', ')}`, {
-        action: { label: 'Undo', onClick: () => { state.appStarter = prev || null; saveConfigPatch({ apps: before }, { key: 'app-starter', saved: 'Apps put back' }).then(() => renderApps()); } }
-      });
+function withAppsAdded(apps, ids) {
+  const on = apps.filter((a) => normalizeVisibility(a.visibility) !== 'excluded');
+  const onIds = new Set(on.map((a) => a.id));
+  const byId = new Map(apps.map((a) => [a.id, a]));
+  const added = ids.filter((id) => byId.has(id) && !onIds.has(id));
+  const addedIds = new Set(added);
+  return [...on, ...added.map((id) => ({ ...byId.get(id), visibility: 'included' })), ...apps.filter((a) => !onIds.has(a.id) && !addedIds.has(a.id))];
+}
+
+/** Save a change to the whole app list and confirm it with a toast that offers Undo. The page updates at once. */
+function saveAppsWithUndo(nextApps, message, redraw = () => {}) {
+  const before = state.config?.apps || [];
+  const draw = () => { renderApps(); redraw(); };
+  return saveConfigPatch({ apps: nextApps }, { key: 'app-set', saved: '', redraw: draw }).then((r) => {
+    draw();
+    if (!r?.ok) return;
+    showToast(message, {
+      action: { label: 'Undo', onClick: () => saveConfigPatch({ apps: before }, { key: 'app-set', saved: 'Apps put back', redraw: draw }).then(draw) }
     });
   });
-  const replaceChk = state.appStarter ? el('input', { type: 'checkbox' }) : null;
-  return el('div', { class: `tc-app-starter${compact ? '' : ' tc-card'}` }, [
-    el('div', {}, [
-      el('h3', { class: 'tc-settings-section-title', style: 'margin:0;', text: 'Start from a use case' }),
-      el('p', { class: 'tc-muted-sm', style: 'margin:0.2rem 0 0;', text: 'Pick one or more sets. Their apps show on everyone’s Home; change any of them later in Manage apps.' })
-    ]),
-    el('div', { class: 'tc-app-starter-grid' }, sets.map((set) =>
-      ui.tile({
-        title: set.name,
-        text: set.blurb,
-        meta: set.apps.map((id) => byId.get(id).name).join(' · '),
-        onToggle: (on) => {
-          if (on) picked.add(set.id);
-          else picked.delete(set.id);
-          paint();
-        }
-      })
-    )),
-    replaceChk ? el('label', { class: 'tc-layout-show' }, [replaceChk, el('span', { text: `Replace ${state.appStarter.name} instead of adding to it` })]) : null,
-    ui.actionRow({ start: [addBtn] })
-  ]);
+}
+
+const STARTER_PREVIEW_MAX = 5;
+/** The icon button's spoken name. It starts with the text on screen ("+3 more"), so voice control can use it (WCAG 2.5.3). */
+function starterSeeLabel(set, byId) {
+  const more = set.apps.length - STARTER_PREVIEW_MAX;
+  const names = set.apps.map((id) => byId.get(id).name).join(', ');
+  return `${more > 0 ? `+${more} more. ` : ''}See the ${set.apps.length} apps in ${set.name}: ${names}`;
 }
 
 /** The first few app icons of a set and "+N more": a compact preview on each starter tile. */
-function starterSetPreview(set, byId, max = 5) {
+function starterSetPreview(set, byId, max = STARTER_PREVIEW_MAX) {
   const shown = set.apps.slice(0, max);
   const more = set.apps.length - shown.length;
   return el('span', { class: 'tc-starter-preview', 'aria-label': `${set.apps.length} apps: ${set.apps.map((id) => byId.get(id).name).join(', ')}` }, [
@@ -3024,52 +3004,27 @@ function starterSetPreview(set, byId, max = 5) {
  * The Admin's empty Apps area (a fresh install includes no apps): one tile per use case; clicking one fills the Apps
  * area with its apps at once (Included for everyone), with Undo in the toast.
  */
-function renderInstantStarterSets(sets, byId) {
-  const pick = (set) => {
-    const before = state.config?.apps || [];
-    const wanted = new Set(set.apps);
-    const nextApps = before.map((a) => (wanted.has(a.id) ? { ...a, visibility: 'included' } : a));
-    saveConfigPatch({ apps: nextApps }, { key: 'app-starter', saved: `Added ${set.apps.length} apps` }).then((r) => {
-      if (!r?.ok) return;
-      // For this session the Apps header says where the apps came from, with Change.
-      state.appStarter = { name: set.name, before };
-      renderApps();
-      showToast(`Added ${set.name} (${set.apps.length} apps)`, {
-        action: { label: 'Undo', onClick: () => { state.appStarter = null; saveConfigPatch({ apps: before }, { key: 'app-starter', saved: 'Apps put back' }).then(() => renderApps()); } }
-      });
-    });
-  };
+function renderStarterSets(allApps) {
+  const byId = new Map(allApps.map((a) => [a.id, a]));
+  const sets = starterSets(allApps);
+  const pick = (set) => saveAppsWithUndo(withAppsAdded(state.config?.apps || [], set.apps), `Added ${set.apps.length} ${set.name} apps`);
   return el('div', { class: 'tc-app-starter tc-app-starter-home' }, [
     el('p', { class: 'tc-app-starter-lead', text: 'Pick the use case closest to your team — we’ll add its apps. You can change or undo it anytime.' }),
     el('div', { class: 'tc-app-starter-grid' }, sets.map((set) =>
       el('div', { class: 'tc-tile tc-starter-tile' }, [
-        el('button', { type: 'button', class: 'tc-starter-pick', disabled: isInFlight('app-starter'), onClick: () => pick(set) }, [
+        el('button', { type: 'button', class: 'tc-starter-pick', disabled: isInFlight('app-set'), onClick: () => pick(set) }, [
           el('span', { class: 'tc-tile-title', text: set.name }),
-          el('span', { class: 'tc-tile-text', text: set.blurb }),
-          starterSetPreview(set, byId)
+          el('span', { class: 'tc-tile-text', text: set.blurb })
         ]),
-        el('button', { type: 'button', class: 'tc-link-btn tc-starter-see', text: 'See apps', 'aria-label': `See apps: ${set.name}`, onClick: () => openAppsDrawer('ibm', { category: set.category }) })
+        el('button', { type: 'button', class: 'tc-starter-see', title: `See the ${set.apps.length} apps`, 'aria-label': starterSeeLabel(set, byId), onClick: () => openAppsDrawer('ibm', { category: set.category }) }, [starterSetPreview(set, byId)])
       ])
     ))
   ]);
 }
 
-/** "From <set> · Change" in the Apps header for the rest of the session after an Admin picks a starter set. */
-function renderAppStarterNotice() {
-  const actions = $('tc-btn-apps-picker')?.parentElement;
-  if (!actions) return;
-  actions.querySelector('.tc-apps-from')?.remove();
-  if (!state.appStarter || !isAdmin()) return;
-  actions.prepend(el('span', { class: 'tc-apps-from tc-muted-sm' }, [
-    `From ${state.appStarter.name} · `,
-    el('button', { type: 'button', class: 'tc-link-btn', text: 'Change', 'aria-label': `Change the ${state.appStarter.name} apps`, onClick: () => openAppsDrawer('ibm', { openStarter: true }) })
-  ]));
-}
-
 function renderApps() {
   const grid = $('tc-apps-grid');
   grid.textContent = '';
-  renderAppStarterNotice();
   const allApps = state.config?.apps || [];
   const availableApps = allApps.filter((a) => normalizeVisibility(a.visibility) === 'available');
   const pinnedOptional = new Set(state.userOptionalApps || []);
@@ -3092,7 +3047,7 @@ function renderApps() {
   if (visibleApps.length === 0) {
     if (isAdmin() && allApps.length) {
       grid.classList.remove('is-capped');
-      grid.appendChild(renderAppStarterSets(allApps, { instant: true }));
+      grid.appendChild(renderStarterSets(allApps));
       return;
     }
     grid.appendChild(availableApps.length > 0
@@ -3667,8 +3622,7 @@ function renderProjects() {
         el('div', {}, [
           el('h3', { class: 'tc-project-name', title: proj.name }, [proj.name, proj.sample ? el('span', { class: 'tc-sample-tag', title: 'Sample data, not a real project', text: 'Sample' }) : null]),
           el('div', { class: 'tc-project-sub' }, [
-            el('span', { text: `${proj.region} · ${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'}` }),
-            projectOwnerChip(proj)
+            el('span', { text: `${proj.region} · ${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'}` })
           ]),
           projectRepoLine(proj.id),
           projectTrustLine(proj)
@@ -3676,7 +3630,9 @@ function renderProjects() {
         el('div', { class: 'tc-project-head-end' }, [statusBtn])
       ]),
       previewBox,
+      // Who started it on the left, Details on the right.
       el('div', { class: 'tc-project-actions' }, [
+        projectOwnerChip(proj),
         el('button', {
           type: 'button',
           class: 'tc-view-outputs-link',
@@ -3796,7 +3752,7 @@ function projectTrustLine(proj) {
   return el('p', { class: 'tc-project-trust tc-field-note is-blocking', role: 'note', text: `Workplane couldn't add this project to its deploy profile's trust: ${proj.deployTrust.reason || 'IAM refused it'}${ids}. Deploy tries again; an Admin can add it in IBM Cloud IAM.` });
 }
 
-/** "Started by Maya K." with a small avatar, next to the tile's region line; nothing when no owner is known. */
+/** "Started by Maya K." with a small avatar, at the bottom left of the tile; nothing when no owner is known. */
 function projectOwnerChip(proj) {
   const text = ownerLine(proj.owner);
   if (!text) return null;
@@ -5940,31 +5896,42 @@ function openNewProjectDrawer(initialTab = 'team') {
         return `${item.label} ${item.name} ${item.description} ${item.category || ''}`.toLowerCase().includes(q);
       });
 
-      // Everyone can bring in a project that already exists in IBM Cloud. One row: the filter, then Import existing.
-      // Admins' Catalog Management link sits at the foot of the list; an empty catalog puts every action in its empty state.
+      // Below the templates, two accordions say what each is for and hold its action: import (everyone) and Catalog
+      // Management (Admins).
       const openImport = () => { importOpen = true; selectedOffering = null; renderTab(); };
+      const manageUrl = cat.teamCatalogManageUrl || cat.teamCatalogUrl;
+      const explain = (text) => el('p', { class: 'tc-muted-sm', style: 'margin:0;', text });
+      const moreWays = () => el('div', { class: 'tc-catalog-more' }, [
+        ui.collapsibleSection({
+          title: 'Import an existing project',
+          subtitle: 'Show a project you already have in IBM Cloud',
+          children: [
+            explain('Adds it to this page, so the whole team can see its status, outputs and architecture diagram. Nothing is copied, moved or redeployed, and it stays where it is in IBM Cloud.'),
+            explain('You need its link or ID. If Workplane can’t see it yet, you get the exact access to grant, which takes Administrator on that project.'),
+            el('div', { class: 'tc-btn-group' }, [el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', id: 'tc-np-import', text: 'Import a project', onClick: openImport })])
+          ]
+        }),
+        isAdmin() && manageUrl
+          ? ui.collapsibleSection({
+              title: 'Manage templates in IBM Cloud',
+              subtitle: 'Add your own, set defaults and versions',
+              children: [
+                explain('Your team catalog is a private catalog in your IBM Cloud account. Open it in Catalog Management to add templates your team wrote, validate new versions, set default values or retire old ones.'),
+                explain('Changes there show up here. To use IBM’s or the community’s templates, the tabs above are quicker.'),
+                el('div', { class: 'tc-btn-group' }, [createExternalLink(manageUrl, 'Open Catalog Management ↗', { className: 'tc-btn-subtle tc-btn-sm' })])
+              ]
+            })
+          : null
+      ].filter(Boolean));
       if (rawList.length === 0) {
         searchIn.hidden = true;
-        const manageUrl = cat.teamCatalogManageUrl || cat.teamCatalogUrl;
         const empty = emptyView('teamCatalog', {}, null, { compact: false });
-        empty.append(el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, isAdmin()
-            ? [
-                el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Add from IBM Cloud catalog', onClick: () => tabs.select('ibm') }),
-                el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', id: 'tc-np-import', text: 'Import an existing project', onClick: openImport }),
-                manageUrl ? createExternalLink(manageUrl, 'Manage in IBM Cloud ↗', { className: 'tc-link-inline' }) : null
-              ].filter(Boolean)
-            : [
-                el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', id: 'tc-np-import', text: 'Import an existing project', onClick: openImport }),
-                el('span', { class: 'tc-muted-sm', text: 'Ask an Admin to add templates.' })
-              ]));
-        content.appendChild(empty);
+        empty.append(isAdmin()
+          ? el('div', { class: 'tc-btn-group' }, [el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Add from IBM Cloud catalog', onClick: () => tabs.select('ibm') })])
+          : el('span', { class: 'tc-muted-sm', text: 'Ask an Admin to add templates.' }));
+        content.append(empty, moreWays());
         return;
       }
-      searchIn.hidden = false;
-      content.prepend(el('div', { class: 'tc-catalog-toolbar' }, [searchIn, el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', id: 'tc-np-import', text: 'Import existing', 'aria-label': 'Import existing project', onClick: openImport })]));
-      const manageFoot = isAdmin() && (cat.teamCatalogManageUrl || cat.teamCatalogUrl)
-        ? el('p', { class: 'tc-muted-sm tc-catalog-foot' }, ['Add your own templates in ', createExternalLink(cat.teamCatalogManageUrl || cat.teamCatalogUrl, 'Catalog Management ↗', { className: 'tc-link-inline' }), '.'])
-        : null;
 
       if (list.length === 0) {
         content.appendChild(emptyView('catalogNoMatch', { mode: teamFilter === 'one-click' ? 'one-click' : '', query: q }));
@@ -5972,7 +5939,7 @@ function openNewProjectDrawer(initialTab = 'team') {
       }
 
       for (const item of list) content.appendChild(daCard(item));
-      if (manageFoot) content.appendChild(manageFoot);
+      content.appendChild(moreWays());
     }
 
     /** One click deploy: name, flavor, region and timer from the defaults, after a small confirm. */
@@ -9397,7 +9364,7 @@ function openConnectAiDrawer(initialTab, { openAddSkill = false, initialName = '
 }
 
 /* 6b. Unified Apps Drawer (460px right panel — checkmarks/pins + Admin Included/Available/Excluded + custom add) */
-function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all', openStarter = false } = {}) {
+function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all' } = {}) {
   const admin = isAdmin();
   openDrawer(
     'apps',
@@ -9408,7 +9375,7 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
     460,
     (body) => {
       let query = '';
-      // "See apps" on a starter tile opens with that use case's chip picked.
+      // The app icons on a starter tile open this with that use case's chip picked.
       let category = initialCategory;
       // Two tabs, like the catalog and Skills panels: IBM Cloud apps (the bundled set) and the team's Custom apps.
       let tab = initialTab === 'custom' ? 'custom' : 'ibm';
@@ -9435,17 +9402,43 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
       }
       const searchIn = el('input', { type: 'search', class: 'tc-input', placeholder: 'Search IBM Cloud & SaaS apps...' });
       const chipSlot = el('div');
-      // Use-case sets are a first-run aid: shown only while no app is on, or when "Change" asks for them.
-      const noAppsOn = !(state.config?.apps || []).some((a) => normalizeVisibility(a.visibility) !== 'excluded');
-      const starterSlot = admin && !readOnly && (noAppsOn || openStarter)
-        ? ui.disclosure({
-            className: 'tc-settings-details',
-            bodyClass: 'tc-settings-details-body',
-            open: openStarter,
-            head: [el('span', { text: 'Start from a use case' })],
-            body: [renderAppStarterSets(state.config?.apps || [], { compact: true })]
-          })
-        : null;
+      const bulkSlot = el('div', { class: 'tc-apps-bulk' });
+      const isOn = (a) => normalizeVisibility(a.visibility) !== 'excluded';
+      /** The picked use case's apps in order of use; they count as part of it even without its category. */
+      const useCaseOrder = () => starterSets(state.config?.apps || []).find((set) => set.category === category)?.apps || [];
+      const inUseCase = (a) => matchesCategory(a, category) || useCaseOrder().includes(a.id);
+      /** Use case order first, then A to Z. */
+      function sortForUseCase(list) {
+        const order = new Map(useCaseOrder().map((id, i) => [id, i]));
+        const rank = (a) => order.get(a.id) ?? Infinity;
+        return [...list].sort((x, y) => (rank(x) === rank(y) ? x.name.localeCompare(y.name, undefined, { sensitivity: 'base', numeric: true }) : rank(x) - rank(y)));
+      }
+      /** Admins: Add all (one use case at a time) and Clear all (every app, back to an empty Home), each with Undo. */
+      function drawBulk() {
+        bulkSlot.replaceChildren();
+        bulkSlot.hidden = !admin || readOnly || tab === 'custom';
+        if (bulkSlot.hidden) return;
+        const all = state.config?.apps || [];
+        const busy = isInFlight('app-set');
+        const redraw = () => { drawTabs(); drawList(); };
+        const scope = category === 'all' ? [] : sortForUseCase(all.filter((a) => !isCustomApp(a) && inUseCase(a)));
+        const off = scope.filter((a) => !isOn(a));
+        const on = all.filter(isOn);
+        const label = APP_CATEGORY_LABELS[category] || '';
+        if (scope.length) {
+          bulkSlot.append(el('button', {
+            type: 'button', class: 'tc-btn-subtle tc-btn-sm',
+            text: off.length ? 'Add all' : 'All added', disabled: busy || !off.length,
+            title: `Turn on every ${label} app for the team`,
+            onClick: () => saveAppsWithUndo(withAppsAdded(all, scope.map((a) => a.id)), `Added ${off.length} ${label} ${off.length === 1 ? 'app' : 'apps'}`, redraw)
+          }));
+        }
+        bulkSlot.append(el('button', {
+          type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Clear all', disabled: busy || !on.length,
+          title: 'Turn every app off for the team, custom apps included',
+          onClick: () => saveAppsWithUndo(all.map((a) => ({ ...a, visibility: 'excluded' })), `Cleared ${on.length} ${on.length === 1 ? 'app' : 'apps'}`, redraw)
+        }));
+      }
       function drawChips() {
         const visible = (state.config?.apps || []).filter((a) => admin || normalizeVisibility(a.visibility) !== 'excluded');
         const chips = createFilterChips({
@@ -9523,21 +9516,21 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
             prevRects.set(node.getAttribute('data-app-id'), node.getBoundingClientRect().top);
           }
         }
+        drawBulk();
         listWrap.textContent = '';
         const q = query.trim().toLowerCase();
         const pinnedSet = new Set(state.userOptionalApps || []);
-        const apps = (state.config?.apps || [])
+        const found = (state.config?.apps || [])
           .filter((a) => {
             if (!admin && normalizeVisibility(a.visibility) === 'excluded') return false;
             if ((tab === 'custom') !== isCustomApp(a)) return false;
-            if (tab === 'ibm' && !matchesCategory(a, category)) return false;
+            if (tab === 'ibm' && !inUseCase(a)) return false;
             if (!q) return true;
             return `${a.name} ${a.description} ${a.url}`.toLowerCase().includes(q);
-          })
-          // A to Z, and an app never moves when it's switched on or off (no jumping). Custom apps keep the team's order.
-          .map((a, i) => ({ a, i }))
-          .sort((x, y) => (tab === 'custom' ? x.i - y.i : x.a.name.localeCompare(y.a.name, undefined, { sensitivity: 'base', numeric: true })))
-          .map(({ a }) => a);
+          });
+        // In order of use for a picked use case, otherwise A to Z. An app never moves when it's switched on or off.
+        // Custom apps keep the team's order.
+        const apps = tab === 'custom' ? found : sortForUseCase(found);
 
         if (customHeadBtn) customHeadBtn.hidden = readOnly || (tab === 'custom' && !q && !apps.length);
         if (!apps.length) {
@@ -9887,17 +9880,16 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
         customSection.append(listHead, customForm);
         toggleCustomBtn.hidden = readOnly;
         if (appsLocked) body.append(policyLockBadge('apps'));
-        body.append(tabs.element, infoBanner, ...(starterSlot ? [starterSlot] : []), customSection, searchIn, chipSlot, listWrap);
+        body.append(tabs.element, infoBanner, customSection, searchIn, chipSlot, bulkSlot, listWrap);
       } else {
         if (appsLocked) body.append(policyLockBadge('apps'));
-        body.append(tabs.element, infoBanner, ...(starterSlot ? [starterSlot] : []), searchIn, chipSlot, listWrap);
+        body.append(tabs.element, infoBanner, searchIn, chipSlot, bulkSlot, listWrap);
       }
 
       function showTab() {
         drawTabs();
         const custom = tab === 'custom';
         chipSlot.hidden = custom;
-        if (starterSlot) starterSlot.hidden = custom;
         // Search only when the list is long enough to need it (6 or more); an empty Custom tab shows its empty state.
         const tabCount = (state.config?.apps || []).filter((a) => isCustomApp(a) === custom && (admin || normalizeVisibility(a.visibility) !== 'excluded')).length;
         searchIn.hidden = tabCount < 6;

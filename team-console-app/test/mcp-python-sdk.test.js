@@ -163,6 +163,6 @@ test('real Python SDK client completes initialize → list_tools → call_tool',
     assert.equal(result.isError, false);
   } finally {
     await srv.close();
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

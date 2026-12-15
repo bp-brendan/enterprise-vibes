@@ -33,6 +33,16 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 - [Upgrading an existing workspace to Terraform 1.14](../docs/support.md#upgrade-terraform-on-existing-deployments-before-29-january-2027) has steps that work, with commands for IBM Cloud Shell.
 - Demo sample data uses `workplane.example` addresses.
 
+**Home and Start a project**
+
+- **Use case tiles on an empty Apps area:** the app icons and "+N more" are now the button that shows the apps, in line at the bottom of each tile. The separate **See apps** link is gone.
+- **Project tiles:** "Started by" or "Created by", with the avatar, is now at the bottom left of the tile, with **Details** on the right.
+- **Use cases add their apps in order of use,** so Partner Center comes first for Partner & ISV. Picking one confirms with a toast that offers **Undo**; the "From … · Change" line is gone. **Manage team apps** lists a use case in the same order and adds **Add all** (within a use case) and **Clear all** (every app), each with Undo. They replace the panel's "Start from a use case" picker.
+- **Fixes on project tiles:** the self-destruct bar reaches both edges.
+- **Text links beside buttons,** such as **Manage in IBM Cloud** and **Change settings**, match the buttons' text size.
+- **Fix: your own messages in Ask** were white on pale blue in some dark themes. They now use the theme's button colors.
+- **Start a project explains its other two options.** **Import an existing project** and, for Admins, **Manage templates in IBM Cloud** are now accordions that say what each does and when to use it, with the action inside.
+
 ## v2.8.3
 
 - **One click deploy works for templates with an optional network rule.** When Workplane deploys with its deploy profile, which has no Context-Based Restrictions role, it sets `enable_cbr = false` on templates that have that input (Enterprise Vibes Clubhouse), so the deploy no longer fails on the account-level rule. The confirm, the template settings (**Set by Workplane**), the reply and Activity say the network rule is off and how an Admin can add it. Asking for `enable_cbr = true` is refused with the reason, and **Deploy** / **Deploy again** refuse a configuration on the deploy profile that doesn't have it explicitly off, saying what to change in IBM Cloud Projects.

@@ -46,7 +46,7 @@ async function setup(fn) {
     const rpc = async (method, params) => (await mcp.handlePayload({ jsonrpc: '2.0', id: 1, method, ...(params ? { params } : {}) }));
     await fn({ store, rpc });
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 }
 

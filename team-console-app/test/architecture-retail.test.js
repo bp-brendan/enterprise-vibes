@@ -146,6 +146,6 @@ test('retail in DEMO_MODE: listed with owner and outputs; drift and Event Stream
     const incident = a.nodes.filter((n) => /Event Streams/.test(n.incident?.title || ''));
     assert.ok(incident.length && incident.every((n) => /messagehub/.test(n.crn) && n.region === 'us-south'), incident.map((n) => n.address).join());
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

@@ -134,7 +134,7 @@ async function setup({ demo = false, routes = null } = {}) {
     return r.item;
   };
   const entry = async () => (await store.getConfig()).teamCatalogDAs[0];
-  return { cfg, cm, store, catalogService, importer, run, add, entry, cleanup: () => fs.rm(dir, { recursive: true, force: true }) };
+  return { cfg, cm, store, catalogService, importer, run, add, entry, cleanup: () => fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }) };
 }
 
 test('adding an architecture imports every flavor of its latest version into the team catalog in the background', async () => {

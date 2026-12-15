@@ -284,7 +284,7 @@ test('DEMO_MODE=false fails closed: 401 unauthenticated on /api/* and /mcp, 403 
     assert.equal(mcpRevoked.status, 401);
   } finally {
     await srv.close();
-    await fs.rm(srv.dir, { recursive: true, force: true });
+    await fs.rm(srv.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -323,7 +323,7 @@ test('externalized default-links.json and strict https:// URL validation reject 
     }
   } finally {
     await srv.close();
-    await fs.rm(srv.dir, { recursive: true, force: true });
+    await fs.rm(srv.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -488,7 +488,7 @@ test('empty Apps area offers Admins starter sets whose apps all exist; usage pil
   const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   const links = JSON.parse(await fs.readFile(new URL('../config/default-links.json', import.meta.url), 'utf8'));
   const known = new Set(links.apps.map((a) => a.id));
-  const block = js.slice(js.indexOf('const APP_STARTER_SETS = ['), js.indexOf('function renderAppStarterSets'));
+  const block = js.slice(js.indexOf('const APP_STARTER_SETS = ['), js.indexOf('function starterSets('));
   const ids = [...block.matchAll(/apps: \[([^\]]+)\]/g)].flatMap((m) => [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]));
   assert.ok(ids.length >= 30, 'six sets of apps');
   for (const id of ids) assert.ok(known.has(id), `starter app ${id} is a default app`);
@@ -668,8 +668,8 @@ test('Admins get the Activity log and IBM Cloud deep links; the team catalog lin
   const fsP = await import('node:fs/promises');
   const src = (await fsP.readFile(new URL('../src/services/ibmCatalog.js', import.meta.url), 'utf8')) + (await fsP.readFile(new URL('../public/app.js', import.meta.url), 'utf8'));
   assert.doesNotMatch(src, /admin\/catalogs\/private/, 'that console URL is a 404');
-  assert.match(src, /'Catalog Management ↗'/);
-  assert.match(src, /'Manage in IBM Cloud ↗'/);
+  assert.match(src, /'Open Catalog Management ↗'/);
+  assert.match(src, /title: 'Manage templates in IBM Cloud'/);
 });
 
 test('sample data: marked sample projects join the real ones only when switched on', async () => {
