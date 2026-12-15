@@ -102,18 +102,20 @@ test('Status pulse lists only team notices by default and everything with showAl
     ['Code Engine deploys failing in us-south', 'Code Engine'],
     ['Code Engine deploys failing in jp-tok', 'Code Engine'],
     ['Event Streams outage in us-south', 'Event Streams'],
-    ['Planned: VPC maintenance in eu-de', 'VPC', 'maintenance']
+    ['Planned: VPC maintenance in us-east', 'VPC', 'maintenance']
   ]);
   const svc = statusServiceWith(feed);
 
   const team = await svc.getStatusPulse({ apps: APPS, appsCount: 4 });
   const teamTexts = team.blocks.map((b) => b.text);
   assert.ok(teamTexts.includes('Code Engine deploys failing in us-south'));
-  assert.ok(teamTexts.includes('Planned: VPC maintenance in eu-de'));
+  assert.ok(teamTexts.includes('Planned: VPC maintenance in us-east'));
+  assert.equal(team.blocks.find((b) => b.text.startsWith('Planned: VPC')).detail, 'Affects net · us-east');
   assert.ok(!teamTexts.includes('Code Engine deploys failing in jp-tok'));
   assert.ok(!teamTexts.includes('Event Streams outage in us-south'));
   assert.equal(team.noticeFilter.applied, true);
   assert.equal(team.noticeFilter.hidden, 2);
+  assert.equal(team.noticeFilter.otherLabel, '2 other IBM Cloud notices');
   assert.deepEqual(team.noticeFilter.regions, ['eu-de', 'us-east', 'us-south']);
   assert.equal(team.appStatuses['code-engine'].title, 'Code Engine deploys failing in us-south');
 

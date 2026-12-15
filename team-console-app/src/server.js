@@ -13,6 +13,7 @@ import { DEFAULT_DESIGN_TOKENS } from './defaults.js';
 import { readFileSync } from 'node:fs';
 import { buildAgentOauthPrompt, buildAgentsMd, buildAgentSetupPrompt, buildDesignMd, buildWorkspaceMd, MCP_TOKEN_CLIENT_NOTES, MCP_TOKEN_ENV, MCP_TOKEN_REF } from './docs.js';
 import { createIamClient } from './iam.js';
+import { createIbmClient, ibmEndpoints } from './services/ibmClient.js';
 import { httpError, isExposable, logError, publicErrorInfo } from './errors.js';
 import { errorPayload } from './upstream.js';
 import { IBM_STATUS_URL, OUTAGE_CODE, asOutage, createOutageTracker, serviceFetch, wrapIamClient } from './outage.js';
@@ -208,6 +209,17 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   const outageTracker = createOutageTracker();
   const ibmFetch = overrides.ibmFetch || globalThis.fetch;
   const viaOutage = (key) => serviceFetch(ibmFetch, key, { tracker: outageTracker, ...(overrides.outageRetryDelayMs !== undefined ? { retryDelayMs: overrides.outageRetryDelayMs } : {}) });
+  // The shared IBM Cloud client (src/services/ibmClient.js): cache, coalescing, retries and limits for the service
+  // readers; serviceFetch on top only records outages. The IAM token exchange keeps its own path (da-kit iam.js).
+  const ibmClient =
+    overrides.ibmClient ||
+    createIbmClient({
+      fetchImpl: ibmFetch,
+      endpoints: ibmEndpoints(config),
+      ...(overrides.outageRetryDelayMs !== undefined ? { retryBaseMs: overrides.outageRetryDelayMs } : {}),
+      ...(overrides.ibmClientOptions || {})
+    });
+  const viaClient = (key) => serviceFetch(ibmClient.fetch, key, { tracker: outageTracker, retries: 0, timeoutMs: 0 });
   const iamClient = wrapIamClient(
     overrides.iamClient || createIamClient(config, { productLabel: 'Teamspace', fetchImpl: viaOutage('iam'), ...(overrides.iamRetryWindowMs !== undefined ? { retryWindowMs: overrides.iamRetryWindowMs } : {}) }),
     outageTracker,
@@ -218,12 +230,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     overrides.projectsService ||
     createProjectsService(config, {
       iamClient,
-      fetchImpl: viaOutage('projects'),
+      fetchImpl: viaClient('projects'),
       sampleDataEnabled: () => store.getConfig().then((c) => c.sampleData === true).catch(() => false),
       importedProjectIds: () => store.getConfig().then((c) => c.importedProjects || []).catch(() => [])
     });
-  const iamService = overrides.iamService || createIamService(config, { iamClient, fetchImpl: viaOutage('iam') });
-  const catalogService = overrides.catalogService || createCatalogService(config, { iamClient, fetchImpl: viaOutage('catalog') });
+  const iamService = overrides.iamService || createIamService(config, { iamClient, fetchImpl: viaClient('iam') });
+  const catalogService = overrides.catalogService || createCatalogService(config, { iamClient, fetchImpl: viaClient('catalog') });
   const appIdUiService = overrides.appIdUiService || createAppIdUiService(config, { iamClient, fetchImpl: viaOutage('appid') });
 
   /** Bring the sign-in page (stored loginUi and App ID) in step with the console's logo and accent color. */
@@ -240,11 +252,11 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     }
     return { config: saved, loginUiSync };
   }
-  const statusService = overrides.statusService || createStatusService(config, { projectsService });
+  const statusService = overrides.statusService || createStatusService(config, { projectsService, fetchImpl: ibmClient.wrap(globalThis.fetch) });
   // URL previews for custom apps and shortcuts (src/urlPreview.js): Admin only, rate-limited, audited.
   const urlPreviewer = overrides.urlPreviewer || createUrlPreviewer();
   const previewLimiter = createRateLimiter({ perMinute: 10, perHour: 120 });
-  const watsonxService = overrides.watsonxService || createWatsonxService(config, { iamClient, store });
+  const watsonxService = overrides.watsonxService || createWatsonxService(config, { iamClient, store, fetchImpl: ibmClient.wrap(globalThis.fetch) });
   /** Allowance estimates priced from the current workspace context, cached for 5 minutes. */
   let aiEstimatesCache = null;
   const samlStatus = overrides.samlStatus || createSamlStatus(config, { iamClient });
@@ -1864,6 +1876,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           auth.requireAdmin(session);
           const body = await readJsonBody(req);
           return sendJson(res, 200, { result: await repoSync.demoMerge(body.number) });
+        }
+
+        // Admin-only diagnostics for the shared IBM Cloud client: cache size and per-endpoint hits, misses, retries, errors.
+        if (pathname === '/api/admin/ibm-client' && method === 'GET') {
+          auth.requireAdmin(session);
+          return sendJson(res, 200, ibmClient.metrics());
         }
 
         if (pathname === '/api/status' && method === 'GET') {
