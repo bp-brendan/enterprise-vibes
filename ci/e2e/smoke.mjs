@@ -193,8 +193,8 @@ async function panelStability(page, vp, close) {
   await close();
   await page.waitForTimeout(300);
   const yEnd = await page.evaluate(() => window.scrollY);
-  // The click may scroll the opener clear of the sticky header first; the lock saves where the page was at open.
-  const atOpen = locked.top ? Math.abs(parseFloat(locked.top)) : y0;
+  // The click may scroll the opener clear of the sticky header first; the lock keeps the page where it was at open.
+  const atOpen = locked.top ? Math.abs(parseFloat(locked.top)) : locked.y;
   if (Math.abs(yEnd - atOpen) > 1) fail(`${label}: closing the drawer didn't restore the page scroll (${atOpen} → ${yEnd})`);
   summary.push(`${label}: checked`);
 }
@@ -293,6 +293,21 @@ async function teamspace(browser) {
           if (await page.locator('#tc-drawer .tc-switch-field, #tc-drawer [role="switch"]').count()) throw new Error('Activity settings belong in Customize, not the Activity drawer');
         };
         await drawer(page, { ...common, name: 'activity', open: '#tc-btn-activity', check: activityCheck });
+        // Opening a drawer from a scrolled page keeps the sticky header in place (top 0, visible) and the scroll position.
+        {
+          await page.evaluate(() => window.scrollTo(0, 600));
+          await page.waitForTimeout(100);
+          const y0 = await page.evaluate(() => window.scrollY);
+          await page.evaluate(() => document.querySelector('#tc-btn-activity').click()); // no scroll-into-view
+          await page.locator('#tc-drawer').waitFor({ state: 'visible', timeout: 5000 });
+          const h = await page.evaluate(() => { const r = document.querySelector('.tc-header').getBoundingClientRect(); return { top: Math.round(r.top), h: r.height, y: window.scrollY }; });
+          if (y0 > 0 && (h.top !== 0 || h.h < 1)) fail(`${at}: sticky header moved or hid while a drawer is open (top ${h.top})`);
+          if (Math.abs(h.y - y0) > 1) fail(`${at}: page scroll jumped from ${y0} to ${h.y} when a drawer opened`);
+          await close();
+          const y1 = await page.evaluate(() => window.scrollY);
+          if (Math.abs(y1 - y0) > 1) fail(`${at}: scroll not restored on close (${y0} → ${y1})`);
+          await page.evaluate(() => window.scrollTo(0, 0));
+        }
         // The Admin's "Change in Customize" link deep-opens Content & layout → Activity with its switch.
         if (vp.name === '1440') {
           await page.locator('#tc-btn-activity').click();

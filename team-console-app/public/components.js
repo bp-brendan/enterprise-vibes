@@ -848,7 +848,8 @@ export function toast(host, msg, { action = null } = {}) {
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
 /*
  * Page scroll lock while any drawer, panel or modal is open (ref-counted, so nested ones restore exactly once).
- * position: fixed with the saved scrollY (iOS-safe), padding-right = the scrollbar width (no layout shift), and
+ * overflow: hidden on html (iOS 16+ honours it), never position: fixed on body, so the page stays where it was and the
+ * sticky header stays visible at top 0; padding-right = the scrollbar width (no layout shift), and
  * overscroll-behavior: none on html/body (no rubber-band chaining). Restored exactly on the last unlock.
  */
 let scrollLocks = 0;
@@ -864,7 +865,7 @@ export function lockPageScroll() {
   savedScroll = { y, style: b.getAttribute('style') || '', htmlStyle: html.getAttribute('style') || '' };
   html.style.overflow = 'hidden';
   html.style.overscrollBehavior = 'none';
-  Object.assign(b.style, { position: 'fixed', top: `-${y}px`, left: '0', right: '0', width: '100%', overflow: 'hidden', overscrollBehavior: 'none', ...(bar ? { paddingRight: `${bar}px` } : {}) });
+  Object.assign(b.style, { overscrollBehavior: 'none', ...(bar ? { paddingRight: `${bar}px` } : {}) });
   html.classList.add('tc-scroll-locked');
 }
 export function unlockPageScroll() {
@@ -879,7 +880,7 @@ export function unlockPageScroll() {
   html.classList.remove('tc-scroll-locked');
   const y = savedScroll.y;
   savedScroll = null;
-  window.scrollTo?.({ top: y, left: 0, behavior: 'instant' });
+  if (Math.abs((window.scrollY || 0) - y) > 1) window.scrollTo?.({ top: y, left: 0, behavior: 'instant' });
 }
 export const pageScrollLocks = () => scrollLocks;
 
