@@ -66,7 +66,7 @@ export function emptyCopy(key, ctx = {}) {
     case 'customApps':
       if (q) return { text: `No apps match “${q}”.` };
       return admin
-        ? { text: 'No custom apps yet. Add your team’s own tools (any https:// link) and choose who sees them.' }
+        ? { text: 'No custom apps yet. Add your team’s own tools (any https:// link) and choose who sees them.', actionLabel: 'Add custom app' }
         : { text: 'No custom apps yet. Tools your Admins add show here.' };
     case 'appsNoMatch':
       return { text: q ? `No apps match “${q}”. Try another word or filter.` : 'No apps in this filter.' };
@@ -76,8 +76,6 @@ export function emptyCopy(key, ctx = {}) {
         : { text: 'No shortcuts yet. Links your Admins add show here.' };
     case 'teamSearch':
       return { text: q ? `No one matches “${q}”. Search by name, email or role.` : 'No team members yet. People in the Users and Admins access groups show here.' };
-    case 'connectedAgents':
-      return { text: 'No coding agents connected yet. An agent shows here once it uses an MCP key.' };
     case 'sandboxes':
       return { text: 'No projects are on a self-destruct timer. Pick a timer when starting a project from the team catalog; its countdown shows in status pulse.' };
     case 'statusFeeds':
@@ -95,5 +93,5 @@ export function emptyCopy(key, ctx = {}) {
 export const EMPTY_STATE_KEYS = [
   'projects', 'notes', 'status', 'activity', 'agentRequestsPending', 'agentActions', 'broadcastHistory', 'teamCatalog',
   'catalogNoMatch', 'teamSkills', 'starterSkills', 'mcpKeys', 'apps', 'customApps', 'appsNoMatch', 'shortcuts',
-  'teamSearch', 'connectedAgents', 'sandboxes', 'statusFeeds', 'repoHistory', 'outputs'
+  'teamSearch', 'sandboxes', 'statusFeeds', 'repoHistory', 'outputs'
 ];

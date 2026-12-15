@@ -1,8 +1,9 @@
 // Icon picker for custom apps: a button that opens a searchable, keyboard-navigable grid of generic Carbon icons
-// (Apache-2.0, icons/NOTICE.md), grouped by category. Product icons are never offered (PRODUCT_ICON_KEYS); a custom
+// (Apache-2.0, icons/NOTICE.md), grouped by category, drawn in the team's icon pack (Carbon fills any gaps). Product icons are never offered (PRODUCT_ICON_KEYS); a custom
 // app saved with one keeps it and it still shows as the current choice.
 import { el } from './components.js';
-import { APP_ICONS, DEFAULT_CUSTOM_ICON, loadPickerIcons, pickerIconSvg } from './icons.js';
+import { activeIconPack, APP_ICONS, DEFAULT_CUSTOM_ICON, loadPickerIcons, pickerIconSvg } from './icons.js';
+import { ICON_PACKS } from './iconPacks.js';
 
 /** Case-insensitive match on label, keywords, category and key; every word must match. */
 export function filterPickerIcons(list, query) {
@@ -26,8 +27,10 @@ export function createIconPicker({ value = DEFAULT_CUSTOM_ICON, label = 'Icon' }
   const search = el('input', { type: 'search', class: 'tc-input', placeholder: 'Search icons', 'aria-label': 'Search icons', 'aria-controls': `${id}-grid` });
   const status = el('div', { class: 'tc-sr-only', role: 'status', 'aria-live': 'polite' });
   const grid = el('div', { class: 'tc-icon-picker-grid', id: `${id}-grid`, role: 'listbox', 'aria-label': `${label} choices` });
-  const panel = el('div', { class: 'tc-icon-picker-panel', id: `${id}-panel`, hidden: true }, [search, status, grid]);
-  const root = el('div', { class: 'tc-icon-picker' }, [el('span', { class: 'tc-muted-sm', id: `${id}-label`, text: label }), toggle, panel]);
+  const packNote = el('div', { class: 'tc-muted-sm tc-icon-picker-pack' });
+  const panel = el('div', { class: 'tc-icon-picker-panel', id: `${id}-panel`, hidden: true }, [search, packNote, grid]);
+  // The live region sits outside the panel, so "Icon set to …" is still read after the panel closes.
+  const root = el('div', { class: 'tc-icon-picker' }, [el('span', { class: 'tc-muted-sm', id: `${id}-label`, text: label }), toggle, status, panel]);
   toggle.setAttribute('aria-describedby', `${id}-label`);
 
   const entryFor = (k) => icons?.find((i) => i.key === k);
@@ -43,11 +46,15 @@ export function createIconPicker({ value = DEFAULT_CUSTOM_ICON, label = 'Icon' }
     for (const o of options()) o.tabIndex = -1;
     if (opt) { opt.tabIndex = 0; opt.focus(); }
   }
+  /** Pick an icon: apply it, close the panel, return focus to the trigger and announce the choice. */
   function choose(k) {
     current = k;
     for (const o of options()) o.setAttribute('aria-selected', String(o.dataset.key === k));
     paintCurrent();
     root.dispatchEvent(new Event('change', { bubbles: true }));
+    setOpen(false);
+    toggle.focus();
+    status.textContent = `Icon set to ${name.textContent}`;
   }
 
   function render() {
@@ -66,6 +73,8 @@ export function createIconPicker({ value = DEFAULT_CUSTOM_ICON, label = 'Icon' }
       ]));
     }
     status.textContent = shown.length ? `${shown.length} icons` : 'No icons match';
+    const pack = ICON_PACKS[activeIconPack()];
+    packNote.textContent = `Icons from ${pack.name} (${pack.licence})${activeIconPack() === 'carbon' ? '' : ', Carbon where it has no match'}. The team's pack is set in Customize → Style.`;
     const first = options().find((o) => o.dataset.key === current) || options()[0];
     if (first) first.tabIndex = 0;
   }
@@ -79,7 +88,7 @@ export function createIconPicker({ value = DEFAULT_CUSTOM_ICON, label = 'Icon' }
 
   grid.addEventListener('click', (e) => {
     const opt = e.target.closest?.('[role="option"]');
-    if (opt) { choose(opt.dataset.key); focusOption(opt); }
+    if (opt) choose(opt.dataset.key);
   });
   grid.addEventListener('keydown', (e) => {
     const list = options();

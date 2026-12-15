@@ -1,4 +1,5 @@
 import { AGENT_ACTION_KEYS, AGENT_ACTIONS, AGENT_MODES } from '../agentActions.js';
+import { ICON_PACK_IDS } from '../../public/iconPacks.js';
 import { FONT_ROLES, fontsForRole, THEME_IDS } from '../../public/themes.js';
 /**
  * JSON schemas for the Teamspace repo folder, and a small validator for the subset of JSON Schema they use
@@ -78,6 +79,8 @@ export const CONSOLE_SCHEMA = {
         customIconUrl: { anyOf: [{ const: '' }, httpsUrl] },
         // A theme preset (Customize → Style); tokens hold its colors plus any per-color tweaks.
         theme: { enum: THEME_IDS },
+        // The team's icon pack for generic icons (custom apps, UI icons); Carbon fills gaps and draws IBM product tiles.
+        iconPack: { enum: ICON_PACK_IDS },
         fonts: {
           type: 'object',
           additionalProperties: false,
@@ -241,6 +244,13 @@ export const CONSOLE_SCHEMA = {
         adminsOnly: { type: 'boolean' }
       }
     },
+    architecture: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        descriptionLink: { type: 'boolean' }
+      }
+    },
     governance: {
       type: 'object',
       additionalProperties: false,
@@ -264,6 +274,7 @@ export const ADMIN_SETTINGS = Object.fromEntries(
     ['brand.customIconUrl', 'customBrandIconUrl', 'Custom logo URL'],
     ['brand.theme', 'theme', 'Theme'],
     ['brand.tokens', 'tokens', 'Colors'],
+    ['brand.iconPack', 'iconPack', 'Icon pack'],
     ['brand.fonts.text', 'fonts.text', 'Text font'],
     ['brand.fonts.headings', 'fonts.headings', 'Headings font'],
     ['brand.fonts.code', 'fonts.code', 'Code font'],
@@ -286,6 +297,7 @@ export const ADMIN_SETTINGS = Object.fromEntries(
     ['statusPulse.repoAlerts', 'statusPulse.repoAlerts', 'Status pulse repo alerts'],
     ['broadcasts.enabled', 'broadcastsEnabled', 'Broadcast banners'],
     ['activity.adminsOnly', 'activityAdminsOnly', 'Activity: Admins only'],
+    ['architecture.descriptionLink', 'architectureDescriptionLink', 'Live architecture: link in project descriptions'],
     ['assistant.model', 'aiModelId', 'Ask model'],
     ['assistant.attachments', 'aiAttachments', 'Ask attachments'],
     ['mcp.enabled', 'mcpEnabled', 'MCP server'],

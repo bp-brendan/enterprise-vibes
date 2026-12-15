@@ -36,7 +36,7 @@ test('stableWidth: a changing label never changes the width; the sizer is hidden
   const c = ui.confirmButton({ text: 'Remove', confirmText: 'Click again to remove' });
   assert.equal(c.getAttribute('data-stable'), 'Click again to remove');
   assert.match(css, /\.tc-stable-width::after \{ content: attr\(data-stable\); height: 0; overflow: hidden; visibility: hidden;/);
-  assert.match(css, /\.tc-role-chip\.is-regular \.tc-role-icon \{ visibility: hidden; \}/, 'view switcher keeps its icon slot');
+  assert.match(css, /\.tc-role-chip\.is-regular:not\(\.is-static\) \.tc-role-icon-user \{ display: inline; \}/, 'User view has its own icon in the same slot');
 });
 
 test('confirmButton: no time limit by default; arming is announced and named', async () => {
@@ -181,14 +181,14 @@ test('Manage team → Invite: Email (typeahead + New user) and Group by default;
   assert.match(drawer, /note: role \? `In team · /, 'members already in the team are marked, not addable');
   assert.match(drawer, /Enter a full email address, like name@company\.com/, '3.3.3 error suggestion');
   // Member cards: role tag and its change grouped top right; "User" wording.
-  assert.match(drawer, /class: 'tc-member-role', role: 'group'/);
+  assert.match(drawer, /class: 'tc-tag tc-tag-quiet tc-member-role-tag'/);
   assert.match(drawer, /text: m\.role === 'admin' \? 'Make user' : 'Make admin'/);
 });
 
 test('view switcher: "User view" wording, a dialog popover whose options are described; no Home note', () => {
   assert.doesNotMatch(appJs + html, /Regular view/);
   assert.match(html, /id="tc-view-menu" role="dialog" aria-label="Workspace view"/);
-  assert.match(appJs, /'aria-describedby': 'tc-view-desc', text: 'User view'/);
+  assert.match(appJs, /'aria-describedby': 'tc-view-desc' }, \[roleIcon\('user'\), 'User view'\]/);
   assert.match(appJs, /You’re seeing what members see\. The view switcher is the only Admin-only part here\./);
   assert.doesNotMatch(appJs, /tc-regular-note|showRegularViewNote/);
 });

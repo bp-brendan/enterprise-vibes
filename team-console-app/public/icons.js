@@ -1,3 +1,5 @@
+import { DEFAULT_ICON_PACK, normalizeIconPack, UI_NEUTRAL } from './iconPacks.js';
+
 export const BRAND_ICONS = {
   team: `<svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><rect x="1" y="1" width="30" height="30" rx="8" fill="#0f62fe"/><circle cx="12" cy="12.5" r="3.6" fill="#fff"/><circle cx="21" cy="13.5" r="3" fill="#fff" opacity="0.85"/><path d="M5.6 24.5c.6-3.9 3.2-6.2 6.4-6.2s5.8 2.3 6.4 6.2z" fill="#fff"/><path d="M19.6 24.5c-.2-2.2-1-4-2.3-5.2.9-.6 2.1-.9 3.7-.9 2.8 0 4.9 2 5.4 6.1z" fill="#fff" opacity="0.85"/></svg>`,
   grid: `<!-- Generator: Adobe Illustrator 24.0.3, SVG Export Plug-In . SVG Version: 6.00 Build 0)  -->
@@ -117,7 +119,7 @@ export const ASSISTANT_ICONS = {
   compass: `<svg width="22" height="22" fill="currentColor" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><style>.cls-1{fill:none;}</style></defs><title>compass</title><path d="M16,4A12,12,0,1,1,4,16,12,12,0,0,1,16,4m0-2A14,14,0,1,0,30,16,14,14,0,0,0,16,2Z"/><path d="M23,10.41,21.59,9l-4.3,4.3a3,3,0,0,0-4,4L9,21.59,10.41,23l4.3-4.3a3,3,0,0,0,4-4ZM17,16a1,1,0,1,1-1-1A1,1,0,0,1,17,16Z"/><circle cx="16" cy="7.5" r="1.5"/><rect id="_Transparent_Rectangle_" data-name="&lt;Transparent Rectangle&gt;" class="cls-1"/></svg>`
 };
 
-export const UI_ICONS = {
+export const CARBON_UI_ICONS = {
   // Carbon "terminal" and "code" (Apache-2.0): neutral icons for coding-agent clients (agentClients.js).
   terminal: `<svg width="16" height="16" fill="currentColor" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><path d="M26,4H6A2,2,0,0,0,4,6V26a2,2,0,0,0,2,2H26a2,2,0,0,0,2-2V6A2,2,0,0,0,26,4Zm0,2v4H6V6ZM6,26V12H26V26Z" transform="translate(0 0.01)"/><polygon points="10.76 16.18 13.58 19.01 10.76 21.84 12.17 23.25 16.41 19.01 12.17 14.77 10.76 16.18"/></svg>`,
   code: `<svg width="16" height="16" fill="currentColor" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><polygon points="31 16 24 23 22.59 21.59 28.17 16 22.59 10.41 24 9 31 16"/><polygon points="1 16 8 9 9.41 10.41 3.83 16 9.41 21.59 8 23 1 16"/><rect x="5.91" y="15" width="20.17" height="2" transform="translate(-3.6 27.31) rotate(-75)"/></svg>`,
@@ -582,10 +584,94 @@ export function loadPickerIcons() {
   pickerIconsPromise ||= import('./pickerIcons.js').then((m) => m.PICKER_ICONS);
   return pickerIconsPromise;
 }
-export function pickerIconSvg(entry) {
-  return `<svg width="22" height="22" fill="currentColor" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${entry.body}</svg>`;
+
+// ---- Team icon packs (iconPacks.js). Generic icons are named by a neutral name (a picker key without `c-`, or
+// UI_NEUTRAL); the active pack draws the ones it maps and Carbon draws the rest. Only the active pack loads.
+let activePack = { id: DEFAULT_ICON_PACK, attrs: '', icons: null };
+let packRequest = { id: DEFAULT_ICON_PACK, promise: Promise.resolve() };
+const assetQuery = (() => { try { return new URL(import.meta.url).search; } catch { return ''; } })();
+const packLoaders = {
+  lucide: () => import(`./iconPacks/lucide.js${assetQuery}`),
+  phosphor: () => import(`./iconPacks/phosphor.js${assetQuery}`),
+  tabler: () => import(`./iconPacks/tabler.js${assetQuery}`)
+};
+
+export function activeIconPack() {
+  return activePack.id;
 }
 
+/** The pack's SVG for a neutral name at the given size, or '' when the active pack doesn't map it. */
+export function packIconSvg(neutral, size = 22, extra = '') {
+  const inner = activePack.icons?.[neutral];
+  if (!inner) return '';
+  return `<svg width="${size}" height="${size}" aria-hidden="true" focusable="false"${extra} data-icon="${neutral}" data-icon-pack="${activePack.id}" xmlns="http://www.w3.org/2000/svg" ${activePack.attrs}>${inner}</svg>`;
+}
+
+function uiIcon(key) {
+  const carbon = CARBON_UI_ICONS[key];
+  const neutral = UI_NEUTRAL[key];
+  if (!neutral) return carbon;
+  const size = Number(/<svg[^>]*?\swidth="(\d+)"/.exec(carbon)?.[1]) || 16;
+  return packIconSvg(neutral, size, ` data-ui-icon="${key}"`) || carbon.replace('<svg ', `<svg data-ui-icon="${key}" `);
+}
+
+/** UI icons by key; those in UI_NEUTRAL follow the team's icon pack (read them at render time). */
+export const UI_ICONS = Object.fromEntries(Object.keys(CARBON_UI_ICONS).map((k) => [k, null]));
+for (const k of Object.keys(UI_ICONS)) Object.defineProperty(UI_ICONS, k, { enumerable: true, get: () => uiIcon(k) });
+Object.freeze(UI_ICONS);
+
+export function pickerIconSvg(entry) {
+  return packIconSvg(entry.key.slice(2), 22)
+    || `<svg width="22" height="22" fill="currentColor" aria-hidden="true" focusable="false" data-icon="${entry.key.slice(2)}" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${entry.body}</svg>`;
+}
+
+/**
+ * Switch the team's icon pack. Loads that pack only (Carbon needs nothing), then re-skins every generic icon on the
+ * page in place: custom apps, the picker and UI icons, with no re-picking. Resolves once the pack is drawn.
+ */
+export function setIconPack(id, root = globalThis.document) {
+  const next = normalizeIconPack(id);
+  if (next === packRequest.id) return packRequest.promise;
+  const load = next === DEFAULT_ICON_PACK ? Promise.resolve(null) : packLoaders[next]();
+  const promise = load.then((mod) => {
+    if (packRequest.id !== next) return;
+    activePack = mod ? { id: next, attrs: mod.PACK.attrs, icons: mod.ICONS } : { id: DEFAULT_ICON_PACK, attrs: '', icons: null };
+    if (root?.documentElement) root.documentElement.dataset.iconPack = activePack.id;
+    return reskinIcons(root);
+  }).catch(() => {
+    // A pack that fails to load leaves Carbon in place.
+    if (packRequest.id === next) packRequest = { id: activePack.id, promise: Promise.resolve() };
+  });
+  packRequest = { id: next, promise };
+  return promise;
+}
+
+/** Redraw generic icons under `root` in the active pack: [data-app-icon] holders and inline UI/picker SVGs. */
+export async function reskinIcons(scope = globalThis.document) {
+  const root = scope?.querySelectorAll ? scope : scope?.documentElement;
+  if (!root?.querySelectorAll) return;
+  const holders = [...root.querySelectorAll('[data-app-icon]')];
+  const uiSvgs = [...root.querySelectorAll('svg[data-ui-icon]')];
+  const pickSvgs = [...root.querySelectorAll('svg[data-icon]')].filter((s) => !s.hasAttribute('data-ui-icon') && !s.closest?.('[data-app-icon]'));
+  const list = holders.length || pickSvgs.length ? await loadPickerIcons().catch(() => []) : [];
+  const byNeutral = new Map(list.map((i) => [i.key.slice(2), i]));
+  for (const h of holders) {
+    const entry = byNeutral.get(h.getAttribute('data-app-icon'));
+    if (entry) h.innerHTML = pickerIconSvg(entry);
+  }
+  const swap = (svg, html) => {
+    if (!html || !svg.replaceWith) return;
+    const tpl = globalThis.document.createElement('template');
+    tpl.innerHTML = html;
+    const fresh = tpl.content?.firstElementChild;
+    if (fresh) svg.replaceWith(fresh);
+  };
+  for (const svg of uiSvgs) swap(svg, CARBON_UI_ICONS[svg.getAttribute('data-ui-icon')] ? uiIcon(svg.getAttribute('data-ui-icon')) : '');
+  for (const svg of pickSvgs) {
+    const entry = byNeutral.get(svg.getAttribute('data-icon'));
+    if (entry) swap(svg, pickerIconSvg(entry));
+  }
+}
 
 // Color for each vendored app icon (IBM Design Language palette). The glyphs are Carbon icons, drawn as masks
 // so they take this color; no product logos are used.
@@ -628,6 +714,7 @@ export function createAppIconElement(appItem) {
   span.className = 'tc-app-fallback-svg';
   const key = String(appItem?.icon || '');
   if (!APP_ICONS[key] && key.startsWith('c-')) {
+    span.setAttribute('data-app-icon', key.slice(2));
     loadPickerIcons().then((list) => {
       const entry = list.find((i) => i.key === key);
       span.innerHTML = entry ? pickerIconSvg(entry) : renderAppIconSvg(key);

@@ -27,6 +27,7 @@ import { createIamService } from './services/ibmIam.js';
 import { SECTION_CAPS, activityForAgents } from './context.js';
 import { PROJECTS_UNAVAILABLE_MESSAGE, createProjectsService, parseProjectRef, projectImportSteps, safeListProjects } from './services/ibmProjects.js';
 import { createStatusService } from './services/ibmStatus.js';
+import { createArchitectureService, DESCRIPTION_PREFIX, MAX_DESCRIPTION, withArchitectureLine } from './architecture.js';
 import { createWatsonxService } from './services/watsonx.js';
 import { createAiProvider } from './services/aiProvider.js';
 import { blendWithUsage, computeAiEstimates } from './aiEstimates.js';
@@ -36,6 +37,7 @@ import { stripEnabledFlag, validateSkillFile, withEnabledFlag } from './repo/sch
 import { createRepoSync, displayName } from './repo/sync.js';
 import { createStore, sanitizeSkillName, togglePinnedOutput } from './store.js';
 import { designTokensCss, isDarkSurface } from '../public/brandTokens.js';
+import { DEFAULT_ICON_PACK, normalizeIconPack } from '../public/iconPacks.js';
 import { DEFAULT_ASK_SUBTITLE, fontCss, fontPreloads } from '../public/themes.js';
 import { eventListReply, eventLines, eventsSince, isAskUnavailable, rawCleanup, stepFallbackReply } from './skillFallback.js';
 import { sampleBroadcast, sampleNotes, withSampleActivity } from './sampleContent.js';
@@ -154,6 +156,7 @@ const CONFIG_FIELD_LABELS = {
   customBrandIconUrl: 'brand',
   tokens: 'brand colors',
   theme: 'theme',
+  iconPack: 'icon pack',
   fonts: 'fonts',
   apps: 'apps',
   shortcuts: 'shortcuts',
@@ -178,6 +181,7 @@ const CONFIG_FIELD_LABELS = {
   mcpEnabled: 'MCP server',
   mcpUserTokensEnabled: 'MCP member keys',
   activityAdminsOnly: 'Activity visibility',
+  architectureDescriptionLink: 'Live architecture description links',
   mcpOauthEnabled: 'MCP OAuth sign-in',
   mcpOauthMaxSessionDays: 'MCP OAuth sign-in length',
   mcpScope: 'MCP scope',
@@ -257,6 +261,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     return { config: saved, loginUiSync };
   }
   const statusService = overrides.statusService || createStatusService(config, { projectsService, fetchImpl: ibmClient.wrap(globalThis.fetch) });
+  // Live architecture diagrams (src/architecture.js): Terraform state → sanitized graph, cached by state serial.
+  const architectureService = overrides.architectureService || createArchitectureService({ config, projectsService, store, statusService });
+  const architectureRefreshLimiter = createRateLimiter({ perMinute: 6, perHour: 60 });
   // URL previews for custom apps and shortcuts (src/urlPreview.js): Admin only, rate-limited, audited.
   const urlPreviewer = overrides.urlPreviewer || createUrlPreviewer();
   const previewLimiter = createRateLimiter({ perMinute: 10, perHour: 120 });
@@ -1017,6 +1024,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     projectsService,
     catalogService,
     statusService,
+    architectureService,
     config,
     docsBuilder,
     repoSync,
@@ -1054,7 +1062,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     let out = html
       .replace('<style id="tc-dynamic-tokens"></style>', `<style id="tc-dynamic-tokens">${designTokensCss(cfg.tokens)}</style>`)
       .replace('<style id="tc-dynamic-fonts"></style>', `${fontPreloads(cfg.fonts).map((href) => `<link rel="preload" href="${attr(href)}" as="font" type="font/woff2" crossorigin />`).join('\n  ')}\n  <style id="tc-dynamic-fonts">${fontCss(cfg.fonts)}</style>`)
-      .replace('<html lang="en">', `<html lang="en" data-theme-mode="${isDarkSurface(cfg.tokens) ? 'dark' : 'light'}"${safeLogo ? '' : ' class="tc-brand-pending"'}>`)
+      .replace('<html lang="en">', `<html lang="en" data-theme-mode="${isDarkSurface(cfg.tokens) ? 'dark' : 'light'}"${normalizeIconPack(cfg.iconPack) === DEFAULT_ICON_PACK ? '' : ` data-icon-pack="${normalizeIconPack(cfg.iconPack)}"`}${safeLogo ? '' : ' class="tc-brand-pending"'}>`)
       .replace(/(<span class="tc-brand-title" id="tc-brand-title">)[^<]*(<\/span>)/, `$1${escapeHtmlText(cfg.title || config.teamName || 'Teamspace')}$2`)
       .replace(/(<h1 class="tc-hero-title" id="tc-hero-heading">)[^<]*(<\/h1>)/, `$1Ask ${escapeHtmlText(cfg.assistantName || 'Teamspace')}$2`)
       .replace(/(<p class="tc-hero-sub" id="tc-hero-sub">)[^<]*(<\/p>)/, `$1${escapeHtmlText(cfg.assistantSubtitle || DEFAULT_ASK_SUBTITLE)}$2`);
@@ -1070,7 +1078,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   let assetVersionPromise = null;
   function assetVersion() {
     if (!assetVersionPromise) {
-      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'iconPicker.js', 'pickerIcons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'themes.js', 'agentClients.js', 'connectAgent.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
+      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'iconPicker.js', 'pickerIcons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'themes.js', 'iconPacks.js', 'iconPackPicker.js', 'iconPacks/lucide.js', 'iconPacks/phosphor.js', 'iconPacks/tabler.js', 'agentClients.js', 'connectAgent.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
         .then((bufs) => {
           const h = createHash('sha256');
           for (const b of bufs) h.update(b);
@@ -1107,12 +1115,14 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           brandIndexHtml(content.toString('utf8'), cfg)
             .replace(/<title>[^<]*<\/title>/i, `<title>${pageTitle}</title>`)
             .replace('href="styles.css"', `href="styles.css?v=${v}"`)
-            .replace('src="app.js"', `src="app.js?v=${v}"`),
+            .replace('src="app.js"', `src="app.js?v=${v}"`)
+            // The team's icon pack loads with the page (the app waits for it before drawing icons), so no Carbon flash.
+            .replace('<style id="tc-dynamic-tokens">', normalizeIconPack(cfg?.iconPack) === DEFAULT_ICON_PACK ? '<style id="tc-dynamic-tokens">' : `<link rel="modulepreload" href="iconPacks/${normalizeIconPack(cfg.iconPack)}.js?v=${v}" />\n  <style id="tc-dynamic-tokens">`),
           'utf8'
         );
-      } else if (clean === 'app.js') {
+      } else if (clean === 'app.js' || clean === 'architecture.js' || clean === 'architectureLayout.js') {
         const v = await assetVersion();
-        content = Buffer.from(content.toString('utf8').replace(/from '\.\/(icons|consoleLinks|agentActions|brandTokens|themes|agentClients|connectAgent|components|emptyStates|activityText|starterNotes)\.js';/g, (_, name) => `from './${name}.js?v=${v}';`), 'utf8');
+        content = Buffer.from(content.toString('utf8').replace(/from '\.\/(icons|consoleLinks|agentActions|brandTokens|themes|agentClients|connectAgent|architecture|architectureLayout|components|emptyStates|activityText|starterNotes)\.js';/g, (_, name) => `from './${name}.js?v=${v}';`), 'utf8');
       }
       // index.html revalidates every time; versioned assets are immutable; anything else gets a short max-age.
       const versioned = /(?:^|[?&])v=[a-f0-9]{6,}/.test(String(search || '').replace(/^\?/, ''));
@@ -1967,6 +1977,46 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 200, await extendTimer(decodeURIComponent(extendMatch[1]), session));
         }
 
+        // Live architecture: members and Admins; Admins also get workspace links, state serials and snapshots.
+        const archMatch = pathname.match(/^\/api\/projects\/([^/]+)\/architecture$/);
+        if (archMatch && method === 'GET') {
+          const refresh = ['1', 'true'].includes(String(url.searchParams.get('refresh') || ''));
+          if (refresh && !architectureRefreshLimiter.take(session.email || 'someone')) throw httpError(429, 'Refreshed a lot just now. Wait a minute and try again.');
+          const arch = await architectureService.getArchitecture(decodeURIComponent(archMatch[1]), { admin: isAdmin, refresh });
+          if (isAdmin) {
+            const cfgNow = await store.getConfig();
+            arch.admin = { ...arch.admin, descriptionLink: { enabled: cfgNow.architectureDescriptionLink === true, link: `${auth.getBaseUrl(req)}/#architecture=${encodeURIComponent(arch.project.id)}` } };
+          }
+          return sendJson(res, 200, arch);
+        }
+        const archSnapMatch = pathname.match(/^\/api\/projects\/([^/]+)\/architecture\/snapshots\/([0-9TZ-]{10,40})\.(svg|json)$/);
+        if (archSnapMatch && method === 'GET') {
+          auth.requireAdmin(session);
+          const buf = await store.getArchitectureSnapshot(decodeURIComponent(archSnapMatch[1]), archSnapMatch[2], archSnapMatch[3]);
+          if (!buf) throw httpError(404, 'That snapshot is no longer kept (the last 10 deploys are).');
+          res.writeHead(200, { 'Content-Type': archSnapMatch[3] === 'svg' ? 'image/svg+xml' : 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="architecture-${archSnapMatch[2]}.${archSnapMatch[3]}"`, 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" });
+          return res.end(buf);
+        }
+        // Write-back: one "Live architecture: <link>" line in the IBM Cloud project's description (Admin, setting on).
+        const archLinkMatch = pathname.match(/^\/api\/projects\/([^/]+)\/architecture\/description-link$/);
+        if (archLinkMatch && method === 'POST') {
+          requireFreshAdmin(session);
+          const cfgNow = await store.getConfig();
+          if (cfgNow.architectureDescriptionLink !== true) throw httpError(409, 'Turn on "Link in project descriptions" first (Live architecture settings).');
+          const { projects } = await safeListProjects(projectsService);
+          const proj = projects.find((p) => p.id === decodeURIComponent(archLinkMatch[1]));
+          if (!proj) throw httpError(404, 'Project not found.');
+          if (proj.sample) throw httpError(400, 'Sample projects are not in IBM Cloud, so there is no description to update.');
+          const link = `${auth.getBaseUrl(req)}/#architecture=${encodeURIComponent(proj.id)}`;
+          const result = await projectsService.updateProjectDescription(proj.id, (before) => {
+            const next = withArchitectureLine(before, link);
+            if (next.length > MAX_DESCRIPTION) throw httpError(400, `The project description would be over ${MAX_DESCRIPTION} characters. Shorten it in IBM Cloud Projects, then try again.`);
+            return next;
+          });
+          if (!result.unchanged) await recordEdit(session, `add the live architecture link to ${proj.name}'s IBM Cloud project description`);
+          return sendJson(res, 200, { ok: true, unchanged: Boolean(result.unchanged), line: `${DESCRIPTION_PREFIX} ${link}`, description: result.after });
+        }
+
         const projOutputsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/outputs$/);
         if (projOutputsMatch && method === 'GET') {
           const proj = await projectsService.getProjectOutputs(decodeURIComponent(projOutputsMatch[1]));
@@ -2137,6 +2187,16 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           if (removedMember?.email) await auth.revokeTokensForOwner(removedMember.email).catch(() => 0);
           await recordEdit(session, `removed ${removedMember?.email || memberId} from the team`, { action: 'team-member' });
           return sendJson(res, 200, out);
+        }
+
+        // A member suggests a skill (name + what it should do): an approval request for an Admin, via propose_skill.
+        if (pathname === '/api/skills/suggest' && method === 'POST') {
+          const body = await readJsonBody(req);
+          const what = String(body?.description || '').replace(/\s+/g, ' ').trim().slice(0, 400);
+          const name = sanitizeSkillName(String(body?.name || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''));
+          if (!what) throw httpError(400, 'Say what the skill should do.');
+          const content = `---\nname: ${name}\ndescription: ${JSON.stringify(what)}\nvisibility: all\n---\n\n${what}\n`;
+          return sendJson(res, 200, await agentWrites.suggest(session, { name, content }));
         }
 
         if (pathname === '/api/skills' && method === 'GET') {

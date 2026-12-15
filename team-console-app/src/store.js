@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { ICON_PACK_IDS, ICON_PACKS } from '../public/iconPacks.js';
 import { DEFAULT_ASK_SUBTITLE, FONT_ROLES, FONTS, fontsForRole, normalizeFonts, THEME_IDS, THEMES, themeShared, themeTokens } from '../public/themes.js';
 import { buildDefaultConfig, buildDefaultNotes, DEFAULT_DESIGN_TOKENS, migrateDefaultShortcuts, resolveDefaultLinks } from './defaults.js';
 import { httpError, logError } from './errors.js';
@@ -335,6 +336,7 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
   if (typeof incoming.aiAttachments === 'boolean') next.aiAttachments = incoming.aiAttachments;
   if (typeof incoming.broadcastsEnabled === 'boolean') next.broadcastsEnabled = incoming.broadcastsEnabled;
   if (typeof incoming.activityAdminsOnly === 'boolean') next.activityAdminsOnly = incoming.activityAdminsOnly;
+  if (typeof incoming.architectureDescriptionLink === 'boolean') next.architectureDescriptionLink = incoming.architectureDescriptionLink;
   if (incoming.notesMode === 'everyone' || incoming.notesMode === 'admins') next.notesMode = incoming.notesMode;
   if (typeof incoming.mcpEnabled === 'boolean') next.mcpEnabled = incoming.mcpEnabled;
   if (typeof incoming.mcpUserTokensEnabled === 'boolean') next.mcpUserTokensEnabled = incoming.mcpUserTokensEnabled;
@@ -398,6 +400,8 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
 
   if (typeof incoming.theme === 'string' && THEMES[incoming.theme]) next.theme = incoming.theme;
   else if (incoming.theme !== undefined && strictUrls) throw httpError(400, `Theme must be one of: ${THEME_IDS.join(', ')}.`);
+  if (typeof incoming.iconPack === 'string' && Object.hasOwn(ICON_PACKS, incoming.iconPack)) next.iconPack = incoming.iconPack;
+  else if (incoming.iconPack !== undefined && strictUrls) throw httpError(400, `Icon pack must be one of: ${ICON_PACK_IDS.join(', ')}.`);
   if (incoming.fonts && typeof incoming.fonts === 'object' && !Array.isArray(incoming.fonts)) {
     if (strictUrls) {
       for (const role of FONT_ROLES) {
@@ -1580,6 +1584,30 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     });
   }
 
+  /* Live architecture snapshots: SVG + JSON per deploy, under _meta/architecture/<project>/, newest 10 kept. */
+  const archPrefix = (projectId) => `_meta/architecture/${String(projectId || '').replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 100)}/`;
+  async function listArchitectureSnapshots(projectId) {
+    const keys = await backend.listKeys(archPrefix(projectId));
+    const ids = [...new Set(keys.map((k) => k.slice(archPrefix(projectId).length).replace(/\.(json|svg)$/, '')).filter((id) => /^[0-9TZ-]{10,40}$/.test(id)))].sort().reverse();
+    return ids.map((id) => ({ id, at: id.replace(/^(\d{4}-\d{2}-\d{2}T\d{2})-(\d{2})-(\d{2})-\d+Z$/, '$1:$2:$3Z') }));
+  }
+  async function saveArchitectureSnapshot(projectId, { at = new Date().toISOString(), json, svg } = {}) {
+    const id = String(at).replace(/[:.]/g, '-').replace(/[^0-9TZ-]/g, '');
+    const base = `${archPrefix(projectId)}${id}`;
+    await backend.putObject(`${base}.json`, Buffer.from(String(json || '{}'), 'utf8'), 'application/json; charset=utf-8');
+    await backend.putObject(`${base}.svg`, Buffer.from(String(svg || ''), 'utf8'), 'image/svg+xml');
+    const all = await listArchitectureSnapshots(projectId);
+    for (const old of all.slice(10)) {
+      await backend.deleteObject(`${archPrefix(projectId)}${old.id}.json`).catch(() => {});
+      await backend.deleteObject(`${archPrefix(projectId)}${old.id}.svg`).catch(() => {});
+    }
+    return id;
+  }
+  async function getArchitectureSnapshot(projectId, id, kind = 'json') {
+    if (!/^[0-9TZ-]{10,40}$/.test(String(id || '')) || !['json', 'svg'].includes(kind)) return null;
+    return backend.getObject(`${archPrefix(projectId)}${id}.${kind}`);
+  }
+
   async function listSnapshots() {
     const rec = await readJson(SNAPSHOTS_KEY, null);
     return (Array.isArray(rec?.snapshots) ? rec.snapshots : []).map(({ id, at, actor, label }) => ({ id, at, actor, label }));
@@ -1660,6 +1688,9 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     saveSnapshot,
     listSnapshots,
     getSnapshot,
+    listArchitectureSnapshots,
+    saveArchitectureSnapshot,
+    getArchitectureSnapshot,
     restoreSnapshot,
     getDaConfigState,
     saveDaConfigState,

@@ -794,17 +794,27 @@ export function agentClientTag({ name, icon = null, tone = 'neutral', title = ''
   return el('span', { class: `tc-agent-client is-${tone}${className ? ` ${className}` : ''}`, ...(title ? { title } : {}) }, [icon, el('span', { text: name })]);
 }
 
-export function keyRow({ label, tags = [], meta = '', status = null, actions = [] } = {}) {
+/**
+ * KeyRow: a stacked list row for a key or signed-in agent. Line 1: label (one line, ellipsis) with tags; line 2:
+ * meta in body-small text (`prefix`, a key prefix, is the only monospace part and truncates); then status; then the
+ * actions, right-aligned on their own row so they never squeeze the text into a column.
+ */
+export function keyRow({ label, tags = [], prefix = '', meta = '', status = null, actions = [] } = {}) {
+  const acts = actions.filter(Boolean);
+  const metaParts = (Array.isArray(meta) ? meta : [meta]).filter(Boolean);
   return el('div', { class: 'tc-token-row' }, [
     el('div', { class: 'tc-token-main' }, [
-      el('div', { class: 'tc-token-head' }, [el('strong', { class: 'tc-token-label', text: label }), ...tags.filter(Boolean)]),
-      meta ? el('div', { class: 'tc-token-meta', text: meta }) : null,
+      el('div', { class: 'tc-token-head' }, [el('strong', { class: 'tc-token-label', title: label, text: label }), ...tags.filter(Boolean)]),
+      prefix || metaParts.length ? el('div', { class: 'tc-token-meta' }, [
+        prefix ? el('code', { class: 'tc-token-prefix', text: prefix }) : null,
+        metaParts.length ? el('span', { text: `${prefix ? ' · ' : ''}${metaParts.join(' · ')}` }) : null
+      ]) : null,
       status ? el('div', { class: 'tc-token-status' }, [
         el('span', { class: `tc-agent-dot is-${status.tone || 'idle'}`, 'aria-hidden': 'true' }),
         el('span', { class: 'tc-muted-sm', text: status.text })
       ]) : null
     ]),
-    ...actions.filter(Boolean)
+    acts.length ? el('div', { class: 'tc-token-actions' }, acts) : null
   ]);
 }
 
@@ -1025,7 +1035,7 @@ export function createDrawer({ drawer, backdrop, body, title, subtitle, closeBtn
     }, 270);
     onClose?.();
   }
-  return { open, close, resetScroll, get key() { return key; } };
+  return { open, close, resetScroll, element: drawer, get key() { return key; } };
 }
 
 

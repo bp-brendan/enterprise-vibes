@@ -19,6 +19,8 @@ Teamspace and the Enterprise Vibes Clubhouse studio are built so that everyone o
 | 2.2.1 Timing Adjustable | Confirm buttons stay armed until you click again, press Escape or move away. Toasts leave after 6 seconds (8 with an action such as Undo or Retry); the timer pauses while you hover or focus the toast, and Escape or ✕ dismisses it. **Account → Display → Keep notifications until dismissed** turns the timer off on that device for anyone who needs more time. An Undo you missed is still in Activity for Admins and owners. |
 | 3.2.5 Change on Request | Nothing changes context unless you ask. Links that open a new tab are announced. |
 
+The **live architecture** diagram is operable without a mouse (arrow keys pan, + and − zoom, ] and [ step through resources) and has an equivalent **List** view and a text alternative; status is a word as well as a colour.
+
 A project's **self-destruct timer** is a real deadline set by your team's policy, not an interface time limit. Its countdown is quiet for screen readers; a polite announcement is made once when it crosses the two-hour warning.
 
 ## How it is checked
