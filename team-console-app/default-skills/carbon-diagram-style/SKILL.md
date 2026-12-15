@@ -17,14 +17,17 @@ font: IBM Plex Sans
 grid: 8
 icon: 24
 corners: square
-connectors: orthogonal
-legend: always
-token.border: #6f6f6f
-token.edge: #525252
-dark.background: #161616
-dark.lane: #262626
+# Carbon swatches: light 50-80 or Black, dark 30-50 or White
+color.Networking: Cyan 50, Cyan 30
+color.Compute: Green 60, Green 50
+color.Storage: Blue 60, Blue 50
+color.AI: Purple 50, Purple 50
+color.Integration: Purple 80, Purple 30
+color.Security: Black, White
+color.Observability: Teal 50, Teal 40
+color.Other: Gray 60, Gray 50
 # type.ibm_cr_*: Integration
-# name.AI: AI and machine learning
+# name.AI: AI models
 ```
 
 ## Uses
@@ -46,14 +49,16 @@ dark.lane: #262626
 ```
 
 ## Rules
-- IBM technical diagram guidance (URL above): 8px grid, flow left to right; groups named by function, never product.
-- Security and observability below, under what uses them; tall lanes wrap. IAM plumbing: one dashed group.
-- Fold parts into their parent as "+N" (rules, listeners, records, secrets, keys, topics); IAM policies into their access group, profile or service ID.
-- Nodes: 1px outline, 24px icon, name 14 semibold, product 14 ("Subnet"). Instances: offset outlines, "×3". Look-alikes get a qualifier.
-- Over ~40 resources: overview first (by service or module, expand in place). Catalog text stays 12px+.
-- Orthogonal connectors to the dependency, 16px tracks, one trunk per target; no lines implied by others.
-- Solid: depends; heavier: data; dashed: IAM access. Dashed node: failed. Always a legend.
-- Status is a word and a colour. Copy names from the graph; never invent resources.
+- IBM guidance: 8px grid, left to right; groups named by function, never product.
+- Security and observability below what uses them. IAM plumbing: one dashed group.
+- Group: outline, top-left bar and icon, Color 10 fill (90 in dark); nested fills alternate.
+- Node: one color; block with a White or Black icon, name, product. Side bar only: closed group. Text Black (White in dark).
+- Red, orange, yellow: status only, always with a word. No magenta: looks red. Storage includes databases.
+- "+N": parts folded in. "×3": instances, offset outlines.
+- Over ~40 resources: overview first, expand in place.
+- Neutral orthogonal connectors. Solid: depends; heavier: data; dashed: IAM access. Red dashed node: failed.
+- The legend names all colors, lines, badges.
+- Copy names from the graph; never invent resources.
 
 ## Example
 ```markdown

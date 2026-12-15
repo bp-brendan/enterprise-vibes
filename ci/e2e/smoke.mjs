@@ -357,6 +357,55 @@ async function askAttachments(page, at, vp) {
   await page.locator('#tc-drawer').waitFor({ state: 'hidden', timeout: 3000 }).catch(() => {});
 }
 
+/**
+ * The architecture diagram follows the page as it is shown: every theme in themes.js with the system in light and in
+ * dark, in the thumbnail (project details) and the viewer, then again when the system setting flips while it's open.
+ */
+async function diagramThemes(browser, srv) {
+  const { THEMES } = await import(new URL('../../team-console-app/public/themes.js', import.meta.url));
+  const { isDarkSurface } = await import(new URL('../../team-console-app/public/brandTokens.js', import.meta.url));
+  const look = (page, sel) => page.evaluate((s) => [...document.querySelectorAll(s)].map((n) => `${n.dataset.theme}${n.dataset.contrast ? ` ${n.dataset.contrast}` : ''} ${n.querySelector('rect').getAttribute('fill')}`), sel);
+  for (const [id, theme] of Object.entries(THEMES)) {
+    await setWorkplaneTheme(srv.base, id);
+    const expected = (scheme) => {
+      const dark = isDarkSurface({ light: scheme === 'dark' ? theme.dark : theme.light });
+      const bg = theme.highContrast ? (dark ? '#000000' : '#ffffff') : (dark ? '#161616' : '#ffffff');
+      return `${dark ? 'dark' : 'light'}${theme.highContrast ? ' high' : ''} ${bg}`;
+    };
+    for (const [scheme, flipped] of [['light', 'dark'], ['dark', 'light']]) {
+      const at = `workplane 1440 diagram ${id} ${scheme}`;
+      const { context, page, errors } = await openPage(browser, { width: 1440, height: 900 }, srv.base, { colorScheme: scheme });
+      await page.goto(`${srv.base}/`, { waitUntil: 'networkidle' });
+      const check = async (where, sel, want, count) => {
+        const ok = () => look(page, sel).then((got) => got.length === count && got.every((g) => g === want));
+        for (let i = 0; i < 20 && !(await ok()); i += 1) await page.waitForTimeout(100);
+        if (!(await ok())) fail(`${at}: ${where} should be "${want}" (${(await look(page, sel)).join(', ') || 'nothing drawn'})`);
+      };
+      const thumb = '#tc-drawer .tc-arch-preview-btn svg[data-theme]';
+      const viewer = '#tc-drawer :is(.tc-arch-world, .tc-arch-mini-world) > svg[data-theme]';
+      await page.locator('#tc-projects-grid .tc-view-outputs-link').first().click();
+      await page.locator('#tc-drawer .tc-arch-preview-btn').first().waitFor({ state: 'visible', timeout: 6000 });
+      await check('thumbnail', thumb, expected(scheme), 1);
+      await page.emulateMedia({ colorScheme: flipped });
+      await check(`thumbnail after the system turned ${flipped}`, thumb, expected(flipped), 1);
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.locator('#tc-drawer .tc-arch-preview-btn').first().click();
+      await check('viewer', viewer, expected(scheme), 2);
+      // Selection, zoom and keyboard focus survive the change.
+      await page.locator('#tc-drawer .tc-arch-world [data-node-id]').first().focus();
+      await page.keyboard.press('Enter');
+      const state = () => page.evaluate(() => [document.activeElement?.getAttribute('data-node-id'), document.querySelector('.tc-arch-world').style.transform, document.querySelector('.tc-arch-inspect-title').textContent].join(' | '));
+      const before = await state();
+      await page.emulateMedia({ colorScheme: flipped });
+      await check(`viewer after the system turned ${flipped}`, viewer, expected(flipped), 2);
+      if ((await state()) !== before) fail(`${at}: the viewer lost its place (${before} → ${await state()})`);
+      checkErrors(errors, at);
+      summary.push(at);
+      await context.close();
+    }
+  }
+}
+
 async function workplane(browser) {
   const srv = await startServer({ name: 'workplane', cwd: 'team-console-app', port: Number(process.env.TS_PORT || 8191), env: { DEMO_MODE: 'true', WATSONX_MOCK: 'true' } });
   try {
@@ -462,6 +511,17 @@ async function workplane(browser) {
           await shot(page, 'workplane', vp, `${theme.name}-architecture-selected`);
           await axe(page, `${label} › selected`, '#tc-drawer', theme);
           await page.keyboard.press('Escape');
+          // Selecting by keyboard brings the resource into view, clear of the details sheet on phones.
+          await page.locator('#tc-drawer .tc-arch-world [data-node-id]').last().focus();
+          await page.keyboard.press('Enter');
+          await page.waitForTimeout(200);
+          const hidden = await page.evaluate(() => {
+            const [n, c, d] = ['.tc-arch-world .is-selected .arch-box', '.tc-arch-canvas', '.tc-arch-inspect'].map((s) => document.querySelector(`#tc-drawer ${s}`).getBoundingClientRect());
+            const under = n.left < d.right && n.right > d.left && n.top < d.bottom && n.bottom > d.top;
+            return under || n.left < c.left - 1 || n.right > c.right + 1 || n.top < c.top - 1 || n.bottom > c.bottom + 1 || n.top < 0 || n.bottom > innerHeight;
+          });
+          if (hidden) throw new Error('a resource selected by keyboard is out of view or behind the details panel');
+          await page.locator('#tc-drawer .tc-arch-inspect-head button').click(); // Clear
           // Folded children ("+N"): the details panel lists them in a disclosure.
           const folded = page.locator('#tc-drawer .tc-arch-world [data-node-id][aria-label*="includes"]').first();
           if (await folded.count()) {
@@ -518,6 +578,7 @@ async function workplane(browser) {
         await context.close();
       }
     }
+    if (VIEWPORTS.some((v) => v.name === '1440')) await diagramThemes(browser, srv);
   } finally { srv.stop(); }
 }
 

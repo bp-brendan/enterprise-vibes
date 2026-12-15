@@ -2,7 +2,8 @@
 // arrow keys, wheel and pinch, + and -), Fit, Reset, a minimap, an inspect panel, downloads (SVG, PNG 2×, Mermaid,
 // JSON, text description, IBM Cloud catalog SVG), keyboard-focusable resources and a visually hidden text description. app.js passes its helpers in with initArchitectureUi(), so
 // this module adds no globals. The picture comes from architectureLayout.js, the same renderer the server uses.
-import { catalogFit, catalogLayout, catalogSvgProblems, catalogSvgWarnings, layoutGraph, nodeBadges, nodeLabel, nodeTitle, OVERVIEW_MIN_NODES, overviewGraph, renderSvg, toCatalogSvg, toMermaid, toText } from './architectureLayout.js';
+import { catalogFit, catalogLayout, catalogSvgProblems, catalogSvgWarnings, diagramTokens, layoutGraph, nodeBadges, nodeLabel, nodeTitle, OVERVIEW_MIN_NODES, overviewGraph, renderSvg, toCatalogSvg, toMermaid, toText } from './architectureLayout.js';
+import { shownAppearance } from './brandTokens.js';
 import { activeIconPackGlyphs } from './icons.js';
 
 let h = null;
@@ -25,13 +26,20 @@ function download(name, blob) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+let arrowSeq = 0;
 /** The SVG as a DOM node: decorative (minimap), or for the viewer a group whose resources are named buttons. */
 function parseSvg(markup, { interactive = false } = {}) {
   const doc = new DOMParser().parseFromString(markup, 'image/svg+xml');
   const svg = document.importNode(doc.documentElement, true);
   svg.setAttribute('focusable', 'false');
   svg.removeAttribute('aria-labelledby');
-  for (const n of svg.querySelectorAll('[id]')) n.removeAttribute('id');
+  // IDs would repeat (canvas, minimap, preview), so they go, except the arrowhead: it gets its own name per picture.
+  const arrow = `arch-arrow-${(arrowSeq += 1)}`;
+  for (const n of svg.querySelectorAll('[marker-end]')) n.setAttribute('marker-end', `url(#${arrow})`);
+  for (const n of svg.querySelectorAll('[id]')) {
+    if (n.id === 'arch-arrow') n.id = arrow;
+    else n.removeAttribute('id');
+  }
   if (interactive) {
     svg.setAttribute('role', 'group');
     svg.setAttribute('aria-label', 'Resources');
@@ -132,10 +140,14 @@ export function architecturePreview(projectId, projectName, { returnTo = null } 
     const big = data.nodes.length > OVERVIEW_MIN_NODES;
     const layout = layoutGraph(big ? overviewGraph(data) : data, style);
     const title = `${projectName} architecture`;
-    const svg = parseSvg(renderSvg(layout, style, { title, theme: themeNow() }));
-    svg.removeAttribute('width');
-    svg.removeAttribute('height');
-    svg.setAttribute('preserveAspectRatio', 'xMidYMin meet');
+    const picture = () => {
+      const node = parseSvg(renderSvg(layout, style, { title, ...appearanceNow(), iconPack: activeIconPackGlyphs() }));
+      node.removeAttribute('width');
+      node.removeAttribute('height');
+      node.setAttribute('preserveAspectRatio', 'xMidYMin meet');
+      return node;
+    };
+    let svg = picture();
     const text = toText(data, style);
     const summary = text.split('\n')[0];
     const noteId = `tc-arch-preview-note-${projectId}`.replace(/[^A-Za-z0-9_-]/g, '-');
@@ -158,6 +170,10 @@ export function architecturePreview(projectId, projectName, { returnTo = null } 
       el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm tc-arch-open-full', text: 'Open full viewer', onClick: () => openArchitecture(projectId, { returnTo, from: svg.getBoundingClientRect() }) }),
       el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Download catalog SVG', title: 'IBM Cloud catalog-ready SVG', onClick: catalogDownload })
     ]);
+    watchAppearance(open, () => {
+      svg = picture();
+      open.replaceChildren(svg);
+    });
     box.replaceChildren(open, el('p', { class: 'tc-muted-sm tc-arch-preview-note', id: noteId, text: `${summary} Select the diagram to pan, zoom and inspect resources.` }), actions);
     settleReturn(box);
   })();
@@ -190,7 +206,36 @@ async function fileBase64(url) {
   }
 }
 
-const themeNow = () => (document.documentElement.dataset.themeMode === 'dark' ? 'dark' : 'light');
+const APPEARANCE_QUERIES = ['(prefers-color-scheme: dark)', '(prefers-contrast: more)', '(forced-colors: active)'];
+/** { theme, contrast } of the page as it is shown now: the diagram on screen follows it; exports choose their own. */
+function appearanceNow() {
+  const css = getComputedStyle(document.documentElement);
+  return shownAppearance((k) => css.getPropertyValue(k), { moreContrast: APPEARANCE_QUERIES.slice(1).some((q) => window.matchMedia?.(q).matches) });
+}
+/**
+ * Call `onChange` when the page's appearance changes while `node` is on the page: the system setting (media queries)
+ * or the workspace theme (app.js rewrites #tc-dynamic-tokens). Stops by itself once the node is gone.
+ */
+export function watchAppearance(node, onChange, now = appearanceNow) {
+  let last = JSON.stringify(now());
+  const queries = APPEARANCE_QUERIES.map((q) => window.matchMedia?.(q)).filter((m) => m?.addEventListener);
+  const check = () => {
+    if (!node.isConnected) return stop();
+    const next = JSON.stringify(now());
+    if (next === last) return undefined;
+    last = next;
+    return onChange();
+  };
+  const tokens = document.getElementById('tc-dynamic-tokens');
+  const observer = tokens && typeof MutationObserver !== 'undefined' ? new MutationObserver(check) : null;
+  function stop() {
+    for (const m of queries) m.removeEventListener('change', check);
+    observer?.disconnect();
+  }
+  for (const m of queries) m.addEventListener('change', check);
+  observer?.observe(tokens, { childList: true, characterData: true, subtree: true });
+  return stop;
+}
 
 async function renderViewer(body, projectId, projectName) {
   const { el, ui } = h;
@@ -211,7 +256,9 @@ async function renderViewer(body, projectId, projectName) {
   // View state that survives a redraw: full diagram or overview, its grouping, the groups opened in place, and what
   // takes focus after the redraw. A large project opens on the overview.
   const vs = { mode: data.nodes.length > OVERVIEW_MIN_NODES ? 'overview' : 'full', by: 'service', expanded: new Set(), focusNode: '', focusCtl: '' };
+  let recolor = () => {};
   draw();
+  watchAppearance(root, () => recolor());
 
   function redraw() {
     root.replaceChildren();
@@ -229,8 +276,7 @@ async function renderViewer(body, projectId, projectName) {
     const text = toText(data, style);
     const view = { s: 1, tx: 0, ty: 0 };
     let selected = '';
-    const theme = themeNow();
-    const tokens = (theme === 'dark' ? style.darkTokens : style.tokens) || {};
+    let { theme, contrast } = appearanceNow();
 
     const uid = Math.random().toString(36).slice(2, 8);
     const summaryId = `tc-arch-summary-${uid}`;
@@ -286,11 +332,9 @@ async function renderViewer(body, projectId, projectName) {
       'aria-label': `${title}. Arrow keys pan, plus and minus zoom, 0 fits. Tab to the resources, then arrow keys move between them, Enter selects, Escape clears.`,
       'aria-describedby': `${summaryId} ${helpId}`
     }, [world]);
-    canvas.style.background = tokens.background || '#ffffff';
     const miniWorld = el('div', { class: 'tc-arch-mini-world' });
     const miniView = el('div', { class: 'tc-arch-mini-view' });
     const minimap = el('div', { class: 'tc-arch-minimap', 'aria-hidden': 'true', title: 'Minimap: click to move there' }, [miniWorld, miniView]);
-    minimap.style.background = tokens.background || '#ffffff';
     // The navigator (bottom right of the canvas): zoom controls along its top edge, the minimap under them.
     const navTools = el('div', { class: 'tc-arch-nav-tools', role: 'toolbar', 'aria-label': 'Zoom' });
     const navigator = el('div', { class: 'tc-arch-nav' }, [navTools, minimap]);
@@ -355,9 +399,9 @@ async function renderViewer(body, projectId, projectName) {
       className: 'tc-arch-download',
       items: [
         { text: 'For IBM Cloud catalog (SVG)', onSelect: catalogDownload },
-        { text: 'SVG', onSelect: () => download(`${fileBase}-architecture.svg`, new Blob([svgFor('', { theme: 'light' })], { type: 'image/svg+xml' })) },
+        { text: 'SVG', onSelect: () => download(`${fileBase}-architecture.svg`, new Blob([svgFor('', { theme: 'light', contrast: '' })], { type: 'image/svg+xml' })) },
         { text: 'PNG (2×)', onSelect: async () => {
-          try { download(`${fileBase}-architecture.png`, await pngBlob(svgFor('', { theme: 'light' }), layout.width, layout.height)); } catch { h.showToast('Couldn’t make the PNG. Download the SVG instead.'); }
+          try { download(`${fileBase}-architecture.png`, await pngBlob(svgFor('', { theme: 'light', contrast: '' }), layout.width, layout.height)); } catch { h.showToast('Couldn’t make the PNG. Download the SVG instead.'); }
         } },
         { text: 'Mermaid', onSelect: () => download(`${fileBase}-architecture.mmd`, new Blob([toMermaid(data, style)], { type: 'text/plain' })) },
         { text: 'JSON', onSelect: () => download(`${fileBase}-architecture.json`, new Blob([JSON.stringify(exportJson(), null, 2)], { type: 'application/json' })) },
@@ -401,8 +445,8 @@ async function renderViewer(body, projectId, projectName) {
     root.replaceChildren(...[summary, ...(styleNotes()), catalogNote, modes, help, diagramView, srDesc, ...(h.isAdmin() ? [adminSection()] : [])].filter(Boolean));
 
     // ----- drawing -----
-    function svgFor(sel, { theme: th = theme, interactive = false } = {}) {
-      return renderSvg(layout, style, { title, description: text.split('\n')[0], selected: sel, theme: th, interactive, iconPack: activeIconPackGlyphs() });
+    function svgFor(sel, { theme: th = theme, contrast: con = contrast, interactive = false } = {}) {
+      return renderSvg(layout, style, { title, description: text.split('\n')[0], selected: sel, theme: th, contrast: con, interactive, iconPack: activeIconPackGlyphs() });
     }
     const nodeEl = (id) => [...world.querySelectorAll('[data-node-id]')].find((n) => n.getAttribute('data-node-id') === id);
     function paint() {
@@ -414,8 +458,21 @@ async function renderViewer(body, projectId, projectName) {
       const stop = nodeEl(selected) || world.querySelector('[data-node-id]');
       if (stop) stop.setAttribute('tabindex', '0');
     }
-    miniWorld.replaceChildren(parseSvg(svgFor('')));
-    paint();
+    function paintAll() {
+      const { background } = diagramTokens(style, { theme, contrast });
+      canvas.style.background = background;
+      minimap.style.background = background;
+      miniWorld.replaceChildren(parseSvg(svgFor('')));
+      paint();
+    }
+    paintAll();
+    // The page turned light, dark or high contrast: new colours, same place, zoom, selection and keyboard focus.
+    recolor = () => {
+      ({ theme, contrast } = appearanceNow());
+      const focused = world.contains(document.activeElement) ? document.activeElement.getAttribute('data-node-id') : '';
+      paintAll();
+      if (focused) nodeEl(focused)?.focus({ preventScroll: true });
+    };
     renderInspect();
 
     function applyView() {
@@ -469,11 +526,36 @@ async function renderViewer(body, projectId, projectName) {
       view.ty += dy;
       applyView();
     }
+    /**
+     * The height of the canvas, from its top, that the details panel leaves clear. On phones the panel is a sheet over
+     * the bottom of the drawer: when less than `need` px stays clear, the drawer scrolls the canvas up to make room.
+     */
+    function clearHeight(need) {
+      const clear = () => {
+        const [c, i] = [canvas.getBoundingClientRect(), inspect.getBoundingClientRect()];
+        const below = i.height && i.top < c.bottom && i.bottom > c.top && i.left < c.right && i.right > c.left;
+        return Math.min(canvas.clientHeight, below ? i.top - c.top : canvas.clientHeight);
+      };
+      const scroller = document.getElementById('tc-drawer-body');
+      if (clear() < need && scroller) scroller.scrollTop += canvas.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 8;
+      const h2 = clear();
+      return h2 >= need ? h2 : canvas.clientHeight;
+    }
+    /** Tabbing to a resource makes the browser scroll the canvas box itself; turn that into panning. */
+    function scrollToPan() {
+      const [x, y] = [canvas.scrollLeft, canvas.scrollTop];
+      if (!x && !y) return;
+      canvas.scrollLeft = 0;
+      canvas.scrollTop = 0;
+      panBy(-x, -y);
+    }
+    canvas.addEventListener('scroll', scrollToPan);
     function ensureVisible(id) {
+      scrollToPan();
       const n = layout.nodes.find((x) => x.id === id);
       if (!n) return;
       const cw = canvas.clientWidth;
-      const ch = canvas.clientHeight;
+      const ch = clearHeight(n.h * view.s + 32);
       const [l, t, r, b] = [n.x * view.s + view.tx, n.y * view.s + view.ty, (n.x + n.w) * view.s + view.tx, (n.y + n.h) * view.s + view.ty];
       if (l >= 0 && t >= 0 && r <= cw && b <= ch) return;
       view.tx = cw / 2 - (n.x + n.w / 2) * view.s;
