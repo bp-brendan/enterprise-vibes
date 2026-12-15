@@ -219,7 +219,7 @@ export function createFakeGithub({
     }
     if (rest === '/hooks' && method === 'GET') {
       if (hooksForbidden) return json({ message: 'Resource not accessible by personal access token' }, 403);
-      return json(hooks.map((h) => ({ id: h.id, active: h.active !== false, events: h.events, config: { url: h.url, content_type: h.contentType || 'json', ...(h.secret ? { secret: '********' } : {}) } })));
+      return json(hooks.map((h) => ({ id: h.id, active: h.active !== false, events: h.events, config: { url: h.url, content_type: h.contentType || 'json', ...(h.secret ? { secret: '********' } : {}) } }))); // pragma: allowlist secret
     }
     if ((m = rest.match(/^\/hooks\/(\d+)\/deliveries$/)) && method === 'GET') {
       const hook = hooks.find((h) => h.id === Number(m[1]));

@@ -701,7 +701,7 @@ resource "random_password" "orchestrate_mcp_key" {
 # Rotation with overlap: two slots that take turns. rotate_repo_webhook_secret = n picks the current slot
 # (even n: repo_webhook_secret, odd n: repo_webhook_secret_alt); each increase regenerates only the slot that
 # becomes current, so the other slot still holds the secret that was current before and is passed as
-# REPO_WEBHOOK_SECRET_PREVIOUS for local.repo_webhook_overlap_days. The original slot has no keepers until
+# REPO_WEBHOOK_SECRET_PREVIOUS for 7 days (time_offset below). The original slot has no keepers until
 # n >= 2, so existing deployments keep their secret on upgrade.
 resource "random_password" "repo_webhook_secret" {
   length  = 40
@@ -715,17 +715,17 @@ resource "random_password" "repo_webhook_secret_alt" {
   keepers = { rotation = tostring(floor((var.rotate_repo_webhook_secret + 1) / 2)) }
 }
 
-# When the secret was last rotated (re-created only when rotate_repo_webhook_secret changes).
-resource "time_static" "repo_webhook_rotated" {
-  triggers = { rotation = tostring(var.rotate_repo_webhook_secret) }
+# End of the overlap window: 7 days after the last rotation (re-created only when rotate_repo_webhook_secret changes).
+resource "time_offset" "repo_webhook_prev_until" {
+  offset_days = 7
+  triggers    = { rotation = tostring(var.rotate_repo_webhook_secret) }
 }
 
 locals {
-  repo_webhook_overlap_days = 7
-  repo_webhook_rotated      = var.rotate_repo_webhook_secret > 0
-  repo_webhook_secret       = var.rotate_repo_webhook_secret % 2 == 1 ? random_password.repo_webhook_secret_alt.result : random_password.repo_webhook_secret.result
-  repo_webhook_secret_prev  = var.rotate_repo_webhook_secret % 2 == 1 ? random_password.repo_webhook_secret.result : random_password.repo_webhook_secret_alt.result
-  repo_webhook_prev_until   = timeadd(time_static.repo_webhook_rotated.rfc3339, "${local.repo_webhook_overlap_days * 24}h")
+  repo_webhook_rotated     = var.rotate_repo_webhook_secret > 0
+  repo_webhook_secret      = var.rotate_repo_webhook_secret % 2 == 1 ? random_password.repo_webhook_secret_alt.result : random_password.repo_webhook_secret.result
+  repo_webhook_secret_prev = var.rotate_repo_webhook_secret % 2 == 1 ? random_password.repo_webhook_secret.result : random_password.repo_webhook_secret_alt.result
+  repo_webhook_prev_until  = time_offset.repo_webhook_prev_until.rfc3339
 }
 
 resource "ibm_code_engine_secret" "app_secrets" {

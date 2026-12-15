@@ -44,7 +44,7 @@ test('rotation overlap: the previous secret is accepted until REPO_WEBHOOK_SECRE
     assert.equal(wh.previousSecretUntil, new Date(future).toISOString());
     assert.equal(wh.rotationInput, 'rotate_repo_webhook_secret');
     assert.equal(JSON.stringify(wh).includes(PREV), false, 'the previous secret never reaches the browser');
-    assert.equal((await send(srv, 'ping', { zen: 'x' }, { secret: 'nope' })).status, 401);
+    assert.equal((await send(srv, 'ping', { zen: 'x' }, { secret: 'nope' })).status, 401); // pragma: allowlist secret
   } finally {
     await srv.close();
   }
@@ -82,7 +82,7 @@ test('a push is answered 202, imported in the background, and the outcome is per
     }
 
     // Rejected and failed outcomes are recorded too.
-    assert.equal((await send(srv, 'push', push, { secret: 'wrong', delivery: 'd-bad' })).status, 401);
+    assert.equal((await send(srv, 'push', push, { secret: 'wrong', delivery: 'd-bad' })).status, 401); // pragma: allowlist secret
     await srv.repoSync.whenIdle();
     assert.equal((await call('/api/repo')).data.webhook.lastDelivery.outcome, 'rejected');
   } finally {
