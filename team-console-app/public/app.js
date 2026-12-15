@@ -2,10 +2,11 @@ import { APP_ICONS, ASSISTANT_ICONS, BRAND_ICONS as BASE_BRAND_ICONS, createAppI
 import { COMMON_CONSOLE_PAGES, consoleShortcutFromUrl } from './consoleLinks.js';
 import { AGENT_ACTION_LABELS, agentActionsSettings, agentBadge, initAgentUi, keyAccessField, openAgentRequestsDrawer } from './agentActions.js';
 import { designTokensCss, hexContrast, isDarkSurface, readableInk } from './brandTokens.js';
-import { DEFAULT_FONTS, DEFAULT_THEME, FONT_ROLES, FONTS, fontCss, fontReadabilityWarnings, fontsForRole, normalizeFonts, TEXT_PAIRS, THEME_IDS, THEMES, themeShared, themeTokens } from './themes.js';
+import { DEFAULT_ASK_SUBTITLE, DEFAULT_FONTS, DEFAULT_THEME, FONT_ROLES, FONTS, fontCss, fontsForRole, normalizeFonts, TEXT_PAIRS, THEME_IDS, THEMES, themeShared, themeTokens } from './themes.js';
 import * as ui from './components.js';
 import { band as uiBand } from './components.js';
-import { agentClientById, agentClientFor, PICKER_CLIENTS } from './agentClients.js';
+import { agentClientById, agentClientFor } from './agentClients.js';
+import { AUTO_KEY_TTL_DAYS, autoKeyRequest, clientAction, CONNECT_CLIENTS, connectionBaseline, findNewConnection, POLL_INTERVAL_MS, shouldKeepPolling } from './connectAgent.js';
 import { emptyCopy } from './emptyStates.js';
 import { activityHeadline, activityMeta, mergeActivity, readsHeadline } from './activityText.js';
 import { STARTER_NOTES } from './starterNotes.js';
@@ -173,6 +174,11 @@ function createSettingsLink({ label = 'Customize', tab = 'look', onBeforeOpen = 
       openSettingsDrawer(tab);
     }
   }, [iconSpan(UI_ICONS.settings), el('span', { text: label })]);
+}
+
+/** A flavor label without pricing ("Quickstart ($0)" → "Quickstart"): catalog display names never carry prices. */
+function cleanFlavorLabel(label) {
+  return String(label || '').replace(/\s*\((?:\$[\d.,]+|free|paid|no cost)\)\s*/gi, ' ').replace(/\s+/g, ' ').trim();
 }
 
 function safeExternalUrl(raw) {
@@ -836,8 +842,19 @@ function openBroadcastDrawer() {
 }
 
 function openActivityDrawer() {
-  openDrawer('activity', 'Activity', 'Changes to this Teamspace’s setup, with snapshot rollback', 460, async (body) => {
+  openDrawer('activity', 'Activity', isAdmin() ? 'Changes to this Teamspace’s setup, with snapshot rollback' : 'What the team and its agents changed recently', 460, async (body) => {
     const list = el('div', { class: 'tc-activity-list', 'aria-busy': 'true' }, [skeletonLines([85, 70, 80, 60, 75])]);
+    // Admins choose who sees Activity (everyone by default; the fleet policy may lock it).
+    if (isAdmin()) {
+      body.append(ui.switchField({
+        label: 'Show Activity to everyone',
+        help: 'Members see the team’s changes and agent actions, without other people’s key prefixes, sign-in events, Admin internals or Undo.',
+        checked: state.config?.activityAdminsOnly !== true,
+        disabled: policyLocked('activityAdminsOnly') || repoReadOnly(),
+        badge: policyLockBadge('activityAdminsOnly'),
+        onChange: (on) => saveConfigPatch({ activityAdminsOnly: !on }, { key: 'activity-visibility', saved: on ? 'Activity: everyone' : 'Activity: Admins only' })
+      }));
+    }
     body.append(list);
 
     async function loadAndRender() {
@@ -1056,7 +1073,35 @@ async function switchView(target) {
   }
   try { localStorage.setItem(VIEW_KEY, target); } catch { /* private mode: view resets on reload */ }
   await loadWorkspace();
-  showToast(target === 'admin' ? 'Admin view: you can manage apps, team, catalog and settings' : 'Regular view: Teamspace as your team sees it');
+  if (target === 'admin') {
+    document.getElementById('tc-regular-note')?.remove();
+    showToast('Admin view: you can manage apps, team, catalog and settings');
+  }
+  else showRegularViewNote();
+}
+
+/**
+ * Header menus open to the right of their button (left edges aligned) and flip to right-aligned only when that would
+ * overflow the viewport (narrow screens).
+ */
+function anchorMenu(menu) {
+  menu.classList.remove('is-flip');
+  const r = menu.getBoundingClientRect();
+  if (r.right > (window.innerWidth || document.documentElement.clientWidth) - 8) menu.classList.add('is-flip');
+}
+
+/** Once per browser, when an Admin enters Regular view: a small dismissible note at the top of Home. */
+const REGULAR_NOTE_KEY = 'tc-regular-view-note-seen';
+function showRegularViewNote() {
+  let seen = false;
+  try { seen = localStorage.getItem(REGULAR_NOTE_KEY) === '1'; } catch { /* private mode */ }
+  if (seen || document.getElementById('tc-regular-note')) { showToast('Regular view: Teamspace as your team sees it'); return; }
+  try { localStorage.setItem(REGULAR_NOTE_KEY, '1'); } catch { /* private mode */ }
+  const note = el('div', { class: 'tc-regular-note', id: 'tc-regular-note', role: 'status' }, [
+    el('span', { text: 'You’re seeing what members see — the view switcher is the only Admin-only part here.' }),
+    el('button', { type: 'button', class: 'tc-link-btn', text: 'Dismiss', 'aria-label': 'Dismiss this note', onClick: () => note.remove() })
+  ]);
+  $('tc-broadcast')?.before(note);
 }
 
 function openViewMenu() {
@@ -1117,7 +1162,7 @@ function openViewMenu() {
     if (!isDemo && demoFoot) demoFoot.hidden = !adminOn;
     viewDesc.textContent = adminOn
       ? 'Full Admin access to manage apps, team members, catalog & settings.'
-      : 'Previewing Teamspace exactly as regular team members see it.';
+      : 'See Teamspace exactly as your team does. Only Admins see this switch.';
   };
 
   btnAdmin.addEventListener('click', () => {
@@ -1166,6 +1211,7 @@ function openViewMenu() {
 
   syncMenuVisual(current);
   menu.hidden = false;
+  anchorMenu(menu);
   requestAnimationFrame(() => menu.classList.add('is-open'));
   chip.setAttribute('aria-expanded', 'true');
   const focusable = () => [...menu.querySelectorAll('.tc-view-seg-btn, .tc-view-action:not([tabindex="-1"])')];
@@ -1209,6 +1255,7 @@ function renderBrandAndHeader() {
   $('tc-hero-form').hidden = fallbackOnly;
   reserveHeaderSlot($('tc-btn-connect-ai'), aiEnabled || isAdmin());
   $('tc-hero-heading').textContent = `Ask ${assistantName}`;
+  $('tc-hero-sub').textContent = cfg?.assistantSubtitle || DEFAULT_ASK_SUBTITLE;
 
   const sparkEl = $('tc-icon-spark');
   sparkEl.textContent = '';
@@ -1240,7 +1287,8 @@ function renderBrandAndHeader() {
   $('tc-user-avatar').setAttribute('aria-label', `${avatarText ? `${avatarText}: ` : ''}account, CLI and sign out`);
 
   const admin = isAdmin();
-  reserveHeaderSlot($('tc-btn-activity'), admin);
+  // Activity is for everyone (members get a member-safe view) unless restricted to Admins (activity.adminsOnly).
+  reserveHeaderSlot($('tc-btn-activity'), admin || state.config?.activityAdminsOnly !== true);
   $('tc-btn-edit-shortcuts').hidden = !admin;
   const pickerBtn = $('tc-btn-apps-picker');
   if (pickerBtn) {
@@ -1277,7 +1325,10 @@ function appendInlineFormatted(container, text) {
     } else if (tok.startsWith('[')) {
       const lm = tok.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
       if (lm) {
-        container.appendChild(createExternalLink(lm[2], `${lm[1]} ↗`));
+        // Markdown links: plain underlined text (no ↗), a new tab announced to screen readers only.
+        const a = createExternalLink(lm[2], lm[1], { className: 'tc-md-link' });
+        a.append(el('span', { class: 'tc-sr-only', text: ' (opens in new tab)' }));
+        container.appendChild(a);
       } else {
         container.appendChild(document.createTextNode(tok));
       }
@@ -1878,11 +1929,11 @@ function renderStatusPulse() {
   for (const b of blocks) {
     const toneClass = `tone-${b.tone || 'green'}`;
     const body = el('span', { class: 'tc-status-body' }, [
-      el('span', { class: 'tc-status-badge', text: b.badge || '' }),
+      el('span', { class: 'tc-status-badge', text: b.badge || '', ...(b.ariaLabel ? { 'aria-label': b.ariaLabel } : {}) }),
       b.text ? el('span', { class: 'tc-status-text', text: b.text }) : null
     ]);
     if (b.actionType === 'extend' && b.projectId) {
-      // "Self-destructs in 1h 40m — Extend +24h": the block opens the project; the button extends the timer.
+      // "Self-destructs in 1h 40m" + Extend: the block opens the project; the button extends the timer.
       const row = el('div', { class: `tc-status-block ${toneClass} tc-status-split` }, [
         el('button', { type: 'button', class: 'tc-status-open', onClick: () => openProjectOutputsDrawer(b.projectId) }, [el('span', { class: 'tc-status-dot', 'aria-hidden': 'true' }), body]),
         extendButton(b)
@@ -1935,13 +1986,14 @@ function extendButton(b) {
   const capped = hours < 24;
   const atMax = hours <= 0;
   const max = Number(b.maxTtlHours) ? formatHours(b.maxTtlHours) : '';
+  const maxNote = max ? ' (' + max + ')' : '';
   return el('button', {
     type: 'button',
     class: 'tc-pill-cta tc-btn-xs',
-    text: atMax ? 'At team maximum' : `Extend +${hours}h`,
-    title: atMax ? `Already at your team's longest timer${max ? ` (${max})` : ''}` : capped ? `Capped at your team's longest timer${max ? ` (${max})` : ''}` : '',
+    text: 'Extend',
+    title: atMax ? `Already at your team's longest timer${maxNote}` : `Adds ${hours} hours${capped ? ", capped at your team's longest timer" + maxNote : ''}`,
     // The name starts with the visible text (WCAG 2.5.3), then spells it out.
-    'aria-label': atMax ? `At team maximum: already at your team's longest timer${max ? ` of ${max}` : ''}` : `Extend +${hours}h: extend the timer by ${hours} hours${capped ? ', capped by your team' : ''}`,
+    'aria-label': atMax ? `Extend: already at your team's longest timer${max ? ` of ${max}` : ''}` : `Extend: add ${hours} hours to the timer${capped ? ', capped by your team' : ''}`,
     disabled: atMax || isInFlight(`extend:${b.projectId}`),
     onClick: (ev) => extendSelfDestruct(b.projectId, ev.currentTarget, hours)
   });
@@ -2310,13 +2362,13 @@ function normalizeVisibility(raw) {
 /* Starter sets for an empty Apps area, matched to the teams IBM clients usually have. Picking one makes every app in it
    Included for the whole team (a console setting, so it may go to the repo). */
 const APP_STARTER_SETS = [
-  { id: 'app-dev', name: 'App development', blurb: 'Build, ship and run apps and APIs.', apps: ['code-engine', 'openshift', 'kubernetes', 'devops-toolchains', 'container-registry', 'watsonx-code-assistant', 'schematics', 'ibm-projects'] },
-  { id: 'data-ai', name: 'Data & AI', blurb: 'Models, agents, data and governance.', apps: ['watsonx-ai', 'watsonx-orchestrate', 'watsonx-data', 'watsonx-governance', 'object-storage', 'code-engine'] },
-  { id: 'platform', name: 'Platform & infrastructure', blurb: 'Networks, compute, automation and uptime.', apps: ['infrastructure', 'ibm-projects', 'schematics', 'observability', 'automation', 'interconnectivity', 'power-vs', 'vmware', 'satellite', 'ibm-paver'] },
-  { id: 'security', name: 'Security & compliance', blurb: 'Posture, secrets and audit evidence.', apps: ['security-compliance', 'ibm-iam', 'ibm-cbr', 'hashicorp-cloud', 'container-registry', 'watsonx-governance', 'observability', 'ibm-cloud-support'] },
-  { id: 'finops', name: 'FinOps & operations', blurb: 'Spend, accounts, support and health.', apps: ['cloudability', 'ibm-billing', 'ibm-enterprise', 'my-ibm', 'ibm-cloud-support', 'observability', 'ibm-paver'] },
-  { id: 'account-admin', name: 'Account admin & billing', blurb: 'IAM access, billing, catalogs, accounts and governance.', apps: ['ibm-iam', 'ibm-billing', 'ibm-catalog-mgmt', 'ibm-account', 'ibm-enterprise', 'ibm-cbr', 'ibm-resource-list', 'ibm-cloud-support', 'cloudability'] },
-  { id: 'partner', name: 'Partner & ISV', blurb: 'List and sell your software on IBM Cloud.', apps: ['partner-center', 'partner-plus', 'ibm-projects', 'schematics', 'code-engine'] }
+  { id: 'app-dev', category: 'developer', name: 'App development', blurb: 'Build, ship and run apps and APIs.', apps: ['code-engine', 'openshift', 'kubernetes', 'devops-toolchains', 'container-registry', 'watsonx-code-assistant', 'schematics', 'ibm-projects'] },
+  { id: 'data-ai', category: 'ai-data', name: 'Data & AI', blurb: 'Models, agents, data and governance.', apps: ['watsonx-ai', 'watsonx-orchestrate', 'watsonx-data', 'watsonx-governance', 'object-storage', 'code-engine'] },
+  { id: 'platform', category: 'infra-ops', name: 'Platform & infrastructure', blurb: 'Networks, compute, automation and uptime.', apps: ['infrastructure', 'ibm-projects', 'schematics', 'observability', 'automation', 'interconnectivity', 'power-vs', 'vmware', 'satellite', 'ibm-paver'] },
+  { id: 'security', category: 'security', name: 'Security & compliance', blurb: 'Posture, secrets and audit evidence.', apps: ['security-compliance', 'ibm-iam', 'ibm-cbr', 'hashicorp-cloud', 'container-registry', 'watsonx-governance', 'observability', 'ibm-cloud-support'] },
+  { id: 'finops', category: 'finops', name: 'FinOps & operations', blurb: 'Spend, accounts, support and health.', apps: ['cloudability', 'ibm-billing', 'ibm-enterprise', 'my-ibm', 'ibm-cloud-support', 'observability', 'ibm-paver'] },
+  { id: 'account-admin', category: 'admin', name: 'Account admin & billing', blurb: 'IAM access, billing, catalogs, accounts and governance.', apps: ['ibm-iam', 'ibm-billing', 'ibm-catalog-mgmt', 'ibm-account', 'ibm-enterprise', 'ibm-cbr', 'ibm-resource-list', 'ibm-cloud-support', 'cloudability'] },
+  { id: 'partner', category: 'partner', name: 'Partner & ISV', blurb: 'List and sell your software on IBM Cloud.', apps: ['partner-center', 'partner-plus', 'ibm-projects', 'schematics', 'code-engine'] }
 ];
 
 /**
@@ -2342,15 +2394,21 @@ function renderAppStarterSets(allApps, { compact = false, instant = false } = {}
     if (!wanted.size) return;
     const before = state.config?.apps || [];
     const names = sets.filter((x) => picked.has(x.id)).map((x) => x.name.toLowerCase());
-    const nextApps = before.map((a) => (wanted.has(a.id) ? { ...a, visibility: 'included' } : a));
+    // Replace: put the apps back as they were before this session's set, then add the new picks.
+    const base = replaceChk?.checked && state.appStarter?.before ? state.appStarter.before : before;
+    const nextApps = base.map((a) => (wanted.has(a.id) ? { ...a, visibility: 'included' } : a));
     // The page updates at once (optimistic); the toast with Undo follows once the save lands.
     saveConfigPatch({ apps: nextApps }, { key: 'app-starter', saved: `Added ${wanted.size} apps` }).then((r) => {
       if (!r?.ok) return;
+      const prev = state.appStarter;
+      state.appStarter = { name: sets.filter((x) => picked.has(x.id)).map((x) => x.name).join(', '), before: replaceChk?.checked && prev?.before ? prev.before : before };
+      renderApps();
       showToast(`Added ${wanted.size} apps for ${names.join(', ')}`, {
-        action: { label: 'Undo', onClick: () => saveConfigPatch({ apps: before }, { key: 'app-starter', saved: 'Apps put back' }) }
+        action: { label: 'Undo', onClick: () => { state.appStarter = prev || null; saveConfigPatch({ apps: before }, { key: 'app-starter', saved: 'Apps put back' }).then(() => renderApps()); } }
       });
     });
   });
+  const replaceChk = state.appStarter ? el('input', { type: 'checkbox' }) : null;
   return el('div', { class: `tc-app-starter${compact ? '' : ' tc-card'}` }, [
     el('div', {}, [
       el('h3', { class: 'tc-settings-section-title', style: 'margin:0;', text: 'Start from a use case' }),
@@ -2368,7 +2426,18 @@ function renderAppStarterSets(allApps, { compact = false, instant = false } = {}
         }
       })
     )),
+    replaceChk ? el('label', { class: 'tc-layout-show' }, [replaceChk, el('span', { text: `Replace ${state.appStarter.name} instead of adding to it` })]) : null,
     ui.actionRow({ start: [addBtn] })
+  ]);
+}
+
+/** The first few app icons of a set and "+N more": a compact preview on each starter tile. */
+function starterSetPreview(set, byId, max = 5) {
+  const shown = set.apps.slice(0, max);
+  const more = set.apps.length - shown.length;
+  return el('span', { class: 'tc-starter-preview', 'aria-label': `${set.apps.length} apps: ${set.apps.map((id) => byId.get(id).name).join(', ')}` }, [
+    ...shown.map((id) => el('span', { class: 'tc-starter-preview-icon', title: byId.get(id).name, 'aria-hidden': 'true' }, [createAppIconElement(byId.get(id))])),
+    more > 0 ? el('span', { class: 'tc-starter-preview-more', 'aria-hidden': 'true', text: `+${more} more` }) : null
   ]);
 }
 
@@ -2383,26 +2452,45 @@ function renderInstantStarterSets(sets, byId) {
     const nextApps = before.map((a) => (wanted.has(a.id) ? { ...a, visibility: 'included' } : a));
     saveConfigPatch({ apps: nextApps }, { key: 'app-starter', saved: `Added ${set.apps.length} apps` }).then((r) => {
       if (!r?.ok) return;
-      showToast(`Added ${set.apps.length} apps for ${set.name.toLowerCase()}`, {
-        action: { label: 'Undo', onClick: () => saveConfigPatch({ apps: before }, { key: 'app-starter', saved: 'Apps put back' }) }
+      // For this session the Apps header says where the apps came from, with Change.
+      state.appStarter = { name: set.name, before };
+      renderApps();
+      showToast(`Added ${set.name} (${set.apps.length} apps)`, {
+        action: { label: 'Undo', onClick: () => { state.appStarter = null; saveConfigPatch({ apps: before }, { key: 'app-starter', saved: 'Apps put back' }).then(() => renderApps()); } }
       });
     });
   };
   return el('div', { class: 'tc-app-starter tc-app-starter-home' }, [
-    el('p', { class: 'tc-app-starter-lead', text: 'Pick what your team works on — you can change it anytime.' }),
+    el('p', { class: 'tc-app-starter-lead', text: 'Pick the use case closest to your team — we’ll add its apps. You can change or undo it anytime.' }),
     el('div', { class: 'tc-app-starter-grid' }, sets.map((set) =>
-      el('button', { type: 'button', class: 'tc-tile tc-starter-tile', disabled: isInFlight('app-starter'), onClick: () => pick(set) }, [
-        el('span', { class: 'tc-tile-title', text: set.name }),
-        el('span', { class: 'tc-tile-text', text: set.blurb }),
-        el('span', { class: 'tc-tile-meta', text: set.apps.map((id) => byId.get(id).name).join(' · ') })
+      el('div', { class: 'tc-tile tc-starter-tile' }, [
+        el('button', { type: 'button', class: 'tc-starter-pick', disabled: isInFlight('app-starter'), onClick: () => pick(set) }, [
+          el('span', { class: 'tc-tile-title', text: set.name }),
+          el('span', { class: 'tc-tile-text', text: set.blurb }),
+          starterSetPreview(set, byId)
+        ]),
+        el('button', { type: 'button', class: 'tc-link-btn tc-starter-see', text: 'See apps', 'aria-label': `See apps: ${set.name}`, onClick: () => openAppsDrawer('ibm', { category: set.category }) })
       ])
     ))
   ]);
 }
 
+/** "From <set> · Change" in the Apps header for the rest of the session after an Admin picks a starter set. */
+function renderAppStarterNotice() {
+  const actions = $('tc-btn-apps-picker')?.parentElement;
+  if (!actions) return;
+  actions.querySelector('.tc-apps-from')?.remove();
+  if (!state.appStarter || !isAdmin()) return;
+  actions.prepend(el('span', { class: 'tc-apps-from tc-muted-sm' }, [
+    `From ${state.appStarter.name} · `,
+    el('button', { type: 'button', class: 'tc-link-btn', text: 'Change', 'aria-label': `Change the ${state.appStarter.name} apps`, onClick: () => openAppsDrawer('ibm', { openStarter: true }) })
+  ]));
+}
+
 function renderApps() {
   const grid = $('tc-apps-grid');
   grid.textContent = '';
+  renderAppStarterNotice();
   const allApps = state.config?.apps || [];
   const availableApps = allApps.filter((a) => normalizeVisibility(a.visibility) === 'available');
   const pinnedOptional = new Set(state.userOptionalApps || []);
@@ -2821,9 +2909,11 @@ function countdownView(expiresAt, tornDownAt, now = Date.now()) {
   const left = new Date(expiresAt).getTime() - now;
   if (!Number.isFinite(left)) return null;
   if (left <= 0) return { tone: 'red', label: 'Timer ran out', text: 'Self-destruct timer ran out: tearing down' };
-  if (left < SD_RED_MS) return { tone: 'red', label: 'Under 15 minutes', text: `Self-destructs in ${formatCountdown(left)}`, left };
-  if (left < SD_AMBER_MS) return { tone: 'amber', label: 'Under 2 hours', text: `Self-destructs in ${formatCountdown(left)}`, left };
-  return { tone: 'neutral', label: '', text: `Self-destructs in ${formatCountdown(left)}`, left };
+  // Just the countdown: urgency is the color and icon (amber, red), with no threshold words.
+  const text = `Self-destructs in ${formatCountdown(left)}`;
+  if (left < SD_RED_MS) return { tone: 'red', label: '', text, left };
+  if (left < SD_AMBER_MS) return { tone: 'amber', label: '', text, left };
+  return { tone: 'neutral', label: '', text, left };
 }
 
 function selfDestructLine(proj) {
@@ -2836,6 +2926,9 @@ function selfDestructLine(proj) {
     'data-project-name': proj.name,
     title: `Self-destruct timer: ${new Date(sd.expiresAt).toLocaleString()}`
   });
+  // Extend only for people who may extend it (the server sends the Extend block only to the owner and Admins).
+  const block = (state.status?.blocks || []).find((b) => b.actionType === 'extend' && b.projectId === proj.id);
+  if (block) line._extend = extendButton(block);
   paintCountdown(line);
   return line;
 }
@@ -2848,10 +2941,13 @@ function paintCountdown(node, now = Date.now()) {
   icon.innerHTML = UI_ICONS.activity;
   // The ticking text is aria-live off; the 2-hour threshold is announced once through the polite status region.
   // replaceChildren turns null into the text "null", so add the cue only when there is one.
-  node.replaceChildren(icon, el('span', { class: 'tc-self-destruct-text', 'aria-live': 'off', text: view.text }), ...(view.label ? [el('span', { class: 'tc-self-destruct-cue', text: view.label })] : []));
+  // The aria-label carries the full sentence; the ticking text itself is quiet (aria-live off).
+  node.setAttribute('aria-label', `${node.dataset.projectName}: ${view.text.charAt(0).toLowerCase()}${view.text.slice(1)}`);
+  node.setAttribute('role', 'timer');
+  node.replaceChildren(icon, el('span', { class: 'tc-self-destruct-text', 'aria-live': 'off', text: view.text }), ...(node._extend ? [node._extend] : []));
   if (view.left !== undefined && view.left < SD_AMBER_MS && !node.dataset.announced) {
     node.dataset.announced = '1';
-    if (node.dataset.wasAbove === '1') announce(`${node.dataset.projectName} self-destructs in under 2 hours.`);
+    if (node.dataset.wasAbove === '1') announce(`${node.dataset.projectName} self-destructs in ${formatCountdown(view.left)}.`);
   }
   if (view.left !== undefined && view.left >= SD_AMBER_MS) node.dataset.wasAbove = '1';
 }
@@ -3784,7 +3880,7 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
       const last = flow.index >= flow.total - 1;
       return el('div', { class: 'tc-flow-nav', role: 'group', 'aria-label': `Step ${flow.index + 1} of ${flow.total}` }, [
         el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', 'data-flow-nav': 'back', text: '← Back', disabled: sending || flow.index === 0, onClick: () => showFlowStep(msg, flow.index - 1, 'back') }),
-        el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Copy', onClick: (e) => copyText(msg.content, 'Copied as Markdown', e.currentTarget) }),
+        ui.copyButton({ text: msg.content, label: 'Copy', ariaLabel: 'Copy answer as Markdown', className: 'tc-btn-subtle tc-btn-sm' }),
         last
           ? el('span', { class: 'tc-flow-done tc-muted-sm', text: 'Last step' })
           : el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm tc-flow-next', 'data-flow-nav': 'next', text: `Next: ${flow.titles[flow.index + 1] || 'next step'} →`, disabled: sending, onClick: () => showFlowStep(msg, flow.index + 1, 'next') })
@@ -4113,6 +4209,8 @@ function openNewProjectDrawer(initialTab = 'team') {
     let recCategory = null;
     let teamFilter = null;
     const previewOpen = new Set();
+    // One click deploy tiles whose small Deploy confirm is open.
+    const deployConfirm = new Set();
     const previews = new Map();
     // The IBM Cloud community registry (Community tab), loaded on first open and searched on the server.
     let communityDAs = [];
@@ -4230,21 +4328,21 @@ function openNewProjectDrawer(initialTab = 'team') {
      * cost, IBM-verified, then self-destruct timer. Carbon-style tags; nothing renders when there are none.
      */
     function daTags(item) {
+      // Quiet read-only tags, one neutral style (nothing that looks like a button): community, one click deploy, the
+      // flavor (without pricing), cost, IBM-verified, self-destruct timer.
       const out = [];
+      const tag = (text, title = '') => el('span', { class: 'tc-tag tc-tag-quiet', ...(title ? { title } : {}), text });
       const community = item.source === 'community';
-      if (community) out.push(el('span', { class: 'tc-tag tc-tag-purple', title: 'From the IBM Cloud community registry.', text: 'Community' }));
+      if (community) out.push(tag('Community', 'From the IBM Cloud community registry.'));
       if (item.oneClick) {
-        const flavors = (item.oneClickFlavors || []).join(', ');
-        out.push(el('span', { class: 'tc-tag tc-tag-green', title: `Every required input has a default, so it deploys without filling anything in${flavors ? ` (${flavors})` : ''}.`, text: 'One click deploy' }));
+        const flavors = (item.oneClickFlavors || []).map(cleanFlavorLabel).join(', ');
+        out.push(tag('One click deploy', `Every required input has a default, so it deploys without filling anything in${flavors ? ` (${flavors})` : ''}.`));
       }
-      // Community registry tiles list their flavors (up to three) after the cost; other tiles show the one flavor first.
-      const flavors = community && item.variations?.length ? item.variations.slice(0, 3) : [String(item.flavor || '').trim()].filter(Boolean);
-      if (!community) for (const f of flavors) out.push(el('span', { class: 'tc-tag tc-tag-blue', text: f }));
-      if (item.cost?.free) out.push(el('span', { class: 'tc-tag tc-tag-green', text: item.cost.label }));
-      else if (item.cost) out.push(createExternalLink(item.cost.url, item.cost.label, { className: 'tc-tag tc-tag-gray' }));
-      if (community) for (const f of flavors) out.push(el('span', { class: 'tc-tag tc-tag-blue', text: f }));
-      if (item.verified) out.push(el('span', { class: 'tc-tag tc-tag-gray', text: 'IBM-verified' }));
-      if (item.ephemeralReady) out.push(el('span', { class: 'tc-tag tc-tag-gray', title: 'Projects started from this template can run on a self-destruct timer.', text: 'Self-destruct timer' }));
+      const flavors = (community && item.variations?.length ? item.variations.slice(0, 3) : [String(item.flavor || '').trim()]).map(cleanFlavorLabel).filter(Boolean);
+      for (const f of flavors) out.push(tag(f));
+      if (item.cost?.label) out.push(tag(item.cost.label));
+      if (item.verified) out.push(tag('IBM-verified'));
+      if (item.ephemeralReady) out.push(tag('Self-destruct timer', 'Projects started from this template can run on a self-destruct timer.'));
       return out.length ? el('div', { class: 'tc-tag-group', role: 'list', 'aria-label': 'Tags' }, out.map((t) => (t.setAttribute('role', 'listitem'), t))) : null;
     }
 
@@ -4290,6 +4388,8 @@ function openNewProjectDrawer(initialTab = 'team') {
       // Once a template is picked, the tabs and filters step aside; Back brings them back.
       tabs.element.hidden = Boolean(selectedOffering) || importOpen || !isAdmin();
       searchIn.hidden = importOpen || Boolean(selectedOffering);
+      // The team catalog puts the filter in its toolbar row; every other view keeps it above the content.
+      if (searchIn.parentElement !== content.parentElement) content.before(searchIn);
       content.textContent = '';
 
       if (importOpen && !selectedOffering) {
@@ -4607,26 +4707,31 @@ function openNewProjectDrawer(initialTab = 'team') {
         return `${item.label} ${item.name} ${item.description} ${item.category || ''}`.toLowerCase().includes(q);
       });
 
-      // Everyone can bring in a project that already exists in IBM Cloud; Admins also get Catalog Management links
-      // for this team catalog, where Add product brings in the team's own templates.
+      // Everyone can bring in a project that already exists in IBM Cloud. One row: the filter, then Import existing.
+      // Admins' Catalog Management link sits at the foot of the list; an empty catalog puts every action in its empty state.
       const openImport = () => { importOpen = true; selectedOffering = null; renderTab(); };
-      content.appendChild(
-        ui.actionRow({
-          className: 'tc-catalog-admin-bar',
-          start: [el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', id: 'tc-np-import', text: 'Import an existing project', onClick: openImport })],
-          end: isAdmin()
-            ? [
-                createExternalLink(cat.teamCatalogManageUrl || cat.teamCatalogUrl, 'Add your templates ↗', { className: 'tc-btn-subtle tc-btn-xs' }),
-                createExternalLink(cat.teamCatalogManageUrl || cat.teamCatalogUrl, 'Manage team catalog ↗', { className: 'tc-btn-subtle tc-btn-xs' })
-              ]
-            : []
-        })
-      );
       if (rawList.length === 0) {
-        // Admins add templates from the IBM Cloud catalog tab (or Add your templates above); members import or ask an Admin.
-        content.appendChild(emptyView('teamCatalog', {}, () => (isAdmin() ? tabs.select('ibm') : openImport()), { compact: false }));
+        searchIn.hidden = true;
+        const manageUrl = cat.teamCatalogManageUrl || cat.teamCatalogUrl;
+        const empty = emptyView('teamCatalog', {}, null, { compact: false });
+        empty.append(el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, isAdmin()
+            ? [
+                el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Add from IBM Cloud catalog', onClick: () => tabs.select('ibm') }),
+                el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', id: 'tc-np-import', text: 'Import an existing project', onClick: openImport }),
+                manageUrl ? createExternalLink(manageUrl, 'Manage in IBM Cloud ↗', { className: 'tc-link-inline' }) : null
+              ].filter(Boolean)
+            : [
+                el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', id: 'tc-np-import', text: 'Import an existing project', onClick: openImport }),
+                el('span', { class: 'tc-muted-sm', text: 'Ask an Admin to add templates.' })
+              ]));
+        content.appendChild(empty);
         return;
       }
+      searchIn.hidden = false;
+      content.prepend(el('div', { class: 'tc-catalog-toolbar' }, [searchIn, el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', id: 'tc-np-import', text: 'Import existing', 'aria-label': 'Import existing project', onClick: openImport })]));
+      const manageFoot = isAdmin() && (cat.teamCatalogManageUrl || cat.teamCatalogUrl)
+        ? el('p', { class: 'tc-muted-sm tc-catalog-foot' }, ['Add your own templates in ', createExternalLink(cat.teamCatalogManageUrl || cat.teamCatalogUrl, 'Catalog Management ↗', { className: 'tc-link-inline' }), '.'])
+        : null;
 
       if (list.length === 0) {
         content.appendChild(emptyView('catalogNoMatch', { mode: teamFilter === 'one-click' ? 'one-click' : '', query: q }));
@@ -4634,106 +4739,118 @@ function openNewProjectDrawer(initialTab = 'team') {
       }
 
       for (const item of list) content.appendChild(daCard(item));
+      if (manageFoot) content.appendChild(manageFoot);
     }
 
+    /** One click deploy: name, flavor, region and timer from the defaults, after a small confirm. */
+    function oneClickPayload(item) {
+      const sd = item.ephemeralReady ? cat.selfDestruct : null;
+      const pol = sd?.policy;
+      const choice = pol ? (sd.choices || []).find((c) => c.hours === pol.defaultTtlHours)?.id || 'custom' : '';
+      return {
+        name: `${item.name}-dev`,
+        region: item.region || state.me?.region || 'us-south',
+        offeringName: item.label,
+        catalogId: item.catalogId,
+        offeringId: item.id,
+        flavorName: item.flavor,
+        inputs: {},
+        ...(pol ? { selfDestruct: { choice, ...(choice === 'custom' ? { customHours: pol.defaultTtlHours } : {}) } } : {})
+      };
+    }
+    function deployNow(item, control) {
+      const payload = oneClickPayload(item);
+      const pendingId = `pending-${Date.now()}`;
+      return optimistic({
+        key: `create-project:${payload.name}`,
+        control,
+        apply: () => {
+          state.projects = [{ id: pendingId, name: payload.name, region: payload.region, configCount: 1, statusLabel: 'Deploying…', statusTone: 'neutral', outputs: [], pending: true }, ...(state.projects || [])];
+          renderProjects();
+          return () => { state.projects = (state.projects || []).filter((p) => p.id !== pendingId); renderProjects(); };
+        },
+        request: () => api('/api/projects', { method: 'POST', body: JSON.stringify(payload) }),
+        reconcile: (resp) => {
+          state.projects = (state.projects || []).map((p) => (p.id === pendingId ? resp.project : p));
+          renderProjects();
+          deployConfirm.delete(item.id);
+          renderTab();
+          showToast(resp.warning || resp.notice || `Deploying ${resp.project.name}`, { action: { label: 'Open project', onClick: () => openProjectOutputsDrawer(resp.project.id) } });
+        },
+        saved: ''
+      });
+    }
+    function deployConfirmBox(item) {
+      const p = oneClickPayload(item);
+      const timer = p.selfDestruct ? formatHours(cat.selfDestruct.policy.defaultTtlHours) : 'None';
+      const rows = [['Name', p.name], ['Flavor', cleanFlavorLabel(item.flavor) || 'Default'], ['Region', p.region], ['Resource group', state.me?.resourceGroupName || 'Team default'], ['Self-destruct timer', timer]];
+      const go = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Deploy', onClick: (e) => deployNow(item, e.currentTarget) });
+      return el('div', { class: 'tc-deploy-confirm', role: 'group', 'aria-label': `Deploy ${item.label}` }, [
+        el('dl', { class: 'tc-deploy-facts' }, rows.flatMap(([k, v]) => [el('dt', { text: k }), el('dd', { text: v })])),
+        ui.actionRow({
+          start: [go, el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Cancel', onClick: () => { deployConfirm.delete(item.id); renderTab(); } })],
+          end: [el('button', { type: 'button', class: 'tc-link-btn', text: 'Change settings', onClick: () => { deployConfirm.delete(item.id); selectedOffering = item; renderTab(); } })]
+        })
+      ]);
+    }
+
+    /**
+     * A catalog tile: title, description, quiet tags, ONE primary action and a ⋯ menu for the rest.
+     * Team catalog: Deploy (one click deploy, after a small confirm) or Configure & launch. IBM Cloud / Community:
+     * Admins Add to team catalog (adds at once), then "In team catalog ✓". The ⋯ menu holds Open in IBM Cloud catalog,
+     * Preview diagram, and for Admins Allow self-destruct timer and Remove from team catalog.
+     */
     function daCard(item) {
       // Projects start only from the team catalog (the server refuses anything else).
       const launchable = activeTab === 'team' || item.inTeamCatalog;
-      const actions = el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
-        launchable
-          ? el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Configure & launch', onClick: () => { selectedOffering = item; renderTab(); } })
-          : el('span', { class: 'tc-muted-sm', text: isAdmin() ? 'Add it to the team catalog to launch it.' : 'Ask an Admin to add it to the team catalog.' })
-      ]);
-
-      if (isAdmin()) {
-        if (activeTab === 'team' && cat.selfDestruct && 'addedBy' in item) {
-          // IBM Cloud architectures opt in here; Private Catalog offerings opt in with the teamspace:ephemeral_ready tag.
-          const chk = el('input', { type: 'checkbox', checked: Boolean(item.ephemeral), disabled: isInFlight(`team-da-sd:${item.id}`) || repoReadOnly() });
-          chk.addEventListener('change', () =>
-            optimistic({
-              key: `team-da-sd:${item.id}`,
-              control: chk,
-              apply: () => {
-                const before = { ephemeral: item.ephemeral, ready: item.ephemeralReady };
-                item.ephemeral = chk.checked;
-                item.ephemeralReady = chk.checked || (item.tags || []).includes('teamspace:ephemeral_ready');
-                renderTab();
-                return () => {
-                  item.ephemeral = before.ephemeral;
-                  item.ephemeralReady = before.ready;
-                  renderTab();
-                };
-              },
-              request: () => api(`/api/catalog/team-das/${encodeURIComponent(item.id)}`, { method: 'PATCH', body: JSON.stringify({ ephemeral: chk.checked }) }),
-              saved: chk.checked ? 'Self-destruct timer allowed' : 'Self-destruct timer turned off for this template'
-            })
-          );
-          actions.appendChild(el('label', { class: 'tc-layout-show' }, [chk, el('span', { text: 'Allow self-destruct timer' })]));
-        }
-        if (activeTab === 'team') {
-          actions.appendChild(
-            el('button', {
-              type: 'button',
-              class: 'tc-btn-subtle tc-btn-xs tc-btn-danger',
-              text: 'Remove',
-              disabled: isInFlight(`team-da:${item.id}`),
-              onClick: () =>
-                optimistic({
-                  key: `team-da:${item.id}`,
-                  apply: () => {
-                    const before = { team: cat.privateOfferings, pub: publicDAs, comm: communityDAs };
-                    const same = (d) => d.id === item.id || (item.name && d.name === item.name);
-                    cat.privateOfferings = (cat.privateOfferings || []).filter((d) => !same(d));
-                    publicDAs = publicDAs.map((d) => (same(d) ? { ...d, inTeamCatalog: false } : d));
-                    communityDAs = communityDAs.map((d) => (same(d) ? { ...d, inTeamCatalog: false } : d));
-                    updateTabCounts();
-                    renderTab();
-                    return () => {
-                      cat.privateOfferings = before.team;
-                      publicDAs = before.pub;
-                      communityDAs = before.comm;
-                      updateTabCounts();
-                      renderTab();
-                    };
-                  },
-                  request: () => api(`/api/catalog/team-das/${encodeURIComponent(item.id)}`, { method: 'DELETE' }),
-                  reconcile: () => refreshCatalogData().catch(() => {}),
-                  saved: `Removed ${item.label} from team catalog`
-                })
-            })
-          );
-        } else if (item.inTeamCatalog) {
-          actions.appendChild(el('span', { class: 'tc-state-pill tone-green', text: '✓ In team catalog' }));
-        } else {
-          // Adding shows the diagram first; with a linked repo it's a governed change (a PR by default).
-          actions.appendChild(
-            ui.toggleButton({
-              labels: ['+ Add to team catalog', 'Hide preview'],
-              expanded: previewOpen.has(item.id),
-              className: 'tc-btn-subtle tc-btn-xs',
-              disabled: isInFlight(`team-da:${item.id}`),
-              onToggle: (open) => {
-                if (open) previewOpen.add(item.id);
-                else previewOpen.delete(item.id);
-                renderTab();
-              }
-            })
-          );
-        }
-      } else if (activeTab === 'ibm') {
-        actions.appendChild(
-          ui.toggleButton({
-            labels: ['Preview diagram', 'Hide diagram'],
-            expanded: previewOpen.has(item.id),
-            className: 'tc-btn-subtle tc-btn-xs',
-            onToggle: (open) => {
-              if (open) previewOpen.add(item.id);
-              else previewOpen.delete(item.id);
-              renderTab();
-            }
-          })
-        );
+      const admin = isAdmin();
+      let primary = null;
+      if (launchable && item.oneClick) {
+        primary = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Deploy', onClick: () => { if (deployConfirm.has(item.id)) deployConfirm.delete(item.id); else deployConfirm.add(item.id); renderTab(); } });
+      } else if (launchable) {
+        primary = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Configure & launch', onClick: () => { selectedOffering = item; renderTab(); } });
+      } else if (admin) {
+        primary = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Add to team catalog', disabled: isInFlight(`team-da:${item.id}`), onClick: (e) => { e.stopPropagation(); addToTeam(); } });
       }
+      const inTeam = activeTab !== 'team' && item.inTeamCatalog ? el('span', { class: 'tc-tag tc-tag-quiet', text: 'In team catalog ✓' }) : null;
+      const hint = !primary && !inTeam ? el('span', { class: 'tc-muted-sm', text: 'Ask an Admin to add it to the team catalog.' }) : null;
+
+      const removeFromTeam = () =>
+        optimistic({
+          key: `team-da:${item.id}`,
+          apply: () => {
+            const before = { team: cat.privateOfferings, pub: publicDAs, comm: communityDAs };
+            const same = (d) => d.id === item.id || (item.name && d.name === item.name);
+            cat.privateOfferings = (cat.privateOfferings || []).filter((d) => !same(d));
+            publicDAs = publicDAs.map((d) => (same(d) ? { ...d, inTeamCatalog: false } : d));
+            communityDAs = communityDAs.map((d) => (same(d) ? { ...d, inTeamCatalog: false } : d));
+            updateTabCounts();
+            renderTab();
+            return () => {
+              cat.privateOfferings = before.team;
+              publicDAs = before.pub;
+              communityDAs = before.comm;
+              updateTabCounts();
+              renderTab();
+            };
+          },
+          request: () => api(`/api/catalog/team-das/${encodeURIComponent(item.id)}`, { method: 'DELETE' }),
+          reconcile: () => refreshCatalogData().catch(() => {}),
+          saved: `Removed ${item.label} from team catalog`
+        });
+      const toggleTimer = (on) =>
+        optimistic({
+          key: `team-da-sd:${item.id}`,
+          apply: () => {
+            const before = { ephemeral: item.ephemeral, ready: item.ephemeralReady };
+            item.ephemeral = on;
+            item.ephemeralReady = on || (item.tags || []).includes('teamspace:ephemeral_ready');
+            renderTab();
+            return () => { item.ephemeral = before.ephemeral; item.ephemeralReady = before.ready; renderTab(); };
+          },
+          request: () => api(`/api/catalog/team-das/${encodeURIComponent(item.id)}`, { method: 'PATCH', body: JSON.stringify({ ephemeral: on }) }),
+          saved: on ? 'Self-destruct timer allowed' : 'Self-destruct timer turned off for this template'
+        });
 
       const addToTeam = () => {
         const { cost, verified, recommended: _rec, categories, inTeamCatalog, keywords: _kw, versionLocator: _vl, ...payload } = item;
@@ -4764,20 +4881,27 @@ function openNewProjectDrawer(initialTab = 'team') {
         });
       };
 
-      // The item's own catalog page (not a console page), so the label says catalog.
-      const catalogLink = createExternalLink(item.consoleUrl, 'Open in IBM Cloud catalog ↗', { className: 'tc-btn-subtle tc-btn-xs', title: `Open ${item.label} in IBM Cloud catalog` });
-      // Visible text first, then which item and the new tab for screen readers (WCAG 2.5.3).
-      catalogLink.append(el('span', { class: 'tc-sr-only', text: `: ${item.label} (opens in a new tab)` }));
-      actions.appendChild(catalogLink);
+      const browsing = activeTab === 'ibm' || activeTab === 'community';
+      const menu = ui.overflowMenu({
+        label: `More actions for ${item.label}`,
+        items: [
+          item.consoleUrl ? { text: 'Open in IBM Cloud catalog ↗', href: item.consoleUrl } : null,
+          browsing ? { text: previewOpen.has(item.id) ? 'Hide diagram' : 'Preview diagram', onSelect: () => { if (previewOpen.has(item.id)) previewOpen.delete(item.id); else previewOpen.add(item.id); renderTab(); } } : null,
+          admin && activeTab === 'team' && cat.selfDestruct && 'addedBy' in item && !repoReadOnly()
+            ? { text: 'Allow self-destruct timer', checked: Boolean(item.ephemeral), disabled: isInFlight(`team-da-sd:${item.id}`), onSelect: () => toggleTimer(!item.ephemeral) }
+            : null,
+          admin && activeTab === 'team' ? { text: 'Remove from team catalog', danger: true, confirmText: 'Click again to remove', disabled: isInFlight(`team-da:${item.id}`), onSelect: removeFromTeam } : null
+        ]
+      });
 
-      const showPreview = (activeTab === 'ibm' || activeTab === 'community') && previewOpen.has(item.id);
-      // Title, a short description, one tag row, then the actions: the same shape on every tile.
+      const showPreview = browsing && previewOpen.has(item.id);
       return el('div', { class: 'tc-list-box tc-da-card' }, [
-        el('strong', { class: 'tc-da-title', text: item.label }),
+        el('div', { class: 'tc-da-head' }, [el('strong', { class: 'tc-da-title', text: item.label }), menu]),
         item.description ? el('p', { class: 'tc-da-desc', title: item.description, text: item.description }) : null,
         daTags(item),
-        showPreview ? previewBox(item, isAdmin() && !item.inTeamCatalog ? addToTeam : null) : null,
-        actions
+        showPreview ? previewBox(item, null) : null,
+        el('div', { class: 'tc-btn-group tc-da-actions' }, [primary, inTeam, hint].filter(Boolean)),
+        deployConfirm.has(item.id) ? deployConfirmBox(item) : null
       ]);
     }
 
@@ -5160,9 +5284,9 @@ function openTeamDrawer() {
         actions: [
           canMintAgents
             ? ui.headerButton({
-                text: agents.length ? 'Manage keys →' : 'Connect agent →',
-                ariaLabel: agents.length ? 'Manage keys → in Work with AI' : 'Connect agent → in Work with AI',
-                onClick: () => openConnectAiDrawer(agents.length ? 'tokens' : 'connect')
+                text: 'Connect an agent →',
+                ariaLabel: 'Connect an agent in Work with AI',
+                onClick: () => openConnectAiDrawer('connect')
               })
             : null
         ]
@@ -5174,67 +5298,14 @@ function openTeamDrawer() {
         agentsBox.append(ui.notice({
           tone: 'info',
           title: 'watsonx Orchestrate write access',
-          text: 'This deployment asks for Orchestrate write access. The deploy key stays read-only: create a 7-day write key in Work with AI → Connect your agent → watsonx Orchestrate and paste it into the Orchestrate connection.'
+          text: 'This deployment asks for Orchestrate write access. The deploy key stays read-only: pick watsonx Orchestrate in Work with AI → Connect your agent, choose Use a write key instead and paste it into the Orchestrate connection.'
         }));
       }
       if (!agents.length) {
         agentsBox.appendChild(emptyView('connectedAgents'));
         return;
       }
-      const list = el('div', { class: 'tc-agents-list' });
-      const nowMs = Date.now();
-      for (const ag of agents) {
-        const usedMs = ag.lastUsedAt ? Date.parse(ag.lastUsedAt) : 0;
-        const recent = Boolean(usedMs && nowMs - usedMs < 24 * 60 * 60 * 1000);
-        // Owner, access and last active: no client-name tags (they mostly read "mcp").
-        const statusText = ag.lastUsedAt ? `${recent ? 'Active' : 'Last active'} ${formatRelativeTime(ag.lastUsedAt)}` : 'Not connected yet';
-        const ownerText = ag.oauth ? `Signed in by ${ag.ownerName || 'a team member'} (OAuth)` : ag.ownerName ? `Key by ${ag.ownerName}` : 'Shared key';
-        const accessText = ag.write ? 'Read and write' : 'Read-only';
-        const client = agentClientFor(ag.lastClientName, ag.clientName, ag.label);
-        // Deploy keys warn a month ahead: a person has to put the new key into Orchestrate.
-        const expiry = expiryInfo(ag.expiresAt, { oauth: ag.oauth, warnDays: ag.deploy ? 30 : 7 });
-        const revoke = ag.canRevoke
-          ? ui.confirmButton({
-              text: 'Revoke',
-              confirmText: 'Revoke key? This agent stops working immediately.',
-              ariaLabel: `Revoke ${ag.label}`,
-              onConfirm: () => optimistic({
-                key: `mcp-revoke:${ag.id}`,
-                apply: () => {
-                  const before = state.team;
-                  state.team = { ...(before || {}), connectedAgents: (before?.connectedAgents || []).filter((x) => x.id !== ag.id) };
-                  drawAgents();
-                  return () => { state.team = before; drawAgents(); };
-                },
-                // The same route and rules as Work with AI → MCP keys (Admins any key, members their own; audited).
-                request: () => api(`/api/mcp-tokens/${encodeURIComponent(ag.id)}`, { method: 'DELETE' }),
-                reconcile: async () => { await loadTeam(); drawAgents(); },
-                saved: `Revoked ${ag.label}`
-              })
-            })
-          : null;
-        list.appendChild(
-          el('div', { class: 'tc-agent-row' }, [
-            el('div', { class: 'tc-agent-ident' }, [
-              iconSpan(agentClientIconSvg(client), `tc-agent-icon is-${client.tone}`),
-              el('div', { style: 'min-width:0;flex:1;' }, [
-                el('div', { style: 'display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap;' }, [
-                  el('strong', { style: 'font-size:0.85rem;', text: ag.label }),
-                  el('span', { class: `tc-tag ${ag.write ? 'tc-tag-yellow' : 'tc-tag-gray'}`, text: accessText }),
-                  expiry ? el('span', { class: `tc-tag ${expiry.warn ? 'tc-tag-yellow' : 'tc-tag-gray'}`, title: ag.expiresAt ? new Date(ag.expiresAt).toLocaleString() : '', text: expiry.text }) : null
-                ]),
-                client.id !== 'other' && client.name !== ag.label ? el('div', { class: 'tc-muted-sm' }, [agentClientTag(client)]) : null,
-                expiry?.warn && ag.deploy ? el('div', { class: 'tc-muted-sm', text: 'Regenerate it in MCP keys and paste the new key into the Orchestrate connection, or update the deployment: a release update issues a fresh key.' }) : null,
-                el('div', { class: 'tc-token-status' }, [
-                  el('span', { class: `tc-agent-dot ${ag.lastUsedAt ? (recent ? 'is-recent' : 'is-used') : 'is-idle'}`, 'aria-hidden': 'true' }),
-                  el('span', { class: 'tc-muted-sm', text: `${ownerText} · ${statusText}` })
-                ])
-              ]),
-              revoke
-            ])
-          ])
-        );
-      }
+      const list = el('div', { class: 'tc-agents-list' }, agentRows(agents, { onRevoked: () => loadTeam().then(() => { if (state.activeDrawer === 'team') drawAgents(); }).catch(() => {}) }));
       agentsBox.appendChild(list);
     }
 
@@ -5735,7 +5806,6 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         contrastNote.textContent = low.length ? `Low contrast: ${low.slice(0, 3).join(', ')}${low.length > 3 ? ` and ${low.length - 3} more` : ''}. Text needs 4.5:1 to pass WCAG AA.` : '';
         contrastNote.hidden = !low.length;
         if (previewReady) updatePreview();
-        if (fontPreview) drawFontNotes();
       }
       const resetThemeBtn = el('button', {
         type: 'button',
@@ -5777,10 +5847,6 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         el('p', { class: 'tc-font-preview-text', text: 'Projects, apps and notes in one place. Small labels read like this: 3 configs, updated 5m ago.' }),
         el('code', { class: 'tc-font-preview-code', text: 'ibmcloud project list --output json' })
       ], { className: 'tc-font-preview', label: 'Font preview' });
-      const fontNotes = el('div', { class: 'tc-font-notes' });
-      function drawFontNotes() {
-        fontNotes.replaceChildren(...fontReadabilityWarnings(draftFonts).map((text) => noticeBox({ tone: 'warning', title: 'Readability', text })));
-      }
       const resetFontsBtn = el('button', {
         type: 'button',
         class: 'tc-btn-subtle tc-btn-xs',
@@ -5796,15 +5862,15 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         fontSelects.headings,
         fontSelects.code,
         fontPreview,
-        fontNotes,
         el('div', {}, [resetFontsBtn]),
-        el('span', { class: 'tc-muted-sm', text: 'Fonts preview immediately. The App ID sign-in page uses its own font; it takes your logo and accent color.' })
+        el('span', { class: 'tc-muted-sm', text: 'Fonts preview immediately, already sized for easy reading: Teamspace evens out each font’s size and weight. The App ID sign-in page uses its own font; it takes your logo and accent color.' })
       ], { open: focusSection === 'fonts' });
       buildSwatches();
-      drawFontNotes();
 
       // AI Assistant identity (name & icon) lives in Style alongside console branding.
       const assistantNameIn = el('input', { type: 'text', class: 'tc-input', value: cfg.assistantName || 'Teamspace', maxlength: 60, placeholder: 'Teamspace' });
+      // The line under Ask's title on Home: plain text, up to 80 characters.
+      const assistantSubIn = el('input', { type: 'text', class: 'tc-input', id: 'tc-ask-subtitle', value: cfg.assistantSubtitle || DEFAULT_ASK_SUBTITLE, maxlength: 80, placeholder: DEFAULT_ASK_SUBTITLE });
       const assistantPicker = createLogoPicker({
         presetsMap: ASSISTANT_ICONS,
         initialKey: cfg.assistantIcon || 'spark',
@@ -5816,6 +5882,10 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         el('div', { class: 'tc-field' }, [
           el('label', { class: 'tc-label', text: 'Assistant Name' }),
           assistantNameIn
+        ]),
+        el('div', { class: 'tc-field' }, [
+          el('label', { class: 'tc-label', for: 'tc-ask-subtitle', text: 'Ask subtitle' }),
+          withRestoreDefault(assistantSubIn, DEFAULT_ASK_SUBTITLE, 'Ask subtitle')
         ]),
         assistantPicker.node
       ], { open: focusSection === 'assistant', id: 'tc-settings-acc-assistant' });
@@ -5876,6 +5946,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
             brandIcon: brandPicker.getKey(),
             customBrandIconUrl: brandPicker.getCustomUrl(),
             assistantName: assistantNameIn.value,
+            assistantSubtitle: assistantSubIn.value,
             assistantIcon: assistantPicker.getKey(),
             customAssistantIconUrl: assistantPicker.getCustomUrl(),
             theme: draftTheme,
@@ -5895,6 +5966,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
             brandIcon: 'team',
             customBrandIconUrl: '',
             assistantName: 'Teamspace',
+            assistantSubtitle: DEFAULT_ASK_SUBTITLE,
             assistantIcon: 'spark',
             customAssistantIconUrl: '',
             theme: DEFAULT_THEME,
@@ -5908,6 +5980,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
       lockControls(titleIn, 'title');
       lockControls(brandPicker.node, 'brandIcon', 'customBrandIconUrl');
       lockControls(assistantNameIn, 'assistantName');
+      lockControls(assistantSubIn, 'assistantSubtitle');
       lockControls(assistantPicker.node, 'assistantIcon', 'customAssistantIconUrl');
       previewReady = true;
       updatePreview();
@@ -6585,10 +6658,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
             style: 'margin:0;',
             text: 'Tells Teamspace the moment the configuration repo changes, so it never waits for the next sync. With it, a push (for example a teammate or an agent editing notes.md or a skill) shows up in Teamspace within seconds, and a merged pull request (a catalog, skill or project change someone approved) is applied as soon as it merges. Without it, changes arrive on restart or when an Admin clicks Sync now.'
           }),
-          el('div', { class: 'tc-repo-head' }, [
-            el('code', { class: 'tc-repo-ellipsis', text: webhook.url || '' }),
-            el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Copy', onClick: (e) => copyText(webhook.url, 'Copied webhook URL', e.currentTarget) })
-          ]),
+          ui.copyField(webhook.url || '', { ariaLabel: 'Copy webhook URL' }),
           el('p', {
             class: 'tc-muted-sm',
             style: 'margin:0;',
@@ -7155,206 +7225,103 @@ function keyRevealBlock(token, { title = 'Your key (shown once)' } = {}) {
   ]);
 }
 
-/* Connect tab (Work with AI drawer). Admins and members (when member keys are on) generate a read-only MCP key, shown
-   once and copied on its own; the prompt refers to ${TEAMSPACE_MCP_TOKEN} and never holds the key. */
-async function renderConnectTab(panel, { admin, canMint, setupPrompt, kitUrl, openTokens, onKeysChanged }) {
-  const intro = el('p', {
-    class: 'tc-muted-sm',
-    style: 'margin:0;',
-    text: 'One prompt connects IBM Bob, Claude Code, Cursor or any MCP agent to this Teamspace: the Agent Kit, your team skills and a read-only MCP server. The key is shown once and copied on its own; the prompt reads it from TEAMSPACE_MCP_TOKEN.'
-  });
-
-  const advanced = disclosure({
-    className: 'tc-settings-details',
-    bodyClass: 'tc-settings-details-body',
-    head: [el('span', { text: 'Advanced' })],
-    body: [
-      el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'The prompt for an agent that already has a key in TEAMSPACE_MCP_TOKEN, and the Agent Kit to set up by hand.' }),
-      el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
-        el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Copy prompt', onClick: (e) => copyText(setupPrompt, 'Copied prompt', e.currentTarget) }),
-        el('a', { class: 'tc-btn-subtle tc-btn-sm', href: kitUrl, download: 'teamspace-agent-kit.zip', text: 'Download Agent Kit' })
-      ]),
-      collapsiblePrompt(setupPrompt)
-    ]
-  });
+/* Connect your agent (Work with AI drawer): one path. Pick the client, take its one action, sign in when the agent asks,
+   and watch the live status turn to Connected. Static keys are made on the spot only where a client needs one
+   (watsonx Orchestrate, Other → use a key, CI); everything else sits behind "Other ways to connect". Pure parts
+   (actions, deep links, key defaults, the connected check) live in connectAgent.js. */
+async function renderConnectTab(panel, { admin, canMint, setupPrompt, kitUrl, keysSection, refreshKeys, onKeysChanged }) {
+  const me = state.me || {};
+  const mcpUrl = me.mcpUrl || `${location.origin}/mcp`;
+  // Demo mode previews the sign-in path (its own sign-in is simulated).
+  const oauth = Boolean(me.mcpOauthEnabled || me.demoMode);
+  const writeAllowed = Boolean(state.config?.agents?.writeEnabled && !state.config?.agents?.readOnly);
+  const kitLink = () => el('a', { class: 'tc-btn-subtle tc-btn-sm', href: kitUrl, download: 'teamspace-agent-kit.zip', text: 'Download Agent Kit' });
 
   if (!canMint) {
     panel.append(
-      intro,
-      ui.notice({ text: 'Ask an Admin for a key and store it as TEAMSPACE_MCP_TOKEN, then paste this prompt into your agent.' }),
+      ui.notice({ title: 'Agent connections are off', text: 'Your Admin turned off personal agent connections. Ask an Admin for a key, then store it as TEAMSPACE_MCP_TOKEN.' }),
       el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
-        el('button', { type: 'button', class: 'tc-pill-cta', text: 'Copy prompt', onClick: (e) => copyText(setupPrompt, 'Copied prompt', e.currentTarget) }),
-        el('a', { class: 'tc-btn-subtle tc-btn-sm', href: kitUrl, download: 'teamspace-agent-kit.zip', text: 'Download Agent Kit' })
-      ]),
-      collapsiblePrompt(setupPrompt)
+        el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Copy setup prompt', onClick: (e) => copyText(setupPrompt, 'Copied prompt', e.currentTarget) }),
+        kitLink()
+      ])
     );
-    return;
+    return { stop: () => {} };
   }
 
-  const labelIn = el('input', { type: 'text', class: 'tc-input', maxlength: '64', autocomplete: 'off', placeholder: 'e.g. IBM Bob on my laptop' });
-  const ttlChoices = admin
-    ? [
-        el('option', { value: '7', text: '7 days' }),
-        el('option', { value: '30', selected: true, text: '30 days' }),
-        el('option', { value: '90', text: '90 days' })
-      ]
-    : [
-        el('option', { value: '7', text: '7 days' }),
-        el('option', { value: '30', selected: true, text: '30 days' })
-      ];
-  const ttlSel = el('select', { class: 'tc-select' }, ttlChoices);
-  // Write keys (agent actions) only when an Admin turned them on; they last 1 or 7 days.
-  const access = state.config?.agents?.writeEnabled && !state.config?.agents?.readOnly ? keyAccessField() : null;
-  access?.sel.addEventListener('change', () => {
-    const write = access.sel.value === 'write';
-    ttlSel.replaceChildren(...(write ? [['1', '1 day'], ['7', '7 days']] : admin ? [['7', '7 days'], ['30', '30 days'], ['90', '90 days']] : [['7', '7 days'], ['30', '30 days']]).map(([v, t]) => el('option', { value: v, text: t, selected: v === '7' })));
-  });
-  const reveal = el('div', { class: 'tc-settings-section', hidden: true });
-  const genBtn = el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm', text: 'Generate prompt' });
-  const form = el('form', { class: 'tc-settings-section' }, [
-    el('h3', { class: 'tc-settings-section-title', text: 'Generate prompt' }),
-    !admin
-      ? el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Creates a personal read-only key (up to 2 active). Revoke it anytime in MCP tokens.' })
-      : null,
-    el('div', { style: 'display:grid;grid-template-columns:1.4fr 0.8fr;gap:0.5rem;align-items:end;' }, [
-      el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Key name' }), labelIn]),
-      el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Expires after' }), ttlSel])
-    ]),
-    access ? access.field : null,
-    el('div', { class: 'tc-btn-group' }, [genBtn])
-  ]);
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    genBtn.disabled = true;
-    try {
-      const minted = await api('/api/mcp-tokens', {
-        method: 'POST',
-        body: JSON.stringify({ label: labelIn.value.trim() || 'Coding agent', ttlDays: Number(ttlSel.value), access: access?.sel.value || 'read' })
-      });
-      labelIn.value = '';
-      reveal.replaceChildren(
-        keyRevealBlock(minted.token),
-        el('label', { class: 'tc-label', text: 'Your prompt (no key in it)' }),
-        collapsiblePrompt(setupPrompt),
-        el('div', { class: 'tc-btn-group' }, [
-          el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Copy prompt', onClick: (e) => copyText(setupPrompt, 'Copied prompt', e.currentTarget) })
-        ]),
-        el('p', { class: 'tc-muted-sm', style: 'margin:0;' }, [
-          'Revoke the key anytime in ',
-          el('button', { type: 'button', class: 'tc-link-btn', text: 'MCP tokens', onClick: openTokens }),
-          '.'
-        ])
-      );
-      reveal.hidden = false;
+  /** Make a key now with the defaults; at a cap, offer to replace the person's oldest unused key. Resolves the key or null. */
+  async function mintKey(clientName, into, { write = false } = {}) {
+    const go = async (replaceOldestUnused) => {
+      const minted = await api('/api/mcp-tokens', { method: 'POST', body: JSON.stringify(autoKeyRequest(clientName, { write, writeAllowed, replaceOldestUnused })) });
       onKeysChanged?.();
       loadTeam().catch(() => {});
-    } catch (err) {
-      showToast(err.message);
-    } finally {
-      genBtn.disabled = false;
-    }
-  });
-
-  if (!state.me?.mcpOauthEnabled) {
-    panel.append(intro, form, reveal, renderOrchestrateSection({ onKeysChanged, openTokens }), advanced);
-    return;
-  }
-  // MCP OAuth is the default for coding agents; static keys are for watsonx Orchestrate, CI and clients without OAuth.
-  intro.textContent = 'Connect IBM Bob, Claude Code, Cursor or any MCP agent to this Teamspace: your team skills and a read-only MCP server.';
-  panel.append(
-    intro,
-    renderOauthSection(openTokens),
-    disclosure({
-      className: 'tc-settings-details',
-      bodyClass: 'tc-settings-details-body',
-      head: [el('span', { text: 'Advanced / Orchestrate / CI: static keys' })],
-      body: [
-        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'For watsonx Orchestrate, CI jobs and agents that can’t sign in with OAuth. The key is shown once; the prompt reads it from TEAMSPACE_MCP_TOKEN.' }),
-        form,
-        reveal,
-        renderOrchestrateSection({ onKeysChanged, openTokens }),
-        advanced
-      ]
-    })
-  );
-}
-
-/* Connect your agent → Paste this URL: MCP OAuth sign-in, nothing to copy but the URL. */
-function renderOauthSection(openTokens) {
-  const mcpUrl = state.me?.mcpUrl || `${location.origin}/mcp`;
-  const prompt = state.me?.agentOauthPrompt || '';
-  const cmd = `claude mcp add --transport http teamspace ${mcpUrl}`;
-  const codeRow = (text, label) => el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;align-items:center;' }, [
-    el('code', { text, style: 'word-break:break-all;' }),
-    el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: label, onClick: (e) => copyText(text, 'Copied', e.currentTarget) })
-  ]);
-  // Client picker: product names in text with Carbon icons (no vendor marks; see agentClients.js).
-  const clientSteps = {
-    'claude-code': () => [codeRow(cmd, 'Copy command')],
-    cursor: () => [el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Cursor Settings → MCP → Add a custom MCP server, or add this to ~/.cursor/mcp.json:' }), codeRow(JSON.stringify({ mcpServers: { teamspace: { url: mcpUrl } } }), 'Copy JSON')],
-    vscode: () => [el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Visual Studio Code with GitHub Copilot: run this, then start the server from the MCP view.' }), codeRow(`code --add-mcp '${JSON.stringify({ name: 'teamspace', type: 'http', url: mcpUrl })}'`, 'Copy command')],
-    bob: () => [el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Add it to .bob/mcp.json. If IBM Bob asks for a key instead of signing in, use Advanced: static keys.' }), codeRow(JSON.stringify({ mcpServers: { teamspace: { type: 'streamable-http', url: mcpUrl } } }), 'Copy JSON')],
-    codex: () => [codeRow(`codex mcp add teamspace --url ${mcpUrl}`, 'Copy command'), el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Then run codex mcp login teamspace to sign in.' })],
-    orchestrate: () => [el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'watsonx Orchestrate can’t sign in with OAuth here: open Advanced / Orchestrate / CI → watsonx Orchestrate for a key and the exact steps.' })],
-    other: () => [el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Add the URL as a remote MCP server (Streamable HTTP). The agent opens your browser to sign in.' })]
-  };
-  const clientHelp = el('div', { style: 'display:flex;flex-direction:column;gap:0.4rem;', 'aria-live': 'polite' });
-  const showClient = (id) => clientHelp.replaceChildren(...(clientSteps[id] || clientSteps.other)());
-  const picker = ui.filterChips({
-    label: 'Your agent',
-    value: 'claude-code',
-    options: [...PICKER_CLIENTS.map((id) => agentClientById(id)), agentClientById('other')].map((c) => [c.id, c.id === 'other' ? 'Other' : c.name, iconSpan(agentClientIconSvg(c), 'tc-agent-client-icon')]),
-    onChange: showClient
-  });
-  showClient('claude-code');
-  return el('div', { class: 'tc-settings-section' }, [
-    el('h3', { class: 'tc-settings-section-title', text: 'Paste this URL' }),
-    el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Add it as a remote MCP server in your coding agent. The agent opens your browser, you sign in to Teamspace and approve: no key to copy or store.' }),
-    codeRow(mcpUrl, 'Copy URL'),
-    el('label', { class: 'tc-label', text: 'Your agent' }),
-    picker.element,
-    clientHelp,
-    el('label', { class: 'tc-label', text: 'Or a prompt that also sets up the team skills' }),
-    collapsiblePrompt(prompt),
-    el('div', { class: 'tc-btn-group' }, [
-      el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Copy prompt', onClick: (e) => copyText(prompt, 'Copied prompt', e.currentTarget) })
-    ]),
-    el('p', { class: 'tc-muted-sm', style: 'margin:0;' }, [
-      'Read-only unless agent actions are on and you approve write access. Each sign-in shows in ',
-      el('button', { type: 'button', class: 'tc-link-btn', text: 'MCP tokens', onClick: openTokens }),
-      ', where you can revoke it.'
-    ])
-  ]);
-}
-
-/* Connect your agent → watsonx Orchestrate: a key, the URL, the exact Orchestrate steps and a server-side Test connection. */
-function renderOrchestrateSection({ onKeysChanged, openTokens }) {
-  const mcpUrl = state.me?.mcpUrl || `${location.origin}/mcp`;
-  const instanceUrl = state.me?.orchestrateInstanceUrl || '';
-  const out = el('div', { class: 'tc-settings-details-body', hidden: true });
-  const createBtn = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Create key for Orchestrate' });
-  const step = (text) => el('li', { class: 'tc-muted-sm', text });
-  // With write access: only when an Admin turned agent actions on (and not read-only); a 7-day write key.
-  const writesOn = Boolean(state.config?.agents?.writeEnabled && !state.config?.agents?.readOnly);
-  const writeChk = el('input', { type: 'checkbox', disabled: !writesOn });
-  const writeField = el('label', { class: 'tc-layout-show', title: writesOn ? '' : 'Agent actions are off' }, [
-    writeChk,
-    el('span', { text: writesOn ? 'With write access (agent actions, 7-day key)' : 'With write access: turn on agent actions in Customize → AI first' })
-  ]);
-  createBtn.addEventListener('click', async () => {
-    createBtn.disabled = true;
+      return minted;
+    };
     try {
-      const write = writesOn && writeChk.checked;
-      const minted = await api('/api/mcp-tokens', { method: 'POST', body: JSON.stringify(write ? { label: 'watsonx Orchestrate (write)', ttlDays: 7, access: 'write' } : { label: 'watsonx Orchestrate', ttlDays: 30 }) });
+      return await go(false);
+    } catch (err) {
+      const swap = err.code === 'key_cap' ? err.data?.replace : null;
+      if (!swap) {
+        into.replaceChildren(ui.notice({ tone: 'warning', title: 'No key made', text: `${err.message} Your keys are under Other ways to connect.` }));
+        return null;
+      }
+      return new Promise((resolve) => {
+        const btn = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: `Replace “${swap.label}”` });
+        btn.addEventListener('click', async () => {
+          btn.disabled = true;
+          try {
+            resolve(await go(true));
+          } catch (e2) {
+            showToast(e2.message);
+            btn.disabled = false;
+          }
+        });
+        into.replaceChildren(
+          ui.notice({ tone: 'warning', title: 'You’re at your key limit', text: `Replace your oldest unused key, “${swap.label}”, with a new one?` }),
+          el('div', { class: 'tc-btn-group' }, [btn])
+        );
+      });
+    }
+  }
+
+  /** A new key shown once: Copy, never on screen, plus its expiry. */
+  const keyBlock = (minted, { env = false } = {}) => el('div', { class: 'tc-connect-key' }, [
+    el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;align-items:center;' }, [
+      ui.copyButton({ text: minted.token, label: 'Copy key', ariaLabel: 'Copy key (shown once)', className: 'tc-pill-cta tc-btn-sm' }),
+      el('span', { class: 'tc-muted-sm', text: `${minted.record.prefix} · ${minted.record.access === 'write' ? 'read and write' : 'read-only'} · ${AUTO_KEY_TTL_DAYS} days · shown once` })
+    ]),
+    env ? el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: `Store it as ${me.mcpTokenEnv || 'TEAMSPACE_MCP_TOKEN'} and send it as Authorization: Bearer <key>. Never paste it into a prompt, a chat or a file you commit.` }) : null
+  ]);
+
+  // Keys made in this panel, per client, so picking a chip again shows the same key instead of making another.
+  const minted = new Map();
+  async function keyFor(id, name, into, opts = {}) {
+    const k = `${id}:${opts.write ? 'w' : 'r'}`;
+    if (!minted.has(k)) {
+      into.replaceChildren(ui.skeletonLines([70, 50]));
+      const m = await mintKey(name, into, opts);
+      if (!m) return null;
+      minted.set(k, m);
+    }
+    return minted.get(k);
+  }
+
+  const step = (text) => el('li', { text });
+  async function orchestrateBody(box) {
+    const name = agentClientById('orchestrate').name;
+    const keyBox = el('div', { class: 'tc-connect-action' });
+    box.replaceChildren(keyBox);
+    const draw = async (write) => {
+      const m = await keyFor('orchestrate', name, keyBox, { write });
+      if (!m) return;
       const result = el('p', { class: 'tc-muted-sm', role: 'status', style: 'margin:0;' });
       const testBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Test connection' });
       testBtn.addEventListener('click', async () => {
         testBtn.disabled = true;
         result.textContent = 'Testing…';
         try {
-          const r = await api('/api/mcp/test-connection', { method: 'POST', body: JSON.stringify({ token: minted.token }) });
+          const r = await api('/api/mcp/test-connection', { method: 'POST', body: JSON.stringify({ token: m.token }) });
           result.textContent = r.ok
-            ? `Connected in ${(r.ms / 1000).toFixed(1)} s: ${r.tools.length} tools, MCP ${r.protocolVersion}.${r.slow ? ' Slow: Orchestrate allows 30 s, so open Teamspace just before importing.' : ''}`
+            ? `Connected in ${(r.ms / 1000).toFixed(1)} s: ${r.tools.length} tools.${r.slow ? ' Slow: Orchestrate allows 30 s, so open Teamspace just before importing.' : ''}`
             : `Failed (${r.status || 'no answer'}): ${r.error || 'unknown error'} after ${(r.ms / 1000).toFixed(1)} s.`;
         } catch (err) {
           result.textContent = err.message;
@@ -7362,51 +7329,209 @@ function renderOrchestrateSection({ onKeysChanged, openTokens }) {
           testBtn.disabled = false;
         }
       });
-      out.replaceChildren(
-        el('label', { class: 'tc-label', text: 'MCP server URL' }),
+      keyBox.replaceChildren(
+        keyBlock(m),
+        ui.copyField(mcpUrl, { ariaLabel: 'Copy MCP server URL' }),
+        el('ol', { class: 'tc-connect-steps' }, [
+          step('In watsonx Orchestrate, open Manage → Connections → Add new connection: name it teamspace, choose Bearer Token and Team credentials, and paste the key for Draft and Live.'),
+          step('In your agent, open Toolset → Add tool → MCP server → Remote MCP server. Paste the URL, pick Streamable HTTP and the teamspace connection.'),
+          step('Import all tools. Orchestrate waits 30 seconds, so run Test connection first to wake Teamspace.')
+        ]),
         el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
-          el('code', { text: mcpUrl, style: 'word-break:break-all;' }),
-          el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Copy URL', onClick: (e) => copyText(mcpUrl, 'Copied URL', e.currentTarget) })
-        ]),
-        el('label', { class: 'tc-label', text: 'Bearer token (shown once)' }),
-        el('div', { class: 'tc-btn-group' }, [
-          el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Copy key', onClick: (e) => copyText(minted.token, 'Copied key', e.currentTarget) }),
-          testBtn
-        ]),
-        result,
-        el('ol', { style: 'margin:0;padding-left:1.2rem;display:flex;flex-direction:column;gap:0.25rem;' }, [
-          step('In watsonx Orchestrate, open Manage → Connections → Add new connection. Name it teamspace, choose Bearer Token, Team credentials, and paste the key for both Draft and Live. Orchestrate keeps the key in its own encrypted field: this is the one place you paste the raw key.'),
-          step('Open your agent in Agent Builder → Toolset → Add tool → MCP server → Add MCP server → Remote MCP server.'),
-          step('Paste the URL, choose Streamable HTTP as the transport and the teamspace connection, then import all tools.'),
-          step('Orchestrate waits 30 seconds for the tool list. Run Test connection first so Teamspace is awake.')
-        ]),
-        el('p', { class: 'tc-muted-sm', style: 'margin:0;' }, [
-          'Its calls appear in Activity with an Agent badge. Revoke the key anytime in ',
-          el('button', { type: 'button', class: 'tc-link-btn', text: 'MCP tokens', onClick: openTokens }),
-          '.'
-        ])
+          testBtn,
+          me.orchestrateInstanceUrl ? createExternalLink(me.orchestrateInstanceUrl, 'Open Orchestrate', { className: 'tc-btn-subtle tc-btn-sm' }) : null,
+          writeAllowed && !write ? el('button', { type: 'button', class: 'tc-link-btn', text: 'Use a write key instead', onClick: () => draw(true) }) : null
+        ].filter(Boolean)),
+        result
       );
-      out.hidden = false;
-      onKeysChanged?.();
-    } catch (err) {
-      showToast(err.message);
-    } finally {
-      createBtn.disabled = false;
+    };
+    await draw(false);
+  }
+
+  async function keyOnlyBody(box, id) {
+    const name = id === 'other' ? 'MCP client' : agentClientById(id).name;
+    const keyBox = el('div', { class: 'tc-connect-action' });
+    box.replaceChildren(keyBox);
+    const m = await keyFor(id, name, keyBox);
+    if (!m) return;
+    keyBox.replaceChildren(
+      ui.copyField(mcpUrl, { ariaLabel: 'Copy MCP server URL' }),
+      keyBlock(m, { env: true }),
+      el('button', { type: 'button', class: 'tc-link-btn', text: 'Copy a setup prompt that reads the key from the variable', onClick: (e) => copyText(setupPrompt, 'Copied prompt', e.currentTarget) })
+    );
+  }
+
+  const actionBox = el('div', { class: 'tc-connect-action', 'aria-live': 'polite' });
+  function showClient(id) {
+    const a = clientAction(id, { mcpUrl, oauth });
+    if (a.kind === 'key') {
+      (id === 'orchestrate' ? orchestrateBody(actionBox) : keyOnlyBody(actionBox, id)).catch((e) => showToast(e.message));
+      return;
     }
+    if (a.kind === 'command') {
+      actionBox.replaceChildren(ui.copyField(a.text, { ariaLabel: 'Copy command' }), el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Run it in a terminal, then start Claude Code.' }));
+    } else if (a.kind === 'link') {
+      actionBox.replaceChildren(
+        el('div', { class: 'tc-btn-group' }, [el('a', { class: 'tc-pill-cta tc-btn-sm', href: a.href, text: a.label })]),
+        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: (id === 'cursor' ? 'Opens Cursor' : 'Opens VS Code') + ' with Teamspace filled in: confirm Install.' })
+      );
+    } else {
+      const useKey = el('button', { type: 'button', class: 'tc-link-btn', text: 'Can’t sign in? Use a key instead' });
+      useKey.addEventListener('click', () => keyOnlyBody(actionBox, id).catch((e) => showToast(e.message)));
+      actionBox.replaceChildren(
+        ui.copyField(a.text, { ariaLabel: 'Copy MCP server URL' }),
+        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: id === 'bob' ? 'In IBM Bob, add it as a remote MCP server (Streamable HTTP).' : 'Add it as a remote MCP server (Streamable HTTP).' }),
+        id === 'other' ? useKey : null
+      );
+    }
+  }
+  const clients = CONNECT_CLIENTS.map((c) => agentClientById(c.id));
+  // With sign-in off every client needs a key, so nothing is picked until the person chooses (picking makes the key).
+  const first = oauth ? 'claude-code' : '';
+  const picker = ui.filterChips({
+    label: 'Your agent',
+    value: first,
+    options: clients.map((c) => [c.id, c.id === 'other' ? 'Other' : c.name, iconSpan(agentClientIconSvg(c), 'tc-agent-client-icon')]),
+    onChange: showClient
   });
-  return disclosure({
+  if (first) showClient(first);
+  else actionBox.append(el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Pick your agent to make its key.' }));
+  if (!first) picker.element.querySelectorAll('.tc-filter-chip').forEach((c) => { c.classList.remove('is-active'); c.setAttribute('aria-checked', 'false'); });
+
+  // Live status: is a new sign-in or key use by this person showing up?
+  const status = el('div', { class: 'tc-connect-status', role: 'status' }, [el('span', { class: 'tc-agent-dot is-idle', 'aria-hidden': 'true' }), el('span', { text: 'Waiting for your agent…' })]);
+  const connectedList = el('div', { class: 'tc-agents-list' });
+  let timer = null;
+  let stopped = false;
+  const stop = () => { stopped = true; clearTimeout(timer); };
+  async function poll(baseline, startedAt) {
+    if (stopped) return;
+    const open = panel.isConnected && state.activeDrawer === 'connect-ai';
+    if (!shouldKeepPolling({ startedAt, open })) {
+      if (open) status.replaceChildren(el('span', { class: 'tc-muted-sm', text: 'Stopped checking after 10 minutes. Reopen this panel to check again.' }));
+      return;
+    }
+    try {
+      const res = await api('/api/mcp-tokens');
+      const tokens = res.tokens || [];
+      if (!baseline) baseline = connectionBaseline(tokens, me.user?.email);
+      const hit = findNewConnection(baseline, tokens, me.user?.email);
+      drawConnected(tokens);
+      if (hit) {
+        const c = agentClientFor(hit.lastClientName, hit.clientName, hit.label);
+        status.classList.add('is-connected');
+        status.replaceChildren(
+          el('span', { class: 'tc-connect-ok' }, ['Connected ', iconSpan(UI_ICONS.check, 'tc-connect-check'), justNow(c.name)]),
+          el('span', { class: 'tc-muted-sm', text: 'Try: ask your agent what needs attention in Teamspace.' })
+        );
+        return;
+      }
+    } catch {
+      /* keep waiting */
+    }
+    timer = setTimeout(() => poll(baseline, startedAt), POLL_INTERVAL_MS);
+  }
+  function drawConnected(tokens) {
+    const mine = (tokens || []).filter((t) => t.active && (admin || String(t.ownerEmail || '').toLowerCase() === String(me.user?.email || '').toLowerCase()));
+    connectedList.replaceChildren(...(mine.length ? agentRows(mine.map(agentRowFromToken), { onRevoked: () => refreshKeys?.() }) : [el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'No agents yet.' })]));
+  }
+
+  // Other ways to connect: env-var keys, the Agent Kit, write access and the key list (regenerate, revoke).
+  const access = writeAllowed ? keyAccessField() : null;
+  const extraOut = el('div', { class: 'tc-connect-action' });
+  const ciBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Make a key for a script or CI' });
+  ciBtn.addEventListener('click', async () => {
+    ciBtn.disabled = true;
+    const m = await mintKey('CI', extraOut, { write: access?.sel.value === 'write' });
+    ciBtn.disabled = false;
+    if (m) extraOut.replaceChildren(keyBlock(m, { env: true }));
+  });
+  const other = disclosure({
     className: 'tc-settings-details',
     bodyClass: 'tc-settings-details-body',
-    head: [el('span', { text: 'watsonx Orchestrate' })],
+    open: access?.sel.value === 'write',
+    head: [el('span', { text: 'Other ways to connect' })],
     body: [
-      el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Add Teamspace to your Orchestrate agents as a remote MCP server. Creates a 30-day read-only key, or a 7-day write key that acts for you within the team’s agent action rules. Orchestrate can’t use OAuth sign-in here: it keeps the raw key in its own connection field.' }),
-      writeField,
+      el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'A key in an environment variable, for scripts, CI and agents that can’t sign in. Keys are read-only and last 7 days unless you choose otherwise.' }),
+      access ? access.field : null,
       el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
-        createBtn,
-        instanceUrl ? el('a', { class: 'tc-btn-subtle tc-btn-sm', href: instanceUrl, target: '_blank', rel: 'noopener', text: 'Open Orchestrate' }) : null
-      ].filter(Boolean)),
-      out
+        ciBtn,
+        el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Copy setup prompt', onClick: (e) => copyText(oauth ? me.agentOauthPrompt || setupPrompt : setupPrompt, 'Copied prompt', e.currentTarget) }),
+        kitLink()
+      ]),
+      extraOut,
+      keysSection
     ]
+  });
+
+  panel.append(
+    el('div', { class: 'tc-settings-section' }, [
+      el('h3', { class: 'tc-settings-section-title', text: 'Connect an agent' }),
+      picker.element,
+      actionBox,
+      oauth ? el('p', { class: 'tc-muted-sm tc-connect-signin', text: 'Sign in when your agent asks: Teamspace opens in your browser, you approve, and there’s no key to copy.' }) : null,
+      status
+    ]),
+    el('div', { class: 'tc-settings-section' }, [el('h3', { class: 'tc-settings-section-title', text: 'Connected agents' }), connectedList]),
+    other
+  );
+  poll(null, Date.now());
+  return { stop, openOther: () => other.setOpen(true) };
+}
+
+/** " Claude Code, just now": the live status line after the check. */
+const justNow = (name) => [' ', name, ', just now'].join('');
+
+/** A key or sign-in from /api/mcp-tokens as a Connected agents row. */
+function agentRowFromToken(t) {
+  const meEmail = String(state.me?.user?.email || '').toLowerCase();
+  return { ...t, write: t.access === 'write', oauth: t.source === 'oauth', deploy: t.source === 'deploy', canRevoke: isAdmin() || String(t.ownerEmail || '').toLowerCase() === meEmail };
+}
+
+/**
+ * Connected agents as plain rows (Manage team and Work with AI): name, who, access, last active, expiry, Revoke.
+ * Items are /api/team connectedAgents or agentRowFromToken(...) rows.
+ */
+function agentRows(items, { onRevoked = null } = {}) {
+  return items.map((ag) => {
+    const client = agentClientFor(ag.lastClientName, ag.clientName, ag.label);
+    const expiry = expiryInfo(ag.expiresAt, { oauth: ag.oauth, warnDays: ag.deploy ? 30 : 7 });
+    const who = ag.ownerName || (ag.deploy ? 'Deployment' : 'Shared key');
+    const meta = [
+      who,
+      ag.write ? 'Read and write' : 'Read-only',
+      ag.lastUsedAt ? `Active ${formatRelativeTime(ag.lastUsedAt)}` : 'Not used yet',
+      expiry?.text || ''
+    ].filter(Boolean).join(' · ');
+    const row = el('div', { class: 'tc-agent-row tc-agent-row-plain' });
+    const revoke = ag.canRevoke
+      ? ui.confirmButton({
+          text: 'Revoke',
+          confirmText: 'Click again to revoke',
+          ariaLabel: `Revoke ${ag.label}`,
+          onConfirm: async () => {
+            try {
+              // The same route and rules everywhere (Admins any key, members their own; audited).
+              await api(`/api/mcp-tokens/${encodeURIComponent(ag.id)}`, { method: 'DELETE' });
+              row.remove();
+              showToast(`Revoked ${ag.label}`);
+              loadTeam().catch(() => {});
+              onRevoked?.();
+            } catch (err) {
+              showToast(err.message);
+            }
+          }
+        })
+      : null;
+    row.append(
+      iconSpan(agentClientIconSvg(client), `tc-agent-icon is-${client.tone}`),
+      el('div', { style: 'min-width:0;flex:1;' }, [
+        el('div', { class: 'tc-agent-name', text: ag.label }),
+        el('div', { class: `tc-muted-sm${expiry?.warn ? ' is-warn' : ''}`, text: meta })
+      ]),
+      revoke
+    );
+    return row;
   });
 }
 
@@ -7581,7 +7706,9 @@ function openConnectAiDrawer(initialTab, { openAddSkill = false, initialName = '
       }
     };
     const keysSection = el('div', { id: 'tc-wai-keys' });
-    const showKeys = () => keysSection.scrollIntoView({ block: 'start' });
+    let connectCtl = null;
+    // Deep link 'tokens': open Other ways to connect and scroll to the key list.
+    const showKeys = () => { connectCtl?.openOther?.(); keysSection.scrollIntoView({ block: 'start' }); };
     const refreshKeys = () => {
       if (!canMint) return Promise.resolve();
       return renderKeys().catch((e) => showToast(e.message));
@@ -7589,10 +7716,12 @@ function openConnectAiDrawer(initialTab, { openAddSkill = false, initialName = '
     async function renderKeys() {
       const wrap = el('div');
       await renderTokensTab(wrap, { admin, onKeysChanged: (n) => { counts.keys = n; drawSwitcher(); } });
-      keysSection.replaceChildren(el('h3', { class: 'tc-settings-section-title', text: 'MCP keys' }), wrap);
+      keysSection.replaceChildren(el('h3', { class: 'tc-settings-section-title', text: 'Your keys' }), wrap);
     }
 
     function renderPanel() {
+      connectCtl?.stop?.();
+      connectCtl = null;
       drawSwitcher();
       panel.textContent = '';
       addSlot.textContent = '';
@@ -7604,10 +7733,10 @@ function openConnectAiDrawer(initialTab, { openAddSkill = false, initialName = '
         renderSkillsTab(panel, renderPanel, () => state.activeDrawer === 'connect-ai' && view !== 'connect', { openAdd, initialName: presetName, view, outer }).catch((e) => showToast(e.message));
         return;
       }
-      renderConnectTab(panel, { admin, canMint, setupPrompt, kitUrl, onKeysChanged: refreshKeys, openTokens: showKeys })
-        .then(async () => {
+      renderConnectTab(panel, { admin, canMint, setupPrompt, kitUrl, keysSection, refreshKeys, onKeysChanged: refreshKeys })
+        .then(async (ctl) => {
+          connectCtl = ctl;
           if (!canMint) return;
-          panel.append(keysSection);
           await refreshKeys();
           if (scrollToKeys) {
             scrollToKeys = false;
@@ -7624,18 +7753,19 @@ function openConnectAiDrawer(initialTab, { openAddSkill = false, initialName = '
 }
 
 /* 6b. Unified Apps Drawer (460px right panel — checkmarks/pins + Admin Included/Available/Excluded + custom add) */
-function openAppsDrawer(initialTab = 'ibm') {
+function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all', openStarter = false } = {}) {
   const admin = isAdmin();
   openDrawer(
     'apps',
     admin ? 'Manage team apps' : 'Customize your apps',
     admin
-      ? 'Set Included, Available, or Excluded for the team'
-      : 'Pin available direct IBM Cloud UIs to your Teamspace Home grid',
+      ? 'Turn apps on for the team and choose who sees them'
+      : 'Choose which available IBM Cloud apps show on your Home',
     460,
     (body) => {
       let query = '';
-      let category = 'all';
+      // "See apps" on a starter tile opens with that use case's chip picked.
+      let category = initialCategory;
       // Two tabs, like the catalog and Skills panels: IBM Cloud apps (the bundled set) and the team's Custom apps.
       let tab = initialTab === 'custom' ? 'custom' : 'ibm';
       let editingId = null;
@@ -7665,6 +7795,7 @@ function openAppsDrawer(initialTab = 'ibm') {
         ? ui.disclosure({
             className: 'tc-settings-details',
             bodyClass: 'tc-settings-details-body',
+            open: openStarter,
             head: [el('span', { text: 'Start from a use case' })],
             body: [renderAppStarterSets(state.config?.apps || [], { compact: true })]
           })
@@ -7686,8 +7817,8 @@ function openAppsDrawer(initialTab = 'ibm') {
       const infoBanner = el('div', {
         class: 'tc-muted-sm',
         text: admin
-          ? 'Included apps appear on everyone’s Home; Available apps can be pinned by members; Excluded apps stay hidden.'
-          : 'Pin apps to show them on your Teamspace Home grid. All app tiles open directly in IBM Cloud.'
+          ? 'Turn an app on to make it part of the team’s apps, then choose Show to everyone or Members can add it. Off apps stay hidden.'
+          : 'Turn on Show on my Home for the apps you use. Every app opens directly in IBM Cloud.'
       });
       const listWrap = el('div', { style: 'display:flex;flex-direction:column;gap:0.65rem;' });
 
@@ -7698,7 +7829,7 @@ function openAppsDrawer(initialTab = 'ibm') {
         return false;
       }
 
-      /** Pin an Available app to your own Home: the tile shows at once; the save runs behind it. */
+      /** Add an Available app to (or remove it from) your own Home: the tile shows at once; the save runs behind it. */
       function setPersonalPin(appItem, pinned) {
         const nextSet = new Set(state.userOptionalApps || []);
         if (pinned) nextSet.add(appItem.id);
@@ -7731,12 +7862,15 @@ function openAppsDrawer(initialTab = 'ibm') {
         const nextApps = (state.config?.apps || []).map((a) =>
           a.id === appItem.id ? { ...a, visibility: nextVis } : a
         );
-        return saveConfigPatch({ apps: nextApps }, { redraw: () => drawList(true), key: `app-vis:${appItem.id}` });
+        return saveConfigPatch({ apps: nextApps }, { redraw: () => drawList(), key: `app-vis:${appItem.id}` });
       }
 
-      const VIS_RANK = { included: 0, available: 1, excluded: 2 };
 
+      // Redraws keep the panel where it was (scroll and focus): an app toggled mid-list stays put.
       function drawList(animateFlip = false) {
+        ui.keepView(listWrap, () => drawListNow(animateFlip));
+      }
+      function drawListNow(animateFlip) {
         const prevRects = new Map();
         if (animateFlip && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
           for (const node of listWrap.querySelectorAll('.tc-app-picker-card[data-app-id]')) {
@@ -7754,10 +7888,9 @@ function openAppsDrawer(initialTab = 'ibm') {
             if (!q) return true;
             return `${a.name} ${a.description} ${a.url}`.toLowerCase().includes(q);
           })
-          // A to Z. Admins also keep Included on top, Available in the middle and Excluded at the bottom.
-          // Custom apps keep the team's order (Admins reorder them); IBM Cloud apps sort as below.
-          .map((a, i) => ({ a, i, rank: admin && tab === 'ibm' ? VIS_RANK[normalizeVisibility(a.visibility)] ?? 1 : 0 }))
-          .sort((x, y) => (tab === 'custom' ? x.i - y.i : x.rank - y.rank || x.a.name.localeCompare(y.a.name, undefined, { sensitivity: 'base', numeric: true })))
+          // A to Z, and an app never moves when it's switched on or off (no jumping). Custom apps keep the team's order.
+          .map((a, i) => ({ a, i }))
+          .sort((x, y) => (tab === 'custom' ? x.i - y.i : x.a.name.localeCompare(y.a.name, undefined, { sensitivity: 'base', numeric: true })))
           .map(({ a }) => a);
 
         if (!apps.length) {
@@ -7773,19 +7906,20 @@ function openAppsDrawer(initialTab = 'ibm') {
 
           const actionsWrap = el('div', { class: 'tc-app-picker-actions' });
           if (!admin && vis === 'available') {
+            // Members add Available apps to their own Home with one obvious toggle (never "pin"): + to add, ✓ when on.
             const pinBtn = el('button', {
               type: 'button',
-              class: `tc-pin-check ${onHome ? 'is-checked' : ''}`,
-              title: onHome ? 'Unpin from Home' : 'Pin to Home',
+              class: `tc-pin-check tc-home-toggle ${onHome ? 'is-checked' : ''}`,
+              'aria-pressed': String(onHome),
+              'aria-label': onHome ? `Remove ${appItem.name} from my apps` : `Add ${appItem.name} to my apps`,
+              title: onHome ? `Remove ${appItem.name} from my apps` : `Add ${appItem.name} to my apps`,
               disabled: isInFlight(`app-pin:${appItem.id}`),
               onClick: () => setPersonalPin(appItem, !onHome)
             });
-            if (onHome) {
-              const checkIcon = el('span', { style: 'display:inline-flex;' });
-              checkIcon.innerHTML = UI_ICONS.check;
-              pinBtn.append(checkIcon);
-            }
-            pinBtn.appendChild(el('span', { text: onHome ? 'Pinned' : 'Pin' }));
+            const mark = el('span', { class: 'tc-home-toggle-mark', 'aria-hidden': 'true' });
+            if (onHome) mark.innerHTML = UI_ICONS.check;
+            else mark.textContent = '+';
+            pinBtn.append(mark, el('span', { text: onHome ? 'On my Home' : 'Show on my Home' }));
             actionsWrap.appendChild(pinBtn);
           }
           actionsWrap.appendChild(
@@ -7815,21 +7949,27 @@ function openAppsDrawer(initialTab = 'ibm') {
           ]);
 
           if (admin) {
-            const seg = el('div', { class: 'tc-seg-control', role: 'group', 'aria-label': `${appItem.name} team visibility` });
-            for (const [val, lbl] of [['included', 'Included'], ['available', 'Available'], ['excluded', 'Excluded']]) {
-              seg.appendChild(
-                el('button', {
-                  type: 'button',
-                  class: `tc-seg-btn ${vis === val ? 'is-active' : ''} ${val === 'excluded' ? 'is-excluded-seg' : ''}`,
-                  text: lbl,
-                  disabled: isInFlight(`app-vis:${appItem.id}`),
-                  onClick: () => {
-                    if (vis === val) return;
-                    setTeamVisibility(appItem, val);
-                  }
-                })
-              );
-            }
+            // One on/off toggle per app (off = Excluded). When on, two options: Show to everyone (Included, the default)
+            // or Members can add it (Available). Maps 1:1 to the stored visibility values.
+            const on = vis !== 'excluded';
+            const busy = readOnly || isInFlight(`app-vis:${appItem.id}`);
+            const sw = ui.switchField({
+              label: 'Part of the team’s apps',
+              checked: on,
+              disabled: busy,
+              badge: appsLocked ? policyLockBadge('apps') : null,
+              onChange: (checked) => setTeamVisibility(appItem, checked ? 'included' : 'excluded')
+            });
+            sw.input.setAttribute('aria-label', `${appItem.name}: part of the team’s apps`);
+            const radioName = `tc-app-vis-${appItem.id}`;
+            const opt = (val, text) => el('label', { class: 'tc-layout-show tc-app-vis-opt' }, [
+              el('input', { type: 'radio', name: radioName, value: val, checked: vis === val, disabled: busy, onChange: () => setTeamVisibility(appItem, val) }),
+              el('span', { text })
+            ]);
+            const seg = el('div', { class: 'tc-app-vis' }, [
+              sw,
+              on ? el('div', { class: 'tc-app-vis-opts', role: 'radiogroup', 'aria-label': `Who sees ${appItem.name}` }, [opt('included', 'Show to everyone'), opt('available', 'Members can add it')]) : null
+            ]);
             const isCustom = appItem.id.startsWith('custom-');
             let statusEditor = null;
             let statusBtn = null;
@@ -7989,7 +8129,7 @@ function openAppsDrawer(initialTab = 'ibm') {
         const iconIn = el('select', { class: 'tc-select' }, Object.keys(APP_ICONS).map((k) => el('option', { value: k, text: `Icon: ${k}` })));
         const visIn = el('select', { class: 'tc-select' }, [
           el('option', { value: 'included', text: 'Included (Home for all)' }),
-          el('option', { value: 'available', text: 'Available (Team members can pin)' }),
+          el('option', { value: 'available', text: 'Members can add it' }),
           el('option', { value: 'excluded', text: 'Excluded (Hidden)' })
         ]);
         const badgeIn = el('input', { type: 'text', class: 'tc-input', placeholder: 'Optional badge (e.g. New)' });
@@ -8101,11 +8241,11 @@ function openAppsDrawer(initialTab = 'ibm') {
         searchIn.placeholder = custom ? 'Search custom apps...' : 'Search IBM Cloud & SaaS apps...';
         infoBanner.textContent = custom
           ? admin
-            ? 'Your team’s own tools. Included apps appear on everyone’s Home; Available apps can be pinned by members; Excluded apps stay hidden.'
-            : 'Tools your Admins added. Pin Available ones to show them on your Home grid.'
+            ? 'Your team’s own tools. Turn one on, then choose Show to everyone or Members can add it. Off apps stay hidden.'
+            : 'Tools your Admins added. Turn on Show on my Home for the ones you use.'
           : admin
-            ? 'Included apps appear on everyone’s Home; Available apps can be pinned by members; Excluded apps stay hidden.'
-            : 'Pin apps to show them on your Teamspace Home grid. All app tiles open directly in IBM Cloud.';
+            ? 'Turn an app on to make it part of the team’s apps, then choose Show to everyone or Members can add it. Off apps stay hidden.'
+            : 'Turn on Show on my Home for the apps you use. Every app opens directly in IBM Cloud.';
         drawList();
       }
 
@@ -8131,36 +8271,25 @@ function openProfileDrawer() {
           : 'IBM Cloud App ID';
 
     const profileAvatarEditor = el('div', { class: 'tc-list-box', hidden: true });
-    const profileAvatarEl = createAvatarElement({
-      name: user.name,
-      email: user.email,
-      initials: user.initials,
-      avatarUrl: user.avatarUrl || '',
-      size: 'lg',
-      editable: true,
-      onEdit: () => {
-        if (!profileAvatarEditor.hidden) {
-          profileAvatarEditor.hidden = true;
-          return;
-        }
-        renderInlineAvatarEditor(profileAvatarEditor, user.avatarUrl || '', async () => {
-          await loadWorkspace();
-          openProfileDrawer();
-        });
+    const togglePhoto = () => {
+      if (!profileAvatarEditor.hidden) {
+        profileAvatarEditor.hidden = true;
+        return;
       }
-    });
+      renderInlineAvatarEditor(profileAvatarEditor, user.avatarUrl || '', async () => {
+        await loadWorkspace();
+        openProfileDrawer();
+      });
+    };
 
-    const userCard = el('div', { class: 'tc-list-box' }, [
-      el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:0.65rem;' }, [
-        el('div', { style: 'display:flex;align-items:center;gap:0.75rem;min-width:0;' }, [
-          profileAvatarEl,
-          el('div', { style: 'min-width:0;' }, [
-            el('strong', { style: 'font-size:0.95rem;', text: user.name || 'Team member' }),
-            el('div', { class: 'tc-muted-sm', text: user.email || '' }),
-            el('div', { class: 'tc-muted-sm', text: `Sign-in: ${methodLabel}` })
-          ])
-        ]),
-        el('span', { class: `tc-state-pill ${isAdmin() ? 'tone-green' : 'tone-neutral'}`, text: isAdmin() ? 'Admin' : 'User' })
+    // The drawer header already shows the name and email: this row adds only sign-in, role and the photo.
+    const userCard = el('div', { class: 'tc-list-box tc-profile-meta' }, [
+      el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:0.65rem;flex-wrap:wrap;' }, [
+        el('span', { class: 'tc-muted-sm', text: `Sign-in: ${methodLabel}` }),
+        el('div', { class: 'tc-btn-group', style: 'align-items:center;' }, [
+          el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Change photo', onClick: togglePhoto }),
+          el('span', { class: `tc-state-pill ${isAdmin() ? 'tone-green' : 'tone-neutral'}`, text: isAdmin() ? 'Admin' : 'User' })
+        ])
       ]),
       me.demoMode
         ? el('div', { class: 'tc-btn-group' }, [
@@ -8200,15 +8329,7 @@ function openProfileDrawer() {
       el('strong', { style: 'font-size:0.86rem;', text: 'IBM Cloud CLI Quick Commands' })
     ]);
     for (const [label, cmd] of cliCommands) {
-      cliBox.appendChild(
-        el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:0.5rem;' }, [
-          el('div', { style: 'min-width:0;flex:1;' }, [
-            el('div', { class: 'tc-muted-sm', text: label }),
-            el('div', { class: 'tc-mono-val', text: cmd })
-          ]),
-          el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Copy', onClick: (e) => copyText(cmd, `Copied ${label}`, e.currentTarget) })
-        ])
-      );
+      cliBox.appendChild(el('div', {}, [el('div', { class: 'tc-muted-sm', text: label }), ui.copyField(cmd, { ariaLabel: `Copy ${label}` })]));
     }
 
     const metaRows = [
@@ -8227,15 +8348,7 @@ function openProfileDrawer() {
       el('strong', { style: 'font-size:0.86rem;', text: 'Workspace & API Reference' })
     ]);
     for (const [k, v] of metaRows) {
-      apiBox.appendChild(
-        el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:0.5rem;' }, [
-          el('div', { style: 'min-width:0;flex:1;' }, [
-            el('div', { class: 'tc-muted-sm', text: k }),
-            el('div', { class: 'tc-mono-val', text: v })
-          ]),
-          el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Copy', onClick: (e) => copyText(v, `Copied ${k}`, e.currentTarget) })
-        ])
-      );
+      apiBox.appendChild(el('div', {}, [el('div', { class: 'tc-muted-sm', text: k }), ui.copyField(v, { ariaLabel: `Copy ${k}` })]));
     }
 
     const adminGroups = Array.isArray(me.adminLinks) ? me.adminLinks : [];
@@ -8248,20 +8361,12 @@ function openProfileDrawer() {
           ...adminGroups.flatMap((grp) => [
             el('div', { class: 'tc-shortcuts-ref-group', text: grp.group || 'Links' }),
             ...(grp.items || []).map((item) =>
-              el('div', { class: 'tc-shortcuts-ref-row' }, [
-                el('div', { style: 'min-width:0;flex:1;' }, [
+              el('div', {}, [
+                el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:0.5rem;' }, [
                   el('div', { style: 'font-size:0.82rem;font-weight:600;', text: item.label }),
-                  el('div', { class: 'tc-mono-val', text: item.url })
-                ]),
-                el('div', { class: 'tc-btn-group' }, [
-                  el('button', {
-                    type: 'button',
-                    class: 'tc-btn-subtle tc-btn-xs',
-                    text: 'Copy',
-                    onClick: (e) => copyText(item.url, `Copied ${item.label}`, e.currentTarget)
-                  }),
                   createExternalLink(item.url, 'Open ↗', { className: 'tc-btn-subtle tc-btn-xs' })
-                ])
+                ]),
+                ui.copyField(item.url, { ariaLabel: `Copy ${item.label}` })
               ])
             )
           ])

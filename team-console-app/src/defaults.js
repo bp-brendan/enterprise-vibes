@@ -1,7 +1,7 @@
 import { DEFAULT_EPHEMERAL_POLICY } from './ephemeral.js';
 import { DEFAULT_AGENTS_POLICY } from './agentActions.js';
 import fs from 'node:fs';
-import { DEFAULT_FONTS, DEFAULT_THEME, themeShared, themeTokens } from '../public/themes.js';
+import { DEFAULT_ASK_SUBTITLE, DEFAULT_FONTS, DEFAULT_THEME, themeShared, themeTokens } from '../public/themes.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -147,6 +147,7 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
     // Projects outside Teamspace's resource group that an Admin added (by ID).
     importedProjects: [],
     assistantName: 'Teamspace',
+    assistantSubtitle: DEFAULT_ASK_SUBTITLE,
     assistantIcon: 'spark',
     customAssistantIconUrl: '',
     enabledSkills: [...DEFAULT_ENABLED_SKILLS],

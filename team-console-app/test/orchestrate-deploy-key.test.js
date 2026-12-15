@@ -121,6 +121,6 @@ test('Deploy key: a 7-day write key from an earlier release is downgraded to rea
 
 test('app.js: Orchestrate guided setup offers write access only when agent actions are on', async () => {
   const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-  assert.match(js, /With write access: turn on agent actions in Customize → AI first/);
-  assert.match(js, /label: 'watsonx Orchestrate \(write\)', ttlDays: 7, access: 'write'/);
+  assert.match(js, /const writeAllowed = Boolean\(state\.config\?\.agents\?\.writeEnabled && !state\.config\?\.agents\?\.readOnly\);/);
+  assert.match(js, /writeAllowed && !write \? el\('button', \{ type: 'button', class: 'tc-link-btn', text: 'Use a write key instead'/);
 });

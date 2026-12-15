@@ -4,6 +4,28 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+**In short:** connecting an agent is one simple path, panels stop jumping, and the home page is clearer for members and Admins alike.
+
+- **Connect your agent: one path.** Pick the client (Claude Code, Cursor, VS Code, IBM Bob, watsonx Orchestrate, Other: Carbon icon + name chips), take its one action (Claude Code's `claude mcp add` command; **Add to Cursor** and **Add to VS Code** install links; the URL for IBM Bob and Other), sign in when the agent asks, and a live status ("Waiting for your agent…" → "Connected ✓ <client>, just now", polled every 3 s for up to 10 minutes) confirms it. Pure parts in `public/connectAgent.js`.
+- **Keys made for you.** Orchestrate, Other → Use a key instead and CI create the key at once (read-only, 7 days, labelled client + date) and show it once with Copy. At a key cap Teamspace offers to replace your oldest unused key (`replaceOldestUnused`, error `code: "key_cap"`, audited). The big prompt block, env-var setup, Agent Kit, write access and key list (Regenerate prompt) move behind **Other ways to connect**.
+- **Connected agents as plain rows** (Manage team and Work with AI): name, who, access, last active, expiry, Revoke.
+- **Profile** no longer repeats the name, email and avatar from the panel header; the row keeps sign-in, role and Change photo.
+- **Copy** sits inside the grey box at its right edge (centred on one line, top-right on several), always visible and muted, with a 44 px target and right padding so text never runs under it; `ui.copyField` for commands and URLs. Copyable inline code uses a pointer cursor (no green plus). Profile, webhook and shortcut values use it.
+- **Markdown links** (notes, chat, skills, docs) are plain underlined text without "↗"; new tabs are announced to screen readers.
+- **Admin view** shows a small shield instead of a colored dot; Regular view and members show none.
+- **Expandable section headers** (disclosure, collapsible sections) have a filled bar; the body sits below on the panel background.
+- **Fonts adjust themselves.** Each family is scaled to IBM Plex Sans's x-height (`size-adjust`), never shrunk; thin families get a 500 body weight; body text reads at 14 px or more and notes and chat at 16 px. The readability warning is gone.
+- **Start from a use case** tiles say what happens, preview each set's first app icons ("+N more"), and offer **See apps** (Manage apps filtered to that use case). After a pick: "Added <set> (N apps)" with Undo, and "From <set> · Change" in the Apps header for the session (replace or add another set).
+- **Members add apps with "Show on my Home"** (+ / ✓, `aria-pressed`), never "pin". **Admins** get one on/off toggle per app, and when on, **Show to everyone** (Included, the default) or **Members can add it** (Available). Same stored values, no migration; apps no longer re-sort when toggled.
+- **No jumping.** Redraws keep the panel's scroll and focus (`ui.keepView`); tab and switcher rows scroll sideways with fades and snap (no "…"), keeping the active tab in view. While a drawer is open the page can't scroll (ref-counted lock, iOS-safe, scrollbar width compensated, no scroll chaining). The browser smoke test checks both.
+- **Activity for everyone.** Members get a member-safe view; Admins can restrict it (Activity panel or fleet key `activity.adminsOnly`).
+- **Ask subtitle** is an Admin setting (Customize → Style → AI assistant, `assistant.subtitle`, up to 80 characters, Restore default, fleet key, repo round trip) and is in the first paint.
+- **Catalog tiles: one action.** Neutral cards with quiet tags, one primary action (Deploy, Configure & launch, or Add to team catalog, which now adds at once) and a ⋯ menu (`ui.overflowMenu`) for Open in IBM Cloud catalog, Preview diagram, Allow self-destruct timer and Remove from team catalog. The team catalog toolbar is one row (filter + Import existing); an empty catalog puts its actions in the empty state. Flavor labels drop pricing ("Quickstart ($0)" → "Quickstart"), stored ones too.
+- **One click deploy.** Deploy shows a small confirm (name, flavor, region, resource group, timer) and starts the project with the defaults; Change settings opens the full form. The toast links to the new project.
+- **Self-destruct** shows just the countdown (the color and icon carry urgency; the full sentence is in the aria-label) and Extend only for people who may extend it.
+- **Header menus** open to the right of their button and flip only when they'd overflow. Regular view says it's exactly what members see, with a one-time note on Home.
+- **Copied** shows to the left of the check for 1.5 s, inside the grey box.
+
 ## v2.7.1
 
 **In short:** updating Teamspace no longer removes people from its access groups.

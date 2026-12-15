@@ -23,7 +23,7 @@ export const AGENT_CLIENTS = [
 ];
 
 /** Clients offered in the Connect your agent picker, in order (Other last). */
-export const PICKER_CLIENTS = ['claude-code', 'cursor', 'vscode', 'bob', 'codex', 'orchestrate'];
+export const PICKER_CLIENTS = ['claude-code', 'cursor', 'vscode', 'bob', 'orchestrate'];
 
 export const OTHER_CLIENT = Object.freeze({ id: 'other', name: 'Other MCP client', icon: 'connect', tone: 'neutral', mark: null });
 

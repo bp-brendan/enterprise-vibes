@@ -134,7 +134,10 @@ export function tabs({ items = [], value, onChange = null, label = '', variant =
     const changed = key !== current;
     current = key;
     paint();
-    if (focus) buttons.find((b) => b.dataset.key === key)?.focus();
+    const btn = buttons.find((b) => b.dataset.key === key);
+    if (focus) btn?.focus();
+    // Keep the active tab in view when the row scrolls sideways (keyboard arrows, deep links).
+    btn?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
     if (changed && !silent && onChange) onChange(key);
   }
   element.addEventListener('keydown', (e) => {
@@ -146,9 +149,9 @@ export function tabs({ items = [], value, onChange = null, label = '', variant =
     select(keys[(next + keys.length) % keys.length], { focus: true });
   });
   draw();
-  // Tab rows scroll sideways on narrow screens: right fade only at the start, left fade only once scrolled.
-  // (The segmented switcher shrinks its labels instead of scrolling, so it gets none.)
-  if (variant !== 'switcher') scrollFade(element, { axis: 'x' });
+  // Every tab row, the segmented switcher too, scrolls sideways when it doesn't fit: right fade only at the start, left
+  // fade only once scrolled, snapping to tabs. Labels are never cut short with "…".
+  scrollFade(element, { axis: 'x' });
   return {
     element,
     select,
@@ -420,12 +423,13 @@ export async function copyToClipboard(text, { announceText = 'Copied' } = {}) {
 
 /**
  * CopyButton: copies the exact text (a string or a function returning one). Icon only by default (`label` adds text);
- * swaps to a check and "Copied" for 1.4 s and announces it. `onCopied` runs after a successful copy (e.g. a toast).
+ * swaps to "Copied" + a check for 1.5 s and announces it. `onCopied` runs after a successful copy (e.g. a toast).
  */
 export function copyButton({ text, label = '', ariaLabel = 'Copy', title = '', className = 'tc-copy-btn', onCopied = null } = {}) {
   const btn = el('button', { type: 'button', class: className, 'aria-label': ariaLabel, title: title || ariaLabel });
   const paint = (copied) => {
-    btn.replaceChildren(svgIcon(copied ? CHECK_PATHS : COPY_PATHS), ...(label ? [el('span', { text: copied ? 'Copied' : label })] : []));
+    // Copied: the word sits to the left of the check (the icon swaps copy → check); announced by copyToClipboard.
+    btn.replaceChildren(...(copied ? [el('span', { class: 'tc-copy-done', text: 'Copied' }), svgIcon(CHECK_PATHS)] : [svgIcon(COPY_PATHS), ...(label ? [el('span', { text: label })] : [])]));
     btn.classList.toggle('is-copied', copied);
     btn.setAttribute('aria-label', copied ? 'Copied' : ariaLabel);
   };
@@ -438,16 +442,67 @@ export function copyButton({ text, label = '', ariaLabel = 'Copy', title = '', c
     paint(true);
     onCopied?.();
     clearTimeout(timer);
-    timer = setTimeout(() => paint(false), 1400);
+    timer = setTimeout(() => paint(false), 1500);
   });
   return btn;
 }
 
-/** A code block with a copy button at its top-right (always shown on touch, on hover or focus with a mouse). */
+/**
+ * keepView: rebuild part of a panel without it jumping. Saves the scroll position of the nearest scrolling panel
+ * (`.tc-drawer-body` or the given `scroller`) and which control had focus (by the row's `data-key`/`data-app-id` and
+ * the control's aria-label, name+value or text), runs `rebuild()`, then puts both back (focus without scrolling).
+ * Panels open at the top only on open or a tab change, never after an in-panel edit.
+ */
+export function keepView(container, rebuild, { scroller = null } = {}) {
+  const sc = scroller || container?.closest?.('.tc-drawer-body') || null;
+  const top = sc ? sc.scrollTop : 0;
+  const active = typeof document !== 'undefined' ? document.activeElement : null;
+  let key = null;
+  if (active && container?.contains?.(active) && active !== container) {
+    const row = active.closest?.('[data-key], [data-app-id]');
+    key = {
+      row: row ? row.getAttribute('data-key') || row.getAttribute('data-app-id') : null,
+      label: active.getAttribute('aria-label'),
+      name: active.getAttribute('name'),
+      value: active.value,
+      text: active.textContent
+    };
+  }
+  rebuild();
+  if (sc) sc.scrollTop = top;
+  if (key) {
+    const esc = (v) => String(v).replace(/["\\]/g, '\\$&');
+    const scope = (key.row && container.querySelector(`[data-key="${esc(key.row)}"], [data-app-id="${esc(key.row)}"]`)) || container;
+    const all = [...scope.querySelectorAll('button, input, select, textarea, a[href], [tabindex]')];
+    const match =
+      (key.label && all.find((n) => n.getAttribute('aria-label') === key.label)) ||
+      (key.name && all.find((n) => n.getAttribute('name') === key.name && n.value === key.value)) ||
+      (key.text && all.find((n) => n.textContent === key.text));
+    match?.focus?.({ preventScroll: true });
+  }
+}
+
+/**
+ * A code block with its copy button inside the grey area at the right edge: vertically centred on one line, top-right
+ * on several. The button is always shown (muted, darker on hover or focus); the code keeps right padding so it never
+ * runs under it.
+ */
 export function codeBlock(code, { className = 'tc-md-code' } = {}) {
-  return el('div', { class: 'tc-code-block' }, [
+  const multi = String(code).includes('\n');
+  return el('div', { class: `tc-code-block${multi ? ' is-multiline' : ''}` }, [
     el('pre', { class: className }, [el('code', { text: code })]),
     copyButton({ text: code, ariaLabel: 'Copy code', className: 'tc-copy-btn tc-code-copy' })
+  ]);
+}
+
+/**
+ * CopyField: a command, URL or key-free snippet in a grey box with its copy button inside, at the right edge. One line
+ * (it scrolls sideways rather than wrapping) unless `wrap`. `ariaLabel` names what's copied ("Copy command").
+ */
+export function copyField(text, { ariaLabel = 'Copy', wrap = false, onCopied = null, className = '' } = {}) {
+  return el('div', { class: `tc-code-block tc-copy-field${wrap ? ' is-wrap' : ''}${className ? ` ${className}` : ''}` }, [
+    el('code', { class: 'tc-copy-field-text', text, tabindex: '0' }),
+    copyButton({ text, ariaLabel, className: 'tc-copy-btn tc-code-copy', onCopied })
   ]);
 }
 
@@ -533,6 +588,70 @@ export function switchField({ label, help = '', checked = false, disabled = fals
   return row;
 }
 
+/**
+ * OverflowMenu: a quiet "⋯" button that opens a small menu of secondary actions (role=menu). Items:
+ * { text, onSelect } | { text, href } (opens in a new tab) | { text, checked, onSelect } (menuitemcheckbox) |
+ * { text, danger: true, confirmText, onSelect } (asks again before running). Arrow keys move, Esc closes and returns
+ * focus to the button; a click outside closes it. Returns the wrapper element.
+ */
+export function overflowMenu({ label = 'More actions', items = [], className = '' } = {}) {
+  const menuId = nextId('tc-overflow');
+  const btn = el('button', { type: 'button', class: 'tc-overflow-btn', 'aria-label': label, title: label, 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': menuId, text: '⋯' });
+  const menu = el('div', { class: 'tc-overflow-menu', id: menuId, role: 'menu', hidden: true });
+  const wrap = el('div', { class: `tc-overflow${className ? ` ${className}` : ''}` }, [btn, menu]);
+  const entries = () => [...menu.querySelectorAll('[role^="menuitem"]')];
+  const outside = (e) => { if (!wrap.contains(e.target)) close(); };
+  function close(focus = false) {
+    if (menu.hidden) return;
+    menu.hidden = true;
+    btn.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('click', outside, true);
+    if (focus) btn.focus();
+  }
+  function open() {
+    menu.replaceChildren(...items.filter(Boolean).map((it) => {
+      let node;
+      if (it.href) {
+        node = el('a', { class: 'tc-overflow-item', role: 'menuitem', href: it.href, target: '_blank', rel: 'noopener noreferrer', text: it.text, tabindex: '-1' });
+        node.addEventListener('click', () => close());
+      } else {
+        const isCheck = typeof it.checked === 'boolean';
+        node = el('button', { type: 'button', class: `tc-overflow-item${it.danger ? ' is-danger' : ''}`, role: isCheck ? 'menuitemcheckbox' : 'menuitem', tabindex: '-1', disabled: Boolean(it.disabled), ...(isCheck ? { 'aria-checked': String(it.checked) } : {}) }, [
+          isCheck ? el('span', { class: 'tc-overflow-check', 'aria-hidden': 'true', text: it.checked ? '✓' : '' }) : null,
+          el('span', { text: it.text })
+        ]);
+        let armed = false;
+        node.addEventListener('click', () => {
+          if (it.confirmText && !armed) {
+            armed = true;
+            node.lastChild.textContent = it.confirmText;
+            return;
+          }
+          close(true);
+          it.onSelect?.();
+        });
+      }
+      return node;
+    }));
+    menu.hidden = false;
+    btn.setAttribute('aria-expanded', 'true');
+    entries()[0]?.focus();
+    document.addEventListener('click', outside, true);
+  }
+  btn.addEventListener('click', (e) => { e.stopPropagation(); if (menu.hidden) open(); else close(); });
+  menu.addEventListener('keydown', (e) => {
+    const list = entries();
+    const i = list.indexOf(document.activeElement);
+    if (e.key === 'Escape') { e.preventDefault(); close(true); return; }
+    const next = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: list.length - 1 }[e.key];
+    if (next === undefined || !list.length) return;
+    e.preventDefault();
+    list[(next + list.length) % list.length].focus();
+  });
+  wrap.close = close;
+  return wrap;
+}
+
 /** ActionRow: Save/Cancel (or other primary actions) on the left, a destructive action on the right. */
 export function actionRow({ start = [], end = [], className = '' } = {}) {
   return el('div', { class: `tc-action-row${className ? ` ${className}` : ''}` }, [
@@ -616,7 +735,49 @@ export function toast(host, msg, { action = null } = {}) {
  * Hooks: onOpen() before each open, onClose() after each close.
  */
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+/*
+ * Page scroll lock while any drawer, panel or modal is open (ref-counted, so nested ones restore exactly once).
+ * position: fixed with the saved scrollY (iOS-safe), padding-right = the scrollbar width (no layout shift), and
+ * overscroll-behavior: none on html/body (no rubber-band chaining). Restored exactly on the last unlock.
+ */
+let scrollLocks = 0;
+let savedScroll = null;
+export function lockPageScroll() {
+  if (typeof document === 'undefined') return;
+  scrollLocks += 1;
+  if (scrollLocks > 1) return;
+  const html = document.documentElement;
+  const b = document.body;
+  const y = window.scrollY || 0;
+  const bar = Math.max(0, (window.innerWidth || 0) - (html.clientWidth || window.innerWidth || 0));
+  savedScroll = { y, style: b.getAttribute('style') || '', htmlStyle: html.getAttribute('style') || '' };
+  html.style.overflow = 'hidden';
+  html.style.overscrollBehavior = 'none';
+  Object.assign(b.style, { position: 'fixed', top: `-${y}px`, left: '0', right: '0', width: '100%', overflow: 'hidden', overscrollBehavior: 'none', ...(bar ? { paddingRight: `${bar}px` } : {}) });
+  html.classList.add('tc-scroll-locked');
+}
+export function unlockPageScroll() {
+  if (typeof document === 'undefined' || scrollLocks === 0) return;
+  scrollLocks -= 1;
+  if (scrollLocks > 0 || !savedScroll) return;
+  const html = document.documentElement;
+  if (savedScroll.style) document.body.setAttribute('style', savedScroll.style);
+  else document.body.removeAttribute('style');
+  if (savedScroll.htmlStyle) html.setAttribute('style', savedScroll.htmlStyle);
+  else html.removeAttribute('style');
+  html.classList.remove('tc-scroll-locked');
+  const y = savedScroll.y;
+  savedScroll = null;
+  window.scrollTo?.({ top: y, left: 0, behavior: 'instant' });
+}
+export const pageScrollLocks = () => scrollLocks;
+
 export function createDrawer({ drawer, backdrop, body, title, subtitle, closeBtn, onOpen = null, onClose = null }) {
+  let locked = false;
+  // Wheel or touch on the backdrop never scrolls the page.
+  const stop = (e) => { if (e.target === backdrop) e.preventDefault(); };
+  backdrop.addEventListener('wheel', stop, { passive: false });
+  backdrop.addEventListener('touchmove', stop, { passive: false });
   let key = null;
   let opener = null;
   let closeTimer = null;
@@ -665,6 +826,10 @@ export function createDrawer({ drawer, backdrop, body, title, subtitle, closeBtn
     requestFrame(resetScroll);
     backdrop.hidden = false;
     drawer.hidden = false;
+    if (!locked) {
+      locked = true;
+      lockPageScroll();
+    }
     if (alreadyOpen) {
       backdrop.classList.add('is-open');
       drawer.classList.add('is-open');
@@ -685,6 +850,10 @@ export function createDrawer({ drawer, backdrop, body, title, subtitle, closeBtn
     opener = null;
     drawer.classList.remove('is-open');
     backdrop.classList.remove('is-open');
+    if (locked) {
+      locked = false;
+      unlockPageScroll();
+    }
     clearTimeout(closeTimer);
     closeTimer = setTimeout(() => {
       if (!key) {

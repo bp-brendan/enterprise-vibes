@@ -250,12 +250,14 @@ test('project tiles tick from expiresAt in the browser: one shared timer, paused
   assert.match(app, /document\.addEventListener\('visibilitychange', scheduleCountdowns\)/);
   assert.match(app, /document\.visibilityState === 'hidden'/);
   assert.match(app, /'aria-live': 'off'/);
-  assert.match(app, /self-destructs in under 2 hours/);
+  assert.doesNotMatch(app, /under 2 hours|Under 15 minutes|Under 2 hours|Extend \+24h to keep it/, 'just the countdown, no threshold words');
+  assert.match(app, /node\.setAttribute\('aria-label', `\$\{node\.dataset\.projectName\}: /, 'the full sentence in the aria-label');
+  assert.match(app, /if \(block\) line\._extend = extendButton\(block\);/, 'Extend on the tile only when the server offers it');
   assert.match(app, /finalHour \? 1000 : 60_000/);
   assert.match(app, /'Torn down'/);
   assert.match(app, /'Self-destruct timer'/);
-  assert.match(app, /`Extend \+\$\{hours\}h`/, 'Extend says how much it adds');
-  assert.match(app, /'At team maximum'/);
+  assert.match(app, /text: 'Extend',/);
+  assert.match(app, /'aria-label': atMax \? `Extend: already at your team's longest timer/, 'disabled with the reason at the max');
   assert.match(app, /of \$\{usage\.limit\} sandboxes running/, 'the sandbox limit shows before Start');
   assert.match(app, /Locked by Platform Team/);
   assert.match(app, /'Allow self-destruct timer'/);

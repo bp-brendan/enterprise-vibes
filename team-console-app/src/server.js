@@ -2,6 +2,7 @@ import crypto, { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { applyDaConfig } from './daConfig.js';
 import { applyFleetPolicy, LOCKED_BY } from './policy.js';
+import { canViewActivity, memberActivity } from './activityView.js';
 import { activeBroadcast, broadcastsEnabled, buildBroadcast, isExpired, SEVERITY_LABELS, viewForAgents, viewForMember } from './broadcast.js';
 import { buildAdminLinks } from './adminLinks.js';
 import http from 'node:http';
@@ -31,7 +32,7 @@ import { stripEnabledFlag, validateSkillFile, withEnabledFlag } from './repo/sch
 import { createRepoSync, displayName } from './repo/sync.js';
 import { createStore, sanitizeSkillName, togglePinnedOutput } from './store.js';
 import { designTokensCss, isDarkSurface } from '../public/brandTokens.js';
-import { fontCss, fontPreloads } from '../public/themes.js';
+import { DEFAULT_ASK_SUBTITLE, fontCss, fontPreloads } from '../public/themes.js';
 import { eventListReply, eventLines, eventsSince, isAskUnavailable, rawCleanup, stepFallbackReply } from './skillFallback.js';
 import { sampleBroadcast, sampleNotes, withSampleActivity } from './sampleContent.js';
 import { createZip } from './zip.js';
@@ -154,6 +155,7 @@ const CONFIG_FIELD_LABELS = {
   aiMonthlyTokensPerPerson: 'AI allowance',
   aiEnabled: 'AI assistant',
   assistantName: 'AI assistant',
+  assistantSubtitle: 'Ask subtitle',
   assistantIcon: 'AI assistant',
   customAssistantIconUrl: 'AI assistant',
   pinnedOutputs: 'pinned outputs',
@@ -169,6 +171,7 @@ const CONFIG_FIELD_LABELS = {
   aiModelId: 'Ask model',
   mcpEnabled: 'MCP server',
   mcpUserTokensEnabled: 'MCP member keys',
+  activityAdminsOnly: 'Activity visibility',
   mcpOauthEnabled: 'MCP OAuth sign-in',
   mcpOauthMaxSessionDays: 'MCP OAuth sign-in length',
   mcpScope: 'MCP scope',
@@ -1023,7 +1026,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       .replace('<style id="tc-dynamic-tokens"></style>', `<style id="tc-dynamic-tokens">${designTokensCss(cfg.tokens)}</style>`)
       .replace('<style id="tc-dynamic-fonts"></style>', `${fontPreloads(cfg.fonts).map((href) => `<link rel="preload" href="${attr(href)}" as="font" type="font/woff2" crossorigin />`).join('\n  ')}\n  <style id="tc-dynamic-fonts">${fontCss(cfg.fonts)}</style>`)
       .replace('<html lang="en">', `<html lang="en" data-theme-mode="${isDarkSurface(cfg.tokens) ? 'dark' : 'light'}"${safeLogo ? '' : ' class="tc-brand-pending"'}>`)
-      .replace(/(<span class="tc-brand-title" id="tc-brand-title">)[^<]*(<\/span>)/, `$1${escapeHtmlText(cfg.title || config.teamName || 'Teamspace')}$2`);
+      .replace(/(<span class="tc-brand-title" id="tc-brand-title">)[^<]*(<\/span>)/, `$1${escapeHtmlText(cfg.title || config.teamName || 'Teamspace')}$2`)
+      .replace(/(<h1 class="tc-hero-title" id="tc-hero-heading">)[^<]*(<\/h1>)/, `$1Ask ${escapeHtmlText(cfg.assistantName || 'Teamspace')}$2`)
+      .replace(/(<p class="tc-hero-sub" id="tc-hero-sub">)[^<]*(<\/p>)/, `$1${escapeHtmlText(cfg.assistantSubtitle || DEFAULT_ASK_SUBTITLE)}$2`);
     if (safeLogo) {
       out = out
         .replace('<span class="tc-brand-icon" id="tc-brand-icon" aria-hidden="true"></span>', `<span class="tc-brand-icon" id="tc-brand-icon" aria-hidden="true"><img src="${attr(safeLogo)}" alt="" /></span>`)
@@ -1036,7 +1041,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   let assetVersionPromise = null;
   function assetVersion() {
     if (!assetVersionPromise) {
-      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'themes.js', 'agentClients.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
+      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'themes.js', 'agentClients.js', 'connectAgent.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
         .then((bufs) => {
           const h = createHash('sha256');
           for (const b of bufs) h.update(b);
@@ -1078,7 +1083,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         );
       } else if (clean === 'app.js') {
         const v = await assetVersion();
-        content = Buffer.from(content.toString('utf8').replace(/from '\.\/(icons|consoleLinks|agentActions|brandTokens|themes|agentClients|components|emptyStates|activityText|starterNotes)\.js';/g, (_, name) => `from './${name}.js?v=${v}';`), 'utf8');
+        content = Buffer.from(content.toString('utf8').replace(/from '\.\/(icons|consoleLinks|agentActions|brandTokens|themes|agentClients|connectAgent|components|emptyStates|activityText|starterNotes)\.js';/g, (_, name) => `from './${name}.js?v=${v}';`), 'utf8');
       }
       // index.html revalidates every time; versioned assets are immutable; anything else gets a short max-age.
       const versioned = /(?:^|[?&])v=[a-f0-9]{6,}/.test(String(search || '').replace(/^\?/, ''));
@@ -1509,7 +1514,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
 
         if (pathname === '/api/activity' && method === 'GET') {
-          auth.requireAdmin(session);
+          // Everyone sees Activity (members a member-safe view) unless it's restricted to Admins (activity.adminsOnly).
+          const actCfg = await store.getConfig();
+          if (!canViewActivity(actCfg, isAdmin)) throw httpError(403, 'Activity is for Admins in this Teamspace.');
+          if (!isAdmin) {
+            return sendJson(res, 200, { ...memberActivity({ entries: await auditLog(100), mcpCalls: await store.getMcpAuditLog(100) }, session.email), member: true, repoConnected: false, rollbackGoverned: false });
+          }
           return sendJson(res, 200, {
             entries: await auditLog(100),
             mcpCalls: await store.getMcpAuditLog(100),
@@ -1585,8 +1595,18 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             ownerEmail: session.email,
             ownerName: session.name || session.email,
             ownerRole: isAdmin ? 'admin' : 'user',
-            access: body.access === 'write' ? 'write' : 'read'
+            access: body.access === 'write' ? 'write' : 'read',
+            replaceOldestUnused: body.replaceOldestUnused === true
           });
+          if (created.replaced) {
+            await store.appendAudit({
+              action: 'mcp-token-revoke',
+              ...(isAdmin ? {} : { kind: 'member' }),
+              actor: displayName(session),
+              actorEmail: session.email,
+              detail: `Replaced unused MCP key "${created.replaced.label}" (${created.replaced.prefix}) at the key limit`
+            }).catch(() => {});
+          }
           await store.appendAudit({
             action: 'mcp-token-create',
             ...(isAdmin ? {} : { kind: 'member' }),
@@ -2333,6 +2353,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       const extra = {};
       if (isExposable(err) && typeof err.code === 'string') extra.code = err.code;
       if (isExposable(err) && err.allowance) extra.allowance = err.allowance;
+      if (isExposable(err) && err.code === 'key_cap') extra.replace = err.replace || null;
       // IBM Cloud is down (IAM, Projects, catalog, COS, App ID): everyone gets the plain message and the status link;
       // Admins also get the upstream status and IDs.
       const outage = asOutage(err, 'Teamspace');

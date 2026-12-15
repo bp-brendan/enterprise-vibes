@@ -152,13 +152,13 @@ export const HIGH_CONTRAST_UI_PAIRS = [
 
 /* Fonts: self-hosted .woff2 (latin subset) under public/fonts/<id>/, each family with its SIL OFL 1.1 licence. */
 export const FONTS = {
-  'plex-sans': { name: 'IBM Plex Sans', roles: ['text', 'headings'], weights: [400, 500, 600], fallback: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" },
-  'plex-serif': { name: 'IBM Plex Serif', roles: ['text', 'headings'], weights: [400, 500, 600], fallback: "Georgia, 'Times New Roman', serif", thinAtSmallSizes: true },
-  inter: { name: 'Inter', roles: ['text', 'headings'], weights: [400, 500, 600], fallback: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" },
-  'source-sans-3': { name: 'Source Sans 3', roles: ['text', 'headings'], weights: [400, 500, 600], fallback: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif", thinAtSmallSizes: true },
-  atkinson: { name: 'Atkinson Hyperlegible', roles: ['text', 'headings'], weights: [400, 700], fallback: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" },
-  'plex-mono': { name: 'IBM Plex Mono', roles: ['code'], weights: [400, 500, 600], fallback: 'ui-monospace, SFMono-Regular, Menlo, monospace' },
-  'jetbrains-mono': { name: 'JetBrains Mono', roles: ['code'], weights: [400, 500, 600], fallback: 'ui-monospace, SFMono-Regular, Menlo, monospace' }
+  'plex-sans': { name: 'IBM Plex Sans', xHeight: 0.516, roles: ['text', 'headings'], weights: [400, 500, 600], fallback: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" },
+  'plex-serif': { name: 'IBM Plex Serif', xHeight: 0.516, roles: ['text', 'headings'], weights: [400, 500, 600], fallback: "Georgia, 'Times New Roman', serif", thinAtSmallSizes: true },
+  inter: { name: 'Inter', xHeight: 0.546, roles: ['text', 'headings'], weights: [400, 500, 600], fallback: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" },
+  'source-sans-3': { name: 'Source Sans 3', xHeight: 0.486, roles: ['text', 'headings'], weights: [400, 500, 600], fallback: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif", thinAtSmallSizes: true },
+  atkinson: { name: 'Atkinson Hyperlegible', xHeight: 0.52, roles: ['text', 'headings'], weights: [400, 700], fallback: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" },
+  'plex-mono': { name: 'IBM Plex Mono', xHeight: 0.516, roles: ['code'], weights: [400, 500, 600], fallback: 'ui-monospace, SFMono-Regular, Menlo, monospace' },
+  'jetbrains-mono': { name: 'JetBrains Mono', xHeight: 0.55, roles: ['code'], weights: [400, 500, 600], fallback: 'ui-monospace, SFMono-Regular, Menlo, monospace' }
 };
 export const FONT_IDS = Object.keys(FONTS);
 export const FONT_ROLES = ['text', 'headings', 'code'];
@@ -184,9 +184,13 @@ const roleWeight = (id, role) => (role === 'headings' ? (FONTS[id].weights.inclu
 export function fontCss(raw) {
   const fonts = normalizeFonts(raw);
   const faces = [...new Set(Object.values(fonts))].flatMap((id) =>
-    FONTS[id].weights.map((w) => `@font-face { font-family: '${FONTS[id].name}'; font-style: normal; font-weight: ${w}; font-display: swap; src: url('${fontUrl(id, w)}') format('woff2'); }`)
+    FONTS[id].weights.map((w) => {
+      const adj = fontAdjustments(id).sizeAdjust;
+      return `@font-face { font-family: '${FONTS[id].name}'; font-style: normal; font-weight: ${w}; font-display: swap;${adj !== 100 ? ` size-adjust: ${adj}%;` : ''} src: url('${fontUrl(id, w)}') format('woff2'); }`;
+    })
   );
-  return `${faces.join('\n')}\n:root {\n  --tc-font-sans: ${stack(fonts.text)};\n  --tc-font-heading: ${stack(fonts.headings)};\n  --tc-font-mono: ${stack(fonts.code)};\n}`;
+  const text = fontAdjustments(fonts.text);
+  return `${faces.join('\n')}\n:root {\n  --tc-font-sans: ${stack(fonts.text)};\n  --tc-font-heading: ${stack(fonts.headings)};\n  --tc-font-mono: ${stack(fonts.code)};\n  --tc-font-text-weight: ${text.bodyWeight};\n}`;
 }
 
 /** The files to preload for first paint: body text regular and the headings weight. */
@@ -195,12 +199,25 @@ export function fontPreloads(raw) {
   return [...new Set([fontUrl(fonts.text, 400), fontUrl(fonts.headings, roleWeight(fonts.headings, 'headings'))])];
 }
 
-/** Plain-language warnings for choices that read poorly (thin strokes at Teamspace's small text sizes). */
-export function fontReadabilityWarnings(raw) {
-  const fonts = normalizeFonts(raw);
-  const out = [];
-  if (FONTS[fonts.text].thinAtSmallSizes) {
-    out.push(`${FONTS[fonts.text].name} has thin strokes at small sizes (labels and tags are 12–13px), so body text may be hard to read. It works well for headings; for text, IBM Plex Sans, Inter or Atkinson Hyperlegible read better.`);
-  }
-  return out;
+/*
+ * Readable by default, no warnings: each family is scaled so its x-height matches IBM Plex Sans (Teamspace's sizes are
+ * set for Plex), never shrunk, and families with thin strokes at small sizes get 4% more and a 500 body weight where
+ * shipped. Body weight is never under 400. Applied with the @font-face size-adjust descriptor, so every size, the live
+ * preview included, renders the adjusted result.
+ */
+export const REFERENCE_X_HEIGHT = 0.516;
+export function fontAdjustments(id) {
+  const f = FONTS[id] || FONTS['plex-sans'];
+  const thin = Boolean(f.thinAtSmallSizes);
+  const scale = Math.max(1, REFERENCE_X_HEIGHT / (f.xHeight || REFERENCE_X_HEIGHT)) * (thin ? 1.04 : 1);
+  return { sizeAdjust: Math.round(scale * 100), bodyWeight: thin && f.weights.includes(500) ? 500 : 400 };
 }
+
+/** The size text set at `px` reads like in IBM Plex Sans, after the adjustment (x-height equivalent). */
+export function effectiveTextPx(px, id) {
+  const f = FONTS[id] || FONTS['plex-sans'];
+  return (px * fontAdjustments(id).sizeAdjust * (f.xHeight || REFERENCE_X_HEIGHT)) / (100 * REFERENCE_X_HEIGHT);
+}
+
+/** The line under Ask's title on Home until an Admin changes it (console.json assistant.subtitle). */
+export const DEFAULT_ASK_SUBTITLE = 'How can I help your team today?';

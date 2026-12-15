@@ -116,11 +116,12 @@ test('the team catalog picker searches live with a debounce, pages with Load mor
   assert.match(drawer, /leading: \[\['one-click', 'One click deploy'\], \['free', 'Free'\]\]/, 'One click deploy is the first filter, Free next to it');
   assert.match(drawer, /leading: \[\['one-click', 'One click deploy'\]\]/, 'the team catalog tab filters one click deploy too');
   assert.match(drawer, /some\(\(d\) => d\.oneClick\) \? 'one-click' : 'all'/, 'One click deploy is the default filter, All when there are none');
-  assert.match(drawer, /text: 'One click deploy'/, 'One click deploy tag on cards');
+  assert.match(drawer, /tag\('One click deploy', /, 'One click deploy tag on cards');
   assert.match(drawer, /tabs\.element\.hidden = Boolean\(selectedOffering\)/, 'tabs step aside once a template is picked');
   assert.doesNotMatch(drawer, /Back to offerings/);
   assert.match(drawer, /createFilterChips\(/);
   assert.match(drawer, /\/api\/catalog\/architecture-preview\?id=/);
-  assert.match(drawer, /previewBox\(item, isAdmin\(\) && !item\.inTeamCatalog \? addToTeam : null\)/, 'Admins add from the preview');
+  assert.match(drawer, /text: 'Add to team catalog', disabled: isInFlight\(`team-da:\$\{item\.id\}`\), onClick: \(e\) => \{ e\.stopPropagation\(\); addToTeam\(\); \}/, 'Add to team catalog adds at once (no hidden preview step)');
+  assert.match(drawer, /text: previewOpen\.has\(item\.id\) \? 'Hide diagram' : 'Preview diagram'/, 'the diagram is a ⋯ menu item');
   assert.match(drawer, /'IBM-verified'/);
 });

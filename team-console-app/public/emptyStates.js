@@ -59,7 +59,7 @@ export function emptyCopy(key, ctx = {}) {
           : 'You have no active keys. Generate a prompt above to create one; it stays here until it expires or you revoke it.'
       };
     case 'apps':
-      if (ctx.mode === 'pin') return { text: 'No apps pinned to Home yet. Open Apps to pin the ones you use.', actionLabel: 'Open Apps' };
+      if (ctx.mode === 'pin') return { text: 'No apps on your Home yet. Open Apps and turn on Show on my Home for the ones you use.', actionLabel: 'Open Apps' };
       return admin
         ? { text: 'No apps set up yet. Add IBM Cloud or custom apps in Manage apps and they show here for everyone.', actionLabel: 'Manage apps' }
         : { text: 'Your Admins choose the team’s apps. They show here once an Admin adds them.' };

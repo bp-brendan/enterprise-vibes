@@ -44,7 +44,7 @@ test('the view switcher dot keeps at least 3:1 against any header button (ring),
     const t = headerButtonTokens({ '--tc-header-bg': bg, '--tc-header-ink': '#FFFFFF' });
     assert.ok(hexContrast(t['--tc-hb-dot-ring'], t['--tc-hb-bg']) >= 3, `ring on ${bg}`);
     assert.ok(hexContrast(t['--tc-hb-dot-ring'], t['--tc-hb-hover']) >= 3, `ring on ${bg} hover`);
-    assert.match(t['--tc-hb-dot-admin'], /^#(A56EFF|8A3FFC|EE5396|D02670|6929C4)$/i);
+    assert.match(t['--tc-hb-dot-admin'], /^#(A56EFF|8A3FFC|6929C4|4589FF|0F62FE)$/i, 'purple or blue, never red/magenta/orange/yellow');
     assert.notEqual(t['--tc-hb-dot-admin'], t['--tc-hb-dot-regular']);
   }
 });
@@ -62,4 +62,14 @@ test('agents never read the Home starter example as team notes', async () => {
   const md = String(buildTeamContextMd({ notes: { markdown: STARTER_NOTES.markdown }, sections: ['notes'] }));
   assert.doesNotMatch(md, /v1\.4 goes to production/, 'Ask and skills never see the starter as facts');
   assert.match(md, /No team notes yet/);
+});
+
+test('View switcher: Admin view shows a shield icon (no colored dot); Regular view and members show none', async () => {
+  const fs = await import('node:fs/promises');
+  const html = await fs.readFile(new URL('../public/index.html', import.meta.url), 'utf8');
+  const css = await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
+  assert.match(html, /<svg class="tc-role-icon"[^>]*aria-hidden="true"/);
+  assert.doesNotMatch(html, /tc-role-dot/);
+  assert.match(css, /\.tc-header \.tc-role-icon \{ color: var\(--tc-hb-dot-ring/);
+  assert.match(css, /\.tc-role-chip\.is-regular \.tc-role-icon, \.tc-role-chip\.is-static \.tc-role-icon \{ display: none; \}/);
 });

@@ -1,6 +1,4 @@
 {
   "_comment": "Known serious/critical axe-core findings, reported as warnings instead of failures until fixed. Match is rule + '<app> <step>' (any viewport). Remove an entry once the smoke test says it is no longer needed. New rules or new places still fail.",
-  "known": [
-    { "rule": "select-name", "where": "teamspace work-with-ai › connect-your-agent", "note": "A <select> without an accessible name (Connect your agent is being reworked separately)" }
-  ]
+  "known": []
 }

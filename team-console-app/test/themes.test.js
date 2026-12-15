@@ -11,7 +11,8 @@ import {
   FONTS,
   fontCss,
   fontPreloads,
-  fontReadabilityWarnings,
+  fontAdjustments,
+  effectiveTextPx,
   HIGH_CONTRAST_UI_PAIRS,
   normalizeFonts,
   TEXT_PAIRS,
@@ -83,11 +84,22 @@ test('fonts: every family is self-hosted with its OFL licence, and only the chos
   assert.deepEqual(fontPreloads(DEFAULT_FONTS), ['fonts/plex-sans/400.woff2', 'fonts/plex-sans/600.woff2']);
 });
 
-test('the readability check warns about thin-stroked text fonts at small sizes, not about headings', () => {
-  assert.deepEqual(fontReadabilityWarnings(DEFAULT_FONTS), []);
-  assert.deepEqual(fontReadabilityWarnings({ headings: 'plex-serif' }), []);
-  assert.match(fontReadabilityWarnings({ text: 'plex-serif' })[0], /thin strokes at small sizes/);
-  assert.equal(fontReadabilityWarnings({ text: 'source-sans-3' }).length, 1);
+test('fonts adjust themselves for reading: per-family size-adjust from x-height, thin fonts heavier, no warnings', () => {
+  assert.deepEqual(fontAdjustments('plex-sans'), { sizeAdjust: 100, bodyWeight: 400 });
+  assert.deepEqual(fontAdjustments('inter'), { sizeAdjust: 100, bodyWeight: 400 }, 'a larger x-height is never shrunk');
+  assert.deepEqual(fontAdjustments('atkinson'), { sizeAdjust: 100, bodyWeight: 400 });
+  assert.deepEqual(fontAdjustments('source-sans-3'), { sizeAdjust: 110, bodyWeight: 500 });
+  assert.deepEqual(fontAdjustments('plex-serif'), { sizeAdjust: 104, bodyWeight: 500 });
+  for (const id of Object.keys(FONTS)) {
+    assert.ok(fontAdjustments(id).bodyWeight >= 400, id);
+    assert.ok(effectiveTextPx(14, id) >= 14, `${id} body text reads at least 14px`);
+    assert.ok(effectiveTextPx(16, id) >= 16, `${id} long-form reads at least 16px`);
+  }
+  const css = fontCss({ text: 'source-sans-3' });
+  assert.match(css, /font-family: 'Source Sans 3';[^}]*size-adjust: 110%;/);
+  assert.match(css, /--tc-font-text-weight: 500;/);
+  assert.doesNotMatch(fontCss(DEFAULT_FONTS), /size-adjust/);
+  assert.match(fontCss(DEFAULT_FONTS), /--tc-font-text-weight: 400;/);
 });
 
 test('a theme without colors (fleet default, teamspace_config, repo) takes the theme colors; Customize tweaks are kept', () => {
@@ -151,7 +163,7 @@ test('Customize → Style offers the themes, Reset to theme, the three font role
   assert.match(js, /for \(const id of THEME_IDS\)/);
   assert.match(js, /text: 'Reset to theme'/);
   assert.match(js, /text: 'Reset to IBM Plex'/);
-  assert.match(js, /fontReadabilityWarnings\(draftFonts\)/);
+  assert.doesNotMatch(js, /fontReadabilityWarnings|title: 'Readability'/, 'no warning UI: fonts adjust themselves');
   assert.match(js, /theme: draftTheme,\s*tokens: currentTokens\(\),\s*fonts: draftFonts/);
   assert.match(js, /policyLockBadge\('theme', 'tokens'\)/);
   const css = fs.readFileSync(path.join(publicDir, 'styles.css'), 'utf8');
