@@ -7713,6 +7713,7 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
       // Two tabs, like the catalog and Skills panels: IBM Cloud apps (the bundled set) and the team's Custom apps.
       let tab = initialTab === 'custom' ? 'custom' : 'ibm';
       let editingId = null;
+      let justIncluded = null; // the app just switched on: its options slide in once
       const appsLocked = admin && policyLocked('apps');
       const readOnly = repoReadOnly() || appsLocked;
       const isCustomApp = (a) => String(a.id || '').startsWith('custom-');
@@ -7734,8 +7735,9 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
       }
       const searchIn = el('input', { type: 'search', class: 'tc-input', placeholder: 'Search IBM Cloud & SaaS apps...' });
       const chipSlot = el('div');
-      // Admins can add a use-case set any time, not only while Home has no apps.
-      const starterSlot = admin && !readOnly
+      // Use-case sets are a first-run aid: shown only while no app is on, or when "Change" asks for them.
+      const noAppsOn = !(state.config?.apps || []).some((a) => normalizeVisibility(a.visibility) !== 'excluded');
+      const starterSlot = admin && !readOnly && (noAppsOn || openStarter)
         ? ui.disclosure({
             className: 'tc-settings-details',
             bodyClass: 'tc-settings-details-body',
@@ -7898,21 +7900,26 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
             const on = vis !== 'excluded';
             const busy = readOnly || isInFlight(`app-vis:${appItem.id}`);
             const sw = ui.switchField({
-              label: 'Part of the team’s apps',
+              label: 'Include in team’s apps',
               checked: on,
               disabled: busy,
               badge: appsLocked ? policyLockBadge('apps') : null,
-              onChange: (checked) => setTeamVisibility(appItem, checked ? 'included' : 'excluded')
+              onChange: (checked) => { justIncluded = checked ? appItem.id : null; setTeamVisibility(appItem, checked ? 'included' : 'excluded'); }
             });
-            sw.input.setAttribute('aria-label', `${appItem.name}: part of the team’s apps`);
+            sw.input.setAttribute('aria-label', `${appItem.name}: include in team’s apps`);
+            let visOpts = null;
             const radioName = `tc-app-vis-${appItem.id}`;
-            const opt = (val, text) => el('label', { class: 'tc-layout-show tc-app-vis-opt' }, [
+            const opt = (val, text, help) => el('label', { class: 'tc-app-vis-opt' }, [
               el('input', { type: 'radio', name: radioName, value: val, checked: vis === val, disabled: busy, onChange: () => setTeamVisibility(appItem, val) }),
-              el('span', { text })
+              el('span', { class: 'tc-app-vis-opt-text' }, [el('span', { text }), el('span', { class: 'tc-muted-sm', text: help })])
             ]);
             const seg = el('div', { class: 'tc-app-vis' }, [
               sw,
-              on ? el('div', { class: 'tc-app-vis-opts', role: 'radiogroup', 'aria-label': `Who sees ${appItem.name}` }, [opt('included', 'Show to everyone'), opt('available', 'Members can add it')]) : null
+              on ? (visOpts = el('fieldset', { class: 'tc-app-vis-opts' }, [
+                el('legend', { class: 'tc-sr-only', text: `Who sees ${appItem.name}` }),
+                opt('included', 'Show to everyone', 'Appears on everyone’s Home'),
+                opt('available', 'Members can add it', 'Members can add it to their own Home')
+              ])) : null
             ]);
             const isCustom = appItem.id.startsWith('custom-');
             let statusEditor = null;
@@ -7990,6 +7997,12 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
             ]);
             card.appendChild(footerRow);
             if (statusEditor) card.appendChild(statusEditor);
+            if (visOpts && justIncluded === appItem.id) {
+              justIncluded = null;
+              const node = visOpts;
+              node.hidden = true;
+              requestAnimationFrame(() => ui.reveal(node, true));
+            }
           }
 
           listWrap.appendChild(card);
@@ -8169,10 +8182,10 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
         customSection.append(toggleCustomBtn, customForm);
         toggleCustomBtn.hidden = readOnly;
         if (appsLocked) body.append(policyLockBadge('apps'));
-        body.append(tabs.element, infoBanner, customSection, ...(starterSlot ? [starterSlot] : []), chipSlot, searchIn, listWrap);
+        body.append(tabs.element, infoBanner, customSection, ...(starterSlot ? [starterSlot] : []), searchIn, chipSlot, listWrap);
       } else {
         if (appsLocked) body.append(policyLockBadge('apps'));
-        body.append(tabs.element, infoBanner, ...(starterSlot ? [starterSlot] : []), chipSlot, searchIn, listWrap);
+        body.append(tabs.element, infoBanner, ...(starterSlot ? [starterSlot] : []), searchIn, chipSlot, listWrap);
       }
 
       function showTab() {
