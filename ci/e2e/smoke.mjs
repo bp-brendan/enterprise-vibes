@@ -193,7 +193,7 @@ async function panelStability(page, vp, close) {
   await close();
   await page.waitForTimeout(300);
   const yEnd = await page.evaluate(() => window.scrollY);
-  // The click may scroll the opener clear of the sticky header first; the lock saves where the page was at open.
+  // The click may scroll the opener clear of the sticky header first; the lock keeps the page where it was at open.
   const atOpen = locked.top ? Math.abs(parseFloat(locked.top)) : y0;
   if (Math.abs(yEnd - atOpen) > 1) fail(`${label}: closing the drawer didn't restore the page scroll (${atOpen} → ${yEnd})`);
   summary.push(`${label}: checked`);
@@ -299,13 +299,41 @@ async function teamspace(browser) {
         await drawer(page, { ...common, name: 'manage-team', open: '#tc-btn-team' });
         await drawer(page, { ...common, name: 'start-a-project', open: '#tc-btn-new-project' });
         await drawer(page, { ...common, name: 'manage-apps', open: '#tc-btn-apps-picker' });
-        await drawer(page, { ...common, name: 'activity', open: '#tc-btn-activity' });
+        const activityCheck = async () => {
+          if (await page.locator('#tc-drawer .tc-switch-field, #tc-drawer [role="switch"]').count()) throw new Error('Activity settings belong in Customize, not the Activity drawer');
+        };
+        await drawer(page, { ...common, name: 'activity', open: '#tc-btn-activity', check: activityCheck });
+        // Opening a drawer from a scrolled page keeps the sticky header in place (top 0, visible) and the scroll position.
+        {
+          await page.evaluate(() => window.scrollTo(0, 600));
+          await page.waitForTimeout(100);
+          const y0 = await page.evaluate(() => window.scrollY);
+          await page.evaluate(() => document.querySelector('#tc-btn-activity').click()); // no scroll-into-view
+          await page.locator('#tc-drawer').waitFor({ state: 'visible', timeout: 5000 });
+          // The lock may fix the body at top: -scrollY (iOS-safe); either way the page must stay where it was.
+          const h = await page.evaluate(() => { const r = document.querySelector('.tc-header').getBoundingClientRect(); return { top: Math.round(r.top), h: r.height, y: window.scrollY || Math.abs(parseFloat(document.body.style.top) || 0) }; });
+          if (y0 > 0 && (h.top !== 0 || h.h < 1)) fail(`${at}: sticky header moved or hid while a drawer is open (top ${h.top})`);
+          if (Math.abs(h.y - y0) > 1) fail(`${at}: page scroll jumped from ${y0} to ${h.y} when a drawer opened`);
+          await close();
+          const y1 = await page.evaluate(() => window.scrollY);
+          if (Math.abs(y1 - y0) > 1) fail(`${at}: scroll not restored on close (${y0} → ${y1})`);
+          await page.evaluate(() => window.scrollTo(0, 0));
+        }
+        // The Admin's "Change in Customize" link deep-opens Content & layout → Activity with its switch.
+        if (vp.name === '1440') {
+          await page.locator('#tc-btn-activity').click();
+          await page.locator('#tc-drawer .tc-activity-visibility a').click({ timeout: 5000 }).catch(() => fail(`${at}: Activity → Customize link missing`));
+          await page.locator('#tc-settings-acc-activity.is-open [role="switch"]').first()
+            .waitFor({ state: 'visible', timeout: 5000 }).catch(() => fail(`${at}: Customize → Activity did not open`));
+          await axe(page, `${at} customize › activity`, '#tc-drawer', theme);
+          await close();
+        }
         await drawer(page, { ...common, name: 'account', open: '#tc-user-avatar' });
-        // Project details (the tile's quiet Details link): the live diagram preview sits at the top.
+        // Project details (the tile's quiet Details link): the action row, then the Architecture accordion with the preview.
         const previewCheck = async () => {
           await page.locator('#tc-drawer .tc-arch-preview-btn, #tc-drawer .tc-arch-preview .tc-empty').first().waitFor({ state: 'visible', timeout: 5000 });
-          const first = await page.locator('#tc-drawer-body > *').first().getAttribute('class').catch(() => '');
-          if (first && !/tc-arch-preview/.test(first)) throw new Error(`the diagram preview is not first in project details (${first})`);
+          const order = await page.evaluate(() => [...document.querySelectorAll('#tc-drawer-body > *')].slice(0, 2).map((n) => `${n.className} ${n.querySelector('.tc-arch-preview') ? 'has-preview' : ''}`));
+          if (!/tc-drawer-actions/.test(order[0] || '') || !/has-preview/.test(order[1] || '')) throw new Error(`project details should open with the action row, then the Architecture accordion (${order.join(' | ')})`);
         };
         await drawer(page, { ...common, name: 'project', open: '#tc-projects-grid .tc-view-outputs-link', check: previewCheck });
         // Live architecture viewer: from a project tile's diagram icon button (no overflow menu on tiles). Clicking a

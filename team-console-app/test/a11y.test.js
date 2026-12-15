@@ -175,7 +175,9 @@ test('project tile: the self-destruct timer is a footer bar pinned to the bottom
   // The tile's quiet Details link opens project details, where the live diagram preview comes first.
   assert.match(tiles, /text: proj\.pending \? 'Creating in IBM Cloud Projects…' : 'Details'/);
   const details = appJs.slice(appJs.indexOf('function openProjectOutputsDrawer('), appJs.indexOf('function createAssistantAvatar('));
-  assert.match(details, /body\.append\(\.\.\.\(proj\.pending \? \[\] : \[architecturePreview\(proj\.id, proj\.name\)\]\)/);
+  // Actions row first, then the Architecture accordion (open by default, remembered per session), then the others.
+  assert.match(details, /body\.append\(\n\s*topBar,\n\s*\.\.\.\(proj\.pending \? \[\] : \[section\('architecture', 'Architecture', \[architecturePreview\(proj\.id, proj\.name, \{ returnTo: reopenHere \}\)\]\)\]\)/);
+  assert.match(details, /ui\.collapsibleSection\(\{[^}]*sessionStorage\.setItem/);
   const arch = await fs.readFile(new URL('../public/architecture.js', import.meta.url), 'utf8');
   assert.match(arch, /title: 'Diagram unavailable'/, 'the preview explains when the diagram can’t load');
   assert.match(arch, /h\.skeletonLines\(\[90, 70, 80\]\)/, 'a skeleton while the preview loads');

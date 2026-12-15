@@ -4472,7 +4472,7 @@ html { scroll-padding-bottom: 4.5rem; }
 .tc-drawer.tc-drawer-full { width: 100vw; }
 .tc-project-head-end { display: flex; align-items: flex-start; gap: 0.25rem; flex: none; }
 /* Project details: the live diagram preview at the top, fit to width; the whole picture opens the full viewer. */
-.tc-arch-preview { display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.75rem; min-width: 0; }
+.tc-arch-preview { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
 .tc-arch-preview-head { margin: 0; }
 .tc-arch-preview-btn { display: block; width: 100%; min-height: 44px; max-height: 360px; padding: 0; overflow: hidden; border: 1px solid var(--tc-border); border-radius: 8px; background: transparent; cursor: zoom-in; }
 .tc-arch-preview-btn svg { display: block; width: 100%; height: auto; max-height: 358px; }
@@ -4503,7 +4503,7 @@ html { scroll-padding-bottom: 4.5rem; }
 .tc-diagram-btn:hover { background: var(--tc-surface-subtle); color: var(--tc-ink-primary); }
 .tc-diagram-btn:focus-visible { outline: 3px solid var(--tc-focus, var(--tc-accent-blue)); outline-offset: 1px; }
 .tc-diagram-btn svg { width: 20px; height: 20px; }
-.tc-project-diagram { margin-right: -0.5rem; }
+.tc-project-diagram { margin-right: 0; }
 .tc-status-split .tc-status-arch { margin-left: auto; }
 .tc-arch-head-icon { display: inline-flex; color: var(--tc-ink-secondary); }
 @media (forced-colors: active) { .tc-diagram-btn { border-color: ButtonText; color: ButtonText; } }
@@ -4668,6 +4668,20 @@ svg[data-icon-pack] { flex: none; overflow: visible; }
 .tc-scroll-fade-x::-webkit-scrollbar, .tc-chip-row::-webkit-scrollbar, .tc-shortcuts-row::-webkit-scrollbar, .tc-tabs::-webkit-scrollbar, .tc-subtabs::-webkit-scrollbar, .tc-code-pre::-webkit-scrollbar, .tc-icon-preset-row::-webkit-scrollbar, #tc-hero-chips::-webkit-scrollbar, .tc-swatch-row::-webkit-scrollbar, .tc-md-code::-webkit-scrollbar, .tc-md-table-wrap::-webkit-scrollbar, .tc-copy-field-text::-webkit-scrollbar, .tc-content-switcher::-webkit-scrollbar { display: none; }
 html, body { overflow-x: clip; }
 
+/* Project details drawer: compact, left-aligned action row that wraps at 360px. */
+.tc-drawer-actions { display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; }
+.tc-arch-preview .tc-drawer-actions { margin-bottom: 0; }
+.tc-drawer-actions > * { min-height: 32px; display: inline-flex; align-items: center; }
+
+/* Project tile: nothing exceeds the tile's content box. The subgrid's single column is minmax(0, 1fr) (an auto
+   column grows to a long output value's min-content), children may shrink, long values ellipsize. */
+.tc-project-card { box-sizing: border-box; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.tc-project-card > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.tc-project-card .tc-output-preview-row { width: 100%; min-width: 0; }
+.tc-project-card .tc-output-kv { flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.tc-project-card .tc-output-value, .tc-project-card .tc-output-key { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tc-project-card .tc-output-actions { flex: none; }
+
 /* One-variation picker (Add to team catalog) */
 .tc-var-picker { border: 1px solid var(--tc-border, #e0e0e0); border-radius: 8px; padding: 0.5rem 0.75rem 0.75rem; margin: 0.5rem 0 0; display: grid; gap: 0.25rem; min-width: 0; }
 .tc-var-picker legend { font-weight: 600; font-size: 0.85rem; padding: 0 0.25rem; }
@@ -4676,3 +4690,4 @@ html, body { overflow-x: clip; }
 .tc-var-option input { margin-top: 0.2rem; width: 1rem; height: 1rem; flex: none; }
 .tc-var-text { display: grid; gap: 0.15rem; min-width: 0; }
 .tc-var-row { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
+.tc-project-card .tc-state-pill-btn { margin-right: 0; } /* its 8px hit-area border stays inside the tile */
