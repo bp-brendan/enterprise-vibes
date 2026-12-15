@@ -511,6 +511,17 @@ async function workplane(browser) {
           await shot(page, 'workplane', vp, `${theme.name}-architecture-selected`);
           await axe(page, `${label} › selected`, '#tc-drawer', theme);
           await page.keyboard.press('Escape');
+          // Selecting by keyboard brings the resource into view, clear of the details sheet on phones.
+          await page.locator('#tc-drawer .tc-arch-world [data-node-id]').last().focus();
+          await page.keyboard.press('Enter');
+          await page.waitForTimeout(200);
+          const hidden = await page.evaluate(() => {
+            const [n, c, d] = ['.tc-arch-world .is-selected .arch-box', '.tc-arch-canvas', '.tc-arch-inspect'].map((s) => document.querySelector(`#tc-drawer ${s}`).getBoundingClientRect());
+            const under = n.left < d.right && n.right > d.left && n.top < d.bottom && n.bottom > d.top;
+            return under || n.left < c.left - 1 || n.right > c.right + 1 || n.top < c.top - 1 || n.bottom > c.bottom + 1 || n.top < 0 || n.bottom > innerHeight;
+          });
+          if (hidden) throw new Error('a resource selected by keyboard is out of view or behind the details panel');
+          await page.locator('#tc-drawer .tc-arch-inspect-head button').click(); // Clear
           // Folded children ("+N"): the details panel lists them in a disclosure.
           const folded = page.locator('#tc-drawer .tc-arch-world [data-node-id][aria-label*="includes"]').first();
           if (await folded.count()) {

@@ -526,11 +526,36 @@ async function renderViewer(body, projectId, projectName) {
       view.ty += dy;
       applyView();
     }
+    /**
+     * The height of the canvas, from its top, that the details panel leaves clear. On phones the panel is a sheet over
+     * the bottom of the drawer: when less than `need` px stays clear, the drawer scrolls the canvas up to make room.
+     */
+    function clearHeight(need) {
+      const clear = () => {
+        const [c, i] = [canvas.getBoundingClientRect(), inspect.getBoundingClientRect()];
+        const below = i.height && i.top < c.bottom && i.bottom > c.top && i.left < c.right && i.right > c.left;
+        return Math.min(canvas.clientHeight, below ? i.top - c.top : canvas.clientHeight);
+      };
+      const scroller = document.getElementById('tc-drawer-body');
+      if (clear() < need && scroller) scroller.scrollTop += canvas.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 8;
+      const h2 = clear();
+      return h2 >= need ? h2 : canvas.clientHeight;
+    }
+    /** Tabbing to a resource makes the browser scroll the canvas box itself; turn that into panning. */
+    function scrollToPan() {
+      const [x, y] = [canvas.scrollLeft, canvas.scrollTop];
+      if (!x && !y) return;
+      canvas.scrollLeft = 0;
+      canvas.scrollTop = 0;
+      panBy(-x, -y);
+    }
+    canvas.addEventListener('scroll', scrollToPan);
     function ensureVisible(id) {
+      scrollToPan();
       const n = layout.nodes.find((x) => x.id === id);
       if (!n) return;
       const cw = canvas.clientWidth;
-      const ch = canvas.clientHeight;
+      const ch = clearHeight(n.h * view.s + 32);
       const [l, t, r, b] = [n.x * view.s + view.tx, n.y * view.s + view.ty, (n.x + n.w) * view.s + view.tx, (n.y + n.h) * view.s + view.ty];
       if (l >= 0 && t >= 0 && r <= cw && b <= ch) return;
       view.tx = cw / 2 - (n.x + n.w / 2) * view.s;

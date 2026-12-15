@@ -53,11 +53,11 @@ color.Other: Gray 60, Gray 50
 - Security and observability below what uses them. IAM plumbing: one dashed group.
 - Group: outline, top-left bar and icon, Color 10 fill (90 in dark); nested fills alternate.
 - Node: one color; block with a White or Black icon, name, product. Side bar only: closed group. Text Black (White in dark).
-- Red, orange and yellow mean status only, always with a word. Storage includes databases.
-- "+N": parts folded into their parent. "×3": instances, offset outlines.
+- Red, orange, yellow: status only, always with a word. No magenta: looks red. Storage includes databases.
+- "+N": parts folded in. "×3": instances, offset outlines.
 - Over ~40 resources: overview first, expand in place.
 - Neutral orthogonal connectors. Solid: depends; heavier: data; dashed: IAM access. Red dashed node: failed.
-- The legend names every color, line and badge.
+- The legend names all colors, lines, badges.
 - Copy names from the graph; never invent resources.
 
 ## Example

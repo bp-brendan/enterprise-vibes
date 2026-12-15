@@ -16,8 +16,8 @@ export const DIAGRAM_GUIDANCE_URL = 'https://www.ibm.com/design/language/infogra
 
 /**
  * Carbon swatches a function group may use (IBM Design Language: primary colours are Color 50–80 or Black in light and
- * Color 30–50 or White in dark; fills are Color 10 and Color 90). Red, orange and yellow are left out on purpose: they
- * mean status (failed, incident, drift).
+ * Color 30–50 or White in dark; fills are Color 10 and Color 90). Red, magenta, orange and yellow are left out on
+ * purpose: they mean status (failed, incident, drift), or look like it.
  */
 export const SWATCHES = Object.freeze({
   blue: { 10: '#edf5ff', 30: '#a6c8ff', 40: '#78a9ff', 50: '#4589ff', 60: '#0f62fe', 70: '#0043ce', 80: '#002d9c', 90: '#001d6c' },
@@ -25,10 +25,12 @@ export const SWATCHES = Object.freeze({
   teal: { 10: '#d9fbfb', 30: '#3ddbd9', 40: '#08bdba', 50: '#009d9a', 60: '#007d79', 70: '#005d5d', 80: '#004144', 90: '#022b30' },
   green: { 10: '#defbe6', 30: '#6fdc8c', 40: '#42be65', 50: '#24a148', 60: '#198038', 70: '#0e6027', 80: '#044317', 90: '#022d0d' },
   purple: { 10: '#f6f2ff', 30: '#d4bbff', 40: '#be95ff', 50: '#a56eff', 60: '#8a3ffc', 70: '#6929c4', 80: '#491d8b', 90: '#31135e' },
-  magenta: { 10: '#fff0f7', 30: '#ffafd2', 40: '#ff7eb6', 50: '#ee5396', 60: '#d02670', 70: '#9f1853', 80: '#740937', 90: '#510224' },
   gray: { 10: '#f4f4f4', 30: '#c6c6c6', 40: '#a8a8a8', 50: '#8d8d8d', 60: '#6f6f6f', 70: '#525252', 80: '#393939', 90: '#262626' }
 });
-const RESERVED_SWATCH = /^(red|orange|yellow)\b/;
+const RESERVED_SWATCH = /^(red|magenta|orange|yellow)\b/;
+const RESERVED_TEXT = 'red, magenta, orange and yellow are kept for status';
+/** How far (colorDistance) a group colour must stay from the failed, incident and drift colours, in every look. */
+export const MIN_STATUS_DISTANCE = 15;
 const STEPS = { light: [50, 60, 70, 80], dark: [30, 40, 50] };
 
 /** The icon beside each group's name (generic Carbon glyphs, redrawn by the team's icon pack like node icons). */
@@ -118,10 +120,12 @@ function parseSwatch(value, mode) {
   const v = String(value || '').trim().toLowerCase().replace(/[-_\s]+/g, ' ');
   const neutral = mode === 'dark' ? 'white' : 'black';
   if (v === neutral) return { swatch: v };
-  if (RESERVED_SWATCH.test(v)) return { error: 'red, orange and yellow are kept for status' };
+  if (RESERVED_SWATCH.test(v)) return { error: RESERVED_TEXT };
   const m = /^([a-z]+) (\d+)$/.exec(v);
   if (!m || !Object.hasOwn(SWATCHES, m[1])) return { error: `use a Carbon swatch (${Object.keys(SWATCHES).join(', ')}) and a step, such as "cyan 50", or ${neutral}` };
   if (!STEPS[mode].includes(Number(m[2]))) return { error: `the ${mode} theme uses steps ${STEPS[mode].join(', ')} or ${neutral}` };
+  const tokens = mode === 'dark' ? DEFAULT_DIAGRAM_STYLE.darkTokens : DEFAULT_DIAGRAM_STYLE.tokens;
+  if (looksLikeStatus(swatchHex(v, mode), tokens) || looksLikeStatus(swatchHex(v, mode, true), HIGH_CONTRAST[mode])) return { error: `it looks too much like a status colour; ${RESERVED_TEXT}` };
   return { swatch: v };
 }
 
@@ -147,14 +151,9 @@ export function laneColors(lane, style = DEFAULT_DIAGRAM_STYLE, { theme = 'light
   const mode = theme === 'dark' ? 'dark' : 'light';
   const id = LANE_IDS.includes(lane) ? lane : 'Other';
   const swatch = parseSwatch(style?.palette?.[id]?.[mode], mode).swatch || DEFAULT_DIAGRAM_STYLE.palette[id][mode];
-  const [family, step] = swatch.split(' ');
   const high = contrast === 'high';
-  let primary = swatch === 'black' ? '#000000' : '#ffffff';
-  if (step) {
-    const n = Number(step);
-    primary = SWATCHES[family][high ? (mode === 'dark' ? Math.min(n, 40) : Math.max(n, 70)) : n];
-  }
-  let fill = (SWATCHES[family] || SWATCHES.gray)[mode === 'dark' ? 90 : 10];
+  const primary = swatchHex(swatch, mode, high);
+  let fill = (SWATCHES[swatch.split(' ')[0]] || SWATCHES.gray)[mode === 'dark' ? 90 : 10];
   const key = mode === 'dark' ? 'darkTokens' : 'tokens';
   const token = (style?.rail || []).includes(id) ? 'rail' : 'lane';
   const own = style?.[key]?.[token];
@@ -162,6 +161,26 @@ export function laneColors(lane, style = DEFAULT_DIAGRAM_STYLE, { theme = 'light
   // IBM draws White icons on light-theme blocks and Black ones on dark-theme blocks; the other one when that's too faint.
   const [first, second] = mode === 'dark' ? ['#000000', '#ffffff'] : ['#ffffff', '#000000'];
   return { primary, fill, ink: contrastRatio(first, primary) >= 3 ? first : second };
+}
+
+/** OKLab distance ×100 of two #rrggbb colours: how different they look (about 2 is just noticeable). */
+export function colorDistance(a, b) {
+  const lab = (hex) => {
+    const [r, g, bl] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    const [l, m, s] = [0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * bl, 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * bl, 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * bl].map(Math.cbrt);
+    return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+  };
+  const [x, y] = [lab(a), lab(b)];
+  return 100 * Math.hypot(...x.map((v, i) => v - y[i]));
+}
+const looksLikeStatus = (hex, t) => ['danger', 'warning'].some((k) => colorDistance(hex, t[k]) < MIN_STATUS_DISTANCE);
+
+/** The colour of a valid swatch ("cyan 50", "black") in a theme; high contrast goes darker in light, lighter in dark. */
+function swatchHex(swatch, mode, high) {
+  const [family, step] = swatch.split(' ');
+  if (!step) return family === 'black' ? '#000000' : '#ffffff';
+  const n = Number(step);
+  return SWATCHES[family][high ? (mode === 'dark' ? Math.min(n, 40) : Math.max(n, 70)) : n];
 }
 
 /** The fenced ```diagram-style block of a skill, or ''. */
@@ -258,23 +277,48 @@ export function parseDiagramStyle(markdown) {
   const missing = LANE_IDS.filter((l) => !listed.includes(l) && !style.rail.includes(l));
   const other = [...listed, ...missing].includes('Other') ? ['Other'] : [];
   style.lanes = [...listed, ...missing].filter((l) => l !== 'Other').concat(other);
-  // WCAG: text 4.5:1 on nodes, lanes and rail; connectors and borders 3:1 on the background.
-  // Primary colours (outlines, connectors) at 3:1 or more on the canvas and fills.
-  const checks = [['text', 'node', 4.5], ['muted', 'node', 4.5], ['text', 'lane', 4.5], ['text', 'rail', 4.5], ['text', 'selected', 4.5], ['text', 'iconBg', 3], ['edge', 'background', 3], ['edge', 'lane', 3], ['border', 'background', 3], ['border', 'lane', 3], ['dangerInk', 'danger', 4.5], ['warningInk', 'warning', 4.5]];
-  for (const [set, label, apply] of [[tokens, 'Colours', (t) => { style.tokens = t; }], [dark, 'Dark colours', (t) => { style.darkTokens = t; }]]) {
-    const failed = checks.filter(([a, b, min]) => contrastRatio(set[a], set[b]) < min);
-    // Every group colour must stay at 3:1 on the canvas, on nodes and on a group fill the team set itself.
-    const mode = set === dark ? 'dark' : 'light';
-    const base = mode === 'dark' ? DEFAULT_DIAGRAM_STYLE.darkTokens : DEFAULT_DIAGRAM_STYLE.tokens;
-    for (const id of LANE_IDS) {
-      const { primary } = laneColors(id, style, { theme: mode });
-      const fill = style.rail.includes(id) ? 'rail' : 'lane';
-      for (const on of ['background', 'node', ...(set[fill] !== base[fill] ? [fill] : [])]) if (contrastRatio(primary, set[on]) < 3) failed.push([`${id} color`, on, 3]);
-    }
-    if (failed.length) warnings.push(`${label} kept at the Carbon defaults: ${failed.map(([a, b, min]) => `${a} on ${b} is under ${min}:1`).join('; ')}.`);
-    else apply(set);
-  }
+  settleTokens(style, tokens, dark, warnings);
   return { style, warnings, source: 'skill' };
+}
+
+/**
+ * Check a team's tokens and put back only those that fail, so one bad value never costs the others. Text needs 4.5:1,
+ * outlines and connectors 3:1, status colours must stay apart from the group colours, and each group colour needs 3:1
+ * on the canvas and nodes. A group fill (lane, rail) is dropped only for the groups whose colour it hides (laneColors).
+ */
+function settleTokens(style, light, dark, warnings) {
+  const pairs = [['text', 'node', 4.5], ['muted', 'node', 4.5], ['text', 'lane', 4.5], ['text', 'rail', 4.5], ['muted', 'rail', 4.5], ['text', 'selected', 4.5], ['text', 'background', 4.5], ['text', 'iconBg', 3], ['edge', 'background', 3], ['edge', 'lane', 3], ['edge', 'rail', 3], ['border', 'background', 3], ['dangerInk', 'danger', 4.5], ['warningInk', 'warning', 4.5]];
+  for (const [mode, key, set, label] of [['light', 'tokens', light, 'Token'], ['dark', 'darkTokens', dark, 'Dark token']]) {
+    const base = DEFAULT_DIAGRAM_STYLE[key];
+    const own = (k) => set[k] !== base[k];
+    const reset = (k, why) => {
+      if (!own(k)) return false;
+      warnings.push(`${label} ${k} (${set[k]}) kept at the Carbon default: ${why}.`);
+      set[k] = base[k];
+      return true;
+    };
+    const colors = LANE_IDS.map((id) => [id, laneColors(id, style, { theme: mode }).primary]);
+    // One problem at a time until none is left: putting a token back can settle, or uncover, another pair.
+    const fixOne = () => {
+      for (const on of ['background', 'node']) {
+        const hidden = colors.find(([, c]) => contrastRatio(c, set[on]) < 3);
+        if (hidden && reset(on, `${hidden[0]} color on ${on} is under 3:1`)) return true;
+      }
+      for (const k of ['danger', 'warning']) {
+        const near = colors.find(([, c]) => colorDistance(c, set[k]) < MIN_STATUS_DISTANCE);
+        if (near && reset(k, `it looks too much like the ${near[0]} color`)) return true;
+      }
+      // The fill is put back before the ink: a team's text colour is used on more than one fill.
+      return pairs.some(([a, b, min]) => contrastRatio(set[a], set[b]) < min && (reset(b, `${a} on ${b} is under ${min}:1`) || reset(a, `${a} on ${b} is under ${min}:1`)));
+    };
+    while (fixOne()); // ends: every pass puts one token back
+    style[key] = set;
+    for (const fill of ['lane', 'rail']) {
+      if (!own(fill)) continue;
+      const hidden = colors.filter(([id, c]) => (style.rail.includes(id) ? 'rail' : 'lane') === fill && contrastRatio(c, set[fill]) < 3).map(([id]) => id);
+      if (hidden.length) warnings.push(`${label} ${fill} (${set[fill]}) isn't used for ${hidden.join(', ')}: the group color on it is under 3:1.`);
+    }
+  }
 }
 
 /** The lane for a Terraform type from the style's type overrides (exact, then the longest `prefix*`), or ''. */
@@ -751,7 +795,7 @@ export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE, { compact = nu
   // Colours first: one entry per function drawn (the access group is drawn in the security colour).
   const drawn = [...main, ...rail];
   if (plumbing && !drawn.includes('Security')) drawn.push('Security');
-  const colors = drawn.map((lane) => ({ kind: 'color', lane, text: name(lane) }));
+  const colors = drawn.map((lane) => ({ kind: 'color', lane, text: fitText(name(lane), '', { px: LEGEND_NAME_PX, size: 12 }) }));
   if (outEdges.some((e) => kindOf(e) === 'depends')) items.push({ kind: 'edge', text: 'Depends on (arrow points to the dependency)' });
   if (outEdges.some((e) => kindOf(e) === 'data')) items.push({ kind: 'data', text: 'Reads or writes data (heavier line)' });
   if (outEdges.some((e) => kindOf(e) === 'access')) items.push({ kind: 'access', text: 'Access granted by an IAM policy (dashed)' });
@@ -773,7 +817,7 @@ export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE, { compact = nu
   const placedItems = [];
   for (const list of [colors, items]) {
     if (!list.length) continue;
-    const w = Math.max(...list.map((it) => 40 + Math.ceil((it.text.length * 6.4) / G) * G + 24));
+    const w = Math.max(...list.map((it) => 40 + Math.ceil(Math.max(it.text.length * 6.4, textWidth(it.text, 12)) / G) * G + 24));
     const per = Math.max(1, Math.floor((width - 2 * lx + 24) / w));
     list.forEach((it, k) => placedItems.push({ ...it, x: lx + (k % per) * w, y: ly + Math.floor(k / per) * 24 }));
     ly += Math.ceil(list.length / per) * 24 + G;
@@ -876,23 +920,41 @@ export function nodeBadges(n) {
   return out;
 }
 
-/** Fit `head` + `tail` into `max` characters, shortening the head first so the tail (qualifier, ×N) always shows. */
-function fit(head, tail, max) {
-  const h = String(head ?? '');
-  if (h.length + tail.length <= max) return h + tail;
-  const room = max - tail.length;
-  return room >= 4 ? `${h.slice(0, room - 1)}…${tail}` : clip(h + tail, max);
+// Advance widths of IBM Plex Sans SemiBold in em, by character (Regular is a little narrower).
+const GLYPH_EM = [[0.31, " '!,.:;ijl"], [0.37, '()[]ft{}Ir|-'], [0.47, '"/\\?Lcsvyz·'], [0.57, '*J_aegkox'], [0.62, '$+<=>EFSTZ^`bdhnpqu~0123456789×'], [0.67, '#ABCPRVXY'], [0.72, '&DGHKNOQU'], [0.82, 'Mw'], [0.92, '@m…'], [0.97, '%W']];
+const EM = new Map(GLYPH_EM.flatMap(([w, chars]) => [...chars].map((c) => [c, w])));
+/** About how wide a text is in px (never much under), without a browser: the same on the server. */
+export function textWidth(text, size = 14) {
+  return [...String(text ?? '')].reduce((w, c) => w + (EM.get(c) ?? (c.codePointAt(0) < 0x2e80 ? 0.72 : 1.05)), 0) * size;
 }
+/**
+ * `head` + `tail` within `px` (and `max` characters), shortening the head first with "…" so the tail (qualifier, ×N)
+ * always shows.
+ */
+export function fitText(head, tail, { px, size, max = Infinity }) {
+  const h = [...String(head ?? '')];
+  const fits = (s) => [...s].length <= max && textWidth(s, size) <= px;
+  if (fits(h.join('') + tail)) return h.join('') + tail;
+  for (let n = h.length - 1; n > 0; n -= 1) {
+    const s = `${h.slice(0, n).join('').trimEnd()}…${tail}`;
+    if (fits(s)) return s;
+  }
+  return `…${tail}`;
+}
+/** The widest a group name may be in the legend. */
+const LEGEND_NAME_PX = 160;
+// What a colour block node leaves for text: its width less the block, the 16px margin and 8px on the right.
+const NODE_TEXT_PX = LAYOUT.nodeW - LAYOUT.block - LAYOUT.pad - LAYOUT.grid;
 
 /**
  * The two lines of a node: its name (with "×N" for several instances, the guidance's multi-instance mark) and its
- * product, with the qualifier that tells same-named nodes apart (drawn at 12px). Each fits the box; the qualifier
- * and count survive clipping.
+ * product, with the qualifier that tells same-named nodes apart (drawn at 12px). Names stop at 18 characters, sooner
+ * when they are wide (capitals); the qualifier and count survive clipping.
  */
 export function nodeLines(n) {
   const count = n.count > 1 ? ` ×${n.count}` : '';
-  const q = n.qualifier ? ` · ${clip(n.qualifier, 12)}` : '';
-  return [fit(n.name, count, 20), fit(n.product || n.type, q, q ? 25 : 22)];
+  const q = n.qualifier ? ` · ${fitText(n.qualifier, '', { px: 84, size: 12, max: 12 })}` : '';
+  return [fitText(n.name, count, { px: NODE_TEXT_PX, size: 14, max: 18 }), fitText(n.product || n.type, q, { px: NODE_TEXT_PX, size: q ? 12 : 14, max: q ? 25 : 22 })];
 }
 
 /** The name a person reads for a node: name, its qualifier when one is needed, product. */
@@ -934,7 +996,8 @@ function pathData(points, corners) {
 }
 
 /**
- * The whole diagram as a standalone SVG document (all text escaped). `selected` rings one node; `theme: 'dark'`
+ * The whole diagram as a standalone SVG document (all text escaped). `selected` rings one node and fades the
+ * connectors that aren't its own; `theme: 'dark'`
  * uses the dark colours (Gray 100 canvas); `contrast: 'high'` the high contrast ones with 2px outlines; `interactive`
  * makes each node a named, focusable button for the viewer.
  *
@@ -954,7 +1017,7 @@ export function renderSvg(layout, style = DEFAULT_DIAGRAM_STYLE, { title = 'Arch
   out.push(`<defs><marker id="arch-arrow" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 z" fill="${T.edge}"/></marker></defs>`);
   out.push(`<rect width="100%" height="100%" fill="${T.background}"/>`);
   // A group: outline, fill, the bar over its head, its icon and its name.
-  const group = (g, { colors, fill, icon, text, dashed = false }) => `<rect x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" fill="${fill}" stroke="${colors.primary}" stroke-width="${line}"${dashed ? ' stroke-dasharray="4 4"' : ''}/><rect class="arch-bar" x="${g.x}" y="${g.y}" width="${L.bar}" height="${L.head}" fill="${colors.primary}"/>${iconSvg(icon, { x: g.x + L.pad, y: g.y + (L.head - L.icon) / 2, size: L.icon, color: T.text, pack: iconPack })}<text x="${g.x + 2 * L.pad + L.icon}" y="${g.y + 29}" font-size="14" font-weight="600" fill="${T.text}">${escapeXml(clip(text, Math.floor((g.w - 3 * L.pad - L.icon) / 7.2)))}</text>`;
+  const group = (g, { colors, fill, icon, text, dashed = false }) => `<rect x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" fill="${fill}" stroke="${colors.primary}" stroke-width="${line}"${dashed ? ' stroke-dasharray="4 4"' : ''}/><rect class="arch-bar" x="${g.x}" y="${g.y}" width="${L.bar}" height="${L.head}" fill="${colors.primary}"/>${iconSvg(icon, { x: g.x + L.pad, y: g.y + (L.head - L.icon) / 2, size: L.icon, color: T.text, pack: iconPack })}<text x="${g.x + 2 * L.pad + L.icon}" y="${g.y + 29}" font-size="14" font-weight="600" fill="${T.text}">${escapeXml(fitText(text, '', { px: g.w - 3 * L.pad - L.icon, size: 14 }))}</text>`;
   for (const l of layout.lanes) {
     out.push(`<g class="arch-lane" data-lane="${escapeXml(l.id)}">${group(l, { colors: colorsOf(l.id), fill: colorsOf(l.id).fill, icon: LANE_ICONS[l.id] || LANE_ICONS.Other, text: l.name })}</g>`);
   }
@@ -968,13 +1031,18 @@ export function renderSvg(layout, style = DEFAULT_DIAGRAM_STYLE, { title = 'Arch
     s.lines.forEach((g, i) => out.push(`<text x="${s.x + L.pad}" y="${s.y + L.head + 16 + i * 24}" font-size="12" fill="${T.muted}">${escapeXml(clip(`${g.count} × ${g.label}`, 34))}</text>`));
     out.push('</g>');
   }
+  // With a resource selected, its own connectors stand out: the others fade and go underneath.
+  const ownEdge = (e) => e.from === selected || e.to === selected;
+  const focused = Boolean(selected) && layout.edges.some(ownEdge);
+  const faded = (dim) => (focused && dim ? ` opacity="${contrast === 'high' ? 0.35 : 0.2}"` : '');
+  const ownRuns = focused ? layout.edges.filter(ownEdge).flatMap(edgeSegments) : [];
   // Heavier data lines first, so a thinner line that meets one stays visible.
-  const edgeRank = (e) => (e.kind === 'data' ? 0 : e.kind === 'access' ? 2 : 1);
+  const edgeRank = (e) => (focused && ownEdge(e) ? 3 : 0) + (e.kind === 'data' ? 0 : e.kind === 'access' ? 2 : 1);
   for (const e of [...layout.edges].sort((a, b) => edgeRank(a) - edgeRank(b))) {
     const kind = EDGE_KINDS.includes(e.kind) ? e.kind : 'depends';
-    out.push(`<path class="arch-edge" data-kind="${kind}" data-from="${escapeXml(e.from)}" data-to="${escapeXml(e.to)}" d="${pathData(e.points, style.corners)}" fill="none" stroke="${T.edge}" stroke-width="${kind === 'data' ? EDGE_DATA_WIDTH : L.edge}"${kind === 'access' ? ` stroke-dasharray="${EDGE_DASH}"` : ''} stroke-linejoin="miter" marker-end="url(#arch-arrow)"/>`);
+    out.push(`<path class="arch-edge" data-kind="${kind}" data-from="${escapeXml(e.from)}" data-to="${escapeXml(e.to)}" d="${pathData(e.points, style.corners)}" fill="none" stroke="${T.edge}" stroke-width="${kind === 'data' ? EDGE_DATA_WIDTH : L.edge}"${kind === 'access' ? ` stroke-dasharray="${EDGE_DASH}"` : ''} stroke-linejoin="miter" marker-end="url(#arch-arrow)"${faded(!ownEdge(e))}/>`);
   }
-  for (const [jx, jy] of layout.junctions || []) out.push(`<circle class="arch-junction" cx="${jx}" cy="${jy}" r="4" fill="${T.edge}"/>`);
+  for (const [jx, jy] of layout.junctions || []) out.push(`<circle class="arch-junction" cx="${jx}" cy="${jy}" r="4" fill="${T.edge}"${faded(!ownRuns.some((s) => onSeg(s, [jx, jy])))}/>`);
   for (const n of layout.nodes) {
     const badges = nodeBadges(n);
     const failed = badges.some((b) => b.kind === 'failed');
