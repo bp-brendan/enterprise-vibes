@@ -10,7 +10,7 @@ import { fakeIamService, jsonResponse, makeTempDir, PROD_ENV, startServer } from
 
 const LLM_KEY = 'sk-teamspaceTestLlmKey0123456789abcdef'; // pragma: allowlist secret
 const SM_KEY = 'sk-fromSecretsManager0123456789abcdef'; // pragma: allowlist secret
-const ACCOUNT = '0123456789abcdef0123456789abcdef';
+const ACCOUNT = '0123456789abcdef0123456789abcdef'; // pragma: allowlist secret
 const SM_GUID = '11111111-2222-3333-4444-555555555555';
 const SECRET_ID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
 const SECRET_CRN = `crn:v1:bluemix:public:secrets-manager:us-south:a/${ACCOUNT}:${SM_GUID}:secret:${SECRET_ID}`;
@@ -55,7 +55,7 @@ test('parsing: secret CRNs, https-only base URLs, endpoints for the shared clien
   assert.deepEqual(parseSecretCrn(SECRET_CRN), { region: 'us-south', instanceId: SM_GUID, secretId: SECRET_ID, url: SM_URL });
   assert.equal(parseSecretCrn('crn:v1:bluemix:public:watsonx-orchestrate:us-south:a/x:y::'), null);
   assert.equal(cleanBaseUrl('https://llm.provider.example/v1/'), BASE);
-  for (const bad of ['http://llm.provider.example/v1', 'https://user:pw@llm.provider.example', 'https://x.example/v1?k=1', 'nope']) assert.equal(cleanBaseUrl(bad), '');
+  for (const bad of ['http://llm.provider.example/v1', 'https://user:pw@llm.provider.example', 'https://x.example/v1?k=1', 'nope']) assert.equal(cleanBaseUrl(bad), ''); // pragma: allowlist secret
   const names = ibmEndpoints(loadConfig(env({ LLM_API_KEY_SECRET_CRN: SECRET_CRN }))).map((e) => e.name);
   assert.ok(names.includes('secrets-manager') && names.includes('ai-provider'));
   assert.ok(!ibmEndpoints(loadConfig({})).some((e) => e.name === 'ai-provider' || e.name === 'secrets-manager'));
