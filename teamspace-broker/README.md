@@ -56,14 +56,17 @@ never phones home.
   hourly so that new instances are reported within the hour and everything unsent is retried every run. IBM refuses
   records more than two days old: after 12 hours unsent (`METERING_WARN_HOURS`) a `metering_expiring` alert is raised and
   repeated every 12 hours, and at 48 hours the record becomes `expired` (lost revenue, `metering_expired` alert) and is
-  never sent again. `409` means IBM already has the record, so it counts as sent. Free instances submit nothing.
+  never sent again. `409` means IBM already has the record, so it counts as sent. When IBM refuses a
+  whole request, the broker halves it until the record at fault stands alone; the rest go through in the same run and
+  that record is sent on its own from then on. Alerts carry only IBM's status and code; its message stays in D1
+  (`last_error`), because it can name CRNs and accounts. Free instances submit nothing.
 - **Reconciliation** (cron `17 3 * * *`): reads IBM Resource Controller's instances of `SERVICE_ID` page by page and
   writes `drift` rows (`missing_in_ibm`, `missing_in_broker`, `plan_mismatch`). A pass that needs more pages than one
-  invocation allows resumes on the next hourly run. **Orphans** (metered here, but absent, `removed` or
-  `pending_reclamation` in Resource Controller, and older than an hour) stop metering at once: the plan period closes
-  and the instance is disabled with `state_reason = BROKER_RECONCILE_ORPHAN` (logged in `state_changes`, `orphan`
-  alert). If one is listed `active` again later it resumes. An empty list never stops several instances at once
-  (`orphan_guard` alert instead).
+  invocation allows resumes on the next hourly run. **Orphans** (billed here, but absent, `removed` or
+  `pending_reclamation` in Resource Controller, and older than an hour) raise an `orphan` alert. **Billing is never
+  stopped**, see question 7 in [Open questions](#open-questions-for-ibm). The daily job also checks D1 itself: an enabled
+  Standard instance with no open plan period (not billed), or a disabled or deleted one with an open period (billed when
+  it shouldn't be), raises a `period_mismatch` alert.
 - **Stopping billing**: after a DELETE or a disable (reclamation soft delete, account suspension) no later month is
   reported. The month already reported stands. Duplicate or late DELETEs are `410`. See
   [RUNBOOK.md](RUNBOOK.md#teardown-and-billing-stop).
@@ -157,7 +160,7 @@ only to the instances in its range:
 | 6 to 15 | US$119 |
 | 16 and up | US$89 |
 
-IBM's *Instance* metric uses
+What follows is our reading of IBM's public docs for the *Instance* metric, not yet confirmed by IBM. It uses
 [monthly proration](https://cloud.ibm.com/docs/sell?topic=sell-service-metering-integration#meter-integration-type-monthlyproration):
 
 - **First month**: price x days left in the month, counting the creation day (UTC) / days in the month. Created on the
@@ -175,10 +178,11 @@ first such moment. IBM requires the two to be equal and treats that day as the f
 the broker never does. The moment is always inside the instance's life, because IBM answers `400` otherwise. A queued
 record never changes, so a resend is identical and IBM answers `409`.
 
-| Case | What the broker submits | What IBM should charge |
+| Case | What the broker submits | What we expect IBM to charge |
 | --- | --- | --- |
 | Create on Standard | one record at the creation time | prorated from that day |
 | Still there on the 1st | one record at 00:00 UTC on the 1st | full month |
+| Delete within 5 minutes of creating | nothing, ever (see below) | nothing |
 | Delete | nothing, and no record for later months | the month already reported stands |
 | Delete and recreate in one month | one record each: they are two instances | both, each prorated from its own day if new this month |
 | Free to Standard | one record at the time of the change | from that day, or the full month if the instance is from an earlier month (unconfirmed) |
@@ -188,6 +192,11 @@ record never changes, so a resend is identical and IBM answers `409`.
 | Enable or restore, same month | nothing more | once |
 | Enable or restore, later month | one record at that time | full month, by IBM's formula (unconfirmed) |
 | IBM or the broker unavailable | resent hourly for two days; a missed turn of the month is caught up | once |
+
+**Five-minute grace.** If a platform gives up waiting for the broker's answer to a provision, it deletes the instance
+again ([OSB orphan mitigation](https://github.com/openservicebrokerapi/servicebroker/blob/v2.17/spec.md#orphan-mitigation)),
+and nobody should pay for it. IBM documents no timeout; the OSB spec says "typically 60 seconds". So an instance is
+reported only once it is 5 minutes old (`PROVISION_GRACE_MS`), and never if it was deleted before that.
 
 ### Free plan
 
@@ -241,6 +250,12 @@ None of this is confirmed. We are asking IBM about 1 and 2 now; raise the rest i
    reference adds that an instance keeps "the same pricing plan for the entire billing period".
 4. **Deletion**: is the month of deletion always charged as reported, with no closing record expected from us?
 5. **Enterprise accounts**: are the tiers counted per account or across the enterprise?
-6. **Reconciliation**: can our service ID list customers' instances of the service through Resource Controller
+6. **Reporting frequency**: IBM's docs say "for metered plans, all providers must submit usage hourly" and "for fixed
+   monthly fee plans, providers must submit usage data once per month". Does a usage-based plan on *Instance* with
+   `monthlyproration` count as a fixed monthly fee plan? We submit once a month. If it must be hourly, do repeated
+   records of quantity 1 in a month still rate as one?
+7. **Reconciliation**: can our service ID list customers' instances of the service through Resource Controller
    (`GET /v2/resource_instances?resource_id=`)? Normally that API lists only the caller's own account. If IBM offers
-   providers another endpoint, set `RESOURCE_CONTROLLER_URL` or adapt `listInstancesPage`.
+   providers another endpoint, set `RESOURCE_CONTROLLER_URL` or adapt `listInstancesPage`. **Until this is confirmed,
+   orphan handling is alert-only**: a customer's instance missing from the list may only mean we can't see it, and
+   stopping its billing would be wrong.
