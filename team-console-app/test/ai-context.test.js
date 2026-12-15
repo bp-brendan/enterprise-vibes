@@ -16,8 +16,8 @@ const APPS = [
   { id: 'opt-app', name: 'Optional Tool', url: 'https://cloud.ibm.com/opt', visibility: 'available' }
 ];
 
-async function mcpCall(srv, name, args = {}) {
-  const resp = await srv.mcp.handlePayload({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } });
+async function mcpCall(srv, name, args = {}, call = {}) {
+  const resp = await srv.mcp.handlePayload({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, call);
   return resp.result.content[0].text;
 }
 
@@ -52,10 +52,13 @@ test('AI context: apps by visibility, personal pins only in session docs, projec
     assert.match(workspaceMd, /Excluded Tool \[Excluded\]/);
     assert.ok(workspaceMd.includes(DIAGRAM_URL));
 
-    // MCP is team-level: visibility, never anyone's pins.
-    const appsJson = JSON.parse(await mcpCall(srv, 'list_team_apps_and_shortcuts'));
+    // MCP is team-level: visibility, never anyone's pins. Excluded apps only for an Admin's key, like the UI.
+    const adminCall = { session: { isBrowser: true, role: 'admin', email: 'admin@corp.example' } };
+    const appsJson = JSON.parse(await mcpCall(srv, 'list_team_apps_and_shortcuts', {}, adminCall));
     assert.equal(appsJson.apps.find((a) => a.id === 'exc-app').visibility, 'excluded');
     assert.ok(appsJson.apps.every((a) => !('pinnedByYou' in a)));
+    const memberApps = JSON.parse(await mcpCall(srv, 'list_team_apps_and_shortcuts'));
+    assert.equal(memberApps.apps.find((a) => a.id === 'exc-app'), undefined);
     const mcpAgents = await srv.mcp.handlePayload({ jsonrpc: '2.0', id: 2, method: 'resources/read', params: { uri: 'team://docs/AGENTS.md' } });
     assert.doesNotMatch(mcpAgents.result.contents[0].text, /pinned by you|Your Home order/);
 

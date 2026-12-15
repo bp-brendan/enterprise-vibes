@@ -107,6 +107,21 @@ export function createSamlStatus(config, { iamClient, fetchImpl = globalThis.fet
   return { getStatus };
 }
 
+/** How many key and sign-in records the store keeps; only revoked or expired ones are ever dropped to stay under it. */
+export const MAX_TOKEN_RECORDS = 60;
+
+/**
+ * Trim the key store to `max` records without ever dropping an active (unexpired, unrevoked) key or OAuth sign-in,
+ * the deploy-time Orchestrate key included: revoked and expired records go first, oldest first. Order is kept.
+ */
+export function pruneTokenRecords(list, isActive, max = MAX_TOKEN_RECORDS) {
+  if (!Array.isArray(list) || list.length <= max) return list;
+  const created = (r) => Date.parse(r?.createdAt || '') || 0;
+  const inactive = list.filter((r) => !isActive(r)).sort((a, b) => created(a) - created(b));
+  const drop = new Set(inactive.slice(0, list.length - max));
+  return list.filter((r) => !drop.has(r));
+}
+
 export function createAuthManager(
   config,
   { store, iamService = null, samlStatus = null, fetchImpl = globalThis.fetch, now = () => Date.now(), roleGrace = null } = {}
@@ -286,6 +301,9 @@ export function createAuthManager(
     if (rec.expiresAt && Date.parse(rec.expiresAt) <= currentMs) return false;
     return true;
   }
+  function pruneTokens(list, currentMs = now()) {
+    return pruneTokenRecords(list, (rec) => isTokenActive(rec, currentMs));
+  }
 
   const lastUsageWriteMs = new Map();
   const lastUsageClient = new Map();
@@ -399,7 +417,7 @@ export function createAuthManager(
       const fresh = newMcpTokenRecord({ label: old.label, ttlDays, ownerEmail: old.ownerEmail || '', ownerName: old.ownerName || '', ownerRole: role, write, currentMs });
       existing[idx] = { ...old, revokedAt: new Date(currentMs).toISOString(), replacedBy: fresh.record.id };
       result = { token: fresh.token, record: sanitizeMcpToken(fresh.record, currentMs), replaced: { id: old.id, label: old.label, prefix: old.prefix }, ttlDays };
-      return [fresh.record, ...existing].slice(0, 60);
+      return pruneTokens([fresh.record, ...existing], currentMs);
     });
     return result;
   }
@@ -449,7 +467,7 @@ export function createAuthManager(
       if (!replaced && activeList.length >= 25) {
         atCap(ownStatic, 'Maximum of 25 active MCP tokens reached; revoke an unused key first.');
       }
-      return [record, ...existing].slice(0, 60);
+      return pruneTokens([record, ...existing], currentMs);
     });
     return { token, record: sanitizeMcpToken(record, currentMs), ...(replaced ? { replaced } : {}) };
   }
@@ -489,7 +507,7 @@ export function createAuthManager(
       record.hash = hash;
       record.source = 'deploy';
       changed = true;
-      return [record, ...next].slice(0, 60);
+      return pruneTokens([record, ...next], currentMs);
     });
     return { changed };
   }
@@ -534,11 +552,11 @@ export function createAuthManager(
     if (!store?.updateMcpTokens) throw new Error('Store does not support MCP tokens');
     const id = String(tokenId || '').trim();
     const cleanOwner = String(ownerEmail || '').trim().toLowerCase();
-    let found = false;
+    let found = null;
     await store.updateMcpTokens((existing) => {
       const idx = existing.findIndex((rec) => rec.id === id);
       if (idx === -1) return null;
-      found = true;
+      found = existing[idx];
       if (!isAdmin && (!cleanOwner || String(existing[idx].ownerEmail || '').toLowerCase() !== cleanOwner)) {
         throw httpError(403, 'You can only revoke your own MCP keys.');
       }
@@ -547,7 +565,8 @@ export function createAuthManager(
       return existing;
     });
     if (!found) throw httpError(404, `MCP token not found: ${id}`);
-    return { ok: true, id };
+    // Label, owner and prefix for the Activity entry (never the hash).
+    return { ok: true, id, label: found.label || '', prefix: found.prefix || '', ownerName: found.ownerName || '', ownerEmail: found.ownerEmail || '', ...(found.source ? { source: found.source } : {}), ...(found.access === 'write' ? { access: 'write' } : {}) };
   }
 
   async function revokeTokensForOwner(email) {
@@ -606,6 +625,10 @@ export function createAuthManager(
           tokenId: matched.id,
           ownerEmail: matched.ownerEmail || '',
           ownerName: matched.ownerName || '',
+          // The role the key was made with (the MCP view re-checks it), its kind and when it stops working.
+          ownerRole: matched.ownerRole === 'admin' ? 'admin' : 'user',
+          ...(matched.source ? { source: matched.source } : {}),
+          ...(matched.expiresAt ? { expiresAt: matched.expiresAt } : {}),
           method: oauth ? 'mcp-oauth' : 'mcp-token',
           ...(oauth ? { clientId: matched.clientId } : {}),
           isBrowser: false
@@ -904,6 +927,7 @@ export function createAuthManager(
     revokeMcpToken,
     regenerateMcpToken,
     ownerSessionFor,
+    pruneTokens,
     revokeTokensForOwner
   };
 }

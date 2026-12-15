@@ -7,6 +7,7 @@ import { httpError, isExposable, logError } from './errors.js';
 import { parseFrontmatter, skillInputs, skillTextForAgents } from './repo/schemas.js';
 import { WRITE_TOOL_NAMES } from './agentActions.js';
 import { toMermaid, toText } from '../public/architectureLayout.js';
+import { appsForRole, configForAgents, pulseForAgents, shortcutsForRole } from './agentViews.js';
 
 /** A skill as agents see it: no UI-only frontmatter or display fields, and no Admin-only skills. */
 function skillForAgents({ name, summary, bytes, enabled, content, steps }) {
@@ -99,6 +100,7 @@ export function scopeContext(ctx, scope) {
     if (out.ibmStatus?.notices) out.ibmStatus = { ...out.ibmStatus, notices: out.ibmStatus.notices.map((n) => ({ ...n, affects: [] })) };
   }
   if (Array.isArray(out.recentActivity)) out.recentActivity = activityForAgents(out.recentActivity, { scope, limit: out.recentActivity.length });
+  if (out.statusPulse) out.statusPulse = pulseForAgents(out.statusPulse, scope);
   if (!scope.notes) out.notes = { title: 'Team notes', markdown: '' };
   if (!scope.skills) out.skills = [];
   if (!scope.diagrams) {
@@ -279,7 +281,7 @@ export function buildLlmsTxt(baseUrl, config, repo = null) {
     '- team://docs/AGENTS.md — Personalized Workplane AGENTS.md',
     '- team://docs/DESIGN.md — Auto-generated DESIGN.md from live design tokens',
     '- team://docs/WORKSPACE.md — Live Projects, Outputs, status pulse & CLI quick reference',
-    '- team://config — Brand title, design tokens, apps, shortcuts, pinned output keys, and the effective fleet policy (settings the Platform Team locked)',
+    '- team://config — Brand title, design tokens, apps, shortcuts, pinned output keys, and the effective fleet policy (settings the Platform Team locked); keys owned by members get the member view, Admin-owned keys also see Admin settings, and nobody gets secrets',
     '- team://projects — Active IBM Cloud Projects and their outputs',
     '- team://status — Live status pulse (project alerts and IBM Cloud notices)',
     '- team://notes — Shared team notes (Markdown)',
@@ -295,7 +297,27 @@ export function buildLlmsTxt(baseUrl, config, repo = null) {
   ].join('\n');
 }
 
-export function createMcpHandler({ store, projectsService, catalogService, statusService, architectureService = null, config, docsBuilder = null, repoSync = null, getCatalog = null, agentWrites = null, projectOwners = null }) {
+export function createMcpHandler({ store, projectsService, catalogService, statusService, architectureService = null, config, docsBuilder = null, repoSync = null, getCatalog = null, agentWrites = null, projectOwners = null, viewerRole = null }) {
+  /**
+   * True when the caller may see Admin-only apps, shortcuts and settings: a write or read key (or OAuth sign-in) whose
+   * owner is an Admin now (server.js passes viewerRole), or a signed-in Admin. Everyone else gets the member view.
+   */
+  async function callerIsAdmin(call = {}) {
+    const session = call?.session;
+    if (!session) return false;
+    if (viewerRole) return (await Promise.resolve(viewerRole(session)).catch(() => 'user')) === 'admin';
+    return session.isBrowser === true && session.role === 'admin';
+  }
+  /** The status pulse for one caller: their apps and the MCP scope. */
+  async function pulseFor(cfg, scope, admin) {
+    const apps = appsForRole(cfg.apps, admin);
+    let pulse = await statusService.getStatusPulse({ apps, appsCount: apps.length });
+    if (repoSync) {
+      const blocks = await repoSync.pulseBlocks({ projects: [], consoleConfig: cfg }).catch(() => []);
+      pulse = repoSync.mergePulse(pulse, blocks);
+    }
+    return pulseForAgents(pulse, scope);
+  }
   /** Projects with pinned output keys, linked repo and each configuration's deployable architecture (diagrams included). */
   async function projectsForAgents() {
     const [raw, cfg] = await Promise.all([projectsService.listProjects(), store.getConfig()]);
@@ -342,11 +364,11 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
     }
     const scope = mcpScopeOf(await store.getConfig());
     if (TOOL_SCOPE[name] && !scope[TOOL_SCOPE[name]]) throw outOfScope(TOOL_SCOPE[name]);
-    const result = await runTool(name, args, scope);
+    const result = await runTool(name, args, scope, call);
     return scope.diagrams ? result : withoutDiagrams(result);
   }
 
-  async function runTool(name, args, scope) {
+  async function runTool(name, args, scope, call = {}) {
     switch (name) {
       case 'get_project_resources': {
         const projectId = String(args.project_id || '').trim();
@@ -389,12 +411,14 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
         return teamCatalog();
       case 'list_team_apps_and_shortcuts': {
         // Team-level only: MCP tokens never see anyone's personal pins.
+        // Members see what they see in the UI: no excluded apps, no Admin-only shortcuts.
         const cfg = await store.getConfig();
+        const admin = await callerIsAdmin(call);
         return {
           title: cfg.title,
-          visibilityKey: VISIBILITY_LABELS,
-          apps: describeApps(applyDirectAppLinks(cfg.apps, { region: config.region, orchestrateCrn: config.orchestrateInstanceCrn })).apps,
-          shortcuts: cfg.shortcuts.filter((s) => !s.adminOnly)
+          visibilityKey: admin ? VISIBILITY_LABELS : { included: VISIBILITY_LABELS.included, available: VISIBILITY_LABELS.available },
+          apps: describeApps(applyDirectAppLinks(appsForRole(cfg.apps, admin), { region: config.region, orchestrateCrn: config.orchestrateInstanceCrn })).apps,
+          shortcuts: shortcutsForRole(cfg.shortcuts, admin)
         };
       }
       case 'list_team_skills': {
@@ -412,11 +436,8 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
         return notesForAgents(await store.getNotes());
       case 'get_urgent_status': {
         const cfg = await store.getConfig();
-        let pulse = await statusService.getStatusPulse({ apps: cfg.apps, appsCount: cfg.apps.length });
-        if (repoSync) {
-          const blocks = await repoSync.pulseBlocks({ projects: [], consoleConfig: cfg }).catch(() => []);
-          pulse = repoSync.mergePulse(pulse, blocks);
-        }
+        // Project alerts only when projects are in MCP scope; apps as the caller's role sees them.
+        const pulse = await pulseFor(cfg, scope, await callerIsAdmin(call));
         // An Admin's broadcast, when they shared it with AI & MCP (on by default for Warning and Red Alert).
         const broadcast = viewForAgents(await activeBroadcast(store, cfg).catch(() => null));
         // IBM Cloud notices that may affect team projects (the full list is get_ibm_cloud_status).
@@ -469,7 +490,7 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
     return all.filter((r) => !resourceScope(r.uri) || scope[resourceScope(r.uri)]);
   }
 
-  async function readResource(uri) {
+  async function readResource(uri, call = {}) {
     const target = String(uri || '').trim();
     const scope = mcpScopeOf(await store.getConfig());
     if (resourceScope(target) && !scope[resourceScope(target)]) throw outOfScope(resourceScope(target));
@@ -478,27 +499,24 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
     }
     if (target.startsWith('team://docs/') && docsBuilder) {
       const docName = target.slice('team://docs/'.length);
-      const md = await docsBuilder.renderDoc(docName, undefined, { scope });
+      // Links use this request's own origin (server.js: PUBLIC_BASE_URL, else the Code Engine proxy's host).
+      const md = await docsBuilder.renderDoc(docName, call.baseUrl, { scope, admin: await callerIsAdmin(call) });
       if (md !== null) {
         return { contents: [{ uri: target, mimeType: 'text/markdown', text: md }] };
       }
     }
     if (target === 'team://config') {
       const cfg = await store.getConfig();
-      const view = { ...cfg, apps: describeApps(applyDirectAppLinks(cfg.apps, { region: config.region, orchestrateCrn: config.orchestrateInstanceCrn })).apps, appVisibilityKey: VISIBILITY_LABELS };
-      return { contents: [{ uri: target, mimeType: 'application/json', text: JSON.stringify(view, null, 2) }] };
+      const view = configForAgents(cfg, { admin: await callerIsAdmin(call), scope, region: config.region, orchestrateCrn: config.orchestrateInstanceCrn });
+      const out = scope.diagrams ? view : withoutDiagrams(view);
+      return { contents: [{ uri: target, mimeType: 'application/json', text: JSON.stringify(out, null, 2) }] };
     }
     if (target === 'team://projects') {
       const projects = await projectsForAgents();
       return { contents: [{ uri: target, mimeType: 'application/json', text: JSON.stringify(projects, null, 2) }] };
     }
     if (target === 'team://status') {
-      const cfg = await store.getConfig();
-      let pulse = await statusService.getStatusPulse({ apps: cfg.apps, appsCount: cfg.apps.length });
-      if (repoSync) {
-        const blocks = await repoSync.pulseBlocks({ projects: [], consoleConfig: cfg }).catch(() => []);
-        pulse = repoSync.mergePulse(pulse, blocks);
-      }
+      const pulse = await pulseFor(await store.getConfig(), scope, await callerIsAdmin(call));
       return { contents: [{ uri: target, mimeType: 'application/json', text: JSON.stringify(pulse, null, 2) }] };
     }
     if (target === 'team://notes') {
@@ -614,7 +632,7 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
           // whenever the resources capability is advertised, such as gateways built on the Python SDK.
           return jsonRpcSuccess(id, { resourceTemplates: [] });
         case 'resources/read':
-          return jsonRpcSuccess(id, await readResource(params?.uri));
+          return jsonRpcSuccess(id, await readResource(params?.uri, call));
         case 'prompts/list':
           return jsonRpcSuccess(id, { prompts: await listPrompts() });
         case 'prompts/get':
