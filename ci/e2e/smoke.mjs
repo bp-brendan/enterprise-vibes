@@ -169,7 +169,7 @@ async function panelStability(page, vp, close) {
 async function skillPicker(page, at, vp) {
   await page.locator('#tc-hero-input').click();
   await page.keyboard.type('/');
-  const list = page.locator('#tc-hero-form .tc-skill-picker');
+  const list = page.locator('#tc-hero-form .tc-skill-picker:has([role="listbox"])');
   try { await list.waitFor({ state: 'visible', timeout: 3000 }); } catch { fail(`${at}: skill type-ahead did not open`); return; }
   await shot(page, 'teamspace', vp, 'light-skill-picker');
   const problems = await list.evaluate((l) => {
@@ -184,6 +184,61 @@ async function skillPicker(page, at, vp) {
   for (const p of problems) fail(`${at} skill type-ahead: ${p}`);
   await page.keyboard.press('Escape');
   await page.locator('#tc-hero-input').fill('');
+}
+
+/** "@" mentions: grid combobox, row action by keyboard and click, chip insert, chip menu, atomic Backspace, axe. */
+async function askMentions(page, at, vp) {
+  const input = page.locator('#tc-hero-input');
+  await input.click();
+  await input.fill('');
+  await page.keyboard.type('Check @');
+  const grid = page.locator('#tc-hero-form .tc-typeahead [role="grid"]');
+  try { await grid.waitFor({ state: 'visible', timeout: 3000 }); } catch { fail(`${at}: "@" type-ahead did not open`); return; }
+  const groups = await grid.locator('.tc-typeahead-group-label').allTextContents();
+  if (!groups.includes('Projects') || !groups.includes('Outputs')) fail(`${at}: "@" groups missing (${groups.join(', ')})`);
+  if (groups.includes('Skills')) fail(`${at}: skills belong to "/", not "@"`);
+  if ((await input.getAttribute('aria-haspopup')) !== 'grid') fail(`${at}: combobox should pop up a grid`);
+  await shot(page, 'teamspace', vp, 'light-ask-mentions');
+  await axe(page, `${at} ask mentions`, '.tc-hero-card');
+  // Keyboard: Tab to the row's action, Shift+Tab back.
+  await page.keyboard.press('Tab');
+  const focusedAction = await page.evaluate(() => document.activeElement?.classList.contains('tc-typeahead-action') ? document.activeElement.getAttribute('aria-label') : '');
+  if (!focusedAction) fail(`${at}: Tab did not reach the row action`);
+  await page.keyboard.press('Shift+Tab');
+  if (!(await page.evaluate(() => document.activeElement?.id === 'tc-hero-input'))) fail(`${at}: Shift+Tab did not return to the Ask box`);
+  // Enter inserts a mention chip.
+  await page.keyboard.press('Enter');
+  const chip = page.locator('.tc-hero-card .tc-mention-list .tc-file-chip').first();
+  try { await chip.waitFor({ state: 'visible', timeout: 3000 }); } catch { fail(`${at}: Enter did not insert a mention chip`); return; }
+  if (!/@\S+ $/.test(await input.inputValue())) fail(`${at}: the question has no @mention token`);
+  // The chip opens its menu (action + Remove); Escape closes it.
+  await chip.locator('.tc-file-chip-btn').click();
+  const menu = page.locator('.tc-hero-card .tc-chip-menu');
+  if (!(await menu.isVisible().catch(() => false))) fail(`${at}: chip menu did not open`);
+  else {
+    await axe(page, `${at} mention chip menu`, '.tc-hero-card');
+    await page.keyboard.press('Escape');
+    if (await menu.count()) fail(`${at}: Escape did not close the chip menu`);
+  }
+  // Atomic delete: Backspace after the token (past its space) selects, the next removes it whole.
+  await input.focus();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Backspace');
+  const left = await input.inputValue();
+  if (left.includes('@')) fail(`${at}: mention left partly in the text ("${left}")`);
+  if (await page.locator('.tc-hero-card .tc-mention-list .tc-file-chip').count()) fail(`${at}: chip not removed with its text`);
+  // Click path: an output row's Copy runs without inserting a mention and confirms next to the Ask box.
+  await input.fill('');
+  await page.keyboard.type('@');
+  const copyBtn = page.locator('#tc-hero-form .tc-typeahead-action', { hasText: 'Copy' }).first();
+  if (await copyBtn.count()) {
+    await copyBtn.click();
+    await page.locator('.tc-hero-card .tc-mention-status').waitFor({ state: 'visible', timeout: 3000 }).catch(() => fail(`${at}: no copy confirmation near the Ask box`));
+    if (await page.locator('.tc-hero-card .tc-mention-list .tc-file-chip').count()) fail(`${at}: Copy inserted a mention`);
+  } else fail(`${at}: no output rows with Copy`);
+  await input.fill('');
 }
 
 /** Ask attachments: attach a log (with a secret) to the Home Ask box, check the chip and the masked note, then send. */
@@ -207,7 +262,7 @@ async function askAttachments(page, at, vp) {
 }
 
 async function teamspace(browser) {
-  const srv = await startServer({ name: 'teamspace', cwd: 'team-console-app', port: 8191, env: { DEMO_MODE: 'true', WATSONX_MOCK: 'true' } });
+  const srv = await startServer({ name: 'teamspace', cwd: 'team-console-app', port: Number(process.env.TS_PORT || 8191), env: { DEMO_MODE: 'true', WATSONX_MOCK: 'true' } });
   try {
     for (const theme of TS_THEMES) {
       await setTeamspaceTheme(srv.base, theme.theme);
@@ -220,7 +275,7 @@ async function teamspace(browser) {
         await axe(page, `${at} home`, undefined, theme);
         if (vp.name === '1440' && theme.name === 'light') for (const p of await focusProblems(page, 'body', 60)) fail(`${at} home: ${p}`);
         checkErrors(errors, `${at} home`);
-        if (theme.name === 'light') { await skillPicker(page, at, vp); await askAttachments(page, at, vp); }
+        if (theme.name === 'light') { await skillPicker(page, at, vp); await askMentions(page, at, vp); await askAttachments(page, at, vp); }
         const close = async () => {
           await page.locator('#tc-drawer-close').click();
           await page.locator('#tc-drawer').waitFor({ state: 'hidden', timeout: 3000 }).catch(() => fail(`${at}: drawer did not close`));

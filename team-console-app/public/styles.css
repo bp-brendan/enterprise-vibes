@@ -4636,3 +4636,25 @@ svg[data-icon-pack] { flex: none; overflow: visible; }
 .tc-custom-app-form { display: flex; flex-direction: column; gap: 0.85rem; }
 .tc-custom-app-form .tc-cat-fieldset { margin: 0; }
 .tc-custom-app-form .tc-icon-picker > .tc-muted-sm { font-size: 0.8rem; font-weight: 600; color: var(--tc-ink-primary); }
+
+/* Shared type-ahead (skills "/" and mentions "@"): group labels, and in mention rows the item plus its action button. */
+.tc-typeahead-list { display: flex; flex-direction: column; gap: 2px; }
+.tc-typeahead-group { display: flex; flex-direction: column; gap: 2px; }
+.tc-typeahead-group + .tc-typeahead-group { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--tc-border); }
+.tc-typeahead-group-label { padding: 4px 11px 2px; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: var(--tc-ink-secondary); }
+.tc-typeahead-row { flex-direction: row; align-items: center; gap: 8px; padding-right: 6px; }
+.tc-typeahead-cell { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.tc-typeahead-action-cell { flex-shrink: 0; }
+.tc-typeahead-action { white-space: nowrap; }
+.tc-typeahead-row.is-active, .tc-typeahead-row:has(.is-active) { background: color-mix(in srgb, var(--tc-accent-blue) 7%, var(--tc-surface-subtle)); }
+/* Mention chips: the name is a button (runs the item's action); a selected mention (first Backspace) is highlighted. */
+.tc-file-chip-btn { min-height: 0; border: 0; padding: 0; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; text-align: left; }
+.tc-file-chip-btn:hover { text-decoration: underline; }
+.tc-file-chip.is-selected { border-color: var(--tc-accent-blue); background: color-mix(in srgb, var(--tc-accent-blue) 14%, var(--tc-surface)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--tc-accent-blue) 35%, transparent); }
+/* A mention chip's menu (in the Ask box): its action and Remove, anchored under the chip. */
+.tc-file-chip { position: relative; }
+.tc-chip-menu { position: absolute; left: 0; top: calc(100% + 4px); z-index: 70; display: flex; flex-direction: column; min-width: 10rem; padding: 4px; border: 1px solid var(--tc-border); border-radius: 10px; background: var(--tc-surface); box-shadow: var(--tc-shadow-lifted); }
+.tc-chip-menu-item { display: flex; align-items: center; justify-content: flex-start; text-align: left; border: 0; border-radius: 6px; background: transparent; color: var(--tc-ink-primary); padding: 0 0.75rem; font: inherit; font-size: 0.84rem; cursor: pointer; }
+.tc-chip-menu-item:hover, .tc-chip-menu-item:focus-visible { background: var(--tc-surface-subtle); }
+.tc-mention-status { margin: 0; color: var(--tc-status-green-ink); }
+.tc-mention-status.is-warning { color: var(--tc-status-red-ink); }

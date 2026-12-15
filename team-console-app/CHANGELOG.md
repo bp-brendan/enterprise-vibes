@@ -12,6 +12,8 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 - Never stored: not in the bucket, repo, Activity, audit or logs; only a monthly count and size in the usage record.
 - New Admin setting `assistant.attachments` (on by default; fleet-lockable).
 
+**@ mentions in Ask** ([docs](../docs/team-console.md#mention-things-with-)): projects, non-sensitive outputs, apps, people, shortcuts and team catalog items from what's already loaded, as an accessible grid combobox (row actions by Tab/arrows or click: Details, Copy, Open, View). Mentions add safe details to that question, resolved on the server against what you can see (people by name and role only). Chips: a menu in the box, direct action in sent questions; atomic tokens (select-then-delete). The "/" skill list now uses the same shared type-ahead.
+
 **Ask polish.** Skill buttons run at once, or ask for the skill's input first (rough notes, required `inputs:`); "/" jumps to the Ask box (scrolls only when off screen); network failures retry once quietly, then show a friendly message with Retry (Admins can open details); simpler chat subtitle; the Ask box's skill type-ahead is a proper combobox and its rows are no longer squashed to slivers. Inline code in Markdown copies through the shared copy button (Copied + check, like everywhere else).
 
 **Team icon packs.** Customize → Style → **Icons** picks one pack for the team: Carbon (default), Lucide (ISC), Phosphor (MIT, regular weight) or Tabler (MIT).

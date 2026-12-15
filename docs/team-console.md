@@ -79,6 +79,14 @@ Paste a log, drop a file onto the Ask box, or use the paperclip: up to 3 text fi
 - **Never stored:** files are read in memory for that one request. They aren't written to the bucket, the repo, Activity, the audit log or the logs, and aren't sent again with later questions; the monthly usage record keeps only a count and total size.
 - **Off switch:** Customize → AI → *Let people attach text files*, `assistant.attachments` in console.json, or `fleet_policy` (which can also lock it). On by default. MCP is unaffected.
 
+### Mention things with @
+
+Type **@** in the Ask box for a list of what Teamspace already has loaded: **Projects**, their **Outputs** (never sensitive ones), **Apps**, **People**, **Shortcuts** and **Team catalog** items, five per group, recent and most-used first. Nothing is looked up while you type. Skills stay under **/**.
+
+- **Enter or click** adds a mention: an `@name` token in your question and a chip under the box. Its safe details go to the assistant with that one question; the server looks each one up in what you can see (members never get hidden apps or Admin-only shortcuts) and describes people by name and role only, never by email.
+- **Each row's button** acts without adding a mention: **Details** (project), **Copy** (output, with "Copied <name>" next to the box), **Open** (app, shortcut, catalog item) or **View** (person). Tab or Right arrow reaches it; Shift+Tab or Left arrow goes back.
+- **Chips:** in the box, a chip opens a small menu with its action and **Remove** (long-press on touch); in a sent question, clicking a chip runs its action. A mention is one unit in the text: Backspace after it selects it, a second Backspace removes it, arrows jump over it, and editing over it removes it whole.
+
 ### Keyboard and skills in Ask
 
 - Press **/** anywhere outside a text field (with no panel open) to jump to the Ask box and pick a team skill; the page scrolls only when the box is off screen (instantly under reduced motion).

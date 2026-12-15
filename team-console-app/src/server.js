@@ -32,6 +32,7 @@ import { createWatsonxService } from './services/watsonx.js';
 import { createAiProvider } from './services/aiProvider.js';
 import { blendWithUsage, computeAiEstimates } from './aiEstimates.js';
 import { attachmentsView, prepareAttachments } from './attachments.js';
+import { cleanMentions, resolveMentions } from './mentions.js';
 import { catalogJsonFromState, consoleJsonFromConfig } from './repo/export.js';
 import { stripEnabledFlag, validateSkillFile, withEnabledFlag } from './repo/schemas.js';
 import { createRepoSync, displayName } from './repo/sync.js';
@@ -2304,6 +2305,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           const wantsSkill = typeof body.skill === 'string' && body.skill.trim();
           // Attachments need the model: refused when Ask or attachments are off. Read in memory only, never stored.
           const attachments = prepareAttachments(checkAttachmentsAllowed(consoleConfig, body.attachments));
+          // "@" mentions: looked up in what this person can see; people by name and role only.
+          const mentionList = cleanMentions(body.mentions);
           if (askOff && !wantsSkill) {
             return sendJson(res, 403, { error: 'AI features are disabled by your Teamspace admin.' });
           }
@@ -2384,6 +2387,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             skill = { ...skill, content: `${skill.content}\n\n## Events since your last visit (${since || 'the last 7 days'})\n${list}` };
           }
           if (step) skill = { ...skill, step };
+          const mentioned = mentionList.length
+            ? resolveMentions(mentionList, { ctx, admin: isAdmin, members: mentionList.some((m) => m.type === 'person') ? (await iamService.listTeam().catch(() => null))?.members || [] : [] })
+            : null;
           let result;
           try {
             result = await watsonxService.chat({
@@ -2393,7 +2399,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
               detail: body.detail === true,
               skill,
               contextData: ctx,
-              attachments
+              attachments,
+              mentionBlock: mentioned?.block || ''
             });
           } catch (err) {
             if (fallbackMode && isAskUnavailable(err)) return sendJson(res, 200, { ...(await fallback(err.code || 'unavailable')), allowance: err.allowance });
@@ -2403,6 +2410,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           if (fallbackMode === 'raw_cleanup' && String(body.prompt || '').trim() && result.reply) {
             result.actions = [{ type: 'save-team-note', label: 'Save to team notes', text: result.reply }, ...(result.actions || [])];
           }
+          if (mentioned?.resolved.length) result.mentions = mentioned.resolved;
           if (attachments) {
             result.attachments = attachmentsView(attachments);
             if (result.reply) result.actions = [{ type: 'save-team-note', label: 'Save to team notes', text: result.reply }, ...(result.actions || []).filter((x) => x.type !== 'save-team-note')];

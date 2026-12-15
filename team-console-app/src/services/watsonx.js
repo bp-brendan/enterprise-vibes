@@ -503,7 +503,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
     throw err;
   }
 
-  async function chat({ prompt, history = [], contextData, email = '', detail = false, skill = null, attachments = null }) {
+  async function chat({ prompt, history = [], contextData, email = '', detail = false, skill = null, attachments = null, mentionBlock = '' }) {
     const cleanPrompt = String(prompt || '').trim() || (skill ? `Run the ${skill.name} skill for our workspace.` : '');
     if (!cleanPrompt) throw httpError(400, 'Prompt is required.');
     if (cleanPrompt.length > 4000) throw httpError(400, 'Prompt is too long (max 4,000 characters).');
@@ -515,14 +515,15 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
       if (allowance.blocked) throw capError(allowance);
     });
 
-    const attachmentBlock = attachments?.block || '';
+    const attachmentBlock = `${mentionBlock || ''}${attachments?.block || ''}`;
     const attachmentUsage = attachments ? { count: attachments.count, bytes: attachments.bytes } : null;
     if (config.watsonxMock) {
       const maxTok = detail ? DETAIL_MAX_TOKENS : DEFAULT_MAX_TOKENS;
       if (attachments) await checkAttachmentFit(estimateTokens(cleanPrompt) + attachments.tokens + maxTok, email, contextData?.consoleConfig);
+      const extraTokens = estimateTokens(mentionBlock);
       const mocked = skill ? mockSkillReply(skill, contextData, cleanPrompt) : mockChatReply(cleanPrompt, contextData);
       if (attachments) mocked.reply = `I read ${attachments.items.map((i) => i.name).join(', ')}. ${mocked.reply}`;
-      const usage = await store.addTokenUsage(estimateTokens(cleanPrompt) + (attachments?.tokens || 0), estimateTokens(mocked.reply), { email, attachments: attachmentUsage });
+      const usage = await store.addTokenUsage(estimateTokens(cleanPrompt) + extraTokens + (attachments?.tokens || 0), estimateTokens(mocked.reply), { email, attachments: attachmentUsage });
       const actions = detail ? mocked.actions || [] : [...(mocked.actions || []), MORE_DETAIL_ACTION];
       return { ...mocked, actions, maxTokens: detail ? DETAIL_MAX_TOKENS : DEFAULT_MAX_TOKENS, usage, allowance: await getAllowance(email, contextData?.consoleConfig) };
     }
