@@ -310,7 +310,9 @@ export const ADMIN_SETTING_KEYS = Object.keys(ADMIN_SETTINGS);
  */
 export const DEPLOY_SETTINGS = {
   'orchestrate.autoRegister': { label: 'watsonx Orchestrate auto-register', input: 'auto_register_orchestrate', schema: { type: 'boolean' } },
-  'orchestrate.writeAccess': { label: 'watsonx Orchestrate write access (Admin creates the write key)', input: 'orchestrate_write_access', schema: { type: 'boolean' } }
+  'orchestrate.writeAccess': { label: 'watsonx Orchestrate write access (Admin creates the write key)', input: 'orchestrate_write_access', schema: { type: 'boolean' } },
+  'assistant.provider': { label: 'Ask AI provider', input: 'ai_provider', schema: { enum: ['watsonx', 'openai_compatible'] } },
+  'assistant.fallbackToWatsonx': { label: 'Ask: fall back to watsonx.ai when the external provider fails', input: 'ai_fallback_to_watsonx', schema: { type: 'boolean' } }
 };
 
 /**

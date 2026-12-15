@@ -277,7 +277,7 @@ variable "teamspace_config" {
 
 variable "fleet_policy" {
   type        = string
-  description = "Optional Platform Team policy for Admin settings, as JSON: {\"defaults\": {...}, \"locked\": [...]}. Keys are console.json paths: title, brand.icon, brand.customIconUrl, brand.theme, brand.tokens, brand.fonts.text, brand.fonts.headings, brand.fonts.code, assistant.name, assistant.subtitle, assistant.icon, assistant.customIconUrl, homeLayout.order, homeLayout.hidden, apps, shortcuts, skillLabels, assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, activity.adminsOnly, assistant.model, mcp.enabled, mcp.userTokens, mcp.oauthEnabled, mcp.oauthMaxSessionDays, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams, ephemeral.defaultTtlHours, ephemeral.maxTtlHours, ephemeral.allowNever, ephemeral.maxActivePerUser, agents.writeEnabled, agents.readOnly, agents.actions.extend_self_destruct, agents.actions.start_project_from_team_catalog, agents.actions.add_team_note, agents.actions.propose_skill, agents.actions.pin_project_output, agents.actions.reorder_apps, agents.actions.post_broadcast, agents.actions.clear_broadcast, orchestrate.autoRegister, orchestrate.writeAccess. The orchestrate.autoRegister and orchestrate.writeAccess keys are applied at deploy and replace auto_register_orchestrate and orchestrate_write_access. Defaults are applied when this value changes; locked keys need a default and can't be changed in Teamspace, its API or the team repo. Empty (the default) changes nothing."
+  description = "Optional Platform Team policy for Admin settings, as JSON: {\"defaults\": {...}, \"locked\": [...]}. Keys are console.json paths: title, brand.icon, brand.customIconUrl, brand.theme, brand.tokens, brand.fonts.text, brand.fonts.headings, brand.fonts.code, assistant.name, assistant.subtitle, assistant.icon, assistant.customIconUrl, homeLayout.order, homeLayout.hidden, apps, shortcuts, skillLabels, assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, activity.adminsOnly, assistant.model, mcp.enabled, mcp.userTokens, mcp.oauthEnabled, mcp.oauthMaxSessionDays, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams, ephemeral.defaultTtlHours, ephemeral.maxTtlHours, ephemeral.allowNever, ephemeral.maxActivePerUser, agents.writeEnabled, agents.readOnly, agents.actions.extend_self_destruct, agents.actions.start_project_from_team_catalog, agents.actions.add_team_note, agents.actions.propose_skill, agents.actions.pin_project_output, agents.actions.reorder_apps, agents.actions.post_broadcast, agents.actions.clear_broadcast, orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx. The orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider and assistant.fallbackToWatsonx keys are applied at deploy and replace auto_register_orchestrate, orchestrate_write_access, ai_provider and ai_fallback_to_watsonx. Defaults are applied when this value changes; locked keys need a default and can't be changed in Teamspace, its API or the team repo. Empty (the default) changes nothing."
   default     = ""
   nullable    = false
 
@@ -405,5 +405,63 @@ variable "create_service_instance" {
   type        = bool
   description = "Create the Teamspace subscription (an IBM Cloud service instance of \"teamspace\" on teamspace_plan). Off by default until the Teamspace service is registered in the IBM Cloud catalog."
   default     = false
+  nullable    = false
+}
+
+variable "ai_provider" {
+  type        = string
+  description = "Where Ask sends questions: \"watsonx\" (default; watsonx.ai Lite, $0) or \"openai_compatible\" (an OpenAI-compatible chat completions endpoint: llm_base_url, llm_model and a key from llm_api_key_secret_crn or llm_api_key). Usage from the provider's token counts still counts against the AI allowance; provider charges are billed by that provider. fleet_policy's assistant.provider replaces this input."
+  default     = "watsonx"
+  nullable    = false
+
+  validation {
+    condition     = contains(["watsonx", "openai_compatible"], var.ai_provider)
+    error_message = "ai_provider must be \"watsonx\" or \"openai_compatible\"."
+  }
+}
+
+variable "ai_fallback_to_watsonx" {
+  type        = bool
+  description = "With ai_provider = \"openai_compatible\": when the external provider fails, answer with watsonx.ai instead (when watsonx.ai is set up). False shows Ask's no-AI answers. fleet_policy's assistant.fallbackToWatsonx replaces this input. Default true."
+  default     = true
+  nullable    = false
+}
+
+variable "llm_base_url" {
+  type        = string
+  description = "With ai_provider = \"openai_compatible\": the https base URL of the chat completions API, without /chat/completions (for example https://api.example.com/v1)."
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = var.llm_base_url == "" || can(regex("^https://[^/?#@\\s]+(/[^?#\\s]*)?$", var.llm_base_url))
+    error_message = "llm_base_url must be an https URL such as https://api.example.com/v1."
+  }
+}
+
+variable "llm_model" {
+  type        = string
+  description = "With ai_provider = \"openai_compatible\": the model name the provider expects."
+  default     = ""
+  nullable    = false
+}
+
+variable "llm_api_key_secret_crn" {
+  type        = string
+  description = "Recommended key source for ai_provider = \"openai_compatible\": the CRN of a Secrets Manager secret (arbitrary secret payload, or an IAM credentials or key-value secret's api_key) holding the provider key. Teamspace reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only (created only when this is set). Rotate the key in Secrets Manager; no redeploy needed."
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = var.llm_api_key_secret_crn == "" || can(regex("^crn:v1:[a-z0-9-]+:[a-z]+:secrets-manager:[a-z0-9-]+:a/[0-9a-f]{32}:[0-9a-f-]{36}:secret:[0-9a-f-]{36}$", var.llm_api_key_secret_crn))
+    error_message = "llm_api_key_secret_crn must be a Secrets Manager secret CRN, such as crn:v1:bluemix:public:secrets-manager:us-south:a/<account id>:<instance id>:secret:<secret id>."
+  }
+}
+
+variable "llm_api_key" {
+  type        = string
+  description = "Alternative key source for ai_provider = \"openai_compatible\" when you don't use Secrets Manager: the provider key, kept in the Code Engine secret (never a plain environment variable, never sent to the browser, MCP or logs). Use a key scoped to this one use and set a spend cap with the provider. Ignored when llm_api_key_secret_crn is set."
+  default     = ""
+  sensitive   = true
   nullable    = false
 }

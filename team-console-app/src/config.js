@@ -71,7 +71,7 @@ export function loadConfig(env = process.env) {
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
 
-  return {
+  const cfg = {
     port: parseIntOr(env.PORT, 8080),
     publicBaseUrl: (env.PUBLIC_BASE_URL || '').trim().replace(/\/+$/, ''),
     demoMode,
@@ -110,6 +110,12 @@ export function loadConfig(env = process.env) {
     watsonxProjectId: (env.WATSONX_PROJECT_ID || '').trim(),
     watsonxModelId: (env.WATSONX_MODEL_ID || 'ibm/granite-4-h-small').trim(),
     watsonxMonthlyTokenLimit: parseIntOr(env.WATSONX_MONTHLY_TOKEN_LIMIT, 300000),
+    // External AI for Ask (DA ai_provider, src/services/aiProvider.js). watsonx.ai stays the default.
+    aiProvider: oneOf(env.AI_PROVIDER, ['watsonx', 'openai_compatible'], 'watsonx'),
+    aiFallbackToWatsonx: parseBool(env.AI_FALLBACK_TO_WATSONX, true),
+    llmBaseUrl: (env.LLM_BASE_URL || '').trim(),
+    llmModel: (env.LLM_MODEL || '').trim(),
+    llmApiKeySecretCrn: (env.LLM_API_KEY_SECRET_CRN || '').trim(),
     // Default per-person monthly AI allowance (0 = no personal cap). Admins can change it in Settings.
     aiMonthlyTokensPerPerson: parseNonNegativeIntOr(env.AI_MONTHLY_TOKENS_PER_PERSON, DEFAULT_AI_TOKENS_PER_PERSON),
     // When false, the Team panel can only add people who already exist in the IBM Cloud account.
@@ -159,4 +165,7 @@ export function loadConfig(env = process.env) {
     taggingApiUrl: (env.IBM_TAGGING_API_URL || 'https://tags.global-search-tagging.cloud.ibm.com').trim().replace(/\/+$/, ''),
     schematicsApiUrl: (env.IBM_SCHEMATICS_API_URL || 'https://schematics.cloud.ibm.com').trim().replace(/\/+$/, '')
   };
+  // The llm_api_key input (Code Engine secret). Not enumerable, so logging or serializing the config never shows it.
+  Object.defineProperty(cfg, 'llmApiKey', { value: (env.LLM_API_KEY || '').trim(), enumerable: false });
+  return cfg;
 }
