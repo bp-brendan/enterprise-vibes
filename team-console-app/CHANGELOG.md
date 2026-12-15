@@ -2,6 +2,15 @@
 
 Workplane (formerly Teamspace, and before that Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
+## Unreleased
+
+- **Use case tiles on an empty Apps area:** the app icons and "+N more" are now the button that shows the apps, in line at the bottom of each tile. The separate **See apps** link is gone.
+- **Project tiles:** "Started by" or "Created by", with the avatar, is now at the bottom left of the tile, with **Details** on the right.
+- **Use cases add their apps in order of use,** so Partner Center comes first for Partner & ISV. Picking one confirms with a toast that offers **Undo**; the "From … · Change" line is gone. **Manage team apps** lists a use case in the same order and adds **Add all** (within a use case) and **Clear all** (every app), each with Undo. They replace the panel's "Start from a use case" picker.
+- **Fixes on project tiles:** the self-destruct bar reaches both edges, and the footer sits at the bottom on tiles without one.
+- **Text links beside buttons,** such as **Manage in IBM Cloud** and **Change settings**, match the buttons' text size.
+- **Start a project explains its other two options.** **Import an existing project** and, for Admins, **Manage templates in IBM Cloud** are now accordions that say what each does and when to use it, with the action inside.
+
 ## v2.8.3
 
 - **One click deploy works for templates with an optional network rule.** When Workplane deploys with its deploy profile, which has no Context-Based Restrictions role, it sets `enable_cbr = false` on templates that have that input (Enterprise Vibes Clubhouse), so the deploy no longer fails on the account-level rule. The confirm, the template settings (**Set by Workplane**), the reply and Activity say the network rule is off and how an Admin can add it. Asking for `enable_cbr = true` is refused with the reason, and **Deploy** / **Deploy again** refuse a configuration on the deploy profile that doesn't have it explicitly off, saying what to change in IBM Cloud Projects.

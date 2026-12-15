@@ -150,10 +150,10 @@ test('Copy and links: copy icon inside the grey box, always shown, pointer curso
   assert.equal((app.match(/opens in (a )?new tab\)'/g) || []).length, 1, 'the new-tab hint is added once, in createExternalLink');
 });
 
-test('Starter sets: each "See apps" use case is a real filter chip', async () => {
+test('Starter sets: each use case the app icons open is a real filter chip', async () => {
   const app = await read('app.js');
   const labels = app.slice(app.indexOf('const APP_CATEGORY_LABELS = {'), app.indexOf('};', app.indexOf('const APP_CATEGORY_LABELS = {')));
-  const block = app.slice(app.indexOf('const APP_STARTER_SETS = ['), app.indexOf('function renderAppStarterSets'));
+  const block = app.slice(app.indexOf('const APP_STARTER_SETS = ['), app.indexOf('function starterSets('));
   const cats = [...block.matchAll(/category: '([^']+)'/g)].map((m) => m[1]);
   assert.equal(cats.length, (block.match(/\{ id: '/g) || []).length, 'every set has a category');
   for (const c of cats) assert.ok(labels.includes(`${c.includes('-') ? `'${c}'` : c}:`), c);
@@ -190,7 +190,7 @@ test('Catalog tiles: one primary action, quiet tags, a ⋯ menu; one click deplo
   assert.match(deploy, /inputs: \{\}/, 'defaults only');
   assert.match(deploy, /text: 'Change settings'/);
   assert.match(deploy, /label: 'Open project'/);
-  assert.match(app, /'Import existing'/);
+  assert.match(app, /text: 'Import a project'/);
   // The flavor clean-up, on the client and in the stored config (older entries too).
   const clean = app.slice(app.indexOf('function cleanFlavorLabel('), app.indexOf('function safeExternalUrl('));
   const fn = new Function(`${clean}; return cleanFlavorLabel;`)();
