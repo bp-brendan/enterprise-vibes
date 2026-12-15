@@ -569,6 +569,23 @@ export function renderAppIconSvg(key) {
   return APP_ICONS[key] || APP_ICONS.paver;
 }
 
+// APP_ICONS keys that stand for a specific product or service. They stay for the built-in IBM Cloud tiles and for
+// custom apps saved with one before, but the icon picker no longer offers them.
+export const PRODUCT_ICON_KEYS = Object.freeze(['paver', 'watsonx', 'orchestrate', 'quantum', 'openshift', 'codeengine',
+  'cloudability', 'schematics', 'power', 'satellite', 'registry', 'kubernetes', 'classic', 'transit', 'projects', 'sap', 'partner']);
+// Default for a new custom app (generic, from the picker set).
+export const DEFAULT_CUSTOM_ICON = 'c-application';
+
+let pickerIconsPromise = null;
+// The picker set (~110 generic Carbon icons) is loaded only when a picker opens or a custom app uses one.
+export function loadPickerIcons() {
+  pickerIconsPromise ||= import('./pickerIcons.js').then((m) => m.PICKER_ICONS);
+  return pickerIconsPromise;
+}
+export function pickerIconSvg(entry) {
+  return `<svg width="22" height="22" fill="currentColor" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">${entry.body}</svg>`;
+}
+
 
 // Color for each vendored app icon (IBM Design Language palette). The glyphs are Carbon icons, drawn as masks
 // so they take this color; no product logos are used.
@@ -609,6 +626,14 @@ export function createAppIconElement(appItem) {
   }
   const span = document.createElement('span');
   span.className = 'tc-app-fallback-svg';
-  span.innerHTML = renderAppIconSvg(appItem?.icon);
+  const key = String(appItem?.icon || '');
+  if (!APP_ICONS[key] && key.startsWith('c-')) {
+    loadPickerIcons().then((list) => {
+      const entry = list.find((i) => i.key === key);
+      span.innerHTML = entry ? pickerIconSvg(entry) : renderAppIconSvg(key);
+    }).catch(() => { span.innerHTML = renderAppIconSvg(key); });
+    return span;
+  }
+  span.innerHTML = renderAppIconSvg(key);
   return span;
 }
