@@ -1,4 +1,5 @@
 import test from 'node:test';
+import zlib from 'node:zlib';
 import assert from 'node:assert/strict';
 import { loadConfig } from '../src/config.js';
 import { configForAgents, pulseForAgents, stripSecrets } from '../src/agentViews.js';
@@ -49,6 +50,33 @@ function answerText(resp) {
   if (r.contents) return r.contents.map((c) => c.text).join('\n');
   return JSON.stringify(r);
 }
+
+/** Local file entries of a ZIP that createZip wrote (stored or deflated). */
+function readZipEntries(buf) {
+  const out = new Map();
+  let i = 0;
+  while (i + 30 <= buf.length && buf.readUInt32LE(i) === 0x04034b50) {
+    const method = buf.readUInt16LE(i + 8);
+    const size = buf.readUInt32LE(i + 18);
+    const nameLen = buf.readUInt16LE(i + 26);
+    const extraLen = buf.readUInt16LE(i + 28);
+    const name = buf.subarray(i + 30, i + 30 + nameLen).toString('utf8');
+    const start = i + 30 + nameLen + extraLen;
+    const data = buf.subarray(start, start + size);
+    out.set(name, (method === 8 ? zlib.inflateRawSync(data) : data).toString('utf8'));
+    i = start + size;
+  }
+  return out;
+}
+/** What the same key reads on a REST agent route: the document, or every file name and file in a ZIP. */
+async function restText(srv, token, path) {
+  const res = await fetch(`${srv.baseUrl}${path}`, { headers: { Authorization: `Bearer ${token}` } });
+  if (path.endsWith('.zip') && res.status === 200) {
+    return [...readZipEntries(Buffer.from(await res.arrayBuffer()))].map(([name, text]) => `${name}\n${text}`).join('\n');
+  }
+  return res.text();
+}
+const REST_ROUTES = ['/api/docs/AGENTS.md', '/api/docs/WORKSPACE.md', '/api/docs/DESIGN.md', '/AGENTS.md', '/WORKSPACE.md', '/api/agent-kit.zip', '/api/skills/bundle.zip'];
 
 const TOOLS = [
   ['list_projects_and_exports', {}],
@@ -114,6 +142,9 @@ test('MCP never shows a caller more than its role and the MCP scope allow (every
         for (const [name, args] of TOOLS) check(name, answerText(await rpc(srv, keys[role], 'tools/call', { name, arguments: args })));
         for (const uri of RESOURCES) check(uri, answerText(await rpc(srv, keys[role], 'resources/read', { uri })));
         for (const method of LISTINGS) check(method, answerText(await rpc(srv, keys[role], method)));
+        check('prompts/get catch-me-up', answerText(await rpc(srv, keys[role], 'prompts/get', { name: 'catch-me-up', arguments: {} })));
+        // The REST agent routes the same key may call follow the same role and scope.
+        for (const path of REST_ROUTES) check(`GET ${path}`, await restText(srv, keys[role], path));
       }
     }
     assert.deepEqual(leaks, []);

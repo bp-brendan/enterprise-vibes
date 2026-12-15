@@ -17,7 +17,7 @@ import { createIbmClient, ibmEndpoints } from './services/ibmClient.js';
 import { httpError, isExposable, logError, publicErrorInfo } from './errors.js';
 import { errorPayload } from './upstream.js';
 import { IBM_STATUS_URL, OUTAGE_CODE, asOutage, createOutageTracker, serviceFetch, wrapIamClient } from './outage.js';
-import { buildLlmsTxt, createMcpHandler, scopeContext, SUPPORTED_PROTOCOL_VERSIONS } from './mcp.js';
+import { buildLlmsTxt, createMcpHandler, mcpScopeOf, scopeContext, SUPPORTED_PROTOCOL_VERSIONS } from './mcp.js';
 import { appsForRole, shortcutsForRole } from './agentViews.js';
 import { createOAuthServer, oauthPolicyOf } from './oauth.js';
 import { mcpCallContext, orchestrateInstanceUrl, testMcpConnection, toolCallAuditEntries } from './orchestrate.js';
@@ -1107,6 +1107,24 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     return owner?.role === 'admin' ? 'admin' : 'user';
   }
 
+  /**
+   * What a key or agent sign-in may read on the REST agent routes (/api/docs/*, /AGENTS.md, the Agent Kit and skills
+   * bundle): the same role and MCP scope as over /mcp. Browser sessions keep their own docs (null: unchanged).
+   */
+  async function agentRouteView(session) {
+    if (!session || session.isBrowser || !String(session.scope || '').startsWith('mcp')) return null;
+    return { scope: mcpScopeOf(await store.getConfig()), admin: (await mcpViewerRole(session)) === 'admin' };
+  }
+  /** Skill files for the Agent Kit and skills bundle: no Admin-only skills for member keys, none with skills out of scope. */
+  async function skillFilesFor(view) {
+    const files = await store.getAllSkillFiles();
+    if (!view) return files;
+    if (!view.scope.skills) return new Map();
+    if (view.admin) return files;
+    const adminOnly = new Set((await store.listSkills()).filter((sk) => sk.visibility === 'admin').map((sk) => sk.name));
+    return new Map([...files].filter(([rel]) => !adminOnly.has(rel.split('/')[0])));
+  }
+
   const mcp = createMcpHandler({
     viewerRole: mcpViewerRole,
     agentWrites,
@@ -1329,7 +1347,11 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
         if (session?.tokenId) await auth.recordMcpTokenUsage(session.tokenId);
         const base = auth.getBaseUrl(req);
-        const md = await docsBuilder.renderDoc(docRouteMatch[1], base, { prefs: await personalPrefs(session) });
+        const view = await agentRouteView(session);
+        if (view && !view.scope.projects && docRouteMatch[1] === 'WORKSPACE.md') {
+          return sendJson(res, 403, { error: 'An Admin turned off projects and outputs for MCP in this Workplane.' });
+        }
+        const md = await docsBuilder.renderDoc(docRouteMatch[1], base, { prefs: await personalPrefs(session), ...(view || {}) });
         return sendText(res, 200, md || '', 'text/markdown; charset=utf-8');
       }
 
@@ -1341,11 +1363,13 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (session?.tokenId) await auth.recordMcpTokenUsage(session.tokenId);
         const base = auth.getBaseUrl(req);
         const prefs = await personalPrefs(session);
+        const view = await agentRouteView(session);
         const [agentsMd, designMd, workspaceMd, skillFiles] = await Promise.all([
-          docsBuilder.renderDoc('AGENTS.md', base, { prefs }),
+          docsBuilder.renderDoc('AGENTS.md', base, { prefs, ...(view || {}) }),
           docsBuilder.renderDoc('DESIGN.md', base),
-          docsBuilder.renderDoc('WORKSPACE.md', base, { prefs }),
-          store.getAllSkillFiles()
+          // WORKSPACE.md is all projects: a placeholder when projects are out of MCP scope.
+          view && !view.scope.projects ? 'An Admin turned off projects and outputs for MCP in this Workplane.\n' : docsBuilder.renderDoc('WORKSPACE.md', base, { prefs, ...(view || {}) }),
+          skillFilesFor(view)
         ]);
         const mcpJson = JSON.stringify(
           {
@@ -1554,7 +1578,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 401, { error: 'Authentication required.' });
         }
         if (session?.tokenId) await auth.recordMcpTokenUsage(session.tokenId);
-        const files = await store.getAllSkillFiles();
+        const files = await skillFilesFor(await agentRouteView(session));
         const zipBuf = createZip(files);
         res.writeHead(200, {
           'Content-Type': 'application/zip',
