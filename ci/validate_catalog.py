@@ -48,7 +48,7 @@ IMAGE_INPUTS = {"app_image_reference"}
 
 # Variables kept in Terraform but left out of a product's catalog flavors on purpose: the Workplane subscription
 # inputs stay off the catalog until the workplane service and its broker are live in the IBM Cloud catalog
-# (enabling them before then fails the deploy). Terraform defaults (false, "lite") apply.
+# (enabling them before then fails the deploy). Terraform defaults (false, "free") apply.
 CATALOG_OMITTED_VARS = {"team-console": {"workplane_plan", "create_service_instance"}}
 # Terraform minor version -> (last day new Schematics workspaces can use it, last day Schematics runs any job on it,
 # destroy included). From https://cloud.ibm.com/docs/schematics?topic=schematics-deprecate-tf-version (read

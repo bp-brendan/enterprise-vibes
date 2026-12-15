@@ -1,3 +1,5 @@
+import { SUBMIT_WINDOW_MS } from './config.js';
+
 export async function startRun(db, kind, now) {
   const r = await db.prepare("INSERT INTO runs (kind, started_at, status) VALUES (?, ?, 'running')").bind(kind, now).run();
   return r.meta.last_row_id;
@@ -72,11 +74,12 @@ async function healthDetail(db, now) {
       )
       .bind(kind)
       .first();
-  const [metering, reconcile, alerts, backlog, orphans] = await Promise.all([
+  const [metering, reconcile, alerts, backlog, expired, orphans] = await Promise.all([
     last('metering'),
     last('reconcile'),
     db.prepare('SELECT COUNT(*) AS n FROM alerts WHERE created_at > ?').bind(now - 86_400_000).first(),
-    db.prepare("SELECT COUNT(*) AS n, MIN(window_start) AS oldest FROM usage_queue WHERE status = 'pending'").first(),
+    db.prepare("SELECT COUNT(*) AS n, MIN(at) AS oldest FROM usage_queue WHERE status = 'pending'").first(),
+    db.prepare("SELECT COUNT(*) AS n FROM usage_queue WHERE status = 'expired'").first(),
     db.prepare("SELECT COUNT(*) AS n FROM instances WHERE deleted_at IS NULL AND enabled = 0 AND state_reason = 'BROKER_RECONCILE_ORPHAN'").first(),
   ]);
   const view = (r) =>
@@ -97,7 +100,12 @@ async function healthDetail(db, now) {
     metering: view(metering) || null,
     metering_stale: stale,
     reconcile: view(reconcile) || null,
-    usage_backlog: { pending: backlog.n, oldest_window: backlog.oldest ? new Date(backlog.oldest).toISOString() : null },
+    usage_backlog: {
+      pending: backlog.n,
+      oldest: backlog.oldest ? new Date(backlog.oldest).toISOString() : null,
+      submit_by: backlog.oldest ? new Date(backlog.oldest + SUBMIT_WINDOW_MS).toISOString() : null, // IBM refuses it after this
+    },
+    usage_expired: expired.n,
     orphans_stopped: orphans.n,
     alerts_last_24h: alerts.n,
   };

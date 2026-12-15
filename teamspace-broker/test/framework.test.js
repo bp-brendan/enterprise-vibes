@@ -152,18 +152,18 @@ test('lifecycle: GET state, suspend and reactivate, 410 for unknown or deleted, 
   assert.equal((await call(e, 'GET', '/bluemix_v1/service_instances/i', { headers: { authorization: '' } })).status, 401);
 });
 
-test('metering pauses while disabled and resumes on enable; plan change while disabled applies on enable', async () => {
+test('suspended and enabled in one month is one charge; plan change while disabled applies on enable', async () => {
   const e = mkEnv();
   await call(e, 'PUT', '/v2/service_instances/i', { body: provisionBody('plan-std', 'a', 'i'), now: T0 });
   await state(e, 'i', { enabled: false, reason_code: 'IBMCLOUD_ACCT_SUSPEND' }, T0 + 0.5 * H);
   // Plan change while suspended: recorded, no period opened.
-  await call(e, 'PATCH', '/v2/service_instances/i', { body: { service_id: 'svc-1', plan_id: 'plan-lite' }, now: T0 + 2 * H });
+  await call(e, 'PATCH', '/v2/service_instances/i', { body: { service_id: 'svc-1', plan_id: 'plan-free' }, now: T0 + 2 * H });
   await call(e, 'PATCH', '/v2/service_instances/i', { body: { service_id: 'svc-1', plan_id: 'plan-std' }, now: T0 + 2.5 * H });
   await state(e, 'i', { enabled: true, reason_code: 'IBMCLOUD_ACCT_ACTIVATE' }, T0 + 3.25 * H);
   const f = fakeFetch([iamOk, meteringOk]);
   await handleScheduled('5 * * * *', e, f, () => T0 + 5 * H + 5 * 60_000);
-  const q = e.DB.q('SELECT window_start, quantity, region FROM usage_queue ORDER BY window_start');
-  assert.deepEqual(q.map((r) => [(r.window_start - T0) / H, r.quantity]), [[0, 0.5], [3, 0.75], [4, 1]]);
+  const q = e.DB.q('SELECT at, quantity, region FROM usage_queue ORDER BY at');
+  assert.deepEqual(q.map((r) => [(r.at - T0) / H, r.quantity]), [[0, 1]]);
   assert.ok(q.every((r) => r.region === 'us-south'), 'usage carries the instance region');
 });
 
@@ -252,10 +252,10 @@ test('metering test kit: dry run prints the IBM record and sends nothing', async
   const out = execFileSync(process.execPath, [
     new URL('../scripts/submit-test-usage.mjs', import.meta.url).pathname,
     '--service-id', 'svc-1', '--plan', 'plan-std', '--instance', 'crn:v1:bluemix:public:teamspace:us-south:a/acct:i::',
-    '--start', String(T0), '--end', String(T0 + H),
+    '--at', String(T0),
   ], { env: { PATH: process.env.PATH }, encoding: 'utf8' });
   assert.match(out, /POST https:\/\/billing\.cloud\.ibm\.com\/v4\/metering\/resources\/svc-1\/usage/);
   assert.match(out, /"region": "us-south"/);
-  assert.match(out, /"measure": "INSTANCE_HOURS"/);
+  assert.match(out, /"measure": "INSTANCE"/);
   assert.match(out, /Dry run: nothing sent/);
 });
