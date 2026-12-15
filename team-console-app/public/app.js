@@ -2755,7 +2755,7 @@ function projectStatusDetails(proj) {
     }
     if (proj.consoleUrl) actions.push(createExternalLink(proj.consoleUrl, 'Open in IBM Cloud ↗', { className: 'tc-btn-subtle tc-btn-xs' }));
     return {
-      title: proj.statusLabel || 'Needs Attention',
+      title: proj.statusLabel || 'Needs attention',
       summary: issueText || `${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'} in ${proj.region} need attention (pending changes or drift reported by IBM Cloud Projects).`,
       actions
     };
@@ -4378,7 +4378,8 @@ function openNewProjectDrawer(initialTab = 'team') {
       tabs.select(activeTab, { silent: true });
       // Once a template is picked, the tabs and filters step aside; Back brings them back.
       tabs.element.hidden = Boolean(selectedOffering) || importOpen || !isAdmin();
-      searchIn.hidden = importOpen || Boolean(selectedOffering);
+      // Search only when the list is long enough to need it (6 or more).
+      searchIn.hidden = importOpen || Boolean(selectedOffering) || (activeTab === 'team' && (cat.privateOfferings || []).length < 6);
       // The team catalog puts the filter in its toolbar row; every other view keeps it above the content.
       if (searchIn.parentElement !== content.parentElement) content.before(searchIn);
       content.textContent = '';
@@ -6910,7 +6911,7 @@ fallback_mode: raw_cleanup
 Read the current Teamspace context carefully (team notes, Projects, status pulse, and recent Activity).
 
 Output a concise update with:
-1. **Needs attention** — Failed or Needs Attention projects and active incidents
+1. **Needs attention** — Failed or Needs attention projects and active incidents
 2. **In progress** — Key decisions or deadlines from team notes
 3. **Next actions** — Clear owner-ready follow-ups`;
 
@@ -8193,6 +8194,9 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
         const custom = tab === 'custom';
         chipSlot.hidden = custom;
         if (starterSlot) starterSlot.hidden = custom;
+        // Search only when the list is long enough to need it (6 or more); an empty Custom tab shows its empty state.
+        const tabCount = (state.config?.apps || []).filter((a) => isCustomApp(a) === custom && (admin || normalizeVisibility(a.visibility) !== 'excluded')).length;
+        searchIn.hidden = tabCount < 6;
         if (customSection) customSection.hidden = !custom;
         if (readOnlyNote) readOnlyNote.hidden = !custom;
         searchIn.placeholder = custom ? 'Search custom apps...' : 'Search IBM Cloud & SaaS apps...';
