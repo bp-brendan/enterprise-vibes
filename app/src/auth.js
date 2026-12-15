@@ -1,12 +1,20 @@
 import crypto from 'node:crypto';
 import { OWNER_SIGNIN_MODES } from './config.js';
 import { httpError, logError } from './errors.js';
+import { asOutage } from './outage.js';
+import { sanitizeReturnPath } from './return-path.js';
 
 const COOKIE_NAME = 'ev_session';
 const OIDC_COOKIE_NAME = 'ev_oidc';
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
 const OIDC_STATE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 const CLOCK_SKEW_MS = 60 * 1000;
+// Hints appended to the OIDC state, which App ID returns unchanged (base64url never contains '~'). They survive a lost
+// or expired ev_oidc cookie: "~r" marks an automatic retry (so it happens once), "~s<return path>" a hosted-tool
+// sign-in. They are not signed and grant nothing: they only choose which sign-in to start again.
+const OIDC_RETRY_MARK = 'r';
+const OIDC_SITE_MARK = 's';
+const MAX_STATE_RETURN = 300;
 const EPOCH_CACHE_MS = 30 * 1000;
 const JWKS_CACHE_MS = 60 * 60 * 1000;
 const JWKS_MIN_REFETCH_MS = 60 * 1000;
@@ -60,6 +68,16 @@ export function isLoopbackRequest(req) {
     return xff.split(',').every((h) => LOOPBACK_ADDRESSES.has(h.trim()));
   }
   return true;
+}
+
+/** The hints in an OIDC state: { retried, site: { ret } | null }. Anything unreadable is ignored. */
+export function parseStateHints(state) {
+  const [, ...marks] = String(state || '').slice(0, 2048).split('~');
+  const site = marks.find((m) => m.startsWith(OIDC_SITE_MARK));
+  return {
+    retried: marks.includes(OIDC_RETRY_MARK),
+    site: site === undefined ? null : { ret: sanitizeReturnPath(base64UrlDecode(site.slice(1)).toString('utf8')) }
+  };
 }
 
 class IdTokenError extends Error {}
@@ -172,8 +190,9 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
     try {
       epoch = await getEpoch();
     } catch (err) {
+      // Still refused, but not as "signed out": the cookie can't be checked while the session record is unreadable.
       logError('Session epoch read failed', err);
-      return null;
+      throw asOutage(err, 'the studio') || httpError(503, "Your sign-in can't be checked right now because the studio can't read its storage. Try again in a few minutes.", { expose: true });
     }
     if ((payload.ep ?? 0) !== epoch) return null;
     return payload;
@@ -266,11 +285,15 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
 
   /**
    * Starts App ID sign-in. `site` ({ h, ret }) marks a hosted-tool sign-in (share_mode "users" / invited
-   * colleagues): the callback then issues a site-user ticket instead of a studio session.
+   * colleagues): the callback then issues a site-user ticket instead of a studio session. `retry` marks the one
+   * automatic retry after an expired attempt.
    */
-  async function createOidcLogin(req, isHttps, { site = null } = {}) {
+  async function createOidcLogin(req, isHttps, { site = null, retry = false } = {}) {
     if (await getOidcConfigProblem()) return null;
-    const state = base64UrlEncode(crypto.randomBytes(24));
+    const siteRet = site ? sanitizeReturnPath(site.ret) : '/';
+    const state = base64UrlEncode(crypto.randomBytes(24)) +
+      (retry ? `~${OIDC_RETRY_MARK}` : '') +
+      (site ? `~${OIDC_SITE_MARK}${base64UrlEncode(siteRet.length <= MAX_STATE_RETURN ? siteRet : '/')}` : '');
     const nonce = base64UrlEncode(crypto.randomBytes(24));
     const codeVerifier = base64UrlEncode(crypto.randomBytes(32));
     const codeChallenge = base64UrlEncode(crypto.createHash('sha256').update(codeVerifier).digest());
@@ -377,6 +400,7 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
         ok: false,
         status: 400,
         code: 'state',
+        expired: true,
         reason: 'Your sign-in attempt expired or was started in a different browser. Please sign in again.'
       };
     }
@@ -499,6 +523,7 @@ export function createAuthManager(config, { storage, fetchImpl = globalThis.fetc
         ok: false,
         status: 403,
         code: 'not_owner',
+        invited: Boolean(invited),
         reason: invited
           ? 'The studio is only for its owner. To use the tools you were invited to, open the tool link you were sent.'
           : 'This studio is locked to its owner. Sign in with the admin email used to deploy it.'

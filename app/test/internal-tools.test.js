@@ -87,6 +87,12 @@ async function startPair(dir, { shareMode = 'users', colleagueAccess = 'invite',
         return new Response(JSON.stringify({ id: `appid-user-${appId.nextId++}` }), { status: 201 });
       }
       if (rel === '/cloud_directory/forgot_password') return new Response('{}', { status: appId.forgotStatus });
+      if (rel === '/cloud_directory/forgot_password/confirmation_result') return new Response(JSON.stringify({ success: true, uuid: JSON.parse(init.body).context.replace('context-', '') }), { status: 200 });
+      if (rel.startsWith('/cloud_directory/change_password')) return new Response('{}', { status: 200 });
+      if (rel.startsWith('/cloud_directory/Users/')) {
+        const email = appId.users?.[rel.split('/').pop()];
+        return email ? new Response(JSON.stringify({ emails: [{ value: email, primary: true }] }), { status: 200 }) : new Response('{}', { status: 404 });
+      }
       if (rel.startsWith('/cloud_directory/remove/')) return new Response(null, { status: 204 });
     }
     throw new Error(`unexpected fetch ${url}`);
@@ -252,7 +258,7 @@ test('site-user tickets: forgery, expiry, replay and browser binding are rejecte
   assert.throws(() => auth.issueTicket({ email: 'a@example.com', role: 'admin', h: hash }));
   assert.throws(() => auth.issueTicket({ email: 'a@example.com', role: 'user', h: 'short' }));
 
-  for (const bad of ['//evil.example/', 'https://evil.example/', '/\\evil', 'javascript:alert(1)', '/_auth/login', '', 'x'.repeat(600), '/a\nb']) {
+  for (const bad of ['//evil.example/', 'https://evil.example/', '/\\evil', 'javascript:alert(1)', '/_auth/login', '', 'x'.repeat(600), '/a\nb', '/.//evil.example/', '/a/..//evil.example', '/x/../_auth/login']) {
     assert.equal(sanitizeReturnPath(bad), '/', bad);
   }
   assert.equal(sanitizeReturnPath('/tools/a.html?b=1'), '/tools/a.html?b=1');
@@ -1020,6 +1026,146 @@ test('SAML sign-in: accepted only while App ID SAML is active, with an email tha
       assert.deepEqual((await (await fetch(`${t.studio.baseUrl}/api/auth/status`)).json()).sso, { displayName: 'Acme SSO' });
     } finally {
       restore();
+      await t.close();
+    }
+  });
+});
+
+test('expired tool sign-in: one automatic retry from the site with the return path, then a page; reloads go back in', async () => {
+  await withTempDir(async (dir) => {
+    const t = await startPair(dir);
+    const go = (url, cookie) => fetch(url, { redirect: 'manual', headers: cookie ? { Cookie: cookie } : {} });
+    try {
+      const owner = await t.ownerLogin();
+      await t.studioApi(owner, 'POST', '/api/users', { email: 'pat@example.com' });
+      // Start at the site, then lose the studio's sign-in cookie (older than 10 minutes, or cookies blocked).
+      const start = async (path) => {
+        const toStudio = await go(`${t.site.baseUrl}${path}`);
+        const toAppId = await go(toStudio.headers.get('location'));
+        return new URL(toAppId.headers.get('location')).searchParams.get('state');
+      };
+      const state = await start('/_auth/login?return=%2Ftool.html%3Fx%3D1');
+      const first = await go(`${t.studio.baseUrl}/auth/callback?code=c&state=${encodeURIComponent(state)}`);
+      assert.equal(first.status, 302);
+      const retryUrl = first.headers.get('location');
+      assert.equal(retryUrl, `${t.site.baseUrl}/_auth/login?return=${encodeURIComponent('/tool.html?x=1')}&retry=1`);
+      // The retry is marked, so a second failure stops on a page that still leads to the tool, not the studio.
+      const retryState = await start(retryUrl.slice(t.site.baseUrl.length));
+      assert.match(retryState, /~r~s/);
+      const second = await go(`${t.studio.baseUrl}/auth/callback?code=c&state=${encodeURIComponent(retryState)}`);
+      assert.equal(second.status, 400);
+      const html = await second.text();
+      assert.match(html, /timed out/);
+      assert.ok(html.includes(`href="${t.site.baseUrl}/_auth/login?return=${encodeURIComponent('/tool.html?x=1')}"`));
+      assert.doesNotMatch(html, /href="\/auth\/login"/);
+
+      // Other callback failures lead back to the tool too.
+      const cancelled = await go(`${t.studio.baseUrl}/auth/callback?error=access_denied&state=${encodeURIComponent(state)}`);
+      assert.ok((await cancelled.text()).includes(`${t.site.baseUrl}/_auth/login?return=`));
+
+      // A crafted state can only name a path on this site.
+      const evil = `abc~s${Buffer.from('//evil.example/x').toString('base64url')}`;
+      assert.equal((await go(`${t.studio.baseUrl}/auth/callback?code=c&state=${evil}`)).headers.get('location'), `${t.site.baseUrl}/_auth/login?return=%2F&retry=1`);
+
+      // Signed in already: the retry and a reloaded ticket go straight to the tool.
+      const pat = await t.siteSignIn({ email: 'pat@example.com', ret: '/tool.html' });
+      assert.equal((await go(retryUrl, pat.siteCookie)).headers.get('location'), '/tool.html?x=1');
+      const reloaded = await go(pat.ticketUrl, pat.siteCookie);
+      assert.equal(reloaded.status, 303);
+      assert.equal(reloaded.headers.get('location'), '/tool.html');
+      // Without a session a used ticket never signs anyone in, but the way back keeps the path.
+      const replay = await go(pat.ticketUrl, pat.loginCookie);
+      assert.equal(replay.status, 400);
+      assert.equal(cookieOf(replay, 'ev_site_user'), null);
+      assert.match(await replay.text(), /\/_auth\/login\?return=%2Ftool\.html/);
+
+      // Studio sign-in: the same retry and page, and a reload with a session goes to the studio.
+      const ownerState = new URL((await go(`${t.studio.baseUrl}/auth/login`)).headers.get('location')).searchParams.get('state');
+      const cb = `${t.studio.baseUrl}/auth/callback?code=c&state=${encodeURIComponent(ownerState)}`;
+      assert.equal((await go(cb)).headers.get('location'), '/auth/login?retry=1');
+      assert.equal((await go(cb, owner)).headers.get('location'), '/studio');
+      const retried = new URL((await go(`${t.studio.baseUrl}/auth/login?retry=1`)).headers.get('location')).searchParams.get('state');
+      assert.equal((await go(`${t.studio.baseUrl}/auth/callback?code=c&state=${encodeURIComponent(retried)}`)).status, 400);
+      // A used launch link opens the studio for the signed-in owner, and only for them.
+      assert.equal((await go(`${t.studio.baseUrl}/auth/bootstrap?token=boot-123`, owner)).headers.get('location'), '/studio');
+      assert.equal((await go(`${t.studio.baseUrl}/auth/bootstrap?token=boot-123`)).status, 403);
+      assert.equal((await go(`${t.studio.baseUrl}/auth/bootstrap?token=wrong`, owner)).status, 401);
+    } finally {
+      await t.close();
+    }
+  });
+});
+
+test('set password: colleagues go on to their tools, the owner to the studio', async () => {
+  await withTempDir(async (dir) => {
+    const restore = quietErrors();
+    const t = await startPair(dir);
+    const set = async (uuid, target = t) => {
+      const res = await fetch(`${target.studio.baseUrl}/auth/set-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: target.studio.baseUrl },
+        body: new URLSearchParams({ context: `context-${uuid}`, password: 'correct horse battery', confirm: 'correct horse battery' }).toString()
+      });
+      assert.equal(res.status, 200);
+      return res.text();
+    };
+    try {
+      t.appId.users = { 'owner-uuid': OWNER, 'existing-uuid': 'kim@example.com' };
+      const owner = await t.ownerLogin();
+      await t.studioApi(owner, 'POST', '/api/users', { email: 'pat@example.com' }); // App ID user appid-user-1
+      const tools = `href="${t.site.baseUrl}/_auth/login?return=%2F"`;
+      for (const uuid of ['appid-user-1', 'existing-uuid']) {
+        const html = await set(uuid);
+        assert.ok(html.includes(tools), uuid);
+        assert.doesNotMatch(html, /href="\/auth\/login"/, uuid);
+      }
+      const ownerHtml = await set('owner-uuid');
+      assert.match(ownerHtml, /Sign in to your studio/);
+      assert.ok(!ownerHtml.includes(tools));
+      // App ID can't say who: both ways on.
+      const unknown = await set('someone-else');
+      assert.ok(unknown.includes(tools));
+      assert.match(unknown, /Studio sign-in \(owner\)/);
+    } finally {
+      restore();
+      await t.close();
+    }
+  });
+});
+
+test("agent preview link: opens pages and reads saved data, never writes; the owner's own link still can", async () => {
+  await withTempDir(async (dir) => {
+    const t = await startPair(dir);
+    try {
+      const owner = await t.ownerLogin();
+      await t.publish(owner, { 'index.html': '<h1>x</h1>' });
+      assert.equal((await t.studioApi(owner, 'PUT', '/api/data/rules/tasks', { access: 'submit-only' })).status, 200);
+      const { token } = await (await t.studioApi(owner, 'POST', '/api/agent/tokens', { label: 'a', ttlDays: 7 })).json();
+      const ownerBase = new URL((await (await t.studioApi(owner, 'GET', '/api/site')).json()).siteUrl).pathname;
+      const bearer = { Authorization: `Bearer ${token}` };
+      const agentUrls = [
+        (await (await fetch(`${t.studio.baseUrl}/api/site`, { headers: bearer })).json()).siteUrl,
+        (await (await fetch(`${t.studio.baseUrl}/api/agent-guide?format=json`, { headers: bearer })).json()).hostedSiteUrl
+      ];
+      const mcp = await fetch(`${t.studio.baseUrl}/api/mcp`, { method: 'POST', headers: { ...bearer, ...JSON_HEADERS }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_files', arguments: {} } }) });
+      agentUrls.push(JSON.parse((await mcp.json()).result.content[0].text).siteUrl);
+
+      const made = await t.data(null, 'POST', `${ownerBase}_data/tasks`, { title: 'one' });
+      assert.equal(made.status, 201);
+      const id = (await made.json())._id;
+      for (const url of agentUrls) {
+        const base = new URL(url).pathname;
+        assert.equal((await fetch(url)).status, 200);
+        assert.equal((await (await t.data(null, 'GET', `${base}_data/tasks`)).json()).items.length, 1);
+        assert.equal((await t.data(null, 'POST', `${base}_data/tasks/_query`, { where: { title: 'one' } })).status, 200);
+        assert.equal((await (await t.data(null, 'GET', `${base}_data/me`)).json()).readOnly, true);
+        assert.equal((await t.data(null, 'POST', `${base}_data/tasks`, { title: 'two' })).status, 403);
+        assert.equal((await t.data(null, 'PATCH', `${base}_data/tasks/${id}`, { title: 'x' })).status, 403);
+        assert.equal((await t.data(null, 'DELETE', `${base}_data/tasks/${id}`)).status, 403);
+      }
+      assert.equal((await t.data(null, 'DELETE', `${ownerBase}_data/tasks/${id}`)).status, 200);
+      for (const action of ['create', 'update', 'delete']) assert.equal(decide({ kind: 'owner', agent: true }, action, { access: 'users-write' }), false, action);
+    } finally {
       await t.close();
     }
   });

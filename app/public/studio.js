@@ -936,6 +936,15 @@
     return null;
   }
 
+  /** The network rule on the site bucket, said plainly: only "enabled" blocks anything. */
+  function cbrText(mode) {
+    if (mode === 'off') return 'Off: this deployment has no network rule (enable_cbr = false). Access is still limited by IAM';
+    if (mode === 'enabled') return 'Enforced: blocks access from outside the allowed zone';
+    if (mode === 'disabled') return 'Rule created but turned off';
+    if (mode === 'report') return 'Report-only: logs, blocks nothing';
+    return mode;
+  }
+
   const SHARE_BADGES = {
     users: { text: 'Sharing: team sign-in', title: 'Invited colleagues (and you) open the site after signing in. Share links also work.' },
     link: { text: 'Sharing: links', title: 'Only people you send an expiring share link to can see the site.' },
@@ -1022,8 +1031,8 @@
       ['App ID Single-User Lock', sec.appIdOidcEnabled ? 'OIDC Active (Signup Disabled)' : 'Local Dev Mode'],
       ['IAM Trusted Profile', sec.trustedProfileId || 'Not configured (Local)'],
       ['Compute Resource Token', sec.trustedProfileTokenMounted ? 'Mounted & Active' : sec.iamAuthMethod],
-      ['CBR Enforcement Mode', sec.cbrEnforcementMode],
-      ['Storage Backend', posture.storage?.cosBucket ? `COS Lite (${posture.storage.cosBucket})` : 'Local Dev Store'],
+      ['Network Rule (CBR)', cbrText(sec.cbrEnforcementMode)],
+      ['Storage Backend', posture.storage?.cosBucket ? `Cloud Object Storage (${posture.storage.cosBucket})` : 'Local Dev Store'],
       ['Hosted Site Sharing', visibility],
       ['watsonx.ai Assistant', wx.enabled === false ? 'Turned off' : wx.mockMode ? 'Mock mode' : 'Live'],
       ['Agent API Tokens', sec.agentTokensActiveCount > 0 ? `${sec.agentTokensActiveCount} active (opt-in)` : '0 active (disabled by default)'],
@@ -2804,8 +2813,9 @@
     setDirty(false);
     try {
       await apiJson('/auth/logout', { method: 'POST', body: '{}' });
-    } catch {
-      /* sign out locally regardless */
+    } catch (err) {
+      // Signed out here regardless; during an outage, say that other sessions are still open.
+      if (err.status === 503) window.alert(err.message);
     }
     window.location.href = '/auth/login';
   });

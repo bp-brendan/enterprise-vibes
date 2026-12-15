@@ -6,6 +6,7 @@ import test from 'node:test';
 
 import { createApp } from '../src/server.js';
 import { asOutage, outageMessage } from '../src/outage.js';
+import { isQuotaAnswer } from '../src/watsonx.js';
 
 async function start(overrides = {}, deps = {}) {
   const app = createApp(overrides, deps);
@@ -83,4 +84,61 @@ test('Agent Connect: Regenerate prompt replaces the key (same label and expiry),
     await srv.close();
     await fs.rm(dir, { recursive: true, force: true });
   }
+});
+
+test('Object Storage down: a signed-in owner reads "IBM Cloud is down", not "signed out"; pages get the outage page', async () => {
+  let down = false;
+  const fetchImpl = async (url) => {
+    if (String(url).includes('/identity/token')) return new Response('{"access_token":"t","expires_in":3600}', { status: 200 });
+    return down ? new Response('', { status: 503 }) : new Response('', { status: 404 });
+  };
+  const opts = { ...COS, sessionSecret: 's'.repeat(40), shareSecret: 'x'.repeat(40), adminEmail: 'owner@example.com' };
+  const origError = console.error;
+  console.error = () => {};
+  const studio = await start(opts, { fetchImpl, iamRetryWindowMs: 0, outageRetryDelayMs: 0 });
+  const site = await start({ ...opts, appRole: 'site', shareMode: 'public' }, { fetchImpl, iamRetryWindowMs: 0, outageRetryDelayMs: 0 });
+  const page = { Accept: 'text/html' };
+  try {
+    const cookie = studio.auth.buildSessionCookieHeader({ email: 'owner@example.com', method: 'appid-oidc', ep: 0 }, false).split(';')[0];
+    down = true;
+    const api = await fetch(`${studio.baseUrl}/api/posture`, { headers: { Cookie: cookie } });
+    assert.equal(api.status, 503);
+    assert.equal((await api.json()).outage, true);
+    const ui = await fetch(`${studio.baseUrl}/studio`, { headers: { Cookie: cookie, ...page } });
+    assert.equal(ui.status, 503);
+    const html = await ui.text();
+    assert.match(html, /Object Storage isn’t responding/);
+    assert.match(html, /cloud\.ibm\.com\/status/);
+    // Still refused, never let in; and no cookie still means "sign in".
+    assert.doesNotMatch(html, /studio\.js/);
+    assert.equal((await fetch(`${studio.baseUrl}/api/posture`)).status, 401);
+    const out = await fetch(`${studio.baseUrl}/auth/logout`, { method: 'POST', headers: { Cookie: cookie, 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(out.status, 503);
+    assert.match(out.headers.get('set-cookie'), /ev_session=;.*Max-Age=0/);
+
+    const visitor = await fetch(`${site.baseUrl}/about`, { headers: page });
+    assert.equal(visitor.status, 503);
+    const text = await visitor.text();
+    assert.match(text, /can&#39;t be reached right now/);
+    assert.match(text, /href="\/about"/);
+    assert.doesNotMatch(text, /studio/i);
+    // A crafted path never turns "Try again" into a link to another site, and files get plain text.
+    assert.match(await (await fetch(`${site.baseUrl}//evil.example/x`, { headers: page })).text(), /^(?!.*href="\/\/)/s);
+    const css = await fetch(`${site.baseUrl}/a.css`, { headers: { Accept: 'text/css,*/*' } });
+    assert.equal(css.status, 503);
+    assert.match(css.headers.get('content-type'), /text\/plain/);
+  } finally {
+    console.error = origError;
+    await studio.close();
+    await site.close();
+  }
+});
+
+test('watsonx.ai: a used-up monthly allowance is not reported as a setup fault', () => {
+  const quota = JSON.stringify({ errors: [{ code: 'token_quota_reached', message: 'This API Key has reached its usage limit: the monthly token quota is exceeded.' }] });
+  for (const status of [400, 403, 429]) assert.equal(isQuotaAnswer(status, quota), true, status);
+  assert.equal(isQuotaAnswer(403, '{"errors":[{"code":"no_associated_service_instance_error","message":"The project is not associated with a runtime."}]}'), false);
+  assert.equal(isQuotaAnswer(429, '{"message":"Token rate limit exceeded, 2 requests per second"}'), false);
+  assert.equal(isQuotaAnswer(400, '{"message":"the number of input tokens cannot exceed the limit"}'), false);
+  assert.equal(isQuotaAnswer(500, quota), false);
 });
