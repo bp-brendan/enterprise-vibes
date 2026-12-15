@@ -1621,9 +1621,9 @@ input:disabled + span,
 .tc-md-link { text-decoration: underline; }
 .tc-code-inline-copy:hover { background: color-mix(in srgb, var(--tc-accent-blue) 12%, var(--tc-surface-subtle)); }
 .tc-chat-msg.user {
-  background: var(--tc-accent-blue);
-  border-color: var(--tc-accent-blue);
-  color: #ffffff;
+  background: var(--tc-cta-bg);
+  border-color: var(--tc-cta-bg);
+  color: var(--tc-cta-ink);
   align-self: flex-end;
   max-width: 88%;
   border-bottom-right-radius: 4px;
@@ -2648,8 +2648,9 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   font-weight: 600;
 }
 .tc-chat-msg.user .tc-chat-skill-tag {
-  background: rgba(255, 255, 255, 0.22);
-  color: #ffffff;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px currentColor;
+  color: inherit;
 }
 
 /* Suggested pills: one row, scrolls full-bleed sideways inside the Ask card */

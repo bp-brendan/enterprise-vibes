@@ -741,3 +741,10 @@ test('use case apps: added in order of use, apps already on keep their places; A
   assert.match(drawer, /const scope = category === 'all' \? \[\]/, 'Add all only within a use case');
   assert.match(drawer, /text: 'Clear all'/);
 });
+
+test('Ask: your own message uses the theme\'s button pair, which every theme keeps at AA contrast', async () => {
+  const css = await (await import('node:fs/promises')).readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
+  const rule = css.slice(css.indexOf('.tc-chat-msg.user {'), css.indexOf('}', css.indexOf('.tc-chat-msg.user {')));
+  assert.match(rule, /background: var\(--tc-cta-bg\);/);
+  assert.match(rule, /color: var\(--tc-cta-ink\);/);
+});
