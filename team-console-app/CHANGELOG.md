@@ -2,6 +2,11 @@
 
 Workplane (formerly Teamspace, and before that Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
+## Unreleased
+
+- **Cleaner variation picker.** *Add to team catalog* → **Which variation of …?** is now a tidy selectable list in the same panel as the deploy confirm: one row per variation with the radio level with the first line, the name and its tags (**Free**, **One click deploy**, **In team catalog ✓**) on that line and **Best for …** below, a label-style heading instead of a bordered legend, and **Add variation** then **Cancel** on the left. The chosen row is outlined in the theme's accent; radios follow the theme as elsewhere.
+- **Resource group label only when it's known.** Team catalog tiles say **Checking resource group…** while an import runs and show no resource group label when the import failed or the inputs aren't known yet (the tile already shows the import error), instead of "Resource group checked at start". **Deploys to your group** and **No team resource group input · Admins only** are unchanged. Display only: the server still checks the group when a project starts. The labels' boxed **?** is now a small info icon toggletip (Carbon *information*), still a button with `aria-expanded` that Escape closes.
+
 ## v2.8.2
 
 - **Fix: Event Notifications role name.** The trusted profile policy asked IBM IAM for "Event Notifications Publisher"; IBM's role is **Event Notification Publisher**. Deployments with `event_notifications_mode` on and an adopted instance (Demo by default) failed at apply. Docs and catalog permission notes use the correct name.

@@ -222,8 +222,16 @@ async function catalogImport(page, { app, vp, theme, errors, close }) {
   let tileTitle = title;
   if (await picker.isVisible().catch(() => false)) {
     await axe(page, `${label} › variation picker`, '#tc-drawer', theme);
+    await shot(page, app, vp, `${theme.name}-catalog-variation-picker`);
+    // Each option is one row: the radio sits on the first line, level with the variation's name.
+    const rows = await picker.locator('label.tc-var-option').evaluateAll((labels) => labels.map((l) => {
+      const r = l.querySelector('input[type="radio"]').getBoundingClientRect();
+      const n = l.querySelector('.tc-var-name').getBoundingClientRect();
+      return Math.abs((r.top + r.bottom) / 2 - (n.top + n.bottom) / 2);
+    }));
+    if (rows.some((d) => d > 4)) fail(`${label}: a variation's radio isn't level with its name (${rows.map((d) => Math.round(d)).join(', ')}px off)`);
     const chosen = picker.locator('input[type="radio"]:checked');
-    const chosenLabel = ((await chosen.locator('xpath=ancestor::label').locator('strong').textContent()) || '').trim();
+    const chosenLabel = ((await chosen.locator('xpath=ancestor::label').locator('.tc-var-name').textContent()) || '').trim();
     await picker.locator('button:has-text("Add variation")').click();
     tileTitle = `${title} — ${chosenLabel}`;
   }
