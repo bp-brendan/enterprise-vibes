@@ -139,13 +139,21 @@ export function publicDeployment(record) {
 const LIVE_MOVED_ON = new Set(['deployed', 'validating', 'deploying']);
 
 /** Words for a failure caused by a configuration with no authentication method (no deploy authorization set). */
-export const AUTH_HINT = 'One click deploy needs a deploy authorization: set the configuration\'s authentication (a trusted profile or API key) in IBM Cloud Projects, then Validate and Deploy there. Setting a deploy authorization automatically for new projects isn\'t available yet.';
-const AUTH_RE = /authori[sz]ation|authenticat|trusted[ _-]?profile|api[ _-]?key/i;
+export const AUTH_HINT = 'One click deploy needs a deploy authorization: set the configuration\'s authentication (a trusted profile or API key) in IBM Cloud Projects, then Validate and Deploy there. To set one automatically for new projects, an Admin turns on One Click Deploy Profile in Workplane\'s own IBM Cloud project configuration and deploys it.';
+/** Words for an access failure when Workplane's deploy trusted profile was set (it reaches Workplane's resource group only). */
+export const PROFILE_HINT = 'Workplane\'s one click deploy profile can create resources in Workplane\'s resource group only. If this template needs more, an Admin adds policies to Workplane\'s Deploys access group in IBM Cloud IAM, then you Validate and Deploy in IBM Cloud Projects.';
+const MISSING_RE = /(method|authori[sz]ation|authentication)[^.]*\b(not set|missing|required)|no (deploy )?(authori[sz]ation|authentication)/i;
+const AUTH_RE = /authori[sz]ation|authori[sz]ed|authenticat|trusted[ _-]?profile|api[ _-]?key|permission|forbidden/i;
 
-/** A failure reason, with the deploy authorization hint when IBM Cloud's words point at a missing one. */
-export function withAuthHint(reason) {
+/**
+ * A failure reason, with a hint when IBM Cloud's words point at authorization: how to set one (no deploy profile)
+ * or how to widen the deploy profile's access (`authorized`: Workplane set its deploy profile on the configuration).
+ */
+export function withAuthHint(reason, authorized = false) {
   const text = String(reason || '');
-  return AUTH_RE.test(text) && !text.includes(AUTH_HINT) ? `${text} ${AUTH_HINT}` : text;
+  // IBM saying no method is set means none reached the configuration, whatever Workplane sent.
+  const hint = authorized && !MISSING_RE.test(text) ? PROFILE_HINT : AUTH_HINT;
+  return AUTH_RE.test(text) && !text.includes(hint) ? `${text} ${hint}` : text;
 }
 
 /** A project with its one click deploy overlaid: while one runs, or after it failed, the tile shows that. */
@@ -207,7 +215,7 @@ export function createDeployPipeline({ projects, store, onStage = async () => {}
     if (next.stage === 'failed' && previous !== 'failed') {
       next.failedStage = previous;
       // No deploy authorization was set on the new configuration: a validation failure most likely comes from that.
-      next.reason = record.authorized === false && previous === 'validating' && !String(next.reason || '').includes(AUTH_HINT) ? `${next.reason} ${AUTH_HINT}` : withAuthHint(next.reason);
+      next.reason = record.authorized === false && previous === 'validating' && !String(next.reason || '').includes(AUTH_HINT) ? `${next.reason} ${AUTH_HINT}` : withAuthHint(next.reason, record.authorized !== false);
     }
     await save(next);
     if (next.stage !== previous) await Promise.resolve(onStage(next, previous)).catch((err) => logError('One click deploy activity', err));

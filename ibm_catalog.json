@@ -3556,7 +3556,7 @@
         "free-tier"
       ],
       "short_description": "A team home page for IBM Cloud, plus one prompt that gives every coding agent your projects, skills and notes. $0 on free plans.",
-      "long_description": "Your team's home page for IBM Cloud work, which gives every teammate's AI coding agent (IBM Bob, Claude, Cursor and others) the same view of that work. It runs in your own account on free plans and links into cloud.ibm.com rather than replacing it.\n\n### Home\n\n- App tiles, shortcuts, every project with its outputs and architecture diagram, Team Notes and a Status Pulse.\n- Broadcast banners from Admins, shown first on Home and to AI.\n\n### AI that knows your team\n\n- Ask runs Team skills and Starter skills such as **Catch me up** and **Format a team note**, from a button or with `/skill-name`.\n- Work with AI gives any coding agent one prompt, key included: the Agent Kit, your Team Skills and a read-only MCP server.\n\n### Governed self-service\n\n- Admins pick approved templates for the Team Catalog. **One click deploy** templates need no inputs. Workplane validates, approves and deploys them through IBM Cloud Projects and shows each stage on the project, once a deploy authorization (a trusted profile or API key IBM Cloud Projects deploys with) is set; until then a project stops at validation and says how to finish.\n- An opt-in self-destruct timer tears down short-lived projects, with a live countdown on each one.\n- Keep the configuration in GitHub with history and rollback; governed changes go through pull requests.\n\n### Run by a Platform Team\n\n- Fleet policy sets and locks Admin settings across teams, shown as \"Locked by Platform Team\".\n- Admins see IBM's transaction and request IDs when a cloud call fails, ready for a support case.\n\n### Secure by design\n\n- Roles are IBM Cloud access groups, sign-in uses App ID, and no cloud keys are stored.\n- The app runs as its own trusted profile. It manages its two team groups, App ID, config bucket, Team Catalog and its own Code Engine project's secrets; creates, tags and undeploys projects and reads Schematics state in its resource group; invites people into the account (unless `enable_invites = false`); and uses watsonx.ai. Optional extras: one Secrets Manager secret (an AI provider key) and Event Notifications.\n- Members can view and deploy projects in that resource group (IBM Cloud Projects Editor, which also allows creating projects there in IBM Cloud Projects). Neither Users nor Admins can read the config bucket directly.\n- The **Company SSO & Network Guardrails** flavor adds SAML 2.0 sign-in and enforced context-based restrictions.\n- The **Demo** flavor is ready for demos and trials: sample content, two One click starter templates, a 24-hour self-destruct timer and its own resource group.\n\nAn independent product by Best Practice. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.",
+      "long_description": "Your team's home page for IBM Cloud work, which gives every teammate's AI coding agent (IBM Bob, Claude, Cursor and others) the same view of that work. It runs in your own account on free plans and links into cloud.ibm.com rather than replacing it.\n\n### Home\n\n- App tiles, shortcuts, every project with its outputs and architecture diagram, Team Notes and a Status Pulse.\n- Broadcast banners from Admins, shown first on Home and to AI.\n\n### AI that knows your team\n\n- Ask runs Team skills and Starter skills such as **Catch me up** and **Format a team note**, from a button or with `/skill-name`.\n- Work with AI gives any coding agent one prompt, key included: the Agent Kit, your Team Skills and a read-only MCP server.\n\n### Governed self-service\n\n- Admins pick approved templates for the Team Catalog. **One click deploy** templates need no inputs. Workplane validates, approves and deploys them through IBM Cloud Projects and shows each stage on the project. IBM Cloud Projects deploys with a trusted profile Workplane creates for it (free; `one_click_deploy_profile`, on by default): it trusts only the projects Workplane creates and can create resources in Workplane's resource group only, so teams add policies to its Deploys access group for templates that need more.\n- An opt-in self-destruct timer tears down short-lived projects, with a live countdown on each one.\n- Keep the configuration in GitHub with history and rollback; governed changes go through pull requests.\n\n### Run by a Platform Team\n\n- Fleet policy sets and locks Admin settings across teams, shown as \"Locked by Platform Team\".\n- Admins see IBM's transaction and request IDs when a cloud call fails, ready for a support case.\n\n### Secure by design\n\n- Roles are IBM Cloud access groups, sign-in uses App ID, and no cloud keys are stored.\n- The app runs as its own trusted profile. It manages its two team groups, App ID, config bucket, Team Catalog and its own Code Engine project's secrets; creates, tags and undeploys projects and reads Schematics state in its resource group; invites people into the account (unless `enable_invites = false`); and uses watsonx.ai. Optional extras: one Secrets Manager secret (an AI provider key) and Event Notifications.\n- Members can view and deploy projects in that resource group (IBM Cloud Projects Editor, which also allows creating projects there in IBM Cloud Projects). Neither Users nor Admins can read the config bucket directly.\n- The **Company SSO & Network Guardrails** flavor adds SAML 2.0 sign-in and enforced context-based restrictions.\n- The **Demo** flavor is ready for demos and trials: sample content, two One click starter templates, a 24-hour self-destruct timer and its own resource group.\n\nAn independent product by Best Practice. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.",
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/team-console.md",
       "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/team-console-icon.svg",
       "provider_name": "Best Practice",
@@ -3627,14 +3627,21 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Workplane trusted profile and link it to the Code Engine app and, when the self-destruct timer is on, its teardown job."
+              "notes": "Create the Workplane trusted profile and link it to the Code Engine app and, when the self-destruct timer is on, its teardown job. Create the One click deploy trusted profile (one_click_deploy_profile, on by default), give its Deploys access group IBM's documented Service ID creator, User API key creator and Administrator roles on the IAM Identity Service (IBM Cloud Projects makes a temporary service ID and API key per deploy), and give the Workplane trusted profile Editor on that one profile to add each project it creates to the profile's trust."
             },
             {
               "service_name": "iam-groups",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Users and Admins access groups, seed the deployer and initial Admins, and give the trusted profile Editor on those two groups only."
+              "notes": "Create the Users and Admins access groups, seed the deployer and initial Admins, and give the trusted profile Editor on those two groups only. With one_click_deploy_profile: create the Deploys access group, add the deploy profile to it, and give the group Administrator on itself only (IBM Cloud Projects adds its temporary service ID there)."
+            },
+            {
+              "service_name": "All Identity and Access enabled services",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Only with one_click_deploy_profile (on by default), in the Workplane resource group only: give the Deploys access group Viewer on the resource group and Editor and Manager on the services in it, so IBM Cloud Projects can create One click deploy templates' resources there. Granting those roles needs Administrator on the services in that resource group."
             },
             {
               "service_name": "user-management",
@@ -3993,6 +4000,14 @@
               "required": false,
               "default_value": false,
               "description": "Let Workplane see every project in the account (read-only Viewer on Projects) so Admins get one-click suggestions of projects to add. Teammates still see only the team's projects."
+            },
+            {
+              "key": "one_click_deploy_profile",
+              "display_name": "One Click Deploy Profile",
+              "type": "boolean",
+              "required": false,
+              "default_value": true,
+              "description": "Create the trusted profile IBM Cloud Projects deploys One click deploy templates with, so Deploy runs end to end (validate, approve, deploy). It trusts only the projects Workplane creates and can create resources in the Workplane resource group only; add policies to its Deploys access group for templates that need more. Free. Off: set each configuration's authentication in IBM Cloud Projects."
             },
             {
               "key": "mcp_user_tokens_enabled",
@@ -4534,6 +4549,14 @@
               "description": "IAM Access Group ID for Workplane Admins."
             },
             {
+              "key": "deploy_trusted_profile_id",
+              "description": "Trusted profile IBM Cloud Projects deploys one click deploy configurations with (null when one_click_deploy_profile = false)."
+            },
+            {
+              "key": "deploy_access_group_id",
+              "description": "Access group with the one click deploy profile's access: the Workplane resource group only. Add policies here for templates that need more."
+            },
+            {
               "key": "mcp_endpoint_url",
               "description": "Shared Team MCP Server endpoint (Streamable HTTP)."
             },
@@ -4626,14 +4649,21 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Workplane trusted profile and link it to the Code Engine app and, when the self-destruct timer is on, its teardown job."
+              "notes": "Create the Workplane trusted profile and link it to the Code Engine app and, when the self-destruct timer is on, its teardown job. Create the One click deploy trusted profile (one_click_deploy_profile, on by default), give its Deploys access group IBM's documented Service ID creator, User API key creator and Administrator roles on the IAM Identity Service (IBM Cloud Projects makes a temporary service ID and API key per deploy), and give the Workplane trusted profile Editor on that one profile to add each project it creates to the profile's trust."
             },
             {
               "service_name": "iam-groups",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Users and Admins access groups, seed the deployer and initial Admins, and give the trusted profile Editor on those two groups only."
+              "notes": "Create the Users and Admins access groups, seed the deployer and initial Admins, and give the trusted profile Editor on those two groups only. With one_click_deploy_profile: create the Deploys access group, add the deploy profile to it, and give the group Administrator on itself only (IBM Cloud Projects adds its temporary service ID there)."
+            },
+            {
+              "service_name": "All Identity and Access enabled services",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Only with one_click_deploy_profile (on by default), in the Workplane resource group only: give the Deploys access group Viewer on the resource group and Editor and Manager on the services in it, so IBM Cloud Projects can create One click deploy templates' resources there. Granting those roles needs Administrator on the services in that resource group."
             },
             {
               "service_name": "user-management",
@@ -4992,6 +5022,14 @@
               "required": false,
               "default_value": false,
               "description": "Let Workplane see every project in the account (read-only Viewer on Projects) so Admins get one-click suggestions of projects to add. Teammates still see only the team's projects."
+            },
+            {
+              "key": "one_click_deploy_profile",
+              "display_name": "One Click Deploy Profile",
+              "type": "boolean",
+              "required": false,
+              "default_value": true,
+              "description": "Create the trusted profile IBM Cloud Projects deploys One click deploy templates with, so Deploy runs end to end (validate, approve, deploy). It trusts only the projects Workplane creates and can create resources in the Workplane resource group only; add policies to its Deploys access group for templates that need more. Free. Off: set each configuration's authentication in IBM Cloud Projects."
             },
             {
               "key": "mcp_user_tokens_enabled",
@@ -5533,6 +5571,14 @@
               "description": "IAM Access Group ID for Workplane Admins."
             },
             {
+              "key": "deploy_trusted_profile_id",
+              "description": "Trusted profile IBM Cloud Projects deploys one click deploy configurations with (null when one_click_deploy_profile = false)."
+            },
+            {
+              "key": "deploy_access_group_id",
+              "description": "Access group with the one click deploy profile's access: the Workplane resource group only. Add policies here for templates that need more."
+            },
+            {
               "key": "mcp_endpoint_url",
               "description": "Shared Team MCP Server endpoint (Streamable HTTP)."
             },
@@ -5625,14 +5671,21 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Workplane trusted profile and link it to the Code Engine app and, when the self-destruct timer is on, its teardown job."
+              "notes": "Create the Workplane trusted profile and link it to the Code Engine app and, when the self-destruct timer is on, its teardown job. Create the One click deploy trusted profile (one_click_deploy_profile, on by default), give its Deploys access group IBM's documented Service ID creator, User API key creator and Administrator roles on the IAM Identity Service (IBM Cloud Projects makes a temporary service ID and API key per deploy), and give the Workplane trusted profile Editor on that one profile to add each project it creates to the profile's trust."
             },
             {
               "service_name": "iam-groups",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Users and Admins access groups, seed the deployer and initial Admins, and give the trusted profile Editor on those two groups only."
+              "notes": "Create the Users and Admins access groups, seed the deployer and initial Admins, and give the trusted profile Editor on those two groups only. With one_click_deploy_profile: create the Deploys access group, add the deploy profile to it, and give the group Administrator on itself only (IBM Cloud Projects adds its temporary service ID there)."
+            },
+            {
+              "service_name": "All Identity and Access enabled services",
+              "role_crns": [
+                "crn:v1:bluemix:public:iam::::role:Administrator"
+              ],
+              "notes": "Only with one_click_deploy_profile (on by default), in the Workplane resource group only: give the Deploys access group Viewer on the resource group and Editor and Manager on the services in it, so IBM Cloud Projects can create One click deploy templates' resources there. Granting those roles needs Administrator on the services in that resource group."
             },
             {
               "service_name": "user-management",
@@ -5991,6 +6044,14 @@
               "required": false,
               "default_value": false,
               "description": "Let Workplane see every project in the account (read-only Viewer on Projects) so Admins get one-click suggestions of projects to add. Teammates still see only the team's projects."
+            },
+            {
+              "key": "one_click_deploy_profile",
+              "display_name": "One Click Deploy Profile",
+              "type": "boolean",
+              "required": false,
+              "default_value": true,
+              "description": "Create the trusted profile IBM Cloud Projects deploys One click deploy templates with, so Deploy runs end to end (validate, approve, deploy). It trusts only the projects Workplane creates and can create resources in the Workplane resource group only; add policies to its Deploys access group for templates that need more. Free. Off: set each configuration's authentication in IBM Cloud Projects."
             },
             {
               "key": "mcp_user_tokens_enabled",
@@ -6530,6 +6591,14 @@
             {
               "key": "admins_access_group_id",
               "description": "IAM Access Group ID for Workplane Admins."
+            },
+            {
+              "key": "deploy_trusted_profile_id",
+              "description": "Trusted profile IBM Cloud Projects deploys one click deploy configurations with (null when one_click_deploy_profile = false)."
+            },
+            {
+              "key": "deploy_access_group_id",
+              "description": "Access group with the one click deploy profile's access: the Workplane resource group only. Add policies here for templates that need more."
             },
             {
               "key": "mcp_endpoint_url",

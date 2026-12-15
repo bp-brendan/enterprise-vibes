@@ -4,6 +4,13 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 
 ## Unreleased
 
+**One click deploy runs end to end: the deploy trusted profile** ([docs](../docs/team-console.md#one-click-deploy-templates)). New input `one_click_deploy_profile` (all flavors, default true, $0) creates the trusted profile IBM Cloud Projects deploys with, following IBM's documented model, and sets `PROJECT_DEPLOY_TRUSTED_PROFILE_ID` on the app, so Deploy goes from validate to deployed without anyone setting authentication in IBM Cloud Projects.
+
+- Trust: only the projects Workplane creates. Before it creates a template's configuration, Workplane adds the new project's CRN to the profile's trust (IAM Identity API `POST /v1/profiles/{id}/identities/crn`); its own profile gets `iam-identity` Editor on that one profile only. The profile has no users and no compute link.
+- Access, through its own **Deploys** access group (IBM Cloud Projects copies it to a temporary service ID and API key per operation): IAM Identity Service ID creator, User API key creator and Administrator (IBM's documented minimum), `iam-groups` Administrator on the Deploys group only, Viewer on Workplane's resource group and Editor and Manager on the services in it. Nothing outside that resource group: teams add policies to the group (output `deploy_access_group_id`) for templates that need more.
+- New outputs `deploy_trusted_profile_id` and `deploy_access_group_id`; the deployer needs Administrator on the services in Workplane's resource group to grant that access (catalog permissions updated).
+- A failure that points at access now says how to widen the Deploys group; with the input off, the tile still says how to set authentication in IBM Cloud Projects.
+
 **Teamspace is now Workplane.** The name "Teamspace" is taken, so the product is renamed everywhere people see it: the page title and header, sign-in page, Ask ("Ask Workplane"), Connect prompts, the Agent Kit (AGENTS.md, WORKSPACE.md, DESIGN.md), skills, MCP server info and tool descriptions, notifications, the catalog listing, Terraform descriptions and the docs. Nobody runs it in production yet, so there are no aliases or migrations:
 
 - Outputs: `workplane_url` and `workplane_launch_url` replace `teamspace_url`, `teamspace_launch_url`, `console_url` and `console_launch_url`.

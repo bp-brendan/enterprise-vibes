@@ -40,6 +40,7 @@ module "team_console_core" {
   team_skills                     = var.team_skills
   show_sample_data                = var.show_sample_data
   enable_project_discovery        = var.enable_project_discovery
+  one_click_deploy_profile        = var.one_click_deploy_profile
   mcp_user_tokens_enabled         = var.mcp_user_tokens_enabled
   ephemeral_teardown_mode         = var.ephemeral_teardown_mode
   workplane_plan                  = var.workplane_plan
