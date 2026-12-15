@@ -160,10 +160,10 @@ def main():
         catalog = json.load(f)
 
     failures, warnings = [], []
+    check_terraform_versions(catalog, failures, warnings)
     products = {p["name"]: p for p in catalog["products"]}
     checked = check_starter_templates(failures)
     check_image_defaults_and_versions(failures)
-    check_terraform_versions(catalog, failures, warnings)
 
     for product in catalog["products"]:
         for flavor in product["flavors"]:
