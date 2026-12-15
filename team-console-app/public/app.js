@@ -5836,7 +5836,10 @@ function openNewProjectDrawer(initialTab = 'team') {
       }
 
       // Admins adding templates: what the deploy profile can do with them, before they add one.
-      const addNote = () => (state.me?.oneClickDeployProfile === false ? null : el('p', { class: 'tc-muted-sm tc-add-iam-note', role: 'note', text: 'Templates you add to the team catalog deploy with Workplane’s deploy profile, which holds an account-wide IAM Identity role (it can manage the account’s service IDs, API keys and trusted profiles) and creates resources only in your allowed resource groups. Deploys run with access to Workplane’s own data and to account access settings. Only add templates you trust.' }));
+      const addNote = () => (state.me?.oneClickDeployProfile === false ? null : el('div', { class: 'tc-muted-sm tc-add-iam-note', role: 'note' }, [
+        el('p', { style: 'margin:0 0 0.5rem;', text: 'Deploys run with access to Workplane’s own data and to account access settings. Only add templates you trust.' }),
+        el('p', { style: 'margin:0;', text: 'They use Workplane’s deploy profile, which holds an account-wide IAM Identity role (it can manage the account’s service IDs, API keys and trusted profiles) and creates resources only in your allowed resource groups.' })
+      ]));
       if (activeTab === 'ibm') {
         content.appendChild(addNote() || document.createTextNode(''));
         // The public catalog is searched live on the server; Recommended leads when there's no query.

@@ -468,7 +468,8 @@ test('UI: why toggletips, Why links, the deploy line, Projects & deploys, owner-
   assert.match(app, /function projectTrustLine\(proj\)/);
   assert.match(app, /resp\.project\.finishInProjects/);
   // The Admin add-template flow says team catalog templates deploy with an account-wide IAM Identity role.
-  assert.match(app, /Templates you add to the team catalog deploy with Workplane’s deploy profile, which holds an account-wide IAM Identity role/);
+  assert.match(app, /Deploys run with access to Workplane’s own data and to account access settings\. Only add templates you trust\./);
+  assert.match(app, /They use Workplane’s deploy profile, which holds an account-wide IAM Identity role/);
 });
 
 test('UI: tile resource group label: "Checking resource group…" while importing, none when unknown, real once known', async () => {
