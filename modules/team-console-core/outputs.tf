@@ -153,6 +153,11 @@ output "access_group_policies" {
   }
 }
 
+output "console_project_roles" {
+  description = "IBM Cloud Projects roles of Workplane's own trusted profile in its resource group. It creates, validates, approves and deploys projects for members, who are Viewers (see ci/tftest/team-console/access.tftest.hcl)."
+  value       = ibm_iam_trusted_profile_policy.console_projects.roles
+}
+
 output "deploy_trusted_profile_id" {
   description = "Trusted profile IBM Cloud Projects deploys one click deploy configurations with (null when one_click_deploy_profile = false). The app gets it as PROJECT_DEPLOY_TRUSTED_PROFILE_ID."
   value       = try(ibm_iam_trusted_profile.deploy[0].id, null)

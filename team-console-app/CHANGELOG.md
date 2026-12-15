@@ -2,6 +2,15 @@
 
 Workplane (formerly Teamspace, and before that Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
+## Unreleased
+
+**Governed deploys: members are view-only in IBM Cloud Projects; only Workplane and Admins deploy** ([docs](../docs/team-console.md#security)). Members request a deploy and Workplane runs it under your team's rules, so nobody skips the guardrails.
+
+- The Workplane Users access group gets IBM Cloud Projects **Viewer** (was Viewer and Editor) in Workplane's resource group. Members can still open projects, configurations, outputs and logs in IBM Cloud Projects, but can't create, edit, validate, approve, deploy or delete them there, so they can't use the one click deploy profile (`one_click_deploy_profile`, whose IAM Identity Administrator role is account-wide) from the IBM Cloud console. Admins keep Projects Administrator. Workplane's own trusted profile already had Projects Viewer and Editor, which covers create, validate, approve and deploy; a new output `console_project_roles` and a Terraform test check all three.
+- New **Deploy** on a draft project (Configure & launch) and **Deploy again** on a failed one: `POST /api/projects/{id}/deploy` runs the same validate → approve → deploy as one click deploy, as Workplane's identity. Only the project's owner or an Admin may, it's recorded in Activity, and it's people only (never an agent key). Projects with more than one configuration stay with Admins in IBM Cloud Projects.
+- Copy no longer tells members to validate or deploy in IBM Cloud Projects: draft and failure messages, the deploy authorization hints, and the **Deploy our first project** and **What needs attention** skills point to Workplane; console links read **View in IBM Cloud Projects**.
+- Docs, catalog permissions, the `one_click_deploy_profile` description and the listing describe the change, including what it doesn't cover: Workplane's trusted profile and Admin accounts still hold that access, and it covers only Workplane's projects.
+
 ## v2.8.0
 
 **One click deploy runs end to end: the deploy trusted profile** ([docs](../docs/team-console.md#one-click-deploy-templates)). New input `one_click_deploy_profile` (all flavors, default true, $0) creates the trusted profile IBM Cloud Projects deploys with, following IBM's documented model, and sets `PROJECT_DEPLOY_TRUSTED_PROFILE_ID` on the app, so Deploy goes from validate to deployed without anyone setting authentication in IBM Cloud Projects.

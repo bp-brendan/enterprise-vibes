@@ -138,6 +138,8 @@ export const PEOPLE_ONLY = new Set([
   'POST /api/projects/import',
   // Project owners: an Admin's call, never an agent's.
   'POST /api/projects/:id/owner',
+  // Deploying a draft or retrying a failed deploy spends cloud resources: a person's call (owner or Admin).
+  'POST /api/projects/:id/deploy',
   // Broadcast housekeeping that only makes sense for a person looking at the banner.
   'POST /api/broadcast/keep',
   'POST /api/broadcast/dismiss',

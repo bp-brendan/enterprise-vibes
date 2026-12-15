@@ -56,17 +56,17 @@ export function decide(record, detail, nowMs = Date.now()) {
   const lastValidated = lower(detail?.last_validated?.result);
   const lastDeployed = lower(detail?.last_deployed?.result);
   if (nowMs - Date.parse(record.startedAt || 0) > DEPLOY_DEADLINE_MS) {
-    return { action: 'fail', stage: 'failed', reason: `IBM Cloud hasn't finished after ${DEPLOY_DEADLINE_MS / 3_600_000} hours. Check the configuration in IBM Cloud Projects.` };
+    return { action: 'fail', stage: 'failed', reason: `IBM Cloud hasn't finished after ${DEPLOY_DEADLINE_MS / 3_600_000} hours. Ask an Admin to check the configuration in IBM Cloud Projects.` };
   }
   switch (state) {
     case 'draft':
-      if (code === 'awaiting_input') return { action: 'fail', stage: 'failed', reason: 'This template needs inputs before it can deploy. Finish them in IBM Cloud Projects, or start it with Configure & launch.' };
+      if (code === 'awaiting_input') return { action: 'fail', stage: 'failed', reason: 'This template needs inputs before it can deploy. Start it again with Configure & launch and fill them in, or ask an Admin to finish them in IBM Cloud Projects.' };
       if (code === 'awaiting_prerequisite' || code === 'awaiting_member_deployment' || code === 'awaiting_stack_setup') {
-        return { action: 'fail', stage: 'failed', reason: 'This configuration is waiting on another one in the project. Finish it in IBM Cloud Projects.' };
+        return { action: 'fail', stage: 'failed', reason: 'This configuration is waiting on another one in the project. Ask an Admin to finish it in IBM Cloud Projects.' };
       }
       if (!record.validateSentAt) return { action: 'validate', stage: 'validating' };
       if (lastValidated === 'failed') return { action: 'fail', stage: 'failed', reason: failureReason(detail, 'Validation failed.'), jobId: jobIdOf(detail, 'last_validated') };
-      if (nowMs - Date.parse(record.validateSentAt) > START_GRACE_MS) return { action: 'fail', stage: 'failed', reason: "Validation didn't start. Try Validate in IBM Cloud Projects." };
+      if (nowMs - Date.parse(record.validateSentAt) > START_GRACE_MS) return { action: 'fail', stage: 'failed', reason: "Validation didn't start. Choose Deploy again in Workplane." };
       return { action: 'wait', stage: 'validating' };
     case 'validating':
       return { action: 'wait', stage: 'validating' };
@@ -139,9 +139,9 @@ export function publicDeployment(record) {
 const LIVE_MOVED_ON = new Set(['deployed', 'validating', 'deploying']);
 
 /** Words for a failure caused by a configuration with no authentication method (no deploy authorization set). */
-export const AUTH_HINT = 'One click deploy needs a deploy authorization: set the configuration\'s authentication (a trusted profile or API key) in IBM Cloud Projects, then Validate and Deploy there. To set one automatically for new projects, an Admin turns on One Click Deploy Profile in Workplane\'s own IBM Cloud project configuration and deploys it.';
+export const AUTH_HINT = 'One click deploy needs a deploy authorization: an Admin sets the configuration\'s authentication (a trusted profile or API key) in IBM Cloud Projects, then you choose Deploy again in Workplane. To set one automatically for new projects, an Admin turns on One Click Deploy Profile in Workplane\'s own IBM Cloud project configuration and deploys it.';
 /** Words for an access failure when Workplane's deploy trusted profile was set (it reaches Workplane's resource group only). */
-export const PROFILE_HINT = 'Workplane\'s one click deploy profile can create resources in Workplane\'s resource group only. If this template needs more, an Admin adds policies to Workplane\'s Deploys access group in IBM Cloud IAM, then you Validate and Deploy in IBM Cloud Projects.';
+export const PROFILE_HINT = 'Workplane\'s one click deploy profile can create resources in Workplane\'s resource group only. If this template needs more, an Admin adds policies to Workplane\'s Deploys access group in IBM Cloud IAM, then you choose Deploy again in Workplane.';
 const MISSING_RE = /(method|authori[sz]ation|authentication)[^.]*\b(not set|missing|required)|no (deploy )?(authori[sz]ation|authentication)/i;
 const AUTH_RE = /authori[sz]ation|authori[sz]ed|authenticat|trusted[ _-]?profile|api[ _-]?key|permission|forbidden/i;
 

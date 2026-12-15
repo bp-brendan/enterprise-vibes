@@ -2501,6 +2501,33 @@ function extendButton(b) {
   });
 }
 
+/** Deploy a draft (or retry a failed deploy) through Workplane: members are Viewers in IBM Cloud Projects. */
+async function deployFromWorkplane(projectId, control) {
+  return optimistic({
+    key: `deploy:${projectId}`,
+    control,
+    apply: () => () => {},
+    request: () => api(`/api/projects/${encodeURIComponent(projectId)}/deploy`, { method: 'POST', body: '{}' }),
+    reconcile: (resp) => {
+      closeProjectStatusPopover();
+      state.projects = (state.projects || []).map((p) => (p.id === projectId ? { ...p, ...resp.project, owner: p.owner } : p));
+      renderProjects();
+    },
+    saved: 'Deploy started. The project tile shows progress.'
+  });
+}
+
+function deployButton(proj, { primary = true, retry = false } = {}) {
+  return el('button', {
+    type: 'button',
+    class: primary ? 'tc-pill-cta tc-btn-xs' : 'tc-btn-subtle tc-btn-xs',
+    text: retry ? 'Deploy again' : 'Deploy',
+    title: "Workplane validates, approves and deploys it under your team's rules (the project's owner or an Admin)",
+    disabled: isInFlight(`deploy:${proj.id}`),
+    onClick: (ev) => deployFromWorkplane(proj.id, ev.currentTarget)
+  });
+}
+
 async function extendSelfDestruct(projectId, control, hours = 24) {
   return optimistic({
     key: `extend:${projectId}`,
@@ -3240,7 +3267,8 @@ function projectStatusDetails(proj) {
   // One click deploy in progress or failed: its stage, reason and the IDs IBM support asks for.
   const words = proj.deployment && proj.deployment.stage !== 'deployed' ? deployCopy(proj) : null;
   if (words) {
-    if (proj.consoleUrl) actions.push(createExternalLink(proj.consoleUrl, 'Open in IBM Cloud Projects ↗', { className: words.tone === 'red' ? 'tc-pill-cta tc-btn-xs' : 'tc-btn-subtle tc-btn-xs' }));
+    if (words.tone === 'red') actions.push(deployButton(proj, { retry: true }));
+    if (proj.consoleUrl) actions.push(createExternalLink(proj.consoleUrl, 'View in IBM Cloud Projects ↗', { className: 'tc-btn-subtle tc-btn-xs' }));
     if (words.tone === 'red' && aiOn) {
       actions.push(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: `Ask ${assistantName}`, onClick: () => { closeProjectStatusPopover(); openChatDrawer(`Why did the one click deploy of ${proj.name} fail and how should I fix it? IBM Cloud said: ${proj.deployment.reason || 'no reason given'}`); } }));
     }
@@ -3262,10 +3290,11 @@ function projectStatusDetails(proj) {
       text: 'View status & outputs',
       onClick: () => { closeProjectStatusPopover(); openProjectOutputsDrawer(proj.id); }
     }));
+    if (proj.configCount === 1) actions.push(deployButton(proj, { primary: false, retry: true }));
     if (proj.consoleUrl) actions.push(createExternalLink(proj.consoleUrl, 'Open in IBM Cloud ↗', { className: 'tc-btn-subtle tc-btn-xs' }));
     return {
       title: proj.statusLabel || 'Failed',
-      summary: issueText || `Deployment failed in ${proj.region}. Inspect logs or validate configs in IBM Cloud.`,
+      summary: issueText || `Deployment failed in ${proj.region}. Check the logs in IBM Cloud, then Deploy again here; an Admin changes the configuration if it needs fixing.`,
       actions
     };
   }
@@ -3309,7 +3338,8 @@ function projectStatusDetails(proj) {
     };
   }
 
-  if (proj.consoleUrl) actions.push(createExternalLink(proj.consoleUrl, 'Configure in IBM Cloud ↗', { className: 'tc-pill-cta tc-btn-xs' }));
+  if (proj.configCount === 1) actions.push(deployButton(proj));
+  if (proj.consoleUrl) actions.push(createExternalLink(proj.consoleUrl, 'View in IBM Cloud ↗', { className: proj.configCount === 1 ? 'tc-btn-subtle tc-btn-xs' : 'tc-pill-cta tc-btn-xs' }));
   actions.push(el('button', {
     type: 'button',
     class: 'tc-btn-subtle tc-btn-xs',
@@ -3320,7 +3350,7 @@ function projectStatusDetails(proj) {
     title: proj.statusLabel || 'Draft',
     summary: proj.status === 'draft' || !proj.status
       ? `${DRAFT_NEXT_STEP} (${proj.region} · ${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'})`
-      : `Not yet deployed (${proj.region} · ${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'}). IBM Cloud Projects shows each step.`,
+      : `Not yet deployed (${proj.region} · ${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'}). Deploy runs it through Workplane; IBM Cloud Projects shows each step.`,
     actions
   };
 }
@@ -5627,7 +5657,8 @@ function openNewProjectDrawer(initialTab = 'team') {
                 el('div', { class: 'tc-list-box' }, [
                   el('strong', { text: `Created draft "${resp.project.name}"` }),
                   el('span', { class: 'tc-muted-sm', text: `Region: ${resp.project.region} · ${DRAFT_NEXT_STEP}` }),
-                  createExternalLink(resp.project.consoleUrl, 'Finish in IBM Cloud Projects ↗', { className: 'tc-btn-subtle' })
+                  deployButton(resp.project),
+                  createExternalLink(resp.project.consoleUrl, 'View in IBM Cloud Projects ↗', { className: 'tc-btn-subtle' })
                 ])
               );
             },
