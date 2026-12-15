@@ -42,6 +42,26 @@ export function stableWidth(node, labels = []) {
  * or hides the body, so it works by touch, mouse and keyboard anywhere on the bar. `caret` adds the shared ▾.
  * Returns the wrapper; `wrap.setOpen(bool)` opens or closes it from code. `onToggle(open, body)` runs on each change.
  */
+/** True when motion should be instant: the OS setting or the app's own Reduce motion switch. */
+export function motionReduced() {
+  return document.documentElement.classList.contains('tc-reduce-motion') || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+}
+
+/**
+ * Reveal or hide a node smoothly: height and opacity over 180ms with Carbon productive easing. Content above never
+ * moves. Instant under reduced motion. Hiding sets `hidden` when the animation ends.
+ */
+export function reveal(node, show) {
+  if (!node) return;
+  node.getAnimations?.().forEach((a) => a.cancel());
+  if (motionReduced() || !node.animate) { node.hidden = !show; return; }
+  node.hidden = false;
+  const h = node.scrollHeight;
+  const frames = [{ height: '0px', opacity: 0, overflow: 'hidden' }, { height: `${h}px`, opacity: 1, overflow: 'hidden' }];
+  const anim = node.animate(show ? frames : frames.reverse(), { duration: 180, easing: 'cubic-bezier(0.2, 0, 0.38, 0.9)' });
+  if (!show) anim.onfinish = () => { node.hidden = true; };
+}
+
 export function disclosure({ className = '', headClass = '', bodyClass = '', head = [], body = [], open = false, id = '', caret = true, onToggle = null } = {}) {
   const bodyId = nextId('tc-disclosure');
   const btn = el('button', { type: 'button', class: `tc-disclosure-btn${caret ? ' has-caret' : ''}${headClass ? ` ${headClass}` : ''}`, 'aria-expanded': String(open), 'aria-controls': bodyId }, head);
@@ -51,7 +71,7 @@ export function disclosure({ className = '', headClass = '', bodyClass = '', hea
   wrap.setOpen = (next) => {
     wrap.classList.toggle('is-open', next);
     btn.setAttribute('aria-expanded', String(next));
-    bodyEl.hidden = !next;
+    reveal(bodyEl, next);
     if (onToggle) onToggle(next, bodyEl);
   };
   btn.addEventListener('click', () => wrap.setOpen(btn.getAttribute('aria-expanded') !== 'true'));
