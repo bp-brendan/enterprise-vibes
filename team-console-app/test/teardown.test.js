@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EXPIRES_TAG, TEARDOWN_FAILED_TAG, TEARDOWN_TXN_TAG, TORN_DOWN_TAG, selfDestructFromTags } from '../src/ephemeral.js';
+import { EXPIRES_TAG, TEARDOWN_ASKED_TAG, TEARDOWN_FAILED_TAG, TEARDOWN_TXN_TAG, TORN_DOWN_TAG, selfDestructFromTags } from '../src/ephemeral.js';
 import { runTeardown } from '../src/teardown.js';
 
 const NOW = new Date('2026-12-14T12:00:00Z');
@@ -19,9 +19,7 @@ function fakeProjects(list, { undeployFails = new Set() } = {}) {
       }
     },
     attachTags: async (pid, tags) => calls.push(['tag', pid, tags]),
-    detachTags: async () => {
-      throw new Error('teardown never removes tags');
-    }
+    detachTags: async (pid, tags) => calls.push(['untag', pid, tags])
   };
 }
 
@@ -45,7 +43,7 @@ test('teardown "on": undeploys expired configurations through Projects, tags tor
   assert.deepEqual(undeployed, ['d1', 'f1'], 'only deployed configs of expired projects; drafts and running ones left alone');
   assert.ok(!svc.calls.some((c) => c[1] === 'untagged' || c[1] === 'later' || c[1] === 'already' || c[1] === 'busy'));
   assert.deepEqual(svc.calls.find((c) => c[0] === 'tag' && c[1] === 'done')[2], [`${TORN_DOWN_TAG}:2026-12-14T12:00Z`]);
-  const failTags = svc.calls.find((c) => c[0] === 'tag' && c[1] === 'broken')[2];
+  const failTags = svc.calls.filter((c) => c[0] === 'tag' && c[1] === 'broken')[1][2];
   assert.deepEqual(failTags, [`${TEARDOWN_FAILED_TAG}:2026-12-14T12:00Z`, `${TEARDOWN_TXN_TAG}:txn-abc`]);
   assert.equal(summary.tornDown, 1);
   assert.equal(summary.failed, 1);
@@ -63,9 +61,66 @@ test('teardown "warn-only" changes nothing and "off" does not even list projects
   assert.equal(listed, false);
 });
 
-test('an undeploy_failed configuration is reported as a failed teardown, not retried', async () => {
-  const svc = fakeProjects([{ id: 'p', configs: [{ id: 'c', state: 'undeploy_failed' }], tags: [expired] }]);
-  await runTeardown({ config: { ephemeralTeardownMode: 'on' }, projectsService: svc, now: () => NOW, log: () => {} });
-  assert.ok(!svc.calls.some((c) => c[0] === 'undeploy'));
-  assert.match(svc.calls[0][2][0], new RegExp(`^${TEARDOWN_FAILED_TAG}:`));
+/** One project whose tags and configuration change as IBM Cloud's would; `undeploy(config, n)` is IBM's side of the nth ask. */
+function world(cfg, undeploy) {
+  const w = { tags: new Set([expired]), cfg: { id: 'c', ...cfg }, asks: 0 };
+  const svc = {
+    listProjects: async () => [{ id: 'p', configs: [{ ...w.cfg }], tags: [...w.tags], selfDestruct: selfDestructFromTags([...w.tags]) }],
+    undeployConfig: async () => undeploy(w.cfg, (w.asks += 1)),
+    attachTags: async (_, tags) => tags.forEach((t) => w.tags.add(t.toLowerCase())),
+    detachTags: async (_, tags) => tags.forEach((t) => w.tags.delete(t))
+  };
+  let hour = 0;
+  w.pass = () => runTeardown({ config: { ephemeralTeardownMode: 'on' }, projectsService: svc, now: () => new Date(NOW.getTime() + (hour += 1) * 3600_000), log: () => {} });
+  w.has = (name) => [...w.tags].filter((t) => t.startsWith(`${name}:`));
+  return w;
+}
+
+test('a failed undeploy is reported once; removing the failure tag tries exactly once more', async () => {
+  const w = world({ state: 'deployed' }, (c) => { c.state = 'undeploying_failed'; c.lastUndeploy = 'failed'; });
+  for (let i = 0; i < 4; i += 1) await w.pass();
+  assert.equal(w.asks, 1);
+  assert.equal(w.has(TEARDOWN_FAILED_TAG).length, 1);
+  for (const round of [2, 3]) {
+    w.has(TEARDOWN_FAILED_TAG).forEach((t) => w.tags.delete(t));
+    for (let i = 0; i < 4; i += 1) await w.pass();
+    assert.equal(w.asks, round, 'one try for each time an Admin removes the tag');
+    assert.equal(w.has(TEARDOWN_FAILED_TAG).length, 1);
+    assert.equal(w.has(TORN_DOWN_TAG).length, 0);
+  }
+});
+
+test('IBM Cloud still listing a deployed version after a successful undeploy ends in torn down, not an undeploy every hour', async () => {
+  const w = world({ state: 'validating_failed', heldState: 'deployed' }, (c) => { c.state = 'draft'; c.lastUndeploy = 'succeeded'; });
+  for (let i = 0; i < 4; i += 1) await w.pass();
+  assert.equal(w.asks, 1);
+  assert.equal(w.has(TORN_DOWN_TAG).length, 1);
+  // An undeploy from before this timer ran out proves nothing: it was deployed again since.
+  const again = world({ state: 'draft', heldState: 'deployed', lastUndeploy: 'succeeded' }, () => {});
+  await again.pass();
+  assert.equal(again.asks, 1);
+  assert.equal(again.has(TORN_DOWN_TAG).length, 0);
+  // So does the marker of an earlier timer.
+  const extended = world({ state: 'deployed', lastUndeploy: 'succeeded' }, (c) => { c.state = 'undeploying'; });
+  extended.tags.add(`${TEARDOWN_ASKED_TAG}:2026-12-13t10:00z`);
+  await extended.pass();
+  assert.equal(extended.asks, 1);
+});
+
+test('no result after an undeploy: IBM Cloud\'s "already undeployed" settles it, anything else is reported', async () => {
+  const settled = world({ state: 'draft', heldState: 'deployed' }, () => ({ already: true }));
+  await settled.pass();
+  assert.equal(settled.has(TORN_DOWN_TAG).length, 0, 'one answer is not enough');
+  await settled.pass();
+  assert.equal(settled.has(TORN_DOWN_TAG).length, 1);
+  for (const cfg of [{ state: 'draft', heldState: 'deployed' }, { state: 'deployed' }]) {
+    const stuck = world(cfg, () => ({}));
+    for (let i = 0; i < 5; i += 1) await stuck.pass();
+    assert.ok(stuck.asks <= 2, `${stuck.asks} asks`);
+    assert.equal(stuck.has(TEARDOWN_FAILED_TAG).length, 1);
+    assert.equal(stuck.has(TORN_DOWN_TAG).length, 0);
+  }
+  const unread = world({ state: 'draft', heldState: 'deployed', unread: true }, () => ({}));
+  for (let i = 0; i < 3; i += 1) await unread.pass();
+  assert.equal(unread.has(TEARDOWN_FAILED_TAG).length + unread.has(TORN_DOWN_TAG).length, 0, 'unreadable: wait');
 });

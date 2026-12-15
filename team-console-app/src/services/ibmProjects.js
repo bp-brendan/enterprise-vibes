@@ -234,7 +234,18 @@ const NEW_PROJECT_RETRY_MS = 2000;
  */
 const HOLDING_STATES = new Set(['deployed', 'applied', 'deploying_failed', 'deploy_failed', 'apply_failed', 'undeploying_failed', 'deploying', 'undeploying']);
 function heldState(c) {
-  return [c?.deployed_version, c?.approved_version].map((v) => String(v?.state || '').toLowerCase()).find((s) => HOLDING_STATES.has(s)) || '';
+  const state = (v) => String(v?.state || '').toLowerCase();
+  // Any deployed version counts, whatever its state says now: validating it again (Deploy again) makes it read
+  // validating_failed, validated or superseded while its resources are still there.
+  if (c?.deployed_version) return HOLDING_STATES.has(state(c.deployed_version)) ? state(c.deployed_version) : 'deployed';
+  if (HOLDING_STATES.has(state(c?.approved_version))) return state(c.approved_version);
+  // A deploy that failed partway and was validated again may leave no version marked: the last run still says so.
+  return c?.last_deployed && lastUndeploy(c) !== 'succeeded' ? 'deployed' : '';
+}
+/** How the last undeploy ended ('succeeded', 'failed'), or '' when there was none or IBM Cloud didn't say. */
+function lastUndeploy(c) {
+  const r = String(c?.last_undeployed?.result || '').toLowerCase();
+  return r === 'passed' ? 'succeeded' : r;
 }
 
 /** Region from a CRN (crn:v1:bluemix:public:<service>:<region>:a/<account>:<instance>::). */
@@ -430,15 +441,15 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     let budget = MAX_RESOURCE_CONFIGS;
     return Promise.all(
       list.map(async (c) => {
-        const ran = !['', 'draft'].includes(String(c?.state || '').toLowerCase()) || c?.deployed_version;
+        const ran = !['', 'draft'].includes(String(c?.state || '').toLowerCase()) || c?.deployed_version || c?.approved_version;
         if (!c?.id || !ran || budget <= 0) return c;
         budget -= 1;
         const full = await apiGet(`${base}/${encodeURIComponent(c.id)}`).catch(() => null);
-        if (!full) return c;
+        if (!full) return { ...c, unread: true };
         const outputs = Array.isArray(full.outputs) ? full.outputs : [];
         // IBM left the sensitive flag off some outputs: ask what the template declares before showing them.
         const declared = outputs.some(needsDeclaration) ? await outputDeclarations(full.schematics?.workspace_crn) : {};
-        return { ...c, outputs, declared, inputs: full.definition?.inputs || {}, needs_attention_state: full.needs_attention_state };
+        return { ...c, outputs, declared, inputs: full.definition?.inputs || {}, needs_attention_state: full.needs_attention_state, last_deployed: full.last_deployed, last_undeployed: full.last_undeployed };
       })
     );
   }
@@ -521,7 +532,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
         results.push({
           id: p.id,
           crn: String(p.crn || ''),
-          configs: configs.filter((c) => c?.id).map((c) => ({ id: String(c.id), name: String(c.definition?.name || c.name || c.id), state: String(c.state || ''), ...(heldState(c) ? { heldState: heldState(c) } : {}) })),
+          configs: configs.filter((c) => c?.id).map((c) => ({ id: String(c.id), name: String(c.definition?.name || c.name || c.id), state: String(c.state || ''), ...(heldState(c) ? { heldState: heldState(c) } : {}), ...(lastUndeploy(c) ? { lastUndeploy: lastUndeploy(c) } : {}), ...(c.unread ? { unread: true } : {}) })),
           name: p.definition?.name || p.id,
           region: p.location || config.region,
           resourceGroupId: p.resource_group_id || '',

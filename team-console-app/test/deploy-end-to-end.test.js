@@ -205,7 +205,7 @@ test('teardown: unreadable configurations and a version still deployed under a d
     undeployConfig: async (id) => calls.push(`undeploy ${id}`)
   };
   const s = await runTeardown({ config: { ephemeralTeardownMode: 'on' }, projectsService, now: () => new Date('2026-12-15T12:00:00Z'), log: () => {} });
-  assert.deepEqual(calls, ['undeploy edited', 'undeploy half', 'tag stuck workplane-teardown-failed']);
+  assert.deepEqual(calls, ['edited', 'half', 'stuck'].flatMap((id) => [`tag ${id} workplane-teardown-asked`, `undeploy ${id}`]));
   assert.equal(s.waiting, 2);
   assert.equal(s.tornDown, 0);
 });
@@ -221,7 +221,9 @@ test('listing: a version that may hold resources shows under a draft, a failed v
       assert.equal(await held({ state, deployed_version: { state: v } }), v, `${state} over ${v}`);
       assert.equal(await held({ state, approved_version: { state: v } }), v);
     }
-    assert.equal(await held({ state, deployed_version: { state: 'superseded' } }), undefined);
+    // Validated again by Deploy again: the version's state no longer says deployed, but its resources are still there.
+    for (const v of ['superseded', 'validating_failed', 'validated', 'approved', '']) assert.equal(await held({ state, deployed_version: { state: v } }), 'deployed', `${state} over ${v}`);
+    assert.equal(await held({ state, approved_version: { state: 'approved' } }), undefined, 'approved and never deployed');
     assert.equal(await held({ state }), undefined);
   }
 });

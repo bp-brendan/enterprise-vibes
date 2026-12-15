@@ -113,7 +113,7 @@ test('projects read their timer from IBM Cloud tags only when teardown is on', a
   const on = createProjectsService(loadConfig({ DEMO_MODE: 'false', EPHEMERAL_TEARDOWN_MODE: 'on' }), { iamClient, fetchImpl });
   const [p] = await on.listProjects();
   assert.equal(p.expiresAt, '2026-12-14T10:00:00.000Z');
-  assert.deepEqual(p.configs, [{ id: 'c1', name: 'cfg', state: 'deployed' }]);
+  assert.deepEqual(p.configs, [{ id: 'c1', name: 'cfg', state: 'deployed', unread: true }]);
   calls.length = 0;
   const off = createProjectsService(loadConfig({ DEMO_MODE: 'false' }), { iamClient, fetchImpl });
   const [q] = await off.listProjects();
