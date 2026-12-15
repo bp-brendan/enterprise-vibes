@@ -200,7 +200,7 @@ Optional inputs: `orchestrate_instance_crn` makes the watsonx Orchestrate app ti
 | `get_project_architecture` | Get a project's live architecture: resources in function lanes, what depends on what, drift and incident flags, a Mermaid flowchart, a text alternative and the team's diagram style. Never includes attribute values. Off when an Admin turns off architecture diagrams for MCP |
 | `get_recent_activity` | Read recent team changes, newest first (`limit`, `since`): deploys, config edits, repo syncs, broadcasts, skill and notes changes; no emails |
 | `get_ibm_cloud_status` | Read IBM Cloud incidents, degradations and maintenance, with the ones that may affect your projects first (cached; `ageSeconds` says how old) |
-| `list_team_catalog` | List the team catalog offerings and curated IBM deployable architectures, each with `source` (`ibm`, `community` or `custom`) and `oneClick` (deploys with zero inputs) |
+| `list_team_catalog` | List the team catalog offerings and curated IBM deployable architectures, each with `source` (`ibm`, `community` or `custom`) and `oneClick` (deploys with zero inputs). With `includeCostEstimates`, up to 20 templates also get a short summary of the publisher's cost estimate |
 | `list_team_apps_and_shortcuts` | List the team's apps and shortcuts |
 | `list_team_skills` / `get_team_skill` | List team skills, or read one skill's instructions |
 | `get_team_notes` | Read the shared team notes |
@@ -541,6 +541,24 @@ The timer lives only in IBM Cloud tags on the project, so there's no separate da
 - **Status pulse** warns 2 hours ahead: "Self-destructs in 1h 40m — Extend +24h". The project's owner or an Admin can extend; an extension never goes past the longest timer from now, so the button says how much it adds ("Extend +6h") or **At team maximum** when it can't add any. It also flags resources that may not delete cleanly (`ibm_kms_key`, `ibm_is_vpc`, `ibm_cr_namespace`, `ibm_cos_bucket` without `force_delete`, read from the Schematics workspace state), and shows **Teardown failed** with the project link and the IBM transaction ID when an undeploy fails.
 - **Teardown** (`on`): an hourly Code Engine job from the same image (`APP_ROLE=teardown`, same trusted profile) finds projects whose `workplane-expires-at` has passed, undeploys each configuration through IBM Cloud Projects (not a raw Schematics destroy), and tags the project `workplane-torn-down:<time>` once nothing is deployed, then takes it off the one click deploy profile's trust. The project itself is kept. A failed undeploy is tagged `workplane-teardown-failed:<time>` and isn't retried until an Admin removes that tag. Projects without the expiry tag are never touched.
 - **What it adds to your account** (only when the mode isn't `off`): the job and its hourly cron subscription (Schematics Reader in the Workplane resource group is always there, for live architecture). Undeploying and tagging use the Editor role Workplane already has on its projects. The provider has no cron subscription resource, so the deploy creates it with the IBM Cloud CLI when it can and otherwise prints the one command to run: `ibmcloud ce subscription cron create --name <prefix>-teardown-hourly --destination-type job --destination <prefix>-teardown --schedule '7 * * * *'`. Event Notifications aren't used.
+
+## Preview a template
+
+Before anyone deploys, see what a template sets up and roughly what it costs. In **Start a project**, choose **⋯ → Preview diagram and cost** on a template, or open **Diagram and cost** on its start form. Admins have it on the IBM Cloud catalog and Community tabs too. Pick a variation where there are several: the preview is always for that variation, at exactly the version that would deploy (the team catalog's version, or the newest one that **Add to team catalog** would import).
+
+- **Publisher's diagram:** the picture the publisher made, marked **From the publisher**, with its caption and description. Select it for the full viewer: zoom, pan, minimap, full screen and download, as with project diagrams; closing it returns you to the same place in the panel. Some templates have several; switch between them. It's a picture, so its parts can't be selected. Your browser loads it straight from the publisher's site (usually GitHub), without saying which page asked; if it's missing or your network blocks that site, Workplane says so and links the original. It is always shown on white and as an image only, so nothing inside the file can run.
+- **What you'll get:** the publisher's cost estimate drawn in your [diagram style](#live-architecture), one box per service with its plan and monthly cost. Select a service for its cost parts. There are no lines, because an estimate doesn't say how services connect. Without a published estimate, only the publisher's diagram shows.
+
+**Read the estimate as a rough guide.** It's made by the publisher for one set of inputs, in one region, on the date shown. The total adds up only fixed monthly prices:
+
+| It says | It means |
+| --- | --- |
+| **$655.38/mo** | A fixed monthly price for that plan or size |
+| **by usage** | Billed by what you use, so not in the total |
+| **no price** | The estimate has no price: the item may be free, or cost money the estimate doesn't know about (IBM's newest database plans, for example) |
+| **No fixed monthly price listed** | Nothing in the estimate has a fixed price. That isn't the same as free |
+
+Workplane reads the estimate from the version's public catalog entry (`solution_info.cost_estimate`), checks its size and every number, and keeps it for 15 minutes. If your team catalog's copy has none, it uses the published estimate of the same version and variation, never another version's. For a quote, use the [IBM Cloud cost estimator](https://cloud.ibm.com/estimator).
 
 ## Live architecture
 

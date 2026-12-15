@@ -635,9 +635,10 @@ export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE, { compact = nu
   for (const lane of rail) {
     const list = nodes.filter((n) => laneOf(n) === lane).sort(order);
     // Each rail resource sits under the columns of what it connects to; unconnected ones fill from the right
+    // (row by row from the left when nothing in the diagram has a connector)
     // (compact: row by row from the left).
     let rows = 0;
-    for (const [, block] of laneBlocks(list)) rows += placeBand(block, { cols: perRow, start: row + rows, cell, nbrs, fallback: compact ? (i) => i % perRow : () => perRow - 1 });
+    for (const [, block] of laneBlocks(list)) rows += placeBand(block, { cols: perRow, start: row + rows, cell, nbrs, fallback: compact || !edges.length ? (i) => i % perRow : () => perRow - 1 });
     bands.push({ kind: 'rail', lane, start: row, rows });
     row += rows;
   }
@@ -822,7 +823,21 @@ export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE, { compact = nu
     list.forEach((it, k) => placedItems.push({ ...it, x: lx + (k % per) * w, y: ly + Math.floor(k / per) * 24 }));
     ly += Math.ceil(list.length / per) * 24 + G;
   }
-  const legend = { x: L.margin, y: legendTop, w: width - 2 * L.margin, h: ly - legendTop, items: placedItems };
+  // What a picture must say about itself wherever it's saved or pasted (a cost estimate's limits), wrapped to the width.
+  const notes = [];
+  for (const note of (Array.isArray(graph?.notes) ? graph.notes : []).slice(0, 8)) {
+    let line = '';
+    for (const word of String(note).slice(0, 600).split(' ')) {
+      if (line && textWidth(`${line} ${word}`, 12) > width - 2 * lx) {
+        notes.push(line);
+        line = word;
+      } else line = line ? `${line} ${word}` : word;
+    }
+    if (line) notes.push(line);
+  }
+  const placedNotes = notes.map((text, k) => ({ text, x: lx, y: ly + 4 + k * 20 }));
+  if (notes.length) ly += notes.length * 20 + G + 4;
+  const legend = { x: L.margin, y: legendTop, w: width - 2 * L.margin, h: ly - legendTop, items: placedItems, ...(placedNotes.length ? { notes: placedNotes } : {}) };
   const height = legend.y + legend.h + L.margin;
   width = Math.round(width);
   return { width, height: Math.round(height), lanes, containers, nodes: outNodes, edges: outEdges, side, junctions, legend };
@@ -1300,6 +1315,7 @@ function renderLegend(lg, T, colorsOf) {
     }[it.kind];
     out.push(`<g class="arch-legend-item" data-kind="${it.kind}"${it.lane ? ` data-lane="${escapeXml(it.lane)}"` : ''}>${sw}<text x="${x + 40}" y="${y + 4}" font-size="12" fill="${T.text}">${escapeXml(it.text)}</text></g>`);
   }
+  for (const n of lg.notes || []) out.push(`<text class="arch-note" x="${n.x}" y="${n.y}" font-size="12" fill="${T.text}">${escapeXml(n.text)}</text>`);
   out.push('</g>');
   return out.join('');
 }

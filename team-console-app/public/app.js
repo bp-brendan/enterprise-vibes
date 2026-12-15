@@ -5,6 +5,7 @@ import { createIconPicker } from './iconPicker.js';
 import { COMMON_CONSOLE_PAGES, consoleShortcutFromUrl } from './consoleLinks.js';
 import { AGENT_ACTION_LABELS, agentActionsSettings, agentBadge, initAgentUi, keyAccessField, openAgentRequestsDrawer } from './agentActions.js';
 import { designTokensCss, hexContrast, isDarkSurface, readableInk } from './brandTokens.js';
+import { templatePreview } from './templatePreview.js';
 import { DEFAULT_ASK_SUBTITLE, DEFAULT_FONTS, DEFAULT_THEME, FONT_ROLES, FONTS, fontCss, fontsForRole, normalizeFonts, TEXT_PAIRS, THEME_IDS, THEMES, themeShared, themeTokens } from './themes.js';
 import * as ui from './components.js';
 import { band as uiBand } from './components.js';
@@ -4018,6 +4019,41 @@ function closeOverlays() {
   });
 }
 
+/**
+ * Open a viewer over the current panel and, when it closes, put the same panel back: its own elements (so typed values,
+ * loaded lists and open tiles are untouched), its scroll and its focus. `open(returnTo)` opens the viewer.
+ */
+function stackDrawer(open, onReturn = () => {}) {
+  const body = $('tc-drawer-body');
+  const shell = drawerController();
+  const was = {
+    key: state.activeDrawer,
+    title: $('tc-drawer-title').textContent,
+    subtitle: $('tc-drawer-sub').textContent,
+    width: Number.parseInt(shell.element.style.getPropertyValue('--drawer-width'), 10) || 460,
+    nodes: [...body.childNodes],
+    top: body.scrollTop,
+    focus: document.activeElement,
+    dirty: { ...dirty }
+  };
+  // Nothing is lost, so unsaved edits underneath don't ask; they count again once the panel is back.
+  clearDirty();
+  open(() => {
+    shell.element.querySelector('.tc-drawer-head-actions')?.remove();
+    state.activeDrawer = was.key;
+    shell.open(was.key, was.title, was.subtitle, was.width, (b) => b.append(...was.nodes));
+    Object.assign(dirty, was.dirty);
+    const settle = () => {
+      body.scrollTop = was.top;
+      if (was.focus?.isConnected) was.focus.focus({ preventScroll: true });
+    };
+    settle();
+    // The shell scrolls every panel to its top on the next frame: run after that.
+    requestAnimationFrame(() => requestAnimationFrame(settle));
+    onReturn();
+  });
+}
+
 function openDrawer(key, title, subtitle, widthPx, renderFn, { returnTo = null } = {}) {
   // Opening another drawer (or a deep link) while this one has unsaved edits asks first.
   if (state.activeDrawer && isDirty()) {
@@ -5063,6 +5099,8 @@ function openNewProjectDrawer(initialTab = 'team') {
     // One click deploy tiles whose small Deploy confirm is open.
     const deployConfirm = new Set();
     const previews = new Map();
+    // What each template's preview shows (variation, view, diagram), kept while the drawer is open.
+    const previewViews = new Map();
     // The IBM Cloud community registry (Community tab), loaded on first open and searched on the server.
     let communityDAs = [];
     let commTotal = null;
@@ -5247,39 +5285,24 @@ function openNewProjectDrawer(initialTab = 'team') {
       return out.length ? el('div', { class: 'tc-tag-group', role: 'list', 'aria-label': 'Tags' }, out.map((t) => (t.setAttribute('role', 'listitem'), t))) : null;
     }
 
-    /** The architecture diagram (URL, caption, description), with an Add button for Admins. */
-    function previewBox(item, onConfirm) {
-      const box = el('div', { class: 'tc-da-preview', 'aria-busy': 'true' }, [el('span', { class: 'tc-skel tc-skel-diagram', 'aria-hidden': 'true' })]);
-      const show = (arch) => {
-        const d = arch?.diagrams?.[0];
-        const parts = d
-          ? [
-              el('img', { class: 'tc-da-diagram', src: d.url, alt: d.caption || `${item.label} architecture diagram`, loading: 'lazy' }),
-              d.caption ? el('strong', { style: 'font-size:0.82rem;', text: d.caption }) : null,
-              d.description ? el('span', { class: 'tc-muted-sm', text: d.description }) : null
-            ]
-          : [el('span', { class: 'tc-muted-sm', text: 'No architecture diagram is published for this one.' })];
-        if (onConfirm) {
-          parts.push(
-            el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
-              el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Add to team catalog', disabled: isInFlight(`team-da:${item.id}`), onClick: onConfirm }),
-              el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Cancel', onClick: () => { previewOpen.delete(item.id); renderTab(); } })
-            ])
-          );
-        }
-        box.replaceChildren(...parts.filter(Boolean));
-      };
-      if (previews.has(item.id)) show(previews.get(item.id));
-      else {
-        api(`/api/catalog/architecture-preview?id=${encodeURIComponent(item.id)}`)
-          .then((r) => {
-            const arch = r.architecture || (item.diagrams?.length ? { diagrams: item.diagrams } : null);
-            previews.set(item.id, arch);
-            show(arch);
-          })
-          .catch(() => show(item.diagrams?.length ? { diagrams: item.diagrams } : null));
+    /** The same preview on the start form, loaded when it's opened. */
+    function templatePreviewSection(item) {
+      const holder = el('div');
+      return ui.collapsibleSection({ title: 'Diagram and cost', subtitle: 'What this template sets up, before you start', children: [holder], onToggle: (open) => { if (open && !holder.childElementCount) holder.appendChild(previewBox(item)); } });
+    }
+
+    /** A template's preview: the publisher's diagram and what it costs, for one variation (templatePreview.js). */
+    function previewBox(item) {
+      const fromPublic = activeTab !== 'team' && !selectedOffering;
+      const variations = fromPublic
+        ? item.variationInfo || []
+        : !item.variation && !selectedOffering ? (item.privateVersions || []).map((v) => ({ name: v.flavor || v.label, label: v.label || v.flavor })) : [];
+      const key = `${fromPublic ? 'public' : 'team'}|${item.id}`;
+      if (!previewViews.has(key)) {
+        const start = fromPublic ? defaultVariation(item)?.name : variations.find((v) => [v.name, v.label].includes(item.flavor))?.name || variations[0]?.name || item.flavor;
+        previewViews.set(key, { flavor: start || '', tab: '', index: 0 });
       }
-      return box;
+      return templatePreview({ el, ui, api, createExternalLink }, { item, variations, view: previewViews.get(key), cache: previews, fromPublic, stack: (open, { onReturn } = {}) => stackDrawer(open, () => { scheduleImportPoll(); onReturn?.(); }) });
     }
 
     /** The small sync indicator in team settings: saved in Workplane, then synced into the private catalog. */
@@ -5510,6 +5533,7 @@ function openNewProjectDrawer(initialTab = 'team') {
             el('span', { class: 'tc-muted-sm', text: selectedOffering.description })
           ]),
           selectedOffering.teamNote ? ui.notice({ title: 'Team note', text: selectedOffering.teamNote }) : '',
+          templatePreviewSection(selectedOffering),
           el('div', {}, [el('label', { class: 'tc-label', text: 'Project Name' }), nameIn]),
           el('div', {}, [el('label', { class: 'tc-label', text: 'Target Region' }), withRestoreDefault(regIn, selectedOffering.region || state.me?.region || 'us-south', 'Target Region')])
         );
@@ -5948,7 +5972,7 @@ function openNewProjectDrawer(initialTab = 'team') {
      * A catalog tile: title, description, quiet tags, ONE primary action and a ⋯ menu for the rest.
      * Team catalog: Deploy (one click deploy, after a small confirm) or Configure & launch. IBM Cloud / Community:
      * Admins Add to team catalog (adds at once), then "In team catalog ✓". The ⋯ menu holds Open in IBM Cloud catalog,
-     * Preview diagram, and for Admins Allow self-destruct timer and Remove from team catalog.
+     * Preview diagram and cost, and for Admins Allow self-destruct timer and Remove from team catalog.
      */
     function daCard(item) {
       // Projects start only from the team catalog (the server refuses anything else).
@@ -6114,7 +6138,7 @@ function openNewProjectDrawer(initialTab = 'team') {
         items: [
           source || (item.consoleUrl ? { text: 'Open in IBM Cloud catalog ↗', href: item.consoleUrl } : null),
           admin && onTeamTab && 'addedBy' in item && !repoReadOnly() ? { text: 'Team settings', onSelect: () => { settingsOffering = item; renderTab(); } } : null,
-          browsing ? { text: previewOpen.has(item.id) ? 'Hide diagram' : 'Preview diagram', onSelect: () => { if (previewOpen.has(item.id)) previewOpen.delete(item.id); else previewOpen.add(item.id); renderTab(); } } : null,
+          (browsing || !notReady) && !blocked ? { text: previewOpen.has(item.id) ? 'Hide preview' : 'Preview diagram and cost', onSelect: () => { if (previewOpen.has(item.id)) previewOpen.delete(item.id); else previewOpen.add(item.id); renderTab(); } } : null,
           admin && activeTab === 'team' && cat.selfDestruct && 'addedBy' in item && !repoReadOnly()
             ? { text: 'Allow self-destruct timer', checked: Boolean(item.ephemeral), disabled: isInFlight(`team-da-sd:${item.id}`), onSelect: () => toggleTimer(!item.ephemeral) }
             : null,
@@ -6122,13 +6146,13 @@ function openNewProjectDrawer(initialTab = 'team') {
         ]
       });
 
-      const showPreview = browsing && previewOpen.has(item.id);
+      const showPreview = previewOpen.has(item.id);
       return el('div', { class: `tc-list-box tc-da-card${importing || (onTeamTab && item.updating && !item.updating.error) ? ' is-importing' : ''}`, 'aria-busy': importing ? 'true' : undefined }, [
         el('div', { class: 'tc-da-head' }, [el('strong', { class: 'tc-da-title', text: item.label }), menu]),
         item.description ? el('p', { class: 'tc-da-desc', title: item.description, text: item.description }) : null,
         onTeamTab && item.teamNote ? el('p', { class: 'tc-da-note', text: item.teamNote }) : null,
         daTags(item),
-        showPreview ? previewBox(item, null) : null,
+        showPreview ? previewBox(item) : null,
         el('div', { class: 'tc-btn-group tc-da-actions' }, [primary, inTeam, hint, ...extra].filter(Boolean)),
         status,
         !blocked && deployConfirm.has(item.id) ? deployConfirmBox(item) : null,

@@ -513,6 +513,13 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     return catalogService.getTeamCatalog(cfg, { flavor, imported: spec.offerings || [] });
   }
 
+  /** A team catalog template by ID or name: the saved entry, else an offering read from the private catalog; or null. */
+  async function teamTemplate(id, cfg, flavor = '') {
+    const same = (d) => [d?.id, d?.name].some((x) => x && String(x).toLowerCase() === String(id || '').toLowerCase());
+    const saved = (Array.isArray(cfg.teamCatalogDAs) ? cfg.teamCatalogDAs : []);
+    return saved.find((d) => String(d.id || '').toLowerCase() === String(id || '').toLowerCase()) || (await readTeamCatalog(cfg, { flavor }).catch(() => null))?.privateOfferings?.find(same) || null;
+  }
+
   /** Refuse (409) a template Workplane can't deploy: another product type, or no ready version. */
   function requireDeployable(item) {
     if (item?.deployable !== false) return;
@@ -1505,7 +1512,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   let assetVersionPromise = null;
   function assetVersion() {
     if (!assetVersionPromise) {
-      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'iconPicker.js', 'pickerIcons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'themes.js', 'iconPacks.js', 'iconPackPicker.js', 'iconPacks/lucide.js', 'iconPacks/phosphor.js', 'iconPacks/tabler.js', 'agentClients.js', 'connectAgent.js', 'architecture.js', 'architectureLayout.js', 'projectTile.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js', 'notificationsPanel.js', 'notificationEvents.js', 'memberCapabilities.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
+      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'iconPicker.js', 'pickerIcons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'themes.js', 'iconPacks.js', 'iconPackPicker.js', 'iconPacks/lucide.js', 'iconPacks/phosphor.js', 'iconPacks/tabler.js', 'agentClients.js', 'connectAgent.js', 'architecture.js', 'architectureLayout.js', 'diagramStage.js', 'templatePreview.js', 'costEstimate.js', 'projectTile.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js', 'notificationsPanel.js', 'notificationEvents.js', 'memberCapabilities.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
         .then((bufs) => {
           const h = createHash('sha256');
           for (const b of bufs) h.update(b);
@@ -1547,9 +1554,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             .replace('<style id="tc-dynamic-tokens">', normalizeIconPack(cfg?.iconPack) === DEFAULT_ICON_PACK ? '<style id="tc-dynamic-tokens">' : `<link rel="modulepreload" href="iconPacks/${normalizeIconPack(cfg.iconPack)}.js?v=${v}" />\n  <style id="tc-dynamic-tokens">`),
           'utf8'
         );
-      } else if (clean === 'app.js' || clean === 'architecture.js' || clean === 'architectureLayout.js' || clean === 'notificationsPanel.js') {
+      } else if (clean === 'app.js' || clean === 'architecture.js' || clean === 'architectureLayout.js' || clean === 'diagramStage.js' || clean === 'templatePreview.js' || clean === 'notificationsPanel.js') {
         const v = await assetVersion();
-        content = Buffer.from(content.toString('utf8').replace(/from '\.\/(icons|consoleLinks|agentActions|brandTokens|themes|agentClients|connectAgent|architecture|architectureLayout|projectTile|components|emptyStates|activityText|starterNotes|notificationsPanel|notificationEvents|memberCapabilities)\.js';/g, (_, name) => `from './${name}.js?v=${v}';`), 'utf8');
+        content = Buffer.from(content.toString('utf8').replace(/from '\.\/(icons|consoleLinks|agentActions|brandTokens|themes|agentClients|connectAgent|architecture|architectureLayout|diagramStage|templatePreview|costEstimate|projectTile|components|emptyStates|activityText|starterNotes|notificationsPanel|notificationEvents|memberCapabilities)\.js';/g, (_, name) => `from './${name}.js?v=${v}';`), 'utf8');
       }
       // index.html revalidates every time; versioned assets are immutable; anything else gets a short max-age.
       const versioned = /(?:^|[?&])v=[a-f0-9]{6,}/.test(String(search || '').replace(/^\?/, ''));
@@ -2588,8 +2595,20 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
 
         if (pathname === '/api/catalog/architecture-preview' && method === 'GET') {
-          const arch = await catalogService.previewArchitecture(url.searchParams.get('id'));
-          return sendJson(res, 200, { architecture: arch || null });
+          // A template's preview: the publisher's diagrams and published cost estimate, for one variation and the version
+          // it would deploy. Members see it for team catalog templates; the public catalogs are Admin-only, like above.
+          const id = String(url.searchParams.get('id') || '').trim().slice(0, 120);
+          const flavor = String(url.searchParams.get('flavor') || '').trim().slice(0, 80);
+          const consoleConfig = await store.getConfig();
+          const fromPublic = url.searchParams.get('from') === 'public';
+          const item = fromPublic ? null : await teamTemplate(id, consoleConfig, flavor);
+          if (!item && session?.role !== 'admin') throw httpError(403, 'Only Admins preview templates outside the team catalog.');
+          const [preview, styleInfo] = await Promise.all([catalogService.templatePreview({ item, id, flavor }), architectureService.diagramStyle()]);
+          return sendJson(res, 200, {
+            architecture: preview.diagrams.length || preview.version ? { version: preview.version, flavor: preview.flavor, diagrams: preview.diagrams } : null,
+            estimate: preview.estimate,
+            style: styleInfo.style
+          });
         }
 
         if (pathname === '/api/catalog/team-das' && method === 'POST') {

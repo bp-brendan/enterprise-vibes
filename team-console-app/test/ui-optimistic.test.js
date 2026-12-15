@@ -120,8 +120,8 @@ test('the team catalog picker searches live with a debounce, pages with Load mor
   assert.match(drawer, /tabs\.element\.hidden = Boolean\(selectedOffering\)/, 'tabs step aside once a template is picked');
   assert.doesNotMatch(drawer, /Back to offerings/);
   assert.match(drawer, /createFilterChips\(/);
-  assert.match(drawer, /\/api\/catalog\/architecture-preview\?id=/);
+  assert.match(drawer, /return templatePreview\(\{ el, ui, api, createExternalLink \}/, 'the preview is the shared component');
   assert.match(drawer, /text: 'Add to team catalog', disabled: isInFlight\(`team-da:\$\{item\.id\}`\), onClick: \(e\) => \{ e\.stopPropagation\(\); addToTeam\(\); \}/, 'Add to team catalog adds at once (no hidden preview step)');
-  assert.match(drawer, /text: previewOpen\.has\(item\.id\) \? 'Hide diagram' : 'Preview diagram'/, 'the diagram is a ⋯ menu item');
+  assert.match(drawer, /text: previewOpen\.has\(item\.id\) \? 'Hide preview' : 'Preview diagram and cost'/, 'the preview is a ⋯ menu item');
   assert.match(drawer, /'IBM-verified'/);
 });

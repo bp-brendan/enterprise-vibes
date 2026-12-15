@@ -9,6 +9,10 @@ import { parseFrontmatter, skillInputs, skillTextForAgents } from './repo/schema
 import { WRITE_TOOL_NAMES } from './agentActions.js';
 import { toMermaid, toText } from '../public/architectureLayout.js';
 import { appsForRole, configForAgents, pulseForAgents, shortcutsForRole } from './agentViews.js';
+import { estimateForAgents } from '../public/costEstimate.js';
+
+/** Templates that get a cost estimate in one list_team_catalog call. */
+const MAX_ESTIMATES = 20;
 
 /** A skill as agents see it: no UI-only frontmatter or display fields, and no Admin-only skills. */
 function skillForAgents({ name, summary, bytes, enabled, content, steps }) {
@@ -180,8 +184,8 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'list_team_catalog',
-    description: 'List private offerings in the team catalog plus curated IBM Cloud Deployable Architectures. Each item has source (ibm: added from the IBM Cloud catalog; community: added from the IBM Cloud community registry; custom: the team\'s own Private Catalog or repo offering), oneClick (true for one click deploy: a flavor deploys with zero user inputs because every required input has a default), oneClickFlavors, productType and productTypeLabel (what it is: a Terraform deployable architecture, stack, Helm chart, operator, virtual server image and so on), deployable (false: start_project_from_team_catalog refuses it, and deployReason says why; open its consoleUrl instead), and deployTarget (your-group: Workplane fills its resource group inputs with one of allowedResourceGroups; own-group: it has no resource group input Workplane can fill, so only Admins can start it, as a draft they deploy in IBM Cloud Projects with their own access; checking: its real inputs are read from IBM Cloud when it is started).',
-    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+    description: 'List private offerings in the team catalog plus curated IBM Cloud Deployable Architectures. Each item has source (ibm: added from the IBM Cloud catalog; community: added from the IBM Cloud community registry; custom: the team\'s own Private Catalog or repo offering), oneClick (true for one click deploy: a flavor deploys with zero user inputs because every required input has a default), oneClickFlavors, productType and productTypeLabel (what it is: a Terraform deployable architecture, stack, Helm chart, operator, virtual server image and so on), deployable (false: start_project_from_team_catalog refuses it, and deployReason says why; open its consoleUrl instead), and deployTarget (your-group: Workplane fills its resource group inputs with one of allowedResourceGroups; own-group: it has no resource group input Workplane can fill, so only Admins can start it, as a draft they deploy in IBM Cloud Projects with their own access; checking: its real inputs are read from IBM Cloud when it is started). With includeCostEstimates, up to 20 deployable templates also get costEstimate: the publisher\'s own estimate for one set of inputs (fixed monthly total, what is billed by usage, what has no listed price, when it was made), or null when the publisher gives none. It is not a quote: say so, and never call a template free because of it.',
+    inputSchema: { type: 'object', properties: { includeCostEstimates: { type: 'boolean', description: "Also add each template's published cost estimate (slower)." } }, additionalProperties: false }
   },
   {
     name: 'list_team_apps_and_shortcuts',
@@ -350,6 +354,21 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
     return catalogService.getTeamCatalog(await store.getConfig());
   }
 
+  /** The team catalog with each deployable template's published estimate, when asked: a small summary, never a quote. */
+  async function withCostEstimates(catalog, include) {
+    if (!include || !catalogService.templatePreview) return catalog;
+    const offerings = Array.isArray(catalog?.privateOfferings) ? catalog.privateOfferings : [];
+    const out = [...offerings];
+    const wanted = offerings.map((o, i) => [o, i]).filter(([o]) => o.deployable !== false).slice(0, MAX_ESTIMATES);
+    for (let i = 0; i < wanted.length; i += 5) {
+      await Promise.all(wanted.slice(i, i + 5).map(async ([item, at]) => {
+        const p = await catalogService.templatePreview({ item }).catch(() => null);
+        out[at] = { ...item, costEstimate: p?.estimate ? estimateForAgents(p.estimate, p) : null };
+      }));
+    }
+    return { ...catalog, privateOfferings: out };
+  }
+
   async function executeTool(name, args = {}, call = {}) {
     if (typeof name !== 'string' || !name) {
       throw Object.assign(new Error('Tool name is required'), { rpcCode: -32602 });
@@ -409,7 +428,7 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
         };
       }
       case 'list_team_catalog':
-        return teamCatalog();
+        return withCostEstimates(await teamCatalog(), args.includeCostEstimates === true);
       case 'list_team_apps_and_shortcuts': {
         // Team-level only: MCP tokens never see anyone's personal pins.
         // Members see what they see in the UI: no excluded apps, no Admin-only shortcuts.

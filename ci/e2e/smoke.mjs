@@ -358,6 +358,82 @@ async function askAttachments(page, at, vp) {
 }
 
 /**
+ * A template's preview in Start a project (Workplane demo): the publisher's diagram and "What you'll get", each opened
+ * in the viewer and closed again. The publisher's site is out of reach in CI, so its files are stood in for here: one
+ * SVG that would run a script if it were ever inlined, and one that's missing.
+ */
+async function templatePreviews(page, { app, vp, theme, errors, close }) {
+  const label = `${app} ${vp.name} ${theme.name} template-preview`;
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900"><script>window.top.pwned = true</script><rect width="1600" height="900" fill="#fff"/><rect x="80" y="80" width="1440" height="740" fill="#e5f6ff" stroke="#1192e8" onload="window.top.pwned = true"/></svg>';
+  await page.route('https://raw.githubusercontent.com/**', (r) => (r.request().url().endsWith('-qs.svg') ? r.fulfill({ contentType: 'image/svg+xml', body: svg }) : r.fulfill({ status: 404, body: 'gone' })));
+  const root = page.locator('#tc-drawer');
+  const need = async (locator, what) => locator.first().waitFor({ state: 'visible', timeout: 6000 }).then(() => true, () => { fail(`${label}: ${what}`); return false; });
+  const check = async (step) => {
+    await shot(page, app, vp, `${theme.name}-template-${step}`);
+    await axe(page, `${label} › ${step}`, '#tc-drawer', theme);
+  };
+  await page.locator('#tc-btn-new-project').first().click();
+  await root.locator('[role="tab"]:has-text("IBM Cloud")').first().click();
+  const card = root.locator('.tc-da-card', { has: page.locator('.tc-da-title:text-is("Red Hat OpenShift Landing Zone")') }).first();
+  if (!(await card.isVisible().catch(() => false))) await root.locator('.tc-filter-chip:has-text("All")').first().click().catch(() => {});
+  if (!(await need(card, 'the OpenShift template is not listed'))) return close();
+  await card.locator('.tc-overflow-btn').click();
+  await root.locator('[role="menuitem"]:has-text("Preview diagram and cost")').first().click();
+  const open = card.locator('.tc-arch-preview-btn');
+  if (!(await need(open, 'no preview'))) return close();
+  // Coming back from a viewer: the same panel, scrolled where it was, focus on what opened it.
+  const place = () => page.evaluate(() => [document.querySelector('#tc-drawer-title').textContent, Math.round(document.querySelector('#tc-drawer-body').scrollTop), document.activeElement?.className].join(' | '));
+  const roundTrip = async (step, inside) => {
+    await open.first().scrollIntoViewIfNeeded();
+    await open.first().focus();
+    const before = await place();
+    await page.keyboard.press('Enter');
+    if (await need(root.locator('.tc-arch-canvas'), `${step}: the viewer did not open`)) await inside();
+    await page.locator('#tc-drawer-close').click();
+    await need(card, `${step}: closing the viewer did not bring the panel back`);
+    await page.waitForTimeout(250);
+    const after = await place();
+    if (after !== before) fail(`${label}: ${step}: came back to a different place (${before} → ${after})`);
+  };
+  await check('publisher');
+  await roundTrip('publisher viewer', async () => {
+    const img = root.locator('.tc-arch-world img');
+    if (!(await need(img, 'the publisher’s picture did not load'))) return;
+    const facts = await page.evaluate(() => ({ svg: document.querySelectorAll('#tc-drawer .tc-arch-world svg').length, pwned: Boolean(window.pwned), bg: getComputedStyle(document.querySelector('#tc-drawer .tc-arch-canvas')).backgroundColor, referrer: document.querySelector('#tc-drawer .tc-arch-world img').referrerPolicy }));
+    if (facts.svg || facts.pwned) fail(`${label}: the publisher’s SVG was inlined or ran a script`);
+    if (facts.bg !== 'rgb(255, 255, 255)') fail(`${label}: the publisher’s picture is not on White (${facts.bg})`);
+    if (facts.referrer !== 'no-referrer') fail(`${label}: the picture sends a referrer`);
+    const zoom = root.locator('.tc-arch-zoom');
+    const was = await zoom.textContent();
+    await root.locator('.tc-arch-canvas').focus();
+    await page.keyboard.press('+');
+    if ((await zoom.textContent()) === was) fail(`${label}: + does not zoom the publisher’s picture`);
+    await page.keyboard.press('0');
+    await check('publisher-viewer');
+    // The second diagram is missing: said plainly, with the original's link, and the first one still works.
+    await root.locator('.tc-pub-pick select').selectOption('1');
+    await need(root.locator('.tc-pub-status:has-text("didn’t load")'), 'a missing picture is not explained');
+    await check('publisher-missing');
+    await root.locator('.tc-pub-pick select').selectOption('0');
+    await need(img, 'the first diagram did not come back');
+  });
+  await card.locator('[data-preview-tab="estimate"]').click();
+  await need(card.locator('.tc-est-summary:has-text("a month plus usage")'), 'no estimate total');
+  await check('estimate');
+  await roundTrip('estimate viewer', async () => {
+    if (await root.locator('.tc-arch-world .arch-edge').count()) fail(`${label}: the estimate draws connectors`);
+    await root.locator('.tc-arch-world [data-node-id]').first().focus();
+    await page.keyboard.press('Enter');
+    await need(root.locator('.tc-est-parts li'), 'selecting a service shows no cost parts');
+    await check('estimate-viewer');
+  });
+  checkErrors(errors, label);
+  await page.unroute('https://raw.githubusercontent.com/**');
+  await close();
+  summary.push(`${label}: publisher’s diagram and estimate, there and back`);
+}
+
+/**
  * The architecture diagram follows the page as it is shown: every theme in themes.js with the system in light and in
  * dark, in the thumbnail (project details) and the viewer, then again when the system setting flips while it's open.
  */
@@ -573,6 +649,7 @@ async function workplane(browser) {
         await drawer(page, { ...common, name: 'architecture', open: '#tc-drawer .tc-arch-preview-btn', reveal: openDetailsForDiagram, check: archCheck, close: closeViewer });
         await drawer(page, { ...common, name: 'edit-shortcuts', open: '#tc-btn-edit-shortcuts' });
         if (theme.name === 'light') await panelStability(page, vp, close);
+        await templatePreviews(page, common);
         // Once per theme (wide screens): adding to the team catalog imports in the background.
         if (vp.name === '1440') await catalogImport(page, common);
         await context.close();

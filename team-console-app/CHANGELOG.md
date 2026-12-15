@@ -2,6 +2,14 @@
 
 Workplane (formerly Teamspace, and before that Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
+## Unreleased (after v2.8.4)
+
+- **See what a template sets up, and roughly what it costs, before you start** ([docs](../docs/team-console.md#preview-a-template)). **⋯ → Preview diagram and cost** on any template, and **Diagram and cost** on the start form, show two views for the chosen variation, at exactly the version that would deploy. Members see both for team catalog templates.
+  - **Publisher's diagram** opens in the same viewer as project diagrams, with zoom, pan, minimap, full screen and download, and closing it brings the panel back where you were. Templates with several diagrams let you switch. The picture always sits on white, and stays a picture: nothing in a publisher's file can run.
+  - **What you'll get** draws the publisher's cost estimate in Workplane's diagram style: each service with its plan and monthly cost, the total, and the cost parts when you select one. It says what the total leaves out (services billed by usage, items with no price listed) and when the estimate was made, and never calls anything free.
+- **Fix: a template's preview could show another version's diagram.** Catalog versions aren't listed in order, so the last one isn't always the newest. The preview now uses the newest version of the chosen variation, the one an import takes.
+- **Agents:** `list_team_catalog` takes `includeCostEstimates` for a short summary of each template's published estimate, marked as an estimate.
+
 ## Unreleased
 
 - **Architecture diagrams in colour, the way IBM draws them** ([docs](../docs/team-console.md#live-architecture)). Each function group now has one Carbon colour for its outline, its light fill, the bar and icon beside its name, and its resources' icon blocks: networking cyan, compute green, storage and databases blue, AI purple, observability teal, integration dark purple, security black (white in dark), the rest gray. Red, orange and yellow only ever mean status. Connectors stay neutral, and the legend now names every colour in use. The viewer, details preview, snapshots, SVG, PNG and catalog export all match.
