@@ -569,6 +569,38 @@ async function clubhouse(browser) {
       }
       await context.close();
     }
+    // The header plans its actions by measuring them on every resize, so narrow the window in steps through the widths
+    // where labels turn into icons, with and without reduced motion (a non-zero reduced-motion transition once made it
+    // measure the old sizes and overlap its buttons on every other resize).
+    for (const reducedMotion of ['reduce', 'no-preference']) {
+      const { context, page, errors } = await openPage(browser, { width: 1280, height: 800 }, srv.base, { colorScheme: 'dark', reducedMotion });
+      await context.addCookies(JSON.parse(await fs.readFile(path.join(os.tmpdir(), 'clubhouse-state.json'), 'utf8')).cookies);
+      await page.goto(`${srv.base}/studio`);
+      await page.waitForLoadState('networkidle');
+      await page.locator('#saveBtn').waitFor({ state: 'visible' });
+      for (const width of [1280, 1188, 1184, 1180, 1177]) {
+        const at = `clubhouse header ${width} ${reducedMotion === 'reduce' ? 'reduced motion' : 'motion'}`;
+        await page.setViewportSize({ width, height: 800 });
+        await page.evaluate(() => new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 300))); }));
+        const problems = await page.evaluate(() => {
+          const header = document.querySelector('.shell-header');
+          const out = [];
+          if (header.scrollWidth > header.clientWidth + 1) out.push(`scrolls sideways by ${header.scrollWidth - header.clientWidth}px`);
+          const rects = [...header.querySelectorAll('button')].filter((n) => n.offsetParent !== null && !n.closest('#moreMenu'))
+            .map((n) => ({ name: n.id, r: n.getBoundingClientRect() })).sort((x, y) => x.r.left - y.r.left);
+          rects.forEach(({ name, r }, i) => {
+            if (r.right > innerWidth + 1 || r.left < -1) out.push(`${name} is outside the window`);
+            const next = rects[i + 1];
+            if (next && next.r.left < r.right - 1) out.push(`${name} overlaps ${next.name}`);
+          });
+          return out;
+        });
+        for (const p of problems) fail(`${at}: ${p}`);
+        checkErrors(errors, at);
+        summary.push(at);
+      }
+      await context.close();
+    }
   } finally { srv.stop(); }
 }
 
