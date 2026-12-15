@@ -24,7 +24,7 @@ export function emptyCopy(key, ctx = {}) {
       };
     case 'status':
       return {
-        text: 'Status pulse watches the IBM Cloud status feed, your custom apps’ status feeds and your projects, and checks again each time Home loads.'
+        text: 'Status pulse watches the IBM Cloud status feed and your projects, and checks again each time Home loads.'
       };
     case 'activity':
       return { text: 'Nothing yet. Changes to settings, notes, apps and repo syncs show here, newest first.' };
@@ -78,8 +78,6 @@ export function emptyCopy(key, ctx = {}) {
       return { text: q ? `No one matches “${q}”. Search by name, email or role.` : 'No team members yet. People in the Users and Admins access groups show here.' };
     case 'sandboxes':
       return { text: 'No projects are on a self-destruct timer. Pick a timer when starting a project from the team catalog; its countdown shows in status pulse.' };
-    case 'statusFeeds':
-      return { text: 'No custom apps yet. Add one in Manage apps with a status URL to feed the status pulse.' };
     case 'repoHistory':
       return { text: q ? `No commits touch ${q}/ yet. Changes synced to the repo show here.` : 'No commits yet. Changes synced to the repo show here.' };
     case 'outputs':
@@ -93,5 +91,5 @@ export function emptyCopy(key, ctx = {}) {
 export const EMPTY_STATE_KEYS = [
   'projects', 'notes', 'status', 'activity', 'agentRequestsPending', 'agentActions', 'broadcastHistory', 'teamCatalog',
   'catalogNoMatch', 'teamSkills', 'starterSkills', 'mcpKeys', 'apps', 'customApps', 'appsNoMatch', 'shortcuts',
-  'teamSearch', 'sandboxes', 'statusFeeds', 'repoHistory', 'outputs'
+  'teamSearch', 'sandboxes', 'repoHistory', 'outputs'
 ];

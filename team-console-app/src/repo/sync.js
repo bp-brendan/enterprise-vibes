@@ -850,7 +850,24 @@ export function createRepoSync({
     return { ok: true };
   }
 
+  // Last webhook delivery, for the Customize → Repo → Webhook section (in memory; resets on restart).
+  let lastDelivery = null;
+  function noteDelivery(event, outcome, detail = '') {
+    lastDelivery = { at: new Date().toISOString(), event: String(event || '').slice(0, 40), outcome, detail: String(detail || '').slice(0, 120) };
+  }
+
   async function handleWebhook(event, payload) {
+    try {
+      const result = await handleWebhookInner(event, payload);
+      noteDelivery(event, result.ignored ? 'ignored' : 'accepted', result.ignored || '');
+      return result;
+    } catch (err) {
+      noteDelivery(event, 'failed', err?.message);
+      throw err;
+    }
+  }
+
+  async function handleWebhookInner(event, payload) {
     const conn = await getConnection();
     if (event === 'ping') return { ok: true, pong: true };
     if (!conn) return { ok: true, ignored: 'no repo linked' };
@@ -876,7 +893,7 @@ export function createRepoSync({
     if (!conn) {
       const out = { connected: false, tokenConfigured: Boolean(token) };
       if (admin) {
-        out.webhook = { url: `${baseUrl}/hooks/github`, secretConfigured: Boolean(config.repoWebhookSecret), demoSecret: config.demoMode && !config.repoWebhookSecret ? DEMO_WEBHOOK_SECRET : undefined };
+        out.webhook = { url: `${baseUrl}/hooks/github`, secretConfigured: Boolean(config.repoWebhookSecret), demoSecret: config.demoMode && !config.repoWebhookSecret ? DEMO_WEBHOOK_SECRET : undefined, lastDelivery };
         out.deployDefaults = { repo: config.teamRepo, branch: config.teamRepoBranch, path: config.teamRepoPath, mode: config.repoSyncMode };
         out.audit = await store.getAuditLog(15);
       }
@@ -910,7 +927,8 @@ export function createRepoSync({
       out.webhook = {
         url: `${baseUrl}/hooks/github`,
         secretConfigured: Boolean(config.repoWebhookSecret),
-        demoSecret: config.demoMode && !config.repoWebhookSecret ? DEMO_WEBHOOK_SECRET : undefined
+        demoSecret: config.demoMode && !config.repoWebhookSecret ? DEMO_WEBHOOK_SECRET : undefined,
+        lastDelivery
       };
       out.deployDefaults = { repo: config.teamRepo, branch: config.teamRepoBranch, path: config.teamRepoPath, mode: config.repoSyncMode };
       out.catalog = { prune: spec.prune, offerings: spec.offerings, lastSync: spec.lastSync };
@@ -1099,6 +1117,7 @@ export function createRepoSync({
     setConnection,
     verifySignature,
     handleWebhook,
+    noteDelivery,
     status,
     insights,
     repoArchitecture,

@@ -31,7 +31,6 @@ export function describeApps(apps = [], prefs = null) {
     const visibility = appVisibility(a);
     const item = { id: a.id, name: a.name, url: a.url, visibility, teamVisibility: VISIBILITY_LABELS[visibility] };
     if (a.description) item.description = a.description;
-    if (a.statusUrl) item.statusUrl = a.statusUrl;
     if (prefs && visibility === 'available') item.pinnedByYou = pinned.has(a.id);
     return item;
   });

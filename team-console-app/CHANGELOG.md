@@ -4,6 +4,11 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+**Custom app status feeds removed; Customize tidied.**
+
+- Custom apps no longer take a status feed URL, and Teamspace no longer polls them. Status pulse keeps IBM Cloud notices matched to the team's projects and apps. A stored `statusUrl` (console.json or the team repo) is ignored without an error and dropped on the next save.
+- Customize → **Repo** now has a **Webhook** section (URL, secret and rotation, last delivery); the separate Webhook tab is gone and old links to it open that section. Tabs now read Style · Content & layout · AI · Repo · Broadcast.
+
 **Never allowed by default on the self-destruct timer**
 
 - `ephemeral.allowNever` now defaults to `true` in the app and the Quickstart and SSO + CBR flavors: members may choose Never unless an Admin turns it off (Customize → AI → Self-destruct timer) or the Platform Team locks it off with `fleet_policy` (`{"defaults": {"ephemeral.allowNever": false}, "locked": ["ephemeral.allowNever"]}`). The Demo flavor keeps Never off. Existing deployments with a saved value keep it; only configs that never set it change.
