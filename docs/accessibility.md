@@ -15,8 +15,8 @@ Teamspace and the Enterprise Vibes Clubhouse studio are built so that everyone o
 | 2.4.10 Section Headings | Every Home section and every panel section has a heading. |
 | 2.4.9 Link Purpose (Link Only) | Link text says where it goes; links that open a new tab say so to screen readers. |
 | 3.3.5 Help | Complex forms (Invite, Start a project, Connect) explain each field and suggest a fix when something is wrong. |
-| 2.3.3 Animation from Interactions | Your system's "reduce motion" setting turns every animation and transition off, and so does **Account → Display → Reduce motion**. |
-| 2.2.1 Timing Adjustable | Confirm buttons stay armed until you click again, press Escape or move away. Toasts leave after 6 seconds (8 with an action such as Undo or Retry); the timer pauses while you hover or focus the toast, and Escape or ✕ dismisses it. **Account → Display → Keep notifications until dismissed** turns the timer off on that device for anyone who needs more time. An Undo you missed is still in Activity for Admins and owners. |
+| 2.3.3 Animation from Interactions | Your system's "reduce motion" setting turns every animation and transition off. Teamspace follows that setting only; there is no separate switch in the app. |
+| 2.2.1 Timing Adjustable | Confirm buttons stay armed until you click again, press Escape or move away. Toasts leave after 6 seconds (8 with an action such as Undo or Retry); the timer pauses while you hover or focus the toast, and Escape or ✕ dismisses it. **Profile → Accessibility → Keep notifications until dismissed** turns the timer off on that device for anyone who needs more time. An Undo you missed is still in Activity for Admins and owners. |
 | 3.2.5 Change on Request | Nothing changes context unless you ask. Links that open a new tab are announced. |
 
 The **live architecture** diagram is operable without a mouse: with the canvas focused, arrow keys pan, + and − zoom and 0 fits; Tab moves to the resources, which are named buttons (name, product, group, region, status), where arrow keys move between them, Enter or Space selects one and fills the details panel, and Escape clears. A visually hidden text description (every group, resource, status and dependency) sits beside the diagram, and **Download → Text description** saves it. Status is a word as well as a colour, every line style is in the legend, and the entry point is a 44 px icon button with an accessible name.
@@ -58,4 +58,4 @@ Automated checks find about a third of problems. Before tagging a release, run t
 
 Email **hello@madewithbestpractice.com** with what you were doing, the page or panel, your browser, assistive technology and version, and what you expected. We aim to reply within two working days and treat blockers as bugs for the next release. You can also open an issue on GitHub.
 
-Teamspace shows this page from **About Teamspace** (Account) and the footer.
+Teamspace shows this page from **About Teamspace** (Profile) and the footer.

@@ -15,6 +15,27 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 **@ mentions in Ask** ([docs](../docs/team-console.md#mention-things-with-)): projects, non-sensitive outputs, apps, people, shortcuts and team catalog items from what's already loaded, as an accessible grid combobox (row actions by Tab/arrows or click: Details, Copy, Open, View). Mentions add safe details to that question, resolved on the server against what you can see (people by name and role only). Chips: a menu in the box, direct action in sent questions; atomic tokens (select-then-delete). The "/" skill list now uses the same shared type-ahead.
 
 **Ask polish.** Skill buttons run at once, or ask for the skill's input first (rough notes, required `inputs:`); "/" jumps to the Ask box (scrolls only when off screen); network failures retry once quietly, then show a friendly message with Retry (Admins can open details); simpler chat subtitle; the Ask box's skill type-ahead is a proper combobox and its rows are no longer squashed to slivers. Inline code in Markdown copies through the shared copy button (Copied + check, like everywhere else).
+**Architecture diagrams: module instances, real names, service icons.**
+
+- A module called with `for_each` or `count` keeps every instance as its own node (a VPC landing zone shows all 43 resources, not 34); dependencies stay inside their own module instance. For_each keys show only when they read as plain labels; others become #1, #2.
+- Nodes say what each resource is (Subnet, Load balancer, Block volume, Code Engine job), with a generic Carbon icon per service that your team's icon pack redraws where it maps it. Look-alike nodes get a qualifier (module instance, module or type) in the picture and the text description; several instances show "×N".
+- More types classified: resource groups collapse with access plumbing; catalog, onboarding, Db2, watsonx.governance, App Configuration, Tekton, Helm, Kubernetes, cluster logging/monitoring and metrics routing land in the right group; SSH keys move to Security and flow logs to Observability.
+- The text description adds each resource's type, module and instance count and flags resources connected to nothing.
+- Parallel connector tracks are 16px apart, and junction dots appear only where lines share an end.
+- The viewer has no toolbar row: zoom (−, +, Fit, 1:1) sits on the navigator above the minimap, and Refresh, Open in IBM Cloud, Full screen and **Download ▾** sit in the panel header next to Close, so the diagram gets the space.
+- **Download ▾ → For IBM Cloud catalog** always embeds IBM Plex Sans; when fitting the 1584px artboard would shrink text under 12px, it warns and offers the overview (one box per service) or the full diagram anyway.
+
+**Project details: notices first, one source with the diagram.** Each project has one notices list (deploy failed, drift, attention events, the self-destruct timer with Extend, IBM Cloud incidents) built fresh on every view; the details panel shows it at the top, above Open in IBM Cloud console and Export JSON, and the diagram's badges come from the same list. Home project tiles and Status pulse items no longer carry a diagram button: open the diagram from the project's details (its preview is the button, "Open architecture diagram").
+
+**Dragging on Home feels lighter.** App tiles, project tiles and shortcut pills keep the normal pointer on hover; the grab cursor appears only after a short press-and-hold or once you start moving, and the drag image is just the rounded tile or pill (no square corners from the row behind it).
+
+**Profile drawer, reworked.**
+
+- The header shows your photo (or initials) with **Change** under it, your name with an **Admin** tag for Admins, and your email.
+- Sections are accordions, in this order: Account (open), Your AI allowance and agent keys, IBM Cloud CLI commands, IBM Cloud links, IBM Cloud admin links (Admins), Workspace and API reference, Accessibility. Empty ones are hidden; open sections are remembered for the session.
+- **Accessibility → Keep notifications until dismissed** (WCAG 2.2.1): every toast stays, with a Dismiss button, on that device.
+- The in-app **Reduce motion** switch is gone: your system's reduce motion setting still turns every animation off.
+- Copy fields use a field layer that stands out from the panel, with a bottom edge, in every theme.
 
 **Team catalog: one variation at a time** ([docs/team-console.md](../docs/team-console.md#team-catalog-import)).
 
@@ -74,7 +95,7 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 - **44 × 44 px targets** for every control (2.5.5), with small-looking pills and copy buttons keeping their look.
 - **One thick focus ring** (3 px, 4 px in High contrast) on everything, never hidden behind the sticky header or a toast; composite fields (Ask) ring the whole box. A **Skip to main content** link comes first.
 - **7:1 body text in every theme** (1.4.6): darker secondary text in Gray 10, Gray 90/100 dark, Forest and Sand; green status and New chips at 7:1; High contrast 7:1 for text, borders and the ring. The Carbon blue accent and blue buttons stay at AA by design (listed exceptions).
-- **No time limits:** confirm buttons stay armed until you click again or move away (announced to screen readers); toasts leave after 6 s (8 s with Undo or Retry), pause on hover or focus, and close with Esc or ✕; **Account → Display → Keep notifications until dismissed** keeps them until dismissed (2.2.1).
+- **No time limits:** confirm buttons stay armed until you click again or move away (announced to screen readers); toasts leave after 6 s (8 s with Undo or Retry), pause on hover or focus, and close with Esc or ✕; **Profile → Accessibility → Keep notifications until dismissed** keeps them until dismissed (2.2.1).
 - **Reduced motion** follows the system setting, and **Account → Display → Reduce motion** turns animations off on that device. **Windows High Contrast** keeps borders, rings and states visible.
 - **Drawers** take focus when they open (even while their open transition runs), trap Tab, and give focus back to the button that opened them, including from a menu (Customize).
 - **Labels and help:** the notes formatting toolbar, the notes field, shortcut fields, filters and the key type have names; Invite suggests a fix for a bad address; links that open a new tab say so.

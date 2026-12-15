@@ -142,7 +142,7 @@ test('"/" outside a text field jumps to the Ask box (scrolling only when off scr
     };
     const doc = { querySelector: (q) => (q === 'dialog[open]' && dialog ? {} : null), documentElement: { clientHeight: 800, classList: { contains: () => false } } };
     const win = { innerHeight: 800, matchMedia: () => ({ matches: reduce }) };
-    const fn = new Function('Element', '$', 'state', 'document', 'window', 'openChatDrawer', 'Event', src)(El, () => hero, { config: {}, activeDrawer: drawer }, doc, win, () => {}, class { constructor(t) { this.type = t; } });
+    const fn = new Function('Element', '$', 'state', 'document', 'window', 'openChatDrawer', 'Event', 'ui', src)(El, () => hero, { config: {}, activeDrawer: drawer }, doc, win, () => {}, class { constructor(t) { this.type = t; } }, { motionReduced: () => reduce });
     return { fn, hero, calls };
   };
   const press = (target = new El()) => { const e = { target, prevented: false, preventDefault() { this.prevented = true; } }; return e; };
@@ -208,7 +208,7 @@ test('copyButton reverts with a fade and eased width (instant under reduced moti
   const css = await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
   assert.equal(ui.COPY_REVERT_MS, 160);
   assert.match(comp, /timer = setTimeout\(revert, 1500\)/);
-  assert.match(comp, /if \(prefersReducedMotion\(\) \|\| !btn\.isConnected\) \{\s*settle\(\);\s*paint\(false\);/);
+  assert.match(comp, /if \(motionReduced\(\) \|\| !btn\.isConnected\) \{\s*settle\(\);\s*paint\(false\);/);
   assert.match(comp, /btn\.style\.transition = `width \$\{COPY_REVERT_MS\}ms ease-out`/);
   assert.match(css, /\.tc-copy-btn\.is-reverting > \* \{ opacity: 0; transform: scale\(0\.9\); \}/);
   assert.match(css, /\.tc-copy-btn\.is-restored > \* \{ animation: tc-copy-back 160ms ease-out; \}/);

@@ -19,7 +19,7 @@ test('CSS baseline: thick focus ring, 44px targets, underlined text links, reduc
   assert.match(baseline, /min-height: 44px !important;\s*min-width: 44px !important;/, '2.5.5');
   assert.match(baseline, /p a\[href\], li a\[href\][^{]*\{\s*text-decoration: underline;/, '1.4.1');
   assert.match(baseline, /@media \(prefers-reduced-motion: reduce\) \{\s*\*, \*::before, \*::after \{ animation-duration: 0\.01ms !important;/);
-  assert.match(baseline, /html\.tc-reduce-motion \*/, 'an in-app switch as well as the OS setting');
+  assert.doesNotMatch(css, /tc-reduce-motion/, '2.3.3: only the system setting applies (no in-app switch)');
   assert.match(baseline, /@media \(forced-colors: active\) \{[\s\S]*outline: 3px solid Highlight/);
   assert.match(css, /html \{ scroll-padding-top: calc\(var\(--tc-header-h/, '2.4.11: focus clears the sticky header');
   assert.match(html, /<a class="tc-skip-link" href="#top">Skip to main content<\/a>/);
@@ -202,17 +202,19 @@ test('sortable: the item is its own ghost slot, Escape or a release outside rest
 });
 
 test('project tile: the self-destruct timer is a footer bar pinned to the bottom, Extend on the right', async () => {
-  assert.match(appJs, /class: 'tc-project-actions' \}, \[[\s\S]{0,700}diagramButton\(proj\.id, proj\.name, 'tc-project-diagram'\)\n\s*\]\),\n[\s\S]{0,300}selfDestructLine\(proj\)\n\s*\]\);/);
-  // No overflow (kebab) menu on project tiles: visible, quiet actions only, and a 44px diagram icon button.
+  assert.match(appJs, /class: 'tc-project-actions' \}, \[[\s\S]{0,700}onClick: \(\) => openProjectOutputsDrawer\(proj\.id\)\n\s*\}\)\n\s*\]\),\n[\s\S]{0,300}selfDestructLine\(proj\)\n\s*\]\);/);
+  // No overflow (kebab) menu and no diagram button on project tiles: just Details (the diagram lives in project details).
   const tiles = appJs.slice(appJs.indexOf('function renderProjects('), appJs.indexOf('function projectRepoLine('));
-  assert.doesNotMatch(tiles, /overflowMenu|tc-project-more/);
-  assert.match(appJs, /title: 'Architecture diagram',\n\s*'aria-label': `View architecture diagram for \$\{projectName \|\| 'this project'\}`/);
-  assert.match(css, /\.tc-diagram-btn \{[^}]*width: 44px; height: 44px;/);
+  assert.doesNotMatch(tiles, /overflowMenu|tc-project-more|diagramButton|tc-project-diagram/);
+  assert.doesNotMatch(appJs, /function diagramButton|tc-status-arch/, 'Status pulse items open details, no diagram shortcut');
   // The tile's quiet Details link opens project details, where the live diagram preview comes first.
   assert.match(tiles, /text: proj\.pending \? 'Creating in IBM Cloud Projects…' : 'Details'/);
   const details = appJs.slice(appJs.indexOf('function openProjectOutputsDrawer('), appJs.indexOf('function createAssistantAvatar('));
-  // Actions row first, then the Architecture accordion (open by default, remembered per session), then the others.
-  assert.match(details, /body\.append\(\n\s*topBar,\n\s*\.\.\.\(proj\.pending \? \[\] : \[section\('architecture', 'Architecture', \[architecturePreview\(proj\.id, proj\.name, \{ returnTo: reopenHere \}\)\]\)\]\)/);
+  // Notices first (hidden when none), then the actions row, then the Architecture accordion (open by default,
+  // remembered per session), then the others. Notices come from the architecture response (one model with the badges).
+  assert.match(details, /api\(`\/api\/projects\/\$\{encodeURIComponent\(proj\.id\)\}\/architecture`\)\.then\(\(d\) => renderNotices/);
+  assert.match(details, /noticesBox\.hidden = !list\.length;/);
+  assert.match(details, /body\.append\(\n\s*noticesBox,\n\s*topBar,\n\s*\.\.\.\(proj\.pending \? \[\] : \[section\('architecture', 'Architecture', \[architecturePreview\(proj\.id, proj\.name, \{ returnTo: reopenHere \}\)\]\)\]\)/);
   assert.match(details, /ui\.collapsibleSection\(\{[^}]*sessionStorage\.setItem/);
   const arch = await fs.readFile(new URL('../public/architecture.js', import.meta.url), 'utf8');
   assert.match(arch, /title: 'Diagram unavailable'/, 'the preview explains when the diagram can’t load');
@@ -221,14 +223,79 @@ test('project tile: the self-destruct timer is a footer bar pinned to the bottom
   assert.match(css, /\.tc-project-card > \.tc-self-destruct \.tc-pill-cta \{ margin-left: auto; flex: none; \}/);
 });
 
-test('About Teamspace holds the independence statement, licences and contacts; the footer stays slim; Reduce motion switch', () => {
-  const about = appJs.slice(appJs.indexOf('function openAboutDrawer('), appJs.indexOf('const REDUCE_MOTION_KEY'));
+test('About Teamspace holds the independence statement, licences and contacts; the footer stays slim', () => {
+  const about = appJs.slice(appJs.indexOf('function openAboutDrawer('), appJs.indexOf('const PROFILE_OPEN_KEY'));
   assert.match(about, /Teamspace is an independent product by Best Practice, not affiliated with or endorsed by IBM\. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM\./);
   assert.match(about, /fonts\/NOTICE\.md[\s\S]*icons\/NOTICE\.md/);
   assert.match(about, /docs\/accessibility\.md[\s\S]*docs\/support\.md[\s\S]*mailto:hello@madewithbestpractice\.com/);
   const footer = html.slice(html.indexOf('<footer'), html.indexOf('</footer>'));
   assert.doesNotMatch(footer, /not affiliated/, 'the statement lives in About, not the always-visible footer');
   assert.match(footer, /id="tc-footer-about">About Teamspace</);
-  assert.match(appJs, /label: 'Reduce motion',/);
-  assert.match(appJs, /document\.documentElement\.classList\.toggle\('tc-reduce-motion', on\)/);
+});
+
+const profileFn = appJs.slice(appJs.indexOf('function openProfileDrawer('), appJs.indexOf('function openEditShortcutsDrawer('));
+
+test('Profile: no Reduce motion switch; motion follows only the system setting', async () => {
+  const comp = await read('components.js');
+  for (const src of [appJs, comp, css]) assert.doesNotMatch(src, /tc-reduce-motion|REDUCE_MOTION_KEY|applyReduceMotion|label: 'Reduce motion'/);
+  assert.match(comp, /export function motionReduced\(\) \{\s*return Boolean\(window\.matchMedia\?\.\('\(prefers-reduced-motion: reduce\)'\)\.matches\);/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\*, \*::before, \*::after/);
+});
+
+test('Profile header: avatar with a Change button (44px) left of the name, Admin tag only for Admins, email below', () => {
+  assert.match(profileFn, /openDrawer\('profile', user\.name \|\| 'Your profile', user\.email \|\| ''/, 'name is the title, email its own line');
+  assert.match(profileFn, /prepend\(\s*el\('div', \{ class: 'tc-profile-head-avatar' \}, \[\s*createAvatarElement\(\{ name: user\.name, email: user\.email, initials: user\.initials, avatarUrl: user\.avatarUrl \|\| '', size: 'lg' \}\),\s*changeBtn/);
+  assert.match(profileFn, /ui\.toggleButton\(\{\s*labels: \['Change', 'Change'\],\s*controls: 'tc-profile-avatar-editor',/, 'keyboard button with aria-expanded');
+  assert.match(profileFn, /changeBtn\.setAttribute\('aria-label', 'Change your photo'\)/);
+  assert.match(profileFn, /renderInlineAvatarEditor\(profileAvatarEditor/);
+  assert.match(profileFn, /if \(isAdmin\(\)\) titleEl\.append\(' ', el\('span', \{ class: 'tc-tag tc-tag-green tc-profile-admin-tag', text: 'Admin' \}\)\)/);
+  assert.doesNotMatch(profileFn, /Change photo|tc-state-pill|text: isAdmin\(\) \? 'Admin' : 'User'/, 'no separate avatar/role row');
+  assert.match(appJs, /querySelector\('\.tc-profile-head-avatar'\)\?\.remove\(\)/, 'other drawers get the plain header');
+  assert.match(css, /\.tc-profile-head-avatar \.tc-profile-change-photo \{ min-height: 44px; min-width: 44px;/);
+  assert.match(css, /\.tc-drawer-head:has\(\.tc-profile-head-avatar\) \.tc-drawer-title-wrap \{ flex: 1; min-width: 0;/, 'wraps at 360px');
+  assert.match(css, /\.tc-drawer-head:has\(\.tc-profile-head-avatar\) :is\(\.tc-drawer-title, \.tc-drawer-sub\) \{ overflow-wrap: anywhere; \}/);
+});
+
+test('Profile sections: accurate headings, each a collapsibleSection with matching content; empty ones are left out', () => {
+  // The helper drops a section with no children, and remembers open state for the session.
+  assert.match(profileFn, /const kids = children\.filter\(Boolean\);\s*if \(!kids\.length\) return null;\s*return ui\.collapsibleSection\(/);
+  assert.match(profileFn, /open: openState\[id\] \?\? defaultOpen/);
+  assert.match(profileFn, /sessionStorage\.setItem\(PROFILE_OPEN_KEY/);
+  // Heading → something that must be inside it.
+  const expect = {
+    Account: /section\('account', 'Account', \[\s*el\('p'[^\n]*Signed in with \$\{methodLabel\}[\s\S]*?\[demoRoleBtn, logoutBtn, signOutAllBtn\][\s\S]*?\], true\)/,
+    'Your AI allowance': /aiTitle = allowanceLine && keysBtn \? 'Your AI allowance and agent keys' : allowanceLine \? 'Your AI allowance' : 'Your agent keys'/,
+    'IBM Cloud CLI commands': /section\('cli', 'IBM Cloud CLI commands', cliCommands\.map/,
+    'IBM Cloud links': /section\('links', 'IBM Cloud links', \[\s*el\('div'[^\n]*\[\s*createExternalLink\('https:\/\/cloud\.ibm\.com\/user\/profile'/,
+    'IBM Cloud admin links': /section\('admin-links', 'IBM Cloud admin links', adminGroups\.flatMap/,
+    'Workspace and API reference': /section\('reference', 'Workspace and API reference', metaRows\.map/,
+    Accessibility: /section\('a11y', 'Accessibility', \[keepToastsSwitch\]\)/
+  };
+  for (const [title, re] of Object.entries(expect)) assert.match(profileFn, re, title);
+  assert.match(profileFn, /\['Sign in with SSO and target', `ibmcloud login --sso/);
+  assert.match(profileFn, /\[accountSection, aiSection, cliSection, linksSection, adminLinksSection, referenceSection, a11ySection\]\.filter\(Boolean\)/, 'ordered by usefulness');
+  assert.equal((profileFn.match(/section\('/g) || []).length, 7, 'every body section goes through the helper');
+  assert.doesNotMatch(profileFn, /tc-list-box' \}, \[\s*el\('strong'/, 'no old boxed sections');
+  for (const old of ['Display', 'IBM Cloud Profile & IAM', 'IBM Cloud CLI Quick Commands', 'Workspace & API Reference', 'IBM Cloud Shortcuts']) assert.doesNotMatch(profileFn, new RegExp(`'${old}'`));
+  assert.match(css, /:is\(\.tc-connect-ways, \.tc-profile-sections\) > \.tc-settings-accordion\.is-open > \.tc-settings-accordion-body \{ animation: tc-fade-in/);
+});
+
+test('Keep notifications until dismissed: a device setting that keeps every toast, with a Dismiss button', () => {
+  assert.match(profileFn, /label: 'Keep notifications until dismissed'/);
+  assert.match(profileFn, /localStorage\.setItem\(KEEP_TOASTS_KEY, on \? '1' : '0'\)/);
+  assert.match(appJs, /ui\.toast\(\$\('tc-toast'\), msg, \{ action, persistent: keepToasts\(\) \}\)/);
+  const host = mount(ui.el('div', { hidden: true }));
+  ui.toast(host, 'Saved', { persistent: true });
+  assert.equal(host.dataset.persistent, '1', 'no timer for this toast');
+  const close = host.querySelector('[aria-label="Dismiss message"]');
+  assert.ok(close, 'a dismiss button');
+  assert.equal(host.querySelector('.tc-toast-action'), null, 'no action button without an action');
+  close.click();
+  assert.ok(!host.classList.contains('is-open'));
+});
+
+test('Customize: Save (primary) and Cancel on the left, Reset right-aligned through the shared action row', () => {
+  assert.match(appJs, /actionRow\(\{ className: 'tc-customize-actions', start: \[saveBtn, cancelBtn\], end: \[resetBtn\] \}\)/);
+  assert.match(css, /\.tc-action-row-end \{ margin-left: auto; \}/);
+  assert.match(css, /@media \(max-width: 480px\) \{\n\s*\.tc-action-row-end \{ flex-basis: 100%;/, 'Reset stacks under on narrow panels');
 });

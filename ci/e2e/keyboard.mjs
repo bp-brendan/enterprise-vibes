@@ -95,10 +95,15 @@ async function keyboardFlows(browser, base) {
     if ((await page.locator('#tc-drawer [role=tab][data-key="people"]').getAttribute('aria-selected')) !== 'true') throw new Error('Escape did not return to People');
   });
   await keyboardDrawer(page, 'account', '#tc-user-avatar', async () => {
-    const sw = page.locator('#tc-drawer input[role="switch"]').first();
+    const head = page.locator('#tc-profile-a11y > button');
+    if ((await head.getAttribute('aria-expanded')) !== 'true') {
+      await head.focus();
+      await page.keyboard.press('Enter');
+    }
+    const sw = page.locator('#tc-profile-a11y input[role="switch"]');
     await sw.focus();
     await page.keyboard.press('Space');
-    if (!(await page.evaluate(() => document.documentElement.classList.contains('tc-reduce-motion')))) throw new Error('Space on Reduce motion did not turn it on');
+    if ((await page.evaluate(() => localStorage.getItem('tc-keep-notifications'))) !== '1') throw new Error('Space on Keep notifications until dismissed did not turn it on');
     await page.keyboard.press('Space');
   });
   // Customize: the view switcher popover → Customize, all by keyboard. Focus returns to the switcher.
@@ -114,9 +119,18 @@ async function keyboardFlows(browser, base) {
       await page.keyboard.press('Enter');
     }
   });
-  // Live architecture: the tile's diagram icon button by keyboard; arrows pan, + zooms, Tab reaches the resources,
+  // Live architecture: project details → the Architecture preview, by keyboard; arrows pan, + zooms, Tab reaches the resources,
   // arrow keys move between them, Enter selects (the details panel fills), Escape clears.
-  await keyboardDrawer(page, 'architecture', '.tc-project-diagram >> nth=0', async () => {
+  const openViewerByKeyboard = async () => {
+    await page.locator('.tc-view-outputs-link >> nth=0').focus();
+    await page.keyboard.press('Enter');
+    const preview = page.locator('#tc-drawer .tc-arch-preview-btn').first();
+    await preview.waitFor({ state: 'visible', timeout: 6000 });
+    await preview.focus();
+    await page.keyboard.press('Enter');
+    await page.locator('#tc-drawer .tc-arch-canvas').waitFor({ state: 'visible', timeout: 6000 });
+  };
+  await keyboardDrawer(page, 'architecture', '.tc-view-outputs-link >> nth=0', async () => {
     const canvas = page.locator('#tc-drawer .tc-arch-canvas');
     await canvas.waitFor({ state: 'visible' });
     await canvas.focus();
@@ -140,7 +154,7 @@ async function keyboardFlows(browser, base) {
     await page.keyboard.press('Escape');
     await page.waitForTimeout(150);
     if ((await page.locator('#tc-drawer .tc-arch-inspect-title').textContent()) !== 'Details') throw new Error('Escape did not clear the selection');
-  }, { returnTo: '.tc-project-diagram >> nth=0' });
+  }, { open: openViewerByKeyboard, returnTo: '.tc-view-outputs-link >> nth=0' });
   checkErrors(errors, 'keyboard flows');
   await context.close();
 }

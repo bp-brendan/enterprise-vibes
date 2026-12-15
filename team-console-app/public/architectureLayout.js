@@ -3,7 +3,7 @@
 // observability rail below, orthogonal connectors) and the exports (SVG, Mermaid, text alternative).
 // Pure: no DOM, no network. The browser viewer (architecture.js) and the server (snapshots, MCP) share it, so the
 // same graph always draws the same picture.
-import { APP_ICONS } from './icons.js';
+import { PICKER_ICONS } from './pickerIcons.js';
 
 /** Every function lane a resource can sit in. Lanes are named by function, never by product. */
 export const LANE_IDS = ['Networking', 'Compute', 'Storage', 'AI', 'Integration', 'Security', 'Observability', 'Other'];
@@ -183,51 +183,46 @@ export function laneOverride(type, style = DEFAULT_DIAGRAM_STYLE) {
   return lane;
 }
 
-/* ---------- icons: Carbon glyphs (Apache-2.0) from icons.js, keyed by name ---------- */
+/* ---------- icons: generic Carbon glyphs (Apache-2.0), keyed by neutral name ---------- */
 
-const ICON_SOURCE = {
-  compute: 'codeengine',
-  storage: 'storage',
-  network: 'transit',
-  internet: 'internet',
-  security: 'security',
-  observability: 'observability',
-  ai: 'watsonx',
-  integration: 'events',
-  other: 'projects',
-  kubernetes: 'kubernetes',
-  registry: 'registry',
-  automation: 'schematics',
-  infrastructure: 'infrastructure'
+// Nodes name their icon by a neutral name from the icon picker set (pickerIcons.js: "data--base", "router",
+// "kubernetes--pod"…), so a team icon pack (iconPacks.js) redraws the ones it maps and Carbon draws the rest. These
+// are generic service glyphs, not IBM product marks. The older lane names below still resolve, for saved graphs.
+const LEGACY_ICONS = {
+  compute: 'chip', storage: 'data--base', network: 'network--3', internet: 'globe', security: 'security', observability: 'activity',
+  ai: 'machine-learning-model', integration: 'flow', other: 'cloud', kubernetes: 'kubernetes--pod', registry: 'package', automation: 'deploy',
+  infrastructure: 'virtual-machine'
 };
-const iconCache = new Map();
-/** The inner markup of a Carbon icon (32×32 viewBox), stripped of comments, styles, titles and spacer rects. */
-export function iconMarkup(name) {
-  const key = ICON_SOURCE[name] ? name : 'other';
-  if (iconCache.has(key)) return iconCache.get(key);
-  const raw = String(APP_ICONS[ICON_SOURCE[key]] || '');
-  const inner = raw
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/^[\s\S]*?<svg[^>]*>/, '')
-    .replace(/<\/svg>\s*$/, '')
-    .replace(/<defs>[\s\S]*?<\/defs>/g, '')
-    .replace(/<style[\s\S]*?<\/style>/g, '')
-    .replace(/<title>[\s\S]*?<\/title>/g, '')
-    .replace(/<rect[^>]*class="(cls-1|st0)"[^>]*\/>/g, '')
-    .replace(/ (id|data-name|class)="[^"]*"/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  iconCache.set(key, inner);
-  return inner;
+const PICKER_BODIES = new Map(PICKER_ICONS.map((i) => [i.key.slice(2), i.body]));
+/** The neutral icon name a node's icon resolves to ('cloud' when unknown). */
+export function iconName(name) {
+  const n = String(name || '');
+  if (PICKER_BODIES.has(n)) return n;
+  return LEGACY_ICONS[n] || 'cloud';
 }
-export const ICON_NAMES = Object.keys(ICON_SOURCE);
+/** The inner markup of a node icon's Carbon glyph (32×32 viewBox). */
+export function iconMarkup(name) {
+  return PICKER_BODIES.get(iconName(name)) || '';
+}
+/** Every icon name a node may use. */
+export const ICON_NAMES = [...PICKER_BODIES.keys()];
+
+/** A node icon as a nested <svg>: the team pack's glyph when `pack` ({ attrs, icons }) maps it, else Carbon. */
+function iconSvg(name, { x, y, size, color, pack }) {
+  const key = iconName(name);
+  const packed = pack?.icons?.[key];
+  if (packed && /viewBox="0 0 \d+ \d+"/.test(pack.attrs || '')) {
+    return `<svg x="${x}" y="${y}" width="${size}" height="${size}" color="${color}" ${String(pack.attrs).replace(/currentColor/g, color)} aria-hidden="true" data-icon="${escapeXml(key)}">${packed}</svg>`;
+  }
+  return `<svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="0 0 32 32" fill="${color}" aria-hidden="true" data-icon="${escapeXml(key)}">${iconMarkup(key)}</svg>`;
+}
 
 /* ---------- layout ---------- */
 
 // IBM Design Language technical diagrams (https://www.ibm.com/design/language/infographics/technical-diagrams/design/):
 // everything snaps to an 8px grid; large nodes with a 24px icon, 16px text margins and a 1px outline; connectors drawn
 // orthogonally on the grid. Nodes are 64px tall (the 48px default, expanded for a primary and a secondary line).
-export const LAYOUT = Object.freeze({ grid: 8, nodeW: 224, nodeH: 64, icon: 24, pad: 16, head: 48, rowGap: 24, colGap: 32, margin: 32, laneGap: 32, edge: 1.5 });
+export const LAYOUT = Object.freeze({ grid: 8, track: 16, nodeW: 224, nodeH: 64, icon: 24, pad: 16, head: 48, rowGap: 24, colGap: 32, margin: 32, laneGap: 32, edge: 1.5 });
 /** Where connectors meet a node (y offsets on the 8px grid): exits and entries never share a line in a channel. */
 export const PORTS = Object.freeze({ outRight: 16, outLeft: 24, inLeft: 40, inRight: 48 });
 
@@ -252,6 +247,8 @@ function depths(nodes, edges) {
 
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const G = LAYOUT.grid;
+// Parallel connector tracks sit 16px apart (two grid steps), so neighbouring lines and their junction dots never touch.
+const TR = LAYOUT.track;
 
 /** Tracks for a channel or corridor: keys in a stable order, each a grid step apart. */
 function trackMap() {
@@ -294,11 +291,27 @@ export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE) {
   let row = 0;
   if (main.length || plumbing) {
     let rows = 0;
-    main.forEach((lane, c) => {
-      const list = nodes.filter((n) => laneOf(n) === lane).sort(order);
-      list.forEach((n, j) => cell.set(n.id, { col: c, row: row + j }));
-      rows = Math.max(rows, list.length);
-    });
+    const lists = main.map((lane) => nodes.filter((n) => laneOf(n) === lane).sort(order));
+    const place = () => lists.forEach((list, c) => list.forEach((n, j) => cell.set(n.id, { col: c, row: row + j })));
+    place();
+    // Fewer crossings: within the same dependency depth, order each lane by the mean row of its neighbours in other
+    // lanes (a few barycentre sweeps), so connected resources line up. Foundations still come first.
+    const nbrs = new Map(nodes.map((n) => [n.id, []]));
+    for (const e of edges) {
+      nbrs.get(e.from).push(e.to);
+      nbrs.get(e.to).push(e.from);
+    }
+    for (let sweep = 0; sweep < 4; sweep += 1) {
+      lists.forEach((list, c) => {
+        const bary = new Map(list.map((n, j) => {
+          const rs = nbrs.get(n.id).map((id) => cell.get(id)).filter((p) => p && p.col !== c).map((p) => p.row);
+          return [n.id, rs.length ? rs.reduce((a, b) => a + b, 0) / rs.length : row + j];
+        }));
+        list.sort((a, b) => (depth.get(a.id) - depth.get(b.id)) || (bary.get(a.id) - bary.get(b.id)) || order(a, b));
+      });
+      place();
+    }
+    for (const list of lists) rows = Math.max(rows, list.length);
     if (plumbing) rows = Math.max(rows, Math.ceil((sideLines.length * 24 + L.pad) / (L.nodeH + L.rowGap)));
     rows = Math.max(rows, 1);
     bands.push({ kind: 'main', start: row, rows });
@@ -307,8 +320,15 @@ export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE) {
   const mainCols = main.length + (plumbing ? 1 : 0);
   const perRow = Math.max(mainCols, 3);
   let railCols = 0;
+  const colOf = (id) => cell.get(id)?.col;
   for (const lane of rail) {
-    const list = nodes.filter((n) => laneOf(n) === lane).sort(order);
+    // Rail resources are ordered by the mean column of what they connect to, so they sit nearer those lanes.
+    const meanCol = (n) => {
+      const cs = (edges.filter((e) => e.from === n.id || e.to === n.id).map((e) => colOf(e.from === n.id ? e.to : e.from))).filter((c) => c !== undefined);
+      return cs.length ? cs.reduce((a, b) => a + b, 0) / cs.length : perRow;
+    };
+    const mc = new Map(nodes.filter((n) => laneOf(n) === lane).map((n) => [n.id, meanCol(n)]));
+    const list = nodes.filter((n) => laneOf(n) === lane).sort((a, b) => (mc.get(a.id) - mc.get(b.id)) || order(a, b));
     list.forEach((n, j) => cell.set(n.id, { col: j % perRow, row: row + Math.floor(j / perRow) }));
     const rows = Math.ceil(list.length / perRow);
     railCols = Math.max(railCols, Math.min(list.length, perRow));
@@ -366,7 +386,7 @@ export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE) {
   const corKeys = cors.map((c) => c.keys());
 
   // ----- geometry: channel widths and corridor heights grow with their tracks, all on the 8px grid -----
-  const chW = chanKeys.map((k, c) => Math.max(c === 0 || c === totalCols ? 0 : L.colGap, G * (k.length + 1)));
+  const chW = chanKeys.map((k, c) => Math.max(c === 0 || c === totalCols ? 0 : L.colGap, TR * (k.length + 1)));
   const chX = [];
   const colX = [];
   let x = L.margin;
@@ -381,8 +401,8 @@ export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE) {
   const trackX = (c, key) => {
     const keys = chanKeys[c];
     const i = keys.indexOf(key);
-    const start = chX[c] + G * Math.floor((chW[c] / G - (keys.length - 1)) / 2);
-    return start + i * G;
+    const start = chX[c] + G * Math.floor((chW[c] - TR * (keys.length - 1)) / (2 * G));
+    return start + i * TR;
   };
   const corY = [];
   const rowY = [];
@@ -394,7 +414,7 @@ export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE) {
     y += L.head;
     for (let r = b.start; r < b.start + b.rows; r += 1) {
       corY[r] = y;
-      y += Math.max(r === b.start ? G : L.rowGap, G * (corKeys[r].length + 2));
+      y += Math.max(r === b.start ? G : L.rowGap, TR * (corKeys[r].length + 1));
       rowY[r] = y;
       y += L.nodeH;
     }
@@ -407,7 +427,7 @@ export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE) {
     }
     y = bottom + L.laneGap;
   }
-  const corTrackY = (r, key) => corY[r] + G * (corKeys[r].indexOf(key) + 1);
+  const corTrackY = (r, key) => corY[r] + TR * (corKeys[r].indexOf(key) + 1);
   const contentBottom = bands.length ? y - L.laneGap : L.margin;
   const outNodes = nodes.map((n) => {
     const c = cell.get(n.id);
@@ -437,7 +457,7 @@ export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE) {
   if (outNodes.some((n) => nodeBadges(n).some((b) => b.kind === 'failed'))) items.push({ kind: 'failed', text: 'Failed or to be replaced (dashed outline)' });
   if (outNodes.some((n) => n.drift)) items.push({ kind: 'drift', text: 'Drift: differs from the configuration' });
   if (outNodes.some((n) => n.incident)) items.push({ kind: 'incident', text: 'Incident: affected by an IBM Cloud incident' });
-  if (outNodes.some((n) => n.count > 1)) items.push({ kind: 'multi', text: 'Several instances (count in brackets)' });
+  if (outNodes.some((n) => n.count > 1)) items.push({ kind: 'multi', text: 'Several instances (×N)' });
   if (plumbing) items.push({ kind: 'collapsed', text: 'Collapsed group (dashed)' });
   items.push({ kind: 'group', text: 'Group: resources by function' });
   let width = Math.max(x + L.margin, 640);
@@ -486,8 +506,24 @@ export function edgeSegments(e) {
 }
 const onSeg = ([x1, y1, x2, y2], [px, py]) => px >= x1 && px <= x2 && py >= y1 && py <= y2 && (x1 === x2 ? px === x1 : py === y1);
 
-/** Points where a bundle branches: three or more directions meet among connectors that share an end. */
+/**
+ * Points where a bundle branches: three or more directions meet among connectors that share an end (the same target,
+ * or the same source). Lines that merely cross never make a dot, so each dot means exactly one shared route.
+ */
 function findJunctions(edges) {
+  const groups = new Map();
+  for (const e of edges) {
+    for (const k of [`to:${e.to}`, `from:${e.from}`]) {
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(e);
+    }
+  }
+  const out = new Map();
+  for (const list of groups.values()) if (list.length > 1) for (const p of bundleJunctions(list)) out.set(`${p[0]},${p[1]}`, p);
+  return [...out.values()].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+}
+
+function bundleJunctions(edges) {
   const dirs = new Map();
   const add = (p, d) => {
     const k = `${p[0]},${p[1]}`;
@@ -536,9 +572,33 @@ export function nodeBadges(n) {
   return out;
 }
 
-/** Accessible name for a node: name, product, lane, region, status. */
+/** Fit `head` + `tail` into `max` characters, shortening the head first so the tail (qualifier, ×N) always shows. */
+function fit(head, tail, max) {
+  const h = String(head ?? '');
+  if (h.length + tail.length <= max) return h + tail;
+  const room = max - tail.length;
+  return room >= 4 ? `${h.slice(0, room - 1)}…${tail}` : clip(h + tail, max);
+}
+
+/**
+ * The two lines of a node: its name (with "×N" for several instances, the guidance's multi-instance mark) and its
+ * product, with the qualifier that tells same-named nodes apart (drawn at 12px). Each fits the box; the qualifier
+ * and count survive clipping.
+ */
+export function nodeLines(n) {
+  const count = n.count > 1 ? ` ×${n.count}` : '';
+  const q = n.qualifier ? ` · ${clip(n.qualifier, 12)}` : '';
+  return [fit(n.name, count, 20), fit(n.product || n.type, q, q ? 27 : 22)];
+}
+
+/** The name a person reads for a node: name, its qualifier when one is needed, product. */
+export function nodeTitle(n) {
+  return `${n.name}${n.qualifier ? ` · ${n.qualifier}` : ''}`;
+}
+
+/** Accessible name for a node: name, qualifier, product, lane, region, status. */
 export function nodeLabel(n, style = DEFAULT_DIAGRAM_STYLE) {
-  const parts = [n.name, n.product || n.type, `${style.names?.[n.lane] || n.lane} group`];
+  const parts = [nodeTitle(n), n.product || n.type, `${style.names?.[n.lane] || n.lane} group`];
   if (n.count > 1) parts.push(`${n.count} instances`);
   if (n.region && n.region !== 'global') parts.push(n.region);
   for (const b of nodeBadges(n)) parts.push(b.text);
@@ -566,7 +626,7 @@ function pathData(points, corners) {
  * The whole diagram as a standalone SVG document (all text escaped). `selected` outlines one node; `theme: 'dark'`
  * uses the dark tokens (Gray 100 canvas); `interactive` makes each node a named, focusable button for the viewer.
  */
-export function renderSvg(layout, style = DEFAULT_DIAGRAM_STYLE, { title = 'Architecture', description = '', selected = '', theme = 'light', interactive = false } = {}) {
+export function renderSvg(layout, style = DEFAULT_DIAGRAM_STYLE, { title = 'Architecture', description = '', selected = '', theme = 'light', interactive = false, iconPack = null } = {}) {
   const T = (theme === 'dark' ? style.darkTokens : style.tokens) || (theme === 'dark' ? DEFAULT_DIAGRAM_STYLE.darkTokens : DEFAULT_DIAGRAM_STYLE.tokens);
   const L = LAYOUT;
   const out = [];
@@ -586,7 +646,7 @@ export function renderSvg(layout, style = DEFAULT_DIAGRAM_STYLE, { title = 'Arch
   for (const e of layout.edges) {
     out.push(`<path class="arch-edge" data-from="${escapeXml(e.from)}" data-to="${escapeXml(e.to)}" d="${pathData(e.points, style.corners)}" fill="none" stroke="${T.edge}" stroke-width="${L.edge}" stroke-linejoin="miter" marker-end="url(#arch-arrow)"/>`);
   }
-  for (const [jx, jy] of layout.junctions || []) out.push(`<circle class="arch-junction" cx="${jx}" cy="${jy}" r="3" fill="${T.edge}"/>`);
+  for (const [jx, jy] of layout.junctions || []) out.push(`<circle class="arch-junction" cx="${jx}" cy="${jy}" r="4" fill="${T.edge}"/>`);
   for (const n of layout.nodes) {
     const badges = nodeBadges(n);
     const failed = badges.some((b) => b.kind === 'failed');
@@ -597,10 +657,12 @@ export function renderSvg(layout, style = DEFAULT_DIAGRAM_STYLE, { title = 'Arch
     // Several instances: two offset outlines behind the node, the count in brackets after the name.
     if (n.count > 1) for (const o of [8, 4]) out.push(`<rect x="${o}" y="${-o}" width="${n.w}" height="${n.h}" fill="${T.node}" stroke="${T.border}" stroke-width="1"/>`);
     out.push(`<rect class="arch-box" width="${n.w}" height="${n.h}" fill="${sel ? T.selected : T.node}" stroke="${sel ? T.accent : failed ? T.danger : T.border}" stroke-width="${sel ? 2 : 1}"${failed && !sel ? ' stroke-dasharray="6 3"' : ''}/>`);
-    out.push(`<svg x="${L.pad}" y="${(n.h - L.icon) / 2}" width="${L.icon}" height="${L.icon}" viewBox="0 0 32 32" fill="${T.text}" aria-hidden="true">${iconMarkup(n.icon)}</svg>`);
+    out.push(iconSvg(n.icon, { x: L.pad, y: (n.h - L.icon) / 2, size: L.icon, color: T.text, pack: iconPack }));
     const tx = L.pad * 2 + L.icon;
-    out.push(`<text x="${tx}" y="28" font-size="14" font-weight="600" fill="${T.text}">${escapeXml(clip(n.count > 1 ? `${n.name} (${n.count})` : n.name, 20))}</text>`);
-    out.push(`<text x="${tx}" y="46" font-size="14" fill="${T.muted}">${escapeXml(clip(n.product || n.type, 20))}</text>`);
+    const [line1, line2] = nodeLines(n);
+    out.push(`<text x="${tx}" y="28" font-size="14" font-weight="600" fill="${T.text}">${escapeXml(line1)}</text>`);
+    // A qualified product line ("Subnet · management") drops to 12px, the smallest diagram text, to fit both.
+    out.push(`<text x="${tx}" y="46" font-size="${n.qualifier ? 12 : 14}" fill="${T.muted}">${escapeXml(line2)}</text>`);
     let bx = n.w - 8;
     for (const b of badges.slice(0, 2).reverse()) {
       const w = Math.ceil((b.text.length * 6.6 + 16) / 2) * 2;
@@ -636,7 +698,7 @@ export const CATALOG_SVG_LIMITS = Object.freeze({ maxBytes: 1024 * 1024, maxWidt
 export function toCatalogSvg(layout, style = DEFAULT_DIAGRAM_STYLE, { title = 'Architecture', description = '', fonts = {} } = {}) {
   const lightStyle = { ...style, font: "'IBM Plex Sans', 'Helvetica Neue', Arial, sans-serif" };
   let svg = renderSvg(layout, lightStyle, { title, description: String(description).slice(0, 4000), theme: 'light' });
-  const scale = Math.min(1, CATALOG_SVG_LIMITS.maxWidth / layout.width, CATALOG_SVG_LIMITS.maxHeight / layout.height);
+  const { scale } = catalogFit(layout);
   const w = Math.round(layout.width * scale);
   const hgt = Math.round(layout.height * scale);
   svg = svg.replace(`width="${layout.width}" height="${layout.height}"`, `width="${w}" height="${hgt}"`);
@@ -644,6 +706,58 @@ export function toCatalogSvg(layout, style = DEFAULT_DIAGRAM_STYLE, { title = 'A
   const css = face(fonts.regular, 400) + face(fonts.semibold, 600);
   if (css) svg = svg.replace('<defs>', `<defs><style>/* IBM Plex Sans, SIL Open Font License 1.1 */${css}</style>`);
   return svg;
+}
+
+/** The smallest text in a diagram (legend, side group) in px, before any scaling. */
+export const MIN_DIAGRAM_TEXT = 12;
+
+/**
+ * How a layout fits the catalog artboard: the scale, the smallest text size after scaling, and whether that stays
+ * readable (at least 12px). When it doesn't, the viewer offers the overview (overviewGraph) instead.
+ */
+export function catalogFit(layout) {
+  const scale = Math.min(1, CATALOG_SVG_LIMITS.maxWidth / layout.width, CATALOG_SVG_LIMITS.maxHeight / layout.height);
+  const minText = Math.round(MIN_DIAGRAM_TEXT * scale * 10) / 10;
+  return { scale, minText, readable: minText >= MIN_DIAGRAM_TEXT };
+}
+
+/**
+ * An overview of a graph for small exports: one node per service (VPC, Code Engine…) in each lane (instances added up, "×N"), edges
+ * merged between them, the access group kept. Same shape as a graph, so it lays out and exports the same way.
+ */
+export function overviewGraph(graph) {
+  const groups = new Map();
+  const groupOf = new Map();
+  for (const n of graph?.nodes || []) {
+    const product = n.service || n.product || n.type;
+    const key = `${n.config ? `${n.config}:` : ''}${n.lane}:${product}`;
+    if (!groups.has(key)) groups.set(key, { id: `overview:${key}`, address: key, type: n.type, name: product, product: '', lane: n.lane, icon: n.icon, region: n.region, count: 0, members: 0, status: 'active' });
+    const g = groups.get(key);
+    g.count += n.count || 1;
+    g.members += 1;
+    if (g.region !== n.region) g.region = 'global';
+    if (nodeBadges(n).some((b) => b.kind === 'failed')) g.status = n.status;
+    groupOf.set(n.id, g.id);
+  }
+  for (const g of groups.values()) g.product = `${g.members} resource${g.members === 1 ? '' : 's'}`;
+  const edges = new Map();
+  for (const e of graph?.edges || []) {
+    const [from, to] = [groupOf.get(e.from), groupOf.get(e.to)];
+    if (from && to && from !== to) edges.set(`${from}>${to}`, { from, to });
+  }
+  return { ...graph, nodes: [...groups.values()], edges: [...edges.values()], overview: true };
+}
+
+/**
+ * Soft problems with a catalog SVG that still let it download: IBM Plex Sans not embedded (the viewer's machine
+ * would substitute a font), or text scaled under 12px.
+ */
+export function catalogSvgWarnings(svg, layout) {
+  const out = [];
+  if (!/@font-face\{font-family:'IBM Plex Sans'/.test(String(svg || ''))) out.push('IBM Plex Sans couldn’t be embedded, so viewers may see a substitute font');
+  const fitInfo = layout ? catalogFit(layout) : null;
+  if (fitInfo && !fitInfo.readable) out.push(`at catalog size the smallest text is ${fitInfo.minText}px, under ${MIN_DIAGRAM_TEXT}px`);
+  return out;
 }
 
 /** Why an SVG would not be catalog-ready ([] when it is): size, dimensions, self-containment, title, background. */
@@ -698,7 +812,7 @@ export function toMermaid(graph, style = DEFAULT_DIAGRAM_STYLE) {
     const list = nodes.filter((n) => (LANE_IDS.includes(n.lane) ? n.lane : 'Other') === lane);
     if (!list.length) continue;
     lines.push(`  subgraph lane_${lane}["${q(style.names?.[lane] || lane)}"]`);
-    for (const n of list) lines.push(`    ${key.get(n.id)}["${q(n.name)}<br/>${q(n.product || n.type)}"]`);
+    for (const n of list) lines.push(`    ${key.get(n.id)}["${q(nodeTitle(n))}${n.count > 1 ? ` ×${n.count}` : ''}<br/>${q(n.product || n.type)}"]`);
     lines.push('  end');
   }
   if (graph?.plumbing?.count) lines.push(`  plumbing[["Access and policies (${graph.plumbing.count})"]]`);
@@ -708,18 +822,31 @@ export function toMermaid(graph, style = DEFAULT_DIAGRAM_STYLE) {
   return `${lines.join('\n')}\n`;
 }
 
-/** The text alternative: every lane, node, its status and what it depends on, in reading order. */
+/** A module path in words: module.landing_zone.module.vpc["workload"] → landing_zone › vpc["workload"]. */
+function moduleText(m) {
+  return String(m || '').split(/\.?module\./).filter(Boolean).join(' › ');
+}
+
+/**
+ * The text alternative: every lane, node (name, the qualifier that tells same-named nodes apart, product, Terraform
+ * type, module, instance count, region, status) and what it depends on, in reading order; resources with no
+ * connection either way are flagged.
+ */
 export function toText(graph, style = DEFAULT_DIAGRAM_STYLE) {
   const nodes = graph?.nodes || [];
-  const name = new Map(nodes.map((n) => [n.id, `${n.name}${n.product ? ` (${n.product})` : ''}`]));
-  const lanes = [...(style.lanes || []), ...(style.rail || [])].filter((l) => nodes.some((n) => (LANE_IDS.includes(n.lane) ? n.lane : 'Other') === l));
-  const out = [`${graph?.project?.name || 'Project'} architecture: ${nodes.length} resource${nodes.length === 1 ? '' : 's'} in ${lanes.length} lane${lanes.length === 1 ? '' : 's'}${graph?.edges?.length ? `, ${graph.edges.length} dependenc${graph.edges.length === 1 ? 'y' : 'ies'}` : ''}.`];
+  const edges = graph?.edges || [];
+  const name = new Map(nodes.map((n) => [n.id, `${nodeTitle(n)}${n.product ? ` (${n.product})` : ''}`]));
+  const linked = new Set(edges.flatMap((e) => [e.from, e.to]));
+  const lonely = nodes.filter((n) => !linked.has(n.id));
+  const laneOfN = (n) => (LANE_IDS.includes(n.lane) ? n.lane : 'Other');
+  const lanes = [...(style.lanes || []), ...(style.rail || [])].filter((l) => nodes.some((n) => laneOfN(n) === l));
+  const out = [`${graph?.project?.name || 'Project'} architecture: ${nodes.length} resource${nodes.length === 1 ? '' : 's'} in ${lanes.length} lane${lanes.length === 1 ? '' : 's'}${edges.length ? `, ${edges.length} dependenc${edges.length === 1 ? 'y' : 'ies'}` : ''}${lonely.length && edges.length ? `; ${lonely.length} not connected to anything` : ''}.`];
   for (const lane of lanes) {
     out.push('', `${style.names?.[lane] || lane}:`);
-    for (const n of nodes.filter((x) => (LANE_IDS.includes(x.lane) ? x.lane : 'Other') === lane).sort((a, b) => byText(String(a.name), String(b.name)))) {
-      const deps = (graph.edges || []).filter((e) => e.from === n.id).map((e) => name.get(e.to)).filter(Boolean);
-      const cues = nodeBadges(n).map((b) => b.text);
-      out.push(`- ${name.get(n.id)}${n.region && n.region !== 'global' ? `, ${n.region}` : ''}${cues.length ? `, ${cues.join(', ')}` : ''}${deps.length ? `; depends on ${deps.join(', ')}` : ''}`);
+    for (const n of nodes.filter((x) => laneOfN(x) === lane).sort((a, b) => byText(nodeTitle(a), nodeTitle(b)))) {
+      const deps = edges.filter((e) => e.from === n.id).map((e) => name.get(e.to)).filter(Boolean);
+      const facts = [n.type, n.module ? `module ${moduleText(n.module)}` : '', n.count > 1 ? `${n.count} instances` : '', n.region && n.region !== 'global' ? n.region : '', ...nodeBadges(n).map((b) => b.text)].filter(Boolean);
+      out.push(`- ${name.get(n.id)}, ${facts.join(', ')}${deps.length ? `; depends on ${deps.join(', ')}` : ''}${edges.length && !linked.has(n.id) ? '; not connected' : ''}`);
     }
   }
   if (graph?.plumbing?.count) out.push('', `Access and policies (${graph.plumbing.count}): ${(graph.plumbing.groups || []).map((g) => `${g.label} (${g.count})`).join(', ')}.`);

@@ -426,14 +426,16 @@ async function teamspace(browser) {
           await close();
         }
         await drawer(page, { ...common, name: 'account', open: '#tc-user-avatar' });
-        // Project details (the tile's quiet Details link): the action row, then the Architecture accordion with the preview.
+        // Project details (the tile's quiet Details link): its notices when there are any, then the action row, then
+        // the Architecture accordion with the preview.
         const previewCheck = async () => {
           await page.locator('#tc-drawer .tc-arch-preview-btn, #tc-drawer .tc-arch-preview .tc-empty').first().waitFor({ state: 'visible', timeout: 5000 });
-          const order = await page.evaluate(() => [...document.querySelectorAll('#tc-drawer-body > *')].slice(0, 2).map((n) => `${n.className} ${n.querySelector('.tc-arch-preview') ? 'has-preview' : ''}`));
-          if (!/tc-drawer-actions/.test(order[0] || '') || !/has-preview/.test(order[1] || '')) throw new Error(`project details should open with the action row, then the Architecture accordion (${order.join(' | ')})`);
+          const order = await page.evaluate(() => [...document.querySelectorAll('#tc-drawer-body > *')].filter((n) => !n.hidden).slice(0, 3).map((n) => `${n.className} ${n.querySelector('.tc-arch-preview') ? 'has-preview' : ''}`));
+          if (/tc-proj-notices/.test(order[0] || '')) order.shift();
+          if (!/tc-drawer-actions/.test(order[0] || '') || !/has-preview/.test(order[1] || '')) throw new Error(`project details should open with notices (if any), the action row, then the Architecture accordion (${order.join(' | ')})`);
         };
         await drawer(page, { ...common, name: 'project', open: '#tc-projects-grid .tc-view-outputs-link', check: previewCheck });
-        // Live architecture viewer: from a project tile's diagram icon button (no overflow menu on tiles). Clicking a
+        // Live architecture viewer: from project details (no diagram button or overflow menu on tiles). Clicking a
         // resource fills the details panel with its name and type; the selected state is screenshotted and axe-checked.
         const archCheck = async (label) => {
           const node = page.locator('#tc-drawer .tc-arch-world [data-node-id]').first();
@@ -449,7 +451,21 @@ async function teamspace(browser) {
           await axe(page, `${label} › selected`, '#tc-drawer', theme);
           await page.keyboard.press('Escape');
         };
-        await drawer(page, { ...common, name: 'architecture', open: '#tc-projects-grid .tc-project-diagram', check: archCheck });
+        // The viewer opens from project details (Architecture section preview), not from the tile.
+        const openDetailsForDiagram = async () => {
+          await page.locator('#tc-projects-grid .tc-view-outputs-link').first().click();
+          const preview = page.locator('#tc-drawer .tc-arch-preview-btn').first();
+          await preview.waitFor({ state: 'visible', timeout: 6000 }).catch(() => {});
+          return preview;
+        };
+        // Closing the viewer returns to project details, so Close twice.
+        const closeViewer = async () => {
+          await page.locator('#tc-drawer-close').click();
+          await page.waitForTimeout(400);
+          if (await page.locator('#tc-drawer').isVisible()) await page.locator('#tc-drawer-close').click();
+          await page.locator('#tc-drawer').waitFor({ state: 'hidden', timeout: 3000 }).catch(() => fail(`${vp.name} ${theme.name}: viewer and details did not close`));
+        };
+        await drawer(page, { ...common, name: 'architecture', open: '#tc-drawer .tc-arch-preview-btn', reveal: openDetailsForDiagram, check: archCheck, close: closeViewer });
         await drawer(page, { ...common, name: 'edit-shortcuts', open: '#tc-btn-edit-shortcuts' });
         if (theme.name === 'light') await panelStability(page, vp, close);
         // Once per theme (wide screens): adding to the team catalog imports in the background.

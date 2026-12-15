@@ -4,8 +4,9 @@ import fs from 'node:fs/promises';
 import { loadConfig } from '../src/config.js';
 import { createStore } from '../src/store.js';
 import { createProjectsService } from '../src/services/ibmProjects.js';
-import { buildGraph, classifyResource, createArchitectureService, plumbingLabel, sanitizeState } from '../src/architecture.js';
-import { CATALOG_SVG_LIMITS, catalogSvgProblems, DEFAULT_DIAGRAM_STYLE, edgeSegments, layoutGraph, parseDiagramStyle, renderSvg, toCatalogSvg, toMermaid, toText } from '../public/architectureLayout.js';
+import { annotate, buildGraph, classifyResource, createArchitectureService, DEMO_STATES, OTHER_ALLOWLIST, plumbingLabel, sanitizeState } from '../src/architecture.js';
+import { projectNotices } from '../public/projectNotices.js';
+import { CATALOG_SVG_LIMITS, catalogFit, catalogSvgProblems, catalogSvgWarnings, DEFAULT_DIAGRAM_STYLE, edgeSegments, ICON_NAMES, layoutGraph, nodeLines, overviewGraph, parseDiagramStyle, renderSvg, toCatalogSvg, toMermaid, toText } from '../public/architectureLayout.js';
 import { showsStatusPill } from '../public/projectTile.js';
 import { validateSkillFile } from '../src/repo/schemas.js';
 import { fakeIamService, jsonResponse, makeTempDir, PROD_ENV, startServer } from './helpers.js';
@@ -56,7 +57,7 @@ test('classification: function lanes and icons from the curated table; plumbing 
   assert.equal(lane('ibm_resource_instance', { crn: 'crn:v1:bluemix:public:cloud-object-storage:global:a/1::c::' }), 'Storage');
   assert.equal(lane('ibm_resource_instance', { crn: 'crn:v1:bluemix:public:logs:eu-de:a/1::l::' }), 'Observability');
   // Product names come from the status map and stay on nodes.
-  assert.equal(classifyResource('ibm_code_engine_app').product, 'Code Engine');
+  assert.equal(classifyResource('ibm_code_engine_app').product, 'Code Engine app');
   assert.equal(classifyResource('ibm_resource_instance', { crn: 'crn:v1:bluemix:public:cloud-object-storage:global:a/1::c::' }).product, 'Object Storage');
   for (const t of ['ibm_iam_authorization_policy', 'ibm_iam_access_group_policy', 'ibm_iam_trusted_profile_policy', 'ibm_resource_key', 'random_string', 'time_sleep', 'null_resource']) assert.ok(plumbingLabel(t), `${t} is plumbing`);
   for (const t of ['ibm_iam_trusted_profile', 'ibm_iam_access_group', 'ibm_cos_bucket']) assert.equal(plumbingLabel(t), '', `${t} is drawn`);
@@ -71,7 +72,7 @@ test('sanitization: only type, name, module, id/CRN, region, dependencies and st
   const json = JSON.stringify(out);
   assert.doesNotMatch(json, /S3cr3t|prod-secret-key|postgres|apikey|password|credentials/);
   assert.ok(!out.some((r) => r.type === 'ibm_resource_group'), 'data sources dropped');
-  const allowed = new Set(['address', 'type', 'name', 'module', 'count', 'id', 'crn', 'region', 'dependencies', 'status']);
+  const allowed = new Set(['address', 'type', 'name', 'module', 'instance', 'count', 'id', 'crn', 'region', 'dependencies', 'status']);
   for (const r of out) for (const k of Object.keys(r)) assert.ok(allowed.has(k), `unexpected field ${k}`);
   const bucket = out.find((r) => r.type === 'ibm_cos_bucket');
   assert.equal(bucket.module, 'module.storage');
@@ -131,7 +132,7 @@ test('layout: deterministic, orthogonal, no overlapping nodes; lanes named by fu
   assert.doesNotMatch(svg, /S3cr3t/);
   assert.match(svg, />Replace</, 'status has a word, not only colour');
   assert.match(toMermaid(g), /^flowchart LR\n {2}subgraph lane_Networking\["Networking"\]/);
-  assert.match(toText({ ...g, project: { name: 'p' } }), /^p architecture: 5 resources in 4 lanes, \d+ dependencies\./);
+  assert.match(toText({ ...g, project: { name: 'p' } }), /^p architecture: 5 resources in 4 lanes, \d+ dependencies(; \d+ not connected to anything)?\./);
 });
 
 test('carbon-diagram-style skill: valid starter, parses cleanly; brand lane names, weak contrast and unknown lanes are refused', () => {
@@ -334,7 +335,7 @@ test('layout: connectors are bundled on shared trunks, never parallel duplicates
   assert.match(svg, /class="arch-legend"/, 'a legend is always drawn');
   assert.match(svg, /data-kind="edge"/);
   assert.match(svg, /data-kind="multi"/);
-  assert.match(svg, /app3 \(3\)/, 'several instances: count in brackets');
+  assert.match(svg, /app3 ×3/, 'several instances: ×N after the name');
   assert.doesNotMatch(svg, /tabindex/, 'downloads are not interactive');
   const live = renderSvg(a, DEFAULT_DIAGRAM_STYLE, { title: 't', interactive: true, selected: 'db', theme: 'dark' });
   assert.equal((live.match(/role="button"/g) || []).length, a.nodes.length, 'every resource is a named button in the viewer');
@@ -372,4 +373,176 @@ test('project tiles: healthy projects show no status pill; anything needing atte
   assert.equal(showsStatusPill({ ...ok, statusTone: 'yellow', statusLabel: 'Needs attention' }), true);
   assert.equal(showsStatusPill({ ...ok, statusTone: 'red', statusLabel: 'Deploy failed' }), true);
   assert.equal(showsStatusPill({ ...ok, statusTone: 'neutral', statusLabel: 'Deploying…', pending: true }), true);
+});
+
+/* ---------- realistic fixtures (minimal Terraform v4 states: types, modules, instances, dependencies, CRNs) ---------- */
+
+const FIXTURES = ['a-tiny-serverless', 'b-teamspace', 'c-vpc-landing-zone', 'd-openshift-vpc', 'e-data-ai', 'f-messy-mix'];
+const fixture = async (name) => JSON.parse(await fs.readFile(new URL(`./fixtures/architecture/${name}.state.json`, import.meta.url), 'utf8'));
+
+test('module instances: for_each/count module calls stay separate resources, never dropped (landing zone 43 resources)', async () => {
+  const state = await fixture('c-vpc-landing-zone');
+  const managed = state.resources.length;
+  const res = sanitizeState(state);
+  assert.equal(res.length, managed, 'one entry per managed resource block');
+  assert.equal(res.length, 43);
+  const vpcs = res.filter((r) => r.type === 'ibm_is_vpc' && r.name === 'vpc');
+  assert.deepEqual(vpcs.map((r) => r.instance).sort(), ['management', 'workload']);
+  assert.equal(vpcs[0].module, 'module.landing_zone.module.vpc["management"]');
+  // A module called once keeps no key; instance counts inside a module stay on the node.
+  const vsi = res.find((r) => r.type === 'ibm_is_instance');
+  assert.equal(vsi.module, 'module.landing_zone.module.vsi');
+  assert.equal(vsi.count, 3);
+  const g = buildGraph(res);
+  // Dependencies without module keys go to the same module instance when there is one, else to every instance.
+  const subnetM = 'module.landing_zone.module.vpc["management"].ibm_is_subnet.subnet';
+  assert.ok(g.edges.some((e) => e.from === subnetM && e.to === 'module.landing_zone.module.vpc["management"].ibm_is_vpc.vpc'));
+  assert.ok(!g.edges.some((e) => e.from === subnetM && e.to.includes('workload')), 'never wired across module instances');
+  const vsiDeps = g.edges.filter((e) => e.from === vsi.address && e.to.endsWith('ibm_is_subnet.subnet'));
+  assert.equal(vsiDeps.length, 2, 'an unkeyed dependency from outside reaches every instance');
+  // Same-named nodes read differently: the module instance is the qualifier, in the diagram and the text.
+  const vpcNodes = g.nodes.filter((n) => n.type === 'ibm_is_vpc');
+  assert.deepEqual(vpcNodes.map((n) => n.qualifier).sort(), ['management', 'workload']);
+  assert.match(nodeLines(vpcNodes[0])[1], /^VPC · (management|workload)$/);
+  const text = toText({ ...g, project: { name: 'lz' } });
+  assert.match(text, /- vpc · management \(VPC\), ibm_is_vpc, module landing_zone › vpc\["management"\]/);
+  assert.match(text, /vsi \(Virtual server\), ibm_is_instance, module landing_zone › vsi, 3 instances/);
+  const labels = g.nodes.map((n) => `${n.name}|${n.qualifier || ''}|${n.product}`);
+  assert.equal(new Set(labels).size, labels.length, 'no two nodes read the same');
+});
+
+test('module keys: unsafe for_each keys never leave, merged duplicates add up', () => {
+  const inst = (deps = []) => ({ attributes: {}, dependencies: deps });
+  const res = sanitizeState({ resources: [
+    { mode: 'managed', type: 'ibm_cos_bucket', name: 'b', module: 'module.s["prod-secret-key"]', instances: [inst()] },
+    { mode: 'managed', type: 'ibm_cos_bucket', name: 'b', module: 'module.s["other"]', instances: [inst(), inst()] },
+    { mode: 'managed', type: 'ibm_cos_bucket', name: 'b', module: 'module.s["other"]', instances: [inst()] }
+  ] });
+  assert.doesNotMatch(JSON.stringify(res), /secret/);
+  assert.deepEqual(res.map((r) => r.instance), ['#2', 'other']);
+  assert.equal(res.find((r) => r.instance === 'other').count, 3, 'a repeated address is merged, not dropped');
+});
+
+test('classification: no fixture resource lands in "Other" unless allowlisted; every node has a product and a known icon', async () => {
+  for (const name of FIXTURES) {
+    const g = buildGraph(sanitizeState(await fixture(name)));
+    for (const n of g.nodes) {
+      if (n.lane === 'Other') assert.ok(OTHER_ALLOWLIST.includes(n.type), `${name}: ${n.type} is unclassified`);
+      assert.ok(n.product, `${name}: ${n.type} has a product name`);
+      assert.ok(ICON_NAMES.includes(n.icon), `${name}: ${n.type} icon ${n.icon}`);
+    }
+  }
+  const p = (t, crn) => classifyResource(t, { crn }).product;
+  const crn = (svc) => `crn:v1:bluemix:public:${svc}:us-south:a/1::x::`;
+  assert.equal(p('ibm_is_subnet'), 'Subnet');
+  assert.equal(p('ibm_is_lb'), 'Load balancer');
+  assert.equal(p('ibm_is_volume'), 'Block volume');
+  assert.equal(p('ibm_code_engine_job'), 'Code Engine job');
+  assert.equal(p('ibm_code_engine_secret'), 'Code Engine secret');
+  assert.equal(p('ibm_is_security_group'), 'Security group');
+  assert.equal(p('ibm_resource_instance', crn('dashdb-for-transactions')), 'Db2');
+  assert.equal(p('ibm_resource_instance', crn('data-science-experience')), 'watsonx.ai Studio');
+  assert.equal(p('ibm_resource_instance', crn('aiopenscale')), 'watsonx.governance');
+  assert.equal(p('ibm_database', crn('databases-for-postgresql')), 'PostgreSQL database');
+  assert.equal(classifyResource('ibm_is_ssh_key').lane, 'Security');
+  assert.equal(classifyResource('ibm_is_flow_log').lane, 'Observability');
+  assert.equal(classifyResource('ibm_db2').lane, 'Storage');
+  assert.equal(classifyResource('ibm_resource_instance', { crn: crn('aiopenscale') }).lane, 'AI');
+  for (const t of ['ibm_resource_group', 'ibm_iam_access_group_dynamic_rule']) assert.ok(plumbingLabel(t), `${t} collapses`);
+  // Icons are per service, not per lane.
+  const icon = (t, c) => classifyResource(t, { crn: c }).icon;
+  assert.notEqual(icon('ibm_is_lb'), icon('ibm_is_subnet'));
+  assert.notEqual(icon('ibm_kms_key'), icon('ibm_sm_arbitrary_secret'));
+  assert.notEqual(icon('ibm_container_vpc_cluster'), icon('ibm_code_engine_app'));
+});
+
+test('icons: a team icon pack draws the names it maps; Carbon draws the rest', () => {
+  const layout = layoutGraph({ nodes: [{ id: 'a', name: 'a', lane: 'Storage', icon: 'data--base', type: 't' }, { id: 'b', name: 'b', lane: 'Storage', icon: 'router', type: 't' }], edges: [] });
+  const svg = renderSvg(layout, DEFAULT_DIAGRAM_STYLE, { iconPack: { attrs: 'viewBox="0 0 24 24" fill="none" stroke="currentColor"', icons: { 'data--base': '<path d="M1 1"/>' } } });
+  assert.match(svg, /<svg [^>]*viewBox="0 0 24 24"[^>]*stroke="#161616"[^>]*data-icon="data--base"><path d="M1 1"\/>/);
+  assert.match(svg, /<svg [^>]*viewBox="0 0 32 32"[^>]*data-icon="router">/);
+});
+
+test('connectors: parallel tracks at least 16px apart; junction dots only where lines share an end', async () => {
+  const g = buildGraph(sanitizeState(await fixture('c-vpc-landing-zone')));
+  const layout = layoutGraph(g);
+  const verticals = new Map();
+  for (const e of layout.edges) {
+    for (const [x1, y1, x2, y2] of edgeSegments(e)) if (x1 === x2 && y1 !== y2) {
+      if (!verticals.has(x1)) verticals.set(x1, []);
+      verticals.get(x1).push([y1, y2, e]);
+    }
+  }
+  const xs = [...verticals.keys()].sort((a, b) => a - b);
+  for (let i = 1; i < xs.length; i += 1) {
+    const gap = xs[i] - xs[i - 1];
+    if (gap >= 16) continue;
+    // Closer verticals must not run side by side.
+    for (const [a1, a2] of verticals.get(xs[i])) for (const [b1, b2] of verticals.get(xs[i - 1])) assert.ok(a2 <= b1 || b2 <= a1, `tracks ${xs[i - 1]} and ${xs[i]} run in parallel ${gap}px apart`);
+  }
+  for (const [jx, jy] of layout.junctions) {
+    const through = layout.edges.filter((e) => edgeSegments(e).some(([x1, y1, x2, y2]) => jx >= x1 && jx <= x2 && jy >= y1 && jy <= y2));
+    const ends = new Set(through.map((e) => e.to)).size === 1 || new Set(through.map((e) => e.from)).size === 1;
+    const shared = through.some((e) => through.some((f) => f !== e && (f.to === e.to || f.from === e.from)));
+    assert.ok(ends || shared, `junction ${jx},${jy} joins connectors that share an end`);
+  }
+});
+
+test('catalog export: too-small text is detected and the overview groups by product and fits', async () => {
+  const g = buildGraph(sanitizeState(await fixture('f-messy-mix')));
+  const full = layoutGraph(g);
+  const fitFull = catalogFit(full);
+  assert.equal(fitFull.readable, false);
+  assert.ok(fitFull.minText < 12);
+  const ov = overviewGraph(g);
+  assert.ok(ov.nodes.length < g.nodes.length);
+  assert.ok(ov.nodes.every((n) => n.product.endsWith('resource') || n.product.endsWith('resources')));
+  const ovLayout = layoutGraph(ov);
+  const svg = toCatalogSvg(ovLayout, DEFAULT_DIAGRAM_STYLE, { title: 't', description: toText(ov), fonts: { regular: 'AAAA', semibold: 'AAAA' } });
+  assert.deepEqual(catalogSvgProblems(svg), []);
+  assert.ok(catalogSvgWarnings(svg, ovLayout).every((w) => !/Plex/.test(w)), 'Plex embedded');
+  assert.match(catalogSvgWarnings(toCatalogSvg(full, DEFAULT_DIAGRAM_STYLE, { title: 't' }), full).join(' '), /Plex.*\n?|under 12px/);
+});
+
+/* ---------- one notices model: the project panel and the diagram's badges agree ---------- */
+
+test('notices: one model with stable ids; panel notice ids == diagram badge notice ids for fixture projects', () => {
+  const incident = { matched: true, tone: 'red', kind: 'incident', title: 'VPC API errors in us-south', url: 'https://cloud.ibm.com/status', services: ['vpc'], regions: ['us-south'] };
+  const cases = [
+    ['dev-sandbox-vpc', { name: 'dev-sandbox-vpc', statusTone: 'yellow', needsAttentionState: [{ event_id: 'drift_detected', message: 'drift detected on security group rule' }] }, [incident]],
+    ['prod-internal-radio', { name: 'prod-internal-radio', status: 'deploy_failed', statusLabel: 'Deploy failed', statusTone: 'red', needsAttentionState: [{ event_id: 'deploy_failed', message: 'Last deployment failed in us-south' }], selfDestruct: { expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString() } }, []]
+  ];
+  for (const [demo, project, incidents] of cases) {
+    const g = annotate(buildGraph(sanitizeState(DEMO_STATES[demo]('us-south'))), { project, notices: incidents });
+    // The panel renders g.notices; the diagram badges nodes by noticeIds.
+    const panelIds = g.notices.filter((n) => n.nodes.length).map((n) => n.id).sort();
+    const badgeIds = [...new Set(g.nodes.flatMap((n) => n.noticeIds || []))].sort();
+    assert.deepEqual(badgeIds, panelIds, `${demo}: every node-linked notice is a badge and every badge is a notice`);
+    for (const n of g.nodes) if (n.drift || n.incident) assert.ok(n.noticeIds?.length, `${demo}: ${n.id} badge has a notice`);
+    assert.equal(g.badges.drift?.count || 0, g.notices.filter((n) => n.kind === 'drift').length);
+    // Stable ids: the same inputs give the same ids.
+    assert.deepEqual(annotate(g, { project, notices: incidents }).notices.map((n) => n.id), g.notices.map((n) => n.id));
+  }
+  const sandbox = annotate(buildGraph(sanitizeState(DEMO_STATES['dev-sandbox-vpc']('us-south'))), { project: cases[0][1], notices: [incident] });
+  assert.deepEqual(sandbox.notices.map((n) => n.kind), ['incident', 'drift'], 'most severe first');
+  const radio = projectNotices(cases[1][1]);
+  assert.deepEqual(radio.map((n) => n.kind).sort(), ['failed', 'self-destruct']);
+  assert.deepEqual(projectNotices({ name: 'quiet', statusTone: 'green', needsAttentionState: [] }), [], 'no notices: the panel area hides');
+});
+
+test('notices are never cached with the picture: a new attention event shows at once with the same state serial', async () => {
+  const dir = await makeTempDir();
+  const config = loadConfig({ STORAGE_MODE: 'local', DATA_DIR: dir, DEMO_MODE: 'true' });
+  const store = createStore(config);
+  const projectsService = createProjectsService(config);
+  const list = await projectsService.listProjects();
+  let attention = [];
+  const svc = createArchitectureService({ config, store, projectsService: { ...projectsService, listProjects: async () => list.map((p) => (p.id === 'proj-radio' ? { ...p, needsAttentionState: attention } : p)) } });
+  const first = await svc.getArchitecture('proj-radio');
+  attention = [{ event_id: 'drift_detected', message: 'drift detected on bucket media' }];
+  const second = await svc.getArchitecture('proj-radio');
+  assert.equal(second.generatedAt, first.generatedAt, 'same cached picture');
+  assert.ok(second.notices.some((n) => n.kind === 'drift') && !first.notices.some((n) => n.kind === 'drift'));
+  assert.ok(second.nodes.some((n) => n.drift && n.noticeIds?.length), 'the badge follows the notice');
+  await fs.rm(dir, { recursive: true, force: true });
 });

@@ -42,9 +42,9 @@ export function stableWidth(node, labels = []) {
  * or hides the body, so it works by touch, mouse and keyboard anywhere on the bar. `caret` adds the shared ▾.
  * Returns the wrapper; `wrap.setOpen(bool)` opens or closes it from code. `onToggle(open, body)` runs on each change.
  */
-/** True when motion should be instant: the OS setting or the app's own Reduce motion switch. */
+/** True when motion should be instant: the system "reduce motion" setting (prefers-reduced-motion). */
 export function motionReduced() {
-  return document.documentElement.classList.contains('tc-reduce-motion') || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 }
 
 /**
@@ -492,10 +492,6 @@ const COPY_PATHS = ['M28,10V28H10V10H28m0-2H10a2,2,0,0,0-2,2V28a2,2,0,0,0,2,2H28
 const CHECK_PATHS = ['M13 24 4 15 5.414 13.586 13 21.171 26.586 7.586 28 9 13 24z'];
 
 export const COPY_REVERT_MS = 160;
-function prefersReducedMotion() {
-  if (typeof window === 'undefined') return true;
-  return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) || document.documentElement.classList.contains('tc-reduce-motion');
-}
 
 /** Copy `text` to the clipboard; resolves true when it worked. Announces "Copied" (or the failure) to screen readers. */
 export async function copyToClipboard(text, { announceText = 'Copied' } = {}) {
@@ -534,7 +530,7 @@ export function copyButton({ text, label = '', ariaLabel = 'Copy', title = '', c
   // Back to the copy icon: the check and "Copied" fade/scale out, the width eases to the icon's, the icon fades in
   // (COPY_REVERT_MS each; instant under reduced motion), so nothing snaps or jumps.
   const revert = () => {
-    if (prefersReducedMotion() || !btn.isConnected) {
+    if (motionReduced() || !btn.isConnected) {
       settle();
       paint(false);
       return;
@@ -984,8 +980,9 @@ export function keyRow({ label, tags = [], prefix = '', meta = '', status = null
  * Toast: a short message at the bottom of the page in the given live-region host (polite). It leaves on its own after
  * 6 s (8 s with an `action` such as Undo or Retry); the timer pauses while the toast is hovered or has keyboard focus
  * and starts again after. Esc or the ✕ dismisses it. One host means one toast at a time: a new one replaces the last.
- * WCAG 2.2.1: people who need more time turn on Account → Display → "Keep notifications until dismissed"
- * (setToastPersistence), and then no toast leaves until it is used or dismissed.
+ * WCAG 2.2.1: people who need more time turn on Profile → Accessibility → "Keep notifications until dismissed"
+ * (the `persistent` option; setToastPersistence does it for the whole page), and then no toast leaves until it is
+ * used or dismissed.
  */
 let toastTimer = null;
 let toastHideTimer = null;
@@ -1003,7 +1000,7 @@ export function hideToast(host) {
 }
 function startToastTimer(host) {
   clearTimeout(toastTimer);
-  if (toastPersist || host.hidden) return;
+  if (toastPersist || host.dataset.persistent || host.hidden) return;
   toastTimer = setTimeout(() => hideToast(host), host.dataset.action ? TOAST_ACTION_MS : TOAST_MS);
 }
 function wireToast(host) {
@@ -1017,7 +1014,8 @@ function wireToast(host) {
   host.addEventListener('focusout', (e) => { if (!host.contains(e.relatedTarget)) resume(); });
   host.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideToast(host); });
 }
-export function toast(host, msg, { action = null } = {}) {
+/** `persistent` (Profile → Accessibility, WCAG 2.2.1) keeps any message until dismissed, with the same ✕. */
+export function toast(host, msg, { action = null, persistent = false } = {}) {
   wireToast(host);
   host.textContent = '';
   host.appendChild(el('span', { text: msg }));
@@ -1039,6 +1037,8 @@ export function toast(host, msg, { action = null } = {}) {
   clearTimeout(toastHideTimer);
   host.hidden = false;
   requestFrame(() => host.classList.add('is-open'));
+  if (persistent) host.dataset.persistent = '1';
+  else delete host.dataset.persistent;
   startToastTimer(host);
 }
 
@@ -1276,6 +1276,35 @@ function restoreOrder(containerEl, ids) {
  * the list, puts everything back with nothing saved; `onReorder(ids)` runs only when the order really changed,
  * followed by a "Moved · Undo" toast (Undo calls onReorder with the old order). Keyboard users keep Move up / down.
  */
+/**
+ * The drag image: a clone of just the item (a rounded pill or tile) on a transparent, off-screen holder, so the ghost
+ * never carries the row's background or square corners. Removed once the browser has taken the image.
+ */
+function dragPreview(node, e) {
+  try {
+    if (!e.dataTransfer?.setDragImage || typeof node.getBoundingClientRect !== 'function' || typeof node.cloneNode !== 'function') return;
+    const r = node.getBoundingClientRect();
+    const clone = node.cloneNode(true);
+    clone.removeAttribute?.('id');
+    for (const n of clone.querySelectorAll?.('[id]') || []) n.removeAttribute('id');
+    clone.classList.remove('is-dragging', 'is-grab-armed');
+    clone.classList.add('tc-drag-preview');
+    clone.style.width = `${r.width}px`;
+    clone.style.height = `${r.height}px`;
+    const holder = document.createElement('div');
+    holder.className = 'tc-drag-preview-holder';
+    holder.setAttribute('aria-hidden', 'true');
+    holder.appendChild(clone);
+    document.body.appendChild(holder);
+    e.dataTransfer.setDragImage(clone, Math.max(0, (e.clientX || 0) - r.left), Math.max(0, (e.clientY || 0) - r.top));
+    setTimeout(() => holder.parentNode?.removeChild(holder), 0);
+  } catch {
+    // The browser's own drag image is the fallback.
+  }
+}
+
+const GRAB_HOLD_MS = 180;
+const GRAB_MOVE_PX = 4;
 const NOT_A_DRAG = 'input, textarea, select, button, a[href], [contenteditable], .tc-code-inline-copy, .tc-copy-field, label';
 export function sortable(node, { id, type, onReorder, label = '' } = {}) {
   node.dataset.dragId = id;
@@ -1286,9 +1315,29 @@ export function sortable(node, { id, type, onReorder, label = '' } = {}) {
     const hit = e.target?.closest?.(NOT_A_DRAG);
     // The visible drag handle (data-drag-handle) is a button but always starts a drag.
     const handle = e.target?.closest?.('[data-drag-handle]');
-    node.setAttribute('draggable', hit && hit !== node && !handle ? 'false' : 'true');
+    const drags = !(hit && hit !== node && !handle);
+    node.setAttribute('draggable', drags ? 'true' : 'false');
+    // The grab cursor shows only after a short hold or a few pixels of movement, never on plain hover or a click.
+    disarm();
+    if (!drags || (e.button !== undefined && e.button !== 0)) return;
+    pressAt = { x: e.clientX || 0, y: e.clientY || 0 };
+    armTimer = setTimeout(arm, GRAB_HOLD_MS);
   });
-  node.addEventListener('pointerup', () => node.setAttribute('draggable', 'true'));
+  let armTimer = null;
+  let pressAt = null;
+  const arm = () => node.classList.add('is-grab-armed');
+  node.addEventListener('pointermove', (ev) => {
+    if (pressAt && Math.hypot((ev.clientX || 0) - pressAt.x, (ev.clientY || 0) - pressAt.y) >= GRAB_MOVE_PX) arm();
+  });
+  function disarm() {
+    clearTimeout(armTimer);
+    armTimer = null;
+    pressAt = null;
+    node.classList.remove('is-grab-armed');
+  }
+  node.addEventListener('pointerup', () => { node.setAttribute('draggable', 'true'); disarm(); });
+  node.addEventListener('pointercancel', disarm);
+  node.addEventListener('pointerleave', () => { if (!node.classList.contains('is-dragging')) disarm(); });
 
   node.addEventListener('dragstart', (e) => {
     const containerEl = node.parentElement;
@@ -1296,6 +1345,7 @@ export function sortable(node, { id, type, onReorder, label = '' } = {}) {
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData(type, id);
     e.dataTransfer.setData('text/plain', id);
+    dragPreview(node, e);
     document.body.classList.add('tc-is-dragging');
     // Mark the source after the browser has taken its drag image, so the image stays solid.
     requestFrame(() => node.classList.add('is-dragging'));
@@ -1321,6 +1371,7 @@ export function sortable(node, { id, type, onReorder, label = '' } = {}) {
     }
   });
   node.addEventListener('dragend', (e) => {
+    disarm();
     node.classList.remove('is-dragging');
     document.body.classList.remove('tc-is-dragging');
     const drag = activeDrag;
