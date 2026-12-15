@@ -66,7 +66,7 @@ export function openArchitecture(projectId) {
   const t = document.getElementById('tc-drawer-title');
   if (t && h.diagramIcon && !t.querySelector('.tc-arch-head-icon')) {
     const icon = h.el('span', { class: 'tc-arch-head-icon', 'aria-hidden': 'true' });
-    icon.innerHTML = h.diagramIcon;
+    icon.innerHTML = typeof h.diagramIcon === 'function' ? h.diagramIcon() : h.diagramIcon;
     t.prepend(icon, ' ');
   }
 }
