@@ -446,9 +446,17 @@ variable "llm_model" {
   nullable    = false
 }
 
+variable "llm_api_key" {
+  type        = string
+  description = "The provider key for ai_provider = \"openai_compatible\" (stored as a Code Engine secret — free; never a plain environment variable, never sent to the browser, MCP or logs). The default, documented path. Use a key scoped to this one use and set a spend cap with the provider. If llm_api_key_secret_crn is also set, Secrets Manager wins and this key is not used."
+  default     = ""
+  sensitive   = true
+  nullable    = false
+}
+
 variable "llm_api_key_secret_crn" {
   type        = string
-  description = "Recommended key source for ai_provider = \"openai_compatible\": the CRN of a Secrets Manager secret (arbitrary secret payload, or an IAM credentials or key-value secret's api_key) holding the provider key. Teamspace reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only (created only when this is set). Rotate the key in Secrets Manager; no redeploy needed."
+  description = "Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). The CRN of a Secrets Manager secret (arbitrary secret payload, or an IAM credentials or key-value secret's api_key) holding the provider key for ai_provider = \"openai_compatible\". Teamspace reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only (created only when this is set). Rotate the key in Secrets Manager; no redeploy needed. When set, it takes precedence over llm_api_key."
   default     = ""
   nullable    = false
 
@@ -456,12 +464,4 @@ variable "llm_api_key_secret_crn" {
     condition     = var.llm_api_key_secret_crn == "" || can(regex("^crn:v1:[a-z0-9-]+:[a-z]+:secrets-manager:[a-z0-9-]+:a/[0-9a-f]{32}:[0-9a-f-]{36}:secret:[0-9a-f-]{36}$", var.llm_api_key_secret_crn))
     error_message = "llm_api_key_secret_crn must be a Secrets Manager secret CRN, such as crn:v1:bluemix:public:secrets-manager:us-south:a/<account id>:<instance id>:secret:<secret id>."
   }
-}
-
-variable "llm_api_key" {
-  type        = string
-  description = "Alternative key source for ai_provider = \"openai_compatible\" when you don't use Secrets Manager: the provider key, kept in the Code Engine secret (never a plain environment variable, never sent to the browser, MCP or logs). Use a key scoped to this one use and set a spend cap with the provider. Ignored when llm_api_key_secret_crn is set."
-  default     = ""
-  sensitive   = true
-  nullable    = false
 }

@@ -1052,16 +1052,16 @@ input:disabled + span,
 }
 
 .tc-outputs-preview {
-  background: var(--tc-surface-subtle);
-  border: 1px solid var(--tc-border);
-  border-radius: 12px;
-  padding: 0.55rem 0.7rem;
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.35rem;
 }
 
+/* Pinned outputs read as a list of snippet bands (no box inside the tile); copy sits at each band's right edge. */
 .tc-output-preview-row {
+  background: var(--tc-surface-subtle);
+  border-radius: 6px;
+  padding: 0.3rem 0.25rem 0.3rem 0.6rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1239,22 +1239,22 @@ input:disabled + span,
 .tc-app-picker-card {
   border: 1px solid var(--tc-border);
   border-radius: 14px;
-  background: var(--tc-surface-subtle);
+  background: var(--tc-surface);
   padding: 0.8rem 0.9rem;
   display: flex;
   flex-direction: column;
   gap: 0.55rem;
-  transition: background 140ms ease, opacity 140ms ease;
+  transition: border-color 140ms ease;
 }
-.tc-app-picker-card.is-included {
-  background: var(--tc-surface);
-}
+/* Neutral tile in every state; on is shown by the switch and a subtle border, never a tinted fill. */
+.tc-app-picker-card.is-included,
 .tc-app-picker-card.is-available {
-  background: var(--tc-surface-subtle);
+  border-color: color-mix(in srgb, var(--tc-ink-primary) 28%, var(--tc-border));
 }
-.tc-app-picker-card.is-excluded {
-  background: var(--tc-surface-subtle);
-  opacity: 0.66;
+.tc-app-picker-card:hover { border-color: color-mix(in srgb, var(--tc-ink-primary) 45%, var(--tc-border)); }
+.tc-app-picker-card .tc-app-desc { color: var(--tc-ink-secondary); }
+@media (forced-colors: active) {
+  .tc-app-picker-card { border-color: CanvasText; background: Canvas; }
 }
 .tc-app-picker-top {
   display: flex;
@@ -3218,13 +3218,21 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   border-radius: 12px;
   background: var(--tc-surface);
 }
-.tc-activity-top { display: flex; justify-content: space-between; gap: 0.6rem; align-items: center; font-size: 0.86rem; }
+.tc-activity-list > .tc-chip-scroller { margin-bottom: 0.1rem; }
+.tc-activity-rows { display: flex; flex-direction: column; gap: 0.6rem; }
+.tc-activity-top { display: flex; justify-content: space-between; gap: 0.6rem; align-items: flex-start; font-size: 0.86rem; }
+.tc-activity-headline { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.tc-activity-top > div { flex: none; }
+.tc-activity-actor { display: inline; }
 .tc-activity-row-actions { display: inline-flex; align-items: center; gap: 0.35rem; }
 .tc-activity-detail { margin: 0; font-size: 0.84rem; color: var(--tc-ink-secondary); overflow-wrap: anywhere; }
 .tc-activity-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.45rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin-top: 0.1rem;
 }
 .tc-activity-rollback-box {
@@ -4088,6 +4096,9 @@ body.tc-is-dragging, body.tc-is-dragging *, .tc-sortable.is-dragging { cursor: g
 /* Manage team: a member just added gets a short accent highlight (no motion under prefers-reduced-motion). */
 .tc-list-box.is-new-flash { background: color-mix(in srgb, var(--tc-accent-blue) 12%, var(--tc-surface)); transition: background-color 600ms ease; }
 @media (prefers-reduced-motion: reduce) { .tc-list-box.is-new-flash { transition: none; } }
+@keyframes tc-spotlight { from { background: color-mix(in srgb, var(--tc-accent-blue) 18%, var(--tc-surface)); } to { background: var(--tc-surface); } }
+.tc-list-box.is-spotlight { animation: tc-spotlight 2s ease-out; }
+@media (prefers-reduced-motion: reduce) { .tc-list-box.is-spotlight { animation: none; background: color-mix(in srgb, var(--tc-accent-blue) 12%, var(--tc-surface)); } }
 
 /* Customize → Style → Fonts: a live sample of the three roles. */
 .tc-font-preview {
@@ -4432,3 +4443,19 @@ html { scroll-padding-bottom: 4.5rem; }
 .tc-chat-attach-note { margin: 0.45rem 0 0; }
 .tc-hero-form.is-dragover, .tc-chat-composer.is-dragover { border-color: var(--tc-accent-blue); box-shadow: 0 0 0 3px rgba(15, 98, 254, 0.18); }
 @media (max-width: 480px) { .tc-file-chip-name { max-width: 9rem; } .tc-file-chip-detail { display: none; } }
+
+/* Manage apps: who-sees options, indented under the switch on a subtle rule; each a full-width 44px row. */
+.tc-app-vis-opts { border: 0; border-left: 2px solid var(--tc-border); margin: 0.5rem 0 0 0.25rem; padding: 0 0 0 0.75rem; min-width: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.tc-app-vis-opt { display: flex; align-items: center; gap: 0.6rem; min-height: 44px; width: 100%; cursor: pointer; }
+.tc-app-vis-opt input { margin: 0; flex-shrink: 0; width: 18px; height: 18px; }
+.tc-app-vis-opt-text { display: flex; flex-direction: column; min-width: 0; font-size: 0.84rem; }
+@media (forced-colors: active) { .tc-app-vis-opts { border-left-color: CanvasText; } }
+
+/* Checkboxes and radios follow the theme: accent fill, theme focus ring; system colors in forced-colors mode. */
+input[type="checkbox"], input[type="radio"] { accent-color: var(--tc-accent-blue); }
+input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outline: 2px solid var(--tc-info-border, var(--tc-accent-blue)); outline-offset: 2px; }
+@media (forced-colors: active) { input[type="checkbox"], input[type="radio"] { accent-color: auto; } }
+
+/* Status pills stay compact (22px); an invisible ::after extends the hit area to 44px (2.5.8). */
+.tc-state-pill-btn { min-height: 0 !important; min-width: 0 !important; position: relative; line-height: 1.4; font-size: 0.75rem; }
+.tc-state-pill-btn::after { content: ''; position: absolute; top: calc(50% - 22px); bottom: calc(50% - 22px); left: min(0px, calc(50% - 22px)); right: min(0px, calc(50% - 22px)); }
