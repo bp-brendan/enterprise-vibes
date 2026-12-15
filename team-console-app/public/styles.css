@@ -4672,3 +4672,4 @@ html, body { overflow-x: clip; }
 .tc-var-option input { margin-top: 0.2rem; width: 1rem; height: 1rem; flex: none; }
 .tc-var-text { display: grid; gap: 0.15rem; min-width: 0; }
 .tc-var-row { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
+.tc-project-card .tc-state-pill-btn { margin-right: 0; } /* its 8px hit-area border stays inside the tile */
