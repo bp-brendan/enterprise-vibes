@@ -84,4 +84,4 @@ export function deployCopy(proj) {
 }
 
 /** The words after creating a draft (Configure & launch): it isn't deployed, and where to finish. */
-export const DRAFT_NEXT_STEP = 'Draft — finish in IBM Cloud Projects: Validate, then Deploy.';
+export const DRAFT_NEXT_STEP = 'Draft — choose Deploy here: Workplane validates, approves and deploys it.';

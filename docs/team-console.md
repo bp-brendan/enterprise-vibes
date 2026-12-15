@@ -261,8 +261,8 @@ steps:
   - title: Copy the setup prompt
     prompt: Open Work with AI and copy the setup prompt for your agent.
     open: work-with-ai          # or mcp-tokens, new-project, notes
-  - title: Validate and deploy
-    prompt: Validate, then Deploy, in IBM Cloud Projects.
+  - title: Check the outputs
+    prompt: Open the project in IBM Cloud Projects and copy the app URL.
     link: https://cloud.ibm.com/projects
     link_label: Open IBM Cloud Projects
 ```
@@ -491,12 +491,12 @@ The template's settings show as a read-only summary (label, value, help text) so
   - Viewer on Workplane's resource group, and Editor and Manager on the services in it (including the Schematics workspace IBM Cloud Projects runs).
 - **What it can create:** resources of any IAM-enabled service **in Workplane's resource group**, and no resources outside it. A template that creates its own resource group, deploys into another one or sets account-level IAM fails at validation or deploy with IBM Cloud's reason; the tile then says how to widen access. To allow such templates, an Admin adds policies to the Deploys access group (output `deploy_access_group_id`) in IBM Cloud IAM, for example the roles on the template's **Permissions** tab in the catalog.
 - **What reaches past the resource group:** the `iam-identity` Administrator role IBM's model requires is account-wide. A deploy that uses the profile can manage every service ID, API key and trusted profile in the account, for example create an API key for a more privileged service ID or add trust to another profile. Treat it as account-level IAM access.
-- **Who can deploy with it:** IBM doesn't document a role needed to pick a trusted profile on a configuration, so anyone who can deploy a configuration in a project Workplane created can use the profile: every member, because Projects Editor on the resource group is what lets members deploy the projects they start. To narrow that, give Projects Editor to Admins only (outside Workplane, in IBM Cloud IAM; members then can't deploy their own projects) or set `one_click_deploy_profile = false`.
+- **Who can deploy with it:** IBM doesn't document a role needed to pick a trusted profile on a configuration, so anyone who can deploy a configuration in a project Workplane created can use the profile. That is Workplane's own trusted profile (Projects Editor) and Admins (Projects Administrator). Members are Projects **Viewers**: they can see projects in IBM Cloud Projects but not deploy them there, so they deploy only through Workplane, under the team's rules. Anyone an account administrator gives Projects Editor on Workplane's resource group outside Workplane could also use it. To remove it entirely, set `one_click_deploy_profile = false`.
 - **Trust housekeeping:** Workplane never deletes projects (the self-destruct timer only undeploys, which still needs the trust), so project CRNs stay in the profile's trust until someone removes them in IBM Cloud IAM (**Trusted profiles** → the deploy profile → **Trust relationship**). A deleted project's CRN can't assume the profile.
 
-With `one_click_deploy_profile = false` (or before a deployment has this release) the first stage stops: the tile says **Deploy failed** at Validate, with IBM Cloud's reason and how to finish (set the configuration's authentication in IBM Cloud Projects, then Validate and Deploy there). Don't hand-edit Code Engine settings: Projects reports drift and the next deploy reverts them. A failed tile clears by itself once IBM Cloud Projects shows the configuration validating, deploying or deployed.
+With `one_click_deploy_profile = false` (or before a deployment has this release) the first stage stops: the tile says **Deploy failed** at Validate, with IBM Cloud's reason and how to finish (an Admin sets the configuration's authentication in IBM Cloud Projects, then the project's owner or an Admin chooses **Deploy again** in Workplane). Don't hand-edit Code Engine settings: Projects reports drift and the next deploy reverts them. A failed tile clears by itself once IBM Cloud Projects shows the configuration validating, deploying or deployed.
 
-The server refuses Deploy for a template the team catalog doesn't mark one click deploy, and the team's catalog, self-destruct and per-person limits apply as for any new project. **Configure & launch** → **Start project** still creates a **draft**: finish it in IBM Cloud Projects (Validate, then Deploy). In demo mode the stages are simulated (a project named with "fail" fails validation).
+The server refuses Deploy for a template the team catalog doesn't mark one click deploy, and the team's catalog, self-destruct and per-person limits apply as for any new project. **Configure & launch** → **Start project** still creates a **draft**: its owner or an Admin chooses **Deploy** on the project (its status details, or right after creating it), and Workplane runs the same validate → approve → deploy (`POST /api/projects/{id}/deploy`; people only, never an agent key). The same **Deploy again** retries a failed deploy. Projects with more than one configuration are deployed by an Admin in IBM Cloud Projects. In demo mode the stages are simulated (a project named with "fail" fails validation).
 
 ## Self-destruct timer
 
@@ -605,10 +605,10 @@ It can't change other access groups, other buckets, other projects or anything e
 ### What members and Admins get in IBM Cloud
 
 The two access groups give people only what they need outside Workplane:
-- **Users:** Viewer on the resource group; Viewer and Editor on projects in it; Viewer on the team catalog, their own access group and the Code Engine project; Viewer and Writer on watsonx.ai.
+- **Users:** Viewer on the resource group; Viewer on projects in it (they start, deploy and retry projects through Workplane); Viewer on the team catalog, their own access group and the Code Engine project; Viewer and Writer on watsonx.ai.
 - **Admins:** everything Users have, plus Administrator on projects in the resource group, the team catalog and both team groups; Editor and Administrator on the Code Engine project and watsonx.ai.
 
-Neither group can read the config bucket: settings, Activity, the audit log, MCP keys and OAuth grants are reached only through the app. Workplane creates each project as a draft; IBM Cloud Projects needs Editor to approve and deploy it, so that role also lets members create or delete projects in the resource group directly in IBM Cloud Projects, outside Workplane and its Activity log.
+Neither group can read the config bucket: settings, Activity, the audit log, MCP keys and OAuth grants are reached only through the app. Members are view-only in IBM Cloud Projects: they can open a project and read its configurations, outputs and logs, but can't create, edit, validate, approve, deploy or delete projects there. Workplane's own trusted profile does that for them (Projects Viewer and Editor in the resource group), under the team's catalog, timer and per-person rules, and records it in Activity. Admins keep Projects Administrator and can still work in the IBM Cloud console.
 
 ### Switch invites off
 
@@ -624,11 +624,17 @@ Set it back to `true` and deploy again to turn invites on.
 - **Sign-in sessions last 12 hours.** After that, people sign in again. **Log out** ends only your own session (it needs a signed-in, same-origin request, so another site can't sign anyone out). Admins also have **Sign everyone out** (profile menu), which ends every session and is recorded in Activity.
 - **Fail-closed sign-in:** every `/api/*` route needs a session whose email is in the team's `Users` or `Admins` access group. Anyone else gets `403`, and requests that aren't signed in get `401`. Without a users access group (`USERS_ACCESS_GROUP_ID` empty) sign-in is closed, except for Admins listed in `admin_emails`, instead of letting everyone in as a Member.
 - **Admins stay in charge:** the last Admin can't be demoted or removed, and Admins set by the deployment's `admin_emails` input can't be demoted in Workplane (change `admin_emails` instead).
-- **In Workplane, projects start only from the team catalog**, for Admins too (members' IBM Cloud Projects Editor role, needed to deploy, still lets them create projects directly in IBM Cloud Projects; see [What members and Admins get](#what-members-and-admins-get-in-ibm-cloud)). On a template that allows the self-destruct timer, the team's timer policy always applies (no choice means the default timer; Never only when allowed). Every project creation is recorded in Activity with who, the template, the flavor and the timer.
+- **In Workplane, projects start only from the team catalog**, for Admins too, and members can't go around it: they are view-only in IBM Cloud Projects (see [What members and Admins get](#what-members-and-admins-get-in-ibm-cloud) and **Governed deploys** below). On a template that allows the self-destruct timer, the team's timer policy always applies (no choice means the default timer; Never only when allowed). Every project creation is recorded in Activity with who, the template, the flavor and the timer.
+- **Governed deploys:** members request a deploy and Workplane runs it under your team's rules, so nobody skips the guardrails.
+  - **One door, with rules:** a project starts only from the team catalog and deploys only through Workplane (Deploy, Deploy again), with the team's catalog, self-destruct timer and per-person limits applied; only a project's owner or an Admin can deploy it.
+  - **A full record:** every project start and deploy, each stage (validating, approving, deploying, deployed or failed) and who asked are in Activity.
+  - **Members hold no deploy rights in IBM Cloud:** they are Projects Viewers, so a stolen member login can look at projects but not change or deploy them, and can't use the one click deploy profile from the IBM Cloud console.
+  - **The powerful access is used by one tested app identity:** Workplane's own trusted profile (Projects Editor in its resource group) runs each validate, approve and deploy, and IBM Cloud Projects deploys with the one click deploy profile.
+  - **Caveats:** Workplane's trusted profile and Admin accounts still hold that access (Admins keep Projects Administrator and can use the profile from the IBM Cloud console), so protect Admin accounts accordingly. It covers only Workplane's projects in its resource group; people with Projects roles elsewhere in the account are outside it.
 - **Activity** keeps the latest 200 Admin entries and, separately, the latest 200 member entries, so member activity never pushes Admin actions out. It records Customize, notes, skills, catalog and sign-in page edits, team member invites, removals and role changes, team profile photos, project creation and rollbacks.
 - **No stored cloud keys:** the app swaps its Code Engine compute-resource token for short-lived IAM tokens through a trusted profile. The profile's access:
   - `iam-groups` Editor on the two team groups only;
-  - `project` Viewer and Editor on the resource group (Viewer on every project with `enable_project_discovery`);
+  - `project` Viewer and Editor on the resource group, to create, validate, approve, deploy and undeploy projects for the team (Viewer on every project with `enable_project_discovery`);
   - `schematics` Reader on the resource group;
   - `globalcatalog-collection` Editor, for the team catalog;
   - `cloud-object-storage` Writer on the config bucket only;

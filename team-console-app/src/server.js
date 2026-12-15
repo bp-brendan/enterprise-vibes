@@ -29,7 +29,7 @@ import { createIamService } from './services/ibmIam.js';
 import { createProjectOwners } from './projectOwners.js';
 import { SECTION_CAPS, activityForAgents } from './context.js';
 import { PROJECTS_UNAVAILABLE_MESSAGE, createProjectsService, parseProjectRef, projectImportSteps, safeListProjects } from './services/ibmProjects.js';
-import { createDeployPipeline, deployStageActivity, pollDelayMs, withDeployment } from './services/deployPipeline.js';
+import { ACTIVE_STAGES as ACTIVE_DEPLOY_STAGES, createDeployPipeline, deployStageActivity, pollDelayMs, withDeployment } from './services/deployPipeline.js';
 import { createStatusService } from './services/ibmStatus.js';
 import { createArchitectureService } from './architecture.js';
 import { createWatsonxService } from './services/watsonx.js';
@@ -627,6 +627,28 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     stickyCache.delete(proj.id);
     await recordEdit(session, `undid the timer extension on ${proj.name}`);
     return { projectId: proj.id };
+  }
+
+  /**
+   * Deploy (or retry) a project's configuration from Workplane: validate → approve → deploy, run by Workplane's own
+   * identity. Members are Viewers in IBM Cloud Projects, so Workplane is where they finish a draft; only the project's
+   * owner or an Admin may, and only for a project with one configuration that isn't deploying already.
+   */
+  async function deployExistingProject(projectId, session) {
+    const { projects } = await safeListProjects(projectsService);
+    const proj = projects.find((p) => p.id === projectId);
+    if (!proj) throw httpError(404, 'That project is not on the team list.');
+    if (session.role !== 'admin' && !(await ownsProject(proj, session))) throw httpError(403, "Only the project's owner, or an Admin, can deploy it.");
+    const configs = Array.isArray(proj.configs) ? proj.configs : proj.configId ? [{ id: proj.configId, state: proj.status }] : [];
+    if (configs.length !== 1) throw httpError(409, configs.length ? 'This project has more than one configuration. An Admin deploys it in IBM Cloud Projects.' : 'This project has no configuration to deploy.');
+    const existing = await deployPipeline.get(proj.id);
+    if (existing && ACTIVE_DEPLOY_STAGES.has(existing.stage)) throw httpError(409, `${proj.name} is already being deployed.`);
+    const state = String(configs[0].state || '').toLowerCase();
+    if (['deployed', 'deploying', 'validating', 'deleting', 'deleted', 'undeploying'].includes(state)) throw httpError(409, `${proj.name} can't be deployed now (IBM Cloud Projects says ${state}).`);
+    const actor = { name: session?.name || '', email: session?.email || '', role: session?.role || 'member' };
+    const record = await deployPipeline.start({ projectId: proj.id, configId: configs[0].id, projectName: proj.name, consoleUrl: proj.consoleUrl, actor, authorized: config.demoMode || Boolean(config.projectDeployTrustedProfileId) });
+    await recordEdit(session, `started deploying project ${proj.name} from Workplane`, { action: 'project-deploy' });
+    return { project: withDeployment(proj, record) };
   }
 
   /* ---------- UI actions that agents may also take (see src/agentActions.js) ---------- */
@@ -2283,6 +2305,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         const extendMatch = pathname.match(/^\/api\/projects\/([^/]+)\/extend$/);
         if (extendMatch && method === 'POST') {
           return sendJson(res, 200, await extendTimer(decodeURIComponent(extendMatch[1]), session));
+        }
+
+        // Deploy a draft (or retry a failed deploy) from Workplane: the project's owner or an Admin.
+        const deployMatch = pathname.match(/^\/api\/projects\/([^/]+)\/deploy$/);
+        if (deployMatch && method === 'POST') {
+          return sendJson(res, 200, await deployExistingProject(decodeURIComponent(deployMatch[1]), session));
         }
 
         // Live architecture: members and Admins; Admins also get workspace links, state serials and snapshots.

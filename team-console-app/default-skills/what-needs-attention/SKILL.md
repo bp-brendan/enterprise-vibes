@@ -51,5 +51,5 @@ Purpose: list what is broken or at risk right now, most urgent first, with one n
 
 ### Next steps
 1. Open **payments-prod** in IBM Cloud Projects and check the failing config.
-2. Rerun Validate, then Deploy.
+2. Choose **Deploy again** on its tile in Workplane.
 ```
