@@ -128,3 +128,27 @@ output "access_group_members" {
     seed_added = try(terraform_data.seed_members[0].triggers_replace.iam_ids, [])
   }
 }
+
+output "access_group_policies" {
+  description = "Service and roles of each policy the Users and Admins access groups get (\"resource-group\" for the resource group itself). Neither group gets the config bucket (see ci/tftest/team-console/access.tftest.hcl)."
+  value = {
+    users = [
+      for p in concat([
+        ibm_iam_access_group_policy.users_rg,
+        ibm_iam_access_group_policy.users_catalog,
+        ibm_iam_access_group_policy.users_projects,
+        ibm_iam_access_group_policy.users_iam_groups,
+        ibm_iam_access_group_policy.users_codeengine,
+      ], ibm_iam_access_group_policy.users_watsonx) : { service = coalesce(try(p.resources[0].service, null), "resource-group"), roles = p.roles }
+    ]
+    admins = [
+      for p in concat([
+        ibm_iam_access_group_policy.admins_catalog,
+        ibm_iam_access_group_policy.admins_projects,
+        ibm_iam_access_group_policy.admins_iam_groups_users,
+        ibm_iam_access_group_policy.admins_iam_groups_admins,
+        ibm_iam_access_group_policy.admins_codeengine,
+      ], ibm_iam_access_group_policy.admins_watsonx) : { service = coalesce(try(p.resources[0].service, null), "resource-group"), roles = p.roles }
+    ]
+  }
+}

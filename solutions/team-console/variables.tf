@@ -402,7 +402,7 @@ variable "ephemeral_teardown_mode" {
 
 variable "workplane_plan" {
   type        = string
-  description = "Workplane subscription plan: \"lite\" (default; free, one per IBM Cloud account) or \"standard\" (US$49/month per Workplane, billed by the hour). Used only when create_service_instance is true."
+  description = "Workplane subscription plan: \"lite\" (default; free, one per IBM Cloud account) or \"standard\" (US$49/month per Workplane, billed by the hour). Used only when create_service_instance is true (coming soon; not offered in the catalog yet)."
   default     = "lite"
   nullable    = false
 
@@ -414,7 +414,7 @@ variable "workplane_plan" {
 
 variable "create_service_instance" {
   type        = bool
-  description = "Create the Workplane subscription (an IBM Cloud service instance of \"workplane\" on workplane_plan). Off by default until the Workplane service is registered in the IBM Cloud catalog."
+  description = "Create the Workplane subscription (an IBM Cloud service instance of \"workplane\" on workplane_plan). Coming soon: off by default and left out of ibm_catalog.json until the Workplane service and its broker are live; turning it on before then fails the deploy."
   default     = false
   nullable    = false
 }

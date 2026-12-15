@@ -179,7 +179,8 @@ resource "terraform_data" "seed_members" {
   depends_on = [ibm_iam_access_group_members.seed_users, ibm_iam_access_group_members.seed_admins]
 }
 
-# Users Access Group policies
+# Users Access Group policies. Neither group gets direct access to the config bucket: settings, the audit log,
+# MCP keys and OAuth grants live there and only the app's trusted profile reads and writes them.
 resource "ibm_iam_access_group_policy" "users_rg" {
   access_group_id = ibm_iam_access_group.team_users.id
   roles           = ["Viewer"]
@@ -197,6 +198,9 @@ resource "ibm_iam_access_group_policy" "users_catalog" {
   }
 }
 
+# Members start projects through Workplane, whose trusted profile creates them as drafts. IBM Cloud Projects needs
+# Editor to approve and deploy a draft, so members keep Editor here; it also lets them create projects in this
+# resource group directly in IBM Cloud Projects (docs/team-console.md says so).
 resource "ibm_iam_access_group_policy" "users_projects" {
   access_group_id = ibm_iam_access_group.team_users.id
   roles           = ["Viewer", "Editor"]
@@ -221,17 +225,6 @@ resource "ibm_iam_access_group_policy" "users_codeengine" {
   resources {
     service              = "codeengine"
     resource_instance_id = ibm_code_engine_project.this.project_id
-  }
-}
-
-resource "ibm_iam_access_group_policy" "users_cos" {
-  access_group_id = ibm_iam_access_group.team_users.id
-  roles           = ["Object Reader"]
-  resources {
-    service              = "cloud-object-storage"
-    resource_instance_id = local.cos_guid
-    resource_type        = "bucket"
-    resource             = ibm_cos_bucket.config.bucket_name
   }
 }
 
@@ -289,17 +282,6 @@ resource "ibm_iam_access_group_policy" "admins_codeengine" {
   resources {
     service              = "codeengine"
     resource_instance_id = ibm_code_engine_project.this.project_id
-  }
-}
-
-resource "ibm_iam_access_group_policy" "admins_cos" {
-  access_group_id = ibm_iam_access_group.team_admins.id
-  roles           = ["Object Writer", "Manager"]
-  resources {
-    service              = "cloud-object-storage"
-    resource_instance_id = local.cos_guid
-    resource_type        = "bucket"
-    resource             = ibm_cos_bucket.config.bucket_name
   }
 }
 

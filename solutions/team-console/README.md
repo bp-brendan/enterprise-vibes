@@ -10,7 +10,7 @@ Workplane gives your team one home page for its IBM Cloud work, and gives every 
 
 It costs $0 a month on free plans.
 
-The app runs as its own trusted profile, limited to its two team access groups, its App ID, its config bucket, projects in its resource group, the Team Catalog, watsonx.ai and inviting people into the account. Set `enable_invites = false` to drop the invite permission (Admins can then add only people already in the account).
+The app runs as its own trusted profile, limited to its two team access groups, its App ID, its config bucket, its own Code Engine project's secrets, projects and Schematics state (read-only) in its resource group, the Team Catalog, watsonx.ai and inviting people into the account, plus optionally one Secrets Manager secret and Event Notifications. Members get Projects Editor in the resource group (needed to deploy what they start); neither access group can read the config bucket. Full list: [docs/team-console.md](../../docs/team-console.md#what-workplane-can-do-in-your-account). Set `enable_invites = false` to drop the invite permission (Admins can then add only people already in the account).
 
 Set `team_repo` (plus `github_token` to save changes) to keep the Workplane configuration as code in a GitHub repo folder; see [Configuration as code (GitHub)](../../docs/team-console.md#configuration-as-code-github).
 
