@@ -169,7 +169,7 @@ export function createOwnerManager(config, { storage, auth, iamClient, fetchImpl
       const body = { uuid: check.uuid, newPassword: password };
       if (ipAddress) body.changedIpAddress = ipAddress;
       const { res, json, text } = await appIdPost('/cloud_directory/change_password?language=en', body);
-      if (res.ok) return { ok: true };
+      if (res.ok) return { ok: true, uuid: check.uuid };
       const detail = String((json && (json.detail || json.message || json.error)) || '').slice(0, 300);
       if (res.status === 400) return { ok: false, reason: 'rejected', detail };
       logError(`App ID change_password failed (${res.status})`, new Error(text.slice(0, 300)));
@@ -177,6 +177,24 @@ export function createOwnerManager(config, { storage, auth, iamClient, fetchImpl
     } catch (err) {
       logError('App ID change_password request failed', err);
       return { ok: false, reason: 'unreachable' };
+    }
+  }
+
+  /** The email of a Cloud Directory user, or '' when App ID can't say. Used to send people on after they set a password. */
+  async function emailOfUser(uuid) {
+    if (!managementBase || !iamClient || !/^[A-Za-z0-9_-]{1,128}$/.test(String(uuid || ''))) return '';
+    try {
+      const token = await iamClient.getAccessToken();
+      const res = await fetchImpl(`${managementBase}/cloud_directory/Users/${encodeURIComponent(uuid)}`, {
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }
+      });
+      if (!res.ok) return '';
+      const user = await res.json();
+      const primary = (user?.emails || []).find((e) => e?.primary) || user?.emails?.[0];
+      return normalizeEmail(primary?.value || user?.userName) || '';
+    } catch (err) {
+      logError('App ID user lookup failed', err);
+      return '';
     }
   }
 
@@ -291,6 +309,7 @@ export function createOwnerManager(config, { storage, auth, iamClient, fetchImpl
     sendPasswordEmail,
     checkResetContext,
     setPasswordWithContext,
+    emailOfUser,
     passwordEmailEnabled,
     managementConfigured: Boolean(managementBase)
   };

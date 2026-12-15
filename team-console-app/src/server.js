@@ -56,6 +56,7 @@ import { createEventNotifications } from './eventNotifications.js';
 import { EN_LITE_LIMITS, NOTIFICATION_CHANNELS, NOTIFICATION_EVENT_BY_ID, NOTIFICATION_EVENTS, NOTIFICATION_GROUPS, sanitizeNotifications } from '../public/notificationEvents.js';
 import { REPLAY_WINDOW_SECONDS } from './safeWebhook.js';
 import { DEPLOYABLE_TYPE } from './offeringTypes.js';
+import { NETWORK_RULE_KEY, checkConfigNetworkRule, deployProfileInputs, withDeployProfileInputs } from './deployProfileInputs.js';
 import { allowedResourceGroups, availableResourceGroups, checkConfigResourceGroup, enforceResourceGroup, mergeResourceGroupVars, resourceGroupIds, unavailableGroups, withResourceGroupPolicy } from './resourceGroups.js';
 import {
   EXPIRES_TAG,
@@ -560,9 +561,13 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     let resolved = item;
     if (item?.deployTarget === 'checking' && typeof catalogService.realInputsFor === 'function') {
       const real = await catalogService.realInputsFor(item, flavor).catch(() => null);
-      if (real) resolved = withResourceGroupPolicy({ ...item, variables: mergeResourceGroupVars(item.variables, real), inputsKnown: true }, allowed, ids);
+      if (real) resolved = withDeployProfileInputs(withResourceGroupPolicy({ ...item, variables: mergeResourceGroupVars(item.variables, real), inputsKnown: true }, allowed, ids), config);
     }
-    return { item: resolved, groups: enforceResourceGroup(resolved, { chosen, inputs, allowed, ids, role, unknownOk: config.demoMode }) };
+    const groups = enforceResourceGroup(resolved, { chosen, inputs, allowed, ids, role, unknownOk: config.demoMode });
+    if (groups.adminsOnly) return { item: resolved, groups }; // created without the deploy profile
+    // What the deploy profile can't create (the account-level network rule) is turned off, and said so.
+    const { rest, fill, note } = deployProfileInputs(resolved, groups.rest, config);
+    return { item: resolved, groups: { ...groups, rest, fill: { ...groups.fill, ...fill }, ...(note ? { note } : {}) } };
   }
 
   /** A project's trust problem for the tile (Workplane couldn't add it to the deploy profile's trust), or cleared. */
@@ -653,7 +658,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const trustWarning = trustIssue ? `The project was created, but Workplane couldn't add it to its deploy profile's trust (${trustIssue.reason}), so deploying it may fail. Deploy tries again; an Admin can add the project in IBM Cloud IAM.` : '';
     const withGroupWarning = (out) => {
       const warning = [out.warning, groups.warning, trustWarning].filter(Boolean).join(' ');
-      return warning ? { ...out, warning } : out;
+      const notice = [out.notice, groups.note].filter(Boolean).join(' ');
+      return { ...out, ...(warning ? { warning } : {}), ...(notice ? { notice } : {}) };
     };
     const flavorText = String(body?.flavorName || item.flavor || 'default flavor').slice(0, 60);
     // Admins-only templates aren't deployed with Workplane's deploy profile: a draft the Admin finishes in IBM Cloud
@@ -661,7 +667,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const runDeploy = deploy && !groups.adminsOnly;
     const modeText = runDeploy ? 'one click deploy' : 'as a draft';
     const audit = (timerText) =>
-      recordEdit(session, `started project ${created.name} from ${item.label || item.name} (${flavorText}) ${modeText}, ${groups.group ? `in resource group ${groups.group}` : groups.adminsOnly ? 'no team resource group input (Admins only, without the deploy profile)' : groups.warning ? 'resource group not checked' : 'resource group from the template'}, ${timerText}`, { action: 'project-create' });
+      recordEdit(session, `started project ${created.name} from ${item.label || item.name} (${flavorText}) ${modeText}, ${groups.group ? `in resource group ${groups.group}` : groups.adminsOnly ? 'no team resource group input (Admins only, without the deploy profile)' : groups.warning ? 'resource group not checked' : 'resource group from the template'}${groups.note ? ', network rule off' : ''}, ${timerText}`, { action: 'project-create' });
     /** After the audit (and tags): start validating, so the project's tile shows real progress from here on. */
     const finish = groups.adminsOnly
       ? { finishInProjects: { url: created.consoleUrl, text: 'Finish in IBM Cloud Projects: deploy with your own access' } }
@@ -737,8 +743,13 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   async function catalogItemForLocator(locator, cfg) {
     const loc = String(locator || '').trim();
     if (!loc) return null;
-    const catalog = await readTeamCatalog(cfg).catch(() => null);
-    return (catalog?.privateOfferings || []).find((o) => (o.privateVersions || []).some((v) => v.locator === loc) || (o.catalogId && loc === `${o.catalogId}.${o.privateOfferingId || o.id}`)) || null;
+    const match = (catalog) => (catalog?.privateOfferings || []).find((o) => (o.privateVersions || []).some((v) => v.locator === loc) || (o.catalogId && loc === `${o.catalogId}.${o.privateOfferingId || o.id}`)) || null;
+    const item = match(await readTeamCatalog(cfg).catch(() => null));
+    // A private offering's inputs are for one variation at a time: read the one this version belongs to.
+    const version = item?.liveOffering ? item.privateVersions.findIndex((v) => v.locator === loc) : 0;
+    if (version <= 0) return item;
+    const { flavor, label } = item.privateVersions[version];
+    return match(await readTeamCatalog(cfg, { flavor: flavor || label }).catch(() => null)) || item;
   }
 
   // Projects with a Deploy being set up in this process: a second click (or a second person) gets 409, not two runs.
@@ -760,6 +771,17 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     } finally {
       deployStarting.delete(key);
     }
+  }
+
+  /** Refuse (409) a configuration on the deploy profile whose template would create its account-level network rule. */
+  async function requireNetworkRuleOff(def, proj) {
+    let hasInput = false;
+    if (!(NETWORK_RULE_KEY in (def.inputs || {}))) {
+      const item = await catalogItemForLocator(def.locator_id, await store.getConfig());
+      const real = item?.inputsKnown === false ? await catalogService.realInputsFor?.(item, item.flavor).catch(() => null) : null;
+      hasInput = (real || item?.variables || []).some((v) => v?.key === NETWORK_RULE_KEY);
+    }
+    checkConfigNetworkRule(def.inputs, { hasInput, label: proj.name, consoleUrl: proj.consoleUrl });
   }
 
   async function startExistingDeploy(projectId, session) {
@@ -801,6 +823,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     if (admin && !config.demoMode && !usesProfile && !authz.method && !profileId && !authz.api_key) {
       throw httpError(409, `${proj.name} has no deploy authorization, because Workplane doesn't deploy Admins-only templates with its deploy profile. Finish in IBM Cloud Projects: deploy with your own access (${proj.consoleUrl || 'https://cloud.ibm.com/projects'}).`);
     }
+    if (usesProfile && !config.demoMode) await requireNetworkRuleOff(def, proj);
     // IBM Cloud Projects uses the profile only for projects it trusts: add this one again (no change when it's there).
     let trustIssue = null;
     if (usesProfile && typeof projectsService.ensureDeployTrust === 'function') {

@@ -212,18 +212,18 @@ moved {
   to   = ibm_appid_cloud_directory_user.owner[0]
 }
 
-# The set-your-password (forgot-password) email, worded for this studio. %%{...} is HCL's escape for App ID's
-# %{...} placeholders. App ID's "password changed" page has no way back to the app (its on_reset_password action
-# URL replaces the whole set-password page instead), so the email carries the studio link. Referencing the studio
-# app also means the deploy only sends the email once the studio is running.
+# The set-your-password (forgot-password) email. App ID has one template per tenant, so the owner and invited
+# colleagues get the same one: it stays neutral, and the studio's set-password page sends each person on to the right
+# place. %%{...} is HCL's escape for App ID's %{...} placeholders. Referencing the studio app also means the deploy only
+# sends the email once the studio is running.
 resource "ibm_appid_cloud_directory_template" "reset_password" {
   count           = local.manage_appid_owner_signin && local.password_email_enabled ? 1 : 0
   tenant_id       = local.appid_guid
   template_name   = "RESET_PASSWORD"
   language        = "en"
-  subject         = "Set your password for your Enterprise Vibes Clubhouse studio"
-  html_body       = "<p>Set your password for your Enterprise Vibes Clubhouse studio:</p><p><a href=\"%%{resetPassword.link}\">Set my password</a></p><p>The link works once and expires in %%{linkExpiration.hours} hours. After you set it, sign in with this email address and your new password, or with Google if you use Google for IBM Cloud. Your studio: <a href=\"${local.studio_signin_url}\">${local.studio_signin_url}</a></p><p>Didn't ask for this? You can ignore this email: your password only changes if you use the link.</p>"
-  plain_text_body = "Set your password for your Enterprise Vibes Clubhouse studio: %%{resetPassword.link}\n\nThe link works once and expires in %%{linkExpiration.hours} hours. After you set it, sign in with this email address and your new password, or with Google if you use Google for IBM Cloud. Your studio:\n${local.studio_signin_url}\n\nDidn't ask for this? You can ignore this email: your password only changes if you use the link."
+  subject         = "Set your Enterprise Vibes Clubhouse password"
+  html_body       = "<p>Set your password for Enterprise Vibes Clubhouse:</p><p><a href=\"%%{resetPassword.link}\">Set my password</a></p><p>The link works once and expires in %%{linkExpiration.hours} hours. Afterwards, sign in with this email address and your new password${local.password_email_google_hint}.</p><p>${local.password_email_invite_hint}Is this your own studio? Sign in at <a href=\"${local.studio_signin_url}\">${local.studio_signin_url}</a>.</p><p>Not expecting this? You can ignore this email: the password only changes if you use the link.</p>"
+  plain_text_body = "Set your password for Enterprise Vibes Clubhouse: %%{resetPassword.link}\n\nThe link works once and expires in %%{linkExpiration.hours} hours. Afterwards, sign in with this email address and your new password${local.password_email_google_hint}.\n\n${local.password_email_invite_hint}Is this your own studio? Sign in at ${local.studio_signin_url}\n\nNot expecting this? You can ignore this email: the password only changes if you use the link."
 
   depends_on = [ibm_appid_idp_cloud_directory.single_user]
 }
@@ -330,7 +330,9 @@ resource "ibm_iam_trusted_profile_policy" "watsonx_access" {
   count       = local.watsonx_runtime_bound ? 1 : 0
   profile_id  = ibm_iam_trusted_profile.studio.id
   description = "Allow Enterprise Vibes Code Engine app to invoke watsonx.ai Runtime."
-  roles       = ["Viewer", "Editor"]
+  # Writer (service role) covers the one authenticated call the studio makes, POST /ml/v1/text/chat; Viewer (platform)
+  # lets it see the instance. Same roles as Workplane. No Editor: the studio never changes the instance.
+  roles = ["Viewer", "Writer"]
 
   resources {
     service              = "pm-20"
@@ -856,7 +858,7 @@ resource "ibm_code_engine_app" "studio" {
   run_env_variables {
     type  = "literal"
     name  = "CBR_ENFORCEMENT_MODE"
-    value = var.cbr_enforcement_mode
+    value = local.cbr_mode
   }
   run_env_variables {
     type  = "literal"
@@ -1065,8 +1067,11 @@ moved {
 # =============================================================================
 # Context-Based Restrictions (CBR - Free Platform Guardrails)
 # =============================================================================
-# Default mode is "report": the rule only logs requests that would have been denied.
+# Default mode is "report": the rule only logs requests that would have been denied. Zones and rules are
+# account-level, so enable_cbr = false leaves both out for a deployer without a Context-Based Restrictions role
+# (Workplane's one click deploy profile, for example).
 resource "ibm_cbr_zone" "code_engine_and_admin" {
+  count       = var.enable_cbr ? 1 : 0
   account_id  = local.deployer_account_id
   name        = "${local.name_prefix}-ce-zone"
   description = "Enterprise Vibes Code Engine project, Schematics (IBM Cloud Projects) and optional admin IPs allowed to reach the site bucket."
@@ -1098,14 +1103,20 @@ resource "ibm_cbr_zone" "code_engine_and_admin" {
   }
 }
 
+moved {
+  from = ibm_cbr_zone.code_engine_and_admin
+  to   = ibm_cbr_zone.code_engine_and_admin[0]
+}
+
 resource "ibm_cbr_rule" "cos_guard" {
+  count            = var.enable_cbr ? 1 : 0
   description      = "Restrict the Enterprise Vibes site bucket to the Code Engine / Schematics / admin zone."
   enforcement_mode = var.cbr_enforcement_mode
 
   contexts {
     attributes {
       name  = "networkZoneId"
-      value = ibm_cbr_zone.code_engine_and_admin.id
+      value = ibm_cbr_zone.code_engine_and_admin[0].id
     }
   }
 
@@ -1129,4 +1140,9 @@ resource "ibm_cbr_rule" "cos_guard" {
       value = ibm_cos_bucket.site.bucket_name
     }
   }
+}
+
+moved {
+  from = ibm_cbr_rule.cos_guard
+  to   = ibm_cbr_rule.cos_guard[0]
 }

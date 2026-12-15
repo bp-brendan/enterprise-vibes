@@ -124,6 +124,7 @@ export function loadConfig(env = process.env) {
     shareSecret: (env.SHARE_SECRET || '').trim(),
     // Deprecated compatibility flag; derived from shareMode.
     publicHostedSite: shareMode === 'public',
+    // 'report' | 'enabled' | 'disabled', or 'off' when this deployment creates no CBR rule (enable_cbr = false).
     cbrEnforcementMode: (env.CBR_ENFORCEMENT_MODE || 'report').trim(),
     // Internal Tools (v2.1): colleagues invited by email sign in to USE hosted tools (never the studio).
     colleagueAccess: oneOf(env.COLLEAGUE_ACCESS, COLLEAGUE_ACCESS_MODES, 'none'),

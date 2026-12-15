@@ -528,11 +528,13 @@ test('App ID OIDC: state cookie round-trip, RS256 id_token validation, fail-clos
       assert.equal(forged.status, 401);
 
       const noCookie = await attempt((c) => c, { dropCookie: true });
-      assert.equal(noCookie.status, 400);
-      assert.match(await noCookie.text(), /sign in again/i);
+      assert.equal(noCookie.status, 302, 'an expired sign-in starts a fresh one');
+      assert.equal(noCookie.headers.get('location'), '/auth/login?retry=1');
 
       const badState = await attempt((c) => c, { tamperState: true });
-      assert.equal(badState.status, 400);
+      assert.equal(badState.status, 302);
+      assert.equal(badState.headers.get('location'), '/auth/login?retry=1');
+      assert.equal(badState.headers.getSetCookie().some((c) => c.startsWith('ev_session=')), false);
 
       // JWKS is cached across sign-ins
       assert.equal(jwksCalls, 1);

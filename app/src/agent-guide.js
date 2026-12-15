@@ -268,7 +268,7 @@ This guide was generated dynamically for your deployed **Enterprise Vibes Clubho
 - **IBM Cloud Region:** ${config.region || 'us-south'}
 - **Management Plane:** IBM Cloud Projects (${config.projectEnvironment || 'production'}) — ${projectUrl}
 - **Storage Backend:** ${storageMode.toUpperCase()} (${cosBucket})
-- **CBR Mode:** ${cbrMode}
+- **CBR Mode:** ${cbrMode === 'off' ? 'off (no network rule in this deployment)' : cbrMode}
 - **watsonx.ai Model:** ${wxModel} (${config.watsonxEnabled ? 'enabled' : 'disabled'})
 
 ## Static Hosting Rules
@@ -277,7 +277,7 @@ This guide was generated dynamically for your deployed **Enterprise Vibes Clubho
 3. Limits: ${LIMITS_TEXT}; single top-level wrapper folders are auto-stripped.
 4. Use relative asset paths (\`app.css\`, not \`/app.css\`) so pages work under share links (\`/s/<token>/\`).
 5. Every edit creates a version (the last 15 are kept, plus any the owner pins) so changes can always be rolled back, whole or one file at a time.
-6. \`GET /api/site\` returns \`siteUrl\`, a 2-hour owner preview URL for checking your changes.
+6. \`GET /api/site\` returns \`siteUrl\`, a 2-hour preview URL for checking your changes. With an agent token it opens every page and can read saved data, but not add, change or delete items.
 ${cspLine(config)}
 ${carbonSection(config)}
 ${responsiveSection()}

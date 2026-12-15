@@ -1,5 +1,8 @@
 import crypto from 'node:crypto';
 import { parseCookies } from './auth.js';
+import { sanitizeReturnPath } from './return-path.js';
+
+export { sanitizeReturnPath };
 
 /**
  * Site-user sign-in (share_mode = "users" and invited colleagues).
@@ -34,7 +37,6 @@ const TICKET_PURPOSE = 'evst1';
 const COOKIE_PURPOSE = 'evsc1';
 const HASH_RE = /^[A-Za-z0-9_-]{43}$/;
 const ROLES = new Set(['owner', 'user']);
-const MAX_RETURN_LENGTH = 512;
 
 function b64url(buf) {
   return Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -59,25 +61,6 @@ export function isValidNonceHash(h) {
   return HASH_RE.test(String(h || ''));
 }
 
-/**
- * Same-origin return path for after sign-in: must start with a single "/", no backslashes, no control
- * characters, bounded length. Anything else becomes "/".
- */
-export function sanitizeReturnPath(raw) {
-  const value = String(raw ?? '');
-  if (!value || value.length > MAX_RETURN_LENGTH) return '/';
-  if (!value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return '/';
-  if (/[\u0000-\u001f\u007f]/.test(value)) return '/';
-  if (value.startsWith('/_auth/')) return '/';
-  try {
-    const u = new URL(value, 'http://site.invalid');
-    if (u.origin !== 'http://site.invalid') return '/';
-    return `${u.pathname}${u.search}`;
-  } catch {
-    return '/';
-  }
-}
-
 export function createSiteAuth(config, { now = () => Date.now(), secret } = {}) {
   const signingSecret = secret || config.shareSecret || config.sessionSecret || crypto.randomBytes(32).toString('hex');
   // jti -> expiry (ms). Tickets are single-use per instance; the browser binding covers other instances.
@@ -92,7 +75,7 @@ export function createSiteAuth(config, { now = () => Date.now(), secret } = {}) 
     return `${payloadB64}.${sign(purpose, payloadB64)}`;
   }
 
-  function decode(purpose, token) {
+  function decode(purpose, token, { allowExpired = false } = {}) {
     const raw = String(token || '');
     if (raw.length > 2048) return null;
     const parts = raw.split('.');
@@ -105,7 +88,7 @@ export function createSiteAuth(config, { now = () => Date.now(), secret } = {}) 
       return null;
     }
     if (!payload || typeof payload !== 'object' || payload.v !== 1) return null;
-    if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp <= now()) return null;
+    if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || (!allowExpired && payload.exp <= now())) return null;
     if (typeof payload.sub !== 'string' || !payload.sub || !ROLES.has(payload.r)) return null;
     return payload;
   }
@@ -172,6 +155,16 @@ export function createSiteAuth(config, { now = () => Date.now(), secret } = {}) 
     return { email: payload.sub, role: payload.r, ret: sanitizeReturnPath(payload.ret) };
   }
 
+  /**
+   * The return path inside a ticket this studio signed, even when the ticket is used or expired ('/' otherwise).
+   * Never signs anyone in: it only says where to go for someone who already has a valid site cookie, or signs in again.
+   */
+  function ticketReturnPath(ticket) {
+    const raw = String(ticket || '');
+    const payload = raw.startsWith(TICKET_PREFIX) ? decode(TICKET_PURPOSE, raw.slice(TICKET_PREFIX.length), { allowExpired: true }) : null;
+    return sanitizeReturnPath(payload?.ret || '/');
+  }
+
   // ---------- site session cookie ----------
   function buildSessionCookie({ email, role }, isHttps) {
     const value = encode(COOKIE_PURPOSE, { v: 1, sub: String(email).toLowerCase(), r: role, iat: now(), exp: now() + SITE_SESSION_TTL_MS });
@@ -198,6 +191,7 @@ export function createSiteAuth(config, { now = () => Date.now(), secret } = {}) 
     readLoginNonce,
     issueTicket,
     redeemTicket,
+    ticketReturnPath,
     buildSessionCookie,
     buildClearSessionCookie,
     readSession

@@ -80,7 +80,7 @@ The studio preview uses the same `/s/<token>/` addressing (with a private two-ho
 
 ## Where shared pages run
 
-Pages are served by a separate **site** app on its own web address (`site_origin_url`). It has read-only access to your files, no sign-in cookies and no API, so a script in a shared page can't act as you in the studio. Revibe pages are served by the studio app but are read-only and only show what the link allows.
+Pages are served by a separate **site** app on its own web address (`site_origin_url`). It has read-only access to your files, never gets your studio sign-in cookie and has no studio API (Internal Tools adds its own site-only sign-in and the `/_data` API), so a script in a shared page can't act as you in the studio. Revibe pages are served by the studio app but are read-only and only show what the link allows.
 
 ## Troubleshooting
 

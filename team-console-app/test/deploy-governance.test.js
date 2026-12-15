@@ -244,6 +244,40 @@ function deployProjects({ authz = { method: 'trusted_profile', trusted_profile_i
 
 const DEPLOY_ENV = { PROJECT_DEPLOY_TRUSTED_PROFILE_ID: 'Profile-deploy' };
 
+test('Deploy again: on the deploy profile, a template with a network rule input needs enable_cbr explicitly false, for Admins too', async () => {
+  const RG = { existing_resource_group_name: 'team-rg' };
+  const CLUB = { id: 'club', name: 'club', label: 'Clubhouse', catalogId: 'teamcat', privateOfferingId: 'off-club', importState: 'ready', privateVersions: [{ flavor: 'Standard', locator: 'teamcat.v1' }], variables: [{ key: 'existing_resource_group_name', default: '' }, { key: 'enable_cbr', type: 'boolean', default: true }] };
+  const WEB = { ...CLUB, variables: CLUB.variables.slice(0, 1) };
+  const profile = undefined; // the default: Workplane's deploy profile
+  const own = { method: 'api_key' };
+  for (const [name, who, item, inputs, authz, status] of [
+    ['created before the input was filled', USER, CLUB, RG, profile, 409],
+    ['the same, for an Admin', ADMIN, CLUB, RG, profile, 409],
+    ['an Admin turned it on', ADMIN, CLUB, { ...RG, enable_cbr: true }, profile, 409],
+    ['on, and the template is gone from the team catalog', ADMIN, null, { ...RG, enable_cbr: 'true' }, profile, 409],
+    ['unset placeholder', ADMIN, CLUB, { ...RG, enable_cbr: '__NOT_SET__' }, profile, 409],
+    ['explicitly off', USER, CLUB, { ...RG, enable_cbr: false }, profile, 200],
+    ['explicitly off, as text', USER, CLUB, { ...RG, enable_cbr: 'false' }, profile, 200],
+    ['a template without the input', USER, WEB, RG, profile, 200],
+    ["an Admin's own authorization", ADMIN, CLUB, { ...RG, enable_cbr: true }, own, 200]
+  ]) {
+    const ps = deployProjects({ inputs, authz });
+    const h = await server(DEPLOY_ENV, { projectsService: ps, server: { deployDelayMs: () => 60_000 } });
+    try {
+      if (item) await h.srv.store.updateConfig({ teamCatalogDAs: [item] });
+      const res = await h.call(who, 'POST', '/api/projects/proj-1/deploy', {});
+      assert.equal(res.status, status, `${name}: ${JSON.stringify(res.data)}`);
+      if (status === 409) {
+        assert.match(res.data.error, /set the input enable_cbr to false and save/, name);
+        assert.match(res.data.error, /cloud\.ibm\.com\/projects\/proj-1/, name);
+        assert.equal(ps.calls.some((c) => c[0] === 'trust' || c[0] === 'validate'), false, `${name}: nothing ran`);
+      }
+    } finally {
+      await h.srv.close();
+    }
+  }
+});
+
 test('Deploy for members: needs Workplane’s deploy profile on the configuration and an allowed resource group', async () => {
   // Someone else's authorization (another profile or an API key): members are refused, Admins aren't.
   let ps = deployProjects({ authz: { method: 'api_key' } });

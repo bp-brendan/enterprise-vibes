@@ -9,7 +9,7 @@ Text for the Partner Center listing and the catalog tile. Keep it in step with `
 - **Display name (`label`):** Enterprise Vibes Clubhouse
 - **Programmatic name (`name`):** `enterprise-vibes`
 - **Provider (`provider_name`):** currently "Enterprise Vibes Clubhouse". Partner Center may require the registered company name; check before submitting.
-- **Kind:** Deployable architecture (`solution`), flavors **Quickstart** and **Carbon**
+- **Kind:** Deployable architecture (`solution`), flavors **Quickstart**, **Carbon** and **Internal Tools**
 - **Icon:** [`assets/enterprise-vibes-icon.png`](../../assets/enterprise-vibes-icon.png) (128×128 PNG, the master; `offering_icon_url` points here). An SVG redraw for in-app use is [`assets/enterprise-vibes-icon.svg`](../../assets/enterprise-vibes-icon.svg).
 - **Pricing:** Free. Runs on free plans in the customer's Pay-As-You-Go account by default.
 - **Categories:** Developer Tools · AI / Machine Learning · Web & Application Hosting · Security & Identity
@@ -33,7 +33,7 @@ Add it to a project, click **Validate** and **Deploy**: every input is prefilled
 
 1. **Drop in a site and edit it live.** Upload an `.html` file or a `.zip`, edit files side by side with a preview, and save to publish. The last 15 versions are kept for one-click restore, and **Export ZIP** downloads everything.
 2. **Share without going public.** Create links that expire after 1 to 90 days and revoke them any time. A **Revibe** link also shows the source and offers a download so others can remix. Prefer a public site? Switch one setting.
-3. **An AI assistant that shows its work.** Ask IBM Granite (watsonx.ai, 300,000 free tokens a month) for a change, review the line-by-line diff, then apply or reject.
+3. **An AI assistant that shows its work.** Ask IBM Granite (watsonx.ai, 300,000 free tokens a month) for a change, and it goes live with a line-by-line diff and an **Undo**. Prefer to check first? Turn off automatic apply and review each change before it's published.
 4. **Optional Carbon mode.** Starter pages and a design check on every save, so pages follow IBM's Carbon Design System.
 5. **Bring your coding agent.** IBM Bob, Claude Code, Cursor and other MCP clients can edit, upload and roll back files with a revocable token you create in the studio.
 6. **Locked to you.** One owner, no self sign-up, and no stored cloud API keys: the apps use short-lived IBM Cloud identities. Your pages run on a separate web address that can't use your studio session.
@@ -44,6 +44,8 @@ Add it to a project, click **Validate** and **Deploy**: every input is prefilled
 
 - A **Pay-As-You-Go** or Subscription IBM Cloud account, and account admin rights or the IAM roles listed on the **Permissions** tab.
 - A free Lite slot for Cloud Object Storage and for watsonx.ai, or existing Lite instances (reused automatically).
+- **Deployments in one account share Lite instances.** Undeploying the deployment that created an instance deletes everything in it, including other deployments' sites and data. Export first, and undeploy that one last.
+- watsonx.ai setup turns on an account-wide watsonx setting (`force_account_scope`, resources limited to your own account). It stays on after you undeploy.
 - **IBM deletes Lite instances after 30 days without development activity.** Back up with **Export ZIP**; uploading the ZIP restores your site.
 - The first page load after idle takes 10–20 seconds while the apps start.
 
@@ -76,4 +78,4 @@ Two IBM Cloud Code Engine apps (studio and site, scale to zero) · Cloud Object 
 > - **What leaves the account:** the app has no telemetry. The container image is pulled from GitHub Container Registry (we can pin it by digest).
 > - **Limits to know:** a personal tool, not certified for any compliance framework. The network rule starts in report-only mode. Lite storage can be deleted after 30 days of no development activity, so I'll keep ZIP backups.
 > - **Support:** IBM services under our existing IBM Cloud terms; the app itself is open source with community support.
-> - **Exit:** tear down from IBM Cloud Projects at any time.
+> - **Exit:** tear down from IBM Cloud Projects at any time. Check first whether other deployments share its Lite instances. An account-wide watsonx setting stays on afterwards.

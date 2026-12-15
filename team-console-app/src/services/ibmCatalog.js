@@ -1,5 +1,6 @@
 import { httpError, logError } from '../errors.js';
 import { upstreamError } from '../upstream.js';
+import { withDeployProfileInputs } from '../deployProfileInputs.js';
 import { allowedResourceGroups, mergeResourceGroupVars, resourceGroupIds, withResourceGroupPolicy } from '../resourceGroups.js';
 import { classifyOffering, DEPLOYABLE_TYPE, offeringType, versionFlavorLabel } from '../offeringTypes.js';
 
@@ -1415,7 +1416,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
         mergedPrivate.push({ ...withTeamSettings({ ...item, source: catalogSource(item, savedTeamDAs), inTeamCatalog: true }), ...productInfo, oneClick: false, oneClickFlavors: [] });
         continue;
       }
-      mergedPrivate.push(withResourceGroupPolicy(withTeamSettings({
+      mergedPrivate.push(withDeployProfileInputs(withResourceGroupPolicy(withTeamSettings({
         ...(curated ? { version: curated.version, variations: curated.variations, diagrams: curated.diagrams } : {}),
         ...item,
         source: catalogSource(item, savedTeamDAs),
@@ -1426,7 +1427,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
         ...shell,
         inputsKnown: known,
         inTeamCatalog: true
-      }), allowedGroups, groupIds));
+      }), allowedGroups, groupIds), config));
     }
 
     const publicDAs = await listPublicCatalogDAs(consoleConfig);

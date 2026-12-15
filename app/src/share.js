@@ -7,7 +7,8 @@ import { httpError } from './errors.js';
  * payload = { v:1, id, k:'link'|'preview', r:<revibe>, exp:<epoch ms> }
  *
  * `link` tokens are recorded (without the token) in _meta/share-links.json and can be revoked.
- * `preview` tokens are short-lived owner grants (2 h) that are never recorded and never revibe.
+ * `preview` tokens are short-lived owner grants (2 h) that are never recorded and never revibe. One made for an agent
+ * token carries `a: true`: it opens the pages but may only read saved data.
  * HMAC is deterministic, so a link's URL can always be re-derived from its stored payload fields.
  *
  * SHARE_SECRET is separate from SESSION_SECRET so the site app (which must verify share tokens) never
@@ -42,9 +43,9 @@ export function createShareManager(config, { storage, now = () => Date.now(), se
     return b64url(crypto.createHmac('sha256', signingSecret).update(`evs1.${payloadB64}`).digest());
   }
 
-  function encodeToken({ id, k, r, exp }) {
+  function encodeToken({ id, k, r, exp, a = false }) {
     // Fixed key order so re-signing a stored link always reproduces the same token.
-    const payload = { v: 1, id, k, r: Boolean(r), exp: Number(exp) };
+    const payload = { v: 1, id, k, r: Boolean(r), exp: Number(exp), ...(a ? { a: true } : {}) };
     const payloadB64 = b64url(JSON.stringify(payload));
     return `${SHARE_TOKEN_PREFIX}${payloadB64}.${sign(payloadB64)}`;
   }
@@ -198,8 +199,9 @@ export function createShareManager(config, { storage, now = () => Date.now(), se
     return { ok: true, id: target };
   }
 
-  function createPreviewToken() {
-    return encodeToken({ id: b64url(crypto.randomBytes(16)), k: 'preview', r: false, exp: now() + PREVIEW_TTL_MS });
+  /** `agent`: a preview for an agent token, which opens the pages but never carries the owner's data rights. */
+  function createPreviewToken({ agent = false } = {}) {
+    return encodeToken({ id: b64url(crypto.randomBytes(16)), k: 'preview', r: false, exp: now() + PREVIEW_TTL_MS, a: agent === true });
   }
 
   return {

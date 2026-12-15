@@ -49,8 +49,8 @@ async function catalog(resources, cfg = { teamCatalogDAs: [] }, options) {
   return Object.fromEntries(out.privateOfferings.map((o) => [o.id, o]));
 }
 
-async function server(resources, projects = {}) {
-  const env = { ...PROD_ENV, TEAM_CATALOG_ID: CAT };
+async function server(resources, projects = {}, extraEnv = {}) {
+  const env = { ...PROD_ENV, TEAM_CATALOG_ID: CAT, ...extraEnv };
   const sent = [];
   const config = loadConfig({ STORAGE_MODE: 'local', DATA_DIR: '/tmp/unused', PORT: '0', ...env });
   const projectsService = {
@@ -288,6 +288,50 @@ test('MCP: start_project_from_team_catalog refuses them before anyone is asked t
     assert.equal(sent.length, 0, 'a deployable one waits for approval');
   } finally {
     await srv.close();
+  }
+});
+
+test('a private offering with an optional network rule starts with enable_cbr off, and says so', async () => {
+  const CBR = { key: 'enable_cbr', type: 'boolean', default_value: true, hidden: true };
+  const club = da('club', [ver('c1', '2.0.0', 'Quickstart', 'validated', { configuration: [RG, CBR] }), ver('c2', '2.1.0', 'Quickstart', 'new', { configuration: [RG] }), ver('c3', '2.0.0', 'Standard', 'validated', { configuration: [RG, CBR] })]);
+  const { srv, call, sent } = await server([club], {}, { PROJECT_DEPLOY_TRUSTED_PROFILE_ID: 'Profile-deploy' });
+  try {
+    const item = (await call(USER, 'GET', '/api/catalog')).data.privateOfferings.find((o) => o.id === 'club');
+    const shown = item.variables.find((v) => v.key === 'enable_cbr');
+    assert.deepEqual([shown.default, shown.readOnly, shown.hidden], [false, true, false]);
+    assert.match(item.deployProfileNote, /No network rule/);
+    for (const [flavorName, locator] of [['Quickstart', 'c1'], ['Standard', 'c3']]) {
+      const res = await call(USER, 'POST', '/api/projects', { name: 'club-dev', offeringId: 'club', flavorName });
+      assert.equal(res.status, 201, JSON.stringify(res.data));
+      assert.equal(sent.at(-1).versionLocator, `${CAT}.${locator}`);
+      assert.deepEqual(sent.at(-1).inputs, { resource_group_name: 'team-rg', enable_cbr: false });
+      assert.match(JSON.stringify(res.data), /network rule/i);
+    }
+    const refused = await call(USER, 'POST', '/api/projects', { name: 'club-dev', offeringId: 'club', inputs: { enable_cbr: true } });
+    assert.equal(refused.status, 400);
+    assert.equal(sent.length, 2);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('Deploy on an existing project checks the network rule of its own variation, not the tile’s', async () => {
+  const club = da('club', [ver('c1', '2.0.0', 'Quickstart'), ver('c3', '2.0.0', 'Standard', 'validated', { configuration: [RG, { key: 'enable_cbr', type: 'boolean', default_value: true }] })]);
+  for (const [version, status] of [['c1', 200], ['c3', 409]]) {
+    const { srv, call } = await server([club], {
+      listProjects: async () => [{ id: 'proj-1', name: 'club-dev', crn: 'crn:proj-1', configs: [{ id: 'cfg-1', state: 'draft' }], status: 'draft' }],
+      getConfigDetail: async () => ({ state: 'draft', definition: { authorizations: { method: 'trusted_profile', trusted_profile_id: 'Profile-deploy' }, inputs: { resource_group_name: 'team-rg' }, locator_id: `${CAT}.${version}` } }),
+      ensureDeployTrust: async () => ({ ok: true }),
+      validateConfig: async () => ({ state: 'validating' }),
+      approveConfig: async () => ({}),
+      deployConfig: async () => ({})
+    }, { PROJECT_DEPLOY_TRUSTED_PROFILE_ID: 'Profile-deploy' });
+    try {
+      const res = await call(ADMIN, 'POST', '/api/projects/proj-1/deploy', {});
+      assert.equal(res.status, status, `${version} ${JSON.stringify(res.data)}`);
+    } finally {
+      await srv.close();
+    }
   }
 });
 

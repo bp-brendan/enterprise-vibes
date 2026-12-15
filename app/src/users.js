@@ -1,5 +1,6 @@
 import { httpError, logError } from './errors.js';
 import { createMutex } from './mutex.js';
+import { asOutage } from './outage.js';
 import { generateStrongPassword, normalizeEmail, resolveManagementBase } from './owner.js';
 
 /**
@@ -56,7 +57,8 @@ export function createUserDirectory(config, { storage, now = () => Date.now(), t
 
   /**
    * The invited user's record, or null when the email is not on the list, colleague access is off, or the
-   * list cannot be read (fail-closed).
+   * list cannot be read (fail-closed). When IBM Cloud itself is down it throws the outage error instead: still no
+   * access, but people read "IBM Cloud isn't responding", not "you don't have access".
    */
   async function lookup(rawEmail, { fresh = false } = {}) {
     if (config.colleagueAccess !== 'invite') return null;
@@ -67,6 +69,8 @@ export function createUserDirectory(config, { storage, now = () => Date.now(), t
     } catch (err) {
       logError('Invited-user list unavailable; refusing colleague sign-in', err);
       cache = null;
+      const outage = asOutage(err, 'the studio');
+      if (outage) throw outage;
       return null;
     }
   }
@@ -309,5 +313,11 @@ export function createUserManager(config, { storage, directory, auth, iamClient,
     }
   }
 
-  return { enabled, list, invite, resend, remove, markSignedIn };
+  /** True when this Cloud Directory user id is one the studio created for an invited colleague. */
+  async function isColleagueUserId(id) {
+    if (!enabled || !id) return false;
+    return (await storage.getUsers()).some((u) => u.appIdUserId === id);
+  }
+
+  return { enabled, list, invite, resend, remove, markSignedIn, isColleagueUserId };
 }

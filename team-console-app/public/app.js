@@ -4304,6 +4304,11 @@ function catalogInputControl(v) {
   return input;
 }
 
+/** Who set a template input nobody can change here. */
+function lockedByText(v) {
+  return v.deployProfileLocked ? 'Set by Workplane' : v.teamLocked ? 'Set by your team' : 'Set by your catalog';
+}
+
 /** How a catalog input reads in the summary: masked secrets, On/Off, compact JSON, or the value. */
 function catalogInputSummary(v) {
   const kind = catalogInputKind(v);
@@ -5577,14 +5582,14 @@ function openNewProjectDrawer(initialTab = 'team') {
             el('label', { class: 'tc-label', for: id }, [
               label,
               catalogInputNeedsValue(v) ? el('span', { class: 'tc-tag tc-tag-red tc-cat-required', text: 'Required' }) : null,
-              locked ? el('span', { class: 'tc-tag tc-tag-gray', text: v.teamLocked ? 'Set by your team' : 'Set by your catalog' }) : null
+              locked ? el('span', { class: 'tc-tag tc-tag-gray', text: lockedByText(v) }) : null
             ]),
             withRestoreDefault(inp, v.sensitive ? undefined : catalogDefaultText(v), label),
             v.description ? el('p', { id: helpId, class: 'tc-muted-sm tc-cat-help', text: v.description }) : null
           ]);
         };
         const summaryRow = (v) => [
-          el('dt', {}, [v.label || v.key, v.readOnly ? el('span', { class: 'tc-tag tc-tag-gray', text: v.teamLocked ? 'Set by your team' : 'Set by your catalog' }) : null]),
+          el('dt', {}, [v.label || v.key, v.readOnly ? el('span', { class: 'tc-tag tc-tag-gray', text: lockedByText(v) }) : null]),
           el('dd', {}, [el('span', { text: catalogInputSummary(v) }), v.description ? el('span', { class: 'tc-muted-sm tc-cat-help', text: v.description }) : null])
         ];
         if (mustFill.length) {
@@ -5955,6 +5960,7 @@ function openNewProjectDrawer(initialTab = 'team') {
       const ownGroup = item.deployTarget === 'own-group';
       const group = item.allowedResourceGroups?.[0] || state.me?.resourceGroupName || 'your team’s resource group';
       const rows = [['Name', p.name], ['Flavor', cleanFlavorLabel(item.flavor) || 'Default'], ['Region', p.region], ['Resource group', ownGroup ? 'None it fills (Admins only)' : `${group}, set by your Admins`], ['Self-destruct timer', timer]];
+      if (item.deployProfileNote) rows.push(['Network rule (CBR)', 'Off, set by Workplane']);
       // One line that says what happens: where it goes, under whose rules, and when it self-destructs.
       const summary = ownGroup
         ? 'Workplane creates this as a draft without its deploy profile. Finish in IBM Cloud Projects: deploy with your own access.'
@@ -5963,6 +5969,7 @@ function openNewProjectDrawer(initialTab = 'team') {
       return el('div', { class: 'tc-deploy-confirm', role: 'group', 'aria-label': `Deploy ${item.label}` }, [
         el('p', { class: ownGroup ? 'tc-deploy-summary tc-field-note is-blocking' : 'tc-deploy-summary' }, [summary]),
         el('dl', { class: 'tc-deploy-facts' }, rows.flatMap(([k, v]) => [el('dt', { text: k }), el('dd', { text: v })])),
+        item.deployProfileNote ? el('p', { class: 'tc-muted-sm', text: item.deployProfileNote }) : null,
         ui.actionRow({
           start: [go, el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Cancel', onClick: () => { deployConfirm.delete(item.id); renderTab(); } })],
           end: [el('button', { type: 'button', class: 'tc-link-btn', text: 'Change settings', onClick: () => { deployConfirm.delete(item.id); selectedOffering = item; renderTab(); } })]
