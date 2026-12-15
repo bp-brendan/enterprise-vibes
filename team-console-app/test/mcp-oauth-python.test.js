@@ -92,6 +92,6 @@ test('real Python SDK OAuth client: discovery, registration, PKCE, consent and M
     assert.ok(grant.useCount >= 1);
   } finally {
     await srv.close();
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

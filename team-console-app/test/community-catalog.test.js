@@ -211,7 +211,7 @@ test('catalogSource and MCP list_team_catalog report ibm, community or custom', 
     assert.equal(bySource['deploy-arch-ibm-slz-vpc'], 'ibm');
     assert.ok(data.curatedOfferings.every((o) => o.source === 'ibm'));
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -233,7 +233,8 @@ test('Start a project: Admins get Team catalog | IBM Cloud catalog | Community; 
   assert.doesNotMatch(drawer, /key: 'import'/, 'Import existing is no longer a tab');
   assert.match(drawer, /let importOpen = initialTab === 'import';/, "the 'import' deep link still opens the import view");
   assert.match(drawer, /tabs\.element\.hidden = Boolean\(selectedOffering\) \|\| importOpen \|\| !isAdmin\(\);/, 'members (one tab) get no tab row');
-  assert.match(drawer, /text: 'Import an existing project', onClick: openImport/, 'everyone gets the import action in the Team catalog tab');
+  assert.match(drawer, /title: 'Import an existing project'[\s\S]{0,900}onClick: openImport/, 'everyone gets the import accordion in the Team catalog tab');
+  assert.match(drawer, /isAdmin\(\) && manageUrl\s*\? ui\.collapsibleSection\(\{\s*title: 'Manage templates in IBM Cloud'/, 'Admins also get Catalog Management, explained');
   assert.match(drawer, /text: 'Back to team catalog'/);
   assert.match(drawer, /\/api\/catalog\/community-das\?q=\$\{encodeURIComponent\(q\)\}&offset=/);
   assert.match(drawer, /setTimeout\(\(\) => loadCommunity\(\), 300\)/);

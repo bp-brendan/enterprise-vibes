@@ -98,6 +98,6 @@ test('HTTP server serves UI, enforces User vs Admin permissions, and streams ski
     assert.match(mcpJson.result.content[0].text, /Shared edit by User/);
   } finally {
     await srv.close();
-    await fs.rm(srv.dir, { recursive: true, force: true });
+    await fs.rm(srv.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

@@ -294,7 +294,7 @@ test('guard: every drag reorder uses ui.sortable with the shared handle', () => 
   }
 });
 
-test('tile: a pressable card for pick-several choices (app starter sets on Home and in Manage Apps)', () => {
+test('tile: a pressable card for pick-several choices', () => {
   const seen = [];
   const t = ui.tile({ title: 'Data & AI', text: 'Models, agents, data and governance.', meta: 'watsonx.ai · Code Engine', onToggle: (on) => seen.push(on) });
   assert.equal(t.getAttribute('aria-pressed'), 'false');
@@ -303,10 +303,6 @@ test('tile: a pressable card for pick-several choices (app starter sets on Home 
   assert.ok(t.classList.contains('is-selected'));
   t.click();
   assert.deepEqual(seen, [true, false]);
-  const starter = appJs.slice(appJs.indexOf('function renderAppStarterSets('), appJs.indexOf('function renderApps()'));
-  assert.match(starter, /ui\.tile\(/);
-  assert.match(starter, /label: 'Undo'/, 'adding a set can be undone');
-  assert.match(appJs, /text: 'Start from a use case'/, 'also offered in Manage Apps');
 });
 
 test('cardHeader / sectionHeader: title left, actions right, every action a headerButton', () => {
@@ -678,16 +674,14 @@ test('linkPreview: icon or fallback, name, host, note; loading state', () => {
 
 test('empty Admin Home: one-click use-case tiles with Undo; apps cap at two rows then scroll sideways', () => {
   assert.match(appJs, /Pick the use case closest to your team — we’ll add its apps\. You can change or undo it anytime\./);
-  const home = appJs.slice(appJs.indexOf('function renderInstantStarterSets('), appJs.indexOf('function renderApps()'));
+  const home = appJs.slice(appJs.indexOf('function renderStarterSets('), appJs.indexOf('function renderApps()'));
   assert.match(home, /starterSetPreview\(set, byId\)/, 'first app icons + "+N more"');
-  assert.match(home, /text: 'See apps'[^\n]*openAppsDrawer\('ibm', \{ category: set\.category \}\)/, 'See apps opens Manage apps filtered to the use case');
-  assert.match(home, /showToast\(`Added \$\{set\.name\} \(\$\{set\.apps\.length\} apps\)`/);
-  assert.match(home, /`From \$\{state\.appStarter\.name\} · `/);
-  assert.match(home, /text: 'Change'[^\n]*openAppsDrawer\('ibm', \{ openStarter: true \}\)/);
-  assert.match(appJs, /function openAppsDrawer\(initialTab = 'ibm', \{ category: initialCategory = 'all', openStarter = false \} = \{\}\)/);
-  assert.match(appJs, /Replace \$\{state\.appStarter\.name\} instead of adding to it/);
-  assert.match(appJs, /grid\.appendChild\(renderAppStarterSets\(allApps, \{ instant: true \}\)\)/);
-  assert.match(appJs, /action: \{ label: 'Undo', onClick: \(\) => \{ state\.appStarter = null; saveConfigPatch\(\{ apps: before \}/);
+  assert.match(home, /class: 'tc-starter-see'[^\n]*openAppsDrawer\('ibm', \{ category: set\.category \}\) \}, \[starterSetPreview/, 'the app icons open Manage apps filtered to the use case');
+  assert.doesNotMatch(home, /text: 'See apps'/);
+  assert.match(home, /saveAppsWithUndo\(withAppsAdded\(state\.config\?\.apps \|\| \[\], set\.apps\)/);
+  assert.match(appJs, /action: \{ label: 'Undo', onClick: \(\) => saveConfigPatch\(\{ apps: before \}/, 'a toast offers Undo');
+  assert.doesNotMatch(appJs, /appStarter\b|tc-apps-from|Start from a use case/, 'no "From <use case> · Change" line and no second picker');
+  assert.match(appJs, /grid\.appendChild\(renderStarterSets\(allApps\)\)/);
   assert.match(appJs, /const APP_ROWS_CAP = 2;/);
 });
 
@@ -727,4 +721,30 @@ test('filtersUseful: catalog filter chips only with 6+ items that a filter actua
   assert.match(appJs, /if \(!showTeamChips\) teamFilter = 'all';/);
   assert.match(appJs, /if \(!showPubChips\) recCategory = 'all';/);
   assert.match(appJs, /if \(!showCommChips\) commFilter = 'all';/);
+});
+
+test('use case apps: added in order of use, apps already on keep their places; Add all is per use case, Clear all is everything', () => {
+  const fn = (name) => { const i = appJs.indexOf(`function ${name}(`); return appJs.slice(i, appJs.indexOf('\n}\n', i) + 2); };
+  const withAppsAdded = new Function('normalizeVisibility', `${fn('withAppsAdded')}; return withAppsAdded;`)((v) => v || 'excluded');
+  const app = (id, visibility = 'excluded') => ({ id, visibility });
+  const ids = (list) => list.filter((a) => a.visibility !== 'excluded').map((a) => a.id);
+  const fresh = [app('a'), app('b'), app('c'), app('partner-center')];
+  assert.deepEqual(ids(withAppsAdded(fresh, ['partner-center', 'b'])), ['partner-center', 'b'], 'the use case order wins on an empty Home');
+  const some = [app('a', 'included'), app('b', 'available'), app('c'), app('partner-center')];
+  const next = withAppsAdded(some, ['partner-center', 'b', 'missing']);
+  assert.deepEqual(ids(next), ['a', 'b', 'partner-center']);
+  assert.equal(next.find((a) => a.id === 'b').visibility, 'available', 'an app already on keeps who sees it');
+  assert.equal(next.length, some.length, 'no app is lost');
+  const sets = appJs.slice(appJs.indexOf('const APP_STARTER_SETS = ['), appJs.indexOf('function starterSets('));
+  assert.match(sets, /id: 'partner'[^\n]*apps: \['partner-center', 'partner-plus'/);
+  const drawer = appJs.slice(appJs.indexOf('function openAppsDrawer('), appJs.indexOf('function showTab()', appJs.indexOf('function openAppsDrawer(')));
+  assert.match(drawer, /const scope = category === 'all' \? \[\]/, 'Add all only within a use case');
+  assert.match(drawer, /text: 'Clear all'/);
+});
+
+test('Ask: your own message uses the theme\'s button pair, which every theme keeps at AA contrast', async () => {
+  const css = await (await import('node:fs/promises')).readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
+  const rule = css.slice(css.indexOf('.tc-chat-msg.user {'), css.indexOf('}', css.indexOf('.tc-chat-msg.user {')));
+  assert.match(rule, /background: var\(--tc-cta-bg\);/);
+  assert.match(rule, /color: var\(--tc-cta-ink\);/);
 });

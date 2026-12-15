@@ -182,6 +182,6 @@ test('MCP: get_project_resources, get_recent_activity and get_ibm_cloud_status f
     const tools = (await mcp.handlePayload({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).result.tools.map((t) => t.name);
     assert.ok(!tools.includes('get_project_resources') && tools.includes('get_recent_activity'));
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

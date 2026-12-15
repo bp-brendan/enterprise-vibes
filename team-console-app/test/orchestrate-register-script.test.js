@@ -57,7 +57,7 @@ function run(extraEnv = {}) {
     const [method, url] = req.split(' ');
     return { method, path: url.replace(`${API}/v1/orchestrate`, ''), body: body ? JSON.parse(body) : null };
   });
-  fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   return { ...res, calls };
 }
 

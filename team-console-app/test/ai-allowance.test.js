@@ -14,7 +14,7 @@ async function withStore(env, fn) {
     const cfg = loadConfig({ STORAGE_MODE: 'local', DATA_DIR: dir, ...env });
     await fn({ cfg, store: createStore(cfg) });
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 }
 

@@ -140,7 +140,7 @@ test('a skill run: context follows the skill, other skill bodies stay out, and t
   const [brief, detail] = bodies.map((b) => b.messages[0].content);
   assert.ok(brief.includes(SKILL_FORMAT_INSTRUCTION) && brief.includes('## Output template'));
   assert.ok(!brief.includes(SKILL_DETAIL_INSTRUCTION) && detail.includes(SKILL_DETAIL_INSTRUCTION));
-  await fs.rm(dir, { recursive: true, force: true });
+  await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 test('chat renderer: tables and fenced code render as DOM nodes, never innerHTML; skill replies copy as Markdown', async () => {

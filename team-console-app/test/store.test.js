@@ -63,7 +63,7 @@ test('seeds config, notes, and the starter team skills on first boot', async () 
       ['carbon-diagram-style', 'catch-me-up', 'connect-coding-agent', 'deploy-first-project', 'format-team-note', 'onboard-teammate', 'pr-and-release-check', 'project-export-lookup', 'set-up-workspace', 'summarize-projects', 'team-da-architect', 'what-needs-attention']
     );
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -136,7 +136,7 @@ test('persists team notes, custom config, pinned outputs, and skill CRUD', async
     await store.deleteSkill('custom-check');
     await assert.rejects(() => store.getSkill('custom-check'), /Skill not found/);
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -165,7 +165,7 @@ test('every default app has at least one valid use-case category, and categories
     assert.deepEqual(validate(CONSOLE_SCHEMA, json), []);
     assert.deepEqual(validate(CONSOLE_SCHEMA, { ...json, apps: [{ ...json.apps[0], categories: ['nope'] }] }).length, 1);
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -189,6 +189,6 @@ test('migrates the old "Team Console" default names to Workplane and keeps custo
     await kept.updateConfig({ title: 'Team Console' });
     assert.equal((await kept.getConfig()).title, 'Team Console');
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
