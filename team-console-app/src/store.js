@@ -732,6 +732,8 @@ const MCP_AUDIT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_SNAPSHOTS = 20;
 // Governed agent writes: approval requests and the per-action record (before/after, undo data).
 const AGENT_REQUESTS_KEY = '_meta/agent-requests.json';
+/** Project owners Teamspace resolved or an Admin set: { [projectId]: { source, iamId, email, name, at, setBy } }. */
+const PROJECT_OWNERS_KEY = '_meta/project-owners.json';
 const AGENT_ACTIONS_KEY = '_meta/agent-actions.json';
 const MAX_AGENT_ACTIONS = 300;
 
@@ -1583,6 +1585,17 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
       return next;
     });
   }
+  async function getProjectOwners() {
+    const rec = await readJson(PROJECT_OWNERS_KEY, null);
+    return rec?.owners && typeof rec.owners === 'object' ? rec.owners : {};
+  }
+  async function updateProjectOwners(mutator) {
+    return writeLock.run(async () => {
+      const next = await mutator(await getProjectOwners());
+      if (next && typeof next === 'object') await writeJson(PROJECT_OWNERS_KEY, { owners: next });
+      return next;
+    });
+  }
   async function getAgentActions() {
     const rec = await readJson(AGENT_ACTIONS_KEY, null);
     return Array.isArray(rec?.actions) ? rec.actions : [];
@@ -1737,6 +1750,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     getMcpAuditLog,
     appendMcpAudit,
     getAgentRequests,
+    getProjectOwners,
+    updateProjectOwners,
     updateAgentRequests,
     getAgentActions,
     appendAgentAction,

@@ -178,8 +178,10 @@ test('a legacy custom app statusUrl is ignored (feeds removed) and project atten
   });
 
   const pulse = await svc.getStatusPulse({ apps: customApps, appsCount: 1 });
-  assert.equal(pulse.blocks.find((b) => b.projectId === 'p1')?.badge, '1 needs attention');
-  assert.equal(pulse.blocks.find((b) => b.projectId === 'p2')?.badge, '2 need attention');
+  // One item per notice, from the project's notices model (same wording as its details panel and tile pill).
+  assert.deepEqual(pulse.blocks.filter((b) => b.projectId === 'p1').map((b) => b.badge), ['Drift']);
+  assert.deepEqual(pulse.blocks.filter((b) => b.projectId === 'p2').map((b) => b.badge), ['Drift', 'Needs attention']);
+  assert.equal(pulse.counts.attention, 3);
   assert.equal(pulse.appStatuses['custom-billing'], undefined);
   assert.ok(!pulse.blocks.some((b) => b.badge === 'Billing Portal Degraded'));
 });

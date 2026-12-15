@@ -1,4 +1,5 @@
-import { safeListProjects, stateLabel } from './ibmProjects.js';
+import { safeListProjects } from './ibmProjects.js';
+import { incidentNoticeId, projectNotices, pulseBlocksFromNotices, pulseIncidents } from '../../public/projectNotices.js';
 import { platformIncident } from '../outage.js';
 import { buildTeamFootprint, matchNotice, otherNoticesLabel, rankMatches } from './statusMatch.js';
 
@@ -422,38 +423,20 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
       });
     }
 
+    // Each project's items come from its notices model (public/projectNotices.js), the same list its details panel,
+    // diagram badges and tile pill show: same ids, wording and severity. Matched IBM Cloud incidents count once, below.
+    const incidents = pulseIncidents(liveStatus.notices);
+    const noticesByProject = {};
     for (const p of projects) {
-      if (p.statusTone === 'red') {
-        urgentCount += 1;
-        blocks.push({
-          id: `urgent-${p.id}`,
-          tone: 'red',
-          projectId: p.id,
-          projectName: p.name,
-          badge: `${urgentCount} Urgent`,
-          text: `${p.name}: ${stateLabel(p.status)}`,
-          actionType: 'outputs',
-          url: p.consoleUrl
-        });
-      } else if (p.statusTone === 'yellow') {
-        attentionCount += 1;
-        const msg = p.needsAttentionState?.[0]?.message || 'needs attention';
-        const attnN = Array.isArray(p.needsAttentionState) && p.needsAttentionState.length > 0
-          ? p.needsAttentionState.length
-          : 1;
-        blocks.push({
-          id: `attention-${p.id}`,
-          tone: 'yellow',
-          projectId: p.id,
-          projectName: p.name,
-          badge: attnN === 1 ? '1 needs attention' : `${attnN} need attention`,
-          text: `${p.name}: ${msg}`,
-          actionType: 'outputs',
-          url: p.consoleUrl
-        });
-      } else {
-        healthyCount += 1;
+      const list = projectNotices(p, { incidents });
+      noticesByProject[p.id] = list.map(({ nodes, ...n }) => n);
+      const items = pulseBlocksFromNotices(p, list);
+      for (const item of items) {
+        if (item.tone === 'red') urgentCount += 1;
+        else attentionCount += 1;
+        blocks.push(item);
       }
+      if (!items.length) healthyCount += 1;
     }
 
     for (const n of liveStatus.notices) {
@@ -461,6 +444,7 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
       else attentionCount += 1;
       blocks.push({
         id: `cloud-${blocks.length + 1}`,
+        ...(n.tone === 'red' ? { noticeId: incidentNoticeId(n) } : {}),
         tone: n.tone,
         badge: n.badge,
         text: n.title,
@@ -501,6 +485,7 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
       appStatuses: liveStatus.appStatuses,
       noticeFilter: liveStatus.noticeFilter,
       projectsError: projectsError || null,
+      projectNotices: noticesByProject,
       checkedAt: new Date().toISOString()
     };
   }

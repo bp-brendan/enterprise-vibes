@@ -178,7 +178,7 @@ test('project tile: the self-destruct timer is a footer bar pinned to the bottom
   // remembered per session), then the others. Notices come from the architecture response (one model with the badges).
   assert.match(details, /api\(`\/api\/projects\/\$\{encodeURIComponent\(proj\.id\)\}\/architecture`\)\.then\(\(d\) => renderNotices/);
   assert.match(details, /noticesBox\.hidden = !list\.length;/);
-  assert.match(details, /body\.append\(\n\s*noticesBox,\n\s*topBar,\n\s*\.\.\.\(proj\.pending \? \[\] : \[section\('architecture', 'Architecture', \[architecturePreview\(proj\.id, proj\.name, \{ returnTo: reopenHere \}\)\]\)\]\)/);
+  assert.match(details, /body\.append\(\n\s*noticesBox,\n\s*topBar,\n\s*\.\.\.\(proj\.pending \? \[\] : \[projectOwnerRow\(proj\)\]\.filter\(Boolean\)\),\n\s*\.\.\.\(proj\.pending \? \[\] : \[section\('architecture', 'Architecture', \[architecturePreview\(proj\.id, proj\.name, \{ returnTo: reopenHere \}\)\]\)\]\)/);
   assert.match(details, /ui\.collapsibleSection\(\{[^}]*sessionStorage\.setItem/);
   const arch = await fs.readFile(new URL('../public/architecture.js', import.meta.url), 'utf8');
   assert.match(arch, /title: 'Diagram unavailable'/, 'the preview explains when the diagram can’t load');

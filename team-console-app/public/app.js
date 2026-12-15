@@ -12,7 +12,7 @@ import { agentClientById, agentClientFor } from './agentClients.js';
 import { AUTO_KEY_TTL_DAYS, autoKeyRequest, clientAction, clientConnection, CONNECT_CLIENTS, connectionBaseline, connectSteps, findNewConnection, POLL_INTERVAL_MS, shouldKeepPolling } from './connectAgent.js';
 import { emptyCopy } from './emptyStates.js';
 import { architecturePreview, initArchitectureUi, noteReturn, openArchitecture } from './architecture.js';
-import { showsStatusPill } from './projectTile.js';
+import { noticesFor, ownerLine, tilePill } from './projectTile.js';
 import { activityHeadline, activityMeta, mergeActivity, readsHeadline } from './activityText.js';
 import { STARTER_NOTES } from './starterNotes.js';
 import { actionRow, el, disclosure, notice as noticeBox, scrollFade, skeletonLines } from './components.js';
@@ -2055,6 +2055,8 @@ async function refreshStatus() {
   state.status = await api(statusUrl());
   renderStatusPulse();
   renderApps();
+  // Tile pills read the same per-project notices the pulse was built from.
+  renderProjects();
 }
 
 function formatTokens(n) {
@@ -2830,10 +2832,17 @@ function openProjectStatusPopover(proj, anchorBtn) {
   const info = projectStatusDetails(proj);
   const pop = el('div', { class: 'tc-project-status-pop', role: 'dialog', 'aria-label': `${proj.name} status: ${info.title}` }, [
     el('div', { class: 'tc-project-status-pop-head' }, [
-      el('span', { class: `tc-state-pill tone-${proj.statusTone || 'neutral'}`, text: info.title }),
+      (() => {
+        const pill = tilePill(proj, state.status);
+        return el('span', { class: `tc-state-pill tone-${pill?.tone || proj.statusTone || 'neutral'}`, text: pill?.label || info.title });
+      })(),
       el('button', { type: 'button', class: 'tc-mini-btn', 'aria-label': 'Close status details', text: '✕', onClick: closeProjectStatusPopover })
     ]),
     el('p', { class: 'tc-project-status-pop-text', text: info.summary }),
+    (() => {
+      const list = noticesFor(proj, state.status).filter((n) => n.kind !== 'self-destruct');
+      return list.length > 1 ? el('ul', { class: 'tc-project-status-pop-list' }, list.map((n) => el('li', { 'data-notice-id': n.id, text: `${n.title}: ${n.text}` }))) : null;
+    })(),
     info.actions.length ? el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, info.actions) : null
   ]);
   document.body.appendChild(pop);
@@ -3057,12 +3066,16 @@ function renderProjects() {
       }
     }
 
-    // Healthy projects show no pill (status only when it needs attention); screen readers still hear it.
-    const statusBtn = !showsStatusPill(proj, state.status?.blocks) ? el('span', { class: 'tc-sr-only tc-project-healthy', text: `${proj.statusLabel || 'Deployed'}, healthy` }) : el('button', {
+    // Healthy projects show no pill (status only when it needs attention); screen readers still hear it. The pill comes
+    // from the project's notices (public/projectNotices.js): the same ids, wording and severity as the Status pulse,
+    // the details panel and the diagram.
+    const pill = tilePill(proj, state.status);
+    const statusBtn = !pill ? el('span', { class: 'tc-sr-only tc-project-healthy', text: `${proj.statusLabel || 'Deployed'}, healthy` }) : el('button', {
       type: 'button',
-      class: `tc-state-pill tc-state-pill-btn tone-${proj.statusTone || 'neutral'}`,
-      text: proj.statusLabel || 'Draft',
-      title: `Status: ${proj.statusLabel || 'Draft'} — click for details`,
+      class: `tc-state-pill tc-state-pill-btn tone-${pill.tone}`,
+      text: pill.label,
+      title: `${pill.title} — click for details`,
+      'data-notice-ids': pill.ids.join(' '),
       'aria-haspopup': 'dialog',
       'aria-expanded': 'false',
       draggable: 'false',
@@ -3077,7 +3090,10 @@ function renderProjects() {
       el('div', { class: 'tc-project-head' }, [
         el('div', {}, [
           el('h3', { class: 'tc-project-name', title: proj.name }, [proj.name, proj.sample ? el('span', { class: 'tc-sample-tag', title: 'Sample data, not a real project', text: 'Sample' }) : null]),
-          el('div', { class: 'tc-project-sub', text: `${proj.region} · ${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'}` }),
+          el('div', { class: 'tc-project-sub' }, [
+            el('span', { text: `${proj.region} · ${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'}` }),
+            projectOwnerChip(proj)
+          ]),
           projectRepoLine(proj.id)
         ]),
         el('div', { class: 'tc-project-head-end' }, [statusBtn])
@@ -3132,6 +3148,77 @@ function renderProjects() {
 }
 
 /** "v1.4.0 · CI passing" for a project with a repo (latest release and default-branch CI). */
+const OWNER_SOURCE_TEXT = { started: 'Started it from Teamspace', created: 'Created it in IBM Cloud', assigned: 'Set by an Admin' };
+
+/**
+ * The details panel's Owner row: who owns the project (they can extend its timer). Admins can change it with a people
+ * picker of team members; the change is audited in Activity. Members see nothing when no owner is known.
+ */
+function projectOwnerRow(proj) {
+  const owner = proj.owner;
+  if (!owner && !isAdmin()) return null;
+  const row = el('div', { class: 'tc-proj-owner-row', role: 'group', 'aria-label': 'Owner' });
+  const draw = () => {
+    const who = owner
+      ? el('span', { class: 'tc-proj-owner-who' }, [
+          (() => {
+            const av = createAvatarElement({ name: owner.name, initials: owner.initials, avatarUrl: owner.avatarUrl, size: 'xs' });
+            av.setAttribute('aria-hidden', 'true');
+            return av;
+          })(),
+          el('strong', { text: owner.name }),
+          el('span', { class: 'tc-muted-sm', text: OWNER_SOURCE_TEXT[owner.source] || '' })
+        ])
+      : el('span', { class: 'tc-muted-sm', text: 'No owner yet' });
+    row.replaceChildren(
+      el('span', { class: 'tc-label', text: 'Owner' }),
+      who,
+      isAdmin() ? el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: owner ? 'Change owner' : 'Set owner', 'aria-label': `${owner ? 'Change owner' : 'Set owner'} of ${proj.name}`, onClick: pick }) : null
+    );
+  };
+  const pick = async () => {
+    if (!state.team) await loadTeam().catch(() => null);
+    const members = (state.team?.members || []).slice().sort((a, b) => String(a.name || a.email).localeCompare(String(b.name || b.email)));
+    const select = el('select', { class: 'tc-input', 'aria-label': `New owner of ${proj.name}` }, [
+      el('option', { value: '', text: 'Pick a team member' }),
+      ...members.map((m) => el('option', { value: m.iamId || m.email, text: m.name || m.email, ...(owner && m.name === owner.name ? { selected: true } : {}) }))
+    ]);
+    const save = el('button', {
+      type: 'button',
+      class: 'tc-btn tc-btn-sm',
+      text: 'Save owner',
+      onClick: async () => {
+        if (!select.value) return select.focus();
+        save.disabled = true;
+        try {
+          const resp = await api(`/api/projects/${encodeURIComponent(proj.id)}/owner`, { method: 'POST', body: JSON.stringify({ member: select.value }) });
+          state.projects = (state.projects || []).map((p) => (p.id === proj.id ? { ...p, owner: resp.owner } : p));
+          renderProjects();
+          showToast(`${resp.owner.name} now owns ${proj.name}`);
+          openProjectOutputsDrawer(proj.id);
+        } catch (err) {
+          save.disabled = false;
+          showToast(err?.message || "Couldn't change the owner. Try again.");
+        }
+      }
+    });
+    row.replaceChildren(el('span', { class: 'tc-label', text: 'Owner' }), select, save, el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Cancel', onClick: draw }));
+    select.focus();
+  };
+  draw();
+  return row;
+}
+
+/** "Started by Maya K." with a small avatar, next to the tile's region line; nothing when no owner is known. */
+function projectOwnerChip(proj) {
+  const text = ownerLine(proj.owner);
+  if (!text) return null;
+  const av = createAvatarElement({ name: proj.owner.name, initials: proj.owner.initials, avatarUrl: proj.owner.avatarUrl, size: 'xs' });
+  av.setAttribute('aria-hidden', 'true');
+  av.removeAttribute('title');
+  return el('span', { class: 'tc-project-owner', title: text }, [av, el('span', { class: 'tc-project-owner-name', text })]);
+}
+
 function projectRepoLine(projectId) {
   const info = state.repoInsights?.projects?.[projectId];
   if (!info) return null;
@@ -3699,10 +3786,11 @@ function openProjectOutputsDrawer(projectId) {
       const saved = sessionStorage.getItem(k);
       return ui.collapsibleSection({ title, children, open: saved == null ? openByDefault : saved === '1', onToggle: (o) => sessionStorage.setItem(k, o ? '1' : '0') });
     };
-    // Notices (if any) are the first content, then the actions row, then the accordions.
+    // Notices (if any) are the first content, then the actions row, the owner, then the accordions.
     body.append(
       noticesBox,
       topBar,
+      ...(proj.pending ? [] : [projectOwnerRow(proj)].filter(Boolean)),
       ...(proj.pending ? [] : [section('architecture', 'Architecture', [architecturePreview(proj.id, proj.name, { returnTo: reopenHere })])]),
       section('outputs', `Outputs (${(proj.outputs || []).length})`, [searchInput, listWrap])
     );

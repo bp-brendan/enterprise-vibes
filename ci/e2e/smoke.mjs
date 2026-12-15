@@ -329,13 +329,17 @@ async function teamspace(browser) {
           await close();
         }
         await drawer(page, { ...common, name: 'account', open: '#tc-user-avatar' });
-        // Project details (the tile's quiet Details link): its notices when there are any, then the action row, then
+        // Project details (the tile's quiet Details link): its notices when there are any, then the action row and owner, then
         // the Architecture accordion with the preview.
         const previewCheck = async () => {
           await page.locator('#tc-drawer .tc-arch-preview-btn, #tc-drawer .tc-arch-preview .tc-empty').first().waitFor({ state: 'visible', timeout: 5000 });
-          const order = await page.evaluate(() => [...document.querySelectorAll('#tc-drawer-body > *')].filter((n) => !n.hidden).slice(0, 3).map((n) => `${n.className} ${n.querySelector('.tc-arch-preview') ? 'has-preview' : ''}`));
+          const order = await page.evaluate(() => [...document.querySelectorAll('#tc-drawer-body > *')].filter((n) => !n.hidden).slice(0, 4).map((n) => `${n.className} ${n.querySelector('.tc-arch-preview') ? 'has-preview' : ''}`));
           if (/tc-proj-notices/.test(order[0] || '')) order.shift();
-          if (!/tc-drawer-actions/.test(order[0] || '') || !/has-preview/.test(order[1] || '')) throw new Error(`project details should open with notices (if any), the action row, then the Architecture accordion (${order.join(' | ')})`);
+          // The Owner row (when the project has an owner, or for Admins) sits between the actions and the accordions.
+          const ownerAt = order.findIndex((c) => /tc-proj-owner-row/.test(c));
+          if (ownerAt === 1) order.splice(1, 1);
+          else if (ownerAt !== -1) throw new Error(`the Owner row should follow the action row (${order.join(' | ')})`);
+          if (!/tc-drawer-actions/.test(order[0] || '') || !/has-preview/.test(order[1] || '')) throw new Error(`project details should open with notices (if any), the action row, the owner, then the Architecture accordion (${order.join(' | ')})`);
         };
         await drawer(page, { ...common, name: 'project', open: '#tc-projects-grid .tc-view-outputs-link', check: previewCheck });
         // Live architecture viewer: from project details (no diagram button or overflow menu on tiles). Clicking a

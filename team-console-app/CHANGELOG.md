@@ -4,6 +4,10 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+**Project owners** ([docs/team-console.md](../docs/team-console.md#project-owners)). Home tiles say **Started by** (from Teamspace) or **Created by** (in the IBM Cloud console, from IBM Cloud Resource Controller's `created_by` matched to a team member or account user) with a small avatar; nothing shows when no person can be named (service IDs, people who left, automation). Project details have an **Owner** row, and Admins can change the owner from a picker of team members (recorded in Activity). The owner, or an Admin, can extend the self-destruct timer, and the project counts toward their sandbox limit. MCP `list_projects_and_exports` includes the owner's display name, never an email.
+
+**One notices model everywhere.** Status pulse items and the Home tile's status pill now come from each project's notices list, like the details panel and the diagram: one pulse item per notice (badge = the notice's title, such as Drift or Deploy failed), the same IDs, counts and severity; the pill shows the most severe notice with "+N" for the rest, and the timer's warning reads "Self-destructs in 1h 40m" in both the pulse and the panel.
+
 **Architecture diagrams: module instances, real names, service icons.**
 
 - A module called with `for_each` or `count` keeps every instance as its own node (a VPC landing zone shows all 43 resources, not 34); dependencies stay inside their own module instance. For_each keys show only when they read as plain labels; others become #1, #2.
