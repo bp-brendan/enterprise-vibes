@@ -60,6 +60,17 @@ test('toggleButton: label and aria-expanded follow the state', () => {
   assert.deepEqual(seen, [true]);
 });
 
+test('toggleButton with an icon: icon-only, named by its labels, the icon survives toggling', () => {
+  const icon = ui.el('span', { class: 'tc-toggletip-icon', 'aria-hidden': 'true' });
+  const b = ui.toggleButton({ labels: ['Why: Deploys to your group', 'Why: Deploys to your group'], icon, controls: 'x2' });
+  assert.equal(b.getAttribute('aria-label'), 'Why: Deploys to your group');
+  assert.equal(b.textContent, '');
+  b.click();
+  assert.equal(b.getAttribute('aria-expanded'), 'true');
+  assert.equal(b.childNodes[0], icon);
+  assert.equal(b.classList.contains('tc-stable-width'), false);
+});
+
 test('tabs: role=tab, aria-selected, roving tabindex, arrows/Home/End, tabpanel link, labels update', () => {
   const changes = [];
   const panel = ui.el('div');

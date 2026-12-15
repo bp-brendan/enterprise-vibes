@@ -200,7 +200,7 @@ test('the picker API returns Recommended on the first page, previews diagrams, a
 test('Add to team catalog picks ONE variation: a radio picker with Best for lines, tags and In team catalog ✓', async () => {
   const fs = await import('node:fs/promises');
   const src = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-  const picker = src.slice(src.indexOf('function variationPicker'), src.indexOf('function variationPicker') + 2500);
+  const picker = src.slice(src.indexOf('function variationPicker'), src.indexOf('function variationPicker') + 3200);
   assert.match(picker, /type: 'radio'/);
   assert.match(picker, /el\('fieldset'/);
   assert.match(picker, /el\('legend'/);
@@ -208,6 +208,14 @@ test('Add to team catalog picks ONE variation: a radio picker with Best for line
   assert.match(picker, /'One click deploy'/);
   assert.match(picker, /'Free'/);
   assert.match(picker, /'In team catalog ✓'/);
+  // Clean layout: a borderless fieldset with a label-style legend, one row per option, primary then Cancel in an action row.
+  assert.match(picker, /el\('legend', \{ class: 'tc-label'/);
+  assert.match(picker, /el\('div', \{ class: 'tc-var-list' \}, options\)/);
+  assert.match(picker, /ui\.actionRow\(\{ start: \[confirm, cancel\] \}\)/);
+  const css = await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
+  assert.match(css, /\.tc-var-fieldset \{ border: 0;/);
+  assert.match(css, /\.tc-var-picker label\.tc-var-option \{[^}]*align-items: flex-start/, 'beats the generic centered radio label rule');
+  assert.match(css, /\.tc-var-option input\[type="radio"\] \{[^}]*margin: 0\.25rem 0 0/);
   assert.match(src, /variation: \{ name: one\.name, label: one\.label \}/, 'only the chosen variation is sent');
   assert.match(src, /`\$\{item\.label\} — \$\{one\.label\}`/, 'tiles are titled "<Template> — <Variation>"');
   assert.match(src, /Add another variation/);

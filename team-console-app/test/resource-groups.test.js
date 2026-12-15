@@ -163,8 +163,8 @@ test('UI and MCP: the locked field, tile labels, Customize section and the MCP r
   const fs = await import('node:fs/promises');
   const app = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   assert.match(app, /`Deploys go to \$\{g\}, set by your Admins\.`/);
-  assert.match(app, /whyTag\('Deploys to your group'/);
-  assert.match(app, /whyTag\('No team resource group input · Admins only'/);
+  assert.match(app, /text: 'Deploys to your group', why:/);
+  assert.match(app, /text: 'No team resource group input · Admins only', why:/);
   assert.match(app, /settingsAccordion\('Deploys: resource groups'/);
   assert.match(app, /resourceGroup: rgField\.value\(\)/);
   const { WRITE_TOOL_DEFINITIONS } = await import('../src/agentActions.js');

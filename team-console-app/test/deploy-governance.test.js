@@ -406,11 +406,12 @@ test('UI: why toggletips, Why links, the deploy line, Projects & deploys, owner-
   const app = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   // Toggletip: a real button with aria-expanded/aria-controls and an accessible name; Escape closes it.
   const tip = app.slice(app.indexOf('function whyTag('), app.indexOf('function whyLink('));
-  assert.match(tip, /ui\.toggleButton\(\{ labels: \['\?', '\?'\], controls: id/);
-  assert.match(tip, /setAttribute\('aria-label', `Why: \$\{text\}`\)/);
+  // The same toggletip, now an info icon (Carbon "information") named "Why: <label>" instead of a boxed "?".
+  assert.match(tip, /ui\.toggleButton\(\{ labels: \[`Why: \$\{text\}`, `Why: \$\{text\}`\], icon: iconSpan\(CARBON_UI_ICONS\.information, 'tc-toggletip-icon'\), controls: id/);
+  assert.doesNotMatch(tip, /labels: \['\?'/);
   assert.match(tip, /e\.key === 'Escape'/);
-  assert.match(app, /whyTag\('Deploys to your group'/);
-  assert.match(app, /whyTag\('No team resource group input · Admins only', DEPLOY_TARGET_WHY\['own-group'\]\)/);
+  assert.match(app, /const rg = deployTargetTag\(item\);\s*if \(rg\) out\.push\(whyTag\(rg\.text, rg\.why\)\)/);
+  assert.match(app, /text: 'No team resource group input · Admins only', why: DEPLOY_TARGET_WHY\['own-group'\]/);
   assert.match(app, /so an Admin deploys it with their own access/);
   // Why? links open Manage team at the right line.
   assert.match(app, /openTeamDrawer\(\{ capability: topic \}\)/);
@@ -431,4 +432,22 @@ test('UI: why toggletips, Why links, the deploy line, Projects & deploys, owner-
   assert.match(app, /resp\.project\.finishInProjects/);
   // The Admin add-template flow says team catalog templates deploy with an account-wide IAM Identity role.
   assert.match(app, /Templates you add to the team catalog deploy with Workplane’s deploy profile, which holds an account-wide IAM Identity role/);
+});
+
+test('UI: tile resource group label: "Checking resource group…" while importing, none when unknown, real once known', async () => {
+  const app = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const why = app.slice(app.indexOf('const DEPLOY_TARGET_WHY = {'), app.indexOf('let whySeq'));
+  const deployTargetTag = new Function(`${why}; return deployTargetTag;`)();
+  const tag = (item) => deployTargetTag(item)?.text ?? null;
+  assert.equal(tag({ deployTarget: 'checking', importState: 'importing' }), 'Checking resource group…');
+  assert.equal(tag({ deployTarget: 'checking', importState: 'ready', updating: { to: '1.2.0' } }), 'Checking resource group…', 'an update re-imports');
+  assert.equal(tag({ deployTarget: 'checking', importState: 'ready', updating: { error: 'x' } }), null);
+  assert.equal(tag({ deployTarget: 'checking', importState: 'failed' }), null, 'a failed import shows its error, not a label');
+  assert.equal(tag({ deployTarget: 'checking' }), null, 'unknown inputs (local run, curated placeholder): no label');
+  assert.equal(tag({ deployTarget: 'checking', importState: 'ready' }), null);
+  assert.equal(tag({ deployTarget: 'your-group', allowedResourceGroups: ['team-rg'] }), 'Deploys to your group');
+  assert.match(deployTargetTag({ deployTarget: 'your-group', allowedResourceGroups: ['team-rg'] }).why, /\(team-rg\)$/);
+  assert.equal(tag({ deployTarget: 'own-group' }), 'No team resource group input · Admins only');
+  assert.equal(tag({}), null);
+  assert.doesNotMatch(app, /Resource group checked at start/, 'the old label never renders');
 });
