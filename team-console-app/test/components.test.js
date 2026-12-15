@@ -455,7 +455,7 @@ test('Customize has no header gear: Admin view → Customize is the entry, and t
   const html = await (await import('node:fs/promises')).readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   assert.doesNotMatch(html, /tc-btn-settings|tc-icon-settings/);
   assert.doesNotMatch(appJs, /tc-btn-settings/);
-  assert.match(appJs, /const customizeBtn = el\('button', \{ type: 'button', class: 'tc-view-option tc-view-action', role: 'menuitem' \}/);
+  assert.match(appJs, /const customizeBtn = el\('button', \{ type: 'button', class: 'tc-view-option tc-view-action' \}/);
   assert.match(appJs, /el\('span', \{ class: 'tc-view-option-title', text: 'Customize' \}\)/);
   assert.match(appJs, /customizeBtn\.addEventListener\('click', \(\) => \{ closeViewMenu\(\); openSettingsDrawer\(\); \}\);/);
   assert.match(appJs, /customizeBtn\.tabIndex = adminOn \? 0 : -1;/, 'keyboard reachable in Admin view');
@@ -484,7 +484,7 @@ test('view switch after an Admin edit: the reload waits for in-flight saves and 
   assert.match(appJs, /async function switchView\(target\) \{[\s\S]*?await loadWorkspace\(\);/);
   assert.match(appJs, /pendingSaves\.add\(pending\);/);
   assert.match(appJs, /pendingSaves\.delete\(pending\);\n\s*settle\(\);/, 'every save leaves the pending set, success or failure');
-  assert.match(appJs, /const shortcuts = \(state\.config\?\.shortcuts \|\| \[\]\)\.filter\(\(s\) => admin \|\| !s\.adminOnly\);/, 'Regular view hides Admin-only shortcuts');
+  assert.match(appJs, /const shortcuts = \(state\.config\?\.shortcuts \|\| \[\]\)\.filter\(\(s\) => admin \|\| !s\.adminOnly\);/, 'User view hides Admin-only shortcuts');
   assert.match(appJs, /refreshSharedState\(\); \} \}, 60_000\)/, 'other sessions pick changes up on the minute poll');
   assert.match(appJs, /function sortByOrder\(items, orderIds\)[\s\S]*?Number\.MAX_SAFE_INTEGER/, 'items missing from a personal order are appended');
 });
@@ -509,14 +509,16 @@ test('Manage team: short Invite button, last-Admin guard, sectionHeader for agen
   assert.match(drawer, /ui\.sectionHeader\(\{\n\s*title: `Connected agents \(\$\{agents\.length\}\)`/);
   assert.match(drawer, /'Agents connected to this Teamspace over MCP'/);
   assert.doesNotMatch(drawer, /text: ag\.lastClientName/, 'no raw "mcp" client tags');
-  // Plain rows shared with Work with AI (agentRows): name, who, access, last active, expiry, Revoke.
-  assert.match(drawer, /el\('div', \{ class: 'tc-agents-list' \}, agentRows\(agents,/);
-  const rows = appJs.slice(appJs.indexOf('function agentRows('), appJs.indexOf('\n}\n', appJs.indexOf('function agentRows(')));
-  assert.match(rows, /agentClientFor\(ag\.lastClientName, ag\.clientName, ag\.label\)/, 'known clients only, as icon + product name');
-  assert.match(rows, /ag\.write \? 'Read and write' : 'Read-only'/);
-  assert.match(rows, /expiryInfo\(ag\.expiresAt/);
+  // One place manages access: Manage team summarizes and links to Work with AI → Access (no second set of controls).
+  assert.match(drawer, /text: 'Review and revoke in Work with AI → Access', onClick: \(\) => openConnectAiDrawer\('access'\)/);
+  assert.doesNotMatch(drawer, /agentRows\(/);
+  const rows = appJs.slice(appJs.indexOf('async function renderAccessTab('), appJs.indexOf('\nfunction openConnectAiDrawer('));
+  assert.match(rows, /agentClientFor\(t\.lastClientName, t\.clientName, t\.label\)/, 'known clients only, as icon + product name');
+  assert.match(rows, /t\.access === 'write' \? 'Read and write' : 'Read-only'/);
+  assert.match(rows, /expiryInfo\(t\.expiresAt/);
   assert.match(rows, /confirmText: 'Click again to revoke'/);
-  assert.match(rows, /api\(`\/api\/mcp-tokens\/\$\{encodeURIComponent\(ag\.id\)\}`, \{ method: 'DELETE' \}\)/);
+  assert.match(rows, /api\(`\/api\/mcp-tokens\/\$\{encodeURIComponent\(t\.id\)\}`, \{ method: 'DELETE' \}\)/);
+  assert.match(rows, /text: oauthRow \? 'Signed in' : 'Key'/, 'type badge');
   assert.match(drawer, /'IAM users ↗'/);
   assert.match(drawer, /https:\/\/cloud\.ibm\.com\/iam\/groups\/\$\{encodeURIComponent\(id\)\}/);
   assert.match(appJs, /'Backed by IAM access groups \(Users & Admins\)'/);
@@ -565,7 +567,7 @@ test('loading skeletons: shared helpers that wait ~150ms and stop pulsing for re
   // Guard: an open*/render* function that GETs from /api shows a skeleton first, unless allowlisted with a reason.
   const ALLOW = {
     openChatDrawer: 'loads a skill on demand inside a sent message; the chat shows its typing indicator',
-    openConnectAiDrawer: 'fetches only the MCP key count for a tab badge; the panels themselves (renderTokensTab, renderSkillsTab) show skeletons'
+    openConnectAiDrawer: 'fetches only the MCP key count for a tab badge; the panels themselves (renderAccessTab, renderSkillsTab) show skeletons'
   };
   const missing = [];
   for (const chunk of appJs.split(/\n(?=(?:async )?function )/)) {
@@ -575,7 +577,7 @@ test('loading skeletons: shared helpers that wait ~150ms and stop pulsing for re
   }
   assert.deepEqual(missing, [], 'add a ui.skeleton*() before the data arrives, or allowlist with a reason');
   assert.match(agentJs, /wrap\.replaceChildren\(ui\.skeletonList\(\{ rows: 3 \}\)\);/, 'agent requests');
-  for (const fn of ['renderSkillsTab', 'renderTokensTab']) {
+  for (const fn of ['renderSkillsTab', 'renderAccessTab']) {
     const start = appJs.indexOf(`async function ${fn}(`);
     assert.match(appJs.slice(start, start + 1500), /ui\.skeleton(List|Chips)\(/, fn);
   }
@@ -584,7 +586,7 @@ test('loading skeletons: shared helpers that wait ~150ms and stop pulsing for re
 test('Manage team: a successful add returns to the cleared list with the new row highlighted and tagged New; a failure stays with an inline error', () => {
   const start = appJs.indexOf('function openTeamDrawer(');
   const drawer = appJs.slice(start, appJs.indexOf('\n/* ', start + 10));
-  assert.match(drawer, /recentlyAdded\.set\(submittedEmail\.toLowerCase\(\), Date\.now\(\)\);\n\s*teamQuery = '';\n\s*searchIn\.value = '';\n\s*drawMembers\(\);/);
+  assert.match(drawer, /recentlyAdded\.set\(submittedEmail\.toLowerCase\(\), Date\.now\(\)\);\n\s*teamQuery = '';\n\s*searchIn\.value = '';\n\s*emailIn\.value = '';\n\s*drawMembers\(\);/);
   assert.match(drawer, /showToast\(`Added \$\{who\} as \$\{selectedRole === 'admin' \? 'Admin' : 'User'\}`\)/);
   assert.match(drawer, /isNew \? el\('span', \{ class: 'tc-tag tc-tag-blue', text: 'New' \}\) : null/);
   assert.match(drawer, /addError\.replaceChildren\(ui\.notice\(\{ tone: 'warning', title: 'Not added'/);
@@ -594,7 +596,7 @@ test('Manage team: a successful add returns to the cleared list with the new row
 test('Customize → AI → Agent actions: next-steps notices for write keys and high-impact actions, and a no-write-keys status', async () => {
   const agentJs = await (await import('node:fs/promises')).readFile(new URL('../public/agentActions.js', import.meta.url), 'utf8');
   assert.match(agentJs, /HIGH_IMPACT_ACTIONS = \['start_project_from_team_catalog', 'post_broadcast', 'clear_broadcast'\]/);
-  assert.match(agentJs, /Agents still use read-only keys\. Create a write key in Work with AI → Connect your agent \(1 or 7 days\) and give it to your agent\./);
+  assert.match(agentJs, /Agents still use read-only keys\. Create a write key in Work with AI → Connect \(1 or 7 days\) and give it to your agent\./);
   assert.match(agentJs, /Consider 'Needs approval' for actions that create IBM Cloud resources/);
   assert.match(agentJs, /text: 'Use Needs approval'/);
   assert.match(agentJs, /for \(const k of risky\) selects\[k\]\.value = 'approval';/);

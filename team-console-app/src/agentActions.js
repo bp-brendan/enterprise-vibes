@@ -335,7 +335,7 @@ export function createAgentWriteRunner({ store, actions, ownerSession, limiter =
 
   /** Run a write tool for an MCP write key. */
   async function run(name, args, { session, clientName = '', ctx = {} } = {}) {
-    if (session?.scope !== 'mcp-write') throw httpError(403, 'This MCP key is read-only. The key owner can create a write key in Work with AI → MCP tokens, if an Admin turned agent actions on.');
+    if (session?.scope !== 'mcp-write') throw httpError(403, 'This MCP key is read-only. The key owner can create a write key in Work with AI → Connect, if an Admin turned agent actions on.');
     if (name === 'get_agent_request') {
       const reqId = clip(args.request_id, 64);
       const found = (await listRequests()).find((r) => r.id === reqId && r.agent?.tokenId === session.tokenId);

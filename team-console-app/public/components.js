@@ -25,6 +25,18 @@ let seq = 0;
 const nextId = (prefix) => `${prefix}-${++seq}`;
 
 /**
+ * StableWidth: a text button whose label changes ("Show more" / "Show less", "Delete" / "Click again to delete") is
+ * always as wide as its longest label, so nothing beside it moves. The longest label sits in a hidden ::after line
+ * (CSS .tc-stable-width; visibility: hidden keeps it out of the accessible name). Returns the node.
+ */
+export function stableWidth(node, labels = []) {
+  const longest = labels.filter(Boolean).map(String).sort((a, b) => b.length - a.length)[0] || '';
+  node.classList.add('tc-stable-width');
+  node.setAttribute('data-stable', longest);
+  return node;
+}
+
+/**
  * Disclosure: an expandable bar. The whole bar is one button (aria-expanded + aria-controls, 44px tall) that shows
  * or hides the body, so it works by touch, mouse and keyboard anywhere on the bar. `caret` adds the shared ▾.
  * Returns the wrapper; `wrap.setOpen(bool)` opens or closes it from code. `onToggle(open, body)` runs on each change.
@@ -77,7 +89,7 @@ export function collapsibleSection({ title, subtitle = '', children = [], open =
  */
 export function toggleButton({ labels = ['Show', 'Hide'], expanded = false, controls = '', className = 'tc-btn-subtle tc-btn-sm', disabled = false, onToggle = null } = {}) {
   const [closedText, openText] = labels;
-  const btn = el('button', { type: 'button', class: className, disabled, ...(controls ? { 'aria-controls': controls } : {}) });
+  const btn = stableWidth(el('button', { type: 'button', class: className, disabled, ...(controls ? { 'aria-controls': controls } : {}) }), labels);
   btn.setExpanded = (open) => {
     btn.setAttribute('aria-expanded', String(Boolean(open)));
     btn.textContent = open ? openText : closedText;
@@ -128,6 +140,8 @@ export function tabs({ items = [], value, onChange = null, label = '', variant =
       onClick: () => select(key)
     }));
     element.replaceChildren(...buttons);
+    // One tab or none: no tab row at all (display: none, so it leaves no gap above the content).
+    element.hidden = list.length < 2;
     paint();
   }
   function select(key, { focus = false, silent = false } = {}) {
@@ -171,30 +185,36 @@ export function tabs({ items = [], value, onChange = null, label = '', variant =
 
 /**
  * ConfirmButton: a two-click confirm for destructive actions. The first click arms it (label changes to
- * `confirmText`, .is-armed); a second click within `timeout` ms runs `onConfirm`; otherwise it disarms.
- * Esc or moving focus away disarms too. While `onConfirm` (async) runs, the button is disabled.
+ * `confirmText`, .is-armed, announced to screen readers); a second click runs `onConfirm`. Esc or moving focus away
+ * disarms it. No time limit by default (WCAG 2.2.1); `timeout` (ms) is for tests only. While `onConfirm` (async)
+ * runs, the button is disabled. It keeps the width of its longer label.
  */
-export function confirmButton({ text, confirmText = 'Click again to confirm', onConfirm, className = 'tc-btn-subtle tc-btn-xs tc-btn-danger', timeout = 4000, disabled = false, hidden = false, ariaLabel = '', onArmChange = null } = {}) {
-  const btn = el('button', { type: 'button', class: className, text, disabled, hidden, ...(ariaLabel ? { 'aria-label': ariaLabel } : {}) });
+export function confirmButton({ text, confirmText = 'Click again to confirm', onConfirm, className = 'tc-btn-subtle tc-btn-xs tc-btn-danger', timeout = 0, disabled = false, hidden = false, ariaLabel = '', onArmChange = null } = {}) {
+  const btn = stableWidth(el('button', { type: 'button', class: className, text, disabled, hidden, ...(ariaLabel ? { 'aria-label': ariaLabel } : {}) }), [text, confirmText]);
   let timer = null;
   btn.disarm = () => {
     clearTimeout(timer);
     const was = btn.classList.contains('is-armed');
     btn.classList.remove('is-armed');
     btn.textContent = btn.dataset.text || text;
+    if (ariaLabel) btn.setAttribute('aria-label', ariaLabel);
     if (was) onArmChange?.(false);
   };
   btn.setText = (next) => {
     btn.dataset.text = next;
+    stableWidth(btn, [next, confirmText]);
     if (!btn.classList.contains('is-armed')) btn.textContent = next;
   };
   btn.addEventListener('click', async () => {
     if (!btn.classList.contains('is-armed')) {
       btn.classList.add('is-armed');
       btn.textContent = confirmText;
+      // The aria-label (e.g. "Remove Ana") would hide the new text from screen readers: say it, and name the button by it.
+      if (ariaLabel) btn.setAttribute('aria-label', `${confirmText} (${ariaLabel})`);
+      announce(confirmText);
       onArmChange?.(true);
       clearTimeout(timer);
-      timer = setTimeout(btn.disarm, timeout);
+      if (timeout > 0) timer = setTimeout(btn.disarm, timeout);
       return;
     }
     btn.disarm();
@@ -208,6 +228,29 @@ export function confirmButton({ text, confirmText = 'Click again to confirm', on
   btn.addEventListener('keydown', (e) => { if (e.key === 'Escape') btn.disarm(); });
   btn.addEventListener('blur', () => btn.disarm());
   return btn;
+}
+
+/**
+ * ScrollArea: a Home card body (Team notes, Status pulse) capped in height. It becomes a scroller only while its
+ * content overflows (.is-scroller); otherwise wheel and touch go straight to the page. overscroll-behavior stays auto,
+ * so at the top or bottom the page takes over: Home cards never trap scrolling (drawers and modals use contain).
+ * Re-checks on window resize and when called again after a render.
+ */
+export function scrollArea(node) {
+  if (!node) return node;
+  node.classList.add('tc-scroll-area');
+  const check = () => {
+    node.classList.remove('is-scroller');
+    node.classList.toggle('is-scroller', node.scrollHeight - node.clientHeight > 1);
+    scrollFade(node, { axis: 'y' });
+  };
+  check();
+  if (!node.dataset.scrollAreaWired) {
+    node.dataset.scrollAreaWired = '1';
+    if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('resize', check);
+    if (typeof ResizeObserver === 'function') new ResizeObserver(check).observe(node);
+  }
+  return node;
 }
 
 /**
@@ -625,6 +668,7 @@ export function overflowMenu({ label = 'More actions', items = [], className = '
           if (it.confirmText && !armed) {
             armed = true;
             node.lastChild.textContent = it.confirmText;
+            announce(it.confirmText);
             return;
           }
           close(true);
@@ -696,20 +740,35 @@ export function keyRow({ label, tags = [], meta = '', status = null, actions = [
 }
 
 /**
- * Toast: a short message at the bottom of the page in the given live-region host; `action` adds one button
- * (for example Retry). Messages with an action stay 6s, others 2.2s.
+ * Toast: a short message at the bottom of the page in the given live-region host (polite). A plain message leaves
+ * after 5 s, paused while hovered or focused; a message with an `action` (for example Retry or Undo) stays until it
+ * is used or dismissed with its ✕ button or Esc, so nobody has to beat a timer (WCAG 2.2.1).
  */
 let toastTimer = null;
 let toastHideTimer = null;
+const TOAST_MS = 5000;
 export function hideToast(host) {
   clearTimeout(toastTimer);
   host.classList.remove('is-open');
   toastHideTimer = setTimeout(() => { host.hidden = true; }, 160);
 }
+function wireToast(host) {
+  if (host.dataset.toastWired) return;
+  host.dataset.toastWired = '1';
+  const pause = () => clearTimeout(toastTimer);
+  const resume = () => { if (!host.hidden && !host.dataset.sticky) { clearTimeout(toastTimer); toastTimer = setTimeout(() => hideToast(host), TOAST_MS); } };
+  host.addEventListener('mouseenter', pause);
+  host.addEventListener('mouseleave', resume);
+  host.addEventListener('focusin', pause);
+  host.addEventListener('focusout', resume);
+  host.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideToast(host); });
+}
 export function toast(host, msg, { action = null } = {}) {
+  wireToast(host);
   host.textContent = '';
   host.appendChild(el('span', { text: msg }));
-  if (action?.label && typeof action.onClick === 'function') {
+  const sticky = Boolean(action?.label && typeof action.onClick === 'function');
+  if (sticky) {
     host.appendChild(el('button', {
       type: 'button',
       class: 'tc-toast-action',
@@ -719,12 +778,15 @@ export function toast(host, msg, { action = null } = {}) {
         action.onClick();
       }
     }));
+    host.appendChild(el('button', { type: 'button', class: 'tc-toast-close', 'aria-label': 'Dismiss message', text: '✕', onClick: () => hideToast(host) }));
   }
+  if (sticky) host.dataset.sticky = '1';
+  else delete host.dataset.sticky;
   clearTimeout(toastTimer);
   clearTimeout(toastHideTimer);
   host.hidden = false;
   requestFrame(() => host.classList.add('is-open'));
-  toastTimer = setTimeout(() => hideToast(host), action ? 6000 : 2200);
+  if (!sticky) toastTimer = setTimeout(() => hideToast(host), TOAST_MS);
 }
 
 /**
@@ -800,6 +862,19 @@ export function createDrawer({ drawer, backdrop, body, title, subtitle, closeBtn
     }
   }
   drawer.addEventListener('keydown', trap);
+  // Focus that somehow sits outside the open drawer (a click on the page behind it) comes back in on the next Tab.
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Tab' || !key || drawer.contains(document.activeElement)) return;
+      if (document.activeElement?.closest?.('.tc-unsaved-prompt, .tc-toast')) return;
+      e.preventDefault();
+      focusInside();
+    });
+  }
+  // The drawer is visibility: hidden until .is-open lands, and hidden elements can't take focus: focus after that.
+  function focusInside() {
+    if (!drawer.contains(document.activeElement)) closeBtn.focus({ preventScroll: true });
+  }
   // A tab switch inside a panel starts at the top too. Tab handlers run first; this runs as the click bubbles.
   drawer.addEventListener('click', (e) => {
     if (!e.target.closest?.('.tc-tab, .tc-subtab, [role="tab"]')) return;
@@ -815,6 +890,9 @@ export function createDrawer({ drawer, backdrop, body, title, subtitle, closeBtn
     if (!alreadyOpen || !opener) {
       const active = document.activeElement;
       opener = active && active !== document.body && !drawer.contains(active) ? active : null;
+      // Opened from a menu or popover that closes on the way: focus goes back to the button that opened that menu.
+      const pop = opener?.closest?.('[role="menu"], [role="dialog"], [role="listbox"]');
+      if (pop && pop !== drawer && pop.id) opener = document.querySelector(`[aria-controls="${pop.id}"]`) || opener;
     }
     drawer.style.setProperty('--drawer-width', `${widthPx || 460}px`);
     title.textContent = titleText;
@@ -839,9 +917,12 @@ export function createDrawer({ drawer, backdrop, body, title, subtitle, closeBtn
       requestFrame(() => {
         backdrop.classList.add('is-open');
         drawer.classList.add('is-open');
+        focusInside();
       });
     }
-    if (!drawer.contains(document.activeElement)) closeBtn.focus({ preventScroll: true });
+    focusInside();
+    // visibility flips with the open transition: try again once it has, unless focus already moved on.
+    for (const ms of [60, 300]) setTimeout(() => { if (key === nextKey && (document.activeElement === opener || document.activeElement === document.body || !document.activeElement)) focusInside(); }, ms);
   }
   function close() {
     const wasOpen = Boolean(key);
@@ -868,52 +949,63 @@ export function createDrawer({ drawer, backdrop, body, title, subtitle, closeBtn
 
 
 let activeDrag = null;
-let dropMarker = null;
 const dropContainers = new WeakSet();
+/* A few px past an item's midpoint before the slot moves, so it never jitters between two neighbours. */
+const DRAG_HYSTERESIS = 6;
 
-// Where the dragged item would land: before or after the nearest other item, judged by the pointer.
+/**
+ * Where the dragged item should sit, from the pointer: the sibling under it (nearest, by row then column in a grid),
+ * and before or after it by its midpoint with a dead zone. Returns { node, before } or null (stay put).
+ */
 function findDropSlot(containerEl, draggedEl, x, y) {
-  const items = Array.from(containerEl.children).filter((c) => c.dataset.dragId && c !== draggedEl);
-  if (!items.length) return null;
+  const items = Array.from(containerEl.children).filter((c) => c.dataset.dragId);
   let best = null;
   for (const node of items) {
     const r = node.getBoundingClientRect();
     const dx = Math.max(r.left - x, 0, x - r.right);
     const dy = Math.max(r.top - y, 0, y - r.bottom);
-    const d = dx * dx + dy * dy;
+    // Rows first: a pointer level with a row picks from that row before looking above or below.
+    const d = dy * dy * 4 + dx * dx;
     if (!best || d < best.d) best = { node, r, d };
   }
-  // Items laid out side by side (a grid row or a horizontal strip) split left/right; a single column splits top/bottom.
-  const sideBySide = items.some((n) => n !== best.node && Math.abs(n.getBoundingClientRect().top - best.r.top) < 4);
-  const before = sideBySide ? x < best.r.left + best.r.width / 2 : y < best.r.top + best.r.height / 2;
-  return { node: best.node, rect: best.r, before, sideBySide };
+  if (!best || best.node === draggedEl) return null;
+  const others = items.filter((n) => n !== best.node);
+  const sideBySide = others.some((n) => Math.abs(n.getBoundingClientRect().top - best.r.top) < 4);
+  const mid = sideBySide ? best.r.left + best.r.width / 2 : best.r.top + best.r.height / 2;
+  const at = sideBySide ? x : y;
+  if (Math.abs(at - mid) < DRAG_HYSTERESIS) return null;
+  return { node: best.node, before: at < mid };
 }
 
-function showDropMarker(slot) {
-  if (!dropMarker) {
-    dropMarker = el('div', { class: 'tc-drop-marker', 'aria-hidden': 'true' });
-    document.body.appendChild(dropMarker);
+function orderOf(containerEl) {
+  return containerEl ? Array.from(containerEl.children).map((c) => c.dataset.dragId).filter(Boolean) : [];
+}
+
+/** Put the container's children back in `ids` order (the original order after a cancelled drag). */
+function restoreOrder(containerEl, ids) {
+  const byId = new Map(Array.from(containerEl.children).filter((c) => c.dataset.dragId).map((c) => [c.dataset.dragId, c]));
+  let anchor = null;
+  for (const id of ids.slice().reverse()) {
+    const node = byId.get(id);
+    if (!node) continue;
+    containerEl.insertBefore(node, anchor && anchor.parentNode === containerEl ? anchor : null);
+    anchor = node;
   }
-  const { rect: r, before, sideBySide } = slot;
-  const gap = 6;
-  if (sideBySide) {
-    const left = before ? r.left - gap : r.right + gap;
-    Object.assign(dropMarker.style, { left: `${left - 2}px`, top: `${r.top}px`, width: '4px', height: `${r.height}px` });
-  } else {
-    const top = before ? r.top - gap : r.bottom + gap;
-    Object.assign(dropMarker.style, { left: `${r.left}px`, top: `${top - 2}px`, width: `${r.width}px`, height: '4px' });
-  }
-  dropMarker.hidden = false;
+  // Non-sortable children (an Add tile) keep their place after the sortable ones.
+  for (const c of Array.from(containerEl.children)) if (!c.dataset.dragId) containerEl.appendChild(c);
 }
 
 /**
- * Sortable: drag-to-reorder for one item among its siblings (same parent, same `type`). `onReorder(ids)` gets the
- * new order of the siblings' ids. The whole item is the drag source (no handle icon): a press on a link, button,
- * input, copyable code or editable text keeps its normal behaviour and doesn't start a drag. CSS shows cursor: grab
- * on the item and the normal cursor over those children. Keyboard users keep the item's Move up / Move down.
+ * Sortable: drag-to-reorder for one item among its siblings (same parent, same `type`). The whole item is the drag
+ * source (no handle icon); a press on a link, button, input, copyable code or editable text keeps its normal
+ * behaviour. The browser lifts the item only after a few px of movement, so a click never starts a drag. While
+ * dragging, the item itself is the slot (a dashed ghost) and moves live under the pointer, so its neighbours shift
+ * to open the target place; the slot only moves a few px past a midpoint (no jitter). Escape, or a release outside
+ * the list, puts everything back with nothing saved; `onReorder(ids)` runs only when the order really changed,
+ * followed by a "Moved · Undo" toast (Undo calls onReorder with the old order). Keyboard users keep Move up / down.
  */
 const NOT_A_DRAG = 'input, textarea, select, button, a[href], [contenteditable], .tc-code-inline-copy, .tc-copy-field, label';
-export function sortable(node, { id, type, onReorder } = {}) {
+export function sortable(node, { id, type, onReorder, label = '' } = {}) {
   node.dataset.dragId = id;
   node.classList.add('tc-sortable');
   node.setAttribute('draggable', 'true');
@@ -926,8 +1018,7 @@ export function sortable(node, { id, type, onReorder } = {}) {
 
   node.addEventListener('dragstart', (e) => {
     const containerEl = node.parentElement;
-    const initialOrder = containerEl ? Array.from(containerEl.children).map((c) => c.dataset.dragId).filter(Boolean).join(',') : '';
-    activeDrag = { type, draggedEl: node, containerEl, initialOrder, onReorder, slot: null };
+    activeDrag = { type, draggedEl: node, containerEl, initial: orderOf(containerEl), onReorder, label, dropped: false };
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData(type, id);
     e.dataTransfer.setData('text/plain', id);
@@ -940,26 +1031,38 @@ export function sortable(node, { id, type, onReorder } = {}) {
         if (!activeDrag || activeDrag.containerEl !== containerEl || !ev.dataTransfer?.types?.includes(activeDrag.type)) return;
         ev.preventDefault();
         ev.dataTransfer.dropEffect = 'move';
-        activeDrag.slot = findDropSlot(containerEl, activeDrag.draggedEl, ev.clientX, ev.clientY);
-        if (activeDrag.slot) showDropMarker(activeDrag.slot);
+        const slot = findDropSlot(containerEl, activeDrag.draggedEl, ev.clientX, ev.clientY);
+        if (!slot) return;
+        const { draggedEl } = activeDrag;
+        const already = slot.before ? slot.node.previousElementSibling === draggedEl : slot.node.nextElementSibling === draggedEl;
+        if (already) return;
+        if (slot.before) slot.node.before(draggedEl);
+        else slot.node.after(draggedEl);
       });
       containerEl.addEventListener('drop', (ev) => {
         if (!activeDrag || activeDrag.containerEl !== containerEl) return;
         ev.preventDefault();
-        const { slot, draggedEl, initialOrder, onReorder: commit } = activeDrag;
-        if (!slot) return;
-        if (slot.before) slot.node.before(draggedEl);
-        else slot.node.after(draggedEl);
-        const nextIds = Array.from(containerEl.children).map((c) => c.dataset.dragId).filter(Boolean);
-        if (nextIds.join(',') !== initialOrder) commit(nextIds);
+        activeDrag.dropped = true;
       });
     }
   });
-  node.addEventListener('dragend', () => {
+  node.addEventListener('dragend', (e) => {
     node.classList.remove('is-dragging');
     document.body.classList.remove('tc-is-dragging');
-    if (dropMarker) dropMarker.hidden = true;
+    const drag = activeDrag;
     activeDrag = null;
+    if (!drag?.containerEl) return;
+    const cancelled = !drag.dropped || e.dataTransfer?.dropEffect === 'none';
+    const next = orderOf(drag.containerEl);
+    if (cancelled || next.join(',') === drag.initial.join(',')) {
+      // Escape, a release outside the list, or back where it started: original order, nothing saved.
+      restoreOrder(drag.containerEl, drag.initial);
+      return;
+    }
+    drag.onReorder?.(next);
+    const host = typeof document !== 'undefined' ? document.getElementById('tc-toast') : null;
+    if (host) toast(host, `Moved${drag.label ? ` ${drag.label}` : ''}`, { action: { label: 'Undo', onClick: () => drag.onReorder?.(drag.initial) } });
+    else announce('Moved');
   });
   return node;
 }
@@ -1039,4 +1142,104 @@ export function linkPreview({ name = '', hostname = '', note = '', iconUrl = '',
  */
 export function band(children = [], { className = '', label = '' } = {}) {
   return el('div', { class: `tc-band${className ? ` ${className}` : ''}`, role: label ? 'group' : null, 'aria-label': label || null }, children);
+}
+
+/**
+ * matchPeople: the typeahead's matches for `query` among `people` ({ name, email }), name or email containing it
+ * (case-insensitive), names starting with it first, at most `limit`. Pure, for tests.
+ */
+export function matchPeople(people = [], query = '', { limit = 8 } = {}) {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return [];
+  const hits = people.filter((p) => `${p.name || ''} ${p.email || ''}`.toLowerCase().includes(q));
+  const rank = (p) => (String(p.name || '').toLowerCase().startsWith(q) || String(p.email || '').toLowerCase().startsWith(q) ? 0 : 1);
+  return hits.sort((a, b) => rank(a) - rank(b) || String(a.name || a.email).localeCompare(String(b.name || b.email))).slice(0, limit);
+}
+
+/** A plausible email address (something@domain.tld), for the typeahead's "New user" option and inline errors. */
+export const isEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(v || '').trim());
+
+/**
+ * Combobox: a text field with a listbox of suggestions (ARIA 1.2 combobox pattern). `input` is the field;
+ * `getOptions(query)` returns [{ id, value, label, sub?, lead?, disabled?, note? }]. Arrow keys move through the
+ * options (aria-activedescendant), Enter or a click picks one (`onSelect(option)`), Escape closes the list. The
+ * number of suggestions is announced politely. Returns { element, input, close, refresh }.
+ */
+export function combobox({ input, getOptions, onSelect = null, label = 'Suggestions' } = {}) {
+  const listId = nextId('tc-combo');
+  const list = el('ul', { class: 'tc-combo-list', id: listId, role: 'listbox', 'aria-label': label, hidden: true });
+  input.setAttribute('role', 'combobox');
+  input.setAttribute('aria-autocomplete', 'list');
+  input.setAttribute('aria-expanded', 'false');
+  input.setAttribute('aria-controls', listId);
+  input.setAttribute('autocomplete', 'off');
+  const element = el('div', { class: 'tc-combo' }, [input, list]);
+  let options = [];
+  let active = -1;
+  function paintActive() {
+    [...list.children].forEach((li, i) => li.classList.toggle('is-active', i === active));
+    const cur = list.children[active];
+    if (cur) {
+      input.setAttribute('aria-activedescendant', cur.id);
+      cur.scrollIntoView?.({ block: 'nearest' });
+    } else input.removeAttribute('aria-activedescendant');
+  }
+  function close() {
+    list.hidden = true;
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+    active = -1;
+  }
+  function pick(i) {
+    const opt = options[i];
+    if (!opt || opt.disabled) return;
+    input.value = opt.value ?? input.value;
+    close();
+    onSelect?.(opt);
+  }
+  function refresh() {
+    options = getOptions(input.value) || [];
+    active = -1;
+    list.replaceChildren(...options.map((o, i) => {
+      const li = el('li', { class: `tc-combo-option${o.disabled ? ' is-disabled' : ''}`, id: `${listId}-${i}`, role: 'option', 'aria-selected': 'false', 'aria-disabled': o.disabled ? 'true' : null }, [
+        o.lead || null,
+        el('span', { class: 'tc-combo-text' }, [el('span', { class: 'tc-combo-label', text: o.label }), o.sub ? el('span', { class: 'tc-combo-sub', text: o.sub }) : null]),
+        o.note ? el('span', { class: 'tc-state-pill tone-neutral', text: o.note }) : null
+      ]);
+      // mousedown, not click: the field keeps focus, so the list doesn't close before the pick lands.
+      li.addEventListener('mousedown', (e) => { e.preventDefault(); pick(i); });
+      return li;
+    }));
+    const open = options.length > 0 && document.activeElement === input;
+    list.hidden = !open;
+    input.setAttribute('aria-expanded', String(open));
+    if (open) announce(`${options.length} suggestion${options.length === 1 ? '' : 's'}`);
+  }
+  input.addEventListener('input', refresh);
+  input.addEventListener('focus', () => { if (input.value) refresh(); });
+  input.addEventListener('blur', () => setTimeout(close, 120));
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      if (list.hidden) refresh();
+      if (!options.length) return;
+      e.preventDefault();
+      active = (active + (e.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
+      paintActive();
+    } else if (e.key === 'Enter' && !list.hidden && active >= 0) {
+      e.preventDefault();
+      pick(active);
+    } else if (e.key === 'Escape' && !list.hidden) {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
+    }
+  });
+  return { element, input, close, refresh };
+}
+
+/** BackHeader: "← Back" and a title, for a sub-view inside a panel. Escape inside `scope` goes back too. */
+export function backHeader({ title = '', onBack, scope = null, backText = 'Back' } = {}) {
+  const btn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm tc-back-btn', 'aria-label': `${backText}${title ? ` from ${title}` : ''}`, onClick: () => onBack?.() }, [el('span', { 'aria-hidden': 'true', text: '← ' }), backText]);
+  if (scope) scope.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); onBack?.(); } });
+  return el('div', { class: 'tc-back-header' }, [btn, title ? el('h3', { class: 'tc-settings-section-title', text: title }) : null]);
 }

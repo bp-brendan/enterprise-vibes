@@ -6,7 +6,9 @@ import { fileURLToPath } from 'node:url';
 import { hexContrast } from '../public/brandTokens.js';
 import {
   DEFAULT_FONTS,
+  BODY_TEXT_PAIRS,
   DEFAULT_THEME,
+  ENHANCED_CONTRAST_EXCEPTIONS,
   FONT_IDS,
   FONTS,
   fontCss,
@@ -62,6 +64,27 @@ test('every theme meets WCAG AA in light and dark: text 4.5:1, UI 3:1, High cont
   assert.deepEqual(failures, []);
 });
 
+test('enhanced contrast (WCAG 1.4.6): body, status and chip text 7:1 in every theme; High contrast 7:1 for everything', () => {
+  const failures = [];
+  const below7 = new Set();
+  for (const id of THEME_IDS) {
+    for (const m of ['light', 'dark']) {
+      const set = THEMES[id][m];
+      const pairs = THEMES[id].highContrast ? [...TEXT_PAIRS, ...UI_PAIRS, ...HIGH_CONTRAST_UI_PAIRS] : TEXT_PAIRS;
+      for (const [fg, bg] of pairs) {
+        const ratio = hexContrast(set[fg], set[bg]);
+        if (ratio >= 7) continue;
+        if (!THEMES[id].highContrast && ENHANCED_CONTRAST_EXCEPTIONS.includes(fg)) { below7.add(fg); continue; }
+        failures.push(`${id} ${m}: ${fg} on ${bg} is ${ratio.toFixed(2)}:1 (needs 7:1)`);
+      }
+    }
+  }
+  assert.deepEqual(failures, []);
+  assert.ok(BODY_TEXT_PAIRS.length === 6, 'primary and secondary text on canvas, surface and subtle');
+  // Every listed exception is still needed (remove one from the list, and the docs, once it meets 7:1).
+  assert.deepEqual([...below7].sort(), [...ENHANCED_CONTRAST_EXCEPTIONS].sort());
+});
+
 test('fonts: every family is self-hosted with its OFL licence, and only the chosen ones load', () => {
   for (const id of FONT_IDS) {
     for (const w of FONTS[id].weights) assert.ok(fs.statSync(path.join(publicDir, 'fonts', id, `${w}.woff2`)).size > 1000, `${id} ${w}`);
@@ -110,7 +133,7 @@ test('a theme without colors (fleet default, teamspace_config, repo) takes the t
   const tweaked = { theme: 'dusk', tokens: { light: { '--tc-accent-blue': '#123456' } } };
   assert.equal(withThemeTokens(tweaked, current), tweaked);
   assert.equal(withThemeTokens({ theme: 'carbon-white' }, current).tokens, undefined, 'same theme: no change');
-  assert.equal(withThemeTokens({ theme: 'high-contrast' }, current).tokens.shared['--tc-focus-width'], '3px');
+  assert.equal(withThemeTokens({ theme: 'high-contrast' }, current).tokens.shared['--tc-focus-width'], '4px');
 
   // console.json: theme and fonts round-trip; written only when not the defaults.
   assert.equal(consoleJsonFromConfig({ title: 'T', theme: 'carbon-white', fonts: DEFAULT_FONTS }).brand.theme, undefined);
@@ -167,6 +190,6 @@ test('Customize → Style offers the themes, Reset to theme, the three font role
   assert.match(js, /theme: draftTheme,\s*tokens: currentTokens\(\),\s*fonts: draftFonts/);
   assert.match(js, /policyLockBadge\('theme', 'tokens'\)/);
   const css = fs.readFileSync(path.join(publicDir, 'styles.css'), 'utf8');
-  assert.match(css, /outline: var\(--tc-focus-width, 2px\) solid var\(--tc-focus, var\(--tc-accent-blue\)\)/);
+  assert.match(css, /outline: var\(--tc-focus-width, 3px\) solid var\(--tc-focus, var\(--tc-accent-blue\)\)/);
   assert.match(css, /h1, h2, h3, h4[^{]*\{ font-family: var\(--tc-font-heading/);
 });

@@ -1,5 +1,5 @@
 /*
- * Connect an agent: the pure parts of Work with AI → Connect your agent (no DOM), so they can be tested.
+ * Connect an agent: the pure parts of Work with AI → Connect (no DOM), so they can be tested.
  * One action per client, the install deep links, the auto-generated key defaults and the "is it connected yet?" check.
  *
  * Deep link formats (checked 2026-12-14):
@@ -13,7 +13,7 @@ export const CONNECT_CLIENTS = [
   { id: 'claude-code', action: 'command' },
   { id: 'cursor', action: 'cursor-link' },
   { id: 'vscode', action: 'vscode-link' },
-  { id: 'bob', action: 'url' },
+  { id: 'bob', action: 'bob-json' },
   { id: 'orchestrate', action: 'key' },
   { id: 'other', action: 'url' }
 ];
@@ -40,9 +40,14 @@ export function vscodeInstallUrl(mcpUrl) {
   return `vscode:mcp/install?${encodeURIComponent(JSON.stringify({ name: SERVER_NAME, type: 'http', url: mcpUrl }))}`;
 }
 
+/** IBM Bob: the project's .bob/mcp.json with Teamspace as a streamable HTTP server. No key: Bob signs in (OAuth). */
+export function bobMcpJson(mcpUrl) {
+  return JSON.stringify({ mcpServers: { [SERVER_NAME]: { type: 'streamable-http', url: mcpUrl } } }, null, 2);
+}
+
 /**
  * The one action for a client. With OAuth sign-in off, every client needs a key, so every client becomes a key action.
- * Returns { kind: 'command' | 'link' | 'url' | 'key', text?, href?, label? }.
+ * Returns { kind: 'command' | 'link' | 'json' | 'url' | 'key', text?, href?, label?, file? }.
  */
 export function clientAction(id, { mcpUrl, oauth = true } = {}) {
   const c = CONNECT_CLIENTS.find((x) => x.id === id) || CONNECT_CLIENTS[CONNECT_CLIENTS.length - 1];
@@ -50,6 +55,7 @@ export function clientAction(id, { mcpUrl, oauth = true } = {}) {
   if (c.action === 'command') return { kind: 'command', text: claudeCodeCommand(mcpUrl) };
   if (c.action === 'cursor-link') return { kind: 'link', href: cursorInstallUrl(mcpUrl), label: 'Add to Cursor' };
   if (c.action === 'vscode-link') return { kind: 'link', href: vscodeInstallUrl(mcpUrl), label: 'Add to VS Code' };
+  if (c.action === 'bob-json') return { kind: 'json', text: bobMcpJson(mcpUrl), file: '.bob/mcp.json' };
   return { kind: 'url', text: mcpUrl };
 }
 

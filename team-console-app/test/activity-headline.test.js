@@ -64,12 +64,14 @@ test('agents never read the Home starter example as team notes', async () => {
   assert.match(md, /No team notes yet/);
 });
 
-test('View switcher: Admin view shows a shield icon (no colored dot); Regular view and members show none', async () => {
+test('View switcher: Admin view shows a shield icon (no colored dot); User view keeps the slot hidden, members show none', async () => {
   const fs = await import('node:fs/promises');
   const html = await fs.readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   const css = await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
   assert.match(html, /<svg class="tc-role-icon"[^>]*aria-hidden="true"/);
   assert.doesNotMatch(html, /tc-role-dot/);
   assert.match(css, /\.tc-header \.tc-role-icon \{ color: var\(--tc-hb-dot-ring/);
-  assert.match(css, /\.tc-role-chip\.is-regular \.tc-role-icon, \.tc-role-chip\.is-static \.tc-role-icon \{ display: none; \}/);
+  assert.match(css, /\.tc-role-chip\.is-static \.tc-role-icon \{ display: none; \}/);
+  assert.match(css, /\.tc-role-chip\.is-regular \.tc-role-icon \{ visibility: hidden; \}/, 'User view keeps the icon slot: no width jump');
+  assert.match(html, /tc-role-sizer" aria-hidden="true">Admin view<\/span><span class="tc-role-sizer" aria-hidden="true">User view</);
 });

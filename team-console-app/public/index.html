@@ -10,6 +10,7 @@
   <style id="tc-dynamic-fonts"></style>
 </head>
 <body>
+  <a class="tc-skip-link" href="#top">Skip to main content</a>
   <header class="tc-header">
     <div class="tc-header-inner">
       <a href="#top" class="tc-brand" id="tc-brand-link">
@@ -18,12 +19,12 @@
       </a>
       <div class="tc-header-actions">
         <div class="tc-view-switch" id="tc-view-switch">
-          <button type="button" class="tc-role-chip" id="tc-role-chip" title="Switch view" aria-haspopup="menu" aria-expanded="false" aria-controls="tc-view-menu">
+          <button type="button" class="tc-role-chip" id="tc-role-chip" title="Switch view" aria-haspopup="dialog" aria-expanded="false" aria-controls="tc-view-menu">
             <svg class="tc-role-icon" width="14" height="14" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><path d="M16 2 4 7v8c0 7.3 5.1 13.4 12 15 6.9-1.6 12-7.7 12-15V7Zm10 13c0 6.1-4.2 11.3-10 12.8C10.2 26.3 6 21.1 6 15V8.3l10-4.1 10 4.1Z"/><path d="m14 18.6-3.3-3.3-1.4 1.4 4.7 4.7 8.7-8.7-1.4-1.4z"/></svg>
-            <span class="tc-role-text"><span id="tc-role-label">Admin view</span><span class="tc-role-sizer" aria-hidden="true">Regular view</span></span>
+            <span class="tc-role-text"><span id="tc-role-label">Admin view</span><span class="tc-role-sizer" aria-hidden="true">Admin view</span><span class="tc-role-sizer" aria-hidden="true">User view</span></span>
             <svg class="tc-role-caret" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
-          <div class="tc-view-menu" id="tc-view-menu" role="menu" hidden></div>
+          <div class="tc-view-menu" id="tc-view-menu" role="dialog" aria-label="Workspace view" hidden></div>
         </div>
         <button type="button" class="tc-nav-btn" id="tc-btn-team" aria-label="Team" title="Team">
           <span class="tc-nav-icon" id="tc-icon-team"></span>
@@ -41,7 +42,7 @@
     </div>
   </header>
 
-  <main class="tc-main" id="top">
+  <main class="tc-main" id="top" tabindex="-1">
     <!-- 0. Broadcast banner from an Admin (above everything else) -->
     <div class="tc-broadcast-host" id="tc-broadcast" aria-live="polite" hidden></div>
     <!-- 1. Hero AI Chatbox -->
@@ -97,17 +98,17 @@
           <input type="text" id="tc-notes-title-input" class="tc-input tc-notes-title-input" placeholder="Subhead / topic (optional)" maxlength="120" aria-label="Notes subhead" />
           <div class="tc-notes-body-head">
             <div class="tc-rich-toolbar" role="toolbar" aria-label="Formatting">
-              <button type="button" data-fmt="heading" title="Heading">H</button>
-              <button type="button" data-fmt="bold" title="Bold"><strong>B</strong></button>
-              <button type="button" data-fmt="italic" title="Italic"><em>I</em></button>
-              <button type="button" data-fmt="bullet" title="Bulleted list">• List</button>
-              <button type="button" data-fmt="number" title="Numbered list">1. List</button>
-              <button type="button" data-fmt="code" title="Inline code">&lt;/&gt;</button>
-              <button type="button" data-fmt="link" title="Hyperlink">Link</button>
+              <button type="button" data-fmt="heading" title="Heading" aria-label="Heading">H</button>
+              <button type="button" data-fmt="bold" title="Bold" aria-label="Bold"><strong>B</strong></button>
+              <button type="button" data-fmt="italic" title="Italic" aria-label="Italic"><em>I</em></button>
+              <button type="button" data-fmt="bullet" title="Bulleted list" aria-label="Bulleted list">• List</button>
+              <button type="button" data-fmt="number" title="Numbered list" aria-label="Numbered list">1. List</button>
+              <button type="button" data-fmt="code" title="Inline code" aria-label="Inline code">&lt;/&gt;</button>
+              <button type="button" data-fmt="link" title="Hyperlink" aria-label="Hyperlink">Link</button>
             </div>
             <span class="tc-muted-sm tc-notes-char-count" id="tc-notes-char-count" aria-live="polite">0 chars</span>
           </div>
-          <textarea id="tc-notes-textarea" class="tc-textarea tc-notes-textarea" rows="12" placeholder="Write shared team notes..."></textarea>
+          <textarea id="tc-notes-textarea" class="tc-textarea tc-notes-textarea" rows="12" placeholder="Write shared team notes..." aria-label="Team notes (Markdown)"></textarea>
           <div class="tc-notes-editor-foot">
             <div class="tc-btn-group">
               <button type="submit" class="tc-pill-cta tc-btn-sm">Save</button>
@@ -123,7 +124,7 @@
         <div class="tc-card-head">
           <h2 class="tc-section-title">Status pulse</h2>
           <div class="tc-head-actions">
-            <button type="button" class="tc-head-btn" id="tc-status-scope-btn" aria-pressed="false" hidden>Show all IBM Cloud notices</button>
+            <button type="button" class="tc-head-btn" id="tc-status-scope-btn" hidden>Show all IBM Cloud notices</button>
           </div>
         </div>
         <div class="tc-status-stack" id="tc-status-stack"><span class="tc-skel tc-skel-status" aria-hidden="true"></span><span class="tc-skel tc-skel-status" aria-hidden="true"></span><span class="tc-skel tc-skel-status" aria-hidden="true"></span><span class="tc-skel tc-skel-status" aria-hidden="true"></span></div>
@@ -165,13 +166,12 @@
   </main>
 
   <footer class="tc-footer">
-    <p><span id="tc-footer-version">Teamspace</span> · <a href="https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/support.md" target="_blank" rel="noopener noreferrer">Support ↗</a></p>
-    <p>Teamspace is an independent product by Best Practice, not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.</p>
+    <p><span id="tc-footer-version">Teamspace</span> · <a href="https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/support.md" target="_blank" rel="noopener noreferrer">Support<span class="tc-sr-only"> (opens in a new tab)</span> ↗</a> · <a href="https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/accessibility.md" target="_blank" rel="noopener noreferrer">Accessibility<span class="tc-sr-only"> (opens in a new tab)</span> ↗</a> · <button type="button" class="tc-link-btn" id="tc-footer-about">About Teamspace</button></p>
   </footer>
 
   <!-- Backdrop + Slide-Out Drawer (Strictly one active at a time) -->
   <div class="tc-backdrop" id="tc-backdrop" hidden></div>
-  <aside class="tc-drawer" id="tc-drawer" role="dialog" aria-modal="true" aria-labelledby="tc-drawer-title" hidden>
+  <aside class="tc-drawer" id="tc-drawer" role="dialog" aria-modal="true" aria-labelledby="tc-drawer-title" aria-describedby="tc-drawer-sub" hidden>
     <div class="tc-drawer-head">
       <div class="tc-drawer-title-wrap">
         <h2 class="tc-drawer-title" id="tc-drawer-title">Panel</h2>

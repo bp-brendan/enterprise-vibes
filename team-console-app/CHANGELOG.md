@@ -4,9 +4,36 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+**Accessibility: WCAG 2.2 AA everywhere, plus selected AAA** ([docs/accessibility.md](../docs/accessibility.md)).
+
+- **44 × 44 px targets** for every control (2.5.5), with small-looking pills and copy buttons keeping their look.
+- **One thick focus ring** (3 px, 4 px in High contrast) on everything, never hidden behind the sticky header or a toast; composite fields (Ask) ring the whole box. A **Skip to main content** link comes first.
+- **7:1 body text in every theme** (1.4.6): darker secondary text in Gray 10, Gray 90/100 dark, Forest and Sand; green status and New chips at 7:1; High contrast 7:1 for text, borders and the ring. The Carbon blue accent and blue buttons stay at AA by design (listed exceptions).
+- **No time limits:** confirm buttons stay armed until you click again or move away (announced to screen readers); toasts with Undo or Retry stay until used or dismissed, and plain ones pause on hover or focus.
+- **Reduced motion** follows the system setting, and **Account → Display → Reduce motion** turns animations off on that device. **Windows High Contrast** keeps borders, rings and states visible.
+- **Drawers** take focus when they open (even while their open transition runs), trap Tab, and give focus back to the button that opened them, including from a menu (Customize).
+- **Labels and help:** the notes formatting toolbar, the notes field, shortcut fields, filters and the key type have names; Invite suggests a fix for a bad address; links that open a new tab say so.
+- **CI:** axe at 360/768/1440 in light, dark and High contrast across every drawer and tab (empty baseline), 44 px targets, focus rings, keyboard flows, reflow at 320/640 px, text spacing, reduced motion and forced-colors screenshots; contrast unit tests per theme.
+
+**Also in this release**
+
+- **User view** (was Regular view). The one-time Home note is gone: the switcher's User view option describes it (`aria-describedby`). The switcher is the same width in both views (the icon keeps its slot), and the view menu is a labelled dialog.
+- **Work with AI: Skills | Connect | Access (N).** Skills holds Team and Starter. Connect asks "How do you want to connect?" with every way in one picker: Sign in (Claude Code, Cursor, VS Code, IBM Bob, other MCP client) or Use a key (watsonx Orchestrate, CI / scripts, a client without sign-in); write access inline only where allowed; Agent Kit as a small download; "Connected ✓ … See it in Access". Access lists signed-in agents and keys together (Signed in / Key badge, owner, access, last active, expiry, Revoke, Regenerate) with Everyone / Mine and type filters and the Admin policy summary. Manage team → Connected agents links there. Old deep links still work.
+- **IBM Bob** gets a copyable `.bob/mcp.json` (streamable HTTP, sign-in, no key).
+- **Invite:** Email (typeahead over account users, or "New user: <email>") and Group; **Browse account users** opens a searchable list in the same panel with Add as User / Admin and a Back button (Escape too).
+- **Member cards:** the role tag and its change (Make user / Make admin) sit together at the top right; Remove keeps its own spot.
+- **Project tiles:** the self-destruct timer is a footer bar (countdown left, Extend right), so tiles keep equal heights; Status pulse timers use the same layout.
+- **Drag reorder:** the item is its own ghost slot and moves live with a few px of hysteresis; dropping back, releasing outside or Escape changes nothing; a real move shows "Moved · Undo".
+- **Home cards never trap scrolling:** Team notes and Status pulse scroll inside only while they overflow, then hand the wheel to the page.
+- **Tabless drawers** start at the standard gap (no empty tab row).
+- **Toggling labels** (Show all / Show team notices only, confirm buttons, Show more / Show less) keep a steady width (`ui.stableWidth`).
+- **About Teamspace** (Account, or the footer) holds the version, the independence statement, licences and contacts; the footer is one slim line.
+- **Fixed:** Edit shortcuts didn't open (a leftover drag-handle reference).
+
 - **IBM Cloud notices matched to your team.** The status pulse and `get_urgent_status` match each IBM Cloud incident and maintenance notice to what the team uses: its projects' deployed resources (service types and regions, through a curated table of IBM Cloud status service names to resource types with a fuzzy fallback for unknown types), Teamspace itself in its region, the team's apps and platform services such as IAM. Matched notices show as normal items, best match first, with what they affect ("Affects dev-sandbox-vpc · us-south"); the rest collapse into one **N other IBM Cloud notices** link that shows everything. MCP notices carry `matched: true/false`, `affects` and `otherCount`. `src/services/statusMatch.js`, tests in `test/status-match.test.js`.
 - **One shared IBM Cloud client.** Projects, Catalog, IAM groups, Global Tagging, Schematics, the IBM Cloud status feed and watsonx.ai calls go through `src/services/ibmClient.js`: a stale-while-revalidate cache per endpoint, credential and request (catalog 15 minutes, private catalogs 2, Projects and tagging 1, status feed 5; IAM, App ID and user management never cached), one in-flight request per key, up to 3 tries with exponential backoff and jitter on 429/502/503/504 honouring `Retry-After` (reads only, never writes), 6 concurrent requests per host and a timeout. A successful write (deploy, add to catalog, tag) drops that endpoint's cached reads. IBM transaction IDs are kept. Admins can read hit, miss, retry and error counters at `GET /api/admin/ibm-client`. Tests in `test/ibm-client.test.js`.
 - **watsonx tiles open the product, in your region.** watsonx.ai, watsonx.governance, watsonx Orchestrate and watsonx.data no longer land on the IBM Cloud watsonx overview: each opens its own web app on the regional host for the deployment's `region` (Dallas when the product isn't offered there), and Orchestrate follows `orchestrate_instance_crn`'s region. watsonx Code Assistant (IDE-only, no documented web app) opens its IBM Cloud docs. Tiles whose link an Admin changed are kept. The governance, data and Code Assistant tiles shared the Orchestrate tile's URL before, so a fresh install silently dropped them; all three now appear (default-links 1.6.0). `src/appLinks.js`, tests in `test/app-links.test.js`.
+
 - **No drag dots.** Tiles and rows no longer show the hover six-dot handle (it overlapped content). The whole tile or row is the drag source with a grab cursor (grabbing while dragging); links, buttons, copyable code and fields keep their own cursor and never start a drag. Move up / Move down stay for keyboards.
 
 **In short:** connecting an agent is one simple path, panels stop jumping, and the home page is clearer for members and Admins alike.

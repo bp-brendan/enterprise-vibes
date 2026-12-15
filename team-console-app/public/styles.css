@@ -8,7 +8,7 @@
   --tc-cta-ink: #FFFFFF;
   --tc-accent-blue: #0F62FE;
   --tc-chip-new-bg: #A7F0BA;
-  --tc-chip-new-ink: #0E6027;
+  --tc-chip-new-ink: #044317;
   --tc-radius-card: 20px;
   --tc-radius-tile: 16px;
   --tc-radius-pill: 999px;
@@ -23,7 +23,7 @@
   --tc-status-yellow-ink: #684E00;
   --tc-status-green-bg: #DEFBE6;
   --tc-status-green-border: #24A148;
-  --tc-status-green-ink: #0E6027;
+  --tc-status-green-ink: #044317;
   --tc-surface-subtle: #F7F8FA;
   --tc-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.03);
   --tc-shadow-lifted: 0 2px 6px rgba(16, 24, 40, 0.08), 0 8px 20px rgba(16, 24, 40, 0.09);
@@ -39,7 +39,7 @@
     --tc-cta-bg: #F4F4F4;
     --tc-cta-ink: #161616;
     --tc-accent-blue: #78A9FF;
-    --tc-chip-new-bg: #198038;
+    --tc-chip-new-bg: #044317;
     --tc-chip-new-ink: #DEFBE6;
     --tc-status-red-bg: #520408;
     --tc-status-red-border: #FA4D56;
@@ -86,7 +86,7 @@ a:hover { text-decoration: underline; }
 h1, h2, h3, h4, .tc-section-title, .tc-drawer-title { font-family: var(--tc-font-heading, var(--tc-font-sans)); }
 
 button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
-  outline: var(--tc-focus-width, 2px) solid var(--tc-focus, var(--tc-accent-blue));
+  outline: var(--tc-focus-width, 3px) solid var(--tc-focus, var(--tc-accent-blue));
   outline-offset: 2px;
 }
 
@@ -195,10 +195,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .tc-role-chip.is-static { cursor: default; }
 
 /* Admin view: a small shield (Carbon-style) in a color that contrasts at least 3:1 with the header button (brandTokens.js
-   viewDotTokens picks white or near-black per theme). Regular view and members: no icon; the label says the view. */
+   viewDotTokens picks white or near-black per theme). User view keeps the icon slot hidden; members show no icon. */
 .tc-role-icon { flex: none; color: var(--tc-accent-blue); }
 .tc-header .tc-role-icon { color: var(--tc-hb-dot-ring, var(--tc-header-btn-ink)); }
-.tc-role-chip.is-regular .tc-role-icon, .tc-role-chip.is-static .tc-role-icon { display: none; }
+.tc-role-chip.is-static .tc-role-icon { display: none; }
+/* User view keeps the icon's slot, so the switcher is the same width in both views. */
+.tc-role-chip.is-regular .tc-role-icon { visibility: hidden; }
 
 .tc-nav-btn {
   display: inline-flex;
@@ -2132,17 +2134,8 @@ input:disabled + span,
 
 /* Drag to reorder: a normal cursor until a drag starts, then a line shows exactly where the item will land. */
 body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
-.tc-drop-marker {
-  position: fixed;
-  z-index: 1000;
-  pointer-events: none;
-  border-radius: 2px;
-  background: var(--tc-accent-blue, #0f62fe);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--tc-accent-blue, #0f62fe) 25%, transparent);
-  transition: left 90ms ease, top 90ms ease, width 90ms ease, height 90ms ease;
-}
-.tc-drop-marker[hidden] { display: none; }
-@media (prefers-reduced-motion: reduce) { .tc-drop-marker { transition: none; } }
+/* While dragging, the item itself is the slot: a dashed ghost where it will land (ui.sortable). */
+.tc-sortable.is-dragging { opacity: 0.45; outline: 2px dashed var(--tc-ink-secondary); outline-offset: 2px; }
 
 /* AI allowance traffic-light pill & popover (top right of Ask card) */
 .tc-ai-usage-wrap {
@@ -2396,7 +2389,7 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   background: var(--tc-surface);
 }
 
-/* View switcher: Admin view / Regular view */
+/* View switcher: Admin view / User view */
 .tc-view-switch { position: relative; }
 .tc-role-chip { color: var(--tc-ink-primary); font-family: inherit; }
 .tc-role-chip:not(.is-static):hover { background: var(--tc-header-btn-bg-hover, var(--tc-surface)); border-color: var(--tc-ink-secondary); }
@@ -3766,7 +3759,7 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 .tc-self-destruct-cue { font-weight: 600; text-transform: uppercase; letter-spacing: 0.02em; font-size: 0.7rem; }
 .tc-self-destruct.tone-amber { background: var(--tc-status-yellow-bg); color: var(--tc-status-yellow-ink); }
 .tc-self-destruct.tone-red { background: var(--tc-status-red-bg); color: var(--tc-status-red-ink); font-weight: 600; }
-.tc-self-destruct.tone-gone { opacity: 0.75; text-decoration: line-through; }
+.tc-self-destruct.tone-gone { text-decoration: line-through; }
 .tc-status-split { cursor: default; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .tc-status-open { display: flex; align-items: flex-start; gap: 0.65rem; flex: 1 1 14rem; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; min-height: 44px; }
 .tc-status-split .tc-pill-cta { min-height: 44px; }
@@ -3776,7 +3769,7 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 .tc-notes-view,
 .tc-status-stack {
   max-height: clamp(220px, 42vh, 380px);
-  overflow-y: auto;
+  overflow-y: visible;
   overscroll-behavior-y: auto;
   margin-inline: -1.35rem;
   padding-inline: 1.35rem;
@@ -3814,7 +3807,7 @@ html { scroll-padding-top: calc(var(--tc-header-h, 4.5rem) + 0.75rem); }
 }
 
 /* Header stability: the view switcher is as wide as its longest label, and admin-only buttons keep their slot
-   (invisible, inert) in Regular view, so switching views never moves anything. */
+   (invisible, inert) in User view, so switching views never moves anything. */
 .tc-role-text { display: inline-grid; }
 .tc-role-text > * { grid-area: 1 / 1; white-space: nowrap; }
 .tc-role-sizer { visibility: hidden; }
@@ -4229,10 +4222,7 @@ body { font-weight: var(--tc-font-text-weight, 400); }
 .tc-home-toggle { min-height: 44px; }
 .tc-home-toggle-mark { display: inline-flex; align-items: center; justify-content: center; width: 1rem; font-size: 1rem; line-height: 1; }
 /* Drawers and their inner scroll areas never chain scrolling to the page (or to the drawer) at their edges. */
-.tc-drawer, .tc-drawer-body, .tc-drawer-body [style*="overflow"], .tc-drawer-body .tc-agents-list, .tc-drawer-body .tc-md-table-wrap, .tc-drawer-body pre, .tc-notes-view, .tc-chat-messages { overscroll-behavior: contain; }
-/* One-time note when an Admin enters Regular view. */
-.tc-regular-note { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin: 0 0 0.75rem; padding: 0.4rem 0.75rem; border-radius: 8px; background: var(--tc-surface-subtle); color: var(--tc-ink-secondary); font-size: 0.82rem; }
-.tc-regular-note .tc-link-btn { min-height: 44px; }
+.tc-drawer, .tc-drawer-body, .tc-drawer-body [style*="overflow"], .tc-drawer-body .tc-agents-list, .tc-drawer-body .tc-md-table-wrap, .tc-drawer-body pre, .tc-chat-messages { overscroll-behavior: contain; }
 /* "Copied" shows left of the check inside the grey box, over its right edge (the code text doesn't move). */
 .tc-code-copy.is-copied { width: auto; padding: 0 0.6rem 0 0.75rem; gap: 0.35rem; background: var(--tc-surface-subtle); opacity: 1; border-radius: 8px; }
 .tc-copy-done { font-size: 0.75rem; font-weight: 600; }
@@ -4264,3 +4254,135 @@ body { font-weight: var(--tc-font-text-weight, 400); }
 .tc-copy-field .tc-copy-field-text { padding-right: 0.25rem; }
 .tc-copy-field .tc-code-copy { position: static; transform: none; flex: none; }
 .tc-filter-chip.is-active .tc-agent-client-icon { color: inherit; }
+
+/* ===== Accessibility baseline: WCAG 2.2 AA plus selected AAA (docs/accessibility.md). Last in the file on purpose:
+   these rules win over the component styles above. ci/e2e checks every drawer at 360/768/1440 px. ===== */
+
+/* 2.4.13 Focus Appearance: one thick ring for every focusable thing (3px, 4px in High contrast; --tc-focus meets 3:1
+   against the canvas and surface in every theme). The offset leaves a gap of the page color, so the ring also shows on
+   a filled button. Composite fields (Ask, the chat composer) draw it on the box around the input. */
+:where(a[href], button, input, select, textarea, summary, [tabindex], [role="button"], [role="tab"], [role="switch"], [role="menuitem"], [role="menuitemcheckbox"], [role="option"]):focus-visible,
+.tc-overflow-btn:focus-visible, .tc-overflow-item:focus-visible {
+  outline: max(3px, var(--tc-focus-width, 3px)) solid var(--tc-focus, var(--tc-accent-blue));
+  outline-offset: 2px;
+}
+.tc-hero-form:has(.tc-hero-input:focus-visible), .tc-chat-composer:has(.tc-chat-composer-input:focus-visible) {
+  outline: max(3px, var(--tc-focus-width, 3px)) solid var(--tc-focus, var(--tc-accent-blue));
+  outline-offset: 2px;
+}
+/* Inside scrolling panels the ring is drawn inset, so the scroller's edge never clips it. */
+.tc-drawer-body :focus-visible, .tc-tabs :focus-visible, .tc-subtabs :focus-visible, .tc-content-switcher :focus-visible, .tc-overflow-item:focus-visible { outline-offset: -3px; }
+/* 2.4.11/2.4.12 Focus Not Obscured: anything focused scrolls clear of the sticky header (html scroll-padding-top above)
+   and of a drawer's sticky footer. */
+.tc-drawer-body { scroll-padding-block: 1rem 5rem; }
+
+/* 2.5.5 Target Size (Enhanced): every control is at least 44×44 CSS px. Small-looking controls keep their look and grow
+   the hit area with padding or a negative margin; links inside a sentence are exempt, as the criterion allows. */
+button, select, summary,
+input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="range"]):not([type="color"]),
+[role="button"]:not(code), [role="tab"], [role="menuitem"], [role="menuitemcheckbox"], [role="option"] {
+  min-height: 44px !important;
+  min-width: 44px !important;
+}
+.tc-hero-form .tc-hero-input, .tc-chat-composer-input { min-height: 44px !important; }
+/* Links that look like buttons, and stand-alone links (output values, "Manage in IBM Cloud"), are 44px tall too. */
+a[class*="tc-btn"], a.tc-pill-cta, a.tc-link-inline, a.tc-output-link, a.tc-view-outputs-link { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+input[type="color"] { min-width: 44px !important; min-height: 44px !important; }
+/* A checkbox, radio or switch is targeted through its label: the whole row is the 44px target. */
+label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) { min-height: 44px; display: inline-flex; align-items: center; cursor: pointer; }
+/* Header controls: 44px squares and pills. */
+.tc-header .tc-role-chip, .tc-header .tc-nav-btn, .tc-header .tc-icon-btn, .tc-header .tc-avatar-btn { min-height: 44px; min-width: 44px; }
+.tc-brand { min-height: 44px; }
+.tc-drawer-head .tc-icon-btn { min-width: 44px; min-height: 44px; }
+
+/* 1.4.1 Use of Color: links inside text are underlined, never told apart by color alone. */
+p a[href], li a[href], dd a[href], td a[href], .tc-footer a[href], .tc-notes-view a[href], .tc-md a[href], .tc-muted-sm a[href], .tc-chat-msg a[href] {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Skip link (2.4.1): first in the tab order, visible when focused. */
+.tc-skip-link { position: fixed; left: 0.75rem; top: -100px; z-index: 200; padding: 0.7rem 1rem; min-height: 44px; border-radius: 8px; background: var(--tc-cta-bg); color: var(--tc-cta-ink); font-weight: 600; }
+.tc-skip-link:focus { top: 0.5rem; }
+
+/* 1.4.6 Contrast (Enhanced): no faded text. Status and helper text use their full token color. */
+.tc-status-text, .tc-status-arrow { opacity: 1; }
+
+/* 2.3.3 Animation from Interactions: the OS "reduce motion" setting, or Account → Reduce motion, turns every
+   animation and transition off. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+html.tc-reduce-motion *, html.tc-reduce-motion *::before, html.tc-reduce-motion *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+
+/* Windows High Contrast and other forced-color modes: borders, rings, icons and state stay visible in system colors. */
+@media (forced-colors: active) {
+  :focus-visible, .tc-hero-form:has(.tc-hero-input:focus-visible), .tc-chat-composer:has(.tc-chat-composer-input:focus-visible) { outline: 3px solid Highlight !important; outline-offset: 2px; }
+  .tc-card, .tc-tile, .tc-app-tile, .tc-project-card, .tc-drawer, .tc-hero-card, .tc-hero-form, .tc-status-block, .tc-state-pill, .tc-tag, .tc-chip, .tc-filter-chip, .tc-pill-cta, .tc-btn-subtle, .tc-head-btn, .tc-overflow-menu, .tc-view-menu, .tc-toast, .tc-info-callout, .tc-band { border: 1px solid CanvasText; }
+  .tc-tab.is-active, .tc-subtab.is-active, .tc-switch.is-active, .tc-filter-chip.is-active, [aria-pressed="true"], [aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .tc-status-dot, .tc-agent-dot, .tc-tile-check { forced-color-adjust: none; background: CanvasText; }
+  svg { color: CanvasText; }
+  button svg, a svg { color: ButtonText; }
+  .tc-skel, .tc-skel-tile, .tc-skel-card { background: GrayText; }
+  .tc-backdrop { background: Canvas; opacity: 0.6; }
+  [disabled], [aria-disabled="true"] { color: GrayText; border-color: GrayText; }
+}
+
+
+/* Home card bodies (ui.scrollArea): a scroller only while the content overflows, and never a trap: at the top or
+   bottom the page scrolls on (overscroll-behavior: auto). On touch the cap stays modest so the page is always
+   reachable around the card. Drawers and modals keep overscroll-behavior: contain. */
+.tc-scroll-area { overflow-y: visible; overscroll-behavior: auto; }
+.tc-scroll-area.is-scroller { overflow-y: auto; }
+@media (pointer: coarse) { .tc-glance-grid .tc-scroll-area { max-height: min(50vh, 380px); } }
+
+/* ui.stableWidth: as wide as the longest label, so a label change never moves its neighbours. */
+.tc-stable-width { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; }
+.tc-stable-width::after { content: attr(data-stable); height: 0; overflow: hidden; visibility: hidden; white-space: nowrap; font-weight: 600; pointer-events: none; }
+
+/* Toasts with an action stay until used or dismissed. */
+.tc-toast-close { background: transparent; border: 0; color: inherit; font: inherit; cursor: pointer; border-radius: 50%; }
+/* Nothing at the bottom edge (toasts, the save note) hides a control scrolled into view by keyboard (2.4.11). */
+html { scroll-padding-bottom: 4.5rem; }
+
+/* Project tile footer: the self-destruct bar spans the tile's bottom edge (a band), countdown left and Extend right
+   on one row; it wraps under the text only on very narrow tiles. margin-top: auto keeps it at the bottom. */
+.tc-project-card > .tc-self-destruct {
+  margin: auto -1.2rem -1.15rem;
+  padding: 12px 16px;
+  border-radius: 0 0 var(--tc-radius-card) var(--tc-radius-card);
+  gap: 10px;
+  font-size: 0.8rem;
+}
+.tc-project-card > .tc-self-destruct .tc-self-destruct-text { flex: 1 1 9rem; min-width: 0; }
+.tc-project-card > .tc-self-destruct .tc-pill-cta { margin-left: auto; flex: none; }
+.tc-status-split { gap: 10px; }
+.tc-status-split .tc-status-open { flex: 1 1 10rem; }
+.tc-status-split .tc-pill-cta { margin-left: auto; flex: none; }
+
+/* Manage team member card: name left; role tag and its change grouped top right; Remove alone at the bottom right. */
+.tc-member-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.6rem; }
+.tc-member-role { display: inline-flex; align-items: center; gap: 0.4rem; flex: none; flex-wrap: wrap; justify-content: flex-end; }
+@media (max-width: 480px) { .tc-member-head { flex-wrap: wrap; } .tc-member-head > :first-child { flex: 1 1 100% !important; } .tc-member-role { margin-left: auto; } }
+
+/* Combobox (ui.combobox) and the panel sub-view header (ui.backHeader). */
+.tc-combo { position: relative; }
+.tc-combo-list { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 40; margin: 0; padding: 4px; list-style: none; max-height: 280px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--tc-border); border-radius: 10px; background: var(--tc-surface); box-shadow: var(--tc-shadow-lifted); }
+.tc-combo-option { display: flex; align-items: center; gap: 0.6rem; min-height: 44px; padding: 0.35rem 0.6rem; border-radius: 6px; cursor: pointer; }
+.tc-combo-option.is-active, .tc-combo-option:hover { background: var(--tc-surface-subtle); outline: 2px solid var(--tc-focus, var(--tc-accent-blue)); outline-offset: -2px; }
+.tc-combo-option.is-disabled { cursor: default; color: var(--tc-ink-secondary); }
+.tc-combo-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.tc-combo-label { font-size: 0.86rem; font-weight: 500; overflow-wrap: anywhere; }
+.tc-combo-sub { font-size: 0.78rem; color: var(--tc-ink-secondary); overflow-wrap: anywhere; }
+.tc-back-header { display: flex; align-items: center; gap: 0.6rem; }
+.tc-back-header .tc-settings-section-title { margin: 0; }
+.tc-invite-form { display: flex; flex-direction: column; gap: 0.7rem; }
+.tc-invite-browse { display: flex; flex-direction: column; gap: 0.6rem; }
+.tc-account-row { display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap; }
+.tc-account-row .tc-account-who { min-width: 0; flex: 1 1 12rem; }
+.tc-about-list { margin: 0; padding-left: 1.1rem; font-size: 0.84rem; line-height: 1.6; }
+.tc-footer .tc-link-btn { font-size: inherit; color: inherit; text-decoration: underline; min-height: 44px; }
+/* The 44px minimum replaces flex items' automatic minimum: items in a capped column must not shrink below their content. */
+.tc-status-stack > *, .tc-notes-view > *, .tc-agents-list > *, .tc-access-list > *, .tc-chat-messages > * { flex-shrink: 0; }
+/* Status pill buttons keep their small look: a transparent border makes the 44px target around the visible pill. */
+.tc-state-pill-btn { border: 8px solid transparent !important; background-clip: padding-box; margin: -8px; box-sizing: content-box; }

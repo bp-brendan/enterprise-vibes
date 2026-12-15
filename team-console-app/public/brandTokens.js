@@ -74,7 +74,7 @@ const ADMIN_DOT_CHOICES = ['#A56EFF', '#8A3FFC', '#6929C4', '#4589FF', '#0F62FE'
 /**
  * The view switcher's Admin view icon for a header button color (and its hover): `--tc-hb-dot-ring` is white or
  * near-black, whichever contrasts more with the button (at least 3:1 non-text contrast on both), and colors the shield.
- * `--tc-hb-dot-admin` is a non-alarming purple or blue accent. Regular view shows no icon; the label says the view.
+ * `--tc-hb-dot-admin` is a non-alarming purple or blue accent. User view hides the icon (its slot is kept); the label says the view.
  */
 export function viewDotTokens(btnHex, hoverHex = btnHex) {
   const btn = hexRgb(btnHex);
