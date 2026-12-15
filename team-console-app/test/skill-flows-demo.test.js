@@ -267,7 +267,7 @@ test('project create sends only changed inputs to IBM Cloud Projects', async () 
     createProject: async (body) => (sent.push(body), { id: 'p1', name: body.name, outputs: [] })
   };
   await withServer(async ({ srv, call }) => {
-    await srv.store.updateConfig({ teamCatalogDAs: [{ id: 'web-app', name: 'web-app', label: 'Web app', variables: [{ key: 'prefix', default: 'team' }, { key: 'rg', default: 'team-rg', readOnly: true }, { key: 'pw', type: 'password' }] }] });
+    await srv.store.updateConfig({ teamCatalogDAs: [{ id: 'web-app', name: 'web-app', label: 'Web app', variables: [{ key: 'prefix', default: 'team' }, { key: 'rg', default: 'team-rg', readOnly: true }, { key: 'pw', type: 'password' }, { key: 'existing_resource_group_name', default: 'Default' }] }] });
     const ok = await call(USER, '/api/projects', { method: 'POST', body: { name: 'web-dev', offeringId: 'web-app', inputs: { prefix: 'team', rg: 'team-rg', pw: 'x1' } } }); // pragma: allowlist secret
     assert.equal(ok.status, 201);
     assert.deepEqual(sent[0].inputs, { pw: 'x1' }); // pragma: allowlist secret

@@ -139,3 +139,11 @@ export function repoEnv(extra = {}) {
 export function signWebhook(body, secret = TEST_WEBHOOK_SECRET) {
   return `sha256=${crypto.createHmac('sha256', secret).update(body).digest('hex')}`;
 }
+
+/** Give a saved team catalog entry a resource group input, so members can start it (Workplane fills and locks it). */
+export async function addResourceGroupInput(store, id, key = 'existing_resource_group_name') {
+  const cfg = await store.getConfig();
+  await store.updateConfig({
+    teamCatalogDAs: cfg.teamCatalogDAs.map((d) => (d.id === id ? { ...d, variables: [...(d.variables || []), { key, label: 'Resource group', default: 'Default' }] } : d))
+  });
+}

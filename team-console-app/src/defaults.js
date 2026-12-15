@@ -165,6 +165,8 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
     teamCatalogDAs: [],
     statusPulse: { ciAlerts: true, repoAlerts: true },
     ephemeral: { ...DEFAULT_EPHEMERAL_POLICY },
+    // Team catalog deploys go to these resource groups; empty means Workplane's own group only.
+    deploy: { allowedResourceGroups: [] },
     skillLabels: { ...DEFAULT_SKILL_LABELS },
     skillOrder: [],
     homeLayout: { order: ['ask', 'glance', 'apps', 'projects', 'shortcuts'], hidden: [] },

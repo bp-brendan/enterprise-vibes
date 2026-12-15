@@ -498,6 +498,16 @@ With `one_click_deploy_profile = false` (or before a deployment has this release
 
 The server refuses Deploy for a template the team catalog doesn't mark one click deploy, and the team's catalog, self-destruct and per-person limits apply as for any new project. **Configure & launch** → **Start project** still creates a **draft**: its owner or an Admin chooses **Deploy** on the project (its status details, or right after creating it), and Workplane runs the same validate → approve → deploy (`POST /api/projects/{id}/deploy`; people only, never an agent key). The same **Deploy again** retries a failed deploy. Projects with more than one configuration are deployed by an Admin in IBM Cloud Projects. In demo mode the stages are simulated (a project named with "fail" fails validation).
 
+## Allowed resource groups
+
+Projects people start from the team catalog deploy only into resource groups your Admins allow. By default that is Workplane's own group.
+
+- **Filled and locked.** When someone starts a project (**Deploy**, **Configure & launch** or the MCP tool `start_project_from_team_catalog`), Workplane fills the template's resource group inputs with an allowed group: `existing_resource_group_name`, `resource_group`, `resource_group_name` and any input the catalog marks as a resource group picker (`custom_config.type = "resource_group"`). It also sets `use_existing_resource_group` to true where the template has it. The field reads **Deploys go to <group>, set by your Admins**. When Admins allow more than one group, it becomes a picker and the first group is the default.
+- **Refused on the server.** Any other group, from the form, the API or an agent, is refused with a clear message before Workplane calls IBM Cloud Projects. The template's own default (often `Default`) is replaced too.
+- **Labels on every team catalog tile.** Workplane reads each template's inputs when it is added (from the Catalog Management version's configuration). A template with a resource group input it can fill shows **Deploys to your group**. A template without one shows **Creates its own resource group · Admins only**. Members can't start those templates: the tile says **Admins only** and the server returns 403. Admins can start them after a warning, because such a template puts resources outside your team's groups. A `resource_group_name` described as the name of a group to create counts only alongside `use_existing_resource_group`. Workplane doesn't read Terraform code.
+- **More than one group.** The Platform Team lists other existing groups in the deployable architecture input `deploy_allowed_resource_groups` (default empty: Workplane's group only; at most 4). Each listed group gets the same two policies in the Deploys access group as Workplane's own group: Viewer on the group, plus Editor and Manager on the services in it. That way IAM and the setting match. Admins then tick the groups deploys may use in **Customize → AI → Deploys: resource groups** (setting `deploy.allowedResourceGroups`; empty means Workplane's group only). Customize refuses a group the deploy profile can't reach. The setting is a fleet_policy key, so a Platform Team can set or lock it. A fleet_policy default for it also grants IAM, just like the input. In the team repo it lives in `console.json` as `deploy.allowedResourceGroups` and is a governed `project-config` change.
+- **What agents see.** `list_team_catalog` items carry `deployTarget` (`your-group` or `own-group`), `deployTargetLabel` and `allowedResourceGroups`. `start_project_from_team_catalog` takes an optional `resource_group`. It is checked before any approval request is made.
+
 ## Self-destruct timer
 
 Sandboxes that clean up after themselves, opt-in at every step:
@@ -786,6 +796,7 @@ A Platform Team running many Workplanes can set Admin settings for all of them w
 | `ephemeral.maxTtlHours` | Self-destruct timer: maximum | integer 1–2160 | `168` | yes |
 | `ephemeral.allowNever` | Self-destruct timer: allow Never | boolean | `true` | yes |
 | `ephemeral.maxActivePerUser` | Self-destruct timer: sandboxes per person | integer 0–100 | `3` | yes |
+| `deploy.allowedResourceGroups` | Deploys: allowed resource groups | array | none | yes |
 | `notifications.enabled` | Notifications | boolean | `true` | yes |
 | `notifications.routes` | Notifications: routing | object | `{"approval.pending":["slack","teams","webhook","en"],"approval.approved":[],"approval.denied":[],"selfDestruct.warning":["slack","teams","webhook","en"],"selfDestruct.extended":[],"selfDestruct.tornDown":[],"selfDestruct.failed":["slack","teams","webhook","en"],"project.deployFailed":["slack","teams","webhook","en"],"project.drift":[],"project.incident":["slack","teams","webhook","en"],"team.redAlert":["slack","teams","webhook","en"],"team.memberInvited":[],"team.memberRemoved":[]}` | yes |
 | `agents.writeEnabled` | Agent actions | boolean | `false` | yes |

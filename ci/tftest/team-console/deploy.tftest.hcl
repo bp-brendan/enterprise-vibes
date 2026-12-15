@@ -57,3 +57,31 @@ run "deploy_profile_opt_out" {
     error_message = "one_click_deploy_profile = false must create no deploy profile, access group or policies."
   }
 }
+
+# deploy_allowed_resource_groups: each extra group gets the same two resource-group-scoped policies, nothing wider.
+run "deploy_profile_allowed_groups" {
+  command = plan
+
+  providers = {
+    ibm     = ibm
+    random  = random
+    restapi = restapi
+    time    = time
+    http    = http
+  }
+
+  variables {
+    enable_watsonx_ai              = false
+    existing_resource_group_name   = "team-rg"
+    deploy_allowed_resource_groups = ["team-rg", "sandbox-rg", "sandbox-rg"]
+  }
+
+  assert {
+    condition     = length(module.team_console_core.deploy_access_policies) == 6
+    error_message = "One extra group (Workplane's own and duplicates skipped) adds exactly two policies: Viewer on the group and Editor and Manager on its services."
+  }
+  assert {
+    condition     = alltrue([for p in module.team_console_core.deploy_access_policies : !contains(p.roles, "Administrator") if !contains(["iam-identity", "iam-groups"], p.service)])
+    error_message = "Deploy access in an allowed group stops at Editor and Manager."
+  }
+}

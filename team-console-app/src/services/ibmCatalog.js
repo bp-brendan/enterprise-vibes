@@ -1,5 +1,6 @@
 import { httpError, logError } from '../errors.js';
 import { upstreamError } from '../upstream.js';
+import { allowedResourceGroups, withResourceGroupPolicy } from '../resourceGroups.js';
 
 const CURATED_IBM_ARCHITECTURES = [
   {
@@ -296,6 +297,8 @@ export function normalizeCatalogInput(v) {
     ...(isReadOnlyInput(v) ? { readOnly: true } : {}),
     ...(sensitive ? { sensitive: true } : {}),
     ...(options.length ? { options } : {}),
+    // Catalog Management marks resource group pickers with custom_config.type "resource_group".
+    ...(v?.resourceGroup === true || String(v?.custom_config?.type || '').toLowerCase() === 'resource_group' ? { resourceGroup: true } : {}),
     hasDefault: has
   };
   if (sensitive) return out;
@@ -1151,6 +1154,8 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
 
     const mergedPrivate = [];
     const seen = new Set();
+    // Deploys go only to allowed resource groups: fill and lock each template's resource group inputs, and label it.
+    const allowedGroups = allowedResourceGroups(consoleConfig || {}, config);
     const liveByName = new Map(livePrivate.map((o) => [String(o.name || '').toLowerCase(), o]));
     const savedNameSet = new Set(savedTeamDAs.map((d) => String(d.name || '').toLowerCase()));
     const savedOfferingIds = new Set(savedTeamDAs.map((d) => String(d.privateOfferingId || '')).filter(Boolean));
@@ -1174,7 +1179,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       }
       // Entries added before the real import only have an empty private offering: an Admin can finish the import.
       const shell = savedTeamDAs.includes(item) && !item.importState && Boolean(upstreamOf(item) || curated) ? { importState: 'shell' } : {};
-      mergedPrivate.push(withTeamSettings({
+      mergedPrivate.push(withResourceGroupPolicy(withTeamSettings({
         ...(curated ? { version: curated.version, variations: curated.variations, diagrams: curated.diagrams } : {}),
         ...item,
         source: catalogSource(item, savedTeamDAs),
@@ -1183,7 +1188,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
         ...(live?.tags?.length ? { tags: live.tags } : {}),
         ...shell,
         inTeamCatalog: true
-      }));
+      }), allowedGroups));
     }
 
     const publicDAs = await listPublicCatalogDAs(consoleConfig);

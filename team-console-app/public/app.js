@@ -4149,6 +4149,37 @@ function catalogInputKind(v) {
  * The control for a catalog input, by kind: password (masked, never prefilled), switch, number, select, JSON editor
  * (with a parse check) or text. Read-only inputs come locked.
  */
+/**
+ * The resource group field on Configure & launch: Workplane fills it with an allowed group and locks it ("Deploys go
+ * to <group>, set by your Admins"), or offers a picker when Admins allow several. A template that creates its own
+ * group gets a warning instead (only Admins reach it). Null when there's nothing to show.
+ */
+function resourceGroupField(item) {
+  if (item?.deployTarget === 'own-group') {
+    return {
+      node: ui.notice({ tone: 'warning', title: 'Creates its own resource group', text: 'This template has no resource group input Workplane can fill, so it makes its own group outside the ones your team deploys to. Only Admins can start it: check where it puts resources before you deploy it.' }),
+      value: () => ''
+    };
+  }
+  const groups = Array.isArray(item?.allowedResourceGroups) ? item.allowedResourceGroups : [];
+  if (!groups.length) return null;
+  const id = 'tc-cat-resource-group';
+  const note = el('p', { id: `${id}-help`, class: 'tc-muted-sm tc-cat-help', text: `Deploys go to ${groups[0]}, set by your Admins.` });
+  let input;
+  if (groups.length === 1) {
+    input = el('input', { type: 'text', class: 'tc-input', id, value: groups[0], readOnly: true, 'aria-describedby': note.id });
+  } else {
+    input = el('select', { class: 'tc-select', id, 'aria-describedby': note.id }, groups.map((g) => el('option', { value: g, text: g })));
+    input.addEventListener('change', () => { note.textContent = `Deploys go to ${input.value}, set by your Admins.`; });
+  }
+  const node = el('div', { class: 'tc-cat-field' }, [
+    el('label', { class: 'tc-label', for: id }, ['Resource group', el('span', { class: 'tc-tag tc-tag-gray', text: 'Set by your Admins' })]),
+    input,
+    note
+  ]);
+  return { node, value: () => input.value };
+}
+
 function catalogInputControl(v) {
   const kind = catalogInputKind(v);
   const def = catalogDefaultText(v);
@@ -5162,6 +5193,8 @@ function openNewProjectDrawer(initialTab = 'team') {
         const flavors = (item.oneClickFlavors || []).map(cleanFlavorLabel).join(', ');
         out.push(tag('One click deploy', `Every required input has a default, so it deploys without filling anything in${flavors ? ` (${flavors})` : ''}.`));
       }
+      if (item.deployTarget === 'your-group') out.push(tag('Deploys to your group', `Workplane fills its resource group input: deploys go to ${(item.allowedResourceGroups || []).join(' or ') || 'your team’s resource group'}, set by your Admins.`));
+      else if (item.deployTarget === 'own-group') out.push(tag('Creates its own resource group · Admins only', 'It has no resource group input Workplane can fill, so it makes its own group. Only Admins can start it.'));
       const flavors = (community && item.variations?.length ? item.variations.slice(0, 3).map((v) => (item.variationInfo || []).find((i) => i.name === v)?.label || variationLabel(v)) : [String(item.flavor || '').trim()]).map(cleanFlavorLabel).filter(Boolean);
       for (const f of flavors) out.push(tag(f));
       if (item.cost?.label) out.push(tag(item.cost.label));
@@ -5436,11 +5469,15 @@ function openNewProjectDrawer(initialTab = 'team') {
           el('div', {}, [el('label', { class: 'tc-label', text: 'Project Name' }), nameIn]),
           el('div', {}, [el('label', { class: 'tc-label', text: 'Target Region' }), withRestoreDefault(regIn, selectedOffering.region || state.me?.region || 'us-south', 'Target Region')])
         );
+        // Resource group: filled and locked to an allowed group (a picker when Admins allow several).
+        const rgField = resourceGroupField(selectedOffering);
+        if (rgField) form.appendChild(rgField.node);
         // Template inputs: the catalog's values as a read-only summary, so most people change nothing and just Start.
         // Required inputs with no default are the only ones editable up front. Edit settings opens the rest (Restore
         // default per field); hidden inputs sit under Advanced, for Admins only.
         const varInputs = {};
-        const allVars = (selectedOffering.variables || []).filter((v) => v && v.key);
+        // Resource group inputs Workplane fills (resourceGroupLocked) get their own field below, never the lists.
+        const allVars = (selectedOffering.variables || []).filter((v) => v && v.key && !v.resourceGroupLocked);
         const mustFill = allVars.filter((v) => !v.hidden && catalogInputNeedsValue(v));
         const shownVars = allVars.filter((v) => !v.hidden && !catalogInputNeedsValue(v));
         const advancedVars = isAdmin() ? allVars.filter((v) => v.hidden) : [];
@@ -5589,6 +5626,7 @@ function openNewProjectDrawer(initialTab = 'team') {
             offeringId: offering.id,
             flavorName: offering.flavor,
             inputs,
+            ...(rgField?.value() ? { resourceGroup: rgField.value() } : {}),
             ...(ttlSel ? { selfDestruct: { choice: ttlSel.value, customHours: Number(customIn.value) || undefined } } : {})
           };
           // A "Creating…" card shows on Home at once; it becomes the real project when IBM Cloud answers.
@@ -5824,10 +5862,11 @@ function openNewProjectDrawer(initialTab = 'team') {
     function deployConfirmBox(item) {
       const p = oneClickPayload(item);
       const timer = p.selfDestruct ? formatHours(cat.selfDestruct.policy.defaultTtlHours) : 'None';
-      const rows = [['Name', p.name], ['Flavor', cleanFlavorLabel(item.flavor) || 'Default'], ['Region', p.region], ['Resource group', state.me?.resourceGroupName || 'Team default'], ['Self-destruct timer', timer]];
+      const rows = [['Name', p.name], ['Flavor', cleanFlavorLabel(item.flavor) || 'Default'], ['Region', p.region], ['Resource group', item.allowedResourceGroups?.[0] ? `${item.allowedResourceGroups[0]}, set by your Admins` : item.deployTarget === 'own-group' ? 'Its own (Admins only)' : state.me?.resourceGroupName || 'Team default'], ['Self-destruct timer', timer]];
       const go = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Deploy', onClick: (e) => deployNow(item, e.currentTarget) });
       return el('div', { class: 'tc-deploy-confirm', role: 'group', 'aria-label': `Deploy ${item.label}` }, [
         el('dl', { class: 'tc-deploy-facts' }, rows.flatMap(([k, v]) => [el('dt', { text: k }), el('dd', { text: v })])),
+        item.deployTarget === 'own-group' ? el('p', { class: 'tc-field-note is-blocking', text: 'This template creates its own resource group, outside the ones your team deploys to. Check where it puts resources before you deploy it.' }) : null,
         ui.actionRow({
           start: [go, el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Cancel', onClick: () => { deployConfirm.delete(item.id); renderTab(); } })],
           end: [el('button', { type: 'button', class: 'tc-link-btn', text: 'Change settings', onClick: () => { deployConfirm.delete(item.id); selectedOffering = item; renderTab(); } })]
@@ -5876,6 +5915,9 @@ function openNewProjectDrawer(initialTab = 'team') {
       } else if (!onTeamTab && admin && item.inTeamCatalog && variationsLeft(item).length) {
         // Some variations of this template are in the team catalog; another one can still be added (its own tile).
         primary = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Add another variation', disabled: isInFlight(`team-da:${item.id}`), onClick: (e) => { e.stopPropagation(); addToTeam(); } });
+      } else if (launchable && item.deployTarget === 'own-group' && !admin) {
+        // It creates its own resource group: only Admins can start it (the server refuses members too).
+        primary = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Admins only', disabled: true, 'aria-disabled': 'true', title: 'This template creates its own resource group, so only Admins can start it.' });
       } else if (launchable && item.oneClick) {
         primary = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Deploy', onClick: () => { if (deployConfirm.has(item.id)) deployConfirm.delete(item.id); else deployConfirm.add(item.id); renderTab(); } });
       } else if (launchable) {
@@ -7642,7 +7684,44 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
           })
         ])
       ]);
-      panel.append(...repoSectionHead('config'), aiAcc, mcpAcc, agentActionsSettings(cfg, { settingsAccordion }), sdSection, connectAiRow);
+      // Where team catalog deploys go: Workplane's own group, or a short list from the groups its deploy profile can reach.
+      const rgInfo = state.me?.deployResourceGroups || { allowed: [], available: [] };
+      const rgLocked = policyLocked('deploy.allowedResourceGroups') || repoReadOnly();
+      const rgPicked = new Set((cfg.deploy?.allowedResourceGroups?.length ? cfg.deploy.allowedResourceGroups : rgInfo.allowed).map((n) => n.toLowerCase()));
+      const rgChks = rgInfo.available.map((name, i) => ({ name, input: el('input', { type: 'checkbox', checked: rgPicked.has(name.toLowerCase()) || undefined, disabled: rgLocked, 'aria-label': `Allow deploys to ${name}` }), own: i === 0 }));
+      const rgNote = el('p', { class: 'tc-field-note', role: 'status', hidden: true });
+      const rgSection = settingsAccordion('Deploys: resource groups', 'Where team catalog templates deploy', [
+        el('p', {
+          class: 'tc-muted-sm',
+          style: 'margin:0;',
+          text: 'Workplane fills and locks every template’s resource group input with one of these groups (the first ticked one by default) and refuses any other. Templates that create their own resource group are for Admins only. To offer another group, the Platform Team adds it to deploy_allowed_resource_groups in the Workplane deployment, which also gives deploys access to it.'
+        }),
+        rgChks.length
+          ? el('div', { class: 'tc-rg-choices', role: 'group', 'aria-label': 'Allowed resource groups' }, rgChks.map((c) => el('label', { class: 'tc-layout-show' }, [c.input, el('span', { text: c.own ? `${c.name} (Workplane’s group)` : c.name }), policyLockBadge('deploy.allowedResourceGroups')])))
+          : el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Workplane doesn’t know its resource group’s name yet. Update the deployment to the latest release.' }),
+        rgNote,
+        rgChks.length > 1
+          ? el('div', { class: 'tc-btn-group' }, [
+              el('button', {
+                type: 'button',
+                class: 'tc-pill-cta tc-btn-sm',
+                text: 'Save resource groups',
+                disabled: rgLocked,
+                onClick: (ev) => {
+                  const picked = rgChks.filter((c) => c.input.checked).map((c) => c.name);
+                  rgNote.hidden = picked.length > 0;
+                  rgNote.textContent = picked.length ? '' : 'Tick at least one group.';
+                  if (!picked.length) return;
+                  // Workplane's own group alone is the default: saved as an empty list.
+                  const list = picked.length === 1 && picked[0] === rgInfo.available[0] ? [] : picked;
+                  if (state.me?.deployResourceGroups) state.me.deployResourceGroups.allowed = picked;
+                  return saveConfigPatch({ deploy: { allowedResourceGroups: list } }, { control: ev.currentTarget, saved: 'Allowed resource groups saved' });
+                }
+              })
+            ])
+          : null
+      ]);
+      panel.append(...repoSectionHead('config'), aiAcc, mcpAcc, agentActionsSettings(cfg, { settingsAccordion }), sdSection, rgSection, connectAiRow);
     }
 
     function renderPanel() {

@@ -172,7 +172,7 @@ export const WRITE_TOOL_DEFINITIONS = [
   },
   {
     name: 'start_project_from_team_catalog',
-    description: "Start a new IBM Cloud project from a team catalog template (list_team_catalog shows them), with the team's self-destruct timer policy applied. May return pending_approval.",
+    description: "Start a new IBM Cloud project from a team catalog template (list_team_catalog shows them), with the team's self-destruct timer policy applied. It deploys only into a resource group the Admins allow; templates that create their own resource group are Admins only. May return pending_approval.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -182,6 +182,7 @@ export const WRITE_TOOL_DEFINITIONS = [
         name: { ...str, description: 'Project name.' },
         description: { ...str, description: 'Optional project description.' },
         region: { ...str, description: 'Optional IBM Cloud region such as us-south.' },
+        resource_group: { ...str, description: "Optional: one of the item's allowedResourceGroups (default: the first). Any other group is refused." },
         self_destruct_hours: { type: 'integer', minimum: 1, maximum: 2160, description: "Optional timer length in hours (capped by the team's maximum)." }
       },
       required: ['offering_id', 'name'],

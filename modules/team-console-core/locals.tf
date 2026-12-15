@@ -69,6 +69,17 @@ locals {
     local.use_existing_rg ? data.ibm_resource_group.existing[0].id : (local.create_rg ? ibm_resource_group.new[0].id : data.ibm_resource_group.default[0].id)
   )
 
+  # Workplane's own group by name (the app fills templates' resource group inputs with it) and the other groups team
+  # catalog deploys may use: deploy_allowed_resource_groups plus any fleet_policy "deploy.allowedResourceGroups"
+  # default, without Workplane's own group when it is named by input (for_each keys must be known at plan).
+  resource_group_name = (
+    local.use_existing_rg ? data.ibm_resource_group.existing[0].name : (local.create_rg ? ibm_resource_group.new[0].name : data.ibm_resource_group.default[0].name)
+  )
+  deploy_extra_resource_groups = distinct([
+    for g in concat(var.deploy_allowed_resource_groups, try(tolist(local.fleet_policy_defaults["deploy.allowedResourceGroups"]), [])) : trimspace(g)
+    if trimspace(g) != "" && lower(trimspace(g)) != lower(try(trimspace(var.existing_resource_group_name), ""))
+  ])
+
   resource_group_note = (
     local.use_existing_rg ? "Workplane uses the existing resource group ${try(trimspace(var.existing_resource_group_name), "")}." :
     local.rg_lite_fallback ? "This is a Lite account, which allows only one resource group, so Workplane uses the default resource group. After upgrading the account, set resource_group_mode = dedicated to give Workplane its own group." :

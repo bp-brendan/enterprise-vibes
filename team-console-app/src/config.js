@@ -1,4 +1,5 @@
 import { cleanOrchestrateCrn } from './orchestrate.js';
+import { parseGroupList } from './resourceGroups.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -96,6 +97,10 @@ export function loadConfig(env = process.env) {
     region: (env.IBM_REGION || 'us-south').trim(),
     accountId: (env.ACCOUNT_ID || '').trim(),
     resourceGroupId: (env.RESOURCE_GROUP_ID || '').trim(),
+    // Workplane's own resource group by name (deploys fill templates' resource group inputs with it), and the extra
+    // groups the deploy trusted profile was given access to (deploy_allowed_resource_groups, JSON list or commas).
+    resourceGroupName: (env.RESOURCE_GROUP_NAME || (demoMode ? 'workplane-demo' : '')).trim().slice(0, 40),
+    deployAllowedResourceGroups: parseGroupList(env.DEPLOY_ALLOWED_RESOURCE_GROUPS),
     teamName: (env.TEAM_NAME || 'Workplane').trim() || 'Workplane',
     teamCatalogId: (env.TEAM_CATALOG_ID || '').trim(),
     usersAccessGroupId: (env.USERS_ACCESS_GROUP_ID || '').trim(),

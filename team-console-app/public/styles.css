@@ -2582,6 +2582,8 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 }
 .tc-layout-row.is-hidden { background: var(--tc-surface-subtle); color: var(--tc-ink-secondary); }
 .tc-layout-show { display: inline-flex; align-items: center; gap: 8px; font-size: 0.88rem; font-weight: 500; cursor: pointer; }
+/* Customize → Deploys: resource groups (one checkbox per group, stacked). */
+.tc-rg-choices { display: flex; flex-direction: column; gap: 8px; }
 .tc-layout-state { font-size: 0.75rem; color: var(--tc-ink-secondary); }
 .tc-layout-move { display: inline-flex; gap: 4px; }
 .tc-layout-move .tc-btn-xs { min-width: 30px; }

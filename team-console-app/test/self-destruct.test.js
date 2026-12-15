@@ -16,7 +16,7 @@ import {
   ttlChoices
 } from '../src/ephemeral.js';
 import { createProjectsService } from '../src/services/ibmProjects.js';
-import { PROD_ENV, TEST_SESSION_SECRET, fakeIamService, jsonResponse, startServer } from './helpers.js';
+import { PROD_ENV, TEST_SESSION_SECRET, addResourceGroupInput, fakeIamService, jsonResponse, startServer } from './helpers.js';
 
 const HOUR = 60 * 60 * 1000;
 
@@ -164,6 +164,7 @@ test('only templates an Admin allowed get a timer; tags carry the expiry and an 
   const { srv, projectsService, admin, user, call } = await timerServer();
   try {
     assert.equal((await call(admin, 'POST', '/api/catalog/team-das', { id: 'da-vpc-landing-zone', name: 'deploy-arch-ibm-slz-vpc', label: 'VPC Landing Zone' })).status, 201);
+    await addResourceGroupInput(srv.store, 'da-vpc-landing-zone');
     const create = (name, choice = '7d') => call(user, 'POST', '/api/projects', { name, offeringId: 'da-vpc-landing-zone', catalogId: 'ibm-cloud-curated', selfDestruct: { choice } });
 
     let res = await create('not-yet');
@@ -219,6 +220,7 @@ test('with teardown off no template offers a timer and a requested one is ignore
   const { srv, projectsService, admin, user, call } = await timerServer({ EPHEMERAL_TEARDOWN_MODE: 'off' });
   try {
     await call(admin, 'POST', '/api/catalog/team-das', { id: 'da-vpc-landing-zone', name: 'deploy-arch-ibm-slz-vpc' });
+    await addResourceGroupInput(srv.store, 'da-vpc-landing-zone');
     const cat = await (await call(user, 'GET', '/api/catalog')).json();
     assert.equal(cat.selfDestruct, undefined);
     const res = await call(user, 'POST', '/api/projects', { name: 'plain', offeringId: 'da-vpc-landing-zone', selfDestruct: { choice: '24h' } });
@@ -266,7 +268,7 @@ test('project tiles tick from expiresAt in the browser: one shared timer, paused
 
 test('a Team Catalog spec offering marked ephemeral (the demo flavor starters) allows the timer', async () => {
   const projectsService = fakeProjects();
-  const starter = { id: 'off-1', privateOfferingId: 'off-1', name: 'serverless-ai-starter', label: '$0 Serverless AI starter', catalogId: 'cat-1', tags: [] };
+  const starter = { id: 'off-1', privateOfferingId: 'off-1', name: 'serverless-ai-starter', label: '$0 Serverless AI starter', catalogId: 'cat-1', tags: [], variables: [{ key: 'resource_group_name', default: '' }] };
   const catalogService = { getTeamCatalog: async () => ({ privateOfferings: [{ ...starter }], ibmArchitectures: [] }), syncRepoOfferings: async () => ({ synced: false }) };
   const srv = await startServer({ ...PROD_ENV, EPHEMERAL_TEARDOWN_MODE: 'on' }, { iamService: fakeIamService({ resolveMembership: async () => 'user' }), projectsService, catalogService });
   try {
