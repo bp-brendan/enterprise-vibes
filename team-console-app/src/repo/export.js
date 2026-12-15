@@ -23,6 +23,7 @@ import {
 
 import { ephemeralPolicy } from '../ephemeral.js';
 import { agentsJsonFromConfig, sanitizeAgentsPolicy } from '../agentActions.js';
+import { sanitizeNotifications } from '../../public/notificationEvents.js';
 
 export const REPO_FILES = ['console.json', 'notes.md', 'catalog.json', 'README.md'];
 
@@ -38,6 +39,8 @@ export const CONSOLE_FIELD_CATEGORY = {
   aiAllowanceRequests: 'ai',
   notesMode: 'notes',
   broadcasts: 'notes',
+  // Who hears about what (routing only: webhook URLs never go to the repo).
+  notifications: 'notes',
   activity: 'ai',
   mcp: 'ai',
   agents: 'ai',
@@ -134,6 +137,9 @@ export function consoleJsonFromConfig(cfg) {
   // The self-destruct timer policy: written only when it differs from the defaults.
   const eph = ephemeralPolicy(cfg);
   if (JSON.stringify(eph) !== JSON.stringify(ephemeralPolicy({}))) out.ephemeral = eph;
+  // Notifications routing: written only when it differs from the defaults. Webhook URLs and secrets are never here.
+  const notif = sanitizeNotifications(cfg.notifications);
+  if (canonical(notif) !== canonical(sanitizeNotifications({}))) out.notifications = notif;
   // Agent actions: written only when they differ from the defaults (off).
   const agents = agentsJsonFromConfig(cfg);
   if (agents) out.agents = agents;
@@ -185,6 +191,7 @@ export function configPatchFromConsoleJson(json, currentCfg = {}) {
   patch.broadcastsEnabled = json.broadcasts?.enabled !== false;
   patch.activityAdminsOnly = json.activity?.adminsOnly === true;
   patch.agents = sanitizeAgentsPolicy(json.agents || {}, {});
+  patch.notifications = sanitizeNotifications(json.notifications || {});
   patch.mcpEnabled = json.mcp?.enabled !== false;
   if (typeof json.mcp?.userTokens === 'boolean') patch.mcpUserTokensEnabled = json.mcp.userTokens;
   patch.mcpOauthEnabled = json.mcp?.oauthEnabled !== false;

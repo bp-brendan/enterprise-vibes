@@ -718,7 +718,9 @@ resource "ibm_code_engine_secret" "app_secrets" {
     },
     local.github_token_set ? { GITHUB_TOKEN = var.github_token } : {},
     local.llm_api_key_set && !local.llm_secret_set ? { LLM_API_KEY = var.llm_api_key } : {},
-    local.orchestrate_register ? { ORCHESTRATE_MCP_KEY = local.orchestrate_mcp_key } : {}
+    local.orchestrate_register ? { ORCHESTRATE_MCP_KEY = local.orchestrate_mcp_key } : {},
+    local.slack_webhook_set ? { SLACK_WEBHOOK_URL = var.slack_webhook_url } : {},
+    local.teams_webhook_set ? { TEAMS_WEBHOOK_URL = var.teams_webhook_url } : {}
   )
 }
 
@@ -981,6 +983,36 @@ resource "ibm_code_engine_app" "console" {
     value = var.ephemeral_teardown_mode
   }
   run_env_variables {
+    type  = "literal"
+    name  = "CE_PROJECT_ID"
+    value = ibm_code_engine_project.this.project_id
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "NOTIFY_SECRET_NAME"
+    value = ibm_code_engine_secret.notify.name
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "EVENT_NOTIFICATIONS_MODE"
+    value = var.event_notifications_mode
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "EVENT_NOTIFICATIONS_INSTANCE_CRN"
+    value = local.en_crn
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "EVENT_NOTIFICATIONS_SOURCE_ID"
+    value = local.en_enabled ? ibm_en_source.teamspace[0].source_id : ""
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "EVENT_NOTIFICATIONS_MANAGE"
+    value = tostring(local.en_manage)
+  }
+  run_env_variables {
     type      = "secret_key_reference"
     name      = "REPO_WEBHOOK_SECRET"
     reference = ibm_code_engine_secret.app_secrets.name
@@ -997,6 +1029,15 @@ resource "ibm_code_engine_app" "console" {
   }
   dynamic "run_env_variables" {
     for_each = local.llm_api_key_set && !local.llm_secret_set ? ["LLM_API_KEY"] : []
+    content {
+      type      = "secret_key_reference"
+      name      = run_env_variables.value
+      reference = ibm_code_engine_secret.app_secrets.name
+      key       = run_env_variables.value
+    }
+  }
+  dynamic "run_env_variables" {
+    for_each = concat(local.slack_webhook_set ? ["SLACK_WEBHOOK_URL"] : [], local.teams_webhook_set ? ["TEAMS_WEBHOOK_URL"] : [])
     content {
       type      = "secret_key_reference"
       name      = run_env_variables.value
@@ -1293,5 +1334,140 @@ resource "terraform_data" "orchestrate_register" {
       MCP_KEY   = nonsensitive(local.orchestrate_mcp_key)
       GUIDE_URL = local.orchestrate_guided_steps
     }
+  }
+}
+
+# =============================================================================
+# Outbound notifications
+# =============================================================================
+# Direct Slack / Microsoft Teams webhooks are the $0 path: the deploy inputs go in the app's Code Engine secret, and
+# URLs an Admin saves in Customize → Notifications go in a separate <prefix>-notify secret that the app reads and writes
+# through the public Code Engine API, so a save applies at once (env vars only change with a new revision). Terraform
+# never overwrites what the app saved. Code Engine IAM is per project, so the profile gets Writer on this deployment's
+# own Code Engine project only.
+resource "ibm_code_engine_secret" "notify" {
+  project_id = ibm_code_engine_project.this.project_id
+  name       = "${local.name_prefix}-notify"
+  format     = "generic"
+  data       = { TEAMSPACE_NOTIFY = "v1" }
+
+  lifecycle {
+    ignore_changes = [data]
+  }
+}
+
+resource "ibm_iam_trusted_profile_policy" "console_notify_secret" {
+  profile_id  = ibm_iam_trusted_profile.console.id
+  description = "Read and write Teamspace's notification secret (Code Engine IAM is per project: this deployment's project only)."
+  roles       = ["Writer"]
+
+  resources {
+    service              = "codeengine"
+    resource_instance_id = ibm_code_engine_project.this.project_id
+  }
+}
+
+# Optional Event Notifications (event_notifications_mode): auto adopts an active instance in this region, else creates
+# a Lite one; existing uses event_notifications_instance_crn. The adopted CRN is captured once (ignore_changes), so a
+# later deploy never swaps instances, and an adopted instance is never managed (or deleted) by this configuration.
+locals {
+  slack_webhook_set = nonsensitive(trimspace(var.slack_webhook_url) != "")
+  teams_webhook_set = nonsensitive(trimspace(var.teams_webhook_url) != "")
+}
+
+locals {
+  en_enabled      = var.event_notifications_mode != "off"
+  en_explicit_crn = trimspace(var.event_notifications_instance_crn)
+  en_lookup       = var.event_notifications_mode == "auto" && local.en_explicit_crn == ""
+  en_service_id   = "ecdb4690-c2d8-11eb-bff1-4f7b9d2dfe41" # event-notifications in the global catalog
+
+  en_candidates = [
+    for r in try(jsondecode(data.http.en_instances[0].response_body).resources, []) : r
+    if try(r.state, "") == "active" && try(r.region_id, "") == var.region
+  ]
+
+  en_adopted_crn = local.en_explicit_crn != "" ? local.en_explicit_crn : try(terraform_data.en_reuse[0].input, "")
+  en_create      = local.en_lookup && local.en_adopted_crn == ""
+  en_crn         = !local.en_enabled ? "" : (local.en_create ? ibm_resource_instance.event_notifications[0].crn : local.en_adopted_crn)
+  en_guid        = try(split(":", local.en_crn)[7], "")
+  en_region      = try(split(":", local.en_crn)[5], "")
+
+  # Manager (manage teamspace- destinations and topics) on an instance Teamspace created, or when the Platform Team
+  # allows it (fleet_policy notifications.manageDestinations or the input); otherwise Event Notifications Publisher only.
+  en_manage = local.en_enabled && (local.en_create || tobool(lookup(local.fleet_policy_defaults, "notifications.manageDestinations", var.event_notifications_manage_destinations)))
+}
+
+data "http" "en_instances" {
+  count = local.en_lookup ? 1 : 0
+  url   = "${local.resource_controller_api}/v2/resource_instances?resource_id=${local.en_service_id}&type=service_instance&limit=100"
+
+  request_headers = {
+    Accept        = "application/json"
+    Authorization = local.deployer_iam_token
+  }
+
+  retry {
+    attempts     = 3
+    min_delay_ms = 1000
+  }
+
+  lifecycle {
+    postcondition {
+      condition     = self.status_code == 200
+      error_message = "Could not list Event Notifications instances (Resource Controller HTTP ${self.status_code})."
+    }
+  }
+}
+
+resource "terraform_data" "en_reuse" {
+  count = local.en_lookup ? 1 : 0
+  input = length(local.en_candidates) > 0 ? local.en_candidates[0].crn : ""
+
+  lifecycle {
+    ignore_changes = [input]
+  }
+}
+
+resource "ibm_resource_instance" "event_notifications" {
+  count             = local.en_create ? 1 : 0
+  name              = "${local.name_prefix}-event-notifications"
+  service           = "event-notifications"
+  plan              = "lite"
+  location          = var.region
+  resource_group_id = local.resource_group_id
+  tags              = local.effective_tags
+}
+
+# Teamspace's API source. No topics, subscriptions or destinations are created here: topics are created lazily by the
+# app (manage mode) when an Admin routes an event group to Event Notifications.
+resource "ibm_en_source" "teamspace" {
+  count               = local.en_enabled ? 1 : 0
+  instance_guid       = local.en_guid
+  name                = "teamspace-${local.name_prefix}"
+  description         = "Teamspace notifications for ${local.clean_team_name}"
+  enabled             = true
+  store_notifications = false
+
+  lifecycle {
+    precondition {
+      condition     = local.en_crn != ""
+      error_message = "event_notifications_mode is existing, so set event_notifications_instance_crn."
+    }
+    precondition {
+      condition     = local.en_create || local.en_region == var.region
+      error_message = "The Event Notifications instance must be in this deployment's region (${var.region})."
+    }
+  }
+}
+
+resource "ibm_iam_trusted_profile_policy" "console_event_notifications" {
+  count       = local.en_enabled ? 1 : 0
+  profile_id  = ibm_iam_trusted_profile.console.id
+  description = local.en_manage ? "Manage teamspace- destinations and topics and publish Teamspace notifications in Event Notifications." : "Publish Teamspace notifications to Event Notifications (Publisher only)."
+  roles       = local.en_manage ? ["Manager"] : ["Event Notifications Publisher"]
+
+  resources {
+    service              = "event-notifications"
+    resource_instance_id = local.en_guid
   }
 }

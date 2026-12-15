@@ -47,6 +47,11 @@ import { sampleBroadcast, sampleNotes, withSampleActivity } from './sampleConten
 import { createZip } from './zip.js';
 import { AGENT_ACTIONS, agentsPolicyOf, createAgentWriteRunner, createRateLimiter } from './agentActions.js';
 import { createUrlPreviewer, iconIdFor, PreviewError } from './urlPreview.js';
+import { channelUrlProblem, CHANNEL_LABELS, createNotifier, maskUrl } from './notifications.js';
+import { createNotifySecrets } from './notifySecrets.js';
+import { createEventNotifications } from './eventNotifications.js';
+import { EN_LITE_LIMITS, NOTIFICATION_CHANNELS, NOTIFICATION_EVENT_BY_ID, NOTIFICATION_EVENTS, NOTIFICATION_GROUPS, sanitizeNotifications } from '../public/notificationEvents.js';
+import { REPLAY_WINDOW_SECONDS } from './safeWebhook.js';
 import {
   EXPIRES_TAG,
   OWNER_TAG,
@@ -188,6 +193,7 @@ const CONFIG_FIELD_LABELS = {
   mcpOauthMaxSessionDays: 'MCP OAuth sign-in length',
   mcpScope: 'MCP scope',
   agents: 'agent actions',
+  notifications: 'notification routing',
   teamCatalogDAs: 'Team catalog'
 };
 
@@ -247,6 +253,18 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   const iamService = overrides.iamService || createIamService(config, { iamClient, fetchImpl: viaClient('iam') });
   const catalogService = overrides.catalogService || createCatalogService(config, { iamClient, fetchImpl: viaClient('catalog') });
   const appIdUiService = overrides.appIdUiService || createAppIdUiService(config, { iamClient, fetchImpl: viaOutage('appid') });
+  // Outbound notifications (src/notifications.js): webhook URLs in the notify secret, optional Event Notifications.
+  const notifyFetch = ibmClient.wrap(overrides.notifyFetch || globalThis.fetch);
+  const notifySecrets = overrides.notifySecrets || createNotifySecrets({ config, store, iamClient, fetchImpl: notifyFetch });
+  const eventNotifications = createEventNotifications({ config, iamClient, fetchImpl: notifyFetch });
+  const notifier = createNotifier({ config, store, secrets: notifySecrets, en: eventNotifications, logError, ...(overrides.notifierOptions || {}) });
+  // Recording an event is quick (delivery runs in the background queue) and never throws, so callers await it.
+  const notify = (type, data) => notifier.emit(type, data).catch(() => ({ queued: 0 }));
+  /** A person's name for a notification: their display name, never an email address. */
+  const notifyName = (session) => {
+    const n = String(session?.name || '').trim();
+    return n && !n.includes('@') ? n.slice(0, 60) : 'An Admin';
+  };
   // Team catalog import jobs (src/catalogImport.js): copy added architectures into the private catalog in the background.
   const catalogImporter = createCatalogImporter({ config, store, catalogService, ...(overrides.catalogImporterOptions || {}) });
 
@@ -547,6 +565,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     await projectsService.attachTags(proj.id, [tag], { crn: proj.crn });
     stickyCache.delete(proj.id);
     await recordEdit(session, `extended the self-destruct timer on ${proj.name}`);
+    await notify('selfDestruct.extended', { key: `${proj.id}|${tag}`, summary: `${notifyName(session)} extended the self-destruct timer on ${proj.name} to ${formatExpiry(next).replace('T', ' ')} UTC.`, path: `/#project=${encodeURIComponent(proj.id)}` });
     return { projectId: proj.id, expiresAt: new Date(`${formatExpiry(next).slice(0, -1)}:00Z`).toISOString(), previousTag: proj.selfDestruct.expiresTag, tag };
   }
 
@@ -641,6 +660,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     await store.saveBroadcast(next);
     const expires = next.expiresAt ? `until ${next.expiresAt}` : 'until cleared';
     await store.appendAudit({ action: prev ? 'broadcast-edit' : 'broadcast-post', actor: displayName(session), actorEmail: session.email || '', detail: `${SEVERITY_LABELS[next.severity]} ${expires}: ${next.text}` });
+    if (next.severity === 'red_alert' && !(prev?.severity === 'red_alert' && prev?.text === next.text)) {
+      await notify('team.redAlert', { key: `${next.id}|${next.text}`, summary: `Red Alert from ${notifyName(session)}: ${next.text}`, path: '/' });
+    }
     return { prev, next };
   }
 
@@ -1054,7 +1076,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     if (session?.method === 'mcp-oauth' && !oauthPolicyOf(await store.getConfig()).enabled) return null;
     return session;
   }
-  const agentWrites = createAgentWriteRunner({ store, actions: agentActionDefs, ownerSession: (sess) => auth.ownerSessionFor(sess), ...(overrides.agentRateLimiter ? { limiter: overrides.agentRateLimiter } : {}) });
+  const agentWrites = createAgentWriteRunner({ store, actions: agentActionDefs, ownerSession: (sess) => auth.ownerSessionFor(sess), onEvent: notify, ...(overrides.agentRateLimiter ? { limiter: overrides.agentRateLimiter } : {}) });
 
   const mcp = createMcpHandler({
     agentWrites,
@@ -1080,7 +1102,76 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const blocks = await repoSync.pulseBlocks({ projects, consoleConfig: cfg }).catch(() => []);
     const timerBlocks = await selfDestructBlocks(options.viewer).catch((err) => (logError('Self-destruct pulse', err), []));
     const agentBlocks = await agentWrites.pulseBlocks(options.viewer).catch((err) => (logError('Agent requests pulse', err), []));
-    return repoSync.mergePulse(pulse, [...agentBlocks, ...timerBlocks, ...blocks]);
+    const notifyBlocks = await notifier.pulseBlocks(options.viewer).catch(() => []);
+    return repoSync.mergePulse(pulse, [...agentBlocks, ...notifyBlocks, ...timerBlocks, ...blocks]);
+  }
+
+  /**
+   * Derived notifications (self-destruct warnings and teardowns, failed deploys, drift, matched incidents) come from
+   * the same Status pulse and project list people see. Checked at most every 5 minutes, when someone loads the pulse
+   * and on a 10-minute timer while the app is awake; each notice is sent once (src/notifications.js dedupes by id).
+   * Skipped in demo mode, whose sample alerts must never reach a real channel.
+   */
+  let lastNotificationScan = 0;
+  let notificationScan = null;
+  function scheduleNotificationScan() {
+    if (config.demoMode || notificationScan || Date.now() - lastNotificationScan < 5 * 60_000) return notificationScan;
+    lastNotificationScan = Date.now();
+    notificationScan = (async () => {
+      const cfg = await store.getConfig();
+      if (!sanitizeNotifications(cfg.notifications).enabled) return;
+      const ready = await notifier.readyChannels();
+      if (!Object.values(ready).some(Boolean)) return;
+      const { projects } = await safeListProjects(projectsService);
+      const pulse = await statusWithRepo(cfg, { viewer: { role: 'admin', email: '', name: 'Teamspace' }, apps: cfg.apps, appsCount: cfg.apps.length, scenario: 'live', showAll: true });
+      await notifier.scan({ projects, pulse, teardownMode: config.ephemeralTeardownMode });
+    })()
+      .catch((err) => logError('Notification scan', err))
+      .finally(() => { notificationScan = null; });
+    return notificationScan;
+  }
+  const notificationScanTimer = setInterval(() => scheduleNotificationScan(), 10 * 60_000);
+  notificationScanTimer.unref?.();
+
+  /** Customize → Notifications: what is set up (never a URL or secret), the routing, recent deliveries and limits. */
+  async function notificationsOverview() {
+    const [vals, cfg, recent] = await Promise.all([notifySecrets.get(), store.getConfig(), notifier.overview()]);
+    const channel = (kind) => ({
+      configured: kind === 'webhook' ? Boolean(vals.webhook.url && vals.webhook.secret) : Boolean(vals[kind].url),
+      source: vals[kind].source,
+      hint: vals[kind].url ? maskUrl(vals[kind].url) : '',
+      ...(kind === 'webhook' ? { hasSecret: Boolean(vals.webhook.secret) } : {})
+    });
+    let enDestinations = null;
+    if (eventNotifications.manage) enDestinations = await eventNotifications.listDestinations().catch((err) => ({ error: err.message }));
+    return {
+      settings: sanitizeNotifications(cfg.notifications),
+      events: NOTIFICATION_EVENTS,
+      groups: NOTIFICATION_GROUPS,
+      channels: NOTIFICATION_CHANNELS.map((c) => ({ ...c, ...(c.id === 'en' ? { configured: eventNotifications.enabled } : channel(c.id)) })),
+      storage: notifySecrets.mode,
+      deepLinks: Boolean(config.publicBaseUrl),
+      eventNotifications: {
+        mode: config.enMode,
+        enabled: eventNotifications.enabled,
+        manage: eventNotifications.manage,
+        sourceId: eventNotifications.enabled ? eventNotifications.sourceId : '',
+        eventTypes: NOTIFICATION_EVENTS.map((e) => `teamspace.${e.id}`),
+        destinations: Array.isArray(enDestinations) ? enDestinations : [],
+        ...(enDestinations && !Array.isArray(enDestinations) ? { error: enDestinations.error } : {}),
+        liteLimits: EN_LITE_LIMITS
+      },
+      replayWindowSeconds: REPLAY_WINDOW_SECONDS,
+      recent: recent.deliveries,
+      health: recent.health
+    };
+  }
+
+  /** After a routing save: create Event Notifications topics lazily for groups that now route there (manage mode only). */
+  function ensureEnRoutes(settings) {
+    if (!eventNotifications.manage) return;
+    const groups = new Set(Object.entries(settings.routes).filter(([, chs]) => chs.includes('en')).map(([id]) => NOTIFICATION_EVENT_BY_ID[id]?.group).filter(Boolean));
+    for (const g of groups) eventNotifications.ensureGroupRoute(g).catch((err) => logError('Event Notifications topic', err));
   }
 
   function escapeHtmlText(str) {
@@ -1117,7 +1208,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   let assetVersionPromise = null;
   function assetVersion() {
     if (!assetVersionPromise) {
-      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'iconPicker.js', 'pickerIcons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'themes.js', 'iconPacks.js', 'iconPackPicker.js', 'iconPacks/lucide.js', 'iconPacks/phosphor.js', 'iconPacks/tabler.js', 'agentClients.js', 'connectAgent.js', 'architecture.js', 'architectureLayout.js', 'projectTile.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
+      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'iconPicker.js', 'pickerIcons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'themes.js', 'iconPacks.js', 'iconPackPicker.js', 'iconPacks/lucide.js', 'iconPacks/phosphor.js', 'iconPacks/tabler.js', 'agentClients.js', 'connectAgent.js', 'architecture.js', 'architectureLayout.js', 'projectTile.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js', 'notificationsPanel.js', 'notificationEvents.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
         .then((bufs) => {
           const h = createHash('sha256');
           for (const b of bufs) h.update(b);
@@ -1159,9 +1250,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             .replace('<style id="tc-dynamic-tokens">', normalizeIconPack(cfg?.iconPack) === DEFAULT_ICON_PACK ? '<style id="tc-dynamic-tokens">' : `<link rel="modulepreload" href="iconPacks/${normalizeIconPack(cfg.iconPack)}.js?v=${v}" />\n  <style id="tc-dynamic-tokens">`),
           'utf8'
         );
-      } else if (clean === 'app.js' || clean === 'architecture.js' || clean === 'architectureLayout.js') {
+      } else if (clean === 'app.js' || clean === 'architecture.js' || clean === 'architectureLayout.js' || clean === 'notificationsPanel.js') {
         const v = await assetVersion();
-        content = Buffer.from(content.toString('utf8').replace(/from '\.\/(icons|consoleLinks|agentActions|brandTokens|themes|agentClients|connectAgent|architecture|architectureLayout|projectTile|components|emptyStates|activityText|starterNotes)\.js';/g, (_, name) => `from './${name}.js?v=${v}';`), 'utf8');
+        content = Buffer.from(content.toString('utf8').replace(/from '\.\/(icons|consoleLinks|agentActions|brandTokens|themes|agentClients|connectAgent|architecture|architectureLayout|projectTile|components|emptyStates|activityText|starterNotes|notificationsPanel|notificationEvents)\.js';/g, (_, name) => `from './${name}.js?v=${v}';`), 'utf8');
       }
       // index.html revalidates every time; versioned assets are immutable; anything else gets a short max-age.
       const versioned = /(?:^|[?&])v=[a-f0-9]{6,}/.test(String(search || '').replace(/^\?/, ''));
@@ -1749,6 +1840,71 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 200, await agentWrites.undo(decodeURIComponent(agentUndoMatch[1]), session));
         }
 
+        if (pathname === '/api/notifications' && method === 'GET') {
+          auth.requireAdmin(session);
+          return sendJson(res, 200, await notificationsOverview());
+        }
+
+        // Save a channel's webhook URL (and the signing secret). Write-only: the response never echoes them.
+        const notifyChannelMatch = pathname.match(/^\/api\/notifications\/channels\/([^/]+)$/);
+        if (notifyChannelMatch && method === 'PUT') {
+          requireFreshAdmin(session);
+          const kind = decodeURIComponent(notifyChannelMatch[1]);
+          if (!['slack', 'teams', 'webhook'].includes(kind)) throw httpError(404, 'Unknown channel.');
+          const body = (await readJsonBody(req)) || {};
+          const url = String(body.url || '').trim();
+          const problem = channelUrlProblem(kind, url);
+          if (problem) throw httpError(400, problem);
+          let secret = '';
+          if (kind === 'webhook') {
+            secret = String(body.secret || '').trim();
+            const current = await notifySecrets.get();
+            if (!secret && !current.webhook.secret) throw httpError(400, 'Add a signing secret (at least 24 characters) so receivers can check each delivery.');
+            if (secret && (secret.length < 24 || secret.length > 256)) throw httpError(400, 'The signing secret must be 24 to 256 characters.');
+          }
+          await notifySecrets.set(kind, { url, secret });
+          await recordEdit(session, `set the ${CHANNEL_LABELS[kind]} notification channel`, { action: 'notifications' });
+          return sendJson(res, 200, await notificationsOverview());
+        }
+        if (notifyChannelMatch && method === 'DELETE') {
+          requireFreshAdmin(session);
+          const kind = decodeURIComponent(notifyChannelMatch[1]);
+          if (!['slack', 'teams', 'webhook'].includes(kind)) throw httpError(404, 'Unknown channel.');
+          await notifySecrets.clear(kind);
+          await recordEdit(session, `removed the ${CHANNEL_LABELS[kind]} notification channel`, { action: 'notifications' });
+          return sendJson(res, 200, await notificationsOverview());
+        }
+
+        if (pathname === '/api/notifications/test' && method === 'POST') {
+          auth.requireAdmin(session);
+          const body = (await readJsonBody(req)) || {};
+          const channel = String(body.channel || '');
+          if (!CHANNEL_LABELS[channel]) throw httpError(400, 'Choose a channel to test.');
+          const result = await notifier.sendTest(channel, notifyName(session));
+          return sendJson(res, 200, { ok: result.ok, status: result.status, error: result.ok ? '' : result.error });
+        }
+
+        // Event Notifications destinations (teamspace- only), when the Platform Team allows Teamspace to manage them.
+        if (pathname === '/api/notifications/en/destinations' && method === 'POST') {
+          requireFreshAdmin(session);
+          const body = (await readJsonBody(req)) || {};
+          const kind = String(body.kind || '');
+          const url = String(body.url || '').trim();
+          const problem = channelUrlProblem(kind, url);
+          if (problem) throw httpError(400, problem);
+          const dest = await eventNotifications.createDestination(kind, body.label, url);
+          await recordEdit(session, `added the Event Notifications destination ${dest.name}`, { action: 'notifications' });
+          ensureEnRoutes(sanitizeNotifications((await store.getConfig()).notifications));
+          return sendJson(res, 201, { destination: dest });
+        }
+        const enDestMatch = pathname.match(/^\/api\/notifications\/en\/destinations\/([^/]+)$/);
+        if (enDestMatch && method === 'DELETE') {
+          requireFreshAdmin(session);
+          await eventNotifications.deleteDestination(decodeURIComponent(enDestMatch[1]));
+          await recordEdit(session, 'removed an Event Notifications destination', { action: 'notifications' });
+          return sendJson(res, 200, { removed: true });
+        }
+
         if (pathname === '/api/broadcast' && method === 'GET') {
           const [cfg, prefs, stored] = await Promise.all([store.getConfig(), store.getUserPrefs(session.email), store.getBroadcast()]);
           let live = broadcastsEnabled(cfg) && stored && !isExpired(stored) ? stored : null;
@@ -1853,6 +2009,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           // While a pull request waits for review the console keeps its old look, so the sign-in logo waits too.
           if (styleTouched) ({ config: result, loginUiSync } = await syncLoginUiToConsole(result, { logoPng: edit.pendingReview ? undefined : loginLogoDataUrl, loginText }));
           const payload = withRepo(result, edit);
+          if (body.notifications !== undefined && !edit.pendingReview) ensureEnRoutes(sanitizeNotifications(result.notifications));
           return sendJson(res, 200, loginUiSync ? { ...payload, loginUiSync } : payload);
         }
 
@@ -1962,6 +2119,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             pinnedAppIds: userPrefs.optionalAppIds,
             showAll
           });
+          scheduleNotificationScan();
           return sendJson(res, 200, pulse);
         }
 
@@ -2287,6 +2445,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           const member = await iamService.addMember(body);
           const who = String(member?.email || body?.email || body?.iamId || 'a member').slice(0, 160);
           await recordEdit(session, `${member?.invited ? 'invited' : 'added'} ${who} as ${member?.role === 'admin' ? 'an Admin' : 'a Member'}`, { action: 'team-member' });
+          await notify('team.memberInvited', { key: `${member?.id || who}|${Date.now()}`, summary: `${notifyName(session)} ${member?.invited ? 'invited' : 'added'} a new ${member?.role === 'admin' ? 'Admin' : 'Member'} to the team.`, path: '/' });
           return sendJson(res, 201, { member });
         }
 
@@ -2308,6 +2467,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           const out = await iamService.removeMember(memberId);
           if (removedMember?.email) await auth.revokeTokensForOwner(removedMember.email).catch(() => 0);
           await recordEdit(session, `removed ${removedMember?.email || memberId} from the team`, { action: 'team-member' });
+          await notify('team.memberRemoved', { key: `${memberId}|${Date.now()}`, summary: `${notifyName(session)} removed a ${removedMember?.role === 'admin' ? 'Admin' : 'Member'} from the team.`, path: '/' });
           return sendJson(res, 200, out);
         }
 
@@ -2638,6 +2798,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   server.on('close', () => {
     repoSync.cancelBackgroundSync?.();
     catalogImporter.stop();
+    clearInterval(notificationScanTimer);
   });
 
   /**

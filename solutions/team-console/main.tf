@@ -45,6 +45,14 @@ module "team_console_core" {
   teamspace_plan                  = var.teamspace_plan
   create_service_instance         = var.create_service_instance
   orchestrate_instance_crn        = var.orchestrate_instance_crn
+
+  # Outbound notifications: direct Slack/Teams webhooks and optional Event Notifications.
+  slack_webhook_url                       = var.slack_webhook_url
+  teams_webhook_url                       = var.teams_webhook_url
+  event_notifications_mode                = var.event_notifications_mode
+  event_notifications_instance_crn        = var.event_notifications_instance_crn
+  event_notifications_manage_destinations = var.event_notifications_manage_destinations
+
   console_keep_warm               = var.console_keep_warm
   auto_register_orchestrate       = var.auto_register_orchestrate
   orchestrate_write_access        = var.orchestrate_write_access

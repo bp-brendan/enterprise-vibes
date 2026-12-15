@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { sanitizeNotifications } from '../public/notificationEvents.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ICON_PACK_IDS, ICON_PACKS } from '../public/iconPacks.js';
@@ -400,6 +401,7 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
     else if (strictUrls) throw httpError(400, 'OAuth sign-in length must be a whole number of days from 1 to 90.');
   }
   if (incoming.agents !== undefined) next.agents = sanitizeAgentsPolicy(incoming.agents, base.agents);
+  if (incoming.notifications !== undefined) next.notifications = sanitizeNotifications(incoming.notifications, base.notifications);
   if (incoming.mcpScope && typeof incoming.mcpScope === 'object' && !Array.isArray(incoming.mcpScope)) {
     next.mcpScope = Object.fromEntries(MCP_SCOPES.map((k) => [k, incoming.mcpScope[k] !== false]));
   }

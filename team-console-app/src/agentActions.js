@@ -127,7 +127,13 @@ export const PEOPLE_ONLY = new Set([
   // Governing agents themselves.
   'POST /api/agent-requests/:id/approve',
   'POST /api/agent-requests/:id/deny',
-  'POST /api/agent-actions/:id/undo'
+  'POST /api/agent-actions/:id/undo',
+  // Outbound notification channels and tests: Admin setup with secrets, never an agent's.
+  'PUT /api/notifications/channels/:id',
+  'DELETE /api/notifications/channels/:id',
+  'POST /api/notifications/test',
+  'POST /api/notifications/en/destinations',
+  'DELETE /api/notifications/en/destinations/:id'
 ]);
 
 /** Write keys: short-lived, owned by a person, at most this many active per person. */
@@ -278,7 +284,7 @@ export function agentMeta(a) {
  * { result, before?, after?, undo? }, undo?(undoData, actor) }; every apply calls the UI route's own server function.
  * `ownerSession(session)` resolves the key owner with their current role (null when they left the team).
  */
-export function createAgentWriteRunner({ store, actions, ownerSession, limiter = createRateLimiter(), now = () => Date.now() }) {
+export function createAgentWriteRunner({ store, actions, ownerSession, limiter = createRateLimiter(), now = () => Date.now(), onEvent = async () => {} }) {
   async function policy() {
     return agentsPolicyOf(await store.getConfig());
   }
@@ -338,6 +344,7 @@ export function createAgentWriteRunner({ store, actions, ownerSession, limiter =
     };
     await store.updateAgentRequests((list) => [req, ...list].slice(0, MAX_REQUESTS));
     await store.appendAudit({ action: 'agent-request', actor: owner.name || owner.email, actorEmail: owner.email, detail: `${req.agent.label} asks to ${describe}. Waiting for an Admin.`, agent: req.agent, ...(owner.role !== 'admin' ? { kind: 'member' } : {}) }).catch(() => {});
+    await onEvent('approval.pending', { key: req.id, summary: `${req.agent.label} asks to ${describe}. Waiting for an Admin.`, path: '/#agent-requests' });
     return req;
   }
 
@@ -404,6 +411,7 @@ export function createAgentWriteRunner({ store, actions, ownerSession, limiter =
     if (!approve) {
       await finish({ status: 'denied', reason: clip(reason, 200) });
       await store.appendAudit({ action: 'agent-request', actor: decidedBy, actorEmail: admin.email, detail: `Denied ${req.agent?.label || 'an agent'} (${req.ownerName || req.ownerEmail}): ${req.describe}`, agent: req.agent }).catch(() => {});
+      await onEvent('approval.denied', { key: req.id, summary: `Denied: ${req.agent?.label || 'an agent'} asked to ${req.describe}.`, path: '/#agent-requests' });
       return { ...publicRequest(req), status: 'denied' };
     }
     // Applied as the owner (their current role), through the same code path as a direct action.
@@ -415,6 +423,7 @@ export function createAgentWriteRunner({ store, actions, ownerSession, limiter =
     try {
       const out = await applyAs(owner, req.action, req.args, { ...req.agent, requestId: req.id, approvedBy: decidedBy });
       await finish({ status: 'approved', result: { actionId: out.actionId, status: out.status } });
+      await onEvent('approval.approved', { key: req.id, summary: `Approved: ${req.agent?.label || 'an agent'} may ${req.describe}.`, path: '/#agent-requests' });
       return { ...publicRequest(req), status: 'approved', result: out };
     } catch (err) {
       await finish({ status: 'failed', error: clip(err.message, 300) });

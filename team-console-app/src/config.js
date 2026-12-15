@@ -162,10 +162,22 @@ export function loadConfig(env = process.env) {
     // Demo mode shows timers (nothing is ever torn down there).
     ephemeralTeardownMode: oneOf(env.EPHEMERAL_TEARDOWN_MODE, ['off', 'warn-only', 'on'], demoMode ? 'on' : 'off'),
     appRole: oneOf(env.APP_ROLE, ['console', 'teardown'], 'console'),
+    // Outbound notifications (src/notifications.js). URLs saved in Customize live in the <prefix>-notify Code Engine
+    // secret, read and written through the Code Engine API (CE_PROJECT_ID, NOTIFY_SECRET_NAME), so they apply at once.
+    ceProjectId: (env.CE_PROJECT_ID || '').trim(),
+    notifySecretName: (env.NOTIFY_SECRET_NAME || '').trim(),
+    // Optional Event Notifications (DA event_notifications_mode): the instance, Teamspace's API source and whether
+    // Teamspace may manage teamspace- destinations and topics there (Manager) or only publish (Publisher).
+    enMode: oneOf(env.EVENT_NOTIFICATIONS_MODE, ['off', 'auto', 'existing'], 'off'),
+    enInstanceCrn: (env.EVENT_NOTIFICATIONS_INSTANCE_CRN || '').trim(),
+    enSourceId: (env.EVENT_NOTIFICATIONS_SOURCE_ID || '').trim(),
+    enManageDestinations: parseBool(env.EVENT_NOTIFICATIONS_MANAGE, false),
     taggingApiUrl: (env.IBM_TAGGING_API_URL || 'https://tags.global-search-tagging.cloud.ibm.com').trim().replace(/\/+$/, ''),
     schematicsApiUrl: (env.IBM_SCHEMATICS_API_URL || 'https://schematics.cloud.ibm.com').trim().replace(/\/+$/, '')
   };
   // The llm_api_key input (Code Engine secret). Not enumerable, so logging or serializing the config never shows it.
   Object.defineProperty(cfg, 'llmApiKey', { value: (env.LLM_API_KEY || '').trim(), enumerable: false });
+  // Deploy-time notification webhooks (slack_webhook_url, teams_webhook_url; Code Engine secret). Not enumerable either.
+  Object.defineProperty(cfg, 'notifyDeploy', { value: { 'slack.url': (env.SLACK_WEBHOOK_URL || '').trim(), 'teams.url': (env.TEAMS_WEBHOOK_URL || '').trim() }, enumerable: false });
   return cfg;
 }
