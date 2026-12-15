@@ -98,6 +98,51 @@ test('toast: every toast leaves on its own (6 s, 8 s with an action), pauses on 
   assert.match(appJs, /label: 'Keep notifications until dismissed'/);
 });
 
+test('toast: touch-hold pauses like hover; errors use role="alert" and still auto-dismiss; failures go through showError', () => {
+  const timers = [];
+  const realSet = globalThis.setTimeout;
+  const realClear = globalThis.clearTimeout;
+  globalThis.setTimeout = (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return t; };
+  globalThis.clearTimeout = (t) => { if (t) t.live = false; };
+  const pending = (ms) => timers.filter((t) => t.live && t.ms === ms);
+  const pointer = (node, type, pointerType) => node.dispatchEvent(Object.assign(new Event(type), { pointerType }));
+  try {
+    const host = mount(ui.el('div', { hidden: true }));
+    ui.toast(host, 'Moved', { action: { label: 'Undo', onClick() {} } });
+    pointer(host, 'pointerdown', 'touch');
+    assert.equal(pending(8000).length, 0, 'a finger on the toast pauses it');
+    pointer(host, 'pointerup', 'touch');
+    assert.equal(pending(8000).length, 1, 'and lifting it resumes');
+    pointer(host, 'pointerdown', 'mouse');
+    assert.equal(pending(8000).length, 1, 'a mouse press is not a touch-hold');
+    pointer(host, 'pointerdown', 'pen');
+    pointer(host, 'pointercancel', 'pen');
+    assert.equal(pending(8000).length, 1, 'a cancelled hold resumes');
+
+    ui.toast(host, "Couldn't save. Check your connection.", { error: true, action: { label: 'Retry', onClick() {} } });
+    assert.equal(host.getAttribute('role'), 'alert');
+    assert.equal(host.getAttribute('aria-live'), 'assertive');
+    assert.equal(host.dataset.persistent, undefined, 'errors are not persistent by default');
+    assert.equal(pending(8000).length, 1, 'an error with Retry auto-dismisses like any action toast');
+    ui.toast(host, 'Network down', { error: true });
+    const six = pending(6000);
+    assert.equal(six.length, 1, 'a plain error auto-dismisses after 6 s');
+    six[0].fn();
+    assert.ok(!host.classList.contains('is-open'));
+    ui.toast(host, 'Saved');
+    assert.equal(host.getAttribute('role'), 'status', 'the next plain message is polite again');
+    assert.equal(host.getAttribute('aria-live'), 'polite');
+  } finally {
+    globalThis.setTimeout = realSet;
+    globalThis.clearTimeout = realClear;
+  }
+  // Failed saves (with Retry), network and IBM Cloud errors use showError → role="alert"; persistence is only the setting.
+  assert.match(appJs, /function showError\(msg, \{ action = null \} = \{\}\) \{\n\s*showToast\(msg, \{ action, error: true \}\);/);
+  assert.match(appJs, /ui\.toast\(\$\('tc-toast'\), msg, \{ action, error, persistent: keepToasts\(\) \}\)/);
+  assert.match(appJs, /showError\(err\.message \|\| 'Not saved', \{ action: \{ label: 'Retry', onClick: run \} \}\)/);
+  assert.doesNotMatch(appJs, /showToast\((err|e|e2|error)\.message/, 'error messages use showError');
+});
+
 test('tabs: one tab or none renders no tab row (no gap above the content)', () => {
   assert.equal(ui.tabs({ items: [{ key: 'a', label: 'A' }] }).element.hidden, true);
   assert.equal(ui.tabs({ items: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }] }).element.hidden, false);
@@ -214,7 +259,7 @@ test('project tile: the self-destruct timer is a footer bar pinned to the bottom
   // remembered per session), then the others. Notices come from the architecture response (one model with the badges).
   assert.match(details, /api\(`\/api\/projects\/\$\{encodeURIComponent\(proj\.id\)\}\/architecture`\)\.then\(\(d\) => renderNotices/);
   assert.match(details, /noticesBox\.hidden = !list\.length;/);
-  assert.match(details, /body\.append\(\n\s*noticesBox,\n\s*topBar,\n\s*\.\.\.\(proj\.pending \? \[\] : \[section\('architecture', 'Architecture', \[architecturePreview\(proj\.id, proj\.name, \{ returnTo: reopenHere \}\)\]\)\]\)/);
+  assert.match(details, /body\.append\(\n\s*noticesBox,\n\s*topBar,\n\s*\.\.\.\(proj\.pending \? \[\] : \[projectOwnerRow\(proj\)\]\.filter\(Boolean\)\),\n\s*\.\.\.\(proj\.pending \? \[\] : \[section\('architecture', 'Architecture', \[architecturePreview\(proj\.id, proj\.name, \{ returnTo: reopenHere \}\)\]\)\]\)/);
   assert.match(details, /ui\.collapsibleSection\(\{[^}]*sessionStorage\.setItem/);
   const arch = await fs.readFile(new URL('../public/architecture.js', import.meta.url), 'utf8');
   assert.match(arch, /title: 'Diagram unavailable'/, 'the preview explains when the diagram can’t load');
@@ -283,7 +328,7 @@ test('Profile sections: accurate headings, each a collapsibleSection with matchi
 test('Keep notifications until dismissed: a device setting that keeps every toast, with a Dismiss button', () => {
   assert.match(profileFn, /label: 'Keep notifications until dismissed'/);
   assert.match(profileFn, /localStorage\.setItem\(KEEP_TOASTS_KEY, on \? '1' : '0'\)/);
-  assert.match(appJs, /ui\.toast\(\$\('tc-toast'\), msg, \{ action, persistent: keepToasts\(\) \}\)/);
+  assert.match(appJs, /ui\.toast\(\$\('tc-toast'\), msg, \{ action, error, persistent: keepToasts\(\) \}\)/);
   const host = mount(ui.el('div', { hidden: true }));
   ui.toast(host, 'Saved', { persistent: true });
   assert.equal(host.dataset.persistent, '1', 'no timer for this toast');

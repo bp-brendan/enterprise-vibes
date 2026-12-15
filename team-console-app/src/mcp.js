@@ -123,7 +123,7 @@ const MAX_BATCH = 20;
 const TOOL_DEFINITIONS = [
   {
     name: 'list_projects_and_exports',
-    description: 'List active IBM Cloud Projects for the team, including region, deployment status, config counts, and key outputs. Projects on a self-destruct timer have expiresAt (ISO UTC) and selfDestruct (tornDownAt, teardownFailedAt).',
+    description: 'List active IBM Cloud Projects for the team, including region, deployment status, config counts, and key outputs. Projects on a self-destruct timer have expiresAt (ISO UTC) and selfDestruct (tornDownAt, teardownFailedAt). owner is the display name of the person who owns the project (started it from Teamspace, created it in IBM Cloud, or was set by an Admin; ownerSource says which), or null.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {
@@ -295,14 +295,17 @@ export function buildLlmsTxt(baseUrl, config, repo = null) {
   ].join('\n');
 }
 
-export function createMcpHandler({ store, projectsService, catalogService, statusService, architectureService = null, config, docsBuilder = null, repoSync = null, getCatalog = null, agentWrites = null }) {
+export function createMcpHandler({ store, projectsService, catalogService, statusService, architectureService = null, config, docsBuilder = null, repoSync = null, getCatalog = null, agentWrites = null, projectOwners = null }) {
   /** Projects with pinned output keys, linked repo and each configuration's deployable architecture (diagrams included). */
   async function projectsForAgents() {
     const [raw, cfg] = await Promise.all([projectsService.listProjects(), store.getConfig()]);
-    const projects = catalogService.resolveProjectArchitectures ? await catalogService.resolveProjectArchitectures(raw).catch(() => raw) : raw;
+    const resolved = catalogService.resolveProjectArchitectures ? await catalogService.resolveProjectArchitectures(raw).catch(() => raw) : raw;
+    // The owner's display name only (src/projectOwners.js): never an email or IAM ID.
+    const projects = projectOwners ? await projectOwners.withOwners(resolved).catch(() => resolved) : resolved;
     return projects.map((p) => {
       const repo = cfg.projectRepos?.[p.id] || cfg.projectRepos?.[p.name] || p.repo || '';
-      return { ...p, pinnedKeys: cfg.pinnedOutputs?.[p.id] || [], ...(repo ? { repo } : {}) };
+      const { owner, ...rest } = p;
+      return { ...rest, owner: owner?.name || null, ...(owner?.name ? { ownerSource: owner.source } : {}), pinnedKeys: cfg.pinnedOutputs?.[p.id] || [], ...(repo ? { repo } : {}) };
     });
   }
   /** IBM Cloud status matched against team projects (project names only when projects are in MCP scope). */

@@ -978,8 +978,9 @@ export function keyRow({ label, tags = [], prefix = '', meta = '', status = null
 
 /**
  * Toast: a short message at the bottom of the page in the given live-region host (polite). It leaves on its own after
- * 6 s (8 s with an `action` such as Undo or Retry); the timer pauses while the toast is hovered or has keyboard focus
- * and starts again after. Esc or the ✕ dismisses it. One host means one toast at a time: a new one replaces the last.
+ * 6 s (8 s with an `action` such as Undo or Retry), errors too; the timer pauses while the toast is hovered, has
+ * keyboard focus or is touch-held, and starts again after. Errors (`error`: a failed save, deploy or import, IBM Cloud
+ * or the network unreachable) are announced at once with role="alert"; everything else politely (role="status"). Esc or the ✕ dismisses it. One host means one toast at a time: a new one replaces the last.
  * WCAG 2.2.1: people who need more time turn on Profile → Accessibility → "Keep notifications until dismissed"
  * (the `persistent` option; setToastPersistence does it for the whole page), and then no toast leaves until it is
  * used or dismissed.
@@ -1000,7 +1001,7 @@ export function hideToast(host) {
 }
 function startToastTimer(host) {
   clearTimeout(toastTimer);
-  if (toastPersist || host.dataset.persistent || host.hidden) return;
+  if (toastPersist || host.dataset.persistent || host.dataset.touchHeld || host.hidden) return;
   toastTimer = setTimeout(() => hideToast(host), host.dataset.action ? TOAST_ACTION_MS : TOAST_MS);
 }
 function wireToast(host) {
@@ -1012,11 +1013,31 @@ function wireToast(host) {
   host.addEventListener('mouseleave', () => { if (!host.contains(document.activeElement)) startToastTimer(host); });
   host.addEventListener('focusin', pause);
   host.addEventListener('focusout', (e) => { if (!host.contains(e.relatedTarget)) resume(); });
+  // Touch-hold (a finger or pen pressed on the toast) pauses too; a mouse press is already covered by hover.
+  host.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse') return;
+    host.dataset.touchHeld = '1';
+    pause();
+  });
+  const lift = (e) => {
+    if (e.pointerType === 'mouse' || !host.dataset.touchHeld) return;
+    delete host.dataset.touchHeld;
+    if (!host.contains(document.activeElement)) startToastTimer(host);
+  };
+  host.addEventListener('pointerup', lift);
+  host.addEventListener('pointercancel', lift);
   host.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideToast(host); });
 }
-/** `persistent` (Profile → Accessibility, WCAG 2.2.1) keeps any message until dismissed, with the same ✕. */
-export function toast(host, msg, { action = null, persistent = false } = {}) {
+/**
+ * `persistent` (Profile → Accessibility, WCAG 2.2.1) keeps any message until dismissed, with the same ✕. `error`
+ * announces it with role="alert" (it still leaves on its own like any other toast).
+ */
+export function toast(host, msg, { action = null, persistent = false, error = false } = {}) {
   wireToast(host);
+  host.setAttribute('role', error ? 'alert' : 'status');
+  host.setAttribute('aria-live', error ? 'assertive' : 'polite');
+  host.classList.toggle('is-error', Boolean(error));
+  delete host.dataset.touchHeld;
   host.textContent = '';
   host.appendChild(el('span', { text: msg }));
   const withAction = Boolean(action?.label && typeof action.onClick === 'function');

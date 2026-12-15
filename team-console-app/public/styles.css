@@ -997,6 +997,15 @@ input:disabled + span,
 
 .tc-project-name { margin: 0; font-size: 0.98rem; font-weight: 600; }
 .tc-project-sub { margin-top: 0.15rem; font-size: 0.8rem; color: var(--tc-ink-secondary); }
+.tc-project-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem 0.6rem; }
+.tc-project-owner { display: inline-flex; align-items: center; gap: 0.35rem; min-width: 0; max-width: 100%; }
+.tc-project-owner .tc-avatar { width: 18px; height: 18px; font-size: 0.55rem; flex: none; }
+.tc-project-owner-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tc-project-status-pop-list { margin: 0.4rem 0 0; padding-left: 1.1rem; font-size: 0.8rem; color: var(--tc-ink-secondary); }
+.tc-proj-owner-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
+.tc-proj-owner-row .tc-label { margin: 0; }
+.tc-proj-owner-who { display: inline-flex; align-items: center; gap: 0.45rem; }
+.tc-proj-owner-row select { min-height: 44px; max-width: 100%; }
 
 .tc-state-pill {
   display: inline-flex;

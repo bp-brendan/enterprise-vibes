@@ -25,6 +25,7 @@ import { ACCENT_TOKEN, createAppIdUiService, fitsConsoleLogo, isValidHexColor, l
 import { createCatalogService, inputsToSend, sanitizeTeamSettings, teamDefaultsToSend, variationSlug, withTeamSettings } from './services/ibmCatalog.js';
 import { createCatalogImporter } from './catalogImport.js';
 import { createIamService } from './services/ibmIam.js';
+import { createProjectOwners } from './projectOwners.js';
 import { SECTION_CAPS, activityForAgents } from './context.js';
 import { PROJECTS_UNAVAILABLE_MESSAGE, createProjectsService, parseProjectRef, projectImportSteps, safeListProjects } from './services/ibmProjects.js';
 import { createStatusService } from './services/ibmStatus.js';
@@ -265,6 +266,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   }
   const statusService = overrides.statusService || createStatusService(config, { projectsService, fetchImpl: ibmClient.wrap(globalThis.fetch) });
   // Live architecture diagrams (src/architecture.js): Terraform state → sanitized graph, cached by state serial.
+  const projectOwners = createProjectOwners({ config, store, iamService, projectsService });
   const architectureService = overrides.architectureService || createArchitectureService({ config, projectsService, store, statusService });
   const architectureRefreshLimiter = createRateLimiter({ perMinute: 6, perHour: 60 });
   // URL previews for custom apps and shortcuts (src/urlPreview.js): Admin only, rate-limited, audited.
@@ -336,6 +338,27 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
   const timersOn = () => config.ephemeralTeardownMode !== 'off';
   const ownerOf = (session) => ownerHash(config.sessionSecret, session?.email);
+  /**
+   * Whether this person owns the project: the opaque owner tag set when they started it, or the owner Teamspace
+   * resolved or an Admin set (src/projectOwners.js). Owners may extend its timer; it counts toward their sandbox limit.
+   */
+  async function ownedIds(projects, session) {
+    const out = new Set();
+    if (!session?.email || !projects.length) return out;
+    const tag = ownerOf(session);
+    const emails = await projectOwners.ownerEmails(projects).catch(() => ({}));
+    const me = String(session.email).toLowerCase();
+    // The resolved owner wins (an Admin may have changed it); the opaque tag counts only when there's none.
+    for (const p of projects) if (emails[p.id] ? emails[p.id] === me : Boolean(p.selfDestruct?.owner) && p.selfDestruct.owner === tag) out.add(p.id);
+    return out;
+  }
+  async function ownsProject(proj, session) {
+    return Boolean(proj) && (await ownedIds([proj], session)).has(proj.id);
+  }
+  async function mySandboxCount(projects, session) {
+    const sandboxes = projects.filter((p) => isActiveSandbox(p));
+    return (await ownedIds(sandboxes, session)).size;
+  }
 
   /** The timer settings the picker needs, or null when the deployment's teardown mode is off. */
   function selfDestructInfo(cfg) {
@@ -356,9 +379,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     await flagSpecEphemeral(catalog);
     for (const o of catalog.privateOfferings || []) o.ephemeralReady = Boolean(info) && isEphemeralEligible(o);
     if (info && viewer?.email && info.policy.maxActivePerUser > 0) {
-      const owner = ownerOf(viewer);
       const { projects } = await safeListProjects(projectsService);
-      info.usage = { mine: projects.filter((p) => isActiveSandbox(p) && p.selfDestruct.owner === owner).length, limit: info.policy.maxActivePerUser };
+      info.usage = { mine: await mySandboxCount(projects, viewer), limit: info.policy.maxActivePerUser };
     }
     if (info) catalog.selfDestruct = info;
     return catalog;
@@ -393,8 +415,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const { projects } = await safeListProjects(projectsService);
     const timed = projects.filter((p) => p.selfDestruct);
     if (!timed.length) return [];
+    const owned = await ownedIds(timed, viewer);
     return selfDestructPulseBlocks({
       projects: timed,
+      ownedIds: owned,
       mode: config.ephemeralTeardownMode,
       sticky: await stickyFor(timed),
       viewerOwner: viewer?.email ? ownerOf(viewer) : '',
@@ -454,7 +478,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         owner = ownerOf(session);
         if (policy.maxActivePerUser > 0) {
           const { projects } = await safeListProjects(projectsService);
-          const mine = projects.filter((p) => isActiveSandbox(p) && p.selfDestruct.owner === owner).length;
+          const mine = await mySandboxCount(projects, session);
           if (mine >= policy.maxActivePerUser) {
             throw httpError(409, `You already have ${mine} project${mine === 1 ? '' : 's'} on a self-destruct timer, the most this team allows (${policy.maxActivePerUser}). Extend or tear one down first, or choose Never if it's allowed.`);
           }
@@ -482,6 +506,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       versionLocator: privateVersion?.locator || '',
       flavorName: body?.flavorName || item.flavor
     });
+    await projectOwners.recordStarted(created.id, session);
     const flavorText = String(body?.flavorName || item.flavor || 'default flavor').slice(0, 60);
     const audit = (timerText) =>
       recordEdit(session, `started project ${created.name} from ${item.label || item.name} (${flavorText}), ${timerText}`, { action: 'project-create' });
@@ -512,7 +537,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const { projects } = await safeListProjects(projectsService);
     const proj = projects.find((p) => p.id === projectId);
     if (!proj?.selfDestruct || proj.selfDestruct.tornDownAt) throw httpError(404, 'That project has no self-destruct timer running.');
-    if (session.role !== 'admin' && proj.selfDestruct.owner !== ownerOf(session)) throw httpError(403, 'Only the person who started this project, or an Admin, can extend its timer.');
+    if (session.role !== 'admin' && !(await ownsProject(proj, session))) throw httpError(403, "Only the project's owner, or an Admin, can extend its timer.");
     const policy = ephemeralPolicy(await store.getConfig());
     const next = extendedExpiry(proj.selfDestruct.expiresAt, policy);
     const tag = `${EXPIRES_TAG}:${formatExpiry(next)}`;
@@ -531,7 +556,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const { projects } = await safeListProjects(projectsService);
     const proj = projects.find((p) => p.id === projectId);
     if (!proj?.selfDestruct || proj.selfDestruct.tornDownAt) throw httpError(404, 'That project has no self-destruct timer running.');
-    if (session.role !== 'admin' && proj.selfDestruct.owner !== ownerOf(session)) throw httpError(403, 'Only the person who started this project, or an Admin, can change its timer.');
+    if (session.role !== 'admin' && !(await ownsProject(proj, session))) throw httpError(403, "Only the project's owner, or an Admin, can change its timer.");
     if (String(proj.selfDestruct.expiresTag).toLowerCase() !== String(currentTag).toLowerCase()) throw httpError(409, 'The timer changed since, so this extension can no longer be undone.');
     await projectsService.detachTags(proj.id, [proj.selfDestruct.expiresTag], { crn: proj.crn });
     await projectsService.attachTags(proj.id, [previousTag], { crn: proj.crn });
@@ -901,7 +926,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         const { projects } = await safeListProjects(projectsService);
         const proj = projects.find((p) => p.id === a.project_id);
         if (!proj?.selfDestruct || proj.selfDestruct.tornDownAt) throw httpError(404, 'That project has no self-destruct timer running.');
-        if (owner.role !== 'admin' && proj.selfDestruct.owner !== ownerOf(owner)) throw httpError(403, 'Only the person who started this project, or an Admin, can extend its timer.');
+        if (owner.role !== 'admin' && !(await ownsProject(proj, owner))) throw httpError(403, "Only the project's owner, or an Admin, can extend its timer.");
       },
       async apply(a, owner) {
         const out = await extendTimer(String(a.project_id), owner);
@@ -1033,6 +1058,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
   const mcp = createMcpHandler({
     agentWrites,
+    projectOwners,
     store,
     projectsService,
     catalogService,
@@ -1941,7 +1967,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
         if (pathname === '/api/projects' && method === 'GET') {
           try {
-            const projects = await projectsService.listProjects();
+            const projects = await projectOwners.withOwners(await projectsService.listProjects());
             return sendJson(res, 200, { projects });
           } catch (err) {
             if (err?.code !== 'projects_unavailable') throw err;
@@ -1984,6 +2010,19 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (pathname === '/api/projects' && method === 'POST') {
           const body = await readJsonBody(req);
           return sendJson(res, 201, await createProjectWithTimer(body, session));
+        }
+
+        // Change a project's owner (Admins; people picker from team members). Audited in Activity.
+        const ownerMatch = pathname.match(/^\/api\/projects\/([^/]+)\/owner$/);
+        if (ownerMatch && method === 'POST') {
+          auth.requireAdmin(session);
+          const body = await readJsonBody(req);
+          const { projects } = await safeListProjects(projectsService);
+          const proj = projects.find((p) => p.id === decodeURIComponent(ownerMatch[1]));
+          if (!proj) throw httpError(404, 'That project is not on the team list.');
+          const out = await projectOwners.setOwner(proj, body?.member, session);
+          await recordEdit(session, `changed the owner of ${proj.name} ${out.previous ? `from ${out.previous.name} ` : ''}to ${out.owner.name}`, { action: 'project-owner' });
+          return sendJson(res, 200, { projectId: proj.id, owner: out.owner });
         }
 
         const extendMatch = pathname.match(/^\/api\/projects\/([^/]+)\/extend$/);

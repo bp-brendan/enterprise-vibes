@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { humanDuration, projectNotices } from '../public/projectNotices.js';
 
 /**
  * Self-destruct timer (code name: ephemeral TTL). Opt-in per team catalog template; the only record is a pair of IBM
@@ -136,15 +137,7 @@ export function extendedExpiry(currentIso, policy, now = new Date()) {
 }
 
 /** "1h 40m", "3d 2h", "25m" */
-export function humanDuration(ms) {
-  const mins = Math.max(0, Math.round(ms / 60000));
-  const d = Math.floor(mins / 1440);
-  const h = Math.floor((mins % 1440) / 60);
-  const m = mins % 60;
-  if (d) return h ? `${d}d ${h}h` : `${d}d`;
-  if (h) return m ? `${h}h ${m}m` : `${h}h`;
-  return `${m}m`;
-}
+export { humanDuration };
 
 /** Terraform state resource types that commonly outlive a destroy (or block it) unless force_delete is set. */
 export const STICKY_TYPES = ['ibm_kms_key', 'ibm_is_vpc', 'ibm_cr_namespace', 'ibm_cos_bucket'];
@@ -168,14 +161,14 @@ export function stickyResourcesFromState(state) {
  * Status pulse blocks for projects on a timer: the 2-hour warning (with Extend +24h), warn-only expiries,
  * failed teardowns (with the IBM transaction ID) and sticky resources found for a project about to self-destruct.
  */
-export function selfDestructPulseBlocks({ projects = [], mode = 'off', now = new Date(), sticky = {}, viewerOwner = '', admin = false, policy = null }) {
+export function selfDestructPulseBlocks({ projects = [], mode = 'off', now = new Date(), sticky = {}, viewerOwner = '', ownedIds = new Set(), admin = false, policy = null }) {
   if (mode === 'off') return [];
   const blocks = [];
   for (const p of projects) {
     const sd = p.selfDestruct;
     if (!sd || sd.tornDownAt) continue;
     const left = new Date(sd.expiresAt).getTime() - now.getTime();
-    const canExtend = admin || (viewerOwner && sd.owner === viewerOwner);
+    const canExtend = admin || Boolean(viewerOwner && sd.owner === viewerOwner) || ownedIds.has(p.id);
     // What Extend would add under the team's max TTL, so the button can say so (or say it's at the max) up front.
     const extend = canExtend && policy
       ? { extendHours: Math.max(0, Math.floor((extendedExpiry(sd.expiresAt, policy, now).getTime() - Math.max(now.getTime(), new Date(sd.expiresAt).getTime())) / HOUR_MS)), maxTtlHours: policy.maxTtlHours }
@@ -214,12 +207,15 @@ export function selfDestructPulseBlocks({ projects = [], mode = 'off', now = new
       continue;
     }
     if (left <= WARN_BEFORE_MS) {
+      // The project's notices model (public/projectNotices.js) gives the wording and severity, as in its panel.
+      const notice = projectNotices({ ...p, needsAttentionState: [], status: '', statusLabel: '', statusTone: '' }, { now: now.getTime() }).find((n) => n.kind === 'self-destruct');
       blocks.push({
         id: `self-destruct-${p.id}`,
-        tone: 'yellow',
+        noticeId: 'self-destruct',
+        tone: notice?.severity || 'yellow',
         projectId: p.id,
         projectName: p.name,
-        badge: `Self-destructs in ${humanDuration(left)}`,
+        badge: notice?.title || `Self-destructs in ${humanDuration(left)}`,
         // Just the countdown; Extend shows only for people who may extend it.
         text: p.name,
         ariaLabel: `${p.name} self-destructs in ${humanDuration(left)}`,
