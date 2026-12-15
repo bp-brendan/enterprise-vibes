@@ -54,6 +54,7 @@ import { createNotifySecrets } from './notifySecrets.js';
 import { createEventNotifications } from './eventNotifications.js';
 import { EN_LITE_LIMITS, NOTIFICATION_CHANNELS, NOTIFICATION_EVENT_BY_ID, NOTIFICATION_EVENTS, NOTIFICATION_GROUPS, sanitizeNotifications } from '../public/notificationEvents.js';
 import { REPLAY_WINDOW_SECONDS } from './safeWebhook.js';
+import { allowedResourceGroups, availableResourceGroups, enforceResourceGroup, unavailableGroups } from './resourceGroups.js';
 import {
   EXPIRES_TAG,
   OWNER_TAG,
@@ -181,6 +182,7 @@ const CONFIG_FIELD_LABELS = {
   projectRepos: 'project repos',
   statusPulse: 'Status pulse preferences',
   ephemeral: 'self-destruct timer policy',
+  deploy: 'allowed resource groups for deploys',
   homeLayout: 'home page layout',
   sampleData: 'Demo mode',
   aiAllowanceRequests: 'AI allowance requests',
@@ -540,6 +542,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         throw httpError(400, `${item.label || item.name} isn't set up for one click deploy. Use Configure & launch to start it as a draft.`);
       }
     }
+    // Resource group: only an allowed group (first by default, or the picker's choice), filled into every resource
+    // group input; anything else is refused here, before IBM Cloud Projects. Templates that create their own group
+    // are Admins only.
+    const groups = enforceResourceGroup(item, { chosen: body?.resourceGroup, inputs: body?.inputs, allowed: allowedResourceGroups(cfg, config), role: session?.role });
     const flavorWanted = String(body?.flavorName || item.flavor || '').trim().toLowerCase();
     const privateVersion = (item.privateVersions || []).find((v) => [v.flavor, v.label].some((f) => f && f.toLowerCase() === flavorWanted)) || item.privateVersions?.[0];
     // Only the team catalog's own identifiers reach IBM Cloud, never ones from the request.
@@ -551,7 +557,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       // of defaults); read-only inputs can't change and values are typed. Secret values pass through, never stored.
       // The team's own input defaults go too, so they apply even before the private catalog has them; locked inputs
       // are read-only, so a changed value is refused.
-      inputs: item.variables?.length ? { ...teamDefaultsToSend(item), ...inputsToSend(item.variables, body?.inputs) } : body?.inputs,
+      inputs: item.variables?.length ? { ...teamDefaultsToSend(item), ...inputsToSend(item.variables, groups.rest), ...groups.fill } : { ...groups.rest, ...groups.fill },
       offeringName: item.label || item.name,
       catalogId: item.catalogId,
       offeringId: item.privateOfferingId || item.id,
@@ -559,10 +565,11 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       flavorName: body?.flavorName || item.flavor
     });
     await projectOwners.recordStarted(created.id, session);
+    const withGroupWarning = (out) => (groups.warning ? { ...out, warning: [out.warning, groups.warning].filter(Boolean).join(' ') } : out);
     const flavorText = String(body?.flavorName || item.flavor || 'default flavor').slice(0, 60);
     const modeText = deploy ? 'one click deploy' : 'as a draft';
     const audit = (timerText) =>
-      recordEdit(session, `started project ${created.name} from ${item.label || item.name} (${flavorText}) ${modeText}, ${timerText}`, { action: 'project-create' });
+      recordEdit(session, `started project ${created.name} from ${item.label || item.name} (${flavorText}) ${modeText}, ${groups.group ? `in resource group ${groups.group}` : groups.warning ? 'creating its own resource group' : 'resource group from the template'}, ${timerText}`, { action: 'project-create' });
     /** After the audit (and tags): start validating, so the project's tile shows real progress from here on. */
     const startDeploy = async (project) => {
       if (!deploy) return project;
@@ -575,7 +582,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     };
     if (!timer) {
       await audit(eligible ? 'self-destruct timer: Never' : 'no self-destruct timer');
-      return { project: await startDeploy(created) };
+      return withGroupWarning({ project: await startDeploy(created) });
     }
     const expiresAt = formatExpiry(new Date(Date.now() + timer.hours * 60 * 60 * 1000));
     try {
@@ -583,15 +590,15 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     } catch (err) {
       logError(`Self-destruct tags failed for project ${created.id}`, err);
       await audit(`self-destruct timer of ${timer.hours} hours could not be set`);
-      return { project: await startDeploy(created), warning: "The project was created, but its self-destruct timer couldn't be set, so it won't self-destruct. Try Extend on the project later, or remove it yourself." };
+      return withGroupWarning({ project: await startDeploy(created), warning: "The project was created, but its self-destruct timer couldn't be set, so it won't self-destruct. Try Extend on the project later, or remove it yourself." });
     }
     const iso = new Date(`${expiresAt.slice(0, -1)}:00Z`).toISOString();
     await audit(`${timer.hours}-hour self-destruct timer`);
-    return {
+    return withGroupWarning({
       project: await startDeploy({ ...created, expiresAt: iso, selfDestruct: { expiresAt: iso, owner, tornDownAt: '', teardownFailedAt: '', teardownTransactionId: '', expiresTag: `${EXPIRES_TAG}:${expiresAt}` } }),
       ...(timer.clamped ? { notice: `The timer was capped at ${timer.hours} hours by the team's policy.` } : {}),
       ...(!choice ? { notice: `This template runs on the team's ${timer.hours}-hour self-destruct timer.` } : {})
-    };
+    });
   }
 
   /** Extend +24h (bounded by the max TTL): only the project's owner or an Admin. */
@@ -1033,13 +1040,16 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     },
     start_project_from_team_catalog: {
       describe: (a) => `start project "${String(a.name || '').slice(0, 60)}" from the team catalog template ${String(a.offering_id || '').slice(0, 60)}`,
-      async check(a) {
+      async check(a, owner) {
         if (!String(a.name || '').trim()) throw httpError(400, 'name is required.');
-        await teamCatalogItemFor({ offeringId: a.offering_id, catalogId: a.catalog_id, flavorName: a.flavor_name }, await store.getConfig());
+        const cfg = await store.getConfig();
+        const item = await teamCatalogItemFor({ offeringId: a.offering_id, catalogId: a.catalog_id, flavorName: a.flavor_name }, cfg);
+        // Refuse a resource group outside the allowed ones (or a member starting an own-group template) before approval.
+        enforceResourceGroup(item, { chosen: a.resource_group, allowed: allowedResourceGroups(cfg, config), role: owner?.role });
       },
       async apply(a, owner) {
         const hours = Number.parseInt(a.self_destruct_hours, 10);
-        const body = { offeringId: a.offering_id, catalogId: a.catalog_id, flavorName: a.flavor_name, name: a.name, description: a.description, region: a.region, ...(hours > 0 ? { selfDestruct: { choice: 'custom', customHours: hours } } : {}) };
+        const body = { offeringId: a.offering_id, catalogId: a.catalog_id, flavorName: a.flavor_name, name: a.name, description: a.description, region: a.region, resourceGroup: a.resource_group, ...(hours > 0 ? { selfDestruct: { choice: 'custom', customHours: hours } } : {}) };
         const out = await createProjectWithTimer(body, owner);
         return { result: out, after: { projectId: out.project?.id, name: out.project?.name } };
       }
@@ -1714,6 +1724,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             region: config.region,
             accountId: config.accountId || null,
             resourceGroupId: config.resourceGroupId || null,
+            resourceGroupName: config.resourceGroupName || null,
+            // Where team catalog deploys go (first is the default) and, for Admins' Customize, the groups they can pick.
+            deployResourceGroups: { allowed: allowedResourceGroups(consoleConfig, config), available: availableResourceGroups(config) },
             teamCatalogId: config.teamCatalogId || null,
             usersAccessGroupId: config.usersAccessGroupId || null,
             adminsAccessGroupId: config.adminsAccessGroupId || null,
@@ -2099,6 +2112,14 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           if (typeof body.aiModelId === 'string' && body.aiModelId && body.aiModelId !== beforeCfg.aiModelId && watsonxService.allowedModels) {
             const allowed = watsonxService.allowedModels(beforeCfg).map((m) => m.id);
             if (!allowed.includes(body.aiModelId)) throw httpError(400, `Ask can use only these models here: ${allowed.join(', ')}.`);
+          }
+          if (Array.isArray(body.deploy?.allowedResourceGroups)) {
+            // Only groups the deploy trusted profile can reach, so the setting and IAM match.
+            const missing = unavailableGroups(body.deploy.allowedResourceGroups, config);
+            if (missing.length) {
+              const avail = availableResourceGroups(config);
+              throw httpError(400, `Workplane can't deploy to ${missing.join(', ')}: ${avail.length ? `it can deploy to ${avail.join(', ')}` : "it doesn't know its resource group"}. Add other groups to deploy_allowed_resource_groups in the Workplane deployment first.`);
+            }
           }
           const changedPatch = Object.fromEntries(Object.entries(body).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(beforeCfg[k])));
           const edit = await managedEdit({

@@ -164,14 +164,14 @@ output "deploy_trusted_profile_id" {
 }
 
 output "deploy_access_group_id" {
-  description = "IAM Access Group whose policies IBM Cloud Projects uses for one click deploys (null when one_click_deploy_profile = false). Its resource access is the Workplane resource group; its IAM Identity roles are account-wide. Add policies here for templates that need more."
+  description = "IAM Access Group whose policies IBM Cloud Projects uses for one click deploys (null when one_click_deploy_profile = false). Its resource access is the Workplane resource group plus any deploy_allowed_resource_groups; its IAM Identity roles are account-wide. Add policies here for templates that need more."
   value       = try(ibm_iam_access_group.deploy[0].id, null)
 }
 
 output "deploy_access_policies" {
   description = "Service, roles and scope of each policy in the Deploys access group (empty when one_click_deploy_profile = false); see ci/tftest/team-console/deploy.tftest.hcl."
   value = [
-    for p in concat(ibm_iam_access_group_policy.deploy_identity, ibm_iam_access_group_policy.deploy_group, ibm_iam_access_group_policy.deploy_resource_group, ibm_iam_access_group_policy.deploy_services) : {
+    for p in concat(ibm_iam_access_group_policy.deploy_identity, ibm_iam_access_group_policy.deploy_group, ibm_iam_access_group_policy.deploy_resource_group, ibm_iam_access_group_policy.deploy_services, values(ibm_iam_access_group_policy.deploy_extra_resource_group), values(ibm_iam_access_group_policy.deploy_extra_services)) : {
       service           = coalesce(try(p.resources[0].service, null), try(p.resources[0].resource_type, null), "all-services")
       roles             = p.roles
       resource_group_id = try(p.resources[0].resource_group_id, null)

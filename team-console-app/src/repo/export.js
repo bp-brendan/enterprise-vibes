@@ -22,6 +22,7 @@ import {
 } from './schemas.js';
 
 import { ephemeralPolicy } from '../ephemeral.js';
+import { cleanGroupList } from '../resourceGroups.js';
 import { agentsJsonFromConfig, sanitizeAgentsPolicy } from '../agentActions.js';
 import { sanitizeNotifications } from '../../public/notificationEvents.js';
 
@@ -34,6 +35,8 @@ export const CONSOLE_FIELD_CATEGORY = {
   statusPulse: 'look',
   // A safety policy: reviewed like project configuration.
   ephemeral: 'project-config',
+  // Where team catalog templates may deploy: reviewed like project configuration.
+  deploy: 'project-config',
   homeLayout: 'look',
   sampleData: 'look',
   aiAllowanceRequests: 'ai',
@@ -137,6 +140,9 @@ export function consoleJsonFromConfig(cfg) {
   // The self-destruct timer policy: written only when it differs from the defaults.
   const eph = ephemeralPolicy(cfg);
   if (JSON.stringify(eph) !== JSON.stringify(ephemeralPolicy({}))) out.ephemeral = eph;
+  // Allowed resource groups for deploys: written only when an Admin picked some (empty = Workplane's own group).
+  const groups = cleanGroupList(cfg.deploy?.allowedResourceGroups);
+  if (groups.length) out.deploy = { allowedResourceGroups: groups };
   // Notifications routing: written only when it differs from the defaults. Webhook URLs and secrets are never here.
   const notif = sanitizeNotifications(cfg.notifications);
   if (canonical(notif) !== canonical(sanitizeNotifications({}))) out.notifications = notif;
@@ -201,6 +207,7 @@ export function configPatchFromConsoleJson(json, currentCfg = {}) {
   if (json.shortcuts) patch.shortcuts = json.shortcuts;
   patch.statusPulse = { ciAlerts: json.statusPulse?.ciAlerts !== false, repoAlerts: json.statusPulse?.repoAlerts !== false };
   patch.ephemeral = ephemeralPolicy({ ephemeral: json.ephemeral || {} });
+  patch.deploy = { allowedResourceGroups: cleanGroupList(json.deploy?.allowedResourceGroups) };
   if (json.homeLayout) patch.homeLayout = json.homeLayout;
   if (json.skillLabels) patch.skillLabels = json.skillLabels;
   if (Array.isArray(json.skillOrder)) patch.skillOrder = json.skillOrder;

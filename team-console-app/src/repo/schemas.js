@@ -2,6 +2,7 @@ import { AGENT_ACTION_KEYS, AGENT_ACTIONS, AGENT_MODES } from '../agentActions.j
 import { ICON_PACK_IDS } from '../../public/iconPacks.js';
 import { FONT_ROLES, fontsForRole, THEME_IDS } from '../../public/themes.js';
 import { NOTIFICATION_CHANNEL_IDS, NOTIFICATION_EVENT_IDS } from '../../public/notificationEvents.js';
+import { MAX_ALLOWED_RESOURCE_GROUPS, RESOURCE_GROUP_NAME_PATTERN } from '../resourceGroups.js';
 /**
  * JSON schemas for the Workplane repo folder, and a small validator for the subset of JSON Schema they use
  * (type, properties, required, additionalProperties, items, enum, const, pattern, minLength, maxLength,
@@ -232,6 +233,15 @@ export const CONSOLE_SCHEMA = {
         maxActivePerUser: { type: 'integer', minimum: 0, maximum: 100 }
       }
     },
+    // Team catalog deploys: the resource groups templates may deploy into (empty = Workplane's own group only). Names
+    // must be groups the deploy trusted profile can reach (Workplane's own, or deploy_allowed_resource_groups).
+    deploy: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        allowedResourceGroups: { type: 'array', maxItems: MAX_ALLOWED_RESOURCE_GROUPS, items: { type: 'string', pattern: RESOURCE_GROUP_NAME_PATTERN } }
+      }
+    },
     pinnedOutputs: {
       type: 'object',
       maxProperties: 100,
@@ -318,6 +328,7 @@ export const ADMIN_SETTINGS = Object.fromEntries(
     ['ephemeral.maxTtlHours', 'ephemeral.maxTtlHours', 'Self-destruct timer: maximum'],
     ['ephemeral.allowNever', 'ephemeral.allowNever', 'Self-destruct timer: allow Never'],
     ['ephemeral.maxActivePerUser', 'ephemeral.maxActivePerUser', 'Self-destruct timer: sandboxes per person'],
+    ['deploy.allowedResourceGroups', 'deploy.allowedResourceGroups', 'Deploys: allowed resource groups'],
     ['notifications.enabled', 'notifications.enabled', 'Notifications'],
     ['notifications.routes', 'notifications.routes', 'Notifications: routing'],
     ['agents.writeEnabled', 'agents.writeEnabled', 'Agent actions'],

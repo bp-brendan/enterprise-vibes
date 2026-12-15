@@ -179,7 +179,7 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'list_team_catalog',
-    description: 'List private offerings in the team catalog plus curated IBM Cloud Deployable Architectures. Each item has source (ibm: added from the IBM Cloud catalog; community: added from the IBM Cloud community registry; custom: the team\'s own Private Catalog or repo offering), oneClick (true for one click deploy: a flavor deploys with zero user inputs because every required input has a default) and oneClickFlavors.',
+    description: 'List private offerings in the team catalog plus curated IBM Cloud Deployable Architectures. Each item has source (ibm: added from the IBM Cloud catalog; community: added from the IBM Cloud community registry; custom: the team\'s own Private Catalog or repo offering), oneClick (true for one click deploy: a flavor deploys with zero user inputs because every required input has a default), oneClickFlavors, and deployTarget (your-group: Workplane fills its resource group inputs with one of allowedResourceGroups; own-group: it creates its own resource group, so only Admins can start it).',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {

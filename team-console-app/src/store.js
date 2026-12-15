@@ -8,6 +8,7 @@ import { buildDefaultConfig, buildDefaultNotes, DEFAULT_DESIGN_TOKENS, migrateDe
 import { httpError, logError } from './errors.js';
 import { applyLocks, assertNotLocked, parseFleetPolicy } from './policy.js';
 import { ephemeralPolicy } from './ephemeral.js';
+import { cleanGroupList } from './resourceGroups.js';
 import { createMutex } from './mutex.js';
 import { sniffImage } from './urlPreview.js';
 import { agentContext, agentMeta, sanitizeAgentsPolicy } from './agentActions.js';
@@ -670,6 +671,12 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
   if (incoming.ephemeral && typeof incoming.ephemeral === 'object' && !Array.isArray(incoming.ephemeral)) {
     // Out-of-range values are clamped, and the default never exceeds the maximum.
     next.ephemeral = ephemeralPolicy({ ephemeral: { ...(base?.ephemeral || {}), ...incoming.ephemeral } });
+  }
+
+  if (incoming.deploy && typeof incoming.deploy === 'object' && !Array.isArray(incoming.deploy)) {
+    // Names only (checked against the groups the deploy profile can reach when an Admin saves, and again on use).
+    const list = Array.isArray(incoming.deploy.allowedResourceGroups) ? incoming.deploy.allowedResourceGroups : base?.deploy?.allowedResourceGroups;
+    next.deploy = { allowedResourceGroups: cleanGroupList(list) };
   }
 
   if (incoming.projectRepos && typeof incoming.projectRepos === 'object' && !Array.isArray(incoming.projectRepos)) {
