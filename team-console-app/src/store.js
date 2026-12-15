@@ -625,6 +625,10 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
         privateOfferingId: String(d.privateOfferingId || '').trim().slice(0, 100),
         ...(d.ephemeral === true ? { ephemeral: true } : {}),
         ...(d.source === 'community' ? { source: 'community' } : {}),
+        // One variation per entry (entries from before keep every imported flavor and have none).
+        ...(d.variation && typeof d.variation === 'object' && String(d.variation.name || '').trim()
+          ? { variation: { name: String(d.variation.name).trim().slice(0, 48), label: String(d.variation.label || d.variation.name).trim().slice(0, 48) }, ...(d.templateLabel ? { templateLabel: String(d.templateLabel).trim().slice(0, 60) } : {}) }
+          : {}),
         ...cleanImportFields(d),
         // The same normalized input model as the catalog service (sensitive inputs never keep a value).
         variables: normalizeCatalogConfigVars(Array.isArray(d.variables) ? d.variables : [{ key: 'prefix', label: 'Prefix', default: 'team', required: false, hidden: false }])

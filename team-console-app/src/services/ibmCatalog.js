@@ -482,9 +482,57 @@ export function offeringVersions(offering) {
     .filter((v) => v && v.version && v.deprecated !== true);
 }
 
-/** The newest version string an offering has, or ''. */
-export function latestVersionOf(offering) {
-  return offeringVersions(offering).map((v) => String(v.version)).sort(compareVersions).pop() || '';
+/** The newest version string an offering has (of one flavor when given), or ''. */
+export function latestVersionOf(offering, flavor = '') {
+  return offeringVersions(offering).filter((v) => !flavor || flavorMatches(v, flavor)).map((v) => String(v.version)).sort(compareVersions).pop() || '';
+}
+
+/** True when a Catalog Management version is the named flavor (by name or label, case ignored). */
+export function flavorMatches(version, flavor) {
+  const want = String(flavor || '').trim().toLowerCase();
+  if (!want) return true;
+  return [version?.flavor?.name, version?.flavor?.label].some((f) => f && String(f).trim().toLowerCase() === want);
+}
+
+// "Best for" lines for our own products' flavors; anything else derives one from the flavor's catalog description.
+const BEST_FOR = {
+  quickstart: 'Best for: trying it out on a free account',
+  'sso-cbr': 'Best for: teams that need SSO and network guardrails',
+  demo: 'Best for: demos and trials',
+  carbon: 'Best for: sites built with the Carbon Design System',
+  'internal-tools': 'Best for: internal tools your colleagues sign in to',
+  standard: 'Best for: most teams',
+  full: 'Best for: teams that want every setting under their control',
+  'fully-configurable': 'Best for: teams that want every setting under their control'
+};
+
+/** A short "Best for: …" line (at most ~70 characters) for a variation, from its catalog description or a curated map. */
+export function bestForLine(name, description = '') {
+  const slug = variationSlug(name);
+  const desc = String(description || '').replace(/\s+/g, ' ').trim();
+  if (desc) {
+    const m = desc.match(/\b(?:best|ideal|suited|recommended|designed)\s+for\s+([^.;]+)/i);
+    let text = (m ? m[1] : desc.split(/(?<=[.;])\s/)[0]).replace(/[.;:]+$/, '').trim();
+    if (text) {
+      if (text.length > 60) text = `${text.slice(0, 59).replace(/\s+\S*$/, '')}…`;
+      return m ? `Best for: ${text}` : text;
+    }
+  }
+  if (BEST_FOR[slug]) return BEST_FOR[slug];
+  return /quick|basic|starter|lite|free/.test(slug) ? BEST_FOR.quickstart : /full|config|advanced|standard/.test(slug) ? BEST_FOR.full : '';
+}
+
+/** A variation's slug for entry IDs ("Fully configurable" → "fully-configurable"). */
+export const variationSlug = (name) => String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+
+/**
+ * The flavors a team catalog entry covers: one variation for entries added one at a time, or every imported
+ * flavor for multi-flavor entries added before that (kept as they were).
+ */
+export function entryFlavors(entry) {
+  if (entry?.variation?.name) return [entry.variation.name, entry.variation.label].filter(Boolean);
+  const imported = (Array.isArray(entry?.privateVersions) ? entry.privateVersions : []).flatMap((v) => [v.flavor, v.label]).filter(Boolean);
+  return imported.length ? imported : [entry?.flavor].filter(Boolean);
 }
 
 /**
@@ -724,10 +772,20 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     const savedList = Array.isArray(consoleConfig?.teamCatalogDAs) ? consoleConfig.teamCatalogDAs : [];
     const savedIds = new Set(savedList.map((d) => String(d.id || d.name || '').toLowerCase()));
     const savedNames = new Set(savedList.map((d) => String(d.name || '').toLowerCase()));
-    return items.map((item) => ({
-      ...item,
-      inTeamCatalog: savedIds.has(String(item.id || '').toLowerCase()) || savedNames.has(String(item.name || '').toLowerCase())
-    }));
+    return items.map((item) => {
+      const mine = savedList.filter((d) => String(d.id || '').toLowerCase().startsWith(`${String(item.id || '').toLowerCase()}--`) || String(d.id || '').toLowerCase() === String(item.id || '').toLowerCase() || String(d.name || '').toLowerCase() === String(item.name || '').toLowerCase());
+      // Which of its variations are already in the team catalog (each is its own tile).
+      const teamVariations = [...new Set(mine.flatMap(entryFlavors).map((f) => String(f).toLowerCase()))].slice(0, 20);
+      const variationInfo = item.variationInfo?.length
+        ? item.variationInfo
+        : (item.variations || []).slice(0, 10).map((v) => ({ name: String(v), label: String(v), bestFor: bestForLine(v) }));
+      return {
+        ...item,
+        variationInfo,
+        inTeamCatalog: savedIds.has(String(item.id || '').toLowerCase()) || savedNames.has(String(item.name || '').toLowerCase()) || mine.length > 0,
+        teamVariations
+      };
+    });
   }
 
   /* ---------- IBM Cloud catalog (Catalog Management public offerings) ---------- */
@@ -753,10 +811,19 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     const id = `ibm-${offeringId}`;
     ibmFlavorLocators.set(id, [...byFlavor.values()].slice(-3));
     const provider = String(o?.provider_info?.name || (typeof o?.provider === 'string' ? o.provider : o?.provider?.name) || '').slice(0, 60);
+    // Each variation's name, label and "Best for" line, for the one-variation picker.
+    const variationInfo = [];
+    for (const v of live) {
+      const label = String(v?.flavor?.label || v?.flavor?.name || '').trim();
+      if (!label || variationInfo.some((x) => x.label === label)) continue;
+      const desc = v?.flavor?.description || v?.flavor?.short_description || v?.short_description || '';
+      variationInfo.push({ name: String(v?.flavor?.name || label).slice(0, 48), label: label.slice(0, 48), bestFor: bestForLine(v?.flavor?.name || label, desc).slice(0, 72) });
+    }
     const item = {
       id,
       catalogId,
       source: 'ibm',
+      variationInfo: variationInfo.slice(0, 10),
       name,
       label: String(o.label || name).slice(0, 90),
       category: String(o.product_kind_label || 'Deployable architecture').slice(0, 48),
@@ -1085,16 +1152,26 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     const mergedPrivate = [];
     const seen = new Set();
     const liveByName = new Map(livePrivate.map((o) => [String(o.name || '').toLowerCase(), o]));
+    const savedNameSet = new Set(savedTeamDAs.map((d) => String(d.name || '').toLowerCase()));
+    const savedOfferingIds = new Set(savedTeamDAs.map((d) => String(d.privateOfferingId || '')).filter(Boolean));
     for (const item of [...savedTeamDAs, ...livePrivate]) {
-      const key = String(item.name || item.id || '').toLowerCase();
-      if (!key || seen.has(key)) continue;
+      // Saved entries are keyed by ID (one tile per variation shares one private offering); a live private
+      // offering only shows on its own when no saved entry stands for it.
+      const isSaved = savedTeamDAs.includes(item);
+      const key = isSaved ? `id:${String(item.id || item.name || '').toLowerCase()}` : `name:${String(item.name || item.id || '').toLowerCase()}`;
+      if (!isSaved && (savedNameSet.has(String(item.name || '').toLowerCase()) || savedOfferingIds.has(String(item.id || '')))) continue;
+      if (key.endsWith(':') || seen.has(key)) continue;
       seen.add(key);
       const curated = curatedFor(item.id) || curatedFor(item.name);
       const hasExplicitHidden = Array.isArray(item.variables) && item.variables.some((v) => typeof v?.hidden === 'boolean');
       const vars = hasExplicitHidden ? item.variables : (curated?.variables || item.variables);
       const live = liveByName.get(String(item.name || '').toLowerCase());
       // One click comes from catalog data only: the live offering's configuration, else the curated entry.
-      const oneClick = live ? { oneClick: live.oneClick, oneClickFlavors: live.oneClickFlavors } : curated ? withOneClick({}, curated) : { oneClick: false, oneClickFlavors: [] };
+      let oneClick = live ? { oneClick: live.oneClick, oneClickFlavors: live.oneClickFlavors } : curated ? withOneClick({}, curated) : { oneClick: false, oneClickFlavors: [] };
+      if (item.variation?.name) {
+        const mineOnly = (oneClick.oneClickFlavors || []).filter((f) => entryFlavors(item).some((x) => String(x).toLowerCase() === String(f).toLowerCase()));
+        oneClick = { oneClick: mineOnly.length > 0, oneClickFlavors: mineOnly };
+      }
       // Entries added before the real import only have an empty private offering: an Admin can finish the import.
       const shell = savedTeamDAs.includes(item) && !item.importState && Boolean(upstreamOf(item) || curated) ? { importState: 'shell' } : {};
       mergedPrivate.push(withTeamSettings({
@@ -1129,26 +1206,35 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       throw httpError(400, 'Architecture id or name is required.');
     }
     const existing = Array.isArray(consoleConfig?.teamCatalogDAs) ? consoleConfig.teamCatalogDAs : [];
-    const targetId = String(da.id || da.name).trim();
-    const match = existing.find(
-      (item) =>
-        String(item.id || '').toLowerCase() === targetId.toLowerCase() ||
-        String(item.name || '').toLowerCase() === String(da.name || '').toLowerCase()
-    );
+    // One variation at a time: each added variation is its own entry ("<Template> — <Variation>", ID
+    // "<template id>--<variation>"), and every variation of a template shares one private offering.
+    const rawVariation = da.variation && typeof da.variation === 'object' ? da.variation : da.variation ? { name: da.variation } : null;
+    const variation = rawVariation && String(rawVariation.name || rawVariation.label || '').trim()
+      ? { name: String(rawVariation.name || rawVariation.label).trim().slice(0, 48), label: String(rawVariation.label || rawVariation.name).replace(/\s*\((?:\$[\d.,]+|free|paid|no cost)\)\s*/gi, ' ').trim().slice(0, 48) }
+      : null;
+    const baseId = String(da.id || da.name).trim();
+    const slug = variation ? variationSlug(variation.name) : '';
+    const targetId = variation && !baseId.toLowerCase().endsWith(`--${slug}`) ? `${baseId}--${slug}`.slice(0, 80) : baseId;
+    const sameName = (item) => String(item.name || '').toLowerCase() === String(da.name || '').toLowerCase();
+    const match = existing.find((item) => String(item.id || '').toLowerCase() === targetId.toLowerCase())
+      || (variation
+        // A multi-flavor entry from before already covers this variation.
+        ? existing.find((item) => sameName(item) && !item.variation && entryFlavors(item).some((f) => [variation.name, variation.label].some((v) => v.toLowerCase() === String(f).toLowerCase())))
+        : existing.find((item) => sameName(item) && !item.variation));
     if (match) {
       return { item: match, alreadyPresent: true, synced: false };
     }
 
     const curated = CURATED_IBM_ARCHITECTURES.find(
       (c) =>
-        c.id.toLowerCase() === targetId.toLowerCase() ||
+        c.id.toLowerCase() === baseId.toLowerCase() ||
         c.name.toLowerCase() === String(da.name || '').toLowerCase()
     );
     const source = curated ? { ...curated, ...da } : da;
 
     // No empty shell any more: the import job (src/catalogImport.js) copies the chosen version into the team catalog
     // in the background, and the entry shows "Importing…" until it's done.
-    const up = upstreamOf({ ...source, id: source.id || targetId });
+    const up = upstreamOf({ ...source, id: baseId.replace(new RegExp(`--${slug}$`, 'i'), '') || source.id });
     const upstream = up
       ? {
           catalogId: String(up.catalogId).replace(/[^a-zA-Z0-9-]/g, '').slice(0, 60),
@@ -1162,20 +1248,25 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     const variables = Array.isArray(source.variables) && source.variables.length
       ? normalizeCatalogConfigVars(source.variables)
       : normalizeCatalogConfigVars([{ key: 'prefix', label: 'Prefix', default: 'team', required: false, hidden: false }]);
+    const templateLabel = String(source.templateLabel || source.label || source.name || baseId).trim().slice(0, 60);
+    const suffix = variation ? ` — ${variation.label}` : '';
+    const sibling = variation ? existing.find((item) => sameName(item) && item.privateOfferingId) : null;
     const entry = {
-      id: String(source.id || targetId).replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 80),
+      id: targetId.replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 80),
       catalogId: config.teamCatalogId || source.catalogId || 'ibm-cloud-curated',
-      name: String(source.name || targetId).trim().slice(0, 80),
-      label: String(source.label || source.name || targetId).trim().slice(0, 90),
+      name: String(source.name || baseId).trim().slice(0, 80),
+      label: (variation && !String(source.label || '').endsWith(suffix) ? `${templateLabel}${suffix}` : String(source.label || source.name || baseId)).trim().slice(0, 90),
+      ...(variation ? { variation, templateLabel } : {}),
       description: String(source.description || '').trim().slice(0, 220),
       category: String(source.category || 'Architecture').trim().slice(0, 48),
-      flavor: String(source.flavor || 'Standard').trim().slice(0, 48),
+      flavor: String(variation?.label || source.flavor || 'Standard').trim().slice(0, 48),
       region: String(source.region || config.region || 'us-south').trim().slice(0, 32),
       costTier: String(source.costTier || 'Usage-based').trim().slice(0, 40),
       consoleUrl: source.consoleUrl || 'https://cloud.ibm.com/catalog/architecture/deployable-architectures',
       addedBy: String(actorEmail || 'Admin').slice(0, 120),
       addedAt: new Date().toISOString(),
-      privateOfferingId: '',
+      // Another variation of this template is already imported: reuse its private offering.
+      privateOfferingId: String(sibling?.privateOfferingId || ''),
       ...(source.source === 'community' ? { source: 'community' } : {}),
       ...(source.ephemeral === true ? { ephemeral: true } : {}),
       ...(upstream ? { upstream } : {}),
@@ -1204,7 +1295,10 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     }
 
     let synced = false;
-    if (!config.demoMode && iamClient?.isConfigured() && config.teamCatalogId && target.privateOfferingId) {
+    // Other variations of the template still use its private offering: keep it.
+    const shared = target.privateOfferingId && existing.some((item) => item !== target && item.privateOfferingId === target.privateOfferingId);
+    if (shared) synced = true;
+    else if (!config.demoMode && iamClient?.isConfigured() && config.teamCatalogId && target.privateOfferingId) {
       try {
         const token = await iamClient.getAccessToken();
         const resp = await fetchImpl(
