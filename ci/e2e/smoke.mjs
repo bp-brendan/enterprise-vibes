@@ -289,7 +289,19 @@ async function teamspace(browser) {
         await drawer(page, { ...common, name: 'manage-team', open: '#tc-btn-team' });
         await drawer(page, { ...common, name: 'start-a-project', open: '#tc-btn-new-project' });
         await drawer(page, { ...common, name: 'manage-apps', open: '#tc-btn-apps-picker' });
-        await drawer(page, { ...common, name: 'activity', open: '#tc-btn-activity' });
+        const activityCheck = async () => {
+          if (await page.locator('#tc-drawer .tc-switch-field, #tc-drawer [role="switch"]').count()) throw new Error('Activity settings belong in Customize, not the Activity drawer');
+        };
+        await drawer(page, { ...common, name: 'activity', open: '#tc-btn-activity', check: activityCheck });
+        // The Admin's "Change in Customize" link deep-opens Content & layout → Activity with its switch.
+        if (vp.name === '1440') {
+          await page.locator('#tc-btn-activity').click();
+          await page.locator('#tc-drawer .tc-activity-visibility a').click({ timeout: 5000 }).catch(() => fail(`${at}: Activity → Customize link missing`));
+          await page.locator('#tc-settings-acc-activity.is-open [role="switch"]').first()
+            .waitFor({ state: 'visible', timeout: 5000 }).catch(() => fail(`${at}: Customize → Activity did not open`));
+          await axe(page, `${at} customize › activity`, '#tc-drawer', theme);
+          await close();
+        }
         await drawer(page, { ...common, name: 'account', open: '#tc-user-avatar' });
         // Project details (the tile's quiet Details link): the live diagram preview sits at the top.
         const previewCheck = async () => {

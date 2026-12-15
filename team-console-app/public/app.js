@@ -862,16 +862,13 @@ function openBroadcastDrawer() {
 function openActivityDrawer() {
   openDrawer('activity', 'Activity', isAdmin() ? 'Changes to this Teamspace’s setup, with snapshot rollback' : 'What the team and its agents changed recently', 460, async (body) => {
     const list = el('div', { class: 'tc-activity-list', 'aria-busy': 'true' }, [skeletonLines([85, 70, 80, 60, 75])]);
-    // Admins choose who sees Activity (everyone by default; the fleet policy may lock it).
+    // Activity settings live in Customize → Content & layout → Activity; Admins get a pointer there.
     if (isAdmin()) {
-      body.append(ui.switchField({
-        label: 'Show Activity to everyone',
-        help: 'Members see the team’s changes and agent actions, without other people’s key prefixes, sign-in events, Admin internals or Undo.',
-        checked: state.config?.activityAdminsOnly !== true,
-        disabled: policyLocked('activityAdminsOnly') || repoReadOnly(),
-        badge: policyLockBadge('activityAdminsOnly'),
-        onChange: (on) => saveConfigPatch({ activityAdminsOnly: !on }, { key: 'activity-visibility', saved: on ? 'Activity: everyone' : 'Activity: Admins only' })
-      }));
+      const everyone = state.config?.activityAdminsOnly !== true;
+      body.append(el('p', { class: 'tc-muted-sm tc-activity-visibility' }, [
+        `${everyone ? 'Visible to everyone' : 'Visible to Admins only'} · `,
+        el('a', { href: '#', text: 'Change in Customize', onClick: (e) => { e.preventDefault(); openSettingsDrawer('layout', { section: 'activity' }); } })
+      ]));
     }
     body.append(list);
 
@@ -5759,6 +5756,18 @@ function renderNotesModeSection(redraw) {
   ]);
 }
 
+/** Customize → Content & layout → Activity: who can open Activity (fleet_policy can lock it; read-only repo locks it). */
+function renderActivitySettingsSection(redraw) {
+  return ui.switchField({
+    label: 'Show Activity to everyone',
+    help: 'Members see the team’s changes and agent actions, without other people’s key prefixes, sign-in events, Admin internals or Undo.',
+    checked: state.config?.activityAdminsOnly !== true,
+    disabled: policyLocked('activityAdminsOnly') || repoReadOnly(),
+    badge: policyLockBadge('activityAdminsOnly'),
+    onChange: (on) => saveConfigPatch({ activityAdminsOnly: !on }, { key: 'activity-visibility', redraw, saved: on ? 'Activity: everyone' : 'Activity: Admins only' })
+  });
+}
+
 /** Customize → Style: reorder the home page sections and hide any the team doesn't need. Saves at once. */
 /** Turn demo mode on or off for everyone, then reload Home so the sample content appears or goes. */
 function saveDemoMode(on, { redraw = null, control = null } = {}) {
@@ -6796,8 +6805,9 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         const notesBlock = renderNotesModeSection(renderPanel);
         panel.append(
           ...repoSectionHead('config'),
-          settingsAccordion('Page layout', 'Order and visibility of sections on Home', [...homeLayoutBlock.childNodes].slice(1), { open: true }),
+          settingsAccordion('Page layout', 'Order and visibility of sections on Home', [...homeLayoutBlock.childNodes].slice(1), { open: focusSection !== 'activity' }),
           settingsAccordion('Team notes editing', 'Who can edit team notes', [...notesBlock.childNodes], { open: false }),
+          settingsAccordion('Activity', 'Who can see Activity', [renderActivitySettingsSection(renderPanel)], { open: focusSection === 'activity', id: 'tc-settings-acc-activity' }),
           settingsAccordion('Demo mode', 'Fill Home with sample content for demos', [...sampleBlock.childNodes].slice(1), { open: false })
         );
       }
