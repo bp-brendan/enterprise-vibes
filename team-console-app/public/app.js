@@ -1,4 +1,5 @@
-import { APP_ICONS, ASSISTANT_ICONS, BRAND_ICONS as BASE_BRAND_ICONS, createAppIconElement, UI_ICONS } from './icons.js';
+import { APP_ICONS, ASSISTANT_ICONS, BRAND_ICONS as BASE_BRAND_ICONS, createAppIconElement, DEFAULT_CUSTOM_ICON, UI_ICONS } from './icons.js';
+import { createIconPicker } from './iconPicker.js';
 import { COMMON_CONSOLE_PAGES, consoleShortcutFromUrl } from './consoleLinks.js';
 import { AGENT_ACTION_LABELS, agentActionsSettings, agentBadge, initAgentUi, keyAccessField, openAgentRequestsDrawer } from './agentActions.js';
 import { designTokensCss, hexContrast, isDarkSurface, readableInk } from './brandTokens.js';
@@ -8411,7 +8412,7 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
         const urlIn = el('input', { type: 'url', class: 'tc-input', placeholder: 'https://... (paste to preview)', 'aria-label': 'App link', required: true });
         const previewSlot = el('div', { class: 'tc-link-preview-slot' });
         const preview = linkPreviewer(previewSlot, {
-          fallbackIcon: () => createAppIconElement({ icon: iconIn.value || 'paver' }),
+          fallbackIcon: () => createAppIconElement({ icon: iconIn.value || DEFAULT_CUSTOM_ICON }),
           onResult: (r) => {
             if (r.ok && r.name && !nameIn.value.trim()) nameIn.value = r.name.slice(0, 60);
             else if (!r.ok && !nameIn.value.trim() && r.hostname) nameIn.value = r.hostname.slice(0, 60);
@@ -8424,7 +8425,7 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
           class: 'tc-muted-sm',
           text: 'Optional: HTTPS endpoint returning {"status":"ok|degraded|down","message":"..."}, Statuspage JSON, or RSS to feed status pulse.'
         });
-        const iconIn = el('select', { class: 'tc-select' }, Object.keys(APP_ICONS).map((k) => el('option', { value: k, text: `Icon: ${k}` })));
+        const iconIn = createIconPicker({ label: 'Icon' });
         const visIn = el('select', { class: 'tc-select' }, [
           el('option', { value: 'included', text: 'Included (Home for all)' }),
           el('option', { value: 'available', text: 'Members can add it' }),
@@ -8449,6 +8450,7 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
         /** Open the form empty (add) or filled in from an app (edit). */
         openCustomForm = (appItem = null) => {
           customForm.reset();
+          iconIn.value = DEFAULT_CUSTOM_ICON;
           preview.clear();
           editingId = appItem?.id || null;
           formTitle.textContent = appItem ? `Edit ${appItem.name}` : 'Add a custom app';
@@ -8458,7 +8460,7 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
             descIn.value = appItem.description || '';
             urlIn.value = appItem.url || '';
             statusUrlIn.value = appItem.statusUrl || '';
-            iconIn.value = APP_ICONS[appItem.icon] ? appItem.icon : 'paver';
+            iconIn.value = appItem.icon || DEFAULT_CUSTOM_ICON;
             visIn.value = normalizeVisibility(appItem.visibility);
             badgeIn.value = appItem.badge || '';
             preview.showSaved(appItem);
@@ -8501,7 +8503,7 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
             description: descIn.value.trim(),
             url,
             statusUrl: statusUrlIn.value.trim(),
-            icon: iconIn.value || 'paver',
+            icon: iconIn.value || DEFAULT_CUSTOM_ICON,
             iconId: preview.iconId || undefined,
             badge: badgeIn.value.trim(),
             visibility: visIn.value,

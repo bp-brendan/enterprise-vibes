@@ -12,7 +12,7 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 - Never stored: not in the bucket, repo, Activity, audit or logs; only a monthly count and size in the usage record.
 - New Admin setting `assistant.attachments` (on by default; fleet-lockable).
 
-**Ask polish.** Skill buttons run at once, or ask for the skill's input first (rough notes, required `inputs:`); "/" jumps to the Ask box (scrolls only when off screen); network failures retry once quietly, then show a friendly message with Retry (Admins can open details); simpler chat subtitle; the Ask box's skill type-ahead is a proper combobox.
+**Ask polish.** Skill buttons run at once, or ask for the skill's input first (rough notes, required `inputs:`); "/" jumps to the Ask box (scrolls only when off screen); network failures retry once quietly, then show a friendly message with Retry (Admins can open details); simpler chat subtitle; the Ask box's skill type-ahead is a proper combobox and its rows are no longer squashed to slivers. Inline code in Markdown copies through the shared copy button (Copied + check, like everywhere else).
 
 **Accessibility: WCAG 2.2 AA everywhere, plus selected AAA** ([docs/accessibility.md](../docs/accessibility.md)).
 

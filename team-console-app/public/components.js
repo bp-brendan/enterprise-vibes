@@ -570,20 +570,15 @@ export function copyField(text, { ariaLabel = 'Copy', wrap = false, onCopied = n
   ]);
 }
 
-/** Inline code that copies itself on click or Enter, with a subtle hover cue. */
+/**
+ * Inline code with the shared copyButton right after it (Markdown in team notes and chat answers): the same icon,
+ * "Copied" + check for 1.5 s, and announcement as every other copy. Clicking the code itself presses that button.
+ */
 export function copyableCode(text) {
-  const code = el('code', { class: 'tc-code-inline-copy', role: 'button', tabindex: '0', title: 'Click to copy', 'aria-label': `${text}, click to copy`, text });
-  const run = async () => {
-    if (!(await copyToClipboard(text))) return;
-    code.classList.add('is-copied');
-    code.title = 'Copied';
-    setTimeout(() => { code.classList.remove('is-copied'); code.title = 'Click to copy'; }, 1400);
-  };
-  code.addEventListener('click', run);
-  code.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); run(); }
-  });
-  return code;
+  const btn = copyButton({ text, ariaLabel: `Copy ${text}`, className: 'tc-copy-btn tc-inline-copy-btn' });
+  const code = el('code', { class: 'tc-code-inline-copy', text });
+  code.addEventListener('click', () => btn.click());
+  return el('span', { class: 'tc-inline-copy' }, [code, btn]);
 }
 
 /*

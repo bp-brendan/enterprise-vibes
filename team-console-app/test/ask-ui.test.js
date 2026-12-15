@@ -176,3 +176,29 @@ test('"/" outside a text field jumps to the Ask box (scrolling only when off scr
     assert.equal(e.prevented, false, `left alone with ${JSON.stringify(opts)}`);
   }
 });
+
+test('Markdown copy (inline code and code blocks) uses the shared copyButton: Copied + check, then back', async () => {
+  const copied = [];
+  Object.defineProperty(globalThis, 'navigator', { value: { clipboard: { writeText: async (t) => { copied.push(t); } } }, configurable: true });
+  for (const node of [ui.copyableCode('tc-vpc'), ui.codeBlock('terraform plan')]) {
+    doc.body.appendChild(node);
+    const btn = node.querySelector('button.tc-copy-btn');
+    assert.ok(btn, 'a real copy button');
+    btn.click();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.ok(btn.classList.contains('is-copied'));
+    assert.equal(btn.querySelector('.tc-copy-done').textContent, 'Copied');
+    assert.equal(btn.getAttribute('aria-label'), 'Copied');
+  }
+  assert.deepEqual(copied, ['tc-vpc', 'terraform plan']);
+  // Clicking the inline code presses the same button.
+  const inline = ui.copyableCode('abc');
+  doc.body.appendChild(inline);
+  inline.querySelector('code').click();
+  await new Promise((r) => setTimeout(r, 0));
+  assert.ok(inline.querySelector('button').classList.contains('is-copied'));
+  const comp = await fs.readFile(new URL('../public/components.js', import.meta.url), 'utf8');
+  const fn = comp.slice(comp.indexOf('export function copyableCode('), comp.indexOf('\n}\n', comp.indexOf('export function copyableCode(')));
+  assert.match(fn, /copyButton\(/);
+  assert.ok(!/copyToClipboard|is-copied/.test(fn), 'no separate inline copy implementation');
+});
