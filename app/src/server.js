@@ -4,7 +4,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import { buildAgentGuideMarkdown, buildBobSkillMarkdown, buildLlmsTxt, buildMcpClientConfig } from './agent-guide.js';
-import { createAuthManager } from './auth.js';
+import { createAuthManager, parseStateHints } from './auth.js';
 import { CARBON_VERSION, designFields, getCarbonTemplate, listCarbonTemplates, validateCarbon } from './carbon/index.js';
 import { loadConfig } from './config.js';
 import { httpError, logError, publicErrorInfo } from './errors.js';
@@ -357,8 +357,12 @@ export function createApp(overrides = {}, deps = {}) {
     return config.siteOrigin || auth.getBaseUrl(req);
   }
 
-  function previewUrl(req) {
-    return `${siteBase(req)}/s/${share.createPreviewToken()}/`;
+  /**
+   * The 2-hour preview link. The owner's acts for the owner (the preview pane can save data); an agent token gets one
+   * that opens the pages but only reads saved data, which is what agents may do through data_query.
+   */
+  function previewUrl(req, session = null) {
+    return `${siteBase(req)}/s/${share.createPreviewToken({ agent: session?.method === 'agent-token' })}/`;
   }
 
   function publicSiteUrl(req) {
@@ -694,12 +698,47 @@ export function createApp(overrides = {}, deps = {}) {
       const resolved = await share.resolveToken(shareToken, { kinds: ['link', 'preview'] });
       if (!resolved) return 'invalid-link';
       // The owner's 2-hour preview link (studio preview pane) acts for the owner.
+      // An agent's preview link reads what the owner can, as data_query does, and writes nothing; a person who is
+      // signed in on this site keeps their own access when they open it.
+      if (resolved.payload.k === 'preview' && resolved.payload.a === true) {
+        return fromCookie || { kind: 'owner', email: (await auth.getOwnerEmail()) || 'owner', via: 'agent-preview', agent: true };
+      }
       if (resolved.payload.k === 'preview') return { kind: 'owner', email: (await auth.getOwnerEmail()) || 'owner', via: 'preview' };
       return fromCookie || { kind: 'anon', key: `link:${resolved.payload.id}` };
     }
     if (fromCookie) return fromCookie;
     if (config.shareMode === 'public') return { kind: 'anon', key: `ip:${clientIp(req)}` };
     return null;
+  }
+
+  /** True when the browser is loading a page (not a stylesheet, image or fetch), so an HTML answer makes sense. */
+  function wantsPage(req) {
+    const dest = String(req.headers['sec-fetch-dest'] || '').toLowerCase();
+    if (dest) return dest === 'document' || dest === 'iframe' || dest === 'frame';
+    return /\btext\/html\b/i.test(String(req.headers.accept || ''));
+  }
+
+  /** The friendly page for an IBM Cloud outage (503), worded for the studio's owner or for a site visitor. */
+  function sendOutagePage(req, res, outage, pathname) {
+    const isSite = config.appRole === 'site';
+    // /auth/* steps can't simply be reloaded, so they start again from the sign-in they belong to.
+    const hints = pathname === '/auth/callback' ? parseStateHints(parseRequestUrl(req.url).searchParams.get('state')) : null;
+    const retryHref = pathname.startsWith('/_auth/') ? '/' : pathname.startsWith('/auth/') ? signInAgainHref(hints) : sanitizeReturnPath(pathname);
+    const message = isSite
+      ? "IBM Cloud isn't responding right now, so this page can't be shown. Nothing is wrong on your side; try again in a few minutes."
+      : outage.message;
+    applySecurityHeaders(res, config, isSite ? 'site' : 'studio');
+    sendPage(res, 503, {
+      title: isSite ? "This site can't be reached right now" : "IBM Cloud isn't responding",
+      messageHtml: escapeHtml(message),
+      actions: [{ href: retryHref, label: 'Try again' }, { href: IBM_STATUS_URL, label: 'IBM Cloud status', newTab: true }]
+    }, { 'Referrer-Policy': 'no-referrer' });
+  }
+
+  /** Where "Sign in again" goes: back to the tool the sign-in was for (from the state's hints), else the studio. */
+  function signInAgainHref(hints) {
+    if (hints?.site && siteAuthEnabled && config.siteOrigin) return `${config.siteOrigin}${signInPath(hints.site.ret)}`;
+    return '/auth/login';
   }
 
   function signInPath(returnPath) {
@@ -730,13 +769,18 @@ export function createApp(overrides = {}, deps = {}) {
           messageHtml: "This site can't find its studio to sign you in. The owner should redeploy it from IBM Cloud Projects."
         }, noStore);
       }
+      // The automatic retry after an expired sign-in: someone who is signed in already (a reloaded sign-in page) goes
+      // straight back to the tool.
+      const retry = url.searchParams.get('retry') === '1';
+      if (retry && (await siteCookiePrincipal(req))) return sendRedirect(res, ret, noStore);
       const { nonce, hash } = siteAuth.newLoginNonce();
-      const target = `${config.studioOrigin}/auth/login?for=site&h=${hash}&return=${encodeURIComponent(ret)}`;
+      const target = `${config.studioOrigin}/auth/login?for=site&h=${hash}&return=${encodeURIComponent(ret)}${retry ? '&retry=1' : ''}`;
       return sendRedirect(res, target, { ...noStore, 'Set-Cookie': siteAuth.buildLoginCookie(nonce, isHttps) });
     }
     if (url.pathname === '/_auth/ticket' && method === 'GET') {
       const clearLogin = siteAuth.buildClearLoginCookie(isHttps);
-      const redeemed = siteAuth.redeemTicket(url.searchParams.get('t') || '', siteAuth.readLoginNonce(req));
+      const rawTicket = url.searchParams.get('t') || '';
+      const redeemed = siteAuth.redeemTicket(rawTicket, siteAuth.readLoginNonce(req));
       let allowed = false;
       if (redeemed?.role === 'owner') {
         const ownerEmail = await auth.getOwnerEmail();
@@ -745,10 +789,13 @@ export function createApp(overrides = {}, deps = {}) {
         allowed = config.shareMode !== 'private' && (await userDirectory.isAllowed(redeemed.email, { fresh: true }));
       }
       if (!redeemed || !allowed) {
+        const ret = siteAuth.ticketReturnPath(rawTicket);
+        // A reloaded ticket page: already signed in, so go to the tool.
+        if (!redeemed && (await siteCookiePrincipal(req))) return sendRedirect(res, ret, { ...noStore, 'Set-Cookie': clearLogin }, 303);
         return sendPage(res, 400, {
           title: 'Sign-in link expired',
           messageHtml: 'This sign-in link has expired or was already used. Please sign in again.',
-          actions: [{ href: '/_auth/login', label: 'Sign in again' }]
+          actions: [{ href: signInPath(ret), label: 'Sign in again' }]
         }, { ...noStore, 'Set-Cookie': clearLogin });
       }
       const cookie = siteAuth.buildSessionCookie({ email: redeemed.email, role: redeemed.role }, isHttps);
@@ -784,11 +831,15 @@ export function createApp(overrides = {}, deps = {}) {
           signedIn: Boolean(principal && principal.kind !== 'anon'),
           email: principal && principal.kind !== 'anon' ? principal.email : null,
           role: principal ? principal.kind : null,
+          ...(principal?.agent ? { readOnly: true } : {}),
           signInUrl: siteAuthEnabled ? '/_auth/login' : null
         }, headers);
       }
       if (!principal) {
         return sendJson(res, 401, { error: 'Sign in to use this tool.', signInUrl: siteAuthEnabled ? '/_auth/login' : null }, headers);
+      }
+      if (principal.agent && mutating && !(method === 'POST' && /^\/[^/]+\/_query\/?$/.test(sub))) {
+        return sendJson(res, 403, { error: "An agent's preview link can read saved data but not change it. Open the tool from the studio to add or edit items." }, headers);
       }
       const m = sub.match(/^\/([^/]+)(?:\/([^/]+))?\/?$/);
       if (!m) return sendJson(res, 404, { error: 'Not found' }, headers);
@@ -818,7 +869,9 @@ export function createApp(overrides = {}, deps = {}) {
       if (method === 'DELETE') return sendJson(res, 200, await data.remove(principal, collection, second), headers);
       return sendJson(res, 405, { error: 'Method not allowed' }, { ...headers, Allow: 'GET, PATCH, DELETE' });
     } catch (err) {
-      const info = publicErrorInfo(err);
+      const info = asOutage(err)
+        ? { status: 503, message: "IBM Cloud isn't responding right now, so saved data can't be reached. Try again in a few minutes." }
+        : publicErrorInfo(err);
       if (info.status >= 500) logError(`Data request failed: ${method} ${url.pathname}`, err);
       const extra = err?.retryAfterSec ? { 'Retry-After': String(err.retryAfterSec) } : {};
       return sendJson(res, info.status, { error: info.message }, { ...headers, ...extra });
@@ -997,9 +1050,28 @@ export function createApp(overrides = {}, deps = {}) {
         actions: [{ href: '/studio', label: 'Open the studio' }]
       }, noRef);
     }
-    const login = await auth.createOidcLogin(req, isHttps, { site: { h, ret } });
+    const login = await auth.createOidcLogin(req, isHttps, { site: { h, ret }, retry: url.searchParams.get('retry') === '1' });
     if (!login) return sendPage(res, 503, { title: 'Sign-in not available', messageHtml: 'Sign-in is not available right now. Please try again.' }, noRef);
     return sendRedirect(res, login.url, { 'Set-Cookie': login.cookie, ...noRef });
+  }
+
+  /** Where colleagues sign in to the tools, or '' when the bare site address isn't open to them (share links only). */
+  function toolsHref() {
+    if (!siteAuthEnabled || !config.siteOrigin || !['users', 'public'].includes(config.shareMode)) return '';
+    return `${config.siteOrigin}${signInPath('/')}`;
+  }
+
+  /** Who this is after they set a password ('owner' or 'colleague'); 'unknown' when App ID can't say, and the page offers both. */
+  async function passwordAudience(uuid) {
+    if (config.colleagueAccess !== 'invite') return 'owner';
+    try {
+      if (await users.isColleagueUserId(uuid)) return 'colleague';
+      const email = await owner.emailOfUser(uuid);
+      if (email) return email === (await auth.getOwnerEmail()) ? 'owner' : 'colleague';
+    } catch (err) {
+      logError('Working out who set a password failed', err);
+    }
+    return 'unknown';
   }
 
   async function handleStudioRole(req, res, url, method) {
@@ -1048,6 +1120,7 @@ export function createApp(overrides = {}, deps = {}) {
     if (pathname === '/auth/bootstrap' && method === 'GET') {
       const token = url.searchParams.get('token') || '';
       const check = await auth.checkBootstrapToken(token);
+      if (check.code === 'used' && (await auth.getSession(req))) return sendRedirect(res, '/studio', { 'Referrer-Policy': 'no-referrer' });
       if (!check.ok) return sendBootstrapFailure(res, check);
       // Do NOT consume on GET: link-preview bots and scanners would burn the one-time link.
       return sendPage(
@@ -1072,6 +1145,7 @@ export function createApp(overrides = {}, deps = {}) {
       }
       const form = await readFormBody(req);
       const result = await auth.handleBootstrap(form.get('token') || '');
+      if (result.code === 'used' && (await auth.getSession(req))) return sendRedirect(res, '/studio', { 'Referrer-Policy': 'no-referrer' }, 303);
       if (!result.ok) return sendBootstrapFailure(res, result);
       const cookie = auth.buildSessionCookieHeader(result.session, isHttpsRequest(req, config));
       return sendRedirect(res, '/studio', { 'Set-Cookie': cookie, 'Referrer-Policy': 'no-referrer' }, 303);
@@ -1087,7 +1161,7 @@ export function createApp(overrides = {}, deps = {}) {
       if (problem) {
         return sendPage(res, 503, { title: 'Sign-in not set up yet', messageHtml: escapeHtml(problem) });
       }
-      const login = await auth.createOidcLogin(req, isHttps);
+      const login = await auth.createOidcLogin(req, isHttps, { retry: url.searchParams.get('retry') === '1' });
       if (login) {
         return sendRedirect(res, login.url, { 'Set-Cookie': login.cookie });
       }
@@ -1100,7 +1174,10 @@ export function createApp(overrides = {}, deps = {}) {
     if (pathname === '/auth/callback' && method === 'GET') {
       const isHttps = isHttpsRequest(req, config);
       const clearOidc = auth.buildClearOidcCookieHeader(isHttps);
-      const retry = [{ href: '/auth/login', label: 'Sign in again' }];
+      const state = url.searchParams.get('state') || '';
+      // App ID returns the state unchanged, so these say which sign-in this was even when its cookie is gone.
+      const hints = parseStateHints(state);
+      const retry = [{ href: signInAgainHref(hints), label: 'Sign in again' }];
       if (url.searchParams.get('error')) {
         return sendPage(
           res,
@@ -1110,7 +1187,6 @@ export function createApp(overrides = {}, deps = {}) {
         );
       }
       const code = url.searchParams.get('code') || '';
-      const state = url.searchParams.get('state') || '';
       if (!code || !state) {
         return sendPage(
           res,
@@ -1120,8 +1196,22 @@ export function createApp(overrides = {}, deps = {}) {
         );
       }
       const result = await auth.handleOidcCallback(req, code, state);
+      if (!result.ok && result.expired) {
+        // An expired or reloaded sign-in. Already signed in: just go in. Otherwise start a fresh one once, from the
+        // site for hosted tools (its own 10-minute sign-in cookie is as old as this one), then show a way back in.
+        const back = signInAgainHref(hints);
+        const forTool = back !== '/auth/login';
+        if (!forTool && (await auth.getSession(req))) return sendRedirect(res, '/studio', { 'Set-Cookie': clearOidc });
+        if (!hints.retried) return sendRedirect(res, `${back}${forTool ? '&' : '?'}retry=1`, { 'Set-Cookie': clearOidc, 'Referrer-Policy': 'no-referrer' });
+        return sendPage(res, 400, {
+          title: 'Your sign-in timed out',
+          messageHtml: "The sign-in page was open too long, or it was reloaded. Nothing is wrong with your account. If this keeps happening, allow cookies for this site and try again.",
+          actions: retry
+        }, { 'Set-Cookie': clearOidc, 'Referrer-Policy': 'no-referrer' });
+      }
       if (!result.ok) {
-        const actions = result.code === 'not_invited' || result.code === 'not_owner' ? [] : retry;
+        const actions = result.code === 'not_owner' && result.invited && toolsHref() ? [{ href: toolsHref(), label: 'Open your tools' }]
+          : result.code === 'not_invited' || result.code === 'not_owner' ? [] : retry;
         return sendPage(
           res,
           result.status || 400,
@@ -1176,13 +1266,16 @@ export function createApp(overrides = {}, deps = {}) {
     // studio's sign-in instead of App ID's dead-end "password changed" page.
     if (pathname === '/auth/set-password' && (method === 'GET' || method === 'POST')) {
       const noRef = { 'Referrer-Policy': 'no-referrer' };
-      const askAgain = [{ href: '/auth/login', label: 'Go to sign-in' }];
+      const invites = config.colleagueAccess === 'invite';
+      const askAgain = [{ href: '/auth/login', label: invites ? 'Studio sign-in (owner)' : 'Go to sign-in' }];
       const failurePage = (reason) => {
         const pages = {
           invalid: {
             title: 'This link has expired',
             messageHtml:
-              'This set-password link has expired or was already used. On the sign-in page, use <em>Email me a link to set my password</em> to get a new one.'
+              'This set-password link has expired or was already used. ' +
+              (invites ? 'If you were invited to use a tool, ask the person who invited you to send the invite again. If this is your studio, use' : 'On the sign-in page, use') +
+              ' <em>Email me a link to set my password</em>' + (invites ? ' on the sign-in page.' : ' to get a new one.')
           },
           'rate-limited': {
             title: 'Too many attempts',
@@ -1204,7 +1297,7 @@ export function createApp(overrides = {}, deps = {}) {
         title: 'Set your password',
         messageHtml:
           (problem ? `<strong>${escapeHtml(problem)}</strong><br /><br />` : '') +
-          'Choose a password for your Enterprise Vibes Clubhouse studio. Use at least 8 characters; a long passphrase is best.',
+          'Choose a password for your Enterprise Vibes Clubhouse sign-in. Use at least 8 characters; a long passphrase is best.',
         formHtml:
           '<form method="post" action="/auth/set-password" style="display:grid;gap:.75rem;margin-bottom:1.25rem">' +
           `<input type="hidden" name="context" value="${escapeHtml(context)}" />` +
@@ -1236,6 +1329,19 @@ export function createApp(overrides = {}, deps = {}) {
       }
       const result = await owner.setPasswordWithContext(context, password);
       if (result.ok) {
+        const who = await passwordAudience(result.uuid);
+        if (who !== 'owner') {
+          const tools = toolsHref();
+          return sendPage(res, 200, {
+            title: 'Password set',
+            messageHtml: 'Your password is set. ' +
+              (tools ? 'Open your tools and sign in with your email address and your new password.' : 'Open the tool link you were sent and sign in with your email address and your new password.'),
+            actions: [
+              ...(tools ? [{ href: tools, label: 'Open your tools' }] : []),
+              ...(who === 'unknown' ? [{ href: '/auth/login', label: 'Studio sign-in (owner)' }] : [])
+            ]
+          }, noRef);
+        }
         return sendPage(res, 200, {
           title: 'Password set',
           messageHtml: 'Your password is set. Sign in to your studio with your email address and your new password.',
@@ -1256,11 +1362,17 @@ export function createApp(overrides = {}, deps = {}) {
       if (!isSameOriginRequest(req)) {
         return sendJson(res, 403, { error: 'Cross-origin request blocked' });
       }
-      const session = await auth.getSession(req);
-      if (session && session.method !== 'local-dev') {
-        await auth.logout();
-      }
       const clearCookie = auth.buildClearCookieHeader(isHttpsRequest(req, config));
+      try {
+        const session = await auth.getSession(req);
+        if (session && session.method !== 'local-dev') {
+          await auth.logout();
+        }
+      } catch (err) {
+        // Storage is down: this browser is signed out, but other open sessions can't be ended now. Say so.
+        logError('Sign out could not end other sessions', err);
+        return sendJson(res, 503, { error: "You're signed out in this browser, but sessions in other browsers couldn't be ended because the studio can't reach its storage. Sign in and sign out again later to end them." }, { 'Set-Cookie': clearCookie });
+      }
       return sendJson(res, 200, { ok: true }, { 'Set-Cookie': clearCookie });
     }
 
@@ -1510,7 +1622,7 @@ export function createApp(overrides = {}, deps = {}) {
           shareMode: config.shareMode,
           siteOrigin: siteBase(req),
           publicSiteUrl: pub,
-          hostedSiteUrl: pub || previewUrl(req)
+          hostedSiteUrl: pub || previewUrl(req, session)
         });
       }
 
@@ -1667,7 +1779,7 @@ export function createApp(overrides = {}, deps = {}) {
       return sendJson(res, 200, {
         manifest,
         contents,
-        siteUrl: previewUrl(req),
+        siteUrl: previewUrl(req, session),
         publicSiteUrl: publicSiteUrl(req),
         shareMode: config.shareMode,
         siteOrigin: siteBase(req),
@@ -1968,6 +2080,12 @@ export function createApp(overrides = {}, deps = {}) {
         // Carbon enforce mode: 422 carries the violations so the studio/agent can fix them.
         const design = err?.designReport && info.status === 422 ? { designReport: err.designReport } : {};
         return sendJson(res, info.status, { error: info.message, ...design });
+      }
+      const down = asOutage(err, 'the studio');
+      if (down && wantsPage(req)) return sendOutagePage(req, res, down, pathname);
+      if (down) {
+        res.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+        return res.end("IBM Cloud isn't responding right now. Try again in a few minutes.");
       }
       if (pathname.startsWith('/auth/')) {
         return sendPage(res, info.status, {

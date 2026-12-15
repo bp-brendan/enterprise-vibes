@@ -4,7 +4,8 @@ import { httpError } from '../errors.js';
  * Vibes Data collection rules (_meta/data-rules.json), set by the owner in the studio or with MCP data_put_rules.
  *
  * Principals:
- *   owner  the studio owner (site sign-in as owner, the owner's 2-hour preview link, studio APIs, agent tokens)
+ *   owner  the studio owner (site sign-in as owner, the owner's 2-hour preview link, studio APIs); with `agent: true`
+ *          (agent tokens over MCP, an agent's preview link) it reads everything but never writes items
  *   user   a signed-in, invited colleague (COLLEAGUE_ACCESS=invite)
  *   anon   anyone else who can open the site: share-link visitors, and everyone in share_mode "public"
  *
@@ -78,7 +79,8 @@ function owns(principal, doc) {
  */
 export function decide(principal, action, rule, doc = null) {
   if (!principal || !rule || !ACCESS_MODES.includes(rule.access)) return false;
-  if (principal.kind === 'owner') return true;
+  // Agents act for the owner but only read items (MCP data_query, an agent's preview link); they never write or delete.
+  if (principal.kind === 'owner') return principal.agent === true ? action === 'list' || action === 'read' : true;
   if (principal.kind !== 'user' && principal.kind !== 'anon') return false;
   const scope = listScope(principal, rule);
   switch (action) {

@@ -156,7 +156,7 @@ variable "watsonx_ai_model_id" {
 
 variable "auto_reuse_lite_instances" {
   type        = bool
-  description = "When true (default), an existing active Lite Cloud Object Storage instance, Lite watsonx.ai Runtime, free watsonx.ai Studio and (with enable_vibes_data) Lite Cloudant instance in the account are detected at plan time and reused (a bucket / project is added; the instances are never changed or deleted), so a deploy does not fail on the one-Lite-instance-per-account limit. Explicit existing_* inputs always win. Set false to always create new instances. The choice is recorded on the first deploy; do not switch it off on a deployment that reuses an instance (Terraform would replace its bucket with a new one in a new instance)."
+  description = "When true (default), an existing active Lite Cloud Object Storage instance, Lite watsonx.ai Runtime, free watsonx.ai Studio and (with enable_vibes_data) Lite Cloudant instance in the account are detected at plan time and reused (a bucket, project or database is added; this deployment never changes or deletes a reused instance, but undeploying the deployment that created it deletes everything in it), so a deploy does not fail on the one-Lite-instance-per-account limit. Explicit existing_* inputs always win. Set false to always create new instances. The choice is recorded on the first deploy; do not switch it off on a deployment that reuses an instance (Terraform would replace its bucket with a new one in a new instance)."
   default     = true
 }
 
@@ -233,6 +233,12 @@ variable "existing_watsonx_ai_runtime_crn" {
   type        = string
   description = "Already have a Lite watsonx.ai Runtime (pm-20) instance? Paste its CRN (use together with existing_watsonx_ai_project_id). Each account gets one free Lite Runtime instance."
   default     = null
+}
+
+variable "enable_cbr" {
+  type        = bool
+  description = "Create the Context-Based Restrictions (CBR) network zone and the rule on the site bucket. Both are account-level, so the deployer needs the Context-Based Restrictions Administrator role. Set false to deploy without that role: there is then no network rule, and cbr_enforcement_mode and allowed_admin_ips have no effect. Setting it to false on an existing deployment removes its zone and rule."
+  default     = true
 }
 
 variable "cbr_enforcement_mode" {

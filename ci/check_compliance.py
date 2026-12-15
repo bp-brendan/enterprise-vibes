@@ -53,7 +53,7 @@ def check_labels(failures):
         for flavor in product.get("flavors", []):
             where = f"{product['name']}/{flavor['name']}"
             labels.append((f"{where} label", flavor.get("label", "")))
-            labels += [(f"{where} feature", f.get("title", "")) for f in flavor.get("features", [])]
+            labels += [(f"{where} feature", f.get("title", "")) for f in flavor.get("architecture", {}).get("features", [])]
         for where, text in labels:
             if len(text) > LABEL_MAX:
                 failures.append(f"ibm_catalog.json: {where} is over {LABEL_MAX} characters: {text!r}")

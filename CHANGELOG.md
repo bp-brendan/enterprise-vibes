@@ -4,7 +4,36 @@ All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic ver
 
 ## Unreleased
 
+**Deploying**
+
 - **Terraform 1.14.** Every Clubhouse flavor, add-on and starter template now deploys with Terraform 1.14.9 instead of 1.12.2. IBM Cloud Schematics stops all jobs on Terraform 1.12, undeploy included, after 29 January 2027. **Existing deployments need a one-time workspace upgrade before then:** see [docs/support.md](docs/support.md#upgrade-terraform-on-existing-deployments-before-29-january-2027). CI now fails on a missing, mixed or retired Terraform version in the catalog.
+- **The network rule is optional.** New hidden input `enable_cbr` (default `true`, so existing deployments are unchanged): `false` creates no Context-Based Restrictions zone or rule, for deployers without that account-level role, such as Workplane's one click deploy. The `cbr_rule_id` output is then empty and Security Posture says the rule is off.
+- **Least privilege for watsonx.ai.** The studio's trusted profile gets **Viewer and Writer** on watsonx.ai Runtime instead of Viewer and Editor, the same as Workplane.
+- **Internal Tools uses a current model.** The flavor preset the withdrawn `ibm/granite-3-3-8b-instruct`; it now uses `ibm/granite-4-h-small` like the others.
+- **The DevSecOps add-on is no longer offered** on Carbon and Internal Tools until it is listed in the IBM Cloud catalog.
+- **Undeploy guide and warnings.** [docs/undeploy.md](docs/undeploy.md) lists what goes and what stays. The README, the catalog listing and the `getting_started` output now warn that deployments in one account share Lite instances, so undeploying the one that created them deletes the others' data too, and that watsonx.ai setup turns on the account-wide `force_account_scope` setting, which stays on.
+
+**Signing in**
+
+- **An expired sign-in recovers by itself.** It restarts once, then shows a short page with a way back in. People signing in to a hosted tool return to that tool and page, not the owner's studio sign-in. Reloading a finished sign-in, a used launch link or a used tool ticket takes someone who is signed in straight in.
+- **Colleagues' first password.** The set-password email is neutral (the owner and invited colleagues share one App ID template), and after setting a password colleagues go on to their tools instead of the studio.
+- **An Object Storage outage no longer looks like being signed out.** The studio still refuses access, but says IBM Cloud isn't responding. The hosted site and sign-in pages show a friendly outage page, and Sign Out says when it couldn't end other sessions.
+- **Fixed: a crafted return path** (`/.//host`) could send someone to another site after a hosted-tool sign-in.
+
+**Agents and AI**
+
+- **An agent's preview link can't change saved data.** The link an agent token gets opens every page and reads saved data, as `data_query` does, but can't add, change or delete items. It used to carry the owner's rights. An agent can still publish page JavaScript, which runs with the owner's data rights when the owner opens the page.
+- **A used-up watsonx.ai allowance is reported as that**, not as a setup fault.
+
+**Studio**
+
+- **Header with reduced motion:** buttons no longer overlap while resizing between about 1080 and 1280 px.
+- The **Starting point** menu has one arrow, and Security Posture no longer claims the Object Storage plan is always Lite.
+
+**Docs and checks**
+
+- Corrected what the docs say about the site app with Internal Tools on, the App ID Writer role, automatic apply of AI edits, what Sign Out ends, share links in Internal Tools, which inputs are hidden, and the Lite instance lookup. The README permissions include Cloudant.
+- CI now fails on placeholder add-on IDs, unsupported watsonx.ai models, stale release links or image tags, and checks flavor feature titles against the naming rules.
 
 ## v2.4.4
 

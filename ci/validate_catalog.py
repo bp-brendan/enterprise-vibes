@@ -18,8 +18,10 @@ Checks:
 - every starter template in starter-templates/<name>/ has the same input/output parity with its own ibm_catalog.json;
 - image inputs (IMAGE_INPUTS) have an empty default in the catalog and in Terraform, so catalog updates never
   keep a pinned image, and each release.tf release_version matches its changelog (and package.json);
-- placeholders such as TODO-... in dependency IDs are reported as warnings (they must be replaced before the
-  product is onboarded; see docs/catalog-listing/isv-publishing-runbook.md).
+- watsonx.ai model presets and defaults are models the app supports (IBM withdraws models over time);
+- the Clubhouse release notes links and the image tag named in its docs match release.tf;
+- placeholder dependency IDs (TODO-...) fail: offer an add-on only once it is listed and has a real offering ID
+  (see docs/catalog-listing/isv-publishing-runbook.md).
 """
 
 import datetime
@@ -32,9 +34,10 @@ CATALOG = "ibm_catalog.json"
 STARTERS = "starter-templates"
 
 # Add-on product name -> the main-product flavors allowed to offer it. Paid add-ons must stay optional and off
-# by default, and are never offered on the $0 Quickstart flavor.
+# by default, and are never offered on the $0 Quickstart flavor. The DevSecOps add-on is not listed yet, so no flavor
+# offers it; add "carbon" and "internal-tools" here with its real offering ID once it is.
 PAID_ADDONS = {
-    "enterprise-vibes-devsecops": {"carbon", "internal-tools"},
+    "enterprise-vibes-devsecops": set(),
 }
 NEVER_OFFER_PAID_ADDONS_ON = {"quickstart"}
 
@@ -61,6 +64,60 @@ RELEASE_FILES = {
     "modules/team-console-core/release.tf": ("team-console-app/CHANGELOG.md", "team-console-app/package.json"),
     "solutions/quickstart/release.tf": ("CHANGELOG.md", None),
 }
+
+# Terraform folder -> the app source that lists the watsonx.ai models it supports (id: '...').
+MODEL_SOURCES = {
+    "solutions/quickstart": "app/src/watsonx.js",
+    "solutions/team-console": "team-console-app/src/services/watsonx.js",
+}
+MODEL_INPUT = "watsonx_ai_model_id"
+# Docs that name the Clubhouse image tag; each must name the current release.
+IMAGE_TAG_DOCS = ["README.md", "AGENTS.md", "docs/catalog-listing/security-and-compliance.md",
+                  "reference-architectures/enterprise-vibes-architecture.md"]
+
+
+def supported_models(workdir):
+    with open(MODEL_SOURCES[workdir]) as f:
+        src = f.read()
+    block = re.search(r"export const SUPPORTED_(?:GRANITE_)?MODELS = \[(.*?)\n\];", src, re.S)
+    return set(re.findall(r"\bid: '([^']+)'", block.group(1))) if block else set()
+
+
+def check_models(catalog, failures):
+    for workdir, source in MODEL_SOURCES.items():
+        models = supported_models(workdir)
+        if not models:
+            failures.append(f"{source}: could not read the supported watsonx.ai models")
+            continue
+        presets = []
+        with open(os.path.join(workdir, "variables.tf")) as f:
+            m = re.search(r'variable "%s" \{.*?\n\s*default\s*=\s*"([^"]*)"' % MODEL_INPUT, f.read(), re.S)
+        if m:
+            presets.append((f"{workdir}/variables.tf", m.group(1)))
+        for product in catalog["products"]:
+            for flavor in product["flavors"]:
+                if flavor["working_directory"] != workdir:
+                    continue
+                presets += [(f'{product["name"]}/{flavor["name"]}', c.get("default_value"))
+                            for c in flavor.get("configuration", []) if c["key"] == MODEL_INPUT]
+        for where, model in presets:
+            if model not in models:
+                failures.append(f"{where}: {MODEL_INPUT} {model!r} is not a model {source} supports {sorted(models)}")
+
+
+def check_release_mentions(catalog, failures):
+    """The Clubhouse version people read (release notes links, image tag in the docs) is the one that deploys."""
+    with open("solutions/quickstart/release.tf") as f:
+        version = re.search(r'release_version\s*=\s*"([\d.]+)"', f.read()).group(1)
+    for product in catalog["products"]:
+        for flavor in product["flavors"]:
+            if flavor["working_directory"] == "solutions/quickstart" and not flavor["release_notes_url"].endswith(f"/v{version}"):
+                failures.append(f'{product["name"]}/{flavor["name"]}: release_notes_url must end with /v{version}')
+    for path in IMAGE_TAG_DOCS:
+        with open(path) as f:
+            tags = set(re.findall(r"ghcr\.io/bp-brendan/enterprise-vibes:v(\d+\.\d+\.\d+)", f.read()))
+        if tags != {version}:
+            failures.append(f"{path}: names image tag(s) {sorted(tags)}, but release.tf deploys v{version}")
 
 
 def check_image_defaults_and_versions(failures):
@@ -163,6 +220,8 @@ def main():
     products = {p["name"]: p for p in catalog["products"]}
     checked = check_starter_templates(failures)
     check_image_defaults_and_versions(failures)
+    check_models(catalog, failures)
+    check_release_mentions(catalog, failures)
 
     for product in catalog["products"]:
         for flavor in product["flavors"]:
@@ -203,7 +262,8 @@ def main():
                 dname = dep.get("name", "?")
                 for field in ("catalog_id", "id"):
                     if str(dep.get(field, "")).startswith("TODO"):
-                        warnings.append(f"{name}: dependency {dname} {field} is still a placeholder ({dep[field]})")
+                        failures.append(f"{name}: dependency {dname} {field} is a placeholder ({dep[field]}); offer it "
+                                        "only once the product is listed and has a real ID")
                 # Inputs and outputs named by the mapping.
                 target = products.get(dname)
                 target_flavors = [f for f in (target or {}).get("flavors", []) if f["name"] in dep.get("flavors", [])]

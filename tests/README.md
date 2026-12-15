@@ -11,8 +11,6 @@ These tests deploy Enterprise Vibes Clubhouse into a real IBM Cloud account with
 3. validates and deploys it;
 4. undeploys it and deletes the project and the catalog.
 
-The paid DevSecOps add-on is explicitly turned off.
-
 | Test | Flavor | Notes |
 | --- | --- | --- |
 | `TestRunQuickstartProjects` | `quickstart` | \$0 defaults |
@@ -65,6 +63,5 @@ If a run is cancelled mid-deploy, check **Projects** for a leftover `addon-ev-â€
 
 ## Known limits
 
-- **Carbon and Internal Tools need the DevSecOps add-on's offering ID.** Those flavors list the add-on as an optional dependency, and until it is onboarded its `id` is a placeholder (`TODO-DEVSECOPS-ADDON-OFFERING-ID`). The catalog may refuse the import or fail to resolve the dependency tree until the real ID is in `ibm_catalog.json`; see [the runbook](../docs/catalog-listing/isv-publishing-runbook.md). The Quickstart test is not affected.
 - The Projects tests check that deploy and undeploy succeed. The Schematics test also checks outputs and `/healthz`.
 - Prefixes are short because the wrapper appends `-<6 random characters>` and the `prefix` input allows at most 16 characters.

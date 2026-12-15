@@ -3,7 +3,7 @@
 // Each test does what the catalog does when someone deploys the offering: ibmcloud-terratest-wrapper's testaddons
 // package imports this branch of ibm_catalog.json into a temporary private catalog, creates a temporary IBM Cloud
 // project, adds the flavor as a configuration (hidden inputs can be set over the API), validates, deploys, then
-// undeploys and deletes the project and the catalog. The optional, paid DevSecOps add-on is explicitly turned off.
+// undeploys and deletes the project and the catalog.
 //
 // They create real resources and need TF_VAR_ibmcloud_api_key for a Pay-As-You-Go account. Without it they are
 // skipped, so `go vet ./...` and `go test ./...` are safe anywhere. They run only on demand, from the
@@ -17,16 +17,12 @@ import (
 	"os"
 	"testing"
 
-	"github.com/IBM/go-sdk-core/v5/core"
 	"github.com/stretchr/testify/assert"
 	"github.com/terraform-ibm-modules/ibmcloud-terratest-wrapper/cloudinfo"
 	"github.com/terraform-ibm-modules/ibmcloud-terratest-wrapper/testaddons"
 )
 
-const (
-	offeringName       = "enterprise-vibes"
-	devsecopsAddonName = "enterprise-vibes-devsecops"
-)
+const offeringName = "enterprise-vibes"
 
 func skipWithoutProjectsAPIKey(t *testing.T) {
 	t.Helper()
@@ -59,16 +55,6 @@ func setupProjectsOptions(t *testing.T, prefix string, flavor string, inputs map
 	}
 
 	options.AddonConfig = cloudinfo.NewAddonConfigTerraform(options.Prefix, offeringName, flavor, merged)
-	// Never deploy the paid DevSecOps add-on from these tests (it is off by default; this makes it explicit).
-	if flavor != "quickstart" {
-		options.AddonConfig.Dependencies = []cloudinfo.AddonConfig{
-			{
-				OfferingName:   devsecopsAddonName,
-				OfferingFlavor: "code-engine",
-				Enabled:        core.BoolPtr(false),
-			},
-		}
-	}
 	return options
 }
 
@@ -81,7 +67,7 @@ func TestRunQuickstartProjects(t *testing.T) {
 	assert.NoError(t, err, "Quickstart flavor should deploy and undeploy through IBM Cloud Projects")
 }
 
-// TestRunCarbonProjects deploys the Carbon flavor through IBM Cloud Projects, without the DevSecOps add-on.
+// TestRunCarbonProjects deploys the Carbon flavor through IBM Cloud Projects.
 func TestRunCarbonProjects(t *testing.T) {
 	skipWithoutProjectsAPIKey(t)
 
@@ -93,7 +79,7 @@ func TestRunCarbonProjects(t *testing.T) {
 }
 
 // TestRunInternalToolsProjects deploys the Internal Tools flavor (team sign-in, invites, Vibes Data on Cloudant
-// Lite) through IBM Cloud Projects, without the DevSecOps add-on.
+// Lite) through IBM Cloud Projects.
 func TestRunInternalToolsProjects(t *testing.T) {
 	skipWithoutProjectsAPIKey(t)
 

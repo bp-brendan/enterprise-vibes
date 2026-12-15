@@ -34,7 +34,7 @@
         "free hosting"
       ],
       "short_description": "Your own website studio and host in IBM Cloud, $0 on free plans. Build with AI or any MCP agent, deploy from a repo, share a link.",
-      "long_description": "Your own private studio and website host, running in your own IBM Cloud account on free plans. Make launch pages, event sites, demos, prototypes and team dashboards.\n\n### Build it your way\n\n- Drop in an HTML file or a ZIP, or connect a repo to publish on every push.\n- Describe a change to the built-in AI assistant (watsonx.ai, 300,000 free tokens a month).\n- Or use your own coding agent: Agent Connect gives IBM Bob, Claude Code, Cursor or any MCP agent one prompt with a fresh, expiring key.\n\n### Share and keep track\n\n- Share with an expiring link, open it to everyone, or keep it to yourself. Revibe links let people remix it.\n- Every save is a version: compare, roll back and pin the keepers.\n\n### New in v2.4\n\n- **Strict script policy (optional):** hosted pages run only their own script files, with no inline or third-party scripts.\n- **Keep the site warm (optional):** skips the 10 to 30 second wait on the first visit after idle (leaves the free tier, about US$10 a month).\n- **Wake-up retries:** the studio, the agent guide and MCP retry the first request after idle on their own.\n\n### Flavors\n\n- **Quickstart:** a personal studio.\n- **Carbon:** checks every save for correct Carbon components.\n- **Internal Tools:** colleagues you invite sign in to your tools and save data.\n\n### Safe by default\n\nOnly you can get into the studio, your pages live on their own address, and no cloud keys are stored. Everything is prefilled, and IBM Cloud Projects shows a $0/month estimate before you deploy.\n\n### Good to know\n\n- You need a Pay-As-You-Go or Subscription IBM Cloud account with admin access (or the listed permissions).\n- IBM can delete free Lite services after 30 days with no activity, taking your site with them, so use Export in the studio now and then (upload the export to restore).\n\nAn independent product by Best Practice. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.",
+      "long_description": "Your own private studio and website host, running in your own IBM Cloud account on free plans. Make launch pages, event sites, demos, prototypes and team dashboards.\n\n### Build it your way\n\n- Drop in an HTML file or a ZIP, or connect a repo to publish on every push.\n- Describe a change to the built-in AI assistant (watsonx.ai, 300,000 free tokens a month).\n- Or use your own coding agent: Agent Connect gives IBM Bob, Claude Code, Cursor or any MCP agent one prompt with a fresh, expiring key.\n\n### Share and keep track\n\n- Share with an expiring link, open it to everyone, or keep it to yourself. Revibe links let people remix it.\n- Every save is a version: compare, roll back and pin the keepers.\n\n### New in v2.4\n\n- **Strict script policy (optional):** hosted pages run only their own script files, with no inline or third-party scripts.\n- **Keep the site warm (optional):** skips the 10 to 30 second wait on the first visit after idle (leaves the free tier, about US$10 a month).\n- **Wake-up retries:** the studio, the agent guide and MCP retry the first request after idle on their own.\n\n### Flavors\n\n- **Quickstart:** a personal studio.\n- **Carbon:** checks every save for correct Carbon components.\n- **Internal Tools:** colleagues you invite sign in to your tools and save data.\n\n### Safe by default\n\nOnly you can get into the studio, your pages live on their own address, and no cloud keys are stored. Everything is prefilled, and IBM Cloud Projects shows a $0/month estimate before you deploy.\n\n### Good to know\n\n- You need a Pay-As-You-Go or Subscription IBM Cloud account with admin access (or the listed permissions).\n- If your account already has free Lite instances (Object Storage, watsonx.ai, Cloudant), this reuses them. Undeploying the deployment that created an instance deletes that instance and everything in it, including the sites and data of other deployments that share it. Export first, and undeploy that one last.\n- watsonx.ai setup turns on an account-wide watsonx setting (resources limited to your own account, `force_account_scope`). It stays on after you undeploy.\n- IBM can delete free Lite services after 30 days with no activity, taking your site with them, so use Export in the studio now and then (upload the export to restore).\n\nAn independent product by Best Practice. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.",
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/README.md",
       "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/enterprise-vibes-icon.png",
       "provider_name": "Best Practice",
@@ -71,7 +71,7 @@
           "ignore_readme": true,
           "terraform_version": "1.14.9",
           "working_directory": "solutions/quickstart",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.3.1",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.4.4",
           "short_description": "Your free personal studio: build with AI or any MCP agent from one prompt, deploy from a repo, and share with a link.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
@@ -97,7 +97,7 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the watsonx.ai Runtime Lite instance and grant the studio trusted profile access to it."
+              "notes": "Create the watsonx.ai Runtime Lite instance and grant the studio trusted profile Viewer and Writer on it."
             },
             {
               "service_name": "data-science-experience",
@@ -118,7 +118,7 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the CBR network zone and bucket rule."
+              "notes": "Only when enable_cbr is true (the default): create the CBR network zone and bucket rule."
             },
             {
               "service_name": "appid",
@@ -672,7 +672,7 @@
               "required": false,
               "hidden": true,
               "default_value": true,
-              "description": "Detect an existing active Lite Object Storage instance, Lite watsonx.ai Runtime, free watsonx.ai Studio and (with Vibes Data) Lite Cloudant instance in the account and reuse them (a bucket or project is added; the instances are never changed or deleted), so the deploy does not fail on the one-Lite-instance-per-account limit."
+              "description": "Detect an existing active Lite Object Storage instance, Lite watsonx.ai Runtime, free watsonx.ai Studio and (with Vibes Data) Lite Cloudant instance in the account and reuse them (a bucket, project or database is added; this deployment never changes or deletes a reused instance, but undeploying the deployment that created it deletes everything in it), so the deploy does not fail on the one-Lite-instance-per-account limit."
             },
             {
               "key": "existing_cos_instance_crn",
@@ -763,12 +763,21 @@
               "description": "Only needed if auto-detection is off: CRN of an existing watsonx.ai Runtime instance (accounts get one free Lite instance)."
             },
             {
+              "key": "enable_cbr",
+              "display_name": "Create Network Rule (CBR)",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": true,
+              "description": "Create the Context-Based Restrictions zone and the rule on the site bucket (default). They are account-level, so the deployer needs the Context-Based Restrictions Administrator role. Turn off to deploy without that role: there is then no network rule, and cbr_enforcement_mode and allowed_admin_ips have no effect."
+            },
+            {
               "key": "cbr_enforcement_mode",
               "type": "string",
               "required": false,
               "hidden": true,
               "default_value": "report",
-              "description": "CBR rule on the site bucket. report (default) only logs what would be blocked; enabled blocks access from outside Code Engine, Schematics and allowed_admin_ips; disabled turns the rule off.",
+              "description": "CBR rule on the site bucket. report (default) only logs what would be blocked; enabled blocks access from outside Code Engine, Schematics and allowed_admin_ips; disabled turns the rule off. Needs enable_cbr.",
               "options": [
                 {
                   "displayname": "report (log only)",
@@ -916,7 +925,7 @@
             },
             {
               "key": "cbr_rule_id",
-              "description": "Context-Based Restrictions rule ID covering the site bucket (report-only by default)."
+              "description": "Context-Based Restrictions rule ID covering the site bucket (report-only by default; empty when enable_cbr is false)."
             },
             {
               "key": "watsonx_ai_project_id",
@@ -967,7 +976,7 @@
               },
               {
                 "title": "Company SSO (SAML)",
-                "description": "Optional: let people sign in with your company account. Paste your identity provider's metadata into the new hidden sso_idp_metadata_xml input, or deploy the separate Company SSO (SAML) add-on. Off by default; the one-click deploy is unchanged. Only the owner (and invited colleagues in Internal Tools) can get in."
+                "description": "Optional: let people sign in with your company account. Paste your identity provider's metadata into the sso_idp_metadata_xml input, or deploy the separate Company SSO (SAML) add-on. Off by default; the one-click deploy is unchanged. Only the owner (and invited colleagues in Internal Tools) can get in."
               }
             ]
           }
@@ -981,7 +990,7 @@
           "ignore_readme": true,
           "terraform_version": "1.14.9",
           "working_directory": "solutions/quickstart",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.3.2",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.4.4",
           "short_description": "Polished IBM Carbon pages from the very first prompt, checked on every save. Same free studio, sharing and AI.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
@@ -1007,7 +1016,7 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the watsonx.ai Runtime Lite instance and grant the studio trusted profile access to it."
+              "notes": "Create the watsonx.ai Runtime Lite instance and grant the studio trusted profile Viewer and Writer on it."
             },
             {
               "service_name": "data-science-experience",
@@ -1028,7 +1037,7 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the CBR network zone and bucket rule."
+              "notes": "Only when enable_cbr is true (the default): create the CBR network zone and bucket rule."
             },
             {
               "service_name": "appid",
@@ -1582,7 +1591,7 @@
               "required": false,
               "hidden": true,
               "default_value": true,
-              "description": "Detect an existing active Lite Object Storage instance, Lite watsonx.ai Runtime, free watsonx.ai Studio and (with Vibes Data) Lite Cloudant instance in the account and reuse them (a bucket or project is added; the instances are never changed or deleted), so the deploy does not fail on the one-Lite-instance-per-account limit."
+              "description": "Detect an existing active Lite Object Storage instance, Lite watsonx.ai Runtime, free watsonx.ai Studio and (with Vibes Data) Lite Cloudant instance in the account and reuse them (a bucket, project or database is added; this deployment never changes or deletes a reused instance, but undeploying the deployment that created it deletes everything in it), so the deploy does not fail on the one-Lite-instance-per-account limit."
             },
             {
               "key": "existing_cos_instance_crn",
@@ -1673,12 +1682,21 @@
               "description": "Only needed if auto-detection is off: CRN of an existing watsonx.ai Runtime instance (accounts get one free Lite instance)."
             },
             {
+              "key": "enable_cbr",
+              "display_name": "Create Network Rule (CBR)",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": true,
+              "description": "Create the Context-Based Restrictions zone and the rule on the site bucket (default). They are account-level, so the deployer needs the Context-Based Restrictions Administrator role. Turn off to deploy without that role: there is then no network rule, and cbr_enforcement_mode and allowed_admin_ips have no effect."
+            },
+            {
               "key": "cbr_enforcement_mode",
               "type": "string",
               "required": false,
               "hidden": true,
               "default_value": "report",
-              "description": "CBR rule on the site bucket. report (default) only logs what would be blocked; enabled blocks access from outside Code Engine, Schematics and allowed_admin_ips; disabled turns the rule off.",
+              "description": "CBR rule on the site bucket. report (default) only logs what would be blocked; enabled blocks access from outside Code Engine, Schematics and allowed_admin_ips; disabled turns the rule off. Needs enable_cbr.",
               "options": [
                 {
                   "displayname": "report (log only)",
@@ -1826,7 +1844,7 @@
             },
             {
               "key": "cbr_rule_id",
-              "description": "Context-Based Restrictions rule ID covering the site bucket (report-only by default)."
+              "description": "Context-Based Restrictions rule ID covering the site bucket (report-only by default; empty when enable_cbr is false)."
             },
             {
               "key": "watsonx_ai_project_id",
@@ -1877,37 +1895,10 @@
               },
               {
                 "title": "Company SSO (SAML)",
-                "description": "Optional: let people sign in with your company account. Paste your identity provider's metadata into the new hidden sso_idp_metadata_xml input, or deploy the separate Company SSO (SAML) add-on. Off by default; the one-click deploy is unchanged. Only the owner (and invited colleagues in Internal Tools) can get in."
+                "description": "Optional: let people sign in with your company account. Paste your identity provider's metadata into the sso_idp_metadata_xml input, or deploy the separate Company SSO (SAML) add-on. Off by default; the one-click deploy is unchanged. Only the owner (and invited colleagues in Internal Tools) can get in."
               }
             ]
-          },
-          "dependency_version_2": true,
-          "dependencies": [
-            {
-              "name": "enterprise-vibes-devsecops",
-              "description": "Paid add-on (off by default): IBM DevSecOps pipelines that build, scan and deploy your site or app repo. Costs roughly $40 to $420 a month while deployed; the Clubhouse itself stays $0.",
-              "catalog_id": "82410406-7835-4226-80f8-d20a152827d7",
-              "id": "TODO-DEVSECOPS-ADDON-OFFERING-ID",
-              "version": ">=2.1.2",
-              "flavors": [
-                "code-engine"
-              ],
-              "optional": true,
-              "on_by_default": false,
-              "input_mapping": [
-                {
-                  "dependency_input": "prefix",
-                  "version_input": "prefix",
-                  "reference_version": true
-                },
-                {
-                  "dependency_input": "region",
-                  "version_input": "region",
-                  "reference_version": true
-                }
-              ]
-            }
-          ]
+          }
         },
         {
           "name": "internal-tools",
@@ -1918,7 +1909,7 @@
           "ignore_readme": true,
           "terraform_version": "1.14.9",
           "working_directory": "solutions/quickstart",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.3.2",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.4.4",
           "short_description": "Forms, trackers and dashboards your team signs in to use, with data that sticks around. Invite colleagues by email; $0 on Lite plans.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
@@ -1944,7 +1935,7 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the watsonx.ai Runtime Lite instance and grant the studio trusted profile access to it."
+              "notes": "Create the watsonx.ai Runtime Lite instance and grant the studio trusted profile Viewer and Writer on it."
             },
             {
               "service_name": "data-science-experience",
@@ -1965,7 +1956,7 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the CBR network zone and bucket rule."
+              "notes": "Only when enable_cbr is true (the default): create the CBR network zone and bucket rule."
             },
             {
               "service_name": "appid",
@@ -2004,7 +1995,7 @@
               },
               {
                 "title": "Who can use it",
-                "description": "Only you can build. Colleagues you invite sign in to use your tools, and nobody else gets in."
+                "description": "Only you can build. Colleagues you invite sign in to use your tools. Share links you create also open them, without sign-in."
               },
               {
                 "title": "Saved data",
@@ -2475,7 +2466,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "ibm/granite-3-3-8b-instruct"
+              "default_value": "ibm/granite-4-h-small"
             },
             {
               "key": "cos_plan",
@@ -2519,7 +2510,7 @@
               "required": false,
               "hidden": true,
               "default_value": true,
-              "description": "Detect an existing active Lite Object Storage instance, Lite watsonx.ai Runtime, free watsonx.ai Studio and (with Vibes Data) Lite Cloudant instance in the account and reuse them (a bucket or project is added; the instances are never changed or deleted), so the deploy does not fail on the one-Lite-instance-per-account limit."
+              "description": "Detect an existing active Lite Object Storage instance, Lite watsonx.ai Runtime, free watsonx.ai Studio and (with Vibes Data) Lite Cloudant instance in the account and reuse them (a bucket, project or database is added; this deployment never changes or deletes a reused instance, but undeploying the deployment that created it deletes everything in it), so the deploy does not fail on the one-Lite-instance-per-account limit."
             },
             {
               "key": "existing_cos_instance_crn",
@@ -2610,12 +2601,21 @@
               "description": "Only needed if auto-detection is off: CRN of an existing watsonx.ai Runtime instance (accounts get one free Lite instance)."
             },
             {
+              "key": "enable_cbr",
+              "display_name": "Create Network Rule (CBR)",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": true,
+              "description": "Create the Context-Based Restrictions zone and the rule on the site bucket (default). They are account-level, so the deployer needs the Context-Based Restrictions Administrator role. Turn off to deploy without that role: there is then no network rule, and cbr_enforcement_mode and allowed_admin_ips have no effect."
+            },
+            {
               "key": "cbr_enforcement_mode",
               "type": "string",
               "required": false,
               "hidden": true,
               "default_value": "report",
-              "description": "CBR rule on the site bucket. report (default) only logs what would be blocked; enabled blocks access from outside Code Engine, Schematics and allowed_admin_ips; disabled turns the rule off.",
+              "description": "CBR rule on the site bucket. report (default) only logs what would be blocked; enabled blocks access from outside Code Engine, Schematics and allowed_admin_ips; disabled turns the rule off. Needs enable_cbr.",
               "options": [
                 {
                   "displayname": "report (log only)",
@@ -2763,7 +2763,7 @@
             },
             {
               "key": "cbr_rule_id",
-              "description": "Context-Based Restrictions rule ID covering the site bucket (report-only by default)."
+              "description": "Context-Based Restrictions rule ID covering the site bucket (report-only by default; empty when enable_cbr is false)."
             },
             {
               "key": "watsonx_ai_project_id",
@@ -2814,37 +2814,10 @@
               },
               {
                 "title": "Company SSO (SAML)",
-                "description": "Optional: let people sign in with your company account. Paste your identity provider's metadata into the new hidden sso_idp_metadata_xml input, or deploy the separate Company SSO (SAML) add-on. Off by default; the one-click deploy is unchanged. Only the owner (and invited colleagues in Internal Tools) can get in."
+                "description": "Optional: let people sign in with your company account. Paste your identity provider's metadata into the sso_idp_metadata_xml input, or deploy the separate Company SSO (SAML) add-on. Off by default; the one-click deploy is unchanged. Only the owner (and invited colleagues in Internal Tools) can get in."
               }
             ]
-          },
-          "dependency_version_2": true,
-          "dependencies": [
-            {
-              "name": "enterprise-vibes-devsecops",
-              "description": "Paid add-on (off by default): IBM DevSecOps pipelines that build, scan and deploy your site or app repo. Costs roughly $40 to $420 a month while deployed; the Clubhouse itself stays $0.",
-              "catalog_id": "82410406-7835-4226-80f8-d20a152827d7",
-              "id": "TODO-DEVSECOPS-ADDON-OFFERING-ID",
-              "version": ">=2.1.2",
-              "flavors": [
-                "code-engine"
-              ],
-              "optional": true,
-              "on_by_default": false,
-              "input_mapping": [
-                {
-                  "dependency_input": "prefix",
-                  "version_input": "prefix",
-                  "reference_version": true
-                },
-                {
-                  "dependency_input": "region",
-                  "version_input": "region",
-                  "reference_version": true
-                }
-              ]
-            }
-          ]
+          }
         }
       ]
     },
@@ -2953,7 +2926,7 @@
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-architecture.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "Reference architecture: IBM Cloud Projects deploys the studio and site apps, the bucket, App ID and trusted profiles; agents connect over MCP, repos deploy on push; optional Cloudant, SAML and paid DevSecOps add-ons."
+                "description": "Reference architecture: IBM Cloud Projects deploys the studio and site apps, the bucket, App ID and trusted profiles; agents connect over MCP, repos deploy on push; Cloudant and the SAML add-on are optional."
               }
             ]
           },
@@ -3122,7 +3095,7 @@
         "enterprise vibes clubhouse"
       ],
       "short_description": "Paid add-on: IBM DevSecOps pipelines that build, scan and deploy your Vibes site or app repo to Code Engine.",
-      "long_description": "### What it costs\n\nThis add-on costs money; the Clubhouse itself stays $0. While it's deployed, IBM bills your account for the Continuous Delivery professional plan, the Secrets Manager instance the pipelines read their keys from, the Object Storage bucket that keeps compliance evidence, Container Registry and the Code Engine projects your builds run in: roughly $40 to $420 a month for one owner (see the docs for the estimate and its assumptions).\n\n### What you get\n\nIBM's own DevSecOps Application Lifecycle Management architecture, set up for the repository you give it.\n\n- Every push is built from your Dockerfile, scanned for vulnerable dependencies, secrets and code issues, and test-deployed to Code Engine.\n- Passing builds are promoted to production with an evidence trail.\n- A scheduled compliance pipeline re-scans what's running.\n\n### Good to know\n\n- An optional add-on on the Carbon and Internal Tools flavors (never on Quickstart), or on its own.\n- You need an existing Secrets Manager instance and an evidence bucket (IBM's DevSecOps Solution For Apps stack can create them).\n- Undeploy it to stop the charges.\n\nAn independent product by Best Practice. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.",
+      "long_description": "### What it costs\n\nThis add-on costs money; the Clubhouse itself stays $0. While it's deployed, IBM bills your account for the Continuous Delivery professional plan, the Secrets Manager instance the pipelines read their keys from, the Object Storage bucket that keeps compliance evidence, Container Registry and the Code Engine projects your builds run in: roughly $40 to $420 a month for one owner (see the docs for the estimate and its assumptions).\n\n### What you get\n\nIBM's own DevSecOps Application Lifecycle Management architecture, set up for the repository you give it.\n\n- Every push is built from your Dockerfile, scanned for vulnerable dependencies, secrets and code issues, and test-deployed to Code Engine.\n- Passing builds are promoted to production with an evidence trail.\n- A scheduled compliance pipeline re-scans what's running.\n\n### Good to know\n\n- Deployed on its own, next to the Clubhouse.\n- You need an existing Secrets Manager instance and an evidence bucket (IBM's DevSecOps Solution For Apps stack can create them).\n- Undeploy it to stop the charges.\n\nAn independent product by Best Practice. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.",
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/devsecops-addon.md",
       "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/enterprise-vibes-icon.png",
       "provider_name": "Best Practice",
@@ -3298,7 +3271,7 @@
                 "description": "CI builds, scans and test-deploys; CD promotes with evidence; CC re-scans on a schedule."
               },
               {
-                "title": "Paid services",
+                "title": "Running costs",
                 "description": "Continuous Delivery professional, Secrets Manager, Object Storage evidence bucket, Container Registry and two Code Engine projects."
               }
             ],
@@ -3309,7 +3282,7 @@
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/enterprise-vibes-architecture.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "Reference architecture: IBM Cloud Projects deploys the studio and site apps, the bucket, App ID and trusted profiles; agents connect over MCP, repos deploy on push; optional Cloudant, SAML and paid DevSecOps add-ons."
+                "description": "Reference architecture: IBM Cloud Projects deploys the studio and site apps, the bucket, App ID and trusted profiles; agents connect over MCP, repos deploy on push; Cloudant and the SAML add-on are optional."
               }
             ]
           },
