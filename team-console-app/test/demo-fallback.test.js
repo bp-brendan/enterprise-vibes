@@ -12,7 +12,7 @@ import { createWatsonxService } from '../src/services/watsonx.js';
 import { createStore } from '../src/store.js';
 import { fakeIamService, jsonResponse, makeTempDir, offlineFetch, PROD_ENV, startServer } from './helpers.js';
 
-const SAMPLE_PROJECT_NAMES = /prod-internal-radio|dev-sandbox-vpc|stage-analytics-lake|team-ai-gateway|edge-observability-hub/;
+const SAMPLE_PROJECT_NAMES = /prod-internal-radio|dev-sandbox-vpc|stage-analytics-lake|team-ai-gateway|edge-observability-hub|retail-platform-prod/;
 const noIam = { isConfigured: () => false, getAccessToken: async () => { throw new Error('no IAM'); } };
 const liveIam = { isConfigured: () => true, getAccessToken: async () => 'iam-tok' };
 
@@ -53,7 +53,7 @@ test('a working Projects API returns only the real projects', async () => {
 
 test('demo mode still shows the sample projects', async () => {
   const projects = await createProjectsService(loadConfig({ DEMO_MODE: 'true' })).listProjects();
-  assert.equal(projects.length, 5);
+  assert.equal(projects.length, 6);
   assert.match(projects.map((p) => p.name).join(' '), SAMPLE_PROJECT_NAMES);
 });
 

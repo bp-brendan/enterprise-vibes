@@ -130,6 +130,7 @@ const PROJECT_SERVICE_HINTS = [
   { re: /postgres|redis|mongo|etcd|elasticsearch|databases?/, keywords: ['databases for'] },
   { re: /spark|analytics|dataengine|data.?engine|metastore|iceberg/, keywords: ['analytics engine', 'data engine', 'watsonx.data'] },
   { re: /transit.?gateway/, keywords: ['transit gateway'] },
+  { re: /event.?streams|messagehub|kafka/, keywords: ['event streams'] },
   { re: /container.?registry|\bicr\b|\bcr_/, keywords: ['container registry'] }
 ];
 
@@ -572,5 +573,6 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
 
 const DEMO_IBM_NOTICES = [
   { tone: 'red', category: 'incident', title: 'Degraded performance: Code Engine app deployments in us-south (Dallas)', url: 'https://cloud.ibm.com/status', publishedAt: '2026-12-14T08:10:00.000Z' },
+  { tone: 'red', category: 'incident', title: 'Investigating: Event Streams producer latency in us-south (Dallas)', url: 'https://cloud.ibm.com/status', publishedAt: '2026-12-14T10:40:00.000Z' },
   { tone: 'yellow', category: 'maintenance', title: 'PLANNED: Object Storage maintenance in eu-de (Frankfurt)', url: 'https://cloud.ibm.com/status', publishedAt: '2026-12-13T12:00:00.000Z' }
 ];
