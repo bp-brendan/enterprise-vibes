@@ -725,6 +725,32 @@ resource "ibm_iam_access_group_policy" "deploy_services" {
   }
 }
 
+# Other resource groups team catalog deploys may use (deploy_allowed_resource_groups): the same two policies in each,
+# so a deploy into an allowed group has the access it needs and none outside them. Each group must already exist.
+data "ibm_resource_group" "deploy_allowed" {
+  for_each = toset(local.deploy_extra_resource_groups)
+  name     = each.value
+}
+
+resource "ibm_iam_access_group_policy" "deploy_extra_resource_group" {
+  for_each        = var.one_click_deploy_profile ? data.ibm_resource_group.deploy_allowed : {}
+  access_group_id = ibm_iam_access_group.deploy[0].id
+  roles           = ["Viewer"]
+  resources {
+    resource_type = "resource-group"
+    resource      = each.value.id
+  }
+}
+
+resource "ibm_iam_access_group_policy" "deploy_extra_services" {
+  for_each        = var.one_click_deploy_profile ? data.ibm_resource_group.deploy_allowed : {}
+  access_group_id = ibm_iam_access_group.deploy[0].id
+  roles           = ["Editor", "Manager"]
+  resources {
+    resource_group_id = each.value.id
+  }
+}
+
 # The app adds each project it creates to the deploy profile's trust (IAM Identity API, POST
 # /v1/profiles/{id}/identities/crn). Workplane never deletes projects (the self-destruct timer only undeploys, which
 # still needs the trust), so entries stay until someone removes them in IAM; a deleted project's CRN can't be assumed.
@@ -883,6 +909,16 @@ resource "ibm_code_engine_app" "console" {
     type  = "literal"
     name  = "RESOURCE_GROUP_ID"
     value = local.resource_group_id
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "RESOURCE_GROUP_NAME"
+    value = local.resource_group_name
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "DEPLOY_ALLOWED_RESOURCE_GROUPS"
+    value = jsonencode(local.deploy_extra_resource_groups)
   }
   run_env_variables {
     type  = "literal"

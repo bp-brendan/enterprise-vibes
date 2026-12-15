@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EXPIRES_TAG, parseExpiry } from '../src/ephemeral.js';
-import { PROD_ENV, fakeGithub, fakeIamService, loadRepoFixture, repoEnv, startServer } from './helpers.js';
+import { PROD_ENV, addResourceGroupInput, fakeGithub, fakeIamService, loadRepoFixture, repoEnv, startServer } from './helpers.js';
 
 const HOUR = 60 * 60 * 1000;
 const ADMIN = 'admin@corp.example';
@@ -123,6 +123,7 @@ test('projects start only from team catalog items, the timer policy always appli
     assert.equal(projectsService.projects.length, 0);
 
     assert.equal((await call(admin, 'POST', '/api/catalog/team-das', { id: 'da-vpc-landing-zone', name: 'deploy-arch-ibm-slz-vpc', label: 'VPC Landing Zone' })).status, 201);
+    await addResourceGroupInput(srv.store, 'da-vpc-landing-zone');
     assert.equal((await call(user, 'POST', '/api/projects', { name: 'wrong-cat', catalogId: 'other-catalog', offeringId: 'da-vpc-landing-zone' })).status, 400);
     assert.equal((await call(user, 'POST', '/api/projects', { name: 'wrong-flavor', offeringId: 'da-vpc-landing-zone', flavorName: 'Nope' })).status, 400);
 

@@ -3641,7 +3641,7 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Only with one_click_deploy_profile (on by default), in the Workplane resource group only: give the Deploys access group Viewer on the resource group and Editor and Manager on the services in it, so IBM Cloud Projects can create One click deploy templates' resources there. Granting those roles needs Administrator on the services in that resource group."
+              "notes": "Only with one_click_deploy_profile (on by default), in the Workplane resource group and any deploy_allowed_resource_groups only: give the Deploys access group Viewer on each group and Editor and Manager on the services in it, so IBM Cloud Projects can create team catalog templates' resources there. Granting those roles needs Administrator on the services in those resource groups."
             },
             {
               "service_name": "user-management",
@@ -4010,6 +4010,14 @@
               "description": "Create the trusted profile IBM Cloud Projects deploys One click deploy templates with, so Deploy runs end to end (validate, approve, deploy). It trusts only the projects Workplane creates and creates resources only in the Workplane resource group (add policies to its Deploys access group for templates that need more). Its IAM Identity Administrator role, which IBM requires, is account-wide: a deploy with it can manage the account's service IDs, API keys and trusted profiles, and any member with Projects Editor can deploy with it. Free. Off: set each configuration's authentication in IBM Cloud Projects."
             },
             {
+              "key": "deploy_allowed_resource_groups",
+              "display_name": "Allowed Resource Groups for Deploys",
+              "type": "array",
+              "required": false,
+              "default_value": [],
+              "description": "Optional. Other resource groups, by name, that team catalog deploys may go to besides Workplane's own (at most 4), such as [\"sandbox\"]. Empty (default): Workplane's group only. Workplane fills and locks every template's resource group input with an allowed group and refuses any other; Admins pick from these groups in Customize. With One Click Deploy Profile, each group also gets the Deploys access group's Viewer on the group and Editor and Manager on the services in it. Each group must already exist. Free."
+            },
+            {
               "key": "mcp_user_tokens_enabled",
               "display_name": "Member Self-Service MCP Keys",
               "type": "boolean",
@@ -4040,7 +4048,7 @@
               "type": "string",
               "required": false,
               "default_value": "",
-              "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: title, brand.icon, brand.customIconUrl, brand.theme, brand.tokens, brand.iconPack, brand.fonts.text, brand.fonts.headings, brand.fonts.code, assistant.name, assistant.subtitle, assistant.icon, assistant.customIconUrl, homeLayout.order, homeLayout.hidden, apps, shortcuts, skillLabels, assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, activity.adminsOnly, assistant.model, assistant.attachments, mcp.enabled, mcp.userTokens, mcp.oauthEnabled, mcp.oauthMaxSessionDays, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams, ephemeral.defaultTtlHours, ephemeral.maxTtlHours, ephemeral.allowNever, ephemeral.maxActivePerUser, notifications.enabled, notifications.routes, agents.writeEnabled, agents.readOnly, agents.actions.extend_self_destruct, agents.actions.start_project_from_team_catalog, agents.actions.add_team_note, agents.actions.propose_skill, agents.actions.pin_project_output, agents.actions.reorder_apps, agents.actions.post_broadcast, agents.actions.clear_broadcast, orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx, notifications.manageDestinations. The orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx and notifications.manageDestinations keys replace auto_register_orchestrate, orchestrate_write_access, ai_provider, ai_fallback_to_watsonx and event_notifications_manage_destinations at deploy. Locked settings show as \"Locked by Platform Team\" and can't be changed in Workplane or the team repo."
+              "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: title, brand.icon, brand.customIconUrl, brand.theme, brand.tokens, brand.iconPack, brand.fonts.text, brand.fonts.headings, brand.fonts.code, assistant.name, assistant.subtitle, assistant.icon, assistant.customIconUrl, homeLayout.order, homeLayout.hidden, apps, shortcuts, skillLabels, assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, activity.adminsOnly, assistant.model, assistant.attachments, mcp.enabled, mcp.userTokens, mcp.oauthEnabled, mcp.oauthMaxSessionDays, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams, ephemeral.defaultTtlHours, ephemeral.maxTtlHours, ephemeral.allowNever, ephemeral.maxActivePerUser, deploy.allowedResourceGroups, notifications.enabled, notifications.routes, agents.writeEnabled, agents.readOnly, agents.actions.extend_self_destruct, agents.actions.start_project_from_team_catalog, agents.actions.add_team_note, agents.actions.propose_skill, agents.actions.pin_project_output, agents.actions.reorder_apps, agents.actions.post_broadcast, agents.actions.clear_broadcast, orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx, notifications.manageDestinations. The orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx and notifications.manageDestinations keys replace auto_register_orchestrate, orchestrate_write_access, ai_provider, ai_fallback_to_watsonx and event_notifications_manage_destinations at deploy. Locked settings show as \"Locked by Platform Team\" and can't be changed in Workplane or the team repo."
             },
             {
               "key": "orchestrate_instance_crn",
@@ -4663,7 +4671,7 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Only with one_click_deploy_profile (on by default), in the Workplane resource group only: give the Deploys access group Viewer on the resource group and Editor and Manager on the services in it, so IBM Cloud Projects can create One click deploy templates' resources there. Granting those roles needs Administrator on the services in that resource group."
+              "notes": "Only with one_click_deploy_profile (on by default), in the Workplane resource group and any deploy_allowed_resource_groups only: give the Deploys access group Viewer on each group and Editor and Manager on the services in it, so IBM Cloud Projects can create team catalog templates' resources there. Granting those roles needs Administrator on the services in those resource groups."
             },
             {
               "service_name": "user-management",
@@ -5032,6 +5040,14 @@
               "description": "Create the trusted profile IBM Cloud Projects deploys One click deploy templates with, so Deploy runs end to end (validate, approve, deploy). It trusts only the projects Workplane creates and creates resources only in the Workplane resource group (add policies to its Deploys access group for templates that need more). Its IAM Identity Administrator role, which IBM requires, is account-wide: a deploy with it can manage the account's service IDs, API keys and trusted profiles, and any member with Projects Editor can deploy with it. Free. Off: set each configuration's authentication in IBM Cloud Projects."
             },
             {
+              "key": "deploy_allowed_resource_groups",
+              "display_name": "Allowed Resource Groups for Deploys",
+              "type": "array",
+              "required": false,
+              "default_value": [],
+              "description": "Optional. Other resource groups, by name, that team catalog deploys may go to besides Workplane's own (at most 4), such as [\"sandbox\"]. Empty (default): Workplane's group only. Workplane fills and locks every template's resource group input with an allowed group and refuses any other; Admins pick from these groups in Customize. With One Click Deploy Profile, each group also gets the Deploys access group's Viewer on the group and Editor and Manager on the services in it. Each group must already exist. Free."
+            },
+            {
               "key": "mcp_user_tokens_enabled",
               "display_name": "Member Self-Service MCP Keys",
               "type": "boolean",
@@ -5062,7 +5078,7 @@
               "type": "string",
               "required": false,
               "default_value": "",
-              "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: title, brand.icon, brand.customIconUrl, brand.theme, brand.tokens, brand.iconPack, brand.fonts.text, brand.fonts.headings, brand.fonts.code, assistant.name, assistant.subtitle, assistant.icon, assistant.customIconUrl, homeLayout.order, homeLayout.hidden, apps, shortcuts, skillLabels, assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, activity.adminsOnly, assistant.model, assistant.attachments, mcp.enabled, mcp.userTokens, mcp.oauthEnabled, mcp.oauthMaxSessionDays, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams, ephemeral.defaultTtlHours, ephemeral.maxTtlHours, ephemeral.allowNever, ephemeral.maxActivePerUser, notifications.enabled, notifications.routes, agents.writeEnabled, agents.readOnly, agents.actions.extend_self_destruct, agents.actions.start_project_from_team_catalog, agents.actions.add_team_note, agents.actions.propose_skill, agents.actions.pin_project_output, agents.actions.reorder_apps, agents.actions.post_broadcast, agents.actions.clear_broadcast, orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx, notifications.manageDestinations. The orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx and notifications.manageDestinations keys replace auto_register_orchestrate, orchestrate_write_access, ai_provider, ai_fallback_to_watsonx and event_notifications_manage_destinations at deploy. Locked settings show as \"Locked by Platform Team\" and can't be changed in Workplane or the team repo."
+              "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: title, brand.icon, brand.customIconUrl, brand.theme, brand.tokens, brand.iconPack, brand.fonts.text, brand.fonts.headings, brand.fonts.code, assistant.name, assistant.subtitle, assistant.icon, assistant.customIconUrl, homeLayout.order, homeLayout.hidden, apps, shortcuts, skillLabels, assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, activity.adminsOnly, assistant.model, assistant.attachments, mcp.enabled, mcp.userTokens, mcp.oauthEnabled, mcp.oauthMaxSessionDays, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams, ephemeral.defaultTtlHours, ephemeral.maxTtlHours, ephemeral.allowNever, ephemeral.maxActivePerUser, deploy.allowedResourceGroups, notifications.enabled, notifications.routes, agents.writeEnabled, agents.readOnly, agents.actions.extend_self_destruct, agents.actions.start_project_from_team_catalog, agents.actions.add_team_note, agents.actions.propose_skill, agents.actions.pin_project_output, agents.actions.reorder_apps, agents.actions.post_broadcast, agents.actions.clear_broadcast, orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx, notifications.manageDestinations. The orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx and notifications.manageDestinations keys replace auto_register_orchestrate, orchestrate_write_access, ai_provider, ai_fallback_to_watsonx and event_notifications_manage_destinations at deploy. Locked settings show as \"Locked by Platform Team\" and can't be changed in Workplane or the team repo."
             },
             {
               "key": "orchestrate_instance_crn",
@@ -5685,7 +5701,7 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Only with one_click_deploy_profile (on by default), in the Workplane resource group only: give the Deploys access group Viewer on the resource group and Editor and Manager on the services in it, so IBM Cloud Projects can create One click deploy templates' resources there. Granting those roles needs Administrator on the services in that resource group."
+              "notes": "Only with one_click_deploy_profile (on by default), in the Workplane resource group and any deploy_allowed_resource_groups only: give the Deploys access group Viewer on each group and Editor and Manager on the services in it, so IBM Cloud Projects can create team catalog templates' resources there. Granting those roles needs Administrator on the services in those resource groups."
             },
             {
               "service_name": "user-management",
@@ -6054,6 +6070,14 @@
               "description": "Create the trusted profile IBM Cloud Projects deploys One click deploy templates with, so Deploy runs end to end (validate, approve, deploy). It trusts only the projects Workplane creates and creates resources only in the Workplane resource group (add policies to its Deploys access group for templates that need more). Its IAM Identity Administrator role, which IBM requires, is account-wide: a deploy with it can manage the account's service IDs, API keys and trusted profiles, and any member with Projects Editor can deploy with it. Free. Off: set each configuration's authentication in IBM Cloud Projects."
             },
             {
+              "key": "deploy_allowed_resource_groups",
+              "display_name": "Allowed Resource Groups for Deploys",
+              "type": "array",
+              "required": false,
+              "default_value": [],
+              "description": "Optional. Other resource groups, by name, that team catalog deploys may go to besides Workplane's own (at most 4), such as [\"sandbox\"]. Empty (default): Workplane's group only. Workplane fills and locks every template's resource group input with an allowed group and refuses any other; Admins pick from these groups in Customize. With One Click Deploy Profile, each group also gets the Deploys access group's Viewer on the group and Editor and Manager on the services in it. Each group must already exist. Free."
+            },
+            {
               "key": "mcp_user_tokens_enabled",
               "display_name": "Member Self-Service MCP Keys",
               "type": "boolean",
@@ -6084,7 +6108,7 @@
               "type": "string",
               "required": false,
               "default_value": "",
-              "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: title, brand.icon, brand.customIconUrl, brand.theme, brand.tokens, brand.iconPack, brand.fonts.text, brand.fonts.headings, brand.fonts.code, assistant.name, assistant.subtitle, assistant.icon, assistant.customIconUrl, homeLayout.order, homeLayout.hidden, apps, shortcuts, skillLabels, assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, activity.adminsOnly, assistant.model, assistant.attachments, mcp.enabled, mcp.userTokens, mcp.oauthEnabled, mcp.oauthMaxSessionDays, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams, ephemeral.defaultTtlHours, ephemeral.maxTtlHours, ephemeral.allowNever, ephemeral.maxActivePerUser, notifications.enabled, notifications.routes, agents.writeEnabled, agents.readOnly, agents.actions.extend_self_destruct, agents.actions.start_project_from_team_catalog, agents.actions.add_team_note, agents.actions.propose_skill, agents.actions.pin_project_output, agents.actions.reorder_apps, agents.actions.post_broadcast, agents.actions.clear_broadcast, orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx, notifications.manageDestinations. The orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx and notifications.manageDestinations keys replace auto_register_orchestrate, orchestrate_write_access, ai_provider, ai_fallback_to_watsonx and event_notifications_manage_destinations at deploy. Locked settings show as \"Locked by Platform Team\" and can't be changed in Workplane or the team repo."
+              "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: title, brand.icon, brand.customIconUrl, brand.theme, brand.tokens, brand.iconPack, brand.fonts.text, brand.fonts.headings, brand.fonts.code, assistant.name, assistant.subtitle, assistant.icon, assistant.customIconUrl, homeLayout.order, homeLayout.hidden, apps, shortcuts, skillLabels, assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, activity.adminsOnly, assistant.model, assistant.attachments, mcp.enabled, mcp.userTokens, mcp.oauthEnabled, mcp.oauthMaxSessionDays, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams, ephemeral.defaultTtlHours, ephemeral.maxTtlHours, ephemeral.allowNever, ephemeral.maxActivePerUser, deploy.allowedResourceGroups, notifications.enabled, notifications.routes, agents.writeEnabled, agents.readOnly, agents.actions.extend_self_destruct, agents.actions.start_project_from_team_catalog, agents.actions.add_team_note, agents.actions.propose_skill, agents.actions.pin_project_output, agents.actions.reorder_apps, agents.actions.post_broadcast, agents.actions.clear_broadcast, orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx, notifications.manageDestinations. The orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx and notifications.manageDestinations keys replace auto_register_orchestrate, orchestrate_write_access, ai_provider, ai_fallback_to_watsonx and event_notifications_manage_destinations at deploy. Locked settings show as \"Locked by Platform Team\" and can't be changed in Workplane or the team repo."
             },
             {
               "key": "orchestrate_instance_crn",
