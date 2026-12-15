@@ -5864,7 +5864,7 @@
               "type": "string",
               "required": false,
               "default_value": "{\"ephemeral\":{\"defaultTtlHours\":24,\"maxTtlHours\":72,\"allowNever\":false}}",
-              "description": "Preset with the demo self-destruct policy: 24-hour default, 72-hour maximum, Never off. Same shape as the team repo's console.json; only the keys you set are applied, and only when this value changes."
+              "description": "Preset with the demo self-destruct policy: 24-hour default, 72-hour maximum, Never off (other flavors allow Never by default; demo sandboxes are short-lived, so every project gets a timer). Same shape as the team repo's console.json; only the keys you set are applied, and only when this value changes."
             },
             {
               "key": "fleet_policy",

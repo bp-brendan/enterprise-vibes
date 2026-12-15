@@ -222,6 +222,16 @@ async function teamspace(browser) {
           await page.setViewportSize({ width: vp.width, height: vp.height });
         }
         checkErrors(errors, `${at} home`);
+        // No page-level horizontal overflow, and horizontal scrollers hide their scrollbar (fades carry the cue).
+        const hs = await page.evaluate(() => {
+          const d = document.documentElement;
+          const bad = [...document.querySelectorAll('.tc-scroll-fade-x, .tc-chip-row, .tc-tabs, .tc-shortcuts-row, #tc-hero-chips')]
+            .filter((n) => n.scrollWidth > n.clientWidth && n.offsetHeight - n.clientHeight > 0 && getComputedStyle(n).overflowX !== 'hidden')
+            .map((n) => n.id || n.className);
+          return { over: d.scrollWidth - d.clientWidth, bad };
+        });
+        if (hs.over > 0) fail(`${at} home: page scrolls sideways by ${hs.over}px`);
+        if (hs.bad.length) fail(`${at} home: visible horizontal scrollbar on ${hs.bad.join(', ')}`);
         const close = async () => {
           await page.locator('#tc-drawer-close').click();
           await page.locator('#tc-drawer').waitFor({ state: 'hidden', timeout: 3000 }).catch(() => fail(`${at}: drawer did not close`));

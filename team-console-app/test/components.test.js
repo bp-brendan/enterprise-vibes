@@ -214,7 +214,7 @@ test('lockBadge, switchField, actionRow, notice, keyRow', () => {
   assert.ok(k.querySelector('.tc-agent-dot.is-idle'));
 });
 
-test('sortable: the whole item drags (no handle icon); a press on an interactive child does not; cursors resolve per child', () => {
+test('sortable: the whole item drags (explicit reorder lists add a visible handle); a press on an interactive child does not; cursors resolve per child', () => {
   assert.equal(ui.dragHandle, undefined, 'no drag-handle component');
   const tile = ui.el('a', { href: 'https://cloud.ibm.com', text: 'Code Engine' });
   ui.sortable(tile, { id: 'code-engine', type: 'application/x-tc-app', onReorder() {} });
@@ -233,12 +233,15 @@ test('sortable: the whole item drags (no handle icon); a press on an interactive
   assert.match(stylesCss, /body\.tc-is-dragging, body\.tc-is-dragging \*, \.tc-sortable\.is-dragging \{ cursor: grabbing; \}/);
   assert.match(stylesCss, /\.tc-sortable :is\(a\[href\], button, \[role="button"\], summary, \.tc-code-inline-copy, \.tc-copy-btn\) \{ cursor: pointer; \}/);
   assert.match(stylesCss, /\.tc-sortable :is\(input:not\(\[type="checkbox"\]\):not\(\[type="radio"\]\), textarea, \[contenteditable\], \.tc-copy-field-text\) \{ cursor: text; \}/);
-  assert.doesNotMatch(stylesCss, /tc-drag-handle|has-overlay-handle/);
+  assert.doesNotMatch(stylesCss, /has-overlay-handle/);
+  assert.match(stylesCss, /\.tc-drag-handle \{ cursor: grab; \}/);
 });
 
 test('guard: every drag reorder uses ui.sortable with the shared handle', () => {
   assert.doesNotMatch(appJs, /addEventListener\('dragstart'/, 'drag wiring lives in components.js');
-  assert.doesNotMatch(appJs, /⋮⋮|dragHandle|tc-drag-handle/, 'no drag-handle icons anywhere');
+  assert.doesNotMatch(appJs, /⋮⋮/, 'no text drag glyphs');
+  // The visible handle only sits in explicit reorder lists (layout, skills, custom apps, shortcuts), never on Home tiles.
+  assert.equal((appJs.match(/dragHandle\(/g) || []).length, 5);
   for (const m of appJs.matchAll(/attachDragReorder\(/g)) {
     if (appJs.slice(m.index - 9, m.index) === 'function ') continue;
     const next = appJs.indexOf('attachDragReorder(', m.index + 1);
