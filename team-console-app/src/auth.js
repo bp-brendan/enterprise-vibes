@@ -301,11 +301,6 @@ export function createAuthManager(
       if (payload.method === 'bootstrap-launch-url' && payload.role === 'admin') return { ...payload, isBrowser: true };
       return null;
     }
-    // Deployed without any Admin email (a service ID or trusted profile has none): the launch link's Admin is nobody in
-    // IAM, so membership can't vouch for them. Keep that session, so they can add themselves in Team.
-    if (!config.demoMode && !config.adminEmails.length && payload.method === 'bootstrap-launch-url' && payload.role === 'admin') {
-      return { ...payload, isBrowser: true };
-    }
     if (!config.demoMode) {
       const { role: membership, grace: iamGrace } = await membershipWithGrace(payload.email, payload.role === 'admin' ? 'admin' : 'user');
       if (membership === 'none') return null;

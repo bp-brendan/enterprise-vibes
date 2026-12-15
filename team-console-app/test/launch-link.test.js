@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
 import { LAUNCH_LINK_TTL_MS, createAuthManager, launchLinkExpired } from '../src/auth.js';
-import { PROD_ENV, fakeIamService, startServer } from './helpers.js';
+import { createStore } from '../src/store.js';
+import { PROD_ENV, fakeIamService, makeTempDir, startServer } from './helpers.js';
 
 const daysAgo = (d) => new Date(Date.now() - d * 24 * 60 * 60 * 1000).toISOString();
 const ADMIN = 'admin@corp.example';
@@ -94,13 +96,50 @@ test('launch link: a rotated token with a new issue time works, even after the o
   }
 });
 
-test('launch link: with no Admin email at deploy time its Admin still gets in, and only they do', async () => {
-  const srv = await server({ ADMIN_EMAILS: '', BOOTSTRAP_TOKEN: 'launch-c', BOOTSTRAP_TOKEN_ISSUED_AT: daysAgo(0) }); // pragma: allowlist secret
-  try {
-    const cookie = (await press(srv, 'launch-c')).headers.get('set-cookie').split(';')[0];
-    assert.equal((await me(srv, cookie))?.role, 'admin');
-    assert.equal(await me(srv, srv.cookieFor('stranger@corp.example', 'admin')), null);
-  } finally {
-    await srv.close();
+/** Object Storage as two app instances share it: conditional PUTs (If-Match, If-None-Match) are atomic. */
+function sharedBucket() {
+  const objects = new Map();
+  let version = 0;
+  return async (url, init = {}) => {
+    const key = new URL(url).pathname;
+    await new Promise((resolve) => setImmediate(resolve));
+    const current = objects.get(key);
+    const headers = new Headers(init.headers);
+    if (init.method === 'PUT') {
+      if (headers.get('if-none-match') === '*' && current) return new Response('', { status: 412 });
+      if (headers.get('if-match') && headers.get('if-match') !== current?.etag) return new Response('', { status: 412 });
+      objects.set(key, { body: Buffer.from(init.body), etag: `"${(version += 1)}"` });
+      return new Response('', { status: 200 });
+    }
+    return current ? new Response(current.body, { headers: { etag: current.etag } }) : new Response('', { status: 404 });
+  };
+}
+
+test('launch link: two app instances never both accept it, first time or after a rotation', async () => {
+  for (let round = 0; round < 20; round += 1) {
+    const fetchImpl = sharedBucket();
+    const config = { storageMode: 'cos', cosEndpoint: 'https://cos.workplane.example', cosBucket: 'b' };
+    const stores = [0, 1].map(() => createStore(config, { fetchImpl, iamClient: { getAccessToken: async () => 'iam' } }));
+    for (const hash of ['first', 'rotated']) {
+      const wins = await Promise.all(stores.map((store) => store.consumeBootstrap(ADMIN, hash)));
+      assert.deepEqual(wins.filter(Boolean).length, 1, `${hash}, round ${round}`);
+      assert.deepEqual(await Promise.all(stores.map((store) => store.consumeBootstrap(ADMIN, hash))), [false, false]);
+      assert.equal(await stores[1].isBootstrapConsumed(hash), true);
+    }
+  }
+});
+
+test('launch link: two stores over one local folder never both accept it', async () => {
+  for (let round = 0; round < 20; round += 1) {
+    const dataDir = await makeTempDir('tc-launch-');
+    try {
+      const stores = [0, 1].map(() => createStore({ storageMode: 'local', dataDir }));
+      for (const hash of ['first', 'rotated']) {
+        const wins = await Promise.all(stores.map((store) => store.consumeBootstrap(ADMIN, hash)));
+        assert.equal(wins.filter(Boolean).length, 1, `${hash}, round ${round}`);
+      }
+    } finally {
+      await fs.rm(dataDir, { recursive: true, force: true });
+    }
   }
 });
