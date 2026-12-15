@@ -1930,7 +1930,7 @@ function renderStatusPulse() {
     const toneClass = `tone-${b.tone || 'green'}`;
     const body = el('span', { class: 'tc-status-body' }, [
       el('span', { class: 'tc-status-badge', text: b.badge || '', ...(b.ariaLabel ? { 'aria-label': b.ariaLabel } : {}) }),
-      b.text ? el('span', { class: 'tc-status-text', text: b.text }) : null
+      b.text ? el('span', { class: 'tc-status-text', text: b.detail ? `${b.text} · ${b.detail}` : b.text }) : null
     ]);
     if (b.actionType === 'extend' && b.projectId) {
       // "Self-destructs in 1h 40m" + Extend: the block opens the project; the button extends the timer.
@@ -2027,7 +2027,7 @@ function renderStatusScope() {
   const hidden = Number(filter.hidden) || 0;
   btn.textContent = state.statusShowAll
     ? 'Show team notices only'
-    : `Show all IBM Cloud notices${hidden ? ` (+${hidden})` : ''}`;
+    : filter.otherLabel || (hidden ? `${hidden} other IBM Cloud notice${hidden === 1 ? '' : 's'}` : 'Show all IBM Cloud notices');
   btn.setAttribute('aria-pressed', String(state.statusShowAll));
 }
 

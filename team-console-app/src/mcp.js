@@ -203,7 +203,7 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'get_urgent_status',
-    description: 'Get the Urgent status pulse across team Projects and Apps (Red urgent failures, Yellow attention/drift, Green operational summary), plus the Admin broadcast banner (info, warning or red_alert) when shared with AI.',
+    description: 'Get the Urgent status pulse across team Projects and Apps (Red urgent failures, Yellow attention/drift, Green operational summary), IBM Cloud notices matched to the services and regions the team uses (`matched: true`, with what each affects; unrelated ones counted in `otherCount`), plus the Admin broadcast banner (info, warning or red_alert) when shared with AI.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {
@@ -397,8 +397,18 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
         const broadcast = viewForAgents(await activeBroadcast(store, cfg).catch(() => null));
         // IBM Cloud notices that may affect team projects (the full list is get_ibm_cloud_status).
         const st = await ibmCloudStatus(scope);
+        // Same matching as the Status pulse: `matched: true` notices touch what the team uses; the rest are counted.
+        const others = st.available ? st.notices.filter((n) => !n.matched) : [];
         const ibmCloud = st.available
-          ? { available: true, cachedAt: st.cachedAt, ageSeconds: st.ageSeconds, affecting: st.notices.filter((n) => n.affects?.length) }
+          ? {
+              available: true,
+              cachedAt: st.cachedAt,
+              ageSeconds: st.ageSeconds,
+              affecting: st.notices.filter((n) => n.affects?.length),
+              notices: st.notices.filter((n) => n.matched),
+              otherNotices: others,
+              otherCount: others.length + (st.unrelatedHidden || 0)
+            }
           : { available: false, reason: st.reason };
         return broadcast ? { broadcast, ...pulse, ibmCloud } : { ...pulse, ibmCloud };
       }

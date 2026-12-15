@@ -1,5 +1,6 @@
 import { safeListProjects, stateLabel } from './ibmProjects.js';
 import { platformIncident } from '../outage.js';
+import { buildTeamFootprint, matchNotice, otherNoticesLabel, rankMatches } from './statusMatch.js';
 
 const IBM_CLOUD_STATUS_RSS_URL = 'https://cloud.ibm.com/status/api/notifications/feed.rss';
 const CACHE_TTL_MS = 2 * 60 * 1000;
@@ -7,6 +8,7 @@ const FETCH_TIMEOUT_MS = 3500;
 const MAX_NOTICE_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 const MAX_FILTERED_NOTICES = 6;
 const MAX_ALL_NOTICES = 12;
+const MAX_RESOURCE_PROJECTS = 6;
 
 function stripHtmlAndCdata(raw = '') {
   return String(raw)
@@ -360,8 +362,34 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
     }
   }
 
-  async function fetchLiveAppAndCloudStatus(apps = [], { context, showAll = false } = {}) {
-    const emptyFilter = { applied: !showAll, regions: Array.from(context.regions).sort(), shown: 0, hidden: 0 };
+  /** Each project's deployed resources (capped; cached by the projects service and the IBM Cloud client). */
+  async function resourcesFor(projects = []) {
+    if (!projectsService?.getProjectResources) return {};
+    const list = (Array.isArray(projects) ? projects : []).slice(0, MAX_RESOURCE_PROJECTS);
+    const pairs = await Promise.all(list.map(async (p) => [p.id, await projectsService.getProjectResources(p.id).catch(() => null)]));
+    return Object.fromEntries(pairs.filter(([, v]) => v));
+  }
+
+  /** IBM Cloud notices matched to the team (projects' resources and regions, Teamspace, apps, platform), ranked. */
+  function matchNotices(notices, { projects = [], resourcesByProject = {}, apps = [] } = {}) {
+    const footprint = buildTeamFootprint({
+      projects,
+      resourcesByProject,
+      apps,
+      deploymentRegion: config.region,
+      extraKeywords: (p) => projectServiceKeywords([p])
+    });
+    return rankMatches(
+      notices.map((n) => {
+        const text = n.searchText || String(n.title || '').toLowerCase();
+        const noticeRegions = detectNoticeRegions(text);
+        return { notice: n, match: matchNotice(n, footprint, { noticeRegions, isGlobal: GLOBAL_NOTICE_RE.test(text) }), noticeRegions, isGlobal: GLOBAL_NOTICE_RE.test(text) || noticeRegions.size === 0 };
+      })
+    );
+  }
+
+  async function fetchLiveAppAndCloudStatus(apps = [], { context, showAll = false, projects = [] } = {}) {
+    const emptyFilter = { applied: !showAll, regions: Array.from(context.regions).sort(), shown: 0, hidden: 0, matched: 0, otherLabel: '' };
     if (config.disableLiveStatusFetch) {
       return { notices: [], appStatuses: {}, noticeFilter: emptyFilter };
     }
@@ -385,9 +413,11 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
     const allIbmNotices = ibmRssResult?.kind === 'xml' ? parseRssOrAtomNotices(ibmRssResult.data) : [];
     // App tiles only react to notices in the team's regions (unless everything was asked for).
     const regionNotices = showAll ? allIbmNotices : allIbmNotices.filter((n) => noticeInTeamRegions(n, context.regions));
-    const { kept: teamNotices, hidden: hiddenNotices } = filterNoticesForTeam(allIbmNotices, context);
-    const listedNotices = showAll ? allIbmNotices : teamNotices;
-    const listedSet = new Set(listedNotices);
+    // Match each notice to what the team uses: its projects' deployed resources and regions, Teamspace, its apps.
+    const resourcesByProject = allIbmNotices.length ? await resourcesFor(projects) : {};
+    const ranked = matchNotices(allIbmNotices, { projects, resourcesByProject, apps: context.relevantApps });
+    const matchedNotices = ranked.filter((r) => r.match.matched);
+    const otherNotices = ranked.filter((r) => !r.match.matched);
     const seenTitles = new Set();
 
     for (const appItem of activeApps) {
@@ -405,27 +435,23 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
             source: 'ibm-cloud-rss'
           };
         }
-        if ((showAll || relevantIds.has(appItem.id)) && listedSet.has(n) && !seenTitles.has(n.title)) {
-          seenTitles.add(n.title);
-          notices.push({
-            tone: n.tone,
-            badge: n.tone === 'red' ? `${appItem.name} Incident` : `${appItem.name} Notice`,
-            title: n.title,
-            url: n.url
-          });
-        }
       }
     }
 
-    // Remaining notices that concern the team (its projects, the console's own services or the platform), or every notice when showing all.
-    for (const n of listedNotices) {
+    // Matched notices as normal items, best match first ("Affects dev-sandbox-vpc · us-south"); the rest only when
+    // everything was asked for, otherwise collapsed into "N other IBM Cloud notices".
+    for (const { notice: n, match } of showAll ? [...matchedNotices, ...otherNotices] : matchedNotices) {
       if (seenTitles.has(n.title)) continue;
       seenTitles.add(n.title);
+      const app = match.affects.find((a) => a.kind === 'app');
+      const who = app ? app.name : 'IBM Cloud';
       notices.push({
         tone: n.tone,
-        badge: n.tone === 'red' ? 'IBM Cloud Incident' : 'IBM Cloud Notice',
+        badge: n.tone === 'red' ? `${who} Incident` : `${who} Notice`,
         title: n.title,
-        url: n.url
+        url: n.url,
+        matched: match.matched,
+        ...(match.label ? { detail: match.label, affects: match.affects.map(({ kind, name, region }) => ({ kind, name, region })) } : {})
       });
     }
 
@@ -485,14 +511,17 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
     // Incidents first, then notices.
     notices.sort((a, b) => (a.tone === b.tone ? 0 : a.tone === 'red' ? -1 : 1));
     const limit = showAll ? MAX_ALL_NOTICES : MAX_FILTERED_NOTICES;
+    const hidden = showAll ? 0 : otherNotices.length;
     return {
       notices: notices.slice(0, limit),
       appStatuses,
       noticeFilter: {
         applied: !showAll,
-        regions: Array.from(context.regions).sort(),
+        regions: Array.from(new Set([...context.regions, ...Object.values(resourcesByProject).flatMap((r) => (r.configs || []).flatMap((c) => (c.resources || []).map((x) => String(x.region || '').toLowerCase())))])).filter((r) => r && r !== 'global').sort(),
         shown: Math.min(notices.length, limit),
-        hidden: showAll ? 0 : hiddenNotices.length
+        hidden,
+        matched: matchedNotices.length,
+        otherLabel: otherNoticesLabel(hidden)
       }
     };
   }
@@ -520,7 +549,7 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
 
     const { projects, error: projectsError } = await safeListProjects(projectsService);
     const context = buildTeamNoticeContext({ projects, apps, pinnedAppIds, deploymentRegion: config.region });
-    const liveStatus = await fetchLiveAppAndCloudStatus(apps, { context, showAll: Boolean(showAll) });
+    const liveStatus = await fetchLiveAppAndCloudStatus(apps, { context, showAll: Boolean(showAll), projects });
 
     const blocks = [];
     let urgentCount = 0;
@@ -589,6 +618,8 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
         tone: n.tone,
         badge: n.badge,
         text: n.title,
+        ...(n.detail ? { detail: n.detail, affects: n.affects } : {}),
+        ...(typeof n.matched === 'boolean' ? { matched: n.matched } : {}),
         actionType: 'external',
         url: n.url
       });
@@ -631,9 +662,11 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
   /**
    * IBM Cloud status for AI: incidents, degradations and planned maintenance from the IBM Cloud status feed (cached
    * CACHE_TTL_MS; `ageSeconds` says how old), each with its regions, services, publish time and the team projects it
-   * may affect. Notices that touch the team's projects come first; unrelated ones are capped. Never throws.
+   * may affect (`affects`), and `matched` when it touches anything the team uses (its projects' resources and regions,
+   * Teamspace, its apps, the platform). Matched notices come first, best match first; unrelated ones are capped.
+   * Never throws.
    */
-  async function getIbmCloudStatus({ projects = null, resourcesByProject = {}, unrelatedCap = 3 } = {}) {
+  async function getIbmCloudStatus({ projects = null, resourcesByProject = {}, apps = [], unrelatedCap = 3 } = {}) {
     let list = projects;
     if (!list) list = (await safeListProjects(projectsService).catch(() => ({ projects: [] }))).projects;
     let raw;
@@ -648,30 +681,29 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
       fetchedAt = feedCache.get(IBM_CLOUD_STATUS_RSS_URL)?.at || fetchedAt;
       raw = parseRssOrAtomNotices(feed.data);
     }
-    const perProject = (Array.isArray(list) ? list : []).map((p) => {
-      const types = (resourcesByProject[p.id]?.configs || []).flatMap((c) => (c.resources || []).map((r) => `${r.type} ${r.name}`));
-      const regions = new Set([String(p.region || '').toLowerCase(), ...(resourcesByProject[p.id]?.configs || []).flatMap((c) => (c.resources || []).map((r) => String(r.region || '').toLowerCase()))].filter((r) => r && r !== 'global'));
-      return { name: p.name, regions, keywords: projectServiceKeywords([{ ...p, outputs: [...(p.outputs || []), ...types.map((t) => ({ key: t }))] }]) };
-    });
-    const notices = raw.map((n) => {
+    // Matched the same way as the Status pulse: projects' deployed resources and regions, Teamspace, apps, platform.
+    const ranked = matchNotices(raw, { projects: Array.isArray(list) ? list : [], resourcesByProject, apps });
+    const notices = ranked.map(({ notice: n, match, noticeRegions, isGlobal }) => {
       const text = n.searchText || n.title.toLowerCase();
-      const regions = [...detectNoticeRegions(text)];
-      const isGlobal = GLOBAL_NOTICE_RE.test(text) || regions.length === 0;
+      const regions = [...noticeRegions];
       const services = PROJECT_SERVICE_HINTS.flatMap((h) => h.keywords).concat(PLATFORM_KEYWORDS).filter((kw, i, a) => a.indexOf(kw) === i && textHasKeyword(text, kw));
-      const affects = [];
-      for (const p of perProject) {
-        const region = regions.find((r) => p.regions.has(r)) || (isGlobal ? [...p.regions][0] || '' : '');
-        if (!region && !isGlobal) continue;
-        if (![...p.keywords, ...PLATFORM_KEYWORDS].some((kw) => textHasKeyword(text, kw))) continue;
-        affects.push({ project: p.name, region: region || 'global' });
-      }
+      const affects = match.affects.filter((a) => a.kind === 'project').map((a) => ({ project: a.name, region: a.region }));
       const kind = n.tone === 'red' ? (/degrad/.test(text) ? 'degradation' : 'incident') : 'maintenance';
-      return { kind, tone: n.tone, title: n.title, url: n.url, ...(n.publishedAt ? { publishedAt: n.publishedAt } : {}), regions: isGlobal && !regions.length ? ['global'] : regions, services, affects };
+      return {
+        kind,
+        tone: n.tone,
+        title: n.title,
+        url: n.url,
+        ...(n.publishedAt ? { publishedAt: n.publishedAt } : {}),
+        regions: isGlobal && !regions.length ? ['global'] : regions,
+        services,
+        matched: match.matched,
+        ...(match.label ? { matchedLabel: match.label } : {}),
+        affects
+      };
     });
-    const order = (n) => (n.affects.length ? 0 : 2) + (n.tone === 'red' ? 0 : 1);
-    notices.sort((a, b) => order(a) - order(b) || String(b.publishedAt || '').localeCompare(String(a.publishedAt || '')));
-    const related = notices.filter((n) => n.affects.length);
-    const unrelated = notices.filter((n) => !n.affects.length);
+    const related = notices.filter((n) => n.matched);
+    const unrelated = notices.filter((n) => !n.matched);
     return {
       available: true,
       source: 'IBM Cloud status feed',

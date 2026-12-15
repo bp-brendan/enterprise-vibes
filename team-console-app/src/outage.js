@@ -95,14 +95,15 @@ function idsFrom(res) {
 /**
  * A fetch for one IBM Cloud dependency: idempotent reads (GET/HEAD, and the IAM token exchange) get a timeout and are
  * retried once with backoff on a 5xx or network failure; failures are recorded on the tracker; network failures are
- * tagged with the service so asOutage can name it.
+ * tagged with the service so asOutage can name it. Over the shared IBM Cloud client (which retries and times out
+ * itself) pass `retries: 0, timeoutMs: 0` so only the outage bookkeeping is added.
  */
-export function serviceFetch(fetchImpl, key, { tracker = null, timeoutMs = 30_000, retryDelayMs = 400, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+export function serviceFetch(fetchImpl, key, { tracker = null, timeoutMs = 30_000, retryDelayMs = 400, retries = 1, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   const svc = SERVICES[key] || SERVICES.ibm;
   return async function fetchWithOutage(url, opts = {}) {
     const method = String(opts.method || 'GET').toUpperCase();
     const idempotent = method === 'GET' || method === 'HEAD' || /\/identity\/token\b/.test(String(url));
-    const attempts = idempotent ? 2 : 1;
+    const attempts = idempotent ? 1 + retries : 1;
     for (let i = 0; i < attempts; i += 1) {
       const last = i === attempts - 1;
       try {
