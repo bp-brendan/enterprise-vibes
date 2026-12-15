@@ -744,6 +744,7 @@ test('use case apps: added in order of use, apps already on keep their places; A
   assert.match(sets, /id: 'partner'[^\n]*apps: \['partner-center', 'partner-plus'/);
   const drawer = appJs.slice(appJs.indexOf('function openAppsDrawer('), appJs.indexOf('function showTab()', appJs.indexOf('function openAppsDrawer(')));
   assert.match(drawer, /const scope = category === 'all' \? \[\]/, 'Add all only within a use case');
+  assert.match(drawer, /useCaseOrder\(\) \? useCaseOrder\(\)\.includes\(a\.id\)/, 'the filter lists exactly what the Home tile counts');
   assert.match(drawer, /text: 'Clear all'/);
 });
 

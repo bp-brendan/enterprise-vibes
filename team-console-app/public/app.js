@@ -2899,15 +2899,16 @@ function normalizeVisibility(raw) {
   return 'included';
 }
 
-/* Starter sets for an empty Apps area, matched to the teams IBM clients usually have. Picking one makes every app in it
+/* The use cases, matched to the teams IBM clients usually have: the one list behind the Home tiles, their counts, the
+   use case filter in Manage team apps and its Add all. Apps are in order of use, and every IBM Cloud app is in at least one. Picking one makes every app in it
    Included for the whole team (a console setting, so it may go to the repo). */
 const APP_STARTER_SETS = [
   { id: 'app-dev', category: 'developer', name: 'App development', blurb: 'Build, ship and run apps and APIs.', apps: ['code-engine', 'openshift', 'kubernetes', 'devops-toolchains', 'container-registry', 'watsonx-code-assistant', 'schematics', 'ibm-projects'] },
-  { id: 'data-ai', category: 'ai-data', name: 'Data & AI', blurb: 'Models, agents, data and governance.', apps: ['watsonx-ai', 'watsonx-orchestrate', 'watsonx-data', 'watsonx-governance', 'object-storage', 'code-engine'] },
-  { id: 'platform', category: 'infra-ops', name: 'Platform & infrastructure', blurb: 'Networks, compute, automation and uptime.', apps: ['infrastructure', 'ibm-projects', 'schematics', 'observability', 'automation', 'interconnectivity', 'power-vs', 'vmware', 'satellite', 'ibm-paver'] },
+  { id: 'data-ai', category: 'ai-data', name: 'Data & AI', blurb: 'Models, agents, data and governance.', apps: ['watsonx-ai', 'watsonx-orchestrate', 'watsonx-data', 'watsonx-governance', 'object-storage', 'code-engine', 'ibm-quantum'] },
+  { id: 'platform', category: 'infra-ops', name: 'Platform & infrastructure', blurb: 'Networks, compute, automation and uptime.', apps: ['infrastructure', 'ibm-projects', 'schematics', 'observability', 'automation', 'interconnectivity', 'power-vs', 'vmware', 'satellite', 'classic-infrastructure', 'ibm-paver'] },
   { id: 'security', category: 'security', name: 'Security & compliance', blurb: 'Posture, secrets and audit evidence.', apps: ['security-compliance', 'ibm-iam', 'ibm-cbr', 'hashicorp-cloud', 'container-registry', 'watsonx-governance', 'observability', 'ibm-cloud-support'] },
   { id: 'finops', category: 'finops', name: 'FinOps & operations', blurb: 'Spend, accounts, support and health.', apps: ['cloudability', 'ibm-billing', 'ibm-enterprise', 'my-ibm', 'ibm-cloud-support', 'observability', 'ibm-paver'] },
-  { id: 'account-admin', category: 'admin', name: 'Account admin & billing', blurb: 'IAM access, billing, catalogs, accounts and governance.', apps: ['ibm-iam', 'ibm-billing', 'ibm-catalog-mgmt', 'ibm-account', 'ibm-enterprise', 'ibm-cbr', 'ibm-resource-list', 'ibm-cloud-support', 'cloudability'] },
+  { id: 'account-admin', category: 'admin', name: 'Account admin & billing', blurb: 'IAM access, billing, catalogs, accounts and governance.', apps: ['ibm-iam', 'ibm-billing', 'ibm-catalog-mgmt', 'ibm-account', 'ibm-enterprise', 'ibm-cbr', 'ibm-resource-list', 'ibm-cloud-support', 'ibm-support', 'cloudability'] },
   { id: 'partner', category: 'partner', name: 'Partner & ISV', blurb: 'List and sell your software on IBM Cloud.', apps: ['partner-center', 'partner-plus', 'ibm-projects', 'schematics', 'code-engine'] }
 ];
 
@@ -9324,12 +9325,12 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all' 
       const chipSlot = el('div');
       const bulkSlot = el('div', { class: 'tc-apps-bulk' });
       const isOn = (a) => normalizeVisibility(a.visibility) !== 'excluded';
-      /** The picked use case's apps in order of use; they count as part of it even without its category. */
-      const useCaseOrder = () => starterSets(state.config?.apps || []).find((set) => set.category === category)?.apps || [];
-      const inUseCase = (a) => matchesCategory(a, category) || useCaseOrder().includes(a.id);
+      /** The picked use case's apps in order of use: the same list its Home tile shows and counts. */
+      const useCaseOrder = () => starterSets(state.config?.apps || []).find((set) => set.category === category)?.apps || null;
+      const inUseCase = (a) => (useCaseOrder() ? useCaseOrder().includes(a.id) : matchesCategory(a, category));
       /** Use case order first, then A to Z. */
       function sortForUseCase(list) {
-        const order = new Map(useCaseOrder().map((id, i) => [id, i]));
+        const order = new Map((useCaseOrder() || []).map((id, i) => [id, i]));
         const rank = (a) => order.get(a.id) ?? Infinity;
         return [...list].sort((x, y) => (rank(x) === rank(y) ? x.name.localeCompare(y.name, undefined, { sensitivity: 'base', numeric: true }) : rank(x) - rank(y)));
       }
