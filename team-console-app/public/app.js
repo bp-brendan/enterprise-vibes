@@ -9,7 +9,7 @@ import { DEFAULT_ASK_SUBTITLE, DEFAULT_FONTS, DEFAULT_THEME, FONT_ROLES, FONTS, 
 import * as ui from './components.js';
 import { band as uiBand } from './components.js';
 import { agentClientById, agentClientFor } from './agentClients.js';
-import { AUTO_KEY_TTL_DAYS, autoKeyRequest, clientAction, CONNECT_CLIENTS, connectionBaseline, findNewConnection, POLL_INTERVAL_MS, shouldKeepPolling } from './connectAgent.js';
+import { AUTO_KEY_TTL_DAYS, autoKeyRequest, clientAction, clientConnection, CONNECT_CLIENTS, connectionBaseline, connectSteps, findNewConnection, POLL_INTERVAL_MS, shouldKeepPolling } from './connectAgent.js';
 import { emptyCopy } from './emptyStates.js';
 import { initArchitectureUi, openArchitecture } from './architecture.js';
 import { activityHeadline, activityMeta, mergeActivity, readsHeadline } from './activityText.js';
@@ -398,6 +398,14 @@ async function optimistic({ key = '', apply, request, reconcile, rollback, contr
 /** "Saved", or "Saved · syncing to repo" for everyday edits when a writable repo is linked. */
 function savedWithRepoSync() {
   return repoManaged() && !repoReadOnly() ? 'Saved · syncing to repo' : 'Saved';
+}
+
+/** The view switcher's icon (shield for Admin view, person for User view), copied from the header button. */
+function roleIcon(kind) {
+  const src = document.querySelector(kind === 'admin' ? '#tc-role-chip .tc-role-icon-admin' : '#tc-role-chip .tc-role-icon-user');
+  const node = src ? src.cloneNode(true) : document.createElement('span');
+  node.classList?.remove('tc-role-icon-user', 'tc-role-icon-admin');
+  return node;
 }
 
 /** The signed-in person's real role, before any "User view" choice. */
@@ -1116,8 +1124,8 @@ function openViewMenu() {
   menu.textContent = '';
 
   const segWrap = el('div', { class: 'tc-view-seg', role: 'radiogroup', 'aria-label': 'View mode' });
-  const btnAdmin = el('button', { type: 'button', class: `tc-view-seg-btn${current === 'admin' ? ' is-active' : ''}`, role: 'radio', 'aria-checked': String(current === 'admin'), 'aria-describedby': 'tc-view-desc', text: 'Admin view' });
-  const btnReg = el('button', { type: 'button', class: `tc-view-seg-btn${current === 'regular' ? ' is-active' : ''}`, role: 'radio', 'aria-checked': String(current === 'regular'), 'aria-describedby': 'tc-view-desc', text: 'User view' });
+  const btnAdmin = el('button', { type: 'button', class: `tc-view-seg-btn${current === 'admin' ? ' is-active' : ''}`, role: 'radio', 'aria-checked': String(current === 'admin'), 'aria-describedby': 'tc-view-desc' }, [roleIcon('admin'), 'Admin view']);
+  const btnReg = el('button', { type: 'button', class: `tc-view-seg-btn${current === 'regular' ? ' is-active' : ''}`, role: 'radio', 'aria-checked': String(current === 'regular'), 'aria-describedby': 'tc-view-desc' }, [roleIcon('user'), 'User view']);
   segWrap.append(btnAdmin, btnReg);
 
   // The selected view's description, read with either option (aria-describedby). User view's says what members see:
@@ -4092,12 +4100,12 @@ function renderCatchUpNudge() {
 /* Import a project the person can reach in IBM Cloud but the team can't: Teamspace lists the exact access to grant
    (the person grants it with their own IBM Cloud rights), then checks; once Teamspace can see it, it is on everyone's list. */
 function renderImportProjectPanel(body) {
-  const refIn = el('input', { type: 'text', class: 'tc-input', autocomplete: 'off', placeholder: 'https://cloud.ibm.com/projects/…' });
+  const refIn = el('input', { type: 'text', id: 'tc-import-ref', class: 'tc-input', autocomplete: 'off', placeholder: 'https://cloud.ibm.com/projects/…' });
   const result = el('div', { style: 'display:flex;flex-direction:column;gap:0.75rem;' });
   const findBtn = el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm', text: 'Continue' });
   const form = el('form', { class: 'tc-settings-section' }, [
     el('div', { class: 'tc-field' }, [
-      el('label', { class: 'tc-label', text: 'Project link or ID' }),
+      el('label', { class: 'tc-label', for: 'tc-import-ref', text: 'Project link or ID' }),
       refIn,
       el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Open the project in cloud.ibm.com/projects and copy the address, its ID or its CRN.' })
     ]),
@@ -4972,7 +4980,8 @@ function openTeamMember(email, name) {
   openTeamDrawer({ focusEmail: em });
 }
 
-function openTeamDrawer({ focusEmail = '' } = {}) {
+/** Manage team: People (N) and, for Admins, Invite. `tab` picks one; `focusEmail` spotlights a member in People. */
+function openTeamDrawer({ tab = 'people', focusEmail = '' } = {}) {
   let pendingFocus = String(focusEmail || '').trim().toLowerCase();
   const teamTitle = isAdmin() ? 'Manage team' : 'Your team';
   const teamSubtitle = isAdmin() ? 'Backed by IAM access groups (Users & Admins)' : 'Everyone in this Teamspace and how to reach them';
@@ -4989,7 +4998,24 @@ function openTeamDrawer({ focusEmail = '' } = {}) {
     const searchIn = el('input', { type: 'search', class: 'tc-input', placeholder: 'Filter by name, email or role', 'aria-label': 'Filter team members by name, email or role' });
     // Admins get "Add or invite" to the right of the filter (it stacks under it on the narrowest phones).
     const searchRow = el('div', { class: 'tc-team-search-row' }, [searchIn]);
-    body.append(searchRow);
+    // Two tabs: People (the list) and Invite (Admins only). Members see People alone, so no tab row.
+    const peoplePanel = el('div', { class: 'tc-team-panel' });
+    const invitePanel = el('div', { class: 'tc-team-panel', hidden: true });
+    const peopleLabel = () => `People (${(state.team?.members || []).length})`;
+    const teamTabs = ui.tabs({
+      label: 'Manage team',
+      value: admin && tab === 'invite' ? 'invite' : 'people',
+      items: admin ? [{ key: 'people', label: peopleLabel() }, { key: 'invite', label: 'Invite' }] : [{ key: 'people', label: peopleLabel() }],
+      onChange: (key) => showTeamTab(key)
+    });
+    function showTeamTab(key, { focus = false } = {}) {
+      peoplePanel.hidden = key !== 'people';
+      invitePanel.hidden = key !== 'invite';
+      teamTabs.select?.(key, { silent: true, focus });
+      if (key === 'invite') invitePanel.querySelector('input')?.focus();
+    }
+    body.append(teamTabs.element, peoplePanel, invitePanel);
+    peoplePanel.append(searchRow);
     const selfEmail = String(state.me?.user?.email || '').toLowerCase();
     // Members added in this browser session (email → when), for the "New" tag and the highlight.
     if (!state.recentlyAddedMembers) state.recentlyAddedMembers = new Map();
@@ -5023,6 +5049,7 @@ function openTeamDrawer({ focusEmail = '' } = {}) {
 
     function drawMembers() {
       listWrap.textContent = '';
+      teamTabs.setLabel('people', peopleLabel());
       if (state.teamError) {
         listWrap.appendChild(ui.errorState({
           compact: true,
@@ -5116,6 +5143,8 @@ function openTeamDrawer({ focusEmail = '' } = {}) {
                 })
             })
           );
+          // Make user / Make admin on the left of Remove, both in the card's bottom action row.
+          actions.appendChild(roleChange);
           actions.appendChild(
             ui.confirmButton({
               text: 'Remove',
@@ -5141,26 +5170,25 @@ function openTeamDrawer({ focusEmail = '' } = {}) {
               el('div', { style: 'display:flex;align-items:center;gap:0.65rem;min-width:0;flex:1;' }, [
                 avatarEl,
                 el('div', { style: 'min-width:0;flex:1;' }, [
-                  el('strong', { style: 'font-size:0.88rem;display:block;', text: m.name }),
+                  // Name and the read-only role tag share one line; the email gets its own full-width line below.
+                  el('div', { class: 'tc-member-name-row' }, [
+                    el('strong', { class: 'tc-member-name', title: m.name, text: m.name }),
+                    el('span', { class: 'tc-tag tc-tag-quiet tc-member-role-tag', text: m.role === 'admin' ? 'Admin' : 'User' })
+                  ]),
                   el('div', { class: 'tc-member-email-row' }, [
-                    el('span', { class: 'tc-muted-sm tc-member-email-text', text: m.email }),
+                    el('span', { class: 'tc-muted-sm tc-member-email-text', title: m.email, text: m.email }),
                     copyEmailBtn
                   ])
                 ])
-              ]),
-              // Role and its change read as one unit, top right: the tag, then Make user / Make admin beside it.
-              el('div', { class: 'tc-member-role', role: 'group', 'aria-label': `${m.name}: role` }, [
-                el('span', { class: `tc-state-pill ${m.role === 'admin' ? 'tone-green' : 'tone-neutral'}`, text: m.role === 'admin' ? 'Admin' : 'User' }),
-                roleChange
               ])
             ]),
             // New and pending on the left; Remove keeps its own spot at the bottom right.
             (isNew || m.status === 'PENDING' || actions.childNodes.length) ? el('div', { class: 'tc-member-foot' }, [
+              admin && actions.childNodes.length ? actions : null,
               el('div', { class: 'tc-member-pills' }, [
                 isNew ? el('span', { class: 'tc-tag tc-tag-blue', text: 'New' }) : null,
                 m.status === 'PENDING' ? el('span', { class: 'tc-state-pill tone-yellow', text: 'Pending invite' }) : null
-              ]),
-              admin && actions.childNodes.length ? actions : null
+              ])
             ]) : null
           ])
         );
@@ -5176,15 +5204,6 @@ function openTeamDrawer({ focusEmail = '' } = {}) {
       // INVITES_ENABLED=false: only people already in the IBM Cloud account can be added; no invite by email.
       const invitesOn = state.me?.invitesEnabled !== false;
       const addSection = el('div', { style: 'display:flex;flex-direction:column;gap:0.55rem;' });
-      // Short label beside the filter; the full action is in the accessible name and tooltip.
-      const addLabel = invitesOn ? 'Add or invite a team member' : 'Add a team member';
-      const toggleAddBtn = el('button', {
-        type: 'button',
-        class: 'tc-btn-subtle tc-team-add-btn',
-        'aria-label': addLabel,
-        title: addLabel
-      }, [el('span', { class: 'tc-team-add-plus', 'aria-hidden': 'true', text: '+' }), el('span', { text: invitesOn ? 'Invite' : 'Add' })]);
-
       // Invite: two fields by default, Email (typeahead over account users, or "New user: <email>") and Group.
       // "Browse account users" opens a sub-view in the same box; Back (or Escape) returns with the typed values kept.
       const addBox = el('div', { class: 'tc-list-box', hidden: true });
@@ -5207,11 +5226,9 @@ function openTeamDrawer({ focusEmail = '' } = {}) {
             text: 'You can add people who already have access to this IBM Cloud account. To bring in someone new, ask an account administrator to invite them to the account first.'
           });
       const closeInvite = () => {
-        addBox.hidden = true;
-        toggleAddBtn.hidden = false;
         emailIn.value = '';
         addError.replaceChildren();
-        toggleAddBtn.focus();
+        showTeamTab('people', { focus: true });
       };
       const cancelAddBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Cancel', onClick: closeInvite });
       let accountUsers = null;
@@ -5236,8 +5253,6 @@ function openTeamDrawer({ focusEmail = '' } = {}) {
       function submitMember(submittedEmail, selectedRole, control = submitBtn) {
         const group = selectedRole === 'admin' ? 'Admin' : 'User';
         addError.replaceChildren();
-        addBox.hidden = true;
-        toggleAddBtn.hidden = false;
         return optimisticTeamEdit({
           key: `invite:${submittedEmail.toLowerCase()}`,
           control,
@@ -5265,6 +5280,8 @@ function openTeamDrawer({ focusEmail = '' } = {}) {
             searchIn.value = '';
             emailIn.value = '';
             drawMembers();
+            showTeamTab('people');
+            addBox.hidden = false;
             $('tc-drawer-body')?.scrollTo?.({ top: 0 });
             showToast(`Added ${who} as ${selectedRole === 'admin' ? 'Admin' : 'User'}`);
             setTimeout(() => listWrap.querySelector('.is-new-flash')?.classList.remove('is-new-flash'), 3000);
@@ -5276,7 +5293,6 @@ function openTeamDrawer({ focusEmail = '' } = {}) {
           showForm();
           addError.replaceChildren(ui.notice({ tone: 'warning', title: 'Not added', text: r.error?.message || 'IBM Cloud didn’t accept that. Check the address and try again.' }));
           addBox.hidden = false;
-          toggleAddBtn.hidden = true;
         });
       }
 
@@ -5317,12 +5333,6 @@ function openTeamDrawer({ focusEmail = '' } = {}) {
       browse.append(ui.backHeader({ title: 'Account users', onBack: showForm, scope: browse }), browseSearch, browseList);
       const browseLink = el('button', { type: 'button', class: 'tc-link-btn', text: 'Browse account users', onClick: showBrowse });
 
-      toggleAddBtn.addEventListener('click', () => {
-        addBox.hidden = false;
-        toggleAddBtn.hidden = true;
-        loadAccountUsers();
-        emailIn.focus();
-      });
       form.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); closeInvite(); } });
 
       form.append(
@@ -5359,51 +5369,21 @@ function openTeamDrawer({ focusEmail = '' } = {}) {
       });
       addBox.append(form, browse);
 
-      searchRow.append(toggleAddBtn);
       addSection.append(addBox);
-      body.append(addSection);
+      addBox.hidden = false;
+      invitePanel.append(addSection);
+      if (tab === 'invite') loadAccountUsers();
+      teamTabs.element.addEventListener('click', (e) => { if (e.target.closest?.('[data-key="invite"]')) loadAccountUsers(); });
     }
 
-    const agentsBox = el('div', { class: 'tc-agents-section' });
-    const canMintAgents = admin || state.config?.mcpUserTokensEnabled !== false;
+    // Agents live in Work with AI → Access; here, one line and the way there.
+    const agentsBox = el('p', { class: 'tc-muted-sm tc-team-agents-line', style: 'margin:0;' });
     function drawAgents() {
-      agentsBox.textContent = '';
-      const agents = Array.isArray(state.team?.connectedAgents) ? state.team.connectedAgents : [];
-      const head = ui.sectionHeader({
-        title: `Connected agents (${agents.length})`,
-        actions: [
-          canMintAgents
-            ? ui.headerButton({
-                text: 'Connect an agent →',
-                ariaLabel: 'Connect an agent in Work with AI',
-                onClick: () => openConnectAiDrawer('connect')
-              })
-            : null
-        ]
-      });
-      head.classList.add('tc-agents-head');
-      agentsBox.append(head, el('div', { class: 'tc-muted-sm tc-agents-sub', text: 'Agents connected to this Teamspace over MCP' }));
-      // orchestrate_write_access: deploy keys stay read-only, so a person creates the write key (it acts for them).
-      if (admin && state.me?.orchestrateWriteRequested && !agents.some((a) => a.write && agentClientFor(a.label).id === 'orchestrate')) {
-        agentsBox.append(ui.notice({
-          tone: 'info',
-          title: 'watsonx Orchestrate write access',
-          text: 'This deployment asks for Orchestrate write access. The deploy key stays read-only: pick watsonx Orchestrate in Work with AI → Connect, choose Use a write key instead and paste it into the Orchestrate connection.'
-        }));
-      }
-      if (!agents.length) {
-        agentsBox.appendChild(emptyView('connectedAgents'));
-        return;
-      }
-      // One place manages access (Work with AI → Access): here, a summary and the way there, no second set of controls.
-      const writers = agents.filter((a) => a.write).length;
-      agentsBox.append(
-        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: `${agents.length} ${agents.length === 1 ? 'agent or key has' : 'agents and keys have'} access${writers ? `, ${writers} with write access` : ''}.` }),
-        el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Review and revoke in Work with AI → Access', onClick: () => openConnectAiDrawer('access') })
-      );
+      const n = Array.isArray(state.team?.connectedAgents) ? state.team.connectedAgents.length : 0;
+      agentsBox.replaceChildren(`${n} ${n === 1 ? 'agent' : 'agents'} connected · `, el('button', { type: 'button', class: 'tc-link-btn', text: 'Manage in Work with AI → Access', onClick: () => openConnectAiDrawer('access') }));
     }
 
-    body.append(avatarEditorBox, listWrap, agentsBox);
+    peoplePanel.append(avatarEditorBox, listWrap, agentsBox);
     // Reference links: IAM Users (Admins) and this Teamspace's own link to share.
     body.appendChild(
       ui.actionRow({
@@ -5420,8 +5400,9 @@ function openTeamDrawer({ focusEmail = '' } = {}) {
     });
     drawMembers();
     drawAgents();
+    showTeamTab(admin && tab === 'invite' ? 'invite' : 'people');
     loadTeam().then(() => {
-      if (state.activeDrawer === 'team') drawAgents();
+      if (state.activeDrawer === 'team') { drawAgents(); drawMembers(); }
     });
   });
 }
@@ -6905,6 +6886,68 @@ function skillMetaLine(s) {
   return parts.length ? el('div', { class: 'tc-skill-meta', text: parts.join(' · ') }) : null;
 }
 
+/**
+ * Work with AI → Skills for members: read-only "skills you can use" in team order (the server already hides admin-only
+ * skills). Per skill: Try in Ask, Copy as prompt, View. "Suggest a skill" asks an Admin through propose_skill.
+ */
+function memberSkillsView(panel) {
+  const list = el('div', { class: 'tc-member-skills' });
+  const skills = enabledSkills();
+  if (!skills.length) list.append(ui.emptyState({ text: 'Your team has no skills turned on yet.', compact: true }));
+  for (const s of skills) {
+    const name = skillLabel(s.name) || s.name;
+    const viewer = el('div', { hidden: true });
+    const steps = Array.isArray(s.steps) && s.steps.length > 1 ? el('ol', { class: 'tc-muted-sm tc-member-skill-steps' }, s.steps.map((st) => el('li', { text: st.title || '' }))) : null;
+    const viewBtn = ui.toggleButton({
+      labels: ['View', 'Hide'],
+      className: 'tc-btn-subtle tc-btn-xs',
+      onToggle: async (open) => {
+        viewer.hidden = !open;
+        if (open && !viewer.childElementCount) {
+          try {
+            const text = (await api(`/api/skills/${encodeURIComponent(s.name)}`)).content || '';
+            viewer.append(el('pre', { class: 'tc-code-pre tc-skill-body', tabindex: '0', text }));
+          } catch (err) { showToast(err.message); }
+        }
+      }
+    });
+    list.append(ui.band([
+      el('strong', { text: name }),
+      s.description ? el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: s.description }) : null,
+      steps,
+      el('div', { class: 'tc-token-actions' }, [
+        el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Try in Ask', onClick: () => runSkillFromButton(s.name) }),
+        viewBtn
+      ]),
+      ui.copyField(`/${s.name}`, { ariaLabel: `Copy ${name} as prompt` }),
+      viewer
+    ], { className: 'tc-member-skill', label: name }));
+  }
+  const nameIn = el('input', { class: 'tc-input', id: 'tc-suggest-name', maxlength: '60', required: true });
+  const whatIn = el('textarea', { class: 'tc-input', id: 'tc-suggest-what', rows: '3', maxlength: '400', required: true });
+  const form = el('form', { class: 'tc-settings-section', hidden: true }, [
+    el('label', { class: 'tc-label', for: 'tc-suggest-name', text: 'Skill name' }), nameIn,
+    el('label', { class: 'tc-label', for: 'tc-suggest-what', text: 'What it should do' }), whatIn,
+    el('div', { class: 'tc-token-actions' }, [el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm', text: 'Send to Admins' })])
+  ]);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/skills/suggest', { method: 'POST', body: JSON.stringify({ name: nameIn.value, description: whatIn.value }) });
+      form.reset();
+      form.hidden = true;
+      showToast('Suggestion sent. An Admin will review it.');
+    } catch (err) { showToast(err.message); }
+  });
+  const suggestBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Suggest a skill', onClick: () => { form.hidden = !form.hidden; if (!form.hidden) nameIn.focus(); } });
+  panel.append(
+    el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Skills your team can use. Run one in Ask, or copy it for your coding agent.' }),
+    list,
+    el('div', { class: 'tc-token-actions' }, [suggestBtn]),
+    form
+  );
+}
+
 async function renderSkillsTab(panel, renderPanel, isCurrent, { openAdd = false, initialName = '', view = '', outer = null } = {}) {
   // Skeleton: the tab row and skill cards, until the skills load.
   const skel = el('div', { class: 'tc-skel-host' }, [ui.skeletonChips({ count: 2 }), ui.skeletonList({ rows: 4 })]);
@@ -6912,6 +6955,11 @@ async function renderSkillsTab(panel, renderPanel, isCurrent, { openAdd = false,
   const [skillsData, startersData] = await Promise.all([api('/api/skills'), api('/api/skills/starters').catch(() => ({ starters: [] }))]);
   state.skills = skillsData.skills || [];
   const starters = startersData.starters || [];
+  if (!canManageSkills()) {
+    skel.remove();
+    memberSkillsView(panel);
+    return;
+  }
   const viewing = new Map();
   let activeTab = openAdd ? 'team' : view || (state.skillsTab === 'starter' ? 'starter' : 'team');
   let editorMode = null; // null | 'add' | '<skill-name>'
@@ -7337,7 +7385,10 @@ function collapsiblePrompt(text) {
     className: 'tc-btn-subtle tc-btn-xs tc-prompt-toggle',
     onToggle: (open) => pre.classList.toggle('tc-prompt-collapsed', !open)
   });
-  return el('div', { class: 'tc-prompt-box' }, [pre, toggle]);
+  return el('div', { class: 'tc-prompt-box' }, [
+    el('div', { class: 'tc-code-block is-multiline' }, [pre, ui.copyButton({ text, ariaLabel: 'Copy prompt', className: 'tc-copy-btn tc-code-copy' })]),
+    toggle
+  ]);
 }
 
 /** A new key, shown once and copied on its own (never inside a prompt), with where to keep it per client. */
@@ -7346,9 +7397,8 @@ function keyRevealBlock(token, { title = 'Your key (shown once)' } = {}) {
   const notes = state.me?.mcpTokenClientNotes || [];
   return el('div', { class: 'tc-settings-section' }, [
     el('label', { class: 'tc-label', text: title }),
-    el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
-      el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: `Copy key — store it as ${envName}`, onClick: (e) => copyText(token, 'Copied key', e.currentTarget) })
-    ]),
+    el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: `Shown once — copy it now and store it as ${envName}.` }),
+    ui.copyField(token, { ariaLabel: 'Copy key' }),
     notes.length
       ? el('ul', { class: 'tc-muted-sm', style: 'margin:0;padding-left:1.2rem;' }, notes.map(([client, note]) => el('li', {}, [el('strong', { text: `${client}: ` }), note])))
       : null,
@@ -7423,10 +7473,8 @@ async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysCha
 
   /** A new key shown once: Copy, never on screen, plus its expiry. */
   const keyBlock = (minted, { env = false } = {}) => el('div', { class: 'tc-connect-key' }, [
-    el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;align-items:center;' }, [
-      ui.copyButton({ text: minted.token, label: 'Copy key', ariaLabel: 'Copy key (shown once)', className: 'tc-pill-cta tc-btn-sm' }),
-      el('span', { class: 'tc-muted-sm', text: `${minted.record.prefix} · ${minted.record.access === 'write' ? 'read and write' : 'read-only'} · ${AUTO_KEY_TTL_DAYS} days · shown once` })
-    ]),
+    el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: `Shown once — copy it now. ${minted.record.access === 'write' ? 'Read and write' : 'Read-only'}, expires in ${AUTO_KEY_TTL_DAYS} days.` }),
+    ui.copyField(minted.token, { ariaLabel: 'Copy key (shown once)' }),
     env ? el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: `Store it as ${me.mcpTokenEnv || 'TEAMSPACE_MCP_TOKEN'} and send it as Authorization: Bearer <key>. Never paste it into a prompt, a chat or a file you commit.` }) : null
   ]);
 
@@ -7459,7 +7507,7 @@ async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysCha
         try {
           const r = await api('/api/mcp/test-connection', { method: 'POST', body: JSON.stringify({ token: m.token }) });
           result.textContent = r.ok
-            ? `Connected in ${(r.ms / 1000).toFixed(1)} s: ${r.tools.length} tools.${r.slow ? ' Slow: Orchestrate allows 30 s, so open Teamspace just before importing.' : ''}`
+            ? `Teamspace is reachable — now finish in ${name} (answered in ${(r.ms / 1000).toFixed(1)} s with ${r.tools.length} tools; this checks Teamspace, not ${name}).${r.slow ? ' Slow: Orchestrate allows 30 s, so open Teamspace just before importing.' : ''}`
             : `Failed (${r.status || 'no answer'}): ${r.error || 'unknown error'} after ${(r.ms / 1000).toFixed(1)} s.`;
         } catch (err) {
           result.textContent = err.message;
@@ -7470,6 +7518,7 @@ async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysCha
       keyBox.replaceChildren(
         keyBlock(m),
         ui.copyField(mcpUrl, { ariaLabel: 'Copy MCP server URL' }),
+        ui.copyField('teamspace', { ariaLabel: 'Copy connection name' }),
         el('ol', { class: 'tc-connect-steps' }, [
           step('In watsonx Orchestrate, open Manage → Connections → Add new connection: name it teamspace, choose Bearer Token and Team credentials, and paste the key for Draft and Live.'),
           step('In your agent, open Toolset → Add tool → MCP server → Remote MCP server. Paste the URL, pick Streamable HTTP and the teamspace connection.'),
@@ -7477,7 +7526,7 @@ async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysCha
         ]),
         el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
           testBtn,
-          me.orchestrateInstanceUrl ? createExternalLink(me.orchestrateInstanceUrl, 'Open Orchestrate', { className: 'tc-btn-subtle tc-btn-sm' }) : null,
+          me.orchestrateInstanceUrl ? createExternalLink(me.orchestrateInstanceUrl, 'Open Orchestrate ↗', { className: 'tc-btn-subtle tc-btn-sm' }) : null,
           writeAllowed && !write ? el('button', { type: 'button', class: 'tc-link-btn', text: 'Use a write key instead', onClick: () => draw(true) }) : null
         ].filter(Boolean)),
         result
@@ -7505,7 +7554,42 @@ async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysCha
   }
 
   const actionBox = el('div', { class: 'tc-connect-action', 'aria-live': 'polite' });
+  // The 3-step progress per client (connectSteps), kept while the panel is open.
+  const stepOf = new Map();
+  let current = '';
+  let lastTokens = null;
+  const clientNameOf = (id) => (id === 'ci' ? 'your CI' : id === 'other-key' || id === 'other' ? 'your MCP client' : agentClientById(id).name);
+  const stepper = el('ol', { class: 'tc-stepper', 'aria-label': 'Connection progress' });
+  function drawStepper(usedAgo = '') {
+    if (!current) { stepper.hidden = true; return; }
+    stepper.hidden = false;
+    const n = stepOf.get(current) || 1;
+    stepper.replaceChildren(...connectSteps(clientNameOf(current), n, { usedAgo }).map((st, i) => el('li', { class: `tc-step is-${st.state}`, ...(st.state === 'current' ? { 'aria-current': 'step' } : {}) }, [
+      el('span', { class: 'tc-step-mark', 'aria-hidden': 'true' }, [st.state === 'done' ? iconSpan(UI_ICONS.check) : String(i + 1)]),
+      el('span', { text: st.label }),
+      el('span', { class: 'tc-sr-only', text: st.state === 'done' ? ' (done)' : st.state === 'current' ? ' (current step)' : '' })
+    ])));
+    if (n === 3 && onSeeAccess) stepper.append(el('li', { class: 'tc-step-extra' }, [el('button', { type: 'button', class: 'tc-link-btn', text: 'See it in Access', onClick: onSeeAccess })]));
+  }
+  function connectionFor(id, tokens) {
+    const ids = [...minted.entries()].filter(([k]) => k.startsWith(`${id}:`)).map(([, m]) => m.record?.id).filter(Boolean);
+    return clientConnection(tokens, me.user?.email, { tokenIds: ids, matches: (t) => agentClientFor(t.lastClientName, t.clientName, t.label).id === id });
+  }
+  function setStep(id, n, usedAgo = '') {
+    if ((stepOf.get(id) || 0) === 3 && n < 3) return;
+    stepOf.set(id, n);
+    if (id === current) drawStepper(usedAgo);
+  }
   function showWay(id) {
+    current = id;
+    const hit = lastTokens && connectionFor(id, lastTokens);
+    if (hit) setStep(id, 3, formatRelativeTime(hit.lastUsedAt));
+    else drawStepper();
+    const p = showWayBody(id);
+    Promise.resolve(p).then(() => setStep(id, 2));
+    return p;
+  }
+  function showWayBody(id) {
     if (id === 'orchestrate') return orchestrateBody(actionBox).catch((e) => showToast(e.message));
     if (id === 'ci') return envKeyBody(actionBox, 'ci', 'CI').catch((e) => showToast(e.message));
     if (id === 'other-key') return envKeyBody(actionBox, 'other-key', 'MCP client').catch((e) => showToast(e.message));
@@ -7540,6 +7624,7 @@ async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysCha
   const pick = (id, from) => {
     for (const g of groups) if (g !== from) g.element.querySelectorAll('.tc-filter-chip').forEach((n) => { n.classList.remove('is-active'); n.setAttribute('aria-checked', 'false'); n.tabIndex = -1; });
     showWay(id);
+    placePane(from);
   };
   const signInGroup = oauth ? ui.filterChips({ label: 'Sign in (recommended)', value: first, options: signInWays.map((c) => chip(c, c.id === 'other' ? 'Other MCP client' : c.name)), onChange: (id) => pick(id, signInGroup) }) : null;
   const keyGroup = canMint ? ui.filterChips({
@@ -7554,7 +7639,8 @@ async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysCha
     keyGroup.element.querySelectorAll('.tc-filter-chip').forEach((n) => { n.classList.remove('is-active'); n.setAttribute('aria-checked', 'false'); });
   }
   if (first) showWay(first);
-  else actionBox.append(el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Pick how you connect. A key way makes its key at once.' }));
+  else actionBox.hidden = true;
+  if (!first && !keyGroup) actionBox.append(el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Pick how you connect. A key way makes its key at once.' }));
 
   // Live status: is a new sign-in or key use by this person showing up?
   const status = el('div', { class: 'tc-connect-status', role: 'status' }, [el('span', { class: 'tc-agent-dot is-idle', 'aria-hidden': 'true' }), el('span', { text: 'Waiting for your agent…' })]);
@@ -7571,17 +7657,14 @@ async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysCha
     try {
       const res = await api('/api/mcp-tokens');
       const tokens = res.tokens || [];
+      const firstLook = !lastTokens;
+      lastTokens = tokens;
       if (!baseline) baseline = connectionBaseline(tokens, me.user?.email);
-      const hit = findNewConnection(baseline, tokens, me.user?.email);
-      if (hit) {
-        const c = agentClientFor(hit.lastClientName, hit.clientName, hit.label);
-        status.classList.add('is-connected');
-        status.replaceChildren(
-          el('span', { class: 'tc-connect-ok' }, ['Connected ', iconSpan(UI_ICONS.check, 'tc-connect-check'), justNow(c.name)]),
-          el('span', { class: 'tc-muted-sm', text: 'Try: ask your agent what needs attention in Teamspace.' }),
-          onSeeAccess ? el('button', { type: 'button', class: 'tc-link-btn', text: 'See it in Access', onClick: onSeeAccess }) : null
-        );
-        return;
+      const hit = current ? connectionFor(current, tokens) : null;
+      // On first look a past call counts (returning later shows step 3); after that only a new call does.
+      if (hit && (firstLook || findNewConnection(baseline, tokens, me.user?.email)?.id === hit.id || !(hit.id in baseline))) {
+        setStep(current, 3, formatRelativeTime(hit.lastUsedAt));
+        status.textContent = `Connected: ${clientNameOf(current)} used Teamspace. Try: ask your agent what needs attention in Teamspace.`;
       }
     } catch {
       /* keep waiting */
@@ -7589,24 +7672,37 @@ async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysCha
     timer = setTimeout(() => poll(baseline, startedAt), POLL_INTERVAL_MS);
   }
 
-  const groupBlock = (title, g) => (g ? el('div', { class: 'tc-connect-group' }, [el('h4', { class: 'tc-connect-group-title', text: title }), g.element]) : null);
+  // Each group is self-contained: its chips, then the chosen way's panel (moved into whichever group was picked).
+  const groupBlock = (title, hint, g, tint) => (g ? ui.band([el('h4', { class: 'tc-connect-group-title', text: title }), el('p', { class: 'tc-muted-sm tc-connect-group-hint', text: hint }), g.element], { className: `tc-connect-group is-${tint}`, label: title }) : null);
+  const signInBlock = groupBlock('Sign in (recommended)', 'Your agent signs in through your browser. No key to copy or rotate.', signInGroup, 'signin');
+  const keyGroupBlock = groupBlock('Use a key', 'A key in an environment variable or connection, for watsonx Orchestrate, CI and other tools.', keyGroup, 'key');
+  const signInNote = oauth ? el('p', { class: 'tc-muted-sm tc-connect-signin', text: 'Sign in when your agent asks: Teamspace opens in your browser, you approve, and there’s no key to copy.' }) : null;
+  const pane = el('div', { class: 'tc-connect-pane' }, [stepper, actionBox, signInNote, status]);
+  function placePane(g) {
+    const block = g === keyGroup ? keyGroupBlock : signInBlock;
+    if (!block) return;
+    actionBox.hidden = false;
+    if (signInNote) signInNote.hidden = g === keyGroup;
+    if (pane.parentNode !== block) { block.append(pane); pane.classList.remove('is-revealed'); void pane.offsetWidth; pane.classList.add('is-revealed'); }
+  }
+  placePane(first ? signInGroup : null);
+  if (!first && keyGroupBlock && !signInBlock) placePane(keyGroup);
   panel.append(
     el('div', { class: 'tc-settings-section' }, [
       el('h3', { class: 'tc-settings-section-title', text: 'How do you want to connect?' }),
-      groupBlock('Sign in (recommended)', signInGroup),
-      groupBlock('Use a key', keyGroup),
-      actionBox,
-      oauth ? el('p', { class: 'tc-muted-sm tc-connect-signin', text: 'Sign in when your agent asks: Teamspace opens in your browser, you approve, and there’s no key to copy.' }) : null,
-      status
-    ]),
-    el('p', { class: 'tc-muted-sm', style: 'margin:0;' }, ['Prefer files? Download the ', kitLink(), '.'])
+      signInBlock,
+      keyGroupBlock,
+      signInBlock || keyGroupBlock ? null : pane,
+      ui.band([
+        el('h4', { class: 'tc-connect-group-title', text: 'Prefer files?' }),
+        el('p', { class: 'tc-muted-sm tc-connect-group-hint' }, ['Download the ', kitLink(), ': AGENTS.md, MCP config and team skills to add to your repo.'])
+      ], { className: 'tc-connect-group is-files', label: 'Prefer files?' })
+    ])
   );
   poll(null, Date.now());
   return { stop };
 }
 
-/** " Claude Code, just now": the live status line after the check. */
-const justNow = (name) => [' ', name, ', just now'].join('');
 
 /*
  * Work with AI → Access (N): everything that can reach Teamspace over MCP, in one list: signed-in agents (OAuth) and
@@ -7636,11 +7732,18 @@ async function renderAccessTab(panel, { admin, onKeysChanged }) {
   }
   if (admin) {
     const cfg = state.config || {};
-    const on = (v) => (v ? 'on' : 'off');
+    const writes = Boolean(cfg.agents?.writeEnabled && !cfg.agents?.readOnly);
+    const rows = [
+      ['Agents can sign in with Teamspace', me.mcpOauthEnabled || me.demoMode ? 'On' : 'Off'],
+      ['Members can create their own keys', cfg.mcpUserTokensEnabled === false ? 'No' : 'Yes'],
+      ['Agents can make changes', writes ? 'On' : 'Off (read-only)']
+    ];
     panel.append(el('div', { class: 'tc-access-policy' }, [
-      el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: `Agent sign-in ${on(me.mcpOauthEnabled || me.demoMode)} · member keys ${cfg.mcpUserTokensEnabled === false ? 'not allowed' : 'allowed'} · agent writes ${on(cfg.agents?.writeEnabled && !cfg.agents?.readOnly)}` }),
-      createSettingsLink({ label: 'Change in Customize → AI', tab: 'ai' })
+      el('dl', { class: 'tc-access-policy-list' }, rows.flatMap(([k, v]) => [el('dt', { text: k }), el('dd', { text: v })])),
+      el('button', { type: 'button', class: 'tc-link-btn', onClick: () => openSettingsDrawer('ai'), text: 'Change these settings' })
     ]));
+  } else {
+    panel.append(el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Your Admins decide what agents can do.' }));
   }
   function draw() {
     const active = tokens.filter((t) => t.active);
@@ -7659,7 +7762,6 @@ async function renderAccessTab(panel, { admin, onKeysChanged }) {
       const recent = Boolean(usedMs && nowMs - usedMs < 24 * 60 * 60 * 1000);
       const x = expiryInfo(t.expiresAt, { oauth: oauthRow, warnDays: t.source === 'deploy' ? 30 : 7 });
       const metaText = [
-        oauthRow ? '' : t.prefix,
         t.ownerName || t.ownerEmail || (t.source === 'deploy' ? 'Deployment' : ''),
         t.access === 'write' ? 'Read and write' : 'Read-only',
         x?.text || ''
@@ -7676,6 +7778,7 @@ async function renderAccessTab(panel, { admin, onKeysChanged }) {
           t.access === 'write' ? el('span', { class: 'tc-tag tc-tag-blue', title: 'Can take agent actions for its owner', text: 'Write' }) : null,
           x?.warn ? el('span', { class: 'tc-tag tc-tag-yellow', text: x.text }) : null
         ],
+        prefix: oauthRow ? '' : t.prefix,
         meta: metaText,
         status: { text: statusText, tone: t.lastUsedAt ? (recent ? 'recent' : 'used') : 'idle' },
         actions: canAct ? [
@@ -7937,8 +8040,11 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
           .sort((x, y) => (tab === 'custom' ? x.i - y.i : x.a.name.localeCompare(y.a.name, undefined, { sensitivity: 'base', numeric: true })))
           .map(({ a }) => a);
 
+        if (customHeadBtn) customHeadBtn.hidden = readOnly || (tab === 'custom' && !q && !apps.length);
         if (!apps.length) {
-          listWrap.appendChild(tab === 'custom' ? emptyView('customApps', { query: q }) : emptyView('appsNoMatch', { query: q }));
+          listWrap.appendChild(tab === 'custom'
+            ? emptyView('customApps', { query: q }, admin && !readOnly && !q ? () => openCustomForm() : null)
+            : emptyView('appsNoMatch', { query: q }));
           return;
         }
         const customIds = (state.config?.apps || []).filter(isCustomApp).map((a) => a.id);
@@ -8020,81 +8126,33 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
               ])) : null
             ]);
             const isCustom = appItem.id.startsWith('custom-');
-            let statusEditor = null;
-            let statusBtn = null;
-            if (isCustom) {
-              const statusInput = el('input', {
-                type: 'url',
-                class: 'tc-input',
-                placeholder: 'https://.../status.json (JSON, Statuspage, or RSS)',
-                value: appItem.statusUrl || ''
-              });
-              statusEditor = el('form', { class: 'tc-app-status-edit', hidden: true }, [
-                el('div', { class: 'tc-muted-sm', text: 'Status API / webhook feed (JSON {"status":"ok|degraded|down","message":"..."}, Statuspage JSON, or RSS):' }),
-                el('div', { class: 'tc-app-status-edit-row' }, [
-                  statusInput,
-                  el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm', text: 'Save' })
-                ])
-              ]);
-              statusEditor.addEventListener('submit', (e) => {
-                e.preventDefault();
-                const nextStatusUrl = statusInput.value.trim();
-                const nextApps = (state.config?.apps || []).map((a) =>
-                  a.id === appItem.id ? { ...a, statusUrl: nextStatusUrl } : a
-                );
-                saveConfigPatch(
-                  { apps: nextApps },
-                  {
-                    redraw: () => {
-                      drawList();
-                      refreshStatus().catch(() => {});
-                    },
-                    key: `app-status:${appItem.id}`,
-                    saved: nextStatusUrl ? `Updated status feed for ${appItem.name}` : `Cleared status feed for ${appItem.name}`
-                  }
-                );
-              });
-              statusBtn = el('button', {
-                type: 'button',
-                class: 'tc-btn-subtle tc-btn-xs',
-                text: appItem.statusUrl ? 'Status ✓' : 'Status URL',
-                title: appItem.statusUrl ? `Status feed: ${appItem.statusUrl}` : 'Add status API / webhook URL to feed status pulse',
-                onClick: () => {
-                  statusEditor.hidden = !statusEditor.hidden;
-                  if (!statusEditor.hidden) statusInput.focus();
-                }
-              });
-            }
             const pos = customIds.indexOf(appItem.id);
+            const removeApp = () => {
+              const nextApps = (state.config?.apps || []).filter((a) => a.id !== appItem.id);
+              saveConfigPatch({ apps: nextApps }, { redraw: () => (drawTabs(), drawList()), key: `app-vis:${appItem.id}`, saved: `Removed ${appItem.name}` });
+            };
+            // Custom apps: Edit, then ⋯ (open the status feed, remove), then Move up / Move down at the right end.
             const customTools = isCustom && !readOnly
               ? [
-                  el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Edit', 'aria-label': `Edit ${appItem.name}`, onClick: () => openCustomForm(appItem) })
+                  el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Edit', 'aria-label': `Edit ${appItem.name}`, onClick: () => openCustomForm(appItem) }),
+                  ui.overflowMenu({
+                    label: `More actions for ${appItem.name}`,
+                    items: [
+                      appItem.statusUrl ? { text: 'Open status feed ↗', href: appItem.statusUrl } : null,
+                      { text: 'Remove app', danger: true, confirmText: 'Click again to remove', disabled: isInFlight(`app-vis:${appItem.id}`), onSelect: removeApp }
+                    ]
+                  })
                 ]
               : [];
-            // Move up / Move down sit at the right end of the row, like every reorderable list.
             const customOrder = isCustom && !readOnly && customIds.length > 1
               ? ui.reorderControls({ label: appItem.name, index: pos, total: customIds.length, disabled: isInFlight('app-order-custom'), onMove: (d) => moveCustom(appItem.id, d) })
               : null;
             const footerRow = el('div', { class: 'tc-app-picker-footer' }, [
               el('div', { class: 'tc-app-picker-seg' }, [seg]),
-              statusBtn,
               ...customTools,
-              isCustom && !readOnly
-                ? ui.confirmButton({
-                    text: 'Remove',
-                    confirmText: 'Click again to remove',
-                    ariaLabel: `Remove ${appItem.name}`,
-                    disabled: isInFlight(`app-vis:${appItem.id}`),
-                    onConfirm: () => {
-                      const nextApps = (state.config?.apps || []).filter((a) => a.id !== appItem.id);
-                      saveConfigPatch({ apps: nextApps }, { redraw: () => (drawTabs(), drawList()), key: `app-vis:${appItem.id}`, saved: `Removed ${appItem.name}` });
-                    }
-                  })
-                : null,
               customOrder
             ]);
             card.appendChild(footerRow);
-            if (statusEditor) card.appendChild(statusEditor);
             if (visOpts && justIncluded === appItem.id) {
               justIncluded = null;
               const node = visOpts;
@@ -8140,6 +8198,8 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
 
       let customSection = null;
       let openCustomForm = () => {};
+      let closeCustomFormRef = null;
+      let customHeadBtn = null;
       const readOnlyNote = admin && readOnly ? repoReadOnlyNotice() : null;
       /** Move a custom app up or down among the custom apps (a team setting, so it may go to the repo). */
       function moveCustom(id, dir) {
@@ -8153,19 +8213,27 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
       }
 
       if (admin) {
-        customSection = el('div', { style: 'display:flex;flex-direction:column;gap:0.55rem;' });
+        customSection = el('div', { class: 'tc-custom-apps' });
         if (readOnlyNote) customSection.append(readOnlyNote);
-        const toggleCustomBtn = el('button', {
-          type: 'button',
-          class: 'tc-btn-subtle',
-          style: 'align-self:flex-start;',
-          text: '+ Add custom app'
-        });
+        // One clear secondary action in the list header; the empty state offers it as its primary action instead.
+        const toggleCustomBtn = ui.headerButton({ text: '+ Add custom app' });
+        customHeadBtn = toggleCustomBtn;
+        const listHead = ui.sectionHeader({ title: 'Custom apps', actions: [toggleCustomBtn] });
+        listHead.classList.add('tc-custom-apps-head');
 
-        const customForm = el('form', { class: 'tc-list-box', hidden: true });
-        const nameIn = el('input', { type: 'text', class: 'tc-input', placeholder: 'App name', required: true });
-        const descIn = el('input', { type: 'text', class: 'tc-input', placeholder: 'Short description' });
-        const urlIn = el('input', { type: 'url', class: 'tc-input', placeholder: 'https://... (paste to preview)', 'aria-label': 'App link', required: true });
+        const fid = (n) => `tc-custom-app-${n}`;
+        const field = (id, label, input, help = '') => {
+          input.id = id;
+          const helpNode = help ? el('p', { class: 'tc-field-note', id: `${id}-help`, text: help }) : null;
+          if (helpNode) input.setAttribute('aria-describedby', helpNode.id);
+          return el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', for: id, text: label }), input, helpNode]);
+        };
+        const customForm = el('form', { class: 'tc-custom-app-form', hidden: true, novalidate: true });
+        const nameIn = el('input', { type: 'text', class: 'tc-input', maxlength: 60, required: true });
+        const descIn = el('input', { type: 'text', class: 'tc-input', maxlength: 100 });
+        const nameError = el('p', { class: 'tc-field-note is-blocking', id: `${fid('name')}-error`, hidden: true, text: 'Enter a name for the app.' });
+        const urlIn = el('input', { type: 'url', class: 'tc-input', placeholder: 'https://tools.example.com', required: true });
+        const urlError = el('p', { class: 'tc-field-note is-blocking', id: `${fid('url')}-error`, hidden: true, text: 'Enter a link that starts with https://' });
         const previewSlot = el('div', { class: 'tc-link-preview-slot' });
         const preview = linkPreviewer(previewSlot, {
           fallbackIcon: () => createAppIconElement({ icon: iconIn.value || DEFAULT_CUSTOM_ICON }),
@@ -8176,41 +8244,58 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
           }
         });
         urlIn.addEventListener('paste', () => setTimeout(() => preview.run(urlIn.value), 0));
-        const statusUrlIn = el('input', { type: 'url', class: 'tc-input', placeholder: 'Status API / webhook URL (JSON, Statuspage, or RSS — optional)' });
-        const statusHelp = el('div', {
-          class: 'tc-muted-sm',
-          text: 'Optional: HTTPS endpoint returning {"status":"ok|degraded|down","message":"..."}, Statuspage JSON, or RSS to feed status pulse.'
-        });
+        urlIn.addEventListener('input', () => { urlError.hidden = true; urlIn.removeAttribute('aria-invalid'); });
+        const statusUrlIn = el('input', { type: 'url', class: 'tc-input', placeholder: 'https://' });
         const iconIn = createIconPicker({ label: 'Icon' });
         const visIn = el('select', { class: 'tc-select' }, [
-          el('option', { value: 'included', text: 'Included (Home for all)' }),
+          el('option', { value: 'included', text: 'Show to everyone' }),
           el('option', { value: 'available', text: 'Members can add it' }),
-          el('option', { value: 'excluded', text: 'Excluded (Hidden)' })
+          el('option', { value: 'excluded', text: 'Off (hidden)' })
         ]);
-        const badgeIn = el('input', { type: 'text', class: 'tc-input', placeholder: 'Optional badge (e.g. New)' });
+        const badgeIn = el('input', { type: 'text', class: 'tc-input', maxlength: 12 });
         const catBoxes = Object.entries(APP_CATEGORY_LABELS).map(([id, text]) =>
           el('label', { class: 'tc-cat-check' }, [el('input', { type: 'checkbox', value: id }), el('span', { text })])
         );
-        const catField = el('fieldset', { class: 'tc-cat-fieldset' }, [el('legend', { class: 'tc-muted-sm', text: 'Use cases (optional)' }), ...catBoxes]);
-        const closeCustomForm = () => {
+        const catField = el('fieldset', { class: 'tc-cat-fieldset' }, [el('legend', { class: 'tc-label', text: 'Use cases' }), ...catBoxes]);
+        const moreOpts = ui.disclosure({
+          className: 'tc-settings-details',
+          bodyClass: 'tc-settings-details-body',
+          head: [el('span', { text: 'More options' })],
+          body: [
+            field(fid('status'), 'Status feed (optional)', statusUrlIn, 'Feeds the status pulse: JSON {"status":"ok|degraded|down","message":"…"}, Statuspage JSON or RSS.'),
+            field(fid('badge'), 'Badge (optional)', badgeIn, 'A short tag on the tile, like New.'),
+            catField
+          ]
+        });
+        const closeCustomForm = (focus = true) => {
           customForm.hidden = true;
-          toggleCustomBtn.hidden = readOnly;
+          nameError.hidden = true;
+          listHead.hidden = false;
+          listWrap.hidden = false;
           customForm.reset();
+          urlError.hidden = true;
+          urlIn.removeAttribute('aria-invalid');
           editingId = null;
           preview.clear();
+          drawList();
+          if (focus) (toggleCustomBtn.hidden ? listWrap.querySelector('button') : toggleCustomBtn)?.focus();
         };
-        const cancelCustomBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Cancel', onClick: closeCustomForm });
-        const formTitle = el('strong', { style: 'font-size:0.86rem;', text: 'Add a custom app' });
+        closeCustomFormRef = closeCustomForm;
+        const cancelCustomBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Cancel', onClick: () => closeCustomForm() });
+        const formTitle = el('h3', { class: 'tc-settings-section-title', text: 'Add custom app' });
         const formSubmit = el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm', text: 'Add app' });
+        const deleteSlot = el('div', { class: 'tc-btn-group' });
+        customForm.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); closeCustomForm(); } });
 
-        /** Open the form empty (add) or filled in from an app (edit). */
+        /** Open the form empty (add) or filled in from an app (edit). It takes the list's place while open. */
         openCustomForm = (appItem = null) => {
           customForm.reset();
           iconIn.value = DEFAULT_CUSTOM_ICON;
           preview.clear();
           editingId = appItem?.id || null;
-          formTitle.textContent = appItem ? `Edit ${appItem.name}` : 'Add a custom app';
-          formSubmit.textContent = appItem ? 'Save app' : 'Add app';
+          formTitle.textContent = appItem ? `Edit ${appItem.name}` : 'Add custom app';
+          formSubmit.textContent = appItem ? 'Save' : 'Add app';
+          deleteSlot.replaceChildren();
           if (appItem) {
             nameIn.value = appItem.name || '';
             descIn.value = appItem.description || '';
@@ -8224,36 +8309,63 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
               const input = b.querySelector('input');
               input.checked = (appItem.categories || []).includes(input.value);
             }
+            deleteSlot.append(ui.confirmButton({
+              text: 'Delete',
+              confirmText: 'Click again to delete',
+              className: 'tc-btn-subtle tc-btn-sm tc-btn-danger',
+              ariaLabel: `Delete ${appItem.name}`,
+              onConfirm: () => {
+                const nextApps = (state.config?.apps || []).filter((a) => a.id !== appItem.id);
+                saveConfigPatch({ apps: nextApps }, { redraw: () => (drawTabs(), drawList()), key: `app-vis:${appItem.id}`, saved: `Removed ${appItem.name}` })
+                  .then((r) => { if (r.ok) closeCustomForm(); });
+              }
+            }));
           }
           customForm.hidden = false;
-          toggleCustomBtn.hidden = true;
+          listHead.hidden = true;
+          listWrap.hidden = true;
+          searchIn.hidden = true;
           customForm.scrollIntoView({ block: 'nearest' });
-          nameIn.focus();
+          urlIn.focus();
         };
         toggleCustomBtn.addEventListener('click', () => openCustomForm());
 
         customForm.append(
           formTitle,
-          urlIn,
+          el('div', { class: 'tc-field' }, [
+            el('label', { class: 'tc-label', for: fid('url'), text: 'URL' }),
+            Object.assign(urlIn, { id: fid('url') }),
+            el('p', { class: 'tc-field-note', id: `${fid('url')}-help`, text: 'https link to the app — we’ll fill in the name and icon.' }),
+            urlError
+          ]),
           previewSlot,
-          nameIn,
-          descIn,
-          statusUrlIn,
-          statusHelp,
+          field(fid('name'), 'Name', nameIn),
+          nameError,
+          field(fid('desc'), 'Description (optional)', descIn),
           iconIn,
-          visIn,
-          badgeIn,
-          catField,
-          ui.actionRow({ start: [formSubmit, cancelCustomBtn] })
+          field(fid('vis'), 'Who can see it', visIn),
+          moreOpts,
+          ui.actionRow({ start: [formSubmit, cancelCustomBtn], end: [deleteSlot] })
         );
+        urlIn.setAttribute('aria-describedby', `${fid('url')}-help ${fid('url')}-error`);
         customForm.addEventListener('submit', (e) => {
           e.preventDefault();
           const url = urlIn.value.trim();
-          if (!/^https:\/\//i.test(url)) {
-            showToast('App links must start with https://');
+          if (!/^https:\/\/\S+/i.test(url)) {
+            urlError.hidden = false;
+            urlIn.setAttribute('aria-invalid', 'true');
             urlIn.focus();
             return;
           }
+          if (!nameIn.value.trim()) {
+            nameIn.setAttribute('aria-invalid', 'true');
+            nameIn.setAttribute('aria-describedby', nameError.id);
+            nameError.hidden = false;
+            nameIn.focus();
+            return;
+          }
+          nameIn.removeAttribute('aria-invalid');
+          nameError.hidden = true;
           const fields = {
             name: nameIn.value.trim(),
             description: descIn.value.trim(),
@@ -8278,10 +8390,10 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
             if (r.ok) closeCustomForm();
           });
         });
-        customSection.append(toggleCustomBtn, customForm);
+        customSection.append(listHead, customForm);
         toggleCustomBtn.hidden = readOnly;
         if (appsLocked) body.append(policyLockBadge('apps'));
-        body.append(tabs.element, infoBanner, customSection, ...(starterSlot ? [starterSlot] : []), searchIn, chipSlot, listWrap);
+        body.append(tabs.element, infoBanner, ...(starterSlot ? [starterSlot] : []), customSection, searchIn, chipSlot, listWrap);
       } else {
         if (appsLocked) body.append(policyLockBadge('apps'));
         body.append(tabs.element, infoBanner, ...(starterSlot ? [starterSlot] : []), searchIn, chipSlot, listWrap);
@@ -8296,11 +8408,13 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
         const tabCount = (state.config?.apps || []).filter((a) => isCustomApp(a) === custom && (admin || normalizeVisibility(a.visibility) !== 'excluded')).length;
         searchIn.hidden = tabCount < 6;
         if (customSection) customSection.hidden = !custom;
+        if (closeCustomFormRef && !custom) closeCustomFormRef(false);
+        listWrap.hidden = false;
         if (readOnlyNote) readOnlyNote.hidden = !custom;
         searchIn.placeholder = custom ? 'Search custom apps...' : 'Search IBM Cloud & SaaS apps...';
         infoBanner.textContent = custom
           ? admin
-            ? 'Your team’s own tools. Turn one on, then choose Show to everyone or Members can add it. Off apps stay hidden.'
+            ? 'Your team’s own tools: any https:// link. Turn one on and choose who sees it.'
             : 'Tools your Admins added. Turn on Show on my Home for the ones you use.'
           : admin
             ? 'Turn an app on to make it part of the team’s apps, then choose Show to everyone or Members can add it. Off apps stay hidden.'
@@ -8576,7 +8690,8 @@ function openEditShortcutsDrawer() {
       });
     }
     // Add an IBM Cloud page: paste any cloud.ibm.com link (labelled from its path, account noise removed) or pick one.
-    const pasteIn = el('input', { type: 'url', class: 'tc-input', placeholder: 'Paste a cloud.ibm.com or other https link', 'aria-label': 'Link to add', 'aria-describedby': 'tc-sc-paste-hint' });
+    const pasteIn = el('input', { type: 'url', class: 'tc-input', id: 'tc-sc-paste', placeholder: 'https://cloud.ibm.com/iam/groups', 'aria-describedby': 'tc-sc-paste-hint' });
+    const pasteLabel = el('label', { class: 'tc-label', for: 'tc-sc-paste', text: 'Link to add' });
     const pasteHint = el('div', { id: 'tc-sc-paste-hint', class: 'tc-muted-sm', 'aria-live': 'polite', text: 'The label comes from the page, e.g. /iam/groups → Access groups.' });
     // Other https links: on paste, the server reads the page for a name and an icon (linkPreviewer).
     const previewSlot = el('div', { class: 'tc-link-preview-slot' });
@@ -8628,6 +8743,7 @@ function openEditShortcutsDrawer() {
     pasteIn.addEventListener('input', updatePaste);
     const pasteForm = el('form', { class: 'tc-list-box tc-sc-paste' }, [
       el('strong', { style: 'font-size:0.86rem;', text: 'Add a link' }),
+      pasteLabel,
       el('div', { class: 'tc-sc-paste-row' }, [pasteIn, pasteAdd]),
       previewSlot,
       pasteHint,

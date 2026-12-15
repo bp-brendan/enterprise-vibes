@@ -622,6 +622,11 @@ export function createAuthManager(
   async function ownerSessionFor({ ownerEmail, ownerName, tokenId } = {}) {
     const email = String(ownerEmail || '').trim().toLowerCase();
     if (!email || !store?.getMcpTokens) return null;
+    // A request a person made in the UI ("Suggest a skill"): no key, so their current team membership decides.
+    if (tokenId === 'ui') {
+      const role = await resolveMembershipForEmail(email, 'user');
+      return role === 'none' ? null : { email, name: cleanStr(ownerName || email.split('@')[0], 80), role: role === 'admin' ? 'admin' : 'user', method: 'session', tokenId: 'ui' };
+    }
     const rec = (await store.getMcpTokens()).find((r) => r.id === tokenId);
     if (!rec || !isTokenActive(rec, now()) || String(rec.ownerEmail || '').toLowerCase() !== email) return null;
     const role = await resolveMembershipForEmail(email, rec.ownerRole === 'admin' ? 'admin' : 'user');

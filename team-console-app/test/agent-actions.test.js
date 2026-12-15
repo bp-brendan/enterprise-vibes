@@ -295,3 +295,26 @@ test('propose_skill always opens a pull request with a team repo, and never chan
     await srv.close();
   }
 });
+
+test('Suggest a skill: a member asks through propose_skill, an Admin approves; members get the read-only Skills view', async () => {
+  const srv = await startServer(PROD_ENV, { iamService: fakeIamService() });
+  try {
+    assert.equal((await api(srv, '/api/skills/suggest', { method: 'POST', email: USER, role: 'user', body: { name: 'Standup', description: '' } })).status, 400);
+    const res = await api(srv, '/api/skills/suggest', { method: 'POST', email: USER, role: 'user', body: { name: 'Daily standup', description: 'Summarize yesterday for the standup.' } });
+    assert.equal(res.status, 200, await res.clone().text());
+    const out = await res.json();
+    assert.equal(out.status, 'pending_approval');
+    assert.ok(!(await srv.store.listSkills()).some((s) => s.name === 'daily-standup'));
+    const ok = await api(srv, `/api/agent-requests/${out.requestId}/approve`, { method: 'POST' });
+    assert.equal(ok.status, 200, await ok.clone().text());
+    assert.ok((await srv.store.listSkills()).some((s) => s.name === 'daily-standup'));
+  } finally {
+    await srv.close();
+  }
+  const fs = await import('node:fs/promises');
+  const app = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(app, /if \(!canManageSkills\(\)\) \{\s*skel\.remove\(\);\s*memberSkillsView\(panel\);\s*return;/);
+  const view = app.slice(app.indexOf('function memberSkillsView('), app.indexOf('async function renderSkillsTab('));
+  for (const word of ['Try in Ask', 'Copy ', 'View', 'Suggest a skill']) assert.ok(view.includes(word), word);
+  for (const route of ['/enabled', "method: 'DELETE'", "method: 'PUT'"]) assert.ok(!view.includes(route), route);
+});

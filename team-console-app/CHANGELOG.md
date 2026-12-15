@@ -12,6 +12,13 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 - **Everywhere settings go:** `brand.iconPack` in console.json and team repo sync, `teamspace_config` and `fleet_policy` (default and lock). Licence files and NOTICE entries in `public/icons/`.
 - **Icon picker:** choosing an icon (click, Enter or Space) applies it, closes the picker, returns focus to its button and announces "Icon set to …"; Escape closes without a change. The picker names the pack it draws from.
 
+**Work with AI and Manage team, tidier and clearer**
+
+- **Access:** each key or signed-in agent is one stacked row (name and type, then owner · access · expiry, then Regenerate and Revoke), so text never squeezes into a column; quieter filters; Admins see the agent settings in plain words with a Change these settings link.
+- **Connect:** Sign in, Use a key and Prefer files? are separate bands, each with its own action inside; a 3-step progress (Teamspace ready, Waiting for the client, Connected) only says Connected after the client's first real call. Keys, commands and prompts are in copyable code snippets.
+- **Skills for members:** a read-only list with Try in Ask, Copy as prompt and View, plus **Suggest a skill**, which an Admin approves (a pull request when a team repo is linked).
+- **Manage team:** People and Invite tabs; the role tag sits beside the name, Make user / Make admin beside Remove; connected agents are one line linking to Access. **User view** has its own icon.
+
 **Live architecture diagrams** ([docs/team-console.md](../docs/team-console.md#live-architecture)).
 
 - **View architecture** on a project tile's ⋯ menu, its details panel and Status pulse items opens a large viewer (or full screen): resources in function lanes left to right (Networking, Compute, Storage, AI, Integration, Other), security and observability on a rail below, orthogonal dependency lines, IAM plumbing collapsed into one group. Pan, zoom, Fit, Reset, minimap, an inspect panel with drift and incident badges and **Open in IBM Cloud ↗**, an accessible List view and text alternative; downloads in SVG, PNG 2×, Mermaid and JSON.
