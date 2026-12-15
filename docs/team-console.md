@@ -715,22 +715,35 @@ Check current prices on IBM's App ID catalog page: <https://cloud.ibm.com/catalo
 ### Workplane subscription (coming soon, not available yet)
 
 Workplane is also being registered as an IBM Cloud service (`workplane`) so a subscription shows on your IBM Cloud bill:
-**Lite** is free, one per account, and **Standard** is US$49 a month per Workplane, billed by the hour it exists.
+**Free** costs nothing, one per account, and **Standard** covers each additional Workplane at a monthly price:
+
+| Standard Workplanes in the account | Price each, per month |
+| --- | --- |
+| 1 to 5 | US$149 |
+| 6 to 15 | US$119 |
+| 16 and up | US$89 |
+
+Each price applies only to the Workplanes in its range. The first month is prorated by the days left in it, counting the
+day you create the Workplane (UTC). Every month after that is charged in full, however short the use. IBM hasn't confirmed
+the billing metric or the tiers yet, so this can still change before launch.
 Workplane never reports usage itself: billing is based only on the service instance existing.
 
 Until the service is in the catalog nothing changes, and the catalog doesn't offer the two Terraform variables kept for
-it: `create_service_instance` (default `false`) will create the subscription, and `workplane_plan` (`lite` by default,
+it: `create_service_instance` (default `false`) will create the subscription, and `workplane_plan` (`free` by default,
 or `standard`) will pick the plan. Leave them unset for now: turned on before the service is live, the deploy fails.
-With `lite`, a deploy will stop early if the account already has a free Workplane: set `workplane_plan = standard`. The service
+With `free`, a deploy will stop early if the account already has a free Workplane: set `workplane_plan = standard`. The service
 broker that bills Standard lives in [`teamspace-broker/`](../teamspace-broker/README.md). It follows IBM's service
-framework: Bearer CRN broker authentication, the enable/disable lifecycle (billing pauses while an account is
-suspended or an instance awaits reclamation), a configurable list of locations and optional IBM Cloud SSO on the
+framework: Bearer CRN broker authentication, the enable/disable lifecycle (no new month is
+charged while an account is suspended or an instance awaits reclamation), a configurable list of locations and optional IBM Cloud SSO on the
 dashboard.
 
 **Stopping billing.** Undeploying Workplane (`terraform destroy`, or undeploying its configuration in IBM Cloud
-Projects, including a self-destruct undeploy) deletes the `workplane` service instance. IBM then tells the broker,
-which stops metering at that moment: the last partial hour is billed once and nothing after. A restore during IBM's
-reclamation period resumes billing. See the broker's [runbook](../teamspace-broker/RUNBOOK.md).
+Projects, including a self-destruct undeploy) deletes the `workplane` service instance, and no later month is charged.
+The month you delete it in is still charged (a first month at its prorated price); nothing is refunded for the days left.
+To avoid another month, delete it before the 1st, 00:00 UTC. (One created less than an hour before you delete it isn't
+charged for a second month.) A Workplane deleted and created again in the same month is
+two Workplanes, each with its own charge. Restoring one during IBM's reclamation period doesn't charge the same month
+twice, but months after the restore are charged. See the broker's [runbook](../teamspace-broker/RUNBOOK.md).
 
 ## Run it locally
 

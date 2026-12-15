@@ -27,7 +27,7 @@ test('reconciliation flags missing, unknown and plan-mismatched instances', asyn
   const e = mkEnv();
   await prov(e, 'ok', 'plan-std');
   await prov(e, 'gone', 'plan-std', 'b');
-  await prov(e, 'mismatch', 'plan-lite', 'c');
+  await prov(e, 'mismatch', 'plan-free', 'c');
   const f = rcFetch([rc('ok', 'plan-std'), rc('mismatch', 'plan-std'), rc('stranger', 'plan-std'), rc('old', 'plan-std', 'removed')]);
   const r = await handleScheduled(DAILY_CRON, e, f, () => T0 + H);
   assert.equal(r.reconcile.status, 'ok');

@@ -24,7 +24,9 @@ export async function iamToken(ctx) {
 }
 
 // POST /v4/metering/resources/{resource_id}/usage with up to 100 records. Returns one outcome per record,
-// in order: { ok, duplicate, retryable, error }.
+// in order: { ok, duplicate, expired, rejected, error, code }. `code` is safe to put in an alert (IBM's
+// message may name CRNs and accounts, so `error` stays in D1). A record counts as accepted only on IBM's per-record 201 (or 409, already
+// recorded); anything else, a missing status included, is sent again: resending an accepted record is a harmless 409.
 export async function submitUsage(ctx, records) {
   const token = await iamToken(ctx);
   const url = `${ctx.cfg.meteringUrl}/v4/metering/resources/${encodeURIComponent(ctx.cfg.serviceId)}/usage`;
@@ -34,7 +36,10 @@ export async function submitUsage(ctx, records) {
     body: JSON.stringify(records),
   });
   if (res.status !== 202 && res.status !== 200 && res.status !== 201) {
-    throw new IbmError(`Usage Metering API returned HTTP ${res.status}`, res.status);
+    const err = new IbmError(`Usage Metering API returned HTTP ${res.status}`, res.status);
+    // IBM refuses the whole payload for one bad record (400), or for a plan it doesn't know (404).
+    err.refused = res.status === 400 || res.status === 404;
+    throw err;
   }
   let body = {};
   try {
@@ -45,12 +50,12 @@ export async function submitUsage(ctx, records) {
   const statuses = Array.isArray(body.resources) ? body.resources : [];
   return records.map((_, i) => {
     const r = statuses[i];
-    // No per-record status: the request was accepted as a whole.
-    if (!r) return { ok: true };
+    if (!r) return { ok: false, error: 'no status returned for this record', code: 'no status' };
     const s = Number(r.status);
-    if (s === 201 || s === 202 || s === 200) return { ok: true };
+    if (s === 201) return { ok: true };
     if (s === 409) return { ok: true, duplicate: true }; // already recorded for this window
-    return { ok: false, retryable: s >= 500 || s === 429, error: `${s} ${r.code || ''} ${r.message || ''}`.trim().slice(0, 300) };
+    const code = /^[A-Za-z0-9_.-]{1,60}$/.test(r.code || '') ? r.code : '';
+    return { ok: false, code: `${s} ${code}`.trim(), expired: r.code === 'expired_usage', rejected: s < 500 && s !== 429, error: `${s} ${r.code || ''} ${r.message || ''}`.trim().slice(0, 300) };
   });
 }
 

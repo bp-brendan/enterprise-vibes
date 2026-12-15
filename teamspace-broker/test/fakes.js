@@ -2,7 +2,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 
-const MIGRATION = ['0001.sql', '0002.sql'].map((f) => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8')).join('\n');
+const MIGRATION = ['0001.sql', '0002.sql', '0003.sql'].map((f) => readFileSync(new URL(`../migrations/${f}`, import.meta.url), 'utf8')).join('\n');
 
 class Stmt {
   constructor(db, sql, args = []) {
@@ -95,7 +95,7 @@ export function env(extra = {}) {
     BROKER_PASSWORD: 's3cret-pass', // pragma: allowlist secret
     IBM_METERING_APIKEY: 'apikey', // pragma: allowlist secret
     SERVICE_ID: 'svc-1',
-    LITE_PLAN_ID: 'plan-lite',
+    FREE_PLAN_ID: 'plan-free',
     STANDARD_PLAN_ID: 'plan-std',
     PUBLIC_URL: 'https://broker.example.com',
     ...extra,
