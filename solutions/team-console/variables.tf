@@ -524,7 +524,7 @@ variable "teams_webhook_url" {
 
 variable "event_notifications_mode" {
   type        = string
-  description = "Optional IBM Cloud Event Notifications for central routing of Workplane notifications. off: none (direct Slack/Teams webhooks are the $0 path). auto: use an Event Notifications instance already in the account, else create a Lite one. existing: use event_notifications_instance_crn. Workplane registers itself as an API source (workplane-<name>) and gets only the Event Notifications Publisher role on an instance it didn't create. It creates no topics up front and never deletes an instance it adopted."
+  description = "Optional IBM Cloud Event Notifications for central routing of Workplane notifications. off: none (direct Slack/Teams webhooks are the $0 path). auto: use an Event Notifications instance already in the account, else create a Lite one. existing: use event_notifications_instance_crn. Workplane registers itself as an API source (workplane-<name>) and gets only the Event Notification Publisher role on an instance it didn't create. It creates no topics up front and never deletes an instance it adopted."
   default     = "off"
   nullable    = false
 
