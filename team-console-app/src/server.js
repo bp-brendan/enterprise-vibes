@@ -1358,7 +1358,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         const raw = await readRawBody(req, MAX_WEBHOOK_BODY_BYTES);
         const check = repoSync.verifySignature(raw, req.headers['x-hub-signature-256']);
         if (!check.ok) {
-          repoSync.noteDelivery?.(req.headers['x-github-event'], 'rejected', check.reason === 'not-configured' ? 'no secret configured' : 'invalid signature');
+          await repoSync.noteDelivery?.(req.headers['x-github-event'], 'rejected', check.reason === 'not-configured' ? 'no secret configured' : 'invalid signature', { deliveryId: req.headers['x-github-delivery'] });
           return check.reason === 'not-configured'
             ? sendJson(res, 503, { error: 'The repo webhook secret is not configured.' })
             : sendJson(res, 401, { error: 'Invalid webhook signature.' });
@@ -1370,7 +1370,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         } catch {
           throw httpError(400, 'Invalid JSON body.');
         }
-        const result = await repoSync.handleWebhook(String(req.headers['x-github-event'] || ''), payload);
+        const result = await repoSync.handleWebhook(String(req.headers['x-github-event'] || ''), payload, {
+          deliveryId: String(req.headers['x-github-delivery'] || ''),
+          previousSecret: Boolean(check.previous)
+        });
         return sendJson(res, result.importing ? 202 : 200, result);
       }
 
@@ -1917,6 +1920,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           auth.requireAdmin(session);
           const result = await repoSync.importNow({ actor: displayName(session), reason: 'sync now', force: true });
           return sendJson(res, 200, { result, repo: await repoSync.status({ admin: true, baseUrl: auth.getBaseUrl(req) }) });
+        }
+        if (pathname === '/api/repo/webhook/test' && method === 'POST') {
+          auth.requireAdmin(session);
+          return sendJson(res, 200, await repoSync.testWebhook({ baseUrl: auth.getBaseUrl(req), ...(overrides.selfFetch ? { selfFetch: overrides.selfFetch } : {}) }));
         }
         if (pathname === '/api/repo/export' && method === 'POST') {
           auth.requireAdmin(session);

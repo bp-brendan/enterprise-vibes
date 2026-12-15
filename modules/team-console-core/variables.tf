@@ -363,6 +363,17 @@ variable "orchestrate_write_access" {
   nullable    = false
 }
 
+variable "rotate_repo_webhook_secret" {
+  type        = number
+  description = "Increase by 1 (0 → 1 → 2 …) to rotate the GitHub webhook secret on the next deploy. The new value is the repo_webhook_secret output; the previous secret keeps working for 7 days (overlap) so you can update the webhook in GitHub without missed deliveries. Default 0 (never rotated). Only ever increase it."
+  default     = 0
+  nullable    = false
+  validation {
+    condition     = var.rotate_repo_webhook_secret >= 0 && floor(var.rotate_repo_webhook_secret) == var.rotate_repo_webhook_secret
+    error_message = "rotate_repo_webhook_secret must be a whole number, 0 or more."
+  }
+}
+
 variable "console_keep_warm" {
   type        = bool
   description = "When true, keeps one Teamspace instance running so agents such as watsonx Orchestrate never wait for a cold start (Orchestrate gives an MCP server 30 seconds to answer). This leaves the Code Engine free tier: one always-on 0.25 vCPU / 0.5 GB instance costs roughly US$20–25 a month at list price. Default false (scale to zero, no charge)."

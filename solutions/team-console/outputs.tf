@@ -140,7 +140,7 @@ output "repo_webhook_url" {
 }
 
 output "repo_webhook_secret" {
-  description = "Secret to enter in the GitHub webhook so Teamspace can verify each delivery."
+  description = "Secret to enter in the GitHub webhook so Teamspace can verify each delivery. After a rotation (rotate_repo_webhook_secret) this is the new secret; the previous one keeps working for 7 days."
   value       = module.team_console_core.repo_webhook_secret
   sensitive   = true
 }

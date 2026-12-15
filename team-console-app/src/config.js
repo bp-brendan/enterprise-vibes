@@ -150,6 +150,9 @@ export function loadConfig(env = process.env) {
     repoSyncMode: oneOf(env.REPO_SYNC_MODE, REPO_SYNC_MODES, 'pull-request'),
     githubToken: (env.GITHUB_TOKEN || '').trim(),
     repoWebhookSecret: (env.REPO_WEBHOOK_SECRET || '').trim(),
+    // Secret rotation overlap: the previous secret is still accepted until this time (ISO 8601); no date, no overlap.
+    repoWebhookSecretPrevious: (env.REPO_WEBHOOK_SECRET_PREVIOUS || '').trim(),
+    repoWebhookSecretPreviousUntil: (env.REPO_WEBHOOK_SECRET_PREVIOUS_UNTIL || '').trim(),
     demoRepo: parseBool(env.DEMO_REPO, false),
     disableLiveStatusFetch: parseBool(env.DISABLE_LIVE_STATUS_FETCH, false),
     // Settings from the deployable architecture's inputs (base64 JSON); applied at startup when they change.

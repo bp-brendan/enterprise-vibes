@@ -19,7 +19,9 @@ export function createFakeGithub({
   token = 'ghp_fake_token_for_tests', // pragma: allowlist secret
   private: isPrivate = false,
   writable = true,
-  otherRepos = {}
+  otherRepos = {},
+  hooks = [],
+  hooksForbidden = false
 } = {}) {
   const blobs = new Map();
   const trees = new Map();
@@ -215,6 +217,15 @@ export function createFakeGithub({
       if (!pr) return json({ message: 'Not Found' }, 404);
       return json({ number: pr.number, state: pr.state, merged: pr.merged, html_url: `https://github.com/${repo}/pull/${pr.number}` });
     }
+    if (rest === '/hooks' && method === 'GET') {
+      if (hooksForbidden) return json({ message: 'Resource not accessible by personal access token' }, 403);
+      return json(hooks.map((h) => ({ id: h.id, active: h.active !== false, events: h.events, config: { url: h.url, content_type: h.contentType || 'json', ...(h.secret ? { secret: '********' } : {}) } }))); // pragma: allowlist secret
+    }
+    if ((m = rest.match(/^\/hooks\/(\d+)\/deliveries$/)) && method === 'GET') {
+      const hook = hooks.find((h) => h.id === Number(m[1]));
+      if (!hook) return json({ message: 'Not Found' }, 404);
+      return json(hook.deliveries || []);
+    }
     if (rest === '/releases/latest') return json({ message: 'Not Found' }, 404);
     if (rest === '/actions/runs') return json({ workflow_runs: [] });
     return json({ message: `Fake GitHub has no route for ${method} ${rest}` }, 404);
@@ -227,6 +238,7 @@ export function createFakeGithub({
     fetch: fetchImpl,
     requests,
     pulls,
+    hooks,
     branches,
     pushFiles,
     merge,

@@ -105,6 +105,7 @@ export const PEOPLE_ONLY = new Set([
   'PUT /api/login-ui',
   'PUT /api/repo',
   'POST /api/repo/sync',
+  'POST /api/repo/webhook/test',
   'POST /api/repo/export',
   'POST /api/repo/rollback',
   'POST /api/demo/repo/merge',

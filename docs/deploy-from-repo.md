@@ -86,9 +86,11 @@ What happens on a push:
 - `ping` gets `200`. Other events, pushes to other branches or repos, and branch deletions get `202` and are ignored.
 - The studio downloads **exactly the pushed commit** from `https://codeload.github.com/<owner>/<repo>/tar.gz/<sha>` (never the branch name, which could move), with timeouts and a 15 MB cap on the download.
 - It unpacks the archive with a small built-in reader: at most 15 MB unpacked and 100 published files. It drops the `<repo>-<sha>/` folder GitHub adds, then keeps only your subfolder. Dotfiles (`.gitignore`, `.github/`, `.env`), files with other extensions (`LICENSE`, `.ts`) and other folders are skipped. Path traversal, absolute paths, and links in the published folder stop the deploy.
+- A push to the watched branch is answered `202` ("accepted") as soon as the signature and payload check out; the deploy then runs in the background, so GitHub never times out (it waits 10 seconds).
+- **Duplicates are skipped:** a redelivery with an `X-GitHub-Delivery` id the studio has already seen (the last 50 are kept in the bucket), or a push of the commit that is already live or deploying, gets `200` with `"duplicate": true` and uses no download or deploy quota.
 - Then it deploys like an upload: same snapshot label, same rate limit (counted as its own key), same Carbon check.
 
-The panel shows the result of the last push. GitHub's **Recent Deliveries** list shows each response too; for a large site GitHub may report a timeout (it waits 10 seconds) even though the deploy finished, so trust the panel.
+The panel shows the last push and its outcome: *deploying* (accepted), *deployed* (commit and file count) or *failed* (with the reason, for example a rate limit, a Carbon error or a bad archive). The outcome is stored in the bucket, so it survives restarts and scale to zero. GitHub's **Recent Deliveries** list shows only that the push was accepted; check the panel for the result.
 
 **Stop watching** turns the webhook off in the studio; remove it in GitHub too.
 
