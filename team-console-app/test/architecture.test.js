@@ -5,9 +5,11 @@ import { loadConfig } from '../src/config.js';
 import { createStore } from '../src/store.js';
 import { createProjectsService } from '../src/services/ibmProjects.js';
 import { annotate, buildGraph, classifyResource, createArchitectureService, DEMO_STATES, OTHER_ALLOWLIST, plumbingLabel, sanitizeState } from '../src/architecture.js';
-import { projectNotices } from '../public/projectNotices.js';
-import { CATALOG_SVG_LIMITS, catalogFit, catalogLayout, edgeKind, LAYOUT, OVERVIEW_MIN_NODES, reduceEdges, catalogSvgProblems, catalogSvgWarnings, DEFAULT_DIAGRAM_STYLE, edgeSegments, ICON_NAMES, layoutGraph, nodeLines, overviewGraph, parseDiagramStyle, renderSvg, toCatalogSvg, toMermaid, toText } from '../public/architectureLayout.js';
-import { showsStatusPill } from '../public/projectTile.js';
+import { incidentNoticeId, projectNotices, pulseIncidents } from '../public/projectNotices.js';
+import { createStatusService } from '../src/services/ibmStatus.js';
+import { selfDestructPulseBlocks } from '../src/ephemeral.js';
+import { CATALOG_SVG_LIMITS, catalogFit, catalogLayout, catalogSvgProblems, catalogSvgWarnings, DEFAULT_DIAGRAM_STYLE, edgeKind, edgeSegments, ICON_NAMES, LAYOUT, layoutGraph, nodeLines, OVERVIEW_MIN_NODES, overviewGraph, parseDiagramStyle, reduceEdges, renderSvg, toCatalogSvg, toMermaid, toText } from '../public/architectureLayout.js';
+import { ownerLine, showsStatusPill, tilePill } from '../public/projectTile.js';
 import { validateSkillFile } from '../src/repo/schemas.js';
 import { fakeIamService, jsonResponse, makeTempDir, PROD_ENV, startServer } from './helpers.js';
 
@@ -366,9 +368,11 @@ test('IBM Cloud catalog SVG: self-contained, light, titled, embedded Plex, withi
 
 test('project tiles: healthy projects show no status pill; anything needing attention does', () => {
   const ok = { id: 'p', statusTone: 'green', statusLabel: 'Deployed', needsAttentionState: [] };
-  assert.equal(showsStatusPill(ok, []), false);
-  assert.equal(showsStatusPill(ok, [{ projectId: 'p', actionType: 'extend' }]), false, 'the self-destruct footer handles timers');
-  assert.equal(showsStatusPill(ok, [{ projectId: 'p', actionType: 'outputs' }]), true, 'drift or incident in the Status pulse');
+  assert.equal(showsStatusPill(ok), false);
+  const soon = { ...ok, selfDestruct: { expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString() } };
+  assert.equal(showsStatusPill(soon), false, 'the self-destruct footer handles timers');
+  const incident = { id: 'incident:x', kind: 'incident', severity: 'red', title: 'IBM Cloud incident', text: 'VPC errors' };
+  assert.equal(showsStatusPill(ok, { projectNotices: { p: [incident] } }), true, 'an incident in the Status pulse notices');
   assert.equal(showsStatusPill({ ...ok, needsAttentionState: [{ message: 'drift' }] }), true);
   assert.equal(showsStatusPill({ ...ok, statusTone: 'yellow', statusLabel: 'Needs attention' }), true);
   assert.equal(showsStatusPill({ ...ok, statusTone: 'red', statusLabel: 'Deploy failed' }), true);
@@ -706,6 +710,60 @@ test('notices: one model with stable ids; panel notice ids == diagram badge noti
   const radio = projectNotices(cases[1][1]);
   assert.deepEqual(radio.map((n) => n.kind).sort(), ['failed', 'self-destruct']);
   assert.deepEqual(projectNotices({ name: 'quiet', statusTone: 'green', needsAttentionState: [] }), [], 'no notices: the panel area hides');
+});
+
+test('notices: tile pill, Status pulse, details panel and diagram agree for fixture projects', async () => {
+  const now = Date.now();
+  const soon = new Date(now + 30 * 60 * 1000).toISOString();
+  const fixtures = [
+    ['dev-sandbox-vpc', { id: 'proj-sandbox', name: 'dev-sandbox-vpc', region: 'us-east', statusTone: 'yellow', statusLabel: 'Needs attention', needsAttentionState: [{ event_id: 'drift_detected', message: 'drift detected on security group rule' }, { event_id: 'approval_needed', message: 'Waiting for approval' }] }],
+    ['prod-internal-radio', { id: 'proj-radio', name: 'prod-internal-radio', region: 'us-south', status: 'deploy_failed', statusLabel: 'Deploy failed', statusTone: 'red', needsAttentionState: [{ event_id: 'deploy_failed', message: 'Last deployment failed in us-south' }], selfDestruct: { expiresAt: soon, owner: 'h' } }],
+    [null, { id: 'proj-nudge', name: 'quiet-yellow', region: 'eu-de', statusTone: 'yellow', statusLabel: 'Needs attention', needsAttentionState: [] }],
+    [null, { id: 'proj-lake', name: 'stage-analytics-lake', region: 'eu-de', statusTone: 'green', statusLabel: 'Deployed', needsAttentionState: [] }]
+  ];
+  const projects = fixtures.map((f) => f[1]);
+  const rssEmpty = () => new Response('<?xml version="1.0"?><rss><channel></channel></rss>', { status: 200, headers: { 'Content-Type': 'application/rss+xml' } });
+  const svc = createStatusService(loadConfig({ DEMO_MODE: 'false', DISABLE_LIVE_STATUS_FETCH: 'false', IBM_REGION: 'us-south' }), { projectsService: { listProjects: async () => projects }, fetchImpl: async () => rssEmpty() });
+  const pulse = await svc.getStatusPulse({ apps: [], appsCount: 0 });
+  const timerBlocks = selfDestructPulseBlocks({ projects: projects.filter((p) => p.selfDestruct), mode: 'on', now: new Date(now) });
+  const view = (list) => list.map((n) => [n.id, n.severity, n.title, n.text]);
+  let red = 0;
+  let yellow = 0;
+  for (const [demo, project] of fixtures) {
+    const g = demo ? annotate(buildGraph(sanitizeState(DEMO_STATES[demo]('us-south'))), { project, now }) : null;
+    const panel = g ? g.notices : projectNotices(project, { now });
+    // The pulse serves the project's notices: the same list as the panel.
+    assert.deepEqual(view(pulse.projectNotices[project.id]), view(panel), `${project.name}: pulse notices == panel notices`);
+    // Every notice has exactly one Status pulse item (the timer's is the self-destruct item), same id, tone and wording.
+    const items = [...pulse.blocks, ...timerBlocks].filter((b) => b.projectId === project.id && b.noticeId);
+    assert.deepEqual(items.map((b) => b.noticeId).sort(), panel.map((n) => n.id).sort(), `${project.name}: one pulse item per notice`);
+    for (const b of items) {
+      const n = panel.find((x) => x.id === b.noticeId);
+      assert.equal(b.tone, n.severity);
+      assert.equal(b.badge, n.title);
+      if (n.kind !== 'self-destruct') assert.equal(b.text, `${project.name}: ${n.text}`);
+    }
+    // The tile pill: the most severe non-timer notice, "+N" for the rest; none for a healthy project.
+    const pill = tilePill(project, pulse);
+    const shown = panel.filter((n) => n.kind !== 'self-destruct');
+    if (!shown.length) assert.equal(pill, null, `${project.name}: healthy, no pill`);
+    else {
+      assert.deepEqual(pill.ids, shown.map((n) => n.id));
+      assert.equal(pill.tone, shown[0].severity);
+      assert.equal(pill.label, shown.length > 1 ? `${shown[0].title} +${shown.length - 1}` : shown[0].title);
+    }
+    assert.deepEqual(tilePill(project, null)?.ids, pill?.ids, 'before the pulse loads, the tile builds the same notices');
+    // The diagram badges only notices from the same list.
+    if (g) for (const id of new Set(g.nodes.flatMap((n) => n.noticeIds || []))) assert.ok(panel.some((n) => n.id === id), `${project.name}: badge ${id} is a panel notice`);
+    for (const n of panel) if (n.kind !== 'self-destruct') n.severity === 'red' ? (red += 1) : (yellow += 1);
+  }
+  assert.equal(pulse.counts.urgent, red, 'urgent count = red notices');
+  assert.equal(pulse.counts.attention, yellow, 'attention count = yellow notices');
+  // An IBM Cloud incident: the pulse's IBM Cloud item and every affected project's notice share one id.
+  const cloud = { tone: 'red', badge: 'IBM Cloud Incident', title: 'VPC API errors in us-south', url: 'https://cloud.ibm.com/status?x=1', matched: true, affects: [{ kind: 'project', name: 'dev-sandbox-vpc', region: 'us-south' }] };
+  const withIncident = projectNotices(projects[0], { incidents: pulseIncidents([cloud]) });
+  assert.equal(withIncident[0].id, incidentNoticeId(cloud));
+  assert.equal(tilePill(projects[0], { projectNotices: { 'proj-sandbox': withIncident } }).tone, 'red');
 });
 
 test('notices are never cached with the picture: a new attention event shows at once with the same state serial', async () => {

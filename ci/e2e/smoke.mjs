@@ -253,8 +253,104 @@ async function catalogImport(page, { app, vp, theme, errors, close }) {
   summary.push(`${label}: importing → ready, team settings`);
 }
 
+/** The "/" skill type-ahead: rows at full height (no clipped slivers of the description), no list markers. */
+async function skillPicker(page, at, vp) {
+  await page.locator('#tc-hero-input').click();
+  await page.keyboard.type('/');
+  const list = page.locator('#tc-hero-form .tc-skill-picker:has([role="listbox"])');
+  try { await list.waitFor({ state: 'visible', timeout: 3000 }); } catch { fail(`${at}: skill type-ahead did not open`); return; }
+  await shot(page, 'teamspace', vp, 'light-skill-picker');
+  const problems = await list.evaluate((l) => {
+    const out = [];
+    for (const o of l.querySelectorAll('[role="option"]')) {
+      const d = o.querySelector('.tc-skill-option-desc');
+      if (d && d.textContent && d.getBoundingClientRect().height < 10) out.push(`clipped description in ${o.id}`);
+      if (getComputedStyle(o).display === 'list-item') out.push(`list marker on ${o.id}`);
+    }
+    return out;
+  });
+  for (const p of problems) fail(`${at} skill type-ahead: ${p}`);
+  await page.keyboard.press('Escape');
+  await page.locator('#tc-hero-input').fill('');
+}
+
+/** "@" mentions: grid combobox, row action by keyboard and click, chip insert, chip menu, atomic Backspace, axe. */
+async function askMentions(page, at, vp) {
+  const input = page.locator('#tc-hero-input');
+  await input.click();
+  await input.fill('');
+  await page.keyboard.type('Check @');
+  const grid = page.locator('#tc-hero-form .tc-typeahead [role="grid"]');
+  try { await grid.waitFor({ state: 'visible', timeout: 3000 }); } catch { fail(`${at}: "@" type-ahead did not open`); return; }
+  const groups = await grid.locator('.tc-typeahead-group-label').allTextContents();
+  if (!groups.includes('Projects') || !groups.includes('Outputs')) fail(`${at}: "@" groups missing (${groups.join(', ')})`);
+  if (groups.includes('Skills')) fail(`${at}: skills belong to "/", not "@"`);
+  if ((await input.getAttribute('aria-haspopup')) !== 'grid') fail(`${at}: combobox should pop up a grid`);
+  await shot(page, 'teamspace', vp, 'light-ask-mentions');
+  await axe(page, `${at} ask mentions`, '.tc-hero-card');
+  // Keyboard: Tab to the row's action, Shift+Tab back.
+  await page.keyboard.press('Tab');
+  const focusedAction = await page.evaluate(() => document.activeElement?.classList.contains('tc-typeahead-action') ? document.activeElement.getAttribute('aria-label') : '');
+  if (!focusedAction) fail(`${at}: Tab did not reach the row action`);
+  await page.keyboard.press('Shift+Tab');
+  if (!(await page.evaluate(() => document.activeElement?.id === 'tc-hero-input'))) fail(`${at}: Shift+Tab did not return to the Ask box`);
+  // Enter inserts a mention chip.
+  await page.keyboard.press('Enter');
+  const chip = page.locator('.tc-hero-card .tc-mention-list .tc-file-chip').first();
+  try { await chip.waitFor({ state: 'visible', timeout: 3000 }); } catch { fail(`${at}: Enter did not insert a mention chip`); return; }
+  if (!/@\S+ $/.test(await input.inputValue())) fail(`${at}: the question has no @mention token`);
+  // The chip opens its menu (action + Remove); Escape closes it.
+  await chip.locator('.tc-file-chip-btn').click();
+  const menu = page.locator('.tc-hero-card .tc-chip-menu');
+  if (!(await menu.isVisible().catch(() => false))) fail(`${at}: chip menu did not open`);
+  else {
+    await axe(page, `${at} mention chip menu`, '.tc-hero-card');
+    await page.keyboard.press('Escape');
+    if (await menu.count()) fail(`${at}: Escape did not close the chip menu`);
+  }
+  // Atomic delete: Backspace after the token (past its space) selects, the next removes it whole.
+  await input.focus();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Backspace');
+  const left = await input.inputValue();
+  if (left.includes('@')) fail(`${at}: mention left partly in the text ("${left}")`);
+  if (await page.locator('.tc-hero-card .tc-mention-list .tc-file-chip').count()) fail(`${at}: chip not removed with its text`);
+  // Click path: an output row's Copy runs without inserting a mention and confirms next to the Ask box.
+  await input.fill('');
+  await page.keyboard.type('@');
+  const copyBtn = page.locator('#tc-hero-form .tc-typeahead-action', { hasText: 'Copy' }).first();
+  if (await copyBtn.count()) {
+    await copyBtn.click();
+    await page.locator('.tc-hero-card .tc-mention-status').waitFor({ state: 'visible', timeout: 3000 }).catch(() => fail(`${at}: no copy confirmation near the Ask box`));
+    if (await page.locator('.tc-hero-card .tc-mention-list .tc-file-chip').count()) fail(`${at}: Copy inserted a mention`);
+  } else fail(`${at}: no output rows with Copy`);
+  await input.fill('');
+}
+
+/** Ask attachments: attach a log (with a secret) to the Home Ask box, check the chip and the masked note, then send. */
+async function askAttachments(page, at, vp) {
+  const file = page.locator('#tc-hero-form ~ .tc-attach-tray input[type=file]').first();
+  if (!(await file.count())) { fail(`${at}: Ask attachment input missing`); return; }
+  await file.setInputFiles({ name: 'deploy.log', mimeType: 'text/plain', buffer: Buffer.from('ERROR apply failed\npassword=hunter2hunter2\n') }); // pragma: allowlist secret
+  const chip = page.locator('.tc-hero-card .tc-file-chip').first();
+  try { await chip.waitFor({ state: 'visible', timeout: 5000 }); } catch { fail(`${at}: attachment chip did not appear`); return; }
+  await page.locator('.tc-hero-card .tc-attach-summary:has-text("Masked 1 secret")').waitFor({ timeout: 5000 }).catch(() => fail(`${at}: masked note missing`));
+  await shot(page, 'teamspace', vp, 'light-ask-attachments');
+  await axe(page, `${at} ask attachments`, '.tc-hero-card');
+  if (!(await page.locator('.tc-hero-card button[aria-label="Remove deploy.log"]').count())) fail(`${at}: chip has no labelled remove button`);
+  await page.locator('#tc-hero-input').fill('Why did this fail?');
+  await page.locator('#tc-hero-form .tc-hero-submit').click();
+  await page.locator('.tc-chat-attach-note').first().waitFor({ timeout: 8000 }).catch(() => fail(`${at}: chat reply has no attachment note`));
+  await shot(page, 'teamspace', vp, 'light-ask-attachments-chat');
+  await axe(page, `${at} ask attachments chat`, '#tc-drawer');
+  await page.locator('#tc-drawer-close').click();
+  await page.locator('#tc-drawer').waitFor({ state: 'hidden', timeout: 3000 }).catch(() => {});
+}
+
 async function teamspace(browser) {
-  const srv = await startServer({ name: 'teamspace', cwd: 'team-console-app', port: 8191, env: { DEMO_MODE: 'true', WATSONX_MOCK: 'true' } });
+  const srv = await startServer({ name: 'teamspace', cwd: 'team-console-app', port: Number(process.env.TS_PORT || 8191), env: { DEMO_MODE: 'true', WATSONX_MOCK: 'true' } });
   try {
     for (const theme of TS_THEMES) {
       await setTeamspaceTheme(srv.base, theme.theme);
@@ -286,6 +382,7 @@ async function teamspace(browser) {
         });
         if (hs.over > 0) fail(`${at} home: page scrolls sideways by ${hs.over}px`);
         if (hs.bad.length) fail(`${at} home: visible horizontal scrollbar on ${hs.bad.join(', ')}`);
+        if (theme.name === 'light') { await skillPicker(page, at, vp); await askMentions(page, at, vp); await askAttachments(page, at, vp); }
         const close = async () => {
           await page.locator('#tc-drawer-close').click();
           await page.locator('#tc-drawer').waitFor({ state: 'hidden', timeout: 3000 }).catch(() => fail(`${at}: drawer did not close`));
@@ -329,13 +426,17 @@ async function teamspace(browser) {
           await close();
         }
         await drawer(page, { ...common, name: 'account', open: '#tc-user-avatar' });
-        // Project details (the tile's quiet Details link): its notices when there are any, then the action row, then
+        // Project details (the tile's quiet Details link): its notices when there are any, then the action row and owner, then
         // the Architecture accordion with the preview.
         const previewCheck = async () => {
           await page.locator('#tc-drawer .tc-arch-preview-btn, #tc-drawer .tc-arch-preview .tc-empty').first().waitFor({ state: 'visible', timeout: 5000 });
-          const order = await page.evaluate(() => [...document.querySelectorAll('#tc-drawer-body > *')].filter((n) => !n.hidden).slice(0, 3).map((n) => `${n.className} ${n.querySelector('.tc-arch-preview') ? 'has-preview' : ''}`));
+          const order = await page.evaluate(() => [...document.querySelectorAll('#tc-drawer-body > *')].filter((n) => !n.hidden).slice(0, 4).map((n) => `${n.className} ${n.querySelector('.tc-arch-preview') ? 'has-preview' : ''}`));
           if (/tc-proj-notices/.test(order[0] || '')) order.shift();
-          if (!/tc-drawer-actions/.test(order[0] || '') || !/has-preview/.test(order[1] || '')) throw new Error(`project details should open with notices (if any), the action row, then the Architecture accordion (${order.join(' | ')})`);
+          // The Owner row (when the project has an owner, or for Admins) sits between the actions and the accordions.
+          const ownerAt = order.findIndex((c) => /tc-proj-owner-row/.test(c));
+          if (ownerAt === 1) order.splice(1, 1);
+          else if (ownerAt !== -1) throw new Error(`the Owner row should follow the action row (${order.join(' | ')})`);
+          if (!/tc-drawer-actions/.test(order[0] || '') || !/has-preview/.test(order[1] || '')) throw new Error(`project details should open with notices (if any), the action row, the owner, then the Architecture accordion (${order.join(' | ')})`);
         };
         await drawer(page, { ...common, name: 'project', open: '#tc-projects-grid .tc-view-outputs-link', check: previewCheck });
         // Live architecture viewer: from project details (no diagram button or overflow menu on tiles). Clicking a

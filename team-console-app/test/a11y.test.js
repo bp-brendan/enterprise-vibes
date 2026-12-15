@@ -51,15 +51,96 @@ test('confirmButton: no time limit by default; arming is announced and named', a
   assert.equal(b.getAttribute('aria-label'), 'Revoke CI key');
 });
 
-test('toast: a message with an action stays until used or dismissed; plain messages leave on their own', async () => {
-  const host = mount(ui.el('div', { hidden: true }));
-  ui.toast(host, 'Moved', { action: { label: 'Undo', onClick() {} } });
-  assert.equal(host.dataset.sticky, '1');
-  assert.ok(host.querySelector('[aria-label="Dismiss message"]'));
-  host.querySelector('[aria-label="Dismiss message"]').click();
-  assert.ok(!host.classList.contains('is-open'));
-  ui.toast(host, 'Saved');
-  assert.equal(host.dataset.sticky, undefined);
+test('toast: every toast leaves on its own (6 s, 8 s with an action), pauses on hover/focus, Esc or ✕ dismisses, one at a time', async () => {
+  assert.equal(ui.TOAST_MS, 6000);
+  assert.equal(ui.TOAST_ACTION_MS, 8000);
+  const timers = [];
+  const realSet = globalThis.setTimeout;
+  const realClear = globalThis.clearTimeout;
+  globalThis.setTimeout = (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return t; };
+  globalThis.clearTimeout = (t) => { if (t) t.live = false; };
+  const pending = (ms) => timers.filter((t) => t.live && t.ms === ms);
+  try {
+    const host = mount(ui.el('div', { hidden: true }));
+    ui.toast(host, 'Moved', { action: { label: 'Undo', onClick() {} } });
+    assert.equal(host.dataset.action, '1');
+    assert.equal(pending(8000).length, 1, 'an Undo toast auto-dismisses after 8 s');
+    host.dispatchEvent(new Event('mouseenter'));
+    assert.equal(pending(8000).length, 0, 'hover pauses');
+    host.dispatchEvent(new Event('mouseleave'));
+    assert.equal(pending(8000).length, 1, 'and resumes');
+    host.dispatchEvent(new Event('focusin'));
+    assert.equal(pending(8000).length, 0, 'keyboard focus pauses');
+    pending(8000).forEach((t) => t.fn());
+    ui.toast(host, 'Saved');
+    assert.equal(host.querySelectorAll('span').length, 1, 'replaces, never stacks');
+    assert.equal(host.dataset.action, undefined);
+    assert.ok(host.querySelector('[aria-label="Dismiss message"]'), 'every toast has ✕');
+    const six = pending(6000);
+    assert.equal(six.length, 1);
+    six[0].fn();
+    assert.ok(!host.classList.contains('is-open'), 'gone after 6 s');
+    ui.toast(host, 'Again');
+    key(host, 'Escape');
+    assert.ok(!host.classList.contains('is-open'), 'Esc dismisses');
+
+    ui.setToastPersistence(true);
+    timers.length = 0;
+    ui.toast(host, 'Moved', { action: { label: 'Undo', onClick() {} } });
+    assert.equal(timers.filter((t) => t.live && t.ms >= 6000).length, 0, '"Keep notifications until dismissed": no timer (2.2.1)');
+    host.querySelector('[aria-label="Dismiss message"]').click();
+    assert.ok(!host.classList.contains('is-open'));
+  } finally {
+    ui.setToastPersistence(false);
+    globalThis.setTimeout = realSet;
+    globalThis.clearTimeout = realClear;
+  }
+  assert.match(appJs, /label: 'Keep notifications until dismissed'/);
+});
+
+test('toast: touch-hold pauses like hover; errors use role="alert" and still auto-dismiss; failures go through showError', () => {
+  const timers = [];
+  const realSet = globalThis.setTimeout;
+  const realClear = globalThis.clearTimeout;
+  globalThis.setTimeout = (fn, ms) => { const t = { fn, ms, live: true }; timers.push(t); return t; };
+  globalThis.clearTimeout = (t) => { if (t) t.live = false; };
+  const pending = (ms) => timers.filter((t) => t.live && t.ms === ms);
+  const pointer = (node, type, pointerType) => node.dispatchEvent(Object.assign(new Event(type), { pointerType }));
+  try {
+    const host = mount(ui.el('div', { hidden: true }));
+    ui.toast(host, 'Moved', { action: { label: 'Undo', onClick() {} } });
+    pointer(host, 'pointerdown', 'touch');
+    assert.equal(pending(8000).length, 0, 'a finger on the toast pauses it');
+    pointer(host, 'pointerup', 'touch');
+    assert.equal(pending(8000).length, 1, 'and lifting it resumes');
+    pointer(host, 'pointerdown', 'mouse');
+    assert.equal(pending(8000).length, 1, 'a mouse press is not a touch-hold');
+    pointer(host, 'pointerdown', 'pen');
+    pointer(host, 'pointercancel', 'pen');
+    assert.equal(pending(8000).length, 1, 'a cancelled hold resumes');
+
+    ui.toast(host, "Couldn't save. Check your connection.", { error: true, action: { label: 'Retry', onClick() {} } });
+    assert.equal(host.getAttribute('role'), 'alert');
+    assert.equal(host.getAttribute('aria-live'), 'assertive');
+    assert.equal(host.dataset.persistent, undefined, 'errors are not persistent by default');
+    assert.equal(pending(8000).length, 1, 'an error with Retry auto-dismisses like any action toast');
+    ui.toast(host, 'Network down', { error: true });
+    const six = pending(6000);
+    assert.equal(six.length, 1, 'a plain error auto-dismisses after 6 s');
+    six[0].fn();
+    assert.ok(!host.classList.contains('is-open'));
+    ui.toast(host, 'Saved');
+    assert.equal(host.getAttribute('role'), 'status', 'the next plain message is polite again');
+    assert.equal(host.getAttribute('aria-live'), 'polite');
+  } finally {
+    globalThis.setTimeout = realSet;
+    globalThis.clearTimeout = realClear;
+  }
+  // Failed saves (with Retry), network and IBM Cloud errors use showError → role="alert"; persistence is only the setting.
+  assert.match(appJs, /function showError\(msg, \{ action = null \} = \{\}\) \{\n\s*showToast\(msg, \{ action, error: true \}\);/);
+  assert.match(appJs, /ui\.toast\(\$\('tc-toast'\), msg, \{ action, error, persistent: keepToasts\(\) \}\)/);
+  assert.match(appJs, /showError\(err\.message \|\| 'Not saved', \{ action: \{ label: 'Retry', onClick: run \} \}\)/);
+  assert.doesNotMatch(appJs, /showToast\((err|e|e2|error)\.message/, 'error messages use showError');
 });
 
 test('tabs: one tab or none renders no tab row (no gap above the content)', () => {
@@ -178,7 +259,7 @@ test('project tile: the self-destruct timer is a footer bar pinned to the bottom
   // remembered per session), then the others. Notices come from the architecture response (one model with the badges).
   assert.match(details, /api\(`\/api\/projects\/\$\{encodeURIComponent\(proj\.id\)\}\/architecture`\)\.then\(\(d\) => renderNotices/);
   assert.match(details, /noticesBox\.hidden = !list\.length;/);
-  assert.match(details, /body\.append\(\n\s*noticesBox,\n\s*topBar,\n\s*\.\.\.\(proj\.pending \? \[\] : \[section\('architecture', 'Architecture', \[architecturePreview\(proj\.id, proj\.name, \{ returnTo: reopenHere \}\)\]\)\]\)/);
+  assert.match(details, /body\.append\(\n\s*noticesBox,\n\s*topBar,\n\s*\.\.\.\(proj\.pending \? \[\] : \[projectOwnerRow\(proj\)\]\.filter\(Boolean\)\),\n\s*\.\.\.\(proj\.pending \? \[\] : \[section\('architecture', 'Architecture', \[architecturePreview\(proj\.id, proj\.name, \{ returnTo: reopenHere \}\)\]\)\]\)/);
   assert.match(details, /ui\.collapsibleSection\(\{[^}]*sessionStorage\.setItem/);
   const arch = await fs.readFile(new URL('../public/architecture.js', import.meta.url), 'utf8');
   assert.match(arch, /title: 'Diagram unavailable'/, 'the preview explains when the diagram can’t load');
@@ -247,10 +328,10 @@ test('Profile sections: accurate headings, each a collapsibleSection with matchi
 test('Keep notifications until dismissed: a device setting that keeps every toast, with a Dismiss button', () => {
   assert.match(profileFn, /label: 'Keep notifications until dismissed'/);
   assert.match(profileFn, /localStorage\.setItem\(KEEP_TOASTS_KEY, on \? '1' : '0'\)/);
-  assert.match(appJs, /ui\.toast\(\$\('tc-toast'\), msg, \{ action, persistent: keepToasts\(\) \}\)/);
+  assert.match(appJs, /ui\.toast\(\$\('tc-toast'\), msg, \{ action, error, persistent: keepToasts\(\) \}\)/);
   const host = mount(ui.el('div', { hidden: true }));
   ui.toast(host, 'Saved', { persistent: true });
-  assert.equal(host.dataset.sticky, '1');
+  assert.equal(host.dataset.persistent, '1', 'no timer for this toast');
   const close = host.querySelector('[aria-label="Dismiss message"]');
   assert.ok(close, 'a dismiss button');
   assert.equal(host.querySelector('.tc-toast-action'), null, 'no action button without an action');

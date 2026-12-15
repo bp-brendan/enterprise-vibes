@@ -491,6 +491,8 @@ function svgIcon(paths) {
 const COPY_PATHS = ['M28,10V28H10V10H28m0-2H10a2,2,0,0,0-2,2V28a2,2,0,0,0,2,2H28a2,2,0,0,0,2-2V10a2,2,0,0,0-2-2Z', 'M4,18H2V4A2,2,0,0,1,4,2H18V4H4Z'];
 const CHECK_PATHS = ['M13 24 4 15 5.414 13.586 13 21.171 26.586 7.586 28 9 13 24z'];
 
+export const COPY_REVERT_MS = 160;
+
 /** Copy `text` to the clipboard; resolves true when it worked. Announces "Copied" (or the failure) to screen readers. */
 export async function copyToClipboard(text, { announceText = 'Copied' } = {}) {
   try {
@@ -517,14 +519,48 @@ export function copyButton({ text, label = '', ariaLabel = 'Copy', title = '', c
   };
   paint(false);
   let timer = null;
+  let fadeTimers = [];
+  const settle = () => {
+    fadeTimers.forEach(clearTimeout);
+    fadeTimers = [];
+    btn.classList.remove('is-reverting');
+    btn.style.width = '';
+    btn.style.transition = '';
+  };
+  // Back to the copy icon: the check and "Copied" fade/scale out, the width eases to the icon's, the icon fades in
+  // (COPY_REVERT_MS each; instant under reduced motion), so nothing snaps or jumps.
+  const revert = () => {
+    if (motionReduced() || !btn.isConnected) {
+      settle();
+      paint(false);
+      return;
+    }
+    const from = btn.offsetWidth;
+    btn.style.width = `${from}px`;
+    btn.classList.add('is-reverting');
+    fadeTimers.push(setTimeout(() => {
+      paint(false);
+      btn.style.width = '';
+      const to = btn.offsetWidth;
+      btn.style.width = `${from}px`;
+      void btn.offsetWidth;
+      btn.style.transition = `width ${COPY_REVERT_MS}ms ease-out`;
+      btn.style.width = `${to}px`;
+      btn.classList.remove('is-reverting');
+      btn.classList.add('is-restored');
+      fadeTimers.push(setTimeout(() => { settle(); btn.classList.remove('is-restored'); }, COPY_REVERT_MS + 20));
+    }, COPY_REVERT_MS));
+  };
   btn.addEventListener('click', async (e) => {
     e.stopPropagation();
     const value = typeof text === 'function' ? text() : text;
     if (!(await copyToClipboard(value))) return;
+    settle();
+    btn.classList.remove('is-restored');
     paint(true);
     onCopied?.();
     clearTimeout(timer);
-    timer = setTimeout(() => paint(false), 1500);
+    timer = setTimeout(revert, 1500);
   });
   return btn;
 }
@@ -588,20 +624,155 @@ export function copyField(text, { ariaLabel = 'Copy', wrap = false, onCopied = n
   ]);
 }
 
-/** Inline code that copies itself on click or Enter, with a subtle hover cue. */
-export function copyableCode(text) {
-  const code = el('code', { class: 'tc-code-inline-copy', role: 'button', tabindex: '0', title: 'Click to copy', 'aria-label': `${text}, click to copy`, text });
-  const run = async () => {
-    if (!(await copyToClipboard(text))) return;
-    code.classList.add('is-copied');
-    code.title = 'Copied';
-    setTimeout(() => { code.classList.remove('is-copied'); code.title = 'Click to copy'; }, 1400);
-  };
-  code.addEventListener('click', run);
-  code.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); run(); }
+/**
+ * Typeahead: the one combobox popover for text inputs (the "/" skill list and "@" mentions in Ask). Focus stays in the
+ * input while you move (Up/Down, aria-activedescendant); Enter or click picks; Escape closes. Rows keep their height.
+ *
+ * update(groups) shows [{ label?, items: [{ text, secondary?, tag?, action?: { label, run }, ...anything }] }] (null or
+ * [] closes; `empty` shows a message instead).
+ *
+ * With `withActions`, it is an ARIA combobox over a grid (aria-haspopup="grid"): each row is the item's cell plus a
+ * cell holding its secondary action button (Details, Copy, Open…). Tab or Right arrow from the highlighted row moves
+ * focus to that button, Shift+Tab or Left arrow goes back to the input, Up/Down return to the rows; clicking or pressing the button runs the
+ * action without picking the row. The item cell is described by its button, so screen readers announce both.
+ * Without actions it is a plain listbox, and Tab picks like Enter.
+ */
+export function typeahead({ input, host = input.parentElement, label = 'Suggestions', onPick, onAction = null, withActions = false, className = '' } = {}) {
+  const uid = nextId('tc-typeahead');
+  const surface = el('div', { class: `tc-skill-picker tc-popover-surface tc-typeahead${className ? ` ${className}` : ''}`, hidden: true });
+  const list = el('div', { class: 'tc-typeahead-list', role: withActions ? 'grid' : 'listbox', id: uid, 'aria-label': label });
+  surface.append(list);
+  host.appendChild(surface);
+  const canExpand = input.tagName === 'INPUT';
+  if (canExpand) {
+    input.setAttribute('role', 'combobox');
+    if (!input.hasAttribute('aria-expanded')) input.setAttribute('aria-expanded', 'false');
+  }
+  let flat = [];
+  let buttons = [];
+  let active = 0;
+  const optId = (i) => `${uid}-${i}`;
+  const isOpen = () => !surface.hidden;
+
+  function paintActive() {
+    list.querySelectorAll('[data-ta-item]').forEach((n, i) => {
+      n.classList.toggle('is-active', i === active);
+      n.setAttribute('aria-selected', String(i === active));
+    });
+    if (flat.length) input.setAttribute('aria-activedescendant', optId(active));
+    else input.removeAttribute('aria-activedescendant');
+    list.querySelector('.is-active')?.scrollIntoView?.({ block: 'nearest' });
+  }
+  function close() {
+    surface.hidden = true;
+    flat = [];
+    buttons = [];
+    if (canExpand) input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+  }
+  function pick(i) {
+    const item = flat[i];
+    close();
+    if (item) onPick?.(item);
+  }
+  function act(i) {
+    const item = flat[i];
+    if (!item?.action) return;
+    close();
+    input.focus();
+    onAction?.(item);
+    item.action.run(item);
+  }
+  function move(delta) {
+    const n = flat.length;
+    if (!n) return;
+    active = (active + delta + n) % n;
+    paintActive();
+  }
+  function closeUnlessInside() {
+    setTimeout(() => {
+      const a = document.activeElement;
+      if (a !== input && !surface.contains(a)) close();
+    }, 120);
+  }
+  function update(groups, { empty = '' } = {}) {
+    const visible = (groups || []).filter((g) => g.items?.length);
+    if (!visible.length && !empty) return close();
+    flat = [];
+    buttons = [];
+    list.textContent = '';
+    for (const g of visible) {
+      const rows = g.items.map((item) => {
+        const i = flat.push(item) - 1;
+        const body = [
+          el('div', { class: 'tc-skill-option-head' }, [
+            el('span', { class: 'tc-skill-option-name', text: item.text }),
+            item.tag ? el('span', { class: 'tc-skill-option-label', text: item.tag }) : null
+          ]),
+          item.secondary ? el('span', { class: 'tc-skill-option-desc', text: item.secondary }) : null
+        ];
+        let row;
+        if (withActions) {
+          const btnId = `${optId(i)}-act`;
+          const btn = item.action ? el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs tc-typeahead-action', id: btnId, tabindex: '-1', 'aria-label': `${item.action.label} ${item.text}`, text: item.action.label }) : null;
+          if (btn) {
+            btn.addEventListener('mousedown', (e) => e.stopPropagation());
+            btn.addEventListener('click', (e) => { e.stopPropagation(); act(i); });
+            btn.addEventListener('keydown', (e) => {
+              if ((e.key === 'Tab' && e.shiftKey) || e.key === 'ArrowLeft') { e.preventDefault(); input.focus(); }
+              else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); input.focus(); move(e.key === 'ArrowDown' ? 1 : -1); }
+              else if (e.key === 'Escape') { e.preventDefault(); close(); input.focus(); }
+            });
+            btn.addEventListener('blur', closeUnlessInside);
+          }
+          buttons[i] = btn;
+          const cell = el('div', { class: 'tc-typeahead-cell', role: 'gridcell', id: optId(i), 'data-ta-item': '1', 'aria-selected': 'false', ...(btn ? { 'aria-describedby': btnId } : {}) }, body);
+          row = el('div', { class: `tc-skill-option tc-typeahead-row${item.className ? ` ${item.className}` : ''}`, role: 'row' }, [cell, el('div', { class: 'tc-typeahead-action-cell', role: 'gridcell' }, btn ? [btn] : [])]);
+        } else {
+          row = el('div', { class: `tc-skill-option${item.className ? ` ${item.className}` : ''}`, role: 'option', id: optId(i), 'data-ta-item': '1', 'aria-selected': 'false' }, body);
+        }
+        row.addEventListener('mouseenter', () => { if (active !== i) { active = i; paintActive(); } });
+        row.addEventListener('mousedown', (e) => { e.preventDefault(); pick(i); });
+        return row;
+      });
+      if (g.label) {
+        const hid = `${uid}-g${list.children.length}`;
+        list.appendChild(el('div', { class: 'tc-typeahead-group', role: withActions ? 'rowgroup' : 'group', 'aria-labelledby': hid }, [el('div', { class: 'tc-typeahead-group-label', id: hid, text: g.label }), ...rows]));
+      } else list.append(...rows);
+    }
+    if (!flat.length) list.appendChild(el('div', { class: 'tc-skill-empty', text: empty }));
+    active = Math.min(active, Math.max(0, flat.length - 1));
+    input.setAttribute('aria-controls', uid);
+    input.setAttribute('aria-haspopup', withActions ? 'grid' : 'listbox');
+    surface.hidden = false;
+    if (canExpand) input.setAttribute('aria-expanded', 'true');
+    paintActive();
+  }
+  input.addEventListener('blur', closeUnlessInside);
+  input.addEventListener('keydown', (e) => {
+    if (!isOpen()) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close(); return; }
+    if (!flat.length) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); move(1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
+    else if ((e.key === 'Tab' && !e.shiftKey) || e.key === 'ArrowRight') {
+      if (withActions && buttons[active]) { e.preventDefault(); e.stopImmediatePropagation(); buttons[active].focus(); }
+      else if (e.key === 'Tab' && !withActions) { e.preventDefault(); e.stopImmediatePropagation(); pick(active); }
+    }
+    else if (e.key === 'Enter') { e.preventDefault(); e.stopImmediatePropagation(); pick(active); }
   });
-  return code;
+  return { update, close, isOpen, element: surface, list, resetActive: () => { active = 0; } };
+}
+
+/**
+ * Inline code with the shared copyButton right after it (Markdown in team notes and chat answers): the same icon,
+ * "Copied" + check for 1.5 s, and announcement as every other copy. Clicking the code itself presses that button.
+ */
+export function copyableCode(text) {
+  const btn = copyButton({ text, ariaLabel: `Copy ${text}`, className: 'tc-copy-btn tc-inline-copy-btn' });
+  const code = el('code', { class: 'tc-code-inline-copy', text });
+  code.addEventListener('click', () => btn.click());
+  return el('span', { class: 'tc-inline-copy' }, [code, btn]);
 }
 
 /*
@@ -743,6 +914,23 @@ export function actionRow({ start = [], end = [], className = '' } = {}) {
   ]);
 }
 
+/**
+ * FileChip: an attached file as a removable chip (name, size, optional detail such as "2 masked"). The remove button
+ * is a real button labelled with the file name, so keyboard and screen reader users can drop one file.
+ */
+export function fileChip({ name, meta = '', detail = '', tone = '', onRemove = null, onActivate = null, activateLabel = '' } = {}) {
+  // With onActivate the name is a button (Enter/Space or click runs it); × stays separate and never runs it.
+  const nameEl = onActivate
+    ? el('button', { type: 'button', class: 'tc-file-chip-name tc-file-chip-btn', title: activateLabel || name, 'aria-label': activateLabel || name, text: name, onClick: onActivate })
+    : el('span', { class: 'tc-file-chip-name', title: name, text: name });
+  return el('li', { class: `tc-file-chip${tone ? ` is-${tone}` : ''}` }, [
+    nameEl,
+    meta ? el('span', { class: 'tc-file-chip-meta', text: meta }) : null,
+    detail ? el('span', { class: 'tc-file-chip-detail', text: detail }) : null,
+    onRemove ? el('button', { type: 'button', class: 'tc-file-chip-remove', 'aria-label': `Remove ${name}`, title: `Remove ${name}`, text: '×', onClick: onRemove }) : null
+  ]);
+}
+
 /** Notice: an inline callout inside a panel (tone 'info' or 'warning'); title and text are plain text. */
 export function notice({ tone = 'info', title = '', text = '', children = [], className = '' } = {}) {
   return el('div', { class: `tc-info-callout${tone === 'warning' ? ' is-warning' : ''}${className ? ` ${className}` : ''}` }, [
@@ -789,37 +977,71 @@ export function keyRow({ label, tags = [], prefix = '', meta = '', status = null
 }
 
 /**
- * Toast: a short message at the bottom of the page in the given live-region host (polite). A plain message leaves
- * after 5 s, paused while hovered or focused; a message with an `action` (for example Retry or Undo) stays until it
- * is used or dismissed with its ✕ button or Esc, so nobody has to beat a timer (WCAG 2.2.1).
+ * Toast: a short message at the bottom of the page in the given live-region host (polite). It leaves on its own after
+ * 6 s (8 s with an `action` such as Undo or Retry), errors too; the timer pauses while the toast is hovered, has
+ * keyboard focus or is touch-held, and starts again after. Errors (`error`: a failed save, deploy or import, IBM Cloud
+ * or the network unreachable) are announced at once with role="alert"; everything else politely (role="status"). Esc or the ✕ dismisses it. One host means one toast at a time: a new one replaces the last.
+ * WCAG 2.2.1: people who need more time turn on Profile → Accessibility → "Keep notifications until dismissed"
+ * (the `persistent` option; setToastPersistence does it for the whole page), and then no toast leaves until it is
+ * used or dismissed.
  */
 let toastTimer = null;
 let toastHideTimer = null;
-const TOAST_MS = 5000;
+export const TOAST_MS = 6000;
+export const TOAST_ACTION_MS = 8000;
+let toastPersist = false;
+/** "Keep notifications until dismissed": no toast times out. */
+export function setToastPersistence(on) {
+  toastPersist = Boolean(on);
+}
 export function hideToast(host) {
   clearTimeout(toastTimer);
   host.classList.remove('is-open');
   toastHideTimer = setTimeout(() => { host.hidden = true; }, 160);
 }
+function startToastTimer(host) {
+  clearTimeout(toastTimer);
+  if (toastPersist || host.dataset.persistent || host.dataset.touchHeld || host.hidden) return;
+  toastTimer = setTimeout(() => hideToast(host), host.dataset.action ? TOAST_ACTION_MS : TOAST_MS);
+}
 function wireToast(host) {
   if (host.dataset.toastWired) return;
   host.dataset.toastWired = '1';
   const pause = () => clearTimeout(toastTimer);
-  const resume = () => { if (!host.hidden && !host.dataset.sticky) { clearTimeout(toastTimer); toastTimer = setTimeout(() => hideToast(host), TOAST_MS); } };
+  const resume = () => { if (!host.matches(':hover') && !host.contains(document.activeElement)) startToastTimer(host); };
   host.addEventListener('mouseenter', pause);
-  host.addEventListener('mouseleave', resume);
+  host.addEventListener('mouseleave', () => { if (!host.contains(document.activeElement)) startToastTimer(host); });
   host.addEventListener('focusin', pause);
-  host.addEventListener('focusout', resume);
+  host.addEventListener('focusout', (e) => { if (!host.contains(e.relatedTarget)) resume(); });
+  // Touch-hold (a finger or pen pressed on the toast) pauses too; a mouse press is already covered by hover.
+  host.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse') return;
+    host.dataset.touchHeld = '1';
+    pause();
+  });
+  const lift = (e) => {
+    if (e.pointerType === 'mouse' || !host.dataset.touchHeld) return;
+    delete host.dataset.touchHeld;
+    if (!host.contains(document.activeElement)) startToastTimer(host);
+  };
+  host.addEventListener('pointerup', lift);
+  host.addEventListener('pointercancel', lift);
   host.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideToast(host); });
 }
-/** `persistent` (Profile → Accessibility, WCAG 2.2.1) keeps any message until dismissed, with the same ✕. */
-export function toast(host, msg, { action = null, persistent = false } = {}) {
+/**
+ * `persistent` (Profile → Accessibility, WCAG 2.2.1) keeps any message until dismissed, with the same ✕. `error`
+ * announces it with role="alert" (it still leaves on its own like any other toast).
+ */
+export function toast(host, msg, { action = null, persistent = false, error = false } = {}) {
   wireToast(host);
+  host.setAttribute('role', error ? 'alert' : 'status');
+  host.setAttribute('aria-live', error ? 'assertive' : 'polite');
+  host.classList.toggle('is-error', Boolean(error));
+  delete host.dataset.touchHeld;
   host.textContent = '';
   host.appendChild(el('span', { text: msg }));
-  const hasAction = Boolean(action?.label && typeof action.onClick === 'function');
-  const sticky = hasAction || Boolean(persistent);
-  if (hasAction) {
+  const withAction = Boolean(action?.label && typeof action.onClick === 'function');
+  if (withAction) {
     host.appendChild(el('button', {
       type: 'button',
       class: 'tc-toast-action',
@@ -830,14 +1052,15 @@ export function toast(host, msg, { action = null, persistent = false } = {}) {
       }
     }));
   }
-  if (sticky) host.appendChild(el('button', { type: 'button', class: 'tc-toast-close', 'aria-label': 'Dismiss message', text: '✕', onClick: () => hideToast(host) }));
-  if (sticky) host.dataset.sticky = '1';
-  else delete host.dataset.sticky;
-  clearTimeout(toastTimer);
+  host.appendChild(el('button', { type: 'button', class: 'tc-toast-close', 'aria-label': 'Dismiss message', text: '✕', onClick: () => hideToast(host) }));
+  if (withAction) host.dataset.action = '1';
+  else delete host.dataset.action;
   clearTimeout(toastHideTimer);
   host.hidden = false;
   requestFrame(() => host.classList.add('is-open'));
-  if (!sticky) toastTimer = setTimeout(() => hideToast(host), TOAST_MS);
+  if (persistent) host.dataset.persistent = '1';
+  else delete host.dataset.persistent;
+  startToastTimer(host);
 }
 
 /**

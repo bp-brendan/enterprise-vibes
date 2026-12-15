@@ -25,6 +25,7 @@ import { ACCENT_TOKEN, createAppIdUiService, fitsConsoleLogo, isValidHexColor, l
 import { createCatalogService, inputsToSend, sanitizeTeamSettings, teamDefaultsToSend, variationSlug, withTeamSettings } from './services/ibmCatalog.js';
 import { createCatalogImporter } from './catalogImport.js';
 import { createIamService } from './services/ibmIam.js';
+import { createProjectOwners } from './projectOwners.js';
 import { SECTION_CAPS, activityForAgents } from './context.js';
 import { PROJECTS_UNAVAILABLE_MESSAGE, createProjectsService, parseProjectRef, projectImportSteps, safeListProjects } from './services/ibmProjects.js';
 import { createStatusService } from './services/ibmStatus.js';
@@ -32,6 +33,8 @@ import { createArchitectureService } from './architecture.js';
 import { createWatsonxService } from './services/watsonx.js';
 import { createAiProvider } from './services/aiProvider.js';
 import { blendWithUsage, computeAiEstimates } from './aiEstimates.js';
+import { attachmentsView, prepareAttachments } from './attachments.js';
+import { cleanMentions, resolveMentions } from './mentions.js';
 import { catalogJsonFromState, consoleJsonFromConfig } from './repo/export.js';
 import { stripEnabledFlag, validateSkillFile, withEnabledFlag } from './repo/schemas.js';
 import { createRepoSync, displayName } from './repo/sync.js';
@@ -113,7 +116,7 @@ function sendRedirect(res, location, cookies = []) {
   res.end();
 }
 
-async function readJsonBody(req) {
+async function readJsonBody(req, maxBytes = MAX_JSON_BODY_BYTES) {
   const contentType = String(req.headers['content-type'] || '').toLowerCase();
   if (!contentType.includes('application/json')) {
     throw httpError(415, 'Expected Content-Type: application/json.');
@@ -122,7 +125,7 @@ async function readJsonBody(req) {
   let total = 0;
   for await (const chunk of req) {
     total += chunk.length;
-    if (total > MAX_JSON_BODY_BYTES) {
+    if (total > maxBytes) {
       throw httpError(413, 'Request payload too large.');
     }
     chunks.push(chunk);
@@ -136,6 +139,7 @@ async function readJsonBody(req) {
   }
 }
 
+const MAX_ASK_BODY_BYTES = 2 * 1024 * 1024; // Ask with up to 3 text attachments of 200 KB (JSON-escaped)
 const MAX_WEBHOOK_BODY_BYTES = 2 * 1024 * 1024; // 2 MB
 
 async function readRawBody(req, limit) {
@@ -161,6 +165,7 @@ const CONFIG_FIELD_LABELS = {
   shortcuts: 'shortcuts',
   aiMonthlyTokensPerPerson: 'AI allowance',
   aiEnabled: 'AI assistant',
+  aiAttachments: 'AI assistant',
   assistantName: 'AI assistant',
   assistantSubtitle: 'Ask subtitle',
   assistantIcon: 'AI assistant',
@@ -261,6 +266,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   }
   const statusService = overrides.statusService || createStatusService(config, { projectsService, fetchImpl: ibmClient.wrap(globalThis.fetch) });
   // Live architecture diagrams (src/architecture.js): Terraform state → sanitized graph, cached by state serial.
+  const projectOwners = createProjectOwners({ config, store, iamService, projectsService });
   const architectureService = overrides.architectureService || createArchitectureService({ config, projectsService, store, statusService });
   const architectureRefreshLimiter = createRateLimiter({ perMinute: 6, perHour: 60 });
   // URL previews for custom apps and shortcuts (src/urlPreview.js): Admin only, rate-limited, audited.
@@ -332,6 +338,27 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
   const timersOn = () => config.ephemeralTeardownMode !== 'off';
   const ownerOf = (session) => ownerHash(config.sessionSecret, session?.email);
+  /**
+   * Whether this person owns the project: the opaque owner tag set when they started it, or the owner Teamspace
+   * resolved or an Admin set (src/projectOwners.js). Owners may extend its timer; it counts toward their sandbox limit.
+   */
+  async function ownedIds(projects, session) {
+    const out = new Set();
+    if (!session?.email || !projects.length) return out;
+    const tag = ownerOf(session);
+    const emails = await projectOwners.ownerEmails(projects).catch(() => ({}));
+    const me = String(session.email).toLowerCase();
+    // The resolved owner wins (an Admin may have changed it); the opaque tag counts only when there's none.
+    for (const p of projects) if (emails[p.id] ? emails[p.id] === me : Boolean(p.selfDestruct?.owner) && p.selfDestruct.owner === tag) out.add(p.id);
+    return out;
+  }
+  async function ownsProject(proj, session) {
+    return Boolean(proj) && (await ownedIds([proj], session)).has(proj.id);
+  }
+  async function mySandboxCount(projects, session) {
+    const sandboxes = projects.filter((p) => isActiveSandbox(p));
+    return (await ownedIds(sandboxes, session)).size;
+  }
 
   /** The timer settings the picker needs, or null when the deployment's teardown mode is off. */
   function selfDestructInfo(cfg) {
@@ -352,9 +379,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     await flagSpecEphemeral(catalog);
     for (const o of catalog.privateOfferings || []) o.ephemeralReady = Boolean(info) && isEphemeralEligible(o);
     if (info && viewer?.email && info.policy.maxActivePerUser > 0) {
-      const owner = ownerOf(viewer);
       const { projects } = await safeListProjects(projectsService);
-      info.usage = { mine: projects.filter((p) => isActiveSandbox(p) && p.selfDestruct.owner === owner).length, limit: info.policy.maxActivePerUser };
+      info.usage = { mine: await mySandboxCount(projects, viewer), limit: info.policy.maxActivePerUser };
     }
     if (info) catalog.selfDestruct = info;
     return catalog;
@@ -389,8 +415,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const { projects } = await safeListProjects(projectsService);
     const timed = projects.filter((p) => p.selfDestruct);
     if (!timed.length) return [];
+    const owned = await ownedIds(timed, viewer);
     return selfDestructPulseBlocks({
       projects: timed,
+      ownedIds: owned,
       mode: config.ephemeralTeardownMode,
       sticky: await stickyFor(timed),
       viewerOwner: viewer?.email ? ownerOf(viewer) : '',
@@ -450,7 +478,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         owner = ownerOf(session);
         if (policy.maxActivePerUser > 0) {
           const { projects } = await safeListProjects(projectsService);
-          const mine = projects.filter((p) => isActiveSandbox(p) && p.selfDestruct.owner === owner).length;
+          const mine = await mySandboxCount(projects, session);
           if (mine >= policy.maxActivePerUser) {
             throw httpError(409, `You already have ${mine} project${mine === 1 ? '' : 's'} on a self-destruct timer, the most this team allows (${policy.maxActivePerUser}). Extend or tear one down first, or choose Never if it's allowed.`);
           }
@@ -478,6 +506,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       versionLocator: privateVersion?.locator || '',
       flavorName: body?.flavorName || item.flavor
     });
+    await projectOwners.recordStarted(created.id, session);
     const flavorText = String(body?.flavorName || item.flavor || 'default flavor').slice(0, 60);
     const audit = (timerText) =>
       recordEdit(session, `started project ${created.name} from ${item.label || item.name} (${flavorText}), ${timerText}`, { action: 'project-create' });
@@ -508,7 +537,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const { projects } = await safeListProjects(projectsService);
     const proj = projects.find((p) => p.id === projectId);
     if (!proj?.selfDestruct || proj.selfDestruct.tornDownAt) throw httpError(404, 'That project has no self-destruct timer running.');
-    if (session.role !== 'admin' && proj.selfDestruct.owner !== ownerOf(session)) throw httpError(403, 'Only the person who started this project, or an Admin, can extend its timer.');
+    if (session.role !== 'admin' && !(await ownsProject(proj, session))) throw httpError(403, "Only the project's owner, or an Admin, can extend its timer.");
     const policy = ephemeralPolicy(await store.getConfig());
     const next = extendedExpiry(proj.selfDestruct.expiresAt, policy);
     const tag = `${EXPIRES_TAG}:${formatExpiry(next)}`;
@@ -527,7 +556,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const { projects } = await safeListProjects(projectsService);
     const proj = projects.find((p) => p.id === projectId);
     if (!proj?.selfDestruct || proj.selfDestruct.tornDownAt) throw httpError(404, 'That project has no self-destruct timer running.');
-    if (session.role !== 'admin' && proj.selfDestruct.owner !== ownerOf(session)) throw httpError(403, 'Only the person who started this project, or an Admin, can change its timer.');
+    if (session.role !== 'admin' && !(await ownsProject(proj, session))) throw httpError(403, "Only the project's owner, or an Admin, can change its timer.");
     if (String(proj.selfDestruct.expiresTag).toLowerCase() !== String(currentTag).toLowerCase()) throw httpError(409, 'The timer changed since, so this extension can no longer be undone.');
     await projectsService.detachTags(proj.id, [proj.selfDestruct.expiresTag], { crn: proj.crn });
     await projectsService.attachTags(proj.id, [previousTag], { crn: proj.crn });
@@ -796,6 +825,16 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
    * Demo mode (console `sampleData`): sample notes, a broadcast and Activity on top of the real ones, built on read and
    * never stored (see sampleContent.js). The local DEMO_MODE has its own sample workspace, so it adds nothing there.
    */
+  /** The request's attachments, or a 403 when attachments or Ask are off. Returns the raw list for prepareAttachments. */
+  function checkAttachmentsAllowed(cfg, list) {
+    if (!Array.isArray(list) || !list.length) return list;
+    if (cfg.aiEnabled === false || config.watsonxEnabled === false) throw httpError(403, 'Attachments need the AI assistant, which is turned off in this Teamspace.');
+    if (cfg.aiAttachments === false) {
+      throw httpError(403, cfg.fleetPolicy?.lockedFields?.includes('aiAttachments') ? `Ask attachments are turned off by the ${LOCKED_BY} (fleet_policy).` : 'Ask attachments are turned off in this Teamspace.');
+    }
+    return list;
+  }
+
   function demoContentOn(cfg) {
     return cfg?.sampleData === true && !config.demoMode;
   }
@@ -887,7 +926,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         const { projects } = await safeListProjects(projectsService);
         const proj = projects.find((p) => p.id === a.project_id);
         if (!proj?.selfDestruct || proj.selfDestruct.tornDownAt) throw httpError(404, 'That project has no self-destruct timer running.');
-        if (owner.role !== 'admin' && proj.selfDestruct.owner !== ownerOf(owner)) throw httpError(403, 'Only the person who started this project, or an Admin, can extend its timer.');
+        if (owner.role !== 'admin' && !(await ownsProject(proj, owner))) throw httpError(403, "Only the project's owner, or an Admin, can extend its timer.");
       },
       async apply(a, owner) {
         const out = await extendTimer(String(a.project_id), owner);
@@ -1019,6 +1058,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
   const mcp = createMcpHandler({
     agentWrites,
+    projectOwners,
     store,
     projectsService,
     catalogService,
@@ -1927,7 +1967,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
         if (pathname === '/api/projects' && method === 'GET') {
           try {
-            const projects = await projectsService.listProjects();
+            const projects = await projectOwners.withOwners(await projectsService.listProjects());
             return sendJson(res, 200, { projects });
           } catch (err) {
             if (err?.code !== 'projects_unavailable') throw err;
@@ -1970,6 +2010,19 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (pathname === '/api/projects' && method === 'POST') {
           const body = await readJsonBody(req);
           return sendJson(res, 201, await createProjectWithTimer(body, session));
+        }
+
+        // Change a project's owner (Admins; people picker from team members). Audited in Activity.
+        const ownerMatch = pathname.match(/^\/api\/projects\/([^/]+)\/owner$/);
+        if (ownerMatch && method === 'POST') {
+          auth.requireAdmin(session);
+          const body = await readJsonBody(req);
+          const { projects } = await safeListProjects(projectsService);
+          const proj = projects.find((p) => p.id === decodeURIComponent(ownerMatch[1]));
+          if (!proj) throw httpError(404, 'That project is not on the team list.');
+          const out = await projectOwners.setOwner(proj, body?.member, session);
+          await recordEdit(session, `changed the owner of ${proj.name} ${out.previous ? `from ${out.previous.name} ` : ''}to ${out.owner.name}`, { action: 'project-owner' });
+          return sendJson(res, 200, { projectId: proj.id, owner: out.owner });
         }
 
         const extendMatch = pathname.match(/^\/api\/projects\/([^/]+)\/extend$/);
@@ -2348,11 +2401,33 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 200, withRepo(edit.result, edit));
         }
 
+        // Ask attachments, checked before sending: masked/trimmed summary and a token estimate. Nothing is stored.
+        if (pathname === '/api/chat/attachments' && method === 'POST') {
+          const body = await readJsonBody(req, MAX_ASK_BODY_BYTES);
+          const consoleConfig = await store.getConfig();
+          const prepared = prepareAttachments(checkAttachmentsAllowed(consoleConfig, body.attachments));
+          if (!prepared) throw httpError(400, 'attachments are required.');
+          if (!aiEstimatesCache || Date.now() - aiEstimatesCache.at > 5 * 60 * 1000) {
+            const ctx = await gatherAgentContext({ admin: true });
+            aiEstimatesCache = { at: Date.now(), value: await computeAiEstimates(config, ctx) };
+          }
+          const estimate = aiEstimatesCache.value.ask.tokens + prepared.tokens;
+          const allowance = await watsonxService.getAllowance(session.email, consoleConfig);
+          const personLeft = allowance.person.cap > 0 ? allowance.person.cap - allowance.person.used : null;
+          const teamLeft = allowance.team.limit - allowance.team.used;
+          const left = Math.max(0, personLeft === null ? teamLeft : Math.min(personLeft, teamLeft));
+          return sendJson(res, 200, { ...attachmentsView(prepared), estimate, left, fits: estimate <= left });
+        }
+
         if (pathname === '/api/chat' && method === 'POST') {
-          const body = await readJsonBody(req);
+          const body = await readJsonBody(req, MAX_ASK_BODY_BYTES);
           const consoleConfig = await store.getConfig();
           const askOff = consoleConfig.aiEnabled === false || config.watsonxEnabled === false;
           const wantsSkill = typeof body.skill === 'string' && body.skill.trim();
+          // Attachments need the model: refused when Ask or attachments are off. Read in memory only, never stored.
+          const attachments = prepareAttachments(checkAttachmentsAllowed(consoleConfig, body.attachments));
+          // "@" mentions: looked up in what this person can see; people by name and role only.
+          const mentionList = cleanMentions(body.mentions);
           if (askOff && !wantsSkill) {
             return sendJson(res, 403, { error: 'AI features are disabled by your Teamspace admin.' });
           }
@@ -2421,6 +2496,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
               if (reply) actions.push({ type: 'save-team-note', label: 'Save to team notes', text: reply });
               else reply = `Paste your rough notes after /${skill.name} and I'll tidy them into a team notes entry.`;
             }
+            if (attachments) reply = `${reply}\n\n_Your attachments weren't read: they need the AI assistant._`;
             return attachSkill({ reply, actions, modelUsed: 'none', fallback: { mode: fallbackMode, reason }, usage: null });
           };
           if (askOff) return sendJson(res, 200, await fallback('ask-off'));
@@ -2432,6 +2508,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             skill = { ...skill, content: `${skill.content}\n\n## Events since your last visit (${since || 'the last 7 days'})\n${list}` };
           }
           if (step) skill = { ...skill, step };
+          const mentioned = mentionList.length
+            ? resolveMentions(mentionList, { ctx, admin: isAdmin, members: mentionList.some((m) => m.type === 'person') ? (await iamService.listTeam().catch(() => null))?.members || [] : [] })
+            : null;
           let result;
           try {
             result = await watsonxService.chat({
@@ -2440,7 +2519,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
               email: session.email,
               detail: body.detail === true,
               skill,
-              contextData: ctx
+              contextData: ctx,
+              attachments,
+              mentionBlock: mentioned?.block || ''
             });
           } catch (err) {
             if (fallbackMode && isAskUnavailable(err)) return sendJson(res, 200, { ...(await fallback(err.code || 'unavailable')), allowance: err.allowance });
@@ -2449,6 +2530,11 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           if (listMode === 'event_list') await store.markSeen(session.email);
           if (fallbackMode === 'raw_cleanup' && String(body.prompt || '').trim() && result.reply) {
             result.actions = [{ type: 'save-team-note', label: 'Save to team notes', text: result.reply }, ...(result.actions || [])];
+          }
+          if (mentioned?.resolved.length) result.mentions = mentioned.resolved;
+          if (attachments) {
+            result.attachments = attachmentsView(attachments);
+            if (result.reply) result.actions = [{ type: 'save-team-note', label: 'Save to team notes', text: result.reply }, ...(result.actions || []).filter((x) => x.type !== 'save-team-note')];
           }
           return sendJson(res, 200, attachSkill(result));
         }
