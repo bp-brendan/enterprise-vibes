@@ -114,6 +114,18 @@ export function isDarkSurface(tokens) {
   return /^#[0-9a-fA-F]{6}$/.test(lightCanvas) && readableInk(lightCanvas) === '#FFFFFF';
 }
 
+/**
+ * How the page is shown right now, from its live custom properties (`read('--tc-surface')`), so it covers the system
+ * setting, always-light and always-dark themes, High contrast and custom colours alike: { theme: 'light' | 'dark',
+ * contrast: 'high' | '' }. High contrast is the theme with the 4px focus ring (themeShared), or `moreContrast` (the
+ * system asks for it). isDarkSurface() can't answer this: it only knows a theme's light set.
+ */
+export function shownAppearance(read, { moreContrast = false } = {}) {
+  const get = (k) => String(read(k) || '').trim();
+  const surface = [get('--tc-surface'), get('--tc-canvas')].find((v) => /^#[0-9a-f]{6}$/i.test(v)) || '#FFFFFF';
+  return { theme: readableInk(surface) === '#FFFFFF' ? 'dark' : 'light', contrast: moreContrast || get('--tc-focus-width') === '4px' ? 'high' : '' };
+}
+
 /** The :root rules for a token set: light and shared, header button tints, and the dark scheme in a media query. */
 export function designTokensCss(tokens) {
   if (!tokens) return '';

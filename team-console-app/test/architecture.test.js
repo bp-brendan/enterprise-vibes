@@ -8,7 +8,10 @@ import { annotate, buildGraph, classifyResource, createArchitectureService, DEMO
 import { incidentNoticeId, projectNotices, pulseIncidents } from '../public/projectNotices.js';
 import { createStatusService } from '../src/services/ibmStatus.js';
 import { selfDestructPulseBlocks } from '../src/ephemeral.js';
-import { CATALOG_SVG_LIMITS, catalogFit, catalogLayout, catalogSvgProblems, catalogSvgWarnings, DEFAULT_DIAGRAM_STYLE, edgeKind, edgeSegments, ICON_NAMES, LAYOUT, layoutGraph, nodeLines, OVERVIEW_MIN_NODES, overviewGraph, parseDiagramStyle, reduceEdges, renderSvg, toCatalogSvg, toMermaid, toText } from '../public/architectureLayout.js';
+import { CATALOG_SVG_LIMITS, catalogFit, catalogLayout, catalogSvgProblems, catalogSvgWarnings, colorDistance, contrastRatio, DEFAULT_DIAGRAM_STYLE, diagramTokens, edgeKind, edgeSegments, HIGH_CONTRAST, ICON_NAMES, LANE_IDS, laneColors, LAYOUT, layoutGraph, MIN_STATUS_DISTANCE, nodeLines, OVERVIEW_MIN_NODES, overviewGraph, parseDiagramStyle, reduceEdges, renderSvg, SWATCHES, textWidth, toCatalogSvg, toMermaid, toText } from '../public/architectureLayout.js';
+import { watchAppearance } from '../public/architecture.js';
+import { isDarkSurface, shownAppearance } from '../public/brandTokens.js';
+import { THEMES, themeShared } from '../public/themes.js';
 import { ownerLine, showsStatusPill, tilePill } from '../public/projectTile.js';
 import { validateSkillFile } from '../src/repo/schemas.js';
 import { fakeIamService, jsonResponse, makeTempDir, PROD_ENV, startServer } from './helpers.js';
@@ -781,4 +784,268 @@ test('notices are never cached with the picture: a new attention event shows at 
   assert.ok(second.notices.some((n) => n.kind === 'drift') && !first.notices.some((n) => n.kind === 'drift'));
   assert.ok(second.nodes.some((n) => n.drift && n.noticeIds?.length), 'the badge follows the notice');
   await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+});
+
+/* ---------- colour: IBM Design Language primary and secondary colours, one per function ---------- */
+
+const MODES = [{ theme: 'light' }, { theme: 'dark' }, { theme: 'light', contrast: 'high' }, { theme: 'dark', contrast: 'high' }];
+const modeName = (m) => `${m.theme}${m.contrast ? ' high contrast' : ''}`;
+test('palette: outlines and bars 3:1 on canvas, node and fill; text 4.5:1 (7:1 in high contrast); icons Black or White', () => {
+  for (const m of MODES) {
+    const t = diagramTokens(DEFAULT_DIAGRAM_STYLE, m);
+    for (const lane of LANE_IDS) {
+      const c = laneColors(lane, DEFAULT_DIAGRAM_STYLE, m);
+      const where = `${lane} ${modeName(m)}`;
+      for (const on of [t.background, t.node, c.fill]) assert.ok(contrastRatio(c.primary, on) >= 3, `${where}: ${c.primary} on ${on}`);
+      for (const on of [t.node, c.fill]) assert.ok(contrastRatio(t.text, on) >= (m.contrast ? 7 : 4.5), `${where}: text on ${on}`);
+      for (const on of [t.background, c.fill]) assert.ok(contrastRatio(t.edge, on) >= 3, `${where}: connectors on ${on}`);
+      assert.ok(['#000000', '#ffffff'].includes(c.ink) && contrastRatio(c.ink, c.primary) >= 3, `${where}: icon`);
+    }
+    for (const k of ['danger', 'warning']) assert.ok(contrastRatio(t[`${k}Ink`], t[k]) >= (m.contrast ? 7 : 4.5), `${k} badge ${modeName(m)}`);
+  }
+});
+
+test('palette: every function looks different from the others and from the status colours', () => {
+  for (const m of MODES) {
+    const t = diagramTokens(DEFAULT_DIAGRAM_STYLE, m);
+    const colors = LANE_IDS.map((l) => [l, laneColors(l, DEFAULT_DIAGRAM_STYLE, m).primary]);
+    colors.forEach(([a, ca], i) => {
+      for (const [b, cb] of colors.slice(i + 1)) assert.ok(colorDistance(ca, cb) >= (m.contrast ? 7 : 8), `${a} and ${b}, ${modeName(m)}: ${colorDistance(ca, cb).toFixed(1)}`);
+      for (const k of ['danger', 'warning']) assert.ok(colorDistance(ca, t[k]) >= MIN_STATUS_DISTANCE, `${a} and ${k}, ${modeName(m)}: ${colorDistance(ca, t[k]).toFixed(1)}`);
+    });
+  }
+});
+
+test('color.* in the style block: Carbon swatches only; status colours, bad steps and hex are refused; old skills get the defaults', () => {
+  const ok = parseDiagramStyle('```diagram-style\ncolor.Networking: Blue 70, blue-40\ncolor.Other: Black, White\n```');
+  assert.deepEqual(ok.warnings, []);
+  assert.equal(laneColors('Networking', ok.style).primary, '#0043ce');
+  assert.equal(laneColors('Networking', ok.style, { theme: 'dark' }).primary, '#78a9ff');
+  assert.equal(laneColors('Networking', ok.style).fill, '#edf5ff');
+  assert.equal(laneColors('Compute', ok.style).primary, '#198038');
+
+  const bad = parseDiagramStyle('```diagram-style\ncolor.Security: Red 50, Red 50\ncolor.AI: #ff00ff\ncolor.Compute: Green 20, Green 60\ncolor.Databases: Blue 60\ncolor.Storage: constructor 50\n```');
+  assert.deepEqual(bad.style.palette, DEFAULT_DIAGRAM_STYLE.palette);
+  assert.equal(bad.warnings.length, 7);
+  assert.match(bad.warnings[0], /kept for status/);
+  assert.match(bad.warnings[2], /Carbon swatch/);
+  assert.match(bad.warnings[3], /steps 50, 60, 70, 80/);
+
+  // A saved style without a palette (older snapshots and edited skills) still draws in colour.
+  const { palette, ...old } = DEFAULT_DIAGRAM_STYLE;
+  assert.ok(palette);
+  assert.equal(laneColors('Compute', old).primary, '#198038');
+  assert.deepEqual(parseDiagramStyle('```diagram-style\ntoken.border: #6f6f6f\ndark.lane: #262626\n```').style.palette, DEFAULT_DIAGRAM_STYLE.palette);
+  // A team's own group fill is used; one its group colours can't be seen on is refused.
+  const fill = parseDiagramStyle('```diagram-style\ntoken.lane: #fafafa\n```');
+  assert.deepEqual(fill.warnings, []);
+  assert.equal(laneColors('Compute', fill.style).fill, '#fafafa');
+  assert.equal(laneColors('Security', fill.style).fill, '#f4f4f4', 'the rail has its own token');
+});
+
+const FIXTURE_DIR = new URL('./fixtures/architecture/', import.meta.url);
+const fixtureGraphs = await Promise.all((await fs.readdir(FIXTURE_DIR)).map(async (f) => [f, buildGraph(sanitizeState(JSON.parse(await fs.readFile(new URL(f, FIXTURE_DIR), 'utf8'))))]));
+
+test('every fixture and view: the legend names exactly the colours drawn, groups have a bar and icon, nodes one colour', () => {
+  for (const [file, g] of fixtureGraphs) {
+    const ov = overviewGraph(g);
+    const expanded = ov.nodes.filter((n) => n.members).map((n) => n.groupKey);
+    for (const [view, shown] of [['full', g], ['overview', ov], ['expanded', overviewGraph(g, { expanded })]]) {
+      const layout = layoutGraph(shown);
+      const drawn = new Set([...layout.lanes.map((l) => l.id), ...(layout.side ? ['Security'] : [])]);
+      assert.deepEqual(new Set(layout.legend.items.filter((i) => i.kind === 'color').map((i) => i.lane)), drawn, `${file} ${view}`);
+      for (const i of layout.legend.items) assert.ok(i.text && i.x > layout.legend.x && i.y < layout.legend.y + layout.legend.h, `${file} ${view}: ${i.kind} sits in the legend`);
+      for (const m of MODES) {
+        const svg = renderSvg(layout, DEFAULT_DIAGRAM_STYLE, { title: 't', ...m });
+        const t = diagramTokens(DEFAULT_DIAGRAM_STYLE, m);
+        const named = [...drawn].flatMap((l) => Object.values(laneColors(l, DEFAULT_DIAGRAM_STYLE, m)));
+        const allowed = new Set([...Object.values(t), ...named]);
+        for (const [hex] of svg.matchAll(/#[0-9a-f]{6}\b/g)) assert.ok(allowed.has(hex), `${file} ${view} ${modeName(m)}: ${hex} isn't in the legend`);
+        for (const l of layout.lanes) {
+          const el = svg.match(new RegExp(`<g class="arch-lane" data-lane="${l.id}">.*?</g>`))[0];
+          const c = laneColors(l.id, DEFAULT_DIAGRAM_STYLE, m);
+          assert.ok(el.includes(`fill="${c.fill}" stroke="${c.primary}" stroke-width="${m.contrast ? 2 : 1}"`) && el.includes('class="arch-bar"') && /data-icon="/.test(el), `${file} ${view}: ${l.id} group`);
+        }
+      }
+    }
+  }
+});
+
+test('expanded groups: a container in its lane around exactly its own resources, on the 8px grid', () => {
+  for (const [file, g] of fixtureGraphs) {
+    for (const by of ['service', 'module']) {
+      const keys = overviewGraph(g, { by }).nodes.filter((n) => n.members).map((n) => n.groupKey);
+      for (const expanded of [keys.slice(0, 1), keys]) {
+        const shown = overviewGraph(g, { by, expanded });
+        const layout = layoutGraph(shown);
+        assert.deepEqual(layout, layoutGraph({ ...shown, nodes: [...shown.nodes].reverse(), edges: [...shown.edges].reverse() }), `${file} deterministic`);
+        assert.equal(layout.containers.reduce((a, c) => a + c.count, 0), shown.nodes.filter((n) => n.groupKey && !n.members).length, `${file} ${by}`);
+        for (const c of layout.containers) {
+          const lane = layout.lanes.find((l) => l.id === c.lane);
+          assert.ok(c.x > lane.x && c.y >= lane.y + LAYOUT.head && c.x + c.w < lane.x + lane.w && c.y + c.h <= lane.y + lane.h, `${file}: ${c.key} inside ${c.lane}`);
+          for (const v of [c.x, c.y, c.w, c.h]) assert.equal(v % LAYOUT.grid, 0);
+          const inside = layout.nodes.filter((n) => n.x < c.x + c.w && n.x + n.w > c.x && n.y < c.y + c.h && n.y + n.h > c.y);
+          assert.deepEqual(new Set(inside.map((n) => `${n.lane}|${n.groupKey}`)), new Set([`${c.lane}|${c.key}`]), `${file}: ${c.key} holds only its own`);
+          assert.equal(inside.length, c.count);
+          for (const n of inside) assert.ok(n.x - c.x >= LAYOUT.pad && n.y - c.y >= LAYOUT.head && c.x + c.w - n.x - n.w >= LAYOUT.pad && c.y + c.h - n.y - n.h >= LAYOUT.pad);
+          // No horizontal connector run crosses the container's name.
+          for (const e of layout.edges) for (const s of edgeSegments(e)) if (s[1] === s[3]) assert.ok(!(s[1] > c.y && s[1] < c.y + LAYOUT.head && s[0] < c.x + c.w && s[2] > c.x), `${file}: ${e.from}→${e.to} runs through ${c.key}'s name`);
+        }
+      }
+    }
+  }
+});
+
+test('catalog export in colour: every fixture passes the rules, keeps the light colours and still reads in grayscale', () => {
+  for (const [file, g] of fixtureGraphs) {
+    const full = catalogLayout(g);
+    const l = catalogFit(full).readable ? full : catalogLayout(overviewGraph(g));
+    const svg = toCatalogSvg(l, DEFAULT_DIAGRAM_STYLE, { title: 't', description: 'd', fonts: { regular: 'AAAA', semibold: 'AAAA' } });
+    assert.deepEqual(catalogSvgProblems(svg), [], file);
+    assert.deepEqual(catalogSvgWarnings(svg, l), [], file);
+    for (const lane of l.lanes) {
+      assert.ok(svg.includes(laneColors(lane.id).primary), `${file}: ${lane.id} colour`);
+      assert.ok(svg.includes(`>${lane.name}</text>`), `${file}: ${lane.id} is named`);
+    }
+  }
+  // Gray values (sRGB luma): outlines stay apart from the fill and the canvas with no hue at all.
+  const luma = (hex) => {
+    const v = Math.round([1, 3, 5].reduce((a, i, k) => a + parseInt(hex.slice(i, i + 2), 16) * [0.299, 0.587, 0.114][k], 0)).toString(16).padStart(2, '0');
+    return `#${v}${v}${v}`;
+  };
+  for (const lane of LANE_IDS) {
+    const c = laneColors(lane);
+    for (const on of ['#ffffff', c.fill]) assert.ok(contrastRatio(luma(c.primary), luma(on)) >= 2.7, `${lane} in gray on ${on}: ${contrastRatio(luma(c.primary), luma(on)).toFixed(2)}`);
+  }
+});
+
+test('the diagram follows the theme as shown: every theme, light and dark, high contrast and a custom surface', () => {
+  for (const [id, t] of Object.entries(THEMES)) {
+    for (const mode of ['light', 'dark']) {
+      const shown = shownAppearance((k) => ({ ...t[mode], ...themeShared(id) })[k]);
+      assert.deepEqual(shown, { theme: isDarkSurface({ light: t[mode] }) ? 'dark' : 'light', contrast: t.highContrast ? 'high' : '' }, `${id} ${mode}`);
+      if (mode === 'dark') assert.equal(shown.theme, 'dark', `${id} is dark when the system is`);
+    }
+  }
+  assert.equal(shownAppearance(() => '', { moreContrast: true }).contrast, 'high');
+  assert.equal(shownAppearance((k) => (k === '--tc-surface' ? ' #101820 ' : '')).theme, 'dark');
+  assert.equal(shownAppearance(() => '').theme, 'light');
+});
+
+test('watchAppearance: calls back only on a real change, from the system or the theme, and stops once the node is gone', () => {
+  const saved = ['window', 'document', 'MutationObserver'].map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  const queries = [];
+  let themeChanged = null;
+  let observing = false;
+  const define = (k, value) => Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
+  define('window', { matchMedia: (q) => { const m = { q, fns: new Set(), addEventListener: (_, f) => m.fns.add(f), removeEventListener: (_, f) => m.fns.delete(f) }; queries.push(m); return m; } });
+  define('document', { getElementById: () => ({}) });
+  define('MutationObserver', class { constructor(f) { themeChanged = f; } observe() { observing = true; } disconnect() { observing = false; } });
+  try {
+    const node = { isConnected: true };
+    let look = { theme: 'light', contrast: '' };
+    let calls = 0;
+    watchAppearance(node, () => { calls += 1; }, () => look);
+    assert.deepEqual(queries.map((m) => m.q), ['(prefers-color-scheme: dark)', '(prefers-contrast: more)', '(forced-colors: active)']);
+    const fire = () => queries.forEach((m) => m.fns.forEach((f) => f()));
+    fire();
+    assert.equal(calls, 0, 'nothing changed');
+    look = { theme: 'dark', contrast: '' };
+    fire();
+    assert.equal(calls, 1);
+    look = { theme: 'dark', contrast: 'high' };
+    themeChanged();
+    assert.equal(calls, 2);
+    node.isConnected = false;
+    look = { theme: 'light', contrast: '' };
+    fire();
+    assert.equal(calls, 2);
+    assert.ok(!observing && queries.every((m) => m.fns.size === 0), 'listeners removed');
+  } finally {
+    for (const [k, d] of saved) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k];
+  }
+});
+
+test('group colours: magenta and anything close to a status colour is refused, in every look', () => {
+  const bad = parseDiagramStyle('```diagram-style\ncolor.Security: Magenta 60, Magenta 40\ncolor.AI: magenta-80\n```');
+  assert.deepEqual(bad.style.palette, DEFAULT_DIAGRAM_STYLE.palette);
+  assert.equal(bad.warnings.length, 3);
+  for (const w of bad.warnings) assert.match(w, /red, magenta, orange and yellow are kept for status/);
+  // Every swatch a team may pick stays clear of failed, incident and drift in light, dark and high contrast.
+  for (const family of Object.keys(SWATCHES)) {
+    for (const [mode, steps] of [['light', [50, 60, 70, 80]], ['dark', [30, 40, 50]]]) {
+      for (const step of steps) {
+        const { style, warnings } = parseDiagramStyle(`\`\`\`diagram-style\ncolor.Compute: ${mode === 'light' ? `${family} ${step}` : `Green 60, ${family} ${step}`}\n\`\`\``);
+        assert.deepEqual(warnings, [], `${family} ${step}`);
+        for (const contrast of ['', 'high']) {
+          const c = laneColors('Compute', style, { theme: mode, contrast }).primary;
+          const t = diagramTokens(style, { theme: mode, contrast });
+          for (const k of ['danger', 'warning']) assert.ok(colorDistance(c, t[k]) >= MIN_STATUS_DISTANCE, `${family} ${step} ${mode} ${contrast} and ${k}`);
+        }
+      }
+    }
+  }
+  // A saved palette with a refused swatch draws with the default.
+  assert.equal(laneColors('AI', { ...DEFAULT_DIAGRAM_STYLE, palette: { AI: { light: 'magenta 60', dark: 'red 50' } } }).primary, '#a56eff');
+  // The other way round: a status colour moved onto a group colour goes back.
+  const status = parseDiagramStyle('```diagram-style\ntoken.danger: #0f62fe\ntoken.edge: #393939\n```');
+  assert.equal(status.style.tokens.danger, '#da1e28');
+  assert.equal(status.style.tokens.edge, '#393939');
+  assert.match(status.warnings.join(' '), /danger \(#0f62fe\) kept at the Carbon default: it looks too much like the \w+ color/);
+  assert.ok(HIGH_CONTRAST.light.danger);
+});
+
+test('an edited skill from before group colours keeps every token that still works', () => {
+  // The block teams had, with their own changes: two light group fills, a dark fill, outlines, connectors, text.
+  const old = (extra) => parseDiagramStyle(`\`\`\`diagram-style\nlanes: Compute, Networking, Storage, AI, Integration, Other\nrail: Security, Observability\ntoken.border: #525252\ntoken.edge: #393939\ndark.background: #161616\ndark.lane: #262626\ndark.edge: #c6c6c6\n${extra}\n\`\`\``);
+  const { style, warnings } = old('token.lane: #e8e8e8\ntoken.rail: #e8e8e8');
+  assert.deepEqual([style.tokens.border, style.tokens.edge, style.tokens.lane, style.darkTokens.edge], ['#525252', '#393939', '#e8e8e8', '#c6c6c6']);
+  // The fill stays where the group colour shows on it; the others get Color 10.
+  assert.equal(laneColors('Compute', style).fill, '#e8e8e8');
+  assert.equal(laneColors('Security', style).fill, '#e8e8e8');
+  assert.equal(laneColors('Networking', style).fill, '#e5f6ff');
+  assert.equal(laneColors('Observability', style).fill, '#d9fbfb');
+  assert.deepEqual(warnings.map((w) => w.split(':')[0]), ["Token lane (#e8e8e8) isn't used for Networking, AI", "Token rail (#e8e8e8) isn't used for Observability"]);
+  for (const lane of LANE_IDS) assert.ok(contrastRatio(laneColors(lane, style).primary, laneColors(lane, style).fill) >= 3, lane);
+
+  // A canvas or node that hides a group colour goes back alone; so does low-contrast text.
+  const canvas = old('token.background: #c6c6c6\ntoken.node: #fafafa\ndark.node: #525252');
+  assert.deepEqual([canvas.style.tokens.background, canvas.style.tokens.node, canvas.style.tokens.border, canvas.style.tokens.edge], ['#ffffff', '#fafafa', '#525252', '#393939']);
+  assert.deepEqual([canvas.style.darkTokens.node, canvas.style.darkTokens.edge], ['#161616', '#c6c6c6']);
+  assert.equal(canvas.warnings.length, 2);
+  const text = old('token.text: #c6c6c6');
+  assert.deepEqual([text.style.tokens.text, text.style.tokens.border], ['#161616', '#525252']);
+  // A light theme turned dark by hand can't carry the light group colours: it settles on readable defaults.
+  const inverted = old('token.background: #161616\ntoken.node: #262626\ntoken.lane: #393939\ntoken.rail: #393939\ntoken.text: #ffffff\ntoken.muted: #ffffff').style;
+  for (const lane of LANE_IDS) {
+    const c = laneColors(lane, inverted);
+    for (const on of [inverted.tokens.node, c.fill]) assert.ok(contrastRatio(inverted.tokens.text, on) >= 4.5 && contrastRatio(c.primary, on) >= 3, `${lane} on ${on}`);
+  }
+});
+
+test('long, uppercase and wide names stay inside their box, header and legend', () => {
+  const room = LAYOUT.nodeW - LAYOUT.block - LAYOUT.pad;
+  for (const name of ['loyalty_partner_webhook_subscriptions', 'WWWWWWWWWWWWWWWWWWWWWWWW', 'PROD_PAYMENTS_GATEWAY_EU', '決済処理サービス本番環境東京リージョン']) {
+    const [one, two] = nodeLines({ name, count: 12, product: name, qualifier: name });
+    assert.ok([...one].length <= 18 && one.endsWith('… ×12'), one);
+    assert.ok(textWidth(one, 14) <= room && textWidth(two, 12) <= room, `${one} | ${two}`);
+  }
+  assert.equal(nodeLines({ name: 'checkout', product: 'Code Engine app' })[0], 'checkout');
+  const wide = 'WIDE GROUP NAME WITH MANY WORDS AND WWWWW';
+  const style = parseDiagramStyle(`\`\`\`diagram-style\nname.Compute: ${wide}\n\`\`\``).style;
+  const layout = layoutGraph({ nodes: [{ id: 'a', name: 'a', type: 'x', lane: 'Compute', icon: 'chip' }], edges: [] }, style);
+  const svg = renderSvg(layout, style, { title: 't' });
+  const header = svg.match(/<g class="arch-lane".*?<text[^>]*>([^<]*)</)[1];
+  assert.ok(header.endsWith('…') && textWidth(header, 14) <= layout.lanes[0].w - 3 * LAYOUT.pad - LAYOUT.icon, header);
+  const item = layout.legend.items.find((i) => i.kind === 'color');
+  assert.ok(item.text.endsWith('…') && item.x + 40 + textWidth(item.text, 12) < layout.legend.x + layout.legend.w, item.text);
+});
+
+test('selecting a resource fades the connectors that are not its own; exports never fade', () => {
+  const g = { nodes: ['a', 'b', 'c', 'd'].map((id, i) => ({ id, name: id, type: 'x', lane: i % 2 ? 'Storage' : 'Compute', icon: 'chip' })), edges: [{ from: 'a', to: 'b' }, { from: 'c', to: 'd' }, { from: 'c', to: 'b' }] };
+  const layout = layoutGraph(g);
+  const edges = (svg) => [...svg.matchAll(/<path class="arch-edge"[^>]*data-from="(\w)" data-to="(\w)"[^>]*>/g)].map((m) => `${m[1]}${m[2]}${/ opacity=/.test(m[0]) ? ' faded' : ''}`);
+  assert.deepEqual(edges(renderSvg(layout, DEFAULT_DIAGRAM_STYLE, { selected: 'a' })), ['cb faded', 'cd faded', 'ab'], 'its own are drawn last, on top');
+  assert.ok(!/ opacity=/.test(renderSvg(layout, DEFAULT_DIAGRAM_STYLE, {})));
+  assert.ok(!/ opacity=/.test(toCatalogSvg(layout, DEFAULT_DIAGRAM_STYLE, { title: 't' })));
 });
