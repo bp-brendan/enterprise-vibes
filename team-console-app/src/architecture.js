@@ -6,6 +6,7 @@ import { keywordsForResourceType } from './services/statusMatch.js';
 import { projectNotices } from '../public/projectNotices.js';
 import { DEFAULT_DIAGRAM_STYLE, edgeKind, laneOverride, layoutGraph, parseDiagramStyle, reduceEdges, renderSvg, toMermaid, toText } from '../public/architectureLayout.js';
 import { httpError, logError } from './errors.js';
+import { retailPlatformState } from './sampleRetailPlatform.js';
 
 export const DIAGRAM_SKILL = 'carbon-diagram-style';
 export const MAX_NODES = 150;
@@ -456,7 +457,8 @@ export function sanitizeState(state) {
     const deps = new Set();
     for (const inst of instances) {
       for (const d of Array.isArray(inst?.dependencies) ? inst.dependencies : []) {
-        if (typeof d !== 'string' || d.length > 400 || /(^|\.)data\./.test(stripIndexes(d))) continue;
+        // A data source (data.x.y, module.m.data.x.y) is skipped; a module named "data" (module.data.x.y) is not one.
+        if (typeof d !== 'string' || d.length > 400 || /^(module\.[A-Za-z0-9_-]+\.)*data\./.test(stripIndexes(d))) continue;
         const dep = rewrite(d).address;
         if (dep !== address && SAFE_DEP.test(dep)) deps.add(dep);
       }
@@ -842,6 +844,7 @@ export const DEMO_STATES = {
       st('ibm_atracker_route', 'audit', ['ibm_cos_bucket.audit'])
     ]
   }),
+  'retail-platform-prod': (r) => retailPlatformState(r, r === 'us-east' ? 'us-south' : 'us-east'),
   'edge-observability-hub': (r) => ({
     serial: 5,
     resources: [
