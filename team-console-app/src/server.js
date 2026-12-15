@@ -1057,7 +1057,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   let assetVersionPromise = null;
   function assetVersion() {
     if (!assetVersionPromise) {
-      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'themes.js', 'agentClients.js', 'connectAgent.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
+      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'iconPicker.js', 'pickerIcons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'themes.js', 'agentClients.js', 'connectAgent.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
         .then((bufs) => {
           const h = createHash('sha256');
           for (const b of bufs) h.update(b);
