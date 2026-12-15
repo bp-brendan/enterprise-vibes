@@ -4,6 +4,16 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+**Team catalog: real imports, team settings and upstream updates** ([docs/team-console.md](../docs/team-console.md#team-catalog-import)).
+
+- Adding an IBM Cloud catalog or community architecture now imports the chosen version (every flavor) into the private team catalog in the background, from the public version's source package, through Catalog Management's public API (`POST /catalogs/{id}/import/offerings`, `POST /catalogs/{id}/offerings/{id}/version`). It's a real private offering, visible in the IBM Cloud console, and deploys from the team catalog use it. No more empty offering shells.
+- The tile appears at once as **Importing…**, then **Ready ✓**. A failed import keeps the entry with a clear reason and **Retry**. Job state survives restarts. Older entries get a one-time **Finish import**.
+- **Team settings** per template (Admins): input defaults, hide or lock inputs for members, a team note, One click deploy and the self-destruct timer. Saved at once, applied to deploys, and synced quietly into the private version's configuration (`PUT /catalogs/{id}/offerings/{id}`) with a **Synced** indicator.
+- **Update available** when IBM Cloud has a newer version: review the change notices and the inputs diff, then pull it in (settings kept) or stay on the current version.
+- The ⋯ menu shows the source ("From IBM Cloud catalog: <offering> v<version>", or Community registry) with a link to the original.
+- Team settings and version updates are governed catalog changes (a pull request when the repo requires one; `catalog.json` gains `catalogId`, `offeringId`, `version` and `team`), otherwise Activity entries.
+- Start a project shows filter chips only when they help: 6 or more templates that a filter actually splits (team catalog, IBM Cloud catalog and Community tabs). Otherwise it shows just the list.
+
 **Live architecture diagrams** ([docs/team-console.md](../docs/team-console.md#live-architecture)).
 
 - **View architecture** on a project tile's ⋯ menu, its details panel and Status pulse items opens a large viewer (or full screen): resources in function lanes left to right (Networking, Compute, Storage, AI, Integration, Other), security and observability on a rail below, orthogonal dependency lines, IAM plumbing collapsed into one group. Pan, zoom, Fit, Reset, minimap, an inspect panel with drift and incident badges and **Open in IBM Cloud ↗**, an accessible List view and text alternative; downloads in SVG, PNG 2×, Mermaid and JSON.

@@ -658,3 +658,24 @@ test('Activity drawer: filter chips appended as a node, plain labels, Admin acto
   assert.match(appJs, /isn’t on the team anymore/);
   assert.match(appJs, /scrollIntoView\?\.\(\{ block: 'center'/);
 });
+
+test('filtersUseful: catalog filter chips only with 6+ items that a filter actually splits', () => {
+  const oc = (n, k) => Array.from({ length: n }, (_, i) => ({ oneClick: i < k }));
+  const pred = { predicates: [(d) => Boolean(d.oneClick)] };
+  assert.equal(ui.filtersUseful(oc(1, 1), pred), false, 'one template: just the list');
+  assert.equal(ui.filtersUseful(oc(5, 2), pred), false, 'fewer than 6');
+  assert.equal(ui.filtersUseful(oc(8, 8), pred), false, 'every item one click: the filter changes nothing');
+  assert.equal(ui.filtersUseful(oc(8, 0), pred), false);
+  assert.equal(ui.filtersUseful(oc(8, 3), pred), true);
+  assert.equal(ui.filtersUseful(oc(3, 3), { ...pred, total: 40 }), false, 'a loaded page of a bigger set with no split stays plain');
+  assert.equal(ui.filtersUseful(oc(3, 1), { ...pred, total: 40 }), true, 'a page of a bigger set that the filter splits');
+  assert.equal(ui.filtersUseful(oc(6, 2), { ...pred, total: 3 }), false, 'a tiny search result set');
+  const cats = Array.from({ length: 7 }, (_, i) => ({ categories: [i < 3 ? 'dev' : 'ops'] }));
+  assert.equal(ui.filtersUseful(cats), true, 'two categories split the set');
+  assert.equal(ui.filtersUseful(cats.map(() => ({ categories: ['dev'] }))), false, 'all in one category');
+  // Start a project uses the rule on all three tabs, and a hidden filter never hides templates.
+  for (const v of ['showTeamChips', 'showPubChips', 'showCommChips']) assert.match(appJs, new RegExp(`const ${v} = ui\\.filtersUseful\\(`));
+  assert.match(appJs, /if \(!showTeamChips\) teamFilter = 'all';/);
+  assert.match(appJs, /if \(!showPubChips\) recCategory = 'all';/);
+  assert.match(appJs, /if \(!showCommChips\) commFilter = 'all';/);
+});

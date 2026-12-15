@@ -318,6 +318,24 @@ const requestFrame = (fn) => (typeof requestAnimationFrame === 'function' ? requ
  * FilterChips: a single-select, sideways-scrolling row of chips (role=radiogroup, roving tabindex, Arrow/Home/End).
  * `options` = [[value, label]]. Hidden when there is only one option. Returns { element, value }.
  */
+/**
+ * Whether filter chips would help over `items`: only with at least `min` items (6) and when some filter actually
+ * splits the set (a predicate some but not all items match, or items in more than one category). Otherwise show
+ * just the list. `total` is the full result count when only a page is loaded.
+ */
+export function filtersUseful(items = [], { predicates = [], total = null, min = 6 } = {}) {
+  const list = Array.isArray(items) ? items : [];
+  const count = Number.isFinite(total) ? total : list.length;
+  if (count < min || !list.length) return false;
+  const splits = (fn) => {
+    const n = list.filter(fn).length;
+    return n > 0 && n < list.length;
+  };
+  if (predicates.some(splits)) return true;
+  const cats = new Set(list.flatMap((i) => (Array.isArray(i?.categories) ? i.categories : [])));
+  return cats.size > 1 && [...cats].some((c) => splits((i) => Array.isArray(i?.categories) && i.categories.includes(c)));
+}
+
 export function filterChips({ options = [], value = 'all', onChange = null, label = 'Filter' } = {}) {
   let current = options.some(([id]) => id === value) ? value : options[0]?.[0];
   const row = el('div', { class: 'tc-chip-row', role: 'radiogroup', 'aria-label': label });
