@@ -4,7 +4,7 @@
 // region, dependencies and status. Attribute values, outputs and sensitive attributes never leave sanitizeState().
 import { keywordsForResourceType } from './services/statusMatch.js';
 import { projectNotices } from '../public/projectNotices.js';
-import { DEFAULT_DIAGRAM_STYLE, laneOverride, layoutGraph, parseDiagramStyle, renderSvg, toMermaid, toText } from '../public/architectureLayout.js';
+import { DEFAULT_DIAGRAM_STYLE, edgeKind, laneOverride, layoutGraph, parseDiagramStyle, reduceEdges, renderSvg, toMermaid, toText } from '../public/architectureLayout.js';
 import { httpError, logError } from './errors.js';
 
 export const DIAGRAM_SKILL = 'carbon-diagram-style';
@@ -18,7 +18,7 @@ export const MAX_NODES = 150;
 const PLUMBING = [
   { re: /^ibm_iam_authorization_policy/, label: 'service authorizations' },
   { re: /^ibm_iam_(access_group|trusted_profile|service|user)_(policy|members|claim_rule|link|identity|dynamic_rule)|^ibm_iam_.*policy|^ibm_iam_access_group_(members|account_settings|dynamic_rule)/, label: 'IAM policies' },
-  { re: /^ibm_resource_key$|^ibm_iam_(api_key|service_api_key|service_id)$/, label: 'credentials' },
+  { re: /^ibm_resource_key$|^ibm_iam_(api_key|service_api_key)$/, label: 'credentials' },
   { re: /^ibm_resource_tag$|^ibm_.*_tag(s|_attachment)?$/, label: 'tags' },
   { re: /^ibm_cbr_/, label: 'context-based restrictions' },
   { re: /^ibm_resource_group$/, label: 'resource groups' },
@@ -135,6 +135,13 @@ export const CLASSIFICATION = [
   T(/^ibm_scc_/, 'Security', 'security-services', 'SCC profile attachment'),
   T(/^ibm_iam_trusted_profile$/, 'Security', 'fingerprint-recognition', 'Trusted profile'),
   T(/^ibm_iam_access_group$/, 'Security', 'user--multiple', 'Access group'),
+  T(/^ibm_iam_service_id$/, 'Security', 'user--admin', 'Service ID'),
+  // IAM policies and members only show folded into their access group, trusted profile or service ID.
+  T(/^ibm_iam_access_group_members/, 'Security', 'user--multiple', 'Access group members'),
+  T(/^ibm_iam_access_group_dynamic_rule/, 'Security', 'user--multiple', 'Dynamic rule'),
+  T(/^ibm_iam_trusted_profile_claim_rule/, 'Security', 'fingerprint-recognition', 'Claim rule'),
+  T(/^ibm_iam_trusted_profile_(link|identity)/, 'Security', 'fingerprint-recognition', 'Trusted profile link'),
+  T(/^ibm_iam_.*policy/, 'Security', 'security', 'IAM policy'),
   T(/^ibm_iam_custom_role/, 'Security', 'user--admin', 'Custom role'),
   T(/^ibm_iam_account_settings/, 'Security', 'settings--adjust', 'IAM account settings'),
   T(/^ibm_en_destination_smtp/, 'Security', 'email', 'EN SMTP destination'),
@@ -248,6 +255,63 @@ function typeWords(t) {
  * fixture test enforces this.
  */
 export const OTHER_ALLOWLIST = Object.freeze(['resource']);
+
+/**
+ * Child resources folded into their parent: a rule, listener, record, key or policy is part of the thing it
+ * configures, so it is listed on that node ("+N", expandable in the inspect panel) instead of drawn as its own box.
+ * `parents` are tried in order among the child's dependencies; a parent that is itself folded resolves to its own
+ * parent, so an LB pool member lands on the load balancer. A child whose parent isn't in the state stays a node.
+ * IAM policies and members fold into their access group, trusted profile or service ID (then their other
+ * dependencies become dashed "access" connectors); without one they stay in the collapsed access group.
+ */
+const ty = (re) => (n) => re.test(n.type);
+const svc = (re) => (n) => re.test(crnService(n.crn).toLowerCase());
+const F = (child, ...parents) => ({ child, parents });
+export const FOLDS = [
+  F(/^ibm_is_security_group_(rule|target)/, ty(/^ibm_is_security_group$/)),
+  F(/^ibm_is_network_acl_rule/, ty(/^ibm_is_network_acl$/)),
+  F(/^ibm_is_lb_(listener|pool)/, ty(/^ibm_is_lb_pool$/), ty(/^ibm_is_lb_listener$/), ty(/^ibm_is_lb$/)),
+  F(/^ibm_is_vpc_(address_prefix|routing_table)/, ty(/^ibm_is_vpc_routing_table$/), ty(/^ibm_is_vpc$/)),
+  F(/^ibm_code_engine_(secret|config_map|build)/, ty(/^ibm_code_engine_project$/)),
+  F(/^ibm_appid_application_(scopes|roles)/, ty(/^ibm_appid_application$/), svc(/^appid$/)),
+  F(/^ibm_appid_(?!application)/, svc(/^appid$/)),
+  F(/^ibm_dns_(resource_record|permitted_network|custom_resolver|glb)/, ty(/^ibm_dns_zone$/), svc(/^dns-svcs$/)),
+  F(/^ibm_cis_(?!domain$)/, ty(/^ibm_cis_domain$/), ty(/^ibm_cis$/), svc(/^internet-svcs$/)),
+  F(/^ibm_sm_/, ty(/^ibm_sm_secret_group$/), svc(/^secrets-manager$/)),
+  F(/^ibm_(kms|kp|hpcs)_key/, ty(/^ibm_(kms|kp|hpcs)_key_rings?$/), svc(/^(kms|hs-crypto)$/), ty(/^ibm_hpcs$/)),
+  F(/^ibm_event_streams_/, svc(/^messagehub$/), ty(/^ibm_event_streams$/)),
+  F(/^ibm_cloudant_database/, ty(/^ibm_cloudant$/), svc(/^cloudantnosqldb$/)),
+  // Connections, routes and settings are part of the gateway, workspace, cluster or toolchain they configure.
+  F(/^ibm_is_flow_log/, ty(/^ibm_is_(vpc|subnet|instance|virtual_network_interface)$/)),
+  F(/^ibm_is_vpn_gateway_connection/, ty(/^ibm_is_vpn_gateway$/)),
+  F(/^ibm_is_vpn_server_(route|client)/, ty(/^ibm_is_vpn_server$/)),
+  F(/^ibm_tg_(connection|route_report|prefix_filter)/, ty(/^ibm_tg_gateway$/)),
+  F(/^ibm_dl_(virtual_connection|route_report)/, ty(/^ibm_dl_gateway$/)),
+  F(/^ibm_atracker_route/, ty(/^ibm_atracker_target$/)),
+  F(/^ibm_metrics_router_route/, ty(/^ibm_metrics_router_target$/)),
+  F(/^ibm_logs_router_(tenant|target)/, svc(/^logs$/)),
+  F(/^ibm_app_config_/, ty(/^ibm_app_config_environment$/), svc(/^apprapp$/)),
+  F(/^ibm_scc_/, svc(/^compliance$/)),
+  F(/^ibm_ob_(logging|monitoring)/, ty(/^ibm_container_(vpc_)?cluster$/)),
+  F(/^ibm_container_(vpc_worker_pool|worker_pool|addons|ingress|alb|cluster_feature|api_key)/, ty(/^ibm_container_(vpc_)?cluster$/)),
+  F(/^(kubernetes_|helm_release$)/, ty(/^kubernetes_namespace$/), ty(/^ibm_container_(vpc_)?cluster$/)),
+  F(/^ibm_pi_key/, ty(/^ibm_pi_workspace$/)),
+  F(/^ibm_cr_retention/, ty(/^ibm_cr_namespace$/)),
+  F(/^ibm_cd_tekton_pipeline/, ty(/^ibm_cd_tekton_pipeline$/), ty(/^ibm_cd_toolchain_tool_pipeline$/), ty(/^ibm_cd_toolchain$/)),
+  F(/^ibm_cd_toolchain_tool_/, ty(/^ibm_cd_toolchain$/)),
+  F(/^ibm_iam_(access_group_(policy|members|dynamic_rule)|trusted_profile_(policy|claim_rule|link|identity)|service_policy)/, ty(/^ibm_iam_access_group$/), ty(/^ibm_iam_trusted_profile$/), ty(/^ibm_iam_service_id$/))
+];
+/** IAM policy and member types that fold into their identity (they grant access, so their connectors are dashed). */
+const IAM_FOLD = FOLDS[FOLDS.length - 1].child;
+const foldRule = (type) => FOLDS.find((f) => f.child.test(String(type || '')));
+
+/** "Security group rule" → "Security group rules" (names that already end in s stay). */
+function plural(word, n) {
+  if (n === 1 || /[^s]s$/.test(word)) return word;
+  if (/[^aeiou]y$/.test(word)) return `${word.slice(0, -1)}ies`;
+  if (/(x|ch|sh|ss)$/.test(word)) return `${word}es`;
+  return `${word}s`;
+}
 
 export function crnService(crn) {
   return String(crn || '').split(':')[4] || '';
@@ -478,7 +542,10 @@ export function nodeConsoleUrl(node, projectId) {
 
 /**
  * The graph from sanitized resources: drawable nodes with lane, icon and product, dependency edges (dependent →
- * dependency, bridged through collapsed plumbing), and the plumbing side group. Deterministic for the same input.
+ * dependency, bridged through collapsed plumbing), and the plumbing side group. Child resources fold into their
+ * parent (FOLDS: `folded` groups and a `foldedCount` on the parent); edges implied by others are dropped
+ * (reduceEdges); each edge has a `kind`: "depends", "data" (reads or writes a store or stream) or "access" (granted
+ * by an IAM policy). Deterministic for the same input.
  */
 export function buildGraph(resources, { style = DEFAULT_DIAGRAM_STYLE, projectId = '', configName = '' } = {}) {
   const list = (Array.isArray(resources) ? resources : []).slice().sort((a, b) => (a.address < b.address ? -1 : a.address > b.address ? 1 : 0));
@@ -486,15 +553,9 @@ export function buildGraph(resources, { style = DEFAULT_DIAGRAM_STYLE, projectId
   const plumbing = new Map();
   const plumbingItems = [];
   const deps = new Map();
-  for (const r of list) {
-    const id = `${configName ? `${configName}:` : ''}${r.address}`;
-    deps.set(id, (r.dependencies || []).map((d) => `${configName ? `${configName}:` : ''}${d}`));
-    const label = plumbingLabel(r.type);
-    if (label) {
-      plumbing.set(label, (plumbing.get(label) || 0) + 1);
-      plumbingItems.push({ id, type: r.type, name: r.name });
-      continue;
-    }
+  const iamCandidates = [];
+  const prefix = configName ? `${configName}:` : '';
+  const makeNode = (r, id) => {
     const cls = classifyResource(r.type, { crn: r.crn, style });
     const node = {
       id,
@@ -515,10 +576,23 @@ export function buildGraph(resources, { style = DEFAULT_DIAGRAM_STYLE, projectId
       status: r.status || 'active'
     };
     node.consoleUrl = nodeConsoleUrl(node, projectId);
-    nodes.push(node);
+    return node;
+  };
+  for (const r of list) {
+    const id = `${prefix}${r.address}`;
+    deps.set(id, (r.dependencies || []).map((d) => `${prefix}${d}`));
+    const label = plumbingLabel(r.type);
+    if (label && IAM_FOLD.test(r.type)) {
+      iamCandidates.push({ r, id, label });
+      continue;
+    }
+    if (label) {
+      plumbing.set(label, (plumbing.get(label) || 0) + 1);
+      plumbingItems.push({ id, type: r.type, name: r.name });
+      continue;
+    }
+    nodes.push(makeNode(r, id));
   }
-  const drawn = new Set(nodes.map((n) => n.id));
-  const plumbingIds = new Set(plumbingItems.map((p) => p.id));
   // A dependency names a resource exactly, or (Terraform records dependencies without module keys) every instance
   // of it: then the instances in the dependent's own module instance win, else all of them.
   const byStripped = new Map();
@@ -527,7 +601,7 @@ export function buildGraph(resources, { style = DEFAULT_DIAGRAM_STYLE, projectId
     if (!byStripped.has(k)) byStripped.set(k, []);
     byStripped.get(k).push(id);
   }
-  const moduleOfId = new Map(list.map((r) => [`${configName ? `${configName}:` : ''}${r.address}`, r.module || '']));
+  const moduleOfId = new Map(list.map((r) => [`${prefix}${r.address}`, r.module || '']));
   const resolve = (d, fromId) => {
     if (deps.has(d)) return [d];
     const cands = byStripped.get(stripIndexes(d)) || [];
@@ -542,27 +616,116 @@ export function buildGraph(resources, { style = DEFAULT_DIAGRAM_STYLE, projectId
     const best = Math.max(...cands.map(shared));
     return cands.filter((id) => shared(id) === best);
   };
-  const edges = new Map();
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  /** The first dependency of `id` (in the rule's parent order) that is a node matching a parent test, or ''. */
+  const parentOf = (id, rule) => {
+    const ds = (deps.get(id) || []).flatMap((d) => resolve(d, id)).filter((t) => t !== id && byId.has(t)).sort();
+    for (const test of rule.parents) {
+      const hit = ds.find((t) => test(byId.get(t)));
+      if (hit) return hit;
+    }
+    return '';
+  };
+  // IAM policies and members: folded into their identity when it is drawn, else collapsed with the plumbing.
+  const parent = new Map();
+  for (const c of iamCandidates) {
+    const p = parentOf(c.id, foldRule(c.r.type));
+    if (!p) {
+      plumbing.set(c.label, (plumbing.get(c.label) || 0) + 1);
+      plumbingItems.push({ id: c.id, type: c.r.type, name: c.r.name });
+      continue;
+    }
+    const node = makeNode(c.r, c.id);
+    nodes.push(node);
+    byId.set(node.id, node);
+    parent.set(node.id, p);
+  }
   for (const n of nodes) {
-    // Walk through plumbing (an app → its authorization policy → the bucket becomes app → bucket).
-    const stack = (deps.get(n.id) || []).map((d) => [d, n.id]);
+    const rule = parent.has(n.id) ? null : foldRule(n.type);
+    if (!rule) continue;
+    const p = parentOf(n.id, rule);
+    if (p) parent.set(n.id, p);
+  }
+  // Each folded child resolves to its top parent (cycle-safe).
+  const rootOf = (id) => {
+    let cur = id;
+    const seen = new Set();
+    while (parent.has(cur) && !seen.has(cur)) {
+      seen.add(cur);
+      cur = parent.get(cur);
+    }
+    return cur;
+  };
+  const drawn = new Set(nodes.map((n) => n.id));
+  const plumbingIds = new Set(plumbingItems.map((p) => p.id));
+  const accessPlumbing = new Set(plumbingItems.filter((p) => /policy|policies|authorization/i.test(plumbingLabel(p.type))).map((p) => p.id));
+  // When one pair ends up with several kinds: data, then depends, then access.
+  const rank = { data: 3, depends: 2, access: 1 };
+  const raw = new Map();
+  const addEdge = (from, to, kind) => {
+    const k = `${from}>${to}`;
+    const prev = raw.get(k);
+    if (!prev || rank[kind] > rank[prev.kind]) raw.set(k, { from, to, kind });
+  };
+  // A trusted profile link points from the profile to the compute resource that assumes it: drawn the other way
+  // round (the resource → the profile), as access.
+  const LINK = /^ibm_iam_trusted_profile_(link|identity)/;
+  for (const n of nodes) {
+    // Walk through plumbing (an app → its authorization policy → the bucket becomes app → bucket, granted access).
+    const stack = (deps.get(n.id) || []).map((d) => [d, n.id, false]);
     const seen = new Set();
     while (stack.length) {
-      const [d, via] = stack.pop();
+      const [d, via, policy] = stack.pop();
       for (const t of resolve(d, via)) {
         if (seen.has(t)) continue;
         seen.add(t);
-        if (drawn.has(t) && t !== n.id) edges.set(`${n.id}>${t}`, { from: n.id, to: t });
-        else if (plumbingIds.has(t)) stack.push(...(deps.get(t) || []).map((x) => [x, t]));
+        if (drawn.has(t) && t !== n.id) {
+          if (LINK.test(n.type) && parent.has(n.id)) addEdge(t, n.id, 'access');
+          else if (policy || (IAM_FOLD.test(n.type) && parent.has(n.id))) addEdge(n.id, t, 'access');
+          else addEdge(n.id, t, edgeKind(byId.get(n.id), byId.get(t)));
+        }
+        else if (plumbingIds.has(t)) stack.push(...(deps.get(t) || []).map((x) => [x, t, policy || accessPlumbing.has(t)]));
       }
     }
   }
-  disambiguate(nodes);
+  // Fold: children leave the node list and are listed on their top parent; their connectors move to it.
+  const kept = nodes.filter((n) => !parent.has(n.id));
+  const keptIds = new Set(kept.map((n) => n.id));
+  const groupsOf = new Map();
+  for (const n of nodes.filter((x) => parent.has(x.id)).sort((a, b) => (a.id < b.id ? -1 : 1))) {
+    const root = rootOf(n.id);
+    if (!keptIds.has(root)) continue;
+    if (!groupsOf.has(root)) groupsOf.set(root, new Map());
+    const g = groupsOf.get(root);
+    const key = n.product || n.type;
+    if (!g.has(key)) g.set(key, { product: key, count: 0, items: [] });
+    const grp = g.get(key);
+    grp.count += n.count || 1;
+    if (grp.items.length < 50) grp.items.push({ name: n.name, type: n.type, count: n.count || 1, ...(n.module ? { module: n.module } : {}), ...(n.status && n.status !== 'active' ? { status: n.status } : {}) });
+  }
+  for (const n of kept) {
+    const g = groupsOf.get(n.id);
+    if (!g) continue;
+    n.folded = [...g.values()].map((x) => ({ label: plural(x.product, x.count), count: x.count, items: x.items })).sort((a, b) => b.count - a.count || (a.label < b.label ? -1 : 1));
+    n.foldedCount = n.folded.reduce((a, x) => a + x.count, 0);
+  }
+  const edges = new Map();
+  for (const e of raw.values()) {
+    const from = rootOf(e.from);
+    const to = rootOf(e.to);
+    if (from === to || !keptIds.has(from) || !keptIds.has(to)) continue;
+    const k = `${from}>${to}`;
+    const prev = edges.get(k);
+    if (!prev || rank[e.kind] > rank[prev.kind]) edges.set(k, { from, to, kind: e.kind });
+  }
+  disambiguate(kept);
+  const shown = kept.slice(0, MAX_NODES);
+  const shownIds = new Set(shown.map((n) => n.id));
   return {
-    nodes: nodes.slice(0, MAX_NODES),
-    edges: [...edges.values()].filter((e) => drawn.has(e.from) && drawn.has(e.to)).sort((a, b) => (`${a.from}>${a.to}` < `${b.from}>${b.to}` ? -1 : 1)),
+    nodes: shown,
+    edges: reduceEdges([...edges.values()].filter((e) => shownIds.has(e.from) && shownIds.has(e.to))),
     plumbing: { count: plumbingItems.length, groups: [...plumbing.entries()].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count || (a.label < b.label ? -1 : 1)), items: plumbingItems.slice(0, 50).map(({ type, name }) => ({ type, name })) },
-    ...(nodes.length > MAX_NODES ? { truncated: nodes.length - MAX_NODES } : {})
+    ...(kept.length > MAX_NODES ? { truncated: kept.length - MAX_NODES } : {})
   };
 }
 

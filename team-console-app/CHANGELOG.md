@@ -10,6 +10,31 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 - The last delivery and its outcome (importing → imported / already up to date / failed with the reason, ignored, rejected) are stored in the config bucket, so they survive restarts and scale to zero; a push still gets `202` at once and is imported in the background.
 - **Test delivery** sends a ping signed with the current secret to the payload URL and, if the GitHub token can read webhooks, checks the GitHub webhook's settings and lists its last 5 deliveries.
 - New hidden input `rotate_repo_webhook_secret` (all flavors, default 0): increase it by 1 to rotate the secret; the previous secret keeps working for 7 days (`REPO_WEBHOOK_SECRET_PREVIOUS`, `REPO_WEBHOOK_SECRET_PREVIOUS_UNTIL`). Existing deployments keep their current secret on upgrade.
+**Architecture diagrams: fewer boxes, fewer lines, an overview for large projects.**
+
+- Child resources fold into their parent with a "+N" tab (rules, listeners, pools, prefixes, routing tables, Code Engine secrets, App ID settings, DNS/CIS records, secrets, keys, topics, Cloudant databases, connections, cluster parts, toolchain tools); the details panel lists them. IAM policies and members fold into their access group, trusted profile or service ID. A VPC landing zone drops from 39 boxes to 22, a 92-box mix to 49.
+- Connectors: lines implied by others are dropped, lines into a container whose child already has one are gone, access granted by an IAM policy is dashed and data reads and writes are heavier, each in the legend.
+- Layout: tall lanes wrap into more columns, security and observability sit under what uses them, connectors stay out of group headers, and ordering keeps the fewest crossings (about half to a fifth of before on large projects).
+- Above 40 resources the viewer opens on an overview (by service or by module); select a group to expand it in place.
+- The catalog export redraws wide diagrams as bands on fewer columns so text stays at 12px, and offers the overview only when even that is too small.
+
+**Ask about a file** ([docs](../docs/team-console.md#ask-about-a-file)).
+
+- Paste, drop or attach up to 3 text files a question (`.log .txt .tf .tfvars .json .yaml .yml .md .csv`, 200 KB each); a long paste becomes an attachment. Accessible chips with size, masked count, token estimate and a labelled remove button; changes are announced.
+- Secrets masked on the server before the model (IBM, GitHub, AWS, OpenAI, Slack, Teamspace/Clubhouse keys, bearer/JWT, `key=value` passwords, private keys, connection strings), with "Masked N secrets"; long logs and Terraform plans trimmed to errors/warnings with context, the plan summary and head/tail ("Trimmed to N lines").
+- Token estimate and allowance check before sending (`POST /api/chat/attachments`); over-allowance questions are refused before any model call. Works with watsonx.ai and external providers; refused when Ask is off. "Save to team notes" on the answer.
+- Never stored: not in the bucket, repo, Activity, audit or logs; only a monthly count and size in the usage record.
+- New Admin setting `assistant.attachments` (on by default; fleet-lockable).
+
+**@ mentions in Ask** ([docs](../docs/team-console.md#mention-things-with-)): projects, non-sensitive outputs, apps, people, shortcuts and team catalog items from what's already loaded, as an accessible grid combobox (row actions by Tab/arrows or click: Details, Copy, Open, View). Mentions add safe details to that question, resolved on the server against what you can see (people by name and role only). Chips: a menu in the box, direct action in sent questions; atomic tokens (select-then-delete). The "/" skill list now uses the same shared type-ahead.
+
+**Ask polish.** Skill buttons run at once, or ask for the skill's input first (rough notes, required `inputs:`); "/" jumps to the Ask box (scrolls only when off screen); network failures retry once quietly, then show a friendly message with Retry (Admins can open details); simpler chat subtitle; the Ask box's skill type-ahead is a proper combobox and its rows are no longer squashed to slivers. Inline code in Markdown copies through the shared copy button (Copied + check, like everywhere else).
+
+**Project owners** ([docs/team-console.md](../docs/team-console.md#project-owners)). Home tiles say **Started by** (from Teamspace) or **Created by** (in the IBM Cloud console, from IBM Cloud Resource Controller's `created_by` matched to a team member or account user) with a small avatar; nothing shows when no person can be named (service IDs, people who left, automation). Project details have an **Owner** row, and Admins can change the owner from a picker of team members (recorded in Activity). The owner, or an Admin, can extend the self-destruct timer, and the project counts toward their sandbox limit. MCP `list_projects_and_exports` includes the owner's display name, never an email.
+
+**Toasts: touch-hold pauses, errors announced.** A finger held on a toast pauses its timer like hover and focus do. Failures (a save, deploy or import that didn't work, IBM Cloud or the network unreachable) are announced with `role="alert"`, and still leave on their own unless **Keep notifications until dismissed** is on.
+
+**One notices model everywhere.** Status pulse items and the Home tile's status pill now come from each project's notices list, like the details panel and the diagram: one pulse item per notice (badge = the notice's title, such as Drift or Deploy failed), the same IDs, counts and severity; the pill shows the most severe notice with "+N" for the rest, and the timer's warning reads "Self-destructs in 1h 40m" in both the pulse and the panel.
 
 **Architecture diagrams: module instances, real names, service icons.**
 
@@ -91,7 +116,7 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 - **44 × 44 px targets** for every control (2.5.5), with small-looking pills and copy buttons keeping their look.
 - **One thick focus ring** (3 px, 4 px in High contrast) on everything, never hidden behind the sticky header or a toast; composite fields (Ask) ring the whole box. A **Skip to main content** link comes first.
 - **7:1 body text in every theme** (1.4.6): darker secondary text in Gray 10, Gray 90/100 dark, Forest and Sand; green status and New chips at 7:1; High contrast 7:1 for text, borders and the ring. The Carbon blue accent and blue buttons stay at AA by design (listed exceptions).
-- **No time limits:** confirm buttons stay armed until you click again or move away (announced to screen readers); toasts with Undo or Retry stay until used or dismissed, and plain ones pause on hover or focus.
+- **No time limits:** confirm buttons stay armed until you click again or move away (announced to screen readers); toasts leave after 6 s (8 s with Undo or Retry), pause on hover or focus, and close with Esc or ✕; **Profile → Accessibility → Keep notifications until dismissed** keeps them until dismissed (2.2.1).
 - **Reduced motion** follows the system setting, and **Account → Display → Reduce motion** turns animations off on that device. **Windows High Contrast** keeps borders, rings and states visible.
 - **Drawers** take focus when they open (even while their open transition runs), trap Tab, and give focus back to the button that opened them, including from a menu (Customize).
 - **Labels and help:** the notes formatting toolbar, the notes field, shortcut fields, filters and the key type have names; Invite suggests a fix for a bad address; links that open a new tab say so.

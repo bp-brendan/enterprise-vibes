@@ -46,13 +46,13 @@ dark.lane: #262626
 
 ## Rules
 - IBM technical diagram guidance (URL above): 8px grid, flow left to right; groups named by function, never product.
-- Security and observability below; IAM plumbing collapses into one dashed group.
-- Nodes: 1px outline, 24px service icon (team pack where mapped), name 14 semibold, product 14 regular ("Subnet"). Instances: offset outlines, "×3".
-- Module instances are separate nodes; look-alikes get a qualifier (instance, module or type) in picture and text.
-- Connectors orthogonal, square elbows, arrow to the dependency, tracks 16px apart. Lines to one resource share a trunk; dots only at shared ends.
-- Solid: depends on. Dashed node: failed or replace. Always a legend.
-- Status is a word and a colour, never colour alone.
-- Copy names from the graph; never invent resources. Nothing deployed: say so, suggest the Team catalog.
+- Security and observability below, under what uses them; tall lanes wrap. IAM plumbing: one dashed group.
+- Fold parts into their parent as "+N" (rules, listeners, records, secrets, keys, topics); IAM policies into their access group, profile or service ID.
+- Nodes: 1px outline, 24px icon, name 14 semibold, product 14 ("Subnet"). Instances: offset outlines, "×3". Look-alikes get a qualifier.
+- Over ~40 resources: overview first (by service or module, expand in place). Catalog text stays 12px+.
+- Orthogonal connectors to the dependency, 16px tracks, one trunk per target; no lines implied by others.
+- Solid: depends; heavier: data; dashed: IAM access. Dashed node: failed. Always a legend.
+- Status is a word and a colour. Copy names from the graph; never invent resources.
 
 ## Example
 ```markdown

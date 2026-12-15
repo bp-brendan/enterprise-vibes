@@ -98,6 +98,15 @@ const DEMO_PROJECTS = [
   }
 ];
 
+/** Who created each demo project (IAM IDs of the demo team; the gateway was created by automation, so it has no owner). */
+const DEMO_CREATED_BY = {
+  'proj-radio': 'IBMid-6620002MK',
+  'proj-sandbox': 'IBMid-6620003PR',
+  'proj-lake': 'IBMid-6620004MD',
+  'proj-ai-gateway': 'iam-ServiceId-7f1c2b0e-demo',
+  'proj-observe-hub': 'IBMid-6620001BF'
+};
+
 export const PROJECTS_UNAVAILABLE_MESSAGE = "Can't reach IBM Cloud Projects right now.";
 
 /** Outside demo mode, a missing or failing Projects API is reported honestly instead of falling back to sample data. */
@@ -679,8 +688,28 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     return { visible: true, name: body?.definition?.name || body?.name || projectId };
   }
 
+  /**
+   * The IAM ID that created a project, from IBM Cloud Resource Controller's resource instance record (`created_by`):
+   * the Projects API itself doesn't say. '' when unknown. Throws when Resource Controller can't be asked, so the
+   * caller can retry later rather than remember "no owner".
+   */
+  async function createdBy(project) {
+    if (config.demoMode || project?.sample) return DEMO_CREATED_BY[String(project?.id || '').replace(/^sample-/, '')] || '';
+    const crn = String(project?.crn || '');
+    if (!crn) return '';
+    const token = await iamClient.getAccessToken();
+    const res = await fetchImpl(`https://resource-controller.cloud.ibm.com/v2/resource_instances/${encodeURIComponent(crn)}`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }
+    });
+    if (res.status === 404 || res.status === 403) return '';
+    if (!res.ok) throw upstreamError('IBM Cloud Resource Controller', res, { bodyText: await res.text().catch(() => ''), expose: false, message: `Resource Controller returned ${res.status}.` });
+    const body = await res.json().catch(() => ({}));
+    return String(body?.created_by || '').slice(0, 128);
+  }
+
   return {
     listProjects,
+    createdBy,
     getProjectOutputs,
     createProject,
     checkProjectAccess,

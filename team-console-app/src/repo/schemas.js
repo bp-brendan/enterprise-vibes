@@ -104,7 +104,9 @@ export const CONSOLE_SCHEMA = {
         icon: { enum: ['spark', 'bot', 'brain', 'orbit', 'compass', 'custom'] },
         customIconUrl: { anyOf: [{ const: '' }, httpsUrl] },
         // The watsonx.ai model Ask uses; Teamspace accepts only the deployment's allowed models.
-        model: { type: 'string', pattern: MODEL_ID_PATTERN }
+        model: { type: 'string', pattern: MODEL_ID_PATTERN },
+        // Text attachments in Ask (paste, drop or attach; read in memory for one question, never stored).
+        attachments: { type: 'boolean' }
       }
     },
     mcp: {
@@ -289,6 +291,7 @@ export const ADMIN_SETTINGS = Object.fromEntries(
     ['broadcasts.enabled', 'broadcastsEnabled', 'Broadcast banners'],
     ['activity.adminsOnly', 'activityAdminsOnly', 'Activity: Admins only'],
     ['assistant.model', 'aiModelId', 'Ask model'],
+    ['assistant.attachments', 'aiAttachments', 'Ask attachments'],
     ['mcp.enabled', 'mcpEnabled', 'MCP server'],
     ['mcp.userTokens', 'mcpUserTokensEnabled', 'MCP: member self-service keys'],
     ['mcp.oauthEnabled', 'mcpOauthEnabled', 'MCP: OAuth sign-in for agents'],
@@ -683,6 +686,8 @@ export function stripUiKeys(content) {
 /** How Teamspace shows a skill, from its frontmatter, with defaults for keys that aren't set. */
 export function skillUiMeta(content) {
   const fm = parseFrontmatter(content) || {};
+  // Required named inputs: the skill button asks for them before running (Ask shows the first as a question).
+  const inputs = skillInputs(fm).filter((it) => it.required && it.name !== 'step');
   const label = typeof fm.button_label === 'string' ? fm.button_label.trim().slice(0, 40) : '';
   return {
     buttonLabel: label,
@@ -690,7 +695,8 @@ export function skillUiMeta(content) {
     visibility: fm.visibility === 'admin' ? 'admin' : 'all',
     starter: fm.starter === true,
     fallbackMode: ['event_list', 'raw_cleanup', 'hide'].includes(fm.fallback_mode) ? fm.fallback_mode : 'hide',
-    steps: skillSteps(fm)
+    steps: skillSteps(fm),
+    ...(inputs.length ? { inputs } : {})
   };
 }
 

@@ -94,6 +94,7 @@ export const PEOPLE_ONLY = new Set([
   'POST /api/mcp/test-connection',
   'POST /api/ai/allowance-request',
   'POST /api/chat',
+  'POST /api/chat/attachments',
   // Team membership and roles.
   'POST /api/team/members',
   'PATCH /api/team/members/:id',
@@ -119,6 +120,8 @@ export const PEOPLE_ONLY = new Set([
   'PUT /api/skills/:id/enabled',
   'DELETE /api/skills/:id',
   'POST /api/projects/import',
+  // Project owners: an Admin's call, never an agent's.
+  'POST /api/projects/:id/owner',
   // Broadcast housekeeping that only makes sense for a person looking at the banner.
   'POST /api/broadcast/keep',
   'POST /api/broadcast/dismiss',

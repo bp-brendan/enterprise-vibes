@@ -82,7 +82,7 @@ class Element extends Node {
     this.dataset = new Proxy({}, {
       get: (_, k) => node.getAttribute(`data-${String(k).replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}`) ?? undefined,
       set: (_, k, v) => { node.setAttribute(`data-${String(k).replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}`, v); return true; },
-      deleteProperty: (_, k) => { node.removeAttribute(`data-${String(k)}`); return true; }
+      deleteProperty: (_, k) => { node.removeAttribute(`data-${String(k).replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}`); return true; }
     });
     for (const a of BOOL_ATTRS) {
       Object.defineProperty(this, a, {
