@@ -1,4 +1,5 @@
-import { APP_ICONS, ASSISTANT_ICONS, BRAND_ICONS as BASE_BRAND_ICONS, createAppIconElement, UI_ICONS } from './icons.js';
+import { APP_ICONS, ASSISTANT_ICONS, BRAND_ICONS as BASE_BRAND_ICONS, createAppIconElement, DEFAULT_CUSTOM_ICON, UI_ICONS } from './icons.js';
+import { createIconPicker } from './iconPicker.js';
 import { COMMON_CONSOLE_PAGES, consoleShortcutFromUrl } from './consoleLinks.js';
 import { AGENT_ACTION_LABELS, agentActionsSettings, agentBadge, initAgentUi, keyAccessField, openAgentRequestsDrawer } from './agentActions.js';
 import { designTokensCss, hexContrast, isDarkSurface, readableInk } from './brandTokens.js';
@@ -8,6 +9,7 @@ import { band as uiBand } from './components.js';
 import { agentClientById, agentClientFor } from './agentClients.js';
 import { AUTO_KEY_TTL_DAYS, autoKeyRequest, clientAction, clientConnection, CONNECT_CLIENTS, connectionBaseline, connectSteps, findNewConnection, POLL_INTERVAL_MS, shouldKeepPolling } from './connectAgent.js';
 import { emptyCopy } from './emptyStates.js';
+import { initArchitectureUi, openArchitecture } from './architecture.js';
 import { activityHeadline, activityMeta, mergeActivity, readsHeadline } from './activityText.js';
 import { STARTER_NOTES } from './starterNotes.js';
 import { el, disclosure, notice as noticeBox, scrollFade, skeletonLines } from './components.js';
@@ -578,6 +580,8 @@ function brandFaviconSvg(rawSvg, accent, ownBackground = false) {
 
 // Governed agent actions (public/agentActions.js) use app.js helpers; all are hoisted function declarations.
 initAgentUi({ el, ui, agentClientFor, agentClientTag, emptyView, api, showToast, openDrawer, formatRelativeTime, isAdmin, saveConfigPatch, policyLocked, policyLockBadge, repoReadOnly, openConnectAiDrawer });
+// Live architecture viewer (public/architecture.js): opened from a project tile's ⋯ menu, its details panel, Status pulse or #architecture=<id>.
+initArchitectureUi({ el, ui, api, showToast, openDrawer, isAdmin, saveConfigPatch, policyLocked, policyLockBadge, createExternalLink, skeletonLines, drawerEl: () => drawerController().element, getProject: (id) => (state.projects || []).find((p) => p.id === id) });
 
 
 /** Admins: what changed Teamspace's setup and who did it (deployment inputs, repo applies, exports, rollbacks). */
@@ -1958,16 +1962,12 @@ function renderStatusPulse() {
       continue;
     }
     if (b.actionType === 'outputs' && b.projectId) {
-      const btn = el('button', {
-        type: 'button',
-        class: `tc-status-block ${toneClass}`,
-        onClick: () => openProjectOutputsDrawer(b.projectId)
-      }, [
-        el('span', { class: 'tc-status-dot', 'aria-hidden': 'true' }),
-        body,
-        el('span', { class: 'tc-status-arrow', 'aria-hidden': 'true', text: '›' })
-      ]);
-      stack.appendChild(btn);
+      // The block opens the project; "Architecture" beside it opens the live diagram with its drift and incident badges.
+      const projName = (state.projects || []).find((p) => p.id === b.projectId)?.name || 'this project';
+      stack.appendChild(el('div', { class: `tc-status-block ${toneClass} tc-status-split` }, [
+        el('button', { type: 'button', class: 'tc-status-open', onClick: () => openProjectOutputsDrawer(b.projectId) }, [el('span', { class: 'tc-status-dot', 'aria-hidden': 'true' }), body]),
+        el('button', { type: 'button', class: 'tc-pill-cta tc-status-arch', text: 'Architecture', 'aria-label': `View architecture for ${projName}`, onClick: () => openArchitecture(b.projectId) })
+      ]));
     } else {
       const link = createExternalLink(b.url || 'https://cloud.ibm.com/status', null, {
         className: `tc-status-block ${toneClass}`
@@ -3051,6 +3051,14 @@ function renderProjects() {
       }
     });
 
+    const moreMenu = proj.pending ? null : ui.overflowMenu({
+      label: `More actions for ${proj.name}`,
+      className: 'tc-project-more',
+      items: [
+        { text: 'View architecture', onSelect: () => openArchitecture(proj.id) },
+        { text: 'Outputs and details', onSelect: () => openProjectOutputsDrawer(proj.id) }
+      ]
+    });
     const card = el('article', { class: 'tc-project-card' }, [
       el('div', { class: 'tc-project-head' }, [
         el('div', {}, [
@@ -3058,7 +3066,7 @@ function renderProjects() {
           el('div', { class: 'tc-project-sub', text: `${proj.region} · ${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'}` }),
           projectRepoLine(proj.id)
         ]),
-        statusBtn
+        el('div', { class: 'tc-project-head-end' }, [statusBtn, moreMenu])
       ]),
       previewBox,
       el('button', {
@@ -3381,6 +3389,7 @@ function closeOverlays() {
   guardUnsaved(() => {
     state.activeDrawer = null;
     drawerController().close();
+    drawerController().element.classList.remove('tc-drawer-full');
     if (state.config) applyDesignTokens(state.config);
   });
 }
@@ -3393,6 +3402,7 @@ function openDrawer(key, title, subtitle, widthPx, renderFn) {
   }
   clearDirty();
   closeProjectStatusPopover();
+  drawerController().element.classList.remove('tc-drawer-full');
   state.activeDrawer = key;
   drawerController().open(key, title, subtitle, widthPx, renderFn);
 }
@@ -3544,6 +3554,7 @@ function openProjectOutputsDrawer(projectId) {
   if (!proj) return;
   openDrawer(`outputs:${proj.id}`, proj.name, `${proj.region} · ${(proj.outputs || []).length} outputs · ${proj.statusLabel}`, 460, (body) => {
     const topBar = el('div', { class: 'tc-btn-group' }, [
+      el('button', { type: 'button', class: 'tc-btn-subtle', id: 'tc-btn-view-architecture', text: 'View architecture', onClick: () => openArchitecture(proj.id) }),
       createExternalLink(proj.consoleUrl, 'Open in IBM Cloud Console ↗', { className: 'tc-btn-subtle' }),
       el('button', {
         type: 'button',
@@ -8242,7 +8253,7 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
         const urlIn = el('input', { type: 'url', class: 'tc-input', placeholder: 'https://... (paste to preview)', 'aria-label': 'App link', required: true });
         const previewSlot = el('div', { class: 'tc-link-preview-slot' });
         const preview = linkPreviewer(previewSlot, {
-          fallbackIcon: () => createAppIconElement({ icon: iconIn.value || 'paver' }),
+          fallbackIcon: () => createAppIconElement({ icon: iconIn.value || DEFAULT_CUSTOM_ICON }),
           onResult: (r) => {
             if (r.ok && r.name && !nameIn.value.trim()) nameIn.value = r.name.slice(0, 60);
             else if (!r.ok && !nameIn.value.trim() && r.hostname) nameIn.value = r.hostname.slice(0, 60);
@@ -8255,7 +8266,7 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
           class: 'tc-muted-sm',
           text: 'Optional: HTTPS endpoint returning {"status":"ok|degraded|down","message":"..."}, Statuspage JSON, or RSS to feed status pulse.'
         });
-        const iconIn = el('select', { class: 'tc-select' }, Object.keys(APP_ICONS).map((k) => el('option', { value: k, text: `Icon: ${k}` })));
+        const iconIn = createIconPicker({ label: 'Icon' });
         const visIn = el('select', { class: 'tc-select' }, [
           el('option', { value: 'included', text: 'Included (Home for all)' }),
           el('option', { value: 'available', text: 'Members can add it' }),
@@ -8280,6 +8291,7 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
         /** Open the form empty (add) or filled in from an app (edit). */
         openCustomForm = (appItem = null) => {
           customForm.reset();
+          iconIn.value = DEFAULT_CUSTOM_ICON;
           preview.clear();
           editingId = appItem?.id || null;
           formTitle.textContent = appItem ? `Edit ${appItem.name}` : 'Add a custom app';
@@ -8289,7 +8301,7 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
             descIn.value = appItem.description || '';
             urlIn.value = appItem.url || '';
             statusUrlIn.value = appItem.statusUrl || '';
-            iconIn.value = APP_ICONS[appItem.icon] ? appItem.icon : 'paver';
+            iconIn.value = appItem.icon || DEFAULT_CUSTOM_ICON;
             visIn.value = normalizeVisibility(appItem.visibility);
             badgeIn.value = appItem.badge || '';
             preview.showSaved(appItem);
@@ -8332,7 +8344,7 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
             description: descIn.value.trim(),
             url,
             statusUrl: statusUrlIn.value.trim(),
-            icon: iconIn.value || 'paver',
+            icon: iconIn.value || DEFAULT_CUSTOM_ICON,
             iconId: preview.iconId || undefined,
             badge: badgeIn.value.trim(),
             visibility: visIn.value,
@@ -8984,6 +8996,9 @@ async function loadWorkspace() {
   renderAll();
   loadBroadcast();
   loadSeen();
+  // "Live architecture: <link>" in an IBM Cloud project description lands here: #architecture=<project id>.
+  const archLink = /^#architecture=([A-Za-z0-9._-]{1,100})$/.exec(window.location.hash || '');
+  if (archLink && (state.projects || []).some((p) => p.id === archLink[1])) openArchitecture(archLink[1]);
   loadRepoInsights().then(() => {
     if (state.repoInsights) renderProjects();
   });

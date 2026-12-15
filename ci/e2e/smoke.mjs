@@ -195,6 +195,9 @@ async function teamspace(browser) {
         await drawer(page, { ...common, name: 'activity', open: '#tc-btn-activity' });
         await drawer(page, { ...common, name: 'account', open: '#tc-user-avatar' });
         await drawer(page, { ...common, name: 'project', open: '#tc-projects-grid .tc-view-outputs-link' });
+        // Live architecture viewer: from a project tile's ⋯ menu (Diagram and List tabs are checked like any drawer).
+        const revealArch = async () => { await page.locator('#tc-projects-grid .tc-project-more .tc-overflow-btn').first().click(); return page.locator('#tc-projects-grid [role="menuitem"]:has-text("View architecture")').first(); };
+        await drawer(page, { ...common, name: 'architecture', open: '#tc-projects-grid [role="menuitem"]:has-text("View architecture")', reveal: revealArch });
         await drawer(page, { ...common, name: 'edit-shortcuts', open: '#tc-btn-edit-shortcuts' });
         if (theme.name === 'light') await panelStability(page, vp, close);
         await context.close();

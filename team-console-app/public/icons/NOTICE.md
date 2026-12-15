@@ -5,6 +5,8 @@ The app and UI icons in this folder (and the inline SVGs in `../icons.js`) are f
 
 Copyright IBM Corp. Licensed under the Apache License, Version 2.0 (<https://www.apache.org/licenses/LICENSE-2.0>), the same licence as this repository (see the repository's `LICENSE`).
 
+The custom-app icon picker set (`../pickerIcons.js`, loaded on demand by `../iconPicker.js`) is generated from `@carbon/icons` 11.93.0 (32 px SVGs, path data inlined unchanged). It holds generic glyphs only: product and service icons (watsonx, Code Engine, Cloudability, Orchestrate and the like, `PRODUCT_ICON_KEYS` in `../icons.js`) are kept for the built-in IBM Cloud tiles and for custom apps saved with one earlier, but are not offered for new custom apps.
+
 Teamspace draws some of them as masks tinted in IBM Design Language palette colors. No IBM product logos or IBM colored app icons are included.
 
 ## Agent client marks (reviewed 2026-12-14)
