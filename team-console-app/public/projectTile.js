@@ -31,3 +31,57 @@ export function ownerLine(owner) {
   if (!owner?.name) return '';
   return owner.verb === 'Owner' || owner.source === 'assigned' ? `Owner: ${owner.name}` : `${owner.verb || 'Started by'} ${owner.name}`;
 }
+
+/* ---------- One click deploy progress (the server's `deployment`, src/services/deployPipeline.js) ---------- */
+
+/** Whether a project has a one click deploy still running (the page keeps refreshing while one does). */
+export function deployActive(proj) {
+  return Boolean(proj?.deployment?.active);
+}
+
+/** The deploy steps in order, for the progress line: each is done, current, failed or todo. */
+export function deploySteps(proj) {
+  const d = proj?.deployment;
+  if (!d) return [];
+  const order = ['validating', 'deploying', 'deployed'];
+  const names = { validating: 'Validate', deploying: 'Deploy', deployed: 'Deployed' };
+  // Approving sits between validating and deploying: validation is done, deploy not started.
+  const at = d.stage === 'approving' ? 0.5 : d.stage === 'failed' ? -1 : order.indexOf(d.stage);
+  const failedAt = d.stage === 'failed' ? (d.failedStage === 'validating' || !d.failedStage ? 0 : 1) : -1;
+  return order.map((k, i) => {
+    let state = 'todo';
+    if (d.stage === 'failed') state = i < failedAt ? 'done' : i === failedAt ? 'failed' : 'todo';
+    else if (d.stage === 'deployed') state = 'done';
+    else if (i < at) state = 'done';
+    else if (i === Math.ceil(at)) state = 'current';
+    return { key: k, label: names[k], state };
+  });
+}
+
+/**
+ * Plain words for a one click deploy, for the status popover, the details panel and toasts. Never says "deployed"
+ * before IBM Cloud does. Returns null when the project has no one click deploy.
+ */
+export function deployCopy(proj) {
+  const d = proj?.deployment;
+  if (!d) return null;
+  const name = proj.name || 'The project';
+  const ids = [d.transactionId ? `Transaction ID ${d.transactionId}` : '', d.jobId ? `Job ID ${d.jobId}` : ''].filter(Boolean).join(' · ');
+  switch (d.stage) {
+    case 'validating':
+      return { title: 'Validating…', summary: `IBM Cloud Projects is validating ${name}. Deploy starts when validation passes; this usually takes a few minutes.`, tone: 'neutral', toast: `Started validation for ${name}. Its tile shows progress.` };
+    case 'approving':
+      return { title: 'Approving…', summary: `${name} passed validation and is being approved so it can deploy.`, tone: 'neutral', toast: `${name} passed validation.` };
+    case 'deploying':
+      return { title: 'Deploying…', summary: `IBM Cloud Projects is deploying ${name}. This can take 10–30 minutes.`, tone: 'neutral', toast: `Deploying ${name}.` };
+    case 'deployed':
+      return { title: 'Deployed', summary: `${name} is deployed.`, tone: 'green', toast: `${name} is deployed.` };
+    case 'failed':
+      return { title: 'Deploy failed', summary: `${d.reason || 'IBM Cloud Projects reported a failure.'}`, ids, tone: 'red', toast: `${name} didn't deploy: ${d.reason || 'IBM Cloud Projects reported a failure.'}` };
+    default:
+      return { title: d.label || d.stage, summary: '', tone: 'neutral', toast: '' };
+  }
+}
+
+/** The words after creating a draft (Configure & launch): it isn't deployed, and where to finish. */
+export const DRAFT_NEXT_STEP = 'Draft — finish in IBM Cloud Projects: Validate, then Deploy.';

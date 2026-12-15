@@ -88,6 +88,8 @@ export function loadConfig(env = process.env) {
 
     iamUrl: (env.IAM_URL || 'https://iam.cloud.ibm.com').trim().replace(/\/+$/, ''),
     trustedProfileId,
+    // One click deploy: the trusted profile IBM Cloud Projects deploys new configurations with (optional).
+    projectDeployTrustedProfileId: (env.PROJECT_DEPLOY_TRUSTED_PROFILE_ID || '').trim(),
     crTokenPath: (env.CR_TOKEN_PATH || '/var/run/secrets/codeengine.cloud.ibm.com/compute-resource-token/token').trim(),
     iamApiKey,
 

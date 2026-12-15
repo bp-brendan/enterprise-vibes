@@ -737,6 +737,9 @@ const MAX_SNAPSHOTS = 20;
 const AGENT_REQUESTS_KEY = '_meta/agent-requests.json';
 /** Project owners Workplane resolved or an Admin set: { [projectId]: { source, iamId, email, name, at, setBy } }. */
 const PROJECT_OWNERS_KEY = '_meta/project-owners.json';
+/** One click deploys in flight or just finished (src/services/deployPipeline.js), by project ID. */
+const DEPLOYMENTS_KEY = '_meta/deployments.json';
+const MAX_DEPLOYMENTS = 50;
 const AGENT_ACTIONS_KEY = '_meta/agent-actions.json';
 const MAX_AGENT_ACTIONS = 300;
 
@@ -1605,6 +1608,20 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
       return next;
     });
   }
+  async function getDeployments() {
+    const rec = await readJson(DEPLOYMENTS_KEY, null);
+    return rec?.deployments && typeof rec.deployments === 'object' ? rec.deployments : {};
+  }
+  async function updateDeployments(mutator) {
+    return writeLock.run(async () => {
+      const next = await mutator(await getDeployments());
+      if (!next || typeof next !== 'object') return next;
+      // Keep the newest records only, so the file never grows without bound.
+      const kept = Object.fromEntries(Object.entries(next).sort((a, b) => String(b[1]?.updatedAt || '').localeCompare(String(a[1]?.updatedAt || ''))).slice(0, MAX_DEPLOYMENTS));
+      await writeJson(DEPLOYMENTS_KEY, { deployments: kept });
+      return kept;
+    });
+  }
   async function getAgentActions() {
     const rec = await readJson(AGENT_ACTIONS_KEY, null);
     return Array.isArray(rec?.actions) ? rec.actions : [];
@@ -1761,6 +1778,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     getAgentRequests,
     getProjectOwners,
     updateProjectOwners,
+    getDeployments,
+    updateDeployments,
     updateAgentRequests,
     getAgentActions,
     appendAgentAction,

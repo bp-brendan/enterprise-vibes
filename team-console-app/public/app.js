@@ -12,7 +12,7 @@ import { agentClientById, agentClientFor } from './agentClients.js';
 import { AUTO_KEY_TTL_DAYS, autoKeyRequest, clientAction, clientConnection, CONNECT_CLIENTS, connectionBaseline, connectSteps, findNewConnection, POLL_INTERVAL_MS, shouldKeepPolling } from './connectAgent.js';
 import { emptyCopy } from './emptyStates.js';
 import { architecturePreview, initArchitectureUi, noteReturn, openArchitecture } from './architecture.js';
-import { noticesFor, ownerLine, tilePill } from './projectTile.js';
+import { deployActive, deployCopy, deploySteps, DRAFT_NEXT_STEP, noticesFor, ownerLine, tilePill } from './projectTile.js';
 import { pulseOnlyNotices } from './projectNotices.js';
 import { activityHeadline, activityMeta, mergeActivity, readsHeadline } from './activityText.js';
 import { STARTER_NOTES } from './starterNotes.js';
@@ -3237,6 +3237,16 @@ function projectStatusDetails(proj) {
     };
   }
 
+  // One click deploy in progress or failed: its stage, reason and the IDs IBM support asks for.
+  const words = proj.deployment && proj.deployment.stage !== 'deployed' ? deployCopy(proj) : null;
+  if (words) {
+    if (proj.consoleUrl) actions.push(createExternalLink(proj.consoleUrl, 'Open in IBM Cloud Projects ↗', { className: words.tone === 'red' ? 'tc-pill-cta tc-btn-xs' : 'tc-btn-subtle tc-btn-xs' }));
+    if (words.tone === 'red' && aiOn) {
+      actions.push(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: `Ask ${assistantName}`, onClick: () => { closeProjectStatusPopover(); openChatDrawer(`Why did the one click deploy of ${proj.name} fail and how should I fix it? IBM Cloud said: ${proj.deployment.reason || 'no reason given'}`); } }));
+    }
+    return { title: words.title, summary: [words.summary, words.ids].filter(Boolean).join(' '), actions };
+  }
+
   if (tone === 'red') {
     if (aiOn) {
       actions.push(el('button', {
@@ -3308,7 +3318,9 @@ function projectStatusDetails(proj) {
   }));
   return {
     title: proj.statusLabel || 'Draft',
-    summary: `Not yet deployed (${proj.region} · ${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'}). Configure and deploy in IBM Cloud.`,
+    summary: proj.status === 'draft' || !proj.status
+      ? `${DRAFT_NEXT_STEP} (${proj.region} · ${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'})`
+      : `Not yet deployed (${proj.region} · ${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'}). IBM Cloud Projects shows each step.`,
     actions
   };
 }
@@ -4215,6 +4227,7 @@ function openProjectOutputsDrawer(projectId) {
       }));
       noticesBox.hidden = !list.length;
     };
+    const deployBox = deployProgressBox(proj);
     renderNotices([]);
     if (!proj.pending) {
       api(`/api/projects/${encodeURIComponent(proj.id)}/architecture`).then((d) => renderNotices(Array.isArray(d?.notices) ? d.notices : [])).catch(() => {});
@@ -4278,7 +4291,8 @@ function openProjectOutputsDrawer(projectId) {
       const saved = sessionStorage.getItem(k);
       return ui.collapsibleSection({ title, children, open: saved == null ? openByDefault : saved === '1', onToggle: (o) => sessionStorage.setItem(k, o ? '1' : '0') });
     };
-    // Notices (if any) are the first content, then the actions row, the owner, then the accordions.
+    // A one click deploy's progress leads; then notices (if any), the actions row, the owner, then the accordions.
+    if (deployBox) body.append(deployBox);
     body.append(
       noticesBox,
       topBar,
@@ -5573,13 +5587,13 @@ function openNewProjectDrawer(initialTab = 'team') {
               content.textContent = '';
               content.appendChild(
                 el('div', { class: 'tc-list-box' }, [
-                  el('strong', { text: `Created "${resp.project.name}"` }),
-                  el('span', { class: 'tc-muted-sm', text: `Region: ${resp.project.region} · Status: ${resp.project.statusLabel}` }),
-                  createExternalLink(resp.project.consoleUrl, 'Open in IBM Cloud Console ↗', { className: 'tc-btn-subtle' })
+                  el('strong', { text: `Created draft "${resp.project.name}"` }),
+                  el('span', { class: 'tc-muted-sm', text: `Region: ${resp.project.region} · ${DRAFT_NEXT_STEP}` }),
+                  createExternalLink(resp.project.consoleUrl, 'Finish in IBM Cloud Projects ↗', { className: 'tc-btn-subtle' })
                 ])
               );
             },
-            saved: 'Project created'
+            saved: 'Draft project created'
           });
         });
         content.appendChild(form);
@@ -5743,6 +5757,8 @@ function openNewProjectDrawer(initialTab = 'team') {
         offeringId: item.id,
         flavorName: item.flavor,
         inputs: {},
+        // The server validates, approves and deploys it (src/services/deployPipeline.js); the tile shows each stage.
+        deploy: true,
         ...(pol ? { selfDestruct: { choice, ...(choice === 'custom' ? { customHours: pol.defaultTtlHours } : {}) } } : {})
       };
     }
@@ -5753,7 +5769,7 @@ function openNewProjectDrawer(initialTab = 'team') {
         key: `create-project:${payload.name}`,
         control,
         apply: () => {
-          state.projects = [{ id: pendingId, name: payload.name, region: payload.region, configCount: 1, statusLabel: 'Deploying…', statusTone: 'neutral', outputs: [], pending: true }, ...(state.projects || [])];
+          state.projects = [{ id: pendingId, name: payload.name, region: payload.region, configCount: 1, statusLabel: 'Creating…', statusTone: 'neutral', outputs: [], pending: true }, ...(state.projects || [])];
           renderProjects();
           return () => { state.projects = (state.projects || []).filter((p) => p.id !== pendingId); renderProjects(); };
         },
@@ -5763,7 +5779,12 @@ function openNewProjectDrawer(initialTab = 'team') {
           renderProjects();
           deployConfirm.delete(item.id);
           renderTab();
-          showToast(resp.warning || resp.notice || `Deploying ${resp.project.name}`, { action: { label: 'Open project', onClick: () => openProjectOutputsDrawer(resp.project.id) } });
+          // Honest words: the project exists and validation has started (or failed to); the tile follows each stage.
+          const words = deployCopy(resp.project);
+          const failed = resp.project.deployment?.stage === 'failed';
+          const text = [words?.toast || `Created ${resp.project.name}.`, resp.warning || resp.notice].filter(Boolean).join(' ');
+          (failed ? showError : showToast)(text, { action: { label: 'Open project', onClick: () => openProjectOutputsDrawer(resp.project.id) } });
+          watchDeploys();
         },
         saved: ''
       });
@@ -10121,6 +10142,58 @@ async function loadProjects() {
     state.projects = [];
     state.projectsError = err.message || 'Can’t reach IBM Cloud Projects right now.';
   }
+  watchDeploys();
+}
+
+/**
+ * While a one click deploy runs, refresh the project list every 15 seconds so its tile follows each stage, and say
+ * once when it finishes (deployed or failed). Stops by itself when none is running or the tab is hidden.
+ */
+let deployWatchTimer = null;
+const deployStagesSeen = new Map();
+function watchDeploys() {
+  for (const p of state.projects || []) {
+    const stage = p.deployment?.stage;
+    if (!stage) continue;
+    const before = deployStagesSeen.get(p.id);
+    deployStagesSeen.set(p.id, stage);
+    if (before && before !== stage && (stage === 'deployed' || stage === 'failed')) {
+      const words = deployCopy(p);
+      (stage === 'failed' ? showError : showToast)(words.toast, { action: { label: 'Open project', onClick: () => openProjectOutputsDrawer(p.id) } });
+    }
+  }
+  if (deployWatchTimer || !(state.projects || []).some(deployActive)) return;
+  deployWatchTimer = setTimeout(async () => {
+    deployWatchTimer = null;
+    if (document.hidden) {
+      document.addEventListener('visibilitychange', () => watchDeploys(), { once: true });
+      return;
+    }
+    await loadProjects();
+    renderProjects();
+    // An open details panel follows too: its progress box is swapped in place (focus stays where it is).
+    for (const p of state.projects || []) {
+      const box = document.querySelector(`.tc-deploy-progress[data-project-id="${CSS.escape(p.id)}"]`);
+      const next = box && deployProgressBox(p);
+      if (next) box.replaceWith(next);
+    }
+  }, 15_000);
+}
+
+/** The details panel's deploy progress: Validate → Deploy → Deployed, the reason and IDs when it failed. */
+function deployProgressBox(proj) {
+  const words = deployCopy(proj);
+  if (!words) return null;
+  const steps = deploySteps(proj);
+  return el('div', { class: `tc-status-block tone-${words.tone === 'red' ? 'red' : words.tone === 'green' ? 'green' : 'blue'} tc-deploy-progress`, role: 'status', 'aria-live': 'polite', 'data-project-id': proj.id }, [
+    el('span', { class: 'tc-status-body' }, [
+      el('span', { class: 'tc-status-badge', text: words.title }),
+      el('ol', { class: 'tc-deploy-steps', 'aria-label': 'Deploy steps' }, steps.map((st) => el('li', { class: `is-${st.state}`, text: `${st.label}${st.state === 'done' ? ' ✓' : st.state === 'failed' ? ' ✕' : ''}`, 'aria-current': st.state === 'current' ? 'step' : undefined }))),
+      words.summary ? el('span', { class: 'tc-status-text', text: words.summary }) : null,
+      words.ids ? el('span', { class: 'tc-muted-sm', text: words.ids }) : null,
+      words.tone === 'red' && proj.consoleUrl ? createExternalLink(proj.consoleUrl, 'Open in IBM Cloud Projects ↗', { className: 'tc-btn-subtle tc-btn-xs' }) : null
+    ])
+  ]);
 }
 
 async function loadTeam() {

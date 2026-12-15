@@ -1,5 +1,5 @@
 import { httpError, logError } from '../errors.js';
-import { keepUpstream, upstreamError } from '../upstream.js';
+import { keepUpstream, upstreamDetails, upstreamError } from '../upstream.js';
 import { asOutage } from '../outage.js';
 import { sanitizeState } from '../architecture.js';
 import { EXPIRES_TAG, OWNER_TAG, formatExpiry, selfDestructFromTags, stickyResourcesFromState } from '../ephemeral.js';
@@ -156,6 +156,7 @@ export async function safeListProjects(projectsService) {
 /** IBM Cloud Projects states in plain words ("deploy_failed" → "Deploy failed"), for every place people read them. */
 const STATE_WORDS = {
   deploy_failed: 'Deploy failed',
+  deploying_failed: 'Deploy failed',
   installed_failed: 'Install failed',
   deleting_failed: 'Delete failed',
   uninstalling_failed: 'Uninstall failed',
@@ -200,9 +201,14 @@ function classifyProjectState(configs = []) {
       }
     }
   }
-  const failed = states.find((s) => ['deploy_failed', 'installed_failed', 'deleting_failed', 'uninstalling_failed'].includes(s));
+  const failed = states.find((s) => ['deploy_failed', 'deploying_failed', 'validating_failed', 'installed_failed', 'deleting_failed', 'uninstalling_failed'].includes(s));
   if (failed) {
     return { status: failed, statusLabel: stateLabel(failed), statusTone: 'red', needsAttentionState: attention };
+  }
+  // A validate or deploy running in IBM Cloud Projects (from Workplane or the console) shows as such, never as Draft.
+  const running = ['deploying', 'validating'].find((s) => states.includes(s));
+  if (running) {
+    return { status: running, statusLabel: `${stateLabel(running)}…`, statusTone: 'neutral', needsAttentionState: attention };
   }
   if (attention.length > 0) {
     return { status: 'needs_attention', statusLabel: 'Needs attention', statusTone: 'yellow', needsAttentionState: attention };
@@ -276,6 +282,17 @@ function withSelfDestruct(project, tags) {
   return selfDestruct ? { ...project, expiresAt: selfDestruct.expiresAt, selfDestruct } : project;
 }
 
+/** IBM Cloud's own words from an error body ({ errors: [{ message }] }), short and on one line; '' when none. */
+export function ibmErrorMessage(bodyText) {
+  try {
+    const body = JSON.parse(bodyText || '{}');
+    const msg = body?.errors?.[0]?.message || body?.message || '';
+    return String(msg).replace(/\s+/g, ' ').trim().slice(0, 200);
+  } catch {
+    return '';
+  }
+}
+
 export function createProjectsService(config, { iamClient, fetchImpl = globalThis.fetch, sampleDataEnabled = async () => false, importedProjectIds = async () => [], now = () => new Date() } = {}) {
   const demoState = structuredClone(DEMO_PROJECTS);
   // Demo: the sandbox runs on a self-destruct timer that's 100 minutes from the start, so the warning shows.
@@ -297,6 +314,28 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     return res.json();
   }
 
+  /**
+   * A read that must be current (one click deploy polling): `ibmFresh` asks the shared IBM client to skip its cache
+   * (it keeps retries, Retry-After and the per-host limit). The response's transaction ID rides along for support.
+   */
+  async function apiGetFresh(path) {
+    const token = await iamClient.getAccessToken();
+    const res = await fetchImpl(`${config.projectsApiUrl}${path}`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+      ibmFresh: true
+    });
+    const text = await res.text().catch(() => '');
+    if (!res.ok) throw upstreamError('IBM Cloud Projects', res, { bodyText: text, expose: false, message: `Projects API GET ${path} failed (${res.status})` });
+    let body = {};
+    try {
+      body = text ? JSON.parse(text) : {};
+    } catch {
+      body = {};
+    }
+    const transactionId = upstreamDetails('IBM Cloud Projects', res).transactionId;
+    return Object.defineProperty(body && typeof body === 'object' ? body : {}, '__transactionId', { value: transactionId, enumerable: false });
+  }
+
   async function apiPost(path, payload) {
     const token = await iamClient.getAccessToken();
     const res = await fetchImpl(`${config.projectsApiUrl}${path}`, {
@@ -310,7 +349,9 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     });
     if (!res.ok) {
       const detail = await res.text().catch(() => '');
-      throw upstreamError('IBM Cloud Projects', res, { bodyText: detail, statusCode: res.status >= 400 && res.status < 500 ? res.status : 502, message: `IBM Cloud Projects API error (${res.status}): ${detail.slice(0, 200)}` });
+      const err = upstreamError('IBM Cloud Projects', res, { bodyText: detail, statusCode: res.status >= 400 && res.status < 500 ? res.status : 502, message: `IBM Cloud Projects API error (${res.status}): ${detail.slice(0, 200)}` });
+      err.ibmMessage = ibmErrorMessage(detail);
+      throw err;
     }
     return res.json();
   }
@@ -482,6 +523,59 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
   const attachTags = (projectId, tags, { crn = '' } = {}) => changeTags(projectId, tags, 'attach', crn);
   const detachTags = (projectId, tags, { crn = '' } = {}) => changeTags(projectId, tags, 'detach', crn);
 
+  /* ---------- One click deploy: validate → approve → deploy (src/services/deployPipeline.js drives it) ---------- */
+
+  // Demo mode simulates IBM Cloud's stages in memory: validating for a few seconds, validated, approved, deploying,
+  // deployed. A project whose name contains "fail" fails validation, to show the failure path.
+  const demoConfigs = new Map();
+  const DEMO_STEP_MS = 4000;
+  function demoDetail(projectId) {
+    const d = demoConfigs.get(projectId) || { state: 'draft' };
+    const age = Date.now() - (d.at || 0);
+    if (d.state === 'validating' && age > DEMO_STEP_MS) {
+      Object.assign(d, d.fail ? { state: 'validating_failed', last_validated: { result: 'failed', job: { id: 'demo-job-validate' } }, needs_attention_state: [{ event_id: 'validation_failed', message: 'Validation failed: the sample template asked for an input that has no value.' }] } : { state: 'validated', last_validated: { result: 'passed' } });
+    }
+    if (d.state === 'deploying' && age > DEMO_STEP_MS) {
+      Object.assign(d, { state: 'deployed', last_deployed: { result: 'passed' } });
+      const proj = demoState.find((p) => p.id === projectId);
+      if (proj) Object.assign(proj, { status: 'deployed', statusLabel: 'Deployed', statusTone: 'green' });
+    }
+    demoConfigs.set(projectId, d);
+    return { id: `${projectId}-cfg`, ...structuredClone(d), __transactionId: '' };
+  }
+  function demoMove(projectId, state) {
+    const d = demoConfigs.get(projectId) || { state: 'draft' };
+    demoConfigs.set(projectId, { ...d, state, at: Date.now() });
+    return { state };
+  }
+  const configPath = (projectId, configId) => `/v1/projects/${encodeURIComponent(projectId)}/configs/${encodeURIComponent(configId)}`;
+
+  /** The configuration as IBM Cloud Projects has it now (GET …/configs/{id}, never from cache). */
+  async function getConfigDetail(projectId, configId) {
+    if (config.demoMode) return demoDetail(projectId);
+    return apiGetFresh(configPath(projectId, configId));
+  }
+  /** POST …/configs/{id}/validate: Projects runs the Schematics plan and Code Risk Analyzer checks. */
+  async function validateConfig(projectId, configId) {
+    if (config.demoMode) {
+      const proj = demoState.find((p) => p.id === projectId);
+      demoMove(projectId, 'validating');
+      if (/fail/i.test(proj?.name || '')) demoConfigs.get(projectId).fail = true;
+      return { state: 'validating' };
+    }
+    return apiPost(`${configPath(projectId, configId)}/validate`, {});
+  }
+  /** POST …/configs/{id}/approve, with a comment saying who approved it and why. */
+  async function approveConfig(projectId, configId, comment = '') {
+    if (config.demoMode) return demoMove(projectId, 'approved');
+    return apiPost(`${configPath(projectId, configId)}/approve`, { comment: String(comment).slice(0, 256) });
+  }
+  /** POST …/configs/{id}/deploy: Projects runs the Schematics apply for the approved version. */
+  async function deployConfig(projectId, configId) {
+    if (config.demoMode) return demoMove(projectId, 'deploying');
+    return apiPost(`${configPath(projectId, configId)}/deploy`, {});
+  }
+
   /** Undeploy one configuration through IBM Cloud Projects (which runs the Schematics destroy for it). */
   async function undeployConfig(projectId, configId) {
     if (config.demoMode) return { state: 'undeploying' };
@@ -625,6 +719,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
         statusTone: 'neutral',
         needsAttentionState: [],
         consoleUrl: `https://cloud.ibm.com/projects/${id}`,
+        configId: `${id}-cfg`,
         outputs: [
           { key: 'project_id', value: id, sensitive: false },
           { key: 'template_offering', value: String(offeringName || flavorName || 'Team Starter'), sensitive: false },
@@ -641,24 +736,31 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
       definition: {
         name: cleanName,
         description: String(description || `Created from ${config.teamName}`).slice(0, 240),
+        // Workplane deploys on purpose (One click deploy runs validate → approve → deploy itself), never on its own.
         auto_deploy: false,
         monitoring_enabled: true
       }
     };
     const created = await apiPost('/v1/projects', projectPayload);
 
+    let configId = '';
     if (catalogId && offeringId) {
-      await apiPost(`/v1/projects/${encodeURIComponent(created.id)}/configs`, {
+      const cfg = await apiPost(`/v1/projects/${encodeURIComponent(created.id)}/configs`, {
         definition: {
           name: `${cleanName.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}-config`,
           // A private catalog version's locator (`<catalog>.<version>`) when the team catalog has one.
           locator_id: /^[\w-]+\.[\w.-]+$/.test(versionLocator) ? versionLocator : `${catalogId}.${offeringId}`,
+          // The trusted profile Projects deploys with, when the deployment names one (PROJECT_DEPLOY_TRUSTED_PROFILE_ID).
+          // Without it, Projects uses the configuration's own authentication setting, and a missing one fails validation
+          // with IBM Cloud's reason (shown on the tile).
+          ...(config.projectDeployTrustedProfileId ? { authorizations: { method: 'trusted_profile', trusted_profile_id: config.projectDeployTrustedProfileId } } : {}),
           inputs: {
             region: targetRegion,
             ...(inputs && typeof inputs === 'object' ? inputs : {})
           }
         }
       });
+      configId = String(cfg?.id || '');
     }
 
     return {
@@ -667,6 +769,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
       name: created.definition?.name || cleanName,
       region: created.location || targetRegion,
       configCount: catalogId && offeringId ? 1 : 0,
+      ...(configId ? { configId } : {}),
       status: 'draft',
       statusLabel: 'Draft',
       statusTone: 'neutral',
@@ -746,6 +849,10 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     attachTags,
     detachTags,
     undeployConfig,
+    getConfigDetail,
+    validateConfig,
+    approveConfig,
+    deployConfig,
     stickyResources,
     getProjectResources,
     readArchitectureStates
