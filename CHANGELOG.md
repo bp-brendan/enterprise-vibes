@@ -21,7 +21,7 @@ All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic ver
 
 **Agents and AI**
 
-- **An agent's preview link can't change saved data.** The link an agent token gets opens every page and reads saved data, as `data_query` does, but can't add, change or delete items. It used to carry the owner's rights.
+- **An agent's preview link can't change saved data.** The link an agent token gets opens every page and reads saved data, as `data_query` does, but can't add, change or delete items. It used to carry the owner's rights. An agent can still publish page JavaScript, which runs with the owner's data rights when the owner opens the page.
 - **A used-up watsonx.ai allowance is reported as that**, not as a setup fault.
 
 **Studio**

@@ -45,3 +45,16 @@ export function deployProfileInputs(item, inputs, config = {}) {
   }
   return { rest, fill: { [NETWORK_RULE_KEY]: false }, note: NETWORK_RULE_NOTE };
 }
+
+/**
+ * Deploy / Deploy again on a configuration that uses Workplane's deploy profile: when its template has the network rule
+ * input (`hasInput`, or the input is set), it must be explicitly off, for Admins too. Workplane doesn't change the value
+ * itself: the Projects API doesn't document whether updating one input keeps the others (secrets included).
+ */
+export function checkConfigNetworkRule(inputs, { hasInput = false, label = 'This project', consoleUrl = '' } = {}) {
+  const given = inputs && typeof inputs === 'object' && !Array.isArray(inputs) ? inputs : {};
+  const value = given[NETWORK_RULE_KEY];
+  if (!(NETWORK_RULE_KEY in given) && !hasInput) return;
+  if (value === false || String(value).trim().toLowerCase() === 'false') return;
+  throw httpError(409, `${label} would create an account-level network rule (CBR), which Workplane's deploy profile can't do, so the deploy would fail partway. An Admin edits its configuration in IBM Cloud Projects (${consoleUrl || 'https://cloud.ibm.com/projects'}): set the input enable_cbr to false and save (if the input isn't there, update the configuration to the template's latest version first), then choose Deploy here again. To keep the network rule, deploy it there with your own access instead of Workplane's deploy profile.`);
+}

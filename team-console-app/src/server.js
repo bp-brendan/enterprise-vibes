@@ -55,7 +55,7 @@ import { createNotifySecrets } from './notifySecrets.js';
 import { createEventNotifications } from './eventNotifications.js';
 import { EN_LITE_LIMITS, NOTIFICATION_CHANNELS, NOTIFICATION_EVENT_BY_ID, NOTIFICATION_EVENTS, NOTIFICATION_GROUPS, sanitizeNotifications } from '../public/notificationEvents.js';
 import { REPLAY_WINDOW_SECONDS } from './safeWebhook.js';
-import { deployProfileInputs, withDeployProfileInputs } from './deployProfileInputs.js';
+import { NETWORK_RULE_KEY, checkConfigNetworkRule, deployProfileInputs, withDeployProfileInputs } from './deployProfileInputs.js';
 import { allowedResourceGroups, availableResourceGroups, checkConfigResourceGroup, enforceResourceGroup, mergeResourceGroupVars, resourceGroupIds, unavailableGroups, withResourceGroupPolicy } from './resourceGroups.js';
 import {
   EXPIRES_TAG,
@@ -745,6 +745,17 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     }
   }
 
+  /** Refuse (409) a configuration on the deploy profile whose template would create its account-level network rule. */
+  async function requireNetworkRuleOff(def, proj) {
+    let hasInput = false;
+    if (!(NETWORK_RULE_KEY in (def.inputs || {}))) {
+      const item = await catalogItemForLocator(def.locator_id, await store.getConfig());
+      const real = item?.inputsKnown === false ? await catalogService.realInputsFor?.(item, item.flavor).catch(() => null) : null;
+      hasInput = (real || item?.variables || []).some((v) => v?.key === NETWORK_RULE_KEY);
+    }
+    checkConfigNetworkRule(def.inputs, { hasInput, label: proj.name, consoleUrl: proj.consoleUrl });
+  }
+
   async function startExistingDeploy(projectId, session) {
     const { projects } = await safeListProjects(projectsService);
     const proj = projects.find((p) => p.id === projectId);
@@ -778,6 +789,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     if (admin && !config.demoMode && !usesProfile && !authz.method && !profileId && !authz.api_key) {
       throw httpError(409, `${proj.name} has no deploy authorization, because Workplane doesn't deploy Admins-only templates with its deploy profile. Finish in IBM Cloud Projects: deploy with your own access (${proj.consoleUrl || 'https://cloud.ibm.com/projects'}).`);
     }
+    if (usesProfile && !config.demoMode) await requireNetworkRuleOff(def, proj);
     // IBM Cloud Projects uses the profile only for projects it trusts: add this one again (no change when it's there).
     let trustIssue = null;
     if (usesProfile && typeof projectsService.ensureDeployTrust === 'function') {

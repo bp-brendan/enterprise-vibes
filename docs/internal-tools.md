@@ -116,7 +116,7 @@ Details and the frame limitation: [sharing.md](sharing.md#team-sign-in-share_mod
 
 ## Previewing and frames
 
-- The studio preview shows your tools as **you** (owner), through your private preview link. A connected agent's preview link is different: it shows the tools and reads saved data, but can't add, change or delete items. With Vibes Data on, the preview frame is allowed to talk to the site address so saving works there; it still can't touch the studio.
+- The studio preview shows your tools as **you** (owner), through your private preview link. A connected agent's preview link is different: it shows the tools and reads saved data, but can't add, change or delete items. An agent can still publish page JavaScript, which runs with your (the owner's) data rights when you open the page, so review an agent's pages before you open them. With Vibes Data on, the preview frame is allowed to talk to the site address so saving works there; it still can't touch the studio.
 - A tool embedded in some other page's frame can't sign anyone in; it shows **Open in a new tab**.
 - Data written from the preview is real data.
 

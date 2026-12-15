@@ -76,7 +76,7 @@ Write requests must send `Content-Type: application/json` (DELETE excepted).
 
 ## 5. What agent tokens cannot do
 
-Owner-only (agent tokens get `403`): creating or revoking agent tokens or deploy keys, connecting a repo, creating or revoking **share links** (`/api/share*`), owner setup (`/api/owner/claim`), inviting or removing colleagues (`/api/users*`), the studio Data panel API (`/api/data*`, including restore), setting a collection to `public-read`, and the watsonx.ai assistant (`POST /api/vibe`), so agents never spend the owner's token allowance. The preview URL an agent token gets (`siteUrl` in `GET /api/site` and MCP) opens every page and reads saved data, but can't add, change or delete items. To share the site, ask the owner to use the studio's **Share & export** panel.
+Owner-only (agent tokens get `403`): creating or revoking agent tokens or deploy keys, connecting a repo, creating or revoking **share links** (`/api/share*`), owner setup (`/api/owner/claim`), inviting or removing colleagues (`/api/users*`), the studio Data panel API (`/api/data*`, including restore), setting a collection to `public-read`, and the watsonx.ai assistant (`POST /api/vibe`), so agents never spend the owner's token allowance. The preview URL an agent token gets (`siteUrl` in `GET /api/site` and MCP) opens every page and reads saved data, but can't add, change or delete items. An agent can still publish page JavaScript, which runs with the owner's data rights when the owner opens the page. To share the site, ask the owner to use the studio's **Share & export** panel.
 
 Invited colleagues never get studio credentials: they can't reach the studio, `/api/*`, MCP or agent tokens at all; they only use hosted pages and `/_data` under the collection rules.
 
