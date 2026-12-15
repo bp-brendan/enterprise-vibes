@@ -1596,9 +1596,10 @@ input:disabled + span,
 .tc-code-inline-copy { cursor: pointer; border-radius: 4px; transition: background-color 120ms ease; }
 /* Inline copy: the shared copy button, compact beside the code; an invisible ::after makes the hit area 44px (2.5.8). */
 .tc-inline-copy { white-space: nowrap; }
-.tc-inline-copy-btn { min-height: 0 !important; min-width: 0 !important; position: relative; padding: 0 0.15rem; margin-left: 0.15rem; border: 0; background: transparent; vertical-align: -0.15em; gap: 0.2rem; font-size: 0.75rem; opacity: 0.6; }
+/* Same footprint as the old inline icon (0.75em + 0.3em gap), so lines wrap exactly as before. */
+.tc-inline-copy-btn { min-height: 0 !important; min-width: 0 !important; position: relative; padding: 0; margin-left: 0.3em; border: 0; border-radius: 3px; background: transparent; vertical-align: -0.05em; gap: 0.2rem; font-size: 0.75rem; line-height: 1; opacity: 0.6; }
 .tc-inline-copy-btn:hover, .tc-inline-copy-btn:focus-visible, .tc-inline-copy-btn.is-copied { opacity: 1; }
-.tc-inline-copy-btn svg { width: 0.85em; height: 0.85em; }
+.tc-inline-copy-btn svg { width: 1em; height: 1em; }
 .tc-inline-copy-btn::after { content: ''; position: absolute; top: calc(50% - 22px); bottom: calc(50% - 22px); left: calc(50% - 22px); right: calc(50% - 22px); }
 .tc-md-link { text-decoration: underline; }
 .tc-code-inline-copy:hover { background: color-mix(in srgb, var(--tc-accent-blue) 12%, var(--tc-surface-subtle)); }
