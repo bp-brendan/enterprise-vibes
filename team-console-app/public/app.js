@@ -6261,7 +6261,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
           lines.push(el('strong', { style: 'font-size:0.84rem;', text: `Provider: OpenAI-compatible endpoint${p.host ? ` (${p.host})` : ''}` }));
           lines.push(el('span', { class: 'tc-muted-sm', text: `Model: ${p.model || 'not set'}` }));
           if (!p.configured) lines.push(el('span', { class: 'tc-muted-sm', text: 'Not fully set up: llm_base_url, llm_model or the key is missing, so Ask uses watsonx.ai.' }));
-          lines.push(el('span', { class: 'tc-muted-sm', text: `Key: ${p.keySource === 'secrets-manager' ? 'Secrets Manager secret' : p.keySource === 'code-engine-secret' ? 'deployment secret (llm_api_key)' : 'none'}${p.keySetAt ? ` · set ${new Date(p.keySetAt).toLocaleString()}` : ''}` }));
+          lines.push(el('span', { class: 'tc-muted-sm', text: `${p.keySource === 'secrets-manager' ? 'Key read from Secrets Manager (llm_api_key_secret_crn; wins over llm_api_key)' : p.keySource === 'code-engine-secret' ? 'Key stored as a Code Engine secret (llm_api_key)' : 'Key: none'}${p.keySetAt ? ` · set ${new Date(p.keySetAt).toLocaleString()}` : ''}` }));
           lines.push(el('span', { class: 'tc-muted-sm', text: p.fallbackToWatsonx ? 'If the provider fails, Ask falls back to watsonx.ai.' : 'No fallback: if the provider fails, Ask shows its no-AI answers.' }));
         }
         lines.push(el('span', { class: 'tc-muted-sm', text: 'Change the provider, model or key in your Projects configuration (ai_provider, llm_base_url, llm_model), then Validate and Deploy.' }));
