@@ -9,7 +9,7 @@ import { BudgetExceeded } from './util.js';
 
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
-// state_reason the broker writes when it stops metering an instance Resource Controller no longer bills.
+// state_reason on instances an earlier version of this job stopped billing. It no longer stops any (see handleOrphans).
 export const ORPHAN_REASON = 'BROKER_RECONCILE_ORPHAN';
 
 async function getState(db) {
@@ -78,13 +78,10 @@ export async function continueReconcile(ctx, reserve = 1) {
   if (status === 'ok' && drift > 0) {
     await raiseAlert(ctx, 'drift', `Reconciliation pass ${state.gen} found ${drift} instance(s) out of step with IBM Cloud. See the drift table.`);
   }
-  if (orphans && orphans.stopped.length) {
-    await raiseAlert(ctx, 'orphan', `Stopped metering ${orphans.stopped.length} instance(s) that Resource Controller no longer lists as active (state_reason ${ORPHAN_REASON}).`);
+  if (orphans && orphans.found) {
+    await raiseAlert(ctx, 'orphan', `Resource Controller doesn't list ${orphans.found} instance(s) we bill as active. Billing was NOT stopped. Check them in IBM Cloud (drift kind missing_in_ibm).`);
   }
-  if (orphans && orphans.held) {
-    await raiseAlert(ctx, 'orphan_guard', `Reconciliation found ${orphans.held} orphan(s) but the Resource Controller list looked incomplete; metering was NOT stopped. Review the drift table.`);
-  }
-  return { status, drift, gen: state.gen, stopped: orphans ? orphans.stopped.length : 0, resumed: orphans ? orphans.resumed.length : 0 };
+  return { status, drift, gen: state.gen, orphans: orphans ? orphans.found : 0, resumed: orphans ? orphans.resumed.length : 0 };
 }
 
 async function finishPass(ctx, state) {
@@ -120,54 +117,55 @@ async function finishPass(ctx, state) {
   return row.n;
 }
 
-// Orphans: instances the broker still meters (enabled, not deleted) that Resource Controller no longer lists as
-// billable (absent, removed or pending reclamation), e.g. a DELETE or reclamation disable IBM never delivered.
-// Metering stops now (open plan period closed, instance disabled with ORPHAN_REASON, logged in state_changes).
-// Instances created in the last hour are skipped (Resource Controller lists are eventually consistent). If the list
-// looks incomplete (nothing seen at all while several would be stopped) nothing is stopped and an alert is raised.
-// Self-healing: an instance stopped this way that Resource Controller lists as active again is resumed.
+// Orphans: instances the broker still bills (enabled, not deleted) that Resource Controller doesn't list as billable
+// (absent, removed or pending reclamation), e.g. a DELETE IBM never delivered. ALERT ONLY: that API normally lists only
+// the caller's own account, and IBM hasn't confirmed that ours can list customers' instances, so "absent" may just mean
+// "not visible to us" and stopping would end billing for real customers. Instances created in the last hour are skipped
+// (lists are eventually consistent). An instance stopped by the earlier version of this job resumes when it is listed as
+// active, unless IBM has changed its state since.
 async function handleOrphans(ctx, state) {
   const db = ctx.env.DB;
   const now = ctx.now();
   const match = '(s.guid = i.id OR s.crn = i.resource_instance_crn)';
   const billable = "COALESCE(s.state, '') NOT IN ('removed', 'pending_reclamation')";
-  const [{ results: orphans }, { results: back }, seen] = await Promise.all([
+  const [orphans, { results: back }] = await Promise.all([
     db.prepare(
-      `SELECT i.id FROM instances i WHERE i.deleted_at IS NULL AND i.enabled = 1 AND i.created_at < ?
+      `SELECT COUNT(*) AS n FROM instances i WHERE i.deleted_at IS NULL AND i.enabled = 1 AND i.created_at < ?
        AND NOT EXISTS (SELECT 1 FROM recon_seen s WHERE ${match} AND ${billable})`
-    ).bind((state.started_at || now) - HOUR_MS).all(),
+    ).bind((state.started_at || now) - HOUR_MS).first(),
     db.prepare(
       `SELECT i.id FROM instances i WHERE i.deleted_at IS NULL AND i.enabled = 0 AND i.state_reason = ?
        AND EXISTS (SELECT 1 FROM recon_seen s WHERE ${match} AND s.state = 'active')`
     ).bind(ORPHAN_REASON).all(),
-    db.prepare('SELECT COUNT(*) AS n FROM recon_seen').first(),
   ]);
-  const out = { stopped: [], resumed: back.map((r) => r.id), held: 0 };
-  let stop = orphans;
-  if (seen.n === 0 && orphans.length > 1) {
-    out.held = orphans.length;
-    stop = [];
-  }
   const stmts = [];
-  for (const { id } of stop) {
-    out.stopped.push(id);
+  for (const { id } of back) {
+    // Conditions repeated here: IBM may have disabled or deleted it since the SELECT. The log line follows the result.
     stmts.push(
-      db.prepare('UPDATE plan_periods SET end_ms = ? WHERE instance_id = ? AND end_ms IS NULL').bind(now, id),
-      db.prepare('UPDATE instances SET enabled = 0, state_reason = ?, state_initiator = ?, state_changed_at = ?, updated_at = ? WHERE id = ?')
-        .bind(ORPHAN_REASON, 'broker-reconcile', now, now, id),
-      db.prepare('INSERT INTO state_changes (instance_id, enabled, reason_code, initiator, at) VALUES (?, 0, ?, ?, ?)')
-        .bind(id, ORPHAN_REASON, 'broker-reconcile', now)
+      db.prepare(`UPDATE instances SET enabled = 1, state_reason = 'BROKER_RECONCILE_ACTIVE', state_initiator = 'broker-reconcile',
+          state_changed_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL AND enabled = 0 AND state_reason = ?`)
+        .bind(now, now, id, ORPHAN_REASON),
+      openPeriod(db, id, now),
+      db.prepare(`INSERT INTO state_changes (instance_id, enabled, reason_code, initiator, at)
+          SELECT id, 1, state_reason, state_initiator, ? FROM instances WHERE id = ? AND state_reason = 'BROKER_RECONCILE_ACTIVE' AND state_changed_at = ?`)
+        .bind(now, id, now)
     );
   }
-  for (const r of back) {
-    stmts.push(
-      db.prepare("UPDATE instances SET enabled = 1, state_reason = 'BROKER_RECONCILE_ACTIVE', state_initiator = ?, state_changed_at = ?, updated_at = ? WHERE id = ?")
-        .bind('broker-reconcile', now, now, r.id),
-      openPeriod(db, r.id, now),
-      db.prepare("INSERT INTO state_changes (instance_id, enabled, reason_code, initiator, at) VALUES (?, 1, 'BROKER_RECONCILE_ACTIVE', ?, ?)")
-        .bind(r.id, 'broker-reconcile', now)
-    );
+  const results = stmts.length ? await db.batch(stmts) : [];
+  return { found: orphans.n, resumed: back.filter((_, i) => results[i * 3].meta.changes).map((r) => r.id) };
+}
+
+// Billing follows the open plan period, so it must match the instance: one open period while enabled, none while
+// disabled or deleted. Checked daily from D1 alone, so it works even when Resource Controller doesn't.
+export async function checkPeriods(ctx) {
+  const row = await ctx.env.DB.prepare(
+    `SELECT COALESCE(SUM(live = 1 AND plan = 'standard' AND open = 0), 0) AS unbilled, COALESCE(SUM(open > live), 0) AS overbilled FROM (
+       SELECT i.plan, (i.enabled = 1 AND i.deleted_at IS NULL) AS live,
+         (SELECT COUNT(*) FROM plan_periods p WHERE p.instance_id = i.id AND p.end_ms IS NULL) AS open FROM instances i)`
+  ).first();
+  if (row.unbilled || row.overbilled) {
+    await raiseAlert(ctx, 'period_mismatch',
+      `${row.unbilled} enabled Standard instance(s) have no open plan period (not billed) and ${row.overbilled} instance(s) have one they shouldn't (billed while disabled or deleted, or twice). See the runbook.`);
   }
-  if (stmts.length) await db.batch(stmts);
-  return out;
+  return { unbilled: row.unbilled, overbilled: row.overbilled };
 }

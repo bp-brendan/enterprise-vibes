@@ -2,7 +2,8 @@
 // https://cloud.ibm.com/docs/sell?topic=sell-service-metering-integration and https://cloud.ibm.com/apidocs/usage-metering
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawnSync, execFile } from 'node:child_process';
+import { createServer } from 'node:http';
 import { env as mkEnv, fakeFetch, iamOk, T0, H } from './fakes.js';
 import { call, provisionBody } from './helpers.js';
 import { handleScheduled } from '../src/index.js';
@@ -128,12 +129,12 @@ test('disable and enable: same month adds nothing, a month disabled throughout i
 test('runs missed around the turn of the month are caught up for both months', async () => {
   const e = mkEnv();
   await prov(e, 'late', 'plan-std', FEB - 10 * M);
-  await prov(e, 'gone', 'plan-std', FEB - 9 * M);
+  await prov(e, 'gone', 'plan-std', FEB - 12 * M);
   await del(e, 'gone', FEB - 5 * M);
   const f = ok();
   await run(e, FEB + 5 * H, f);
   assert.deepEqual(billed(e, 'late'), ['2027-01-31T23:50', '2027-02-01T00:00']);
-  assert.deepEqual(billed(e, 'gone'), ['2027-01-31T23:51']);
+  assert.deepEqual(billed(e, 'gone'), ['2027-01-31T23:48']);
   assert.equal(sentIn(f).length, 3);
 });
 
@@ -186,7 +187,7 @@ test('only a per-record 201 counts as accepted; a missing or other status is sen
 test('retries: every hourly run, warned early, expired at two days as lost revenue and never sent again', async () => {
   const e = mkEnv({ ALERT_WEBHOOK: 'https://hooks.example.com/x' });
   const hooks = [];
-  const reject = () => fakeFetch([iamOk, all(400, { code: 'bad' }), ['hooks.example.com', (u, i) => (hooks.push(JSON.parse(i.body).kind), {})]]);
+  const reject = () => fakeFetch([iamOk, all(400, { code: 'bad', message: 'instance crn:v1:bluemix:public:teamspace:us-south:a/acct-1:i:: refused' }), ['hooks.example.com', (u, i) => (hooks.push(JSON.parse(i.body)), {})]]);
   await prov(e, 'i', 'plan-std', T0);
   for (let h = 0; h < 48; h++) {
     const f = reject();
@@ -203,7 +204,9 @@ test('retries: every hourly run, warned early, expired at two days as lost reven
   assert.equal(sentIn(f).length, 0);
   assert.deepEqual(e.DB.q('SELECT status, attempts FROM usage_queue'), [{ status: 'expired', attempts: 48 }]);
   assert.match(alerts(e, 'metering_expired')[0].message, /lost revenue/);
-  assert.ok(hooks.includes('metering_expiring') && hooks.includes('metering_expired'));
+  assert.ok(['metering_expiring', 'metering_expired'].every((k) => hooks.some((h) => h.kind === k)));
+  assert.match(hooks.find((h) => h.kind === 'metering_expiring').text, /Last answer: 400 bad\./);
+  assert.doesNotMatch(JSON.stringify(hooks) + JSON.stringify(e.DB.q('SELECT message FROM alerts')), /crn:|acct-1/, 'IBM\'s message stays in D1');
   // The month stays closed: not sent again, not queued again, alerted once. The next month is billed as usual.
   const late = ok();
   await run(e, T0 + 60 * H, late);
@@ -236,6 +239,87 @@ test('records IBM refuses go behind good ones', async () => {
   assert.match(sentIn(f)[0].resource_instance_id, /:good::/);
 });
 
+// IBM refuses the whole request when `bad` matches one of its records; otherwise accepts every record.
+const poison = (bad, status = 400) => fakeFetch([iamOk, ['/usage', (u, init) => {
+  const recs = JSON.parse(init.body);
+  return recs.some((r) => bad.test(r.resource_instance_id)) ? { status, body: {} } : { status: 202, body: { resources: recs.map(() => ({ status: 201 })) } };
+}]]);
+
+test('one record that makes IBM refuse the request is isolated in that run and sent alone from then on', async () => {
+  for (const [bad, n] of [[/:s0:/, 120], [/:s99:/, 120], [/:s(3|57|58):/, 120]]) {
+    const e = mkEnv();
+    for (let i = 0; i < n; i++) await prov(e, `s${i}`, 'plan-std', T0 + i);
+    const count = e.DB.q('SELECT id FROM instances').filter((r) => bad.test(`:${r.id}:`)).length;
+    const f = poison(bad);
+    const r = await run(e, T0 + H, f);
+    assert.equal(r.sent, n - count, String(bad));
+    assert.equal(r.failed, count);
+    assert.equal(r.status, 'partial');
+    assert.ok(f.calls.length <= 45);
+    assert.ok(e.DB.q("SELECT instance_id, rejected FROM usage_queue WHERE status = 'pending'").every((x) => x.rejected === 2 && bad.test(`:${x.instance_id}:`)));
+    await prov(e, 'later', 'plan-std', T0 + H);
+    const g = poison(bad);
+    assert.equal((await run(e, T0 + 2 * H, g)).sent, 1);
+    const sizes = g.calls.filter((c) => c.url.includes('/usage')).map((c) => JSON.parse(c.init.body).length);
+    assert.deepEqual(sizes, Array(1 + count).fill(1), 'the good record first, then each bad one alone');
+    assert.equal((await run(e, T0 + 3 * H)).sent, count, 'they go through once fixed');
+  }
+});
+
+test('when IBM refuses every request the run stops early and fails, so the streak alert fires', async () => {
+  const e = mkEnv();
+  for (let i = 0; i < 100; i++) await prov(e, `s${i}`, 'plan-std', T0);
+  const f = poison(/./, 404);
+  const r = await run(e, T0 + H, f);
+  assert.equal(r.status, 'failed');
+  assert.ok(f.calls.filter((c) => c.url.includes('/usage')).length <= 11);
+  await run(e, T0 + 2 * H, poison(/./, 404));
+  assert.equal(alerts(e, 'metering').length, 1);
+  for (let h = 3; h < 8; h++) await run(e, T0 + h * H);
+  assert.equal(e.DB.q("SELECT COUNT(*) n FROM usage_queue WHERE status = 'sent'")[0].n, 100, 'nothing was lost');
+});
+
+test('an outage or a spent budget in the middle of a split keeps what IBM already accepted', async () => {
+  const e = mkEnv();
+  for (let i = 0; i < 100; i++) await prov(e, `s${i}`, 'plan-std', T0 + i);
+  let calls = 0;
+  const f = fakeFetch([iamOk, ['/usage', (u, init) => (++calls === 1 ? { status: 400 } : calls === 2 ? { status: 202, body: { resources: JSON.parse(init.body).map(() => ({ status: 201 })) } } : { status: 503 })]]);
+  const r = await run(e, T0 + H, f);
+  assert.equal(r.sent, 50);
+  assert.equal(r.status, 'failed');
+  assert.equal(calls, 3);
+  assert.equal((await run(e, T0 + 2 * H)).sent, 50);
+  const small = mkEnv({ MAX_SUBREQUESTS: '6' });
+  for (let i = 0; i < 100; i++) await prov(small, `s${i}`, 'plan-std', T0 + i);
+  const g = poison(/:s99:/);
+  await run(small, T0 + H, g);
+  assert.ok(g.calls.length <= 6);
+  for (let h = 2; h < 12; h++) await run(small, T0 + h * H, poison(/:s99:/));
+  assert.equal(small.DB.q("SELECT COUNT(*) n FROM usage_queue WHERE status = 'sent'")[0].n, 99);
+});
+
+test('a provision the platform gave up on and deleted within the grace period is never reported', async () => {
+  const e = mkEnv();
+  const t = T0 + H - 60_000; // created a minute before a run
+  await prov(e, 'timedout', 'plan-std', t);
+  await prov(e, 'kept', 'plan-std', t);
+  const f = ok();
+  await run(e, t + 60_000, f);
+  assert.equal(sentIn(f).length, 0, 'too young to report: its DELETE may be on the way');
+  assert.equal((await del(e, 'timedout', t + 90_000)).status, 200);
+  await run(e, T0 + 2 * H, f);
+  await run(e, FEB + 5 * M, f);
+  assert.deepEqual(billed(e, 'timedout'), []);
+  assert.deepEqual(billed(e, 'kept'), ['2027-01-04T00:59', '2027-02-01T00:00']);
+  // Five minutes is the limit; from there it is an ordinary instance.
+  await prov(e, 'short', 'plan-std', FEB + H);
+  await del(e, 'short', FEB + H + 5 * M - 1);
+  await prov(e, 'long', 'plan-std', FEB + H);
+  await del(e, 'long', FEB + H + 5 * M);
+  await run(e, FEB + 2 * H);
+  assert.deepEqual([billed(e, 'short').length, billed(e, 'long').length], [0, 1]);
+});
+
 test('submit-test-usage.mjs dry run builds the same record', () => {
   const script = new URL('../scripts/submit-test-usage.mjs', import.meta.url).pathname;
   const go = (...extra) => spawnSync(process.execPath, [script, '--service-id', 's', '--plan', 'p', '--instance', 'crn:x', ...extra], { encoding: 'utf8', env: { PATH: process.env.PATH } });
@@ -246,6 +330,38 @@ test('submit-test-usage.mjs dry run builds the same record', () => {
   assert.deepEqual(rec.measured_usage, [{ measure: 'INSTANCE', quantity: 1 }]);
   assert.match(go('--at', String(T0 - 365 * D)).stderr, /two days/);
   assert.equal(go('--at', 'x').status, 2);
+});
+
+test('submit-test-usage.mjs --send succeeds only on a 201 for the record', async () => {
+  const script = new URL('../scripts/submit-test-usage.mjs', import.meta.url).pathname;
+  let answer;
+  const server = createServer((req, res) => {
+    req.resume();
+    const [status, body] = req.url.includes('/identity/token') ? [200, '{"access_token":"tok"}'] : answer; // pragma: allowlist secret
+    res.writeHead(status, { 'content-type': 'application/json' }).end(body);
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const go = () => new Promise((resolve) => {
+    execFile(process.execPath, [script, '--service-id', 's', '--plan', 'p', '--instance', 'crn:x', '--iam-url', base, '--metering-url', base, '--send'],
+      { env: { PATH: process.env.PATH, IBM_METERING_APIKEY: 'k' } }, (err) => resolve(err ? err.code : 0)); // pragma: allowlist secret
+  });
+  try {
+    for (const [a, code] of [
+      [[202, '{"resources":[{"status":201}]}'], 0],
+      [[202, '{"resources":[{"status":202}]}'], 1],
+      [[202, '{"resources":[{"status":400}]}'], 1],
+      [[202, '{"resources":[]}'], 1],
+      [[202, '{}'], 1],
+      [[202, 'oops'], 1],
+      [[500, '{"resources":[{"status":201}]}'], 1],
+    ]) {
+      answer = a;
+      assert.equal(await go(), code, a.join(' '));
+    }
+  } finally {
+    server.close();
+  }
 });
 
 test('IAM failure fails the run; two consecutive failures raise one alert and call ALERT_WEBHOOK', async () => {

@@ -92,12 +92,13 @@ const res = await fetch(url, {
 const text = await res.text();
 console.log(`\nHTTP ${res.status}`);
 console.log(text);
-let ok = res.status === 202 || res.status === 201 || res.status === 200;
+// IBM's 202 only means the payload arrived: each record needs its own 201.
+let ok = false;
 try {
   const statuses = (JSON.parse(text).resources || []).map((r) => Number(r.status));
-  if (statuses.length) ok = ok && statuses.every((s) => s === 201);
+  ok = res.status === 202 && statuses.length === records.length && statuses.every((s) => s === 201);
 } catch {
-  /* non-JSON body: rely on the HTTP status */
+  /* no JSON body: not accepted */
 }
 console.log(ok ? '\nAccepted. Screenshot this output for the Partner Center evidence.' : '\nNot accepted: fix the record and resend (IBM expects 201 per record).');
 process.exit(ok ? 0 : 1);

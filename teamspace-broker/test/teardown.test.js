@@ -107,48 +107,65 @@ const rcFetch = (resources) =>
   fakeFetch([iamOk, meteringOk, ['/v2/resource_instances', () => ({ body: { next_url: null, resources } })]]);
 const daily = (e, at, resources) => handleScheduled(DAILY_CRON, e, rcFetch(resources), () => at);
 
-test('reconciliation stops metering orphans (absent or pending reclamation) with an alert, and resumes if they return', async () => {
-  const e = mkEnv();
-  await prov(e, 'keep', T0, 'a');
-  await prov(e, 'absent', T0, 'b');
-  await prov(e, 'reclaiming', T0, 'c');
-  await prov(e, 'fresh', T0 + 4 * H + 30 * M, 'd'); // newer than an hour: not judged yet
-  const r = await daily(e, T0 + 5 * H, [rc('keep'), rc('reclaiming', 'pending_reclamation')]);
-  assert.equal(r.reconcile.status, 'ok');
-  assert.equal(r.reconcile.stopped, 2);
-  const rows = Object.fromEntries(e.DB.q('SELECT id, enabled, state_reason FROM instances').map((x) => [x.id, [x.enabled, x.state_reason]]));
-  assert.deepEqual(rows.absent, [0, ORPHAN_REASON]);
-  assert.deepEqual(rows.reclaiming, [0, ORPHAN_REASON]);
-  assert.deepEqual(rows.keep, [1, null]);
-  assert.deepEqual(rows.fresh, [1, null]);
-  assert.equal(e.DB.q("SELECT COUNT(*) n FROM alerts WHERE kind = 'orphan'")[0].n, 1);
-  assert.equal(e.DB.q('SELECT COUNT(*) n FROM state_changes WHERE reason_code = ?', ORPHAN_REASON)[0].n, 2);
-  await hourly(e, T0 + 7 * H + 5 * M);
-  for (const id of ['absent', 'reclaiming', 'keep']) assert.equal(usage(e, id).length, 1);
-  const health = await handleRequest(new Request('https://broker.example.com/health'), e, T0 + 7 * H + 6 * M);
-  assert.equal((await health.json()).orphans_stopped, 2);
-  // Next day "absent" is listed active again (it was a listing gap): metering resumes; a second pass stops nobody new.
-  const r2 = await daily(e, T0 + 29 * H, [rc('keep'), rc('absent'), rc('fresh'), rc('reclaiming', 'pending_reclamation')]);
-  assert.equal(r2.reconcile.resumed, 1);
-  assert.equal(r2.reconcile.stopped, 0);
-  assert.equal(e.DB.q("SELECT enabled FROM instances WHERE id = 'absent'")[0].enabled, 1);
-  assert.equal(e.DB.q("SELECT COUNT(*) n FROM plan_periods WHERE instance_id = 'absent' AND end_ms IS NULL")[0].n, 1);
-  await hourly(e, T0 + 30 * 24 * H); // February: the orphan stopped in January is not billed
-  assert.equal(usage(e, 'reclaiming').length, 1);
-  assert.equal(usage(e, 'keep').length, 2);
-  // A late IBM DELETE for the stopped one still succeeds and stays closed.
-  assert.equal((await del(e, 'reclaiming', T0 + 30 * H)).status, 200);
-  assert.equal((await del(e, 'reclaiming', T0 + 30 * H)).status, 410);
+test('reconciliation only alerts about instances Resource Controller does not list: billing goes on', async () => {
+  for (const list of [[], [rc('keep'), rc('reclaiming', 'pending_reclamation')]]) {
+    const e = mkEnv();
+    await prov(e, 'keep', T0, 'a');
+    await prov(e, 'absent', T0, 'b');
+    await prov(e, 'reclaiming', T0, 'c');
+    await prov(e, 'fresh', T0 + 4 * H + 30 * M, 'd'); // newer than an hour: not judged yet
+    const r = await daily(e, T0 + 5 * H, list);
+    assert.equal(r.reconcile.status, 'ok');
+    assert.equal(r.reconcile.orphans, list.length ? 2 : 3);
+    assert.match(e.DB.q("SELECT message FROM alerts WHERE kind = 'orphan'")[0].message, /NOT stopped/);
+    assert.equal(e.DB.q('SELECT COUNT(*) n FROM instances WHERE enabled = 1')[0].n, 4);
+    assert.equal(e.DB.q('SELECT COUNT(*) n FROM plan_periods WHERE end_ms IS NULL')[0].n, 4);
+    await hourly(e, T0 + 30 * 24 * H);
+    assert.equal(usage(e, 'absent').length, 2, 'January and February');
+  }
 });
 
-test('reconciliation guard: an empty Resource Controller list never stops several instances at once', async () => {
+test('reconciliation resumes an instance an earlier version stopped, unless IBM disabled it since', async () => {
+  const stopped = async () => {
+    const e = mkEnv();
+    await prov(e, 'i');
+    await state(e, 'i', { enabled: false, reason_code: ORPHAN_REASON }, T0 + H);
+    return e;
+  };
+  const e = await stopped();
+  assert.equal((await daily(e, T0 + 5 * H, [rc('i')])).reconcile.resumed, 1);
+  assert.deepEqual(e.DB.q('SELECT enabled, state_reason FROM instances'), [{ enabled: 1, state_reason: 'BROKER_RECONCILE_ACTIVE' }]);
+  assert.equal(e.DB.q('SELECT COUNT(*) n FROM plan_periods WHERE end_ms IS NULL')[0].n, 1);
+  assert.equal(e.DB.q("SELECT COUNT(*) n FROM state_changes WHERE reason_code = 'BROKER_RECONCILE_ACTIVE'")[0].n, 1);
+  // IBM suspends it between the job's read and its write: the suspension wins.
+  const s = await stopped();
+  const batch = s.DB.batch.bind(s.DB);
+  s.DB.batch = async (stmts) => {
+    if (stmts.some((x) => x.sql.includes("state_reason = 'BROKER_RECONCILE_ACTIVE', state_initiator"))) {
+      s.DB.batch = batch;
+      await state(s, 'i', { enabled: false, reason_code: 'IBMCLOUD_ACCT_SUSPEND' }, T0 + 5 * H);
+    }
+    return batch(stmts);
+  };
+  assert.equal((await daily(s, T0 + 5 * H, [rc('i')])).reconcile.resumed, 0);
+  assert.deepEqual(s.DB.q('SELECT enabled, state_reason FROM instances'), [{ enabled: 0, state_reason: 'IBMCLOUD_ACCT_SUSPEND' }]);
+  assert.equal(s.DB.q('SELECT COUNT(*) n FROM plan_periods WHERE end_ms IS NULL')[0].n, 0);
+});
+
+test('the daily job reports instances whose plan period does not match their state, even without Resource Controller', async () => {
   const e = mkEnv();
-  await prov(e, 'x', T0, 'a');
-  await prov(e, 'y', T0, 'b');
-  const r = await daily(e, T0 + 5 * H, []);
-  assert.equal(r.reconcile.stopped, 0);
-  assert.equal(e.DB.q('SELECT COUNT(*) n FROM instances WHERE enabled = 1')[0].n, 2);
-  assert.equal(e.DB.q("SELECT COUNT(*) n FROM alerts WHERE kind = 'orphan_guard'")[0].n, 1);
+  for (const id of ['fine', 'unbilled', 'off', 'gone', 'twice']) await prov(e, id, T0, id);
+  await prov(e, 'free', T0, 'f', 'plan-free');
+  const down = () => fakeFetch([iamOk, ['/v2/resource_instances', () => ({ status: 500 })]]);
+  const check = async (at) => (await handleScheduled(DAILY_CRON, e, down(), () => at)).periods;
+  assert.deepEqual(await check(T0 + H), { unbilled: 0, overbilled: 0 });
+  assert.equal(e.DB.q("SELECT COUNT(*) n FROM alerts WHERE kind = 'period_mismatch'")[0].n, 0);
+  e.DB.raw.exec(`UPDATE plan_periods SET end_ms = start_ms + 1 WHERE instance_id = 'unbilled';
+    UPDATE instances SET enabled = 0 WHERE id = 'off';
+    UPDATE instances SET deleted_at = 5 WHERE id = 'gone';
+    INSERT INTO plan_periods (instance_id, plan, plan_id, start_ms) VALUES ('twice', 'standard', 'plan-std', 1)`);
+  assert.deepEqual(await check(T0 + 25 * H), { unbilled: 1, overbilled: 3 });
+  assert.match(e.DB.q("SELECT message FROM alerts WHERE kind = 'period_mismatch'")[0].message, /^1 enabled .* 3 instance/);
 });
 
 test('health reports D1 ok and the last metering run age; stale metering is degraded', async () => {

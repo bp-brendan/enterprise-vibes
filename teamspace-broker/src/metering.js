@@ -2,8 +2,8 @@
 // month in which it spent any time on Standard, queued in D1 and sent to IBM's Usage Metering API in batches of at
 // most 100. IBM prorates the month the instance was created in and charges later months in full; we never prorate.
 // https://cloud.ibm.com/docs/sell?topic=sell-service-metering-integration#meter-integration-type-monthlyproration
-import { SUBMIT_WINDOW_MS } from './config.js';
-import { submitUsage, iamToken } from './ibm.js';
+import { SUBMIT_WINDOW_MS, PROVISION_GRACE_MS } from './config.js';
+import { submitUsage, iamToken, IbmError } from './ibm.js';
 import { startRun, finishRun, checkMeteringStreak, raiseAlert } from './monitor.js';
 import { BudgetExceeded } from './util.js';
 
@@ -24,7 +24,7 @@ const monthStart = (ms, offset = 0) => Date.UTC(new Date(ms).getUTCFullYear(), n
 // the 1st at 00:00 UTC. It is therefore always inside the instance's life (IBM answers 400 otherwise) and is the first
 // day IBM bills. Deleting, disabling or leaving Standard later in the month changes nothing, and coming back in the
 // same month adds nothing: UNIQUE (instance_id, month). Time spent deleted, disabled or on Free has no plan period,
-// so a month made only of that is never billed.
+// so a month made only of that is never billed. Nor is an instance deleted within PROVISION_GRACE_MS of its creation.
 export async function enqueue(ctx) {
   const db = ctx.env.DB;
   const now = ctx.now();
@@ -37,9 +37,10 @@ export async function enqueue(ctx) {
        SELECT p.instance_id, ?, COALESCE(i.resource_instance_crn, i.id), p.plan_id, i.region, ?, MIN(MAX(p.start_ms, ?))
        FROM plan_periods p JOIN instances i ON i.id = p.instance_id
        WHERE p.plan = 'standard' AND p.start_ms < ? AND (p.end_ms IS NULL OR p.end_ms > MAX(p.start_ms, ?))
+       AND i.created_at <= ? AND (i.deleted_at IS NULL OR i.deleted_at - i.created_at >= ?)
        AND NOT EXISTS (SELECT 1 FROM usage_queue q WHERE q.instance_id = p.instance_id AND q.month = ?)
        GROUP BY p.instance_id`
-    ).bind(new Date(from).toISOString().slice(0, 7), ctx.cfg.measure, from, to, from, new Date(from).toISOString().slice(0, 7));
+    ).bind(new Date(from).toISOString().slice(0, 7), ctx.cfg.measure, from, to, from, now - PROVISION_GRACE_MS, PROVISION_GRACE_MS, new Date(from).toISOString().slice(0, 7));
   }));
   return results.reduce((n, r) => n + r.meta.changes, 0);
 }
@@ -54,52 +55,82 @@ export async function expireOld(ctx) {
 }
 
 // The cron is hourly although billing is monthly: new instances are reported within the hour and everything unsent is
-// retried every run (about 48 tries inside IBM's two days). Slightly under an hour, so a
-// cron that fires a little early still retries, and an extra run in between doesn't.
+// retried every run (about 48 tries inside IBM's two days). Slightly under an hour, so a cron that fires a little early still retries, and an extra run in between doesn't.
 const RETRY_MS = 50 * 60_000;
+
+const toRecord = (r) => ({
+  resource_instance_id: r.resource_instance_crn,
+  plan_id: r.plan_id,
+  region: r.region,
+  start: r.at, // IBM: start and end must be the same for monthly proration
+  end: r.at,
+  measured_usage: [{ measure: r.measure, quantity: r.quantity }],
+});
+
+// Whole-request refusals in a run that has had nothing accepted: one bad record among 100 takes at most 8 to isolate,
+// so more than this means the fault isn't in a record. Stop splitting and fail the run.
+const MAX_REFUSALS = 10;
+
+// Send rows, halving on a refused request until the record that causes it stands alone. Fills `outcomes` (row id →
+// outcome) as it goes, so what IBM accepted is kept whatever happens next. Returns false to stop the run; rows without
+// an outcome were not tried and stay due.
+async function sendSplit(ctx, rows, outcomes, tally) {
+  if (ctx.budget.remaining() < (ctx.token ? 2 : 3)) return false; // keep one for the alert webhook
+  try {
+    const result = await submitUsage(ctx, rows.map(toRecord));
+    rows.forEach((r, i) => outcomes.set(r.id, result[i]));
+    if (result.some((o) => o.ok)) tally.accepted = true;
+    return true;
+  } catch (err) {
+    if (err instanceof BudgetExceeded) return false;
+    // Our own messages carry no customer data; anything else (a network error) is summed up.
+    const code = err instanceof IbmError ? err.message : 'no answer from IBM';
+    if (err.refused) {
+      tally.refusals++;
+      if (rows.length === 1) outcomes.set(rows[0].id, { ok: false, rejected: 2, error: err.message, code });
+      if (tally.refusals > MAX_REFUSALS && !tally.accepted) {
+        tally.requestFailed = err.message;
+        return false;
+      }
+      if (rows.length === 1) return true;
+      const half = Math.ceil(rows.length / 2);
+      return (await sendSplit(ctx, rows.slice(0, half), outcomes, tally)) && (await sendSplit(ctx, rows.slice(half), outcomes, tally));
+    }
+    tally.requestFailed = err.message; // IBM or IAM is unhappy: try again next run rather than burn subrequests
+    for (const r of rows) outcomes.set(r.id, { ok: false, rejected: r.rejected, error: err.message, code });
+    return false;
+  }
+}
 
 export async function submitDue(ctx) {
   const db = ctx.env.DB;
-  const tally = { sent: 0, failed: 0, expired: 0, requestFailed: null };
-  for (let b = 0; b < ctx.cfg.maxBatchesPerRun; b++) {
-    if (ctx.budget.remaining() < (ctx.token ? 2 : 3)) break; // keep one for the alert webhook
-    // Closest to IBM's deadline first, but records IBM itself refused go last so they can't hold up good ones.
-    const { results: due } = await db
-      .prepare("SELECT * FROM usage_queue WHERE status = 'pending' AND next_attempt_at <= ? ORDER BY rejected, at, id LIMIT ?")
+  const tally = { sent: 0, failed: 0, expired: 0, requestFailed: null, refusals: 0, accepted: false };
+  for (let b = 0, more = true; more && b < ctx.cfg.maxBatchesPerRun; b++) {
+    // Closest to IBM's deadline first, but records IBM refused go last so they can't hold up good ones. Those that
+    // break a whole request are sent alone, least tried first.
+    let { results: due } = await db
+      .prepare(`SELECT * FROM usage_queue WHERE status = 'pending' AND next_attempt_at <= ?
+        ORDER BY rejected, CASE rejected WHEN 2 THEN attempts ELSE 0 END, at, id LIMIT ?`)
       .bind(ctx.now(), BATCH)
       .all();
     if (!due.length) break;
-    const records = due.map((r) => ({
-      resource_instance_id: r.resource_instance_crn,
-      plan_id: r.plan_id,
-      region: r.region,
-      start: r.at, // IBM: start and end must be the same for monthly proration
-      end: r.at,
-      measured_usage: [{ measure: r.measure, quantity: r.quantity }],
-    }));
-    let outcomes;
-    try {
-      outcomes = await submitUsage(ctx, records);
-    } catch (err) {
-      if (err instanceof BudgetExceeded) break;
-      tally.requestFailed = err.message;
-      outcomes = due.map(() => ({ ok: false, error: err.message }));
-    }
+    due = due[0].rejected === 2 ? due.slice(0, 1) : due.filter((r) => r.rejected !== 2);
+    const outcomes = new Map();
+    more = await sendSplit(ctx, due, outcomes, tally);
     const now = ctx.now();
-    const stmts = due.map((r, i) => {
-      const o = outcomes[i];
+    const stmts = due.filter((r) => outcomes.has(r.id)).map((r) => {
+      const o = outcomes.get(r.id);
       if (o.ok) {
         tally.sent++;
-        return db.prepare("UPDATE usage_queue SET status = 'sent', sent_at = ?, attempts = attempts + 1, rejected = 0, last_error = ? WHERE id = ?")
+        return db.prepare("UPDATE usage_queue SET status = 'sent', sent_at = ?, attempts = attempts + 1, rejected = 0, last_error = ?, last_code = NULL WHERE id = ?")
           .bind(now, o.duplicate ? 'duplicate (already recorded)' : null, r.id);
       }
       if (o.expired) tally.expired++;
       else tally.failed++;
-      return db.prepare('UPDATE usage_queue SET status = ?, attempts = attempts + 1, rejected = ?, next_attempt_at = ?, last_error = ? WHERE id = ?')
-        .bind(o.expired ? 'expired' : 'pending', o.rejected ? 1 : 0, now + RETRY_MS, String(o.error || 'rejected').slice(0, 300), r.id);
+      return db.prepare('UPDATE usage_queue SET status = ?, attempts = attempts + 1, rejected = ?, next_attempt_at = ?, last_error = ?, last_code = ? WHERE id = ?')
+        .bind(o.expired ? 'expired' : 'pending', Number(o.rejected) || 0, now + RETRY_MS, String(o.error || 'rejected').slice(0, 300), o.code || null, r.id);
     });
-    await db.batch(stmts);
-    if (tally.requestFailed) break; // IBM or IAM is unhappy: try again next run rather than burn subrequests
+    if (stmts.length) await db.batch(stmts);
   }
   return tally;
 }
@@ -109,14 +140,14 @@ async function warnExpiring(ctx) {
   const db = ctx.env.DB;
   const now = ctx.now();
   const row = await db
-    .prepare("SELECT COUNT(*) AS n, MIN(at) AS oldest, MAX(last_error) AS err FROM usage_queue WHERE status = 'pending' AND at <= ?")
+    .prepare("SELECT COUNT(*) AS n, MIN(at) AS oldest, MAX(last_code) AS code FROM usage_queue WHERE status = 'pending' AND at <= ?")
     .bind(now - ctx.cfg.warnAfterMs)
     .first();
   if (!row.n) return;
   const last = await db.prepare("SELECT MAX(created_at) AS at FROM alerts WHERE kind = 'metering_expiring'").first();
   if (last.at && now - last.at < ctx.cfg.warnAfterMs) return;
   await raiseAlert(ctx, 'metering_expiring',
-    `${row.n} usage record(s) still not accepted by IBM. The oldest is lost for good at ${new Date(row.oldest + SUBMIT_WINDOW_MS).toISOString()} (IBM's two-day limit). Last error: ${row.err || 'none recorded'}`);
+    `${row.n} usage record(s) still not accepted by IBM. The oldest is lost for good at ${new Date(row.oldest + SUBMIT_WINDOW_MS).toISOString()} (IBM's two-day limit). Last answer: ${row.code || 'none'}. Details are in usage_queue.last_error.`);
 }
 
 export async function runMetering(ctx) {

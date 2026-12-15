@@ -1,6 +1,8 @@
 -- 1. The "lite" plan becomes "free" (Partner Center has no Lite plans for new products). SQLite can't change a CHECK in
 -- place, so the tables are rebuilt (plan_periods too: D1 enforces its foreign key, so instances can't be dropped while
 -- it is referenced). Plan IDs (plan_id) are copied unchanged.
+-- Never rerun this file by hand. It is applied once, by `wrangler d1 migrations apply`: a second run would drop the new
+-- usage_queue and with it the record of which months were already submitted.
 -- Apply right before deploying the matching Worker: the older Worker writes 'lite', which this schema refuses.
 
 CREATE TABLE instances_new (
@@ -71,9 +73,11 @@ CREATE TABLE usage_queue (
   -- 'expired' = not accepted within IBM's two days: lost revenue, kept for review
   status                TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'expired')),
   attempts              INTEGER NOT NULL DEFAULT 0,
-  rejected              INTEGER NOT NULL DEFAULT 0,   -- 1 = IBM refused this record itself on the last attempt
+  rejected              INTEGER NOT NULL DEFAULT 0,   -- 1 = IBM refused this record; 2 = it made IBM refuse the whole
+                                                      -- request, so it is sent on its own
   next_attempt_at       INTEGER NOT NULL DEFAULT 0,
-  last_error            TEXT,
+  last_error            TEXT,                         -- IBM's full answer: may name CRNs, never put it in an alert
+  last_code             TEXT,                         -- status and code only: safe for alerts
   sent_at               INTEGER,
   UNIQUE (instance_id, month)                         -- never a second charge for a month
 );

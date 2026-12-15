@@ -36,9 +36,10 @@ export function dashboardPage(id, user = null) {
   </section>
   <section>
     <h2>Plans and billing</h2>
-    <p>Free costs nothing, one per account. Standard is billed by the month: US$149 each for your first 5, US$119 for the 6th to
-    15th and US$89 from the 16th. The first month is prorated from the day you create it; after that each month is charged in
-    full. Deleting stops the next month's charge, but the current month isn't refunded. Change plan or delete the instance from the <a href="https://cloud.ibm.com/resources">Resource list</a>.</p>
+    <p>Free costs nothing, one per account. Standard is charged by the month. Planned prices, not final: US$149 each for your
+    first 5, US$119 for the 6th to 15th and US$89 from the 16th. We expect the first month to be prorated from the day you
+    create it and later months to be charged in full. Deleting stops the next month's charge; we don't expect a refund for
+    the current month. Change plan or delete the instance from the <a href="https://cloud.ibm.com/resources">Resource list</a>.</p>
     <p><a href="https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/team-console.md">Workplane guide</a></p>
   </section>
 </main>

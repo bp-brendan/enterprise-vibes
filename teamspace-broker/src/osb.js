@@ -34,7 +34,7 @@ export function catalog(env) {
           {
             id: cfg.plans.standard,
             name: 'standard',
-            description: 'Each additional Workplane: US$149 a month, less from the 6th. First month prorated, full months after that.',
+            description: 'Each additional Workplane, charged monthly. Planned: US$149 a month, less from the 6th, first month prorated (not final).',
             free: false,
             bindable: false,
             metadata: { displayName: 'Standard', locations: cfg.locations },
@@ -75,7 +75,7 @@ const FREE_SLOT = `(? = 0 OR NOT EXISTS (
 const limited = (cfg, plan) => (plan === 'free' && cfg.enforceOneFree ? 1 : 0);
 
 const FREE_TAKEN =
-  'Your account already has a free Workplane (Free plan). Choose the Standard plan (US$149/month per additional Workplane, less from the 6th) for another one.';
+  'Your account already has a free Workplane (Free plan). Choose the Standard plan (charged monthly; planned US$149 per additional Workplane, less from the 6th) for another one.';
 
 // Start the clock on the instance's current plan. A no-op when it is deleted, disabled or already running, so requests
 // that arrive together never leave two open periods (double billing). Run it after the UPDATE it depends on.
@@ -249,14 +249,13 @@ export async function putState(request, env, id, meta, now) {
       'UPDATE instances SET enabled = ?, state_reason = ?, state_initiator = ?, state_changed_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL'
     ).bind(want, reason, initiator, now, now, id),
   ];
-  if (existing.enabled !== want) {
-    // Disabling closes the open plan period (metering stops at this instant); enabling opens a new one.
-    stmts.push(
-      want
-        ? openPeriod(env.DB, id, now)
-        : env.DB.prepare('UPDATE plan_periods SET end_ms = ? WHERE instance_id = ? AND end_ms IS NULL').bind(now, id)
-    );
-  }
+  // Always sent, whatever the row said when we read it: an opposite call may have committed since. Both are no-ops when
+  // there is nothing to do, so the open period always matches the enabled flag written just above.
+  stmts.push(
+    want
+      ? openPeriod(env.DB, id, now)
+      : env.DB.prepare('UPDATE plan_periods SET end_ms = ? WHERE instance_id = ? AND end_ms IS NULL').bind(now, id)
+  );
   await env.DB.batch(stmts);
   return json(stateBody({ enabled: want }));
 }

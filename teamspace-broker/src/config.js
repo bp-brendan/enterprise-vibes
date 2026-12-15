@@ -10,6 +10,12 @@ export const SUBMIT_WINDOW_MS = 48 * HOUR_MS;
 // metric ID Partner Center shows on the plan; "INSTANCE" is our assumption until IBM confirms it (METERING_MEASURE).
 export const MEASURE = 'INSTANCE';
 
+// An instance deleted this soon after it was created is never reported. A platform that gives up waiting for our answer
+// to a provision sends a DELETE (OSB "orphan mitigation"), and nobody should pay for that instance. The OSB spec puts the
+// platform's timeout at "typically 60 seconds"; IBM documents none, so five minutes leaves room for its DELETE to be
+// late or retried. Nothing is reported before this age either, or the DELETE could come too late.
+export const PROVISION_GRACE_MS = 5 * 60_000;
+
 export function config(env = {}) {
   return {
     serviceId: env.SERVICE_ID || 'teamspace-service-id',

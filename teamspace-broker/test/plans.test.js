@@ -3,8 +3,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-import { env as mkEnv, T0, H } from './fakes.js';
+import { env as mkEnv, fakeFetch, iamOk, T0, H } from './fakes.js';
 import { call, provisionBody } from './helpers.js';
+import { handleScheduled } from '../src/index.js';
+
+const FEB = Date.UTC(2027, 1, 1);
 
 const prov = (e, id, now = T0, plan = 'plan-std', acct = 'a') => call(e, 'PUT', `/v2/service_instances/${id}`, { body: provisionBody(plan, acct, id), now });
 const patch = (e, id, plan, now) => call(e, 'PATCH', `/v2/service_instances/${id}`, { body: { service_id: 'svc-1', plan_id: plan }, now });
@@ -50,6 +53,43 @@ test('race: repeated plan changes, enables, and an enable against a delete never
   await enable(e, 'i', false, T0 + 4 * H);
   await Promise.all([del(e, 'i', T0 + 5 * H), enable(e, 'i', true, T0 + 5 * H)]);
   assert.equal(open('i'), 0);
+});
+
+// Make the next read of an instance row return what it holds now, so the request that does it acts on a stale row.
+function freezeNextRead(e) {
+  const db = e.DB;
+  const real = db.prepare.bind(db);
+  const row = db.q('SELECT * FROM instances')[0];
+  return (fn) => {
+    let used = false;
+    db.prepare = (sql) => (!used && sql.startsWith('SELECT * FROM instances WHERE id') ? ((used = true), { bind: () => ({ first: async () => row }) }) : real(sql));
+    return fn().finally(() => { db.prepare = real; });
+  };
+}
+
+test('race: a disable and an enable acting on stale rows leave billing matching the last one, both ways round', async () => {
+  const at = (e) => [e.DB.q('SELECT enabled FROM instances')[0].enabled, e.DB.q('SELECT COUNT(*) n FROM plan_periods WHERE end_ms IS NULL')[0].n];
+  const bills = async (e) => {
+    await handleScheduled('5 * * * *', e, fakeFetch([iamOk, ['/usage', (u, i) => ({ status: 202, body: { resources: JSON.parse(i.body).map(() => ({ status: 201 })) } })]]), () => FEB + H);
+    return e.DB.q("SELECT COUNT(*) n FROM usage_queue WHERE month = '2027-02'")[0].n;
+  };
+  // Disabled; a repeated disable reads that, an enable commits, then the disable lands.
+  const a = mkEnv();
+  await prov(a, 'i');
+  await enable(a, 'i', false, T0 + H);
+  const staleA = freezeNextRead(a);
+  await enable(a, 'i', true, T0 + 2 * H);
+  await staleA(() => enable(a, 'i', false, T0 + 2 * H + 1));
+  assert.deepEqual(at(a), [0, 0], 'suspended, so not billed');
+  assert.equal(await bills(a), 0);
+  // Enabled; a repeated enable reads that, a disable commits, then the enable lands.
+  const b = mkEnv();
+  await prov(b, 'i');
+  const staleB = freezeNextRead(b);
+  await enable(b, 'i', false, T0 + H);
+  await staleB(() => enable(b, 'i', true, T0 + H + 1));
+  assert.deepEqual(at(b), [1, 1], 'active, so billed');
+  assert.equal(await bills(b), 1);
 });
 
 test('migration 0003: lite rows become free with their plan IDs, periods and foreign key intact; the hourly queue is gone', () => {

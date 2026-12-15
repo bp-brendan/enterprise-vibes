@@ -421,7 +421,7 @@ variable "ephemeral_teardown_mode" {
 
 variable "workplane_plan" {
   type        = string
-  description = "Workplane subscription plan: \"free\" (default; one per IBM Cloud account) or \"standard\" (US$149/month per additional Workplane, less from the 6th; first month prorated, then full months). Used only when create_service_instance is true (coming soon; not offered in the catalog yet)."
+  description = "Workplane subscription plan: \"free\" (default; one per IBM Cloud account) or \"standard\" (charged monthly per additional Workplane; planned US$149, less from the 6th, first month prorated; IBM has not confirmed the tiers or proration). Used only when create_service_instance is true (coming soon; not offered in the catalog yet)."
   default     = "free"
   nullable    = false
 
