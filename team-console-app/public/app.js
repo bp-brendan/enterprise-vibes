@@ -13,7 +13,7 @@ import { agentClientById, agentClientFor } from './agentClients.js';
 import { AUTO_KEY_TTL_DAYS, autoKeyRequest, clientAction, clientConnection, CONNECT_CLIENTS, connectionBaseline, connectSteps, findNewConnection, POLL_INTERVAL_MS, shouldKeepPolling } from './connectAgent.js';
 import { emptyCopy } from './emptyStates.js';
 import { architecturePreview, initArchitectureUi, noteReturn, openArchitecture } from './architecture.js';
-import { deployActive, deployCopy, deploySteps, DRAFT_NEXT_STEP, noticesFor, ownerLine, tilePill } from './projectTile.js';
+import { deployActive, deployCopy, deploySteps, DRAFT_NEXT_STEP, noticesFor, tilePill } from './projectTile.js';
 import { pulseOnlyNotices } from './projectNotices.js';
 import { activityHeadline, activityMeta, mergeActivity, readsHeadline } from './activityText.js';
 import { STARTER_NOTES } from './starterNotes.js';
@@ -2900,15 +2900,16 @@ function normalizeVisibility(raw) {
   return 'included';
 }
 
-/* Starter sets for an empty Apps area, matched to the teams IBM clients usually have. Picking one makes every app in it
+/* The use cases, matched to the teams IBM clients usually have: the one list behind the Home tiles, their counts, the
+   use case filter in Manage team apps and its Add all. Apps are in order of use, and every IBM Cloud app is in at least one. Picking one makes every app in it
    Included for the whole team (a console setting, so it may go to the repo). */
 const APP_STARTER_SETS = [
   { id: 'app-dev', category: 'developer', name: 'App development', blurb: 'Build, ship and run apps and APIs.', apps: ['code-engine', 'openshift', 'kubernetes', 'devops-toolchains', 'container-registry', 'watsonx-code-assistant', 'schematics', 'ibm-projects'] },
-  { id: 'data-ai', category: 'ai-data', name: 'Data & AI', blurb: 'Models, agents, data and governance.', apps: ['watsonx-ai', 'watsonx-orchestrate', 'watsonx-data', 'watsonx-governance', 'object-storage', 'code-engine'] },
-  { id: 'platform', category: 'infra-ops', name: 'Platform & infrastructure', blurb: 'Networks, compute, automation and uptime.', apps: ['infrastructure', 'ibm-projects', 'schematics', 'observability', 'automation', 'interconnectivity', 'power-vs', 'vmware', 'satellite', 'ibm-paver'] },
+  { id: 'data-ai', category: 'ai-data', name: 'Data & AI', blurb: 'Models, agents, data and governance.', apps: ['watsonx-ai', 'watsonx-orchestrate', 'watsonx-data', 'watsonx-governance', 'object-storage', 'code-engine', 'ibm-quantum'] },
+  { id: 'platform', category: 'infra-ops', name: 'Platform & infrastructure', blurb: 'Networks, compute, automation and uptime.', apps: ['infrastructure', 'ibm-projects', 'schematics', 'observability', 'automation', 'interconnectivity', 'power-vs', 'vmware', 'satellite', 'classic-infrastructure', 'ibm-paver'] },
   { id: 'security', category: 'security', name: 'Security & compliance', blurb: 'Posture, secrets and audit evidence.', apps: ['security-compliance', 'ibm-iam', 'ibm-cbr', 'hashicorp-cloud', 'container-registry', 'watsonx-governance', 'observability', 'ibm-cloud-support'] },
   { id: 'finops', category: 'finops', name: 'FinOps & operations', blurb: 'Spend, accounts, support and health.', apps: ['cloudability', 'ibm-billing', 'ibm-enterprise', 'my-ibm', 'ibm-cloud-support', 'observability', 'ibm-paver'] },
-  { id: 'account-admin', category: 'admin', name: 'Account admin & billing', blurb: 'IAM access, billing, catalogs, accounts and governance.', apps: ['ibm-iam', 'ibm-billing', 'ibm-catalog-mgmt', 'ibm-account', 'ibm-enterprise', 'ibm-cbr', 'ibm-resource-list', 'ibm-cloud-support', 'cloudability'] },
+  { id: 'account-admin', category: 'admin', name: 'Account admin & billing', blurb: 'IAM access, billing, catalogs, accounts and governance.', apps: ['ibm-iam', 'ibm-billing', 'ibm-catalog-mgmt', 'ibm-account', 'ibm-enterprise', 'ibm-cbr', 'ibm-resource-list', 'ibm-cloud-support', 'ibm-support', 'cloudability'] },
   { id: 'partner', category: 'partner', name: 'Partner & ISV', blurb: 'List and sell your software on IBM Cloud.', apps: ['partner-center', 'partner-plus', 'ibm-projects', 'schematics', 'code-engine'] }
 ];
 
@@ -2919,16 +2920,17 @@ function starterSets(allApps) {
 }
 
 /**
- * Turn on `ids` for everyone, in that order. Apps already on keep their places first, so adding a second use case
- * never reshuffles Home; the newly added ones follow, then everything that is still off.
+ * Show `ids` to everyone on Home, in that order. Apps already shown to everyone keep their places first, so adding a
+ * second use case never reshuffles Home; the added ones follow, then the rest as they were. An app that members could
+ * only add for themselves counts as added too: until now it wasn't on Home.
  */
 function withAppsAdded(apps, ids) {
-  const on = apps.filter((a) => normalizeVisibility(a.visibility) !== 'excluded');
-  const onIds = new Set(on.map((a) => a.id));
+  const shown = apps.filter((a) => normalizeVisibility(a.visibility) === 'included');
+  const shownIds = new Set(shown.map((a) => a.id));
   const byId = new Map(apps.map((a) => [a.id, a]));
-  const added = ids.filter((id) => byId.has(id) && !onIds.has(id));
+  const added = ids.filter((id) => byId.has(id) && !shownIds.has(id));
   const addedIds = new Set(added);
-  return [...on, ...added.map((id) => ({ ...byId.get(id), visibility: 'included' })), ...apps.filter((a) => !onIds.has(a.id) && !addedIds.has(a.id))];
+  return [...shown, ...added.map((id) => ({ ...byId.get(id), visibility: 'included' })), ...apps.filter((a) => !shownIds.has(a.id) && !addedIds.has(a.id))];
 }
 
 /** Save a change to the whole app list and confirm it with a toast that offers Undo. The page updates at once. */
@@ -3592,7 +3594,6 @@ function renderProjects() {
       previewBox,
       // Who started it on the left, Details on the right.
       el('div', { class: 'tc-project-actions' }, [
-        projectOwnerChip(proj),
         el('button', {
           type: 'button',
           class: 'tc-view-outputs-link',
@@ -3710,16 +3711,6 @@ function projectTrustLine(proj) {
   if (!proj?.deployTrust || proj.deployTrust.ok !== false) return null;
   const ids = proj.deployTrust.transactionId ? ` (transaction ID ${proj.deployTrust.transactionId})` : '';
   return el('p', { class: 'tc-project-trust tc-field-note is-blocking', role: 'note', text: `Workplane couldn't add this project to its deploy profile's trust: ${proj.deployTrust.reason || 'IAM refused it'}${ids}. Deploy tries again; an Admin can add it in IBM Cloud IAM.` });
-}
-
-/** "Started by Maya K." with a small avatar, at the bottom left of the tile; nothing when no owner is known. */
-function projectOwnerChip(proj) {
-  const text = ownerLine(proj.owner);
-  if (!text) return null;
-  const av = createAvatarElement({ name: proj.owner.name, initials: proj.owner.initials, avatarUrl: proj.owner.avatarUrl, size: 'xs' });
-  av.setAttribute('aria-hidden', 'true');
-  av.removeAttribute('title');
-  return el('span', { class: 'tc-project-owner', title: text }, [av, el('span', { class: 'tc-project-owner-name', text })]);
 }
 
 function projectRepoLine(projectId) {
@@ -9323,7 +9314,9 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all' 
       // Two tabs, like the catalog and Skills panels: IBM Cloud apps (the bundled set) and the team's Custom apps.
       let tab = initialTab === 'custom' ? 'custom' : 'ibm';
       let editingId = null;
-      let justIncluded = null; // the app just switched on: its options slide in once
+      const wanted = new Map(); // visibility picked in this panel and not sent yet, by app id
+      const cardSync = new Map(); // updates one admin card in place, by app id
+      let sendingVisibility = false;
       const appsLocked = admin && policyLocked('apps');
       const readOnly = repoReadOnly() || appsLocked;
       const isCustomApp = (a) => String(a.id || '').startsWith('custom-');
@@ -9347,12 +9340,12 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all' 
       const chipSlot = el('div');
       const bulkSlot = el('div', { class: 'tc-apps-bulk' });
       const isOn = (a) => normalizeVisibility(a.visibility) !== 'excluded';
-      /** The picked use case's apps in order of use; they count as part of it even without its category. */
-      const useCaseOrder = () => starterSets(state.config?.apps || []).find((set) => set.category === category)?.apps || [];
-      const inUseCase = (a) => matchesCategory(a, category) || useCaseOrder().includes(a.id);
+      /** The picked use case's apps in order of use: the same list its Home tile shows and counts. */
+      const useCaseOrder = () => starterSets(state.config?.apps || []).find((set) => set.category === category)?.apps || null;
+      const inUseCase = (a) => (useCaseOrder() ? useCaseOrder().includes(a.id) : matchesCategory(a, category));
       /** Use case order first, then A to Z. */
       function sortForUseCase(list) {
-        const order = new Map(useCaseOrder().map((id, i) => [id, i]));
+        const order = new Map((useCaseOrder() || []).map((id, i) => [id, i]));
         const rank = (a) => order.get(a.id) ?? Infinity;
         return [...list].sort((x, y) => (rank(x) === rank(y) ? x.name.localeCompare(y.name, undefined, { sensitivity: 'base', numeric: true }) : rank(x) - rank(y)));
       }
@@ -9363,21 +9356,21 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all' 
         if (bulkSlot.hidden) return;
         const all = state.config?.apps || [];
         const busy = isInFlight('app-set');
-        const redraw = () => { drawTabs(); drawList(); };
+        const redraw = () => { drawTabs(); syncCards(); };
         const scope = category === 'all' ? [] : sortForUseCase(all.filter((a) => !isCustomApp(a) && inUseCase(a)));
-        const off = scope.filter((a) => !isOn(a));
+        const off = scope.filter((a) => normalizeVisibility(a.visibility) !== 'included');
         const on = all.filter(isOn);
         const label = APP_CATEGORY_LABELS[category] || '';
         if (scope.length) {
           bulkSlot.append(el('button', {
             type: 'button', class: 'tc-btn-subtle tc-btn-sm',
             text: off.length ? 'Add all' : 'All added', disabled: busy || !off.length,
-            title: `Turn on every ${label} app for the team`,
+            title: `Show every ${label} app to the whole team`,
             onClick: () => saveAppsWithUndo(withAppsAdded(all, scope.map((a) => a.id)), `Added ${off.length} ${label} ${off.length === 1 ? 'app' : 'apps'}`, redraw)
           }));
         }
         bulkSlot.append(el('button', {
-          type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Clear all', disabled: busy || !on.length,
+          type: 'button', class: 'tc-apps-clear', text: 'Clear all', disabled: busy || !on.length,
           title: 'Turn every app off for the team, custom apps included',
           onClick: () => saveAppsWithUndo(all.map((a) => ({ ...a, visibility: 'excluded' })), `Cleared ${on.length} ${on.length === 1 ? 'app' : 'apps'}`, redraw)
         }));
@@ -9439,14 +9432,40 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all' 
         });
       }
 
-      /** Included / Available / Excluded for the whole team (a console setting, so it may go to the repo). */
-      function setTeamVisibility(appItem, nextVis) {
-        const nextApps = (state.config?.apps || []).map((a) =>
-          a.id === appItem.id ? { ...a, visibility: nextVis } : a
-        );
-        return saveConfigPatch({ apps: nextApps }, { redraw: () => drawList(), key: `app-vis:${appItem.id}` });
+      /** What an app is set to, counting a choice made here that is still being saved. */
+      const visibilityOf = (a) => wanted.get(a.id) || normalizeVisibility(a.visibility);
+
+      /** Bring every card up to date without rebuilding the list, so switches and options animate and the scroll stays. */
+      function syncCards() {
+        drawBulk();
+        for (const sync of cardSync.values()) sync();
       }
 
+      /**
+       * Included / Available / Excluded for the whole team (a console setting, so it may go to the repo). The card
+       * changes at once. Saves go one at a time, each with every choice made since the last one, so quick clicks never
+       * overwrite each other.
+       */
+      function setTeamVisibility(appItem, nextVis) {
+        wanted.set(appItem.id, nextVis);
+        syncCards();
+        if (!sendingVisibility) sendVisibility();
+      }
+      function sendVisibility() {
+        sendingVisibility = wanted.size > 0;
+        if (!sendingVisibility) return;
+        if (isInFlight('app-set')) {
+          Promise.all([...pendingSaves]).then(sendVisibility);
+          return;
+        }
+        const batch = new Map(wanted);
+        wanted.clear();
+        const apps = (state.config?.apps || []).map((a) => (batch.has(a.id) ? { ...a, visibility: batch.get(a.id) } : a));
+        saveConfigPatch({ apps }, { redraw: syncCards, key: 'app-set' }).then(() => {
+          syncCards();
+          sendVisibility();
+        });
+      }
 
       // Redraws keep the panel where it was (scroll and focus): an app toggled mid-list stays put.
       function drawList(animateFlip = false) {
@@ -9460,6 +9479,7 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all' 
           }
         }
         drawBulk();
+        cardSync.clear();
         listWrap.textContent = '';
         const q = query.trim().toLowerCase();
         const pinnedSet = new Set(state.userOptionalApps || []);
@@ -9485,7 +9505,7 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all' 
         const customIds = (state.config?.apps || []).filter(isCustomApp).map((a) => a.id);
 
         for (const appItem of apps) {
-          const vis = normalizeVisibility(appItem.visibility);
+          const vis = visibilityOf(appItem);
           const onHome = isPinnedOnHome(appItem, pinnedSet);
           const iconBox = el('span', { class: 'tc-app-icon-box' }, [createAppIconElement(appItem)]);
 
@@ -9537,29 +9557,47 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all' 
             // One on/off toggle per app (off = Excluded). When on, two options: Show to everyone (Included, the default)
             // or Members can add it (Available). Maps 1:1 to the stored visibility values.
             const on = vis !== 'excluded';
-            const busy = readOnly || isInFlight(`app-vis:${appItem.id}`);
             const sw = ui.switchField({
               label: 'Include in team’s apps',
               checked: on,
-              disabled: busy,
+              disabled: readOnly,
               badge: appsLocked ? policyLockBadge('apps') : null,
-              onChange: (checked) => { justIncluded = checked ? appItem.id : null; setTeamVisibility(appItem, checked ? 'included' : 'excluded'); }
+              onChange: (checked) => setTeamVisibility(appItem, checked ? 'included' : 'excluded')
             });
             sw.input.setAttribute('aria-label', `${appItem.name}: include in team’s apps`);
-            let visOpts = null;
             const radioName = `tc-app-vis-${appItem.id}`;
             const opt = (val, text, help) => el('label', { class: 'tc-app-vis-opt' }, [
-              el('input', { type: 'radio', name: radioName, value: val, checked: vis === val, disabled: busy, onChange: () => setTeamVisibility(appItem, val) }),
+              el('input', { type: 'radio', name: radioName, value: val, checked: vis === val, disabled: readOnly, onChange: () => setTeamVisibility(appItem, val) }),
               el('span', { class: 'tc-app-vis-opt-text' }, [el('span', { text }), el('span', { class: 'tc-muted-sm', text: help })])
             ]);
-            const seg = el('div', { class: 'tc-app-vis' }, [
-              sw,
-              on ? (visOpts = el('fieldset', { class: 'tc-app-vis-opts' }, [
+            // Always there, hidden while the app is off, so switching it on and off can slide it open and closed.
+            const visOpts = el('div', { class: 'tc-app-vis-reveal', hidden: !on }, [
+              el('fieldset', { class: 'tc-app-vis-opts' }, [
                 el('legend', { class: 'tc-sr-only', text: `Who sees ${appItem.name}` }),
                 opt('included', 'Show to everyone', 'Appears on everyone’s Home'),
                 opt('available', 'Members can add it', 'Members can add it to their own Home')
-              ])) : null
+              ])
             ]);
+            const seg = el('div', { class: 'tc-app-vis' }, [
+              sw,
+              visOpts
+            ]);
+            let shown = vis;
+            cardSync.set(appItem.id, () => {
+              const now = (state.config?.apps || []).find((a) => a.id === appItem.id);
+              if (!now) return;
+              const next = visibilityOf(now);
+              const nowOn = next !== 'excluded';
+              sw.input.checked = nowOn;
+              if (nowOn) for (const radio of visOpts.querySelectorAll('input')) radio.checked = radio.value === next;
+              if (next === shown) return;
+              const wasOn = shown !== 'excluded';
+              shown = next;
+              card.classList.remove('is-included', 'is-available', 'is-excluded');
+              card.classList.add(`is-${next}`);
+              card.classList.toggle('is-on-home', isPinnedOnHome({ ...now, visibility: next }, new Set(state.userOptionalApps || [])));
+              if (wasOn !== nowOn) ui.reveal(visOpts, nowOn, { duration: 240 });
+            });
             const isCustom = appItem.id.startsWith('custom-');
             const pos = customIds.indexOf(appItem.id);
             const removeApp = () => {
@@ -9587,12 +9625,6 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all' 
               customOrder
             ]);
             card.appendChild(footerRow);
-            if (visOpts && justIncluded === appItem.id) {
-              justIncluded = null;
-              const node = visOpts;
-              node.hidden = true;
-              requestAnimationFrame(() => ui.reveal(node, true));
-            }
           }
 
           listWrap.appendChild(card);
