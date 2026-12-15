@@ -338,7 +338,7 @@ test('createProject: returns the config ID, adds the deploy trusted profile when
     return new Response(JSON.stringify({ id: 'p1', crn: 'crn:p1', definition: { name: 'web-dev' } }), { status: 201 });
   };
   const svc = createProjectsService({ projectsApiUrl: 'https://p', demoMode: false, projectDeployTrustedProfileId: 'Profile-deploy', teamName: 'Team' }, { iamClient: { isConfigured: () => true, getAccessToken: async () => 't' }, fetchImpl });
-  const created = await svc.createProject({ name: 'web-dev', catalogId: 'cat', offeringId: 'off', inputs: {} });
+  const created = await svc.createProject({ name: 'web-dev', catalogId: 'cat', offeringId: 'off', versionLocator: 'cat.v1', inputs: {} });
   assert.equal(created.configId, 'cfg-1');
   assert.equal(created.statusLabel, 'Draft');
   // The project joins the deploy profile's trust (by CRN) before the configuration names the profile.
@@ -400,7 +400,7 @@ test('deploy trust: a refusal to add the project is logged and the configuration
   console.error = () => {};
   try {
     const svc = createProjectsService({ projectsApiUrl: 'https://p', iamUrl: 'https://iam.test', demoMode: false, projectDeployTrustedProfileId: 'Profile-deploy', teamName: 'Team' }, { iamClient, fetchImpl });
-    const created = await svc.createProject({ name: 'web-dev', catalogId: 'cat', offeringId: 'off', inputs: {} });
+    const created = await svc.createProject({ name: 'web-dev', catalogId: 'cat', offeringId: 'off', versionLocator: 'cat.v1', inputs: {} });
     assert.equal(created.configId, 'cfg-1');
     assert.ok(calls.includes('https://iam.test/v1/profiles/Profile-deploy/identities/crn'));
   } finally {
@@ -408,6 +408,6 @@ test('deploy trust: a refusal to add the project is logged and the configuration
   }
   calls.length = 0;
   const plain = createProjectsService({ projectsApiUrl: 'https://p', demoMode: false, teamName: 'Team' }, { iamClient, fetchImpl });
-  await plain.createProject({ name: 'web-dev', catalogId: 'cat', offeringId: 'off', inputs: {} });
+  await plain.createProject({ name: 'web-dev', catalogId: 'cat', offeringId: 'off', versionLocator: 'cat.v1', inputs: {} });
   assert.ok(!calls.some((u) => u.includes('/identities/')), 'no deploy profile: no trust call');
 });

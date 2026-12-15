@@ -2,6 +2,7 @@ import { httpError, logError } from '../errors.js';
 import { upstreamError } from '../upstream.js';
 import { withDeployProfileInputs } from '../deployProfileInputs.js';
 import { allowedResourceGroups, mergeResourceGroupVars, resourceGroupIds, withResourceGroupPolicy } from '../resourceGroups.js';
+import { classifyOffering, DEPLOYABLE_TYPE, offeringType, versionFlavorLabel } from '../offeringTypes.js';
 
 const CURATED_IBM_ARCHITECTURES = [
   {
@@ -585,6 +586,13 @@ export function upstreamOf(item) {
   };
 }
 
+/** Why a team catalog entry with no imported version can't be deployed, by import state. */
+const NO_VERSION_REASONS = {
+  importing: "It's still being added to the team catalog.",
+  failed: "Its import into the team catalog didn't finish.",
+  shell: "Its import into the team catalog isn't finished. An Admin chooses Finish import."
+};
+
 /** The one input an entry gets before its import ("prefix", default "team"): a placeholder, not the template's inputs. */
 export function isPlaceholderVars(vars) {
   const list = Array.isArray(vars) ? vars : [];
@@ -765,7 +773,16 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
   const PRIVATE_CATALOG_UNAVAILABLE = "Can't reach your team catalog in IBM Cloud right now.";
   let lastPrivateError = null;
 
-  async function listLivePrivateOfferings() {
+  // Each live tile's full offering, for saved entries' One click data, and each version's type by locator.
+  const liveSource = new WeakMap();
+  let liveVersions = new Map();
+
+  /**
+   * The private catalog's offerings as tiles. Only a Terraform deployable architecture with a ready version is
+   * deployable (src/offeringTypes.js); its version, inputs, diagrams and locator all come from the newest ready
+   * version of one flavor: `flavor` when the offering has it, else the first one click one, else the first.
+   */
+  async function listLivePrivateOfferings({ flavor = '', imported = [] } = {}) {
     lastPrivateError = null;
     if (config.demoMode || !config.teamCatalogId) return [];
     if (!iamClient?.isConfigured()) {
@@ -785,9 +802,16 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       }
       const data = await res.json();
       const list = Array.isArray(data?.resources) ? data.resources : [];
-      return list.map((o) => {
-        const arch = architectureFromOffering(o);
-        return withOneClick({
+      const statuses = new Map();
+      const items = list.map((o) => {
+        const kind = classifyOffering(o, { imported });
+        for (const [locator, st] of kind.statuses) statuses.set(locator, st);
+        // A locator that names only the offering: refused when none of its versions is a deployable type.
+        statuses.set(`${config.teamCatalogId}.${o.id}`, { deployableType: [...kind.statuses.values()].some((s) => s.deployableType), label: kind.label, known: kind.type !== 'unknown' });
+        const oneClick = oneClickFlavors({ kinds: [{ versions: kind.versions }] });
+        const chosen = (flavor && kind.versions.find((v) => flavorMatches(v, flavor))) || kind.versions.find((v) => oneClick.includes(versionFlavorLabel(v))) || kind.versions[0] || null;
+        const arch = architectureFromOffering({ ...o, kinds: [{ versions: chosen ? [chosen] : [] }] });
+        const item = {
           id: o.id,
           privateOfferingId: o.id,
           catalogId: config.teamCatalogId,
@@ -795,23 +819,52 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
           label: o.label || o.name,
           category: 'Team Private Catalog',
           description: o.short_description || 'Private team catalog offering',
-          flavor: o.kinds?.[0]?.flavors?.[0]?.label || 'Default',
+          flavor: chosen ? versionFlavorLabel(chosen) : '',
           region: config.region,
           consoleUrl: teamCatalogUrl,
+          liveOffering: true,
+          productType: kind.type,
+          productTypeLabel: kind.label,
+          deployable: kind.deployable,
+          ...(kind.reason ? { deployReason: kind.reason } : {}),
           version: arch.version,
-          variations: arch.variations,
+          variations: kind.versions.filter((v) => v.flavor?.label || v.flavor?.name).map(versionFlavorLabel),
+          ...(kind.notReady.length ? { flavorsNotReady: kind.notReady.slice(0, 10) } : {}),
+          // The version each flavor deploys, the chosen one first.
+          privateVersions: [chosen, ...kind.versions.filter((v) => v !== chosen)].filter(Boolean).map((v) => ({ flavor: String(v.flavor?.name || ''), label: versionFlavorLabel(v), version: String(v.version), locator: v.version_locator })),
           diagrams: arch.diagrams,
-          variables: arch.variables || [{ key: 'prefix', label: 'Prefix', default: 'team', required: false }],
+          variables: arch.variables || (kind.deployable ? [{ key: 'prefix', label: 'Prefix', default: 'team', required: false }] : []),
           // A placeholder input until the version's configuration is readable: its resource group is checked at start.
-          ...(arch.variables ? {} : { inputsKnown: false }),
-          tags: (Array.isArray(o.tags) ? o.tags : []).map((t) => String(t || '').trim().toLowerCase()).filter(Boolean).slice(0, 30)
-        }, o);
+          ...(arch.variables || !kind.deployable ? {} : { inputsKnown: false }),
+          tags: (Array.isArray(o.tags) ? o.tags : []).map((t) => String(t || '').trim().toLowerCase()).filter(Boolean).slice(0, 30),
+          oneClick: oneClick.length > 0,
+          oneClickFlavors: oneClick
+        };
+        liveSource.set(item, o);
+        return item;
       });
+      liveVersions = statuses;
+      return items;
     } catch (err) {
       logError('Private catalog lookup failed', err);
       lastPrivateError = PRIVATE_CATALOG_UNAVAILABLE;
       return [];
     }
+  }
+
+  /** The versions of a live offering that a saved entry imported (all of them when none is recorded). */
+  function importedPart(offering, entry) {
+    const mine = new Set((entry.privateVersions || []).map((v) => v.locator));
+    const versions = (offering?.kinds || []).flatMap((k) => k?.versions || []).filter((v) => mine.has(v?.version_locator));
+    return versions.length ? { kinds: [{ versions }] } : offering;
+  }
+
+  /**
+   * The type of a version in the private catalog (or of an offering, by `<catalog>.<offering>`), from the last time
+   * it was listed: `{ deployableType, label, known }`, or null when it isn't there.
+   */
+  function privateVersionType(locator) {
+    return liveVersions.get(String(locator || '')) || null;
   }
 
   function markInTeam(items, consoleConfig) {
@@ -895,6 +948,8 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
   function isIbmCatalogDA(o) {
     if (!o || !String(o.name || '').trim() || o.hidden === true) return false;
     if (o.product_kind !== 'solution' && o.product_kind_label !== 'Deployable architecture') return false;
+    // A stack says it's a deployable architecture too, but Workplane can't deploy one.
+    if (offeringType(o).type === 'stack') return false;
     const tags = lowerTags(o);
     if (tags.includes('ibm_deprecated')) return false;
     return o.catalog_id === PUBLIC_CATALOG_ID || tags.includes('ibm_created');
@@ -1108,7 +1163,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     if (raw) {
       const items = raw
         .filter((o) => o && String(o.name || '').trim() && o.hidden !== true && !lowerTags(o).includes('ibm_deprecated'))
-        .filter((o) => !o.product_kind || o.product_kind === 'solution')
+        .filter((o) => (!o.product_kind || o.product_kind === 'solution') && offeringType(o).type !== 'stack')
         .map(fromCommunityOffering)
         .sort((a, b) => a.label.localeCompare(b.label));
       // The registry always has offerings: an empty list means the read went wrong, so keep the last good one.
@@ -1194,7 +1249,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
   const inputsCache = new Map();
   const inputsPending = new Map();
   const INPUTS_MISS_MS = 60 * 1000;
-  const inputsKey = (item, flavor = '') => `${String(item?.id || item?.name || '').toLowerCase()}|${String(flavor || '').toLowerCase()}`;
+  const inputsKey = (item, flavor = '') => `${String(item?.id || item?.name || '').toLowerCase()}|${String(flavor || '').toLowerCase()}${item?.liveOffering ? `|${item.privateVersions?.[0]?.locator || ''}` : ''}`;
 
   /** The configuration of the catalog version (one of `offering`'s versions) that matches the flavor, else its latest. */
   function configurationOf(offering, flavor = '', locator = '') {
@@ -1224,7 +1279,8 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
           const res = await fetchImpl(`${config.catalogApiUrl}/api/v1-beta/versions/${encodeURIComponent(pv.locator)}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
           if (res.ok) configuration = configurationOf(await res.json(), flavor, pv.locator);
         }
-        if (!configuration) {
+        // A private offering's inputs come only from the version it deploys, never a public offering with its name.
+        if (!configuration && !item.liveOffering) {
           const up = upstreamOf(item);
           let locators = [];
           if (up?.source === 'community' || String(item.id || '').startsWith('cr-')) {
@@ -1281,9 +1337,13 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     return hit && hit.value && Date.now() - hit.at < ARCH_CACHE_MS ? hit.value : null;
   }
 
-  async function getTeamCatalog(consoleConfig = null) {
+  /**
+   * The team catalog. `flavor` picks which variation of a private offering its version and inputs are for; `imported`
+   * is the catalog.json offerings Workplane imports itself (their versions stay drafts in Catalog Management).
+   */
+  async function getTeamCatalog(consoleConfig = null, { flavor = '', imported = [] } = {}) {
     const teamCatalogUrl = getTeamCatalogUrl();
-    const livePrivate = await listLivePrivateOfferings();
+    const livePrivate = await listLivePrivateOfferings({ flavor, imported });
     const privateOfferingsError = lastPrivateError;
     const savedTeamDAs = Array.isArray(consoleConfig?.teamCatalogDAs) ? consoleConfig.teamCatalogDAs : [];
 
@@ -1293,9 +1353,22 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     const allowedGroups = allowedResourceGroups(consoleConfig || {}, config);
     const groupIds = resourceGroupIds(config);
     const liveByName = new Map(livePrivate.map((o) => [String(o.name || '').toLowerCase(), o]));
-    const savedNameSet = new Set(savedTeamDAs.map((d) => String(d.name || '').toLowerCase()));
-    const savedOfferingIds = new Set(savedTeamDAs.map((d) => String(d.privateOfferingId || '')).filter(Boolean));
-    for (const item of [...savedTeamDAs, ...livePrivate]) {
+    const liveById = new Map(livePrivate.map((o) => [String(o.id || ''), o]));
+    const nameOf = (d) => String(d?.name || '').toLowerCase();
+    // An entry with no imported version (its import failed, or it's from before imports) has nothing to deploy, so it
+    // doesn't hide a ready offering with the same name, unless another variation's import worked (the offering is then
+    // that one's). The team's settings and timer choice carry over.
+    const noCopy = (d) => d.importState !== 'importing' && !d.privateVersions?.length;
+    const replaced = new Set(savedTeamDAs.filter((d) => noCopy(d) && liveByName.get(nameOf(d))?.deployable && savedTeamDAs.every((x) => nameOf(x) !== nameOf(d) || noCopy(x))));
+    const failedFor = new Map([...replaced].reverse().map((d) => [nameOf(d), d]));
+    const shownSaved = savedTeamDAs.filter((d) => !replaced.has(d));
+    const savedNameSet = new Set(shownSaved.map((d) => String(d.name || '').toLowerCase()));
+    const savedOfferingIds = new Set(shownSaved.map((d) => String(d.privateOfferingId || '')).filter(Boolean));
+    const liveShown = livePrivate.map((o) => {
+      const failed = failedFor.get(nameOf(o));
+      return failed ? { ...o, ...(failed.team ? { team: failed.team } : {}), ...(failed.ephemeral ? { ephemeral: true } : {}) } : o;
+    });
+    for (const item of [...shownSaved, ...liveShown]) {
       // Saved entries are keyed by ID (one tile per variation shares one private offering); a live private
       // offering only shows on its own when no saved entry stands for it.
       const isSaved = savedTeamDAs.includes(item);
@@ -1305,10 +1378,10 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       seen.add(key);
       const curated = curatedFor(item.id) || curatedFor(item.name);
       const hasExplicitHidden = Array.isArray(item.variables) && item.variables.some((v) => typeof v?.hidden === 'boolean');
-      const vars = hasExplicitHidden ? item.variables : (curated?.variables || item.variables);
+      const vars = hasExplicitHidden || !isSaved ? item.variables : (curated?.variables || item.variables);
       const live = liveByName.get(String(item.name || '').toLowerCase());
       // One click comes from catalog data only: the live offering's configuration, else the curated entry.
-      let oneClick = live ? { oneClick: live.oneClick, oneClickFlavors: live.oneClickFlavors } : curated ? withOneClick({}, curated) : { oneClick: false, oneClickFlavors: [] };
+      let oneClick = !isSaved ? { oneClick: item.oneClick, oneClickFlavors: item.oneClickFlavors } : live ? withOneClick({}, importedPart(liveSource.get(live), item)) : curated ? withOneClick({}, curated) : { oneClick: false, oneClickFlavors: [] };
       if (item.variation?.name) {
         const mineOnly = (oneClick.oneClickFlavors || []).filter((f) => entryFlavors(item).some((x) => String(x).toLowerCase() === String(f).toLowerCase()));
         oneClick = { oneClick: mineOnly.length > 0, oneClickFlavors: mineOnly };
@@ -1328,12 +1401,28 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
           realInputsFor(item).catch(() => null);
         }
       }
+      // A saved entry was added as a deployable architecture and deploys the version Workplane imported. Only an offering
+      // that is clearly another type, or an import that isn't done, stops it.
+      const mine = isSaved ? liveById.get(String(item.privateOfferingId || '')) || live : null;
+      const otherType = mine && mine.productType !== DEPLOYABLE_TYPE && mine.productType !== 'unknown';
+      // No imported version: nothing IBM Cloud Projects could deploy.
+      const noVersion = isSaved && !item.privateVersions?.length && !config.demoMode ? NO_VERSION_REASONS[shell.importState || item.importState] || '' : '';
+      const productInfo = !isSaved
+        ? {}
+        : otherType
+          ? { productType: mine.productType, productTypeLabel: mine.productTypeLabel, deployable: false, deployReason: mine.deployReason }
+          : { productType: DEPLOYABLE_TYPE, productTypeLabel: 'Deployable architecture', deployable: !noVersion, ...(noVersion ? { deployReason: noVersion } : {}) };
+      if ((isSaved ? otherType : !item.deployable)) {
+        mergedPrivate.push({ ...withTeamSettings({ ...item, source: catalogSource(item, savedTeamDAs), inTeamCatalog: true }), ...productInfo, oneClick: false, oneClickFlavors: [] });
+        continue;
+      }
       mergedPrivate.push(withDeployProfileInputs(withResourceGroupPolicy(withTeamSettings({
         ...(curated ? { version: curated.version, variations: curated.variations, diagrams: curated.diagrams } : {}),
         ...item,
         source: catalogSource(item, savedTeamDAs),
         ...(variables ? { variables } : {}),
         ...oneClick,
+        ...productInfo,
         ...(live?.tags?.length ? { tags: live.tags } : {}),
         ...shell,
         inputsKnown: known,
@@ -1669,7 +1758,8 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       name: String(name).slice(0, 80),
       label: String(label || name).slice(0, 90),
       product_kind: 'solution',
-      format_kind: version.format_kind || 'terraform',
+      // The importer only copies Terraform deployable architectures (offeringType in runImport).
+      format_kind: 'terraform',
       install_type: version.install_type || 'fullstack',
       target_kinds: ['terraform'],
       ...(flavor ? { flavor } : {}),
@@ -1708,6 +1798,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     resolveProjectArchitectures,
     syncRepoOfferings,
     getTeamCatalog,
+    privateVersionType,
     realInputsFor,
     listPublicCatalogDAs,
     searchPublicDAs,

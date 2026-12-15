@@ -10,6 +10,7 @@
 //   a sync that fails is retried later, and deploys send the team's defaults anyway.
 // - A background check notes newer public versions ("Update available"); nothing changes until an Admin pulls one in.
 import { httpError, logError } from './errors.js';
+import { DEPLOYABLE_TYPE, offeringType } from './offeringTypes.js';
 import { friendlyFromError } from './platformLimits.js';
 import { createMutex } from './mutex.js';
 import { COMMUNITY_CATALOG_ID, compareVersions, flavorMatches, hasTeamSettings, latestVersionOf, normalizeCatalogConfigVars, offeringVersions, readyVersionsOnly, upstreamOf } from './services/ibmCatalog.js';
@@ -155,6 +156,8 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
       if (!up) throw Object.assign(new Error('not found'), { statusCode: 404, notFoundAnywhere: true });
       const source = await readUpstream(up);
       if (!source) throw Object.assign(new Error('not found'), { statusCode: 404 });
+      const kind = offeringType(source);
+      if (kind.type !== DEPLOYABLE_TYPE) throw httpError(422, `Workplane imports Terraform deployable architectures only${kind.type === 'unknown' ? ", and can't tell what this is" : `; this is another type (${kind.label})`}.`);
       const scope = scopeOf(entry);
       const version = (updating ? entry.updating.version : entry.targetVersion) || latestVersionOf(source, scope);
       // One variation: only that flavor is imported, as a version of the template's shared private offering.
@@ -287,7 +290,8 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
       try {
         const source = await readUpstream(d.upstream);
         // "Update available" is per variation: only a newer version of this entry's flavor counts.
-        const latest = latestVersionOf(source, scopeOf(d));
+        // One that became another type (a stack) has no update Workplane could import.
+        const latest = offeringType(source).type === DEPLOYABLE_TYPE ? latestVersionOf(source, scopeOf(d)) : '';
         checked += 1;
         const newer = latest && compareVersions(latest, d.version) > 0 && latest !== d.updateDismissed;
         await patchEntry(d.id, (e) => {

@@ -8,15 +8,17 @@ import { PROD_ENV, fakeIamService, jsonResponse, startServer } from './helpers.j
 const iamClient = { isConfigured: () => true, getAccessToken: async () => 'tok' };
 
 const OFFERING = {
+  product_kind: 'solution',
   id: 'off-1',
   name: 'team-sandbox',
   label: 'Team sandbox',
   tags: ['workplane:ephemeral_ready'],
   kinds: [
     {
+      format_kind: 'terraform',
       versions: [
-        { version: '1.0.0', flavor: { name: 'quickstart', label: 'Quickstart' }, configuration: [{ key: 'prefix', required: true, default_value: 'dev' }, { key: 'region', required: false }] },
-        { version: '1.0.0', flavor: { name: 'standard', label: 'Standard' }, configuration: [{ key: 'ibmcloud_api_key', required: true }, { key: 'ssh_key', required: true, default_value: '__NOT_SET__' }] }
+        { version: '1.0.0', version_locator: 'cat-1.q1', state: { current: 'consumable' }, flavor: { name: 'quickstart', label: 'Quickstart' }, configuration: [{ key: 'prefix', required: true, default_value: 'dev' }, { key: 'region', required: false }] },
+        { version: '1.0.0', version_locator: 'cat-1.s1', state: { current: 'consumable' }, flavor: { name: 'standard', label: 'Standard' }, configuration: [{ key: 'ibmcloud_api_key', required: true }, { key: 'ssh_key', required: true, default_value: '__NOT_SET__' }] }
       ]
     }
   ]
@@ -38,7 +40,7 @@ test('this repo’s Workplane catalog flavors deploy with zero inputs (every inp
 
 test('the team catalog marks live private offerings One click from their version configuration', async () => {
   const cfg = loadConfig({ STORAGE_MODE: 'local', DATA_DIR: '/tmp/unused', DEMO_MODE: 'false', TEAM_CATALOG_ID: 'cat-1' });
-  const fetchImpl = async (url) => (String(url).includes('/catalogs/cat-1/offerings') ? jsonResponse({ resources: [OFFERING, { id: 'off-2', name: 'needs-inputs', kinds: [{ versions: [{ configuration: [{ key: 'k', required: true }] }] }] }] }) : jsonResponse({}, 404));
+  const fetchImpl = async (url) => (String(url).includes('/catalogs/cat-1/offerings') ? jsonResponse({ resources: [OFFERING, { id: 'off-2', name: 'needs-inputs', product_kind: 'solution', kinds: [{ format_kind: 'terraform', versions: [{ version: '1.0.0', version_locator: 'cat-1.n1', state: { current: 'validated' }, configuration: [{ key: 'k', required: true }] }] }] }] }) : jsonResponse({}, 404));
   const svc = createCatalogService(cfg, { iamClient, fetchImpl });
   const cat = await svc.getTeamCatalog({ teamCatalogDAs: [] });
   const byName = Object.fromEntries(cat.privateOfferings.map((o) => [o.name, o]));

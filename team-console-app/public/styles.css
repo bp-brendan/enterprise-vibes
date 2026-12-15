@@ -4718,6 +4718,7 @@ input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outlin
 .tc-update-list { margin: 0.25rem 0 0; padding-left: 1.1rem; font-size: 0.85rem; }
 @media (prefers-reduced-motion: reduce) {
   .tc-da-card.is-importing::after, .tc-sync-dot.is-busy { animation: none; }
+}
 
 /* Customize → Style → Icons: the team's icon pack (iconPackPicker.js). */
 .tc-icon-pack-picker { border: 0; padding: 0; margin: 0; min-width: 0; }
