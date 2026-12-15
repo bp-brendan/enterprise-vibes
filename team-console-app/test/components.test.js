@@ -228,13 +228,46 @@ test('sortable: the whole item drags (explicit reorder lists add a visible handl
   assert.equal(row.getAttribute('draggable'), 'false', 'typing in a field never starts a drag');
   press(row.querySelector('span'));
   assert.equal(row.getAttribute('draggable'), 'true');
-  // CSS: grab on the item, grabbing while dragging, pointer over links/buttons/copyable code, text over fields.
-  assert.match(stylesCss, /\.tc-sortable \{ position: relative; cursor: grab; \}/);
+  // A press on the item arms the grab cursor only after a hold or movement; release disarms it.
+  row.dispatchEvent(Object.assign(new Event('pointerdown', { bubbles: true }), { button: 0, clientX: 10, clientY: 10 }));
+  assert.ok(!row.classList.contains('is-grab-armed'), 'no grab cursor on a plain press');
+  row.dispatchEvent(Object.assign(new Event('pointermove', { bubbles: true }), { clientX: 20, clientY: 10 }));
+  assert.ok(row.classList.contains('is-grab-armed'), 'moving while pressed shows the grab cursor');
+  row.dispatchEvent(new Event('pointerup', { bubbles: true }));
+  assert.ok(!row.classList.contains('is-grab-armed'), 'release puts the normal cursor back');
+  // CSS: normal cursor on hover (no grab on the item), grabbing once armed or dragging, pointer over links/buttons,
+  // text over fields; explicit drag handles grab on hover.
+  assert.match(stylesCss, /\.tc-sortable \{ position: relative; \}/);
+  assert.doesNotMatch(stylesCss, /\.tc-sortable \{[^}]*cursor: grab/);
+  assert.match(stylesCss, /\.tc-sortable\.is-grab-armed, \.tc-sortable\.is-grab-armed \* \{ cursor: grabbing; \}/);
   assert.match(stylesCss, /body\.tc-is-dragging, body\.tc-is-dragging \*, \.tc-sortable\.is-dragging \{ cursor: grabbing; \}/);
   assert.match(stylesCss, /\.tc-sortable :is\(a\[href\], button, \[role="button"\], summary, \.tc-code-inline-copy, \.tc-copy-btn\) \{ cursor: pointer; \}/);
   assert.match(stylesCss, /\.tc-sortable :is\(input:not\(\[type="checkbox"\]\):not\(\[type="radio"\]\), textarea, \[contenteditable\], \.tc-copy-field-text\) \{ cursor: text; \}/);
   assert.doesNotMatch(stylesCss, /has-overlay-handle/);
   assert.match(stylesCss, /\.tc-drag-handle \{ cursor: grab; \}/);
+});
+
+test('sortable: the drag image is a clone of just the item (rounded pill or tile), never its row; cursor rule covers apps, projects and shortcuts', () => {
+  const list = ui.el('div', {});
+  const pill = ui.el('a', { href: 'https://cloud.ibm.com', class: 'tc-shortcut-pill', text: 'Console' });
+  list.appendChild(pill);
+  document.body.appendChild(list);
+  ui.sortable(pill, { id: 's1', type: 'application/x-tc-shortcut', onReorder() {} });
+  pill.getBoundingClientRect = () => ({ left: 10, top: 20, width: 120, height: 44 });
+  pill.cloneNode = () => ui.el('a', { class: 'tc-shortcut-pill tc-sortable', text: 'Console' });
+  let image = null;
+  const e = new Event('dragstart', { bubbles: true });
+  Object.assign(e, { clientX: 30, clientY: 40, dataTransfer: { setData() {}, setDragImage: (node, x, y) => { image = { node, x, y }; }, types: [] } });
+  pill.dispatchEvent(e);
+  assert.ok(image, 'a custom drag image is set');
+  assert.ok(image.node.classList.contains('tc-drag-preview') && image.node.classList.contains('tc-shortcut-pill'), 'the image is the pill itself');
+  assert.equal(image.node.parentNode?.className, 'tc-drag-preview-holder', 'on a transparent holder, not the row');
+  assert.deepEqual([image.x, image.y], [20, 20], 'grabbed where the pointer pressed');
+  assert.match(stylesCss, /\.tc-drag-preview-holder \{[^}]*background: transparent;/);
+  pill.dispatchEvent(new Event('dragend', { bubbles: true }));
+  // Apps, projects and shortcuts all drag through ui.sortable, so the hover/press cursor rule applies to each.
+  for (const mime of ['application/x-tc-app', 'application/x-tc-project', 'application/x-tc-shortcut']) assert.ok(appJs.includes(`'${mime}'`), `${mime} uses attachDragReorder`);
+  assert.doesNotMatch(stylesCss, /tc-shortcut-pill:active \{ cursor: grabbing/, 'no grabbing cursor on a plain click');
 });
 
 test('guard: every drag reorder uses ui.sortable with the shared handle', () => {
@@ -571,7 +604,8 @@ test('loading skeletons: shared helpers that wait ~150ms and stop pulsing for re
   // Guard: an open*/render* function that GETs from /api shows a skeleton first, unless allowlisted with a reason.
   const ALLOW = {
     openChatDrawer: 'loads a skill on demand inside a sent message; the chat shows its typing indicator',
-    openConnectAiDrawer: 'fetches only the MCP key count for a tab badge; the panels themselves (renderAccessTab, renderSkillsTab) show skeletons'
+    openConnectAiDrawer: 'fetches only the MCP key count for a tab badge; the panels themselves (renderAccessTab, renderSkillsTab) show skeletons',
+    openProjectOutputsDrawer: 'fetches only the notices strip, hidden until it arrives; the Architecture preview shows its own skeleton'
   };
   const missing = [];
   for (const chunk of appJs.split(/\n(?=(?:async )?function )/)) {

@@ -42,9 +42,9 @@ export function stableWidth(node, labels = []) {
  * or hides the body, so it works by touch, mouse and keyboard anywhere on the bar. `caret` adds the shared ▾.
  * Returns the wrapper; `wrap.setOpen(bool)` opens or closes it from code. `onToggle(open, body)` runs on each change.
  */
-/** True when motion should be instant: the OS setting or the app's own Reduce motion switch. */
+/** True when motion should be instant: the system "reduce motion" setting (prefers-reduced-motion). */
 export function motionReduced() {
-  return document.documentElement.classList.contains('tc-reduce-motion') || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 }
 
 /**
@@ -812,12 +812,14 @@ function wireToast(host) {
   host.addEventListener('focusout', resume);
   host.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideToast(host); });
 }
-export function toast(host, msg, { action = null } = {}) {
+/** `persistent` (Profile → Accessibility, WCAG 2.2.1) keeps any message until dismissed, with the same ✕. */
+export function toast(host, msg, { action = null, persistent = false } = {}) {
   wireToast(host);
   host.textContent = '';
   host.appendChild(el('span', { text: msg }));
-  const sticky = Boolean(action?.label && typeof action.onClick === 'function');
-  if (sticky) {
+  const hasAction = Boolean(action?.label && typeof action.onClick === 'function');
+  const sticky = hasAction || Boolean(persistent);
+  if (hasAction) {
     host.appendChild(el('button', {
       type: 'button',
       class: 'tc-toast-action',
@@ -827,8 +829,8 @@ export function toast(host, msg, { action = null } = {}) {
         action.onClick();
       }
     }));
-    host.appendChild(el('button', { type: 'button', class: 'tc-toast-close', 'aria-label': 'Dismiss message', text: '✕', onClick: () => hideToast(host) }));
   }
+  if (sticky) host.appendChild(el('button', { type: 'button', class: 'tc-toast-close', 'aria-label': 'Dismiss message', text: '✕', onClick: () => hideToast(host) }));
   if (sticky) host.dataset.sticky = '1';
   else delete host.dataset.sticky;
   clearTimeout(toastTimer);
@@ -1072,6 +1074,35 @@ function restoreOrder(containerEl, ids) {
  * the list, puts everything back with nothing saved; `onReorder(ids)` runs only when the order really changed,
  * followed by a "Moved · Undo" toast (Undo calls onReorder with the old order). Keyboard users keep Move up / down.
  */
+/**
+ * The drag image: a clone of just the item (a rounded pill or tile) on a transparent, off-screen holder, so the ghost
+ * never carries the row's background or square corners. Removed once the browser has taken the image.
+ */
+function dragPreview(node, e) {
+  try {
+    if (!e.dataTransfer?.setDragImage || typeof node.getBoundingClientRect !== 'function' || typeof node.cloneNode !== 'function') return;
+    const r = node.getBoundingClientRect();
+    const clone = node.cloneNode(true);
+    clone.removeAttribute?.('id');
+    for (const n of clone.querySelectorAll?.('[id]') || []) n.removeAttribute('id');
+    clone.classList.remove('is-dragging', 'is-grab-armed');
+    clone.classList.add('tc-drag-preview');
+    clone.style.width = `${r.width}px`;
+    clone.style.height = `${r.height}px`;
+    const holder = document.createElement('div');
+    holder.className = 'tc-drag-preview-holder';
+    holder.setAttribute('aria-hidden', 'true');
+    holder.appendChild(clone);
+    document.body.appendChild(holder);
+    e.dataTransfer.setDragImage(clone, Math.max(0, (e.clientX || 0) - r.left), Math.max(0, (e.clientY || 0) - r.top));
+    setTimeout(() => holder.parentNode?.removeChild(holder), 0);
+  } catch {
+    // The browser's own drag image is the fallback.
+  }
+}
+
+const GRAB_HOLD_MS = 180;
+const GRAB_MOVE_PX = 4;
 const NOT_A_DRAG = 'input, textarea, select, button, a[href], [contenteditable], .tc-code-inline-copy, .tc-copy-field, label';
 export function sortable(node, { id, type, onReorder, label = '' } = {}) {
   node.dataset.dragId = id;
@@ -1082,9 +1113,29 @@ export function sortable(node, { id, type, onReorder, label = '' } = {}) {
     const hit = e.target?.closest?.(NOT_A_DRAG);
     // The visible drag handle (data-drag-handle) is a button but always starts a drag.
     const handle = e.target?.closest?.('[data-drag-handle]');
-    node.setAttribute('draggable', hit && hit !== node && !handle ? 'false' : 'true');
+    const drags = !(hit && hit !== node && !handle);
+    node.setAttribute('draggable', drags ? 'true' : 'false');
+    // The grab cursor shows only after a short hold or a few pixels of movement, never on plain hover or a click.
+    disarm();
+    if (!drags || (e.button !== undefined && e.button !== 0)) return;
+    pressAt = { x: e.clientX || 0, y: e.clientY || 0 };
+    armTimer = setTimeout(arm, GRAB_HOLD_MS);
   });
-  node.addEventListener('pointerup', () => node.setAttribute('draggable', 'true'));
+  let armTimer = null;
+  let pressAt = null;
+  const arm = () => node.classList.add('is-grab-armed');
+  node.addEventListener('pointermove', (ev) => {
+    if (pressAt && Math.hypot((ev.clientX || 0) - pressAt.x, (ev.clientY || 0) - pressAt.y) >= GRAB_MOVE_PX) arm();
+  });
+  function disarm() {
+    clearTimeout(armTimer);
+    armTimer = null;
+    pressAt = null;
+    node.classList.remove('is-grab-armed');
+  }
+  node.addEventListener('pointerup', () => { node.setAttribute('draggable', 'true'); disarm(); });
+  node.addEventListener('pointercancel', disarm);
+  node.addEventListener('pointerleave', () => { if (!node.classList.contains('is-dragging')) disarm(); });
 
   node.addEventListener('dragstart', (e) => {
     const containerEl = node.parentElement;
@@ -1092,6 +1143,7 @@ export function sortable(node, { id, type, onReorder, label = '' } = {}) {
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData(type, id);
     e.dataTransfer.setData('text/plain', id);
+    dragPreview(node, e);
     document.body.classList.add('tc-is-dragging');
     // Mark the source after the browser has taken its drag image, so the image stays solid.
     requestFrame(() => node.classList.add('is-dragging'));
@@ -1117,6 +1169,7 @@ export function sortable(node, { id, type, onReorder, label = '' } = {}) {
     }
   });
   node.addEventListener('dragend', (e) => {
+    disarm();
     node.classList.remove('is-dragging');
     document.body.classList.remove('tc-is-dragging');
     const drag = activeDrag;

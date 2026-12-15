@@ -47,8 +47,9 @@ dark.lane: #262626
 ## Rules
 - IBM technical diagram guidance (URL above): 8px grid, flow left to right; groups named by function, never product.
 - Security and observability below; IAM plumbing collapses into one dashed group.
-- Nodes: 1px outline, 24px icon, name 14 semibold, product 14 regular. Several instances: offset outlines, "(3)".
-- Connectors orthogonal, square elbows, one weight, arrow to the dependency. Lines to one resource share a trunk and merge at a dot; no parallel duplicates.
+- Nodes: 1px outline, 24px service icon (team pack where mapped), name 14 semibold, product 14 regular ("Subnet"). Instances: offset outlines, "×3".
+- Module instances are separate nodes; look-alikes get a qualifier (instance, module or type) in picture and text.
+- Connectors orthogonal, square elbows, arrow to the dependency, tracks 16px apart. Lines to one resource share a trunk; dots only at shared ends.
 - Solid: depends on. Dashed node: failed or replace. Always a legend.
 - Status is a word and a colour, never colour alone.
 - Copy names from the graph; never invent resources. Nothing deployed: say so, suggest the Team catalog.

@@ -4,6 +4,28 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+**Architecture diagrams: module instances, real names, service icons.**
+
+- A module called with `for_each` or `count` keeps every instance as its own node (a VPC landing zone shows all 43 resources, not 34); dependencies stay inside their own module instance. For_each keys show only when they read as plain labels; others become #1, #2.
+- Nodes say what each resource is (Subnet, Load balancer, Block volume, Code Engine job), with a generic Carbon icon per service that your team's icon pack redraws where it maps it. Look-alike nodes get a qualifier (module instance, module or type) in the picture and the text description; several instances show "×N".
+- More types classified: resource groups collapse with access plumbing; catalog, onboarding, Db2, watsonx.governance, App Configuration, Tekton, Helm, Kubernetes, cluster logging/monitoring and metrics routing land in the right group; SSH keys move to Security and flow logs to Observability.
+- The text description adds each resource's type, module and instance count and flags resources connected to nothing.
+- Parallel connector tracks are 16px apart, and junction dots appear only where lines share an end.
+- The viewer has no toolbar row: zoom (−, +, Fit, 1:1) sits on the navigator above the minimap, and Refresh, Open in IBM Cloud, Full screen and **Download ▾** sit in the panel header next to Close, so the diagram gets the space.
+- **Download ▾ → For IBM Cloud catalog** always embeds IBM Plex Sans; when fitting the 1584px artboard would shrink text under 12px, it warns and offers the overview (one box per service) or the full diagram anyway.
+
+**Project details: notices first, one source with the diagram.** Each project has one notices list (deploy failed, drift, attention events, the self-destruct timer with Extend, IBM Cloud incidents) built fresh on every view; the details panel shows it at the top, above Open in IBM Cloud console and Export JSON, and the diagram's badges come from the same list. Home project tiles and Status pulse items no longer carry a diagram button: open the diagram from the project's details (its preview is the button, "Open architecture diagram").
+
+**Dragging on Home feels lighter.** App tiles, project tiles and shortcut pills keep the normal pointer on hover; the grab cursor appears only after a short press-and-hold or once you start moving, and the drag image is just the rounded tile or pill (no square corners from the row behind it).
+
+**Profile drawer, reworked.**
+
+- The header shows your photo (or initials) with **Change** under it, your name with an **Admin** tag for Admins, and your email.
+- Sections are accordions, in this order: Account (open), Your AI allowance and agent keys, IBM Cloud CLI commands, IBM Cloud links, IBM Cloud admin links (Admins), Workspace and API reference, Accessibility. Empty ones are hidden; open sections are remembered for the session.
+- **Accessibility → Keep notifications until dismissed** (WCAG 2.2.1): every toast stays, with a Dismiss button, on that device.
+- The in-app **Reduce motion** switch is gone: your system's reduce motion setting still turns every animation off.
+- Copy fields use a field layer that stands out from the panel, with a bottom edge, in every theme.
+
 **Team catalog: one variation at a time** ([docs/team-console.md](../docs/team-console.md#team-catalog-import)).
 
 - **Add to team catalog** adds one variation. A template with several shows a small single-choice picker: each variation's name, a short "Best for …" line, and One click deploy / Free tags; the variation you were viewing (else the one click one) is preselected, and variations already added show **In team catalog ✓**. **Add another variation** adds more later.
