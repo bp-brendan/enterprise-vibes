@@ -45,14 +45,22 @@ module "team_console_core" {
   teamspace_plan                  = var.teamspace_plan
   create_service_instance         = var.create_service_instance
   orchestrate_instance_crn        = var.orchestrate_instance_crn
-  console_keep_warm               = var.console_keep_warm
-  rotate_repo_webhook_secret      = var.rotate_repo_webhook_secret
-  auto_register_orchestrate       = var.auto_register_orchestrate
-  orchestrate_write_access        = var.orchestrate_write_access
-  ai_provider                     = var.ai_provider
-  ai_fallback_to_watsonx          = var.ai_fallback_to_watsonx
-  llm_base_url                    = var.llm_base_url
-  llm_model                       = var.llm_model
-  llm_api_key_secret_crn          = var.llm_api_key_secret_crn
-  llm_api_key                     = var.llm_api_key
+
+  console_keep_warm          = var.console_keep_warm
+  rotate_repo_webhook_secret = var.rotate_repo_webhook_secret
+  auto_register_orchestrate  = var.auto_register_orchestrate
+  orchestrate_write_access   = var.orchestrate_write_access
+  ai_provider                = var.ai_provider
+  ai_fallback_to_watsonx     = var.ai_fallback_to_watsonx
+  llm_base_url               = var.llm_base_url
+  llm_model                  = var.llm_model
+  llm_api_key_secret_crn     = var.llm_api_key_secret_crn
+  llm_api_key                = var.llm_api_key
+
+  # Outbound notifications: direct Slack/Teams webhooks and optional Event Notifications.
+  slack_webhook_url                       = var.slack_webhook_url
+  teams_webhook_url                       = var.teams_webhook_url
+  event_notifications_mode                = var.event_notifications_mode
+  event_notifications_instance_crn        = var.event_notifications_instance_crn
+  event_notifications_manage_destinations = var.event_notifications_manage_destinations
 }

@@ -277,7 +277,7 @@ variable "teamspace_config" {
 
 variable "fleet_policy" {
   type        = string
-  description = "Optional Platform Team policy for Admin settings, as JSON: {\"defaults\": {...}, \"locked\": [...]}. Keys are console.json paths: title, brand.icon, brand.customIconUrl, brand.theme, brand.tokens, brand.iconPack, brand.fonts.text, brand.fonts.headings, brand.fonts.code, assistant.name, assistant.subtitle, assistant.icon, assistant.customIconUrl, homeLayout.order, homeLayout.hidden, apps, shortcuts, skillLabels, assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, activity.adminsOnly, assistant.model, assistant.attachments, mcp.enabled, mcp.userTokens, mcp.oauthEnabled, mcp.oauthMaxSessionDays, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams, ephemeral.defaultTtlHours, ephemeral.maxTtlHours, ephemeral.allowNever, ephemeral.maxActivePerUser, agents.writeEnabled, agents.readOnly, agents.actions.extend_self_destruct, agents.actions.start_project_from_team_catalog, agents.actions.add_team_note, agents.actions.propose_skill, agents.actions.pin_project_output, agents.actions.reorder_apps, agents.actions.post_broadcast, agents.actions.clear_broadcast, orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx. The orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider and assistant.fallbackToWatsonx keys are applied at deploy and replace auto_register_orchestrate, orchestrate_write_access, ai_provider and ai_fallback_to_watsonx. Defaults are applied when this value changes; locked keys need a default and can't be changed in Teamspace, its API or the team repo. Empty (the default) changes nothing."
+  description = "Optional Platform Team policy for Admin settings, as JSON: {\"defaults\": {...}, \"locked\": [...]}. Keys are console.json paths: title, brand.icon, brand.customIconUrl, brand.theme, brand.tokens, brand.iconPack, brand.fonts.text, brand.fonts.headings, brand.fonts.code, assistant.name, assistant.subtitle, assistant.icon, assistant.customIconUrl, homeLayout.order, homeLayout.hidden, apps, shortcuts, skillLabels, assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, activity.adminsOnly, assistant.model, assistant.attachments, mcp.enabled, mcp.userTokens, mcp.oauthEnabled, mcp.oauthMaxSessionDays, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams, ephemeral.defaultTtlHours, ephemeral.maxTtlHours, ephemeral.allowNever, ephemeral.maxActivePerUser, notifications.enabled, notifications.routes, agents.writeEnabled, agents.readOnly, agents.actions.extend_self_destruct, agents.actions.start_project_from_team_catalog, agents.actions.add_team_note, agents.actions.propose_skill, agents.actions.pin_project_output, agents.actions.reorder_apps, agents.actions.post_broadcast, agents.actions.clear_broadcast, orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx, notifications.manageDestinations. The orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx and notifications.manageDestinations keys are applied at deploy and replace auto_register_orchestrate, orchestrate_write_access, ai_provider, ai_fallback_to_watsonx and event_notifications_manage_destinations. Defaults are applied when this value changes; locked keys need a default and can't be changed in Teamspace, its API or the team repo. Empty (the default) changes nothing."
   default     = ""
   nullable    = false
 
@@ -475,4 +475,61 @@ variable "llm_api_key_secret_crn" {
     condition     = var.llm_api_key_secret_crn == "" || can(regex("^crn:v1:[a-z0-9-]+:[a-z]+:secrets-manager:[a-z0-9-]+:a/[0-9a-f]{32}:[0-9a-f-]{36}:secret:[0-9a-f-]{36}$", var.llm_api_key_secret_crn))
     error_message = "llm_api_key_secret_crn must be a Secrets Manager secret CRN, such as crn:v1:bluemix:public:secrets-manager:us-south:a/<account id>:<instance id>:secret:<secret id>."
   }
+}
+
+variable "slack_webhook_url" {
+  type        = string
+  description = "Optional Slack incoming webhook URL (https://hooks.slack.com/services/...) for Teamspace notifications: approvals, self-destruct timers, project notices and Red Alerts. Kept in the Code Engine secret and never shown again. Admins can also set or replace it in Customize → Notifications. Empty (the default) sends nothing to Slack."
+  default     = ""
+  sensitive   = true
+  nullable    = false
+
+  validation {
+    condition     = var.slack_webhook_url == "" || can(regex("^https://hooks\\.slack\\.com/(services|workflows|triggers)/", var.slack_webhook_url))
+    error_message = "slack_webhook_url must be a Slack incoming webhook URL starting with https://hooks.slack.com/services/."
+  }
+}
+
+variable "teams_webhook_url" {
+  type        = string
+  description = "Optional Microsoft Teams Workflows webhook URL (from the Teams template \"Send webhook alerts to a channel\") for Teamspace notifications. Office 365 Connector URLs were retired and are refused. Kept in the Code Engine secret and never shown again. Admins can also set it in Customize → Notifications. Empty (the default) sends nothing to Teams."
+  default     = ""
+  sensitive   = true
+  nullable    = false
+
+  validation {
+    condition     = var.teams_webhook_url == "" || can(regex("^https://[A-Za-z0-9.-]+\\.(logic\\.azure\\.com|api\\.powerplatform\\.com)(:443)?/", var.teams_webhook_url))
+    error_message = "teams_webhook_url must be a Teams Workflows webhook URL on logic.azure.com or api.powerplatform.com."
+  }
+}
+
+variable "event_notifications_mode" {
+  type        = string
+  description = "Optional IBM Cloud Event Notifications for central routing of Teamspace notifications. off: none (direct Slack/Teams webhooks are the $0 path). auto: use an Event Notifications instance already in the account, else create a Lite one. existing: use event_notifications_instance_crn. Teamspace registers itself as an API source (teamspace-<name>) and gets only the Event Notifications Publisher role on an instance it didn't create. It creates no topics up front and never deletes an instance it adopted."
+  default     = "off"
+  nullable    = false
+
+  validation {
+    condition     = contains(["off", "auto", "existing"], var.event_notifications_mode)
+    error_message = "event_notifications_mode must be off, auto or existing."
+  }
+}
+
+variable "event_notifications_instance_crn" {
+  type        = string
+  description = "CRN of the Event Notifications instance to use when event_notifications_mode is existing (or to pick one in auto mode). Teamspace never deletes it."
+  default     = ""
+  nullable    = false
+
+  validation {
+    condition     = var.event_notifications_instance_crn == "" || can(regex("^crn:v1:[a-z0-9-]+:[a-z]+:event-notifications:[a-z0-9-]+:a/[0-9a-f]{32}:[0-9a-f-]{36}::$", var.event_notifications_instance_crn))
+    error_message = "event_notifications_instance_crn must be an Event Notifications instance CRN, such as crn:v1:bluemix:public:event-notifications:us-south:a/<account id>:<instance id>::."
+  }
+}
+
+variable "event_notifications_manage_destinations" {
+  type        = bool
+  description = "Platform Team switch: let Admins manage teamspace- destinations and topics on the Event Notifications instance from Customize → Notifications. Grants Teamspace's trusted profile the Manager role on that one instance (Publisher otherwise). fleet_policy notifications.manageDestinations replaces this input. Default false."
+  default     = false
+  nullable    = false
 }

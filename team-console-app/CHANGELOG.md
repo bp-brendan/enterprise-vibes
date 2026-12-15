@@ -4,6 +4,14 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+**Notifications** ([docs](../docs/team-console.md#notifications)). Customize → Notifications sends approvals, self-destruct timers, project notices and Red Alerts (plus member changes, if routed) to Slack, Microsoft Teams Workflows or a signed webhook, with a routing grid, Send test and recent deliveries.
+
+- Direct Slack and Teams webhooks are the $0 path: sensitive inputs `slack_webhook_url` and `teams_webhook_url`, or saved in Customize to a separate Code Engine secret through the Code Engine API, so a save works at once. Write-only, never in logs, AI, MCP or the repo. Retired Office 365 Connector URLs are refused with the Workflows alternative; `202 Accepted` counts as sent.
+- Signed webhook: `X-Teamspace-Signature` (HMAC-SHA256 over `timestamp.body`) with a 5-minute replay window; https only, private and metadata addresses refused (checked after DNS, connection pinned), no redirects, timeouts and size caps.
+- Queue with dedupe per event, rate limits, retries with backoff and `Retry-After`; a failing channel shows in the Status pulse for Admins. Messages are one line plus an Open in Teamspace link, with no emails.
+- Optional IBM Cloud Event Notifications (`event_notifications_mode` off/auto/existing, `event_notifications_instance_crn`): Teamspace registers an API source, creates no topics up front, gets Publisher only on an adopted instance (Manager when it created the instance or `notifications.manageDestinations` is on), names everything `teamspace-…` and never deletes an adopted instance.
+- New fleet keys `notifications.enabled`, `notifications.routes` and deploy-time `notifications.manageDestinations`.
+
 **Repo webhook: setup checklist, lasting status, Test delivery, rotation with overlap.**
 
 - Customize → Repo → Webhook is a checklist with copy buttons: Payload URL, content type `application/json`, events (Pushes and Pull requests), where to reveal the `repo_webhook_secret` output, and status.

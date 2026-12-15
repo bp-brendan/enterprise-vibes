@@ -3996,7 +3996,7 @@
               "type": "string",
               "required": false,
               "default_value": "",
-              "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: title, brand.icon, brand.customIconUrl, brand.theme, brand.tokens, brand.iconPack, brand.fonts.text, brand.fonts.headings, brand.fonts.code, assistant.name, assistant.subtitle, assistant.icon, assistant.customIconUrl, homeLayout.order, homeLayout.hidden, apps, shortcuts, skillLabels, assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, activity.adminsOnly, assistant.model, assistant.attachments, mcp.enabled, mcp.userTokens, mcp.oauthEnabled, mcp.oauthMaxSessionDays, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams, ephemeral.defaultTtlHours, ephemeral.maxTtlHours, ephemeral.allowNever, ephemeral.maxActivePerUser, agents.writeEnabled, agents.readOnly, agents.actions.extend_self_destruct, agents.actions.start_project_from_team_catalog, agents.actions.add_team_note, agents.actions.propose_skill, agents.actions.pin_project_output, agents.actions.reorder_apps, agents.actions.post_broadcast, agents.actions.clear_broadcast, orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx. The orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider and assistant.fallbackToWatsonx keys replace auto_register_orchestrate, orchestrate_write_access, ai_provider and ai_fallback_to_watsonx at deploy. Locked settings show as \"Locked by Platform Team\" and can't be changed in Teamspace or the team repo."
+              "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: title, brand.icon, brand.customIconUrl, brand.theme, brand.tokens, brand.iconPack, brand.fonts.text, brand.fonts.headings, brand.fonts.code, assistant.name, assistant.subtitle, assistant.icon, assistant.customIconUrl, homeLayout.order, homeLayout.hidden, apps, shortcuts, skillLabels, assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, activity.adminsOnly, assistant.model, assistant.attachments, mcp.enabled, mcp.userTokens, mcp.oauthEnabled, mcp.oauthMaxSessionDays, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams, ephemeral.defaultTtlHours, ephemeral.maxTtlHours, ephemeral.allowNever, ephemeral.maxActivePerUser, notifications.enabled, notifications.routes, agents.writeEnabled, agents.readOnly, agents.actions.extend_self_destruct, agents.actions.start_project_from_team_catalog, agents.actions.add_team_note, agents.actions.propose_skill, agents.actions.pin_project_output, agents.actions.reorder_apps, agents.actions.post_broadcast, agents.actions.clear_broadcast, orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx, notifications.manageDestinations. The orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx and notifications.manageDestinations keys replace auto_register_orchestrate, orchestrate_write_access, ai_provider, ai_fallback_to_watsonx and event_notifications_manage_destinations at deploy. Locked settings show as \"Locked by Platform Team\" and can't be changed in Teamspace or the team repo."
             },
             {
               "key": "orchestrate_instance_crn",
@@ -4006,6 +4006,65 @@
               "hidden": true,
               "default_value": "",
               "description": "Optional CRN of your team's watsonx Orchestrate instance. The Orchestrate app tile and Connect your agent → watsonx Orchestrate then open that instance. Teamspace never creates it, and changes it only when auto_register_orchestrate is on."
+            },
+            {
+              "key": "slack_webhook_url",
+              "display_name": "Slack Webhook URL",
+              "type": "password",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Optional Slack incoming webhook URL for Teamspace notifications (approvals, self-destruct timers, project notices, Red Alerts). Kept in the Code Engine secret and never shown again. Admins can also set it in Customize → Notifications."
+            },
+            {
+              "key": "teams_webhook_url",
+              "display_name": "Microsoft Teams Workflows Webhook URL",
+              "type": "password",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Optional Microsoft Teams Workflows webhook URL (Teams template \"Send webhook alerts to a channel\") for Teamspace notifications. Office 365 Connector URLs were retired and are refused. Kept in the Code Engine secret; Admins can also set it in Customize → Notifications."
+            },
+            {
+              "key": "event_notifications_mode",
+              "display_name": "Event Notifications",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "off",
+              "description": "Optional central routing through IBM Cloud Event Notifications. Off: direct Slack/Teams webhooks only (no added cost). Auto: use an Event Notifications instance already in this region, else create a Lite one (10 topics, 10 subscriptions, 5 destinations, 20 outbound webhooks). Existing: use the instance CRN below. Teamspace registers an API source, creates no topics up front, gets Publisher only on an instance it adopts, and never deletes one.",
+              "options": [
+                {
+                  "displayname": "Off",
+                  "value": "off"
+                },
+                {
+                  "displayname": "Auto (adopt or create Lite)",
+                  "value": "auto"
+                },
+                {
+                  "displayname": "Existing instance",
+                  "value": "existing"
+                }
+              ]
+            },
+            {
+              "key": "event_notifications_instance_crn",
+              "display_name": "Event Notifications Instance CRN",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "CRN of the Event Notifications instance to use when Event Notifications is set to Existing. It must be in the deployment's region. Teamspace never deletes it."
+            },
+            {
+              "key": "event_notifications_manage_destinations",
+              "display_name": "Manage Event Notifications Destinations",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": false,
+              "description": "Platform Team switch: let Admins manage teamspace- destinations and topics on an adopted Event Notifications instance from Customize → Notifications (Manager role on that one instance; Publisher otherwise). fleet_policy notifications.manageDestinations replaces this input."
             },
             {
               "key": "auto_register_orchestrate",
@@ -4943,7 +5002,7 @@
               "type": "string",
               "required": false,
               "default_value": "",
-              "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: title, brand.icon, brand.customIconUrl, brand.theme, brand.tokens, brand.iconPack, brand.fonts.text, brand.fonts.headings, brand.fonts.code, assistant.name, assistant.subtitle, assistant.icon, assistant.customIconUrl, homeLayout.order, homeLayout.hidden, apps, shortcuts, skillLabels, assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, activity.adminsOnly, assistant.model, assistant.attachments, mcp.enabled, mcp.userTokens, mcp.oauthEnabled, mcp.oauthMaxSessionDays, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams, ephemeral.defaultTtlHours, ephemeral.maxTtlHours, ephemeral.allowNever, ephemeral.maxActivePerUser, agents.writeEnabled, agents.readOnly, agents.actions.extend_self_destruct, agents.actions.start_project_from_team_catalog, agents.actions.add_team_note, agents.actions.propose_skill, agents.actions.pin_project_output, agents.actions.reorder_apps, agents.actions.post_broadcast, agents.actions.clear_broadcast, orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx. The orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider and assistant.fallbackToWatsonx keys replace auto_register_orchestrate, orchestrate_write_access, ai_provider and ai_fallback_to_watsonx at deploy. Locked settings show as \"Locked by Platform Team\" and can't be changed in Teamspace or the team repo."
+              "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: title, brand.icon, brand.customIconUrl, brand.theme, brand.tokens, brand.iconPack, brand.fonts.text, brand.fonts.headings, brand.fonts.code, assistant.name, assistant.subtitle, assistant.icon, assistant.customIconUrl, homeLayout.order, homeLayout.hidden, apps, shortcuts, skillLabels, assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, activity.adminsOnly, assistant.model, assistant.attachments, mcp.enabled, mcp.userTokens, mcp.oauthEnabled, mcp.oauthMaxSessionDays, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams, ephemeral.defaultTtlHours, ephemeral.maxTtlHours, ephemeral.allowNever, ephemeral.maxActivePerUser, notifications.enabled, notifications.routes, agents.writeEnabled, agents.readOnly, agents.actions.extend_self_destruct, agents.actions.start_project_from_team_catalog, agents.actions.add_team_note, agents.actions.propose_skill, agents.actions.pin_project_output, agents.actions.reorder_apps, agents.actions.post_broadcast, agents.actions.clear_broadcast, orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx, notifications.manageDestinations. The orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx and notifications.manageDestinations keys replace auto_register_orchestrate, orchestrate_write_access, ai_provider, ai_fallback_to_watsonx and event_notifications_manage_destinations at deploy. Locked settings show as \"Locked by Platform Team\" and can't be changed in Teamspace or the team repo."
             },
             {
               "key": "orchestrate_instance_crn",
@@ -4953,6 +5012,65 @@
               "hidden": true,
               "default_value": "",
               "description": "Optional CRN of your team's watsonx Orchestrate instance. The Orchestrate app tile and Connect your agent → watsonx Orchestrate then open that instance. Teamspace never creates it, and changes it only when auto_register_orchestrate is on."
+            },
+            {
+              "key": "slack_webhook_url",
+              "display_name": "Slack Webhook URL",
+              "type": "password",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Optional Slack incoming webhook URL for Teamspace notifications (approvals, self-destruct timers, project notices, Red Alerts). Kept in the Code Engine secret and never shown again. Admins can also set it in Customize → Notifications."
+            },
+            {
+              "key": "teams_webhook_url",
+              "display_name": "Microsoft Teams Workflows Webhook URL",
+              "type": "password",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Optional Microsoft Teams Workflows webhook URL (Teams template \"Send webhook alerts to a channel\") for Teamspace notifications. Office 365 Connector URLs were retired and are refused. Kept in the Code Engine secret; Admins can also set it in Customize → Notifications."
+            },
+            {
+              "key": "event_notifications_mode",
+              "display_name": "Event Notifications",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "auto",
+              "description": "Optional central routing through IBM Cloud Event Notifications. Off: direct Slack/Teams webhooks only (no added cost). Auto: use an Event Notifications instance already in this region, else create a Lite one (10 topics, 10 subscriptions, 5 destinations, 20 outbound webhooks). Existing: use the instance CRN below. Teamspace registers an API source, creates no topics up front, gets Publisher only on an instance it adopts, and never deletes one.",
+              "options": [
+                {
+                  "displayname": "Off",
+                  "value": "off"
+                },
+                {
+                  "displayname": "Auto (adopt or create Lite)",
+                  "value": "auto"
+                },
+                {
+                  "displayname": "Existing instance",
+                  "value": "existing"
+                }
+              ]
+            },
+            {
+              "key": "event_notifications_instance_crn",
+              "display_name": "Event Notifications Instance CRN",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "CRN of the Event Notifications instance to use when Event Notifications is set to Existing. It must be in the deployment's region. Teamspace never deletes it."
+            },
+            {
+              "key": "event_notifications_manage_destinations",
+              "display_name": "Manage Event Notifications Destinations",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": false,
+              "description": "Platform Team switch: let Admins manage teamspace- destinations and topics on an adopted Event Notifications instance from Customize → Notifications (Manager role on that one instance; Publisher otherwise). fleet_policy notifications.manageDestinations replaces this input."
             },
             {
               "key": "auto_register_orchestrate",
@@ -5890,7 +6008,7 @@
               "type": "string",
               "required": false,
               "default_value": "",
-              "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: title, brand.icon, brand.customIconUrl, brand.theme, brand.tokens, brand.iconPack, brand.fonts.text, brand.fonts.headings, brand.fonts.code, assistant.name, assistant.subtitle, assistant.icon, assistant.customIconUrl, homeLayout.order, homeLayout.hidden, apps, shortcuts, skillLabels, assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, activity.adminsOnly, assistant.model, assistant.attachments, mcp.enabled, mcp.userTokens, mcp.oauthEnabled, mcp.oauthMaxSessionDays, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams, ephemeral.defaultTtlHours, ephemeral.maxTtlHours, ephemeral.allowNever, ephemeral.maxActivePerUser, agents.writeEnabled, agents.readOnly, agents.actions.extend_self_destruct, agents.actions.start_project_from_team_catalog, agents.actions.add_team_note, agents.actions.propose_skill, agents.actions.pin_project_output, agents.actions.reorder_apps, agents.actions.post_broadcast, agents.actions.clear_broadcast, orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx. The orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider and assistant.fallbackToWatsonx keys replace auto_register_orchestrate, orchestrate_write_access, ai_provider and ai_fallback_to_watsonx at deploy. Locked settings show as \"Locked by Platform Team\" and can't be changed in Teamspace or the team repo."
+              "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: title, brand.icon, brand.customIconUrl, brand.theme, brand.tokens, brand.iconPack, brand.fonts.text, brand.fonts.headings, brand.fonts.code, assistant.name, assistant.subtitle, assistant.icon, assistant.customIconUrl, homeLayout.order, homeLayout.hidden, apps, shortcuts, skillLabels, assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, activity.adminsOnly, assistant.model, assistant.attachments, mcp.enabled, mcp.userTokens, mcp.oauthEnabled, mcp.oauthMaxSessionDays, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams, ephemeral.defaultTtlHours, ephemeral.maxTtlHours, ephemeral.allowNever, ephemeral.maxActivePerUser, notifications.enabled, notifications.routes, agents.writeEnabled, agents.readOnly, agents.actions.extend_self_destruct, agents.actions.start_project_from_team_catalog, agents.actions.add_team_note, agents.actions.propose_skill, agents.actions.pin_project_output, agents.actions.reorder_apps, agents.actions.post_broadcast, agents.actions.clear_broadcast, orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx, notifications.manageDestinations. The orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx and notifications.manageDestinations keys replace auto_register_orchestrate, orchestrate_write_access, ai_provider, ai_fallback_to_watsonx and event_notifications_manage_destinations at deploy. Locked settings show as \"Locked by Platform Team\" and can't be changed in Teamspace or the team repo."
             },
             {
               "key": "orchestrate_instance_crn",
@@ -5900,6 +6018,65 @@
               "hidden": false,
               "default_value": "",
               "description": "Optional. Paste your watsonx Orchestrate instance CRN (a free trial works) to show Teamspace as a remote MCP server in Orchestrate. Teamspace never creates or changes it."
+            },
+            {
+              "key": "slack_webhook_url",
+              "display_name": "Slack Webhook URL",
+              "type": "password",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Optional Slack incoming webhook URL for Teamspace notifications (approvals, self-destruct timers, project notices, Red Alerts). Kept in the Code Engine secret and never shown again. Admins can also set it in Customize → Notifications."
+            },
+            {
+              "key": "teams_webhook_url",
+              "display_name": "Microsoft Teams Workflows Webhook URL",
+              "type": "password",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "Optional Microsoft Teams Workflows webhook URL (Teams template \"Send webhook alerts to a channel\") for Teamspace notifications. Office 365 Connector URLs were retired and are refused. Kept in the Code Engine secret; Admins can also set it in Customize → Notifications."
+            },
+            {
+              "key": "event_notifications_mode",
+              "display_name": "Event Notifications",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "auto",
+              "description": "Optional central routing through IBM Cloud Event Notifications. Off: direct Slack/Teams webhooks only (no added cost). Auto: use an Event Notifications instance already in this region, else create a Lite one (10 topics, 10 subscriptions, 5 destinations, 20 outbound webhooks). Existing: use the instance CRN below. Teamspace registers an API source, creates no topics up front, gets Publisher only on an instance it adopts, and never deletes one.",
+              "options": [
+                {
+                  "displayname": "Off",
+                  "value": "off"
+                },
+                {
+                  "displayname": "Auto (adopt or create Lite)",
+                  "value": "auto"
+                },
+                {
+                  "displayname": "Existing instance",
+                  "value": "existing"
+                }
+              ]
+            },
+            {
+              "key": "event_notifications_instance_crn",
+              "display_name": "Event Notifications Instance CRN",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": "",
+              "description": "CRN of the Event Notifications instance to use when Event Notifications is set to Existing. It must be in the deployment's region. Teamspace never deletes it."
+            },
+            {
+              "key": "event_notifications_manage_destinations",
+              "display_name": "Manage Event Notifications Destinations",
+              "type": "boolean",
+              "required": false,
+              "hidden": true,
+              "default_value": false,
+              "description": "Platform Team switch: let Admins manage teamspace- destinations and topics on an adopted Event Notifications instance from Customize → Notifications (Manager role on that one instance; Publisher otherwise). fleet_policy notifications.manageDestinations replaces this input."
             },
             {
               "key": "auto_register_orchestrate",

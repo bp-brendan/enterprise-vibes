@@ -11,6 +11,7 @@
 import { createHash } from 'node:crypto';
 import { upstreamDetails } from '../upstream.js';
 import { cleanBaseUrl, parseSecretCrn } from './aiProvider.js';
+import { enBaseUrl } from '../eventNotifications.js';
 
 const MINUTE = 60_000;
 const RETRY_STATUSES = new Set([429, 502, 503, 504]);
@@ -42,6 +43,9 @@ export function ibmEndpoints(config = {}) {
     { name: 'watsonx', prefix: config.watsonxUrl, ttlMs: 0, service: 'watsonx.ai' },
     // External AI for Ask (src/services/aiProvider.js): the key secret is never cached; neither are chat calls.
     { name: 'secrets-manager', prefix: secretsManagerPrefix(config.llmApiKeySecretCrn), ttlMs: 0, service: 'IBM Cloud Secrets Manager' },
+    // Notifications (src/notifySecrets.js, src/eventNotifications.js): the notify secret and Event Notifications. Never cached.
+    { name: 'code-engine', prefix: config.ceProjectId ? `https://api.${config.ceRegion || config.region || 'us-south'}.codeengine.cloud.ibm.com/v2/projects/` : '', ttlMs: 0, service: 'IBM Cloud Code Engine' },
+    { name: 'event-notifications', prefix: enBaseUrl(config), ttlMs: 0, service: 'IBM Cloud Event Notifications' },
     { name: 'ai-provider', prefix: config.aiProvider === 'openai_compatible' ? cleanBaseUrl(config.llmBaseUrl) : '', ttlMs: 0, service: 'AI provider' }
   ];
   return list.filter((e) => typeof e.prefix === 'string' && /^https?:\/\/[^/]+/.test(e.prefix));

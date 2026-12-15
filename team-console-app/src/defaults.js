@@ -1,4 +1,5 @@
 import { DEFAULT_EPHEMERAL_POLICY } from './ephemeral.js';
+import { defaultRoutes } from '../public/notificationEvents.js';
 import { DEFAULT_AGENTS_POLICY } from './agentActions.js';
 import fs from 'node:fs';
 import { DEFAULT_ICON_PACK } from '../public/iconPacks.js';
@@ -147,6 +148,7 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
     notesMode: 'everyone',
     // Governed agent writes (Customize → AI → Agent actions): off until an Admin turns them on.
     agents: { writeEnabled: false, readOnly: false, actions: { ...DEFAULT_AGENTS_POLICY.actions } },
+    notifications: { enabled: true, routes: defaultRoutes() },
     // Projects outside Teamspace's resource group that an Admin added (by ID).
     importedProjects: [],
     assistantName: 'Teamspace',

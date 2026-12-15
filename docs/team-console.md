@@ -525,6 +525,33 @@ Each project shows who owns it: **Started by** the person who started it from Te
 
 **Diagram style is a team skill.** The starter skill `carbon-diagram-style` holds the rules above (with the guidance link) and a small `diagram-style` block the viewer reads: lane order, the lower groups, group names (`name.AI: AI and machine learning`), type overrides (`type.ibm_cr_*: Integration`), `corners: square` or `rounded` (8px elbows), and colour tokens for light (`token.edge: #525252`) and dark (`dark.edge: #a8a8a8`). Edit it like any team skill (or through a pull request when the repo governs skills). Teamspace refuses group names that are product or brand names, colours that fail contrast (3:1 for outlines and lines, 4.5:1 for text), a grid other than 8px, icons other than 24px, non-orthogonal connectors and turning the legend off; it keeps the Carbon value and tells Admins in the viewer. Turn the skill off and the built-in Carbon defaults apply. Agents get the same rules over MCP.
 
+## Notifications
+
+Admins send what the team should hear about to the chat it already uses: **Customize → Notifications**.
+
+**Events.** Approvals (an agent request waiting, approved or denied), self-destruct timers (the 2-hour warning, extended, torn down, teardown failed), project notices (deploy failed, drift, an IBM Cloud incident matched to a project) and the team (a Red Alert broadcast, a member invited or removed). Each message is a one-line summary and an **Open in Teamspace** link (`#project=<id>`, `#agent-requests`); it never carries secrets or email addresses. The link needs the deployment's public URL.
+
+**Channels.**
+
+- **Slack** incoming webhook (`https://hooks.slack.com/services/…`) and **Microsoft Teams** Workflows webhook (Teams → channel → Workflows → *Send webhook alerts to a channel*; hosts `*.logic.azure.com` or `*.api.powerplatform.com`). This is the recommended $0 path: no IBM Cloud service needed. Office 365 Connector URLs (`webhook.office.com`) were retired by Microsoft in May 2026 and are refused with that advice. Teams gets an Adaptive Card 1.5 in the `{"type":"message","attachments":[…]}` envelope (well under the 28 KB limit); `202 Accepted` counts as delivered.
+- **Signed webhook** to any public https endpoint. Each POST has `X-Teamspace-Timestamp`, `X-Teamspace-Signature: sha256=<HMAC-SHA256 of "<timestamp>.<body>" with your secret>`, `X-Teamspace-Event` and `X-Teamspace-Delivery`. Receivers should recompute the signature, compare in constant time and reject timestamps more than **5 minutes** old (replay window). The URL must be https with no credentials; Teamspace resolves the host and refuses loopback, private (RFC 1918), CGNAT, link-local, the metadata address and their IPv6 equivalents, pins the connection to the checked address, never follows redirects, and caps time (10 s) and size.
+- **Event Notifications** (optional, for teams that want central routing): see below.
+
+Set Slack and Teams at deploy with the sensitive inputs `slack_webhook_url` and `teams_webhook_url`, or in Customize. A URL saved in Customize wins; **Remove** falls back to the deploy input. URLs and the signing secret are write-only: after a save the page shows only "Set up", where it came from and a masked hint. **Send test** posts a test message and shows the result.
+
+**Routing.** A grid of events × channels (defaults: approvals waiting, timer warnings, failed teardowns and deploys, incidents and Red Alerts go to every channel that is set up). It saves like any Customize setting (`notifications` in console.json, synced to the team repo; URLs never are). Fleet keys: `notifications.enabled`, `notifications.routes`, and the deploy-time `notifications.manageDestinations`.
+
+**Delivery.** A background queue: each event is sent once (deduplicated by event id), at most 20 a minute per channel and four a second, retried with exponential backoff on network errors, `429` (honouring `Retry-After`) and `5xx`; other `4xx` answers aren't retried. A channel whose last delivery failed shows in the Status pulse for Admins and opens Customize → Notifications; **Recent deliveries** lists the last 20 sends with status only. Timer, deploy, drift and incident notices come from the same Status pulse people see, checked at most every 5 minutes while Teamspace is awake (when someone opens it, and on a timer). With scale to zero, a notice can wait until the next visit; `console_keep_warm` keeps checking around the clock. Demo mode never sends.
+
+### Event Notifications (optional)
+
+`event_notifications_mode`: `off` (Quickstart default), `auto` (Company SSO and Demo default: use an active Event Notifications instance in the deployment's region, else create a Lite one) or `existing` (`event_notifications_instance_crn`, same region). Teamspace registers itself as an **API source** (`teamspace-<name>`) and publishes each event as a CloudEvent (`type` `teamspace.<event>`, `data.group` the event group). It creates **no topics up front**.
+
+- On an instance it **adopted**, the trusted profile gets only **Event Notifications Publisher** (send notifications). Route Teamspace's events in Event Notifications yourself: Customize shows the source ID and event types to filter on.
+- On an instance it **created**, or when the Platform Team sets `event_notifications_manage_destinations` (or fleet key `notifications.manageDestinations`), it gets **Manager** on that one instance, and Customize can add and remove destinations (Slack, Teams, webhook; the URL goes to Event Notifications) and creates one topic per event group (`teamspace-approvals`, …) only when a route to Event Notifications is turned on.
+- Everything Teamspace creates there is named `teamspace-…`, and it only ever lists or changes those. It never deletes an instance it adopted; undeploying removes only its source and policy.
+- Lite plan limits (IBM Cloud docs): 10 topics, 2 filters per topic, 5 destinations, 10 subscriptions, 20 outbound webhooks (Slack included); custom email and SMS destinations need the Standard plan, so Teamspace adds no email destination.
+
 ## Broadcast banners
 
 When something is on fire, Admins tell the whole team at once: Admin view → **Broadcast banner →**.
@@ -547,8 +574,11 @@ The console runs as its own identity (an IBM Cloud trusted profile), not as you.
 - **read and write its own config bucket** (settings, notes and skills);
 - **use watsonx.ai** for Ask;
 - **manage the team catalog** it created.
+- **read and write items in its own Code Engine project** (Writer; Code Engine IAM is per project), so notification webhook URLs saved in Customize land in its notify secret and apply at once.
 
 With `llm_api_key_secret_crn` set, it can also **read that one Secrets Manager secret** (the AI provider key for Ask).
+
+With `event_notifications_mode` on, it can **publish notifications to that one Event Notifications instance** (Event Notifications Publisher), or manage its own `teamspace-` destinations and topics there (Manager) when it created the instance or the Platform Team allows it.
 
 When you link a GitHub repo, the console also uses the `github_token` you give it. That token should reach only that one repo, and every GitHub call goes to `api.github.com`.
 
@@ -697,6 +727,8 @@ A Platform Team running many Teamspaces can set Admin settings for all of them w
 | `ephemeral.maxTtlHours` | Self-destruct timer: maximum | integer 1–2160 | `168` | yes |
 | `ephemeral.allowNever` | Self-destruct timer: allow Never | boolean | `true` | yes |
 | `ephemeral.maxActivePerUser` | Self-destruct timer: sandboxes per person | integer 0–100 | `3` | yes |
+| `notifications.enabled` | Notifications | boolean | `true` | yes |
+| `notifications.routes` | Notifications: routing | object | `{"approval.pending":["slack","teams","webhook","en"],"approval.approved":[],"approval.denied":[],"selfDestruct.warning":["slack","teams","webhook","en"],"selfDestruct.extended":[],"selfDestruct.tornDown":[],"selfDestruct.failed":["slack","teams","webhook","en"],"project.deployFailed":["slack","teams","webhook","en"],"project.drift":[],"project.incident":["slack","teams","webhook","en"],"team.redAlert":["slack","teams","webhook","en"],"team.memberInvited":[],"team.memberRemoved":[]}` | yes |
 | `agents.writeEnabled` | Agent actions | boolean | `false` | yes |
 | `agents.readOnly` | All agents read-only | boolean | `false` | yes |
 | `agents.actions.extend_self_destruct` | Agent action: Extend a self-destruct timer | `allowed` / `approval` / `off` | `"approval"` | yes |
@@ -711,6 +743,7 @@ A Platform Team running many Teamspaces can set Admin settings for all of them w
 | `orchestrate.writeAccess` | watsonx Orchestrate write access (Admin creates the write key) | boolean | `orchestrate_write_access` input | yes |
 | `assistant.provider` | Ask AI provider | `watsonx` / `openai_compatible` | `ai_provider` input | yes |
 | `assistant.fallbackToWatsonx` | Ask: fall back to watsonx.ai when the external provider fails | boolean | `ai_fallback_to_watsonx` input | yes |
+| `notifications.manageDestinations` | Notifications: manage Event Notifications destinations (Manager role on that instance) | boolean | `event_notifications_manage_destinations` input | yes |
 <!-- fleet-settings:end -->
 
 **Example: a customized fleet.** Every Teamspace gets the company look and a fixed AI budget, members can't mint their own MCP keys, agents need approval to start projects, and watsonx Orchestrate registration is on everywhere. Teams can still change the title, apps and everything not locked.

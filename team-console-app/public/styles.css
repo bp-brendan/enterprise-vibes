@@ -4797,3 +4797,15 @@ html, body { overflow-x: clip; }
 .tc-proj-notices[hidden] { display: none; }
 .tc-proj-notice .tc-status-body { flex: 1 1 12rem; min-width: 0; }
 .tc-proj-notice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin-left: auto; }
+
+/* Customize → Notifications */
+.tc-notify-channel { padding: 0.75rem 0; border-bottom: 1px solid var(--tc-border, rgba(0, 0, 0, 0.1)); }
+.tc-notify-channel:last-child { border-bottom: 0; }
+.tc-notify-grid { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+.tc-notify-grid th, .tc-notify-grid td { padding: 0.35rem 0.4rem; text-align: center; border-bottom: 1px solid var(--tc-border, rgba(0, 0, 0, 0.08)); }
+.tc-notify-grid th[scope="row"], .tc-notify-grid th[scope="col"]:first-child, .tc-notify-group th { text-align: left; font-weight: 500; }
+.tc-notify-group th { font-weight: 600; padding-top: 0.75rem; }
+.tc-notify-grid input[type="checkbox"] { width: 1.1rem; height: 1.1rem; min-width: 24px; min-height: 24px; }
+.tc-notify-recent { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.4rem; font-size: 0.8rem; }
+.tc-notify-recent li.is-failed { color: var(--tc-danger, #da1e28); }
+.tc-table-scroll { overflow-x: auto; max-width: 100%; }

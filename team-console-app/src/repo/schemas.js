@@ -1,6 +1,7 @@
 import { AGENT_ACTION_KEYS, AGENT_ACTIONS, AGENT_MODES } from '../agentActions.js';
 import { ICON_PACK_IDS } from '../../public/iconPacks.js';
 import { FONT_ROLES, fontsForRole, THEME_IDS } from '../../public/themes.js';
+import { NOTIFICATION_CHANNEL_IDS, NOTIFICATION_EVENT_IDS } from '../../public/notificationEvents.js';
 /**
  * JSON schemas for the Teamspace repo folder, and a small validator for the subset of JSON Schema they use
  * (type, properties, required, additionalProperties, items, enum, const, pattern, minLength, maxLength,
@@ -122,6 +123,19 @@ export const CONSOLE_SCHEMA = {
           type: 'object',
           additionalProperties: false,
           properties: { projects: { type: 'boolean' }, notes: { type: 'boolean' }, skills: { type: 'boolean' }, diagrams: { type: 'boolean' } }
+        }
+      }
+    },
+    // Outbound notifications: master switch and which channels each event goes to. Webhook URLs never live here.
+    notifications: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        enabled: { type: 'boolean' },
+        routes: {
+          type: 'object',
+          additionalProperties: false,
+          properties: Object.fromEntries(NOTIFICATION_EVENT_IDS.map((id) => [id, { type: 'array', maxItems: NOTIFICATION_CHANNEL_IDS.length, items: { enum: NOTIFICATION_CHANNEL_IDS } }]))
         }
       }
     },
@@ -304,6 +318,8 @@ export const ADMIN_SETTINGS = Object.fromEntries(
     ['ephemeral.maxTtlHours', 'ephemeral.maxTtlHours', 'Self-destruct timer: maximum'],
     ['ephemeral.allowNever', 'ephemeral.allowNever', 'Self-destruct timer: allow Never'],
     ['ephemeral.maxActivePerUser', 'ephemeral.maxActivePerUser', 'Self-destruct timer: sandboxes per person'],
+    ['notifications.enabled', 'notifications.enabled', 'Notifications'],
+    ['notifications.routes', 'notifications.routes', 'Notifications: routing'],
     ['agents.writeEnabled', 'agents.writeEnabled', 'Agent actions'],
     ['agents.readOnly', 'agents.readOnly', 'All agents read-only'],
     ...AGENT_ACTION_KEYS.map((k) => [`agents.actions.${k}`, `agents.actions.${k}`, `Agent action: ${AGENT_ACTIONS[k].label}`])
@@ -319,7 +335,8 @@ export const DEPLOY_SETTINGS = {
   'orchestrate.autoRegister': { label: 'watsonx Orchestrate auto-register', input: 'auto_register_orchestrate', schema: { type: 'boolean' } },
   'orchestrate.writeAccess': { label: 'watsonx Orchestrate write access (Admin creates the write key)', input: 'orchestrate_write_access', schema: { type: 'boolean' } },
   'assistant.provider': { label: 'Ask AI provider', input: 'ai_provider', schema: { enum: ['watsonx', 'openai_compatible'] } },
-  'assistant.fallbackToWatsonx': { label: 'Ask: fall back to watsonx.ai when the external provider fails', input: 'ai_fallback_to_watsonx', schema: { type: 'boolean' } }
+  'assistant.fallbackToWatsonx': { label: 'Ask: fall back to watsonx.ai when the external provider fails', input: 'ai_fallback_to_watsonx', schema: { type: 'boolean' } },
+  'notifications.manageDestinations': { label: 'Notifications: manage Event Notifications destinations (Manager role on that instance)', input: 'event_notifications_manage_destinations', schema: { type: 'boolean' } }
 };
 
 /**

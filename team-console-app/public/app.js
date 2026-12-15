@@ -17,6 +17,7 @@ import { activityHeadline, activityMeta, mergeActivity, readsHeadline } from './
 import { STARTER_NOTES } from './starterNotes.js';
 import { ATTACHMENT_EXTENSIONS, attachmentProblem, formatBytes, isLargePaste, MAX_ATTACHMENTS, PASTED_NAME, utf8Bytes } from './attachments.js';
 import { actionRow, el, disclosure, notice as noticeBox, scrollFade, skeletonLines } from './components.js';
+import { renderNotificationsTab } from './notificationsPanel.js';
 
 /* Logo choices: the five brand marks plus generic Carbon glyphs the app already ships (keys c-<name>).
    Their exported <style> blocks reuse class names (.cls-1…) with different meanings, and on one page they override
@@ -2433,8 +2434,8 @@ function renderStatusPulse() {
       stack.appendChild(row);
       continue;
     }
-    if (b.actionType === 'agent-requests') {
-      stack.appendChild(el('button', { type: 'button', class: `tc-status-block ${toneClass}`, onClick: () => openAgentRequestsDrawer() }, [
+    if (b.actionType === 'agent-requests' || b.actionType === 'notifications') {
+      stack.appendChild(el('button', { type: 'button', class: `tc-status-block ${toneClass}`, onClick: () => (b.actionType === 'notifications' ? openSettingsDrawer('notifications') : openAgentRequestsDrawer()) }, [
         el('span', { class: 'tc-status-dot', 'aria-hidden': 'true' }),
         body,
         el('span', { class: 'tc-status-arrow', 'aria-hidden': 'true', text: '›' })
@@ -6590,10 +6591,10 @@ function renderHomeLayoutSection(redraw) {
 /* 5. SettingsDrawer (Admin-only, 460px — NO light/dark toggle anywhere) */
 function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
   if (!isAdmin()) return;
-  openDrawer('settings', 'Customize', 'Style, content and layout, broadcast banner, AI assistant, repo and webhook', 460, (body) => {
+  openDrawer('settings', 'Customize', 'Style, content and layout, broadcast banner, AI assistant, notifications, repo and webhook', 460, (body) => {
     // The old Webhook tab is now the Webhook section of the Repo tab; old deep links land there.
     if (initialTab === 'webhook') { initialTab = 'repo'; section = 'webhook'; }
-    let tab = ['look', 'layout', 'broadcast', 'ai', 'repo'].includes(initialTab) ? initialTab : 'look';
+    let tab = ['look', 'layout', 'broadcast', 'ai', 'notifications', 'repo'].includes(initialTab) ? initialTab : 'look';
     let focusSection = section || '';
     const panel = el('div', { class: 'tc-settings-panel', 'data-dirty-section': 'Customize' });
     const tabs = ui.tabs({
@@ -6604,6 +6605,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         { key: 'look', label: 'Style' },
         { key: 'layout', label: 'Content & layout' },
         { key: 'ai', label: 'AI' },
+        { key: 'notifications', label: 'Notifications' },
         { key: 'repo', label: 'Repo' },
         { key: 'broadcast', label: 'Broadcast' }
       ],
@@ -7565,6 +7567,9 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
       }
       else if (tab === 'broadcast') renderBroadcastPanel(panel, renderPanel, settingsAccordion);
       else if (tab === 'ai') renderWorkspaceTab().catch((e) => showError(e.message));
+      else if (tab === 'notifications') {
+        renderNotificationsTab(panel, { api, el, ui, settingsAccordion, policyLocked, policyLockBadge, repoReadOnly, saveConfigPatch, showToast, showError, redraw: () => { if (state.activeDrawer === 'settings' && tab === 'notifications') renderPanel(); } }).catch((e) => showError(e.message));
+      }
       else renderRepoTab(tab).catch((e) => showError(e.message));
     }
 
@@ -10139,9 +10144,18 @@ async function loadWorkspace() {
   // Each project's own diagram link inside Teamspace: #architecture=<project id>.
   const archLink = /^#architecture=([A-Za-z0-9._-]{1,100})$/.exec(window.location.hash || '');
   if (archLink && (state.projects || []).some((p) => p.id === archLink[1])) openArchitecture(archLink[1]);
+  openNotificationLink(window.location.hash || '');
   loadRepoInsights().then(() => {
     if (state.repoInsights) renderProjects();
   });
+}
+
+/** Links in notifications: #project=<id> opens the project, #agent-requests the approval queue (Admins), #notifications Customize. */
+function openNotificationLink(hash) {
+  const proj = /^#project=([A-Za-z0-9._-]{1,100})$/.exec(hash);
+  if (proj && (state.projects || []).some((p) => p.id === proj[1])) openProjectOutputsDrawer(proj[1]);
+  else if (hash === '#agent-requests' && isAdmin()) openAgentRequestsDrawer();
+  else if (hash === '#notifications' && isAdmin()) openSettingsDrawer('notifications');
 }
 
 /**
