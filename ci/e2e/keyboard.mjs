@@ -79,7 +79,7 @@ async function keyboardFlows(browser, base) {
   await keyboardDrawer(page, 'manage-apps', '#tc-btn-apps-picker', () => arrowTabs(page));
   await keyboardDrawer(page, 'start-a-project', '#tc-btn-new-project', () => arrowTabs(page));
   await keyboardDrawer(page, 'manage-team', '#tc-btn-team', async () => {
-    await page.locator('.tc-team-add-btn').focus();
+    await page.locator('#tc-drawer [role=tab][data-key="invite"]').focus();
     await page.keyboard.press('Enter');
     await page.locator('#tc-invite-email').waitFor({ state: 'visible' });
     if ((await active(page)).id !== 'tc-invite-email') throw new Error('Invite did not focus the Email field');
@@ -90,9 +90,9 @@ async function keyboardFlows(browser, base) {
     await page.keyboard.press('ArrowDown');
     if (!(await page.locator('#tc-invite-email').getAttribute('aria-activedescendant'))) throw new Error('ArrowDown did not move into the listbox');
     await page.keyboard.press('Escape'); // closes the listbox
-    await page.keyboard.press('Escape'); // closes the invite form
+    await page.keyboard.press('Escape'); // leaves Invite for People
     await page.waitForTimeout(150);
-    if (!(await page.locator('.tc-team-add-btn').isVisible())) throw new Error('Escape did not close the invite form');
+    if ((await page.locator('#tc-drawer [role=tab][data-key="people"]').getAttribute('aria-selected')) !== 'true') throw new Error('Escape did not return to People');
   });
   await keyboardDrawer(page, 'account', '#tc-user-avatar', async () => {
     const sw = page.locator('#tc-drawer input[role="switch"]').first();

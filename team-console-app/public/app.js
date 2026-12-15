@@ -5190,15 +5190,6 @@ function openTeamDrawer({ tab = 'people', focusEmail = '' } = {}) {
       // INVITES_ENABLED=false: only people already in the IBM Cloud account can be added; no invite by email.
       const invitesOn = state.me?.invitesEnabled !== false;
       const addSection = el('div', { style: 'display:flex;flex-direction:column;gap:0.55rem;' });
-      // Short label beside the filter; the full action is in the accessible name and tooltip.
-      const addLabel = invitesOn ? 'Add or invite a team member' : 'Add a team member';
-      const toggleAddBtn = el('button', {
-        type: 'button',
-        class: 'tc-btn-subtle tc-team-add-btn',
-        'aria-label': addLabel,
-        title: addLabel
-      }, [el('span', { class: 'tc-team-add-plus', 'aria-hidden': 'true', text: '+' }), el('span', { text: invitesOn ? 'Invite' : 'Add' })]);
-
       // Invite: two fields by default, Email (typeahead over account users, or "New user: <email>") and Group.
       // "Browse account users" opens a sub-view in the same box; Back (or Escape) returns with the typed values kept.
       const addBox = el('div', { class: 'tc-list-box', hidden: true });
@@ -5248,8 +5239,6 @@ function openTeamDrawer({ tab = 'people', focusEmail = '' } = {}) {
       function submitMember(submittedEmail, selectedRole, control = submitBtn) {
         const group = selectedRole === 'admin' ? 'Admin' : 'User';
         addError.replaceChildren();
-        addBox.hidden = true;
-        toggleAddBtn.hidden = false;
         return optimisticTeamEdit({
           key: `invite:${submittedEmail.toLowerCase()}`,
           control,
@@ -5290,7 +5279,6 @@ function openTeamDrawer({ tab = 'people', focusEmail = '' } = {}) {
           showForm();
           addError.replaceChildren(ui.notice({ tone: 'warning', title: 'Not added', text: r.error?.message || 'IBM Cloud didn’t accept that. Check the address and try again.' }));
           addBox.hidden = false;
-          toggleAddBtn.hidden = true;
         });
       }
 
@@ -5331,12 +5319,6 @@ function openTeamDrawer({ tab = 'people', focusEmail = '' } = {}) {
       browse.append(ui.backHeader({ title: 'Account users', onBack: showForm, scope: browse }), browseSearch, browseList);
       const browseLink = el('button', { type: 'button', class: 'tc-link-btn', text: 'Browse account users', onClick: showBrowse });
 
-      toggleAddBtn.addEventListener('click', () => {
-        addBox.hidden = false;
-        toggleAddBtn.hidden = true;
-        loadAccountUsers();
-        emailIn.focus();
-      });
       form.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); closeInvite(); } });
 
       form.append(
