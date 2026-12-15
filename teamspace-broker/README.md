@@ -8,7 +8,7 @@ never phones home.
 | Plan | Price | Notes |
 | --- | --- | --- |
 | `lite` | $0 | One per IBM Cloud account (IBM's Lite rule; the broker also checks, `ENFORCE_ONE_LITE`) |
-| `standard` | metered on `INSTANCE_HOURS` | US$49 / 39 / 29 per instance-month equivalent, see [Pricing](#pricing) |
+| `standard` | metered on `INSTANCE_HOURS` | US$149 / 119 / 89 per instance-month equivalent, see [Pricing](#pricing) |
 
 ## What it does
 
@@ -144,9 +144,9 @@ Hourly prices from the monthly price at 730 hours a month (round to IBM's allowe
 
 | Tier (instance-hours per account per month) | Instance-month equivalent | Price per instance-hour |
 | --- | --- | --- |
-| 0 – 3,650 (first 5 Workplanes) | US$49 | US$0.0671 |
-| 3,650 – 14,600 (next 15) | US$39 | US$0.0534 |
-| over 14,600 (21st onward) | US$29 | US$0.0397 |
+| 0 – 3,650 (first 5 Workplanes) | US$149 | US$0.2041 |
+| 3,650 – 10,950 (next 10) | US$119 | US$0.1630 |
+| over 10,950 (16th onward) | US$89 | US$0.1219 |
 
 The tier breakpoints are a proposal: confirm them in Partner Center before publishing.
 

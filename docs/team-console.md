@@ -714,7 +714,8 @@ Check current prices on IBM's App ID catalog page: <https://cloud.ibm.com/catalo
 ### Workplane subscription (coming soon, not available yet)
 
 Workplane is also being registered as an IBM Cloud service (`workplane`) so a subscription shows on your IBM Cloud bill:
-**Lite** is free, one per account, and **Standard** is US$49 a month per Workplane, billed by the hour it exists.
+**Lite** is free, one per account, and **Standard** covers each additional Workplane, billed by the hour it exists: US$149 a month each for the
+first 5, US$119 for the next 10 and US$89 beyond that. Each price applies only to the Workplanes in its range.
 Workplane never reports usage itself: billing is based only on the service instance existing.
 
 Until the service is in the catalog nothing changes, and the catalog doesn't offer the two Terraform variables kept for
