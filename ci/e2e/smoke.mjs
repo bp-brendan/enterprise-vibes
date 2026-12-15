@@ -630,11 +630,24 @@ async function workplane(browser) {
         if (theme.name === 'light') await panelStability(page, vp, close);
         // Once per theme (wide screens): adding to the team catalog imports in the background.
         if (vp.name === '1440') await catalogImport(page, common);
-        if (theme.name === 'light') await deployProgress(page, { ...common, base: srv.base });
         await context.close();
       }
     }
     if (VIEWPORTS.some((v) => v.name === '1440')) await diagramThemes(browser, srv);
+    // Last, because the projects it starts stay in the demo and become Home's first tiles.
+    for (const theme of TS_THEMES.filter((t) => t.name === 'light')) {
+      await setWorkplaneTheme(srv.base, theme.theme);
+      for (const vp of VIEWPORTS) {
+        const { context, page, errors } = await openPage(browser, vp, srv.base, { colorScheme: theme.colorScheme });
+        const close = async () => {
+          await page.locator('#tc-drawer-close').click();
+          await page.locator('#tc-drawer').waitFor({ state: 'hidden', timeout: 3000 }).catch(() => fail(`workplane ${vp.name} deploy-progress: drawer did not close`));
+        };
+        await page.goto(srv.base, { waitUntil: 'load' });
+        await deployProgress(page, { app: 'workplane', vp, theme, errors, close, base: srv.base });
+        await context.close();
+      }
+    }
   } finally { srv.stop(); }
 }
 
