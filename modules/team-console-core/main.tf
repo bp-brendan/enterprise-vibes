@@ -618,6 +618,20 @@ resource "ibm_iam_trusted_profile_policy" "console_projects" {
   }
 }
 
+# Creating a project needs more than Projects Editor: Viewer on the resource group itself, or IBM Cloud Projects answers
+# 401 "User not authorized" (docs: secure-enterprise "Assigning user and service access to projects"), and Editor and
+# Manager on Schematics for the project's tooling (teardown_schematics below).
+resource "ibm_iam_trusted_profile_policy" "console_resource_group" {
+  profile_id  = ibm_iam_trusted_profile.console.id
+  description = "See the Workplane resource group itself, which IBM Cloud requires to create projects in it."
+  roles       = ["Viewer"]
+
+  resources {
+    resource_type = "resource-group"
+    resource      = local.resource_group_id
+  }
+}
+
 resource "ibm_iam_trusted_profile_policy" "console_users_group" {
   profile_id  = ibm_iam_trusted_profile.console.id
   description = "Manage membership in the Workplane Users access group."
@@ -736,6 +750,18 @@ resource "ibm_iam_access_group_policy" "deploy_services" {
   }
 }
 
+# IBM Cloud Projects reads the template from the team catalog with the deploy profile's access. Versions Workplane imports
+# stay drafts there, and IBM makes drafts available to people with Editor on the catalog, so Editor on this one catalog.
+resource "ibm_iam_access_group_policy" "deploy_catalog" {
+  count           = var.one_click_deploy_profile ? 1 : 0
+  access_group_id = ibm_iam_access_group.deploy[0].id
+  roles           = ["Editor"]
+  resources {
+    service              = "globalcatalog-collection"
+    resource_instance_id = ibm_cm_catalog.team_catalog.id
+  }
+}
+
 # Other resource groups team catalog deploys may use (deploy_allowed_resource_groups): the same two policies in each,
 # so a deploy into an allowed group has the access it needs and none outside them. Each group must already exist.
 data "ibm_resource_group" "deploy_allowed" {
@@ -763,7 +789,7 @@ resource "ibm_iam_access_group_policy" "deploy_extra_services" {
 }
 
 # The app adds each project it creates to the deploy profile's trust (IAM Identity API, POST
-# /v1/profiles/{id}/identities/crn) and the teardown job removes it (DELETE …/identities/crn/{crn}) once the
+# /v1/profiles/{id}/identities/crn; a 409 means "too many updates at once", so it waits and retries) and the teardown job removes it (DELETE …/identities/crn/{crn}) once the
 # self-destruct timer has undeployed everything; Deploy adds it back. IBM documents no per-profile limit on these
 # identities. Editor on this one profile is the smallest role with iam-identity.profile.update.
 resource "ibm_iam_trusted_profile_policy" "console_deploy_profile" {
@@ -775,6 +801,26 @@ resource "ibm_iam_trusted_profile_policy" "console_deploy_profile" {
   resources {
     service  = "iam-identity"
     resource = ibm_iam_trusted_profile.deploy[0].id
+  }
+}
+
+# IBM Cloud Projects itself needs one-time service-to-service authorizations in the account before it can validate
+# anything. IBM adds them when someone with enough access creates a project, which Workplane's own profile can't do, so
+# an account whose first project comes from Workplane has none. Workplane only looks and says so: creating them here
+# would conflict with the ones IBM adds (IAM refuses a duplicate policy), and destroying this deployment would take them
+# away from every other project in the account.
+data "http" "service_authorizations" {
+  count = var.one_click_deploy_profile && local.deployer_account_id != "" ? 1 : 0
+  url   = "${local.iam_api}/v1/policies?account_id=${local.deployer_account_id}&type=authorization"
+
+  request_headers = {
+    Accept        = "application/json"
+    Authorization = local.deployer_iam_token
+  }
+
+  retry {
+    attempts     = 3
+    min_delay_ms = 1000
   }
 }
 
@@ -1401,13 +1447,14 @@ resource "ibm_iam_trusted_profile_link" "teardown_ce" {
   }
 }
 
-# Read-only Schematics state in the Workplane resource group: live architecture diagrams (resource types, names and
-# dependencies; Workplane keeps no attribute values) and the self-destruct timer's check for resources that may not
-# delete cleanly. Free (an IAM policy).
+# Schematics in the Workplane resource group, where IBM Cloud Projects puts each project's workspaces. Editor and Manager
+# are what IBM documents for creating projects (docs: secure-enterprise "Creating a project", Before you begin); the app
+# itself only reads: live architecture diagrams (resource types, names and dependencies; Workplane keeps no attribute
+# values) and the self-destruct timer's check for resources that may not delete cleanly. Free (an IAM policy).
 resource "ibm_iam_trusted_profile_policy" "teardown_schematics" {
   profile_id  = ibm_iam_trusted_profile.console.id
-  description = "Read Schematics workspace state in the Workplane resource group: live architecture diagrams and the self-destruct timer's cleanup check."
-  roles       = ["Reader"]
+  description = "Create projects (IBM Cloud Projects sets up Schematics workspaces in the Workplane resource group) and read their state: live architecture diagrams and the self-destruct timer's cleanup check."
+  roles       = ["Reader", "Editor", "Manager"]
 
   resources {
     service           = "schematics"
@@ -1469,12 +1516,26 @@ resource "time_sleep" "iam_propagation" {
 
   triggers = {
     profile = ibm_iam_trusted_profile.console.id
+    # An update that adds access waits too, not only a new deployment.
+    access = join(",", concat(
+      [ibm_iam_trusted_profile_policy.console_resource_group.id, ibm_iam_trusted_profile_policy.teardown_schematics.id],
+      ibm_iam_access_group_policy.deploy_catalog[*].id
+    ))
   }
 
   depends_on = [
     ibm_iam_trusted_profile_policy.console_cos,
     ibm_iam_trusted_profile_policy.console_catalog,
     ibm_iam_trusted_profile_policy.console_projects,
+    ibm_iam_trusted_profile_policy.console_resource_group,
+    ibm_iam_trusted_profile_policy.teardown_schematics,
+    ibm_iam_trusted_profile_policy.console_deploy_profile,
+    ibm_iam_access_group_policy.deploy_identity,
+    ibm_iam_access_group_policy.deploy_group,
+    ibm_iam_access_group_policy.deploy_resource_group,
+    ibm_iam_access_group_policy.deploy_services,
+    ibm_iam_access_group_policy.deploy_catalog,
+    ibm_iam_access_group_members.deploy,
     ibm_iam_trusted_profile_link.console_ce
   ]
 }

@@ -56,7 +56,7 @@ output "resource_group_id" {
 }
 
 output "resource_group_note" {
-  description = "Which resource group Workplane uses and why (for example, the default group on a Lite account)."
+  description = "Which resource group Workplane uses and why."
   value       = local.resource_group_note
 }
 
@@ -163,6 +163,26 @@ output "console_project_roles" {
   value       = ibm_iam_trusted_profile_policy.console_projects.roles
 }
 
+output "console_resource_group_policy" {
+  description = "Roles of Workplane's own trusted profile on its resource group itself and on Schematics in it: what IBM Cloud requires, with Projects Editor, to create a project (see ci/tftest/team-console/access.tftest.hcl)."
+  value = {
+    resource_type = ibm_iam_trusted_profile_policy.console_resource_group.resources[0].resource_type
+    resource      = ibm_iam_trusted_profile_policy.console_resource_group.resources[0].resource
+    roles         = ibm_iam_trusted_profile_policy.console_resource_group.roles
+    schematics    = ibm_iam_trusted_profile_policy.teardown_schematics.roles
+  }
+}
+
+output "projects_authorizations_note" {
+  description = "Empty when IBM Cloud Projects has its one-time service authorizations in this account (or they can't be read); otherwise what's missing and how an account administrator adds them."
+  value       = local.projects_authorizations_note
+}
+
+output "deploy_lite_note" {
+  description = "Empty unless the account's free Lite instances are in a resource group one click deploys can't reach; then which ones, and how to allow it."
+  value       = local.deploy_lite_note
+}
+
 output "deploy_trusted_profile_id" {
   description = "Trusted profile IBM Cloud Projects deploys one click deploy configurations with (null when one_click_deploy_profile = false). The app gets it as PROJECT_DEPLOY_TRUSTED_PROFILE_ID."
   value       = try(ibm_iam_trusted_profile.deploy[0].id, null)
@@ -181,7 +201,7 @@ output "deploy_access_group_id" {
 output "deploy_access_policies" {
   description = "Service, roles and scope of each policy in the Deploys access group (empty when one_click_deploy_profile = false); see ci/tftest/team-console/deploy.tftest.hcl."
   value = [
-    for p in concat(ibm_iam_access_group_policy.deploy_identity, ibm_iam_access_group_policy.deploy_group, ibm_iam_access_group_policy.deploy_resource_group, ibm_iam_access_group_policy.deploy_services, values(ibm_iam_access_group_policy.deploy_extra_resource_group), values(ibm_iam_access_group_policy.deploy_extra_services)) : {
+    for p in concat(ibm_iam_access_group_policy.deploy_identity, ibm_iam_access_group_policy.deploy_group, ibm_iam_access_group_policy.deploy_resource_group, ibm_iam_access_group_policy.deploy_services, ibm_iam_access_group_policy.deploy_catalog, values(ibm_iam_access_group_policy.deploy_extra_resource_group), values(ibm_iam_access_group_policy.deploy_extra_services)) : {
       service           = coalesce(try(p.resources[0].service, null), try(p.resources[0].resource_type, null), "all-services")
       roles             = p.roles
       resource_group_id = try(p.resources[0].resource_group_id, null)
