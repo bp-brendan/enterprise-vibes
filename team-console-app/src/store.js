@@ -34,7 +34,7 @@ function cleanImportFields(d) {
     const catalogId = String(u.catalogId || '').replace(/[^a-zA-Z0-9-]/g, '').slice(0, 60);
     const offeringId = String(u.offeringId || '').replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 80);
     if (catalogId && offeringId) {
-      out.upstream = { catalogId, offeringId, source: u.source === 'community' ? 'community' : 'ibm', ...(u.label ? { label: cleanText(u.label, 90) } : {}), ...(typeof u.url === 'string' && u.url.startsWith('https://') ? { url: u.url.slice(0, 500) } : {}) };
+      out.upstream = { catalogId, offeringId, source: u.source === 'community' || u.source === 'account' ? u.source : 'ibm', ...(u.label ? { label: cleanText(u.label, 90) } : {}), ...(typeof u.url === 'string' && u.url.startsWith('https://') ? { url: u.url.slice(0, 500) } : {}) };
     }
   }
   if (IMPORT_STATES.has(d.importState)) out.importState = d.importState;

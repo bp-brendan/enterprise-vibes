@@ -2,6 +2,12 @@
 
 Workplane (formerly Teamspace, and before that Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
+## Unreleased
+
+- **Fix: team catalog import of templates that aren't in IBM's public catalog.** Adding Enterprise Vibes Clubhouse (or any curated template published only in a private or the Community catalog) failed with "This architecture or version isn't in the IBM Cloud catalog any more." The import now looks in IBM's public catalog, then the Community catalog, then this account's own private catalogs (public Catalog Management API: list catalogs, then each catalog's offerings; the team catalog itself is skipped), and picks the offering with a live version of the chosen variation, preferring ready versions and shared offerings. It imports the newest version found, so the curated entry no longer carries a stale version. A template found nowhere says so: "Not found in IBM's public catalog, the Community catalog or this account's private catalogs." The tile's source line reads "From your account's private catalog" for these.
+- **IAM:** Workplane's trusted profile gets Catalog Management (`globalcatalog-collection`) **Viewer**, read only, account-wide, so it can list the account's private catalogs. Catalog permission notes and the docs say so. Without it, the import explains that the role is missing.
+- **Fix: "Sign-in attempt expired" dead end.** When the 10-minute sign-in state is gone (a sign-in tab left open, or the callback page reloaded), Workplane now starts a fresh sign-in on its own, keeping a safe return-to (the MCP consent page). It retries once only: the retry is marked in its OIDC state, so it can't loop even when cookies are blocked, and a second failure shows a short page with **Sign in again**. Reloading the callback when you're already signed in takes you straight in. Other sign-in failures are unchanged.
+
 ## v2.8.2
 
 - **Fix: Event Notifications role name.** The trusted profile policy asked IBM IAM for "Event Notifications Publisher"; IBM's role is **Event Notification Publisher**. Deployments with `event_notifications_mode` on and an adopted instance (Demo by default) failed at apply. Docs and catalog permission notes use the correct name.

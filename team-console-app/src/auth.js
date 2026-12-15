@@ -11,6 +11,8 @@ const OIDC_COOKIE_NAME = 'tc_oidc';
 const DEMO_ROLE_COOKIE = 'tc_demo_role';
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const OIDC_STATE_TTL_MS = 10 * 60 * 1000;
+/** Ends the OIDC state of an automatic retry after an expired sign-in (base64url never contains '~'). */
+const OIDC_RETRY_MARK = '~r';
 export const DEPLOY_KEY_LABEL = 'watsonx Orchestrate (deploy)';
 /** Read-only deploy key lifetime; a release update re-issues it sooner. */
 export const DEPLOY_KEY_TTL_DAYS = 365;
@@ -741,9 +743,11 @@ export function createAuthManager(
     return `${proto}://${host}`;
   }
 
-  async function createOidcLogin(req, isHttps, returnTo = '') {
+  async function createOidcLogin(req, isHttps, returnTo = '', { retry = false } = {}) {
     if (!isAppIdConfigured) return null;
-    const state = base64UrlEncode(crypto.randomBytes(24));
+    // An automatic retry after an expired sign-in marks its state (App ID returns it unchanged), so the callback
+    // retries at most once even when the browser keeps no cookies.
+    const state = `${base64UrlEncode(crypto.randomBytes(24))}${retry ? OIDC_RETRY_MARK : ''}`;
     const nonce = base64UrlEncode(crypto.randomBytes(24));
     const codeVerifier = base64UrlEncode(crypto.randomBytes(32));
     const codeChallenge = base64UrlEncode(crypto.createHash('sha256').update(codeVerifier).digest());
@@ -819,7 +823,16 @@ export function createAuthManager(
     const cookies = parseCookies(req.headers.cookie || '');
     const stored = verifyValue('oidc', cookies[OIDC_COOKIE_NAME]);
     if (!stored || !timingSafeEqualStr(stored.s, state)) {
-      return { ok: false, status: 400, reason: 'Sign-in attempt expired. Please try again.' };
+      // The 10-minute sign-in cookie is gone or belongs to another attempt (a tab left open, a reloaded callback):
+      // the caller starts a fresh sign-in once (`retried` says this already was that retry).
+      return {
+        ok: false,
+        status: 400,
+        reason: 'Sign-in attempt expired. Please try again.',
+        expired: true,
+        retried: String(state || '').endsWith(OIDC_RETRY_MARK),
+        returnTo: safeReturnTo(stored?.r)
+      };
     }
     const redirectUri = `${getBaseUrl(req)}/auth/callback`;
     const basicAuth = Buffer.from(`${config.appIdClientId}:${config.appIdClientSecret}`).toString('base64');

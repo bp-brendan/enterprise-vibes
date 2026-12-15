@@ -350,7 +350,8 @@ Adding an IBM Cloud catalog or community registry architecture to the team catal
 - **Team settings** (⋯ → **Team settings**, Admins): input defaults, inputs hidden from members or locked, a team note, One click deploy (Automatic, On or Off) and the self-destruct timer. They're saved in Workplane at once and used for every deploy. Defaults and hidden inputs are then synced into the private version's configuration with `PUT /catalogs/{catalog_id}/offerings/{offering_id}` (the indicator shows **Synced to IBM Cloud**). Locks and the note stay in Workplane. Taking a setting off puts IBM Cloud's original value back. A sync IBM Cloud refuses is retried later.
 - **Upstream updates.** Every 6 hours Workplane checks for a newer public version and shows **Update available: v…** on the tile. Admins review the change notices and an inputs diff (new, removed and changed defaults), then **Pull in** the version (team settings are kept, and the current version keeps deploying until the new one is ready) or **Stay on** the current version. Nothing changes on its own.
 - **Governance.** Team settings and version updates are catalog changes: with a linked repo they open a pull request when your governance requires one (`catalog.json` stores `catalogId`, `offeringId`, `version` and `team` per architecture). Without a repo they're recorded in Activity, as are Retry and Finish import.
-- The trusted profile already has the Catalog Management Editor role it needs. Without a team catalog (a local run) entries stay Workplane-only, as before.
+- **Templates that aren't in IBM's public catalog.** A curated template (Enterprise Vibes Clubhouse, for one) is looked up by name in IBM's public catalog first, then in the Community catalog, then in this account's own private catalogs (`GET /catalogs`, then each catalog's `GET /catalogs/{catalog_id}/offerings?digest=true`; the team catalog itself is skipped). Workplane picks the offering with a live version of the chosen variation, preferring ready versions and shared offerings, and imports its newest version. If it's in none of them, the tile says so: "Not found in IBM's public catalog, the Community catalog or this account's private catalogs."
+- The trusted profile has the Catalog Management Editor role on the team catalog and Viewer (read only) on the account's catalogs, to find those templates. Without a team catalog (a local run) entries stay Workplane-only, as before.
 
 **Team catalog sync.** After each apply, Workplane imports any new offering or version from `catalog.json` into the deployment's private team catalog. It uses its own trusted profile, which already has `globalcatalog-collection` Editor. The sync only adds by default. To remove offerings that are no longer listed, set `"prune": true`; architectures added from the console's catalog picker are kept.
 
@@ -674,7 +675,7 @@ Set it back to `true` and deploy again to turn invites on.
   - `iam-groups` Editor on the two team groups only;
   - `project` Viewer and Editor on the resource group, to create, validate, approve, deploy and undeploy projects for the team (Viewer on every project with `enable_project_discovery`);
   - `schematics` Reader on the resource group;
-  - `globalcatalog-collection` Editor, for the team catalog;
+  - `globalcatalog-collection` Editor, for the team catalog, and Viewer on the account's catalogs (read only), to find templates that aren't in IBM's public catalog;
   - `cloud-object-storage` Writer on the config bucket only;
   - `codeengine` Writer on its own Code Engine project;
   - watsonx.ai (`pm-20`) Viewer and Writer;

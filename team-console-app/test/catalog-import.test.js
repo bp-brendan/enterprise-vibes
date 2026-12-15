@@ -7,7 +7,7 @@ import { loadConfig } from '../src/config.js';
 import { createCatalogImporter, inputsDiff } from '../src/catalogImport.js';
 import { catalogJsonFromState } from '../src/repo/export.js';
 import { CATALOG_SCHEMA, validate } from '../src/repo/schemas.js';
-import { bestForLine, compareVersions, createCatalogService, inputsToSend, PUBLIC_CATALOG_ID, teamDefaultsToSend, withTeamSettings } from '../src/services/ibmCatalog.js';
+import { bestForLine, COMMUNITY_CATALOG_ID, compareVersions, createCatalogService, inputsToSend, PUBLIC_CATALOG_ID, teamDefaultsToSend, withTeamSettings } from '../src/services/ibmCatalog.js';
 import { createStore } from '../src/store.js';
 import { fakeGithub, fakeIamService, loadRepoFixture, PROD_ENV, repoEnv, startServer } from './helpers.js';
 
@@ -31,7 +31,7 @@ const config = (v, flavor, extra = {}) => ({
 });
 
 /** A fake Catalog Management: one public offering and the team's private catalog (import, get, list, update). */
-function fakeCatalogManagement() {
+function fakeCatalogManagement({ routes = null } = {}) {
   const upstream = { id: 'off-1', name: 'vpc-da', label: 'VPC DA', catalog_id: PUBLIC_CATALOG_ID, kinds: [{ versions: [config('1.0.0', 'quickstart'), config('1.0.0', 'full')] }] };
   const team = new Map();
   const calls = [];
@@ -55,6 +55,8 @@ function fakeCatalogManagement() {
     const body = init.body ? JSON.parse(init.body) : null;
     calls.push({ method, path: url.pathname, url, body, auth: init.headers?.Authorization });
     const p = url.pathname.replace('/api/v1-beta', '');
+    const routed = routes ? await routes(method, p, url) : null;
+    if (routed) return json(routed.body, routed.status || 200);
     if (method === 'GET' && p === `/catalogs/${PUBLIC_CATALOG_ID}/offerings/off-1`) return json(upstream);
     if (method === 'GET' && p === `/catalogs/${TEAM}/offerings`) return json({ resources: [...team.values()].map((o) => ({ id: o.id, name: o.name })) });
     let m = p.match(new RegExp(`^/catalogs/${TEAM}/offerings/([^/]+)$`));
@@ -96,10 +98,10 @@ function fakeCatalogManagement() {
   };
 }
 
-async function setup({ demo = false } = {}) {
+async function setup({ demo = false, routes = null } = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'tc-import-'));
   const cfg = loadConfig({ STORAGE_MODE: 'local', DATA_DIR: dir, DEMO_MODE: demo ? 'true' : 'false', TEAM_CATALOG_ID: TEAM, SESSION_SECRET: 'x'.repeat(40) });
-  const cm = fakeCatalogManagement();
+  const cm = fakeCatalogManagement({ routes });
   const store = createStore(cfg);
   await store.ensureInitialized();
   const catalogService = createCatalogService(cfg, { iamClient: fakeIam, fetchImpl: cm.fetchImpl });
@@ -547,4 +549,152 @@ test('"Best for" lines come from the flavor description, else a curated map, and
   assert.equal(bestForLine('demo'), 'Best for: demos and trials');
   assert.equal(bestForLine('x', 'Ideal for production workloads with HA. Extra text.'), 'Best for: production workloads with HA');
   assert.ok(bestForLine('x', 'A very long description that goes on and on about every single thing this flavor does in detail').length <= 72);
+});
+
+/* ---------- Templates that aren't in IBM's public catalog (curated Enterprise Vibes Clubhouse) ---------- */
+
+const CLUBHOUSE = { id: 'da-enterprise-vibes', name: 'enterprise-vibes', label: 'Enterprise Vibes Clubhouse', catalogId: 'ibm-cloud-curated', consoleUrl: 'https://cloud.ibm.com/catalog/architecture/deployable-architectures', variation: { name: 'quickstart', label: 'Quickstart' } };
+
+const evVersion = (v, flavor, extra = {}) => ({
+  version: v,
+  flavor: { name: flavor, label: flavor },
+  tgz_url: `https://github.com/bp-brendan/enterprise-vibes/archive/refs/tags/v${v}.tar.gz`,
+  working_directory: 'solutions/quickstart',
+  configuration: [{ key: 'prefix', type: 'string', default_value: 'evibes' }],
+  state: { current: 'consumable' },
+  ...extra
+});
+const evOffering = (id, versions, extra = {}) => ({ id, name: 'Enterprise-Vibes', label: 'Enterprise Vibes Clubhouse', kinds: [{ versions }], ...extra });
+
+/** Routes for the Community catalog, the account's catalogs and their offerings (`catalogs`: id → offerings). */
+function accountCatalogs({ community = [], catalogs = {}, listStatus = 200 } = {}) {
+  const all = { [COMMUNITY_CATALOG_ID]: community, ...catalogs };
+  const seen = [];
+  const routes = async (method, p, url) => {
+    if (method !== 'GET') return null;
+    if (p === '/catalogs') {
+      seen.push('list');
+      if (listStatus !== 200) return { status: listStatus, body: { message: 'forbidden' } };
+      return { body: { resources: [{ id: TEAM, label: 'Team' }, ...Object.keys(catalogs).map((id) => ({ id, label: id }))] } };
+    }
+    let m = p.match(/^\/catalogs\/([^/]+)\/offerings$/);
+    if (m && url.searchParams.get('digest') === 'true') {
+      seen.push(`digest:${m[1]}`);
+      if (m[1] === TEAM) return { body: { resources: [evOffering('team-copy', [evVersion('9.9.9', 'quickstart')])] } };
+      return all[m[1]] ? { body: { resources: all[m[1]], total_count: all[m[1]].length } } : null;
+    }
+    m = p.match(/^\/catalogs\/([^/]+)\/offerings\/([^/]+)$/);
+    if (m && all[m[1]]) {
+      const o = all[m[1]].find((x) => x.id === m[2]);
+      return o ? { body: o } : { status: 404, body: {} };
+    }
+    return null;
+  };
+  return { routes, seen };
+}
+
+test("a curated template that isn't in IBM's public catalog is found in the account's private catalogs, by flavor", async () => {
+  const fake = accountCatalogs({
+    catalogs: {
+      'acct-a': [evOffering('ev-carbon-only', [evVersion('2.4.4', 'carbon')])],
+      'acct-b': [evOffering('ev-1', [evVersion('2.1.2', 'quickstart', { deprecated: true }), evVersion('2.4.3', 'quickstart'), evVersion('2.4.4', 'quickstart'), evVersion('2.4.4', 'carbon')])]
+    }
+  });
+  const t = await setup({ routes: fake.routes });
+  try {
+    const item = await t.add(CLUBHOUSE);
+    assert.equal(item.upstream, undefined, 'no upstream until it is found');
+    await t.run();
+    const e = await t.entry();
+    assert.equal(e.importError, undefined);
+    assert.equal(e.importState, 'ready');
+    assert.equal(e.version, '2.4.4', 'the newest version of the chosen flavor, from the found offering');
+    assert.deepEqual([e.upstream.catalogId, e.upstream.offeringId, e.upstream.source], ['acct-b', 'ev-1', 'account']);
+    const imports = t.cm.imports();
+    assert.equal(imports.length, 1, 'only the chosen flavor');
+    assert.equal(imports[0].url.searchParams.get('zipurl'), 'https://github.com/bp-brendan/enterprise-vibes/archive/refs/tags/v2.4.4.tar.gz');
+    assert.equal(imports[0].body.flavor.name, 'quickstart');
+    assert.ok(!fake.seen.includes(`digest:${TEAM}`), 'the team catalog itself is never a source');
+    assert.ok(fake.seen.indexOf(`digest:${COMMUNITY_CATALOG_ID}`) < fake.seen.indexOf('list'), 'the Community catalog is checked before the account');
+    assert.ok(t.cm.calls.filter((c) => c.path.endsWith('/catalogs')).every((c) => c.auth === 'Bearer tok'));
+    const catalog = await t.catalogService.getTeamCatalog(await t.store.getConfig());
+    assert.equal(catalog.privateOfferings.find((o) => o.id === e.id).sourceInfo.kind, 'account');
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('the Community catalog is used when it has the template', async () => {
+  const fake = accountCatalogs({ community: [evOffering('cr-ev', [evVersion('2.4.4', 'quickstart')])], catalogs: { 'acct-b': [evOffering('ev-1', [evVersion('2.4.4', 'quickstart')])] } });
+  const t = await setup({ routes: fake.routes });
+  try {
+    await t.add(CLUBHOUSE);
+    await t.run();
+    const e = await t.entry();
+    assert.equal(e.importState, 'ready');
+    assert.deepEqual([e.upstream.catalogId, e.upstream.offeringId, e.upstream.source], [COMMUNITY_CATALOG_ID, 'cr-ev', 'community']);
+    assert.ok(!fake.seen.includes('list'), "the account's catalogs aren't listed when the Community catalog has it");
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('ready versions and shared offerings win over drafts in other private catalogs', async () => {
+  const fake = accountCatalogs({
+    catalogs: {
+      'acct-draft': [evOffering('ev-draft', [evVersion('3.0.0', 'quickstart', { state: { current: 'new' } })])],
+      'acct-ready': [evOffering('ev-ready', [evVersion('2.4.4', 'quickstart')], { share_enabled: true })]
+    }
+  });
+  const t = await setup({ routes: fake.routes });
+  try {
+    await t.add(CLUBHOUSE);
+    await t.run();
+    const e = await t.entry();
+    assert.deepEqual([e.upstream.catalogId, e.version], ['acct-ready', '2.4.4']);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('a template found nowhere says where Workplane looked', async () => {
+  const fake = accountCatalogs({ catalogs: { 'acct-a': [evOffering('ev-carbon-only', [evVersion('2.4.4', 'carbon')])] } });
+  const t = await setup({ routes: fake.routes });
+  try {
+    await t.add(CLUBHOUSE);
+    await t.run();
+    const e = await t.entry();
+    assert.equal(e.importState, 'failed');
+    assert.equal(e.importError.startsWith("Not found in IBM's public catalog, the Community catalog or this account's private catalogs."), true, e.importError);
+    assert.equal(t.cm.imports().length, 0);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("without Catalog Management Viewer the import says the account's catalogs couldn't be read", async () => {
+  const fake = accountCatalogs({ listStatus: 403 });
+  const t = await setup({ routes: fake.routes });
+  try {
+    await t.add(CLUBHOUSE);
+    await t.run();
+    const e = await t.entry();
+    assert.equal(e.importState, 'failed');
+    assert.match(e.importError, /can't read this account's private catalogs: its trusted profile needs the Viewer role on Catalog Management/);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('Terraform gives the trusted profile read-only Catalog Management Viewer, and the docs and catalog say so', async () => {
+  const root = new URL('../../', import.meta.url);
+  const tf = await fs.readFile(new URL('modules/team-console-core/main.tf', root), 'utf8');
+  const block = tf.match(/resource "ibm_iam_trusted_profile_policy" "console_catalog_read" \{[\s\S]*?\n\}/)?.[0] || '';
+  assert.match(block, /roles\s+=\s+\["Viewer"\]/);
+  assert.match(block, /service = "globalcatalog-collection"/);
+  assert.doesNotMatch(block, /resource_instance_id/, 'account-wide, so List catalogs sees the private catalogs');
+  const notes = JSON.parse(await fs.readFile(new URL('ibm_catalog.json', root), 'utf8'))
+    .products.find((p) => p.name === 'team-console').flavors.map((f) => f.iam_permissions.find((x) => x.service_name === 'globalcatalog-collection').notes);
+  assert.ok(notes.length && notes.every((n) => /Viewer on the account's catalogs/.test(n)), 'every flavor');
+  assert.match(await fs.readFile(new URL('docs/team-console.md', root), 'utf8'), /Viewer on the account's catalogs \(read only\)/);
 });

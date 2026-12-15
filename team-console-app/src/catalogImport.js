@@ -29,6 +29,7 @@ function importFailure(err) {
   const friendly = friendlyFromError(err, { action: 'import this into the team catalog' });
   if (friendly) return friendly.message;
   if (status === 401 || status === 403) return "Workplane isn't allowed to add offerings to the team catalog. Check its trusted profile has the Editor role on Catalog Management.";
+  if (status === 404 && err?.notFoundAnywhere) return "Not found in IBM's public catalog, the Community catalog or this account's private catalogs. Check the offering is published to one of them, then retry.";
   if (status === 404) return "This architecture or version isn't in the IBM Cloud catalog any more.";
   if (status === 409) return 'The team catalog already has an offering with this name. Remove it in Catalog Management, then retry.';
   if (status === 429 || status >= 500 || status === 0) return "IBM Cloud didn't answer in time. Your entry is safe; retry in a minute.";
@@ -107,13 +108,18 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
     return Array.isArray(cfg.teamCatalogDAs) ? cfg.teamCatalogDAs : [];
   }
 
-  /** The public offering an entry came from; a curated entry is looked up by name in the IBM Cloud catalog. */
+  /**
+   * The offering an entry came from. A curated entry is looked up by name: in IBM's public catalog first, then (for
+   * templates not published there, like our own) in the Community catalog and this account's private catalogs, for
+   * an offering with the entry's flavor.
+   */
   async function resolveUpstream(entry) {
     const up = upstreamOf(entry);
     if (up) return up;
     const page = await catalogService.searchPublicDAs({ q: entry.name, limit: 50 }).catch(() => null);
     const hit = (page?.live ? page.architectures : []).find((a) => String(a.name).toLowerCase() === String(entry.name).toLowerCase());
-    return hit ? upstreamOf(hit) : null;
+    if (hit) return upstreamOf(hit);
+    return cm.findOffering ? cm.findOffering({ name: entry.name, flavor: scopeOf(entry) }) : null;
   }
 
   /** One import (or update) job, start to finish. Never throws: the outcome is saved on the entry. */
@@ -138,7 +144,7 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
     }
     try {
       const up = await resolveUpstream(entry);
-      if (!up) throw Object.assign(new Error('not found'), { statusCode: 404 });
+      if (!up) throw Object.assign(new Error('not found'), { statusCode: 404, notFoundAnywhere: true });
       const source = await cm.getOffering(up.catalogId, up.offeringId);
       if (!source) throw Object.assign(new Error('not found'), { statusCode: 404 });
       const scope = scopeOf(entry);

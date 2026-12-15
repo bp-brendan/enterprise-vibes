@@ -5321,7 +5321,7 @@ function openNewProjectDrawer(initialTab = 'team') {
     }
 
     /** "From IBM Cloud catalog: <offering> v<version>" (or Community registry). */
-    const sourceText = (info) => `From ${info.kind === 'community' ? 'Community registry' : 'IBM Cloud catalog'}: ${info.offering}${info.version ? ` v${info.version}` : ''}`;
+    const sourceText = (info) => `From ${info.kind === 'community' ? 'Community registry' : info.kind === 'account' ? "your account's private catalog" : 'IBM Cloud catalog'}: ${info.offering}${info.version ? ` v${info.version}` : ''}`;
 
     /** Team settings for one template (Admins): input defaults, hide or lock inputs for members, note, One click, timer. */
     function renderTeamSettings(item) {
