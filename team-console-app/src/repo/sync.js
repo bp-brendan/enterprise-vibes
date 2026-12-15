@@ -991,7 +991,11 @@ export function createRepoSync({
       }
     }
     const conn = await getConnection();
-    if (!conn) out.github = { ok: false, detail: 'No repo is linked.' };
+    if (!conn) {
+      out.github = { ok: false, detail: 'No repo is linked.' };
+      // A reachable URL is not a working webhook: with no repo linked, deliveries change nothing.
+      if (out.selfTest?.ok) out.selfTest = { ...out.selfTest, ok: false, noRepo: true, detail: 'The payload URL accepted a signed ping, but no repo is linked, so deliveries change nothing yet. Link a repo first.' };
+    }
     else if (!token) out.github = { ok: false, detail: 'No GitHub token is configured, so Workplane cannot read the webhook from GitHub. Check Recent Deliveries in the repo settings instead.' };
     else {
       try {

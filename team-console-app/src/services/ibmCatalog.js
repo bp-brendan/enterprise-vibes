@@ -196,7 +196,7 @@ function lowerTags(entry) {
 
 /**
  * The cost badge. "$0 on free plans" only with evidence: a `free` or `lite` pricing type, or a `free` or
- * `lite` catalog tag. Anything else is "Paid, see estimate", linking to the offering's estimate or the
+ * `lite` catalog tag. Anything else is "Cost: see estimate", linking to the offering's estimate or the
  * IBM Cloud cost estimator.
  */
 export function costBadge(entry) {
@@ -204,7 +204,7 @@ export function costBadge(entry) {
   const tags = lowerTags(entry);
   const free = ['free', 'lite'].includes(pricing) || tags.includes('free') || tags.includes('lite');
   const estimate = [entry?.estimateUrl, entry?.metadata?.pricing?.url].find((u) => typeof u === 'string' && /^https:\/\//i.test(u));
-  return free ? { free: true, label: '$0 on free plans' } : { free: false, label: 'Paid, see estimate', url: estimate || ESTIMATOR_URL };
+  return free ? { free: true, label: '$0 on free plans' } : { free: false, label: 'Cost: see estimate', url: estimate || ESTIMATOR_URL };
 }
 
 /** True when the catalog marks the offering as IBM's: provider IBM, or a verified badge or tag. */
@@ -778,7 +778,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       const teamVariations = [...new Set(mine.flatMap(entryFlavors).map((f) => String(f).toLowerCase()))].slice(0, 20);
       const variationInfo = item.variationInfo?.length
         ? item.variationInfo
-        : (item.variations || []).slice(0, 10).map((v) => ({ name: String(v), label: String(v), bestFor: bestForLine(v) }));
+        : (item.variations || []).slice(0, 10).map((v) => ({ name: String(v), label: variationLabel(v), bestFor: bestForLine(v) }));
       return {
         ...item,
         variationInfo,
@@ -1497,4 +1497,10 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     addDaToTeamCatalog,
     removeDaFromTeamCatalog
   };
+}
+
+/** "quickstart" → "Quickstart", "fully-configurable" → "Fully configurable". */
+export function variationLabel(id) {
+  const t = String(id || '').replace(/[-_]+/g, ' ').trim();
+  return t ? t[0].toUpperCase() + t.slice(1) : '';
 }
