@@ -158,7 +158,7 @@ export const CONSOLE_SCHEMA = {
           badge: { type: 'string', maxLength: 20 },
           visibility: { enum: ['included', 'available', 'excluded'] },
           iconId: ICON_ID,
-          statusUrl: httpsUrl,
+          statusUrl: { type: 'string' }, // removed feature: still accepted in old repos, ignored
           statusComponent: { type: 'string', maxLength: 80 },
           statusKeywords: { type: 'array', maxItems: 10, items: { type: 'string', maxLength: 48 } },
           categories: { type: 'array', maxItems: APP_CATEGORIES.length, items: { enum: APP_CATEGORIES } }

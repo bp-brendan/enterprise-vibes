@@ -2358,6 +2358,11 @@ function renderInlineAvatarEditor(hostEl, currentAvatarUrl, onSaved, { targetNam
   );
 }
 
+/** Visible drag handle for explicit reorder lists (left of Move up / Move down); pointer-only, keyboard uses the arrows. */
+function dragHandle(label) {
+  return el('button', { type: 'button', class: 'tc-reorder-btn tc-drag-handle', 'data-drag-handle': '', tabindex: '-1', 'aria-label': `Drag to reorder ${label}`, title: 'Drag to reorder' }, [iconSpan(UI_ICONS.draggable)]);
+}
+
 /** Drag-to-reorder with the whole item as the drag source (ui.sortable); a thin wrapper for the call sites below. */
 function attachDragReorder(elNode, mimeType, itemId, _getCurrentOrderedIds, onReordered, opts = {}) {
   return ui.sortable(elNode, { id: itemId, type: mimeType, onReorder: onReordered, ...opts });
@@ -5489,7 +5494,7 @@ function renderHomeLayoutSection(redraw) {
     const li = el('li', { class: `tc-layout-row tc-reorder-row${isHidden ? ' is-hidden' : ''}`, 'data-id': id }, [
       el('label', { class: 'tc-layout-show' }, [toggle, el('span', { text: meta.label })]),
       el('span', { class: 'tc-layout-state', text: isHidden ? 'Hidden' : '' }),
-      el('span', { class: 'tc-layout-move' }, [upBtn, downBtn])
+      el('span', { class: 'tc-layout-move' }, [readOnly ? null : dragHandle(meta.label), upBtn, downBtn].filter(Boolean))
     ]);
     if (!readOnly) attachDragReorder(li, 'application/x-tc-layout', id, null, (ids) => save(ids, hidden, 'Layout saved for everyone'), { label: meta.label });
     list.appendChild(li);
@@ -5509,7 +5514,9 @@ function renderHomeLayoutSection(redraw) {
 function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
   if (!isAdmin()) return;
   openDrawer('settings', 'Customize', 'Style, content and layout, broadcast banner, AI assistant, repo and webhook', 460, (body) => {
-    let tab = ['look', 'layout', 'broadcast', 'ai', 'repo', 'webhook'].includes(initialTab) ? initialTab : 'look';
+    // The old Webhook tab is now the Webhook section of the Repo tab; old deep links land there.
+    if (initialTab === 'webhook') { initialTab = 'repo'; section = 'webhook'; }
+    let tab = ['look', 'layout', 'broadcast', 'ai', 'repo'].includes(initialTab) ? initialTab : 'look';
     let focusSection = section || '';
     const panel = el('div', { class: 'tc-settings-panel', 'data-dirty-section': 'Customize' });
     const tabs = ui.tabs({
@@ -5519,10 +5526,9 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
       items: [
         { key: 'look', label: 'Style' },
         { key: 'layout', label: 'Content & layout' },
-        { key: 'broadcast', label: 'Broadcast' },
         { key: 'ai', label: 'AI' },
         { key: 'repo', label: 'Repo' },
-        { key: 'webhook', label: 'Webhook' }
+        { key: 'broadcast', label: 'Broadcast' }
       ],
       // Switching tabs with unsaved edits asks first (Keep editing stays on the current tab).
       onChange: (key) => {
@@ -6586,7 +6592,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
                 state.config = config;
                 state.notes = notes;
                 renderAll();
-                if (state.activeDrawer === 'settings' && (tab === 'repo' || tab === 'webhook')) renderPanel();
+                if (state.activeDrawer === 'settings' && tab === 'repo') renderPanel();
               },
               saved: (r) => (r.result?.ok === false ? 'The repo has problems; nothing was applied.' : r.result?.empty ? 'The repo folder is empty.' : 'Synced from GitHub')
             })
@@ -6761,10 +6767,10 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         );
       }
 
-      // Webhook tab: the GitHub repo webhook and the custom apps' status feeds.
+      // Webhook section (deep link: openSettingsDrawer('repo', { section: 'webhook' })).
       const webhook = repo.webhook || {};
-      const webhookParts = [
-        settingsAccordion('GitHub repo webhook', 'Apply repo pushes and merged PRs within seconds', [
+      parts.push(
+        settingsAccordion('Webhook', 'Apply repo pushes and merged PRs within seconds', [
           el('p', {
             class: 'tc-muted-sm',
             style: 'margin:0;',
@@ -6779,27 +6785,26 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
               : webhook.demoSecret
                 ? `Demo mode accepts the test secret "${webhook.demoSecret}".`
                 : 'No webhook secret is configured, so pushes are picked up on start and with Sync now only.'
-          })
-        ])
-      ];
-      const feedApps = (state.config?.apps || []).filter((a) => a.statusUrl || String(a.id || '').startsWith('custom-'));
-      webhookParts.push(
-        settingsAccordion('App status feeds', 'Custom apps that feed the status pulse', [
-          el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'A custom app can feed the status pulse from a status URL: JSON like {"status":"ok|degraded|down","message":"…"}, Statuspage JSON or RSS. Teamspace checks it every few minutes; an error response shows as degraded or down.' }),
-          ...(feedApps.length
-            ? feedApps.map((a) =>
-                el('div', { class: 'tc-repo-head' }, [
-                  el('span', { style: 'font-size:0.84rem;font-weight:600;min-width:0;', text: a.name }),
-                  el('code', { class: 'tc-repo-ellipsis', text: a.statusUrl || 'No status URL yet' })
-                ])
-              )
-            : [emptyView('statusFeeds')]),
-          el('div', { class: 'tc-btn-group' }, [
-            el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Add or edit in Manage apps', onClick: () => openAppsDrawer('custom') })
+          }),
+          el('p', {
+            class: 'tc-muted-sm',
+            style: 'margin:0;',
+            text: webhook.secretConfigured
+              ? 'Secret: set at deploy (repo_webhook_secret output). To rotate it, redeploy with that secret replaced, then paste the new output into the GitHub webhook.'
+              : ''
+          }),
+          el('div', { class: 'tc-repo-head', 'data-webhook-delivery': '' }, [
+            el('span', { style: 'font-size:0.84rem;font-weight:600;', text: 'Last delivery' }),
+            webhook.lastDelivery
+              ? el('span', {
+                  class: `tc-state-pill ${webhook.lastDelivery.outcome === 'accepted' ? 'tone-green' : webhook.lastDelivery.outcome === 'ignored' ? 'tone-neutral' : 'tone-yellow'}`,
+                  text: `${webhook.lastDelivery.event || 'event'} · ${webhook.lastDelivery.outcome} · ${new Date(webhook.lastDelivery.at).toLocaleString()}`,
+                  title: webhook.lastDelivery.detail || ''
+                })
+              : el('span', { class: 'tc-muted-sm', text: 'None since Teamspace last started' })
           ])
-        ])
+        ], { open: focusSection === 'webhook', id: 'tc-settings-webhook' })
       );
-
       // Repo applies, exports and rollbacks are in Activity (with rollback), so there's no second log here.
       parts.push(el('p', { class: 'tc-muted-sm', style: 'margin:0;' }, [
         'Every repo apply, export and rollback is in ',
@@ -6807,8 +6812,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         '.'
       ]));
 
-      if (section === 'webhook') panel.append(...webhookParts);
-      else panel.append(...parts);
+      panel.append(...parts);
     }
 
     body.append(tabs.element, panel);
@@ -7217,7 +7221,7 @@ Output a concise update with:
     const locked = orderLocked();
     // Toggle and name on the left; Move up / Move down at the right end of the row (the whole card drags).
     const orderControls = total > 1
-      ? ui.reorderControls({ label: title, index: idx, total, disabled: locked, onMove: move, extra: [policyLockBadge('skillOrder')] })
+      ? ui.reorderControls({ label: title, index: idx, total, disabled: locked, onMove: move, before: locked ? null : dragHandle(title), extra: [policyLockBadge('skillOrder')] })
       : null;
     card.setAttribute('role', 'listitem');
     if (total > 1 && !locked) {
@@ -8138,14 +8142,13 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
                   ui.overflowMenu({
                     label: `More actions for ${appItem.name}`,
                     items: [
-                      appItem.statusUrl ? { text: 'Open status feed ↗', href: appItem.statusUrl } : null,
                       { text: 'Remove app', danger: true, confirmText: 'Click again to remove', disabled: isInFlight(`app-vis:${appItem.id}`), onSelect: removeApp }
                     ]
                   })
                 ]
               : [];
             const customOrder = isCustom && !readOnly && customIds.length > 1
-              ? ui.reorderControls({ label: appItem.name, index: pos, total: customIds.length, disabled: isInFlight('app-order-custom'), onMove: (d) => moveCustom(appItem.id, d) })
+              ? ui.reorderControls({ before: dragHandle(appItem.name), label: appItem.name, index: pos, total: customIds.length, disabled: isInFlight('app-order-custom'), onMove: (d) => moveCustom(appItem.id, d) })
               : null;
             const footerRow = el('div', { class: 'tc-app-picker-footer' }, [
               el('div', { class: 'tc-app-picker-seg' }, [seg]),
@@ -8245,7 +8248,6 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
         });
         urlIn.addEventListener('paste', () => setTimeout(() => preview.run(urlIn.value), 0));
         urlIn.addEventListener('input', () => { urlError.hidden = true; urlIn.removeAttribute('aria-invalid'); });
-        const statusUrlIn = el('input', { type: 'url', class: 'tc-input', placeholder: 'https://' });
         const iconIn = createIconPicker({ label: 'Icon' });
         const visIn = el('select', { class: 'tc-select' }, [
           el('option', { value: 'included', text: 'Show to everyone' }),
@@ -8262,7 +8264,6 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
           bodyClass: 'tc-settings-details-body',
           head: [el('span', { text: 'More options' })],
           body: [
-            field(fid('status'), 'Status feed (optional)', statusUrlIn, 'Feeds the status pulse: JSON {"status":"ok|degraded|down","message":"…"}, Statuspage JSON or RSS.'),
             field(fid('badge'), 'Badge (optional)', badgeIn, 'A short tag on the tile, like New.'),
             catField
           ]
@@ -8300,7 +8301,6 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
             nameIn.value = appItem.name || '';
             descIn.value = appItem.description || '';
             urlIn.value = appItem.url || '';
-            statusUrlIn.value = appItem.statusUrl || '';
             iconIn.value = appItem.icon || DEFAULT_CUSTOM_ICON;
             visIn.value = normalizeVisibility(appItem.visibility);
             badgeIn.value = appItem.badge || '';
@@ -8370,7 +8370,6 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
             name: nameIn.value.trim(),
             description: descIn.value.trim(),
             url,
-            statusUrl: statusUrlIn.value.trim(),
             icon: iconIn.value || DEFAULT_CUSTOM_ICON,
             iconId: preview.iconId || undefined,
             badge: badgeIn.value.trim(),
@@ -8672,6 +8671,7 @@ function openEditShortcutsDrawer() {
               el('span', { class: 'tc-btn-group', style: 'align-items:center;' }, [
                 el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs tc-btn-danger', text: 'Remove', onClick: () => { draft.splice(idx, 1); draw(); drawPicks(); } }),
                 ui.reorderControls({
+                  before: dragHandle(sc.label || 'shortcut'),
                   label: sc.label || 'shortcut',
                   index: idx,
                   total: draft.length,

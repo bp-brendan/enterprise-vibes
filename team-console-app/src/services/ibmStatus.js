@@ -228,96 +228,6 @@ export function filterNoticesForTeam(notices = [], context) {
   return { kept, hidden };
 }
 
-function classifyStatuspageJson(data, appItem) {
-  if (!data || typeof data !== 'object') return null;
-  const baseUrl = /^https:\/\//i.test(String(data?.page?.url || ''))
-    ? String(data.page.url)
-    : appItem.statusUrl.replace(/\/api\/v2\/summary\.json.*$/i, '');
-
-  const components = Array.isArray(data.components) ? data.components : [];
-  const activeIncidents = (Array.isArray(data.incidents) ? data.incidents : []).filter((inc) => {
-    const st = String(inc?.status || '').toLowerCase();
-    return st && st !== 'resolved' && st !== 'postmortem';
-  });
-
-  if (appItem.statusComponent && components.length > 0) {
-    const compNeedle = appItem.statusComponent.toLowerCase();
-    const matched = components.filter((c) => String(c?.name || '').toLowerCase().includes(compNeedle));
-    if (matched.length > 0) {
-      const major = matched.find((c) => String(c?.status || '').toLowerCase() === 'major_outage');
-      if (major) {
-        return {
-          tone: 'red',
-          label: `${appItem.name} Outage`,
-          title: activeIncidents[0]?.name || `${major.name}: major outage`,
-          url: activeIncidents[0]?.shortlink || baseUrl,
-          source: 'statuspage'
-        };
-      }
-      const minor = matched.find((c) =>
-        ['partial_outage', 'degraded_performance', 'under_maintenance'].includes(String(c?.status || '').toLowerCase())
-      );
-      if (minor) {
-        return {
-          tone: 'yellow',
-          label: `${appItem.name} Degraded`,
-          title: activeIncidents[0]?.name || `${minor.name}: ${String(minor.status).replace(/_/g, ' ')}`,
-          url: activeIncidents[0]?.shortlink || baseUrl,
-          source: 'statuspage'
-        };
-      }
-      return null;
-    }
-  }
-
-  const indicator = String(data?.status?.indicator || '').toLowerCase();
-  const description = String(data?.status?.description || '').trim();
-  if (indicator === 'critical' || indicator === 'major') {
-    return {
-      tone: 'red',
-      label: `${appItem.name} Outage`,
-      title: activeIncidents[0]?.name || description || `${appItem.name} major outage`,
-      url: activeIncidents[0]?.shortlink || baseUrl,
-      source: 'statuspage'
-    };
-  }
-  if (indicator === 'minor' || indicator === 'maintenance' || activeIncidents.length > 0) {
-    return {
-      tone: 'yellow',
-      label: `${appItem.name} Degraded`,
-      title: activeIncidents[0]?.name || description || `${appItem.name} degraded service`,
-      url: activeIncidents[0]?.shortlink || baseUrl,
-      source: 'statuspage'
-    };
-  }
-
-  // Simple custom app status JSON: { status: "ok|degraded|down", message?: "...", url?: "https://..." } or { ok: false, message?: "..." }
-  const customStatus = typeof data.status === 'string'
-    ? data.status.trim().toLowerCase()
-    : (typeof data.state === 'string' ? data.state.trim().toLowerCase() : '');
-  const customMsg = String(data.message || data.title || data.description || '').trim().slice(0, 140);
-  const customUrl = /^https:\/\//i.test(String(data.url || '')) ? String(data.url) : (appItem.url || baseUrl);
-  if (data.ok === false || ['down', 'outage', 'critical', 'error', 'major', 'major_outage', 'unhealthy', 'failed'].includes(customStatus)) {
-    return {
-      tone: 'red',
-      label: `${appItem.name} Outage`,
-      title: customMsg || `${appItem.name} reported ${customStatus || 'an outage'}`,
-      url: customUrl,
-      source: 'custom-status'
-    };
-  }
-  if (['degraded', 'warning', 'warn', 'minor', 'maintenance', 'partial_outage', 'degraded_performance', 'under_maintenance'].includes(customStatus)) {
-    return {
-      tone: 'yellow',
-      label: `${appItem.name} Degraded`,
-      title: customMsg || `${appItem.name} reported ${customStatus.replace(/_/g, ' ')}`,
-      url: customUrl,
-      source: 'custom-status'
-    };
-  }
-  return null;
-}
-
 export function createStatusService(config, { projectsService, fetchImpl = globalThis.fetch } = {}) {
   const feedCache = new Map();
 
@@ -395,17 +305,7 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
     }
 
     const activeApps = Array.isArray(apps) ? apps.filter((a) => a && a.visibility !== 'excluded') : [];
-    const relevantIds = new Set(context.relevantApps.map((a) => a.id));
-    const customFeedApps = activeApps.filter((a) => typeof a.statusUrl === 'string' && a.statusUrl.startsWith('https://'));
-
-    const uniqueCustomUrls = Array.from(new Set(customFeedApps.map((a) => a.statusUrl))).slice(0, 8);
-    const [ibmRssResult, ...customResults] = await Promise.all([
-      fetchCached(IBM_CLOUD_STATUS_RSS_URL, 'application/rss+xml, application/xml, text/xml'),
-      ...uniqueCustomUrls.map((u) => fetchCached(u))
-    ]);
-
-    const customByUrl = new Map();
-    uniqueCustomUrls.forEach((u, idx) => customByUrl.set(u, customResults[idx] || null));
+    const ibmRssResult = await fetchCached(IBM_CLOUD_STATUS_RSS_URL, 'application/rss+xml, application/xml, text/xml');
 
     const notices = [];
     const appStatuses = {};
@@ -421,7 +321,6 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
     const seenTitles = new Set();
 
     for (const appItem of activeApps) {
-      if (appItem.statusUrl) continue;
       const keywords = appKeywords(appItem);
       for (const n of regionNotices) {
         if (!keywords.some((kw) => kw && n.searchText.includes(kw))) continue;
@@ -453,59 +352,6 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
         matched: match.matched,
         ...(match.label ? { detail: match.label, affects: match.affects.map(({ kind, name, region }) => ({ kind, name, region })) } : {})
       });
-    }
-
-    for (const appItem of customFeedApps) {
-      const feed = customByUrl.get(appItem.statusUrl);
-      if (!feed) continue;
-      const listIt = showAll || relevantIds.has(appItem.id);
-      if (feed.kind === 'http-error' && String(appItem.id || '').startsWith('custom-')) {
-        const tone = feed.statusCode >= 500 ? 'red' : 'yellow';
-        const hit = {
-          tone,
-          label: tone === 'red' ? `${appItem.name} Outage` : `${appItem.name} Degraded`,
-          title: `Status endpoint returned HTTP ${feed.statusCode}`,
-          url: appItem.url || appItem.statusUrl,
-          source: 'custom-status'
-        };
-        appStatuses[appItem.id] = hit;
-        if (listIt) {
-          notices.push({ tone: hit.tone, badge: hit.label, title: hit.title, url: hit.url });
-        }
-      } else if (feed.kind === 'json') {
-        const hit = classifyStatuspageJson(feed.data, appItem);
-        if (hit) {
-          appStatuses[appItem.id] = hit;
-          if (listIt) {
-            notices.push({
-              tone: hit.tone,
-              badge: hit.label,
-              title: hit.title,
-              url: hit.url
-            });
-          }
-        }
-      } else if (feed.kind === 'xml') {
-        const parsed = parseRssOrAtomNotices(feed.data);
-        if (parsed.length > 0) {
-          const top = parsed.find((x) => x.tone === 'red') || parsed[0];
-          appStatuses[appItem.id] = {
-            tone: top.tone,
-            label: top.tone === 'red' ? `${appItem.name} Incident` : `${appItem.name} Notice`,
-            title: top.title,
-            url: top.url,
-            source: 'rss'
-          };
-          if (listIt) {
-            notices.push({
-              tone: top.tone,
-              badge: appStatuses[appItem.id].label,
-              title: top.title,
-              url: top.url
-            });
-          }
-        }
-      }
     }
 
     // Incidents first, then notices.
