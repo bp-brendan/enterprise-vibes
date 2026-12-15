@@ -2376,8 +2376,16 @@ function syncAskPlaceholder() {
   const hero = $('tc-hero-input');
   if (!hero) return;
   if (!hero.dataset.placeholderLong) hero.dataset.placeholderLong = hero.placeholder;
+  if (askUnavailable()) {
+    // AI answers are paused, but @ search and skills with a $0 fallback still work: say so before Send.
+    hero.placeholder = narrowPlaceholder() ? ASK_OUT_PLACEHOLDER_SHORT : state.aiUsage?.blocked ? ASK_OUT_PLACEHOLDER : ASK_OFF_PLACEHOLDER;
+    return;
+  }
   hero.placeholder = narrowPlaceholder() ? hero.dataset.placeholderShort || hero.dataset.placeholderLong : hero.dataset.placeholderLong;
 }
+const ASK_OUT_PLACEHOLDER = 'Search with @ or run / skills. AI answers resume next month';
+const ASK_OFF_PLACEHOLDER = 'Search with @ or run / skills. AI answers are turned off';
+const ASK_OUT_PLACEHOLDER_SHORT = 'Search with @ or run / skills';
 if (typeof matchMedia === 'function') {
   matchMedia('(max-width: 419px)').addEventListener?.('change', syncAskPlaceholder);
   queueMicrotask(syncAskPlaceholder);
@@ -2567,6 +2575,7 @@ function closeAiPopover() {
 }
 
 function renderAiMeter() {
+  syncAskPlaceholder();
   const wrap = $('tc-ai-usage-wrap');
   const btn = $('tc-ai-meter-btn');
   const pop = $('tc-ai-popover');
