@@ -31,7 +31,7 @@ test('classification: a resource group input Workplane can fill means "Deploys t
   assert.equal(deployTargetOf({ variables: [v('existing_resource_group_name', { readOnly: true })] }), 'own-group');
   assert.equal(deployTargetOf({ variables: [v('prefix'), v('region')] }), 'own-group');
   assert.equal(deployTargetOf({}), 'own-group');
-  assert.deepEqual(resourceGroupInputs([v('resource_group_name'), v('use_existing_resource_group')]), { nameKeys: ['resource_group_name'], useExistingKey: 'use_existing_resource_group' });
+  assert.deepEqual(resourceGroupInputs([v('resource_group_name'), v('use_existing_resource_group')]), { nameKeys: ['resource_group_name'], idKeys: [], useExistingKey: 'use_existing_resource_group' });
 });
 
 test('allowed groups: the Admin setting kept to the groups the deploy profile reaches, else Workplane’s own', () => {
@@ -60,7 +60,7 @@ test('fill and lock: one allowed group locks the input; several make it a picker
   assert.equal(pick.readOnly, false);
   assert.deepEqual(pick.options.map((o) => o.value), ['team-rg', 'sandbox']);
   const own = withResourceGroupPolicy({ label: 'LZ', variables: [v('prefix')] }, ['team-rg']);
-  assert.equal(own.deployTargetLabel, 'Creates its own resource group · Admins only');
+  assert.equal(own.deployTargetLabel, 'No team resource group input · Admins only');
   assert.equal(own.allowedResourceGroups, undefined);
 });
 
@@ -78,7 +78,9 @@ test('reject: any other group is refused with a clear message; members cannot st
   assert.throws(() => enforceResourceGroup(item, { allowed, inputs: { use_existing_resource_group: false } }), /existing resource group/);
   const own = { label: 'LZ', variables: [v('prefix')] };
   assert.throws(() => enforceResourceGroup(own, { allowed, role: 'user' }), (e) => e.statusCode === 403 && /only Admins/.test(e.message));
-  assert.match(enforceResourceGroup(own, { allowed, role: 'admin' }).warning, /creates its own resource group/);
+  const adminOwn = enforceResourceGroup(own, { allowed, role: 'admin' });
+  assert.equal(adminOwn.adminsOnly, true, 'Admins-only: created without the deploy profile');
+  assert.match(adminOwn.warning, /Default group.*finish in IBM Cloud Projects and deploy it with your own access/);
 });
 
 test('setting: a fleet key, valid console.json, written to the repo only when set', () => {
@@ -116,7 +118,7 @@ test('server: deploys fill and lock the allowed group, refuse others before IBM 
     assert.equal(web.deployTargetLabel, 'Deploys to your group');
     assert.deepEqual(web.allowedResourceGroups, ['team-rg']);
     assert.equal(web.variables.find((x) => x.key === 'existing_resource_group_name').default, 'team-rg');
-    assert.equal(lz.deployTargetLabel, 'Creates its own resource group · Admins only');
+    assert.equal(lz.deployTargetLabel, 'No team resource group input · Admins only');
 
     // Filled with Workplane's group (even though the template's default is "Default"), use_existing set.
     let res = await call(USER, 'POST', '/api/projects', { name: 'web-dev', offeringId: 'web', inputs: {} });
@@ -137,7 +139,9 @@ test('server: deploys fill and lock the allowed group, refuse others before IBM 
     assert.equal(sent.length, 1);
     res = await call(ADMIN, 'POST', '/api/projects', { name: 'lz-dev', offeringId: 'lz' });
     assert.equal(res.status, 201);
-    assert.match(res.data.warning, /creates its own resource group/);
+    assert.match(res.data.warning, /makes its own resource group or uses the account's Default group/);
+    assert.equal(sent.at(-1).useDeployProfile, false, 'Admins-only templates never get the deploy profile');
+    assert.match(res.data.project.finishInProjects.text, /Finish in IBM Cloud Projects: deploy with your own access/);
 
     // Admins pick only groups the deploy profile can reach; then members may choose among them.
     res = await call(ADMIN, 'PUT', '/api/config', { deploy: { allowedResourceGroups: ['prod'] } });
@@ -158,9 +162,9 @@ test('server: deploys fill and lock the allowed group, refuse others before IBM 
 test('UI and MCP: the locked field, tile labels, Customize section and the MCP resource_group argument', async () => {
   const fs = await import('node:fs/promises');
   const app = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-  assert.match(app, /Deploys go to \$\{groups\[0\]\}, set by your Admins\./);
-  assert.match(app, /tag\('Deploys to your group'/);
-  assert.match(app, /tag\('Creates its own resource group · Admins only'/);
+  assert.match(app, /`Deploys go to \$\{g\}, set by your Admins\.`/);
+  assert.match(app, /whyTag\('Deploys to your group'/);
+  assert.match(app, /whyTag\('No team resource group input · Admins only'/);
   assert.match(app, /settingsAccordion\('Deploys: resource groups'/);
   assert.match(app, /resourceGroup: rgField\.value\(\)/);
   const { WRITE_TOOL_DEFINITIONS } = await import('../src/agentActions.js');

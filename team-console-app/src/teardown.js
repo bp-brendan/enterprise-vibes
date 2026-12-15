@@ -14,7 +14,8 @@ const UNDEPLOY_FAILED = new Set(['undeploy_failed', 'undeploying_failed', 'unins
  * expired project that isn't torn down or marked failed:
  * - warn-only: logged, nothing changes (status pulse shows the warning).
  * - on: every deployed configuration is undeployed through IBM Cloud Projects (which runs the Schematics destroy).
- *   When all configurations are at rest, the project is tagged workplane-torn-down:<ts>. The project is kept.
+ *   When all configurations are at rest, the project is tagged workplane-torn-down:<ts> and taken off the deploy
+ *   trusted profile's trust (PROJECT_DEPLOY_TRUSTED_PROFILE_ID). The project is kept.
  *   A failed undeploy tags workplane-teardown-failed:<ts> (plus the IBM transaction ID) and is not retried, so an
  *   Admin can look first; removing that tag retries on the next pass.
  */
@@ -54,6 +55,10 @@ export async function runTeardown({ config, projectsService, now = () => new Dat
     if (!toUndeploy.length) {
       await projectsService.attachTags(p.id, [`${TORN_DOWN_TAG}:${stamp}`], { crn: p.crn });
       log({ level: 'info', msg: 'Project torn down by its self-destruct timer', projectId: p.id });
+      // Nothing left deployed: the deploy profile stops trusting the project (Deploy adds it back if needed).
+      if (typeof projectsService.removeDeployTrust === 'function' && (await projectsService.removeDeployTrust(p.crn).catch(() => false))) {
+        log({ level: 'info', msg: 'Project removed from the deploy profile trust', projectId: p.id });
+      }
       summary.tornDown += 1;
       continue;
     }

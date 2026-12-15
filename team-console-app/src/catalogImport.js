@@ -173,7 +173,8 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
           version,
           privateOfferingId: String(fresh?.id || d.privateOfferingId || ''),
           privateVersions,
-          ...(variables.length ? { variables } : {}),
+          // The version's own inputs: resource group checks trust these (an empty configuration says nothing).
+          ...(variables.length ? { variables, inputsSource: 'catalog' } : { inputsSource: 'unknown' }),
           ...(stillNewer ? { updateAvailable } : {}),
           // A new version starts without the team's settings in IBM Cloud: sync them again.
           ...(hasTeamSettings(d.team) ? { sync: { ...(d.sync || {}), state: 'pending' } } : {})

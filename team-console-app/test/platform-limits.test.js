@@ -136,8 +136,9 @@ test('What members can and can\'t do reflects the current settings', () => {
   assert.match(can, /12,000 tokens a month/);
   assert.match(can, /up to 2 personal agent keys/);
   assert.match(sum.members.cant.join(' '), /directly in IBM Cloud Projects/);
-  assert.match(sum.members.cant.join(' '), /create their own resource group/);
-  assert.match(sum.admins.join(' '), /create their own resource groups/);
+  assert.match(sum.members.cant.join(' '), /no team resource group input/);
+  assert.match(sum.members.cant.join(' '), /someone else started/);
+  assert.match(sum.admins.join(' '), /deploy them in IBM Cloud Projects with their own access/);
   assert.match(sum.admins.join(' '), /write keys/);
 
   const off = memberCapabilities({ me: { mcpUserTokensEnabled: false, resourceGroupName: 'wp-rg' }, config: { aiEnabled: false, ephemeral: { maxActivePerUser: 0 } } });
@@ -151,7 +152,7 @@ test('What members can and can\'t do reflects the current settings', () => {
 
 test('Manage team renders the summary with the shared accordion, collapsed, for everyone', async () => {
   const app = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-  assert.match(app, /peoplePanel\.append\(searchRow, capabilitiesSummary\(\)\)/);
+  assert.match(app, /peoplePanel\.append\(searchRow, capabilitiesSummary\(\{ open: Boolean\(capability\) \}\)\)/);
   assert.match(app, /ui\.collapsibleSection\(\{\s*title: 'What members can and can’t do'/);
   assert.match(app, /'aria-labelledby': id/);
 });

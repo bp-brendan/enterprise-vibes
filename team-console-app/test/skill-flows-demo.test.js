@@ -270,7 +270,8 @@ test('project create sends only changed inputs to IBM Cloud Projects', async () 
     await srv.store.updateConfig({ teamCatalogDAs: [{ id: 'web-app', name: 'web-app', label: 'Web app', variables: [{ key: 'prefix', default: 'team' }, { key: 'rg', default: 'team-rg', readOnly: true }, { key: 'pw', type: 'password' }, { key: 'existing_resource_group_name', default: 'Default' }] }] });
     const ok = await call(USER, '/api/projects', { method: 'POST', body: { name: 'web-dev', offeringId: 'web-app', inputs: { prefix: 'team', rg: 'team-rg', pw: 'x1' } } }); // pragma: allowlist secret
     assert.equal(ok.status, 201);
-    assert.deepEqual(sent[0].inputs, { pw: 'x1' }); // pragma: allowlist secret
+    // The resource group input is filled with Workplane's group (team-rg) whatever the template's default.
+    assert.deepEqual(sent[0].inputs, { pw: 'x1', existing_resource_group_name: 'team-rg' }); // pragma: allowlist secret
     assert.equal(JSON.stringify(await srv.store.getConfig()).includes('x1'), false, 'the secret is never stored'); // pragma: allowlist secret
     const bad = await call(USER, '/api/projects', { method: 'POST', body: { name: 'web-dev2', offeringId: 'web-app', inputs: { rg: 'mine' } } });
     assert.equal(bad.status, 400);

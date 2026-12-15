@@ -75,10 +75,18 @@ locals {
   resource_group_name = (
     local.use_existing_rg ? data.ibm_resource_group.existing[0].name : (local.create_rg ? ibm_resource_group.new[0].name : data.ibm_resource_group.default[0].name)
   )
-  deploy_extra_resource_groups = distinct([
+  # Workplane's own group is never an "extra" one, whichever way it was chosen: by name (existing_resource_group_name),
+  # the account's default group (resource_group_mode = default, or a Lite account), or the group Workplane creates
+  # (its names follow own_resource_group_names' pattern; the random suffix isn't known at plan, so match the pattern).
+  deploy_extra_candidates = distinct([
     for g in concat(var.deploy_allowed_resource_groups, try(tolist(local.fleet_policy_defaults["deploy.allowedResourceGroups"]), [])) : trimspace(g)
-    if trimspace(g) != "" && lower(trimspace(g)) != lower(try(trimspace(var.existing_resource_group_name), ""))
+    if trimspace(g) != "" &&
+    lower(trimspace(g)) != lower(try(trimspace(var.existing_resource_group_name), "")) &&
+    !(!local.use_existing_rg && !local.create_rg && lower(trimspace(g)) == lower(try(data.ibm_resource_group.default[0].name, "default"))) &&
+    !(local.create_rg && can(regex("^${var.prefix}-([a-z0-9]{4}-rg|workplane-[a-z0-9]{4})$", trimspace(g))))
   ])
+  # At most 4 extra groups, like the input (a fleet_policy default can't add more than the input allows).
+  deploy_extra_resource_groups = slice(local.deploy_extra_candidates, 0, min(4, length(local.deploy_extra_candidates)))
 
   resource_group_note = (
     local.use_existing_rg ? "Workplane uses the existing resource group ${try(trimspace(var.existing_resource_group_name), "")}." :

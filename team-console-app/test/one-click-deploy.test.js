@@ -246,7 +246,7 @@ test('classify: validating and deploying configs never show as Draft', async () 
 });
 
 const ADMIN = 'admin@team.example';
-const ONE_CLICK = { id: 'starter', name: 'starter', label: 'Starter', flavor: 'Quickstart', variables: [{ key: 'prefix', default: 'dev' }], team: { oneClick: true } };
+const ONE_CLICK = { id: 'starter', name: 'starter', label: 'Starter', flavor: 'Quickstart', variables: [{ key: 'prefix', default: 'dev' }, { key: 'resource_group_name', default: '' }], team: { oneClick: true } };
 const NEEDS_INPUTS = { id: 'big', name: 'big', label: 'Big', flavor: 'Standard', variables: [{ key: 'prefix', required: true }] };
 
 async function withDemo(fn) {
@@ -314,7 +314,8 @@ test('copy: nothing tells members to validate or deploy in IBM Cloud Projects', 
   const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   // (app.js still tells Admins to Validate and Deploy Workplane's own configuration, which only Admins can.)
   for (const src of [pipeline, tile]) assert.doesNotMatch(src, /(Validate and Deploy|Try Validate|Finish (?:it |them )?in IBM Cloud Projects|finish in IBM Cloud Projects)/);
-  assert.doesNotMatch(js, /(Finish in IBM Cloud Projects|Configure in IBM Cloud)/);
+  // Only Admins-only templates (no team resource group input) are finished in IBM Cloud Projects, by an Admin.
+  assert.doesNotMatch(js.replaceAll('Finish in IBM Cloud Projects: deploy with your own access', ''), /(Finish in IBM Cloud Projects|Configure in IBM Cloud)/);
   assert.match(js, /\/api\/projects\/\$\{encodeURIComponent\(projectId\)\}\/deploy/);
 });
 
@@ -348,7 +349,8 @@ test('createProject: returns the config ID, adds the deploy trusted profile when
   const h = harness({ ...svc, getConfigDetail: async () => ({ state: 'draft' }) });
   const r = await h.pipeline.start({ projectId: 'p1', configId: 'cfg-1', projectName: 'web-dev', consoleUrl: 'u', actor: {} });
   assert.equal(r.stage, 'failed');
-  assert.match(r.reason, /^IBM Cloud Projects couldn't start validation \(400\)\. IBM Cloud said: The authorization method is not set\. One click deploy needs a deploy authorization/);
+  assert.match(r.reason, /^IBM Cloud Projects couldn't start validation \(400\)\. IBM Cloud said: The authorization method is not set\. One click deploy needs Workplane's deploy profile on this configuration/);
+  assert.doesNotMatch(r.reason, /API key/i, 'never suggests an API key');
   assert.equal(r.transactionId, 'txn-v');
 });
 
@@ -368,7 +370,8 @@ test('review fixes: a fixed project drops the failed overlay; a missing deploy a
   assert.equal(attention.deployment.transactionId, 't9');
 
   const { AUTH_HINT, withAuthHint } = await import('../src/services/deployPipeline.js');
-  assert.match(withAuthHint('The authorization method is not set.'), /needs a deploy authorization/);
+  assert.match(withAuthHint('The authorization method is not set.'), /set Workplane's deploy profile on this configuration|sets Workplane's deploy profile on this configuration/);
+  assert.doesNotMatch(AUTH_HINT, /API key/i);
   assert.match(AUTH_HINT, /One Click Deploy Profile/, 'says how to turn on automatic deploy authorization');
   assert.match(withAuthHint('You are not authorized to create this resource.', true), /Deploys access group/, 'with the deploy profile set, says how to widen its access');
   assert.equal(withAuthHint('Plan failed'), 'Plan failed');

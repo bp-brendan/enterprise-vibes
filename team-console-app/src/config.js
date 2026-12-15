@@ -1,5 +1,5 @@
 import { cleanOrchestrateCrn } from './orchestrate.js';
-import { parseGroupList } from './resourceGroups.js';
+import { parseGroupIds, parseGroupList } from './resourceGroups.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -101,6 +101,8 @@ export function loadConfig(env = process.env) {
     // groups the deploy trusted profile was given access to (deploy_allowed_resource_groups, JSON list or commas).
     resourceGroupName: (env.RESOURCE_GROUP_NAME || (demoMode ? 'workplane-demo' : '')).trim().slice(0, 40),
     deployAllowedResourceGroups: parseGroupList(env.DEPLOY_ALLOWED_RESOURCE_GROUPS),
+    // Their IDs by name (Terraform), for templates whose resource group input takes an ID.
+    deployResourceGroupIds: parseGroupIds(env.DEPLOY_ALLOWED_RESOURCE_GROUP_IDS),
     teamName: (env.TEAM_NAME || 'Workplane').trim() || 'Workplane',
     teamCatalogId: (env.TEAM_CATALOG_ID || '').trim(),
     usersAccessGroupId: (env.USERS_ACCESS_GROUP_ID || '').trim(),

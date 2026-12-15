@@ -700,11 +700,12 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
   /**
    * Add a project to the deploy trusted profile's trust (IAM Identity API: POST /v1/profiles/{id}/identities/crn),
    * as IBM documents for authorizing a project to deploy with a trusted profile. Workplane's own profile may update
-   * that one profile only. Best effort: on a refusal the project and configuration are still created, and IBM Cloud
-   * Projects' validation says why (shown on the tile).
+   * that one profile only. Returns { ok, reason }: on a refusal the project and configuration are still created, and
+   * the reason is shown on the project's tile (an Admin can add the trust in IAM, or Deploy tries again).
    */
-  async function trustProjectForDeploy(projectCrn, projectName) {
-    if (!projectCrn || !config.projectDeployTrustedProfileId) return false;
+  async function ensureDeployTrust(projectCrn, projectName = '') {
+    if (config.demoMode) return { ok: true };
+    if (!projectCrn || !config.projectDeployTrustedProfileId) return { ok: false, reason: 'Workplane has no deploy profile to add this project to.' };
     try {
       const token = await iamClient.getAccessToken();
       const res = await fetchImpl(`${config.iamUrl || 'https://iam.cloud.ibm.com'}/v1/profiles/${encodeURIComponent(config.projectDeployTrustedProfileId)}/identities/crn`, {
@@ -713,16 +714,44 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
         body: JSON.stringify({ identifier: projectCrn, type: 'crn', description: `IBM Cloud Projects project ${projectName} (Workplane one click deploy)`.slice(0, 250) })
       });
       // 409: the project is already trusted.
-      if (res.ok || res.status === 409) return true;
+      if (res.ok || res.status === 409) return { ok: true };
       const detail = await res.text().catch(() => '');
-      logError('Could not add the project to the deploy trusted profile', Object.assign(new Error(ibmErrorMessage(detail) || `IAM Identity returned ${res.status}`), { statusCode: res.status }));
+      const said = ibmErrorMessage(detail);
+      logError('Could not add the project to the deploy trusted profile', Object.assign(new Error(said || `IAM Identity returned ${res.status}`), { statusCode: res.status }));
+      const transactionId = String(res.headers?.get?.('transaction-id') || '').slice(0, 128);
+      return { ok: false, reason: `IAM returned ${res.status}${said ? `: ${said}` : ''}`.slice(0, 240), ...(transactionId ? { transactionId } : {}) };
     } catch (err) {
       logError('Could not add the project to the deploy trusted profile', err);
+      return { ok: false, reason: "IAM couldn't be reached." };
+    }
+  }
+
+  /**
+   * Take a project off the deploy trusted profile's trust (IAM Identity API: DELETE
+   * /v1/profiles/{id}/identities/crn/{crn}) once Workplane has torn it down, so the profile trusts only projects that
+   * may still deploy. Deploy adds it back if someone deploys the project again. Best effort: true when it's gone.
+   */
+  async function removeDeployTrust(projectCrn) {
+    if (config.demoMode) return true;
+    if (!projectCrn || !config.projectDeployTrustedProfileId || !iamClient?.isConfigured?.()) return false;
+    try {
+      const token = await iamClient.getAccessToken();
+      const res = await fetchImpl(`${config.iamUrl || 'https://iam.cloud.ibm.com'}/v1/profiles/${encodeURIComponent(config.projectDeployTrustedProfileId)}/identities/crn/${encodeURIComponent(projectCrn)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' }
+      });
+      if (res.ok || res.status === 404) return true;
+      logError('Could not remove the project from the deploy trusted profile', Object.assign(new Error(`IAM Identity returned ${res.status}`), { statusCode: res.status }));
+    } catch (err) {
+      logError('Could not remove the project from the deploy trusted profile', err);
     }
     return false;
   }
 
-  async function createProject({ name, description = '', region, offeringName, catalogId, offeringId, versionLocator = '', flavorName, inputs = {} }) {
+  async function createProject({ name, description = '', region, offeringName, catalogId, offeringId, versionLocator = '', flavorName, inputs = {}, useDeployProfile = true }) {
+    // Admins-only templates (no team resource group input) never get the deploy profile: an Admin deploys them in
+    // IBM Cloud Projects with their own access.
+    const profileId = useDeployProfile ? config.projectDeployTrustedProfileId : '';
     const cleanName = String(name || '').trim().slice(0, 64);
     if (!cleanName || !/^[a-zA-Z0-9][a-zA-Z0-9 _-]{1,62}$/.test(cleanName)) {
       throw httpError(400, 'Project name must be 2–64 alphanumeric, space, underscore, or hyphen characters.');
@@ -769,10 +798,11 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     const created = await apiPost('/v1/projects', projectPayload);
 
     let configId = '';
+    let trust = null;
     if (catalogId && offeringId) {
       // IBM Cloud Projects may assume the deploy trusted profile only for projects it trusts by CRN, so add this one
       // before the configuration names the profile.
-      if (config.projectDeployTrustedProfileId) await trustProjectForDeploy(String(created.crn || ''), cleanName);
+      if (profileId) trust = await ensureDeployTrust(String(created.crn || ''), cleanName);
       const cfg = await apiPost(`/v1/projects/${encodeURIComponent(created.id)}/configs`, {
         definition: {
           name: `${cleanName.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}-config`,
@@ -781,7 +811,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
           // The trusted profile Projects deploys with, when the deployment names one (PROJECT_DEPLOY_TRUSTED_PROFILE_ID).
           // Without it, Projects uses the configuration's own authentication setting, and a missing one fails validation
           // with IBM Cloud's reason (shown on the tile).
-          ...(config.projectDeployTrustedProfileId ? { authorizations: { method: 'trusted_profile', trusted_profile_id: config.projectDeployTrustedProfileId } } : {}),
+          ...(profileId ? { authorizations: { method: 'trusted_profile', trusted_profile_id: profileId } } : {}),
           inputs: {
             region: targetRegion,
             ...(inputs && typeof inputs === 'object' ? inputs : {})
@@ -798,6 +828,13 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
       region: created.location || targetRegion,
       configCount: catalogId && offeringId ? 1 : 0,
       ...(configId ? { configId } : {}),
+      // What the new configuration authorizes deploys with: Workplane's deploy profile (when set), and whether the
+      // project made it onto that profile's trust (without it, IBM Cloud Projects can't use the profile).
+      deployAuthorization: {
+        trustedProfileId: configId && profileId ? profileId : '',
+        trusted: Boolean(trust?.ok),
+        ...(trust && !trust.ok ? { reason: trust.reason, ...(trust.transactionId ? { transactionId: trust.transactionId } : {}) } : {})
+      },
       status: 'draft',
       statusLabel: 'Draft',
       statusTone: 'neutral',
@@ -878,6 +915,8 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     detachTags,
     undeployConfig,
     getConfigDetail,
+    ensureDeployTrust,
+    removeDeployTrust,
     validateConfig,
     approveConfig,
     deployConfig,

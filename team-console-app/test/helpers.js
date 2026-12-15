@@ -90,7 +90,9 @@ export const PROD_ENV = {
   DEMO_MODE: 'false',
   SESSION_SECRET: TEST_SESSION_SECRET,
   USERS_ACCESS_GROUP_ID: 'AccessGroupId-users',
-  ADMINS_ACCESS_GROUP_ID: 'AccessGroupId-admins'
+  ADMINS_ACCESS_GROUP_ID: 'AccessGroupId-admins',
+  // Every Workplane deployment knows its resource group (Terraform sets it); without it members can't start templates.
+  RESOURCE_GROUP_NAME: 'team-rg'
 };
 
 export function jsonResponse(body, status = 200) {
@@ -144,6 +146,7 @@ export function signWebhook(body, secret = TEST_WEBHOOK_SECRET) {
 export async function addResourceGroupInput(store, id, key = 'existing_resource_group_name') {
   const cfg = await store.getConfig();
   await store.updateConfig({
-    teamCatalogDAs: cfg.teamCatalogDAs.map((d) => (d.id === id ? { ...d, variables: [...(d.variables || []), { key, label: 'Resource group', default: 'Default' }] } : d))
+    // As if the import had read the template's real inputs (inputsSource "catalog"), so the group is classified now.
+    teamCatalogDAs: cfg.teamCatalogDAs.map((d) => (d.id === id ? { ...d, inputsSource: 'catalog', variables: [...(d.variables || []), { key, label: 'Resource group', default: 'Default' }] } : d))
   });
 }

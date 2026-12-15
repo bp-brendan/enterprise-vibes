@@ -172,7 +172,7 @@ export const WRITE_TOOL_DEFINITIONS = [
   },
   {
     name: 'start_project_from_team_catalog',
-    description: "Start a new IBM Cloud project from a team catalog template (list_team_catalog shows them), with the team's self-destruct timer policy applied. It deploys only into a resource group the Admins allow; templates that create their own resource group are Admins only. May return pending_approval.",
+    description: "Start a new IBM Cloud project from a team catalog template (list_team_catalog shows them), with the team's self-destruct timer policy applied. It deploys only into a resource group the Admins allow; templates with no team resource group input are Admins only (created as drafts without Workplane's deploy profile). May return pending_approval.",
     inputSchema: {
       type: 'object',
       properties: {

@@ -539,7 +539,7 @@ test('Manage team: People and Invite tabs, last-Admin guard, one agents line to 
   assert.match(drawer, /placeholder: 'Filter by name, email or role'/);
   assert.match(drawer, /items: admin \? \[\{ key: 'people', label: peopleLabel\(\) \}, \{ key: 'invite', label: 'Invite' \}\] : \[\{ key: 'people', label: peopleLabel\(\) \}\]/, 'members see People only');
   assert.match(drawer, /const peopleLabel = \(\) => `People \(\$\{\(state\.team\?\.members \|\| \[\]\)\.length\}\)`/);
-  assert.match(appJs, /function openTeamDrawer\(\{ tab = 'people', focusEmail = '' \} = \{\}\)/);
+  assert.match(appJs, /function openTeamDrawer\(\{ tab = 'people', focusEmail = '', capability = '' \} = \{\}\)/);
   assert.match(drawer, /drawMembers\(\);\n\s*showTeamTab\('people'\);/, 'a successful invite returns to People');
   assert.match(drawer, /const lastAdminReason = "The last Admin can't be demoted or removed";/);
   assert.match(drawer, /disabled: busy \|\| fixed \|\| lastAdmin/);
@@ -692,7 +692,7 @@ test('Activity drawer: filter chips appended as a node, plain labels, Admin acto
   for (const m of drawer.matchAll(/ui\.filterChips\(\{[\s\S]*?\}\)(\.element)?/g)) assert.ok(m[1], 'filterChips() must append .element');
   assert.ok(!/Rollback…/.test(drawer));
   assert.match(drawer, /openTeamMember\(/);
-  assert.match(appJs, /function openTeamDrawer\(\{ tab = 'people', focusEmail = '' \} = \{\}\)/);
+  assert.match(appJs, /function openTeamDrawer\(\{ tab = 'people', focusEmail = '', capability = '' \} = \{\}\)/);
   assert.match(appJs, /isn’t on the team anymore/);
   assert.match(appJs, /scrollIntoView\?\.\(\{ block: 'center'/);
 });

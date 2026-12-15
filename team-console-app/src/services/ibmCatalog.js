@@ -1,6 +1,6 @@
 import { httpError, logError } from '../errors.js';
 import { upstreamError } from '../upstream.js';
-import { allowedResourceGroups, withResourceGroupPolicy } from '../resourceGroups.js';
+import { allowedResourceGroups, mergeResourceGroupVars, resourceGroupIds, withResourceGroupPolicy } from '../resourceGroups.js';
 
 const CURATED_IBM_ARCHITECTURES = [
   {
@@ -299,6 +299,8 @@ export function normalizeCatalogInput(v) {
     ...(options.length ? { options } : {}),
     // Catalog Management marks resource group pickers with custom_config.type "resource_group".
     ...(v?.resourceGroup === true || String(v?.custom_config?.type || '').toLowerCase() === 'resource_group' ? { resourceGroup: true } : {}),
+    // …and say whether the picker passes the group's name (rg_name, the default) or its ID (rg_id).
+    ...(v?.resourceGroupIdentifier === 'rg_id' || String(v?.custom_config?.config_constraints?.identifier || '').toLowerCase() === 'rg_id' ? { resourceGroupIdentifier: 'rg_id' } : {}),
     hasDefault: has
   };
   if (sensitive) return out;
@@ -557,6 +559,19 @@ export function upstreamOf(item) {
   };
 }
 
+/** The one input an entry gets before its import ("prefix", default "team"): a placeholder, not the template's inputs. */
+export function isPlaceholderVars(vars) {
+  const list = Array.isArray(vars) ? vars : [];
+  return list.length === 1 && list[0]?.key === 'prefix' && String(list[0]?.default ?? '') === 'team';
+}
+
+/** Same input keys, in any order. */
+function sameKeys(a, b) {
+  const ka = (Array.isArray(a) ? a : []).map((v) => v?.key).sort().join('|');
+  const kb = (Array.isArray(b) ? b : []).map((v) => v?.key).sort().join('|');
+  return ka === kb;
+}
+
 const TEAM_INPUT_LIMIT = 100;
 
 /** Clean an Admin's per-template team settings: input defaults, hidden and locked inputs, a note and One click. */
@@ -761,6 +776,8 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
           variations: arch.variations,
           diagrams: arch.diagrams,
           variables: arch.variables || [{ key: 'prefix', label: 'Prefix', default: 'team', required: false }],
+          // A placeholder input until the version's configuration is readable: its resource group is checked at start.
+          ...(arch.variables ? {} : { inputsKnown: false }),
           tags: (Array.isArray(o.tags) ? o.tags : []).map((t) => String(t || '').trim().toLowerCase()).filter(Boolean).slice(0, 30)
         }, o);
       });
@@ -1146,6 +1163,98 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     return markInTeam(freeFirst(CURATED_IBM_ARCHITECTURES.map(withBadges)), consoleConfig);
   }
 
+  /* ---------- A template's real inputs, for resource group checks ---------- */
+
+  const inputsCache = new Map();
+  const inputsPending = new Map();
+  const INPUTS_MISS_MS = 60 * 1000;
+  const inputsKey = (item, flavor = '') => `${String(item?.id || item?.name || '').toLowerCase()}|${String(flavor || '').toLowerCase()}`;
+
+  /** The configuration of the catalog version (one of `offering`'s versions) that matches the flavor, else its latest. */
+  function configurationOf(offering, flavor = '', locator = '') {
+    const versions = (Array.isArray(offering?.kinds) ? offering.kinds : []).flatMap((k) => (Array.isArray(k?.versions) ? k.versions : []));
+    const v = (locator && versions.find((x) => x?.version_locator === locator)) || [...versions].reverse().find((x) => flavorMatches(x, flavor)) || versions[versions.length - 1];
+    return Array.isArray(v?.configuration) ? v.configuration : null;
+  }
+
+  /**
+   * A team catalog item's real inputs, normalized, or null when they can't be read: the team catalog copy's version
+   * (Catalog Management, Workplane's token) when it has one, else the public offering it came from (IBM Cloud catalog
+   * or community registry, read without a token). Cached 15 minutes (a miss for a minute). Never in demo mode.
+   */
+  async function realInputsFor(item, flavor = '') {
+    if (config.demoMode || !item) return null;
+    const key = inputsKey(item, flavor);
+    const hit = inputsCache.get(key);
+    if (hit && Date.now() - hit.at < (hit.value ? ARCH_CACHE_MS : INPUTS_MISS_MS)) return hit.value;
+    if (inputsPending.has(key)) return inputsPending.get(key);
+    const job = (async () => {
+      let configuration = null;
+      try {
+        const want = String(flavor || item.flavor || '').toLowerCase();
+        const pv = (Array.isArray(item.privateVersions) ? item.privateVersions : []).find((v) => [v.flavor, v.label].some((f) => f && String(f).toLowerCase() === want)) || item.privateVersions?.[0];
+        if (pv?.locator && iamClient?.isConfigured?.()) {
+          const token = await iamClient.getAccessToken();
+          const res = await fetchImpl(`${config.catalogApiUrl}/api/v1-beta/versions/${encodeURIComponent(pv.locator)}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+          if (res.ok) configuration = configurationOf(await res.json(), flavor, pv.locator);
+        }
+        if (!configuration) {
+          const up = upstreamOf(item);
+          let locators = [];
+          if (up?.source === 'community' || String(item.id || '').startsWith('cr-')) {
+            await communityOfferings();
+            const c = communityItems.get(String(item.id || '').replace(/--.*$/, '')) || [...communityItems.values()].find((x) => String(x.name).toLowerCase() === String(item.name || '').toLowerCase());
+            if (c?.versionLocator) locators = [c.versionLocator];
+          } else {
+            const cache = await ibmOfferings();
+            const pub = (up && ibmItems.get(`ibm-${up.offeringId}`)) || (cache.items || []).find((x) => String(x.name).toLowerCase() === String(item.name || '').toLowerCase());
+            if (pub) locators = ibmFlavorLocators.get(pub.id) || (pub.versionLocator ? [pub.versionLocator] : []);
+          }
+          for (const l of [...locators].reverse()) {
+            const offering = await publicVersion(l);
+            const found = offering ? configurationOf(offering, flavor || item.variation?.name || item.flavor) : null;
+            if (found) {
+              configuration = found;
+              break;
+            }
+          }
+        }
+      } catch (err) {
+        logError(`Reading the inputs of ${item.name || item.id} failed`, err);
+      }
+      const value = configuration ? normalizeCatalogConfigVars(configuration) : null;
+      inputsCache.set(key, { at: Date.now(), value });
+      return value;
+    })().finally(() => inputsPending.delete(key));
+    inputsPending.set(key, job);
+    return job;
+  }
+
+  /**
+   * Whether a team catalog item's inputs are its real ones (so its resource group can be classified now):
+   * - a live team catalog offering: when its version configuration was readable;
+   * - a saved entry: once its import finished outside demo mode (the import copies the version's configuration),
+   *   or when it was never imported (the team's own entries, inputs set by the team), unless they are a curated
+   *   placeholder or the one-input placeholder an entry gets before its import.
+   * Unknown while an import is pending, failed or local, or in demo mode for templates copied from IBM Cloud.
+   */
+  function inputsKnownFor(item, { isSaved, curated, vars, importState }) {
+    if (!isSaved) return item.inputsKnown !== false;
+    if (item.inputsSource === 'catalog') return true;
+    if (item.inputsSource === 'unknown') return false;
+    const fromIbm = Boolean(curated || upstreamOf(item));
+    const placeholder = isPlaceholderVars(vars) || (Boolean(curated?.variables) && sameKeys(vars, curated.variables));
+    if (['importing', 'failed', 'local', 'shell'].includes(importState)) return !fromIbm && !placeholder;
+    if (importState === 'ready') return config.demoMode ? !fromIbm && !placeholder : true;
+    return !placeholder;
+  }
+
+  /** Cached real inputs only (no network): for the catalog list, which never waits on IBM Cloud for them. */
+  function cachedInputs(item, flavor = '') {
+    const hit = inputsCache.get(inputsKey(item, flavor));
+    return hit && hit.value && Date.now() - hit.at < ARCH_CACHE_MS ? hit.value : null;
+  }
+
   async function getTeamCatalog(consoleConfig = null) {
     const teamCatalogUrl = getTeamCatalogUrl();
     const livePrivate = await listLivePrivateOfferings();
@@ -1156,6 +1265,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     const seen = new Set();
     // Deploys go only to allowed resource groups: fill and lock each template's resource group inputs, and label it.
     const allowedGroups = allowedResourceGroups(consoleConfig || {}, config);
+    const groupIds = resourceGroupIds(config);
     const liveByName = new Map(livePrivate.map((o) => [String(o.name || '').toLowerCase(), o]));
     const savedNameSet = new Set(savedTeamDAs.map((d) => String(d.name || '').toLowerCase()));
     const savedOfferingIds = new Set(savedTeamDAs.map((d) => String(d.privateOfferingId || '')).filter(Boolean));
@@ -1179,16 +1289,30 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       }
       // Entries added before the real import only have an empty private offering: an Admin can finish the import.
       const shell = savedTeamDAs.includes(item) && !item.importState && Boolean(upstreamOf(item) || curated) ? { importState: 'shell' } : {};
+      // Resource group checks use real inputs only: while they're unknown the item is "checking", and a cached read
+      // of its catalog configuration (from an earlier start or the background read below) stands in.
+      let known = inputsKnownFor(item, { isSaved, curated, vars, importState: shell.importState || item.importState });
+      let variables = vars;
+      if (!known) {
+        const real = cachedInputs(item);
+        if (real) {
+          variables = mergeResourceGroupVars(vars, real);
+          known = true;
+        } else if (!config.demoMode) {
+          realInputsFor(item).catch(() => null);
+        }
+      }
       mergedPrivate.push(withResourceGroupPolicy(withTeamSettings({
         ...(curated ? { version: curated.version, variations: curated.variations, diagrams: curated.diagrams } : {}),
         ...item,
         source: catalogSource(item, savedTeamDAs),
-        ...(vars ? { variables: vars } : {}),
+        ...(variables ? { variables } : {}),
         ...oneClick,
         ...(live?.tags?.length ? { tags: live.tags } : {}),
         ...shell,
+        inputsKnown: known,
         inTeamCatalog: true
-      }), allowedGroups));
+      }), allowedGroups, groupIds));
     }
 
     const publicDAs = await listPublicCatalogDAs(consoleConfig);
@@ -1494,6 +1618,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     resolveProjectArchitectures,
     syncRepoOfferings,
     getTeamCatalog,
+    realInputsFor,
     listPublicCatalogDAs,
     searchPublicDAs,
     searchCommunityDAs,

@@ -141,10 +141,12 @@ export function publicDeployment(record) {
 // Only evidence that someone moved the configuration on clears a failure; needs_attention can be a never-validated draft.
 const LIVE_MOVED_ON = new Set(['deployed', 'validating', 'deploying']);
 
-/** Words for a failure caused by a configuration with no authentication method (no deploy authorization set). */
-export const AUTH_HINT = 'One click deploy needs a deploy authorization: an Admin sets the configuration\'s authentication (a trusted profile or API key) in IBM Cloud Projects, then you choose Deploy again in Workplane. To set one automatically for new projects, an Admin turns on One Click Deploy Profile in Workplane\'s own IBM Cloud project configuration and deploys it.';
-/** Words for an access failure when Workplane's deploy trusted profile was set (it reaches Workplane's resource group only). */
-export const PROFILE_HINT = 'Workplane\'s one click deploy profile can create resources in Workplane\'s resource group only. If this template needs more, an Admin adds policies to Workplane\'s Deploys access group in IBM Cloud IAM, then you choose Deploy again in Workplane.';
+/** Words for a failure caused by a configuration without Workplane's deploy profile (no deploy authorization set). */
+export const AUTH_HINT = 'One click deploy needs Workplane\'s deploy profile on this configuration: an Admin sets Workplane\'s deploy profile on this configuration in IBM Cloud Projects (its authentication), then you choose Deploy again in Workplane. If Workplane has no deploy profile, an Admin turns on One Click Deploy Profile in Workplane\'s own IBM Cloud project configuration and deploys it.';
+/** Words for an access failure when Workplane's deploy trusted profile was set (it reaches the allowed resource groups only). */
+export const PROFILE_HINT = 'Workplane\'s deploy profile can create and manage resources only in the resource groups your Admins allow. Templates that create resource groups, account-level IAM policies or context-based restriction rules need more: an Admin widens Workplane\'s Deploys access group in IBM Cloud IAM, or deploys the template in IBM Cloud Projects with their own access.';
+/** Words for a project Workplane couldn't add to its deploy profile's trust (IBM Cloud Projects can't use the profile). */
+export const TRUST_HINT = 'Workplane couldn\'t add this project to its deploy profile\'s trust, so IBM Cloud Projects can\'t use the profile. Choose Deploy again in Workplane to retry, or an Admin adds the project to the deploy trusted profile\'s trust in IBM Cloud IAM.';
 const MISSING_RE = /(method|authori[sz]ation|authentication)[^.]*\b(not set|missing|required)|no (deploy )?(authori[sz]ation|authentication)/i;
 const AUTH_RE = /authori[sz]ation|authori[sz]ed|authenticat|trusted[ _-]?profile|api[ _-]?key|permission|forbidden/i;
 
@@ -152,8 +154,10 @@ const AUTH_RE = /authori[sz]ation|authori[sz]ed|authenticat|trusted[ _-]?profile
  * A failure reason, with a hint when IBM Cloud's words point at authorization: how to set one (no deploy profile)
  * or how to widen the deploy profile's access (`authorized`: Workplane set its deploy profile on the configuration).
  */
-export function withAuthHint(reason, authorized = false) {
+export function withAuthHint(reason, authorized = false, trustIssue = '') {
   const text = String(reason || '');
+  // The project never made it onto the profile's trust: that, not the profile's access, is what to fix.
+  if (authorized && trustIssue) return text.includes(TRUST_HINT) ? text : `${text} ${TRUST_HINT}`;
   // IBM saying no method is set means none reached the configuration, whatever Workplane sent.
   const hint = authorized && !MISSING_RE.test(text) ? PROFILE_HINT : AUTH_HINT;
   return AUTH_RE.test(text) && !text.includes(hint) ? `${text} ${hint}` : text;
@@ -201,9 +205,9 @@ export function createDeployPipeline({ projects, store, onStage = async () => {}
   }
 
   /** Begin: called right after the project and its config are created. */
-  async function start({ projectId, configId, projectName, consoleUrl, actor, authorized = true }) {
+  async function start({ projectId, configId, projectName, consoleUrl, actor, authorized = true, trustIssue = '' }) {
     const at = new Date(now()).toISOString();
-    const record = { projectId, configId, projectName, consoleUrl, actor, authorized, stage: 'validating', startedAt: at, updatedAt: at, nextAt: at, polls: 0 };
+    const record = { projectId, configId, projectName, consoleUrl, actor, authorized, ...(trustIssue ? { trustIssue: String(trustIssue).slice(0, 240) } : {}), stage: 'validating', startedAt: at, updatedAt: at, nextAt: at, polls: 0 };
     await save(record);
     await tick(projectId, record);
     return (await get(projectId)) || record;
@@ -218,7 +222,11 @@ export function createDeployPipeline({ projects, store, onStage = async () => {}
     if (next.stage === 'failed' && previous !== 'failed') {
       next.failedStage = previous;
       // No deploy authorization was set on the new configuration: a validation failure most likely comes from that.
-      next.reason = record.authorized === false && previous === 'validating' && !String(next.reason || '').includes(AUTH_HINT) ? `${next.reason} ${AUTH_HINT}` : withAuthHint(next.reason, record.authorized !== false);
+      next.reason = record.authorized === false && previous === 'validating' && !String(next.reason || '').includes(AUTH_HINT)
+        ? `${next.reason} ${AUTH_HINT}`
+        : record.trustIssue && previous === 'validating' && !String(next.reason || '').includes(TRUST_HINT)
+          ? `${next.reason} ${TRUST_HINT}`
+          : withAuthHint(next.reason, record.authorized !== false, record.trustIssue || '');
     }
     await save(next);
     if (next.stage !== previous) await Promise.resolve(onStage(next, previous)).catch((err) => logError('One click deploy activity', err));
