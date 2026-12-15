@@ -76,8 +76,6 @@ export function emptyCopy(key, ctx = {}) {
         : { text: 'No shortcuts yet. Links your Admins add show here.' };
     case 'teamSearch':
       return { text: q ? `No one matches “${q}”. Search by name, email or role.` : 'No team members yet. People in the Users and Admins access groups show here.' };
-    case 'connectedAgents':
-      return { text: 'No coding agents connected yet. An agent shows here once it uses an MCP key.' };
     case 'sandboxes':
       return { text: 'No projects are on a self-destruct timer. Pick a timer when starting a project from the team catalog; its countdown shows in status pulse.' };
     case 'statusFeeds':
@@ -95,5 +93,5 @@ export function emptyCopy(key, ctx = {}) {
 export const EMPTY_STATE_KEYS = [
   'projects', 'notes', 'status', 'activity', 'agentRequestsPending', 'agentActions', 'broadcastHistory', 'teamCatalog',
   'catalogNoMatch', 'teamSkills', 'starterSkills', 'mcpKeys', 'apps', 'customApps', 'appsNoMatch', 'shortcuts',
-  'teamSearch', 'connectedAgents', 'sandboxes', 'statusFeeds', 'repoHistory', 'outputs'
+  'teamSearch', 'sandboxes', 'statusFeeds', 'repoHistory', 'outputs'
 ];

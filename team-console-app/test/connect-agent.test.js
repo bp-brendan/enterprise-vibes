@@ -117,9 +117,8 @@ test('UI: one path, status polling, keys behind Other ways to connect, profile h
   const fn = app.slice(app.indexOf('async function renderConnectTab('), app.indexOf('/*\n * Work with AI → Access'));
   assert.match(fn, /text: 'How do you want to connect\?'/);
   assert.match(fn, /clientAction\(id, \{ mcpUrl, oauth \}\)/);
-  assert.match(fn, /text: 'Waiting for your agent…'/);
-  assert.match(fn, /'Connected ', iconSpan\(UI_ICONS\.check, 'tc-connect-check'\), justNow\(c\.name\)/);
-  assert.match(app, /const justNow = \(name\) => \[' ', name, ', just now'\]\.join\(''\);/);
+  assert.match(fn, /connectSteps\(clientNameOf\(current\), n, \{ usedAgo \}\)/);
+  assert.match(fn, /setStep\(current, 3, formatRelativeTime\(hit\.lastUsedAt\)\)/);
   assert.match(fn, /Try: ask your agent what needs attention in Teamspace\./);
   assert.match(fn, /setTimeout\(\(\) => poll\(baseline, startedAt\), POLL_INTERVAL_MS\)/);
   assert.doesNotMatch(fn, /'Other ways to connect'/, 'every way is in the one picker');
@@ -210,4 +209,29 @@ test('Stored team catalog flavors lose their pricing on read and on save', async
   } finally {
     await srv.close();
   }
+});
+
+test('Connect steps: ready → waiting → connected only on a real call from that client', async () => {
+  const { connectSteps, clientConnection } = await import('../public/connectAgent.js');
+  const states = (n) => connectSteps('watsonx Orchestrate', n).map((s) => s.state);
+  assert.deepEqual(states(1), ['current', 'todo', 'todo']);
+  assert.deepEqual(states(2), ['done', 'current', 'todo']);
+  assert.deepEqual(states(3), ['done', 'done', 'done']);
+  assert.equal(connectSteps('watsonx Orchestrate', 2)[1].label, 'Waiting for watsonx Orchestrate');
+  assert.match(connectSteps('Cursor', 3, { usedAgo: '2 min ago' })[2].label, /Connected — Cursor used Teamspace 2 min ago/);
+  assert.ok(!connectSteps('X', 1).some((s) => /connected/i.test(s.label) && s.state !== 'todo'));
+  const me = 'ana@teamspace.example';
+  const tokens = [
+    { id: 'k1', active: true, ownerEmail: me, lastUsedAt: '' },
+    { id: 'o1', active: true, ownerEmail: me, source: 'oauth', clientName: 'Cursor', lastUsedAt: '2026-12-14T10:00:00Z' },
+    { id: 'k2', active: true, ownerEmail: 'other@teamspace.example', lastUsedAt: '2026-12-14T11:00:00Z' }
+  ];
+  assert.equal(clientConnection(tokens, me, { tokenIds: ['k1'] }), null, 'an unused key is not connected');
+  assert.equal(clientConnection(tokens, me, { tokenIds: ['k2'] }), null, "someone else's key never counts");
+  assert.equal(clientConnection(tokens, me, { matches: (t) => t.clientName === 'Cursor' })?.id, 'o1');
+  tokens[0].lastUsedAt = '2026-12-14T12:00:00Z';
+  assert.equal(clientConnection(tokens, me, { tokenIds: ['k1'] })?.id, 'k1');
+  const app = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.ok(!/r\.ok\s*\?\s*`Connected/.test(app), 'the self-test never says connected');
+  assert.match(app, /Teamspace is reachable — now finish in/);
 });
