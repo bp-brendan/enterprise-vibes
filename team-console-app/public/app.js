@@ -2918,16 +2918,17 @@ function starterSets(allApps) {
 }
 
 /**
- * Turn on `ids` for everyone, in that order. Apps already on keep their places first, so adding a second use case
- * never reshuffles Home; the newly added ones follow, then everything that is still off.
+ * Show `ids` to everyone on Home, in that order. Apps already shown to everyone keep their places first, so adding a
+ * second use case never reshuffles Home; the added ones follow, then the rest as they were. An app that members could
+ * only add for themselves counts as added too: until now it wasn't on Home.
  */
 function withAppsAdded(apps, ids) {
-  const on = apps.filter((a) => normalizeVisibility(a.visibility) !== 'excluded');
-  const onIds = new Set(on.map((a) => a.id));
+  const shown = apps.filter((a) => normalizeVisibility(a.visibility) === 'included');
+  const shownIds = new Set(shown.map((a) => a.id));
   const byId = new Map(apps.map((a) => [a.id, a]));
-  const added = ids.filter((id) => byId.has(id) && !onIds.has(id));
+  const added = ids.filter((id) => byId.has(id) && !shownIds.has(id));
   const addedIds = new Set(added);
-  return [...on, ...added.map((id) => ({ ...byId.get(id), visibility: 'included' })), ...apps.filter((a) => !onIds.has(a.id) && !addedIds.has(a.id))];
+  return [...shown, ...added.map((id) => ({ ...byId.get(id), visibility: 'included' })), ...apps.filter((a) => !shownIds.has(a.id) && !addedIds.has(a.id))];
 }
 
 /** Save a change to the whole app list and confirm it with a toast that offers Undo. The page updates at once. */
@@ -9341,14 +9342,14 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all' 
         const busy = isInFlight('app-set');
         const redraw = () => { drawTabs(); drawList(); };
         const scope = category === 'all' ? [] : sortForUseCase(all.filter((a) => !isCustomApp(a) && inUseCase(a)));
-        const off = scope.filter((a) => !isOn(a));
+        const off = scope.filter((a) => normalizeVisibility(a.visibility) !== 'included');
         const on = all.filter(isOn);
         const label = APP_CATEGORY_LABELS[category] || '';
         if (scope.length) {
           bulkSlot.append(el('button', {
             type: 'button', class: 'tc-btn-subtle tc-btn-sm',
             text: off.length ? 'Add all' : 'All added', disabled: busy || !off.length,
-            title: `Turn on every ${label} app for the team`,
+            title: `Show every ${label} app to the whole team`,
             onClick: () => saveAppsWithUndo(withAppsAdded(all, scope.map((a) => a.id)), `Added ${off.length} ${label} ${off.length === 1 ? 'app' : 'apps'}`, redraw)
           }));
         }
