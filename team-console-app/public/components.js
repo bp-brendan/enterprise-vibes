@@ -862,9 +862,9 @@ export function lockPageScroll() {
   const b = document.body;
   const y = window.scrollY || 0;
   const bar = Math.max(0, (window.innerWidth || 0) - (html.clientWidth || window.innerWidth || 0));
-  const header = document.querySelector('.tc-header');
+  const header = document.querySelector?.('.tc-header');
   const r = header?.getBoundingClientRect();
-  const stuck = Boolean(header && y > 0 && getComputedStyle(header).position === 'sticky' && Math.round(r.top) === 0);
+  const stuck = Boolean(header && y > 0 && typeof getComputedStyle === 'function' && getComputedStyle(header).position === 'sticky' && Math.round(r.top) === 0);
   savedScroll = { y, style: b.getAttribute('style') || '', htmlStyle: html.getAttribute('style') || '' };
   html.style.overflow = 'hidden';
   html.style.overscrollBehavior = 'none';
