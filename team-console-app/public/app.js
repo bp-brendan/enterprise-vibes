@@ -1651,10 +1651,14 @@ function createMentionTray({ input, host }) {
   const list = el('ul', { class: 'tc-attach-list tc-mention-list', 'aria-label': 'Mentioned in your question', hidden: true });
   const status = el('p', { class: 'tc-muted-sm tc-mention-status', role: 'status', hidden: true });
   const wrap = el('div', { class: 'tc-attach-tray tc-mention-tray' }, [list, status]);
+  /** The "@query" being typed before the caret; never a mention that's already in the text. */
   const token = () => {
-    const upto = input.value.slice(0, input.selectionStart ?? input.value.length);
+    const caret = input.selectionStart ?? input.value.length;
+    const upto = input.value.slice(0, caret);
     const m = upto.match(/(^|\s)@([\w.\-]*)$/);
-    return m ? { q: m[2], start: upto.length - m[2].length - 1, end: upto.length } : null;
+    if (!m) return null;
+    const t = { q: m[2], start: upto.length - m[2].length - 1, end: upto.length };
+    return spans().some((sp) => sp.start === t.start) ? null : t;
   };
   /** Where each mention's "@label" sits in the text now. */
   const spans = () => mentions.map((m) => {
