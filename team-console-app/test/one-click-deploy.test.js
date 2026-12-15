@@ -312,6 +312,31 @@ test('createProject: returns the config ID, adds the deploy trusted profile when
   const h = harness({ ...svc, getConfigDetail: async () => ({ state: 'draft' }) });
   const r = await h.pipeline.start({ projectId: 'p1', configId: 'cfg-1', projectName: 'web-dev', consoleUrl: 'u', actor: {} });
   assert.equal(r.stage, 'failed');
-  assert.equal(r.reason, "IBM Cloud Projects couldn't start validation (400). IBM Cloud said: The authorization method is not set.");
+  assert.match(r.reason, /^IBM Cloud Projects couldn't start validation \(400\)\. IBM Cloud said: The authorization method is not set\. One click deploy needs a deploy authorization/);
   assert.equal(r.transactionId, 'txn-v');
+});
+
+test('review fixes: a fixed project drops the failed overlay; a missing deploy authorization says how to finish', async () => {
+  const failed = rec({ stage: 'failed', reason: 'Validation failed.' });
+  for (const status of ['deployed', 'validating', 'deploying', 'needs_attention']) {
+    const p = withDeployment({ id: 'p1', status, statusLabel: 'Live', statusTone: 'green' }, failed);
+    assert.equal(p.deployment, undefined, `${status}: IBM's live state wins`);
+    assert.equal(p.statusLabel, 'Live');
+  }
+  assert.equal(withDeployment({ id: 'p1', status: 'draft' }, failed).statusLabel, 'Deploy failed', 'still a draft: the failure stays');
+  assert.equal(withDeployment({ id: 'p1', status: 'validating_failed' }, failed).statusLabel, 'Deploy failed');
+
+  const { AUTH_HINT, withAuthHint } = await import('../src/services/deployPipeline.js');
+  assert.match(withAuthHint('The authorization method is not set.'), /needs a deploy authorization/);
+  assert.equal(withAuthHint('Plan failed'), 'Plan failed');
+  // No deploy authorization on the config: a validation failure carries the hint.
+  const h = harness(fakeProjects({ failState: 'validating_failed' }));
+  await h.pipeline.start({ projectId: 'p1', configId: 'c1', projectName: 'web-dev', consoleUrl: 'u', actor: {}, authorized: false });
+  while (h.pending.length) await h.step();
+  assert.equal((await h.pipeline.get('p1')).reason, `Plan failed ${AUTH_HINT}`);
+  // With one set, IBM's reason stands alone.
+  const h2 = harness(fakeProjects({ failState: 'validating_failed' }));
+  await h2.pipeline.start({ projectId: 'p1', configId: 'c1', projectName: 'web-dev', consoleUrl: 'u', actor: {}, authorized: true });
+  while (h2.pending.length) await h2.step();
+  assert.equal((await h2.pipeline.get('p1')).reason, 'Plan failed');
 });

@@ -561,7 +561,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         return withDeployment(project, { stage: 'failed', reason: "IBM Cloud Projects didn't return the new configuration, so it can't be deployed from here.", consoleUrl: created.consoleUrl, startedAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
       }
       const actor = { name: session?.name || '', email: session?.email || '', role: session?.role || 'member' };
-      const record = await deployPipeline.start({ projectId: created.id, configId: created.configId, projectName: created.name, consoleUrl: created.consoleUrl, actor });
+      const record = await deployPipeline.start({ projectId: created.id, configId: created.configId, projectName: created.name, consoleUrl: created.consoleUrl, actor, authorized: config.demoMode || Boolean(config.projectDeployTrustedProfileId) });
       return withDeployment(project, record);
     };
     if (!timer) {

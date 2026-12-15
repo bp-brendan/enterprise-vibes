@@ -135,9 +135,23 @@ export function publicDeployment(record) {
   };
 }
 
+const LIVE_MOVED_ON = new Set(['deployed', 'validating', 'deploying', 'needs_attention']);
+
+/** Words for a failure caused by a configuration with no authentication method (no deploy authorization set). */
+export const AUTH_HINT = 'One click deploy needs a deploy authorization: set the configuration\'s authentication (a trusted profile or API key) in IBM Cloud Projects, then Validate and Deploy there. To make One click deploy work for every new project, an Admin sets a deploy trusted profile (see the Workplane guide, One click deploy templates).';
+const AUTH_RE = /authori[sz]ation|authenticat|trusted[ _-]?profile|api[ _-]?key/i;
+
+/** A failure reason, with the deploy authorization hint when IBM Cloud's words point at a missing one. */
+export function withAuthHint(reason) {
+  const text = String(reason || '');
+  return AUTH_RE.test(text) && !text.includes(AUTH_HINT) ? `${text} ${AUTH_HINT}` : text;
+}
+
 /** A project with its one click deploy overlaid: while one runs, or after it failed, the tile shows that. */
 export function withDeployment(project, record) {
   if (!record) return project;
+  // A failed deploy someone has since fixed in IBM Cloud Projects: IBM's live state wins once it has moved on.
+  if (record.stage === 'failed' && LIVE_MOVED_ON.has(String(project?.status || '').toLowerCase())) return project;
   const deployment = publicDeployment(record);
   // Once deployed, IBM Cloud's own state speaks for the project again.
   if (record.stage === 'deployed') return { ...project, deployment };
@@ -175,9 +189,9 @@ export function createDeployPipeline({ projects, store, onStage = async () => {}
   }
 
   /** Begin: called right after the project and its config are created. */
-  async function start({ projectId, configId, projectName, consoleUrl, actor }) {
+  async function start({ projectId, configId, projectName, consoleUrl, actor, authorized = true }) {
     const at = new Date(now()).toISOString();
-    const record = { projectId, configId, projectName, consoleUrl, actor, stage: 'validating', startedAt: at, updatedAt: at, nextAt: at, polls: 0 };
+    const record = { projectId, configId, projectName, consoleUrl, actor, authorized, stage: 'validating', startedAt: at, updatedAt: at, nextAt: at, polls: 0 };
     await save(record);
     await tick(projectId, record);
     return (await get(projectId)) || record;
@@ -189,7 +203,11 @@ export function createDeployPipeline({ projects, store, onStage = async () => {}
 
   async function finish(record, patch, previous) {
     const next = { ...record, ...patch, updatedAt: new Date(now()).toISOString() };
-    if (next.stage === 'failed' && previous !== 'failed') next.failedStage = previous;
+    if (next.stage === 'failed' && previous !== 'failed') {
+      next.failedStage = previous;
+      // No deploy authorization was set on the new configuration: a validation failure most likely comes from that.
+      next.reason = record.authorized === false && previous === 'validating' && !String(next.reason || '').includes(AUTH_HINT) ? `${next.reason} ${AUTH_HINT}` : withAuthHint(next.reason);
+    }
     await save(next);
     if (next.stage !== previous) await Promise.resolve(onStage(next, previous)).catch((err) => logError('One click deploy activity', err));
     return next;
