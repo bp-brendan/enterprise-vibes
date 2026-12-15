@@ -143,6 +143,7 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
     sampleData: false,
     // People who run out of AI tokens can ask an Admin for more (Customize → AI). Admins can turn it off.
     aiAllowanceRequests: true,
+    aiAttachments: true,
     notesMode: 'everyone',
     // Governed agent writes (Customize → AI → Agent actions): off until an Admin turns them on.
     agents: { writeEnabled: false, readOnly: false, actions: { ...DEFAULT_AGENTS_POLICY.actions } },

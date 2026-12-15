@@ -15,6 +15,7 @@ import { architecturePreview, initArchitectureUi, noteReturn, openArchitecture }
 import { noticesFor, ownerLine, tilePill } from './projectTile.js';
 import { activityHeadline, activityMeta, mergeActivity, readsHeadline } from './activityText.js';
 import { STARTER_NOTES } from './starterNotes.js';
+import { ATTACHMENT_EXTENSIONS, attachmentProblem, formatBytes, isLargePaste, MAX_ATTACHMENTS, PASTED_NAME, utf8Bytes } from './attachments.js';
 import { actionRow, el, disclosure, notice as noticeBox, scrollFade, skeletonLines } from './components.js';
 
 /* Logo choices: the five brand marks plus generic Carbon glyphs the app already ships (keys c-<name>).
@@ -1271,6 +1272,7 @@ function renderBrandAndHeader() {
 
   // With Ask off, the card stays for skills that run without AI ($0 fallbacks), minus the question box.
   const fallbackOnly = !aiEnabled && pillSkills().length > 0;
+  setupHeroAttachments();
   $('tc-hero-card').hidden = !aiEnabled && !fallbackOnly;
   $('tc-hero-card').classList.toggle('is-ask-off', fallbackOnly);
   $('tc-hero-form').hidden = fallbackOnly;
@@ -1524,6 +1526,474 @@ function renderNotes() {
  * Returns null where the browser has none, so the button simply isn't shown.
  */
 const VOICE_NOTICE_KEY = 'tc-voice-notice-seen';
+/* "@" in Ask: everything Teamspace already has loaded (no lookups while typing): projects, their non-sensitive
+   outputs, apps, people, shortcuts and team catalog items (skills live under "/"). Picking one (Enter or click) adds a mention: an
+   "@label" token in the question plus a chip, whose safe details go to the AI with that question (the server
+   re-checks what you can see). Each row's secondary action button (Tab to it, or click) acts without adding a
+   mention: Details, Copy, Open or View. In the box, a chip opens a small menu (its action, Remove); in a sent
+   question it runs the action directly. Long-press does the same on touch. */
+const MENTION_RECENT_KEY = 'tc-mention-recent';
+const MENTION_GROUP_CAP = 5;
+const MENTION_KIND = { project: 'Project', output: 'Output', app: 'App', person: 'Person', shortcut: 'Shortcut', catalog: 'Team catalog' };
+/** What a chip's action is called in its popover. */
+const MENTION_CHIP_ACTION = { project: 'Open details', output: 'Copy value', app: 'Open app', person: 'View', shortcut: 'Open', catalog: 'Open' };
+
+function mentionRecent() {
+  try { return JSON.parse(localStorage.getItem(MENTION_RECENT_KEY) || '{}') || {}; } catch { return {}; }
+}
+function noteMentionUse(key) {
+  const rec = mentionRecent();
+  rec[key] = { n: (rec[key]?.n || 0) + 1, at: Date.now() };
+  const keep = Object.entries(rec).sort((a, b) => b[1].at - a[1].at).slice(0, 60);
+  try { localStorage.setItem(MENTION_RECENT_KEY, JSON.stringify(Object.fromEntries(keep))); } catch { /* private mode */ }
+}
+
+async function copyOutputValue(item, { status = null } = {}) {
+  const ok = await ui.copyToClipboard(item.value, { announceText: `Copied ${item.text}` });
+  const text = ok ? `Copied ${item.text}` : 'Copy failed. Open the project to copy it.';
+  showToast(text);
+  // Next to the Ask box too, so it's clear why no mention was added.
+  if (status) {
+    status.textContent = text;
+    status.classList.toggle('is-warning', !ok);
+    status.hidden = false;
+    clearTimeout(status._t);
+    status._t = setTimeout(() => { status.hidden = true; }, 4000);
+  }
+  return ok;
+}
+
+/** Every "@" item from current state (nothing fetched), each with its secondary action. */
+function mentionItems() {
+  const projects = (state.projects || []).filter((p) => !p.pending && p.name);
+  const host = (url) => { try { return new URL(url).host; } catch { return ''; } };
+  const openUrl = (url, name) => () => { ui.announce(`Opening ${name} in a new tab.`); window.open(safeExternalUrl(url), '_blank', 'noopener'); };
+  const cat = state.catalog ? [...(state.catalog.privateOfferings || []), ...(state.catalog.curatedOfferings || [])] : [];
+  return [
+    ...projects.map((p) => ({ group: 'Projects', type: 'project', id: p.id, text: p.name, secondary: [p.region, p.statusLabel].filter(Boolean).join(' · '), action: { label: 'Details', run: () => { ui.announce(`Opening ${p.name}.`); openProjectOutputsDrawer(p.id); } } })),
+    ...projects.flatMap((p) => (p.outputs || []).filter((o) => o && !o.sensitive && o.key && o.value !== undefined && o.value !== null).map((o) => ({ group: 'Outputs', type: 'output', id: `${p.id}:${o.key}`, text: o.key, tag: p.name, project: p.name, secondary: String(o.value).slice(0, 80), value: String(o.value), action: { label: 'Copy', run: copyOutputValue } }))),
+    ...(state.config?.apps || []).filter((a) => a.url && normalizeVisibility(a.visibility) !== 'excluded').map((a) => ({ group: 'Apps', type: 'app', id: a.id, text: a.name, secondary: a.description || host(a.url), action: { label: 'Open', run: openUrl(a.url, a.name) } })),
+    ...(state.team?.members || []).filter((m) => m.name).map((m) => ({ group: 'People', type: 'person', id: String(m.email || '').toLowerCase(), text: m.name, secondary: m.role === 'admin' ? 'Admin' : 'Member', action: { label: 'View', run: () => openTeamMember(m.email, m.name) } })),
+    ...(state.config?.shortcuts || []).filter((sc) => sc.url).map((sc) => ({ group: 'Shortcuts', type: 'shortcut', id: sc.id || sc.url, text: sc.label || host(sc.url), secondary: host(sc.url), action: { label: 'Open', run: openUrl(sc.url, sc.label || host(sc.url)) } })),
+    ...cat.map((o) => ({ group: 'Team catalog', type: 'catalog', id: o.id || o.name, text: o.label || o.name, secondary: o.shortDescription || o.description || 'Team catalog', action: { label: 'Open', run: () => openNewProjectDrawer('team') } }))
+  ];
+}
+
+const MENTION_GROUPS = ['Projects', 'Outputs', 'Apps', 'People', 'Shortcuts', 'Team catalog'];
+/** The "@" groups for query `q`; recent and most-used first, then names that start with it; 5 a group. */
+function mentionGroups(q) {
+  const query = String(q || '').toLowerCase();
+  const rec = mentionRecent();
+  const hit = (it) => !query || [it.text, it.tag, it.id].some((v) => String(v || '').toLowerCase().includes(query));
+  const rank = (it) => {
+    const r = rec[`${it.type}:${it.id}`];
+    return (r ? 1e12 + r.n * 1e10 + r.at / 1e3 : 0) + (String(it.text).toLowerCase().startsWith(query) ? 1e9 : 0);
+  };
+  const all = mentionItems().filter(hit);
+  return MENTION_GROUPS.map((label) => ({ label, items: all.filter((it) => it.group === label).sort((a, b) => rank(b) - rank(a) || String(a.text).localeCompare(String(b.text))).slice(0, MENTION_GROUP_CAP) }));
+}
+
+/**
+ * A mention's chip. In a sent question (`inBox` false) clicking it runs the object's action. In the Ask box it opens a
+ * small menu anchored to the chip: the action (Open details, Copy value, Open app, View, Open) and Remove; Enter runs
+ * the focused item, Escape closes it. Long-press opens the same menu on touch.
+ */
+function mentionChip(m, { inBox = false, onRemove = null, onSelect = null, status = null } = {}) {
+  const item = mentionItems().find((it) => it.type === m.type && it.id === m.id);
+  const what = (MENTION_KIND[m.type] || 'item').toLowerCase();
+  const actionLabel = MENTION_CHIP_ACTION[m.type] || 'Open';
+  const run = () => (item?.type === 'output' ? copyOutputValue(item, { status }) : item?.action.run(item));
+  let chip;
+  const openMenu = () => {
+    chip.querySelector('.tc-chip-menu')?.remove();
+    onSelect?.();
+    const close = (focusChip = true) => {
+      if (menu.isConnected) menu.remove();
+      if (focusChip) chip.querySelector('.tc-file-chip-btn')?.focus();
+    };
+    const items = [
+      item ? el('button', { type: 'button', role: 'menuitem', class: 'tc-chip-menu-item', text: actionLabel, onClick: () => { close(false); run(); } }) : null,
+      onRemove ? el('button', { type: 'button', role: 'menuitem', class: 'tc-chip-menu-item', text: 'Remove', onClick: () => { close(false); onRemove(); } }) : null
+    ].filter(Boolean);
+    const menu = el('div', { class: 'tc-chip-menu tc-popover-surface', role: 'menu', 'aria-label': `@${m.label}` }, items);
+    menu.addEventListener('keydown', (e) => {
+      const i = items.indexOf(document.activeElement);
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus(); }
+      else if (e.key === 'Tab') close(false);
+    });
+    menu.addEventListener('focusout', (e) => { if (!menu.contains(e.relatedTarget)) setTimeout(() => { if (menu.isConnected && !menu.contains(document.activeElement)) menu.remove(); }, 0); });
+    chip.appendChild(menu);
+    items[0]?.focus();
+  };
+  const activate = inBox ? openMenu : run;
+  chip = ui.fileChip({
+    name: `@${m.label}`,
+    meta: inBox ? MENTION_KIND[m.type] : '',
+    onRemove,
+    ...(item || inBox ? { onActivate: activate, activateLabel: inBox ? `@${m.label}, ${what}: options` : `@${m.label}, ${what}: ${actionLabel.toLowerCase()}` } : {})
+  });
+  const btn = chip.querySelector('.tc-file-chip-btn');
+  if (btn && inBox) btn.setAttribute('aria-haspopup', 'menu');
+  // Long-press (touch) opens the menu.
+  btn?.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch') return;
+    btn._lp = setTimeout(() => { btn._lpFired = true; openMenu(); }, 500);
+  });
+  const cancel = () => clearTimeout(btn?._lp);
+  btn?.addEventListener('pointerup', cancel);
+  btn?.addEventListener('pointerleave', cancel);
+  btn?.addEventListener('click', (e) => { if (btn._lpFired) { btn._lpFired = false; e.stopImmediatePropagation(); } }, true);
+  return chip;
+}
+
+/**
+ * "@" type-ahead and mention tokens for an Ask box. A mention is one unit in the text: Backspace after it (or Delete
+ * before it) selects the whole "@label" first and removes it on the second press; arrows jump over it; deleting or
+ * typing over a selection that touches it removes all of it. Returns { wrap, items(text), clear(), add(list), destroy() }
+ * or null when Ask is off.
+ */
+function createMentionTray({ input, host }) {
+  if (state.config?.aiEnabled === false) return null;
+  let mentions = [];
+  let selected = null;
+  const listeners = new AbortController();
+  const { signal } = listeners;
+  const list = el('ul', { class: 'tc-attach-list tc-mention-list', 'aria-label': 'Mentioned in your question', hidden: true });
+  const status = el('p', { class: 'tc-muted-sm tc-mention-status', role: 'status', hidden: true });
+  const wrap = el('div', { class: 'tc-attach-tray tc-mention-tray' }, [list, status]);
+  /** The "@query" being typed before the caret; never a mention that's already in the text. */
+  const token = () => {
+    const caret = input.selectionStart ?? input.value.length;
+    const upto = input.value.slice(0, caret);
+    const m = upto.match(/(^|\s)@([\w.\-]*)$/);
+    if (!m) return null;
+    const t = { q: m[2], start: upto.length - m[2].length - 1, end: upto.length };
+    return spans().some((sp) => sp.start === t.start) ? null : t;
+  };
+  /** Where each mention's "@label" sits in the text now. */
+  const spans = () => mentions.map((m) => {
+    const start = input.value.indexOf(`@${m.label}`);
+    return start < 0 ? null : { m, start, end: start + m.label.length + 1 };
+  }).filter(Boolean);
+  const setValue = (value, caret) => {
+    input.value = value;
+    input.setSelectionRange?.(caret, caret);
+    input.dispatchEvent(new Event('input'));
+  };
+  const replaceToken = (t, text) => setValue(`${input.value.slice(0, t.start)}${text}${input.value.slice(t.end)}`, t.start + text.length);
+  function draw() {
+    list.replaceChildren(...mentions.map((m) => {
+      const chip = mentionChip(m, { inBox: true, status, onRemove: () => remove(m), onSelect: () => { selected = m; const sp = spans().find((x) => x.m === m); if (sp) input.setSelectionRange(sp.start, sp.end); list.querySelectorAll('.tc-file-chip').forEach((c, i) => c.classList.toggle('is-selected', mentions[i] === m)); } });
+      chip.classList.toggle('is-selected', selected === m);
+      return chip;
+    }));
+    list.hidden = !mentions.length;
+  }
+  function remove(m) {
+    const sp = spans().find((x) => x.m === m);
+    mentions = mentions.filter((x) => x !== m);
+    selected = null;
+    if (sp) setValue(`${input.value.slice(0, sp.start)}${input.value.slice(sp.end).replace(/^ /, '')}`, sp.start);
+    draw();
+    ui.announce(`Removed mention ${m.label}.`);
+    input.focus();
+  }
+  function select(sp) {
+    selected = sp.m;
+    input.setSelectionRange(sp.start, sp.end);
+    draw();
+    ui.announce(`@${sp.m.label} selected. Press again to remove it.`);
+  }
+  /** Delete the current selection, widened to whole mentions, and put `text` in its place. */
+  function replaceSelection(text = '') {
+    let a = input.selectionStart;
+    let b = input.selectionEnd;
+    const hitSpans = spans().filter((sp) => sp.start < b && sp.end > a || (a === b && sp.start < a && sp.end > a));
+    for (const sp of hitSpans) { a = Math.min(a, sp.start); b = Math.max(b, sp.end); }
+    mentions = mentions.filter((m) => !hitSpans.some((sp) => sp.m === m));
+    selected = null;
+    setValue(`${input.value.slice(0, a)}${text}${input.value.slice(b)}`, a + text.length);
+    draw();
+    if (hitSpans.length) ui.announce(`Removed mention ${hitSpans.map((sp) => sp.m.label).join(', ')}.`);
+  }
+  const ta = ui.typeahead({
+    input,
+    host,
+    withActions: true,
+    label: 'Mention a project, output, app, skill, person, shortcut or catalog item',
+    // A secondary action keeps the question as typed, minus "@query".
+    onAction: (item) => {
+      noteMentionUse(`${item.type}:${item.id}`);
+      const t = token();
+      if (t) replaceToken(t, '');
+      if (item.type === 'output') item.action = { ...item.action, run: (it) => copyOutputValue(it, { status }) };
+    },
+    onPick: (item) => {
+      noteMentionUse(`${item.type}:${item.id}`);
+      const label = String(item.text).replace(/^\//, '').replace(/\s+/g, '-');
+      const t = token();
+      if (!mentions.some((m) => m.type === item.type && m.id === item.id)) mentions.push({ type: item.type, id: item.id, label, kind: MENTION_KIND[item.type] });
+      if (t) replaceToken(t, `@${label} `);
+      draw();
+      ui.announce(`Mentioned ${item.text}. Its details go to the assistant with this question.`);
+    }
+  });
+  scrollFade(ta.element, { axis: 'y' });
+  input.addEventListener('input', () => {
+    const t = token();
+    if (!t) ta.close();
+    else {
+      ta.resetActive();
+      ta.update(mentionGroups(t.q), { empty: `Nothing called "@${t.q}" in this Teamspace.` });
+    }
+    const before = mentions.length;
+    mentions = mentions.filter((m) => input.value.includes(`@${m.label}`));
+    if (mentions.length !== before) draw();
+  }, { signal });
+  input.addEventListener('keydown', (e) => {
+    if (ta.isOpen() || e.altKey || e.metaKey || e.ctrlKey) return;
+    const a = input.selectionStart;
+    const b = input.selectionEnd;
+    const all = spans();
+    const exact = all.find((sp) => sp.start === a && sp.end === b);
+    if (e.key === 'Backspace' || e.key === 'Delete') {
+      if (exact) { e.preventDefault(); replaceSelection(''); return; }
+      if (a !== b) {
+        if (all.some((sp) => sp.start < b && sp.end > a)) { e.preventDefault(); replaceSelection(''); }
+        return;
+      }
+      const sp = e.key === 'Backspace' ? all.find((x) => x.end === a) : all.find((x) => x.start === a);
+      if (sp) { e.preventDefault(); select(sp); }
+      return;
+    }
+    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.shiftKey && a === b) {
+      const sp = e.key === 'ArrowLeft' ? all.find((x) => x.end === a) : all.find((x) => x.start === a);
+      if (sp) { e.preventDefault(); const to = e.key === 'ArrowLeft' ? sp.start : sp.end; input.setSelectionRange(to, to); }
+    }
+    if (selected) { selected = null; draw(); }
+  }, { signal });
+  // Typing, pasting or cutting over (or inside) a mention replaces the whole mention, never part of it.
+  input.addEventListener('beforeinput', (e) => {
+    const a = input.selectionStart;
+    const b = input.selectionEnd;
+    const touches = spans().some((sp) => (sp.start < b && sp.end > a) || (a === b && sp.start < a && sp.end > a));
+    if (!touches) return;
+    e.preventDefault();
+    const text = e.inputType === 'insertFromPaste' ? e.dataTransfer?.getData('text/plain') || '' : e.inputType.startsWith('insert') ? e.data || '' : '';
+    replaceSelection(text);
+  }, { signal });
+  // A click inside "@label" puts the caret after it.
+  input.addEventListener('click', () => {
+    const a = input.selectionStart;
+    if (a !== input.selectionEnd) return;
+    const sp = spans().find((x) => x.start < a && x.end > a);
+    if (sp) input.setSelectionRange(sp.end, sp.end);
+  }, { signal });
+  return {
+    wrap,
+    /** Mentions still named in `text` (the question being sent; by default what's in the box). */
+    items: (text = input.value) => mentions.filter((m) => String(text).includes(`@${m.label}`)).map(({ type, id, label }) => ({ type, id, label })),
+    clear() {
+      mentions = [];
+      selected = null;
+      draw();
+    },
+    add(list) {
+      for (const m of list || []) if (MENTION_KIND[m.type]) mentions.push({ ...m, kind: MENTION_KIND[m.type] });
+      draw();
+    },
+    destroy() {
+      listeners.abort();
+      ta.close();
+      ta.element.remove();
+      wrap.remove();
+    }
+  };
+}
+
+/** Ask attachments are on: Ask is on and the Admin (or Platform Team) hasn't turned attachments off. */
+function attachmentsOn() {
+  return state.config?.aiEnabled !== false && state.config?.aiAttachments !== false;
+}
+
+const ATTACH_DEFAULT_PROMPT = 'Explain the attached file and flag anything that needs attention.';
+
+/**
+ * Text attachments for an Ask box: a paperclip button, paste (large text becomes "Pasted text.txt") and drag-and-drop
+ * onto `dropTarget`. Files are read in the browser and sent with one question; the server masks secrets, trims long
+ * files and never stores them. Returns { button, list, items(), clear(), add(list) } or null when attachments are off.
+ */
+function createAttachmentTray({ input, dropTarget, onChange = () => {} }) {
+  if (!attachmentsOn()) return null;
+  let items = [];
+  let preview = null;
+  let previewSeq = 0;
+  const listeners = new AbortController();
+  const { signal } = listeners;
+  const fileInput = el('input', { type: 'file', multiple: true, accept: ATTACHMENT_EXTENSIONS.join(','), class: 'tc-sr-only', tabindex: '-1', 'aria-hidden': 'true' });
+  const button = el('button', {
+    type: 'button',
+    class: 'tc-chat-icon-btn tc-attach-btn',
+    'aria-label': `Attach text files (up to ${MAX_ATTACHMENTS}, ${formatBytes(200 * 1024)} each)`,
+    title: `Attach a log, plan or config (${ATTACHMENT_EXTENSIONS.join(' ')}). Secrets are masked; nothing is stored.`,
+    onClick: () => fileInput.click()
+  });
+  button.innerHTML = '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><path d="M14.5 9.5l-5.6 5.6a3.5 3.5 0 0 1-5-5l6.4-6.4a2.3 2.3 0 0 1 3.3 3.3l-6.3 6.3a1.1 1.1 0 0 1-1.6-1.6l5.6-5.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const list = el('ul', { class: 'tc-attach-list', 'aria-label': 'Attached files', hidden: true });
+  const summary = el('p', { class: 'tc-muted-sm tc-attach-summary', hidden: true });
+  const wrap = el('div', { class: 'tc-attach-tray' }, [list, summary, fileInput]);
+
+  function uniqueName(name) {
+    if (!items.some((i) => i.name === name)) return name;
+    const dot = name.lastIndexOf('.');
+    for (let n = 2; ; n += 1) {
+      const next = `${name.slice(0, dot)} ${n}${name.slice(dot)}`;
+      if (!items.some((i) => i.name === next)) return next;
+    }
+  }
+
+  function draw() {
+    list.replaceChildren(
+      ...items.map((it) => {
+        const p = preview?.items?.find((x) => x.name === it.name);
+        const bits = [];
+        if (p?.masked) bits.push(`${p.masked} masked`);
+        if (p?.trimmed) bits.push(`trimmed to ${p.keptLines} lines`);
+        if (p?.tokens) bits.push(`~${p.tokens.toLocaleString('en-US')} tokens`);
+        return ui.fileChip({ name: it.name, meta: formatBytes(it.size), detail: bits.join(' · '), onRemove: () => remove(it.name) });
+      })
+    );
+    list.hidden = !items.length;
+    let text = '';
+    let warn = false;
+    if (items.length && preview) {
+      text = [...(preview.notes || []), `About ${preview.estimate.toLocaleString('en-US')} tokens for this question; ${preview.left.toLocaleString('en-US')} left this month.`].join('. ');
+      warn = !preview.fits;
+      if (warn) text += ' That’s more than you have left: remove a file or paste only the part that matters.';
+    } else if (items.length) text = 'Checking attachments…';
+    summary.textContent = text;
+    summary.hidden = !text;
+    summary.classList.toggle('is-warning', warn);
+    onChange(items.length);
+  }
+
+  async function refreshPreview() {
+    const seq = ++previewSeq;
+    preview = null;
+    draw();
+    if (!items.length) return;
+    try {
+      const res = await api('/api/chat/attachments', { method: 'POST', body: JSON.stringify({ attachments: items.map(({ name, text }) => ({ name, text })) }) });
+      if (seq !== previewSeq) return;
+      preview = res;
+      draw();
+      if (res.masked) ui.announce(`Masked ${res.masked} secret${res.masked === 1 ? '' : 's'} in your attachments.`);
+    } catch (err) {
+      if (seq !== previewSeq) return;
+      summary.textContent = err.message;
+      summary.hidden = false;
+      summary.classList.add('is-warning');
+    }
+  }
+
+  function addText(name, text) {
+    const problem = attachmentProblem(name, utf8Bytes(text), items.length);
+    if (problem) {
+      showToast(problem);
+      ui.announce(problem);
+      return false;
+    }
+    if (text.includes('\u0000')) {
+      showToast(`${name} looks like a binary file; attach text files only.`);
+      return false;
+    }
+    const finalName = uniqueName(name);
+    items.push({ name: finalName, text, size: utf8Bytes(text) });
+    ui.announce(`Attached ${finalName}. ${items.length} of ${MAX_ATTACHMENTS} files.`);
+    return true;
+  }
+
+  async function addFiles(files) {
+    let added = false;
+    for (const f of Array.from(files || [])) {
+      const problem = attachmentProblem(f.name, f.size, items.length);
+      if (problem) {
+        showToast(problem);
+        ui.announce(problem);
+        continue;
+      }
+      added = addText(f.name, await f.text()) || added;
+    }
+    if (added) refreshPreview();
+  }
+
+  function remove(name) {
+    items = items.filter((i) => i.name !== name);
+    ui.announce(`Removed ${name}.`);
+    refreshPreview();
+    input.focus();
+  }
+
+  fileInput.addEventListener('change', () => {
+    addFiles(fileInput.files);
+    fileInput.value = '';
+  });
+  input.addEventListener('paste', (e) => {
+    const dt = e.clipboardData;
+    if (dt?.files?.length) {
+      e.preventDefault();
+      addFiles(dt.files);
+      return;
+    }
+    const text = dt?.getData('text/plain') || '';
+    if (!isLargePaste(text)) return;
+    e.preventDefault();
+    if (addText(PASTED_NAME, text)) {
+      showToast('Long paste added as an attachment. Type your question about it.');
+      refreshPreview();
+    }
+  }, { signal });
+  const hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes('Files');
+  dropTarget.addEventListener('dragover', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dropTarget.classList.add('is-dragover');
+  }, { signal });
+  dropTarget.addEventListener('dragleave', (e) => {
+    if (!dropTarget.contains(e.relatedTarget)) dropTarget.classList.remove('is-dragover');
+  }, { signal });
+  dropTarget.addEventListener('drop', (e) => {
+    dropTarget.classList.remove('is-dragover');
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    addFiles(e.dataTransfer.files);
+  }, { signal });
+
+  return {
+    button,
+    wrap,
+    items: () => items.map(({ name, text, size }) => ({ name, text, size })),
+    fits: () => !preview || preview.fits !== false,
+    destroy() {
+      listeners.abort();
+      button.remove();
+      wrap.remove();
+    },
+    clear() {
+      items = [];
+      preview = null;
+      previewSeq += 1;
+      draw();
+    },
+    add(list, { check = true } = {}) {
+      for (const it of list || []) addText(it.name, it.text);
+      if (check) refreshPreview();
+      else draw();
+    }
+  };
+}
+
 function createDictationButton(input, { className = 'tc-chat-icon-btn' } = {}) {
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!Recognition) return null;
@@ -1683,17 +2153,46 @@ function teamSkillOrder() {
 }
 
 /** Run a skill from its button: raw_cleanup skills need the person's text first, so they prefill the box instead. */
-function runSkillFromButton(name, { input = null, send = null } = {}) {
+const NETWORK_ERROR_TEXT = 'Couldn’t reach Teamspace. Check your connection and try again.';
+
+/** True when a request never got a response (offline, DNS, connection reset): fetch throws without a status. */
+function isNetworkError(err) {
+  return Boolean(err) && !err.status && (err.name === 'TypeError' || /failed to fetch|networkerror|load failed|network request failed/i.test(String(err.message || '')));
+}
+
+/** Ask's POST /api/chat, retried once, quietly, when the request never reached Teamspace. */
+async function askApi(body, { wait = 800 } = {}) {
+  const send = () => api('/api/chat', { method: 'POST', body: JSON.stringify(body) });
+  try {
+    return await send();
+  } catch (err) {
+    if (!isNetworkError(err)) throw err;
+    await new Promise((r) => setTimeout(r, wait));
+    return send();
+  }
+}
+
+/**
+ * What a skill must ask for before it can run, as the assistant's question, or '' when it runs straight away:
+ * rough-notes skills (fallback_mode raw_cleanup) and skills with required `inputs:`.
+ */
+function skillInputQuestion(sk) {
+  if (!sk) return '';
+  if (sk.fallbackMode === 'raw_cleanup') return 'Paste your rough notes (or attach a file) and I’ll format them.';
+  const first = (sk.inputs || []).find((it) => it.required);
+  return first ? `${first.description.replace(/[.\s]+$/, '')}? Type it below (or attach a file) and I’ll run ${skillLabel(sk.name) || `/${sk.name}`}.` : '';
+}
+
+/**
+ * A skill button: opens Ask and runs the skill at once. A skill that needs input first shows its question as an
+ * assistant message and focuses the box; the next message runs the skill with it.
+ */
+function runSkillFromButton(name, { send = null, ask = null } = {}) {
   const sk = enabledSkills().find((s) => s.name === name);
-  if (sk?.fallbackMode === 'raw_cleanup') {
-    if (!input) {
-      openChatDrawer('', { prefill: `/${name} ` });
-      return;
-    }
-    input.value = `/${name} `;
-    input.focus();
-    input.setSelectionRange(input.value.length, input.value.length);
-    input.dispatchEvent(new Event('input'));
+  const question = skillInputQuestion(sk);
+  if (question) {
+    if (ask) ask(name, question);
+    else openChatDrawer('', { askSkill: { name, question } });
     return;
   }
   if (send) send(`/${name}`);
@@ -1717,151 +2216,37 @@ async function loadSkills() {
 }
 
 /**
- * Show a keyboard-navigable skill list under `input` while its value is "/" plus a partial name.
- * Choosing a skill (Enter, Tab or click) calls onRun(name) at once. Returns nothing; listeners live with the input.
+ * Show a keyboard-navigable skill list under `input` while its value is "/" plus a partial name (the shared
+ * ui.typeahead). Choosing a skill (Enter, Tab or click) calls onRun(name) at once. Admins also get "+ Add a team skill".
  */
 function attachSkillPicker(input, onRun) {
   const host = input.closest('.tc-skill-picker-host') || input.parentElement;
-  const list = scrollFade(el('div', { class: 'tc-skill-picker tc-popover-surface', role: 'listbox', 'aria-label': 'Team skills', hidden: true }), { axis: 'y' });
-  host.appendChild(list);
-  const listId = `tc-skill-picker-${Math.random().toString(36).slice(2, 8)}`;
-  list.id = listId;
-  input.setAttribute('aria-controls', listId);
-  input.setAttribute('aria-autocomplete', 'list');
-  let matches = [];
-  let active = 0;
-  let lastQuery = '';
-
-  const close = () => {
-    list.hidden = true;
-    matches = [];
-    input.setAttribute('aria-expanded', 'false');
-    input.removeAttribute('aria-activedescendant');
-  };
-  const draw = () => {
-    list.textContent = '';
-    matches.forEach((s, i) => {
-      const label = skillLabel(s.name);
-      const opt = el('div', {
-        class: `tc-skill-option${i === active ? ' is-active' : ''}`,
-        role: 'option',
-        id: `${listId}-${i}`,
-        'aria-selected': String(i === active)
-      }, [
-        el('div', { class: 'tc-skill-option-head' }, [
-          el('span', { class: 'tc-skill-option-name', text: label || `/${s.name}` }),
-          label ? el('span', { class: 'tc-skill-option-label', text: `/${s.name}` }) : null
-        ]),
-        el('span', { class: 'tc-skill-option-desc', text: s.summary || '' })
-      ]);
-      opt.addEventListener('mouseenter', () => {
-        if (active === i) return;
-        active = i;
-        list.querySelectorAll('.tc-skill-option').forEach((n, idx) => {
-          n.classList.toggle('is-active', idx === active);
-          n.setAttribute('aria-selected', String(idx === active));
-        });
-        input.setAttribute('aria-activedescendant', `${listId}-${active}`);
-      });
-      opt.addEventListener('mousedown', (e) => {
-        e.preventDefault();
-        pick(i);
-      });
-      list.appendChild(opt);
-    });
-    if (canAdd()) list.appendChild(addOption(matches.length));
-    input.setAttribute('aria-activedescendant', `${listId}-${active}`);
-    list.querySelector('.is-active')?.scrollIntoView({ block: 'nearest' });
-  };
-  // Whoever can add team skills (Admins) gets "Add a team skill" (/add-skill) in the slash menu.
-  const canAdd = () => isAdmin();
-  const total = () => matches.length + (canAdd() ? 1 : 0);
-  function addOption(i) {
-    const opt = el('div', {
-      class: `tc-skill-option tc-skill-option-add${i === active ? ' is-active' : ''}`,
-      role: 'option',
-      id: `${listId}-${i}`,
-      'aria-selected': String(i === active)
-    }, [
-      el('div', { class: 'tc-skill-option-head' }, [
-        el('span', { class: 'tc-skill-option-name', text: '+ Add a team skill' }),
-        el('span', { class: 'tc-skill-option-label', text: '/add-skill' })
-      ]),
-      el('span', { class: 'tc-skill-option-desc', text: 'Write a playbook your team and its agents can run' })
-    ]);
-    opt.addEventListener('mouseenter', () => {
-      if (active === i) return;
-      active = i;
-      list.querySelectorAll('.tc-skill-option').forEach((n, idx) => {
-        n.classList.toggle('is-active', idx === active);
-        n.setAttribute('aria-selected', String(idx === active));
-      });
-      input.setAttribute('aria-activedescendant', `${listId}-${active}`);
-    });
-    opt.addEventListener('mousedown', (e) => {
-      e.preventDefault();
-      pick(i);
-    });
-    return opt;
-  }
-  const pick = (i) => {
-    const s = matches[i];
-    const adding = !s && canAdd() && i === matches.length;
-    const typedSlug = lastQuery && !'add-skill'.startsWith(lastQuery) ? lastQuery : '';
-    close();
-    if (adding) {
-      input.value = '';
-      input.dispatchEvent(new Event('input'));
-      openConnectAiDrawer('skills', { openAddSkill: true, initialName: typedSlug });
-      return;
-    }
-    if (!s) return;
+  const ta = ui.typeahead({ input, host, label: 'Team skills', onPick: (item) => item.run() });
+  scrollFade(ta.element, { axis: 'y' });
+  const clearInput = () => {
     input.value = '';
     input.dispatchEvent(new Event('input'));
-    onRun(s.name);
   };
   const update = () => {
     const m = input.value.match(/^\/([a-z0-9-]*)$/i);
-    const skills = enabledSkills();
-    if (!m) return close();
+    if (!m) return ta.close();
     const q = m[1].toLowerCase();
-    lastQuery = q;
-    matches = skills.filter((s) => s.name.includes(q) || skillLabel(s.name).toLowerCase().includes(q)).sort((a, b) => Number(!a.name.startsWith(q)) - Number(!b.name.startsWith(q)));
-    if (!matches.length) {
-      list.textContent = '';
-      const matchesAddCmd = canAdd() && (!q || 'add-skill'.startsWith(q));
-      if (!matchesAddCmd) {
-        list.appendChild(el('div', { class: 'tc-skill-empty', text: skills.length ? `No skill matches "/${q}"` : 'No team skills are turned on yet. Admins add them in Work with AI → Skills.' }));
-      }
-      active = 0;
-      if (canAdd()) {
-        list.appendChild(addOption(0));
-        input.setAttribute('aria-activedescendant', `${listId}-0`);
-      }
-      list.hidden = false;
-      input.setAttribute('aria-expanded', 'true');
-      return;
+    const skills = enabledSkills();
+    const items = skills
+      .filter((sk) => sk.name.includes(q) || skillLabel(sk.name).toLowerCase().includes(q))
+      .sort((a, b) => Number(!a.name.startsWith(q)) - Number(!b.name.startsWith(q)))
+      .map((sk) => {
+        const label = skillLabel(sk.name);
+        return { text: label || `/${sk.name}`, tag: label ? `/${sk.name}` : '', secondary: sk.summary || '', run: () => { clearInput(); onRun(sk.name); } };
+      });
+    // Whoever can add team skills (Admins) gets "Add a team skill" (/add-skill) in the slash menu.
+    if (isAdmin() && (items.length || !q || 'add-skill'.startsWith(q))) {
+      const typedSlug = q && !'add-skill'.startsWith(q) ? q : '';
+      items.push({ text: '+ Add a team skill', tag: '/add-skill', secondary: 'Write a playbook your team and its agents can run', className: 'tc-skill-option-add', run: () => { clearInput(); openConnectAiDrawer('skills', { openAddSkill: true, initialName: typedSlug }); } });
     }
-    active = Math.min(active, total() - 1);
-    list.hidden = false;
-    input.setAttribute('aria-expanded', 'true');
-    draw();
+    ta.update([{ items }], { empty: skills.length ? `No skill matches "/${q}"` : 'No team skills are turned on yet. Admins add them in Work with AI → Skills.' });
   };
-  input.addEventListener('input', () => { active = 0; update(); });
-  input.addEventListener('blur', () => setTimeout(close, 120));
-  input.addEventListener('keydown', (e) => {
-    if (list.hidden) return;
-    if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close(); return; }
-    const n = total();
-    if (!n) return;
-    if (!matches.length) {
-      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); e.stopImmediatePropagation(); pick(0); }
-      return;
-    }
-    if (e.key === 'ArrowDown') { e.preventDefault(); active = (active + 1) % n; draw(); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); active = (active - 1 + n) % n; draw(); }
-    else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); e.stopImmediatePropagation(); pick(active); }
-  });
+  input.addEventListener('input', () => { ta.resetActive(); update(); });
 }
 
 /**
@@ -3814,18 +4199,20 @@ function createAssistantAvatar() {
 }
 
 /* 2. ChatDrawer (480px — Vibes-style composer, thinking state, copy & quick prompts) */
-function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
+function openChatDrawer(initialPrompt = '', { prefill = '', attachments = [], askSkill = null, mentions = [] } = {}) {
   const askOff = state.config?.aiEnabled === false;
-  const cmd0 = parseSkillCommand(initialPrompt || prefill);
+  const cmd0 = parseSkillCommand(initialPrompt || prefill || (askSkill ? `/${askSkill.name}` : ''));
   const fallbackRun = askOff && cmd0 && hasFallback(enabledSkills().find((s) => s.name === cmd0.skill));
   if (askOff && !fallbackRun) {
     showToast('AI features are currently turned off by your Admin.');
     return;
   }
   const assistantName = state.config?.assistantName || 'Teamspace';
-  openDrawer('chat', `Ask ${assistantName}`, 'Grounded in your status pulse (refreshed every 2 minutes), Projects, team notes & Skills', 480, (body) => {
+  openDrawer('chat', `Ask ${assistantName}`, 'Answers from your team’s projects, status pulse, team notes and skills (refreshed every 2 minutes).', 480, (body) => {
     let sending = false;
     let activeSkill = null;
+    // A skill waiting for the person's input (its question is the last assistant message); the next send runs it.
+    let pendingSkill = null;
     const shell = el('div', { class: 'tc-chat-shell' });
     const messagesEl = scrollFade(el('div', { class: 'tc-chat-messages', role: 'log', 'aria-live': 'polite' }), { axis: 'y' });
 
@@ -3854,18 +4241,22 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
       title: 'Send (Enter)'
     });
     sendBtn.innerHTML = '<svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><path d="M10 16V4M5 9l5-5 5 5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    // Text attachments: paperclip, paste or drop onto the composer. Sent with the next question only, never stored.
+    const tray = createAttachmentTray({ input, dropTarget: form, onChange: () => syncSendState() });
+    // "@" mentions (projects, outputs, apps, people, shortcuts, catalog items): chips add context to the question.
+    const mentionTray = createMentionTray({ input, host: form });
 
     const composerBar = el('div', { class: 'tc-chat-composer-bar' }, [
       el('div', { class: 'tc-chat-composer-left' }, [
         clearBtn,
         el('span', { text: enabledSkills().length ? 'Enter to send · / for skills' : 'Enter to send · Shift+Enter for new line' })
       ]),
-      el('span', { class: 'tc-chat-composer-actions' }, [createDictationButton(input), sendBtn])
+      el('span', { class: 'tc-chat-composer-actions' }, [tray?.button, createDictationButton(input), sendBtn])
     ]);
-    form.append(input, composerBar);
+    form.append(input, ...(mentionTray ? [mentionTray.wrap] : []), ...(tray ? [tray.wrap] : []), composerBar);
 
     function syncSendState() {
-      sendBtn.disabled = sending || !input.value.trim();
+      sendBtn.disabled = sending || (!input.value.trim() && !tray?.items().length);
       clearBtn.hidden = sending || state.chatHistory.length === 0;
     }
 
@@ -3879,7 +4270,16 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
       syncSendState();
     });
     // Before the Enter-to-send handler, so Enter in the open picker runs the skill instead.
-    attachSkillPicker(input, (name) => runSkillFromButton(name, { input, send: sendPrompt }));
+    function askForInput(name, question) {
+      pendingSkill = name;
+      state.chatHistory.push({ role: 'assistant', content: question, actions: [], skill: { name, label: skillLabel(name) || '', summary: '', content: '' }, asks: true });
+      drawMessages();
+      input.value = '';
+      autoGrow();
+      syncSendState();
+      input.focus();
+    }
+    attachSkillPicker(input, (name) => runSkillFromButton(name, { send: sendPrompt, ask: askForInput }));
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
@@ -3897,7 +4297,7 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
           el('p', { text: 'Ask what needs attention, how a project is doing, what’s in the team catalog or team notes, or how to connect a coding agent.' }),
           el('div', { class: 'tc-chat-empty-chips' }, [
             ...pillSkills().map((sk) =>
-              skillPill(sk, { onClick: () => runSkillFromButton(sk.name, { input, send: sendPrompt }) })
+              skillPill(sk, { onClick: () => runSkillFromButton(sk.name, { send: sendPrompt, ask: askForInput }) })
             )
           ])
         ]);
@@ -3913,10 +4313,16 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
           } else {
             box.textContent = msg.content;
           }
+          if (msg.mentions?.length) {
+            box.append(el('ul', { class: 'tc-attach-list is-sent', 'aria-label': 'Mentioned' }, msg.mentions.map((m) => mentionChip(m))));
+          }
+          if (msg.files?.length) {
+            box.append(el('ul', { class: 'tc-attach-list is-sent', 'aria-label': 'Attached files' }, msg.files.map((f) => ui.fileChip({ name: f.name, meta: formatBytes(f.size) }))));
+          }
         } else {
           const head = el('div', { class: 'tc-chat-msg-head' }, [
             el('div', { class: 'tc-chat-msg-ident' }, [createAssistantAvatar(), el('strong', { text: assistantName })]),
-            msg.flow ? null : el('button', {
+            msg.flow || msg.asks ? null : el('button', {
               type: 'button',
               class: 'tc-chat-copy-btn',
               text: msg.skill?.name ? 'Copy as Markdown' : 'Copy',
@@ -3938,7 +4344,7 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
               caret: false,
               head: [
                 el('span', { class: 'tc-chat-skill-run-meta' }, [
-                  el('span', { class: 'tc-muted-sm', text: msg.flow ? 'Running' : 'Ran' }),
+                  el('span', { class: 'tc-muted-sm', text: msg.flow || msg.asks ? 'Running' : 'Ran' }),
                   el('span', { class: 'tc-chat-skill-pill', text: skTitle }),
                   skTitle !== `/${skName}` ? el('span', { class: 'tc-chat-skill-cmd', text: `/${skName}` }) : null
                 ]),
@@ -3970,6 +4376,17 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
           const contentWrap = el('div');
           renderMarkdownInto(contentWrap, msg.content);
           box.appendChild(contentWrap);
+          if (msg.error) {
+            box.classList.add('is-error');
+            const row = el('div', { class: 'tc-btn-group tc-chat-error-actions' }, [
+              el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Retry', disabled: sending, onClick: () => msg.error.retry() })
+            ]);
+            box.appendChild(row);
+            if (isAdmin() && msg.error.detail && msg.error.detail !== msg.content) {
+              box.appendChild(disclosure({ className: 'tc-chat-error-details', head: [el('span', { class: 'tc-muted-sm', text: 'Details' })], body: [el('code', { text: msg.error.detail })] }));
+            }
+          }
+          if (msg.notes?.length) box.appendChild(el('p', { class: 'tc-muted-sm tc-chat-attach-note', text: `Attachments: ${msg.notes.join(' · ')}. Not stored.` }));
           if (msg.fallback) {
             const note = { event_list: 'Ask is unavailable, so this is the plain list of changes (no AI, no tokens).', steps: 'Ask is unavailable, so these are the step’s plain instructions (no AI, no tokens).' }[msg.fallback.mode] || 'Ask is unavailable, so this is a plain tidy-up (no AI, no tokens).';
             box.appendChild(el('p', { class: 'tc-muted-sm tc-chat-fallback-note', text: note }));
@@ -4087,7 +4504,7 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
       drawMessages();
       try {
         const history = flow.steps.slice(0, index).filter(Boolean).map((st) => ({ role: 'assistant', content: st.content })).slice(-4);
-        const resp = await api('/api/chat', { method: 'POST', body: JSON.stringify({ prompt: flow.args, skill: flow.skill, step: index, history }) });
+        const resp = await askApi({ prompt: flow.args, skill: flow.skill, step: index, history });
         if (resp.skill) msg.skill = resp.skill;
         if (resp.step?.total) flow.total = resp.step.total;
         flow.steps[index] = { content: resp.reply, actions: resp.actions || [], fallback: resp.fallback || null, title: resp.step?.title || flow.titles[index] || '' };
@@ -4102,11 +4519,13 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
           state.aiUsage = { ...err.data.allowance, aiEnabled: true };
           renderAiMeter();
         }
-        showError(err.message);
+        const net = isNetworkError(err);
+        showError(net ? NETWORK_ERROR_TEXT : err.message);
         if (!flow.steps.some(Boolean)) {
           flow.index = index;
-          msg.content = `Error: ${err.message}`;
+          msg.content = net ? NETWORK_ERROR_TEXT : err.message;
           msg.actions = [];
+          msg.error = { detail: err.message, retry: () => showFlowStep(msg, index, focusOn) };
         }
       } finally {
         sending = false;
@@ -4116,7 +4535,13 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
     }
 
     async function sendPrompt(text, { detail = false } = {}) {
-      const q = String(text || '').trim();
+      const files = detail ? [] : tray?.items() || [];
+      const mentioned = detail ? [] : mentionTray?.items(text) || [];
+      let q = String(text || '').trim();
+      // The answer to a skill's question runs that skill (unless the person typed another command).
+      if (pendingSkill && !detail && (q || files.length) && !q.startsWith('/')) q = `/${pendingSkill} ${q}`.trim();
+      if (!detail) pendingSkill = null;
+      q = q || (files.length ? ATTACH_DEFAULT_PROMPT : '');
       if (!q || sending) return;
       if (isAdmin() && q.toLowerCase() === '/add-skill') {
         openConnectAiDrawer('skills', { openAddSkill: true });
@@ -4124,7 +4549,7 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
       }
       const cmd = parseSkillCommand(q);
       const localSkill = cmd ? enabledSkills().find((s) => s.name === cmd.skill) : null;
-      if (localSkill && !detail && Array.isArray(localSkill.steps) && localSkill.steps.length > 1) {
+      if (localSkill && !detail && !files.length && Array.isArray(localSkill.steps) && localSkill.steps.length > 1) {
         state.chatHistory.push({ role: 'user', content: q, skill: cmd.skill });
         const flowMsg = {
           role: 'assistant',
@@ -4140,21 +4565,23 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
         return;
       }
       activeSkill = cmd ? { name: cmd.skill, label: skillLabel(cmd.skill) || `/${cmd.skill}` } : null;
-      state.chatHistory.push({ role: 'user', content: detail ? `More detail: ${q}` : q, skill: cmd?.skill || '' });
+      state.chatHistory.push({ role: 'user', content: detail ? `More detail: ${q}` : q, skill: cmd?.skill || '', ...(files.length ? { files: files.map(({ name, size }) => ({ name, size })) } : {}), ...(mentioned.length ? { mentions: mentioned } : {}) });
       sending = true;
       drawMessages();
       try {
-        const resp = await api('/api/chat', {
-          method: 'POST',
-          body: JSON.stringify({
-            prompt: cmd ? cmd.args : q,
-            ...(cmd ? { skill: cmd.skill } : {}),
-            detail,
-            history: state.chatHistory.slice(-7, -1).map(({ role, content }) => ({ role, content }))
-          })
+        const resp = await askApi({
+          prompt: cmd ? cmd.args : q,
+          ...(cmd ? { skill: cmd.skill } : {}),
+          detail,
+          // File text goes with this request only; history carries just the questions and replies.
+          ...(files.length ? { attachments: files.map(({ name, text }) => ({ name, text })) } : {}),
+          ...(mentioned.length ? { mentions: mentioned } : {}),
+          history: state.chatHistory.filter((m) => !m.error && !m.asks).slice(-7, -1).map(({ role, content }) => ({ role, content }))
         });
+        if (files.length) tray.clear();
+        if (mentioned.length) mentionTray.clear();
         const skillMeta = resp.skill || (cmd ? { name: cmd.skill, label: skillLabel(cmd.skill) || '', summary: localSkill?.summary || '', content: '' } : null);
-        state.chatHistory.push({ role: 'assistant', content: resp.reply, actions: resp.actions || [], prompt: q, fallback: resp.fallback || null, skill: skillMeta });
+        state.chatHistory.push({ role: 'assistant', content: resp.reply, actions: resp.actions || [], prompt: q, fallback: resp.fallback || null, skill: skillMeta, notes: resp.attachments?.notes || [] });
         if (cmd && (cmd.skill === 'catch-me-up' || enabledSkills().find((s) => s.name === cmd.skill)?.fallbackMode === 'event_list')) markCaughtUp('brief');
         if (resp.allowance) {
           state.aiUsage = { ...resp.allowance, aiEnabled: true };
@@ -4166,7 +4593,19 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
           renderAiMeter();
           state.chatHistory.push({ role: 'assistant', content: err.message, actions: outOfTokensActions(err.data.allowance) });
         } else {
-          state.chatHistory.push({ role: 'assistant', content: `Error: ${err.message}` });
+          // Network: a friendly message with Retry (same request). Server errors keep their own text (IBM outage
+          // notices included); Admins can open the details.
+          const net = isNetworkError(err);
+          const errMsg = { role: 'assistant', content: net ? NETWORK_ERROR_TEXT : err.message, actions: [] };
+          errMsg.error = {
+            detail: err.message,
+            retry: () => {
+              const at = state.chatHistory.indexOf(errMsg);
+              if (at > 0) state.chatHistory.splice(at - 1, 2);
+              sendPrompt(q, { detail });
+            }
+          };
+          state.chatHistory.push(errMsg);
         }
       } finally {
         sending = false;
@@ -4186,7 +4625,13 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
 
     shell.append(messagesEl, form);
     body.append(shell);
-    if (initialPrompt) sendPrompt(initialPrompt);
+    if (attachments.length && tray) tray.add(attachments, { check: false });
+    if (mentions.length && mentionTray) mentionTray.add(mentions);
+    if (askSkill) {
+      askForInput(askSkill.name, askSkill.question);
+      return;
+    }
+    if (initialPrompt || (attachments.length && tray)) sendPrompt(initialPrompt);
     else {
       drawMessages();
       if (prefill) {
@@ -6824,6 +7269,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         });
 
       const requestsChk = el('input', { type: 'checkbox', checked: state.config?.aiAllowanceRequests !== false, disabled: policyLocked('aiAllowanceRequests') });
+      const attachChk = el('input', { type: 'checkbox', checked: cfg.aiAttachments !== false, disabled: policyLocked('aiAttachments') || repoReadOnly() });
       const modelSel = el('select', { class: 'tc-select', id: 'tc-ai-model', disabled: true }, [el('option', { value: '', text: 'Loading models…' })]);
       let modelLoaded = false;
       // Active provider (ai_provider deploy input): read-only here, changed in the Projects configuration.
@@ -6877,6 +7323,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         styleRefCard,
         capPlanner,
         el('label', { class: 'tc-layout-show' }, [requestsChk, el('span', { text: 'Let people ask an Admin for more when they run out' }), policyLockBadge('aiAllowanceRequests')]),
+        el('label', { class: 'tc-layout-show' }, [attachChk, el('span', { text: 'Let people attach text files to a question (logs, plans, configs; secrets masked, never stored)' }), policyLockBadge('aiAttachments')]),
         el('div', { class: 'tc-field' }, [
           el('span', { class: 'tc-label', text: 'AI provider' }),
           providerBox
@@ -6907,6 +7354,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
               aiEnabled: aiEnabledChk.checked,
               aiMonthlyTokensPerPerson: Math.max(0, Math.floor(Number(capIn.value) || 0)),
               aiAllowanceRequests: requestsChk.checked,
+              aiAttachments: attachChk.checked,
               ...(modelLoaded && modelSel.value ? { aiModelId: modelSel.value } : {})
             },
             { control: ev.currentTarget, saved: 'AI settings saved' }
@@ -9677,7 +10125,11 @@ function startSlashCommand(e) {
     const hero = $('tc-hero-input');
     if (hero && hero.offsetParent !== null) {
       input = hero;
-      hero.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      // Already on screen: just focus. Otherwise bring it to the middle (instant under reduced motion).
+      const r = hero.getBoundingClientRect();
+      const inView = r.top >= 0 && r.bottom <= (window.innerHeight || document.documentElement.clientHeight);
+      const reduce = ui.motionReduced();
+      if (!inView) hero.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
     } else {
       openChatDrawer();
       input = document.querySelector('.tc-chat-composer textarea');
@@ -9691,6 +10143,24 @@ function startSlashCommand(e) {
   input.dispatchEvent(new Event('input'));
 }
 
+/** The Home Ask box's attachment tray; rebuilt when the config arrives or attachments are turned on or off. */
+let heroTray = null;
+let heroMentions = null;
+function setupHeroAttachments() {
+  const form = $('tc-hero-form');
+  if (!form) return;
+  const want = attachmentsOn();
+  if (Boolean(heroTray) === want && form.dataset.attachReady === '1') return;
+  form.dataset.attachReady = '1';
+  heroTray?.destroy();
+  heroTray = null;
+  if (!want) return;
+  heroTray = createAttachmentTray({ input: $('tc-hero-input'), dropTarget: form });
+  if (!heroTray) return;
+  form.insertBefore(heroTray.button, form.querySelector('.tc-hero-mic') || form.querySelector('.tc-hero-submit'));
+  form.after(heroTray.wrap);
+}
+
 function wireEvents() {
   $('tc-icon-team').innerHTML = UI_ICONS.team;
   $('tc-icon-connect').innerHTML = UI_ICONS.connect;
@@ -9701,7 +10171,9 @@ function wireEvents() {
     e.preventDefault();
     const input = $('tc-hero-input');
     const q = input.value.trim();
-    if (!q) return;
+    const files = heroTray?.items() || [];
+    const mentioned = heroMentions?.items() || [];
+    if (!q && !files.length) return;
     if (isAdmin() && q.toLowerCase() === '/add-skill') {
       input.value = '';
       openConnectAiDrawer('skills', { openAddSkill: true });
@@ -9714,11 +10186,16 @@ function wireEvents() {
       return;
     }
     input.value = '';
-    openChatDrawer(q);
+    heroTray?.clear();
+    heroMentions?.clear();
+    openChatDrawer(q, { attachments: files, mentions: mentioned });
   });
   attachSkillPicker($('tc-hero-input'), (name) => runSkillFromButton(name));
+  heroMentions = createMentionTray({ input: $('tc-hero-input'), host: $('tc-hero-form') });
+  if (heroMentions) $('tc-hero-form').after(heroMentions.wrap);
   const heroMic = createDictationButton($('tc-hero-input'), { className: 'tc-chat-icon-btn tc-hero-mic' });
   if (heroMic) $('tc-hero-form').insertBefore(heroMic, $('tc-hero-form').querySelector('.tc-hero-submit'));
+  setupHeroAttachments();
 
   $('tc-hero-chips').addEventListener('click', (e) => {
     const btn = e.target.closest('.tc-suggest-chip');
