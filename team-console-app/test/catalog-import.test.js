@@ -38,6 +38,7 @@ function fakeCatalogManagement({ routes = null } = {}) {
   const calls = [];
   let failImports = 0;
   let failPut = false;
+  let failPublish = false;
   let n = 0;
   const addVersion = (off, url, body) => {
     const v = url.searchParams.get('targetVersion');
@@ -46,6 +47,7 @@ function fakeCatalogManagement({ routes = null } = {}) {
       version: v,
       flavor: body.flavor,
       version_locator: `${TEAM}.ver-${++n}`,
+      state: { current: 'new' },
       configuration: structuredClone(upstream.kinds[0].versions.find((x) => x.version === v)?.configuration || [])
     });
   };
@@ -81,6 +83,17 @@ function fakeCatalogManagement({ routes = null } = {}) {
       team.set(off.id, off);
       return json(off, 201);
     }
+    m = p.match(/^\/versions\/([^/]+)(\/prerelease-publish)?$/);
+    if (m) {
+      const loc = decodeURIComponent(m[1]);
+      const off = [...team.values()].find((o) => o.kinds[0].versions.some((v) => v.version_locator === loc));
+      if (!off) return json({}, 404);
+      if (!m[2]) return json(structuredClone(off));
+      if (method !== 'POST') return json({}, 405);
+      if (failPublish) return json({ message: 'No permissions' }, 403);
+      off.kinds[0].versions.find((v) => v.version_locator === loc).state.current = 'prerelease';
+      return new Response(null, { status: 202 });
+    }
     m = p.match(new RegExp(`^/catalogs/${TEAM}/offerings/([^/]+)/version$`));
     if (m && method === 'POST') {
       addVersion(team.get(m[1]), url, body);
@@ -93,7 +106,9 @@ function fakeCatalogManagement({ routes = null } = {}) {
     calls,
     upstream,
     team,
-    imports: () => calls.filter((c) => c.method === 'POST'),
+    imports: () => calls.filter((c) => c.method === 'POST' && !/prerelease-publish$/.test(c.path)),
+    published: () => calls.filter((c) => /prerelease-publish$/.test(c.path)),
+    failPublish: (on) => { failPublish = on; },
     failNextImports: (k) => { failImports = k; },
     failPut: (on) => { failPut = on; }
   };
@@ -773,6 +788,62 @@ test('an offering that became a stack offers no update, and the imported copy st
     const e = await t.entry();
     assert.equal(e.importState, 'ready');
     assert.equal(e.updateAvailable, undefined);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('imported versions become pre-releases, so the deploy profile (catalog Viewer) can use them; nothing is shared', async () => {
+  const t = await setup();
+  const states = () => [...t.cm.team.values()][0].kinds[0].versions.map((v) => v.state.current);
+  try {
+    t.cm.failPublish(true);
+    await t.add();
+    await t.run();
+    let e = await t.entry();
+    assert.equal(e.importState, 'failed');
+    assert.match(e.importError, /still a draft, so it can't deploy yet.*Ready to share, or tries again/);
+    const imported = t.cm.imports().length;
+
+    t.cm.failPublish(false);
+    await t.importer.retry(e.id);
+    await t.run();
+    e = await t.entry();
+    assert.equal(e.importState, 'ready', e.importError);
+    assert.equal(t.cm.imports().length, imported, 'not imported twice');
+    assert.deepEqual(states(), ['prerelease', 'prerelease']);
+    assert.ok(!t.cm.calls.some((c) => /\/share$|consume-publish/.test(c.path)), 'never shared');
+
+    // A version an earlier Workplane left as a draft is made available when a project needs it, once.
+    const off = [...t.cm.team.values()][0];
+    const v = off.kinds[0].versions[0];
+    v.state.current = 'new';
+    const before = t.cm.published().length;
+    const svc = createCatalogService(t.cfg, { iamClient: fakeIam, fetchImpl: t.cm.fetchImpl });
+    await svc.ensureVersionUsable(v.version_locator);
+    await svc.ensureVersionUsable(v.version_locator);
+    assert.equal(t.cm.published().length, before + 1);
+    // Shared outside the account: a pre-release would be included, so Workplane refuses and says who decides.
+    v.state.current = 'new';
+    off.share_enabled = true;
+    await assert.rejects(createCatalogService(t.cfg, { iamClient: fakeIam, fetchImpl: t.cm.fetchImpl }).ensureVersionUsable(v.version_locator), (err) => err.statusCode === 422 && /shared outside your account/.test(err.message));
+    assert.equal(t.cm.published().length, before + 1);
+    // A version an Admin manages (validated) is left as it is.
+    off.share_enabled = false;
+    v.state.current = 'validated';
+    await createCatalogService(t.cfg, { iamClient: fakeIam, fetchImpl: t.cm.fetchImpl }).ensureVersionUsable(v.version_locator);
+    assert.equal(v.state.current, 'validated');
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('catalog.json offerings become pre-releases too', async () => {
+  const t = await setup();
+  try {
+    const r = await t.catalogService.syncRepoOfferings({ offerings: [{ name: 'team-da', label: 'Team DA', source: 'https://github.com/acme/x/archive/v1.tar.gz', version: '1.0.0', flavors: ['quickstart'] }] });
+    assert.equal(r.results[0].action, 'created', r.results[0].error);
+    assert.equal([...t.cm.team.values()][0].kinds[0].versions[0].state.current, 'prerelease');
   } finally {
     await t.cleanup();
   }

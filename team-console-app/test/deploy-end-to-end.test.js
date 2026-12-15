@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { loadConfig } from '../src/config.js';
-import { createDeployPipeline, decide, PROFILE_HINT, SERVICES_HINT } from '../src/services/deployPipeline.js';
+import { CATALOG_HINT, createDeployPipeline, decide, SERVICES_HINT, withAuthHint } from '../src/services/deployPipeline.js';
 import { createProjectsService, projectLocation, workspaceFromCrn } from '../src/services/ibmProjects.js';
 import { attentionText, runError } from '../src/services/projectEvents.js';
 import { EXPIRES_TAG } from '../src/ephemeral.js';
@@ -129,6 +129,21 @@ test('create: when the template is refused, the empty project is removed so the 
   });
 });
 
+test('create: a configuration IBM Cloud added despite the error keeps its project and trust', async () => {
+  await quiet(async () => {
+    const { cloud, config } = setup();
+    const fetchImpl = async (url, opts = {}) => {
+      const res = await cloud.fetch(url, opts);
+      return opts.method === 'POST' && /\/configs$/.test(url) ? new Response('{"message":"timeout"}', { status: 504 }) : res;
+    };
+    const svc = createProjectsService(config, { iamClient: cloud.iamClient, fetchImpl, sleep: async () => {} });
+    await assert.rejects(svc.createProject({ name: 'starter-dev', ...TEMPLATE }));
+    assert.equal(cloud.projects.size, 1);
+    assert.equal(cloud.trust.size, 1);
+    assert.ok(!cloud.calls.some((c) => c.method === 'DELETE'));
+  });
+});
+
 test('validate: failures say why, from the Schematics job, with what to fix', async () => {
   const failing = async (cloudOptions) => {
     const { svc } = setup(cloudOptions);
@@ -143,7 +158,10 @@ test('validate: failures say why, from the Schematics job, with what to fix', as
   assert.ok(s2s.record.reason.endsWith(SERVICES_HINT), s2s.record.reason);
   // The deploy profile can't read the team catalog.
   const cat = await failing({ deployAccess: { ...DEPLOY_ACCESS, catalog: [] } });
-  assert.ok(cat.record.reason.includes(PROFILE_HINT), cat.record.reason);
+  assert.ok(cat.record.reason.endsWith(CATALOG_HINT), cat.record.reason);
+  const draft = await failing({ versions: { 'cat-1.ver-1': { inputs: ['region'], state: 'new' } } });
+  assert.ok(draft.record.reason.endsWith(CATALOG_HINT), 'a draft version says it is not ready');
+  assert.ok(!withAuthHint('Cannot create the authorization policy between cloud-object-storage and kms: not authorized', true).includes(SERVICES_HINT), 'a template\'s own authorization policy is not a Projects setup problem');
   const apply = await failing({ versions: { 'cat-1.ver-1': { inputs: ['region'], applyError: 'You can only have one instance of a Lite plan per account for cloud-object-storage' } } });
   assert.equal(apply.record.failedStage, 'deploying');
   assert.match(apply.record.reason, /already has its free Object Storage instance.*deploy_allowed_resource_groups/);
@@ -182,13 +200,74 @@ test('teardown: unreadable configurations and a version still deployed under a d
   const tagged = { selfDestruct: { expiresAt: '2026-12-14T10:00:00Z' } };
   const calls = [];
   const projectsService = {
-    listProjects: async () => [{ id: 'blind', configs: [], configsUnavailable: true, ...tagged }, { id: 'edited', configs: [{ id: 'c1', state: 'draft', deployed: true }], ...tagged }],
-    attachTags: async (id) => calls.push(`tag ${id}`),
+    listProjects: async () => [{ id: 'blind', configs: [], configsUnavailable: true, ...tagged }, { id: 'edited', configs: [{ id: 'c1', state: 'draft', heldState: 'deployed' }], ...tagged }, { id: 'half', configs: [{ id: 'c2', state: 'validating_failed', heldState: 'deploying_failed' }], ...tagged }, { id: 'leaving', configs: [{ id: 'c3', state: 'draft', heldState: 'undeploying' }], ...tagged }, { id: 'stuck', configs: [{ id: 'c4', state: 'draft', heldState: 'undeploying_failed' }], ...tagged }],
+    attachTags: async (id, tags) => calls.push(`tag ${id} ${tags[0].split(':')[0]}`),
     undeployConfig: async (id) => calls.push(`undeploy ${id}`)
   };
   const s = await runTeardown({ config: { ephemeralTeardownMode: 'on' }, projectsService, now: () => new Date('2026-12-15T12:00:00Z'), log: () => {} });
-  assert.deepEqual(calls, ['undeploy edited']);
-  assert.equal(s.waiting, 1);
+  assert.deepEqual(calls, ['undeploy edited', 'undeploy half', 'tag stuck workplane-teardown-failed']);
+  assert.equal(s.waiting, 2);
+  assert.equal(s.tornDown, 0);
+});
+
+test('listing: a version that may hold resources shows under a draft, a failed validation and any list shape', async () => {
+  const held = async (config) => {
+    const fetchImpl = async (url) => new Response(JSON.stringify(/\/configs\?/.test(url) ? { configs: [{ id: 'c1', definition: { name: 'c' }, ...config }] } : /\/configs\/c1$/.test(url) ? { id: 'c1', outputs: [] } : { projects: [{ id: 'p1', definition: { name: 'p' } }] }), { status: 200 });
+    const svc = createProjectsService({ projectsApiUrl: 'https://p', demoMode: false }, { iamClient: { isConfigured: () => true, getAccessToken: async () => 't' }, fetchImpl });
+    return (await svc.listProjects())[0].configs[0].heldState;
+  };
+  for (const state of ['draft', 'validating_failed', 'approved']) {
+    for (const v of ['deployed', 'applied', 'deploying_failed', 'apply_failed', 'undeploying_failed']) {
+      assert.equal(await held({ state, deployed_version: { state: v } }), v, `${state} over ${v}`);
+      assert.equal(await held({ state, approved_version: { state: v } }), v);
+    }
+    assert.equal(await held({ state, deployed_version: { state: 'superseded' } }), undefined);
+    assert.equal(await held({ state }), undefined);
+  }
+});
+
+test('outputs: hidden unless IBM or the template says they are not secret; secret names and links never show', async () => {
+  const outputs = [
+    { name: 'site_url', value: 'https://site.workplane.example' },
+    { name: 'region', value: 'us-south', sensitive: false },
+    { name: 'unknown_thing', value: 'raw-unknown' },
+    { name: 'flagged', value: 'raw-flagged', sensitive: true },
+    { name: 'declared_secret', value: 'raw-declared' },
+    { name: 'studio_launch_url', value: 'https://studio.workplane.example/auth/bootstrap?token=raw-launch', sensitive: false },
+    { name: 'admin-password', value: 'raw-password' },
+    { name: 'webhook_secret', value: 'raw-secret', sensitive: false },
+    { name: 'next_step_url', value: 'https://app.workplane.example/?token=raw-query', sensitive: false },
+    { name: 'database', value: 'postgres://u:raw-dsn@db.workplane.example', sensitive: false }
+  ];
+  const declared = { site_url: false, flagged: false, declared_secret: true, studio_launch_url: false, 'admin-password': false };
+  const run = async (version) => {
+    const { cloud, svc } = setup({ versions: { 'cat-1.ver-1': { inputs: ['region'], outputs, ...version } } });
+    const created = await svc.createProject({ name: 'starter-dev', ...TEMPLATE });
+    assert.equal((await deploy(svc, created)).record.stage, 'deployed');
+    return { cloud, svc, project: (await svc.listProjects())[0], one: await svc.getProjectOutputs(created.id) };
+  };
+  const { project, one, svc } = await run({ declared });
+  for (const p of [project, one]) {
+    assert.deepEqual(p.outputs.filter((o) => !o.sensitive).map((o) => o.key), ['site_url', 'region']);
+    assert.ok(p.outputs.filter((o) => o.sensitive).every((o) => o.value === '••••••••'));
+    assert.doesNotMatch(JSON.stringify(p), /raw-/);
+  }
+  // Ask, AGENTS.md / WORKSPACE.md and MCP read the same list.
+  const { buildTeamContextMd } = await import('../src/context.js');
+  const md = buildTeamContextMd({ projects: await svc.listProjects(), consoleConfig: { pinnedOutputs: { [project.id]: ['studio_launch_url', 'unknown_thing'] } }, outputsPerProject: 20, projectDetail: true });
+  assert.match(md, /site\.workplane\.example/);
+  assert.doesNotMatch(md, /raw-/);
+  assert.doesNotMatch(JSON.stringify(await svc.readArchitectureStates(project.id)), /raw-/);
+  // Nothing declared (or unreadable): what IBM didn't mark stays hidden.
+  assert.deepEqual((await run({})).project.outputs.filter((o) => !o.sensitive).map((o) => o.key), ['region']);
+});
+
+test('first visit: the owner and Admins are told how to sign in, without the link', async () => {
+  const { firstVisitNote } = await import('../public/projectTile.js');
+  const proj = { name: 'studio-dev', outputs: [{ key: 'studio_launch_url', value: '••••••••', sensitive: true }] };
+  assert.equal(firstVisitNote(proj), '', 'a teammate sees nothing about it');
+  assert.match(firstVisitNote({ ...proj, canDeploy: true }), /reveal studio_launch_url\. Open that link yourself: it works once/);
+  assert.equal(firstVisitNote({ ...proj, canDeploy: true, outputs: [] }), '');
 });
 
 test('workspace CRNs, event words and error text', () => {

@@ -2,8 +2,8 @@ import { TEARDOWN_FAILED_TAG, TEARDOWN_TXN_TAG, TORN_DOWN_TAG, formatExpiry } fr
 
 /** Configuration states with nothing left to undeploy. */
 const AT_REST = new Set(['', 'draft', 'validated', 'validating_failed', 'approved', 'undeployed', 'not_deployed', 'deleted', 'discarded', 'superseded']);
-/** Nothing running for this configuration: at rest, and no earlier version still deployed under an edited draft. */
-const atRest = (c) => AT_REST.has(String(c.state || '').toLowerCase()) && !c.deployed;
+/** Nothing running for this configuration: at rest, and no earlier version that may still hold resources (heldState). */
+const atRest = (c) => AT_REST.has(String(c.state || '').toLowerCase()) && !c.heldState;
 /** States that mean a run is still going: wait for the next hourly pass. */
 const IN_PROGRESS = new Set(['deploying', 'undeploying', 'validating', 'installing', 'uninstalling', 'applying', 'destroying']);
 /** States that mean an undeploy we asked for failed. */
@@ -48,7 +48,7 @@ export async function runTeardown({ config, projectsService, now = () => new Dat
       continue;
     }
     const configs = Array.isArray(p.configs) ? p.configs : [];
-    const states = configs.map((c) => String(c.state || '').toLowerCase());
+    const states = configs.flatMap((c) => [String(c.state || '').toLowerCase(), c.heldState || '']);
     if (states.some((s) => UNDEPLOY_FAILED.has(s))) {
       await markFailed(projectsService, p, stamp, '', log);
       summary.failed += 1;

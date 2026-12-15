@@ -84,5 +84,16 @@ export function deployCopy(proj) {
   }
 }
 
+/**
+ * How the person who started a project signs in to it the first time, when the template makes a one-time sign-in link
+ * (an output such as studio_launch_url). Only for the project's owner and Admins (`canDeploy`), and never the link: its
+ * value stays hidden in Workplane, and IBM Cloud Projects reveals it. '' when there's nothing to say.
+ */
+export function firstVisitNote(proj) {
+  if (proj?.canDeploy !== true) return '';
+  const link = (proj.outputs || []).find((o) => /launch_?url$/i.test(String(o?.key || '')));
+  return link ? `First visit: choose Open in IBM Cloud console, open this project's configuration, then its Outputs, and reveal ${link.key}. Open that link yourself: it works once and signs you in as the owner. If the app asks for your email, it's setting up your own sign-in for later visits. Don't share the link.` : '';
+}
+
 /** The words after creating a draft (Configure & launch): it isn't deployed, and where to finish. */
 export const DRAFT_NEXT_STEP = 'Draft — choose Deploy here: Workplane validates, approves and deploys it.';

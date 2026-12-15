@@ -12,7 +12,7 @@ import { agentClientById, agentClientFor } from './agentClients.js';
 import { AUTO_KEY_TTL_DAYS, autoKeyRequest, clientAction, clientConnection, CONNECT_CLIENTS, connectionBaseline, connectSteps, findNewConnection, POLL_INTERVAL_MS, shouldKeepPolling } from './connectAgent.js';
 import { emptyCopy } from './emptyStates.js';
 import { architecturePreview, initArchitectureUi, noteReturn, openArchitecture } from './architecture.js';
-import { deployActive, deployCopy, deploySteps, DRAFT_NEXT_STEP, noticesFor, ownerLine, tilePill } from './projectTile.js';
+import { deployActive, deployCopy, deploySteps, DRAFT_NEXT_STEP, firstVisitNote, noticesFor, ownerLine, tilePill } from './projectTile.js';
 import { pulseOnlyNotices } from './projectNotices.js';
 import { activityHeadline, activityMeta, mergeActivity, readsHeadline } from './activityText.js';
 import { STARTER_NOTES } from './starterNotes.js';
@@ -4480,6 +4480,7 @@ function openProjectOutputsDrawer(projectId) {
     };
     // A one click deploy's progress leads; then notices (if any), the actions row, the owner, then the accordions.
     if (deployBox) body.append(deployBox);
+    if (firstVisitNote(proj)) body.append(ui.notice({ title: 'Signing in the first time', text: firstVisitNote(proj), className: 'tc-first-visit' }));
     body.append(
       noticesBox,
       topBar,
@@ -10508,7 +10509,7 @@ function watchDeploys() {
       const words = deployCopy(p);
       const open = { label: 'Open project', onClick: () => openProjectOutputsDrawer(p.id) };
       if (stage === 'failed') showError(words.short, { action: open, details: words.ids ? words.ids.split(' · ') : [] });
-      else showToast(words.toast, { action: open });
+      else showToast(firstVisitNote(p) ? `${words.toast} Open the project for how to sign in the first time.` : words.toast, { action: open });
     }
   }
   if (deployWatchTimer || !(state.projects || []).some(deployActive)) return;

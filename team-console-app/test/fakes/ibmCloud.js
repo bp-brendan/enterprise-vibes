@@ -9,7 +9,7 @@ const LOCATIONS = ['us-south', 'us-east', 'eu-gb', 'eu-de', 'ca-tor'];
 /** What IBM documents Workplane's own profile needs (create a project: Projects Editor, Schematics Editor and Manager, Viewer on the group). */
 export const CONSOLE_ACCESS = { project: ['Viewer', 'Editor'], 'resource-group': ['Viewer'], schematics: ['Editor', 'Manager', 'Reader'], 'deploy-profile': ['Editor'], catalog: ['Editor'] };
 /** What the deploy profile needs to run a team catalog template. */
-export const DEPLOY_ACCESS = { 'iam-identity': ['Service ID creator', 'User API key creator', 'Administrator'], 'iam-groups': ['Administrator'], 'resource-group': ['Viewer'], 'all-services': ['Administrator', 'Manager'], catalog: ['Viewer', 'Editor'] };
+export const DEPLOY_ACCESS = { 'iam-identity': ['Service ID creator', 'User API key creator', 'Administrator'], 'iam-groups': ['Administrator'], 'resource-group': ['Viewer'], 'all-services': ['Administrator', 'Manager'], catalog: ['Viewer'] };
 /** IBM's one-time service-to-service authorizations for Projects. */
 export const PROJECTS_AUTHORIZATIONS = ['schematics', 'resource-group', 'globalcatalog-collection', 'secrets-manager'];
 
@@ -19,7 +19,7 @@ export function createFakeIbmCloud({
   authorizations = PROJECTS_AUTHORIZATIONS,
   groups = { 'team-rg': 'a1b2c3d4e5f60718293a4b5c6d7e8f90' }, // pragma: allowlist secret
   deployProfileId = 'Profile-deploy',
-  // version locator → { inputs: [declared keys], required: [keys], planError, applyError, outputs }
+  // version locator → { inputs: [declared keys], required: [keys], planError, applyError, outputs, declared, state }
   versions = { 'cat-1.ver-1': { inputs: ['prefix', 'region', 'resource_group_name'] } },
   settleReads = 1,
   newProjectNotFound = 0,
@@ -56,8 +56,10 @@ export function createFakeIbmCloud({
     if (!a.method) return 'The authorization method is not set.';
     if (a.method !== 'trusted_profile' || a.trusted_profile_id !== deployProfileId) return 'The trusted profile could not be found.';
     if (!trust.has(projects.get(c.projectId).crn)) return 'The project is not trusted by the trusted profile.';
-    const need = [['iam-identity', 'Administrator'], ['iam-identity', 'Service ID creator'], ['iam-identity', 'User API key creator'], ['iam-groups', 'Administrator'], ['resource-group', 'Viewer'], ['all-services', 'Administrator'], ['catalog', 'Editor']];
-    const miss = need.find(([svc, role]) => !can(deployAccess, svc, role));
+    const need = [['iam-identity', 'Administrator'], ['iam-identity', 'Service ID creator'], ['iam-identity', 'User API key creator'], ['iam-groups', 'Administrator'], ['resource-group', 'Viewer'], ['all-services', 'Administrator'], ['catalog', 'Viewer', 'Editor']];
+    const miss = need.find(([svc, ...roles]) => !can(deployAccess, svc, ...roles));
+    // A draft version is for catalog editors only (docs: secure-enterprise "Stacking deployable architectures").
+    if (!miss && versions[c.definition.locator_id].state === 'new' && !can(deployAccess, 'catalog', 'Editor')) return 'You are not authorized to view this offering version.';
     return miss ? `The trusted profile is missing the ${miss[1]} role on ${miss[0]}.` : '';
   }
 
@@ -193,9 +195,13 @@ export function createFakeIbmCloud({
 
   function schematicsApi(region, method, path) {
     if (!can(access, 'schematics', 'Reader', 'Writer', 'Manager')) return reply(403, { message: 'Unauthorized access.', message_id: 'M1002', status_code: 403 });
-    const m = path.match(/^\/v1\/workspaces\/([^/]+)(\/runtime_data\/tpl-1\/state_store)?$/);
+    const m = path.match(/^\/v[12]\/workspaces\/([^/]+)(\/runtime_data\/tpl-1\/state_store|\/output_values)?$/);
     const ws = [...projects.values()].flatMap((p) => [...p.configs.values()]).find((c) => c.workspace?.endsWith(`:workspace:${m?.[1]}`));
     if (method !== 'GET' || !ws || !m[1].startsWith(`${region}.`)) return reply(404, { message: 'The specified workspace or template could not be found.', status_code: 404 });
+    if (m[2] === '/output_values') {
+      const v = versions[ws.definition.locator_id];
+      return reply(200, [{ id: 'tpl-1', folder: '.', type: 'terraform_v1.14', output_values: [Object.fromEntries((v.outputs || []).filter((o) => o.name in (v.declared || {})).map((o) => [o.name, { sensitive: v.declared[o.name], type: 'string', value: o.value }]))] }]);
+    }
     if (!m[2]) return reply(200, { id: m[1], location: region, template_data: [{ id: 'tpl-1', type: 'terraform_v1.14' }], runtime_data: [{ id: 'tpl-1' }] });
     return reply(200, { version: 4, terraform_version: '1.14.9', serial: 3, lineage: 'x', outputs: {}, resources: ws.deployed ? [{ mode: 'managed', type: 'ibm_cos_bucket', name: 'site', instances: [{ attributes: { id: 'b', crn: 'crn:v1:bluemix:public:cloud-object-storage:global:a/1:x:bucket:b' } }] }] : [] });
   }

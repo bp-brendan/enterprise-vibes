@@ -189,7 +189,10 @@ export const TRUST_HINT = 'Workplane couldn\'t add this project to its deploy pr
 /** Words for an account where IBM Cloud Projects may not use Schematics yet (IBM's one-time service authorizations). */
 export const SERVICES_HINT = 'IBM Cloud Projects isn\'t authorized to use Schematics in this account yet. It\'s a one-time step: an account administrator creates any project in IBM Cloud Projects (which grants it), or adds the authorizations in IBM Cloud IAM, then you choose Deploy again.';
 // IBM's documented sign of missing service-to-service authorizations: a Schematics cart order refused with a 403.
-const SERVICES_RE = /cart[^.]{0,80}\b403\b|\b403\b[^.]{0,80}cart|service[- ]to[- ]service|authorization polic/i;
+const SERVICES_RE = /\bcart\b[^.]{0,80}\b403\b|\b403\b[^.]{0,80}\bcart\b/i;
+/** Words for a template version IBM Cloud Projects couldn't read with the deploy profile's Viewer access to the team catalog. */
+export const CATALOG_HINT = "The template's version may not be ready for everyone with access to the team catalog. Ask an Admin to open it in Catalog Management and choose Ready to share (that doesn't share it outside the account), then choose Deploy again.";
+const CATALOG_RE = /\b(catalog|offering|locator)\b/i;
 const MISSING_RE = /(method|authori[sz]ation|authentication)[^.]*\b(not set|missing|required)|no (deploy )?(authori[sz]ation|authentication)/i;
 const AUTH_RE = /authori[sz]ation|authori[sz]ed|authenticat|trusted[ _-]?profile|api[ _-]?key|permission|forbidden/i;
 
@@ -202,6 +205,7 @@ export function withAuthHint(reason, authorized = false, trustIssue = '') {
   if (SERVICES_RE.test(text)) return text.includes(SERVICES_HINT) ? text : `${text} ${SERVICES_HINT}`;
   // The project never made it onto the profile's trust: that, not the profile's access, is what to fix.
   if (authorized && trustIssue) return text.includes(TRUST_HINT) ? text : `${text} ${TRUST_HINT}`;
+  if (authorized && AUTH_RE.test(text) && CATALOG_RE.test(text)) return text.includes(CATALOG_HINT) ? text : `${text} ${CATALOG_HINT}`;
   // IBM saying no method is set means none reached the configuration, whatever Workplane sent.
   const hint = authorized && !MISSING_RE.test(text) ? PROFILE_HINT : AUTH_HINT;
   return AUTH_RE.test(text) && !text.includes(hint) ? `${text} ${hint}` : text;

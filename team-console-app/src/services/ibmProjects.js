@@ -3,6 +3,7 @@ import { keepUpstream, plainText, upstreamDetails, upstreamError } from '../upst
 import { asOutage } from '../outage.js';
 import { sanitizeState } from '../architecture.js';
 import { SCHEMATICS_REGIONS } from './ibmClient.js';
+import { declaredSensitivity, needsDeclaration, shownOutput } from '../outputs.js';
 import { attentionText } from './projectEvents.js';
 import { EXPIRES_TAG, OWNER_TAG, formatExpiry, selfDestructFromTags, stickyResourcesFromState } from '../ephemeral.js';
 
@@ -226,8 +227,14 @@ const TRUST_RETRY_MS = 3000;
 const NEW_PROJECT_ATTEMPTS = 4;
 const NEW_PROJECT_RETRY_MS = 2000;
 
-/** An output's value as text: lists and objects as JSON. */
-const outputText = (v) => (v !== null && typeof v === 'object' ? JSON.stringify(v) : String(v ?? ''));
+/**
+ * The state of an earlier version that may still hold resources under an edited draft or a failed validation: deployed,
+ * partly deployed (a failed deploy leaves what it made), or on its way in or out. '' when there's none.
+ */
+const HOLDING_STATES = new Set(['deployed', 'applied', 'deploying_failed', 'deploy_failed', 'apply_failed', 'undeploying_failed', 'deploying', 'undeploying']);
+function heldState(c) {
+  return [c?.deployed_version, c?.approved_version].map((v) => String(v?.state || '').toLowerCase()).find((s) => HOLDING_STATES.has(s)) || '';
+}
 
 /** Region from a CRN (crn:v1:bluemix:public:<service>:<region>:a/<account>:<instance>::). */
 export function crnRegion(crn) {
@@ -426,7 +433,11 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
         if (!c?.id || !ran || budget <= 0) return c;
         budget -= 1;
         const full = await apiGet(`${base}/${encodeURIComponent(c.id)}`).catch(() => null);
-        return full ? { ...c, outputs: full.outputs, needs_attention_state: full.needs_attention_state } : c;
+        if (!full) return c;
+        const outputs = Array.isArray(full.outputs) ? full.outputs : [];
+        // IBM left the sensitive flag off some outputs: ask what the template declares before showing them.
+        const declared = outputs.some(needsDeclaration) ? await outputDeclarations(full.schematics?.workspace_crn) : {};
+        return { ...c, outputs, declared, needs_attention_state: full.needs_attention_state };
       })
     );
   }
@@ -501,12 +512,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
           if (Array.isArray(c?.outputs)) {
             for (const o of c.outputs) {
               if (o?.name) {
-                outputs.push({
-                  key: String(o.name),
-                  value: o.sensitive ? '••••••••' : outputText(o.value),
-                  sensitive: Boolean(o.sensitive),
-                  configName: c.definition?.name || c.name || c.id
-                });
+                outputs.push({ ...shownOutput(o, c.declared?.[o.name]), configName: c.definition?.name || c.name || c.id });
               }
             }
           }
@@ -514,7 +520,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
         results.push({
           id: p.id,
           crn: String(p.crn || ''),
-          configs: configs.filter((c) => c?.id).map((c) => ({ id: String(c.id), name: String(c.definition?.name || c.name || c.id), state: String(c.state || ''), ...(String(c.deployed_version?.state || '').toLowerCase() === 'deployed' ? { deployed: true } : {}) })),
+          configs: configs.filter((c) => c?.id).map((c) => ({ id: String(c.id), name: String(c.definition?.name || c.name || c.id), state: String(c.state || ''), ...(heldState(c) ? { heldState: heldState(c) } : {}) })),
           name: p.definition?.name || p.id,
           region: p.location || config.region,
           resourceGroupId: p.resource_group_id || '',
@@ -670,8 +676,20 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
   }
 
   /**
+   * Which of a workspace's outputs its template declares sensitive (GET /v2/workspaces/{id}/output_values): names and
+   * flags only. {} when it can't be read, so the outputs IBM didn't mark stay hidden.
+   */
+  async function outputDeclarations(workspaceCrn) {
+    const ws = workspaceFromCrn(workspaceCrn);
+    if (!ws) return {};
+    return schematicsGet(ws.region, `/v2/workspaces/${encodeURIComponent(ws.id)}/output_values`).then(declaredSensitivity, () => ({}));
+  }
+
+  /**
    * The Terraform state of a configuration's Schematics workspace (GET /v1/workspaces/{id}, then
-   * …/runtime_data/{template ID}/state_store), or null before it has one.
+   * …/runtime_data/{template ID}/state_store), or null before it has one. IBM marks state_store deprecated, without a
+   * date; its replacement is GET /v2/jobs/{job_id}/files?file_type=state_file, with the job ID of the last deploy
+   * (the configuration's last_deployed.job.id). Move to it once a live deploy has shown what that returns.
    */
   async function readState(projectId, configId) {
     const detail = await apiGet(configPath(projectId, configId));
@@ -871,9 +889,13 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
           continue;
         }
         explainCreate(err, 'config');
-        const gone = await apiSend('DELETE', path).then(() => true, (e) => (logError(`Could not delete the empty project ${project.id}`, e), false));
-        await removeDeployTrust(String(project.crn || ''));
-        const left = gone ? 'The empty project was removed.' : 'An empty project was left in IBM Cloud Projects; an Admin can delete it there.';
+        // Only a project that is certainly empty: a refused or timed-out create may still have added the configuration.
+        const gone = await apiGetFresh(`${path}/configs?limit=1`)
+          .then((list) => Array.isArray(list?.configs) && list.configs.length === 0)
+          .then((empty) => (empty ? apiSend('DELETE', path).then(() => true) : false))
+          .catch((e) => (logError(`Could not delete the empty project ${project.id}`, e), false));
+        if (gone) await removeDeployTrust(String(project.crn || ''));
+        const left = gone ? 'The empty project was removed.' : 'The new project is still in IBM Cloud Projects; an Admin can check it and delete it there.';
         if (err.friendly) err.friendly = { ...err.friendly, message: `${err.friendly.message} ${left}` };
         throw err;
       }

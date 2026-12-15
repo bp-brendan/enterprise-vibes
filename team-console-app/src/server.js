@@ -632,6 +632,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const groups = plan.groups;
     const flavorWanted = String(body?.flavorName || item.flavor || '').trim().toLowerCase();
     const privateVersion = (item.privateVersions || []).find((v) => [v.flavor, v.label].some((f) => f && f.toLowerCase() === flavorWanted)) || item.privateVersions?.[0];
+    // The deploy profile is a catalog Viewer, so a version still in draft has to be made available first.
+    if (privateVersion?.locator) await catalogService.ensureVersionUsable?.(privateVersion.locator);
     // Only the team catalog's own identifiers reach IBM Cloud, never ones from the request.
     const created = await projectsService.createProject({
       name: body?.name,
@@ -826,6 +828,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       throw httpError(409, `${proj.name} has no deploy authorization, because Workplane doesn't deploy Admins-only templates with its deploy profile. Finish in IBM Cloud Projects: deploy with your own access (${proj.consoleUrl || 'https://cloud.ibm.com/projects'}).`);
     }
     if (usesProfile && !config.demoMode) await requireNetworkRuleOff(def, proj);
+    // Only a version the team catalog still offers: an old project's dropped version isn't published again.
+    if (usesProfile && (item?.privateVersions || []).some((v) => v.locator === def.locator_id)) await catalogService.ensureVersionUsable?.(def.locator_id);
     // IBM Cloud Projects uses the profile only for projects it trusts: add this one again (no change when it's there).
     let trustIssue = null;
     if (usesProfile && typeof projectsService.ensureDeployTrust === 'function') {
