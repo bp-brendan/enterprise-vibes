@@ -159,7 +159,7 @@ output "deploy_trusted_profile_id" {
 }
 
 output "deploy_access_group_id" {
-  description = "IAM Access Group whose policies IBM Cloud Projects uses for one click deploys (null when one_click_deploy_profile = false). Add policies here for templates that need more than the Workplane resource group."
+  description = "IAM Access Group whose policies IBM Cloud Projects uses for one click deploys (null when one_click_deploy_profile = false). Its resource access is the Workplane resource group; its IAM Identity roles are account-wide. Add policies here for templates that need more."
   value       = try(ibm_iam_access_group.deploy[0].id, null)
 }
 

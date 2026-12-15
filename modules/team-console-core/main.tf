@@ -651,18 +651,20 @@ resource "ibm_iam_trusted_profile_policy" "console_user_mgmt" {
 # a trusted profile that trusts each project by its CRN, in an access group whose policies Projects copies to a
 # temporary service ID and API key for each operation. It is separate from the app's own profile, has no users and
 # no compute link: only a project it trusts can assume it, and Workplane adds each project it creates (by CRN) to
-# that trust before it creates the configuration. Deploy access is the Workplane resource group only; teams add
-# policies to the Deploys access group for templates that need more (another resource group, account-level IAM).
+# that trust before it creates the configuration. It creates resources only in the Workplane resource group (teams add
+# policies to the Deploys access group for templates that need more), but its IAM Identity Administrator role, which
+# IBM's model requires, is account-wide: a deploy with it can manage the account's service IDs, API keys and trusted
+# profiles. Anyone who can deploy a configuration in a trusted project (Projects Editor: every member) can use it.
 resource "ibm_iam_trusted_profile" "deploy" {
   count       = var.one_click_deploy_profile ? 1 : 0
   name        = "${local.name_prefix}-deploy-profile"
-  description = "IBM Cloud Projects deploys ${local.clean_team_name} one click deploy configurations with this profile. Trusts only the projects Workplane creates (by CRN); access comes from the Deploys access group."
+  description = "IBM Cloud Projects deploys ${local.clean_team_name} one click deploy configurations with this profile. Trusts only the projects Workplane creates (by CRN); access comes from the Deploys access group (resources in the Workplane resource group, plus account-wide IAM Identity Administrator as IBM's model requires)."
 }
 
 resource "ibm_iam_access_group" "deploy" {
   count       = var.one_click_deploy_profile ? 1 : 0
   name        = "${local.clean_team_name} - Deploys (${random_string.suffix.result})"
-  description = "Access IBM Cloud Projects uses to deploy ${local.clean_team_name} one click deploy templates into the Workplane resource group. Add policies here for templates that need more."
+  description = "Access IBM Cloud Projects uses for ${local.clean_team_name} one click deploys: resources in the Workplane resource group, plus account-wide IAM Identity roles IBM's model requires. Add policies here for templates that need more."
   tags        = local.effective_tags
 }
 
@@ -680,7 +682,8 @@ resource "ibm_iam_access_group_members" "deploy" {
 
 # IBM's documented minimum for the temporary service ID and its per-operation API key: Service ID creator, User API
 # key creator and Administrator on the IAM Identity Service (the service ID doesn't exist yet, so this can't be
-# scoped to one resource).
+# scoped to one resource). This reaches past the resource group: it can manage every service ID, API key and trusted
+# profile in the account.
 resource "ibm_iam_access_group_policy" "deploy_identity" {
   count           = var.one_click_deploy_profile ? 1 : 0
   access_group_id = ibm_iam_access_group.deploy[0].id
@@ -702,7 +705,7 @@ resource "ibm_iam_access_group_policy" "deploy_group" {
 }
 
 # Deploy access: read the Workplane resource group, and create and manage resources of any IAM-enabled service in
-# it (including the Schematics workspace Projects runs). Nothing outside the resource group.
+# it (including the Schematics workspace Projects runs). No resource access outside the resource group.
 resource "ibm_iam_access_group_policy" "deploy_resource_group" {
   count           = var.one_click_deploy_profile ? 1 : 0
   access_group_id = ibm_iam_access_group.deploy[0].id
@@ -723,8 +726,9 @@ resource "ibm_iam_access_group_policy" "deploy_services" {
 }
 
 # The app adds each project it creates to the deploy profile's trust (IAM Identity API, POST
-# /v1/profiles/{id}/identities/crn) and removes it when it deletes the project. Editor on this one profile is the
-# smallest role with iam-identity.profile.update.
+# /v1/profiles/{id}/identities/crn). Workplane never deletes projects (the self-destruct timer only undeploys, which
+# still needs the trust), so entries stay until someone removes them in IAM; a deleted project's CRN can't be assumed.
+# Editor on this one profile is the smallest role with iam-identity.profile.update.
 resource "ibm_iam_trusted_profile_policy" "console_deploy_profile" {
   count       = var.one_click_deploy_profile ? 1 : 0
   profile_id  = ibm_iam_trusted_profile.console.id

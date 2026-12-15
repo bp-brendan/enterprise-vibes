@@ -155,6 +155,6 @@ output "deploy_trusted_profile_id" {
 }
 
 output "deploy_access_group_id" {
-  description = "Access group with the one click deploy profile's access: the Workplane resource group only. Add policies here for templates that need more."
+  description = "Access group with the one click deploy profile's access: resources in the Workplane resource group, plus account-wide IAM Identity roles IBM's model requires. Add policies here for templates that need more."
   value       = module.team_console_core.deploy_access_group_id
 }
