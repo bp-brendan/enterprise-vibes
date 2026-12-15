@@ -4459,3 +4459,8 @@ input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outlin
 /* Status pills stay compact (22px); an invisible ::after extends the hit area to 44px (2.5.8). */
 .tc-state-pill-btn { min-height: 0 !important; min-width: 0 !important; position: relative; line-height: 1.4; font-size: 0.75rem; }
 .tc-state-pill-btn::after { content: ''; position: absolute; top: calc(50% - 22px); bottom: calc(50% - 22px); left: min(0px, calc(50% - 22px)); right: min(0px, calc(50% - 22px)); }
+
+/* Scrolling menus and listboxes: rows keep their height and the list scrolls. Without this a flex-column popover
+   shrinks every row to its 44px minimum and clips the second line (the skill picker showed only slivers of it). */
+.tc-popover-surface > *, [role="listbox"] > [role="option"], [role="menu"] > * { flex-shrink: 0; }
+[role="listbox"], [role="menu"] { list-style: none; }

@@ -165,6 +165,27 @@ async function panelStability(page, vp, close) {
   summary.push(`${label}: checked`);
 }
 
+/** The "/" skill type-ahead: rows at full height (no clipped slivers of the description), no list markers. */
+async function skillPicker(page, at, vp) {
+  await page.locator('#tc-hero-input').click();
+  await page.keyboard.type('/');
+  const list = page.locator('#tc-hero-form .tc-skill-picker');
+  try { await list.waitFor({ state: 'visible', timeout: 3000 }); } catch { fail(`${at}: skill type-ahead did not open`); return; }
+  await shot(page, 'teamspace', vp, 'light-skill-picker');
+  const problems = await list.evaluate((l) => {
+    const out = [];
+    for (const o of l.querySelectorAll('[role="option"]')) {
+      const d = o.querySelector('.tc-skill-option-desc');
+      if (d && d.textContent && d.getBoundingClientRect().height < 10) out.push(`clipped description in ${o.id}`);
+      if (getComputedStyle(o).display === 'list-item') out.push(`list marker on ${o.id}`);
+    }
+    return out;
+  });
+  for (const p of problems) fail(`${at} skill type-ahead: ${p}`);
+  await page.keyboard.press('Escape');
+  await page.locator('#tc-hero-input').fill('');
+}
+
 /** Ask attachments: attach a log (with a secret) to the Home Ask box, check the chip and the masked note, then send. */
 async function askAttachments(page, at, vp) {
   const file = page.locator('#tc-hero-form ~ .tc-attach-tray input[type=file]').first();
@@ -199,7 +220,7 @@ async function teamspace(browser) {
         await axe(page, `${at} home`, undefined, theme);
         if (vp.name === '1440' && theme.name === 'light') for (const p of await focusProblems(page, 'body', 60)) fail(`${at} home: ${p}`);
         checkErrors(errors, `${at} home`);
-        if (theme.name === 'light') await askAttachments(page, at, vp);
+        if (theme.name === 'light') { await skillPicker(page, at, vp); await askAttachments(page, at, vp); }
         const close = async () => {
           await page.locator('#tc-drawer-close').click();
           await page.locator('#tc-drawer').waitFor({ state: 'hidden', timeout: 3000 }).catch(() => fail(`${at}: drawer did not close`));

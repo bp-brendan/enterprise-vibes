@@ -16,7 +16,7 @@ Teamspace and the Enterprise Vibes Clubhouse studio are built so that everyone o
 | 2.4.9 Link Purpose (Link Only) | Link text says where it goes; links that open a new tab say so to screen readers. |
 | 3.3.5 Help | Complex forms (Invite, Start a project, Connect) explain each field and suggest a fix when something is wrong. |
 | 2.3.3 Animation from Interactions | Your system's "reduce motion" setting turns every animation and transition off, and so does **Account → Display → Reduce motion**. |
-| 2.2.1 / 2.2.3 Timing | Nothing in the interface times out on you. Confirm buttons stay armed until you click again, press Escape or move away; toasts with an action (Undo, Retry) stay until you use or dismiss them. |
+| 2.2.1 Timing Adjustable | Confirm buttons stay armed until you click again, press Escape or move away. Toasts leave after 6 seconds (8 with an action such as Undo or Retry); the timer pauses while you hover or focus the toast, and Escape or ✕ dismisses it. **Account → Display → Keep notifications until dismissed** turns the timer off on that device for anyone who needs more time. An Undo you missed is still in Activity for Admins and owners. |
 | 3.2.5 Change on Request | Nothing changes context unless you ask. Links that open a new tab are announced. |
 
 A project's **self-destruct timer** is a real deadline set by your team's policy, not an interface time limit. Its countdown is quiet for screen readers; a polite announcement is made once when it crosses the two-hour warning.

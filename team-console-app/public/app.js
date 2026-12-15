@@ -8597,6 +8597,16 @@ function applyReduceMotion() {
 }
 applyReduceMotion();
 
+/* Keep notifications until dismissed (Account → Display): toasts never time out on this device (WCAG 2.2.1). */
+const KEEP_TOASTS_KEY = 'tc-keep-toasts';
+function applyKeepToasts() {
+  let on = false;
+  try { on = localStorage.getItem(KEEP_TOASTS_KEY) === '1'; } catch { /* private mode */ }
+  ui.setToastPersistence(on);
+  return on;
+}
+applyKeepToasts();
+
 function openProfileDrawer() {
   const me = state.me || {};
   const user = me.user || {};
@@ -8758,7 +8768,16 @@ function openProfileDrawer() {
         applyReduceMotion();
       }
     });
-    const prefs = el('div', { class: 'tc-list-box' }, [el('strong', { style: 'font-size:0.86rem;', text: 'Display' }), motion]);
+    const keepToasts = ui.switchField({
+      label: 'Keep notifications until dismissed',
+      help: 'Messages at the bottom of the page (such as Moved · Undo) stay until you dismiss them, instead of leaving after a few seconds.',
+      checked: applyKeepToasts(),
+      onChange: (on) => {
+        try { localStorage.setItem(KEEP_TOASTS_KEY, on ? '1' : '0'); } catch { /* private mode */ }
+        applyKeepToasts();
+      }
+    });
+    const prefs = el('div', { class: 'tc-list-box' }, [el('strong', { style: 'font-size:0.86rem;', text: 'Display' }), motion, keepToasts]);
     const aboutBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'About Teamspace', onClick: openAboutDrawer });
     body.append(userCard, profileAvatarEditor, prefs, accountLinks, cliBox, apiBox, shortcutsBox, el('div', { class: 'tc-btn-group' }, [logoutBtn, signOutAllBtn, aboutBtn].filter(Boolean)));
   });
