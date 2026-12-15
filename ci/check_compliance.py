@@ -32,7 +32,10 @@ USER_FACING = (
     "team-console-app/public/", "team-console-app/config/", "team-console-app/src/", "team-console-app/default-skills/",
     "teamspace-broker/src/", "teamspace-broker/README.md", "solutions/", "modules/", "starter-templates/",
 )
-USER_FACING_SKIP = {"docs/ci.md"}  # names CI job ids, not product copy
+USER_FACING_SKIP = {
+    "docs/ci.md",  # names CI job ids, not product copy
+    "team-console-app/src/iam.js",  # synced from da-kit (ci/check-da-kit.mjs); a code comment, not copy
+}
 FORMER_NAMES = (re.compile(r"Team Console", re.I), re.compile(r"Teamspace"))  # lowercase teamspace = internal ids
 MIGRATION_NOTE = re.compile(r"formerly|former names?|legacy", re.I)
 
