@@ -70,6 +70,30 @@ watsonx.ai Lite is the default and stays the $0 choice. To send Ask to another m
 
 What stays the same: the allowance, the per-person caps, the meter (from the provider's `usage` token counts, or an estimate when it sends none), the estimates and the no-AI fallbacks. The provider bills you directly. The key is never logged, never sent to the browser, MCP or AI context, and only goes to `llm_base_url`. **Customize → AI** shows the active provider, model, key source and when the key was last set, read-only; the watsonx.ai model list there is also the fallback model.
 
+### Ask about a file
+
+Paste a log, drop a file onto the Ask box, or use the paperclip: up to 3 text files a question (`.log .txt .tf .tfvars .json .yaml .yml .md .csv`, 200 KB each). A long paste becomes an attachment on its own ("Pasted text.txt"). Each file shows as a chip with its size and a remove button.
+
+- **Secrets are masked before the model sees anything:** IBM Cloud, GitHub, AWS, OpenAI and Slack keys, Teamspace and Clubhouse keys, bearer tokens and JWTs, passwords and keys in `key=value`, `key: value` and JSON, private key blocks and passwords in connection strings (patterns aligned with detect-secrets). Ask tells you, e.g. "Masked 2 secrets".
+- **Long files are trimmed:** the first and last lines, every error or warning line with two lines of context, and for Terraform plans the summary and each changed resource. Ask says "Trimmed deploy.log to 300 of 5,000 lines".
+- **Token check before sending:** chips show each file's estimated tokens and the question's total against what you have left this month; a question that wouldn't fit is refused before any model call. Works with watsonx.ai and an external provider. With Ask off, attachments are refused (they need AI).
+- **Never stored:** files are read in memory for that one request. They aren't written to the bucket, the repo, Activity, the audit log or the logs, and aren't sent again with later questions; the monthly usage record keeps only a count and total size.
+- **Off switch:** Customize → AI → *Let people attach text files*, `assistant.attachments` in console.json, or `fleet_policy` (which can also lock it). On by default. MCP is unaffected.
+
+### Mention things with @
+
+Type **@** in the Ask box for a list of what Teamspace already has loaded: **Projects**, their **Outputs** (never sensitive ones), **Apps**, **People**, **Shortcuts** and **Team catalog** items, five per group, recent and most-used first. Nothing is looked up while you type. Skills stay under **/**.
+
+- **Enter or click** adds a mention: an `@name` token in your question and a chip under the box. Its safe details go to the assistant with that one question; the server looks each one up in what you can see (members never get hidden apps or Admin-only shortcuts) and describes people by name and role only, never by email.
+- **Each row's button** acts without adding a mention: **Details** (project), **Copy** (output, with "Copied <name>" next to the box), **Open** (app, shortcut, catalog item) or **View** (person). Tab or Right arrow reaches it; Shift+Tab or Left arrow goes back.
+- **Chips:** in the box, a chip opens a small menu with its action and **Remove** (long-press on touch); in a sent question, clicking a chip runs its action. A mention is one unit in the text: Backspace after it selects it, a second Backspace removes it, arrows jump over it, and editing over it removes it whole.
+
+### Keyboard and skills in Ask
+
+- Press **/** anywhere outside a text field (with no panel open) to jump to the Ask box and pick a team skill; the page scrolls only when the box is off screen (instantly under reduced motion).
+- A skill button runs the skill at once. A skill that needs input first (rough notes for *Format a team note*, or required `inputs:` in its SKILL.md) opens Ask with its question; your next message, or an attached file, runs it.
+- If Teamspace can't be reached, Ask retries once quietly, then shows "Couldn't reach Teamspace. Check your connection and try again." with **Retry**. IBM Cloud errors keep their own message, and Admins can open the details.
+
 watsonx Orchestrate's AI gateway isn't offered as a provider: its public API reference documents bearer tokens from a user's IAM API key, not trusted profiles, and its chat completion response has no token counts, so Teamspace couldn't call it without a stored key or meter it.
 
 ## Choose a variation
@@ -645,6 +669,7 @@ A Platform Team running many Teamspaces can set Admin settings for all of them w
 | `broadcasts.enabled` | Broadcast banners | boolean | `true` | yes |
 | `activity.adminsOnly` | Activity: Admins only | boolean | `true` | yes |
 | `assistant.model` | Ask model | string (model id) | deployment default | yes |
+| `assistant.attachments` | Ask attachments | boolean | `true` | yes |
 | `mcp.enabled` | MCP server | boolean | `true` | yes |
 | `mcp.userTokens` | MCP: member self-service keys | boolean | `true` | yes |
 | `mcp.oauthEnabled` | MCP: OAuth sign-in for agents | boolean | `true` | yes |

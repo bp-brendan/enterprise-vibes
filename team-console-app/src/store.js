@@ -387,6 +387,7 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
   }
   if (typeof incoming.sampleData === 'boolean') next.sampleData = incoming.sampleData;
   if (typeof incoming.aiAllowanceRequests === 'boolean') next.aiAllowanceRequests = incoming.aiAllowanceRequests;
+  if (typeof incoming.aiAttachments === 'boolean') next.aiAttachments = incoming.aiAttachments;
   if (typeof incoming.broadcastsEnabled === 'boolean') next.broadcastsEnabled = incoming.broadcastsEnabled;
   if (typeof incoming.activityAdminsOnly === 'boolean') next.activityAdminsOnly = incoming.activityAdminsOnly;
   if (incoming.notesMode === 'everyone' || incoming.notesMode === 'admins') next.notesMode = incoming.notesMode;
@@ -1141,7 +1142,10 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
         byUser[String(email).toLowerCase()] = cleanUsage(usage);
       }
     }
-    return { month: monthKey, ...cleanUsage(rec), byUser };
+    const att = rec.attachments;
+    // Ask attachments: only how many and how big, never names or content.
+    const attachments = att && typeof att === 'object' ? { count: Math.max(0, Math.floor(Number(att.count) || 0)), bytes: Math.max(0, Math.floor(Number(att.bytes) || 0)) } : undefined;
+    return { month: monthKey, ...cleanUsage(rec), byUser, ...(attachments ? { attachments } : {}) };
   }
 
   /** One person's usage this month. */
@@ -1155,7 +1159,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
    * The third argument is either a month key (legacy) or { email, monthKey }.
    */
   async function addTokenUsage(inputTokens, outputTokens, opts = {}) {
-    const { email = '', monthKey = currentMonthKey() } = typeof opts === 'string' ? { monthKey: opts } : opts || {};
+    const { email = '', monthKey = currentMonthKey(), attachments = null } = typeof opts === 'string' ? { monthKey: opts } : opts || {};
     const inTok = Math.max(0, Math.floor(Number(inputTokens) || 0));
     const outTok = Math.max(0, Math.floor(Number(outputTokens) || 0));
     const who = String(email || '').trim().toLowerCase().slice(0, 200);
@@ -1179,6 +1183,9 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
         requests: current.requests + 1,
         byUser
       };
+      const prevAtt = current.attachments || { count: 0, bytes: 0 };
+      if (attachments?.count) next.attachments = { count: prevAtt.count + Math.floor(attachments.count), bytes: prevAtt.bytes + Math.max(0, Math.floor(Number(attachments.bytes) || 0)) };
+      else if (current.attachments) next.attachments = prevAtt;
       await writeJson(TOKEN_USAGE_KEY, next);
       return next;
     });

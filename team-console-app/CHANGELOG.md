@@ -4,6 +4,17 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+**Ask about a file** ([docs](../docs/team-console.md#ask-about-a-file)).
+
+- Paste, drop or attach up to 3 text files a question (`.log .txt .tf .tfvars .json .yaml .yml .md .csv`, 200 KB each); a long paste becomes an attachment. Accessible chips with size, masked count, token estimate and a labelled remove button; changes are announced.
+- Secrets masked on the server before the model (IBM, GitHub, AWS, OpenAI, Slack, Teamspace/Clubhouse keys, bearer/JWT, `key=value` passwords, private keys, connection strings), with "Masked N secrets"; long logs and Terraform plans trimmed to errors/warnings with context, the plan summary and head/tail ("Trimmed to N lines").
+- Token estimate and allowance check before sending (`POST /api/chat/attachments`); over-allowance questions are refused before any model call. Works with watsonx.ai and external providers; refused when Ask is off. "Save to team notes" on the answer.
+- Never stored: not in the bucket, repo, Activity, audit or logs; only a monthly count and size in the usage record.
+- New Admin setting `assistant.attachments` (on by default; fleet-lockable).
+
+**@ mentions in Ask** ([docs](../docs/team-console.md#mention-things-with-)): projects, non-sensitive outputs, apps, people, shortcuts and team catalog items from what's already loaded, as an accessible grid combobox (row actions by Tab/arrows or click: Details, Copy, Open, View). Mentions add safe details to that question, resolved on the server against what you can see (people by name and role only). Chips: a menu in the box, direct action in sent questions; atomic tokens (select-then-delete). The "/" skill list now uses the same shared type-ahead.
+
+**Ask polish.** Skill buttons run at once, or ask for the skill's input first (rough notes, required `inputs:`); "/" jumps to the Ask box (scrolls only when off screen); network failures retry once quietly, then show a friendly message with Retry (Admins can open details); simpler chat subtitle; the Ask box's skill type-ahead is a proper combobox and its rows are no longer squashed to slivers. Inline code in Markdown copies through the shared copy button (Copied + check, like everywhere else).
 **Architecture diagrams: module instances, real names, service icons.**
 
 - A module called with `for_each` or `count` keeps every instance as its own node (a VPC landing zone shows all 43 resources, not 34); dependencies stay inside their own module instance. For_each keys show only when they read as plain labels; others become #1, #2.
@@ -84,7 +95,7 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 - **44 × 44 px targets** for every control (2.5.5), with small-looking pills and copy buttons keeping their look.
 - **One thick focus ring** (3 px, 4 px in High contrast) on everything, never hidden behind the sticky header or a toast; composite fields (Ask) ring the whole box. A **Skip to main content** link comes first.
 - **7:1 body text in every theme** (1.4.6): darker secondary text in Gray 10, Gray 90/100 dark, Forest and Sand; green status and New chips at 7:1; High contrast 7:1 for text, borders and the ring. The Carbon blue accent and blue buttons stay at AA by design (listed exceptions).
-- **No time limits:** confirm buttons stay armed until you click again or move away (announced to screen readers); toasts with Undo or Retry stay until used or dismissed, and plain ones pause on hover or focus.
+- **No time limits:** confirm buttons stay armed until you click again or move away (announced to screen readers); toasts leave after 6 s (8 s with Undo or Retry), pause on hover or focus, and close with Esc or ✕; **Profile → Accessibility → Keep notifications until dismissed** keeps them until dismissed (2.2.1).
 - **Reduced motion** follows the system setting, and **Account → Display → Reduce motion** turns animations off on that device. **Windows High Contrast** keeps borders, rings and states visible.
 - **Drawers** take focus when they open (even while their open transition runs), trap Tab, and give focus back to the button that opened them, including from a menu (Customize).
 - **Labels and help:** the notes formatting toolbar, the notes field, shortcut fields, filters and the key type have names; Invite suggests a fix for a bad address; links that open a new tab say so.
