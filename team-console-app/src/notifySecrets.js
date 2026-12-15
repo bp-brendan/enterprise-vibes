@@ -16,7 +16,7 @@ import { httpError } from './errors.js';
 export const SECRET_KEYS = {
   slack: { url: 'SLACK_WEBHOOK_URL' },
   teams: { url: 'TEAMS_WEBHOOK_URL' },
-  webhook: { url: 'WEBHOOK_URL', secret: 'WEBHOOK_SECRET' }
+  webhook: { url: 'WEBHOOK_URL', secret: 'WEBHOOK_SECRET' } // pragma: allowlist secret
 };
 const LOCAL_KEY = '_meta/notification-secrets.json';
 const CACHE_MS = 60_000;

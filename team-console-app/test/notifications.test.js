@@ -19,7 +19,7 @@ const iam = { getAccessToken: async () => 'tok', isConfigured: () => true };
 
 async function memoryStore(env = {}) {
   const dir = await makeTempDir('tc-notify-');
-  const config = loadConfig({ STORAGE_MODE: 'local', DATA_DIR: dir, SESSION_SECRET: 'notify-test-secret-0123456789', ...env });
+  const config = loadConfig({ STORAGE_MODE: 'local', DATA_DIR: dir, SESSION_SECRET: 'notify-test-secret-0123456789', ...env }); // pragma: allowlist secret
   return { dir, config, store: createStore(config) };
 }
 
@@ -83,7 +83,7 @@ test('blocked addresses: loopback, RFC 1918, CGNAT, link-local, metadata and IPv
   }
   for (const ip of ['8.8.8.8', '52.1.2.3', '172.32.0.1', '2606:4700::1111']) assert.ok(!isBlockedAddress(ip), ip);
   assert.match(urlProblem('http://hooks.example/x'), /https/);
-  assert.match(urlProblem('https://user:pw@hooks.example/x'), /user name/);
+  assert.match(urlProblem('https://user:pw@hooks.example/x'), /user name/); // pragma: allowlist secret
   assert.match(urlProblem('https://localhost/x'), /reachable/);
   assert.match(urlProblem('https://169.254.169.254/latest'), /private/);
   assert.match(urlProblem('https://[::1]/x'), /private/);
@@ -328,7 +328,7 @@ test('API: Admins only; URLs and the signing secret are never returned; Send tes
     assert.equal(noSecret.status, 400);
     const hook = await call(ADMIN, '/api/notifications/channels/webhook', { method: 'PUT', body: { url: 'https://hooks.example/in', secret: 'shared-secret-0123456789abcdef' } });
     assert.ok(!hook.text.includes('shared-secret'));
-    const ssrf = await call(ADMIN, '/api/notifications/channels/webhook', { method: 'PUT', body: { url: 'https://169.254.169.254/latest', secret: 'shared-secret-0123456789abcdef' } });
+    const ssrf = await call(ADMIN, '/api/notifications/channels/webhook', { method: 'PUT', body: { url: 'https://169.254.169.254/latest', secret: 'shared-secret-0123456789abcdef' } }); // pragma: allowlist secret
     assert.equal(ssrf.status, 400);
     const t = await call(ADMIN, '/api/notifications/test', { method: 'POST', body: { channel: 'teams' } });
     assert.deepEqual(t.data, { ok: true, status: 202, error: '' });
