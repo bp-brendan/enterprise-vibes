@@ -55,3 +55,12 @@ test('UI: the client shows in the picker, Connected agents, MCP keys and Activit
   assert.match(app, /agentClientTag\(agentClientFor\(g\.calls\[0\]\?\.clientName, g\.calls\[0\]\?\.tokenLabel\)/, 'Activity: the folded agent row shows its client');
   assert.match(actions, /h\.agentClientFor\(agent\.clientName, agent\.label\)/);
 });
+
+test('UI: Connect shows three accordion sections (Sign in open) and deep links preselect a client', async () => {
+  const app = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  assert.match(app, /groupBlock\('Sign in \(recommended\)', [^)]*signInGroup, true\)/);
+  assert.match(app, /ui\.collapsibleSection\(\{\s*title: 'Prefer files\?'/);
+  assert.match(app, /block\.setOpen\?\.\(true\)/, 'picking a client opens its section');
+  assert.match(app, /initialTab\.startsWith\('connect:'\)/);
+  assert.doesNotMatch(app, /tc-connect-group is-/, 'tinted bands removed');
+});
