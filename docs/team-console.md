@@ -580,7 +580,7 @@ Set Slack and Teams at deploy with the sensitive inputs `slack_webhook_url` and 
 
 `event_notifications_mode`: `off` (Quickstart default), `auto` (Company SSO and Demo default: use an active Event Notifications instance in the deployment's region, else create a Lite one) or `existing` (`event_notifications_instance_crn`, same region). Workplane registers itself as an **API source** (`workplane-<name>`) and publishes each event as a CloudEvent (`type` `workplane.<event>`, `data.group` the event group). It creates **no topics up front**.
 
-- On an instance it **adopted**, the trusted profile gets only **Event Notifications Publisher** (send notifications). Route Workplane's events in Event Notifications yourself: Customize shows the source ID and event types to filter on.
+- On an instance it **adopted**, the trusted profile gets only **Event Notification Publisher** (send notifications). Route Workplane's events in Event Notifications yourself: Customize shows the source ID and event types to filter on.
 - On an instance it **created**, or when the Platform Team sets `event_notifications_manage_destinations` (or fleet key `notifications.manageDestinations`), it gets **Manager** on that one instance, and Customize can add and remove destinations (Slack, Teams, webhook; the URL goes to Event Notifications) and creates one topic per event group (`workplane-approvals`, …) only when a route to Event Notifications is turned on.
 - Everything Workplane creates there is named `workplane-…`, and it only ever lists or changes those. It never deletes an instance it adopted; undeploying removes only its source and policy.
 - Lite plan limits (IBM Cloud docs): 10 topics, 2 filters per topic, 5 destinations, 10 subscriptions, 20 outbound webhooks (Slack included); custom email and SMS destinations need the Standard plan, so Workplane adds no email destination.
@@ -634,7 +634,7 @@ The console runs as its own identity (an IBM Cloud trusted profile), not as you.
 
 With `llm_api_key_secret_crn` set, it can also **read that one Secrets Manager secret** (the AI provider key for Ask).
 
-With `event_notifications_mode` on, it can **publish notifications to that one Event Notifications instance** (Event Notifications Publisher), or manage its own `workplane-` destinations and topics there (Manager) when it created the instance or the Platform Team allows it.
+With `event_notifications_mode` on, it can **publish notifications to that one Event Notifications instance** (Event Notification Publisher), or manage its own `workplane-` destinations and topics there (Manager) when it created the instance or the Platform Team allows it.
 
 When you link a GitHub repo, the console also uses the `github_token` you give it. That token should reach only that one repo, and every GitHub call goes to `api.github.com`.
 

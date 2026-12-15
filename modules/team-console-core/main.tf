@@ -1584,7 +1584,7 @@ locals {
   en_region      = try(split(":", local.en_crn)[5], "")
 
   # Manager (manage workplane- destinations and topics) on an instance Workplane created, or when the Platform Team
-  # allows it (fleet_policy notifications.manageDestinations or the input); otherwise Event Notifications Publisher only.
+  # allows it (fleet_policy notifications.manageDestinations or the input); otherwise Event Notification Publisher only.
   en_manage = local.en_enabled && (local.en_create || tobool(lookup(local.fleet_policy_defaults, "notifications.manageDestinations", var.event_notifications_manage_destinations)))
 }
 
@@ -1655,7 +1655,7 @@ resource "ibm_iam_trusted_profile_policy" "console_event_notifications" {
   count       = local.en_enabled ? 1 : 0
   profile_id  = ibm_iam_trusted_profile.console.id
   description = local.en_manage ? "Manage workplane- destinations and topics and publish Workplane notifications in Event Notifications." : "Publish Workplane notifications to Event Notifications (Publisher only)."
-  roles       = local.en_manage ? ["Manager"] : ["Event Notifications Publisher"]
+  roles       = local.en_manage ? ["Manager"] : ["Event Notification Publisher"]
 
   resources {
     service              = "event-notifications"

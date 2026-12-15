@@ -2,6 +2,10 @@
 
 Workplane (formerly Teamspace, and before that Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
+## v2.8.2
+
+- **Fix: Event Notifications role name.** The trusted profile policy asked IBM IAM for "Event Notifications Publisher"; IBM's role is **Event Notification Publisher**. Deployments with `event_notifications_mode` on and an adopted instance (Demo by default) failed at apply. Docs and catalog permission notes use the correct name.
+
 ## v2.8.1
 
 **Governed deploys: members are view-only in IBM Cloud Projects; only Workplane and Admins deploy** ([docs](../docs/team-console.md#security)). Members request a deploy and Workplane runs it under your team's rules, so nobody skips the guardrails.

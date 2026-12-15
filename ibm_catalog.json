@@ -3719,7 +3719,7 @@
                 "crn:v1:bluemix:public:iam::::role:Administrator",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "When event_notifications_mode is not off (auto by default in Company SSO and Demo): adopt or create a Lite instance, register the Workplane source, and give the trusted profile Event Notifications Publisher (Manager when it may manage its own destinations and topics)."
+              "notes": "When event_notifications_mode is not off (auto by default in Company SSO and Demo): adopt or create a Lite instance, register the Workplane source, and give the trusted profile Event Notification Publisher (Manager when it may manage its own destinations and topics)."
             },
             {
               "service_name": "secrets-manager",
@@ -4753,7 +4753,7 @@
                 "crn:v1:bluemix:public:iam::::role:Administrator",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "When event_notifications_mode is not off (auto by default in Company SSO and Demo): adopt or create a Lite instance, register the Workplane source, and give the trusted profile Event Notifications Publisher (Manager when it may manage its own destinations and topics)."
+              "notes": "When event_notifications_mode is not off (auto by default in Company SSO and Demo): adopt or create a Lite instance, register the Workplane source, and give the trusted profile Event Notification Publisher (Manager when it may manage its own destinations and topics)."
             },
             {
               "service_name": "secrets-manager",
@@ -5787,7 +5787,7 @@
                 "crn:v1:bluemix:public:iam::::role:Administrator",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "When event_notifications_mode is not off (auto by default in Company SSO and Demo): adopt or create a Lite instance, register the Workplane source, and give the trusted profile Event Notifications Publisher (Manager when it may manage its own destinations and topics)."
+              "notes": "When event_notifications_mode is not off (auto by default in Company SSO and Demo): adopt or create a Lite instance, register the Workplane source, and give the trusted profile Event Notification Publisher (Manager when it may manage its own destinations and topics)."
             },
             {
               "service_name": "secrets-manager",
