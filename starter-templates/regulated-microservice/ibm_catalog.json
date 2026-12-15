@@ -5,21 +5,21 @@
       "label": "Regulated squad microservice",
       "product_kind": "solution",
       "tags": [
-        "teamspace:ephemeral_ready",
+        "workplane:ephemeral_ready",
         "starter",
         "free-tier",
         "code-engine",
         "compliance"
       ],
       "keywords": [
-        "teamspace",
+        "workplane",
         "starter",
         "free-tier"
       ],
       "short_description": "A private Code Engine service with a guarded bucket and a least-privilege identity, tagged by layer. $0 on free plans.",
-      "long_description": "A private Code Engine service with a guarded bucket and a least-privilege identity, tagged by layer. $0 on free plans. A thin, commented reference architecture from Teamspace's starter templates: copy it and replace the sample app with your own. Every bucket is emptied on destroy, so undeploy and Teamspace's self-destruct timer always finish.",
+      "long_description": "A private Code Engine service with a guarded bucket and a least-privilege identity, tagged by layer. $0 on free plans. A thin, commented reference architecture from Workplane's starter templates: copy it and replace the sample app with your own. Every bucket is emptied on destroy, so undeploy and Workplane's self-destruct timer always finish.",
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/tree/main/starter-templates/regulated-microservice",
-      "provider_name": "Teamspace starter templates",
+      "provider_name": "Workplane starter templates",
       "features": [
         {
           "title": "Private by default",
@@ -31,7 +31,7 @@
         },
         {
           "title": "Tagged by layer",
-          "description": "teamspace:layer:app, data and security tags plus squad and data classification, for audits and Teamspace."
+          "description": "workplane:layer:app, data and security tags plus squad and data classification, for audits and Workplane."
         }
       ],
       "flavors": [
@@ -86,7 +86,7 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Editor"
               ],
-              "notes": "Attach teamspace:layer tags to the project and bucket."
+              "notes": "Attach workplane:layer tags to the project and bucket."
             }
           ],
           "architecture": {
@@ -101,7 +101,7 @@
               },
               {
                 "title": "Tagged by layer",
-                "description": "teamspace:layer:app, data and security tags plus squad and data classification, for audits and Teamspace."
+                "description": "workplane:layer:app, data and security tags plus squad and data classification, for audits and Workplane."
               }
             ]
           },
@@ -136,7 +136,7 @@
               "type": "string",
               "required": false,
               "default_value": "",
-              "description": "Resource group to deploy into. Empty uses the account's default group. Teamspace projects usually pass the team's group.",
+              "description": "Resource group to deploy into. Empty uses the account's default group. Workplane projects usually pass the team's group.",
               "custom_config": {
                 "type": "resource_group",
                 "grouping": "deployment",
@@ -234,7 +234,7 @@
             },
             {
               "key": "layers",
-              "description": "What each teamspace:layer tag covers in this deployment."
+              "description": "What each workplane:layer tag covers in this deployment."
             }
           ]
         }

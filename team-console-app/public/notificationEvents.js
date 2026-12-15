@@ -1,6 +1,6 @@
 // Outbound notification events and channels, shared by the server (src/notifications.js) and Customize →
 // Notifications. Pure data: no DOM, no network. Event ids are stable: they are console.json keys
-// (notifications.routes) and the CloudEvent type suffix sent to Event Notifications (teamspace.<id>).
+// (notifications.routes) and the CloudEvent type suffix sent to Event Notifications (workplane.<id>).
 
 export const NOTIFICATION_GROUPS = [
   { id: 'approvals', label: 'Approvals' },
@@ -36,8 +36,8 @@ export const NOTIFICATION_CHANNELS = [
 ];
 export const NOTIFICATION_CHANNEL_IDS = NOTIFICATION_CHANNELS.map((c) => c.id);
 
-/** Prefix for every object Teamspace creates in Event Notifications; Teamspace only lists or changes these. */
-export const EN_PREFIX = 'teamspace-';
+/** Prefix for every object Workplane creates in Event Notifications; Workplane only lists or changes these. */
+export const EN_PREFIX = 'workplane-';
 
 /** The default routing: approvals, failures and Red Alerts go to every chat channel; nothing goes until one is set up. */
 export function defaultRoutes() {

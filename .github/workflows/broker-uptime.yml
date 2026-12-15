@@ -1,4 +1,4 @@
-# Free external uptime check for the Teamspace service broker: GitHub Actions scheduled runs are free on this public
+# Free external uptime check for the Workplane service broker: GitHub Actions scheduled runs are free on this public
 # repo. Every 30 minutes it reads GET /health (three tries, a minute apart). If all three fail it opens an issue
 # labelled broker-uptime (once; while it is open, later failures add nothing); the next healthy run closes it.
 # Override the URL with the repository variable BROKER_HEALTH_URL. Runs only on the canonical repo, never on forks.
@@ -47,13 +47,13 @@ jobs:
         if: steps.check.outputs.ok != 'true'
         shell: bash
         run: |
-          gh label create broker-uptime --color B60205 --description "Teamspace broker /health failing" 2>/dev/null || true
+          gh label create broker-uptime --color B60205 --description "Workplane broker /health failing" 2>/dev/null || true
           n=$(gh issue list --label broker-uptime --state open --json number --jq '.[0].number // empty')
           if [ -n "$n" ]; then
             echo "Issue #$n is already open; not commenting again (avoids a comment every 30 minutes)."
           else
             { echo "The scheduled uptime check could not get a healthy answer from \`$URL\` three times in a row."; echo; cat report.md; echo; echo "Runbook: teamspace-broker/RUNBOOK.md"; } > issue.md
-            gh issue create --title "Teamspace broker health check failing" --label broker-uptime --body-file issue.md
+            gh issue create --title "Workplane broker health check failing" --label broker-uptime --body-file issue.md
           fi
 
       - name: Close the uptime issue on recovery

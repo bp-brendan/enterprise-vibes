@@ -24,8 +24,8 @@ test('redaction masks tokens, keys, passwords, private keys and connection strin
     ['password', 'db_password=hunter2hunter2', 'hunter2'], // pragma: allowlist secret
     ['JSON secret', '{"client_secret": "s3cr3t-value-123"}', 's3cr3t'], // pragma: allowlist secret
     ['YAML', 'apiKey: abcd1234efgh5678', 'abcd1234'], // pragma: allowlist secret
-    ['connection string', 'postgres://admin:Sup3rS3cret@db.teamspace.example:5432/app', 'Sup3rS3cret'], // pragma: allowlist secret
-    ['Teamspace key', 'use tc_mcp_0123456789abcdef0123', 'tc_mcp_0123'], // pragma: allowlist secret
+    ['connection string', 'postgres://admin:Sup3rS3cret@db.workplane.example:5432/app', 'Sup3rS3cret'], // pragma: allowlist secret
+    ['Workplane key', 'use tc_mcp_0123456789abcdef0123', 'tc_mcp_0123'], // pragma: allowlist secret
     // Built from parts so the repo's private-key hook doesn't flag the fixture.
     ['private key', `-----BEGIN RSA ${'PRIVATE'} KEY-----\nMIIEowIBAAKCAQEA\nabc\n-----END RSA ${'PRIVATE'} KEY-----`, 'MIIEowIBAAKCAQEA'] // pragma: allowlist secret
   ];

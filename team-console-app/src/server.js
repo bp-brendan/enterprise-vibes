@@ -237,9 +237,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     });
   const viaClient = (key) => serviceFetch(ibmClient.fetch, key, { tracker: outageTracker, retries: 0, timeoutMs: 0 });
   const iamClient = wrapIamClient(
-    overrides.iamClient || createIamClient(config, { productLabel: 'Teamspace', fetchImpl: viaOutage('iam'), ...(overrides.iamRetryWindowMs !== undefined ? { retryWindowMs: overrides.iamRetryWindowMs } : {}) }),
+    overrides.iamClient || createIamClient(config, { productLabel: 'Workplane', fetchImpl: viaOutage('iam'), ...(overrides.iamRetryWindowMs !== undefined ? { retryWindowMs: overrides.iamRetryWindowMs } : {}) }),
     outageTracker,
-    'Teamspace'
+    'Workplane'
   );
   const store = overrides.store || createStore(config, { iamClient, fetchImpl: viaOutage('cos') });
   const projectsService =
@@ -317,7 +317,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
    * (`repoSyncing`); a governed change opens a PR and keeps the current state until it merges
    * (`pendingReview`); any other change commits directly, then saves (`repoCommit`).
    */
-  /** One Activity entry per Admin edit made in Teamspace (Customize, notes, skills, catalog, pins). Never blocks the edit. */
+  /** One Activity entry per Admin edit made in Workplane (Customize, notes, skills, catalog, pins). Never blocks the edit. */
   async function recordEdit(session, what, extra = {}) {
     if (!what) return;
     const actor = String(session?.name || session?.email || 'An Admin');
@@ -357,7 +357,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   const timersOn = () => config.ephemeralTeardownMode !== 'off';
   const ownerOf = (session) => ownerHash(config.sessionSecret, session?.email);
   /**
-   * Whether this person owns the project: the opaque owner tag set when they started it, or the owner Teamspace
+   * Whether this person owns the project: the opaque owner tag set when they started it, or the owner Workplane
    * resolved or an Admin set (src/projectOwners.js). Owners may extend its timer; it counts toward their sandbox limit.
    */
   async function ownedIds(projects, session) {
@@ -551,7 +551,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
   /** Extend +24h (bounded by the max TTL): only the project's owner or an Admin. */
   async function extendTimer(projectId, session) {
-    if (!timersOn()) throw httpError(404, 'Self-destruct timers are off for this Teamspace.');
+    if (!timersOn()) throw httpError(404, 'Self-destruct timers are off for this Workplane.');
     const { projects } = await safeListProjects(projectsService);
     const proj = projects.find((p) => p.id === projectId);
     if (!proj?.selfDestruct || proj.selfDestruct.tornDownAt) throw httpError(404, 'That project has no self-destruct timer running.');
@@ -571,7 +571,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
   /** Undo an extension: put the earlier expiry tag back (same owner-or-Admin rule as Extend). */
   async function restoreTimer(projectId, previousTag, currentTag, session) {
-    if (!timersOn()) throw httpError(404, 'Self-destruct timers are off for this Teamspace.');
+    if (!timersOn()) throw httpError(404, 'Self-destruct timers are off for this Workplane.');
     const { projects } = await safeListProjects(projectsService);
     const proj = projects.find((p) => p.id === projectId);
     if (!proj?.selfDestruct || proj.selfDestruct.tornDownAt) throw httpError(404, 'That project has no self-destruct timer running.');
@@ -731,7 +731,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     if (target?.role === 'admin' && !fixedAdmins.includes(email)) admins.delete(targetKey);
     else if (target?.role === 'admin') return target;
     if (target?.role === 'admin' && admins.size === 0) {
-      throw httpError(409, `Teamspace needs at least one Admin. Make someone else an Admin before you ${change === 'remove' ? 'remove' : 'demote'} the last one.`);
+      throw httpError(409, `Workplane needs at least one Admin. Make someone else an Admin before you ${change === 'remove' ? 'remove' : 'demote'} the last one.`);
     }
     return target;
   }
@@ -850,9 +850,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   /** The request's attachments, or a 403 when attachments or Ask are off. Returns the raw list for prepareAttachments. */
   function checkAttachmentsAllowed(cfg, list) {
     if (!Array.isArray(list) || !list.length) return list;
-    if (cfg.aiEnabled === false || config.watsonxEnabled === false) throw httpError(403, 'Attachments need the AI assistant, which is turned off in this Teamspace.');
+    if (cfg.aiEnabled === false || config.watsonxEnabled === false) throw httpError(403, 'Attachments need the AI assistant, which is turned off in this Workplane.');
     if (cfg.aiAttachments === false) {
-      throw httpError(403, cfg.fleetPolicy?.lockedFields?.includes('aiAttachments') ? `Ask attachments are turned off by the ${LOCKED_BY} (fleet_policy).` : 'Ask attachments are turned off in this Teamspace.');
+      throw httpError(403, cfg.fleetPolicy?.lockedFields?.includes('aiAttachments') ? `Ask attachments are turned off by the ${LOCKED_BY} (fleet_policy).` : 'Ask attachments are turned off in this Workplane.');
     }
     return list;
   }
@@ -944,7 +944,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       describe: (a) => `extend the self-destruct timer on project ${String(a.project_id || '').slice(0, 64)}`,
       async check(a, owner) {
         if (!String(a.project_id || '').trim()) throw httpError(400, 'project_id is required.');
-        if (!timersOn()) throw httpError(404, 'Self-destruct timers are off for this Teamspace.');
+        if (!timersOn()) throw httpError(404, 'Self-destruct timers are off for this Workplane.');
         const { projects } = await safeListProjects(projectsService);
         const proj = projects.find((p) => p.id === a.project_id);
         if (!proj?.selfDestruct || proj.selfDestruct.tornDownAt) throw httpError(404, 'That project has no self-destruct timer running.');
@@ -1050,7 +1050,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       async check(a, owner) {
         auth.requireAdmin(owner);
         buildBroadcast({ severity: a.severity, text: a.text, runbookUrl: a.runbook_url, expiry: a.expiry || '4h' }, { actor: 'check' });
-        if (!broadcastsEnabled(await store.getConfig())) throw httpError(403, 'Broadcast banners are turned off in this Teamspace.');
+        if (!broadcastsEnabled(await store.getConfig())) throw httpError(403, 'Broadcast banners are turned off in this Workplane.');
       },
       async apply(a, owner) {
         const { prev, next } = await postBroadcast({ severity: a.severity, text: a.text, runbookUrl: a.runbook_url, expiry: a.expiry || '4h' }, owner);
@@ -1123,7 +1123,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       const ready = await notifier.readyChannels();
       if (!Object.values(ready).some(Boolean)) return;
       const { projects } = await safeListProjects(projectsService);
-      const pulse = await statusWithRepo(cfg, { viewer: { role: 'admin', email: '', name: 'Teamspace' }, apps: cfg.apps, appsCount: cfg.apps.length, scenario: 'live', showAll: true });
+      const pulse = await statusWithRepo(cfg, { viewer: { role: 'admin', email: '', name: 'Workplane' }, apps: cfg.apps, appsCount: cfg.apps.length, scenario: 'live', showAll: true });
       await notifier.scan({ projects, pulse, teardownMode: config.ephemeralTeardownMode });
     })()
       .catch((err) => logError('Notification scan', err))
@@ -1156,7 +1156,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         enabled: eventNotifications.enabled,
         manage: eventNotifications.manage,
         sourceId: eventNotifications.enabled ? eventNotifications.sourceId : '',
-        eventTypes: NOTIFICATION_EVENTS.map((e) => `teamspace.${e.id}`),
+        eventTypes: NOTIFICATION_EVENTS.map((e) => `workplane.${e.id}`),
         destinations: Array.isArray(enDestinations) ? enDestinations : [],
         ...(enDestinations && !Array.isArray(enDestinations) ? { error: enDestinations.error } : {}),
         liteLimits: EN_LITE_LIMITS
@@ -1193,8 +1193,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       .replace('<style id="tc-dynamic-tokens"></style>', `<style id="tc-dynamic-tokens">${designTokensCss(cfg.tokens)}</style>`)
       .replace('<style id="tc-dynamic-fonts"></style>', `${fontPreloads(cfg.fonts).map((href) => `<link rel="preload" href="${attr(href)}" as="font" type="font/woff2" crossorigin />`).join('\n  ')}\n  <style id="tc-dynamic-fonts">${fontCss(cfg.fonts)}</style>`)
       .replace('<html lang="en">', `<html lang="en" data-theme-mode="${isDarkSurface(cfg.tokens) ? 'dark' : 'light'}"${normalizeIconPack(cfg.iconPack) === DEFAULT_ICON_PACK ? '' : ` data-icon-pack="${normalizeIconPack(cfg.iconPack)}"`}${safeLogo ? '' : ' class="tc-brand-pending"'}>`)
-      .replace(/(<span class="tc-brand-title" id="tc-brand-title">)[^<]*(<\/span>)/, `$1${escapeHtmlText(cfg.title || config.teamName || 'Teamspace')}$2`)
-      .replace(/(<h1 class="tc-hero-title" id="tc-hero-heading">)[^<]*(<\/h1>)/, `$1Ask ${escapeHtmlText(cfg.assistantName || 'Teamspace')}$2`)
+      .replace(/(<span class="tc-brand-title" id="tc-brand-title">)[^<]*(<\/span>)/, `$1${escapeHtmlText(cfg.title || config.teamName || 'Workplane')}$2`)
+      .replace(/(<h1 class="tc-hero-title" id="tc-hero-heading">)[^<]*(<\/h1>)/, `$1Ask ${escapeHtmlText(cfg.assistantName || 'Workplane')}$2`)
       .replace(/(<p class="tc-hero-sub" id="tc-hero-sub">)[^<]*(<\/p>)/, `$1${escapeHtmlText(cfg.assistantSubtitle || DEFAULT_ASK_SUBTITLE)}$2`);
     if (safeLogo) {
       out = out
@@ -1218,12 +1218,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     return assetVersionPromise;
   }
 
-  /** /favicon.ico: the team's uploaded logo when it is a PNG/JPEG/WEBP data URL, else the Teamspace mark. */
+  /** /favicon.ico: the team's uploaded logo when it is a PNG/JPEG/WEBP data URL, else the Workplane mark. */
   async function serveFavicon(res) {
     const cfg = await store.getConfig().catch(() => null);
     const logo = cfg?.brandIcon === 'custom' ? String(cfg.customBrandIconUrl || '') : '';
     const m = logo.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/i);
-    const [type, data] = m ? [m[1].toLowerCase(), Buffer.from(m[2], 'base64')] : ['image/png', await fs.readFile(path.join(config.publicDir, 'brand/teamspace-logo.png'))];
+    const [type, data] = m ? [m[1].toLowerCase(), Buffer.from(m[2], 'base64')] : ['image/png', await fs.readFile(path.join(config.publicDir, 'brand/workplane-logo.png'))];
     res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'public, max-age=3600' });
     res.end(data);
   }
@@ -1240,7 +1240,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       const ext = path.extname(full).toLowerCase();
       if (clean === 'index.html') {
         const [cfg, v] = await Promise.all([store.getConfig().catch(() => null), assetVersion()]);
-        const pageTitle = escapeHtmlText(cfg?.title || config.teamName || 'Teamspace');
+        const pageTitle = escapeHtmlText(cfg?.title || config.teamName || 'Workplane');
         content = Buffer.from(
           brandIndexHtml(content.toString('utf8'), cfg)
             .replace(/<title>[^<]*<\/title>/i, `<title>${pageTitle}</title>`)
@@ -1320,7 +1320,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         const mcpJson = JSON.stringify(
           {
             mcpServers: {
-              teamspace: {
+              workplane: {
                 type: 'streamable-http',
                 url: `${base}/mcp`,
                 headers: {
@@ -1383,8 +1383,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           const lockedBy = mcpCfg.fleetPolicy?.lockedFields?.includes('mcpEnabled') ? LOCKED_BY : '';
           return sendJson(res, 503, {
             error: lockedBy
-              ? `The Teamspace MCP server is turned off by the ${LOCKED_BY} (fleet_policy).`
-              : 'The Teamspace MCP server is turned off. An Admin can turn it on in Customize → AI.',
+              ? `The Workplane MCP server is turned off by the ${LOCKED_BY} (fleet_policy).`
+              : 'The Workplane MCP server is turned off. An Admin can turn it on in Customize → AI.',
             code: 'mcp_disabled',
             ...(lockedBy ? { lockedBy } : {})
           });
@@ -1549,7 +1549,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
         const isAdmin = session.role === 'admin';
         // IAM unavailable: the session runs on its last verified role; every response says so for the banner.
-        if (session.iamGrace) res.setHeader('X-Teamspace-Iam-Grace', encodeURIComponent(session.iamGrace.message));
+        if (session.iamGrace) res.setHeader('X-Workplane-Iam-Grace', encodeURIComponent(session.iamGrace.message));
 
         if (pathname === '/api/url-preview' && method === 'POST') {
           auth.requireAdmin(session);
@@ -1608,7 +1608,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             apiBaseUrl: base,
             mcpUrl: `${base}/mcp`,
             orchestrateInstanceUrl: orchestrateInstanceUrl(config.orchestrateInstanceCrn) || null,
-            // orchestrate_write_access: the deploy key stays read-only; Teamspace asks an Admin to create a write key.
+            // orchestrate_write_access: the deploy key stays read-only; Workplane asks an Admin to create a write key.
             ...(config.orchestrateWriteAccess ? { orchestrateWriteRequested: true } : {}),
             skillsBundleUrl: `${base}/api/skills/bundle.zip`,
             agentKitUrl: `${base}/api/agent-kit.zip`,
@@ -1682,14 +1682,14 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           requireFreshAdmin(session);
           if (!isSameOriginRequest(req, auth.getBaseUrl(req))) throw httpError(403, 'Cross-origin requests are refused.');
           await auth.signOutEveryone();
-          await store.appendAudit({ action: 'sign-out-all', actor: displayName(session), actorEmail: session.email || '', detail: 'Signed everyone out of Teamspace (every session, including their own).' });
+          await store.appendAudit({ action: 'sign-out-all', actor: displayName(session), actorEmail: session.email || '', detail: 'Signed everyone out of Workplane (every session, including their own).' });
           return sendJson(res, 200, { ok: true }, { 'Set-Cookie': auth.buildClearCookieHeader(isHttps) });
         }
 
         if (pathname === '/api/activity' && method === 'GET') {
           // Everyone sees Activity (members a member-safe view) unless it's restricted to Admins (activity.adminsOnly).
           const actCfg = await store.getConfig();
-          if (!canViewActivity(actCfg, isAdmin)) throw httpError(403, 'Activity is for Admins in this Teamspace.');
+          if (!canViewActivity(actCfg, isAdmin)) throw httpError(403, 'Activity is for Admins in this Workplane.');
           if (!isAdmin) {
             return sendJson(res, 200, { ...memberActivity({ entries: await auditLog(100), mcpCalls: await store.getMcpAuditLog(100) }, session.email), member: true, repoConnected: false, rollbackGoverned: false });
           }
@@ -1729,7 +1729,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 200, { restored: true, ...out });
         }
         if (pathname === '/api/mcp/test-connection' && method === 'POST') {
-          // Connect your agent → Test connection: call this Teamspace's /mcp over loopback HTTP with the key the
+          // Connect your agent → Test connection: call this Workplane's /mcp over loopback HTTP with the key the
           // person just created (it is never stored in clear), the way Orchestrate does on import.
           const body = await readJsonBody(req);
           const token = String(body?.token || '').trim();
@@ -1755,7 +1755,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             return sendJson(res, 403, { error: 'Self-service MCP keys are turned off by your Admin.' });
           }
           if (!isAdmin && cfg.mcpEnabled === false) {
-            return sendJson(res, 503, { error: 'The Teamspace MCP server is currently turned off by your Admin.', code: 'mcp_disabled' });
+            return sendJson(res, 503, { error: 'The Workplane MCP server is currently turned off by your Admin.', code: 'mcp_disabled' });
           }
           const body = await readJsonBody(req);
           if (body.access === 'write') {
@@ -1795,7 +1795,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (mcpRegenMatch && method === 'POST') {
           const cfg = await store.getConfig();
           if (!isAdmin && cfg.mcpUserTokensEnabled === false) return sendJson(res, 403, { error: 'Self-service MCP keys are turned off by your Admin.' });
-          if (!isAdmin && cfg.mcpEnabled === false) return sendJson(res, 503, { error: 'The Teamspace MCP server is currently turned off by your Admin.', code: 'mcp_disabled' });
+          if (!isAdmin && cfg.mcpEnabled === false) return sendJson(res, 503, { error: 'The Workplane MCP server is currently turned off by your Admin.', code: 'mcp_disabled' });
           const ap = agentsPolicyOf(cfg);
           const regenerated = await auth.regenerateMcpToken(decodeURIComponent(mcpRegenMatch[1]), {
             actorEmail: session.email,
@@ -1887,7 +1887,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 200, { ok: result.ok, status: result.status, error: result.ok ? '' : result.error });
         }
 
-        // Event Notifications destinations (teamspace- only), when the Platform Team allows Teamspace to manage them.
+        // Event Notifications destinations (workplane- only), when the Platform Team allows Workplane to manage them.
         if (pathname === '/api/notifications/en/destinations' && method === 'POST') {
           requireFreshAdmin(session);
           const body = (await readJsonBody(req)) || {};
@@ -2142,9 +2142,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
 
         if (pathname === '/api/projects/import' && method === 'POST') {
-          // Bring in a project someone can already reach in IBM Cloud: Teamspace says exactly what access to grant (the
-          // person grants it with their own IBM Cloud rights; Teamspace holds none outside its resource group), then
-          // checks. Once Teamspace can see it, it is in everyone's project list.
+          // Bring in a project someone can already reach in IBM Cloud: Workplane says exactly what access to grant (the
+          // person grants it with their own IBM Cloud rights; Workplane holds none outside its resource group), then
+          // checks. Once Workplane can see it, it is in everyone's project list.
           const body = await readJsonBody(req);
           const projectId = parseProjectRef(body.project);
           if (!projectId) return sendJson(res, 400, { error: 'Paste a project link from cloud.ibm.com/projects, its ID or its CRN.' });
@@ -2306,14 +2306,14 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             session,
             what: `${flag ? 'allow' : 'stop'} the self-destruct timer on ${id.slice(0, 60)} in the team catalog`,
             buildNext: async (model) => {
-              if (!model.catalog.ibmArchitectures.some(same)) throw httpError(404, `"${id}" is not an IBM Cloud architecture in the team catalog. Tag Private Catalog offerings teamspace:ephemeral_ready instead.`);
+              if (!model.catalog.ibmArchitectures.some(same)) throw httpError(404, `"${id}" is not an IBM Cloud architecture in the team catalog. Tag Private Catalog offerings workplane:ephemeral_ready instead.`);
               model.catalog.ibmArchitectures = model.catalog.ibmArchitectures.map((d) => (same(d) ? setFlag(d) : d));
               return model;
             },
             applyLocally: async () => {
               const cfg = await store.getConfig();
               const list = cfg.teamCatalogDAs || [];
-              if (!list.some(same)) throw httpError(404, `"${id}" is not an IBM Cloud architecture in the team catalog. Tag Private Catalog offerings teamspace:ephemeral_ready instead.`);
+              if (!list.some(same)) throw httpError(404, `"${id}" is not an IBM Cloud architecture in the team catalog. Tag Private Catalog offerings workplane:ephemeral_ready instead.`);
               await store.updateConfig({ teamCatalogDAs: list.map((d) => (same(d) ? setFlag(d) : d)) });
               return { ephemeral: flag };
             },
@@ -2347,7 +2347,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
 
         // Team settings for one template (input defaults, hidden and locked inputs, note, One click): saved in
-        // Teamspace at once (a catalog change, so a pull request when the repo requires one), then synced quietly
+        // Workplane at once (a catalog change, so a pull request when the repo requires one), then synced quietly
         // into the private offering's version configuration.
         const teamDaSettingsMatch = pathname.match(/^\/api\/catalog\/team-das\/([^/]+)\/settings$/);
         if (teamDaSettingsMatch && method === 'PUT') {
@@ -2494,7 +2494,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 200, { skills });
         }
 
-        // Starter skills: the read-only templates shipped with Teamspace. "Add to team" copies one with PUT /api/skills/<name>.
+        // Starter skills: the read-only templates shipped with Workplane. "Add to team" copies one with PUT /api/skills/<name>.
         if (pathname === '/api/skills/starters' && method === 'GET') {
           const [starters, team] = await Promise.all([store.listStarterSkills(), store.listSkills()]);
           const inTeam = new Set(team.map((s) => s.name));
@@ -2596,7 +2596,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           // "@" mentions: looked up in what this person can see; people by name and role only.
           const mentionList = cleanMentions(body.mentions);
           if (askOff && !wantsSkill) {
-            return sendJson(res, 403, { error: 'AI features are disabled by your Teamspace admin.' });
+            return sendJson(res, 403, { error: 'AI features are disabled by your Workplane admin.' });
           }
           const ctx = await gatherAgentContext({ prefs: await personalPrefs(session), admin: isAdmin });
           // "/skill-name" runs one of the team's enabled skills; turned-off, unknown or Admin-only (for members) skills are refused.
@@ -2604,7 +2604,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           if (wantsSkill) {
             const name = body.skill.trim().toLowerCase();
             skill = (ctx.skills || []).find((s) => s.name === name && (isAdmin || s.visibility !== 'admin')) || null;
-            if (!skill) throw httpError(404, `There's no team skill called "${name}" turned on in this Teamspace.`);
+            if (!skill) throw httpError(404, `There's no team skill called "${name}" turned on in this Workplane.`);
           }
           // A step-by-step skill (`steps:` in SKILL.md) runs one step per request; the page keeps the flow's state.
           const steps = Array.isArray(skill?.steps) ? skill.steps : [];
@@ -2619,7 +2619,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           // Every step has its own $0 fallback (its instructions); the event list belongs to the step marked for it.
           const fallbackMode = step ? (listMode === 'event_list' && step.fallback === 'event_list' ? 'event_list' : 'steps') : listMode;
           if (askOff && !fallbackMode) {
-            return sendJson(res, 403, { error: 'AI features are disabled by your Teamspace admin.' });
+            return sendJson(res, 403, { error: 'AI features are disabled by your Workplane admin.' });
           }
 
           const skillMeta = skill
@@ -2637,7 +2637,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
               out.step = stepMeta;
               const open = { 'work-with-ai': { type: 'open-connect-ai', label: 'Open Work with AI', tab: 'connect' }, 'mcp-tokens': { type: 'open-connect-ai', label: 'Open MCP tokens', tab: 'tokens' }, 'new-project': { type: 'open-new-project', label: 'Start a project' }, notes: { type: 'open-notes', label: 'Open team notes' } }[step.open];
               const extra = [...(open ? [open] : []), ...(step.link ? [{ type: 'external', label: step.linkLabel, url: step.link }] : [])];
-              // Next / Back / Copy come from the page; the step's own Teamspace and IBM Cloud links come first.
+              // Next / Back / Copy come from the page; the step's own Workplane and IBM Cloud links come first.
               out.actions = [...extra, ...(out.actions || []).filter((a) => a.type !== 'more-detail' && !(a.type === 'external' && extra.some((e) => e.url === a.url)))];
             }
             return out;
@@ -2775,7 +2775,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       if (isExposable(err) && err.code === 'key_cap') extra.replace = err.replace || null;
       // IBM Cloud is down (IAM, Projects, catalog, COS, App ID): everyone gets the plain message and the status link;
       // Admins also get the upstream status and IDs.
-      const outage = asOutage(err, 'Teamspace');
+      const outage = asOutage(err, 'Workplane');
       if (outage) {
         const who = await auth.authenticateRequest(req).catch(() => null);
         const admin = who?.role === 'admin' && !String(who?.scope || '').startsWith('mcp');
@@ -2809,7 +2809,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   });
 
   /**
-   * A new deploy's sign-in page has no logo, so App ID shows its own "Your logo here". Give it the Teamspace mark
+   * A new deploy's sign-in page has no logo, so App ID shows its own "Your logo here". Give it the Workplane mark
    * until an Admin chooses a logo in Customize. Only for a sign-in page nobody has styled yet (no logo and the default
    * header color); once an Admin saves Customize, the logo is theirs.
    */
@@ -2818,7 +2818,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const cfg = await store.getConfig();
     const ui = cfg.loginUi || {};
     if (ui.logoDataUrl || (ui.headerColor && ui.headerColor.toLowerCase() !== '#0f62fe')) return;
-    const png = await fs.readFile(new URL('../public/brand/teamspace-logo.png', import.meta.url));
+    const png = await fs.readFile(new URL('../public/brand/workplane-logo.png', import.meta.url));
     const result = await syncLoginUiToConsole(cfg, { logoPng: `data:image/png;base64,${png.toString('base64')}` });
     if (result.loginUiSync && result.loginUiSync.synced === false) logError('Default sign-in logo', new Error(result.loginUiSync.message));
   }

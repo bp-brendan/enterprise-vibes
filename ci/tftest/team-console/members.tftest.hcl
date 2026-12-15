@@ -1,5 +1,5 @@
 # Access group membership is additive: Terraform seeds the deployer and admin_emails but never removes a member
-# added another way (a Teamspace invite). ibm_iam_access_group_members reads back every member of its group, so a
+# added another way (a Workplane invite). ibm_iam_access_group_members reads back every member of its group, so a
 # person invited later shows up in state; the first run stands in for that by seeding an extra address, and the
 # next plan, whose config no longer names it, must keep it.
 

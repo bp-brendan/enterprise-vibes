@@ -1,4 +1,4 @@
-// Teamspace UI components: one function per repeated pattern, so the same control is never built two ways.
+// Workplane UI components: one function per repeated pattern, so the same control is never built two ways.
 // Zero dependencies, no framework. Every function takes an options object and returns DOM nodes; text is always set
 // with textContent (never innerHTML of data). Carbon-aligned: 44px touch targets come from the shared CSS classes,
 // focus rings from :focus-visible. DESIGN.md → Components lists each one with usage; test/components.test.js

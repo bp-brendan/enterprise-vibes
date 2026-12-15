@@ -8,7 +8,7 @@ import { themeShared, themeTokens } from '../public/themes.js';
  * (FLEET_POLICY, JSON). Keys are console.json paths from ADMIN_SETTINGS, so the policy, Customize and the team repo
  * share one schema and one store: locks are applied over the stored console config, never kept anywhere else.
  *
- * - defaults: applied once each time the policy changes (like teamspace_config), then Admins may change them.
+ * - defaults: applied once each time the policy changes (like workplane_config), then Admins may change them.
  * - locked: always win over the stored value, the console API refuses to change them (403) and a repo import can't.
  */
 export const LOCKED_BY = 'Platform Team';

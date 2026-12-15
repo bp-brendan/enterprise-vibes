@@ -1,12 +1,12 @@
-// Headless browser smoke test for Teamspace (DEMO_MODE) and the Enterprise Vibes Clubhouse studio (local storage,
+// Headless browser smoke test for Workplane (DEMO_MODE) and the Enterprise Vibes Clubhouse studio (local storage,
 // mock watsonx.ai, one-time launch link). CI only: Playwright and axe-core are dev dependencies of ci/e2e, never of
 // the apps. For each app and viewport (360, 768, 1440): load Home, open every drawer and its tabs, fail on console
 // errors, uncaught page errors or serious/critical axe-core violations (WCAG 2.2 AA), controls under 44×44 px
-// (2.5.5) and missing or covered focus rings (2.4.11/2.4.13), and save screenshots. Teamspace runs in light, dark and
+// (2.5.5) and missing or covered focus rings (2.4.11/2.4.13), and save screenshots. Workplane runs in light, dark and
 // the High contrast theme, where axe's enhanced contrast rule (7:1, 1.4.6) also fails the run; the Clubhouse studio in
 // light and dark. Keyboard flows, forced colors, reflow and text spacing are in keyboard.mjs.
 //
-//   node smoke.mjs [teamspace|clubhouse ...]     (default: both)
+//   node smoke.mjs [workplane|clubhouse ...]     (default: both)
 //   SCREENSHOT_DIR=shots  AXE_ALLOW=rule-id,rule-id (temporarily downgrade named axe rules to warnings)
 //   THEMES=light,dark,high-contrast  VIEWPORTS=360,768,1440 (subsets for local runs)
 import fs from 'node:fs/promises';
@@ -14,7 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
-import { focusProblems, newPage as openPage, setTeamspaceTheme, smallTargets, startServer } from './lib.mjs';
+import { focusProblems, newPage as openPage, setWorkplaneTheme, smallTargets, startServer } from './lib.mjs';
 
 const SHOTS = path.resolve(process.env.SCREENSHOT_DIR || 'screenshots');
 const VP_ONLY = (process.env.VIEWPORTS || '').split(',').filter(Boolean);
@@ -24,7 +24,7 @@ const VIEWPORTS = [
   { name: '1440', width: 1440, height: 900 }
 ].filter((v) => !VP_ONLY.length || VP_ONLY.includes(v.name));
 const THEME_ONLY = (process.env.THEMES || '').split(',').filter(Boolean);
-// Teamspace: the default theme in light and dark, and High contrast (held to 7:1 text contrast, WCAG 1.4.6).
+// Workplane: the default theme in light and dark, and High contrast (held to 7:1 text contrast, WCAG 1.4.6).
 const TS_THEMES = [
   { name: 'light', theme: 'carbon-white', colorScheme: 'light' },
   { name: 'dark', theme: 'carbon-white', colorScheme: 'dark' },
@@ -145,7 +145,7 @@ async function tileAlignment(page) {
  * never moves the page, and closing puts the page back exactly where it was.
  */
 async function panelStability(page, vp, close) {
-  const label = `teamspace ${vp.name} manage-apps stability`;
+  const label = `workplane ${vp.name} manage-apps stability`;
   // The page is scrolled (the opener in view) before the drawer opens; closing must put it back exactly there.
   await page.evaluate(() => window.scrollTo(0, 240));
   await page.locator('#tc-btn-apps-picker').scrollIntoViewIfNeeded();
@@ -200,7 +200,7 @@ async function panelStability(page, vp, close) {
 }
 
 /**
- * Team catalog import (Teamspace demo): add an IBM Cloud architecture, see its tile at once as "Importing…", then
+ * Team catalog import (Workplane demo): add an IBM Cloud architecture, see its tile at once as "Importing…", then
  * "Ready ✓" in place (no layout jump of the tile above it); axe on the importing and ready tiles and on the
  * template's Team settings view.
  */
@@ -259,7 +259,7 @@ async function skillPicker(page, at, vp) {
   await page.keyboard.type('/');
   const list = page.locator('#tc-hero-form .tc-skill-picker:has([role="listbox"])');
   try { await list.waitFor({ state: 'visible', timeout: 3000 }); } catch { fail(`${at}: skill type-ahead did not open`); return; }
-  await shot(page, 'teamspace', vp, 'light-skill-picker');
+  await shot(page, 'workplane', vp, 'light-skill-picker');
   const problems = await list.evaluate((l) => {
     const out = [];
     for (const o of l.querySelectorAll('[role="option"]')) {
@@ -286,7 +286,7 @@ async function askMentions(page, at, vp) {
   if (!groups.includes('Projects') || !groups.includes('Outputs')) fail(`${at}: "@" groups missing (${groups.join(', ')})`);
   if (groups.includes('Skills')) fail(`${at}: skills belong to "/", not "@"`);
   if ((await input.getAttribute('aria-haspopup')) !== 'grid') fail(`${at}: combobox should pop up a grid`);
-  await shot(page, 'teamspace', vp, 'light-ask-mentions');
+  await shot(page, 'workplane', vp, 'light-ask-mentions');
   await axe(page, `${at} ask mentions`, '.tc-hero-card');
   // Keyboard: Tab to the row's action, Shift+Tab back.
   await page.keyboard.press('Tab');
@@ -337,29 +337,29 @@ async function askAttachments(page, at, vp) {
   const chip = page.locator('.tc-hero-card .tc-file-chip').first();
   try { await chip.waitFor({ state: 'visible', timeout: 5000 }); } catch { fail(`${at}: attachment chip did not appear`); return; }
   await page.locator('.tc-hero-card .tc-attach-summary:has-text("Masked 1 secret")').waitFor({ timeout: 5000 }).catch(() => fail(`${at}: masked note missing`));
-  await shot(page, 'teamspace', vp, 'light-ask-attachments');
+  await shot(page, 'workplane', vp, 'light-ask-attachments');
   await axe(page, `${at} ask attachments`, '.tc-hero-card');
   if (!(await page.locator('.tc-hero-card button[aria-label="Remove deploy.log"]').count())) fail(`${at}: chip has no labelled remove button`);
   await page.locator('#tc-hero-input').fill('Why did this fail?');
   await page.locator('#tc-hero-form .tc-hero-submit').click();
   await page.locator('.tc-chat-attach-note').first().waitFor({ timeout: 8000 }).catch(() => fail(`${at}: chat reply has no attachment note`));
-  await shot(page, 'teamspace', vp, 'light-ask-attachments-chat');
+  await shot(page, 'workplane', vp, 'light-ask-attachments-chat');
   await axe(page, `${at} ask attachments chat`, '#tc-drawer');
   await page.locator('#tc-drawer-close').click();
   await page.locator('#tc-drawer').waitFor({ state: 'hidden', timeout: 3000 }).catch(() => {});
 }
 
-async function teamspace(browser) {
-  const srv = await startServer({ name: 'teamspace', cwd: 'team-console-app', port: Number(process.env.TS_PORT || 8191), env: { DEMO_MODE: 'true', WATSONX_MOCK: 'true' } });
+async function workplane(browser) {
+  const srv = await startServer({ name: 'workplane', cwd: 'team-console-app', port: Number(process.env.TS_PORT || 8191), env: { DEMO_MODE: 'true', WATSONX_MOCK: 'true' } });
   try {
     for (const theme of TS_THEMES) {
-      await setTeamspaceTheme(srv.base, theme.theme);
+      await setWorkplaneTheme(srv.base, theme.theme);
       for (const vp of VIEWPORTS) {
         const { context, page, errors } = await openPage(browser, vp, srv.base, { colorScheme: theme.colorScheme });
-        const at = `teamspace ${vp.name} ${theme.name}`;
+        const at = `workplane ${vp.name} ${theme.name}`;
         await page.goto(`${srv.base}/`, { waitUntil: 'networkidle' });
         await page.locator('#tc-hero-heading').waitFor({ state: 'visible' });
-        await shot(page, 'teamspace', vp, `${theme.name}-home`);
+        await shot(page, 'workplane', vp, `${theme.name}-home`);
         await axe(page, `${at} home`, undefined, theme);
         if (vp.name === '1440' && theme.name === 'light') for (const p of await focusProblems(page, 'body', 60)) fail(`${at} home: ${p}`);
         // Tile alignment at 768, 1024 and 1440 (checked once, from the 1440 light pass), then back to this viewport.
@@ -367,7 +367,7 @@ async function teamspace(browser) {
           for (const w of [768, 1024, 1440]) {
             await page.setViewportSize({ width: w, height: 900 });
             await page.waitForTimeout(250);
-            for (const p of await tileAlignment(page)) fail(`teamspace ${w} project tiles: ${p}`);
+            for (const p of await tileAlignment(page)) fail(`workplane ${w} project tiles: ${p}`);
           }
           await page.setViewportSize({ width: vp.width, height: vp.height });
         }
@@ -387,7 +387,7 @@ async function teamspace(browser) {
           await page.locator('#tc-drawer-close').click();
           await page.locator('#tc-drawer').waitFor({ state: 'hidden', timeout: 3000 }).catch(() => fail(`${at}: drawer did not close`));
         };
-        const common = { app: 'teamspace', vp, theme, errors, root: '#tc-drawer', close };
+        const common = { app: 'workplane', vp, theme, errors, root: '#tc-drawer', close };
         // Customize lives in the view menu (the role chip in the header).
         const customize = '#tc-view-menu button:has-text("Customize")';
         const revealViewMenu = async () => { await page.locator('#tc-role-chip').click(); return page.locator(customize).first(); };
@@ -451,7 +451,7 @@ async function teamspace(browser) {
           if (!title || title === 'Details' || !name?.startsWith(title)) throw new Error(`clicking a resource did not show it in the details panel (got "${title}")`);
           if (!(await page.locator('#tc-drawer .tc-arch-inspect-type').textContent())) throw new Error('the details panel shows no type');
           if (await page.locator('#tc-drawer .tc-arch-list, #tc-drawer [role="tablist"]').count()) throw new Error('the list view is still in the viewer');
-          await shot(page, 'teamspace', vp, `${theme.name}-architecture-selected`);
+          await shot(page, 'workplane', vp, `${theme.name}-architecture-selected`);
           await axe(page, `${label} › selected`, '#tc-drawer', theme);
           await page.keyboard.press('Escape');
           // Folded children ("+N"): the details panel lists them in a disclosure.
@@ -474,7 +474,7 @@ async function teamspace(browser) {
             await group.waitFor({ state: 'visible', timeout: 4000 });
             if ((await page.locator('#tc-drawer [data-ctl="mode:overview"]').getAttribute('aria-pressed')) !== 'true') throw new Error('the Overview switch is not pressed');
             await page.waitForTimeout(300);
-            await shot(page, 'teamspace', vp, `${theme.name}-architecture-overview`);
+            await shot(page, 'workplane', vp, `${theme.name}-architecture-overview`);
             await axe(page, `${label} › overview`, '#tc-drawer', theme);
             const gid = await group.getAttribute('data-node-id');
             await group.focus();
@@ -564,12 +564,12 @@ async function clubhouse(browser) {
   } finally { srv.stop(); }
 }
 
-const targets = process.argv.slice(2).length ? process.argv.slice(2) : ['teamspace', 'clubhouse'];
+const targets = process.argv.slice(2).length ? process.argv.slice(2) : ['workplane', 'clubhouse'];
 const browser = await chromium.launch();
 const started = Date.now();
 try {
   for (const t of targets) {
-    if (t === 'teamspace') await teamspace(browser);
+    if (t === 'workplane') await workplane(browser);
     else if (t === 'clubhouse') await clubhouse(browser);
     else throw new Error(`unknown target ${t}`);
   }

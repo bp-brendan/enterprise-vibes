@@ -1,4 +1,4 @@
-// Activity headings: the change itself ("Updated brand colors"), not a generic "Changed in Teamspace". Shared by the
+// Activity headings: the change itself ("Updated brand colors"), not a generic "Changed in Workplane". Shared by the
 // Activity drawer (browser) and MCP get_recent_activity (server), so people and agents read the same words.
 
 /** The generic heading per audit action, used only when an entry has no detail. */
@@ -9,7 +9,7 @@ export const ACTIVITY_FALLBACKS = {
   'deploy-config': 'Deployment settings changed',
   'fleet-policy': 'Fleet policy changed',
   'allowance-request': 'Asked for more AI tokens',
-  edit: 'Changed in Teamspace',
+  edit: 'Changed in Workplane',
   apply: 'Applied from the repo',
   'apply-failed': 'Repo change not applied',
   'background-sync': 'Synced with the repo',
@@ -41,15 +41,15 @@ function tidy(text) {
   return t ? t.charAt(0).toUpperCase() + t.slice(1) : '';
 }
 
-/** Where a change came from: 'agent', 'deployment', 'repo' or 'teamspace' (the secondary line's badge). */
+/** Where a change came from: 'agent', 'deployment', 'repo' or 'workplane' (the secondary line's badge). */
 export function activitySource(entry) {
   if (entry?.agent) return 'agent';
   if (entry?.actor === 'Deployment' || entry?.action === 'deploy-config' || entry?.action === 'fleet-policy') return 'deployment';
   if (REPO_ACTIONS.has(entry?.action) || (entry?.action === 'rollback' && entry?.commitSha)) return 'repo';
-  return 'teamspace';
+  return 'workplane';
 }
 
-export const ACTIVITY_SOURCE_LABELS = { agent: 'Agent', deployment: 'Deployment', repo: 'Repo', teamspace: 'Teamspace' };
+export const ACTIVITY_SOURCE_LABELS = { agent: 'Agent', deployment: 'Deployment', repo: 'Repo', workplane: 'Workplane' };
 
 /**
  * The heading for an activity entry: the change, in sentence case and the past tense, from `action` + `detail`. Falls
@@ -58,7 +58,7 @@ export const ACTIVITY_SOURCE_LABELS = { agent: 'Agent', deployment: 'Deployment'
 export function activityHeadline(entry) {
   const action = String(entry?.action || '');
   const detail = String(entry?.detail || '').replace(/\s+/g, ' ').trim().replace(/^Sample:\s*/i, '');
-  const fallback = ACTIVITY_FALLBACKS[action] || 'Changed in Teamspace';
+  const fallback = ACTIVITY_FALLBACKS[action] || 'Changed in Workplane';
   if (!detail) return fallback;
   let m;
   switch (action) {
@@ -105,7 +105,7 @@ export function activityHeadline(entry) {
 
 /** The secondary line: actor, source and time (time text is passed in, so the browser and server can format it). */
 export function activityMeta(entry, { actor = '', time = '' } = {}) {
-  const who = actor || entry?.actor || 'Teamspace';
+  const who = actor || entry?.actor || 'Workplane';
   return [who, ACTIVITY_SOURCE_LABELS[activitySource(entry)], time].filter(Boolean).join(' · ');
 }
 

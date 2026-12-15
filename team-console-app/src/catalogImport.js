@@ -6,7 +6,7 @@
 //   the config, so a restart picks up where it left off. Every step is idempotent: a version that's already in the
 //   private offering is never imported twice.
 // - Team settings (input defaults, hidden inputs) are synced into the private version's configuration with the
-//   documented Update offering call; locks and the team note stay in Teamspace. Teamspace stays the source of truth:
+//   documented Update offering call; locks and the team note stay in Workplane. Workplane stays the source of truth:
 //   a sync that fails is retried later, and deploys send the team's defaults anyway.
 // - A background check notes newer public versions ("Update available"); nothing changes until an Admin pulls one in.
 import { logError } from './errors.js';
@@ -24,7 +24,7 @@ const sameId = (d, id) => String(d?.id || '').toLowerCase() === String(id || '')
 function importFailure(err) {
   const status = err?.statusCode || err?.status || err?.upstream?.status || 0;
   if (status === 422 && err?.message) return err.message;
-  if (status === 401 || status === 403) return "Teamspace isn't allowed to add offerings to the team catalog. Check its trusted profile has the Editor role on Catalog Management.";
+  if (status === 401 || status === 403) return "Workplane isn't allowed to add offerings to the team catalog. Check its trusted profile has the Editor role on Catalog Management.";
   if (status === 404) return "This architecture or version isn't in the IBM Cloud catalog any more.";
   if (status === 409) return 'The team catalog already has an offering with this name. Remove it in Catalog Management, then retry.';
   if (status === 429 || status >= 500 || status === 0) return "IBM Cloud didn't answer in time. Your entry is safe; retry in a minute.";
@@ -117,7 +117,7 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
     const updating = Boolean(entry.updating && !entry.updating.error);
     if (config.demoMode || !cm?.isLive()) {
       if (!config.demoMode) {
-        // No team catalog or credentials (a local run): the entry stays in Teamspace and deploys as before.
+        // No team catalog or credentials (a local run): the entry stays in Workplane and deploys as before.
         await patchEntry(entry.id, (d) => {
           const { updating: _u, targetVersion: _t, ...rest } = d;
           return { ...rest, importState: 'local' };
@@ -228,7 +228,7 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
       return (await patchEntry(id, (d) => ({ ...d, sync: { state: 'synced', at: iso(), original: { defaults: keep(original.defaults), hidden: keep(original.hidden) } } })))?.sync;
     } catch (err) {
       logError(`Team settings sync failed for ${entry.name}`, err);
-      return (await patchEntry(id, (d) => ({ ...d, sync: { ...(d.sync || {}), state: 'failed', at: iso(), error: "Saved in Teamspace and used for deploys; IBM Cloud didn't take the change yet, so it will try again." } })))?.sync;
+      return (await patchEntry(id, (d) => ({ ...d, sync: { ...(d.sync || {}), state: 'failed', at: iso(), error: "Saved in Workplane and used for deploys; IBM Cloud didn't take the change yet, so it will try again." } })))?.sync;
     }
   }
 

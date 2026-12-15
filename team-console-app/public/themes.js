@@ -53,7 +53,7 @@ function mode(darkSurface, [canvas, surface, subtle, border, ink, ink2, ctaBg, c
   };
 }
 
-// Carbon Gray 100, the dark partner of the light Carbon themes (and Teamspace's dark look before themes).
+// Carbon Gray 100, the dark partner of the light Carbon themes (and Workplane's dark look before themes).
 const G100 = ['#161616', '#262626', '#1F1F1F', '#393939', '#F4F4F4', '#C6C6C6', '#F4F4F4', '#161616', '#78A9FF', '#262626', '#F4F4F4', '#78A9FF'];
 const G90 = ['#262626', '#393939', '#333333', '#525252', '#F4F4F4', '#E0E0E0', '#78A9FF', '#161616', '#78A9FF', '#161616', '#F4F4F4', '#FFFFFF'];
 
@@ -207,7 +207,7 @@ export function fontPreloads(raw) {
 }
 
 /*
- * Readable by default, no warnings: each family is scaled so its x-height matches IBM Plex Sans (Teamspace's sizes are
+ * Readable by default, no warnings: each family is scaled so its x-height matches IBM Plex Sans (Workplane's sizes are
  * set for Plex), never shrunk, and families with thin strokes at small sizes get 4% more and a 500 body weight where
  * shipped. Body weight is never under 400. Applied with the @font-face size-adjust descriptor, so every size, the live
  * preview included, renders the adjusted result.

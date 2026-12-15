@@ -728,7 +728,7 @@ async function renderViewer(body, projectId, projectName) {
           el('a', { class: 'tc-btn-subtle tc-arch-btn', href: `/api/projects/${encodeURIComponent(projectId)}/architecture/snapshots/${s.id}.svg`, download: '', text: 'SVG', 'aria-label': `Download SVG snapshot from ${new Date(s.at).toLocaleString()}` }),
           el('a', { class: 'tc-btn-subtle tc-arch-btn', href: `/api/projects/${encodeURIComponent(projectId)}/architecture/snapshots/${s.id}.json`, download: '', text: 'JSON', 'aria-label': `Download JSON snapshot from ${new Date(s.at).toLocaleString()}` })
         ])))
-        : el('p', { class: 'tc-muted-sm', text: 'A snapshot is kept after each deploy Teamspace sees.' }));
+        : el('p', { class: 'tc-muted-sm', text: 'A snapshot is kept after each deploy Workplane sees.' }));
       return ui.collapsibleSection({ title: 'Admin', subtitle: 'Workspaces and snapshots', children: body });
     }
   }

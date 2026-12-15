@@ -88,7 +88,7 @@ export function consoleJsonFromConfig(cfg) {
     },
     assistant: {
       enabled: cfg.aiEnabled !== false,
-      name: cfg.assistantName || 'Teamspace',
+      name: cfg.assistantName || 'Workplane',
       subtitle: cfg.assistantSubtitle || DEFAULT_ASK_SUBTITLE,
       icon: cfg.assistantIcon || 'spark',
       customIconUrl: httpsOrEmpty(cfg.customAssistantIconUrl),
@@ -257,11 +257,11 @@ export function notesFromMarkdown(text) {
   return { title: m[1].trim().slice(0, 120), markdown: raw.slice(m[0].length).replace(/^\n+/, '').replace(/\s+$/, '') };
 }
 
-export function buildReadme({ repoPath = 'teamspace', title = 'Teamspace' } = {}) {
+export function buildReadme({ repoPath = 'workplane', title = 'Workplane' } = {}) {
   return [
     `# ${title}`,
     '',
-    'This folder is the configuration of a Teamspace deployment, kept as code. Teamspace reads it on start,',
+    'This folder is the configuration of a Workplane deployment, kept as code. Workplane reads it on start,',
     'whenever a push to this branch reaches its webhook, and when an Admin clicks **Sync now**.',
     '',
     '| File | What it holds |',
@@ -273,24 +273,24 @@ export function buildReadme({ repoPath = 'teamspace', title = 'Teamspace' } = {}
     '',
     '## How changes flow',
     '',
-    '- Everyday edits made in Teamspace (look, apps, shortcuts, AI settings, team notes, pins and skill switches) are committed here directly in the background, changing only the edited fields.',
+    '- Everyday edits made in Workplane (look, apps, shortcuts, AI settings, team notes, pins and skill switches) are committed here directly in the background, changing only the edited fields.',
     '- Governed changes arrive as pull requests: by default team catalog changes, team skill content and rollbacks. Set `governance.prRequiredFor` in `console.json` to choose the list.',
-    '- Edits made here apply to Teamspace on the next push, except for a value someone changed in Teamspace since the last sync: Teamspace keeps that one and writes it back.',
-    '- Merge a pull request to apply it. Teamspace keeps using this branch until then.',
-    '- To roll back, use **Settings → Repo → Roll back to this version** in Teamspace, or revert the commit here.',
-    '- If a file fails validation, Teamspace applies nothing and keeps the last good configuration.',
+    '- Edits made here apply to Workplane on the next push, except for a value someone changed in Workplane since the last sync: Workplane keeps that one and writes it back.',
+    '- Merge a pull request to apply it. Workplane keeps using this branch until then.',
+    '- To roll back, use **Settings → Repo → Roll back to this version** in Workplane, or revert the commit here.',
+    '- If a file fails validation, Workplane applies nothing and keeps the last good configuration.',
     '',
     '## What never goes here',
     '',
     'Secrets, tokens, member emails and personal preferences. Team membership stays in IBM Cloud IAM access groups.',
     '',
-    `To deploy a fresh Teamspace from this folder, deploy it with \`team_repo\` set to this repository and \`team_repo_path = "${repoPath}"\`.`,
+    `To deploy a fresh Workplane from this folder, deploy it with \`team_repo\` set to this repository and \`team_repo_path = "${repoPath}"\`.`,
     ''
   ].join('\n');
 }
 
 /** Files (relative to the repo folder) for a model. */
-export function filesFromModel(model, { repoPath = 'teamspace' } = {}) {
+export function filesFromModel(model, { repoPath = 'workplane' } = {}) {
   const files = new Map();
   files.set('console.json', `${JSON.stringify(model.console, null, 2)}\n`);
   files.set('notes.md', scrubEmails(notesToMarkdown(model.notes)));
@@ -299,7 +299,7 @@ export function filesFromModel(model, { repoPath = 'teamspace' } = {}) {
     const s = model.skills[name];
     files.set(`skills/${name}/SKILL.md`, withEnabledFlag(s.content, name, s.enabled));
   }
-  files.set('README.md', buildReadme({ repoPath, title: model.console?.title || 'Teamspace' }));
+  files.set('README.md', buildReadme({ repoPath, title: model.console?.title || 'Workplane' }));
   return files;
 }
 
@@ -357,8 +357,8 @@ export function modelFromFiles(files) {
   }
 
   for (const file of files.keys()) {
-    // projects/ is reserved for project configuration that Teamspace proposes through governedChange.
-    if (!REPO_FILES.includes(file) && !file.startsWith('skills/') && !file.startsWith('projects/')) warnings.push(`${file} is not a Teamspace file and was ignored`);
+    // projects/ is reserved for project configuration that Workplane proposes through governedChange.
+    if (!REPO_FILES.includes(file) && !file.startsWith('skills/') && !file.startsWith('projects/')) warnings.push(`${file} is not a Workplane file and was ignored`);
   }
 
   if (errors.length) return { model: null, errors, warnings };

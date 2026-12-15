@@ -85,7 +85,7 @@ resource "ibm_cos_bucket" "data" {
   resource_instance_id = local.cos_crn
   region_location      = var.region
   storage_class        = "smart"
-  # Empty the bucket on destroy, so undeploy (and Teamspace's self-destruct timer) always succeeds.
+  # Empty the bucket on destroy, so undeploy (and Workplane's self-destruct timer) always succeeds.
   force_delete = true
 }
 

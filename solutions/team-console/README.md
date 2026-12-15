@@ -1,6 +1,6 @@
-# Teamspace: IBM Cloud deployable architecture
+# Workplane: IBM Cloud deployable architecture
 
-Teamspace gives your team one home page for its IBM Cloud work, and gives every teammate's AI coding agent the same team context:
+Workplane gives your team one home page for its IBM Cloud work, and gives every teammate's AI coding agent the same team context:
 - **Apps:** tiles for the IBM Cloud consoles your team uses.
 - **Projects:** each project with its outputs.
 - **What needs attention:** failed deploys, drift and IBM Cloud status notices.
@@ -12,7 +12,7 @@ It costs $0 a month on free plans.
 
 The app runs as its own trusted profile, limited to its two team access groups, its App ID, its config bucket, projects in its resource group, the Team Catalog, watsonx.ai and inviting people into the account. Set `enable_invites = false` to drop the invite permission (Admins can then add only people already in the account).
 
-Set `team_repo` (plus `github_token` to save changes) to keep the Teamspace configuration as code in a GitHub repo folder; see [Configuration as code (GitHub)](../../docs/team-console.md#configuration-as-code-github).
+Set `team_repo` (plus `github_token` to save changes) to keep the Workplane configuration as code in a GitHub repo folder; see [Configuration as code (GitHub)](../../docs/team-console.md#configuration-as-code-github).
 
 ## Variations ($0)
 
@@ -27,11 +27,10 @@ Set `team_repo` (plus `github_token` to save changes) to keep the Teamspace conf
 
 ## After you deploy
 
-1. When the deploy finishes, IBM Cloud Projects shows the configuration's next steps with an **Open Teamspace** link (`next_step_primary_url`). If you don't see it, open the configuration's **Outputs** and use `teamspace_url`.
-2. First visit: reveal the sensitive `teamspace_launch_url` output in the same Outputs list and open it. It signs the deployer in once as Admin, without a password.
-3. Later visits: sign in at `teamspace_url` with your IBM Cloud email (Google, or email and password). Only members of the Teamspace `Users` or `Admins` access group get in.
+1. When the deploy finishes, IBM Cloud Projects shows the configuration's next steps with an **Open Workplane** link (`next_step_primary_url`). If you don't see it, open the configuration's **Outputs** and use `workplane_url`.
+2. First visit: reveal the sensitive `workplane_launch_url` output in the same Outputs list and open it. It signs the deployer in once as Admin, without a password.
+3. Later visits: sign in at `workplane_url` with your IBM Cloud email (Google, or email and password). Only members of the Workplane `Users` or `Admins` access group get in.
 
-`console_url` and `console_launch_url` still work as deprecated aliases of `teamspace_url` and `teamspace_launch_url`.
 
 The [owner and developer guide](../../docs/team-console.md) covers:
 - every feature;

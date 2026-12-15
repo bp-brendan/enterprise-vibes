@@ -11,7 +11,7 @@ if (config.appRole === 'teardown') {
     import('./services/ibmProjects.js'),
     import('./teardown.js')
   ]);
-  const iamClient = createIamClient(config, { productLabel: 'Teamspace teardown' });
+  const iamClient = createIamClient(config, { productLabel: 'Workplane teardown' });
   try {
     await runTeardown({ config, projectsService: createProjectsService(config, { iamClient }) });
     process.exit(0);
@@ -29,7 +29,7 @@ store
   })
   // Configuration as code: a linked repo is imported on every start, so a fresh deployment pointed at the
   // same repo comes up with the team's whole configuration.
-  .then(() => repoSync.importNow({ actor: 'Teamspace start-up', reason: 'start' }))
+  .then(() => repoSync.importNow({ actor: 'Workplane start-up', reason: 'start' }))
   .then((result) => {
     if (result && result.connected !== false) {
       console.log(JSON.stringify({ level: 'info', msg: 'Repo sync on start', ok: result.ok, empty: Boolean(result.empty), commitSha: result.commitSha || null }));
@@ -43,7 +43,7 @@ server.listen(config.port, '0.0.0.0', () => {
   console.log(
     JSON.stringify({
       level: 'info',
-      msg: 'Teamspace listening',
+      msg: 'Workplane listening',
       port: config.port,
       demoMode: config.demoMode,
       storageMode: config.storageMode

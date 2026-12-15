@@ -8,7 +8,7 @@ import { createWatsonxService } from '../src/services/watsonx.js';
 import { createStore } from '../src/store.js';
 import { fakeIamService, jsonResponse, makeTempDir, PROD_ENV, startServer } from './helpers.js';
 
-const LLM_KEY = 'sk-teamspaceTestLlmKey0123456789abcdef'; // pragma: allowlist secret
+const LLM_KEY = 'sk-workplaneTestLlmKey0123456789abcdef'; // pragma: allowlist secret
 const SM_KEY = 'sk-fromSecretsManager0123456789abcdef'; // pragma: allowlist secret
 const ACCOUNT = '0123456789abcdef0123456789abcdef'; // pragma: allowlist secret
 const SM_GUID = '11111111-2222-3333-4444-555555555555';

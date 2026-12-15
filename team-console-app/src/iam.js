@@ -20,7 +20,7 @@ export function createIamClient(
     now = () => Date.now(),
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     retryWindowMs = STARTUP_RETRY_WINDOW_MS,
-    // Who the "could not get credentials" message names, e.g. 'The studio' or 'Team Console'.
+    // Who the "could not get credentials" message names, e.g. 'The studio' or 'Workplane'.
     productLabel = 'The app'
   } = {}
 ) {

@@ -17,7 +17,7 @@ test('normalizes clientInfo.name and OAuth client_name spellings to one client i
     orchestrate: ['watsonx Orchestrate', 'watsonx Orchestrate (deploy)', 'watsonx Orchestrate (write)', 'wxo-agent']
   };
   for (const [id, names] of Object.entries(cases)) for (const n of names) assert.equal(agentClientId(n), id, n);
-  for (const n of ['', 'mcp', 'my script', 'teamspace-connection-test', 'bobcat', 'precursor', 'decode']) assert.equal(agentClientId(n), '', n);
+  for (const n of ['', 'mcp', 'my script', 'workplane-connection-test', 'bobcat', 'precursor', 'decode']) assert.equal(agentClientId(n), '', n);
   assert.equal(normalizeClientName('Claude-Code/1.2'), 'claude code 1 2');
 });
 

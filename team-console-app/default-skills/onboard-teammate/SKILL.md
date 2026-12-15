@@ -1,6 +1,6 @@
 ---
 name: onboard-teammate
-description: Guide new engineers through Teamspace orientation, service locations, role verification, MCP setup, and sandbox project creation.
+description: Guide new engineers through Workplane orientation, service locations, role verification, MCP setup, and sandbox project creation.
 steps:
   - title: Know the team
     prompt: Read team notes, then find your daily apps and projects on Home.

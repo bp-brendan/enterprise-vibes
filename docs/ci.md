@@ -19,11 +19,11 @@ Every job has `timeout-minutes`. Caches cover npm (`ci/e2e`), the Playwright bro
 | Job | Area (PR filter) | Checks |
 | --- | --- | --- |
 | Node.js 22 App Tests | `app/` | `node --test` with built-in coverage. Fails below the floor. |
-| Teamspace App Tests | `team-console-app/`, Teamspace Terraform, catalog | Same as above, plus fleet_policy key parity (`test/fleet-keys-parity.test.js`) and the da-kit check. |
+| Workplane App Tests | `team-console-app/`, Workplane Terraform, catalog | Same as above, plus fleet_policy key parity (`test/fleet-keys-parity.test.js`) and the da-kit check. |
 | Compliance guardrails | every run | `ci/check_compliance.py`: catalog labels (60 characters, no IBM Cloud, company name or pricing), no `@ibm.com` addresses or internal IBM hosts, no former name in user-facing text. |
-| Teamspace Broker Tests | `teamspace-broker/` | Same as above. |
-| Browser smoke & accessibility | app or Teamspace `src/`, `public/`, `ci/e2e/` | Headless Chromium with Playwright and axe-core, installed in the job only. `smoke.mjs` loads Teamspace (`DEMO_MODE`) in light, dark and the High contrast theme, and the Clubhouse studio (local storage, mock watsonx.ai, launch link) in light and dark, at 360, 768 and 1440 px, then opens every drawer and tab. Fails on console or page errors, serious or critical axe findings (WCAG 2.2 A/AA; enhanced 7:1 contrast in High contrast) not listed in `ci/e2e/axe-baseline.json` (empty), controls under 44 × 44 px, and missing or covered focus rings. `keyboard.mjs` then checks keyboard flows (Enter opens each drawer, focus stays in, Escape returns focus), header stability across views, reduced motion, reflow at 320/640 px, text spacing, forced colors, Home cards that never trap scrolling, drag reorder and tabless drawer spacing. See [Accessibility](accessibility.md). Screenshots are uploaded as an artifact. |
-| MCP conformance | Teamspace `src/`, `ci/mcp/` | The official Python `mcp` SDK, 1.x and 2.x, runs initialize, tools, prompts, resources and call_tool against a local Teamspace (`ci/mcp/conformance.py`), then the real SDK clients with a static key and with MCP OAuth sign-in against a production-mode Teamspace (`test/mcp-python-sdk.test.js`, `test/mcp-oauth-python.test.js`). |
+| Workplane Broker Tests | `teamspace-broker/` | Same as above. |
+| Browser smoke & accessibility | app or Workplane `src/`, `public/`, `ci/e2e/` | Headless Chromium with Playwright and axe-core, installed in the job only. `smoke.mjs` loads Workplane (`DEMO_MODE`) in light, dark and the High contrast theme, and the Clubhouse studio (local storage, mock watsonx.ai, launch link) in light and dark, at 360, 768 and 1440 px, then opens every drawer and tab. Fails on console or page errors, serious or critical axe findings (WCAG 2.2 A/AA; enhanced 7:1 contrast in High contrast) not listed in `ci/e2e/axe-baseline.json` (empty), controls under 44 × 44 px, and missing or covered focus rings. `keyboard.mjs` then checks keyboard flows (Enter opens each drawer, focus stays in, Escape returns focus), header stability across views, reduced motion, reflow at 320/640 px, text spacing, forced colors, Home cards that never trap scrolling, drag reorder and tabless drawer spacing. See [Accessibility](accessibility.md). Screenshots are uploaded as an artifact. |
+| MCP conformance | Workplane `src/`, `ci/mcp/` | The official Python `mcp` SDK, 1.x and 2.x, runs initialize, tools, prompts, resources and call_tool against a local Workplane (`ci/mcp/conformance.py`), then the real SDK clients with a static key and with MCP OAuth sign-in against a production-mode Workplane (`test/mcp-python-sdk.test.js`, `test/mcp-oauth-python.test.js`). |
 | Catalog Manifest & SVG Validation | catalog, solutions, modules | `ci/validate_catalog.py` (Terraform parity per flavor, paid add-on rules), SVG well-formedness, App ID logo firewall, starter-template manifests. |
 | Docs links | `*.md` | Relative links and `#anchors` (offline). External links run nightly and only report (`ci/check_links.py --external`). |
 | Terraform Format, Validate, Test & Lock | `solutions/`, `modules/`, `starter-templates/` | `fmt`, `validate`, lock file. For each solution, a plan-only `terraform test` per catalog flavor with mocked providers (`ci/tftest/`). |
@@ -54,8 +54,8 @@ IBM detect-secrets matches findings to `.secrets.baseline` by file and hashed se
 
 ```sh
 ci/node-coverage.sh team-console-app 87 72 79
-cd ci/e2e && npm ci && npx playwright install chromium && node smoke.mjs && node keyboard.mjs   # or: THEMES=light VIEWPORTS=1440 node smoke.mjs teamspace
-python3 -m pip install 'mcp<2' && python3 ci/mcp/conformance.py http://127.0.0.1:8181/mcp   # Teamspace on :8181 with DEMO_MODE=true
+cd ci/e2e && npm ci && npx playwright install chromium && node smoke.mjs && node keyboard.mjs   # or: THEMES=light VIEWPORTS=1440 node smoke.mjs workplane
+python3 -m pip install 'mcp<2' && python3 ci/mcp/conformance.py http://127.0.0.1:8181/mcp   # Workplane on :8181 with DEMO_MODE=true
 python3 ci/tftest/flavor_tests.py solutions/quickstart && cd solutions/quickstart && terraform init -backend=false && terraform test -test-directory=tftest-ci
 python3 ci/check_links.py [--external]
 ```

@@ -5,7 +5,7 @@ name: Enterprise Vibes CI
 on:
   push:
     branches: [main]
-    # v* releases Enterprise Vibes Clubhouse; tc-v* releases Teamspace.
+    # v* releases Enterprise Vibes Clubhouse; tc-v* releases Workplane.
     tags: ['v*', 'tc-v*']
   pull_request:
     branches: [main]
@@ -32,7 +32,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       clubhouse: ${{ steps.areas.outputs.clubhouse }}
-      teamspace: ${{ steps.areas.outputs.teamspace }}
+      workplane: ${{ steps.areas.outputs.workplane }}
       broker: ${{ steps.areas.outputs.broker }}
       terraform: ${{ steps.areas.outputs.terraform }}
       catalog: ${{ steps.areas.outputs.catalog }}
@@ -65,9 +65,9 @@ jobs:
         run: node ci/check-da-kit.mjs app/src
 
   team-console-app-tests:
-    name: Teamspace Node.js 22 App Tests
+    name: Workplane Node.js 22 App Tests
     needs: changes
-    if: needs.changes.outputs.teamspace == 'true'
+    if: needs.changes.outputs.workplane == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -75,13 +75,13 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-      - name: Run zero-dependency Teamspace test suite with coverage (lines/branches/functions floors)
+      - name: Run zero-dependency Workplane test suite with coverage (lines/branches/functions floors)
         run: ci/node-coverage.sh team-console-app 87 72 79
       - name: Shared da-kit files are unedited
         run: node ci/check-da-kit.mjs team-console-app/src
 
   teamspace-broker-tests:
-    name: Teamspace Broker Node.js 22 Tests
+    name: Workplane Broker Node.js 22 Tests
     needs: changes
     if: needs.changes.outputs.broker == 'true'
     runs-on: ubuntu-latest
@@ -94,7 +94,7 @@ jobs:
       - name: Run zero-dependency broker test suite (OSB, metering, reconciliation) with coverage
         run: ci/node-coverage.sh teamspace-broker 92 80 86
 
-  # Headless Chromium against both apps on localhost (Teamspace DEMO_MODE, Clubhouse local storage with mock
+  # Headless Chromium against both apps on localhost (Workplane DEMO_MODE, Clubhouse local storage with mock
   # watsonx.ai): Home at 360/768/1440 in light, dark and High contrast, every drawer and tab, console errors, axe-core
   # WCAG 2.2 AA (serious/critical fail; baseline empty), 44px targets and focus rings; then keyboard flows, reduced
   # motion, reflow, text spacing and forced colors (docs/accessibility.md). Playwright is a dev dependency of ci/e2e
@@ -125,12 +125,12 @@ jobs:
         if: steps.pw-cache.outputs.cache-hit != 'true'
         working-directory: ci/e2e
         run: npx playwright install --only-shell chromium
-      - name: Smoke test Teamspace and the Clubhouse studio
+      - name: Smoke test Workplane and the Clubhouse studio
         working-directory: ci/e2e
         env:
           SCREENSHOT_DIR: ${{ runner.temp }}/screenshots
         run: node smoke.mjs
-      - name: Keyboard flows, reduced motion, reflow, text spacing and forced colors (Teamspace)
+      - name: Keyboard flows, reduced motion, reflow, text spacing and forced colors (Workplane)
         if: success() || failure()
         working-directory: ci/e2e
         env:
@@ -145,7 +145,7 @@ jobs:
           if-no-files-found: ignore
 
   # The official Python MCP SDK (used by watsonx Orchestrate and most Python agents), 1.x and 2.x lines, against a
-  # local Teamspace: initialize, list/call tools, prompts and resources.
+  # local Workplane: initialize, list/call tools, prompts and resources.
   mcp-conformance:
     name: MCP conformance (Python SDK ${{ matrix.sdk }})
     needs: changes
@@ -168,22 +168,22 @@ jobs:
           cache-dependency-path: ci/mcp/requirements-${{ matrix.sdk }}.txt
       - name: Install the mcp SDK (CI only)
         run: python -m pip install --disable-pip-version-check -r ci/mcp/requirements-${{ matrix.sdk }}.txt
-      - name: Start Teamspace (DEMO_MODE, local storage)
+      - name: Start Workplane (DEMO_MODE, local storage)
         working-directory: team-console-app
         run: |
-          DEMO_MODE=true PORT=8181 DATA_DIR="$RUNNER_TEMP/tc-data" nohup node src/index.js > "$RUNNER_TEMP/teamspace.log" 2>&1 &
+          DEMO_MODE=true PORT=8181 DATA_DIR="$RUNNER_TEMP/tc-data" nohup node src/index.js > "$RUNNER_TEMP/workplane.log" 2>&1 &
           for i in $(seq 1 40); do curl -sf http://127.0.0.1:8181/healthz >/dev/null && exit 0; sleep 0.5; done
-          cat "$RUNNER_TEMP/teamspace.log"; exit 1
+          cat "$RUNNER_TEMP/workplane.log"; exit 1
       - name: Run the conformance client
         run: |
           python -m pip show mcp | grep -i '^version' | tee -a "$GITHUB_STEP_SUMMARY"
           python -I ci/mcp/conformance.py http://127.0.0.1:8181/mcp
-      - name: Real SDK clients against a production-mode Teamspace (static key and MCP OAuth sign-in)
+      - name: Real SDK clients against a production-mode Workplane (static key and MCP OAuth sign-in)
         working-directory: team-console-app
         run: MCP_PYTHON="$(command -v python)" node --test test/mcp-python-sdk.test.js test/mcp-oauth-python.test.js
-      - name: Teamspace log
+      - name: Workplane log
         if: failure()
-        run: cat "$RUNNER_TEMP/teamspace.log"
+        run: cat "$RUNNER_TEMP/workplane.log"
 
   catalog-and-diagram-validation:
     name: Catalog Manifest & Carbon SVG Validation
@@ -515,9 +515,9 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   team-console-container-publish:
-    name: Build & Push Teamspace Container
+    name: Build & Push Workplane Container
     needs: [app-tests, team-console-app-tests, catalog-and-diagram-validation, terraform-lint, tflint, go-vet]
-    # Teamspace has its own release line: tc-vX.Y.Z tags publish team-console:vX.Y.Z.
+    # Workplane has its own release line: tc-vX.Y.Z tags publish team-console:vX.Y.Z.
     if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/tc-v') || github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -565,7 +565,7 @@ jobs:
     needs: changes
     if: >-
       startsWith(github.ref, 'refs/tags/') || github.event_name == 'schedule' ||
-      (github.event_name == 'pull_request' && (needs.changes.outputs.clubhouse == 'true' || needs.changes.outputs.teamspace == 'true'))
+      (github.event_name == 'pull_request' && (needs.changes.outputs.clubhouse == 'true' || needs.changes.outputs.workplane == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

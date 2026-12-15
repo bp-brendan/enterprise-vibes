@@ -26,7 +26,7 @@ function when(iso) {
 
 /** Markdown lines for a list of events, for the brief prompt and the event_list fallback. */
 export function eventLines(events) {
-  return events.map((e) => `- ${when(e.at)} · ${e.actor || 'Teamspace'}: ${String(e.detail || e.action).replace(/\s+/g, ' ').trim()}`);
+  return events.map((e) => `- ${when(e.at)} · ${e.actor || 'Workplane'}: ${String(e.detail || e.action).replace(/\s+/g, ' ').trim()}`);
 }
 
 /**

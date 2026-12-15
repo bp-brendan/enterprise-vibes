@@ -1,6 +1,6 @@
 # Fonts
 
-Teamspace self-hosts these font families (latin subset, `.woff2`) so pages load fonts only from their own origin.
+Workplane self-hosts these font families (latin subset, `.woff2`) so pages load fonts only from their own origin.
 Each folder holds the family's licence as `OFL.txt`. All are licensed under the SIL Open Font License, Version 1.1.
 Files come from the [Fontsource](https://fontsource.org) packages (v5.3).
 

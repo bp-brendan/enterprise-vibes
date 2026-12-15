@@ -281,7 +281,7 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
     return Object.fromEntries(pairs.filter(([, v]) => v));
   }
 
-  /** IBM Cloud notices matched to the team (projects' resources and regions, Teamspace, apps, platform), ranked. */
+  /** IBM Cloud notices matched to the team (projects' resources and regions, Workplane, apps, platform), ranked. */
   function matchNotices(notices, { projects = [], resourcesByProject = {}, apps = [] } = {}) {
     const footprint = buildTeamFootprint({
       projects,
@@ -314,7 +314,7 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
     const allIbmNotices = ibmRssResult?.kind === 'xml' ? parseRssOrAtomNotices(ibmRssResult.data) : [];
     // App tiles only react to notices in the team's regions (unless everything was asked for).
     const regionNotices = showAll ? allIbmNotices : allIbmNotices.filter((n) => noticeInTeamRegions(n, context.regions));
-    // Match each notice to what the team uses: its projects' deployed resources and regions, Teamspace, its apps.
+    // Match each notice to what the team uses: its projects' deployed resources and regions, Workplane, its apps.
     const resourcesByProject = allIbmNotices.length ? await resourcesFor(projects) : {};
     const ranked = matchNotices(allIbmNotices, { projects, resourcesByProject, apps: context.relevantApps });
     const matchedNotices = ranked.filter((r) => r.match.matched);
@@ -494,7 +494,7 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
    * IBM Cloud status for AI: incidents, degradations and planned maintenance from the IBM Cloud status feed (cached
    * CACHE_TTL_MS; `ageSeconds` says how old), each with its regions, services, publish time and the team projects it
    * may affect (`affects`), and `matched` when it touches anything the team uses (its projects' resources and regions,
-   * Teamspace, its apps, the platform). Matched notices come first, best match first; unrelated ones are capped.
+   * Workplane, its apps, the platform). Matched notices come first, best match first; unrelated ones are capped.
    * Never throws.
    */
   async function getIbmCloudStatus({ projects = null, resourcesByProject = {}, apps = [], unrelatedCap = 3 } = {}) {
@@ -505,14 +505,14 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
     if (config.demoMode) {
       raw = DEMO_IBM_NOTICES.map((n) => ({ ...n, searchText: n.title.toLowerCase() }));
     } else if (config.disableLiveStatusFetch) {
-      return { available: false, reason: 'IBM Cloud status checks are off in this Teamspace.', notices: [] };
+      return { available: false, reason: 'IBM Cloud status checks are off in this Workplane.', notices: [] };
     } else {
       const feed = await fetchCached(IBM_CLOUD_STATUS_RSS_URL, 'application/rss+xml, application/xml, text/xml');
       if (feed?.kind !== 'xml') return { available: false, reason: 'IBM Cloud status feed unavailable right now.', notices: [] };
       fetchedAt = feedCache.get(IBM_CLOUD_STATUS_RSS_URL)?.at || fetchedAt;
       raw = parseRssOrAtomNotices(feed.data);
     }
-    // Matched the same way as the Status pulse: projects' deployed resources and regions, Teamspace, apps, platform.
+    // Matched the same way as the Status pulse: projects' deployed resources and regions, Workplane, apps, platform.
     const ranked = matchNotices(raw, { projects: Array.isArray(list) ? list : [], resourcesByProject, apps });
     const notices = ranked.map(({ notice: n, match, noticeRegions, isGlobal }) => {
       const text = n.searchText || n.title.toLowerCase();
@@ -546,7 +546,7 @@ export function createStatusService(config, { projectsService, fetchImpl = globa
   }
 
   /**
-   * The one shared notice for an active IBM Cloud incident that may break Teamspace (IAM first), from the cached
+   * The one shared notice for an active IBM Cloud incident that may break Workplane (IAM first), from the cached
    * status feed: { label, text, title, url, statusUrl } or null. Never throws.
    */
   async function getPlatformIncident() {

@@ -1,5 +1,5 @@
 /**
- * An in-memory stand-in for the parts of the GitHub REST API that Teamspace uses. It backs the tests and
+ * An in-memory stand-in for the parts of the GitHub REST API that Workplane uses. It backs the tests and
  * the optional demo repo (DEMO_MODE=true with DEMO_REPO=true). It is never used against a real deployment.
  */
 import crypto from 'node:crypto';
@@ -13,7 +13,7 @@ function json(body, status = 200) {
 }
 
 export function createFakeGithub({
-  repo = 'acme/teamspace-config',
+  repo = 'acme/workplane-config',
   branch = 'main',
   files = {},
   token = 'ghp_fake_token_for_tests', // pragma: allowlist secret
@@ -39,7 +39,7 @@ export function createFakeGithub({
     return treeSha;
   }
 
-  function putCommit({ fileMap, parents, message, author = 'teamspace-bot' }) {
+  function putCommit({ fileMap, parents, message, author = 'workplane-bot' }) {
     const treeSha = putTree(fileMap);
     clock += 60_000;
     const date = new Date(clock).toISOString();
@@ -71,7 +71,7 @@ export function createFakeGithub({
   }
 
   /** Apply `{ path: content|null }` to the branch as one commit (simulates someone pushing). */
-  function pushFiles(changes, { message = 'Update Teamspace config', author = 'octo-admin', to = branch } = {}) {
+  function pushFiles(changes, { message = 'Update Workplane config', author = 'octo-admin', to = branch } = {}) {
     const head = branches.get(to);
     const next = filesAt(head);
     for (const [p, content] of Object.entries(changes)) {
@@ -191,7 +191,7 @@ export function createFakeGithub({
     }
     if (rest === '/git/commits' && method === 'POST') {
       const fileMap = new Map(trees.get(body.tree));
-      const sha = putCommit({ fileMap, parents: body.parents || [], message: body.message, author: 'teamspace-bot' });
+      const sha = putCommit({ fileMap, parents: body.parents || [], message: body.message, author: 'workplane-bot' });
       return json({ sha }, 201);
     }
     if ((m = rest.match(/^\/git\/refs\/heads\/(.+)$/)) && method === 'PATCH') {

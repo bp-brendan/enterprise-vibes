@@ -1,6 +1,6 @@
-# Teamspace broker runbook
+# Workplane broker runbook
 
-Operating the broker that meters the Teamspace service on IBM Cloud. Everything here runs on the Cloudflare Workers
+Operating the broker that meters the Workplane service on IBM Cloud. Everything here runs on the Cloudflare Workers
 free plan and free GitHub Actions: there is no paid redundancy.
 
 ## Health
@@ -53,8 +53,8 @@ it. GitHub emails repo watchers about new issues.
 
 ## Teardown and billing stop
 
-**How it stops.** Deleting a Teamspace deployment (`terraform destroy`, undeploying its configuration in IBM Cloud
-Projects, or a self-destruct undeploy) deletes the `ibm_resource_instance.teamspace` resource in
+**How it stops.** Deleting a Workplane deployment (`terraform destroy`, undeploying its configuration in IBM Cloud
+Projects, or a self-destruct undeploy) deletes the `ibm_resource_instance.workplane` resource in
 `modules/team-console-core/subscription.tf`. That resource has no `prevent_destroy` or `ignore_changes`, and nothing
 references it, so Terraform deletes it in its first wave even if another resource fails to delete
 (`test/teardown.test.js` guards this). IBM then calls the broker:
@@ -110,5 +110,5 @@ npx wrangler deploy
 curl -s https://broker.madewithbestpractice.com/health
 ```
 
-Support boundary: this broker and Teamspace are supported by the Teamspace provider; IBM Cloud account, billing and
+Support boundary: this broker and Workplane are supported by the Workplane provider; IBM Cloud account, billing and
 platform issues go to IBM Cloud Support.

@@ -238,7 +238,7 @@ test('team settings sync into the private version configuration, and taking them
   }
 });
 
-test('a settings sync IBM Cloud refuses is kept in Teamspace and marked to retry', async () => {
+test('a settings sync IBM Cloud refuses is kept in Workplane and marked to retry', async () => {
   const t = await setup();
   try {
     await t.add();
@@ -250,7 +250,7 @@ test('a settings sync IBM Cloud refuses is kept in Teamspace and marked to retry
     await t.run();
     const e = await t.entry();
     assert.equal(e.sync.state, 'failed');
-    assert.match(e.sync.error, /Saved in Teamspace/);
+    assert.match(e.sync.error, /Saved in Workplane/);
     assert.deepEqual(e.team.defaults, { region: 'eu-de' });
     assert.deepEqual(teamDefaultsToSend(withTeamSettings(e)), { region: 'eu-de' }, 'deploys still get the team default');
   } finally {
@@ -418,9 +418,9 @@ test('API: an entry that only has the old empty shell offers Finish import, whic
 
 test('API: with a repo that requires review, team settings and version updates open a pull request', async () => {
   const files = await loadRepoFixture('valid');
-  const catalog = JSON.parse(files['teamspace/catalog.json']);
+  const catalog = JSON.parse(files['workplane/catalog.json']);
   catalog.ibmArchitectures = [{ id: 'ibm-off-1', name: 'vpc-da', label: 'VPC DA', catalogId: PUBLIC_CATALOG_ID, offeringId: 'off-1', version: '1.0.0' }];
-  files['teamspace/catalog.json'] = JSON.stringify(catalog, null, 2);
+  files['workplane/catalog.json'] = JSON.stringify(catalog, null, 2);
   const github = fakeGithub({ files });
   const { srv } = await liveServer(repoEnv(), { githubFetch: github.fetch, repoSyncDelayMs: 0 });
   try {
@@ -436,7 +436,7 @@ test('API: with a repo that requires review, team settings and version updates o
     entry = (await srv.store.getConfig()).teamCatalogDAs[0];
     assert.equal(entry.team, undefined, 'nothing changes until the PR merges');
     const pr = github.pulls[0];
-    const proposed = JSON.parse(github.filesAt(github.branches.get(pr.head)).get('teamspace/catalog.json'));
+    const proposed = JSON.parse(github.filesAt(github.branches.get(pr.head)).get('workplane/catalog.json'));
     assert.deepEqual(proposed.ibmArchitectures[0].team, { defaults: { prefix: 'acme' }, hidden: [], locked: [] });
 
     github.merge(1);

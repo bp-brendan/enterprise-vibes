@@ -8,7 +8,7 @@ export const OUTAGE_CODE = 'ibm_cloud_outage';
 const RECENT_MS = 2 * 60 * 1000;
 const NETWORK_CODES = new Set(['ECONNRESET', 'ECONNREFUSED', 'ENOTFOUND', 'ETIMEDOUT', 'EAI_AGAIN', 'EPIPE', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_SOCKET', 'UND_ERR_HEADERS_TIMEOUT']);
 
-/** What each IBM Cloud dependency is called, and what fails without it. `{p}` is the product ("Teamspace"). */
+/** What each IBM Cloud dependency is called, and what fails without it. `{p}` is the product ("Workplane"). */
 const SERVICES = {
   iam: { name: 'IBM Cloud sign-in (IAM)', upstream: 'IBM Cloud IAM', impact: '{p} can’t reach your projects' },
   projects: { name: 'IBM Cloud Projects', upstream: 'IBM Cloud Projects', impact: '{p} can’t load your projects' },

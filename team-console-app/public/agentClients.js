@@ -5,7 +5,7 @@
  * Brand marks: none are shipped. Each vendor's guidelines were checked on 2026-12-14 and none allows a third party
  * to show its mark as "works with" in a product UI without prior approval, or allows the tinting we'd need (see
  * icons/NOTICE.md, "Agent client marks"). So every client shows its product name in text with a Carbon icon (Apache-2.0):
- * IBM Bob and watsonx Orchestrate keep Teamspace's tinted Carbon icons, coding tools a neutral terminal or code icon.
+ * IBM Bob and watsonx Orchestrate keep Workplane's tinted Carbon icons, coding tools a neutral terminal or code icon.
  * To add a mark later: get written approval, self-host the vendor's unaltered single-colour SVG, set `mark` below and
  * record the approval and guideline URL in icons/NOTICE.md.
  */

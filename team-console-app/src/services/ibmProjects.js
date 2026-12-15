@@ -308,7 +308,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
   }
 
   /**
-   * With project discovery on, Teamspace can see every project in the account. The team's list keeps to its own
+   * With project discovery on, Workplane can see every project in the account. The team's list keeps to its own
    * resource group plus the projects an Admin added; the rest are suggestions (listSuggestions, Admins only).
    */
   async function teamOnly(live) {
@@ -392,7 +392,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
       logError('Projects API list failed', err);
       const unavailable = keepUpstream(projectsUnavailableError(err?.message || ''), err);
       // IBM Cloud itself is down (IAM or Projects 5xx, timeout): say so plainly.
-      const outage = asOutage(err, 'Teamspace');
+      const outage = asOutage(err, 'Workplane');
       if (outage) Object.assign(unavailable, { message: outage.message, outage: outage.outage, upstream: outage.upstream });
       throw unavailable;
     }
@@ -648,7 +648,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
   }
 
   /**
-   * Whether this Teamspace (its trusted profile) can see a project, for importing one the team was just given access
+   * Whether this Workplane (its trusted profile) can see a project, for importing one the team was just given access
    * to. Projects the profile can read show up in listProjects on their own, wherever their resource group is.
    */
   async function checkProjectAccess(projectId) {
@@ -732,17 +732,17 @@ export function parseProjectRef(raw) {
   return id;
 }
 
-/** The access a project needs to join this Teamspace, as IBM Cloud CLI commands and console links. */
+/** The access a project needs to join this Workplane, as IBM Cloud CLI commands and console links. */
 export function projectImportSteps(config, projectId) {
-  const users = config.usersAccessGroupId || '<TEAMSPACE_USERS_GROUP_ID>';
-  const admins = config.adminsAccessGroupId || '<TEAMSPACE_ADMINS_GROUP_ID>';
-  const profile = config.trustedProfileId || '<TEAMSPACE_TRUSTED_PROFILE_ID>';
+  const users = config.usersAccessGroupId || '<WORKPLANE_USERS_GROUP_ID>';
+  const admins = config.adminsAccessGroupId || '<WORKPLANE_ADMINS_GROUP_ID>';
+  const profile = config.trustedProfileId || '<WORKPLANE_TRUSTED_PROFILE_ID>';
   const target = `--service-name project --service-instance ${projectId}`;
   return {
     grants: [
-      { who: 'Teamspace Users (everyone on the team)', roles: ['Viewer', 'Editor'] },
-      { who: 'Teamspace Admins', roles: ['Administrator'] },
-      { who: 'Teamspace itself, so it can list the project', roles: ['Viewer', 'Editor'] }
+      { who: 'Workplane Users (everyone on the team)', roles: ['Viewer', 'Editor'] },
+      { who: 'Workplane Admins', roles: ['Administrator'] },
+      { who: 'Workplane itself, so it can list the project', roles: ['Viewer', 'Editor'] }
     ],
     commands: [
       `ibmcloud iam access-group-policy-create ${users} --roles Viewer,Editor ${target}`,
@@ -750,9 +750,9 @@ export function projectImportSteps(config, projectId) {
       `ibmcloud iam trusted-profile-policy-create ${profile} --roles Viewer,Editor ${target}`
     ].join('\n'),
     consoleLinks: [
-      { label: 'Teamspace Users group access', url: `https://cloud.ibm.com/iam/groups/${encodeURIComponent(users)}?tab=access` },
-      { label: 'Teamspace Admins group access', url: `https://cloud.ibm.com/iam/groups/${encodeURIComponent(admins)}?tab=access` },
-      { label: 'Teamspace trusted profile access', url: `https://cloud.ibm.com/iam/trusted-profiles/${encodeURIComponent(profile)}?tab=access` }
+      { label: 'Workplane Users group access', url: `https://cloud.ibm.com/iam/groups/${encodeURIComponent(users)}?tab=access` },
+      { label: 'Workplane Admins group access', url: `https://cloud.ibm.com/iam/groups/${encodeURIComponent(admins)}?tab=access` },
+      { label: 'Workplane trusted profile access', url: `https://cloud.ibm.com/iam/trusted-profiles/${encodeURIComponent(profile)}?tab=access` }
     ]
   };
 }

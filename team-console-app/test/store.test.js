@@ -17,7 +17,7 @@ test('seeds config, notes, and the starter team skills on first boot', async () 
   const { dir, store } = await makeTempStore();
   try {
     const cfg = await store.getConfig();
-    assert.equal(cfg.title, 'Teamspace');
+    assert.equal(cfg.title, 'Workplane');
     assert.equal(cfg.apps.length, 38);
     // A fresh install includes no apps: the Admin's Home offers the use-case starter sets instead.
     assert.equal(cfg.apps.filter((a) => a.visibility === 'included').length, 0);
@@ -26,7 +26,7 @@ test('seeds config, notes, and the starter team skills on first boot', async () 
     assert.equal(cfg.apps.some((a) => String(a.url).includes('/catalog/')), false);
     assert.equal(cfg.shortcuts.length, 5);
     assert.equal(cfg.aiEnabled, true);
-    assert.equal(cfg.assistantName, 'Teamspace');
+    assert.equal(cfg.assistantName, 'Workplane');
     assert.equal(cfg.assistantIcon, 'spark');
     assert.equal(cfg.loginUi?.headerColor, '#0f62fe');
     assert.deepEqual(cfg.enabledSkills, ['carbon-diagram-style', 'catch-me-up', 'connect-coding-agent', 'deploy-first-project', 'format-team-note', 'project-export-lookup', 'set-up-workspace', 'summarize-projects', 'team-da-architect', 'what-needs-attention']);
@@ -169,15 +169,15 @@ test('every default app has at least one valid use-case category, and categories
   }
 });
 
-test('migrates the old "Team Console" default names to Teamspace and keeps custom ones', async () => {
+test('migrates the old "Team Console" default names to Workplane and keeps custom ones', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'tc-store-'));
   try {
     const store = createStore(loadConfig({ STORAGE_MODE: 'local', DATA_DIR: dir, DEMO_MODE: 'true' }));
     await store.updateConfig({ title: 'Team Console', assistantName: 'Team Console', loginUi: { tabTitle: 'Team Console' } });
     let cfg = await store.getConfig();
-    assert.equal(cfg.title, 'Teamspace');
-    assert.equal(cfg.assistantName, 'Teamspace');
-    assert.equal(cfg.loginUi.tabTitle, 'Teamspace');
+    assert.equal(cfg.title, 'Workplane');
+    assert.equal(cfg.assistantName, 'Workplane');
+    assert.equal(cfg.loginUi.tabTitle, 'Workplane');
 
     await store.updateConfig({ title: 'Platform Crew', assistantName: 'Crew Bot' });
     cfg = await store.getConfig();

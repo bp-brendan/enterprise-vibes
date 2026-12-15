@@ -1,6 +1,6 @@
 ---
 name: connect-coding-agent
-description: Connect IBM Bob, Claude Code, Cursor or another coding agent to Teamspace over MCP with the team's skills.
+description: Connect IBM Bob, Claude Code, Cursor or another coding agent to Workplane over MCP with the team's skills.
 steps:
   - title: Check MCP is on
     prompt: Check MCP is on in workspace posture. If it is off, an Admin must turn it on first.

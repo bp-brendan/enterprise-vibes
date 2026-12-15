@@ -8,7 +8,7 @@ import { isAllowedCatalogSource, MAX_SKILL_FILES } from '../src/repo/schemas.js'
 import { createCatalogService } from '../src/services/ibmCatalog.js';
 import { jsonResponse, loadRepoFixture } from './helpers.js';
 
-const EXAMPLE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'examples', 'teamspace-repo', 'teamspace');
+const EXAMPLE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'examples', 'workplane-repo', 'workplane');
 
 async function readFolder(dir) {
   const files = new Map();
@@ -24,10 +24,10 @@ async function readFolder(dir) {
 }
 
 function folderFiles(fixture) {
-  return new Map(Object.entries(fixture).map(([k, v]) => [k.replace(/^teamspace\//, ''), v]));
+  return new Map(Object.entries(fixture).map(([k, v]) => [k.replace(/^workplane\//, ''), v]));
 }
 
-test('the example repo folder in examples/teamspace-repo is valid', async () => {
+test('the example repo folder in examples/workplane-repo is valid', async () => {
   const files = await readFolder(EXAMPLE_DIR);
   for (const f of ['console.json', 'notes.md', 'catalog.json', 'skills/deploy-review/SKILL.md']) assert.ok(files.has(f), f);
   const { model, errors, warnings } = modelFromFiles(files);
@@ -144,7 +144,7 @@ test('the demo flavor presets a valid self-destruct policy and starter templates
   assert.equal(preset.show_sample_data, true);
   assert.equal(preset.ephemeral_teardown_mode, 'on');
   assert.equal(preset.console_keep_warm, false, 'the demo flavor stays $0 by default');
-  const { model, errors } = modelFromFiles(new Map([['console.json', JSON.stringify({ version: 1, title: 'Teamspace', ...JSON.parse(preset.teamspace_config) })], ['catalog.json', preset.team_catalog]]));
+  const { model, errors } = modelFromFiles(new Map([['console.json', JSON.stringify({ version: 1, title: 'Workplane', ...JSON.parse(preset.workplane_config) })], ['catalog.json', preset.team_catalog]]));
   assert.deepEqual(errors, []);
   assert.deepEqual(model.console.ephemeral, { defaultTtlHours: 24, maxTtlHours: 72, allowNever: false });
   assert.deepEqual(model.catalog.offerings.map((o) => [o.name, o.ephemeral]), [['serverless-ai-starter', true], ['regulated-microservice', true]]);

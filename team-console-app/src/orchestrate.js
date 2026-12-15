@@ -1,5 +1,5 @@
 // watsonx Orchestrate helpers: the optional instance CRN, the app tile link, per-call MCP audit fields and the
-// "Test connection" client that calls this Teamspace's own /mcp the way Orchestrate does.
+// "Test connection" client that calls this Workplane's own /mcp the way Orchestrate does.
 
 const CRN_RE = /^crn:v1:[a-z0-9-]+:[a-z]+:watsonx-orchestrate:[a-z0-9-]*:a\/[0-9a-f]{32}:[0-9a-f-]{36}::$/;
 
@@ -61,7 +61,7 @@ export function toolCallAuditEntries(body, rpcResponse, { session, clientName = 
 }
 
 /**
- * Call this Teamspace's own public /mcp with a bearer key, as Orchestrate does on import: initialize, then
+ * Call this Workplane's own public /mcp with a bearer key, as Orchestrate does on import: initialize, then
  * tools/list. Reports latency so a cold start (Orchestrate allows 30 seconds) is visible.
  */
 export async function testMcpConnection({ mcpUrl, token, fetchImpl = globalThis.fetch, timeoutMs = 30_000 }) {
@@ -86,7 +86,7 @@ export async function testMcpConnection({ mcpUrl, token, fetchImpl = globalThis.
     return { res, json };
   };
   try {
-    const init = await post({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'teamspace-connection-test', version: '1.0.0' } } });
+    const init = await post({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'workplane-connection-test', version: '1.0.0' } } });
     if (!init.res.ok) {
       return { ok: false, status: init.res.status, ms: Date.now() - started, error: init.json?.error?.message || init.json?.error || `HTTP ${init.res.status}` };
     }

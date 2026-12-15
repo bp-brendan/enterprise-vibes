@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 938" width="1440" height="938" role="img" aria-labelledby="t d">
-<title id="t">Teamspace · Quickstart</title>
-<desc id="d">What happens in the Teamspace Quickstart. 1: Your team opens Teamspace and signs in. 2: Everyone sees the team's apps and shortcuts, projects and outputs, and Team Notes and Skills. 3: Anyone can ask the AI assistant. 4: Your coding agent connects through Connect AI: one prompt gives it the Agent Kit, Team Skills and a read-only MCP server. Optionally, a GitHub repo holds the settings as code: everyday edits sync in the background and governed changes become pull requests. Teamspace is a Code Engine app with App ID sign-in and roles in IAM access groups; notes and skills are kept in Cloud Object Storage (Lite), projects in IBM Cloud Projects and the Team Catalog, and the assistant uses watsonx.ai Lite. $0 on free plans.</desc>
+<title id="t">Workplane · Quickstart</title>
+<desc id="d">What happens in the Workplane Quickstart. 1: Your team opens Workplane and signs in. 2: Everyone sees the team's apps and shortcuts, projects and outputs, and Team Notes and Skills. 3: Anyone can ask the AI assistant. 4: Your coding agent connects through Connect AI: one prompt gives it the Agent Kit, Team Skills and a read-only MCP server. Optionally, a GitHub repo holds the settings as code: everyday edits sync in the background and governed changes become pull requests. Workplane is a Code Engine app with App ID sign-in and roles in IAM access groups; notes and skills are kept in Cloud Object Storage (Lite), projects in IBM Cloud Projects and the Team Catalog, and the assistant uses watsonx.ai Lite. $0 on free plans.</desc>
 <defs><style>text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif}.h1{font-size:30px;font-weight:700;fill:#161616}.lead{font-size:19px;fill:#525252}.t{font-size:20px;font-weight:700;fill:#161616}.b{font-size:17px;fill:#393939}.s{font-size:16px;fill:#525252}.who{font-size:19px;font-weight:700;fill:#161616}.zone{font-size:18px;font-weight:700;fill:#0f62fe}.lab{font-size:16px;font-weight:700;fill:#161616;paint-order:stroke;stroke:#fff;stroke-width:6px;stroke-linejoin:round}.labd{font-size:16px;font-weight:600;fill:#525252;paint-order:stroke;stroke:#fff;stroke-width:6px;stroke-linejoin:round}.num{font-size:15px;font-weight:700;fill:#fff}.leg{font-size:16px;fill:#393939}.tag{font-size:14px;font-weight:700;fill:#525252;letter-spacing:.5px}.pill{font-size:16px;font-weight:700;fill:#0e6027}</style>
 <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10 z" fill="#161616"/></marker>
 <marker id="as" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10 0 L0 5 L10 10 z" fill="#161616"/></marker>
@@ -9,7 +9,7 @@
 </defs>
 <rect width="1440" height="938" fill="#fff"/>
 <rect x="40" y="34" width="6" height="66" rx="3" fill="#0f62fe"/>
-<text x="64" y="64" class="h1">Teamspace · Quickstart</text>
+<text x="64" y="64" class="h1">Workplane · Quickstart</text>
 <text x="64" y="94" class="lead">One home page for your team's IBM Cloud work, shared with every teammate's AI agent.</text>
 <rect x="1230" y="44" width="170" height="40" rx="20" fill="#defbe6" stroke="#24a148" stroke-width="2"/>
 <text x="1315.0" y="70" text-anchor="middle" class="pill">$0 on free plans</text>
@@ -39,7 +39,7 @@
 <g transform="translate(560,170)">
 <rect width="380" height="575" rx="12" fill="#fff" stroke="#8d8d8d" stroke-width="1.5"/>
 <path d="M0 12 a12 12 0 0 1 12 -12 h356 a12 12 0 0 1 12 12 v-5 h-380 z" fill="#0f62fe"/>
-<text x="20" y="38" class="t">Teamspace</text>
+<text x="20" y="38" class="t">Workplane</text>
 <text x="20" y="66" class="b">Your team's home page.</text>
 <text x="20" y="89" class="b">Only your team signs in;</text>
 <text x="20" y="112" class="b">roles are Users and Admins.</text>
@@ -92,7 +92,7 @@
 <path d="M290 255 L560 255" fill="none" stroke="#161616" stroke-width="2.5" marker-end="url(#a)"/>
 <circle cx="345" cy="240" r="14" fill="#0f62fe" stroke="#fff" stroke-width="3"/>
 <text x="345" y="245" text-anchor="middle" class="num">1</text>
-<text x="365" y="245" text-anchor="start" class="lab">Opens Teamspace</text>
+<text x="365" y="245" text-anchor="start" class="lab">Opens Workplane</text>
 <path d="M940 232 L1080 232" fill="none" stroke="#161616" stroke-width="2.5" marker-end="url(#a)"/>
 <circle cx="985" cy="215" r="14" fill="#0f62fe" stroke="#fff" stroke-width="3"/>
 <text x="985" y="220" text-anchor="middle" class="num">2</text>
@@ -115,7 +115,7 @@
 <rect x="40" y="790" width="1360" height="124" rx="12" fill="#f4f4f4"/>
 <circle cx="70" cy="819" r="12" fill="#0f62fe"/>
 <text x="70" y="824" text-anchor="middle" class="num" style="font-size:13px">1</text>
-<text x="92" y="824" class="leg">Your team opens Teamspace and signs in</text>
+<text x="92" y="824" class="leg">Your team opens Workplane and signs in</text>
 <circle cx="590" cy="819" r="12" fill="#0f62fe"/>
 <text x="590" y="824" text-anchor="middle" class="num" style="font-size:13px">2</text>
 <text x="612" y="824" class="leg">See apps, projects, notes and skills</text>

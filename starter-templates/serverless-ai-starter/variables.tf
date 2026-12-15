@@ -29,7 +29,7 @@ variable "region" {
 
 variable "resource_group_name" {
   type        = string
-  description = "Resource group to deploy into. Empty uses the account's default group. Teamspace projects usually pass the team's group."
+  description = "Resource group to deploy into. Empty uses the account's default group. Workplane projects usually pass the team's group."
   default     = ""
   nullable    = false
 }
@@ -56,6 +56,6 @@ variable "app_image" {
 
 variable "resource_tags" {
   type        = list(string)
-  description = "Tags for the resources this template creates. Teamspace adds its own project tags (owner, self-destruct timer) to the project."
+  description = "Tags for the resources this template creates. Workplane adds its own project tags (owner, self-destruct timer) to the project."
   default     = ["starter:serverless-ai"]
 }

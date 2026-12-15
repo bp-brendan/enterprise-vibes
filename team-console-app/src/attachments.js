@@ -26,7 +26,7 @@ const TOKEN_PATTERNS = [
   { kind: 'AWS key', re: /\b(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}\b/g },
   { kind: 'OpenAI key', re: /\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}/g },
   { kind: 'Slack token', re: /\bxox[abposr]-[A-Za-z0-9-]{10,}/g },
-  { kind: 'Teamspace or Clubhouse key', re: /\b(?:tc_mcp|tc_oauth|ev_agent|ev_deploy)_[A-Za-z0-9_-]{8,}/g },
+  { kind: 'Workplane or Clubhouse key', re: /\b(?:tc_mcp|tc_oauth|ev_agent|ev_deploy)_[A-Za-z0-9_-]{8,}/g },
   { kind: 'JWT', re: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g },
   { kind: 'bearer token', re: /\b(Bearer|Basic|Token)\s+(?!\[REDACTED)[A-Za-z0-9._~+/-]{16,}=*/gi, replace: (_m, scheme) => `${scheme} ${MASK}` },
   // scheme://user:pass@host (postgres, mongodb+srv, redis, amqp, https basic auth, ...) // pragma: allowlist secret

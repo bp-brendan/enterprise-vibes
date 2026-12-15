@@ -53,7 +53,7 @@ export function sampleActivity(now = new Date()) {
     { at: ago(now, 18), action: 'edit', actor: 'Ben (sample)', detail: 'Sample: included watsonx.ai on Home', sample: true },
     { at: ago(now, 42), action: 'edit', actor: 'Maya (sample)', detail: 'Sample: updated team notes (release week)', sample: true },
     { at: ago(now, 95), action: 'broadcast-post', actor: 'Maya (sample)', detail: 'Sample: posted an Info broadcast about sandbox maintenance', sample: true },
-    { at: ago(now, 26 * 60), action: 'apply', actor: 'GitHub (sample)', detail: 'Sample: applied teamspace/skills from the team repo', sample: true },
+    { at: ago(now, 26 * 60), action: 'apply', actor: 'GitHub (sample)', detail: 'Sample: applied workplane/skills from the team repo', sample: true },
     { at: ago(now, 50 * 60), action: 'edit', actor: 'Ana (sample)', detail: 'Sample: turned on the catch-me-up skill', sample: true }
   ];
 }

@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { httpError } from './errors.js';
 
 /**
- * Governed agent write actions. Off by default. Each action is one thing a person can already do in the Teamspace UI,
+ * Governed agent write actions. Off by default. Each action is one thing a person can already do in the Workplane UI,
  * and the MCP tool calls the same server function that UI route calls (same validation, policy checks, repo
  * governance and audit), acting as the key's owner with the owner's current role. An agent can never do more than its
  * owner could in the UI. Per action an Admin (or the Platform Team's fleet_policy) chooses Allowed, Needs approval or
@@ -359,8 +359,8 @@ export function createAgentWriteRunner({ store, actions, ownerSession, limiter =
       return publicRequest(found);
     }
     const p = await policy();
-    if (p.readOnly) throw httpError(403, 'An Admin set all agents to read-only in this Teamspace.');
-    if (!p.writeEnabled) throw httpError(403, 'Agent actions are turned off in this Teamspace (Customize → AI → Agent actions).');
+    if (p.readOnly) throw httpError(403, 'An Admin set all agents to read-only in this Workplane.');
+    if (!p.writeEnabled) throw httpError(403, 'Agent actions are turned off in this Workplane (Customize → AI → Agent actions).');
     const owner = await ownerSession(session);
     if (!owner) throw httpError(403, "This key's owner is no longer on the team.");
     const mode = modeFor(p, name, owner.role);
@@ -383,7 +383,7 @@ export function createAgentWriteRunner({ store, actions, ownerSession, limiter =
    */
   async function suggest(owner, args) {
     await actions.propose_skill.check(args, owner);
-    const req = await createRequest(owner, 'propose_skill', args, { label: 'Suggested in Teamspace', tokenId: 'ui' });
+    const req = await createRequest(owner, 'propose_skill', args, { label: 'Suggested in Workplane', tokenId: 'ui' });
     return { status: 'pending_approval', requestId: req.id, expiresAt: req.expiresAt };
   }
 

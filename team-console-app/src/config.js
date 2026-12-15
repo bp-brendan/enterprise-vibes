@@ -94,7 +94,7 @@ export function loadConfig(env = process.env) {
     region: (env.IBM_REGION || 'us-south').trim(),
     accountId: (env.ACCOUNT_ID || '').trim(),
     resourceGroupId: (env.RESOURCE_GROUP_ID || '').trim(),
-    teamName: (env.TEAM_NAME || 'Teamspace').trim() || 'Teamspace',
+    teamName: (env.TEAM_NAME || 'Workplane').trim() || 'Workplane',
     teamCatalogId: (env.TEAM_CATALOG_ID || '').trim(),
     usersAccessGroupId: (env.USERS_ACCESS_GROUP_ID || '').trim(),
     adminsAccessGroupId: (env.ADMINS_ACCESS_GROUP_ID || '').trim(),
@@ -134,7 +134,7 @@ export function loadConfig(env = process.env) {
     bootstrapToken: (env.BOOTSTRAP_TOKEN || '').trim(),
     mcpApiToken: (env.MCP_API_TOKEN || '').trim(),
     mcpUserTokensEnabled: parseBool(env.MCP_USER_TOKENS_ENABLED, true),
-    // Optional watsonx Orchestrate instance (tile deep link + guided setup). Never created or changed by Teamspace.
+    // Optional watsonx Orchestrate instance (tile deep link + guided setup). Never created or changed by Workplane.
     orchestrateInstanceCrn: cleanOrchestrateCrn(env.ORCHESTRATE_INSTANCE_CRN),
     // Deploy-time Orchestrate key (auto_register_orchestrate): stored hashed as a normal revocable MCP key at start.
     orchestrateMcpKey: (env.ORCHESTRATE_MCP_KEY || '').trim(),
@@ -146,7 +146,7 @@ export function loadConfig(env = process.env) {
     // deploy inputs (Code Engine secret) and are never sent to the browser or logged.
     teamRepo: (env.TEAM_REPO || '').trim().replace(/^https:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/\/+$/, ''),
     teamRepoBranch: (env.TEAM_REPO_BRANCH || 'main').trim() || 'main',
-    teamRepoPath: (env.TEAM_REPO_PATH || 'teamspace').trim().replace(/^\/+|\/+$/g, '') || 'teamspace',
+    teamRepoPath: (env.TEAM_REPO_PATH || 'workplane').trim().replace(/^\/+|\/+$/g, '') || 'workplane',
     repoSyncMode: oneOf(env.REPO_SYNC_MODE, REPO_SYNC_MODES, 'pull-request'),
     githubToken: (env.GITHUB_TOKEN || '').trim(),
     repoWebhookSecret: (env.REPO_WEBHOOK_SECRET || '').trim(),
@@ -156,8 +156,8 @@ export function loadConfig(env = process.env) {
     demoRepo: parseBool(env.DEMO_REPO, false),
     disableLiveStatusFetch: parseBool(env.DISABLE_LIVE_STATUS_FETCH, false),
     // Settings from the deployable architecture's inputs (base64 JSON); applied at startup when they change.
-    daConfigRaw: (env.TEAMSPACE_DA_CONFIG || '').trim(),
-    // Opt-in (DA enable_project_discovery): Teamspace can see every project, and suggests the others to Admins.
+    daConfigRaw: (env.WORKPLANE_DA_CONFIG || '').trim(),
+    // Opt-in (DA enable_project_discovery): Workplane can see every project, and suggests the others to Admins.
     projectDiscovery: parseBool(env.PROJECT_DISCOVERY, false),
     // The Platform Team's defaults and locks for Admin settings (DA fleet_policy, JSON). See src/policy.js.
     fleetPolicyRaw: (env.FLEET_POLICY || '').trim(),
@@ -169,8 +169,8 @@ export function loadConfig(env = process.env) {
     // secret, read and written through the Code Engine API (CE_PROJECT_ID, NOTIFY_SECRET_NAME), so they apply at once.
     ceProjectId: (env.CE_PROJECT_ID || '').trim(),
     notifySecretName: (env.NOTIFY_SECRET_NAME || '').trim(),
-    // Optional Event Notifications (DA event_notifications_mode): the instance, Teamspace's API source and whether
-    // Teamspace may manage teamspace- destinations and topics there (Manager) or only publish (Publisher).
+    // Optional Event Notifications (DA event_notifications_mode): the instance, Workplane's API source and whether
+    // Workplane may manage workplane- destinations and topics there (Manager) or only publish (Publisher).
     enMode: oneOf(env.EVENT_NOTIFICATIONS_MODE, ['off', 'auto', 'existing'], 'off'),
     enInstanceCrn: (env.EVENT_NOTIFICATIONS_INSTANCE_CRN || '').trim(),
     enSourceId: (env.EVENT_NOTIFICATIONS_SOURCE_ID || '').trim(),

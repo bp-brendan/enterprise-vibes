@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "title": "Data Platform Teamspace",
+  "title": "Data Platform Workplane",
   "brand": {
     "icon": "team",
     "customIconUrl": "",
@@ -10,7 +10,7 @@
       "shared": { "--tc-radius-card": "20px" }
     }
   },
-  "assistant": { "enabled": true, "name": "Teamspace", "icon": "spark", "customIconUrl": "" },
+  "assistant": { "enabled": true, "name": "Workplane", "icon": "spark", "customIconUrl": "" },
   "aiMonthlyTokensPerPerson": 30000,
   "apps": [
     {

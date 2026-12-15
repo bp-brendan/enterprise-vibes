@@ -33,7 +33,7 @@ module "team_console_core" {
   project_environment             = var.project_environment
   project_id                      = var.project_id
   provider_visibility             = var.provider_visibility
-  teamspace_config                = var.teamspace_config
+  workplane_config                = var.workplane_config
   fleet_policy                    = var.fleet_policy
   team_notes                      = var.team_notes
   team_catalog                    = var.team_catalog
@@ -42,7 +42,7 @@ module "team_console_core" {
   enable_project_discovery        = var.enable_project_discovery
   mcp_user_tokens_enabled         = var.mcp_user_tokens_enabled
   ephemeral_teardown_mode         = var.ephemeral_teardown_mode
-  teamspace_plan                  = var.teamspace_plan
+  workplane_plan                  = var.workplane_plan
   create_service_instance         = var.create_service_instance
   orchestrate_instance_crn        = var.orchestrate_instance_crn
 

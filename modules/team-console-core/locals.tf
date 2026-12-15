@@ -1,9 +1,9 @@
 data "ibm_iam_auth_token" "deployer" {}
 
 locals {
-  # Settings from the DA inputs, as one base64 JSON value. Teamspace applies it at startup when it changes.
-  teamspace_da_config = base64encode(jsonencode({
-    console = merge(var.teamspace_config == "" ? {} : jsondecode(var.teamspace_config), { sampleData = var.show_sample_data })
+  # Settings from the DA inputs, as one base64 JSON value. Workplane applies it at startup when it changes.
+  workplane_da_config = base64encode(jsonencode({
+    console = merge(var.workplane_config == "" ? {} : jsondecode(var.workplane_config), { sampleData = var.show_sample_data })
     notes   = var.team_notes
     catalog = var.team_catalog == "" ? null : jsondecode(var.team_catalog)
     skills  = var.team_skills == "" ? {} : jsondecode(var.team_skills)
@@ -60,7 +60,7 @@ locals {
   # resource_group_mode = "dedicated"), else the account's default group ("default", or Lite accounts).
   use_existing_rg          = var.existing_resource_group_name != null && try(trimspace(var.existing_resource_group_name), "") != ""
   account_resource_groups  = local.use_existing_rg ? [] : try(jsondecode(data.http.resource_groups[0].response_body).resources, [])
-  own_resource_group_names = [for g in local.account_resource_groups : g.name if can(regex("^${var.prefix}-([a-z0-9]{4}-rg|teamspace-[a-z0-9]{4})$", g.name))]
+  own_resource_group_names = [for g in local.account_resource_groups : g.name if can(regex("^${var.prefix}-([a-z0-9]{4}-rg|workplane-[a-z0-9]{4})$", g.name))]
   account_type             = upper(try(jsondecode(data.http.account[0].response_body).entity.type, jsondecode(data.http.account[0].response_body).type, ""))
   rg_lite_fallback         = !local.use_existing_rg && var.resource_group_mode == "dedicated" && length(local.own_resource_group_names) == 0 && local.account_type == "LITE"
   create_rg                = !local.use_existing_rg && (length(local.own_resource_group_names) > 0 || (var.resource_group_mode == "dedicated" && !local.rg_lite_fallback))
@@ -70,10 +70,10 @@ locals {
   )
 
   resource_group_note = (
-    local.use_existing_rg ? "Teamspace uses the existing resource group ${try(trimspace(var.existing_resource_group_name), "")}." :
-    local.rg_lite_fallback ? "This is a Lite account, which allows only one resource group, so Teamspace uses the default resource group. After upgrading the account, set resource_group_mode = dedicated to give Teamspace its own group." :
-    local.create_rg ? "Teamspace has its own resource group; the Users and Admins access groups and Team Catalog projects are scoped to it." :
-    "Teamspace uses the account's default resource group (resource_group_mode = default)."
+    local.use_existing_rg ? "Workplane uses the existing resource group ${try(trimspace(var.existing_resource_group_name), "")}." :
+    local.rg_lite_fallback ? "This is a Lite account, which allows only one resource group, so Workplane uses the default resource group. After upgrading the account, set resource_group_mode = dedicated to give Workplane its own group." :
+    local.create_rg ? "Workplane has its own resource group; the Users and Admins access groups and Team Catalog projects are scoped to it." :
+    "Workplane uses the account's default resource group (resource_group_mode = default)."
   )
 
   # Cloud Object Storage resolution: explicit CRN > auto-detected Lite > create new Lite

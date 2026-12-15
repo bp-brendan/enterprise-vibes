@@ -78,7 +78,7 @@ const TOPIC_RE = {
 export async function buildWorkspaceContext(config, contextData = {}, prompt = '', { skill = null } = {}) {
   const { projects = [], catalog, consoleConfig, skills = [], notes, statusPulse, repo, projectCi, prefs, broadcast = null, workspace = null, recentActivity = [], resources = {}, ibmStatus = null, projectsUnavailable = '' } = contextData;
   const consoleTitle = consoleConfig?.title || config.teamName;
-  const assistantName = consoleConfig?.assistantName || 'Teamspace';
+  const assistantName = consoleConfig?.assistantName || 'Workplane';
   // A skill run brings in the context its SKILL.md talks about (projects, catalog, repo...), not just what the prompt names.
   const skillBody = skill ? String(skill.content || '').replace(/^---[\s\S]*?\n---/, '') : '';
   const q = `${String(prompt || '')}\n${skillBody}`;
@@ -106,7 +106,7 @@ export async function buildWorkspaceContext(config, contextData = {}, prompt = '
   const notesHeading = notes?.heading && !/^team notes$/i.test(notes.heading) ? ` — ${notes.heading}` : '';
 
   return [
-    `You are "${assistantName}", the Teamspace AI Assistant for the "${consoleTitle}" workspace.`,
+    `You are "${assistantName}", the Workplane AI Assistant for the "${consoleTitle}" workspace.`,
     skill ? 'Answer the team skill at the end in its Output template, briefly.' : BREVITY_INSTRUCTION,
     'Use the workspace state below. Heed the Shared team notes as authoritative team guidance. Never recommend Excluded apps.',
     '',
@@ -156,7 +156,7 @@ export function mockSkillReply(skill, contextData = {}, prompt = '') {
   if (skill?.step && skill.step.fallback !== 'event_list') {
     const st = skill.step;
     const lines = String(st.prompt).split(/(?<=[.!?])\s+/).filter(Boolean).slice(0, 5).map((l) => `- ${l.trim()}`);
-    return { reply: `${structuredReply({ headline: st.title, sections: [{ title: 'Do this', lines }] })}\n\n_Demo output: a deployed Teamspace runs this step with watsonx.ai._`, actions: [], modelUsed: 'demo-mock' };
+    return { reply: `${structuredReply({ headline: st.title, sections: [{ title: 'Do this', lines }] })}\n\n_Demo output: a deployed Workplane runs this step with watsonx.ai._`, actions: [], modelUsed: 'demo-mock' };
   }
   const projects = Array.isArray(contextData.projects) ? contextData.projects : [];
   const blocks = Array.isArray(contextData.statusPulse?.blocks) ? contextData.statusPulse.blocks : [];
@@ -167,7 +167,7 @@ export function mockSkillReply(skill, contextData = {}, prompt = '') {
   const flagged = projects.filter((p) => p.statusTone === 'red' || p.statusTone === 'yellow');
   const projectsUrl = flagged[0]?.consoleUrl || projects[0]?.consoleUrl || 'https://cloud.ibm.com/projects';
   const openProjects = { type: 'external', label: 'Open IBM Cloud Projects', url: projectsUrl };
-  const demoNote = '_Demo output: a deployed Teamspace runs this skill with watsonx.ai._';
+  const demoNote = '_Demo output: a deployed Workplane runs this skill with watsonx.ai._';
   const reply = (shape, actions = [openProjects]) => ({ reply: `${structuredReply(shape)}\n\n${demoNote}`, actions, modelUsed: 'demo-mock' });
   const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const broadcastLine = broadcast?.text ? `- **${broadcast.label || 'Broadcast'}:** ${broadcast.text}` : '';
@@ -325,7 +325,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
     if (q.includes('mcp') || q.includes('bob') || q.includes('claude') || q.includes('cursor')) {
       return {
         reply: [
-          'Your shared **Teamspace MCP Server** is ready at `/mcp` (Streamable HTTP) with 8 tools including `list_projects_and_exports`, `get_project_outputs`, `get_team_notes`, `get_urgent_status`, and `get_team_skill`.',
+          'Your shared **Workplane MCP Server** is ready at `/mcp` (Streamable HTTP) with 8 tools including `list_projects_and_exports`, `get_project_outputs`, `get_team_notes`, `get_urgent_status`, and `get_team_skill`.',
           '',
           '1. Click **Work with AI** in the top header and copy the prompt into IBM Bob, Claude Code, Cursor or another agent.',
           '2. Download the `.bob/skills/` bundle zip (your enabled skills, such as `what-needs-attention`, `project-export-lookup` and `team-da-architect`).',
@@ -461,7 +461,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
     const resets = new Date(`${allowance.resetsOn}T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
     const message =
       allowance.blocked === 'team'
-        ? `Your team has used this month's shared AI allowance (${allowance.team.limit.toLocaleString('en-US')} tokens). Ask Teamspace will be back on ${resets}.`
+        ? `Your team has used this month's shared AI allowance (${allowance.team.limit.toLocaleString('en-US')} tokens). Ask Workplane will be back on ${resets}.`
         : `You've used your AI allowance for this month (${allowance.person.cap.toLocaleString('en-US')} tokens). It resets on ${resets}; an Admin can raise it in Customize → AI.`;
     const err = httpError(429, message);
     err.code = allowance.blocked === 'team' ? 'ai_team_cap' : 'ai_person_cap';
@@ -531,7 +531,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
     const watsonxReady = Boolean(iamClient?.isConfigured() && config.watsonxProjectId);
     const external = Boolean(aiProvider?.external);
     if (!external && !watsonxReady) {
-      const err = httpError(503, "Ask Teamspace can't reach watsonx.ai right now: this deployment has no watsonx.ai project or IAM access configured.", { expose: true });
+      const err = httpError(503, "Ask Workplane can't reach watsonx.ai right now: this deployment has no watsonx.ai project or IAM access configured.", { expose: true });
       err.code = 'watsonx_unavailable';
       throw err;
     }

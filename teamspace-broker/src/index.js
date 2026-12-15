@@ -1,4 +1,4 @@
-// Teamspace Open Service Broker on Cloudflare Workers (free plan): plain ES modules, no dependencies.
+// Workplane Open Service Broker on Cloudflare Workers (free plan): plain ES modules, no dependencies.
 import { config } from './config.js';
 import { json, osbError, checkApiVersion, Budget } from './util.js';
 import { authenticate, challenge } from './auth.js';
@@ -80,7 +80,7 @@ export async function handleRequest(request, env, now = Date.now(), fetchImpl = 
     return osbError(405, 'Method not allowed');
   }
   if (/^\/v2\/service_instances\/[^/]+\/service_bindings\//.test(path)) {
-    return osbError(400, 'Teamspace is not bindable', 'NotBindable');
+    return osbError(400, 'Workplane is not bindable', 'NotBindable');
   }
   return osbError(404, 'Not found');
 }

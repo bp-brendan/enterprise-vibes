@@ -7,10 +7,10 @@ import { ownerLine } from '../public/projectTile.js';
 import { PROD_ENV, TEST_SESSION_SECRET, fakeIamService, startServer } from './helpers.js';
 
 const MEMBERS = [
-  { iamId: 'IBMid-1', email: 'maya@teamspace.example', name: 'Maya K.', avatarUrl: '', role: 'admin' },
-  { iamId: 'IBMid-2', email: 'priya@teamspace.example', name: 'Priya R.', avatarUrl: '', role: 'user' }
+  { iamId: 'IBMid-1', email: 'maya@workplane.example', name: 'Maya K.', avatarUrl: '', role: 'admin' },
+  { iamId: 'IBMid-2', email: 'priya@workplane.example', name: 'Priya R.', avatarUrl: '', role: 'user' }
 ];
-const ACCOUNT = [...MEMBERS, { iamId: 'IBMid-9', email: 'sam@teamspace.example', name: 'Sam O.' }];
+const ACCOUNT = [...MEMBERS, { iamId: 'IBMid-9', email: 'sam@workplane.example', name: 'Sam O.' }];
 
 function memoryStore() {
   let owners = {};
@@ -34,7 +34,7 @@ test('owner helpers: verbs, initials, people only', () => {
   assert.equal(ownerLine(null), '');
 });
 
-test('owners resolve from Teamspace, the owner tag, created_by (member or account user); nobody nameable shows nothing', async () => {
+test('owners resolve from Workplane, the owner tag, created_by (member or account user); nobody nameable shows nothing', async () => {
   const store = memoryStore();
   let lookups = 0;
   const createdBy = { p2: 'IBMid-2', p3: 'IBMid-9', p4: 'iam-ServiceId-abc', p5: 'IBMid-gone' };
@@ -44,10 +44,10 @@ test('owners resolve from Teamspace, the owner tag, created_by (member or accoun
     iamService: { listTeam: async () => ({ members: MEMBERS }), listAccountUsers: async () => ACCOUNT },
     projectsService: { createdBy: async (p) => (lookups++, createdBy[p.id] || '') }
   });
-  await owners.recordStarted('p0', { email: 'Maya@teamspace.example', name: 'Maya K.', iamId: 'IBMid-1' });
+  await owners.recordStarted('p0', { email: 'Maya@workplane.example', name: 'Maya K.', iamId: 'IBMid-1' });
   const projects = [
     { id: 'p0', name: 'started-here' },
-    { id: 'p1', name: 'tagged', selfDestruct: { owner: ownerHash(TEST_SESSION_SECRET, 'priya@teamspace.example') } },
+    { id: 'p1', name: 'tagged', selfDestruct: { owner: ownerHash(TEST_SESSION_SECRET, 'priya@workplane.example') } },
     { id: 'p2', name: 'console-member' },
     { id: 'p3', name: 'console-account-user' },
     { id: 'p4', name: 'automation' },
@@ -66,7 +66,7 @@ test('owners resolve from Teamspace, the owner tag, created_by (member or accoun
   await owners.withOwners(projects);
   assert.equal(lookups, before);
   assert.equal(store.peek().p4.none, true);
-  assert.equal(await owners.ownerEmail(projects[2]), 'priya@teamspace.example');
+  assert.equal(await owners.ownerEmail(projects[2]), 'priya@workplane.example');
 });
 
 test('a Resource Controller failure is retried later, not remembered as "no owner"', async () => {
@@ -132,8 +132,8 @@ test('API: tiles get owner names; Admins change the owner (audited); members can
 
 test('the owner an Admin sets may extend the self-destruct timer and owns the sandbox; the Status pulse offers Extend', async () => {
   const soon = new Date(Date.now() + 60 * 60 * 1000);
-  const tag = `teamspace-expires-at:${soon.toISOString().slice(0, 16)}Z`;
-  const project = { id: 'p-t', crn: 'crn:p-t', name: 'timed', region: 'us-south', configCount: 1, statusTone: 'green', statusLabel: 'Deployed', needsAttentionState: [], outputs: [], tags: [tag, `teamspace-owner:${ownerHash(TEST_SESSION_SECRET, 'maya@teamspace.example')}`] };
+  const tag = `workplane-expires-at:${soon.toISOString().slice(0, 16)}Z`;
+  const project = { id: 'p-t', crn: 'crn:p-t', name: 'timed', region: 'us-south', configCount: 1, statusTone: 'green', statusLabel: 'Deployed', needsAttentionState: [], outputs: [], tags: [tag, `workplane-owner:${ownerHash(TEST_SESSION_SECRET, 'maya@workplane.example')}`] };
   const { selfDestructFromTags } = await import('../src/ephemeral.js');
   const projectsService = {
     listProjects: async () => {
@@ -159,7 +159,7 @@ test('the owner an Admin sets may extend the self-destruct timer and owns the sa
     assert.equal((await extendFor(user)).actionType, 'extend', 'the new owner gets Extend');
     const res = await call(user, '/api/projects/p-t/extend', {});
     assert.equal(res.status, 200, await res.clone().text());
-    assert.equal((await call(srv.cookieFor('maya@teamspace.example', 'user'), '/api/projects/p-t/extend', {})).status, 403, 'the previous owner no longer may');
+    assert.equal((await call(srv.cookieFor('maya@workplane.example', 'user'), '/api/projects/p-t/extend', {})).status, 403, 'the previous owner no longer may');
   } finally {
     await srv.close();
     await fs.rm(srv.dir, { recursive: true, force: true }).catch(() => {});

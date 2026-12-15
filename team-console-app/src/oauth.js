@@ -3,16 +3,16 @@ import { agentsPolicyOf, createRateLimiter } from './agentActions.js';
 import { logError } from './errors.js';
 
 /**
- * MCP authorization (spec 2025-06-18) for coding agents: OAuth 2.1 with this Teamspace as both the protected resource
+ * MCP authorization (spec 2025-06-18) for coding agents: OAuth 2.1 with this Workplane as both the protected resource
  * (/mcp) and the authorization server.
  *
  * - Discovery: Protected Resource Metadata (RFC 9728) and Authorization Server Metadata (RFC 8414); /mcp answers 401
  *   with WWW-Authenticate resource_metadata.
  * - Dynamic Client Registration (RFC 7591): public clients only, redirect URIs on loopback http or https.
- * - Authorization code + PKCE (S256 only), consent after the normal Teamspace sign-in (App ID / SSO).
+ * - Authorization code + PKCE (S256 only), consent after the normal Workplane sign-in (App ID / SSO).
  * - Opaque access tokens (1 hour) and rotating refresh tokens, stored hashed with the MCP keys, so a grant shows in the
  *   keys list and Connected agents, counts in the caps and is revoked the same way. Tokens are bound to this
- *   Teamspace's MCP URL (RFC 8707) and, like keys, are refused on /api/*.
+ *   Workplane's MCP URL (RFC 8707) and, like keys, are refused on /api/*.
  */
 
 export const OAUTH_SCOPES = ['mcp:read', 'mcp:write'];
@@ -174,7 +174,7 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
   /** WWW-Authenticate for a 401 on /mcp. */
   async function challenge(base, { invalidToken = false } = {}) {
     const { oauth } = await policy();
-    if (!oauth.enabled) return `Bearer realm="teamspace"${invalidToken ? ', error="invalid_token"' : ''}`;
+    if (!oauth.enabled) return `Bearer realm="workplane"${invalidToken ? ', error="invalid_token"' : ''}`;
     return `Bearer resource_metadata="${metadataUrl(base)}", scope="mcp:read"${invalidToken ? ', error="invalid_token"' : ''}`;
   }
 
@@ -184,7 +184,7 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
       authorization_servers: [base],
       scopes_supported: OAUTH_SCOPES,
       bearer_methods_supported: ['header'],
-      resource_name: 'Teamspace MCP server'
+      resource_name: 'Workplane MCP server'
     };
   }
 
@@ -257,10 +257,10 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
   /** Validate an authorization request; `fatal` errors must not redirect (unknown client or redirect URI). */
   async function validateAuthorizeParams(params, base) {
     const client = await findClient(params.client_id);
-    if (!client) return { fatal: 'This app isn’t registered with Teamspace. Start the connection again from your agent.' };
+    if (!client) return { fatal: 'This app isn’t registered with Workplane. Start the connection again from your agent.' };
     const requested = params.redirect_uri || (client.redirect_uris.length === 1 ? client.redirect_uris[0] : '');
     if (!requested || !client.redirect_uris.some((r) => redirectMatches(r, requested))) {
-      return { fatal: 'The redirect address doesn’t match what this app registered, so Teamspace won’t send it a code.' };
+      return { fatal: 'The redirect address doesn’t match what this app registered, so Workplane won’t send it a code.' };
     }
     const out = { client, redirectUri: requested, state: String(params.state || '').slice(0, 500) };
     if (params.response_type !== 'code') return { ...out, error: 'unsupported_response_type', description: 'response_type must be code.' };
@@ -274,7 +274,7 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
 
   /** Who may connect, and with what: the same rules as personal keys. */
   function consentRules(session, { cfg, oauth, agents }) {
-    if (cfg.mcpEnabled === false) return { refuse: 'The Teamspace MCP server is turned off, so agents can’t connect right now.' };
+    if (cfg.mcpEnabled === false) return { refuse: 'The Workplane MCP server is turned off, so agents can’t connect right now.' };
     const admin = session.role === 'admin';
     if (!admin && cfg.mcpUserTokensEnabled === false) return { refuse: 'Your Admin turned off personal agent connections. Ask an Admin for access.' };
     return { writeAllowed: Boolean(agents.writeEnabled && !agents.readOnly), maxSessionDays: oauth.maxSessionDays };
@@ -310,7 +310,7 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
       sid: session.sid || '',
       exp: now() + CONSENT_TTL_MS
     });
-    const title = pol.cfg.title || config.teamName || 'Teamspace';
+    const title = pol.cfg.title || config.teamName || 'Workplane';
     const name = v.client.client_name;
     const dest = new URL(v.redirectUri);
     const destText = dest.protocol === 'http:' ? `${dest.hostname} on this computer (port ${dest.port || '80'})` : dest.protocol === 'https:' ? dest.host : `the ${dest.protocol.slice(0, -1)} app on this computer`;
@@ -318,7 +318,7 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
       '<li>read projects, outputs, team notes, skills and status (<code>mcp:read</code>)</li>',
       write ? '<li>take agent actions for you, never beyond what you can do yourself and only as the team’s agent action rules allow (<code>mcp:write</code>)</li>' : ''
     ].join('');
-    const writeNote = v.wantsWrite && !write ? '<p class="warn">This app asked for write access, but agent actions are off in this Teamspace, so the connection is read-only.</p>' : '';
+    const writeNote = v.wantsWrite && !write ? '<p class="warn">This app asked for write access, but agent actions are off in this Workplane, so the connection is read-only.</p>' : '';
     return page(
       res,
       200,
@@ -326,7 +326,7 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
       `<h1>Allow ${esc(name)} to use ${esc(title)}?</h1>
 <p class="muted">Signed in as ${esc(session.email)}.</p>
 <p>${esc(name)} will be able to:</p><ul>${items}</ul>${writeNote}
-<p class="warn">Teamspace hasn’t verified this app’s name. Only allow it if you just started this connection from your agent. After you allow, Teamspace sends you back to ${esc(destText)}.</p>
+<p class="warn">Workplane hasn’t verified this app’s name. Only allow it if you just started this connection from your agent. After you allow, Workplane sends you back to ${esc(destText)}.</p>
 <p class="muted">Stays connected for up to ${days} day${days === 1 ? '' : 's'}. Revoke it anytime in Work with AI → Access or Manage team → Connected agents.</p>
 <form method="post" action="/oauth/authorize"><input type="hidden" name="request" value="${esc(request)}">
 <div class="row"><button class="primary" type="submit" name="decision" value="allow">Allow</button><button type="submit" name="decision" value="deny">Cancel</button></div></form>`
@@ -341,7 +341,7 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
   }
 
   async function authorizePost(req, res, base) {
-    if (!sameOrigin(req, base)) return errorPage(res, 403, 'Can’t connect this app', 'Teamspace refused a consent request from another site.');
+    if (!sameOrigin(req, base)) return errorPage(res, 403, 'Can’t connect this app', 'Workplane refused a consent request from another site.');
     const form = (await readForm(req)) || {};
     const consent = auth.verifyValue('oauth-consent', form.request);
     const session = browserSession(await auth.authenticateRequest(req));
@@ -423,7 +423,7 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
         throw Object.assign(new Error(`You already have ${MAX_GRANTS_PER_PERSON} agents signed in; revoke one in Work with AI → Access first.`), { oauthCode: 'access_denied' });
       }
       if (active.length >= MAX_ACTIVE_TOKENS) {
-        throw Object.assign(new Error(`This Teamspace already has ${MAX_ACTIVE_TOKENS} active MCP keys and agents; an Admin must revoke one first.`), { oauthCode: 'access_denied' });
+        throw Object.assign(new Error(`This Workplane already has ${MAX_ACTIVE_TOKENS} active MCP keys and agents; an Admin must revoke one first.`), { oauthCode: 'access_denied' });
       }
       return [record, ...next].slice(0, 60);
     });
@@ -455,7 +455,7 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
       rec = existing[idx];
       return existing;
     });
-    if (rec) await store.appendAudit({ action: 'mcp-token-revoke', actor: 'Teamspace', detail: `Revoked OAuth sign-in "${rec.label}" (${rec.ownerName || rec.ownerEmail}): ${reason}` }).catch(() => {});
+    if (rec) await store.appendAudit({ action: 'mcp-token-revoke', actor: 'Workplane', detail: `Revoked OAuth sign-in "${rec.label}" (${rec.ownerName || rec.ownerEmail}): ${reason}` }).catch(() => {});
   }
 
   async function exchangeCode(form, res, base) {
@@ -597,7 +597,7 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
       }
       const { oauth } = await policy();
       if (!oauth.enabled) {
-        oauthError(res, 404, 'not_found', 'MCP OAuth sign-in is turned off for this Teamspace; use an MCP key instead.');
+        oauthError(res, 404, 'not_found', 'MCP OAuth sign-in is turned off for this Workplane; use an MCP key instead.');
         return true;
       }
       if ((p === '/.well-known/oauth-protected-resource' || p === '/.well-known/oauth-protected-resource/mcp') && method === 'GET') {
@@ -620,7 +620,7 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
     } catch (err) {
       // Never log request bodies: they hold codes, verifiers and refresh tokens.
       logError('MCP OAuth', new Error(String(err?.message || err).slice(0, 200)));
-      if (!res.headersSent) oauthError(res, 500, 'server_error', 'Teamspace could not complete the request.');
+      if (!res.headersSent) oauthError(res, 500, 'server_error', 'Workplane could not complete the request.');
     }
     return true;
   }

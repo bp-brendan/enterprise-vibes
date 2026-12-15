@@ -50,9 +50,9 @@ function promptArguments(skill) {
 
 /** A prompt description for prompts/list. watsonx Orchestrate and other clients need one for every prompt. */
 function promptDescription(skill) {
-  const base = String(skill.summary || '').trim() || `Run the team skill "${skill.name}" from this Teamspace.`;
+  const base = String(skill.summary || '').trim() || `Run the team skill "${skill.name}" from this Workplane.`;
   const steps = Array.isArray(skill.steps) ? skill.steps.length : 0;
-  return `${base}${/[.!?]$/.test(base) ? '' : '.'} Team skill${steps ? `, ${steps} steps` : ''}; uses live Teamspace data over MCP.`.slice(0, 1024);
+  return `${base}${/[.!?]$/.test(base) ? '' : '.'} Team skill${steps ? `, ${steps} steps` : ''}; uses live Workplane data over MCP.`.slice(0, 1024);
 }
 
 const SCOPE_AREA_LABELS = { projects: 'projects and outputs', notes: 'team notes', diagrams: 'architecture diagrams' };
@@ -109,7 +109,7 @@ export function scopeContext(ctx, scope) {
 }
 
 function outOfScope(area) {
-  return httpError(403, `An Admin turned off ${area === 'projects' ? 'projects and outputs' : area === 'notes' ? 'team notes' : 'team skills'} for MCP in this Teamspace.`);
+  return httpError(403, `An Admin turned off ${area === 'projects' ? 'projects and outputs' : area === 'notes' ? 'team notes' : 'team skills'} for MCP in this Workplane.`);
 }
 
 export const MCP_SERVER_VERSION = '1.0.0';
@@ -123,7 +123,7 @@ const MAX_BATCH = 20;
 const TOOL_DEFINITIONS = [
   {
     name: 'list_projects_and_exports',
-    description: 'List active IBM Cloud Projects for the team, including region, deployment status, config counts, and key outputs. Projects on a self-destruct timer have expiresAt (ISO UTC) and selfDestruct (tornDownAt, teardownFailedAt). owner is the display name of the person who owns the project (started it from Teamspace, created it in IBM Cloud, or was set by an Admin; ownerSource says which), or null.',
+    description: 'List active IBM Cloud Projects for the team, including region, deployment status, config counts, and key outputs. Projects on a self-destruct timer have expiresAt (ISO UTC) and selfDestruct (tornDownAt, teardownFailedAt). owner is the display name of the person who owns the project (started it from Workplane, created it in IBM Cloud, or was set by an Admin; ownerSource says which), or null.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {
@@ -182,7 +182,7 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'list_team_apps_and_shortcuts',
-    description: 'List registered cloud apps and team navigation shortcuts configured in Teamspace.',
+    description: 'List registered cloud apps and team navigation shortcuts configured in Workplane.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {
@@ -210,7 +210,7 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'get_team_notes',
-    description: 'Read the shared team notes editable by the team on the Teamspace home screen.',
+    description: 'Read the shared team notes editable by the team on the Workplane home screen.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {
@@ -220,12 +220,12 @@ const TOOL_DEFINITIONS = [
   },
   {
     name: 'get_team_repo',
-    description: "Get the GitHub repo that holds this Teamspace's configuration as code: repo, branch, folder, sync mode, last applied commit and pull requests waiting for review.",
+    description: "Get the GitHub repo that holds this Workplane's configuration as code: repo, branch, folder, sync mode, last applied commit and pull requests waiting for review.",
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {
     name: 'list_config_history',
-    description: "List recent commits to the Teamspace configuration folder in the team's GitHub repo (author, date, message, link).",
+    description: "List recent commits to the Workplane configuration folder in the team's GitHub repo (author, date, message, link).",
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   }
 ];
@@ -251,14 +251,14 @@ export function buildLlmsTxt(baseUrl, config, repo = null) {
     ? [
         '',
         '## Configuration as code',
-        `- Teamspace configuration lives in https://github.com/${repo.repo} (branch \`${repo.branch}\`, folder \`${repo.path}/\`, sync mode \`${repo.syncMode}\`).`,
-        '- Propose changes to apps, shortcuts, team skills and the team catalog as pull requests to that folder; Teamspace applies them after merge.',
-        '- Team notes and pinned outputs follow the console: people edit them in Teamspace, which commits them to the repo in the background.',
+        `- Workplane configuration lives in https://github.com/${repo.repo} (branch \`${repo.branch}\`, folder \`${repo.path}/\`, sync mode \`${repo.syncMode}\`).`,
+        '- Propose changes to apps, shortcuts, team skills and the team catalog as pull requests to that folder; Workplane applies them after merge.',
+        '- Team notes and pinned outputs follow the console: people edit them in Workplane, which commits them to the repo in the background.',
         '- MCP tokens are read-only: use get_team_repo and list_config_history to inspect it.'
       ]
     : [];
   return [
-    `# ${config.teamName || 'Teamspace'} — AI Agent Discovery`,
+    `# ${config.teamName || 'Workplane'} — AI Agent Discovery`,
     '',
     '## Single-Prompt Agent Kit',
     `- Unified ZIP bundle (AGENTS.md, DESIGN.md, WORKSPACE.md, mcp.json, enabled skills): ${origin}/api/agent-kit.zip`,
@@ -270,13 +270,13 @@ export function buildLlmsTxt(baseUrl, config, repo = null) {
     `- Endpoint: ${origin}/mcp`,
     '- Transport: streamable-http (JSON-RPC 2.0 POST)',
     `- OAuth: MCP authorization (2025-06-18) with dynamic client registration and PKCE; metadata at ${origin}/.well-known/oauth-protected-resource`,
-    `- Auth: ${config.demoMode ? 'Open in DEMO_MODE on localhost (use Authorization: Bearer <token> in production)' : 'Authorization: Bearer ${TEAMSPACE_MCP_TOKEN} (keep the key in that environment variable)'}`,
+    `- Auth: ${config.demoMode ? 'Open in DEMO_MODE on localhost (use Authorization: Bearer <token> in production)' : 'Authorization: Bearer ${WORKPLANE_MCP_TOKEN} (keep the key in that environment variable)'}`,
     '',
     '## MCP Tools',
     ...TOOL_DEFINITIONS.map((t) => `- ${t.name}: ${t.description}`),
     '',
     '## MCP Resources',
-    '- team://docs/AGENTS.md — Personalized Teamspace AGENTS.md',
+    '- team://docs/AGENTS.md — Personalized Workplane AGENTS.md',
     '- team://docs/DESIGN.md — Auto-generated DESIGN.md from live design tokens',
     '- team://docs/WORKSPACE.md — Live Projects, Outputs, status pulse & CLI quick reference',
     '- team://config — Brand title, design tokens, apps, shortcuts, pinned output keys, and the effective fleet policy (settings the Platform Team locked)',
@@ -357,7 +357,7 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
       case 'get_project_architecture': {
         const projectId = String(args.project_id || '').trim();
         if (!projectId) throw Object.assign(new Error('project_id is required'), { rpcCode: -32602 });
-        if (!scope.diagrams) throw httpError(403, 'An Admin turned off architecture diagrams for MCP in this Teamspace.');
+        if (!scope.diagrams) throw httpError(403, 'An Admin turned off architecture diagrams for MCP in this Workplane.');
         if (!architectureService) return { id: projectId, unavailable: true, nodes: [], edges: [] };
         // The member view (no workspace IDs, serials or snapshots), plus Mermaid and the text alternative.
         const arch = await architectureService.getArchitecture(projectId, { admin: false });
@@ -452,10 +452,10 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
     const scope = mcpScopeOf(await store.getConfig());
     const skills = scope.skills ? await agentSkills(store) : [];
     const all = [
-      { uri: 'team://docs/AGENTS.md', name: 'AGENTS.md', mimeType: 'text/markdown', description: 'Personalized Teamspace guide, team notes, MCP setup, and guardrails.' },
+      { uri: 'team://docs/AGENTS.md', name: 'AGENTS.md', mimeType: 'text/markdown', description: 'Personalized Workplane guide, team notes, MCP setup, and guardrails.' },
       { uri: 'team://docs/DESIGN.md', name: 'DESIGN.md', mimeType: 'text/markdown', description: 'Auto-generated UI design system and token specification.' },
       { uri: 'team://docs/WORKSPACE.md', name: 'WORKSPACE.md', mimeType: 'text/markdown', description: 'Live snapshot of Projects, Outputs, status pulse, and CLI commands.' },
-      { uri: 'team://config', name: 'Teamspace Config', mimeType: 'application/json', description: 'Apps, shortcuts, branding, tokens, pinned outputs, and fleetPolicy (Admin settings the Platform Team locked or defaulted; read-only).' },
+      { uri: 'team://config', name: 'Workplane Config', mimeType: 'application/json', description: 'Apps, shortcuts, branding, tokens, pinned outputs, and fleetPolicy (Admin settings the Platform Team locked or defaulted; read-only).' },
       { uri: 'team://projects', name: 'Team Projects & Outputs', mimeType: 'application/json', description: 'Active IBM Cloud Projects and exported outputs.' },
       { uri: 'team://status', name: 'Live status pulse', mimeType: 'application/json', description: 'Live project alerts and IBM Cloud notices.' },
       { uri: 'team://notes', name: 'Team notes', mimeType: 'application/json', description: 'Shared team notes visible on the console home.' },
@@ -562,8 +562,8 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
     const request = values.request;
     delete values.request;
     const lines = [
-      `Run the Teamspace team skill "${skill.name}" below. Read live values (projects, outputs, notes, status) with this Teamspace's MCP tools; never guess them.`,
-      ...(off.length ? [`An Admin turned off ${off.join(', ')} for MCP in this Teamspace: don't ask for or invent them.`] : []),
+      `Run the Workplane team skill "${skill.name}" below. Read live values (projects, outputs, notes, status) with this Workplane's MCP tools; never guess them.`,
+      ...(off.length ? [`An Admin turned off ${off.join(', ')} for MCP in this Workplane: don't ask for or invent them.`] : []),
       ...(Object.keys(values).length ? ['', 'Inputs:', ...Object.entries(values).map(([k, v]) => `- ${k}: ${v}`)] : []),
       ...(stepLine ? ['', stepLine] : []),
       ...(request ? ['', `Request: ${request}`] : []),
@@ -593,7 +593,7 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
           return jsonRpcSuccess(id, {
             protocolVersion: negotiateProtocolVersion(params?.protocolVersion),
             capabilities: { tools: {}, resources: {}, prompts: {} },
-            serverInfo: { name: config.teamName || 'Teamspace', version: MCP_SERVER_VERSION }
+            serverInfo: { name: config.teamName || 'Workplane', version: MCP_SERVER_VERSION }
           });
         case 'ping':
           return jsonRpcSuccess(id, {});

@@ -1,4 +1,4 @@
-// Teamspace's neutral icon names mapped to each icon pack's own names. A neutral name is a picker icon key without
+// Workplane's neutral icon names mapped to each icon pack's own names. A neutral name is a picker icon key without
 // its `c-` prefix (pickerIcons.js) or a UI icon (UI_NEUTRAL in public/iconPacks.js). `null` means the pack has no
 // good match, so Carbon draws that icon. A `:fill` suffix takes the pack's filled form (Phosphor `fill` weight,
 // Tabler `filled`; Lucide has none, so its outline is filled with currentColor).

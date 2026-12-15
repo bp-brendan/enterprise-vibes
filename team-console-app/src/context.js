@@ -298,7 +298,7 @@ export function buildTeamContextMd({
     else if (Array.isArray(recentActivity) && recentActivity.length) {
       out.push('## Recent team changes (newest first)');
       for (const e of recentActivity.slice(0, SECTION_CAPS.activity)) {
-        out.push(`- ${when(e.at) ? `${when(e.at)} · ` : ''}${e.actor || 'Teamspace'}: ${truncate(e.detail || e.action, 160)}`);
+        out.push(`- ${when(e.at) ? `${when(e.at)} · ` : ''}${e.actor || 'Workplane'}: ${truncate(e.detail || e.action, 160)}`);
       }
       if (recentActivity.length > SECTION_CAPS.activity) out.push(`- …${recentActivity.length - SECTION_CAPS.activity} more (get_recent_activity).`);
       out.push('');
@@ -346,7 +346,7 @@ export function activityForAgents(entries = [], { scope = null, limit = 20, sinc
       // The change itself as a heading ("Updated brand colors"), the same words the Activity drawer shows.
       summary: redactForAgents(activityHeadline(e)),
       source: activitySource(e),
-      actor: redactForAgents(e.actor || 'Teamspace'),
+      actor: redactForAgents(e.actor || 'Workplane'),
       detail: redactForAgents(String(e.detail || e.action).replace(/\s+/g, ' ').trim())
     }));
 }

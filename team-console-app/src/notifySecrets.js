@@ -24,7 +24,7 @@ const CACHE_MS = 60_000;
 const CE_API_VERSION = '2026-06-01';
 
 function aesKey(sessionSecret) {
-  return Buffer.from(crypto.hkdfSync('sha256', String(sessionSecret || 'teamspace-local-dev'), 'teamspace', 'notification-secrets', 32));
+  return Buffer.from(crypto.hkdfSync('sha256', String(sessionSecret || 'workplane-local-dev'), 'workplane', 'notification-secrets', 32));
 }
 export function encryptJson(obj, sessionSecret) {
   const iv = crypto.randomBytes(12);
@@ -54,7 +54,7 @@ export function createNotifySecrets({ config, store, iamClient, fetchImpl = glob
     const res = await fetchImpl(ceUrl, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
     if (!res.ok) {
       await res.text().catch(() => '');
-      throw httpError(502, `Code Engine answered ${res.status} when Teamspace read its notification secret.`);
+      throw httpError(502, `Code Engine answered ${res.status} when Workplane read its notification secret.`);
     }
     const body = await res.json();
     return { data: body?.data && typeof body.data === 'object' ? body.data : {}, etag: body?.entity_tag || res.headers?.get?.('etag') || '*' };
@@ -69,7 +69,7 @@ export function createNotifySecrets({ config, store, iamClient, fetchImpl = glob
     });
     if (!res.ok) {
       await res.text().catch(() => '');
-      throw httpError(502, `Code Engine answered ${res.status} when Teamspace saved its notification secret.`);
+      throw httpError(502, `Code Engine answered ${res.status} when Workplane saved its notification secret.`);
     }
   }
 
@@ -96,7 +96,7 @@ export function createNotifySecrets({ config, store, iamClient, fetchImpl = glob
   async function writeSaved(next, etag) {
     // Code Engine keeps at least one key in a generic secret; the placeholder carries no value.
     const clean = Object.fromEntries(Object.entries(next).filter(([, v]) => typeof v === 'string' && v));
-    if (mode === 'code-engine') await ceWrite({ TEAMSPACE_NOTIFY: 'v1', ...clean }, etag);
+    if (mode === 'code-engine') await ceWrite({ WORKPLANE_NOTIFY: 'v1', ...clean }, etag);
     else await store.backend.putObject(LOCAL_KEY, Buffer.from(JSON.stringify(encryptJson(clean, config.sessionSecret))), 'application/json');
     cache = null;
   }
@@ -121,7 +121,7 @@ export function createNotifySecrets({ config, store, iamClient, fetchImpl = glob
     if (!keys) throw httpError(400, 'Unknown channel.');
     const cur = await readSaved({ fresh: true });
     const next = { ...cur.data };
-    delete next.TEAMSPACE_NOTIFY;
+    delete next.WORKPLANE_NOTIFY;
     next[keys.url] = values.url;
     if (keys.secret && values.secret) next[keys.secret] = values.secret;
     await writeSaved(next, cur.etag);
@@ -132,7 +132,7 @@ export function createNotifySecrets({ config, store, iamClient, fetchImpl = glob
     if (!keys) throw httpError(400, 'Unknown channel.');
     const cur = await readSaved({ fresh: true });
     const next = { ...cur.data };
-    delete next.TEAMSPACE_NOTIFY;
+    delete next.WORKPLANE_NOTIFY;
     delete next[keys.url];
     if (keys.secret) delete next[keys.secret];
     await writeSaved(next, cur.etag);

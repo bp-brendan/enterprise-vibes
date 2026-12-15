@@ -387,7 +387,7 @@ test('every empty widget renders an EmptyState with non-empty, plain copy for Ad
       for (const ctx of [{}, { query: 'zzz' }, { mode: 'one-click' }, { readOnly: true }]) {
         const copy = emptyCopy(k, { admin, ...ctx });
         assert.ok(copy.text && copy.text.trim().length > 10, `${k} (${admin ? 'Admin' : 'member'}) has text`);
-        assert.doesNotMatch(copy.text, /Team Console/i, `${k}: product name is Teamspace`);
+        assert.doesNotMatch(copy.text, /Team Console/i, `${k}: product name is Workplane`);
         assert.ok((copy.text.match(/!/g) || []).length === 0, `${k}: calm tone, no exclamation marks`);
         assert.ok(copy.text.split(/(?<=[.?])\s/).length <= 3, `${k}: short`);
         const node = ui.emptyState({ title: copy.title, text: copy.text, action: copy.actionLabel ? { label: copy.actionLabel, onClick() {} } : null });

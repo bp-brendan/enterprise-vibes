@@ -271,7 +271,7 @@ async function api(url, opts = {}) {
   const res = await fetch(url, { ...opts, headers });
   const data = await res.json().catch(() => ({}));
   // IAM is down and the server is using this person's last verified role: say so in the IBM Cloud notice.
-  const iamGrace = res.headers?.get?.('X-Teamspace-Iam-Grace');
+  const iamGrace = res.headers?.get?.('X-Workplane-Iam-Grace');
   if (iamGrace) {
     let text = iamGrace;
     try {
@@ -511,8 +511,8 @@ function repoReadOnlyNotice() {
   return ui.notice({
     title: 'Managed in repo',
     text: state.repo.tokenConfigured
-      ? `This Teamspace is in read-only sync mode. Change ${state.repo.path}/ in ${state.repo.repo} on GitHub; Teamspace applies it after the push.`
-      : `No GitHub token is configured, so Teamspace can only read ${state.repo.repo}. Change ${state.repo.path}/ on GitHub.`,
+      ? `This Workplane is in read-only sync mode. Change ${state.repo.path}/ in ${state.repo.repo} on GitHub; Workplane applies it after the push.`
+      : `No GitHub token is configured, so Workplane can only read ${state.repo.repo}. Change ${state.repo.path}/ on GitHub.`,
     children: [createExternalLink(state.repo.folderUrl, `Open ${state.repo.path}/ on GitHub ↗`, { className: 'tc-btn-subtle tc-btn-xs' })]
   });
 }
@@ -601,7 +601,7 @@ initAgentUi({ el, ui, agentClientFor, agentClientTag, emptyView, api, showToast,
 initArchitectureUi({ el, ui, api, showToast, openDrawer, isAdmin, createExternalLink, skeletonLines, diagramIcon: () => UI_ICONS.diagram, drawerEl: () => drawerController().element, getProject: (id) => (state.projects || []).find((p) => p.id === id) });
 
 
-/** Admins: what changed Teamspace's setup and who did it (deployment inputs, repo applies, exports, rollbacks). */
+/** Admins: what changed Workplane's setup and who did it (deployment inputs, repo applies, exports, rollbacks). */
 /* ---------- broadcast banners ---------- */
 
 const BROADCAST_SEVERITIES = [
@@ -785,7 +785,7 @@ function renderBroadcastPanel(body, onRefresh = () => {}, section = (title, subt
     ])
   );
   if (info.enabled === false) {
-    body.appendChild(el('p', { class: 'tc-muted-sm', text: locked ? 'The Platform Team turned broadcasts off for this Teamspace.' : 'Broadcasts are off.' }));
+    body.appendChild(el('p', { class: 'tc-muted-sm', text: locked ? 'The Platform Team turned broadcasts off for this Workplane.' : 'Broadcasts are off.' }));
     return;
   }
 
@@ -886,10 +886,10 @@ function renderWebhookSection(webhook) {
     el('li', { class: 'tc-webhook-step', 'data-webhook-step': n, style: 'display:flex;flex-direction:column;gap:4px;' }, [el('span', { style: 'font-size:0.84rem;font-weight:600;', text: title }), ...children]);
   const muted = (text) => el('span', { class: 'tc-muted-sm', text });
   const secretHelp = webhook.secretConfigured
-    ? `The ${webhook.secretOutput || 'repo_webhook_secret'} output of this Teamspace deployment. In IBM Cloud Projects open the configuration → Outputs, and reveal ${webhook.secretOutput || 'repo_webhook_secret'} (it is sensitive, so it is hidden until you reveal it). Paste it into Secret.`
+    ? `The ${webhook.secretOutput || 'repo_webhook_secret'} output of this Workplane deployment. In IBM Cloud Projects open the configuration → Outputs, and reveal ${webhook.secretOutput || 'repo_webhook_secret'} (it is sensitive, so it is hidden until you reveal it). Paste it into Secret.`
     : webhook.demoSecret
       ? `Demo mode accepts the test secret "${webhook.demoSecret}".`
-      : 'No webhook secret is configured, so pushes are picked up on start and with Sync now only. Redeploy Teamspace to create one.';
+      : 'No webhook secret is configured, so pushes are picked up on start and with Sync now only. Redeploy Workplane to create one.';
   const last = webhook.lastDelivery;
   const results = el('div', { 'data-webhook-test-results': '', style: 'display:flex;flex-direction:column;gap:4px;' });
   const testBtn = el('button', {
@@ -956,7 +956,7 @@ function renderWebhookSection(webhook) {
 }
 
 function openActivityDrawer() {
-  openDrawer('activity', 'Activity', isAdmin() ? 'Changes to this Teamspace’s setup, with snapshot rollback' : 'What the team and its agents changed recently', 460, async (body) => {
+  openDrawer('activity', 'Activity', isAdmin() ? 'Changes to this Workplane’s setup, with snapshot rollback' : 'What the team and its agents changed recently', 460, async (body) => {
     const list = el('div', { class: 'tc-activity-list', 'aria-busy': 'true' }, [skeletonLines([85, 70, 80, 60, 75])]);
     // Activity settings live in Customize → Content & layout → Activity; Admins get a pointer there.
     if (isAdmin()) {
@@ -993,7 +993,7 @@ function openActivityDrawer() {
         // The meta line; for Admins the person's name in it opens Manage team on them. Members get plain text.
         const actorMeta = (text, name, email) => {
           const i = name ? text.indexOf(name) : -1;
-          if (!isAdmin() || i < 0 || name === 'Teamspace' || name === 'its owner') return el('span', { class: 'tc-muted-sm', text });
+          if (!isAdmin() || i < 0 || name === 'Workplane' || name === 'its owner') return el('span', { class: 'tc-muted-sm', text });
           return el('span', { class: 'tc-muted-sm' }, [
             text.slice(0, i),
             el('a', { href: '#team', class: 'tc-link-inline tc-activity-actor', title: `Show ${name} in Manage team`, text: name, onClick: (e) => { e.preventDefault(); openTeamMember(email, name); } }),
@@ -1010,8 +1010,8 @@ function openActivityDrawer() {
           const actorKeyEmail = String(a.actorEmail || '').trim().toLowerCase();
           const actorKeyName = String(a.actor || '').trim().toLowerCase();
           const matched = people.get(actorKeyEmail) || people.get(actorKeyName) || null;
-          const actorDisplay = matched?.name || a.actor || 'Teamspace';
-          // Secondary line: who, where it came from (Teamspace, repo, deployment, agent), then PR / commit.
+          const actorDisplay = matched?.name || a.actor || 'Workplane';
+          // Secondary line: who, where it came from (Workplane, repo, deployment, agent), then PR / commit.
           // An agent's action reads "via <agent> for <owner>", in the same row layout as people's changes.
           const who = a.agent ? `via ${a.agent.label || a.agent.clientName || 'an agent'} for ${actorDisplay}` : actorDisplay;
           const metaText = [activityMeta(a, { actor: who }), a.pr ? `PR #${a.pr}` : '', a.commitSha ? a.commitSha.slice(0, 7) : ''].filter(Boolean).join(' · ');
@@ -1076,7 +1076,7 @@ function openActivityDrawer() {
               'Does NOT delete IBM Cloud Projects, IAM Access Groups, active MCP tokens, or member avatars.',
               repoConnected && canRollbackSnapshot
                 ? 'Syncs the restored state to your connected configuration repo.'
-                : 'Applies live immediately for everyone in this Teamspace.'
+                : 'Applies live immediately for everyone in this Workplane.'
             ];
             confirmWrap.append(
               el('strong', { style: 'font-size:0.8rem;', text: 'Expected rollback impact' }),
@@ -1195,7 +1195,7 @@ async function switchView(target) {
   }
   try { localStorage.setItem(VIEW_KEY, target); } catch { /* private mode: view resets on reload */ }
   await loadWorkspace();
-  showToast(target === 'admin' ? 'Admin view: you can manage apps, team, catalog and settings' : 'User view: Teamspace as your team sees it');
+  showToast(target === 'admin' ? 'Admin view: you can manage apps, team, catalog and settings' : 'User view: Workplane as your team sees it');
 }
 
 /**
@@ -1335,9 +1335,9 @@ function openViewMenu() {
 function renderBrandAndHeader() {
   const cfg = state.config;
   const user = state.me?.user;
-  const title = cfg?.title || 'Teamspace';
+  const title = cfg?.title || 'Workplane';
   const aiEnabled = cfg?.aiEnabled !== false;
-  const assistantName = cfg?.assistantName || 'Teamspace';
+  const assistantName = cfg?.assistantName || 'Workplane';
 
   $('tc-brand-title').textContent = title;
   fitBrandTitle();
@@ -1378,7 +1378,7 @@ function renderBrandAndHeader() {
   roleChip.classList.toggle('is-static', !canSwitch);
   roleChip.classList.toggle('is-regular', canSwitch && !isAdmin());
   roleChip.disabled = !canSwitch;
-  roleChip.title = canSwitch ? 'Switch between Admin view and User view' : 'You are a member of this Teamspace';
+  roleChip.title = canSwitch ? 'Switch between Admin view and User view' : 'You are a member of this Workplane';
   roleChip.querySelector('.tc-role-caret')?.toggleAttribute('hidden', !canSwitch);
 
   $('tc-team-count').textContent = String(state.team?.members?.length || 0);
@@ -1610,7 +1610,7 @@ function renderNotes() {
  * Returns null where the browser has none, so the button simply isn't shown.
  */
 const VOICE_NOTICE_KEY = 'tc-voice-notice-seen';
-/* "@" in Ask: everything Teamspace already has loaded (no lookups while typing): projects, their non-sensitive
+/* "@" in Ask: everything Workplane already has loaded (no lookups while typing): projects, their non-sensitive
    outputs, apps, people, shortcuts and team catalog items (skills live under "/"). Picking one (Enter or click) adds a mention: an
    "@label" token in the question plus a chip, whose safe details go to the AI with that question (the server
    re-checks what you can see). Each row's secondary action button (Tab to it, or click) acts without adding a
@@ -1829,7 +1829,7 @@ function createMentionTray({ input, host }) {
     if (!t) ta.close();
     else {
       ta.resetActive();
-      ta.update(mentionGroups(t.q), { empty: `Nothing called "@${t.q}" in this Teamspace.` });
+      ta.update(mentionGroups(t.q), { empty: `Nothing called "@${t.q}" in this Workplane.` });
     }
     const before = mentions.length;
     mentions = mentions.filter((m) => input.value.includes(`@${m.label}`));
@@ -2237,14 +2237,14 @@ function teamSkillOrder() {
 }
 
 /** Run a skill from its button: raw_cleanup skills need the person's text first, so they prefill the box instead. */
-const NETWORK_ERROR_TEXT = 'Couldn’t reach Teamspace. Check your connection and try again.';
+const NETWORK_ERROR_TEXT = 'Couldn’t reach Workplane. Check your connection and try again.';
 
 /** True when a request never got a response (offline, DNS, connection reset): fetch throws without a status. */
 function isNetworkError(err) {
   return Boolean(err) && !err.status && (err.name === 'TypeError' || /failed to fetch|networkerror|load failed|network request failed/i.test(String(err.message || '')));
 }
 
-/** Ask's POST /api/chat, retried once, quietly, when the request never reached Teamspace. */
+/** Ask's POST /api/chat, retried once, quietly, when the request never reached Workplane. */
 async function askApi(body, { wait = 800 } = {}) {
   const send = () => api('/api/chat', { method: 'POST', body: JSON.stringify(body) });
   try {
@@ -2665,7 +2665,7 @@ function renderAiMeter() {
           el('span', {
             text: usage.blocked
               ? 'Ask an Admin to adjust the monthly allowance.'
-              : 'Shared monthly allowance across Ask Teamspace.'
+              : 'Shared monthly allowance across Ask Workplane.'
           })
         ])
       );
@@ -2808,7 +2808,7 @@ function renderInlineAvatarEditor(hostEl, currentAvatarUrl, onSaved, { targetNam
         await api(endpoint, { method: 'PUT', body: JSON.stringify(isMember ? { email: targetEmail, avatarDataUrl } : { avatarDataUrl }) });
         hostEl.hidden = true;
         await onSaved();
-        showToast(isMember ? `Updated avatar for ${targetName || targetEmail}` : 'Saved Teamspace avatar');
+        showToast(isMember ? `Updated avatar for ${targetName || targetEmail}` : 'Saved Workplane avatar');
       } catch (err) {
         showError(err.message);
       }
@@ -2825,8 +2825,8 @@ function renderInlineAvatarEditor(hostEl, currentAvatarUrl, onSaved, { targetNam
       class: 'tc-muted-sm',
       style: 'margin:0;',
       text: isMember
-        ? 'Upload a Teamspace avatar for this member (max 150 KB), or reset to IBM Cloud / initials.'
-        : 'Upload a photo for Teamspace right here (max 150 KB), or update your global IBMid photo in IBM Cloud Profile.'
+        ? 'Upload a Workplane avatar for this member (max 150 KB), or reset to IBM Cloud / initials.'
+        : 'Upload a photo for Workplane right here (max 150 KB), or update your global IBMid photo in IBM Cloud Profile.'
     }),
     fileIn,
     el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
@@ -3195,7 +3195,7 @@ function closeProjectStatusPopover() {
 
 function projectStatusDetails(proj) {
   const aiOn = state.config?.aiEnabled !== false;
-  const assistantName = state.config?.assistantName || 'Teamspace';
+  const assistantName = state.config?.assistantName || 'Workplane';
   const pulseMatches = (state.status?.blocks || []).filter((b) => b.projectId === proj.id);
   const extraAttention = (proj.needsAttentionState || [])
     .map((n) => String(n.message || n.event_id || '').trim())
@@ -3493,7 +3493,7 @@ function renderProjects() {
     grid.classList.remove('is-capped');
     grid.appendChild(ui.errorState({
       title: 'Can’t reach IBM Cloud Projects right now',
-      text: 'Your projects show here once Teamspace can reach IBM Cloud Projects again.',
+      text: 'Your projects show here once Workplane can reach IBM Cloud Projects again.',
       retryText: 'Retry',
       onRetry: async () => {
         await loadProjects();
@@ -3622,7 +3622,7 @@ function renderProjects() {
 }
 
 /** "v1.4.0 · CI passing" for a project with a repo (latest release and default-branch CI). */
-const OWNER_SOURCE_TEXT = { started: 'Started it from Teamspace', created: 'Created it in IBM Cloud', assigned: 'Set by an Admin' };
+const OWNER_SOURCE_TEXT = { started: 'Started it from Workplane', created: 'Created it in IBM Cloud', assigned: 'Set by an Admin' };
 
 /**
  * The details panel's Owner row: who owns the project (they can extend its timer). Admins can change it with a people
@@ -3753,7 +3753,7 @@ function renderShortcuts() {
 }
 
 const HOME_SECTIONS = [
-  { id: 'ask', label: 'Ask Teamspace' },
+  { id: 'ask', label: 'Ask Workplane' },
   { id: 'glance', label: 'Team notes & status pulse' },
   { id: 'apps', label: 'Apps' },
   { id: 'projects', label: 'Projects' },
@@ -4291,7 +4291,7 @@ function openChatDrawer(initialPrompt = '', { prefill = '', attachments = [], as
     showToast('AI features are currently turned off by your Admin.');
     return;
   }
-  const assistantName = state.config?.assistantName || 'Teamspace';
+  const assistantName = state.config?.assistantName || 'Workplane';
   openDrawer('chat', `Ask ${assistantName}`, 'Answers from your team’s projects, status pulse, team notes and skills (refreshed every 2 minutes).', 480, (body) => {
     let sending = false;
     let activeSkill = null;
@@ -4783,8 +4783,8 @@ function renderCatchUpNudge() {
 }
 
 /* 3. NewProjectDrawer (460px) */
-/* Import a project the person can reach in IBM Cloud but the team can't: Teamspace lists the exact access to grant
-   (the person grants it with their own IBM Cloud rights), then checks; once Teamspace can see it, it is on everyone's list. */
+/* Import a project the person can reach in IBM Cloud but the team can't: Workplane lists the exact access to grant
+   (the person grants it with their own IBM Cloud rights), then checks; once Workplane can see it, it is on everyone's list. */
 function renderImportProjectPanel(body) {
   const refIn = el('input', { type: 'text', id: 'tc-import-ref', class: 'tc-input', autocomplete: 'off', placeholder: 'https://cloud.ibm.com/projects/…' });
   const result = el('div', { style: 'display:flex;flex-direction:column;gap:0.75rem;' });
@@ -4800,7 +4800,7 @@ function renderImportProjectPanel(body) {
   const limits = ui.notice({ title: 'Good to know', children: [
     el('ul', { class: 'tc-limits-list' }, [
       el('li', { text: 'One project at a time, from this IBM Cloud account.' }),
-      el('li', { text: 'You grant the access with your own IBM Cloud rights (Administrator on the project). Teamspace can’t grant itself anything.' }),
+      el('li', { text: 'You grant the access with your own IBM Cloud rights (Administrator on the project). Workplane can’t grant itself anything.' }),
       el('li', { text: 'Once imported, everyone on the team sees the project and its outputs. Keep secrets out of outputs.' }),
       el('li', { text: 'To undo, remove the three access policies in IBM Cloud.' })
     ])
@@ -4809,7 +4809,7 @@ function renderImportProjectPanel(body) {
   async function check(project) {
     const r = await api('/api/projects/import', { method: 'POST', body: JSON.stringify({ project }) });
     if (r.visible) {
-      result.replaceChildren(ui.notice({ title: `${r.name || r.projectId} is in Teamspace`, text: 'Everyone on the team can now see it in Projects, with its outputs.' }));
+      result.replaceChildren(ui.notice({ title: `${r.name || r.projectId} is in Workplane`, text: 'Everyone on the team can now see it in Projects, with its outputs.' }));
       await loadProjects();
       renderProjects();
       showToast(`Imported ${r.name || 'project'}`);
@@ -4829,7 +4829,7 @@ function renderImportProjectPanel(body) {
     result.replaceChildren(
       el('div', { class: 'tc-settings-section' }, [
         el('h3', { class: 'tc-settings-section-title', text: 'Give the team access' }),
-        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Teamspace can only see projects in its own resource group, so someone with Administrator access to this project grants these three. That is probably you.' }),
+        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Workplane can only see projects in its own resource group, so someone with Administrator access to this project grants these three. That is probably you.' }),
         el('ul', { class: 'tc-muted-sm', style: 'margin:0;padding-left:1.1rem;' }, r.grants.map((g) => el('li', { text: `${g.who}: ${g.roles.join(', ')}` }))),
         el('label', { class: 'tc-label', text: 'Run in the IBM Cloud CLI' }),
         collapsiblePrompt(r.commands),
@@ -4857,7 +4857,7 @@ function renderImportProjectPanel(body) {
       findBtn.disabled = false;
     }
   });
-  // Admins: projects Teamspace can see but the team hasn't added (needs the opt-in project discovery).
+  // Admins: projects Workplane can see but the team hasn't added (needs the opt-in project discovery).
   const suggestBox = el('div', { class: 'tc-settings-section', hidden: !isAdmin() }, [skeletonLines([70, 55])]);
   if (isAdmin()) {
     api('/api/projects/suggestions')
@@ -4866,12 +4866,12 @@ function renderImportProjectPanel(body) {
         suggestBox.append(el('h3', { class: 'tc-settings-section-title', text: 'Projects you could add' }));
         if (!r.enabled) {
           suggestBox.append(
-            el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Off. To see every project in the account here, redeploy with Suggest Projects to Admins (enable_project_discovery) on. It gives Teamspace read-only Viewer on Projects; teammates still see only the team’s projects.' })
+            el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Off. To see every project in the account here, redeploy with Suggest Projects to Admins (enable_project_discovery) on. It gives Workplane read-only Viewer on Projects; teammates still see only the team’s projects.' })
           );
           return;
         }
         if (!r.suggestions.length) {
-          suggestBox.append(el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: r.error ? 'Can’t list projects right now.' : 'Every project Teamspace can see is already on the team’s list.' }));
+          suggestBox.append(el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: r.error ? 'Can’t list projects right now.' : 'Every project Workplane can see is already on the team’s list.' }));
           return;
         }
         for (const p of r.suggestions) {
@@ -5142,13 +5142,13 @@ function openNewProjectDrawer(initialTab = 'team') {
       return box;
     }
 
-    /** The small sync indicator in team settings: saved in Teamspace, then synced into the private catalog. */
+    /** The small sync indicator in team settings: saved in Workplane, then synced into the private catalog. */
     function syncStatusParts(item) {
       const st = item.sync?.state;
       if (st === 'synced') return [el('span', { class: 'tc-sync-dot is-ok', 'aria-hidden': 'true' }), 'Synced to IBM Cloud'];
       if (st === 'pending') return [el('span', { class: 'tc-sync-dot is-busy', 'aria-hidden': 'true' }), item.importState === 'ready' ? 'Saved · syncing to IBM Cloud…' : 'Saved · syncs when the import finishes'];
-      if (st === 'failed') return [el('span', { class: 'tc-sync-dot is-warn', 'aria-hidden': 'true' }), 'Saved in Teamspace · IBM Cloud sync will retry'];
-      if (st === 'local') return [el('span', { class: 'tc-sync-dot', 'aria-hidden': 'true' }), 'Saved in Teamspace'];
+      if (st === 'failed') return [el('span', { class: 'tc-sync-dot is-warn', 'aria-hidden': 'true' }), 'Saved in Workplane · IBM Cloud sync will retry'];
+      if (st === 'local') return [el('span', { class: 'tc-sync-dot', 'aria-hidden': 'true' }), 'Saved in Workplane'];
       return [];
     }
 
@@ -5171,7 +5171,7 @@ function openNewProjectDrawer(initialTab = 'team') {
         rows.push({ v, control, hide, lock });
         return el('div', { class: 'tc-ts-row' }, [
           control ? el('label', { class: 'tc-label', for: id, text: v.label || v.key }) : el('span', { class: 'tc-label', text: `${v.label || v.key} (secret)` }),
-          control ? withRestoreDefault(control, catalogDefaultText(original(v)), v.label || v.key) : el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Secret values are never stored in Teamspace.' }),
+          control ? withRestoreDefault(control, catalogDefaultText(original(v)), v.label || v.key) : el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Secret values are never stored in Workplane.' }),
           el('div', { class: 'tc-ts-flags' }, [
             el('label', { class: 'tc-check', for: hide.id }, [hide, 'Hide from members']),
             el('label', { class: 'tc-check', for: lock.id }, [lock, 'Lock'])
@@ -5497,7 +5497,7 @@ function openNewProjectDrawer(initialTab = 'team') {
                 id: 'tc-ttl-help',
                 class: 'tc-muted-sm',
                 style: 'margin:0.3rem 0 0;',
-                text: `When it runs out, Teamspace undeploys the project's configurations (the project itself stays).${sd.mode === 'warn-only' ? ' Teardown is in warn-only mode here: you get the warning, nothing is removed.' : ''}`
+                text: `When it runs out, Workplane undeploys the project's configurations (the project itself stays).${sd.mode === 'warn-only' ? ' Teardown is in warn-only mode here: you get the warning, nothing is removed.' : ''}`
               })
             ])
           );
@@ -5864,7 +5864,7 @@ function openNewProjectDrawer(initialTab = 'team') {
           apply: () => {
             const before = { ephemeral: item.ephemeral, ready: item.ephemeralReady };
             item.ephemeral = on;
-            item.ephemeralReady = on || (item.tags || []).includes('teamspace:ephemeral_ready');
+            item.ephemeralReady = on || (item.tags || []).includes('workplane:ephemeral_ready');
             renderTab();
             return () => { item.ephemeral = before.ephemeral; item.ephemeralReady = before.ready; renderTab(); };
           },
@@ -6017,11 +6017,11 @@ function openNewProjectDrawer(initialTab = 'team') {
 }
 
 /* 4. TeamDrawer (460px) */
-/** This Teamspace's address to share: a Copy link button in the Team panel's reference links (no long URL on screen). */
-function teamspaceLinkRow() {
+/** This Workplane's address to share: a Copy link button in the Team panel's reference links (no long URL on screen). */
+function workplaneLinkRow() {
   const url = `${window.location.origin}/`;
   // Short label; the full address is in the tooltip only.
-  return ui.copyButton({ text: url, label: 'Copy Teamspace link', ariaLabel: 'Copy Teamspace link', title: url, className: 'tc-btn-subtle tc-btn-xs tc-copy-link', onCopied: () => showToast('Copied Teamspace link') });
+  return ui.copyButton({ text: url, label: 'Copy Workplane link', ariaLabel: 'Copy Workplane link', title: url, className: 'tc-btn-subtle tc-btn-xs tc-copy-link', onCopied: () => showToast('Copied Workplane link') });
 }
 
 /**
@@ -6055,7 +6055,7 @@ function openTeamMember(email, name) {
 function openTeamDrawer({ tab = 'people', focusEmail = '' } = {}) {
   let pendingFocus = String(focusEmail || '').trim().toLowerCase();
   const teamTitle = isAdmin() ? 'Manage team' : 'Your team';
-  const teamSubtitle = isAdmin() ? 'Backed by IAM access groups (Users & Admins)' : 'Everyone in this Teamspace and how to reach them';
+  const teamSubtitle = isAdmin() ? 'Backed by IAM access groups (Users & Admins)' : 'Everyone in this Workplane and how to reach them';
   openDrawer('team', teamTitle, teamSubtitle, 460, (body) => {
     const admin = isAdmin();
     // Admin view: "Users" and "Admins" link to those exact access groups in the IBM Cloud console (plain text when
@@ -6125,7 +6125,7 @@ function openTeamDrawer({ tab = 'people', focusEmail = '' } = {}) {
         listWrap.appendChild(ui.errorState({
           compact: true,
           title: 'Can’t reach IBM Cloud access groups right now',
-          text: 'Team members show here once Teamspace can reach your Users and Admins access groups in IBM Cloud IAM.',
+          text: 'Team members show here once Workplane can reach your Users and Admins access groups in IBM Cloud IAM.',
           retryText: 'Retry',
           onRetry: async () => {
             await loadTeam();
@@ -6455,13 +6455,13 @@ function openTeamDrawer({ tab = 'people', focusEmail = '' } = {}) {
     }
 
     peoplePanel.append(avatarEditorBox, listWrap, agentsBox);
-    // Reference links: IAM Users (Admins) and this Teamspace's own link to share.
+    // Reference links: IAM Users (Admins) and this Workplane's own link to share.
     body.appendChild(
       ui.actionRow({
         className: 'tc-team-foot',
         start: [
           admin ? createExternalLink('https://cloud.ibm.com/iam/users', 'IAM users ↗', { className: 'tc-btn-subtle tc-btn-xs', title: 'Open IAM users in the IBM Cloud console' }) : null,
-          teamspaceLinkRow()
+          workplaneLinkRow()
         ]
       })
     );
@@ -6536,7 +6536,7 @@ function renderSampleDataSection(redraw) {
     el('div', { id: 'tc-demo-mode-help', class: 'tc-muted-sm tc-demo-help' }, localDemo
       ? [el('p', { text: 'Always on in this local preview.' })]
       : [
-          el('p', { text: 'Fills Home with sample projects, team notes, a broadcast banner, status pulse alerts and Activity, so you can show Teamspace to someone. Everyone sees it, and every sample is marked.' }),
+          el('p', { text: 'Fills Home with sample projects, team notes, a broadcast banner, status pulse alerts and Activity, so you can show Workplane to someone. Everyone sees it, and every sample is marked.' }),
           el('p', { text: 'It never touches real IBM Cloud resources or real settings: nothing is created, deployed or saved to the team repo. Your own notes and broadcasts always win over the samples. Turning it off removes all sample content at once.' })
         ])
   ]);
@@ -6870,7 +6870,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
       const cfg = state.config;
       const ui = cfg.loginUi || {};
       let previewReady = false;
-      const titleIn = el('input', { type: 'text', class: 'tc-input', value: cfg.title || 'Teamspace', maxlength: 60 });
+      const titleIn = el('input', { type: 'text', class: 'tc-input', value: cfg.title || 'Workplane', maxlength: 60 });
       const brandPicker = createLogoPicker({
         presetsMap: BRAND_ICONS,
         initialKey: cfg.brandIcon || 'team',
@@ -7016,18 +7016,18 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
           previewLive();
         }
       });
-      const fontAcc = settingsAccordion('Fonts', 'Text, headings and code, served from Teamspace itself', [
+      const fontAcc = settingsAccordion('Fonts', 'Text, headings and code, served from Workplane itself', [
         fontSelects.text,
         fontSelects.headings,
         fontSelects.code,
         fontPreview,
         el('div', {}, [resetFontsBtn]),
-        el('span', { class: 'tc-muted-sm', text: 'Fonts preview immediately, already sized for easy reading: Teamspace evens out each font’s size and weight. The App ID sign-in page uses its own font; it takes your logo and accent color.' })
+        el('span', { class: 'tc-muted-sm', text: 'Fonts preview immediately, already sized for easy reading: Workplane evens out each font’s size and weight. The App ID sign-in page uses its own font; it takes your logo and accent color.' })
       ], { open: focusSection === 'fonts' });
       buildSwatches();
 
       // AI Assistant identity (name & icon) lives in Style alongside console branding.
-      const assistantNameIn = el('input', { type: 'text', class: 'tc-input', value: cfg.assistantName || 'Teamspace', maxlength: 60, placeholder: 'Teamspace' });
+      const assistantNameIn = el('input', { type: 'text', class: 'tc-input', value: cfg.assistantName || 'Workplane', maxlength: 60, placeholder: 'Workplane' });
       // The line under Ask's title on Home: plain text, up to 80 characters.
       const assistantSubIn = el('input', { type: 'text', class: 'tc-input', id: 'tc-ask-subtitle', value: cfg.assistantSubtitle || DEFAULT_ASK_SUBTITLE, maxlength: 80, placeholder: DEFAULT_ASK_SUBTITLE });
       const assistantPicker = createLogoPicker({
@@ -7062,7 +7062,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
       ], { open: focusSection === 'assistant', id: 'tc-settings-acc-assistant' });
 
       // The sign-in page uses the logo and accent above; only its wording is set here.
-      const tabTitleIn = el('input', { type: 'text', class: 'tc-input', value: ui.tabTitle || cfg.title || 'Teamspace', maxlength: 80 });
+      const tabTitleIn = el('input', { type: 'text', class: 'tc-input', value: ui.tabTitle || cfg.title || 'Workplane', maxlength: 80 });
       const footnoteIn = el('textarea', { class: 'tc-textarea', rows: 2, maxlength: 240 });
       footnoteIn.value = ui.footnote || '';
       const previewHead = el('div', { class: 'tc-login-preview-head' });
@@ -7086,7 +7086,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         if (brandPicker.getKey() === 'custom' && brandPicker.getCustomUrl()) logo.appendChild(el('img', { src: brandPicker.getCustomUrl(), alt: 'Logo preview' }));
         else if (brandPicker.getKey() === 'custom') Object.assign(logo, { className: 'tc-login-preview-logo is-placeholder', textContent: 'Your logo' });
         else logo.innerHTML = BRAND_ICONS[brandPicker.getKey()] || BRAND_ICONS.team;
-        previewHead.append(logo, el('span', { text: tabTitleIn.value.trim() || 'Teamspace' }));
+        previewHead.append(logo, el('span', { text: tabTitleIn.value.trim() || 'Workplane' }));
         previewFootnote.textContent = footnoteIn.value.trim() || 'Sign in with your team credentials.';
       }
       tabTitleIn.addEventListener('input', updatePreview);
@@ -7134,10 +7134,10 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         text: 'Reset defaults',
         onClick: (ev) =>
           saveLook(withoutLocked({
-            title: 'Teamspace',
+            title: 'Workplane',
             brandIcon: 'team',
             customBrandIconUrl: '',
-            assistantName: 'Teamspace',
+            assistantName: 'Workplane',
             assistantSubtitle: DEFAULT_ASK_SUBTITLE,
             assistantIcon: 'spark',
             customAssistantIconUrl: '',
@@ -7391,7 +7391,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         });
 
       const styleRefCard = uiBand([el('div', { class: 'tc-band-row' }, [
-        el('span', { class: 'tc-muted-sm', text: `Assistant name ("${cfg.assistantName || 'Teamspace'}") and icon are set in Style.` }),
+        el('span', { class: 'tc-muted-sm', text: `Assistant name ("${cfg.assistantName || 'Workplane'}") and icon are set in Style.` }),
         el('button', {
           type: 'button',
           class: 'tc-btn-subtle tc-btn-xs',
@@ -7484,7 +7484,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
       ]);
       mcpChk.addEventListener('change', () => { scopeBox.hidden = !mcpChk.checked; });
       const mcpAcc = settingsAccordion('Agents (MCP)', 'Server access and what external coding agents can read', [
-        el('label', { class: 'tc-layout-show' }, [mcpChk, el('span', { text: 'Turn on the Teamspace MCP server' }), policyLockBadge('mcpEnabled')]),
+        el('label', { class: 'tc-layout-show' }, [mcpChk, el('span', { text: 'Turn on the Workplane MCP server' }), policyLockBadge('mcpEnabled')]),
         el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Off, agents get a clear “turned off” answer and nothing else. Apps, shortcuts, status and the catalog stay readable while the server is on.' }),
         scopeBox,
         el('div', { class: 'tc-btn-group' }, [
@@ -7524,7 +7524,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
           class: 'tc-muted-sm',
           style: 'margin:0;',
           text: state.catalog?.selfDestruct
-            ? 'Templates you allow in the team catalog offer a timer when someone starts a project. When it runs out, Teamspace undeploys the project’s configurations. These limits win over what people pick.'
+            ? 'Templates you allow in the team catalog offer a timer when someone starts a project. When it runs out, Workplane undeploys the project’s configurations. These limits win over what people pick.'
             : 'Teardown is off for this deployment (ephemeral_teardown_mode), so no template offers a timer. The limits below apply once the Platform Team turns it on.'
         }),
         state.catalog?.selfDestruct && !(state.projects || []).some((p) => p.selfDestruct) ? emptyView('sandboxes') : null,
@@ -7582,14 +7582,14 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
 
       const explainBox = ui.notice({
         title: 'Configuration as code',
-        text: 'Link a GitHub repo and Teamspace keeps its settings, apps, team notes, team skills and team catalog in a folder there. Every change is a commit you can review, audit and roll back, and a new deployment pointed at the same repo starts with the same setup.'
+        text: 'Link a GitHub repo and Workplane keeps its settings, apps, team notes, team skills and team catalog in a folder there. Every change is a commit you can review, audit and roll back, and a new deployment pointed at the same repo starts with the same setup.'
       });
 
       // Connection
       const defaults = repo.deployDefaults || {};
       const repoIn = el('input', { type: 'text', class: 'tc-input', placeholder: 'owner/name', value: repo.repo || defaults.repo || '' });
       const branchIn = el('input', { type: 'text', class: 'tc-input', value: repo.branch || defaults.branch || 'main' });
-      const pathIn = el('input', { type: 'text', class: 'tc-input', value: repo.path || defaults.path || 'teamspace' });
+      const pathIn = el('input', { type: 'text', class: 'tc-input', value: repo.path || defaults.path || 'workplane' });
       const modeSel = el('select', { class: 'tc-select' }, [
         el('option', { value: 'pull-request', text: 'Pull requests for governed changes (default)' }),
         el('option', { value: 'direct', text: 'Direct commits for everything' }),
@@ -7600,7 +7600,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
       const cap = repo.capability;
       let tokenText;
       if (!repo.tokenConfigured) {
-        tokenText = 'No GitHub token: Teamspace can only read a public repo. Set the github_token deploy input to save changes.';
+        tokenText = 'No GitHub token: Workplane can only read a public repo. Set the github_token deploy input to save changes.';
       } else if (!repo.connected) {
         tokenText = 'A GitHub token is configured.';
       } else if (cap?.canWrite) {
@@ -7745,7 +7745,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         }
         if (repo.emptyFolder) {
           statusRows.push(
-            ui.notice({ title: `${repo.path}/ is empty`, text: 'Export this Teamspace to open a pull request with every file. Until then, edits stay in Teamspace.' })
+            ui.notice({ title: `${repo.path}/ is empty`, text: 'Export this Workplane to open a pull request with every file. Until then, edits stay in Workplane.' })
           );
         }
         if (repo.lastError) {
@@ -7872,7 +7872,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
           el('p', {
             class: 'tc-muted-sm',
             style: 'margin:0;',
-            text: 'Tells Teamspace the moment the configuration repo changes, so it never waits for the next sync. With it, a push (for example a teammate or an agent editing notes.md or a skill) shows up in Teamspace within seconds, and a merged pull request (a catalog, skill or project change someone approved) is applied as soon as it merges. Without it, changes arrive on restart or when an Admin clicks Sync now.'
+            text: 'Tells Workplane the moment the configuration repo changes, so it never waits for the next sync. With it, a push (for example a teammate or an agent editing notes.md or a skill) shows up in Workplane within seconds, and a merged pull request (a catalog, skill or project change someone approved) is applied as soon as it merges. Without it, changes arrive on restart or when an Admin clicks Sync now.'
           }),
           ...renderWebhookSection(webhook)
         ], { open: focusSection === 'webhook', id: 'tc-settings-webhook' })
@@ -7923,7 +7923,7 @@ function repoSectionHead(section) {
 }
 
 /* Team skills panel (Work with AI drawer, Admin only). Mirrors the team catalog vs IBM Cloud catalog split:
-   "Team skills" are the team's own (from the repo or Teamspace); "Starter skills" are the templates Teamspace ships. */
+   "Team skills" are the team's own (from the repo or Workplane); "Starter skills" are the templates Workplane ships. */
 
 /** The GitHub page for a skill in the team repo: edit an existing SKILL.md, or create one. */
 function githubSkillUrl(name, { create = false } = {}) {
@@ -7949,7 +7949,7 @@ function skillViewer(content) {
   ]);
 }
 
-/** Quiet inline metadata for what a skill's frontmatter enables in Teamspace. */
+/** Quiet inline metadata for what a skill's frontmatter enables in Workplane. */
 function skillMetaLine(s) {
   const parts = [];
   if (s.showInChatBox !== false && (s.buttonLabel || s.name)) parts.push('Button in Ask');
@@ -8129,7 +8129,7 @@ visibility: all
 fallback_mode: raw_cleanup
 ---
 
-Read the current Teamspace context carefully (team notes, Projects, status pulse, and recent Activity).
+Read the current Workplane context carefully (team notes, Projects, status pulse, and recent Activity).
 
 Output a concise update with:
 1. **Needs attention** — Failed or Needs attention projects and active incidents
@@ -8379,7 +8379,7 @@ Output a concise update with:
     content.textContent = '';
     if (activeTab === 'starter') {
       editorCard.hidden = true;
-      content.appendChild(el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Templates included with Teamspace. Add one to your team skills to enable or customize it.' }));
+      content.appendChild(el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Templates included with Workplane. Add one to your team skills to enable or customize it.' }));
       if (!starters.length) content.appendChild(emptyView('starterSkills'));
       for (const s of starters) content.appendChild(starterCard(s));
       return;
@@ -8469,7 +8469,7 @@ function collapsiblePrompt(text) {
 
 /** A new key, shown once and copied on its own (never inside a prompt), with where to keep it per client. */
 function keyRevealBlock(token, { title = 'Your key (shown once)' } = {}) {
-  const envName = state.me?.mcpTokenEnv || 'TEAMSPACE_MCP_TOKEN';
+  const envName = state.me?.mcpTokenEnv || 'WORKPLANE_MCP_TOKEN';
   const notes = state.me?.mcpTokenClientNotes || [];
   return el('div', { class: 'tc-settings-section' }, [
     el('label', { class: 'tc-label', text: title }),
@@ -8478,7 +8478,7 @@ function keyRevealBlock(token, { title = 'Your key (shown once)' } = {}) {
     notes.length
       ? el('ul', { class: 'tc-muted-sm', style: 'margin:0;padding-left:1.2rem;' }, notes.map(([client, note]) => el('li', {}, [el('strong', { text: `${client}: ` }), note])))
       : null,
-    el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Teamspace keeps only a hash of the key. Never paste it into a prompt, a file you commit or a chat.' })
+    el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Workplane keeps only a hash of the key. Never paste it into a prompt, a file you commit or a chat.' })
   ]);
 }
 
@@ -8499,11 +8499,11 @@ async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysCha
   // Demo mode previews the sign-in path (its own sign-in is simulated).
   const oauth = Boolean(me.mcpOauthEnabled || me.demoMode);
   const writeAllowed = Boolean(state.config?.agents?.writeEnabled && !state.config?.agents?.readOnly);
-  const kitLink = () => el('a', { class: 'tc-link-inline', href: kitUrl, download: 'teamspace-agent-kit.zip', text: 'Agent Kit (skills and docs as files)' });
+  const kitLink = () => el('a', { class: 'tc-link-inline', href: kitUrl, download: 'workplane-agent-kit.zip', text: 'Agent Kit (skills and docs as files)' });
 
   if (!canMint && !oauth) {
     panel.append(
-      ui.notice({ title: 'Agent connections are off', text: 'Your Admin turned off personal agent keys. Ask an Admin for a key, then store it as TEAMSPACE_MCP_TOKEN.' }),
+      ui.notice({ title: 'Agent connections are off', text: 'Your Admin turned off personal agent keys. Ask an Admin for a key, then store it as WORKPLANE_MCP_TOKEN.' }),
       el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
         el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Copy setup prompt', onClick: (e) => copyText(setupPrompt, 'Copied prompt', e.currentTarget) }),
         kitLink()
@@ -8551,7 +8551,7 @@ async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysCha
   const keyBlock = (minted, { env = false } = {}) => el('div', { class: 'tc-connect-key' }, [
     el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: `Shown once — copy it now. ${minted.record.access === 'write' ? 'Read and write' : 'Read-only'}, expires in ${AUTO_KEY_TTL_DAYS} days.` }),
     ui.copyField(minted.token, { ariaLabel: 'Copy key (shown once)' }),
-    env ? el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: `Store it as ${me.mcpTokenEnv || 'TEAMSPACE_MCP_TOKEN'} and send it as Authorization: Bearer <key>. Never paste it into a prompt, a chat or a file you commit.` }) : null
+    env ? el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: `Store it as ${me.mcpTokenEnv || 'WORKPLANE_MCP_TOKEN'} and send it as Authorization: Bearer <key>. Never paste it into a prompt, a chat or a file you commit.` }) : null
   ]);
 
   // Keys made in this panel, per client, so picking a chip again shows the same key instead of making another.
@@ -8583,7 +8583,7 @@ async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysCha
         try {
           const r = await api('/api/mcp/test-connection', { method: 'POST', body: JSON.stringify({ token: m.token }) });
           result.textContent = r.ok
-            ? `Teamspace is reachable — now finish in ${name} (answered in ${(r.ms / 1000).toFixed(1)} s with ${r.tools.length} tools; this checks Teamspace, not ${name}).${r.slow ? ' Slow: Orchestrate allows 30 s, so open Teamspace just before importing.' : ''}`
+            ? `Workplane is reachable — now finish in ${name} (answered in ${(r.ms / 1000).toFixed(1)} s with ${r.tools.length} tools; this checks Workplane, not ${name}).${r.slow ? ' Slow: Orchestrate allows 30 s, so open Workplane just before importing.' : ''}`
             : `Failed (${r.status || 'no answer'}): ${r.error || 'unknown error'} after ${(r.ms / 1000).toFixed(1)} s.`;
         } catch (err) {
           result.textContent = err.message;
@@ -8594,11 +8594,11 @@ async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysCha
       keyBox.replaceChildren(
         keyBlock(m),
         ui.copyField(mcpUrl, { ariaLabel: 'Copy MCP server URL' }),
-        ui.copyField('teamspace', { ariaLabel: 'Copy connection name' }),
+        ui.copyField('workplane', { ariaLabel: 'Copy connection name' }),
         el('ol', { class: 'tc-connect-steps' }, [
-          step('In watsonx Orchestrate, open Manage → Connections → Add new connection: name it teamspace, choose Bearer Token and Team credentials, and paste the key for Draft and Live.'),
-          step('In your agent, open Toolset → Add tool → MCP server → Remote MCP server. Paste the URL, pick Streamable HTTP and the teamspace connection.'),
-          step('Import all tools. Orchestrate waits 30 seconds, so run Test connection first to wake Teamspace.')
+          step('In watsonx Orchestrate, open Manage → Connections → Add new connection: name it workplane, choose Bearer Token and Team credentials, and paste the key for Draft and Live.'),
+          step('In your agent, open Toolset → Add tool → MCP server → Remote MCP server. Paste the URL, pick Streamable HTTP and the workplane connection.'),
+          step('Import all tools. Orchestrate waits 30 seconds, so run Test connection first to wake Workplane.')
         ]),
         el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
           testBtn,
@@ -8681,7 +8681,7 @@ async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysCha
     } else if (a.kind === 'link') {
       actionBox.replaceChildren(
         el('div', { class: 'tc-btn-group' }, [el('a', { class: 'tc-pill-cta tc-btn-sm', href: a.href, text: a.label })]),
-        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: (id === 'cursor' ? 'Opens Cursor' : 'Opens VS Code') + ' with Teamspace filled in: confirm Install, then sign in.' })
+        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: (id === 'cursor' ? 'Opens Cursor' : 'Opens VS Code') + ' with Workplane filled in: confirm Install, then sign in.' })
       );
     } else {
       actionBox.replaceChildren(
@@ -8740,7 +8740,7 @@ async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysCha
       // On first look a past call counts (returning later shows step 3); after that only a new call does.
       if (hit && (firstLook || findNewConnection(baseline, tokens, me.user?.email)?.id === hit.id || !(hit.id in baseline))) {
         setStep(current, 3, formatRelativeTime(hit.lastUsedAt));
-        status.textContent = `Connected: ${clientNameOf(current)} used Teamspace. Try: ask your agent what needs attention in Teamspace.`;
+        status.textContent = `Connected: ${clientNameOf(current)} used Workplane. Try: ask your agent what needs attention in Workplane.`;
       }
     } catch {
       /* keep waiting */
@@ -8758,7 +8758,7 @@ async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysCha
     subtitle: 'AGENTS.md, MCP config and team skills to add to your repo.',
     children: [el('p', { class: 'tc-muted-sm', style: 'margin:0;' }, ['Download the ', kitLink(), ': AGENTS.md, MCP config and team skills to add to your repo.'])]
   });
-  const signInNote = oauth ? el('p', { class: 'tc-muted-sm tc-connect-signin', text: 'Sign in when your agent asks: Teamspace opens in your browser, you approve, and there’s no key to copy.' }) : null;
+  const signInNote = oauth ? el('p', { class: 'tc-muted-sm tc-connect-signin', text: 'Sign in when your agent asks: Workplane opens in your browser, you approve, and there’s no key to copy.' }) : null;
   const pane = el('div', { class: 'tc-connect-pane' }, [stepper, actionBox, signInNote, status]);
   function placePane(g) {
     const block = g === keyGroup ? keyGroupBlock : signInBlock;
@@ -8792,13 +8792,13 @@ async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysCha
 
 
 /*
- * Work with AI → Access (N): everything that can reach Teamspace over MCP, in one list: signed-in agents (OAuth) and
+ * Work with AI → Access (N): everything that can reach Workplane over MCP, in one list: signed-in agents (OAuth) and
  * keys. Each row: client, Signed in or Key, owner, access, last active, expiry; Revoke, and Regenerate for keys.
  * Filters: Mine / Everyone (Admins) and All / Agents / Keys. Admins see the policy summary first, linking to
  * Customize → AI.
  */
 const REGENERATE_CONFIRM = 'This replaces the key. Any agent using the old key stops working until you give it the new key.';
-const REGENERATED_NOTE = 'New key created — put it in TEAMSPACE_MCP_TOKEN and restart your agent (the old key no longer works).';
+const REGENERATED_NOTE = 'New key created — put it in WORKPLANE_MCP_TOKEN and restart your agent (the old key no longer works).';
 
 async function renderAccessTab(panel, { admin, onKeysChanged }) {
   const me = state.me || {};
@@ -8812,7 +8812,7 @@ async function renderAccessTab(panel, { admin, onKeysChanged }) {
     reveal.replaceChildren(
       ui.notice({ tone: 'warning', title: REGENERATED_NOTE }),
       keyRevealBlock(minted.token, { title: `New key for ${minted.record.label} (shown once)` }),
-      el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'The prompt hasn’t changed: it reads the key from TEAMSPACE_MCP_TOKEN. watsonx Orchestrate: paste the new key into its teamspace connection.' })
+      el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'The prompt hasn’t changed: it reads the key from WORKPLANE_MCP_TOKEN. watsonx Orchestrate: paste the new key into its workplane connection.' })
     );
     reveal.hidden = false;
     reveal.scrollIntoView?.({ block: 'nearest' });
@@ -8821,7 +8821,7 @@ async function renderAccessTab(panel, { admin, onKeysChanged }) {
     const cfg = state.config || {};
     const writes = Boolean(cfg.agents?.writeEnabled && !cfg.agents?.readOnly);
     const rows = [
-      ['Agents can sign in with Teamspace', me.mcpOauthEnabled || me.demoMode ? 'On' : 'Off'],
+      ['Agents can sign in with Workplane', me.mcpOauthEnabled || me.demoMode ? 'On' : 'Off'],
       ['Members can create their own keys', cfg.mcpUserTokensEnabled === false ? 'No' : 'Yes'],
       ['Agents can make changes', writes ? 'On' : 'Off (read-only)']
     ];
@@ -9517,16 +9517,16 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
 }
 
 /* 7. Profile, IBM Cloud Account, CLI Reference & Log Out Drawer */
-/* About Teamspace (Account → About, or the footer): version, the independence statement, third-party licences,
+/* About Workplane (Account → About, or the footer): version, the independence statement, third-party licences,
    accessibility, support and security. Kept out of the always-visible page. */
 const REPO_BLOB = 'https://github.com/bp-brendan/enterprise-vibes/blob/main';
 function openAboutDrawer() {
-  openDrawer('about', 'About Teamspace', state.version ? `Version ${state.version}` : '', 460, (body) => {
+  openDrawer('about', 'About Workplane', state.version ? `Version ${state.version}` : '', 460, (body) => {
     const link = (path, text) => createExternalLink(`${REPO_BLOB}/${path}`, text, { className: 'tc-link-inline' });
     body.append(
       el('div', { class: 'tc-settings-section' }, [
         el('h3', { class: 'tc-settings-section-title', text: 'Independent product' }),
-        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Teamspace is an independent product by Best Practice, not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.' })
+        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Workplane is an independent product by Best Practice, not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.' })
       ]),
       el('div', { class: 'tc-settings-section' }, [
         el('h3', { class: 'tc-settings-section-title', text: 'Third-party licences' }),
@@ -9724,7 +9724,7 @@ function openProfileDrawer() {
       me.teamCatalogId ? ['Team catalog ID', me.teamCatalogId] : null,
       me.usersAccessGroupId ? ['Users access group ID', me.usersAccessGroupId] : null,
       me.adminsAccessGroupId ? ['Admins access group ID', me.adminsAccessGroupId] : null,
-      ['Teamspace API base URL', me.apiBaseUrl || window.location.origin],
+      ['Workplane API base URL', me.apiBaseUrl || window.location.origin],
       ['MCP endpoint', me.mcpUrl || `${window.location.origin}/mcp`],
       ['Context-based restrictions mode', me.cbrEnforcementMode || 'disabled']
     ].filter(Boolean);
@@ -9740,7 +9740,7 @@ function openProfileDrawer() {
     });
     const a11ySection = section('a11y', 'Accessibility', [keepToastsSwitch]);
 
-    const aboutBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'About Teamspace', onClick: openAboutDrawer });
+    const aboutBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'About Workplane', onClick: openAboutDrawer });
     body.append(
       profileAvatarEditor,
       el('div', { class: 'tc-profile-sections' }, [accountSection, aiSection, cliSection, linksSection, adminLinksSection, referenceSection, a11ySection].filter(Boolean)),
@@ -9976,8 +9976,8 @@ function fitBrandTitle() {
 let brandFitTimer = 0;
 window.addEventListener('resize', () => { clearTimeout(brandFitTimer); brandFitTimer = setTimeout(fitBrandTitle, 100); });
 document.fonts?.ready?.then(() => fitBrandTitle());
-// Footer version: /healthz is public and cheap; the footer keeps "Teamspace" if it can't be read.
-fetch('/healthz').then((r) => r.json()).then((h) => { if (h?.version) state.version = h.version; if (h?.version && $('tc-footer-version')) $('tc-footer-version').textContent = `Teamspace v${h.version}`; }).catch(() => {});
+// Footer version: /healthz is public and cheap; the footer keeps "Workplane" if it can't be read.
+fetch('/healthz').then((r) => r.json()).then((h) => { if (h?.version) state.version = h.version; if (h?.version && $('tc-footer-version')) $('tc-footer-version').textContent = `Workplane v${h.version}`; }).catch(() => {});
 $('tc-footer-about')?.addEventListener('click', openAboutDrawer);
 
 /* Rich text team notes editor (clean in-place swap) */
@@ -10141,7 +10141,7 @@ async function loadWorkspace() {
   renderAll();
   loadBroadcast();
   loadSeen();
-  // Each project's own diagram link inside Teamspace: #architecture=<project id>.
+  // Each project's own diagram link inside Workplane: #architecture=<project id>.
   const archLink = /^#architecture=([A-Za-z0-9._-]{1,100})$/.exec(window.location.hash || '');
   if (archLink && (state.projects || []).some((p) => p.id === archLink[1])) openArchitecture(archLink[1]);
   openNotificationLink(window.location.hash || '');

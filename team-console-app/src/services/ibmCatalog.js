@@ -1270,7 +1270,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
       ...(source.source === 'community' ? { source: 'community' } : {}),
       ...(source.ephemeral === true ? { ephemeral: true } : {}),
       ...(upstream ? { upstream } : {}),
-      // Without a team catalog in IBM Cloud (a local run) the entry stays a Teamspace entry.
+      // Without a team catalog in IBM Cloud (a local run) the entry stays a Workplane entry.
       importState: config.demoMode || (iamClient?.isConfigured?.() && config.teamCatalogId) ? 'importing' : 'local',
       importStartedAt: new Date().toISOString(),
       ...(pinned ? { targetVersion: pinned } : {}),

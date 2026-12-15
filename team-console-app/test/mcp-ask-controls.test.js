@@ -140,7 +140,7 @@ test('console.json and fleet_policy carry the new keys through one schema', () =
 
 test('app.js: Customize → AI has the MCP switch, scope switches and a lockable model picker', async () => {
   const src = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-  assert.match(src, /'Turn on the Teamspace MCP server'/);
+  assert.match(src, /'Turn on the Workplane MCP server'/);
   assert.match(src, /policyLockBadge\(`mcpScope\.\$\{k\}`\)/);
   assert.match(src, /policyLockBadge\('aiModelId'\)/);
   assert.match(src, /modelSel\.disabled = Boolean\(m\.lockedBy\)/);

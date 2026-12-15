@@ -33,7 +33,7 @@ test('demo IAM service promotes, demotes, adds, and removes members', async () =
   const initial = await iam.listTeam();
   assert.equal(initial.members.length, 6);
 
-  const added = await iam.addMember({ email: 'samira@teamspace.example', role: 'user' });
+  const added = await iam.addMember({ email: 'samira@workplane.example', role: 'user' });
   assert.equal(added.role, 'user');
 
   const promoted = await iam.setMemberRole(added.iamId, 'admin');

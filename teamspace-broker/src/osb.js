@@ -10,13 +10,13 @@ export function catalog(env) {
       {
         id: cfg.serviceId,
         name: 'teamspace',
-        description: 'Teamspace: a team home page for IBM Cloud work, with a shared read-only MCP server and Team Skills.',
+        description: 'Workplane: a team home page for IBM Cloud work, with a shared read-only MCP server and Team Skills.',
         bindable: false,
         plan_updateable: true,
         instances_retrievable: true,
         tags: ['teamspace', 'ibm-cloud', 'mcp'],
         metadata: {
-          displayName: 'Teamspace',
+          displayName: 'Workplane',
           documentationUrl: 'https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/team-console.md',
           providerDisplayName: 'Made with Best Practice',
           locations: cfg.locations,
@@ -26,7 +26,7 @@ export function catalog(env) {
           {
             id: cfg.plans.lite,
             name: 'lite',
-            description: 'One free Teamspace per IBM Cloud account.',
+            description: 'One free Workplane per IBM Cloud account.',
             free: true,
             bindable: false,
             metadata: { displayName: 'Lite', locations: cfg.locations },
@@ -34,7 +34,7 @@ export function catalog(env) {
           {
             id: cfg.plans.standard,
             name: 'standard',
-            description: 'Each additional Teamspace, billed per instance-hour (US$49 a month for a full month).',
+            description: 'Each additional Workplane, billed per instance-hour (US$49 a month for a full month).',
             free: false,
             bindable: false,
             metadata: { displayName: 'Standard', locations: cfg.locations },
@@ -74,7 +74,7 @@ async function otherActiveLite(db, accountId, id) {
 }
 
 const LITE_TAKEN =
-  'Your account already has a free Teamspace (Lite plan). Choose the Standard plan (US$49/month per Teamspace) for another one.';
+  'Your account already has a free Workplane (Lite plan). Choose the Standard plan (US$49/month per Workplane) for another one.';
 
 export async function provision(request, env, id, meta, now) {
   const cfg = config(env);
@@ -90,7 +90,7 @@ export async function provision(request, env, id, meta, now) {
   const crn = str(ctx.crn, 512);
   const region = str(ctx.region, 64) || regionFromCrn(crn) || regionFromCrn(str(ctx.target_crn, 512)) || cfg.locations[0];
   if (!cfg.locations.includes(region)) {
-    return osbError(400, `Teamspace is not offered in ${region}. Choose one of: ${cfg.locations.join(', ')}.`, 'UnsupportedLocation');
+    return osbError(400, `Workplane is not offered in ${region}. Choose one of: ${cfg.locations.join(', ')}.`, 'UnsupportedLocation');
   }
   const origin = new URL(request.url).origin;
 

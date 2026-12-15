@@ -1,5 +1,5 @@
 // IBM Cloud status notices matched to the team: which of the team's projects (by their deployed resources' service
-// types and regions), Teamspace itself, the team's apps or the platform as a whole a notice may affect, and how high
+// types and regions), Workplane itself, the team's apps or the platform as a whole a notice may affect, and how high
 // it ranks. Notices that touch nothing the team uses are "other IBM Cloud notices".
 
 const ESC = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -67,16 +67,16 @@ export function noticeServiceLabels(text = '') {
   return STATUS_SERVICE_MAP.filter((e) => e.feed.some((kw) => hasKeyword(text, kw))).map((e) => e.label);
 }
 
-// What Teamspace itself runs on, and platform services every team depends on.
-export const TEAMSPACE_KEYWORDS = ['code engine', 'object storage', 'app id', 'watsonx', 'ibm cloud projects', 'deployable architecture'];
+// What Workplane itself runs on, and platform services every team depends on.
+export const WORKPLANE_KEYWORDS = ['code engine', 'object storage', 'app id', 'watsonx', 'ibm cloud projects', 'deployable architecture'];
 export const PLATFORM_KEYWORDS = ['ibm cloud console', 'identity and access', 'iam', 'all services', 'resource controller'];
 
 /**
  * Who the team is, for matching: one entity per project (keywords from its deployed resources' types plus
- * `extraKeywords(project)`, regions from the project and its resources), Teamspace itself (deployment region), the
+ * `extraKeywords(project)`, regions from the project and its resources), Workplane itself (deployment region), the
  * team's apps (any team region) and the platform (any team region).
  */
-export function buildTeamFootprint({ projects = [], resourcesByProject = {}, apps = [], deploymentRegion = '', extraKeywords = () => [], product = 'Teamspace' } = {}) {
+export function buildTeamFootprint({ projects = [], resourcesByProject = {}, apps = [], deploymentRegion = '', extraKeywords = () => [], product = 'Workplane' } = {}) {
   const teamRegions = new Set();
   const here = String(deploymentRegion || '').toLowerCase();
   if (here) teamRegions.add(here);
@@ -96,7 +96,7 @@ export function buildTeamFootprint({ projects = [], resourcesByProject = {}, app
     regions.forEach((r) => teamRegions.add(r));
     if (keywords.size) entities.push({ kind: 'project', name: String(p.name || p.id), id: p.id, regions, keywords: [...keywords] });
   }
-  entities.push({ kind: 'teamspace', name: product, regions: new Set(here ? [here] : []), keywords: TEAMSPACE_KEYWORDS });
+  entities.push({ kind: 'workplane', name: product, regions: new Set(here ? [here] : []), keywords: WORKPLANE_KEYWORDS });
   for (const a of Array.isArray(apps) ? apps : []) {
     const kws = Array.isArray(a?.statusKeywords) && a.statusKeywords.length ? a.statusKeywords : [a?.name].filter(Boolean);
     if (kws.length) entities.push({ kind: 'app', name: String(a.name || a.id), id: a.id, regions: teamRegions, keywords: kws.map((k) => String(k).toLowerCase()) });
@@ -117,14 +117,14 @@ export function matchNotice(notice, footprint, { noticeRegions = new Set(), isGl
     if (!e.keywords.some((kw) => hasKeyword(text, kw))) continue;
     let region = [...noticeRegions].find((r) => e.regions.has(r)) || '';
     if (!region && !regionless) continue;
-    if (!region) region = e.kind === 'project' || e.kind === 'teamspace' ? [...e.regions][0] || 'global' : 'global';
+    if (!region) region = e.kind === 'project' || e.kind === 'workplane' ? [...e.regions][0] || 'global' : 'global';
     affects.push({ kind: e.kind, name: e.name, ...(e.id ? { id: e.id } : {}), region });
   }
   const kinds = new Set(affects.map((a) => a.kind));
   const projects = affects.filter((a) => a.kind === 'project').length;
   let score = notice?.tone === 'red' ? 100 : 0;
   if (projects) score += 40 + 5 * Math.min(projects, 4);
-  if (kinds.has('teamspace')) score += 30;
+  if (kinds.has('workplane')) score += 30;
   if (kinds.has('platform')) score += 25;
   if (kinds.has('app')) score += 20;
   if (affects.length && !regionless) score += 10;
@@ -134,7 +134,7 @@ export function matchNotice(notice, footprint, { noticeRegions = new Set(), isGl
 /** "Affects dev-sandbox-vpc · us-south", "Affects lake, net +1 · eu-de, us-east", or '' when nothing matched. */
 export function affectsLabel(affects = []) {
   if (!affects.length) return '';
-  const order = { project: 0, teamspace: 1, app: 2, platform: 3 };
+  const order = { project: 0, workplane: 1, app: 2, platform: 3 };
   const sorted = [...affects].sort((a, b) => order[a.kind] - order[b.kind]);
   const named = sorted.filter((a) => a.kind !== 'platform');
   const names = named.length ? [...new Set(named.map((a) => a.name))] : ['all IBM Cloud work'];

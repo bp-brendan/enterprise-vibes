@@ -1,9 +1,9 @@
-output "console_url" {
-  description = "URL of the deployed Teamspace Code Engine application."
+output "workplane_url" {
+  description = "URL of the deployed Workplane Code Engine application."
   value       = ibm_code_engine_app.console.endpoint
 }
 
-output "console_launch_url" {
+output "workplane_launch_url" {
   description = "One-time magic launch URL granting instant Admin sign-in on first visit."
   value       = "${ibm_code_engine_app.console.endpoint}/launch?token=${random_password.bootstrap_token.result}"
   sensitive   = true
@@ -20,12 +20,12 @@ output "team_catalog_url" {
 }
 
 output "users_access_group_id" {
-  description = "IAM Access Group ID for Teamspace Users."
+  description = "IAM Access Group ID for Workplane Users."
   value       = ibm_iam_access_group.team_users.id
 }
 
 output "admins_access_group_id" {
-  description = "IAM Access Group ID for Teamspace Admins."
+  description = "IAM Access Group ID for Workplane Admins."
   value       = ibm_iam_access_group.team_admins.id
 }
 
@@ -46,22 +46,22 @@ output "skills_bundle_url" {
 }
 
 output "resource_group_id" {
-  description = "ID of the IBM Cloud Resource Group hosting Teamspace resources."
+  description = "ID of the IBM Cloud Resource Group hosting Workplane resources."
   value       = local.resource_group_id
 }
 
 output "resource_group_note" {
-  description = "Which resource group Teamspace uses and why (for example, the default group on a Lite account)."
+  description = "Which resource group Workplane uses and why (for example, the default group on a Lite account)."
   value       = local.resource_group_note
 }
 
 output "cos_bucket_name" {
-  description = "Name of the Cloud Object Storage bucket persisting Teamspace config, notes, and skills."
+  description = "Name of the Cloud Object Storage bucket persisting Workplane config, notes, and skills."
   value       = ibm_cos_bucket.config.bucket_name
 }
 
 output "appid_tenant_id" {
-  description = "App ID tenant GUID used for Teamspace authentication."
+  description = "App ID tenant GUID used for Workplane authentication."
   value       = local.appid_guid
 }
 
@@ -81,7 +81,7 @@ output "sso_sp_metadata" {
 }
 
 output "cbr_enforcement_mode" {
-  description = "Active Context-Based Restrictions (CBR) enforcement mode for the Teamspace COS bucket."
+  description = "Active Context-Based Restrictions (CBR) enforcement mode for the Workplane COS bucket."
   value       = var.cbr_enforcement_mode
 }
 
@@ -91,32 +91,32 @@ output "repo_webhook_url" {
 }
 
 output "repo_webhook_secret" {
-  description = "Secret to enter in the GitHub webhook so Teamspace can verify each delivery. After a rotation (rotate_repo_webhook_secret) this is the new secret; the previous one keeps working for 7 days."
+  description = "Secret to enter in the GitHub webhook so Workplane can verify each delivery. After a rotation (rotate_repo_webhook_secret) this is the new secret; the previous one keeps working for 7 days."
   value       = local.repo_webhook_secret
   sensitive   = true
 }
 
 output "repo_next_steps" {
-  description = "How to finish linking the GitHub repo that holds the Teamspace configuration."
-  value = var.team_repo == "" ? "No repo linked. To keep Teamspace configuration as code, redeploy with team_repo (and github_token to save changes), or link a repo in Settings > Repo." : join(" ", [
+  description = "How to finish linking the GitHub repo that holds the Workplane configuration."
+  value = var.team_repo == "" ? "No repo linked. To keep Workplane configuration as code, redeploy with team_repo (and github_token to save changes), or link a repo in Settings > Repo." : join(" ", [
     "In github.com/${var.team_repo}: Settings > Webhooks > Add webhook.",
     "Payload URL: ${local.repo_webhook_url}. Content type: application/json.",
     "Secret: the repo_webhook_secret output. Events: pushes and pull requests.",
-    "Then open Teamspace > Settings > Repo; if ${var.team_repo_path}/ is empty, click Export current console to repo.",
+    "Then open Workplane > Settings > Repo; if ${var.team_repo_path}/ is empty, click Export current console to repo.",
   ])
 }
 
 output "orchestrate_registration_status" {
-  description = "watsonx Orchestrate deploy-time registration (auto_register_orchestrate). The result of each attempt is the \"watsonx Orchestrate registration:\" line in the deploy log; Teamspace's MCP keys list shows when Orchestrate first used the \"watsonx Orchestrate (deploy)\" key."
+  description = "watsonx Orchestrate deploy-time registration (auto_register_orchestrate). The result of each attempt is the \"watsonx Orchestrate registration:\" line in the deploy log; Workplane's MCP keys list shows when Orchestrate first used the \"watsonx Orchestrate (deploy)\" key."
   value = (
     !local.orchestrate_auto_register ? "off" :
-    var.orchestrate_instance_crn == "" ? "off: set orchestrate_instance_crn to register Teamspace in watsonx Orchestrate" :
-    "attempted: see the \"watsonx Orchestrate registration:\" line in the deploy log (toolkit \"teamspace\", ${ibm_code_engine_app.console.endpoint}/mcp)"
+    var.orchestrate_instance_crn == "" ? "off: set orchestrate_instance_crn to register Workplane in watsonx Orchestrate" :
+    "attempted: see the \"watsonx Orchestrate registration:\" line in the deploy log (toolkit \"workplane\", ${ibm_code_engine_app.console.endpoint}/mcp)"
   )
 }
 
 output "orchestrate_guided_steps_url" {
-  description = "Guided steps to add Teamspace to watsonx Orchestrate by hand (also the fallback when deploy-time registration fails)."
+  description = "Guided steps to add Workplane to watsonx Orchestrate by hand (also the fallback when deploy-time registration fails)."
   value       = local.orchestrate_guided_steps
 }
 

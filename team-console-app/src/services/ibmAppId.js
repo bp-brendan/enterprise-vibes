@@ -22,7 +22,7 @@ export function sanitizeLoginUi(input = {}, fallback = {}, { strict = false } = 
 
   const tabTitle = typeof input.tabTitle === 'string'
     ? input.tabTitle.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 80)
-    : (typeof fallback.tabTitle === 'string' ? fallback.tabTitle.slice(0, 80) : 'Teamspace');
+    : (typeof fallback.tabTitle === 'string' ? fallback.tabTitle.slice(0, 80) : 'Workplane');
 
   const footnote = typeof input.footnote === 'string'
     ? input.footnote.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 240)
@@ -50,7 +50,7 @@ export function sanitizeLoginUi(input = {}, fallback = {}, { strict = false } = 
 
   return {
     headerColor,
-    tabTitle: tabTitle || 'Teamspace',
+    tabTitle: tabTitle || 'Workplane',
     footnote,
     logoDataUrl
   };

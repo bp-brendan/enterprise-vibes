@@ -33,8 +33,8 @@ for (const kind of ['503', 'timeout']) {
     try {
       const admin = await get(ADMIN, 'admin');
       assert.equal(admin.status, 503);
-      assert.equal(admin.data.error, outageMessage('iam', 'Teamspace'));
-      assert.match(admin.data.error, /IBM Cloud sign-in \(IAM\) isn’t responding right now, so Teamspace can’t reach your projects\. This is on IBM Cloud’s side/);
+      assert.equal(admin.data.error, outageMessage('iam', 'Workplane'));
+      assert.match(admin.data.error, /IBM Cloud sign-in \(IAM\) isn’t responding right now, so Workplane can’t reach your projects\. This is on IBM Cloud’s side/);
       assert.equal(admin.data.outage, true);
       assert.equal(admin.data.statusUrl, 'https://cloud.ibm.com/status');
       assert.equal(admin.data.upstream.status, kind === 'timeout' ? 0 : 503);
@@ -66,7 +66,7 @@ test('serviceFetch retries an idempotent read once, never a write', async () => 
 });
 
 test('asOutage names the service for upstream 5xx and leaves 4xx alone', () => {
-  const cos = asOutage({ upstream: { service: 'IBM Cloud Object Storage', status: 503 } }, 'Teamspace');
+  const cos = asOutage({ upstream: { service: 'IBM Cloud Object Storage', status: 503 } }, 'Workplane');
   assert.equal(cos.code, OUTAGE_CODE);
   assert.match(cos.message, /^IBM Cloud Object Storage isn’t responding right now/);
   assert.equal(asOutage({ upstream: { service: 'IBM Cloud Projects', status: 404 } }), null);
@@ -75,7 +75,7 @@ test('asOutage names the service for upstream 5xx and leaves 4xx alone', () => {
 
 test('wrapIamClient keeps other errors as they are', async () => {
   const tracker = createOutageTracker();
-  const client = wrapIamClient({ getAccessToken: async () => { throw new Error('no profile'); }, isConfigured: () => true }, tracker, 'Teamspace');
+  const client = wrapIamClient({ getAccessToken: async () => { throw new Error('no profile'); }, isConfigured: () => true }, tracker, 'Workplane');
   await assert.rejects(client.getAccessToken(), /no profile/);
   tracker.fail('iam', { status: 500 });
   await assert.rejects(client.getAccessToken(), (err) => err.code === OUTAGE_CODE);

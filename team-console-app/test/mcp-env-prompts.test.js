@@ -22,18 +22,18 @@ function readZipEntries(buf) {
 }
 
 // Option 2 of agent connection security: prompts and the Agent Kit never hold a key. They refer to
-// ${TEAMSPACE_MCP_TOKEN}; the key is shown once and copied on its own.
+// ${WORKPLANE_MCP_TOKEN}; the key is shown once and copied on its own.
 
-test('setup prompt, AGENTS.md and the Agent Kit refer to ${TEAMSPACE_MCP_TOKEN}, never a key', async () => {
+test('setup prompt, AGENTS.md and the Agent Kit refer to ${WORKPLANE_MCP_TOKEN}, never a key', async () => {
   const srv = await startServer(PROD_ENV, { iamService: fakeIamService(), mcpLog: null });
   try {
     const cookie = srv.cookieFor('admin@corp.example', 'admin');
     const me = await (await fetch(`${srv.baseUrl}/api/me`, { headers: { Cookie: cookie } })).json();
-    assert.match(me.agentSetupPrompt, /curl -sSL -H "Authorization: Bearer \$\{TEAMSPACE_MCP_TOKEN\}"/);
-    assert.match(me.agentSetupPrompt, /header "Authorization: Bearer \$\{TEAMSPACE_MCP_TOKEN\}"/);
+    assert.match(me.agentSetupPrompt, /curl -sSL -H "Authorization: Bearer \$\{WORKPLANE_MCP_TOKEN\}"/);
+    assert.match(me.agentSetupPrompt, /header "Authorization: Bearer \$\{WORKPLANE_MCP_TOKEN\}"/);
     assert.match(me.agentSetupPrompt, /Never print it, write its value into a file or commit it/);
     assert.doesNotMatch(me.agentSetupPrompt, /tc_mcp_|YOUR_SCOPED/);
-    assert.equal(me.mcpTokenEnv, 'TEAMSPACE_MCP_TOKEN');
+    assert.equal(me.mcpTokenEnv, 'WORKPLANE_MCP_TOKEN');
     assert.deepEqual(me.mcpTokenClientNotes.map(([c]) => c), ['Shell', 'Claude Code', 'Cursor', 'IBM Bob']);
 
     const minted = await (await fetch(`${srv.baseUrl}/api/mcp-tokens`, {
@@ -43,16 +43,16 @@ test('setup prompt, AGENTS.md and the Agent Kit refer to ${TEAMSPACE_MCP_TOKEN},
     })).json();
     const bearer = { Authorization: `Bearer ${minted.token}` };
     const agents = await (await fetch(`${srv.baseUrl}/AGENTS.md`, { headers: bearer })).text();
-    assert.match(agents, /Authorization: Bearer \$\{TEAMSPACE_MCP_TOKEN\}/);
-    assert.match(agents, /Cursor: .*\$\{env:TEAMSPACE_MCP_TOKEN\}/);
+    assert.match(agents, /Authorization: Bearer \$\{WORKPLANE_MCP_TOKEN\}/);
+    assert.match(agents, /Cursor: .*\$\{env:WORKPLANE_MCP_TOKEN\}/);
     assert.ok(!agents.includes(minted.token));
 
     const kit = await fetch(`${srv.baseUrl}/api/agent-kit.zip`, { headers: bearer });
     assert.equal(kit.status, 200);
     const files = readZipEntries(Buffer.from(await kit.arrayBuffer()));
     const mcpJson = JSON.parse(files.get('mcp.json').toString('utf8'));
-    assert.deepEqual(Object.keys(mcpJson.mcpServers), ['teamspace']);
-    assert.equal(mcpJson.mcpServers.teamspace.headers.Authorization, 'Bearer ${TEAMSPACE_MCP_TOKEN}');
+    assert.deepEqual(Object.keys(mcpJson.mcpServers), ['workplane']);
+    assert.equal(mcpJson.mcpServers.workplane.headers.Authorization, 'Bearer ${WORKPLANE_MCP_TOKEN}');
     for (const [name, buf] of files) assert.ok(!buf.toString('utf8').includes(minted.token), `${name} holds no key`);
   } finally {
     await srv.close();

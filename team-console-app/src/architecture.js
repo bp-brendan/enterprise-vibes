@@ -860,7 +860,7 @@ const CACHE_MS = 10 * 60 * 1000;
 /**
  * Architecture for a project, cached per project and keyed by its configurations' state serials. The cache is
  * re-checked after a new deploy (the last-deploy time moved) or on demand (refresh). A new deploy also stores a
- * snapshot (SVG + JSON) in Teamspace's bucket (last 10 per project).
+ * snapshot (SVG + JSON) in Workplane's bucket (last 10 per project).
  */
 export function createArchitectureService({ config, projectsService, store, statusService = null, now = () => Date.now() }) {
   const cache = new Map();

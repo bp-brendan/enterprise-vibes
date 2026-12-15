@@ -178,7 +178,7 @@ test('an Activity rollback opens a pull request when rollbacks are governed', as
     assert.equal(rb.data.restored, false);
     assert.ok(rb.data.pendingReview?.number);
     assert.equal(github.pulls.length, pullsBefore + 1);
-    const prConsole = JSON.parse(github.filesAt(github.branches.get(github.pulls.at(-1).head)).get('teamspace/console.json'));
+    const prConsole = JSON.parse(github.filesAt(github.branches.get(github.pulls.at(-1).head)).get('workplane/console.json'));
     assert.equal(prConsole.title, titleBefore, 'the PR restores the old title');
     assert.equal((await call(admin, 'GET', '/api/config')).data.title, 'Renamed Team', 'nothing changes until it merges');
   } finally {
@@ -217,8 +217,8 @@ test('Team notes: Admins can keep editing to themselves, the fleet policy can lo
   }
 
   const files = await loadRepoFixture('valid');
-  const json = JSON.parse(files['teamspace/console.json']);
-  files['teamspace/console.json'] = `${JSON.stringify({ ...json, governance: { prRequiredFor: ['notes', 'pins'] } }, null, 2)}\n`;
+  const json = JSON.parse(files['workplane/console.json']);
+  files['workplane/console.json'] = `${JSON.stringify({ ...json, governance: { prRequiredFor: ['notes', 'pins'] } }, null, 2)}\n`;
   const github = fakeGithub({ files });
   const gov = await startServer(repoEnv(), { iamService: fakeIamService(), githubFetch: github.fetch, repoSyncDelayMs: 0 });
   try {

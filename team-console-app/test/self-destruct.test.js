@@ -183,7 +183,7 @@ test('only templates an Admin allowed get a timer; tags carry the expiry and an 
     assert.match(body.notice, /capped at 48 hours/);
     const [, , tags] = projectsService.tagCalls[0];
     const expires = tags.find((t) => t.startsWith(`${EXPIRES_TAG}:`));
-    assert.match(expires, /^teamspace-expires-at:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$/);
+    assert.match(expires, /^workplane-expires-at:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z$/);
     const hours = (parseExpiry(expires.split(':').slice(1).join(':')).getTime() - Date.now()) / HOUR;
     assert.ok(hours > 47.9 && hours <= 48.1);
     const owner = tags.find((t) => t.startsWith(`${OWNER_TAG}:`));

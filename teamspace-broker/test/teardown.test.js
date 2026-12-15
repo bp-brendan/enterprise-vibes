@@ -163,16 +163,16 @@ test('health reports D1 ok and the last metering run age; stale metering is degr
   assert.equal(body.metering_stale, true);
 });
 
-test('Teamspace DA: the teamspace service instance has nothing blocking terraform destroy and no dependants', () => {
+test('Workplane DA: the teamspace service instance has nothing blocking terraform destroy and no dependants', () => {
   const dir = new URL('../../modules/team-console-core/', import.meta.url);
   if (!existsSync(dir)) return; // broker checked out on its own
   const tf = readFileSync(new URL('subscription.tf', dir), 'utf8');
-  const block = tf.slice(tf.indexOf('resource "ibm_resource_instance" "teamspace"'));
+  const block = tf.slice(tf.indexOf('resource "ibm_resource_instance" "workplane"'));
   const body = block.slice(0, block.indexOf('\n}\n') + 3);
   assert.ok(body.includes('service           = "teamspace"'));
   assert.doesNotMatch(body, /prevent_destroy|ignore_changes|create_before_destroy/);
   // A leaf resource is destroyed in Terraform's first wave, before anything else can fail.
   for (const f of readdirSync(dir).filter((n) => n.endsWith('.tf'))) {
-    assert.doesNotMatch(readFileSync(new URL(f, dir), 'utf8'), /ibm_resource_instance\.teamspace\b/, `${f} must not depend on the teamspace instance`);
+    assert.doesNotMatch(readFileSync(new URL(f, dir), 'utf8'), /ibm_resource_instance\.workplane\b/, `${f} must not depend on the workplane instance`);
   }
 });

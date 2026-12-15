@@ -37,7 +37,7 @@ async function withServer(fn) {
 test('outage classification: 5xx and no connection are outages; 403 and plain errors are not', () => {
   assert.equal(isIamOutage(upstreamErr(503)), true);
   assert.equal(isIamOutage(upstreamErr(0)), true);
-  assert.equal(isIamOutage(outageError('iam', {}, 'Teamspace')), true);
+  assert.equal(isIamOutage(outageError('iam', {}, 'Workplane')), true);
   assert.equal(isIamOutage(upstreamErr(403)), false);
   assert.equal(isIamOutage(new Error('bad api key')), false);
   assert.equal(lowerRole('admin', 'user'), 'user');
@@ -78,7 +78,7 @@ test('IAM outage: a signed-in member keeps their last verified role and the sess
       const me = await res.json();
       assert.equal(me.user.role, 'user');
       assert.match(me.user.iamGrace.message, /^IAM unavailable — using your role from \d\d:\d\d UTC$/);
-      assert.match(decodeURIComponent(res.headers.get('x-teamspace-iam-grace')), /IAM unavailable/);
+      assert.match(decodeURIComponent(res.headers.get('x-workplane-iam-grace')), /IAM unavailable/);
     }
     const stored = await srv.store.getVerifiedRoles();
     assert.equal(stored.find((e) => e.email === 'user@corp.example').iamId, 'IBMid-user');

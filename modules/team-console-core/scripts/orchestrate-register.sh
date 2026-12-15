@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Register Teamspace in a watsonx Orchestrate instance as the remote MCP server "teamspace" (auto_register_orchestrate).
+# Register Workplane in a watsonx Orchestrate instance as the remote MCP server "workplane" (auto_register_orchestrate).
 # Replays the calls the watsonx Orchestrate ADK makes for:
-#   orchestrate connections add/configure/set-credentials -a teamspace --env draft|live --kind bearer --type team
-#   orchestrate toolkits add --kind mcp --name teamspace --url <console>/mcp --transport streamable_http --tools "*" --app-id teamspace
+#   orchestrate connections add/configure/set-credentials -a workplane --env draft|live --kind bearer --type team
+#   orchestrate toolkits add --kind mcp --name workplane --url <console>/mcp --transport streamable_http --tools "*" --app-id workplane
 # Idempotent (existing connection/config/credentials are updated, an existing toolkit is replaced) and best effort:
 # always exits 0 and prints one "watsonx Orchestrate registration: ..." line. The key is sent on stdin, never echoed.
 #
 # Inputs (environment): ORCHESTRATE_API (https://api.<region>.watson-orchestrate.cloud.ibm.com/instances/<guid>),
 # IAM_TOKEN (bearer IAM access token, "Bearer " prefix optional), MCP_URL, MCP_KEY,
-# APP_ID (default teamspace), TOOLKIT_NAME (default teamspace), GUIDE_URL (guided steps), RETRIES (default 3).
+# APP_ID (default workplane), TOOLKIT_NAME (default workplane), GUIDE_URL (guided steps), RETRIES (default 3).
 set -u
 
-APP_ID="${APP_ID:-teamspace}"
-TOOLKIT_NAME="${TOOLKIT_NAME:-teamspace}"
+APP_ID="${APP_ID:-workplane}"
+TOOLKIT_NAME="${TOOLKIT_NAME:-workplane}"
 RETRIES="${RETRIES:-3}"
 GUIDE_URL="${GUIDE_URL:-docs/team-console.md#watsonx-orchestrate}"
 TOKEN="${IAM_TOKEN:-}"
@@ -29,7 +29,7 @@ for v in ORCHESTRATE_API MCP_URL MCP_KEY; do
 done
 command -v curl >/dev/null 2>&1 || done_with "skipped (curl is not available)"
 # A long apply can outlive the plan-time token: mint a fresh one from the deploy environment's key when there is one
-# (IC_API_KEY in Schematics). The key goes on stdin; Teamspace never takes or stores it.
+# (IC_API_KEY in Schematics). The key goes on stdin; Workplane never takes or stores it.
 if [ -n "${IC_API_KEY:-}" ]; then
   FRESH=$(printf '%s' "$IC_API_KEY" | curl -sS -m 30 -X POST "${IAM_ENDPOINT:-https://iam.cloud.ibm.com}/identity/token" \
     -H "Content-Type: application/x-www-form-urlencoded" -H "Accept: application/json" \
@@ -109,7 +109,7 @@ if ok; then
     ok || [ "$CODE" = 404 ] || fail "replace existing toolkit"
   fi
 fi
-TOOLKIT="{\"name\":\"$(js "$TOOLKIT_NAME")\",\"description\":\"Teamspace: the team's IBM Cloud projects, outputs, catalog, apps, skills and notes (read-only).\",\"mcp\":{\"tools\":[\"*\"],\"connections\":{\"$APP\":\"$(js "$CONNECTION_ID")\"},\"server_url\":\"$(js "$MCP_URL")\",\"transport\":\"streamable_http\",\"metadata\":{\"allowed_context\":[\"tenant_id\",\"agent_id\"]}}}"
+TOOLKIT="{\"name\":\"$(js "$TOOLKIT_NAME")\",\"description\":\"Workplane: the team's IBM Cloud projects, outputs, catalog, apps, skills and notes (read-only).\",\"mcp\":{\"tools\":[\"*\"],\"connections\":{\"$APP\":\"$(js "$CONNECTION_ID")\"},\"server_url\":\"$(js "$MCP_URL")\",\"transport\":\"streamable_http\",\"metadata\":{\"allowed_context\":[\"tenant_id\",\"agent_id\"]}}}"
 req POST "/toolkits" "$TOOLKIT"
 ok || fail "add MCP server"
 done_with registered

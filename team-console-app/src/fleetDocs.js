@@ -30,10 +30,10 @@ function defaultOf(key, cfg) {
 }
 
 export function fleetSettingsRows() {
-  const cfg = buildDefaultConfig({ teamName: 'Teamspace' }, { apps: [], shortcuts: [] });
+  const cfg = buildDefaultConfig({ teamName: 'Workplane' }, { apps: [], shortcuts: [] });
   return FLEET_KEYS.map((key) => {
     const meta = ADMIN_SETTINGS[key] || DEPLOY_SETTINGS[key];
-    return { key, label: meta.label, type: typeOf(meta.schema), default: defaultOf(key, cfg), lockable: 'yes', appliedBy: DEPLOY_SETTINGS[key] ? 'Terraform at deploy' : 'Teamspace' };
+    return { key, label: meta.label, type: typeOf(meta.schema), default: defaultOf(key, cfg), lockable: 'yes', appliedBy: DEPLOY_SETTINGS[key] ? 'Terraform at deploy' : 'Workplane' };
   });
 }
 
