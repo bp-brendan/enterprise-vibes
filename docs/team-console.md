@@ -63,8 +63,8 @@ watsonx.ai Lite is the default and stays the $0 choice. To send Ask to another m
 | `ai_fallback_to_watsonx` | `true` | When the external provider fails, answer with watsonx.ai (when it's set up); `false` shows Ask's no-AI answers. fleet key `assistant.fallbackToWatsonx` |
 | `llm_base_url` | `""` | https base URL, without `/chat/completions` |
 | `llm_model` | `""` | The model name the provider expects |
-| `llm_api_key_secret_crn` | `""` | **Recommended.** A Secrets Manager secret holding the key (arbitrary secret `payload`, or an `api_key` field). Teamspace reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only (the policy exists only when this is set). Rotate in Secrets Manager, no redeploy |
-| `llm_api_key` | `""` | Sensitive alternative, kept in the Code Engine secret like `github_token`. Use a key scoped to this use and set a spend cap with the provider. Ignored when the secret CRN is set |
+| `llm_api_key` | `""` | **Default.** The provider key, stored as a Code Engine secret (free), like `github_token`. Use a key scoped to this use and set a spend cap with the provider. If `llm_api_key_secret_crn` is also set, Secrets Manager wins and this key is not used |
+| `llm_api_key_secret_crn` | `""` | Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). A secret holding the key (arbitrary secret `payload`, or an `api_key` field). Teamspace reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only (the policy exists only when this is set). Rotate in Secrets Manager, no redeploy. Takes precedence over `llm_api_key` when both are set |
 
 What stays the same: the allowance, the per-person caps, the meter (from the provider's `usage` token counts, or an estimate when it sends none), the estimates and the no-AI fallbacks. The provider bills you directly. The key is never logged, never sent to the browser, MCP or AI context, and only goes to `llm_base_url`. **Customize → AI** shows the active provider, model, key source and when the key was last set, read-only; the watsonx.ai model list there is also the fallback model.
 
