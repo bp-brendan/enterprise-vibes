@@ -48,4 +48,10 @@ module "team_console_core" {
   console_keep_warm               = var.console_keep_warm
   auto_register_orchestrate       = var.auto_register_orchestrate
   orchestrate_write_access        = var.orchestrate_write_access
+  ai_provider                     = var.ai_provider
+  ai_fallback_to_watsonx          = var.ai_fallback_to_watsonx
+  llm_base_url                    = var.llm_base_url
+  llm_model                       = var.llm_model
+  llm_api_key_secret_crn          = var.llm_api_key_secret_crn
+  llm_api_key                     = var.llm_api_key
 }

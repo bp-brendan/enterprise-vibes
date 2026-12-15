@@ -1439,6 +1439,15 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     return writeJson('_meta/fleet-policy-state.json', state);
   }
 
+  /** External AI key bookkeeping: an HMAC fingerprint and when it first appeared, never the key. */
+  async function getAiProviderState() {
+    const rec = await readJson('_meta/ai-provider-state.json', null);
+    return rec && typeof rec === 'object' ? rec : {};
+  }
+  async function saveAiProviderState(state) {
+    return writeJson('_meta/ai-provider-state.json', { fingerprint: String(state.fingerprint || ''), keySetAt: String(state.keySetAt || '') });
+  }
+
   async function getAuditLog(limit = 50) {
     const rec = await readJson(AUDIT_LOG_KEY, null);
     const entries = Array.isArray(rec?.entries) ? rec.entries : [];
@@ -1650,6 +1659,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     saveBroadcast,
     getFleetPolicyState,
     saveFleetPolicyState,
+    getAiProviderState,
+    saveAiProviderState,
     ensureInitialized,
     previewConfig,
     getAllSkillsForRepo,

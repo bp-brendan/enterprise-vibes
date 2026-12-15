@@ -29,6 +29,7 @@ import { PROJECTS_UNAVAILABLE_MESSAGE, createProjectsService, parseProjectRef, p
 import { createStatusService } from './services/ibmStatus.js';
 import { createArchitectureService, DESCRIPTION_PREFIX, MAX_DESCRIPTION, withArchitectureLine } from './architecture.js';
 import { createWatsonxService } from './services/watsonx.js';
+import { createAiProvider } from './services/aiProvider.js';
 import { blendWithUsage, computeAiEstimates } from './aiEstimates.js';
 import { catalogJsonFromState, consoleJsonFromConfig } from './repo/export.js';
 import { stripEnabledFlag, validateSkillFile, withEnabledFlag } from './repo/schemas.js';
@@ -261,7 +262,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   // URL previews for custom apps and shortcuts (src/urlPreview.js): Admin only, rate-limited, audited.
   const urlPreviewer = overrides.urlPreviewer || createUrlPreviewer();
   const previewLimiter = createRateLimiter({ perMinute: 10, perHour: 120 });
-  const watsonxService = overrides.watsonxService || createWatsonxService(config, { iamClient, store, fetchImpl: ibmClient.wrap(globalThis.fetch) });
+  // External AI for Ask (ai_provider): the key is read here only and never leaves src/services/aiProvider.js.
+  const aiProvider = overrides.aiProvider || createAiProvider(config, { iamClient, store, fetchImpl: ibmClient.wrap(overrides.aiFetch || globalThis.fetch) });
+  const watsonxService = overrides.watsonxService || createWatsonxService(config, { iamClient, store, aiProvider, fetchImpl: ibmClient.wrap(overrides.aiFetch || globalThis.fetch) });
   /** Allowance estimates priced from the current workspace context, cached for 5 minutes. */
   let aiEstimatesCache = null;
   const samlStatus = overrides.samlStatus || createSamlStatus(config, { iamClient });
@@ -2362,7 +2365,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             models: watsonxService.allowedModels(cfg),
             current: watsonxService.modelFor(cfg),
             deploymentDefault: config.watsonxModelId,
-            lockedBy: cfg.fleetPolicy?.lockedFields?.includes('aiModelId') ? LOCKED_BY : ''
+            lockedBy: cfg.fleetPolicy?.lockedFields?.includes('aiModelId') ? LOCKED_BY : '',
+            // Read-only: the provider is a deploy input (ai_provider), changed in the Projects configuration.
+            provider: await aiProvider.info()
           });
         }
 

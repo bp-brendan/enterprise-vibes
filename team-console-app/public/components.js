@@ -16,7 +16,8 @@ export function el(tag, attrs = {}, children = []) {
   }
   for (const child of Array.isArray(children) ? children : [children]) {
     if (child === null || child === undefined || child === false) continue;
-    node.appendChild(typeof child === 'string' ? document.createTextNode(child) : child);
+    if (typeof child === 'object' && typeof child.nodeType !== 'number') throw new TypeError(`el(${tag}): child is not a Node (pass .element?)`);
+    node.appendChild(typeof child === 'string' || typeof child === 'number' ? document.createTextNode(String(child)) : child);
   }
   return node;
 }

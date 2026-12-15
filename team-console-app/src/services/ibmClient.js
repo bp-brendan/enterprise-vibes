@@ -10,6 +10,7 @@
 // Only publicly documented IBM Cloud APIs are called, exactly as the services asked; the client never adds calls.
 import { createHash } from 'node:crypto';
 import { upstreamDetails } from '../upstream.js';
+import { cleanBaseUrl, parseSecretCrn } from './aiProvider.js';
 
 const MINUTE = 60_000;
 const RETRY_STATUSES = new Set([429, 502, 503, 504]);
@@ -20,6 +21,11 @@ const NETWORK_CODES = new Set(['ECONNRESET', 'ECONNREFUSED', 'ENOTFOUND', 'ETIME
  * The endpoints the client knows, most specific first. `ttlMs: 0` means no caching (retries, timeout and the
  * concurrency limit still apply). IAM, App ID and user management are never cached, so access changes show at once.
  */
+function secretsManagerPrefix(crn) {
+  const parts = parseSecretCrn(crn);
+  return parts ? `https://${parts.instanceId}.${parts.region}.secrets-manager.appdomain.cloud/` : '';
+}
+
 export function ibmEndpoints(config = {}) {
   const list = [
     // The team's private catalog changes when people add offerings; the public catalog rarely does.
@@ -33,7 +39,10 @@ export function ibmEndpoints(config = {}) {
     { name: 'iam-groups', prefix: config.iamGroupsApiUrl, ttlMs: 0, service: 'IBM Cloud IAM' },
     { name: 'iam', prefix: config.iamUrl, ttlMs: 0, service: 'IBM Cloud IAM' },
     { name: 'user-management', prefix: config.userManagementApiUrl, ttlMs: 0, service: 'IBM Cloud user management' },
-    { name: 'watsonx', prefix: config.watsonxUrl, ttlMs: 0, service: 'watsonx.ai' }
+    { name: 'watsonx', prefix: config.watsonxUrl, ttlMs: 0, service: 'watsonx.ai' },
+    // External AI for Ask (src/services/aiProvider.js): the key secret is never cached; neither are chat calls.
+    { name: 'secrets-manager', prefix: secretsManagerPrefix(config.llmApiKeySecretCrn), ttlMs: 0, service: 'IBM Cloud Secrets Manager' },
+    { name: 'ai-provider', prefix: config.aiProvider === 'openai_compatible' ? cleanBaseUrl(config.llmBaseUrl) : '', ttlMs: 0, service: 'AI provider' }
   ];
   return list.filter((e) => typeof e.prefix === 'string' && /^https?:\/\/[^/]+/.test(e.prefix));
 }
