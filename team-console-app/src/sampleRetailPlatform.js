@@ -4,7 +4,7 @@
 // No real IDs or secrets: CRNs use a placeholder account, names use teamspace.example, and every "sensitive" value
 // is a marker string that sanitizeState must drop (its tests check that none of them leak).
 
-export const RETAIL_SECRET_MARKER = 'retail-demo-secret-never-shown';
+export const RETAIL_SECRET_MARKER = 'retail-demo-secret-never-shown'; // pragma: allowlist secret
 const ACCOUNT = 'a/0123456789abcdef0123456789abcdef';
 const ZONES = ['zone-1', 'zone-2', 'zone-3'];
 
@@ -18,7 +18,7 @@ export function retailPlatformState(region = 'us-south', dr = 'us-east') {
   const crn = (svc, reg, kind) => `crn:v1:bluemix:public:${svc}:${reg}:${ACCOUNT}:${String((seq += 1)).padStart(4, '0')}-${kind}::`;
   /**
    * One resource block. `inst` is a list of instances ({ key, deps, svc, reg, secret, status }); instance keys become
-   * index_key (count or for_each on the resource). `secret` adds a sensitive attribute flagged in sensitive_attributes.
+   * index_key (count or for_each on the resource). `flag` adds a sensitive attribute flagged in sensitive_attributes.
    */
   const add = (module, type, name, inst = [{}]) => {
     resources.push({
@@ -35,13 +35,13 @@ export function retailPlatformState(region = 'us-south', dr = 'us-east') {
           ...(i.svc ? { crn: crn(i.svc, i.svc === 'cloud-object-storage' && !i.regional ? 'global' : reg, type.replace(/^ibm_/, '')) } : {}),
           ...(i.svc || type.startsWith('ibm_') ? { region: i.svc === 'cloud-object-storage' && !i.regional ? 'global' : reg } : {}),
           tags: ['env:prod', 'app:retail-platform', 'owner:platform-team'],
-          ...(i.secret ? { [i.secret]: `${RETAIL_SECRET_MARKER}-${name}` } : {})
+          ...(i.flag ? { [i.flag]: `${RETAIL_SECRET_MARKER}-${name}` } : {})
         };
         return {
           ...(i.key !== undefined ? { index_key: i.key } : {}),
           schema_version: 0,
           attributes: attrs,
-          sensitive_attributes: i.secret ? [[{ type: 'get_attr', value: i.secret }]] : [],
+          sensitive_attributes: i.flag ? [[{ type: 'get_attr', value: i.flag }]] : [],
           dependencies: [...(i.deps || [])].sort(),
           ...(i.status ? { status: i.status } : {})
         };
@@ -85,7 +85,7 @@ export function retailPlatformState(region = 'us-south', dr = 'us-east') {
   add(MGMT, 'ibm_is_vpn_gateway', 'vpn', [{ svc: 'is', deps: [`${MGMT}.ibm_is_subnet.ops_subnet`] }]);
   add(MGMT, 'ibm_is_ike_policy', 'store_network', [{ svc: 'is' }]);
   add(MGMT, 'ibm_is_ipsec_policy', 'store_network', [{ svc: 'is' }]);
-  add(MGMT, 'ibm_is_vpn_gateway_connection', 'store_network', [{ deps: [`${MGMT}.ibm_is_vpn_gateway.vpn`, `${MGMT}.ibm_is_ike_policy.store_network`, `${MGMT}.ibm_is_ipsec_policy.store_network`], secret: 'preshared_key' }]);
+  add(MGMT, 'ibm_is_vpn_gateway_connection', 'store_network', [{ deps: [`${MGMT}.ibm_is_vpn_gateway.vpn`, `${MGMT}.ibm_is_ike_policy.store_network`, `${MGMT}.ibm_is_ipsec_policy.store_network`], flag: 'preshared_key' }]);
   add(LZ, 'ibm_tg_gateway', 'transit', [{ svc: 'transit', deps: [`${LZ}.ibm_resource_group.platform`] }]);
   add(LZ, 'ibm_tg_connection', 'vpc', each(['management', 'workload', 'dr'], (k) => ({ deps: [`${LZ}.ibm_tg_gateway.transit`, k === 'dr' ? 'module.dr_landing_zone.ibm_is_vpc.vpc' : `${LZ}.module.vpc["${k}"].ibm_is_vpc.vpc`] })));
 
@@ -105,14 +105,14 @@ export function retailPlatformState(region = 'us-south', dr = 'us-east') {
   const KMS = `${OCP}.module.kms`;
   add(KMS, 'ibm_resource_instance', 'key_protect', [{ svc: 'kms', deps: [`${LZ}.ibm_resource_group.platform`] }]);
   add(KMS, 'ibm_kms_key_rings', 'retail', [{ deps: [`${KMS}.ibm_resource_instance.key_protect`] }]);
-  for (const k of ['cluster', 'cos', 'databases', 'event_streams']) add(KMS, 'ibm_kms_key', k, [{ deps: [`${KMS}.ibm_resource_instance.key_protect`, `${KMS}.ibm_kms_key_rings.retail`], secret: 'payload' }]);
+  for (const k of ['cluster', 'cos', 'databases', 'event_streams']) add(KMS, 'ibm_kms_key', k, [{ deps: [`${KMS}.ibm_resource_instance.key_protect`, `${KMS}.ibm_kms_key_rings.retail`], flag: 'payload' }]);
   add(KMS, 'ibm_iam_authorization_policy', 'block_storage_to_kms', [{ deps: [`${KMS}.ibm_resource_instance.key_protect`] }]);
   const COS = `${OCP}.module.cos`;
   add(COS, 'ibm_resource_instance', 'cos', [{ svc: 'cloud-object-storage', deps: [`${LZ}.ibm_resource_group.platform`] }]);
   add(COS, 'ibm_iam_authorization_policy', 'cos_to_kms', [{ deps: [`${COS}.ibm_resource_instance.cos`, `${KMS}.ibm_resource_instance.key_protect`] }]);
   add(COS, 'ibm_cos_bucket', 'registry_backup', [{ svc: 'cloud-object-storage', regional: true, deps: [`${COS}.ibm_resource_instance.cos`, `${KMS}.ibm_kms_key.cos`, `${COS}.ibm_iam_authorization_policy.cos_to_kms`] }]);
   add(COS, 'ibm_cos_bucket', 'cluster_backup', [{ svc: 'cloud-object-storage', regional: true, deps: [`${COS}.ibm_resource_instance.cos`, `${KMS}.ibm_kms_key.cos`, `${COS}.ibm_iam_authorization_policy.cos_to_kms`] }]);
-  add(COS, 'ibm_resource_key', 'backup_hmac', [{ deps: [`${COS}.ibm_resource_instance.cos`], secret: 'credentials_json' }]);
+  add(COS, 'ibm_resource_key', 'backup_hmac', [{ deps: [`${COS}.ibm_resource_instance.cos`], flag: 'credentials_json' }]);
   const CL = `${OCP}.module.cluster`;
   const clusterDeps = [`${W}.ibm_is_vpc.vpc`, `${W}.ibm_is_subnet.app_subnet`, `${W}.ibm_is_security_group.base`, `${KMS}.ibm_kms_key.cluster`, `${COS}.ibm_resource_instance.cos`, `${KMS}.ibm_iam_authorization_policy.block_storage_to_kms`];
   add(CL, 'ibm_container_vpc_cluster', 'cluster', [{ svc: 'containers-kubernetes', deps: clusterDeps }]);
@@ -124,15 +124,15 @@ export function retailPlatformState(region = 'us-south', dr = 'us-east') {
   const SM = `${OCP}.module.secrets_manager`;
   add(SM, 'ibm_resource_instance', 'secrets_manager', [{ svc: 'secrets-manager', deps: [`${LZ}.ibm_resource_group.platform`, `${KMS}.ibm_kms_key.cluster`] }]);
   add(SM, 'ibm_sm_secret_group', 'group', each(['ingress', 'apps', 'databases', 'ci'], () => ({ deps: [`${SM}.ibm_resource_instance.secrets_manager`] })));
-  add(SM, 'ibm_sm_public_certificate', 'storefront', [{ deps: [`${SM}.ibm_sm_secret_group.group`, 'module.edge.ibm_cis_domain.shop'], secret: 'private_key' }]);
-  add(SM, 'ibm_sm_arbitrary_secret', 'postgres_conn', [{ deps: [`${SM}.ibm_sm_secret_group.group`, 'module.data.ibm_database.postgres'], secret: 'payload' }]);
-  add(SM, 'ibm_sm_arbitrary_secret', 'redis_conn', [{ deps: [`${SM}.ibm_sm_secret_group.group`, 'module.data.ibm_database.redis'], secret: 'payload' }]);
-  add(SM, 'ibm_sm_iam_credentials_secret', 'ci_deployer', [{ deps: [`${SM}.ibm_sm_secret_group.group`, 'module.iam.ibm_iam_service_id.ci'], secret: 'api_key' }]);
-  add(SM, 'ibm_sm_service_credentials_secret', 'event_streams', [{ deps: [`${SM}.ibm_sm_secret_group.group`, 'module.data.ibm_resource_instance.event_streams'], secret: 'credentials' }]);
+  add(SM, 'ibm_sm_public_certificate', 'storefront', [{ deps: [`${SM}.ibm_sm_secret_group.group`, 'module.edge.ibm_cis_domain.shop'], flag: 'private_key' }]);
+  add(SM, 'ibm_sm_arbitrary_secret', 'postgres_conn', [{ deps: [`${SM}.ibm_sm_secret_group.group`, 'module.data.ibm_database.postgres'], flag: 'payload' }]);
+  add(SM, 'ibm_sm_arbitrary_secret', 'redis_conn', [{ deps: [`${SM}.ibm_sm_secret_group.group`, 'module.data.ibm_database.redis'], flag: 'payload' }]);
+  add(SM, 'ibm_sm_iam_credentials_secret', 'ci_deployer', [{ deps: [`${SM}.ibm_sm_secret_group.group`, 'module.iam.ibm_iam_service_id.ci'], flag: 'api_key' }]);
+  add(SM, 'ibm_sm_service_credentials_secret', 'event_streams', [{ deps: [`${SM}.ibm_sm_secret_group.group`, 'module.data.ibm_resource_instance.event_streams'], flag: 'credentials' }]);
   const OBS = `${OCP}.module.observability_agents`;
   add(OBS, 'kubernetes_namespace', 'observability', [{ deps: [`${CL}.ibm_container_vpc_cluster.cluster`] }]);
-  add(OBS, 'kubernetes_secret', 'logs_ingestion', [{ deps: [`${OBS}.kubernetes_namespace.observability`, 'module.observability.ibm_resource_instance.cloud_logs'], secret: 'data' }]);
-  add(OBS, 'kubernetes_secret', 'monitoring_access_key', [{ deps: [`${OBS}.kubernetes_namespace.observability`, 'module.observability.ibm_resource_key.monitoring'], secret: 'data' }]);
+  add(OBS, 'kubernetes_secret', 'logs_ingestion', [{ deps: [`${OBS}.kubernetes_namespace.observability`, 'module.observability.ibm_resource_instance.cloud_logs'], flag: 'data' }]);
+  add(OBS, 'kubernetes_secret', 'monitoring_access_key', [{ deps: [`${OBS}.kubernetes_namespace.observability`, 'module.observability.ibm_resource_key.monitoring'], flag: 'data' }]);
   add(OBS, 'kubernetes_config_map', 'agent_config', [{ deps: [`${OBS}.kubernetes_namespace.observability`] }]);
   add(OBS, 'kubernetes_service_account', 'agents', [{ deps: [`${OBS}.kubernetes_namespace.observability`] }]);
   add(OBS, 'helm_release', 'logs_agent', [{ deps: [`${OBS}.kubernetes_secret.logs_ingestion`, `${OBS}.kubernetes_config_map.agent_config`, `${OBS}.kubernetes_service_account.agents`] }]);
@@ -142,16 +142,16 @@ export function retailPlatformState(region = 'us-south', dr = 'us-east') {
   const D = 'module.data';
   const dbDeps = [`${KMS}.ibm_kms_key.databases`, `${LZ}.ibm_resource_group.workload`, 'module.data.ibm_iam_authorization_policy.databases_to_kms'];
   add(D, 'ibm_iam_authorization_policy', 'databases_to_kms', [{ deps: [`${KMS}.ibm_resource_instance.key_protect`] }]);
-  add(D, 'ibm_database', 'postgres', [{ svc: 'databases-for-postgresql', deps: dbDeps, secret: 'adminpassword' }]);
-  add(D, 'ibm_database', 'postgres_replica', [{ svc: 'databases-for-postgresql', reg: dr, deps: [`${D}.ibm_database.postgres`, `${KMS}.ibm_kms_key.databases`], secret: 'adminpassword' }]);
-  add(D, 'ibm_database', 'redis', [{ svc: 'databases-for-redis', deps: dbDeps, secret: 'adminpassword' }]);
-  add(D, 'ibm_resource_key', 'postgres_app', [{ deps: [`${D}.ibm_database.postgres`], secret: 'credentials' }]);
-  add(D, 'ibm_resource_key', 'redis_app', [{ deps: [`${D}.ibm_database.redis`], secret: 'credentials' }]);
+  add(D, 'ibm_database', 'postgres', [{ svc: 'databases-for-postgresql', deps: dbDeps, flag: 'adminpassword' }]);
+  add(D, 'ibm_database', 'postgres_replica', [{ svc: 'databases-for-postgresql', reg: dr, deps: [`${D}.ibm_database.postgres`, `${KMS}.ibm_kms_key.databases`], flag: 'adminpassword' }]);
+  add(D, 'ibm_database', 'redis', [{ svc: 'databases-for-redis', deps: dbDeps, flag: 'adminpassword' }]);
+  add(D, 'ibm_resource_key', 'postgres_app', [{ deps: [`${D}.ibm_database.postgres`], flag: 'credentials' }]);
+  add(D, 'ibm_resource_key', 'redis_app', [{ deps: [`${D}.ibm_database.redis`], flag: 'credentials' }]);
   add(D, 'ibm_resource_instance', 'event_streams', [{ svc: 'messagehub', deps: [`${LZ}.ibm_resource_group.workload`, `${KMS}.ibm_kms_key.event_streams`, `${D}.ibm_iam_authorization_policy.event_streams_to_kms`] }]);
   add(D, 'ibm_iam_authorization_policy', 'event_streams_to_kms', [{ deps: [`${KMS}.ibm_resource_instance.key_protect`] }]);
   for (const t of ['orders', 'inventory', 'payments', 'clickstream', 'price_changes']) add(D, 'ibm_event_streams_topic', t, [{ deps: [`${D}.ibm_resource_instance.event_streams`] }]);
   add(D, 'ibm_event_streams_schema', 'order_v2', [{ deps: [`${D}.ibm_resource_instance.event_streams`] }]);
-  add(D, 'ibm_resource_key', 'event_streams_writer', [{ deps: [`${D}.ibm_resource_instance.event_streams`], secret: 'credentials' }]);
+  add(D, 'ibm_resource_key', 'event_streams_writer', [{ deps: [`${D}.ibm_resource_instance.event_streams`], flag: 'credentials' }]);
   add(D, 'ibm_cloudant', 'catalog', [{ svc: 'cloudantnosqldb', deps: [`${LZ}.ibm_resource_group.workload`] }]);
   for (const db of ['products', 'carts', 'sessions', 'reviews']) add(D, 'ibm_cloudant_database', db, [{ deps: [`${D}.ibm_cloudant.catalog`] }]);
 
@@ -160,9 +160,9 @@ export function retailPlatformState(region = 'us-south', dr = 'us-east') {
   add(E, 'ibm_cr_namespace', 'retail', [{ deps: [`${LZ}.ibm_resource_group.workload`] }]);
   add(E, 'ibm_cr_retention_policy', 'retail', [{ deps: [`${E}.ibm_cr_namespace.retail`] }]);
   add(E, 'ibm_code_engine_project', 'edge', [{ svc: 'codeengine', deps: [`${LZ}.ibm_resource_group.workload`] }]);
-  add(E, 'ibm_code_engine_secret', 'registry', [{ deps: [`${E}.ibm_code_engine_project.edge`, `${E}.ibm_cr_namespace.retail`], secret: 'data' }]);
-  add(E, 'ibm_code_engine_secret', 'event_streams', [{ deps: [`${E}.ibm_code_engine_project.edge`, `${D}.ibm_resource_key.event_streams_writer`], secret: 'data' }]);
-  add(E, 'ibm_code_engine_secret', 'postgres', [{ deps: [`${E}.ibm_code_engine_project.edge`, `${D}.ibm_resource_key.postgres_app`], secret: 'data' }]);
+  add(E, 'ibm_code_engine_secret', 'registry', [{ deps: [`${E}.ibm_code_engine_project.edge`, `${E}.ibm_cr_namespace.retail`], flag: 'data' }]);
+  add(E, 'ibm_code_engine_secret', 'event_streams', [{ deps: [`${E}.ibm_code_engine_project.edge`, `${D}.ibm_resource_key.event_streams_writer`], flag: 'data' }]);
+  add(E, 'ibm_code_engine_secret', 'postgres', [{ deps: [`${E}.ibm_code_engine_project.edge`, `${D}.ibm_resource_key.postgres_app`], flag: 'data' }]);
   add(E, 'ibm_code_engine_config_map', 'app_config', [{ deps: [`${E}.ibm_code_engine_project.edge`] }]);
   const appDeps = (extra) => [`${E}.ibm_code_engine_project.edge`, `${E}.ibm_code_engine_secret.registry`, `${E}.ibm_code_engine_config_map.app_config`, ...extra];
   add(E, 'ibm_code_engine_app', 'storefront_api', [{ deps: appDeps([`${E}.ibm_code_engine_secret.postgres`, `${D}.ibm_database.redis`, `${D}.ibm_cloudant.catalog`]) }]);
@@ -189,14 +189,14 @@ export function retailPlatformState(region = 'us-south', dr = 'us-east') {
   add(AI, 'ibm_resource_instance', 'watsonx_data', [{ svc: 'lakehouse', deps: [`${AI}.ibm_cos_bucket.lakehouse`, `${LZ}.ibm_resource_group.workload`] }]);
   add(AI, 'ibm_resource_instance', 'watsonx_governance', [{ svc: 'aiopenscale', deps: [`${AI}.ibm_resource_instance.watsonx_ai_runtime`, `${LZ}.ibm_resource_group.workload`] }]);
   add(AI, 'ibm_iam_authorization_policy', 'lakehouse_to_cos', [{ deps: [`${AI}.ibm_resource_instance.watsonx_data`, `${AI}.ibm_cos_bucket.lakehouse`] }]);
-  add(AI, 'ibm_resource_key', 'watsonx_ai', [{ deps: [`${AI}.ibm_resource_instance.watsonx_ai_runtime`], secret: 'credentials' }]);
+  add(AI, 'ibm_resource_key', 'watsonx_ai', [{ deps: [`${AI}.ibm_resource_instance.watsonx_ai_runtime`], flag: 'credentials' }]);
 
   /* ---------- observability and compliance ---------- */
   const O = 'module.observability';
   add(O, 'ibm_resource_instance', 'cloud_logs', [{ svc: 'logs', deps: [`${LZ}.ibm_resource_group.observability`, `${COS}.ibm_cos_bucket.cluster_backup`] }]);
   add(O, 'ibm_resource_instance', 'monitoring', [{ svc: 'sysdig-monitor', deps: [`${LZ}.ibm_resource_group.observability`] }]);
-  add(O, 'ibm_resource_key', 'monitoring', [{ deps: [`${O}.ibm_resource_instance.monitoring`], secret: 'credentials' }]);
-  add(O, 'ibm_logs_router_tenant', 'platform_logs', [{ deps: [`${O}.ibm_resource_instance.cloud_logs`], secret: 'targets' }]);
+  add(O, 'ibm_resource_key', 'monitoring', [{ deps: [`${O}.ibm_resource_instance.monitoring`], flag: 'credentials' }]);
+  add(O, 'ibm_logs_router_tenant', 'platform_logs', [{ deps: [`${O}.ibm_resource_instance.cloud_logs`], flag: 'targets' }]);
   add(O, 'ibm_atracker_target', 'cloud_logs', [{ deps: [`${O}.ibm_resource_instance.cloud_logs`] }]);
   add(O, 'ibm_atracker_target', 'cos_archive', [{ deps: [`${LZ}.ibm_cos_bucket.flow_logs`] }]);
   add(O, 'ibm_atracker_route', 'platform', [{ deps: [`${O}.ibm_atracker_target.cloud_logs`, `${O}.ibm_atracker_target.cos_archive`] }]);
@@ -224,7 +224,7 @@ export function retailPlatformState(region = 'us-south', dr = 'us-east') {
   }
   add(I, 'ibm_iam_service_id', 'ci');
   add(I, 'ibm_iam_service_policy', 'ci_deployer', count(2, () => ({ deps: [`${I}.ibm_iam_service_id.ci`, `${E}.ibm_code_engine_project.edge`] })));
-  add(I, 'ibm_iam_service_api_key', 'ci', [{ deps: [`${I}.ibm_iam_service_id.ci`], secret: 'apikey' }]);
+  add(I, 'ibm_iam_service_api_key', 'ci', [{ deps: [`${I}.ibm_iam_service_id.ci`], flag: 'apikey' }]);
   add(I, 'ibm_iam_trusted_profile', 'storefront_workloads');
   add(I, 'ibm_iam_trusted_profile_link', 'cluster', [{ deps: [`${I}.ibm_iam_trusted_profile.storefront_workloads`, `${CL}.ibm_container_vpc_cluster.cluster`] }]);
   add(I, 'ibm_iam_trusted_profile_policy', 'storefront_data', count(2, () => ({ deps: [`${I}.ibm_iam_trusted_profile.storefront_workloads`, `${D}.ibm_resource_instance.event_streams`] })));
@@ -237,13 +237,13 @@ export function retailPlatformState(region = 'us-south', dr = 'us-east') {
 
   /* ---------- partner integrations: providers the diagram doesn't know (shown under "Other") ---------- */
   const P = 'module.partner_integrations';
-  add(P, 'restapi_object', 'loyalty_partner_webhook', [{ deps: [`${E}.ibm_code_engine_app.webhooks`], secret: 'data' }]);
+  add(P, 'restapi_object', 'loyalty_partner_webhook', [{ deps: [`${E}.ibm_code_engine_app.webhooks`], flag: 'data' }]);
   add(P, 'pagerduty_service', 'storefront', [{ deps: [] }]);
-  add(P, 'pagerduty_service_integration', 'event_notifications', [{ deps: ['module.partner_integrations.pagerduty_service.storefront', `${O}.ibm_resource_instance.event_notifications`], secret: 'integration_key' }]);
+  add(P, 'pagerduty_service_integration', 'event_notifications', [{ deps: ['module.partner_integrations.pagerduty_service.storefront', `${O}.ibm_resource_instance.event_notifications`], flag: 'integration_key' }]);
   add(P, 'statuspage_component', 'checkout', [{ deps: [`${E}.ibm_code_engine_app.checkout`] }]);
 
   /* ---------- Terraform helpers ---------- */
-  add('', 'random_string', 'suffix', [{ secret: 'result' }]);
+  add('', 'random_string', 'suffix', [{ flag: 'result' }]);
   add('', 'time_sleep', 'wait_for_authorizations', [{ deps: [`${KMS}.ibm_iam_authorization_policy.block_storage_to_kms`, `${COS}.ibm_iam_authorization_policy.cos_to_kms`] }]);
 
   return {
