@@ -223,7 +223,7 @@ def vibes_flavor(carbon_only):
     d.box(560, 360, 380, 210, "Studio app", ["Editor, preview, versions, sharing", "Carbon templates and AI guidance",
                                            "Carbon check on every save", "MCP at /api/mcp"], ["Code Engine · trusted profile"], PURPLE)
     if carbon_only:
-        d.box(560, 630, 380, 170, "Site app", ["Own origin, no cookies, read-only", "Carbon assets at /_carbon/"], ["Code Engine · trusted profile"], BLUE)
+        d.box(560, 630, 380, 170, "Site app", ["Own origin, no studio cookie", "Carbon assets at /_carbon/"], ["Code Engine · trusted profile"], BLUE)
     else:
         d.box(560, 610, 380, 190, "Site app", ["Own origin, read-only bucket", "Colleague sign-in cookie",
                                              "Vibes Data API at /_data/"], ["Code Engine · trusted profile"], BLUE)
@@ -263,7 +263,7 @@ def vibes_architecture():
           "Code Engine token for its trusted profile. 6: The studio writes the bucket, the site reads it. 7: The studio "
           "calls watsonx.ai Lite. 8: Coding agents use MCP at /api/mcp with an expiring Agent Connect key. 9: A repo deploys "
           "on push with a deploy key or GitHub webhook. Internal Tools adds invited colleague sign-in on the site and "
-          "Cloudant for Vibes Data. A paid DevSecOps pipelines add-on is optional.")
+          "Cloudant for Vibes Data.")
     d.header()
     d.actor(40, 170, 250, 120, "You (owner)", ["deploy, then build"], "person", PURPLE)
     d.actor(40, 330, 250, 120, "Your AI agent", ["MCP · ev_agent_ key"], "agent", GRAY)
@@ -275,14 +275,13 @@ def vibes_architecture():
           (), BLUE, tag="SCHEMATICS (TERRAFORM)")
     d.box(400, 320, 330, 260, "Studio app", ["/studio and /api/*", "MCP at /api/mcp", "Agent Connect, Code,", "Share & export, versions",
                                           "Carbon checks, AI builder"], ["Code Engine · scale to zero"], PURPLE)
-    d.box(400, 640, 330, 200, "Site app", ["Hosted pages, own origin,", "no cookies, read-only", "/_data/ (Internal Tools)"],
+    d.box(400, 640, 330, 200, "Site app", ["Hosted pages, own origin,", "no studio cookie", "/_data/ (Internal Tools)"],
           ["Code Engine · scale to zero"], BLUE)
     d.box(790, 320, 270, 170, "AI", ["Granite, owner only,", "budget guard"], ["watsonx.ai Lite", "300k tokens/month"], MAGENTA)
     d.box(790, 530, 270, 170, "Bucket", ["live/ · versions/ ·", "_meta/"], ["Object Storage (Lite)", "25 GB"], TEAL)
     d.box(790, 740, 270, 180, "Saved data", ["Vibes Data for", "Internal Tools"], ["Cloudant (Lite)", "optional"], GREEN, optional=True)
     d.box(1110, 320, 260, 190, "Sign-in", ["Owner; launch link", "once; invited", "colleagues"], ["App ID · SAML add-on"], RED)
     d.box(1110, 550, 260, 170, "Identity, guardrails", ["2 trusted profiles,", "CBR (report-only)"], ["IAM · no stored keys"], RED)
-    d.box(1110, 760, 260, 160, "DevSecOps", ["Optional add-on:", "build, scan, deploy"], ["Paid · billed"], GRAY, optional=True)
     d.arrow([(290, 215), (400, 215)]);                     d.label(345, 210, "", 1)
     d.arrow([(565, 265), (565, 320)], dashed=True);        d.label(585, 300, "", 2)
     d.arrow([(290, 265), (400, 360)]);                     d.label(345, 300, "", 3)

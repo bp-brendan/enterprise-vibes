@@ -22,6 +22,28 @@ export const SUPPORTED_GRANITE_MODELS = [
 ];
 export const DEFAULT_MODEL_ID = SUPPORTED_GRANITE_MODELS[0].id;
 
+// The Lite plan's monthly cap, shared by every app in the account, can answer 403 (or 400/429): the same check as
+// Workplane's src/platformLimits.js. A short-term rate limit that mentions tokens is not the monthly cap.
+const QUOTA_RE = /token[^.]{0,40}(limit|quota|exceed)|(limit|quota)[^.]{0,40}token|usage limit|monthly limit|exceeded[^.]{0,40}(lite|plan|limit)/i;
+const RATE_RE = /rate limit|too many requests|throttl|per (second|minute)/i;
+
+/** True when watsonx.ai's error answer says the account's monthly allowance is used up. */
+export function isQuotaAnswer(status, bodyText) {
+  if (![400, 403, 429].includes(status)) return false;
+  const raw = String(bodyText || '');
+  let said = raw;
+  try {
+    const body = JSON.parse(raw);
+    const parts = [body?.errors?.[0]?.message, body?.errors?.[0]?.code, body?.message, body?.error, body?.code].filter((v) => typeof v === 'string');
+    if (parts.length) said = parts.join(' ');
+  } catch {
+    // plain text
+  }
+  // A 400 about this request's own size (max_tokens, context length) is not the allowance.
+  if (status === 400 && /max_(new_)?tokens|max_sequence|context length|input tokens/i.test(said)) return false;
+  return QUOTA_RE.test(said) && !RATE_RE.test(said);
+}
+
 const ALLOWED_MODEL_SET = new Set(SUPPORTED_GRANITE_MODELS.map((m) => m.id));
 
 /**
@@ -227,11 +249,17 @@ export function createWatsonxClient(config, { iamClient, storage, fetchImpl = gl
     if (!res.ok) {
       let detail = '';
       try {
-        detail = (await res.text()).slice(0, 300);
+        detail = (await res.text()).slice(0, 4000);
       } catch {
         // ignore
       }
-      logError(`watsonx.ai inference error (${res.status})`, new Error(detail));
+      logError(`watsonx.ai inference error (${res.status})`, new Error(detail.slice(0, 300)));
+      if (isQuotaAnswer(res.status, detail)) {
+        throw httpError(
+          429,
+          "The account's free watsonx.ai allowance (300,000 tokens a month, shared by every app in the account) is used up. The AI assistant works again when IBM Cloud resets it next month, or sooner if you move watsonx.ai to a paid plan."
+        );
+      }
       if (res.status === 429) {
         throw httpError(429, 'watsonx.ai is rate limiting requests right now. Wait a minute and try again.');
       }

@@ -1,6 +1,6 @@
 # DevSecOps pipelines add-on (paid)
 
-> **This add-on costs money.** Enterprise Vibes Clubhouse itself stays \$0, but while this add-on is deployed IBM bills your account for the services it uses: roughly **\$40 to \$420 a month** for one owner (details below). It is optional and off by default, offered on the **Carbon** and **Internal Tools** flavors only, never on Quickstart. Undeploy it to stop the charges.
+> **This add-on costs money.** Enterprise Vibes Clubhouse itself stays \$0, but while this add-on is deployed IBM bills your account for the services it uses: roughly **\$40 to \$420 a month** for one owner (details below). It is not in the IBM Cloud catalog yet, so no Clubhouse flavor offers it. Once it is listed, the **Carbon** and **Internal Tools** flavors can offer it as an optional add-on, off by default; Quickstart never will. Undeploy it to stop the charges.
 
 ## What you get
 
@@ -57,7 +57,7 @@ Code Risk Analyzer, one of the scanners, is scheduled by IBM to be discontinued 
 
 ## Turn it on
 
-1. In IBM Cloud Projects, open your Clubhouse configuration (Carbon or Internal Tools) and go to its **add-ons**. Turn on **DevSecOps pipelines**. Your Clubhouse prefix and region are filled in. Or deploy *Enterprise Vibes Clubhouse: DevSecOps pipelines* on its own from the catalog.
+1. Add *Enterprise Vibes Clubhouse: DevSecOps pipelines* to a project from a catalog that has it (until it is listed, your own private catalog).
 2. Fill in the add-on's two required inputs:
    - **Repository to build and deploy** (`app_repo_url`), for example `https://github.com/you/my-vibes-site`. The branch defaults to `main`.
    - **Container Registry namespace** (`registry_namespace`).
@@ -69,7 +69,7 @@ The add-on adds two Code Engine projects (`<prefix>-vibes-ci` and `<prefix>-vibe
 
 ## Turn it off
 
-Undeploy the add-on in Projects; that stops the charges for everything it created. If you added it from the Clubhouse, undeploy it **before** the Clubhouse deployment. A Secrets Manager instance or bucket that existed before is left alone. Delete it yourself if nothing else uses it.
+Undeploy the add-on in Projects; that stops the charges for everything it created. A Secrets Manager instance or bucket that existed before is left alone. Delete it yourself if nothing else uses it.
 
 Deleted Code Engine projects stay restorable for 7 days and count toward the 20-project quota meanwhile. To free the slots at once, run `ibmcloud resource reclamations`, then `ibmcloud resource reclamation-delete <id>` for each project.
 

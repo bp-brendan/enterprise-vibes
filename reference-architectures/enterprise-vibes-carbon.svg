@@ -64,7 +64,7 @@
 <rect width="380" height="170" rx="12" fill="#fff" stroke="#8d8d8d" stroke-width="1.5"/>
 <path d="M0 12 a12 12 0 0 1 12 -12 h356 a12 12 0 0 1 12 12 v-5 h-380 z" fill="#0f62fe"/>
 <text x="20" y="38" class="t">Site app</text>
-<text x="20" y="66" class="b">Own origin, no cookies, read-only</text>
+<text x="20" y="66" class="b">Own origin, no studio cookie</text>
 <text x="20" y="89" class="b">Carbon assets at /_carbon/</text>
 <line x1="20" y1="129" x2="360" y2="129" stroke="#e0e0e0"/>
 <text x="20" y="154" class="s">Code Engine · trusted profile</text>

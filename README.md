@@ -16,7 +16,7 @@ Drop in an `.html` file or a `.zip` of a static site, edit it with a live previe
   <sub>IBM Cloud Code Engine · IBM Cloud App ID (sign-up turned off, one owner)</sub>
 - **Share without going public.** By default your site is reachable only through links you create. Each link expires (1, 7, 30 or 90 days) and can be revoked. A *Revibe* link also lets people read the source and download a copy to remix. See the [sharing guide](docs/sharing.md).
   <sub>A second Code Engine app serves your pages on their own web address, apart from the studio</sub>
-- **An AI assistant that shows its changes.** Ask for an edit, then review a line-by-line diff (+/−) before you click **Apply & Deploy** or **Reject**. A meter shows how much of the free monthly allowance you have used.
+- **An AI assistant that shows its changes.** Ask for an edit and it goes live with a line-by-line diff (+/−) and an **Undo**. Turn off **Apply changes automatically** to review each diff first and choose **Apply & Deploy** or **Reject**. A meter shows how much of the free monthly allowance you have used.
   <sub>IBM watsonx.ai Granite models (Lite plan, 300,000 tokens a month)</sub>
 - **Undo and backups.** The last 15 versions are kept for one-click restore. **Export HTML** / **Export ZIP** download your site at any time.
   <sub>IBM Cloud Object Storage (Lite)</sub>
@@ -49,19 +49,23 @@ Still \$0 on free plans: the data lives in IBM Cloudant Lite (1 GB), and App ID'
 ## Before you deploy
 
 - **A Pay-As-You-Go (or Subscription) IBM Cloud account.** Code Engine is not available on Lite or trial accounts. Everything this deploys uses free plans by default.
-- **Account administrator, or these IAM roles:** Administrator on Cloud Object Storage, watsonx.ai Runtime (`pm-20`), App ID, IAM Identity and Context-Based Restrictions; Manager on Cloud Object Storage and App ID; Editor on watsonx.ai Studio; Editor + Manager on Code Engine; Viewer on the resource group (Editor on Resource group management if the deployment creates its own group). The authoritative list is `iam_permissions` in [`ibm_catalog.json`](ibm_catalog.json).
-- **One free Lite slot each for Cloud Object Storage and watsonx.ai.** IBM allows one Lite instance of each per account. If you already have them, they are found and reused automatically (a new bucket and project are added; your instances are not changed).
+- **Account administrator, or these IAM roles:** Administrator on Cloud Object Storage, watsonx.ai Runtime (`pm-20`), App ID and IAM Identity; Administrator on Context-Based Restrictions (not needed with `enable_cbr = false`); Administrator and Manager on Cloudant when Vibes Data is on (the Internal Tools flavor); Manager on Cloud Object Storage and App ID; Editor on watsonx.ai Studio; Editor + Manager on Code Engine; Viewer on the resource group (Editor on Resource group management if the deployment creates its own group). The authoritative list is `iam_permissions` in [`ibm_catalog.json`](ibm_catalog.json).
+- **One free Lite slot each for Cloud Object Storage and watsonx.ai.** IBM allows one Lite instance of each per account. If you already have them, they are found and reused automatically (a new bucket and project are added; your instances are not changed). Cloudant works the same way when Vibes Data is on.
+- **watsonx.ai setup changes one account-wide setting.** It turns on `force_account_scope` for your account in watsonx, which limits watsonx resources to your own account, and registers the deploying user in watsonx. Both stay after you undeploy. Set `enable_watsonx_ai = false` to leave watsonx alone.
 - **First load after idle takes 10–20 seconds.** Both apps scale to zero when nobody is using them, which is what keeps them free.
 
 > [!WARNING]
 > **IBM deletes Lite service instances after 30 days without development activity**, and your site files go with the storage instance. Back up regularly: click **Export ZIP** in the studio, and use **Versions** for rollbacks. Uploading an exported ZIP again restores the whole site. If you need storage that is never reclaimed, set the hidden input `cos_plan = "standard"` (pay-as-you-go, a few cents a month at this size).
+
+> [!WARNING]
+> **Deployments in one account share Lite instances, and undeploying can delete another deployment's data.** The second deployment puts its bucket, AI project and database inside the instances the first one created. Undeploying the first deletes those instances **with everything in them**, including the other deployments' sites, versions and saved data. Before you undeploy, check what else uses the instances, export every site, and undeploy the deployment that created them last. See [Undeploy](docs/undeploy.md).
 
 ---
 
 ## Deploy
 
 1. Find **Enterprise Vibes Clubhouse** in the IBM Cloud catalog and click **Add to project** (IBM Cloud Projects).
-2. Choose the **Quickstart** flavor (or **Carbon** for Carbon mode). Every input is hidden and prefilled, so there is nothing to type. To change something, such as the region (default `us-south`), open the configuration's advanced or hidden inputs in Projects.
+2. Choose the **Quickstart** flavor (or **Carbon** for Carbon mode). Every input is prefilled, so there is nothing to type. Quickstart hides them all; Carbon and Internal Tools show only the five optional company sign-in inputs (`sso_*`), which you can leave empty. To change something else, such as the region (default `us-south`), open the configuration's advanced or hidden inputs in Projects.
 3. Click **Validate**. Projects runs a Terraform plan and shows the cost estimate (\$0 with the defaults).
 4. Click **Deploy**. It takes several minutes.
 
@@ -74,7 +78,7 @@ Prefer Terraform? See [`solutions/quickstart/README.md`](solutions/quickstart/RE
 1. **Open your studio.** When the deploy finishes, IBM Cloud Projects shows the configuration's next steps with an **Open your studio** link (the `next_step_primary_url` output). If you don't see it, open the configuration's **Outputs** and use `studio_url`; `site_url` is your hosted site. The `next_steps_text` output repeats these steps. (`hosted_site_url` still works as a deprecated alias of `site_url`.)
 2. **First visit: use the one-time launch link.** The `studio_launch_url` output is marked sensitive, so Projects hides its value. Find it in the configuration's outputs and use the reveal control to show it (the exact control varies by console version; you need access to the project). Open it and click **Continue to studio**. The button is there so link scanners in chat or email tools cannot use up the link. It works once.
 3. **Set up sign-in if asked.** If no owner email was known at deploy time (common when Projects deploys with a trusted profile), the studio shows **Set up sign-in**. Enter your email; the studio creates your App ID user and shows a password **once**. Save it.
-4. **Later visits:** go to `studio_url` (bookmark it) and sign in with Google if you use Google for IBM Cloud, or with your email and password. To set your password, use the link in the email you get after deploying (check spam), or **Email me a link to set my password** on the sign-in page. Sessions last 12 hours; **Sign Out** ends every open session.
+4. **Later visits:** go to `studio_url` (bookmark it) and sign in with Google if you use Google for IBM Cloud, or with your email and password. To set your password, use the link in the email you get after deploying (check spam), or **Email me a link to set my password** on the sign-in page. Studio sessions last 12 hours; **Sign Out** ends every studio session, on every device. Signing in to your hosted tools (Internal Tools) is separate: that sign-in lasts up to 8 hours on the site address and Sign Out doesn't end it.
 
 ### Sign-in options
 
@@ -89,7 +93,7 @@ You choose how you sign in with the hidden input `owner_signin`:
 - **Only the owner gets in, whichever way.** A Google sign-in must carry the owner's email (`admin_email`), verified by Google. Facebook and anonymous sign-in are always refused, even on an App ID instance that allows them. Company sign-in (SAML) is accepted only while you have it turned on (below).
 - **IBM's shared Google credentials.** Out of the box, Google sign-in uses App ID's shared development credentials: the Google consent screen names IBM rather than your studio, and App ID allows **20 Google sign-ins a day** per instance. For a single owner that is usually fine.
 - **Your own Google client.** In the Google Cloud console, create an OAuth client ID (type *Web application*) and add the `google_oauth_redirect_uri` output as an authorized redirect URI. Then set the hidden inputs `google_client_id` and `google_client_secret` (both, or neither) and deploy.
-- **The set-your-password email** comes from App ID's email service (the deploy log prints the sender App ID uses; check spam), says "Set your password for your Enterprise Vibes Clubhouse studio", and its link works once and expires (the email says when). The deploy sends it once, when your sign-in is created. For a new one, use the sign-in page button (at most one every 2 minutes, 5 a day), or set `resend_owner_password_email` to any new value and deploy. `admin_initial_password` stays available as a fallback until you set your own password.
+- **The set-your-password email** comes from App ID's email service (the deploy log prints the sender App ID uses; check spam), says "Set your Enterprise Vibes Clubhouse password" (invited colleagues get the same email), and its link works once and expires (the email says when). The deploy sends it once, when your sign-in is created. For a new one, use the sign-in page button (at most one every 2 minutes, 5 a day), or set `resend_owner_password_email` to any new value and deploy. `admin_initial_password` stays available as a fallback until you set your own password.
 - **Optional email code (MFA).** Set `owner_mfa = true` to have password sign-ins also ask for a 6-digit code sent to your email. Google sign-ins rely on Google's own 2-Step Verification. App ID bills MFA as advanced security events, which are outside its free allowance.
 - **Google and the email template are only set on App ID instances this deployment manages** (new instances, or `manage_existing_appid_settings = true`). On a reused instance left alone, Google works only if you turn it on in App ID yourself.
 - **Coming later:** GitHub sign-in is planned; it is not in this release.
@@ -98,12 +102,10 @@ You choose how you sign in with the hidden input `owner_signin`:
 
 Sign in with your company account (Okta, Microsoft Entra ID, Google Workspace, ADFS and other SAML 2.0 identity providers). It's off by default and the one-click deploy is unchanged. Two ways to turn it on, using the same Terraform module:
 
-- **Edit your deployment:** paste your identity provider's metadata XML into the hidden input `sso_idp_metadata_xml` (optionally `sso_display_name` for the button name), deploy, and give your IT team the `sso_sp_metadata` output. Clear the input and deploy to remove it.
+- **Edit your deployment:** paste your identity provider's metadata XML into the input `sso_idp_metadata_xml` (hidden in Quickstart) (optionally `sso_display_name` for the button name), deploy, and give your IT team the `sso_sp_metadata` output. Clear the input and deploy to remove it.
 - **Add the "Company SSO (SAML)" add-on** as a second configuration in the same project. It reads the App ID instance from your deployment's `appid_tenant_id` and `appid_region` outputs. Undeploy it before the main deployment.
 
 Company sign-in never widens access: the studio still admits only you, and Internal Tools only the colleagues you invited. The studio checks App ID every minute and refuses SAML sign-ins whenever it can't confirm SSO is on. SAML sign-ins count toward App ID's 1,000 free authentication events a month; SAML is not one of App ID's paid advanced security features. Guide: [docs/sso.md](docs/sso.md).
-
-**DevSecOps pipelines (paid add-on, Carbon and Internal Tools only).** IBM's DevSecOps toolchains build, scan and deploy your site or app repository to Code Engine, with evidence for every release. **It costs money** (roughly \$40 to \$420 a month) and is off by default; Quickstart doesn't offer it. Guide: [docs/devsecops-addon.md](docs/devsecops-addon.md).
 
 ### Lost the launch link and the password?
 
@@ -149,12 +151,12 @@ A deployment upgraded from v1 keeps its v1 behaviour (public unless `public_host
 
 ## How it's protected, plainly
 
-- **Your pages can't use your studio session.** They are served by a separate app on a separate web address that has no cookies, no API and read-only storage access. It holds only the key that signs share links, not the one that signs your sign-in.
+- **Your pages can't use your studio session.** They are served by a separate app on a separate web address that never gets your studio cookie, has no studio API and can only read your site files. It holds only the key that signs share links, not the one that signs your sign-in. With Internal Tools on, that address also has its own sign-in (a site-only cookie) and the `/_data` API, which can write to this deployment's Cloudant database under your collection rules.
 - **Only you can sign in to the studio.** Self sign-up and Facebook sign-in are off, and Google sign-in follows `owner_signin`. The sign-in response is checked (signature, issuer, audience, expiry, nonce), must come from Google or your email and password, and must match the owner email; if no owner is known, App ID sign-in is refused until you set one up. The set-your-password button never takes an address: it can only email the owner.
 - **Colleagues reach only your tools.** With invites on, an invited colleague's sign-in gives them a cookie for the site address only, through a one-minute, single-use ticket tied to their browser. It never works on the studio, and your studio sign-in never works on the site. Saved data goes through per-collection rules on the server; a page can't set who owns an item.
 - **Uploads are checked.** Static file types only, at most 100 files and 15 MB unpacked per ZIP, 20 MB per upload request. Paths that try to escape the site folder are rejected.
-- **Network rule starts in report-only mode.** A Context-Based Restrictions rule on the bucket logs what it would block but blocks nothing until you set `cbr_enforcement_mode = "enabled"`.
-- **The app image comes from GitHub Container Registry** (`ghcr.io/bp-brendan/enterprise-vibes:v2.4.3`), so Code Engine downloads it from outside your account. The app itself sends no telemetry; your files, prompts and versions stay in your account's bucket and watsonx.ai project. For production, pin the image by digest.
+- **Network rule starts in report-only mode.** A Context-Based Restrictions rule on the bucket logs what it would block but blocks nothing until you set `cbr_enforcement_mode = "enabled"`. With `enable_cbr = false` there is no rule, and access to the bucket is limited by IAM alone.
+- **The app image comes from GitHub Container Registry** (`ghcr.io/bp-brendan/enterprise-vibes:v2.4.4`), so Code Engine downloads it from outside your account. The app itself sends no telemetry; your files, prompts and versions stay in your account's bucket and watsonx.ai project. For production, pin the image by digest.
 
 This is a well-configured personal tool, not a certified or compliance-attested service. Details: [security-and-compliance.md](docs/catalog-listing/security-and-compliance.md).
 
@@ -196,7 +198,7 @@ tests/                    Live deployment tests (Go, terratest)
 - [Carbon mode](docs/carbon.md)
 - [Internal tools for your team](docs/internal-tools.md)
 - [Company sign-in (SAML SSO)](docs/sso.md)
-- [DevSecOps pipelines add-on (paid)](docs/devsecops-addon.md)
+- [Undeploy: what goes and what stays](docs/undeploy.md)
 - [Workplane, a sibling deployable architecture](docs/team-console.md)
 - [Architecture and flows](reference-architectures/enterprise-vibes-architecture.md)
 - [Pricing and free tier](docs/catalog-listing/pricing-and-free-tier.md)

@@ -1811,7 +1811,6 @@ input:disabled {
 .wx-template-row { display: flex; flex-direction: column; gap: 6px; }
 .wx-option-label { font-size: 12px; color: var(--cds-text-secondary, #c6c6c6); }
 .wx-select-wrap { position: relative; }
-.wx-select-wrap::after { content: ""; position: absolute; right: 14px; top: 50%; width: 7px; height: 7px; margin-top: -6px; border-right: 1.5px solid var(--cds-text-secondary, #c6c6c6); border-bottom: 1.5px solid var(--cds-text-secondary, #c6c6c6); transform: rotate(45deg); pointer-events: none; }
 .wx-select { appearance: none; -webkit-appearance: none; width: 100%; min-height: 40px; padding: 0 40px 0 14px; background: var(--cds-layer-01, #262626); color: var(--cds-text-primary, #f4f4f4); border: 0; border-bottom: 1px solid var(--cds-border-strong, #6f6f6f); font: 14px var(--font-sans, 'IBM Plex Sans', sans-serif); cursor: pointer; }
 .wx-select:hover { background: var(--cds-layer-hover, #333); }
 .wx-select:focus-visible { outline: 2px solid var(--cds-focus, #fff); outline-offset: -2px; }
@@ -2343,7 +2342,9 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type=
 a.bx-btn, .field-helper > a[href]:only-child { display: inline-flex; align-items: center; min-height: 44px; }
 label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) { min-height: 44px; display: inline-flex; align-items: center; }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  /* 0s, not 0.01ms: any non-zero duration turns every change into a transition, so code that toggles a class and measures
+     at once (planHeaderActions in studio.js) would read the old size. */
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0s !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
 }
 @media (forced-colors: active) {
   :focus-visible { outline: 3px solid Highlight !important; }

@@ -272,7 +272,7 @@ export function createMcpHandler({ config, storage, buildPosture, getBaseUrl, ge
   // studio credentials, so they cannot reach /api/mcp at all. Data tools still run through the rules engine.
   const ownerPrincipal = (session) => ({ kind: 'owner', email: session?.email || 'owner', agent: session?.method === 'agent-token' });
 
-  const siteUrlFor = (req) => (getSiteUrl ? getSiteUrl(req) : `${getBaseUrl(req)}/site/`);
+  const siteUrlFor = (req, session) => (getSiteUrl ? getSiteUrl(req, session) : `${getBaseUrl(req)}/site/`);
 
   async function executeTool(name, args = {}, req, session) {
     switch (name) {
@@ -281,7 +281,7 @@ export function createMcpHandler({ config, storage, buildPosture, getBaseUrl, ge
         return toolTextResult({
           entryFile: manifest.entryFile,
           updatedAt: manifest.updatedAt,
-          siteUrl: siteUrlFor(req),
+          siteUrl: siteUrlFor(req, session),
           files: manifest.files
         });
       }
@@ -317,7 +317,7 @@ export function createMcpHandler({ config, storage, buildPosture, getBaseUrl, ge
         );
         return toolTextResult({
           ok: true,
-          siteUrl: siteUrlFor(req),
+          siteUrl: siteUrlFor(req, session),
           manifest,
           ...designFields(manifest)
         });
@@ -361,7 +361,7 @@ export function createMcpHandler({ config, storage, buildPosture, getBaseUrl, ge
         }
         return toolTextResult({
           ok: true,
-          siteUrl: siteUrlFor(req),
+          siteUrl: siteUrlFor(req, session),
           manifest,
           ...designFields(manifest),
           ...(dataBackupFound ? { dataBackupFound: true, dataNote: 'The ZIP had a data backup (_vibes/data.json); it was not published.' } : {})

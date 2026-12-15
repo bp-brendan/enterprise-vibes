@@ -33,7 +33,7 @@ Change any of them in IBM Cloud Projects (the configuration's hidden inputs, the
 2. **Start a tool.** Files → **New page from Carbon template** → *Request form (Vibes Data)* or *Team tracker (Vibes Data)*. The studio creates the page and its collection (`requests`, submit-only, or `tasks`, colleagues write).
 3. **Check it.** The preview acts as you (the owner), so you can add test items. Saved items are real: delete them in **Data** afterwards. Use the preview's phone and tablet widths to check the layout.
 4. **Invite people.** **People** → enter an email → **Invite**. App ID sends the "reset your password" email from IBM's sender; ask colleagues to check spam. Then send them the **Team address** shown in **People** (or **Share & export**).
-5. **They sign in** on the team address with their email and new password (or with Google, when `owner_signin` allows it and their Google email is the invited one), and land on the tool.
+5. **They set a password** from the email, which then offers **Open your tools**, and **sign in** on the team address with their email and new password (or with Google, when `owner_signin` allows it and their Google email is the invited one), and land on the tool.
 
 ---
 
@@ -116,7 +116,7 @@ Details and the frame limitation: [sharing.md](sharing.md#team-sign-in-share_mod
 
 ## Previewing and frames
 
-- The studio preview shows your tools as **you** (owner), through your private preview link. With Vibes Data on, the preview frame is allowed to talk to the site address so saving works there; it still can't touch the studio.
+- The studio preview shows your tools as **you** (owner), through your private preview link. A connected agent's preview link is different: it shows the tools and reads saved data, but can't add, change or delete items. An agent can still publish page JavaScript, which runs with your (the owner's) data rights when you open the page, so review an agent's pages before you open them. With Vibes Data on, the preview frame is allowed to talk to the site address so saving works there; it still can't touch the studio.
 - A tool embedded in some other page's frame can't sign anyone in; it shows **Open in a new tab**.
 - Data written from the preview is real data.
 

@@ -35,13 +35,13 @@ Allowances are from IBM's public pages at the time of writing (see Sources). IBM
 - **Key Protect** and other paid security services are not used. Secrets live in a Code Engine secret; apps authenticate with trusted profiles instead of keys.
 - **Logging and monitoring add-ons** are not included. If you add them to your account yourself, they bill on their own plans.
 - **Container Registry** is not used; the image comes from GitHub Container Registry.
-- **DevSecOps pipelines add-on (paid, optional, off by default; Carbon and Internal Tools only).** It deploys IBM's DevSecOps Application Lifecycle Management toolchains, which use Continuous Delivery Professional, Secrets Manager, an evidence bucket, Container Registry and Code Engine: roughly \$40 to \$420 a month. Leave it off and the Clubhouse stays \$0. See [devsecops-addon.md](../devsecops-addon.md).
+- **DevSecOps pipelines add-on (paid, not offered yet).** A separate product in this repository; no Clubhouse flavor includes or offers it until it is listed. It deploys IBM's DevSecOps Application Lifecycle Management toolchains, which use Continuous Delivery Professional, Secrets Manager, an evidence bucket, Container Registry and Code Engine: roughly \$40 to \$420 a month. See [devsecops-addon.md](../devsecops-addon.md).
 
 ## One Lite instance per account
 
 IBM allows **one Lite instance per account** of Cloud Object Storage, watsonx.ai Runtime and Cloudant (and one free watsonx.ai Studio). If you already have them:
 
-- **Automatic (default):** `auto_reuse_lite_instances = true` finds them and adds a bucket, a project, or (with Vibes Data) a Cloudant database. Your instances are never changed or deleted.
+- **Automatic (default):** `auto_reuse_lite_instances = true` finds them and adds a bucket, a project, or (with Vibes Data) a Cloudant database. The deployment that reuses an instance never changes or deletes it. The deployment that **created** it does delete it on undeploy, with everything other deployments keep in it; see [Undeploy](../undeploy.md).
 - **Explicit:** set `existing_cos_instance_crn`, `existing_watsonx_ai_runtime_crn` + `existing_watsonx_ai_project_id`, `existing_cloudant_instance_crn`, or `existing_appid_instance_crn` in the configuration's hidden inputs.
 - **Skip AI:** `enable_watsonx_ai = false` still gives you hosting, sharing, versions and agent access.
 
