@@ -106,14 +106,18 @@ export function collapsibleSection({ title, subtitle = '', children = [], open =
  * ToggleButton: a small button that shows or hides something else ("Edit settings" / "Show summary", "Show full
  * prompt", "Rollback…"). Keeps aria-expanded (and aria-controls when given) and its label in step.
  * `labels` = [closedText, openText]. Returns the button; `btn.setExpanded(bool)` changes it from code.
- * `onToggle(open)` runs after each click.
+ * `onToggle(open)` runs after each click. `icon` (a node) makes it icon-only, named by `labels`.
  */
-export function toggleButton({ labels = ['Show', 'Hide'], expanded = false, controls = '', className = 'tc-btn-subtle tc-btn-sm', disabled = false, onToggle = null } = {}) {
+export function toggleButton({ labels = ['Show', 'Hide'], expanded = false, controls = '', className = 'tc-btn-subtle tc-btn-sm', disabled = false, onToggle = null, icon = null } = {}) {
   const [closedText, openText] = labels;
-  const btn = stableWidth(el('button', { type: 'button', class: className, disabled, ...(controls ? { 'aria-controls': controls } : {}) }), labels);
+  const base = el('button', { type: 'button', class: className, disabled, ...(controls ? { 'aria-controls': controls } : {}) });
+  // `icon` (a node, e.g. a Carbon glyph span): an icon-only button; the labels become its accessible name instead of its text.
+  if (icon) base.appendChild(icon);
+  const btn = icon ? base : stableWidth(base, labels);
   btn.setExpanded = (open) => {
     btn.setAttribute('aria-expanded', String(Boolean(open)));
-    btn.textContent = open ? openText : closedText;
+    if (icon) btn.setAttribute('aria-label', open ? openText : closedText);
+    else btn.textContent = open ? openText : closedText;
   };
   btn.setExpanded(expanded);
   btn.addEventListener('click', () => {

@@ -4166,20 +4166,31 @@ function catalogInputKind(v) {
 const DEPLOY_TARGET_WHY = {
   'your-group': 'Workplane fills its resource group input with a group your Admins allow, so it deploys there under your team’s rules.',
   'own-group': 'This template sets up account-level things (resource groups, network rules or IAM), so an Admin deploys it with their own access.',
-  checking: 'Workplane hasn’t read this template’s inputs from IBM Cloud yet; it checks its resource group input when someone starts it.'
+  checking: 'Workplane is reading this template’s inputs from IBM Cloud while it imports; the tile then says where it deploys.'
 };
+
+/**
+ * The resource group label a tile shows, or null for none. Display only (the server still checks the group when a
+ * project starts): "Checking resource group…" while the import runs; nothing when the import failed or the inputs
+ * are otherwise unknown (the tile already shows the import error); the real label once the inputs are known.
+ */
+function deployTargetTag(item) {
+  if (item?.deployTarget === 'your-group') return { text: 'Deploys to your group', why: `${DEPLOY_TARGET_WHY['your-group']} (${(item.allowedResourceGroups || []).join(' or ') || 'your team’s resource group'})` };
+  if (item?.deployTarget === 'own-group') return { text: 'No team resource group input · Admins only', why: DEPLOY_TARGET_WHY['own-group'] };
+  if (item?.deployTarget === 'checking' && (item.importState === 'importing' || (item.updating && !item.updating.error))) return { text: 'Checking resource group…', why: DEPLOY_TARGET_WHY.checking };
+  return null;
+}
 
 let whySeq = 0;
 /**
- * A quiet tag with a toggletip: the label, then a small "?" toggle button (ui.toggleButton) that shows one line;
- * Escape closes it. Keyboard and screen reader friendly, unlike a title tooltip.
+ * A quiet tag with a toggletip: the label, then a small info icon button (ui.toggleButton, Carbon "information")
+ * that shows one line; Escape closes it. Keyboard and screen reader friendly, unlike a title tooltip.
  */
 function whyTag(text, why) {
   const id = `tc-why-${++whySeq}`;
   const tip = el('span', { class: 'tc-toggletip', id, role: 'note', hidden: true, text: why });
   let shown = false;
-  const btn = ui.toggleButton({ labels: ['?', '?'], controls: id, className: 'tc-toggletip-btn', onToggle: (open) => { shown = open; tip.hidden = !open; } });
-  btn.setAttribute('aria-label', `Why: ${text}`);
+  const btn = ui.toggleButton({ labels: [`Why: ${text}`, `Why: ${text}`], icon: iconSpan(CARBON_UI_ICONS.information, 'tc-toggletip-icon'), controls: id, className: 'tc-toggletip-btn', onToggle: (open) => { shown = open; tip.hidden = !open; } });
   btn.addEventListener('click', (e) => e.stopPropagation());
   btn.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && shown) {
@@ -5263,10 +5274,9 @@ function openNewProjectDrawer(initialTab = 'team') {
         const flavors = (item.oneClickFlavors || []).map(cleanFlavorLabel).join(', ');
         out.push(tag('One click deploy', `Every required input has a default, so it deploys without filling anything in${flavors ? ` (${flavors})` : ''}.`));
       }
-      // The resource group label, with a toggletip saying why in one line.
-      if (item.deployTarget === 'your-group') out.push(whyTag('Deploys to your group', `${DEPLOY_TARGET_WHY['your-group']} (${(item.allowedResourceGroups || []).join(' or ') || 'your team’s resource group'})`));
-      else if (item.deployTarget === 'own-group') out.push(whyTag('No team resource group input · Admins only', DEPLOY_TARGET_WHY['own-group']));
-      else if (item.deployTarget === 'checking') out.push(whyTag('Resource group checked at start', DEPLOY_TARGET_WHY.checking));
+      // The resource group label (none while the inputs are unknown), with a toggletip saying why in one line.
+      const rg = deployTargetTag(item);
+      if (rg) out.push(whyTag(rg.text, rg.why));
       const flavors = (community && item.variations?.length ? item.variations.slice(0, 3).map((v) => (item.variationInfo || []).find((i) => i.name === v)?.label || variationLabel(v)) : [String(item.flavor || '').trim()]).map(cleanFlavorLabel).filter(Boolean);
       for (const f of flavors) out.push(tag(f));
       if (item.cost?.label) out.push(tag(item.cost.label));
@@ -6177,10 +6187,11 @@ function openNewProjectDrawer(initialTab = 'team') {
           free ? el('span', { class: 'tc-tag tc-tag-quiet', text: 'Free' }) : null,
           done ? el('span', { class: 'tc-tag tc-tag-quiet', text: 'In team catalog ✓' }) : null
         ].filter(Boolean);
+        // One row per variation: radio on the first line, name and tags beside it, "Best for …" below.
         return el('label', { class: `tc-var-option${done ? ' is-done' : ''}` }, [
           input,
           el('span', { class: 'tc-var-text' }, [
-            el('span', { class: 'tc-var-row' }, [el('strong', { text: v.label && v.label !== v.name ? v.label : variationLabel(v.name) }), ...tags]),
+            el('span', { class: 'tc-var-row' }, [el('span', { class: 'tc-var-name', text: v.label && v.label !== v.name ? v.label : variationLabel(v.name) }), ...tags]),
             v.bestFor ? el('span', { class: 'tc-muted-sm', text: v.bestFor }) : null
           ])
         ]);
@@ -6195,10 +6206,15 @@ function openNewProjectDrawer(initialTab = 'team') {
           if (v && !inTeam(item, v)) add(v);
         }
       });
-      return el('fieldset', { class: 'tc-var-picker' }, [
-        el('legend', { text: `Which variation of ${item.label}?` }),
-        ...options,
-        el('div', { class: 'tc-btn-group' }, [confirm, el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Cancel', onClick: () => { variationPick.delete(item.id); renderTab(); } })])
+      const cancel = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Cancel', onClick: () => { variationPick.delete(item.id); renderTab(); } });
+      // Same panel as the deploy confirm: a borderless fieldset (legend as a label heading), the list, then the
+      // footer with the primary action first.
+      return el('div', { class: 'tc-var-picker' }, [
+        el('fieldset', { class: 'tc-var-fieldset' }, [
+          el('legend', { class: 'tc-label', text: `Which variation of ${item.label}?` }),
+          el('div', { class: 'tc-var-list' }, options)
+        ]),
+        ui.actionRow({ start: [confirm, cancel] })
       ]);
     }
 
