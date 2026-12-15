@@ -3443,6 +3443,8 @@ function openDrawer(key, title, subtitle, widthPx, renderFn) {
   drawerController().element.classList.remove('tc-drawer-full');
   // Only the Profile drawer adds an avatar to the shared header: take it away for every other panel.
   drawerController().element.querySelector('.tc-profile-head-avatar')?.remove();
+  // Header actions belong to the panel that added them (the architecture viewer).
+  drawerController().element.querySelector('.tc-drawer-head-actions')?.remove();
   state.activeDrawer = key;
   drawerController().open(key, title, subtitle, widthPx, renderFn);
 }

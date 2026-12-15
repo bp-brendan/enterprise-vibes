@@ -4510,31 +4510,38 @@ html { scroll-padding-bottom: 4.5rem; }
 .tc-arch { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
 .tc-arch-summary { margin: 0; font-size: 0.86rem; color: var(--tc-ink-primary); }
 .tc-arch-help { margin: 0; }
-.tc-arch-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
-.tc-arch-tools, .tc-arch-bar-end { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
-.tc-arch-bar-end { margin-left: auto; }
+/* Architecture viewer actions sit in the panel header, right-aligned just left of Close. */
+.tc-drawer-head-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 0.25rem; margin-left: auto; }
+.tc-drawer-head:has(.tc-drawer-head-actions) { flex-wrap: wrap; }
+.tc-drawer-head:has(.tc-drawer-head-actions) .tc-drawer-title-wrap { flex: 1 1 12rem; min-width: 0; }
+.tc-arch-icon-btn { padding: 0 0.5rem; font-size: 0.95rem; line-height: 1; }
 .tc-arch-btn { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; color: var(--tc-ink-primary); }
 .tc-arch-download .tc-overflow-btn { margin: 0; font-size: 0.8rem; padding: 0.32rem 0.75rem; }
 .tc-arch-zoom { min-width: 3.2rem; text-align: center; font-size: 0.8rem; font-variant-numeric: tabular-nums; color: var(--tc-ink-secondary); }
 .tc-arch-diagram { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 0.75rem; min-height: 0; }
 .tc-arch-diagram[hidden] { display: none; }
 .tc-arch-stage { position: relative; min-width: 0; }
-.tc-arch-canvas { position: relative; height: min(64vh, 640px); min-height: 320px; overflow: hidden; border: 1px solid var(--tc-border); border-radius: 8px; background: #ffffff; cursor: grab; touch-action: none; user-select: none; }
+.tc-arch-canvas { position: relative; height: min(74vh, 760px); min-height: 320px; overflow: hidden; border: 1px solid var(--tc-border); border-radius: 8px; background: #ffffff; cursor: grab; touch-action: none; user-select: none; }
 .tc-arch-world .arch-node:focus { outline: none; }
 .tc-arch-world .arch-node:focus-visible { outline: 3px solid var(--tc-focus, #0f62fe); outline-offset: 4px; }
 [data-theme-mode="dark"] .tc-arch-world .arch-node:focus-visible { outline-color: #ffffff; }
 .tc-arch-inspect-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5rem; }
 .tc-arch-inspect-type { margin: -0.3rem 0 0; font-size: 0.86rem; color: var(--tc-ink-secondary); }
-.tc-drawer-full .tc-arch-canvas { height: calc(100vh - 260px); }
+.tc-drawer-full .tc-arch-canvas { height: calc(100vh - 190px); }
 .tc-arch-canvas.is-panning { cursor: grabbing; }
 .tc-arch-canvas:focus-visible { outline: 3px solid var(--tc-focus, var(--tc-accent-blue)); outline-offset: 2px; }
 .tc-arch-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .tc-arch-world svg { display: block; }
 .tc-arch-world .arch-node { cursor: pointer; }
-.tc-arch-minimap { position: absolute; right: 10px; bottom: 10px; width: 180px; overflow: hidden; border: 1px solid #8d8d8d; border-radius: 4px; background: #ffffff; box-shadow: var(--tc-shadow-card); cursor: pointer; }
+/* The navigator: zoom controls along the top edge of the minimap, floating at the canvas's bottom right. */
+.tc-arch-nav { position: absolute; right: 10px; bottom: 10px; width: 232px; display: flex; flex-direction: column; border: 1px solid #8d8d8d; border-radius: 4px; background: var(--tc-surface); box-shadow: var(--tc-shadow-card); overflow: hidden; }
+.tc-arch-nav-tools { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--tc-border); }
+.tc-arch-nav-tools .tc-arch-btn { border-radius: 0; }
+.tc-arch-nav-tools .tc-arch-zoom { min-width: 2.8rem; }
+.tc-arch-minimap { position: relative; width: 100%; overflow: hidden; background: #ffffff; cursor: pointer; }
 .tc-arch-mini-world { transform-origin: 0 0; pointer-events: none; }
 .tc-arch-mini-view { position: absolute; border: 2px solid #0f62fe; background: rgba(15, 98, 254, 0.08); pointer-events: none; box-sizing: border-box; }
-.tc-arch-inspect { border: 1px solid var(--tc-border); border-radius: 8px; padding: 0.85rem; display: flex; flex-direction: column; gap: 0.6rem; overflow-y: auto; max-height: min(64vh, 640px); min-width: 0; }
+.tc-arch-inspect { border: 1px solid var(--tc-border); border-radius: 8px; padding: 0.85rem; display: flex; flex-direction: column; gap: 0.6rem; overflow-y: auto; max-height: min(74vh, 760px); min-width: 0; }
 .tc-arch-inspect-title { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
 .tc-arch-dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.3rem 0.75rem; margin: 0; font-size: 0.82rem; }
 .tc-arch-dl dt { color: var(--tc-ink-secondary); }
@@ -4550,8 +4557,8 @@ html { scroll-padding-bottom: 4.5rem; }
 }
 @media (max-width: 600px) {
   .tc-arch-minimap { display: none; }
-  .tc-arch-canvas { height: 56vh; }
-  .tc-arch-bar-end { margin-left: 0; }
+  .tc-arch-nav-tools { border-bottom: 0; }
+  .tc-arch-canvas { height: 62vh; }
   /* The details panel is a bottom sheet: pinned to the bottom of the panel, scrolling on its own. */
   .tc-arch-inspect { position: sticky; bottom: 0; z-index: 2; max-height: 45vh; background: var(--tc-surface); border-radius: 12px 12px 0 0; box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.18); }
 }

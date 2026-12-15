@@ -195,18 +195,24 @@ async function renderViewer(body, projectId, projectName) {
     const miniView = el('div', { class: 'tc-arch-mini-view' });
     const minimap = el('div', { class: 'tc-arch-minimap', 'aria-hidden': 'true', title: 'Minimap: click to move there' }, [miniWorld, miniView]);
     minimap.style.background = tokens.background || '#ffffff';
-    const stage = el('div', { class: 'tc-arch-stage' }, [canvas, minimap]);
+    // The navigator (bottom right of the canvas): zoom controls along its top edge, the minimap under them.
+    const navTools = el('div', { class: 'tc-arch-nav-tools', role: 'toolbar', 'aria-label': 'Zoom' });
+    const navigator = el('div', { class: 'tc-arch-nav' }, [navTools, minimap]);
+    const stage = el('div', { class: 'tc-arch-stage' }, [canvas, navigator]);
     const inspect = el('section', { class: 'tc-arch-inspect', 'aria-label': 'Selected resource', 'aria-live': 'polite' });
     const diagramView = el('div', { class: 'tc-arch-diagram' }, [stage, inspect]);
     const help = el('p', { class: 'tc-muted-sm tc-arch-help', id: helpId, text: 'Drag or scroll to pan; pinch or Ctrl + scroll to zoom. Click a resource to see its details; Escape clears.' });
 
     const btn = (label, aria, onClick, extra = {}) => el('button', { type: 'button', class: 'tc-btn-subtle tc-arch-btn', text: label, 'aria-label': aria, title: aria, onClick, ...extra });
     const zoomLabel = el('span', { class: 'tc-arch-zoom', 'aria-live': 'off', text: '100%' });
-    const fullBtn = btn('Full screen', 'Full screen', () => {
+    const iconBtn = (glyph, aria, onClick, extra = {}) => btn(glyph, aria, onClick, { class: 'tc-btn-subtle tc-arch-btn tc-arch-icon-btn', ...extra });
+    const fullBtn = iconBtn('⤢', 'Full screen', () => {
       const d = h.drawerEl();
       const on = !d.classList.contains('tc-drawer-full');
       d.classList.toggle('tc-drawer-full', on);
-      fullBtn.textContent = on ? 'Exit full screen' : 'Full screen';
+      fullBtn.textContent = on ? '⤡' : '⤢';
+      fullBtn.setAttribute('aria-label', on ? 'Exit full screen' : 'Full screen');
+      fullBtn.title = on ? 'Exit full screen' : 'Full screen';
       fullBtn.setAttribute('aria-pressed', String(on));
       requestAnimationFrame(fit);
     }, { 'aria-pressed': 'false' });
@@ -262,18 +268,18 @@ async function renderViewer(body, projectId, projectName) {
         { text: 'Text description', onSelect: () => download(`${fileBase}-architecture.txt`, new Blob([text], { type: 'text/plain' })) }
       ]
     });
-    downloads.querySelector('.tc-overflow-btn').textContent = 'Download ▾';
-    downloads.querySelector('.tc-overflow-btn').classList.add('tc-btn-subtle', 'tc-arch-btn');
-    const catalogBtn = btn('Download for IBM Cloud catalog', 'Download for IBM Cloud catalog: an SVG for Catalog Management → your offering → Architecture', catalogDownload, { class: 'tc-btn-subtle tc-arch-btn tc-arch-catalog' });
-    const diagramTools = el('div', { class: 'tc-arch-tools', role: 'toolbar', 'aria-label': 'Diagram controls' }, [
-      btn('−', 'Zoom out', () => zoomBy(1 / 1.25)),
+    const dlBtn = downloads.querySelector('.tc-overflow-btn');
+    dlBtn.textContent = 'Download ▾';
+    dlBtn.classList.add('tc-btn-subtle', 'tc-arch-btn');
+    dlBtn.title = 'Download: IBM Cloud catalog SVG, SVG, PNG, Mermaid, JSON or the text description';
+    navTools.append(
+      iconBtn('−', 'Zoom out', () => zoomBy(1 / 1.25)),
       zoomLabel,
-      btn('+', 'Zoom in', () => zoomBy(1.25)),
-      btn('Fit', 'Fit to view', fit),
-      btn('Reset', 'Reset to 100%', reset),
-      fullBtn
-    ]);
-    const refreshBtn = btn('Refresh', 'Refresh from IBM Cloud', async () => {
+      iconBtn('+', 'Zoom in', () => zoomBy(1.25)),
+      btn('Fit', 'Fit to view', fit, { class: 'tc-btn-subtle tc-arch-btn tc-arch-icon-btn' }),
+      btn('1:1', 'Reset to 100%', reset, { class: 'tc-btn-subtle tc-arch-btn tc-arch-icon-btn' })
+    );
+    const refreshBtn = iconBtn('↻', 'Refresh from IBM Cloud', async () => {
       refreshBtn.disabled = true;
       try {
         await load(true);
@@ -285,9 +291,18 @@ async function renderViewer(body, projectId, projectName) {
         refreshBtn.disabled = false;
       }
     });
-    const bar = el('div', { class: 'tc-arch-bar' }, [diagramTools, el('div', { class: 'tc-arch-bar-end' }, [refreshBtn, catalogBtn, downloads])]);
+    const consoleLink = data.project?.consoleUrl ? h.createExternalLink(data.project.consoleUrl, '↗', { className: 'tc-btn-subtle tc-arch-btn tc-arch-icon-btn' }) : null;
+    if (consoleLink) {
+      consoleLink.setAttribute('aria-label', 'Open the project in IBM Cloud (new tab)');
+      consoleLink.title = 'Open in IBM Cloud';
+    }
+    // Viewer actions live in the panel header, right-aligned just left of Close (openDrawer clears them for others).
+    const headActions = el('div', { class: 'tc-drawer-head-actions tc-arch-head-actions', role: 'toolbar', 'aria-label': 'Diagram actions' }, [refreshBtn, consoleLink, fullBtn, downloads].filter(Boolean));
+    const head = h.drawerEl().querySelector('.tc-drawer-head');
+    head?.querySelector('.tc-drawer-head-actions')?.remove();
+    head?.insertBefore(headActions, head.querySelector('#tc-drawer-close'));
 
-    root.replaceChildren(summary, ...(styleNotes()), bar, catalogNote, help, diagramView, srDesc, ...(h.isAdmin() ? [adminSection()] : []));
+    root.replaceChildren(summary, ...(styleNotes()), catalogNote, help, diagramView, srDesc, ...(h.isAdmin() ? [adminSection()] : []));
 
     // ----- drawing -----
     function svgFor(sel, { theme: th = theme, interactive = false } = {}) {

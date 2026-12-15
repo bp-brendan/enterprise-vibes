@@ -11,7 +11,8 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 - More types classified: resource groups collapse with access plumbing; catalog, onboarding, Db2, watsonx.governance, App Configuration, Tekton, Helm, Kubernetes, cluster logging/monitoring and metrics routing land in the right group; SSH keys move to Security and flow logs to Observability.
 - The text description adds each resource's type, module and instance count and flags resources connected to nothing.
 - Parallel connector tracks are 16px apart, and junction dots appear only where lines share an end.
-- **Download for IBM Cloud catalog** always embeds IBM Plex Sans; when fitting the 1584px artboard would shrink text under 12px, it warns and offers the overview (one box per service) or the full diagram anyway.
+- The viewer has no toolbar row: zoom (−, +, Fit, 1:1) sits on the navigator above the minimap, and Refresh, Open in IBM Cloud, Full screen and **Download ▾** sit in the panel header next to Close, so the diagram gets the space.
+- **Download ▾ → For IBM Cloud catalog** always embeds IBM Plex Sans; when fitting the 1584px artboard would shrink text under 12px, it warns and offers the overview (one box per service) or the full diagram anyway.
 
 **Profile drawer, reworked.**
 
