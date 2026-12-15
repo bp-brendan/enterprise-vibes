@@ -24,7 +24,8 @@ export async function iamToken(ctx) {
 }
 
 // POST /v4/metering/resources/{resource_id}/usage with up to 100 records. Returns one outcome per record,
-// in order: { ok, duplicate, retryable, error }.
+// in order: { ok, duplicate, expired, error }. A record counts as accepted only on IBM's per-record 201 (or 409, already
+// recorded); anything else, a missing status included, is sent again: resending an accepted record is a harmless 409.
 export async function submitUsage(ctx, records) {
   const token = await iamToken(ctx);
   const url = `${ctx.cfg.meteringUrl}/v4/metering/resources/${encodeURIComponent(ctx.cfg.serviceId)}/usage`;
@@ -45,12 +46,11 @@ export async function submitUsage(ctx, records) {
   const statuses = Array.isArray(body.resources) ? body.resources : [];
   return records.map((_, i) => {
     const r = statuses[i];
-    // No per-record status: the request was accepted as a whole.
-    if (!r) return { ok: true };
+    if (!r) return { ok: false, error: 'no status returned for this record' };
     const s = Number(r.status);
-    if (s === 201 || s === 202 || s === 200) return { ok: true };
+    if (s === 201) return { ok: true };
     if (s === 409) return { ok: true, duplicate: true }; // already recorded for this window
-    return { ok: false, retryable: s >= 500 || s === 429, error: `${s} ${r.code || ''} ${r.message || ''}`.trim().slice(0, 300) };
+    return { ok: false, expired: r.code === 'expired_usage', rejected: s < 500 && s !== 429, error: `${s} ${r.code || ''} ${r.message || ''}`.trim().slice(0, 300) };
   });
 }
 

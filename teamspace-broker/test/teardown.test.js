@@ -16,26 +16,26 @@ const prov = (e, id, now = T0, acct = 'a', plan = 'plan-std') => call(e, 'PUT', 
 const del = (e, id, now) => call(e, 'DELETE', `/v2/service_instances/${id}?service_id=svc-1&plan_id=plan-std`, { now });
 const state = (e, id, body, now) => call(e, 'PUT', `/bluemix_v1/service_instances/${id}?service_id=svc-1`, { body, now });
 const usage = (e, id = 'i') =>
-  e.DB.q('SELECT window_start, quantity FROM usage_queue WHERE instance_id = ? ORDER BY window_start', id).map((r) => [(r.window_start - T0) / H, r.quantity]);
+  e.DB.q('SELECT at FROM usage_queue WHERE instance_id = ? ORDER BY at', id).map((r) => (r.at - T0) / H);
 
-test('deprovision mid-hour: final partial hour submitted once, nothing after; duplicate and late DELETE are 410', async () => {
+test('deprovision mid-hour: the month is billed once, nothing after; duplicate and late DELETE are 410', async () => {
   const e = mkEnv();
   await prov(e, 'i');
   assert.equal((await del(e, 'i', T0 + 2 * H + 20 * M)).status, 200);
   const f = fakeFetch([iamOk, meteringOk]);
   await hourly(e, T0 + 3 * H + 5 * M, f);
-  assert.deepEqual(usage(e), [[0, 1], [1, 1], [2, 0.333333]]);
-  assert.equal(e.DB.q("SELECT COUNT(*) n FROM usage_queue WHERE status = 'sent'")[0].n, 3);
+  assert.deepEqual(usage(e), [0]);
+  assert.equal(e.DB.q("SELECT COUNT(*) n FROM usage_queue WHERE status = 'sent'")[0].n, 1);
   // Duplicate DELETE (IBM retry) and a late one days later: 410, no new period, no new usage.
   assert.equal((await del(e, 'i', T0 + 3 * H)).status, 410);
   assert.equal((await del(e, 'i', T0 + 72 * H)).status, 410);
-  for (const at of [T0 + 4 * H + 5 * M, T0 + 30 * H + 5 * M, T0 + 80 * H + 5 * M]) await hourly(e, at);
-  assert.deepEqual(usage(e), [[0, 1], [1, 1], [2, 0.333333]]);
+  for (const at of [T0 + 4 * H + 5 * M, T0 + 30 * H + 5 * M, T0 + 30 * 24 * H, T0 + 60 * 24 * H]) await hourly(e, at);
+  assert.deepEqual(usage(e), [0]);
   assert.equal(e.DB.q('SELECT COUNT(*) n FROM plan_periods WHERE end_ms IS NULL')[0].n, 0);
-  assert.equal(f.calls.filter((c) => c.url.includes('/usage')).length, 1, 'one submission carried all three records');
+  assert.equal(f.calls.filter((c) => c.url.includes('/usage')).length, 1, 'submitted once');
 });
 
-test('reclamation: soft delete stops metering at that instant, restore resumes, final delete closes', async () => {
+test('reclamation: soft delete stops the next month, a restore in the same month adds nothing, final delete closes', async () => {
   const e = mkEnv();
   await prov(e, 'i');
   await state(e, 'i', { enabled: false, reason_code: 'IBMCLOUD_RECLAMATION_SCHEDULE' }, T0 + H + 15 * M);
@@ -44,7 +44,8 @@ test('reclamation: soft delete stops metering at that instant, restore resumes, 
   await state(e, 'i', { enabled: false, reason_code: 'IBMCLOUD_RECLAMATION_SCHEDULE' }, T0 + 4 * H + 45 * M);
   assert.equal((await del(e, 'i', T0 + 6 * H)).status, 200); // final reclaim
   await hourly(e, T0 + 8 * H + 5 * M);
-  assert.deepEqual(usage(e), [[0, 1], [1, 0.25], [3, 0.5], [4, 0.75]]);
+  await hourly(e, T0 + 30 * 24 * H);
+  assert.deepEqual(usage(e), [0]);
 });
 
 // D1 that fails every call, as during a Cloudflare/D1 incident.
@@ -85,7 +86,8 @@ test('broker outage during deprovision: 503 + Retry-After at once, nothing writt
   assert.equal((await del(e, 'i', T0 + H + 30 * M)).status, 200);
   assert.equal((await del(e, 'i', T0 + H + 31 * M)).status, 410);
   await hourly(e, T0 + 5 * H + 5 * M);
-  assert.deepEqual(usage(e), [[0, 1], [1, 0.5]]);
+  await hourly(e, T0 + 30 * 24 * H);
+  assert.deepEqual(usage(e), [0]);
 });
 
 test('provision repeated after a 5xx is safe: orphan-mitigation DELETE of nothing is 410, retry provisions once', async () => {
@@ -122,8 +124,7 @@ test('reconciliation stops metering orphans (absent or pending reclamation) with
   assert.equal(e.DB.q("SELECT COUNT(*) n FROM alerts WHERE kind = 'orphan'")[0].n, 1);
   assert.equal(e.DB.q('SELECT COUNT(*) n FROM state_changes WHERE reason_code = ?', ORPHAN_REASON)[0].n, 2);
   await hourly(e, T0 + 7 * H + 5 * M);
-  assert.equal(usage(e, 'absent').length, 5, 'billed up to the stop (hours 0-4) only');
-  assert.equal(usage(e, 'keep').length, 7);
+  for (const id of ['absent', 'reclaiming', 'keep']) assert.equal(usage(e, id).length, 1);
   const health = await handleRequest(new Request('https://broker.example.com/health'), e, T0 + 7 * H + 6 * M);
   assert.equal((await health.json()).orphans_stopped, 2);
   // Next day "absent" is listed active again (it was a listing gap): metering resumes; a second pass stops nobody new.
@@ -132,6 +133,9 @@ test('reconciliation stops metering orphans (absent or pending reclamation) with
   assert.equal(r2.reconcile.stopped, 0);
   assert.equal(e.DB.q("SELECT enabled FROM instances WHERE id = 'absent'")[0].enabled, 1);
   assert.equal(e.DB.q("SELECT COUNT(*) n FROM plan_periods WHERE instance_id = 'absent' AND end_ms IS NULL")[0].n, 1);
+  await hourly(e, T0 + 30 * 24 * H); // February: the orphan stopped in January is not billed
+  assert.equal(usage(e, 'reclaiming').length, 1);
+  assert.equal(usage(e, 'keep').length, 2);
   // A late IBM DELETE for the stopped one still succeeds and stays closed.
   assert.equal((await del(e, 'reclaiming', T0 + 30 * H)).status, 200);
   assert.equal((await del(e, 'reclaiming', T0 + 30 * H)).status, 410);

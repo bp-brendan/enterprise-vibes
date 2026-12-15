@@ -4,6 +4,7 @@
 import { listInstancesPage } from './ibm.js';
 import { getMeta, setMeta } from './metering.js';
 import { startRun, finishRun, raiseAlert } from './monitor.js';
+import { openPeriod } from './osb.js';
 import { BudgetExceeded } from './util.js';
 
 const DAY_MS = 86_400_000;
@@ -136,7 +137,7 @@ async function handleOrphans(ctx, state) {
        AND NOT EXISTS (SELECT 1 FROM recon_seen s WHERE ${match} AND ${billable})`
     ).bind((state.started_at || now) - HOUR_MS).all(),
     db.prepare(
-      `SELECT i.id, i.plan, i.plan_id FROM instances i WHERE i.deleted_at IS NULL AND i.enabled = 0 AND i.state_reason = ?
+      `SELECT i.id FROM instances i WHERE i.deleted_at IS NULL AND i.enabled = 0 AND i.state_reason = ?
        AND EXISTS (SELECT 1 FROM recon_seen s WHERE ${match} AND s.state = 'active')`
     ).bind(ORPHAN_REASON).all(),
     db.prepare('SELECT COUNT(*) AS n FROM recon_seen').first(),
@@ -160,9 +161,9 @@ async function handleOrphans(ctx, state) {
   }
   for (const r of back) {
     stmts.push(
-      db.prepare('INSERT INTO plan_periods (instance_id, plan, plan_id, start_ms) VALUES (?, ?, ?, ?)').bind(r.id, r.plan, r.plan_id, now),
       db.prepare("UPDATE instances SET enabled = 1, state_reason = 'BROKER_RECONCILE_ACTIVE', state_initiator = ?, state_changed_at = ?, updated_at = ? WHERE id = ?")
         .bind('broker-reconcile', now, now, r.id),
+      openPeriod(db, r.id, now),
       db.prepare("INSERT INTO state_changes (instance_id, enabled, reason_code, initiator, at) VALUES (?, 1, 'BROKER_RECONCILE_ACTIVE', ?, ?)")
         .bind(r.id, 'broker-reconcile', now)
     );

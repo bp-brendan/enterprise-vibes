@@ -24,17 +24,17 @@ export function catalog(env) {
         ...(cfg.sso.enabled ? { dashboard_client: { id: cfg.sso.clientId, redirect_uri: cfg.sso.redirectUri } } : {}),
         plans: [
           {
-            id: cfg.plans.lite,
-            name: 'lite',
+            id: cfg.plans.free,
+            name: 'free',
             description: 'One free Workplane per IBM Cloud account.',
             free: true,
             bindable: false,
-            metadata: { displayName: 'Lite', locations: cfg.locations },
+            metadata: { displayName: 'Free', locations: cfg.locations },
           },
           {
             id: cfg.plans.standard,
             name: 'standard',
-            description: 'Each additional Workplane, billed per instance-hour (US$149 for a full month, less at volume).',
+            description: 'Each additional Workplane: US$149 a month, less from the 6th. First month prorated, full months after that.',
             free: false,
             bindable: false,
             metadata: { displayName: 'Standard', locations: cfg.locations },
@@ -66,15 +66,25 @@ async function getInstance(db, id) {
   return db.prepare('SELECT * FROM instances WHERE id = ?').bind(id).first();
 }
 
-async function otherActiveLite(db, accountId, id) {
-  return db
-    .prepare("SELECT id FROM instances WHERE account_id = ? AND plan = 'lite' AND deleted_at IS NULL AND id <> ? LIMIT 1")
-    .bind(accountId, id)
-    .first();
-}
+// One Free Workplane per account. Only this broker enforces it: IBM's own one-instance block covers Lite plans, and
+// ours is a Free plan. The check is part of the INSERT/UPDATE that takes the slot, and D1 runs writes one at a time, so
+// two requests arriving together can't both pass. A disabled instance (suspended, or deleted and still restorable in
+// reclamation) keeps its slot. Binds: limited (1 or 0), account_id, own instance id.
+const FREE_SLOT = `(? = 0 OR NOT EXISTS (
+  SELECT 1 FROM instances f WHERE f.account_id = ? AND f.plan = 'free' AND f.deleted_at IS NULL AND f.id <> ?))`;
+const limited = (cfg, plan) => (plan === 'free' && cfg.enforceOneFree ? 1 : 0);
 
-const LITE_TAKEN =
-  'Your account already has a free Workplane (Lite plan). Choose the Standard plan (US$149/month per additional Workplane, less at volume) for another one.';
+const FREE_TAKEN =
+  'Your account already has a free Workplane (Free plan). Choose the Standard plan (US$149/month per additional Workplane, less from the 6th) for another one.';
+
+// Start the clock on the instance's current plan. A no-op when it is deleted, disabled or already running, so requests
+// that arrive together never leave two open periods (double billing). Run it after the UPDATE it depends on.
+export const openPeriod = (db, id, now) =>
+  db.prepare(
+    `INSERT INTO plan_periods (instance_id, plan, plan_id, start_ms) SELECT id, plan, plan_id, ? FROM instances
+     WHERE id = ? AND enabled = 1 AND deleted_at IS NULL
+     AND NOT EXISTS (SELECT 1 FROM plan_periods p WHERE p.instance_id = instances.id AND p.end_ms IS NULL)`
+  ).bind(now, id);
 
 export async function provision(request, env, id, meta, now) {
   const cfg = config(env);
@@ -94,8 +104,7 @@ export async function provision(request, env, id, meta, now) {
   }
   const origin = new URL(request.url).origin;
 
-  const existing = await getInstance(env.DB, id);
-  if (existing) {
+  const repeat = (existing) => {
     const same =
       !existing.deleted_at &&
       existing.service_id === body.service_id &&
@@ -104,25 +113,31 @@ export async function provision(request, env, id, meta, now) {
       (existing.resource_instance_crn || null) === crn;
     // OSB: identical repeat → 200; same id with different attributes (or reused after delete) → 409.
     return same ? json({ dashboard_url: dashboardUrl(cfg, origin, id) }, 200) : json({}, 409);
-  }
+  };
+  const existing = await getInstance(env.DB, id);
+  if (existing) return repeat(existing);
 
-  if (plan === 'lite' && cfg.enforceOneLite && (await otherActiveLite(env.DB, accountId, id))) {
-    return osbError(400, LITE_TAKEN, 'LiteLimitReached');
-  }
-
-  await env.DB.batch([
+  const [created] = await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO instances (id, account_id, plan, plan_id, service_id, region, resource_instance_crn, resource_group_crn,
          platform, originating_iam_id, api_version, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${FREE_SLOT}
+       ON CONFLICT (id) DO NOTHING`
     ).bind(
       id, accountId, plan, body.plan_id, body.service_id, region, crn, str(ctx.resource_group_crn, 512),
-      str(ctx.platform, 64), meta.identity?.iamId ?? null, meta.version, now, now
+      str(ctx.platform, 64), meta.identity?.iamId ?? null, meta.version, now, now, limited(cfg, plan), accountId, id
     ),
-    env.DB.prepare('INSERT INTO plan_periods (instance_id, plan, plan_id, start_ms) VALUES (?, ?, ?, ?)').bind(
-      id, plan, body.plan_id, now
-    ),
+    // Only for the row just inserted: a refused or repeated provision must not open a (second) billing period.
+    env.DB.prepare(
+      `INSERT INTO plan_periods (instance_id, plan, plan_id, start_ms) SELECT id, plan, plan_id, created_at FROM instances
+       WHERE id = ? AND NOT EXISTS (SELECT 1 FROM plan_periods p WHERE p.instance_id = instances.id)`
+    ).bind(id),
   ]);
+  if (!created.meta.changes) {
+    // Lost a race: to the same request sent twice, or to another Free provision in this account.
+    const winner = await getInstance(env.DB, id);
+    return winner ? repeat(winner) : osbError(400, FREE_TAKEN, 'FreeLimitReached');
+  }
   return json({ dashboard_url: dashboardUrl(cfg, origin, id) }, 201);
 }
 
@@ -138,22 +153,23 @@ export async function update(request, env, id, meta, now) {
   if (body.plan_id === undefined || body.plan_id === existing.plan_id) return ok(); // nothing to change: idempotent
   const plan = planName(cfg, body.plan_id);
   if (!plan) return osbError(400, 'Unknown plan_id');
-  if (plan === 'lite' && cfg.enforceOneLite && (await otherActiveLite(env.DB, existing.account_id, id))) {
-    return osbError(422, LITE_TAKEN, 'LiteLimitReached');
-  }
-  // A disabled instance has no open period: record the new plan, and enabling opens a period on it.
-  const periods = existing.enabled === 0 ? [] : [
-    env.DB.prepare('UPDATE plan_periods SET end_ms = ? WHERE instance_id = ? AND end_ms IS NULL').bind(now, id),
-    env.DB.prepare('INSERT INTO plan_periods (instance_id, plan, plan_id, start_ms) VALUES (?, ?, ?, ?)').bind(
-      id, plan, body.plan_id, now
-    ),
-  ];
-  await env.DB.batch([
-    ...periods,
+  const [changed] = await env.DB.batch([
     env.DB.prepare(
-      'UPDATE instances SET plan = ?, plan_id = ?, originating_iam_id = COALESCE(?, originating_iam_id), api_version = ?, updated_at = ? WHERE id = ?'
-    ).bind(plan, body.plan_id, meta.identity?.iamId ?? null, meta.version, now, id),
+      `UPDATE instances SET plan = ?, plan_id = ?, originating_iam_id = COALESCE(?, originating_iam_id), api_version = ?, updated_at = ?
+       WHERE id = ? AND deleted_at IS NULL AND ${FREE_SLOT}`
+    ).bind(plan, body.plan_id, meta.identity?.iamId ?? null, meta.version, now, id, limited(cfg, plan), existing.account_id, id),
+    // The periods follow the row as it is now, so a refused change leaves them alone. A disabled instance has no open
+    // period: the new plan is recorded, and enabling opens a period on it.
+    env.DB.prepare(
+      `UPDATE plan_periods SET end_ms = ? WHERE instance_id = ? AND end_ms IS NULL
+       AND plan_id <> (SELECT i.plan_id FROM instances i WHERE i.id = plan_periods.instance_id)`
+    ).bind(now, id),
+    openPeriod(env.DB, id, now),
   ]);
+  if (!changed.meta.changes) {
+    const row = await getInstance(env.DB, id);
+    return !row || row.deleted_at ? osbError(404, 'Service instance not found') : osbError(422, FREE_TAKEN, 'FreeLimitReached');
+  }
   return ok();
 }
 
@@ -230,16 +246,14 @@ export async function putState(request, env, id, meta, now) {
       id, want, reason, initiator, now
     ),
     env.DB.prepare(
-      'UPDATE instances SET enabled = ?, state_reason = ?, state_initiator = ?, state_changed_at = ?, updated_at = ? WHERE id = ?'
+      'UPDATE instances SET enabled = ?, state_reason = ?, state_initiator = ?, state_changed_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL'
     ).bind(want, reason, initiator, now, now, id),
   ];
   if (existing.enabled !== want) {
     // Disabling closes the open plan period (metering stops at this instant); enabling opens a new one.
     stmts.push(
       want
-        ? env.DB.prepare('INSERT INTO plan_periods (instance_id, plan, plan_id, start_ms) VALUES (?, ?, ?, ?)').bind(
-            id, existing.plan, existing.plan_id, now
-          )
+        ? openPeriod(env.DB, id, now)
         : env.DB.prepare('UPDATE plan_periods SET end_ms = ? WHERE instance_id = ? AND end_ms IS NULL').bind(now, id)
     );
   }

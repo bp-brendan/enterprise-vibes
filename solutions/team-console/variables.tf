@@ -421,13 +421,13 @@ variable "ephemeral_teardown_mode" {
 
 variable "workplane_plan" {
   type        = string
-  description = "Workplane subscription plan: \"lite\" (default; free, one per IBM Cloud account) or \"standard\" (US$149/month per additional Workplane, less at volume, billed by the hour). Used only when create_service_instance is true (coming soon; not offered in the catalog yet)."
-  default     = "lite"
+  description = "Workplane subscription plan: \"free\" (default; one per IBM Cloud account) or \"standard\" (US$149/month per additional Workplane, less from the 6th; first month prorated, then full months). Used only when create_service_instance is true (coming soon; not offered in the catalog yet)."
+  default     = "free"
   nullable    = false
 
   validation {
-    condition     = contains(["lite", "standard"], var.workplane_plan)
-    error_message = "workplane_plan must be \"lite\" or \"standard\"."
+    condition     = contains(["free", "standard"], var.workplane_plan)
+    error_message = "workplane_plan must be \"free\" or \"standard\"."
   }
 }
 

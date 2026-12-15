@@ -1,13 +1,17 @@
 #!/usr/bin/env node
-// Submit one sample usage record to IBM's Usage Metering API, for Partner Center's "Test estimation and metering"
-// evidence. Dry run by default: prints the record and the request. Add --send to submit it.
+// Submit one sample usage record (IBM's Instance metric, quantity 1) to IBM's Usage Metering API, for Partner Center's
+// "Test estimation and metering" evidence. Dry run by default: prints the record. Add --send to submit it.
 //
 //   (export IBM_METERING_APIKEY first) node scripts/submit-test-usage.mjs \
 //     --service-id <global catalog service ID> --plan <standard plan ID> \
-//     --instance <resource instance CRN> [--region us-south] [--quantity 1] [--start <ms>] [--end <ms>] [--send]
+//     --instance <resource instance CRN> [--region us-south] [--at <ms>] [--measure <metric ID>] [--send]
+//
+// --at is the first moment billed, sent as both start and end (default: now). IBM refuses (400) a time before the
+// instance was created, after it was deleted, or more than two days ago.
 //
 // Zero dependencies (Node.js 22). The API key is read from the environment only and never printed.
 import { parseArgs } from 'node:util';
+import { MEASURE, SUBMIT_WINDOW_MS } from '../src/config.js';
 
 const { values: a } = parseArgs({
   options: {
@@ -15,10 +19,9 @@ const { values: a } = parseArgs({
     plan: { type: 'string', default: process.env.STANDARD_PLAN_ID },
     instance: { type: 'string' },
     region: { type: 'string', default: 'us-south' },
-    measure: { type: 'string', default: 'INSTANCE_HOURS' },
+    measure: { type: 'string', default: process.env.METERING_MEASURE || MEASURE },
     quantity: { type: 'string', default: '1' },
-    start: { type: 'string' },
-    end: { type: 'string' },
+    at: { type: 'string' },
     'metering-url': { type: 'string', default: process.env.METERING_URL || 'https://billing.cloud.ibm.com' },
     'iam-url': { type: 'string', default: process.env.IAM_URL || 'https://iam.cloud.ibm.com' },
     send: { type: 'boolean', default: false },
@@ -26,7 +29,7 @@ const { values: a } = parseArgs({
   },
 });
 
-const usage = 'Usage: node scripts/submit-test-usage.mjs --service-id <id> --plan <plan id> --instance <instance CRN> [--region us-south] [--quantity 1] [--start ms --end ms] [--send]';
+const usage = 'Usage: node scripts/submit-test-usage.mjs --service-id <id> --plan <plan id> --instance <instance CRN> [--region us-south] [--at ms] [--measure <metric ID>] [--send]';
 if (a.help) {
   console.log(usage);
   process.exit(0);
@@ -38,29 +41,27 @@ if (missing.length) {
 }
 if (!a.instance.startsWith('crn:')) console.warn('Warning: --instance is usually the resource instance CRN (crn:v1:...).');
 
-// Default window: the last completed clock hour, the same window the broker's hourly job uses.
-const H = 3_600_000;
-const end = Number(a.end) || Math.floor(Date.now() / H) * H;
-const start = Number(a.start) || end - H;
+const at = a.at === undefined ? Date.now() : Number(a.at);
 const quantity = Number(a.quantity);
-if (!(end > start) || !Number.isFinite(quantity) || quantity < 0) {
-  console.error('Need end > start and a non-negative --quantity.');
+if (!Number.isInteger(at) || at <= 0 || !Number.isFinite(quantity) || quantity < 0) {
+  console.error('Need --at in epoch milliseconds and a non-negative --quantity.');
   process.exit(2);
 }
+if (at <= Date.now() - SUBMIT_WINDOW_MS) console.warn('Warning: --at is more than two days ago; IBM will refuse it.');
 
 const records = [{
   resource_instance_id: a.instance,
   plan_id: a.plan,
   region: a.region,
-  start,
-  end,
+  start: at,
+  end: at,
   measured_usage: [{ measure: a.measure, quantity }],
 }];
 const url = `${a['metering-url'].replace(/\/+$/, '')}/v4/metering/resources/${encodeURIComponent(a['service-id'])}/usage`;
 
 console.log(`POST ${url}`);
 console.log(JSON.stringify(records, null, 2));
-console.log(`Window: ${new Date(start).toISOString()} to ${new Date(end).toISOString()}`);
+console.log(`Billed from: ${new Date(at).toISOString()}`);
 
 if (!a.send) {
   console.log('\nDry run: nothing sent. Add --send to submit (needs IBM_METERING_APIKEY).');
@@ -94,7 +95,7 @@ console.log(text);
 let ok = res.status === 202 || res.status === 201 || res.status === 200;
 try {
   const statuses = (JSON.parse(text).resources || []).map((r) => Number(r.status));
-  if (statuses.length) ok = ok && statuses.every((s) => s === 201 || s === 202);
+  if (statuses.length) ok = ok && statuses.every((s) => s === 201);
 } catch {
   /* non-JSON body: rely on the HTTP status */
 }
