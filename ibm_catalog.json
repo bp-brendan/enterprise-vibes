@@ -245,7 +245,7 @@
               "required": false,
               "hidden": true,
               "default_value": "both",
-              "description": "How you sign in to your studio. Both (default): Google, if you use Google for IBM Cloud, or your email and password. Google: Google only, with no set-your-password email; your email and the admin_initial_password output still work as a fallback. Password: email and password only, Google stays off. Google is turned on only on App ID instances this deployment manages, and without your own Google client it uses IBM's shared development credentials (20 Google sign-ins a day).",
+              "description": "How you sign in to your studio. Both (default): Google, if you use Google for IBM Cloud, or your email and password. Google: Google only, with no set-your-password email; Forgot password? on the App ID sign-in page still works as a fallback. Password: email and password only, Google stays off. Google is turned on only on App ID instances this deployment manages, and without your own Google client it uses IBM's shared development credentials (20 Google sign-ins a day).",
               "options": [
                 {
                   "displayname": "Google or email and password",
@@ -815,7 +815,7 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Change to any new value to issue a new one-time studio_launch_url on the next deploy, even if the old one was used. Use it to claim sign-in when no owner email is set up (for example after upgrading a v1 deployment made with a service ID or trusted profile)."
+              "description": "Change to any new value to issue a new one-time studio_launch_url on the next deploy, even if the old one was used or expired. The new link works once, for 7 days. Use it whenever you can't sign in, for example when no owner email is set up or no email arrives. Don't clear it afterwards: that issues a new link too."
             },
             {
               "key": "owner_claim_window_open",
@@ -831,7 +831,7 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Change to any new value to generate a new fallback App ID owner password (admin_initial_password) on the next deploy."
+              "description": "Change to any new value to replace the password on the owner's App ID user with a new random one nobody can see, on the next deploy. It stops any password in use, including one you set yourself and the generated one that versions up to v2.5.0 showed as an output. Then sign in with Google, or set a new password from the emailed link. Don't clear it afterwards: that replaces the password again."
             }
           ],
           "outputs": [
@@ -861,7 +861,7 @@
             },
             {
               "key": "studio_launch_url",
-              "description": "Sensitive. One-time link that signs the deployer into the studio on the first visit, without a password. Reveal it in the configuration's Outputs."
+              "description": "Sensitive. One-time link that signs the deployer into the studio on the first visit, without a password. It expires 7 days after it was issued; rotate_bootstrap_token issues a new one. Reveal it in the configuration's Outputs."
             },
             {
               "key": "studio_url",
@@ -882,10 +882,6 @@
             {
               "key": "admin_email",
               "description": "Single authorized App ID user email provisioned for Enterprise Vibes."
-            },
-            {
-              "key": "admin_initial_password",
-              "description": "Fallback only: the generated first password for email-and-password sign-in. Usually you sign in with Google or set your own password from the emailed link instead."
             },
             {
               "key": "google_oauth_redirect_uri",
@@ -1164,7 +1160,7 @@
               "required": false,
               "hidden": true,
               "default_value": "both",
-              "description": "How you sign in to your studio. Both (default): Google, if you use Google for IBM Cloud, or your email and password. Google: Google only, with no set-your-password email; your email and the admin_initial_password output still work as a fallback. Password: email and password only, Google stays off. Google is turned on only on App ID instances this deployment manages, and without your own Google client it uses IBM's shared development credentials (20 Google sign-ins a day).",
+              "description": "How you sign in to your studio. Both (default): Google, if you use Google for IBM Cloud, or your email and password. Google: Google only, with no set-your-password email; Forgot password? on the App ID sign-in page still works as a fallback. Password: email and password only, Google stays off. Google is turned on only on App ID instances this deployment manages, and without your own Google client it uses IBM's shared development credentials (20 Google sign-ins a day).",
               "options": [
                 {
                   "displayname": "Google or email and password",
@@ -1734,7 +1730,7 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Change to any new value to issue a new one-time studio_launch_url on the next deploy, even if the old one was used. Use it to claim sign-in when no owner email is set up (for example after upgrading a v1 deployment made with a service ID or trusted profile)."
+              "description": "Change to any new value to issue a new one-time studio_launch_url on the next deploy, even if the old one was used or expired. The new link works once, for 7 days. Use it whenever you can't sign in, for example when no owner email is set up or no email arrives. Don't clear it afterwards: that issues a new link too."
             },
             {
               "key": "owner_claim_window_open",
@@ -1750,7 +1746,7 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Change to any new value to generate a new fallback App ID owner password (admin_initial_password) on the next deploy."
+              "description": "Change to any new value to replace the password on the owner's App ID user with a new random one nobody can see, on the next deploy. It stops any password in use, including one you set yourself and the generated one that versions up to v2.5.0 showed as an output. Then sign in with Google, or set a new password from the emailed link. Don't clear it afterwards: that replaces the password again."
             }
           ],
           "outputs": [
@@ -1780,7 +1776,7 @@
             },
             {
               "key": "studio_launch_url",
-              "description": "Sensitive. One-time link that signs the deployer into the studio on the first visit, without a password. Reveal it in the configuration's Outputs."
+              "description": "Sensitive. One-time link that signs the deployer into the studio on the first visit, without a password. It expires 7 days after it was issued; rotate_bootstrap_token issues a new one. Reveal it in the configuration's Outputs."
             },
             {
               "key": "studio_url",
@@ -1801,10 +1797,6 @@
             {
               "key": "admin_email",
               "description": "Single authorized App ID user email provisioned for Enterprise Vibes."
-            },
-            {
-              "key": "admin_initial_password",
-              "description": "Fallback only: the generated first password for email-and-password sign-in. Usually you sign in with Google or set your own password from the emailed link instead."
             },
             {
               "key": "google_oauth_redirect_uri",
@@ -2083,7 +2075,7 @@
               "required": false,
               "hidden": true,
               "default_value": "both",
-              "description": "How you sign in to your studio. Both (default): Google, if you use Google for IBM Cloud, or your email and password. Google: Google only, with no set-your-password email; your email and the admin_initial_password output still work as a fallback. Password: email and password only, Google stays off. Google is turned on only on App ID instances this deployment manages, and without your own Google client it uses IBM's shared development credentials (20 Google sign-ins a day).",
+              "description": "How you sign in to your studio. Both (default): Google, if you use Google for IBM Cloud, or your email and password. Google: Google only, with no set-your-password email; Forgot password? on the App ID sign-in page still works as a fallback. Password: email and password only, Google stays off. Google is turned on only on App ID instances this deployment manages, and without your own Google client it uses IBM's shared development credentials (20 Google sign-ins a day).",
               "options": [
                 {
                   "displayname": "Google or email and password",
@@ -2653,7 +2645,7 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Change to any new value to issue a new one-time studio_launch_url on the next deploy, even if the old one was used. Use it to claim sign-in when no owner email is set up (for example after upgrading a v1 deployment made with a service ID or trusted profile)."
+              "description": "Change to any new value to issue a new one-time studio_launch_url on the next deploy, even if the old one was used or expired. The new link works once, for 7 days. Use it whenever you can't sign in, for example when no owner email is set up or no email arrives. Don't clear it afterwards: that issues a new link too."
             },
             {
               "key": "owner_claim_window_open",
@@ -2669,7 +2661,7 @@
               "required": false,
               "hidden": true,
               "default_value": null,
-              "description": "Change to any new value to generate a new fallback App ID owner password (admin_initial_password) on the next deploy."
+              "description": "Change to any new value to replace the password on the owner's App ID user with a new random one nobody can see, on the next deploy. It stops any password in use, including one you set yourself and the generated one that versions up to v2.5.0 showed as an output. Then sign in with Google, or set a new password from the emailed link. Don't clear it afterwards: that replaces the password again."
             }
           ],
           "outputs": [
@@ -2699,7 +2691,7 @@
             },
             {
               "key": "studio_launch_url",
-              "description": "Sensitive. One-time link that signs the deployer into the studio on the first visit, without a password. Reveal it in the configuration's Outputs."
+              "description": "Sensitive. One-time link that signs the deployer into the studio on the first visit, without a password. It expires 7 days after it was issued; rotate_bootstrap_token issues a new one. Reveal it in the configuration's Outputs."
             },
             {
               "key": "studio_url",
@@ -2720,10 +2712,6 @@
             {
               "key": "admin_email",
               "description": "Single authorized App ID user email provisioned for Enterprise Vibes."
-            },
-            {
-              "key": "admin_initial_password",
-              "description": "Fallback only: the generated first password for email-and-password sign-in. Usually you sign in with Google or set your own password from the emailed link instead."
             },
             {
               "key": "google_oauth_redirect_uri",
@@ -4182,6 +4170,15 @@
               "description": "Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). The CRN of a Secrets Manager secret holding the key (arbitrary secret payload, or an api_key field). Workplane reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only. Rotate the key in Secrets Manager without redeploying. When set, it takes precedence over LLM API Key."
             },
             {
+              "key": "rotate_bootstrap_token",
+              "display_name": "New Launch Link",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Change to any new value to issue a new one-time workplane_launch_url on the next deploy, even if the old one was used or expired. The new link works once, for 7 days. Use it when no Admin can sign in. Don't clear it afterwards: that issues a new link too."
+            },
+            {
               "key": "rotate_repo_webhook_secret",
               "display_name": "Rotate Repo Webhook Secret",
               "type": "number",
@@ -4519,7 +4516,7 @@
             },
             {
               "key": "workplane_launch_url",
-              "description": "Sensitive. One-time link that signs the deployer in as Admin on the first visit, without a password. Reveal it in the configuration's Outputs."
+              "description": "Sensitive. One-time link that signs the deployer in as Admin on the first visit, without a password. It expires 7 days after it was issued; rotate_bootstrap_token issues a new one. Reveal it in the configuration's Outputs."
             },
             {
               "key": "team_catalog_id",
@@ -5224,6 +5221,15 @@
               "description": "Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). The CRN of a Secrets Manager secret holding the key (arbitrary secret payload, or an api_key field). Workplane reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only. Rotate the key in Secrets Manager without redeploying. When set, it takes precedence over LLM API Key."
             },
             {
+              "key": "rotate_bootstrap_token",
+              "display_name": "New Launch Link",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Change to any new value to issue a new one-time workplane_launch_url on the next deploy, even if the old one was used or expired. The new link works once, for 7 days. Use it when no Admin can sign in. Don't clear it afterwards: that issues a new link too."
+            },
+            {
               "key": "rotate_repo_webhook_secret",
               "display_name": "Rotate Repo Webhook Secret",
               "type": "number",
@@ -5561,7 +5567,7 @@
             },
             {
               "key": "workplane_launch_url",
-              "description": "Sensitive. One-time link that signs the deployer in as Admin on the first visit, without a password. Reveal it in the configuration's Outputs."
+              "description": "Sensitive. One-time link that signs the deployer in as Admin on the first visit, without a password. It expires 7 days after it was issued; rotate_bootstrap_token issues a new one. Reveal it in the configuration's Outputs."
             },
             {
               "key": "team_catalog_id",
@@ -6266,6 +6272,15 @@
               "description": "Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). The CRN of a Secrets Manager secret holding the key (arbitrary secret payload, or an api_key field). Workplane reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only. Rotate the key in Secrets Manager without redeploying. When set, it takes precedence over LLM API Key."
             },
             {
+              "key": "rotate_bootstrap_token",
+              "display_name": "New Launch Link",
+              "type": "string",
+              "required": false,
+              "hidden": true,
+              "default_value": null,
+              "description": "Change to any new value to issue a new one-time workplane_launch_url on the next deploy, even if the old one was used or expired. The new link works once, for 7 days. Use it when no Admin can sign in. Don't clear it afterwards: that issues a new link too."
+            },
+            {
               "key": "rotate_repo_webhook_secret",
               "display_name": "Rotate Repo Webhook Secret",
               "type": "number",
@@ -6603,7 +6618,7 @@
             },
             {
               "key": "workplane_launch_url",
-              "description": "Sensitive. One-time link that signs the deployer in as Admin on the first visit, without a password. Reveal it in the configuration's Outputs."
+              "description": "Sensitive. One-time link that signs the deployer in as Admin on the first visit, without a password. It expires 7 days after it was issued; rotate_bootstrap_token issues a new one. Reveal it in the configuration's Outputs."
             },
             {
               "key": "team_catalog_id",

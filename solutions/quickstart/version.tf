@@ -12,6 +12,11 @@ terraform {
       source  = "hashicorp/random"
       version = "3.9.1"
     }
+    # When the one-time launch link was issued (time_static), so the studio can expire it.
+    time = {
+      source  = "hashicorp/time"
+      version = "0.14.2"
+    }
     # Plan-time lookup of existing Lite instances (auto_reuse_lite_instances).
     http = {
       source  = "hashicorp/http"

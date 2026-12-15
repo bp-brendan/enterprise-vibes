@@ -121,27 +121,47 @@ function sendText(res, statusCode, text, contentType = 'text/plain; charset=utf-
   res.end(text);
 }
 
-/** The page shown when a sign-in attempt expired twice in a row: plain words and one way back in. */
-function signInExpiredPage(loginHref) {
-  const href = String(loginHref).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+const escapeHtml = (text) => String(text).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+/** A small page outside the app (sign-in and launch link). `bodyHtml` is our own markup; escape anything else in it. */
+function noticePage(title, heading, bodyHtml) {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sign in again</title>
-<style>body{font-family:'IBM Plex Sans',system-ui,sans-serif;margin:0;padding:48px 16px;background:#f4f4f4;color:#161616}main{max-width:440px;margin:0 auto;background:#fff;padding:32px}h1{font-size:1.5rem;font-weight:400;margin:0 0 16px}p{line-height:1.5}a.btn{display:inline-block;min-height:48px;line-height:48px;padding:0 24px;background:#0f62fe;color:#fff;text-decoration:none}a.btn:focus{outline:2px solid #161616;outline-offset:2px}</style>
+<meta name="robots" content="noindex, nofollow">
+<title>${title}</title>
+<style>body{font-family:'IBM Plex Sans',system-ui,sans-serif;margin:0;padding:48px 16px;background:#f4f4f4;color:#161616}main{max-width:440px;margin:0 auto;background:#fff;padding:32px}h1{font-size:1.5rem;font-weight:400;margin:0 0 16px}p{line-height:1.5}.btn{display:inline-block;min-height:48px;padding:0 24px;border:0;background:#0f62fe;color:#fff;font:inherit;line-height:48px;text-decoration:none;cursor:pointer}.btn:focus{outline:2px solid #161616;outline-offset:2px}code{font-family:'IBM Plex Mono',monospace;overflow-wrap:anywhere}</style>
 </head>
 <body>
 <main>
-<h1>Your sign-in timed out</h1>
-<p>The sign-in page was open too long, or it was reloaded after you'd signed in. Nothing is wrong with your account.</p>
-<p><a class="btn" href="${href}">Sign in again</a></p>
-<p>If this keeps happening, allow cookies for this site and try again.</p>
+<h1>${heading}</h1>
+${bodyHtml}
 </main>
 </body>
 </html>
 `;
+}
+
+/** The page shown when a sign-in attempt expired twice in a row: plain words and one way back in. */
+function signInExpiredPage(loginHref) {
+  return noticePage('Sign in again', 'Your sign-in timed out', `<p>The sign-in page was open too long, or it was reloaded after you'd signed in. Nothing is wrong with your account.</p>
+<p><a class="btn" href="${escapeHtml(loginHref)}">Sign in again</a></p>
+<p>If this keeps happening, allow cookies for this site and try again.</p>`);
+}
+
+/** A launch link that can't sign anyone in: why, and both ways forward (sign in normally, or get a fresh link). */
+function launchFailedPage(code) {
+  const [heading, why] = {
+    used: ['Launch link already used', 'This launch link has already been used. It works once.'],
+    expired: ['This launch link has expired', 'Launch links work for 7 days after they are issued.'],
+    invalid: ['Launch link not valid', 'This launch link is not valid. Copy the <code>workplane_launch_url</code> output from IBM Cloud Projects again.']
+  }[code] || ['Launch link not enabled', 'The launch link is not enabled for this Workplane.'];
+  return noticePage(heading, heading, `<p>${why}</p>
+<p>In your team already? Sign in with your IBM Cloud email.</p>
+<p><a class="btn" href="/auth/login">Sign in</a></p>
+<p><strong>Can't sign in?</strong> In IBM Cloud Projects, change the hidden input <code>rotate_bootstrap_token</code> to any new value (today's date works) and deploy. Then open the new <code>workplane_launch_url</code>. Your Workplane's settings are not affected.</p>`);
 }
 
 function sendRedirect(res, location, cookies = []) {
@@ -1894,11 +1914,25 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         return sendJson(res, 200, { ok: true }, clear);
       }
 
-      if (pathname === '/launch' && method === 'GET') {
-        const token = url.searchParams.get('token') || '';
-        const result = await auth.handleBootstrap(token);
-        if (!result.ok) return sendText(res, result.status, result.reason);
-        return sendRedirect(res, '/', [auth.buildSessionCookieHeader(result.session, isHttps)]);
+      // One-time launch link. Opening it only shows a button: link scanners and chat previews open links, and would
+      // otherwise use it up. The button posts the token back, which signs in.
+      if (pathname === '/launch' && (method === 'GET' || method === 'POST')) {
+        // Browsers send `Origin: null` from a no-referrer page; trust it only when they also say it's same-origin.
+        const opaqueSameOrigin = req.headers.origin === 'null' && String(req.headers['sec-fetch-site'] || '').toLowerCase() === 'same-origin';
+        if (method === 'POST' && !opaqueSameOrigin && !isSameOriginRequest(req, auth.getBaseUrl(req))) {
+          return sendText(res, 403, noticePage('Request blocked', 'Request blocked', "<p>This sign-in didn't come from Workplane's own page. Open the launch link again.</p>"), 'text/html; charset=utf-8');
+        }
+        const token = (method === 'GET' ? url.searchParams : new URLSearchParams((await readRawBody(req, 4096)).toString('utf8'))).get('token') || '';
+        const result = method === 'GET' ? await auth.checkBootstrapToken(token) : await auth.handleBootstrap(token);
+        if (!result.ok) {
+          // Used or expired, but already signed in: just go in.
+          const signedIn = ['used', 'expired'].includes(result.code) && !req.headers.authorization && (await auth.authenticateRequest(req).catch(() => null));
+          if (signedIn) return sendRedirect(res, '/');
+          return sendText(res, result.status, launchFailedPage(result.code), 'text/html; charset=utf-8');
+        }
+        if (method === 'POST') return sendRedirect(res, '/', [auth.buildSessionCookieHeader(result.session, isHttps)]);
+        return sendText(res, 200, noticePage('Open Workplane', 'Open Workplane', `<p>This link signs you in as an Admin. It works once, within 7 days of being issued.</p>
+<form method="post" action="/launch"><input type="hidden" name="token" value="${escapeHtml(token)}"><button class="btn" type="submit">Continue to Workplane</button></form>`), 'text/html; charset=utf-8');
       }
 
       if (pathname === '/api/demo/role' && method === 'POST') {

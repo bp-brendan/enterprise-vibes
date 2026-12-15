@@ -21,7 +21,7 @@ output "hosted_site_url" {
 }
 
 output "studio_launch_url" {
-  description = "Sensitive. One-time link that signs the deployer into the studio on the first visit, without a password. In IBM Cloud Projects, open the configuration's Outputs and reveal it; after it is used, sign in at studio_url. Set rotate_bootstrap_token to a new value and deploy to get a fresh one (for example to claim sign-in when no owner email is set up)."
+  description = "Sensitive. One-time link that signs the deployer into the studio on the first visit, without a password. In IBM Cloud Projects, open the configuration's Outputs and reveal it; after it is used, sign in at studio_url. It works once and expires 7 days after it was issued. Used or expired? Set rotate_bootstrap_token to a new value and deploy for a fresh one."
   value       = "${ibm_code_engine_app.studio.endpoint}/auth/bootstrap?token=${random_password.bootstrap_token.result}"
   sensitive   = true
 }
@@ -39,12 +39,6 @@ output "google_oauth_redirect_uri" {
 output "admin_email" {
   description = "Owner email provisioned in App ID (empty when none was known at deploy time; the owner claims sign-in in the Studio)."
   value       = local.resolved_admin_email
-}
-
-output "admin_initial_password" {
-  description = "Fallback only: the generated first password of the owner's App ID email-and-password sign-in. You normally don't need it: sign in with Google, or set your own password from the emailed link (or 'Email me a link to set my password' on the sign-in page). Stops working once you set a new password. Empty on a new deployment when no owner email was known at deploy time (the owner then claims sign-in in the Studio). On a deployment upgraded from v1 without a known email, this is the password of v1's owner@enterprise-vibes.local user. Change rotate_admin_password to generate a new one."
-  value       = local.create_owner_user ? random_password.admin_password.result : ""
-  sensitive   = true
 }
 
 output "code_engine_project_id" {
@@ -95,20 +89,20 @@ output "design_mode" {
 # Post-deploy "next steps" outputs, shown by IBM Cloud Projects (same names as terraform-ibm-modules DAs).
 output "next_steps_text" {
   description = "Short next step shown in IBM Cloud Projects. The full guide is the getting_started output."
-  value       = "Open your studio. First visit: use the sensitive studio_launch_url output to sign in once. More in the getting_started output."
+  value       = "Open your studio. First visit, within 7 days: use the sensitive studio_launch_url output to sign in once (later, rotate_bootstrap_token issues a new one). More in the getting_started output."
 }
 
 output "getting_started" {
   description = "Full first-run guide (sign-in, sharing, data, backups). The short version is next_steps_text."
   value = join("\n", compact([
     "Your Enterprise Vibes Clubhouse studio is ready.",
-    "1. For your first visit, open the studio_launch_url output (marked sensitive: reveal it in the Outputs list). It signs you in once without a password.",
+    "1. For your first visit, open the studio_launch_url output (marked sensitive: reveal it in the Outputs list). It signs you in once without a password and expires after 7 days. Can't get in later? Change the hidden input rotate_bootstrap_token to any new value and deploy for a new link.",
     "2. Bookmark your studio: ${ibm_code_engine_app.studio.endpoint}/studio",
     local.owner_email_known ? (
       var.owner_signin == "google" ? "3. Later, sign in with Google as ${local.resolved_admin_email}." :
       var.owner_signin == "password" ? "3. Check your email (and spam) for a link to set your password, then sign in with ${local.resolved_admin_email} and that password." :
       "3. Check your email (and spam) for a link to set your password, or sign in with Google. Your studio sign-in is ${local.resolved_admin_email}."
-    ) : "3. No owner email was found at deploy time, so after the launch link the studio asks for your email once and sets up your App ID sign-in. Later sign-ins use App ID with that email. If the launch link is already used and sign-in is not set up, set rotate_bootstrap_token to a new value and deploy for a fresh link. After setting up sign-in, set owner_claim_window_open = false and deploy.",
+    ) : "3. No owner email was found at deploy time, so after the launch link the studio asks for your email once and sets up your App ID sign-in. Later sign-ins use App ID with that email. After setting up sign-in, set owner_claim_window_open = false and deploy.",
     local.effective_share_mode == "users" ? "4. Sharing is 'users': your tools at ${trimsuffix(ibm_code_engine_app.site.endpoint, "/")}/ open only for people who sign in (you and the colleagues you invite). Share links from the studio's Share button still work for anyone who has one." : "4. Sharing is '${local.effective_share_mode}'. Hosted pages run on their own address (${trimsuffix(ibm_code_engine_app.site.endpoint, "/")}); create and revoke share links with the studio's Share button.",
     local.colleague_invite ? "Invite colleagues in the studio's People panel: App ID emails each one a link to set a password (from IBM's sender, so ask them to check spam)${var.owner_signin == "password" ? "" : ", or they can sign in with Google using the invited address"}. Colleagues can use your hosted tools but can never open the studio. App ID's first 1,000 sign-in events and 1,000 users a month are free." : "",
     local.data_enabled ? "Vibes Data is on: hosted pages save data with <script src=\"_data/client.js\"></script> (relative path). Create collections and their access rules in the studio's Data panel. Data lives in the Cloudant database ${local.cloudant_db_name}${var.cloudant_plan == "lite" ? " (Lite: 1 GB, about 10 writes and 20 reads a second; IBM may delete Lite instances after 30 days without activity)" : ""}; Export ZIP includes it as _vibes/data.json." : "",

@@ -4,9 +4,10 @@ locals {
   # ---------------------------------------------------------------------------------------------------------
   # State generation: was this state created by v1 (or an early v2 build) rather than by this release?
   # random_password.session_secret exists in every v1 state with null keepers. This release sets its keepers
-  # to { state_generation = "v2" } under lifecycle.ignore_changes, so (Terraform keeps the prior value of an
+  # to { state_generation = "v3" } ("v2" up to v2.5.0) under lifecycle.ignore_changes, so (Terraform keeps the prior value of an
   # ignored attribute, and uses the configured value on create):
-  #   - new deployment, every plan:      keepers = { state_generation = "v2" }  -> legacy_state = false
+  #   - new deployment, every plan:      keepers = { state_generation = "v3" }  -> legacy_state = false
+  #   - created by v2.0.0 to v2.5.0:     keepers = { state_generation = "v2" }  -> legacy_state = false
   #   - upgraded from v1, every plan:    keepers = null (kept from v1 state)    -> legacy_state = true
   # The value is known at plan time in both cases, so it can drive count. Never remove that ignore_changes:
   # the keepers change would then replace the session secret (signing everyone out) and flip this flag.
@@ -48,7 +49,12 @@ locals {
   # claims it (rotate_bootstrap_token re-issues the launch link). New deployments never create it.
   v1_placeholder_email = "owner@enterprise-vibes.local"
   create_owner_user    = local.owner_email_known || local.legacy_state
-  owner_user_email     = local.owner_email_known ? local.resolved_admin_email : local.v1_placeholder_email
+  # The provider compares the email App ID returns letter for letter, and an update resets the owner's password. New
+  # deployments create the user in lower case, so it matches whichever case App ID keeps. Existing ones keep the case
+  # they were created with: changing it would itself be an update.
+  owner_email_lowercase = try(random_password.session_secret.keepers.state_generation, "") == "v3"
+  owner_login_email     = local.owner_email_lowercase ? lower(local.resolved_admin_email) : local.resolved_admin_email
+  owner_user_email      = local.owner_email_known ? local.owner_login_email : local.v1_placeholder_email
   # The studio may create the owner's App ID user (first-run claim) only while no email is known.
   owner_claim_policy = !local.owner_email_known && var.owner_claim_window_open
   # Internal Tools (v2.1): invited colleagues sign in to use hosted tools. The studio creates and removes their

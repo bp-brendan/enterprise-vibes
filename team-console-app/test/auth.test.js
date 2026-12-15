@@ -47,6 +47,7 @@ test('one-time bootstrap launch URL consumes token once and rejects reuse', asyn
       DATA_DIR: dir,
       DEMO_MODE: 'false',
       BOOTSTRAP_TOKEN: 'boot-secret-token-value', // pragma: allowlist secret
+      BOOTSTRAP_TOKEN_ISSUED_AT: new Date().toISOString(),
       ADMIN_EMAIL: 'lead@example.com',
       SESSION_SECRET: 'test-secret-0123456789' // pragma: allowlist secret
     });
