@@ -51,15 +51,20 @@ export function motionReduced() {
  * Reveal or hide a node smoothly: height and opacity over 180ms with Carbon productive easing. Content above never
  * moves. Instant under reduced motion. Hiding sets `hidden` when the animation ends.
  */
-export function reveal(node, show) {
+export function reveal(node, show, { duration = 180 } = {}) {
   if (!node) return;
+  // Reversed halfway, it turns around from where it is instead of jumping to fully open or closed.
+  const running = (node.getAnimations?.() || []).length > 0 && !node.hidden;
+  const from = running ? { height: `${node.getBoundingClientRect().height}px`, opacity: getComputedStyle(node).opacity } : null;
   node.getAnimations?.().forEach((a) => a.cancel());
   if (motionReduced() || !node.animate) { node.hidden = !show; return; }
   node.hidden = false;
-  const h = node.scrollHeight;
-  const frames = [{ height: '0px', opacity: 0, overflow: 'hidden' }, { height: `${h}px`, opacity: 1, overflow: 'hidden' }];
-  const anim = node.animate(show ? frames : frames.reverse(), { duration: 180, easing: 'cubic-bezier(0.2, 0, 0.38, 0.9)' });
-  if (!show) anim.onfinish = () => { node.hidden = true; };
+  const closed = { height: '0px', opacity: 0 };
+  const open = { height: `${node.scrollHeight}px`, opacity: 1 };
+  const frames = [from || (show ? closed : open), show ? open : closed].map((f) => ({ ...f, overflow: 'hidden' }));
+  // Held at the last frame until it is hidden, or a closing panel would flash open for a moment.
+  const anim = node.animate(frames, { duration, easing: 'cubic-bezier(0.2, 0, 0.38, 0.9)', fill: 'forwards' });
+  anim.onfinish = () => { node.hidden = !show; anim.cancel(); };
 }
 
 export function disclosure({ className = '', headClass = '', bodyClass = '', head = [], body = [], open = false, id = '', caret = true, onToggle = null } = {}) {

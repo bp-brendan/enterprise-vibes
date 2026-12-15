@@ -26,7 +26,7 @@ export function showsStatusPill(proj, status = null) {
   return tilePill(proj, status) !== null;
 }
 
-/** The tile's owner line: "Started by Maya K." / "Created by Priya R." / "Owner: Alex B.", or '' with no owner. */
+/** An owner in one line: "Started by Maya K." / "Created by Priya R." / "Owner: Alex B.", or '' with no owner. */
 export function ownerLine(owner) {
   if (!owner?.name) return '';
   return owner.verb === 'Owner' || owner.source === 'assigned' ? `Owner: ${owner.name}` : `${owner.verb || 'Started by'} ${owner.name}`;

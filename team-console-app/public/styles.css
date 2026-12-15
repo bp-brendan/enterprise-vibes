@@ -998,9 +998,6 @@ input:disabled + span,
 .tc-project-name { margin: 0; font-size: 0.98rem; font-weight: 600; }
 .tc-project-sub { margin-top: 0.15rem; font-size: 0.8rem; color: var(--tc-ink-secondary); }
 .tc-project-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0.15rem 0.6rem; }
-.tc-project-owner { display: inline-flex; align-items: center; gap: 0.35rem; min-width: 0; max-width: 100%; }
-.tc-project-owner .tc-avatar { width: 18px; height: 18px; font-size: 0.55rem; flex: none; }
-.tc-project-owner-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tc-project-status-pop-list { margin: 0.4rem 0 0; padding-left: 1.1rem; font-size: 0.8rem; color: var(--tc-ink-secondary); }
 .tc-proj-owner-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; }
 .tc-proj-owner-row .tc-label { margin: 0; }
@@ -3034,7 +3031,10 @@ a.tc-link-inline { font-size: 0.84rem; }
 :is(p, li, td, dd, label, .tc-muted-sm) > :is(.tc-link-btn, a.tc-link-inline) { font-size: inherit; }
 .tc-catalog-more { display: flex; flex-direction: column; gap: 0.6rem; margin-top: 0.35rem; }
 .tc-apps-bulk { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-.tc-apps-bulk[hidden] { display: none; }
+/* Clear all is rarely wanted, so it's plain quiet text at the far end, never a button competing with Add all. */
+.tc-apps-clear { margin-left: auto; min-height: 44px; padding: 0 0.25rem; border: 0; background: none; font: inherit; font-size: 0.8rem; color: var(--tc-ink-secondary); cursor: pointer; }
+.tc-apps-clear:hover, .tc-apps-clear:focus-visible { color: var(--tc-ink-primary); text-decoration: underline; }
+.tc-apps-clear:disabled { opacity: 0.5; cursor: default; text-decoration: none; }
 
 /* Empty Apps area: starter sets for Admins */
 .tc-app-starter {
@@ -4591,7 +4591,6 @@ html { scroll-padding-bottom: 4.5rem; }
 }
 /* Project tile actions: the outputs link and the architecture diagram icon button, quiet and always visible. */
 .tc-project-actions { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-width: 0; }
-.tc-project-actions .tc-project-owner { flex: 0 1 auto; font-size: 0.8rem; color: var(--tc-ink-secondary); }
 .tc-project-actions .tc-view-outputs-link { flex: none; margin-left: auto; }
 .tc-project-diagram { margin-right: 0; }
 .tc-status-split .tc-status-arch { margin-left: auto; }
@@ -4664,6 +4663,8 @@ html { scroll-padding-bottom: 4.5rem; }
   .tc-arch-canvas, .tc-arch-inspect,   .tc-arch-canvas { forced-color-adjust: none; }
 }
 /* Manage apps: who-sees options, indented under the switch on a subtle rule; each a full-width 44px row. */
+/* Holds the options' top margin, so it opens and closes with them. */
+.tc-app-vis-reveal { display: flow-root; }
 .tc-app-vis-opts { border: 0; border-left: 2px solid var(--tc-border); margin: 0.5rem 0 0 0.25rem; padding: 0 0 0 0.75rem; min-width: 0; display: flex; flex-direction: column; gap: 0.5rem; }
 .tc-app-vis-opt { display: flex; align-items: center; gap: 0.6rem; min-height: 44px; width: 100%; cursor: pointer; }
 .tc-app-vis-opt input { margin: 0; flex-shrink: 0; width: 18px; height: 18px; }
