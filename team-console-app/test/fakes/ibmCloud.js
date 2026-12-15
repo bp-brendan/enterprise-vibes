@@ -24,11 +24,13 @@ export function createFakeIbmCloud({
   settleReads = 1,
   newProjectNotFound = 0,
   patchDrops = '', // an input the PATCH loses, as a replace-not-merge surprise would
-  trustConflicts = 0
+  trustConflicts = 0,
+  keepsDeployedVersion = false // the API doesn't say whether deployed_version goes away after an undeploy: be ready for both
 } = {}) {
   const projects = new Map();
   const trust = new Set();
   const calls = [];
+  const hooks = {};
   let seq = 0;
   let conflicts = trustConflicts;
 
@@ -41,13 +43,13 @@ export function createFakeIbmCloud({
   const summary = (c) => ({
     id: c.id, version: c.version, state: c.state, ...(c.stateCode ? { state_code: c.stateCode } : {}), created_at: c.at, modified_at: c.at, href: 'https://projects.api.cloud.ibm.com/x', deployment_model: 'project_deployed',
     definition: { name: c.definition.name, description: '', locator_id: c.definition.locator_id }, project: { id: c.projectId },
-    ...(c.deployed ? { deployed_version: { state: 'deployed', version: c.version, definition: {}, href: 'x' } } : {})
+    ...(c.deployed || (keepsDeployedVersion && c.holds !== undefined) ? { deployed_version: { state: 'deployed', version: c.version, definition: {}, href: 'x' } } : {})
   });
   const full = (c) => ({
     ...summary(c), is_draft: c.state === 'draft', references: {}, definition: structuredClone(c.definition),
     needs_attention_state: c.attention.map((event, i) => ({ event_id: `6f1c0000-0000-4000-8000-00000000000${i}`, event, severity: 'ERROR', timestamp: c.at })),
     outputs: c.deployed ? versions[c.definition.locator_id].outputs || [{ name: 'app_url', value: 'https://app.workplane.example', sensitive: false }] : [],
-    ...(c.workspace ? { schematics: { workspace_crn: c.workspace } } : {}), ...(c.validated ? { last_validated: c.validated } : {}), ...(c.applied ? { last_deployed: c.applied } : {}), ...(c.configError ? { config_error: { message: c.configError } } : {})
+    ...(c.workspace ? { schematics: { workspace_crn: c.workspace } } : {}), ...(c.validated ? { last_validated: c.validated } : {}), ...(c.applied ? { last_deployed: c.applied } : {}), ...(c.destroyed ? { last_undeployed: c.destroyed } : {}), ...(c.configError ? { config_error: { message: c.configError } } : {})
   });
   const run = (result, messages, error) => ({ href: 'x', result, job: { id: `us-south.JOB.${(seq += 1)}`, summary: { version: '1', [messages]: error ? { error_messages: [{ message: error }] } : {} } } });
 
@@ -82,10 +84,12 @@ export function createFakeIbmCloud({
       c.applied = run(v.applyError ? 'failed' : 'succeeded', 'apply_messages', v.applyError);
       c.state = v.applyError ? 'deploying_failed' : 'deployed';
       c.deployed = !v.applyError;
+      c.holds = true; // a failed deploy leaves what it made
       c.attention = v.applyError ? ['config.install-job.failed'] : [];
     } else {
-      c.state = 'draft';
-      c.deployed = false;
+      c.destroyed = run(v.destroyError ? 'failed' : 'succeeded', 'destroy_messages', v.destroyError);
+      c.state = v.destroyError ? 'undeploying_failed' : 'draft';
+      if (!v.destroyError) c.deployed = c.holds = false;
     }
   }
 
@@ -182,7 +186,7 @@ export function createFakeIbmCloud({
         if (c.state !== 'approved') return problem(400, 'not_approved', 'Only an approved configuration can be deployed.');
         return start('deploy', 'deploying');
       case 'POST undeploy':
-        if (!c.deployed) return reply(304, null);
+        if (!c.holds) return reply(304, null);
         return start('undeploy', 'undeploying');
       default:
         return problem(405, 'method_not_allowed', 'Method not allowed.');
@@ -231,6 +235,8 @@ export function createFakeIbmCloud({
     const method = String(opts.method || 'GET').toUpperCase();
     const body = opts.body ? JSON.parse(opts.body) : undefined;
     calls.push({ method, host: u.host, path: u.pathname, body });
+    // Tests step in here: something else happens at this moment, or ('down') this call fails.
+    if ((await hooks.before?.({ method, host: u.host, path: u.pathname })) === 'down') return problem(503, 'unavailable', 'The service is temporarily unavailable.');
     if (u.host === 'projects.api.cloud.ibm.com') return projectsApi(method, u.pathname, u.searchParams, body);
     if (u.host === 'iam.cloud.ibm.com') return iamApi(method, u.pathname, body);
     if (u.host === 'tags.global-search-tagging.cloud.ibm.com') return tagging(method, u.pathname, u.searchParams, body);
@@ -239,5 +245,18 @@ export function createFakeIbmCloud({
     return problem(404, 'not_found', 'Unknown API.');
   }
 
-  return { fetch: fetchImpl, calls, projects, trust, tags, groups, iamClient: { isConfigured: () => true, getAccessToken: async () => 'token' } };
+  /** An hour passes: every run still going ends. */
+  function finish() {
+    for (const p of projects.values()) for (const c of p.configs.values()) {
+      if (c.pending) c.pending.reads = 1;
+      settle(c);
+    }
+  }
+  /** Someone deploys a configuration in IBM Cloud Projects itself: no Workplane call, and no change to its tags. */
+  function deployInConsole(c) {
+    c.applied = run('succeeded', 'apply_messages');
+    Object.assign(c, { state: 'deployed', deployed: true, holds: true, attention: [], pending: null });
+  }
+
+  return { hooks, finish, deployInConsole, fetch: fetchImpl, calls, projects, trust, tags, groups, iamClient: { isConfigured: () => true, getAccessToken: async () => 'token' } };
 }

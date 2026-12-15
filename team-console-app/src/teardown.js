@@ -1,30 +1,40 @@
-import { EXPIRES_TAG, TEARDOWN_ASKED_TAG, TEARDOWN_FAILED_TAG, TEARDOWN_TXN_TAG, TORN_DOWN_TAG, formatExpiry } from './ephemeral.js';
+import crypto from 'node:crypto';
+import { TEARDOWN_ASKED_TAG, TEARDOWN_FAILED_TAG, TEARDOWN_TXN_TAG, TORN_DOWN_TAG, formatExpiry } from './ephemeral.js';
 
-/** Configuration states with nothing left to undeploy. */
+/** Configuration states with nothing running. Resources may still be there: `heldState` and the last runs say so. */
 const AT_REST = new Set(['', 'draft', 'validated', 'validating_failed', 'approved', 'undeployed', 'not_deployed', 'deleted', 'discarded', 'superseded']);
-/** Nothing running for this configuration: at rest, and no earlier version that may still hold resources (heldState). */
-const atRest = (c) => AT_REST.has(String(c.state || '').toLowerCase()) && !c.heldState;
 /** States that mean a run is still going: wait for the next hourly pass. */
 const IN_PROGRESS = new Set(['deploying', 'undeploying', 'validating', 'installing', 'uninstalling', 'applying', 'destroying']);
-/** States that mean an undeploy we asked for failed. */
+/** States that mean an undeploy failed. */
 const UNDEPLOY_FAILED = new Set(['undeploy_failed', 'undeploying_failed', 'uninstalling_failed', 'destroy_failed']);
+/** How long an undeploy gets before no result counts as a problem: an hourly pass, with room for a late start. */
+const RESULT_WAIT_MS = 50 * 60 * 1000;
+
+const lower = (v) => String(v || '').toLowerCase();
+const message = (e) => String(e?.message || e).slice(0, 200);
 
 /**
  * One pass of the self-destruct teardown job (APP_ROLE=teardown, run hourly by a Code Engine cron subscription).
  *
- * Only projects carrying a workplane-expires-at tag are looked at; anything without it is never touched. For each
- * expired project that isn't torn down or marked failed:
- * - warn-only: logged, nothing changes (status pulse shows the warning).
- * - on: every deployed configuration is undeployed through IBM Cloud Projects (which runs the Schematics destroy).
- *   When all configurations are at rest, the project is tagged workplane-torn-down:<ts> and taken off the deploy
- *   trusted profile's trust (PROJECT_DEPLOY_TRUSTED_PROFILE_ID). The project is kept.
- *   A failed undeploy tags workplane-teardown-failed:<ts> (plus the IBM transaction ID) and is not retried, so an
- *   Admin can look first; removing that tag retries once on the next pass.
+ * Only projects carrying a workplane-expires-at tag are looked at; anything without it is never touched.
  *
- * workplane-teardown-asked:<expiry> remembers that this timer's undeploy was asked for, so each round asks once and
- * then judges the result: it's attached before asking and taken off when a failure is tagged, which is what makes
- * removing the failure tag a fresh round. IBM Cloud can keep a version marked deployed after it's undeployed, so the
- * undeploy's own result decides then, and an undeploy is never asked for every hour.
+ * The rule: whatever is uncertain is never undeployed and never called torn down. It waits for the next pass, and
+ * what doesn't settle is tagged for an Admin (Status pulse also reports a timer that ran out three hours ago).
+ *
+ * For each expired project, from tags and configurations read now and not from a cache:
+ * - warn-only: logged, nothing changes (Status pulse shows the warning).
+ * - on: every configuration that may hold resources is undeployed through IBM Cloud Projects (which runs the
+ *   Schematics destroy). The timer is read again right before each undeploy and before every verdict; if it moved, is
+ *   gone or can't be read, the pass leaves the project alone.
+ *
+ * workplane-teardown-asked:<expiry>.<when>.<configuration>.<last deploy>.<last undeploy> remembers each request, with
+ * short hashes of the runs IBM Cloud listed then. IBM Cloud gives those runs no times, so this is how the job tells a
+ * deploy or undeploy after its request from one before. Each undeploy is asked for once per round:
+ * - a newer successful undeploy and no newer deploy: nothing is left. When that's true of every configuration, the
+ *   project is tagged workplane-torn-down:<ts> and taken off the deploy trusted profile's trust. The project is kept.
+ * - a failed undeploy, no result after an hour, or a newer deploy: tagged workplane-teardown-failed:<ts> (plus the IBM
+ *   transaction ID) and not retried, so an Admin can look first. Removing that tag starts one new round.
+ * A project already tagged torn down that someone deployed again in IBM Cloud Projects is reported the same way.
  */
 export async function runTeardown({ config, projectsService, now = () => new Date(), log = (o) => console.log(JSON.stringify(o)) }) {
   const mode = config.ephemeralTeardownMode;
@@ -33,113 +43,194 @@ export async function runTeardown({ config, projectsService, now = () => new Dat
     log({ level: 'info', msg: 'Self-destruct teardown is off', ...summary });
     return summary;
   }
-  const at = now();
-  const stamp = formatExpiry(at);
-  const projects = await projectsService.listProjects();
-  for (const p of projects) {
+  for (const p of await projectsService.listProjects()) {
     const sd = p.selfDestruct;
     if (!sd) continue;
     summary.checked += 1;
-    if (sd.tornDownAt || sd.teardownFailedAt) continue;
-    if (new Date(sd.expiresAt).getTime() > at.getTime()) continue;
-    summary.expired += 1;
+    if (sd.teardownFailedAt || new Date(sd.expiresAt).getTime() > now().getTime()) continue;
     if (mode !== 'on') {
+      if (sd.tornDownAt) continue;
+      summary.expired += 1;
       log({ level: 'warn', msg: 'Self-destruct timer ran out (warn-only: nothing removed)', projectId: p.id, expiresAt: sd.expiresAt });
       continue;
     }
-    if (p.configsUnavailable) {
-      log({ level: 'warn', msg: 'Configurations unreadable; trying again next pass', projectId: p.id });
-      summary.waiting += 1;
-      continue;
-    }
-    const configs = Array.isArray(p.configs) ? p.configs : [];
-    const askedTag = `${TEARDOWN_ASKED_TAG}:${expiryValue(sd)}`;
-    const asked = Boolean(sd.teardownAskedFor) && `${TEARDOWN_ASKED_TAG}:${sd.teardownAskedFor}`.toLowerCase() === askedTag.toLowerCase();
-    const stateOf = (c) => String(c.state || '').toLowerCase();
-    // The undeploy we asked for went through, whatever an earlier version still says.
-    const undeployed = (c) => asked && AT_REST.has(stateOf(c)) && c.lastUndeploy === 'succeeded';
-    const states = configs.flatMap((c) => (undeployed(c) ? [stateOf(c)] : [stateOf(c), c.heldState || '']));
-    if (states.some((s) => IN_PROGRESS.has(s))) {
-      summary.waiting += 1;
-      continue;
-    }
-    if (asked && states.some((s) => UNDEPLOY_FAILED.has(s))) {
-      await markFailed(projectsService, p, stamp, '', log, null, askedTag);
-      summary.failed += 1;
-      continue;
-    }
-    let toUndeploy = configs.filter((c) => !atRest(c) && !undeployed(c));
-    if (asked && toUndeploy.length) {
-      if (toUndeploy.some((c) => c.unread)) {
-        log({ level: 'warn', msg: 'A configuration could not be read; trying again next pass', projectId: p.id });
-        summary.waiting += 1;
-        continue;
-      }
-      // Asked an hour ago and no result: a configuration at rest may have had nothing to undeploy, which IBM Cloud
-      // answers when asked once more. Anything else needs someone to look, instead of asking every hour.
-      const settled = await Promise.all(toUndeploy.map(async (c) => AT_REST.has(stateOf(c)) && (await projectsService.undeployConfig(p.id, c.id).catch(() => null))?.already === true));
-      toUndeploy = toUndeploy.filter((_, n) => !settled[n]);
-      if (toUndeploy.length) {
-        await markFailed(projectsService, p, stamp, '', log, new Error('Still deployed after the undeploy Workplane asked for'), askedTag);
-        summary.failed += 1;
-        continue;
-      }
-    }
-    if (!toUndeploy.length) {
-      await projectsService.attachTags(p.id, [`${TORN_DOWN_TAG}:${stamp}`], { crn: p.crn });
-      log({ level: 'info', msg: 'Project torn down by its self-destruct timer', projectId: p.id });
-      // Nothing left deployed: the deploy profile stops trusting the project (Deploy adds it back if needed).
-      if (typeof projectsService.removeDeployTrust === 'function' && (await projectsService.removeDeployTrust(p.crn).catch(() => false))) {
-        log({ level: 'info', msg: 'Project removed from the deploy profile trust', projectId: p.id });
-      }
-      summary.tornDown += 1;
-      continue;
-    }
-    // Remembered first: without it the next pass couldn't tell a retry from a result.
+    if (!sd.tornDownAt) summary.expired += 1;
     try {
-      await projectsService.attachTags(p.id, [askedTag], { crn: p.crn });
+      const outcome = await (sd.tornDownAt ? checkTornDown : teardownProject)({ p, projectsService, now, log, summary });
+      if (outcome) summary[outcome] += 1;
     } catch (err) {
-      log({ level: 'warn', msg: 'Could not tag the project before undeploying it; trying again next pass', projectId: p.id, error: String(err?.message || err).slice(0, 200) });
+      // One project's trouble never stops the others, and never counts as an answer.
       summary.waiting += 1;
-      continue;
+      log({ level: 'warn', msg: 'Could not check an expired project; trying again next pass', projectId: p.id, ...(err?.upstream ? { upstream: err.upstream } : { error: message(err) }) });
     }
-    let failed = false;
-    for (const c of toUndeploy) {
-      try {
-        await projectsService.undeployConfig(p.id, c.id);
-        summary.undeployRequested += 1;
-        log({ level: 'info', msg: 'Undeploy requested', projectId: p.id, configId: c.id });
-      } catch (err) {
-        failed = true;
-        await markFailed(projectsService, p, stamp, err?.upstream?.transactionId || '', log, err, askedTag);
-        break;
-      }
-    }
-    if (failed) summary.failed += 1;
   }
   log({ level: 'info', msg: 'Self-destruct teardown pass done', ...summary });
   return summary;
 }
 
-async function markFailed(projectsService, p, stamp, transactionId, log, err = null, askedTag = '') {
-  const tags = [`${TEARDOWN_FAILED_TAG}:${stamp}`];
-  if (transactionId) tags.push(`${TEARDOWN_TXN_TAG}:${transactionId}`);
-  log({
-    level: 'error',
-    msg: 'Self-destruct teardown failed',
-    projectId: p.id,
-    ...(err?.upstream ? { upstream: err.upstream } : {}),
-    ...(err && !err.upstream ? { error: String(err.message || err).slice(0, 200) } : {})
-  });
-  const problem = (msg) => (e) => log({ level: 'error', msg, projectId: p.id, error: String(e?.message || e).slice(0, 200) });
-  const tagged = await projectsService.attachTags(p.id, tags, { crn: p.crn }).then(() => true, problem('Could not tag the failed teardown'));
-  if (!tagged) return;
-  // This round is over: when an Admin removes the failure tag, the next pass asks again (once). An earlier round's
-  // transaction ID goes too, so support gets this one's.
-  const oldTxn = p.selfDestruct?.teardownTransactionId;
-  const drop = [...(askedTag ? [askedTag.toLowerCase()] : []), ...(oldTxn && oldTxn !== transactionId.toLowerCase() ? [`${TEARDOWN_TXN_TAG}:${oldTxn}`] : [])];
-  if (drop.length) await projectsService.detachTags(p.id, drop, { crn: p.crn }).catch(problem('Could not clear the last teardown round'));
+/** The project's timer as tagged now when it's still the one that ran out; null (logged) when it isn't or can't be read. */
+async function timerStillDue({ p, projectsService, now, log }, { tornDown = false } = {}) {
+  let sd;
+  try {
+    sd = await projectsService.readTimer(p.id, { crn: p.crn });
+  } catch (err) {
+    log({ level: 'warn', msg: 'The self-destruct timer could not be read; nothing changed', projectId: p.id, ...(err?.upstream ? { upstream: err.upstream } : { error: message(err) }) });
+    return null;
+  }
+  const same = sd && lower(sd.expiresTag) === lower(p.selfDestruct.expiresTag) && new Date(sd.expiresAt).getTime() <= now().getTime();
+  if (same && !sd.teardownFailedAt && Boolean(sd.tornDownAt) === tornDown) return sd;
+  log({ level: 'info', msg: 'The self-destruct timer changed during this pass; nothing changed', projectId: p.id });
+  return null;
 }
 
-/** The timer's value as its tag has it: the marker belongs to this timer, not to one before an extension. */
-const expiryValue = (sd) => String(sd.expiresTag || '').slice(EXPIRES_TAG.length + 1) || formatExpiry(new Date(sd.expiresAt));
+/** A run's job as a short hash; '0' for no run, '' when IBM Cloud lists a run without saying which. */
+const runId = (run) => (run === '' || run === undefined ? '0' : run === '?' ? '' : crypto.createHash('sha256').update(String(run)).digest('hex').slice(0, 8));
+const configKey = (id) => crypto.createHash('sha256').update(String(id)).digest('hex').slice(0, 8);
+const expiryValue = (sd) => lower(String(sd.expiresTag || '').split(':').slice(1).join(':'));
+
+const askValue = (sd, c, at) => [expiryValue(sd), Math.floor(at.getTime() / 1000).toString(36), configKey(c.id), runId(c.deployRun) || 'x', runId(c.undeployRun) || 'x'].join('.');
+/** What was asked for this configuration under this timer (the latest, if two jobs asked at once), or null. */
+function askOf(sd, c) {
+  return (sd.teardownAsks || [])
+    .map((v) => lower(v).split('.'))
+    .filter((v) => v.length === 5 && v[0] === expiryValue(sd) && v[2] === configKey(c.id))
+    .map(([, at, , deploy, undeploy]) => ({ at: Number.parseInt(at, 36) * 1000, deploy, undeploy }))
+    .sort((a, b) => b.at - a.at)[0] || null;
+}
+
+/**
+ * Where one configuration stands: clean, busy, held (ask for its undeploy), waiting (asked, no result yet), unanswered
+ * (an hour later it's at rest, but no undeploy is on record), overdue, failed or redeployed.
+ */
+function standing(c, ask, at) {
+  const state = lower(c.state);
+  if (IN_PROGRESS.has(state)) return 'busy';
+  if (!ask) {
+    if (IN_PROGRESS.has(lower(c.heldState))) return 'busy';
+    return AT_REST.has(state) && !c.heldState && c.deployRun === '' ? 'clean' : 'held';
+  }
+  const deploy = runId(c.deployRun);
+  const undeploy = runId(c.undeployRun);
+  // A run without an ID, now or then, can't be told from the one before, so it proves nothing.
+  const sameDeploy = Boolean(deploy) && deploy === ask.deploy;
+  if (deploy && ask.deploy !== 'x' && !sameDeploy) return 'redeployed';
+  const ranSince = Boolean(undeploy) && ask.undeploy !== 'x' && undeploy !== ask.undeploy;
+  if (ranSince && sameDeploy && c.lastUndeploy === 'succeeded' && AT_REST.has(state)) return 'clean';
+  if (ranSince && (UNDEPLOY_FAILED.has(state) || c.lastUndeploy === 'failed')) return 'failed';
+  if (IN_PROGRESS.has(lower(c.heldState))) return 'busy';
+  if (at.getTime() - ask.at < RESULT_WAIT_MS) return 'waiting';
+  return AT_REST.has(state) && sameDeploy ? 'unanswered' : 'overdue';
+}
+
+const REPORTS = {
+  failed: 'The undeploy failed',
+  redeployed: 'Deployed again after its timer ran out',
+  overdue: 'Still not undeployed an hour after Workplane asked for it'
+};
+
+async function teardownProject(ctx) {
+  const { p, projectsService, now, log, summary } = ctx;
+  const sd = await timerStillDue(ctx);
+  if (!sd) return 'waiting';
+  const configs = await projectsService.readTeardownConfigs(p.id);
+  // One configuration nobody could read may be the one that's live.
+  if (configs.some((c) => c.unread)) {
+    log({ level: 'warn', msg: 'A configuration could not be read; trying again next pass', projectId: p.id });
+    return 'waiting';
+  }
+  const is = configs.map((c) => standing(c, askOf(sd, c), now()));
+  for (const verdict of ['redeployed', 'failed', 'overdue']) {
+    if (is.includes(verdict)) return report(ctx, REPORTS[verdict]);
+  }
+  if (is.includes('busy') || is.includes('waiting')) return 'waiting';
+  // At rest an hour after asking, with no undeploy on record: there may have been nothing to undeploy, which IBM Cloud
+  // answers when asked once more.
+  for (const [n, c] of configs.entries()) {
+    if (is[n] !== 'unanswered') continue;
+    if (!(await timerStillDue(ctx))) return 'waiting';
+    const answer = await projectsService.undeployConfig(p.id, c.id).catch(() => null);
+    if (answer?.already !== true) return report(ctx, REPORTS.overdue);
+    is[n] = 'clean';
+  }
+  const held = configs.filter((_, n) => is[n] === 'held');
+  if (!held.length) return markTornDown(ctx);
+  for (const c of held) {
+    // Right before each undeploy: Extend or a new Deploy may have come in since this pass began.
+    const timer = await timerStillDue(ctx);
+    if (!timer || askOf(timer, c)) return 'waiting';
+    // Remembered first: without it the next pass couldn't tell this undeploy from an earlier one.
+    const ask = `${TEARDOWN_ASKED_TAG}:${askValue(timer, c, now())}`;
+    await projectsService.attachTags(p.id, [ask], { crn: p.crn });
+    if (!(await timerStillDue(ctx))) {
+      await projectsService.detachTags(p.id, [ask], { crn: p.crn }).catch(() => {}); // nothing was asked after all
+      return 'waiting';
+    }
+    try {
+      await projectsService.undeployConfig(p.id, c.id);
+    } catch (err) {
+      return report(ctx, REPORTS.failed, err);
+    }
+    summary.undeployRequested += 1;
+    log({ level: 'info', msg: 'Undeploy requested', projectId: p.id, configId: c.id });
+  }
+  return '';
+}
+
+async function markTornDown(ctx) {
+  const { p, projectsService, now, log } = ctx;
+  if (!(await timerStillDue(ctx))) return 'waiting';
+  const tag = `${TORN_DOWN_TAG}:${formatExpiry(now())}`;
+  await projectsService.attachTags(p.id, [tag], { crn: p.crn });
+  // Someone pressed Deploy or Extend at the same moment: the project isn't torn down after all, and keeps its trust.
+  if (!(await timerStillDue(ctx, { tornDown: true }))) {
+    await projectsService.detachTags(p.id, [lower(tag)], { crn: p.crn });
+    return 'waiting';
+  }
+  log({ level: 'info', msg: 'Project torn down by its self-destruct timer', projectId: p.id });
+  // Nothing left deployed: the deploy profile stops trusting the project (Deploy adds it back if needed).
+  if (typeof projectsService.removeDeployTrust === 'function' && (await projectsService.removeDeployTrust(p.crn).catch(() => false))) {
+    log({ level: 'info', msg: 'Project removed from the deploy profile trust', projectId: p.id });
+  }
+  return 'tornDown';
+}
+
+/** A project tagged torn down: deployed again in IBM Cloud Projects, the tag is wrong, so it comes off and Admins hear. */
+async function checkTornDown(ctx) {
+  const { p, projectsService, log } = ctx;
+  const sd = await timerStillDue(ctx, { tornDown: true });
+  if (!sd) return '';
+  const configs = await projectsService.readTeardownConfigs(p.id);
+  const live = configs.some((c) => {
+    if (c.unread) return false;
+    const state = lower(c.state);
+    const ask = askOf(sd, c);
+    const deploy = runId(c.deployRun);
+    if (IN_PROGRESS.has(state)) return false;
+    if (!AT_REST.has(state)) return true;
+    // Edited or failing validation since: the last deploy isn't the one that was undeployed.
+    if (ask) return Boolean(deploy) && ask.deploy !== 'x' && deploy !== ask.deploy;
+    return Boolean(c.heldState) && c.lastUndeploy !== 'succeeded';
+  });
+  if (!live) return '';
+  log({ level: 'warn', msg: 'A torn down project was deployed again', projectId: p.id });
+  return report(ctx, REPORTS.redeployed, null, { tornDown: true });
+}
+
+/** Tag a failed teardown for an Admin, and close the round. */
+async function report(ctx, reason, err = null, { tornDown = false } = {}) {
+  const { p, projectsService, now, log } = ctx;
+  const sd = await timerStillDue(ctx, { tornDown });
+  if (!sd) return 'waiting';
+  const transactionId = err?.upstream?.transactionId || '';
+  log({ level: 'error', msg: 'Self-destruct teardown failed', projectId: p.id, reason, ...(err?.upstream ? { upstream: err.upstream } : {}), ...(err && !err.upstream ? { error: message(err) } : {}) });
+  await projectsService.attachTags(p.id, [`${TEARDOWN_FAILED_TAG}:${formatExpiry(now())}`, ...(transactionId ? [`${TEARDOWN_TXN_TAG}:${transactionId}`] : [])], { crn: p.crn });
+  // This round is over: when an Admin removes the failure tag, the next pass asks again (once). An earlier round's
+  // transaction ID goes too, so support gets this one's.
+  const drop = [
+    ...(sd.teardownAsks || []).map((v) => `${TEARDOWN_ASKED_TAG}:${v}`),
+    ...(sd.tornDownTag ? [sd.tornDownTag] : []),
+    ...(sd.teardownTransactionId && lower(sd.teardownTransactionId) !== lower(transactionId) ? [`${TEARDOWN_TXN_TAG}:${sd.teardownTransactionId}`] : [])
+  ];
+  if (drop.length) await projectsService.detachTags(p.id, drop, { crn: p.crn }).catch((e) => log({ level: 'error', msg: 'Could not clear the last teardown round', projectId: p.id, error: message(e) }));
+  return 'failed';
+}
