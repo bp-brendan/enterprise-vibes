@@ -4809,3 +4809,10 @@ html, body { overflow-x: clip; }
 .tc-notify-recent { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.4rem; font-size: 0.8rem; }
 .tc-notify-recent li.is-failed { color: var(--tc-danger, #da1e28); }
 .tc-table-scroll { overflow-x: auto; max-width: 100%; }
+
+/* One click deploy progress in the project details panel: Validate → Deploy → Deployed. */
+.tc-deploy-steps { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; list-style: none; margin: 0.25rem 0; padding: 0; font-size: 0.8rem; }
+.tc-deploy-steps li { color: var(--tc-ink-secondary); }
+.tc-deploy-steps li.is-current { font-weight: 600; color: inherit; }
+.tc-deploy-steps li.is-done { color: inherit; }
+.tc-deploy-steps li.is-failed { font-weight: 600; color: var(--tc-status-red-ink); }

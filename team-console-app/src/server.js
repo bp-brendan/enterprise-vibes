@@ -28,6 +28,7 @@ import { createIamService } from './services/ibmIam.js';
 import { createProjectOwners } from './projectOwners.js';
 import { SECTION_CAPS, activityForAgents } from './context.js';
 import { PROJECTS_UNAVAILABLE_MESSAGE, createProjectsService, parseProjectRef, projectImportSteps, safeListProjects } from './services/ibmProjects.js';
+import { createDeployPipeline, deployStageActivity, pollDelayMs, withDeployment } from './services/deployPipeline.js';
 import { createStatusService } from './services/ibmStatus.js';
 import { createArchitectureService } from './architecture.js';
 import { createWatsonxService } from './services/watsonx.js';
@@ -250,6 +251,21 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       sampleDataEnabled: () => store.getConfig().then((c) => c.sampleData === true).catch(() => false),
       importedProjectIds: () => store.getConfig().then((c) => c.importedProjects || []).catch(() => [])
     });
+  // One click deploy (src/services/deployPipeline.js): validate → approve → deploy, each stage recorded in Activity.
+  const deployPipeline =
+    overrides.deployPipeline ||
+    createDeployPipeline({
+      projects: projectsService,
+      store,
+      ...(overrides.deployDelayMs ? { delayMs: overrides.deployDelayMs } : config.demoMode ? { delayMs: () => 2000 } : { delayMs: pollDelayMs }),
+      onStage: (record) => recordEdit(record.actor, deployStageActivity(record), { action: 'project-deploy' })
+    });
+  /** The project list with one click deploys overlaid (and any due deploy carried on after a restart). */
+  async function projectsWithDeployments(projects) {
+    deployPipeline.resumeDue().catch((err) => logError('One click deploy resume', err));
+    const records = await deployPipeline.records().catch(() => ({}));
+    return projects.map((p) => withDeployment(p, records[p.id]));
+  }
   const iamService = overrides.iamService || createIamService(config, { iamClient, fetchImpl: viaClient('iam') });
   const catalogService = overrides.catalogService || createCatalogService(config, { iamClient, fetchImpl: viaClient('catalog') });
   const appIdUiService = overrides.appIdUiService || createAppIdUiService(config, { iamClient, fetchImpl: viaOutage('appid') });
@@ -506,6 +522,15 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     // A template still being copied into the team catalog (or whose copy failed) can't start projects yet.
     if (item.importState === 'importing' && !item.privateVersions?.length) throw httpError(409, `${item.label || item.name} is still being added to the team catalog. Try again in a minute.`);
     if (item.importState === 'failed' && !item.privateVersions?.length && !config.demoMode) throw httpError(409, `${item.label || item.name} isn't ready: its import into the team catalog didn't finish. Ask an Admin to retry it.`);
+    // One click deploy: only on a template (and flavor) the team catalog marks One click, so it needs no inputs.
+    const deploy = body?.deploy === true;
+    if (deploy) {
+      const flavorAsked = String(body?.flavorName || item.flavor || '').trim().toLowerCase();
+      const ready = (item.oneClickFlavors || []).map((f) => String((f && typeof f === 'object' ? f.label || f.name : f) || '').trim().toLowerCase());
+      if (!item.oneClick || (ready.length && flavorAsked && !ready.includes(flavorAsked))) {
+        throw httpError(400, `${item.label || item.name} isn't set up for one click deploy. Use Configure & launch to start it as a draft.`);
+      }
+    }
     const flavorWanted = String(body?.flavorName || item.flavor || '').trim().toLowerCase();
     const privateVersion = (item.privateVersions || []).find((v) => [v.flavor, v.label].some((f) => f && f.toLowerCase() === flavorWanted)) || item.privateVersions?.[0];
     // Only the team catalog's own identifiers reach IBM Cloud, never ones from the request.
@@ -526,11 +551,22 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     });
     await projectOwners.recordStarted(created.id, session);
     const flavorText = String(body?.flavorName || item.flavor || 'default flavor').slice(0, 60);
+    const modeText = deploy ? 'one click deploy' : 'as a draft';
     const audit = (timerText) =>
-      recordEdit(session, `started project ${created.name} from ${item.label || item.name} (${flavorText}), ${timerText}`, { action: 'project-create' });
+      recordEdit(session, `started project ${created.name} from ${item.label || item.name} (${flavorText}) ${modeText}, ${timerText}`, { action: 'project-create' });
+    /** After the audit (and tags): start validating, so the project's tile shows real progress from here on. */
+    const startDeploy = async (project) => {
+      if (!deploy) return project;
+      if (!created.configId) {
+        return withDeployment(project, { stage: 'failed', reason: "IBM Cloud Projects didn't return the new configuration, so it can't be deployed from here.", consoleUrl: created.consoleUrl, startedAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+      }
+      const actor = { name: session?.name || '', email: session?.email || '', role: session?.role || 'member' };
+      const record = await deployPipeline.start({ projectId: created.id, configId: created.configId, projectName: created.name, consoleUrl: created.consoleUrl, actor });
+      return withDeployment(project, record);
+    };
     if (!timer) {
       await audit(eligible ? 'self-destruct timer: Never' : 'no self-destruct timer');
-      return { project: created };
+      return { project: await startDeploy(created) };
     }
     const expiresAt = formatExpiry(new Date(Date.now() + timer.hours * 60 * 60 * 1000));
     try {
@@ -538,12 +574,12 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     } catch (err) {
       logError(`Self-destruct tags failed for project ${created.id}`, err);
       await audit(`self-destruct timer of ${timer.hours} hours could not be set`);
-      return { project: created, warning: "The project was created, but its self-destruct timer couldn't be set, so it won't self-destruct. Try Extend on the project later, or remove it yourself." };
+      return { project: await startDeploy(created), warning: "The project was created, but its self-destruct timer couldn't be set, so it won't self-destruct. Try Extend on the project later, or remove it yourself." };
     }
     const iso = new Date(`${expiresAt.slice(0, -1)}:00Z`).toISOString();
     await audit(`${timer.hours}-hour self-destruct timer`);
     return {
-      project: { ...created, expiresAt: iso, selfDestruct: { expiresAt: iso, owner, tornDownAt: '', teardownFailedAt: '', teardownTransactionId: '', expiresTag: `${EXPIRES_TAG}:${expiresAt}` } },
+      project: await startDeploy({ ...created, expiresAt: iso, selfDestruct: { expiresAt: iso, owner, tornDownAt: '', teardownFailedAt: '', teardownTransactionId: '', expiresTag: `${EXPIRES_TAG}:${expiresAt}` } }),
       ...(timer.clamped ? { notice: `The timer was capped at ${timer.hours} hours by the team's policy.` } : {}),
       ...(!choice ? { notice: `This template runs on the team's ${timer.hours}-hour self-destruct timer.` } : {})
     };
@@ -2132,7 +2168,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
         if (pathname === '/api/projects' && method === 'GET') {
           try {
-            const projects = await projectOwners.withOwners(await projectsService.listProjects());
+            const projects = await projectsWithDeployments(await projectOwners.withOwners(await projectsService.listProjects()));
             return sendJson(res, 200, { projects });
           } catch (err) {
             if (err?.code !== 'projects_unavailable') throw err;
@@ -2806,6 +2842,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     repoSync.cancelBackgroundSync?.();
     catalogImporter.stop();
     clearInterval(notificationScanTimer);
+    deployPipeline.stop?.();
   });
 
   /**

@@ -256,7 +256,10 @@ export function createIbmClient({
     return async function ibmFetch(input, opts = {}) {
       const url = String(input?.url || input);
       const endpoint = endpointFor(url);
-      if (!endpoint) return baseFetch(input, opts);
+      if (!endpoint) {
+        const { ibmFresh: _fresh, ...plain } = opts;
+        return baseFetch(input, plain);
+      }
       const c = countersFor(endpoint.name);
       c.requests += 1;
       const method = String(opts.method || 'GET').toUpperCase();
@@ -278,8 +281,9 @@ export function createIbmClient({
       const auth = headerOf(opts.headers, 'authorization');
       const cred = auth ? createHash('sha256').update(auth).digest('hex').slice(0, 16) : 'anon';
       const key = `${endpoint.name} ${cred} ${method} ${headerOf(opts.headers, 'accept')} ${url}`;
-      const { signal, ...rest } = opts;
-      const entry = endpoint.ttlMs > 0 ? cache.get(key) : null;
+      // `ibmFresh: true` (a caller that polls for state changes) skips the cache read; the answer still refreshes it.
+      const { signal, ibmFresh, ...rest } = opts;
+      const entry = endpoint.ttlMs > 0 && !ibmFresh ? cache.get(key) : null;
       const age = entry ? now() - entry.at : Infinity;
       if (entry && age < entry.ttlMs) {
         c.hits += 1;
