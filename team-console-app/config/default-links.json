@@ -1,5 +1,5 @@
 {
-  "version": "1.5.0",
+  "version": "1.6.0",
   "apps": [
     {
       "id": "ibm-paver",
@@ -21,7 +21,7 @@
       "id": "watsonx-ai",
       "name": "watsonx.ai",
       "description": "Prompt Lab, studio & Granite models",
-      "url": "https://dataplatform.cloud.ibm.com/wx/home",
+      "url": "https://dataplatform.cloud.ibm.com/wx/home?context=wx",
       "icon": "watsonx",
       "badge": "",
       "visibility": "available",
@@ -39,7 +39,7 @@
       "id": "watsonx-orchestrate",
       "name": "watsonx Orchestrate",
       "description": "AI agents & workflow automation",
-      "url": "https://cloud.ibm.com/watsonx/overview",
+      "url": "https://us-south.watson-orchestrate.cloud.ibm.com/",
       "icon": "orchestrate",
       "badge": "",
       "visibility": "available",
@@ -206,7 +206,7 @@
       "id": "watsonx-governance",
       "name": "IBM watsonx.governance",
       "description": "AI governance, model risk & compliance",
-      "url": "https://cloud.ibm.com/watsonx/overview",
+      "url": "https://dataplatform.cloud.ibm.com/wx/home",
       "icon": "security",
       "badge": "",
       "visibility": "available",
@@ -223,7 +223,7 @@
       "id": "watsonx-data",
       "name": "IBM watsonx.data",
       "description": "Open data lakehouse & analytics hub",
-      "url": "https://cloud.ibm.com/watsonx/overview",
+      "url": "https://us-south.lakehouse.cloud.ibm.com/",
       "icon": "watsonx",
       "badge": "",
       "visibility": "available",
@@ -238,7 +238,7 @@
       "id": "watsonx-code-assistant",
       "name": "IBM watsonx Code Assistant",
       "description": "Generative AI coding & modernization",
-      "url": "https://cloud.ibm.com/watsonx/overview",
+      "url": "https://cloud.ibm.com/docs/watsonx-code-assistant",
       "icon": "orchestrate",
       "badge": "",
       "visibility": "available",
@@ -618,7 +618,7 @@
       "id": "watsonx-governance",
       "name": "IBM watsonx.governance",
       "description": "AI governance, model risk & compliance",
-      "url": "https://cloud.ibm.com/watsonx/overview",
+      "url": "https://dataplatform.cloud.ibm.com/wx/home",
       "icon": "security",
       "badge": ""
     },
@@ -626,7 +626,7 @@
       "id": "watsonx-data",
       "name": "IBM watsonx.data",
       "description": "Open data lakehouse & analytics hub",
-      "url": "https://cloud.ibm.com/watsonx/overview",
+      "url": "https://us-south.lakehouse.cloud.ibm.com/",
       "icon": "watsonx",
       "badge": ""
     },
@@ -634,7 +634,7 @@
       "id": "watsonx-code-assistant",
       "name": "IBM watsonx Code Assistant",
       "description": "Generative AI coding & modernization",
-      "url": "https://cloud.ibm.com/watsonx/overview",
+      "url": "https://cloud.ibm.com/docs/watsonx-code-assistant",
       "icon": "orchestrate",
       "badge": ""
     },

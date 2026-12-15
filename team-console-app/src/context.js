@@ -1,3 +1,4 @@
+import { applyDirectAppLinks } from './appLinks.js';
 /**
  * One compact, shared picture of the workspace for everything an AI reads: the Ask assistant's
  * system prompt, AGENTS.md / WORKSPACE.md (and so the Agent Kit) and the MCP tools.
@@ -142,7 +143,7 @@ export function buildTeamContextMd({
   }
 
   if (want.has('apps')) {
-    const { apps, homeOrder } = describeApps(consoleConfig.apps, prefs);
+    const { apps, homeOrder } = describeApps(applyDirectAppLinks(consoleConfig.apps, { region: workspace?.region }), prefs);
     out.push('## Apps', `Team visibility: Included = on everyone's Home; Available = can be pinned; Excluded = not used, don't recommend.`);
     for (const a of apps) {
       const mine = a.pinnedByYou === true ? ' · pinned by you' : '';
