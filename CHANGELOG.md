@@ -2,7 +2,7 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
-## Unreleased
+## v2.5.0
 
 **Deploying**
 

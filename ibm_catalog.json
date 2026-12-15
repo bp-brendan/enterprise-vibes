@@ -71,7 +71,7 @@
           "ignore_readme": true,
           "terraform_version": "1.14.9",
           "working_directory": "solutions/quickstart",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.4.4",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.5.0",
           "short_description": "Your free personal studio: build with AI or any MCP agent from one prompt, deploy from a repo, and share with a link.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
@@ -990,7 +990,7 @@
           "ignore_readme": true,
           "terraform_version": "1.14.9",
           "working_directory": "solutions/quickstart",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.4.4",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.5.0",
           "short_description": "Polished IBM Carbon pages from the very first prompt, checked on every save. Same free studio, sharing and AI.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
@@ -1909,7 +1909,7 @@
           "ignore_readme": true,
           "terraform_version": "1.14.9",
           "working_directory": "solutions/quickstart",
-          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.4.4",
+          "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/v2.5.0",
           "short_description": "Forms, trackers and dashboards your team signs in to use, with data that sticks around. Invite colleagues by email; $0 on Lite plans.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
