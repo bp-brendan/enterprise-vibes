@@ -90,7 +90,7 @@ test('watsonx live call formats Granite payload and tracks token usage', async (
     assert.equal(resp.usage.totalTokens, 138);
     assert.match(resp.reply, /All 3 projects/);
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -133,6 +133,6 @@ test('team assistant reads and heeds Shared team notes and enabled skills', asyn
     assert.match(resp.reply, /Never deploy to prod-internal-radio on Fridays/);
     assert.match(resp.reply, /Always ping @maya/);
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

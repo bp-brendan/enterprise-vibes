@@ -35,7 +35,7 @@ test('auth enforces Admin vs User roles and supports DEMO_MODE role switching', 
     assert.equal(userSession.role, 'user');
     assert.throws(() => auth.requireAdmin(userSession), /Admin privileges are required/);
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -65,6 +65,6 @@ test('one-time bootstrap launch URL consumes token once and rejects reuse', asyn
     assert.equal(second.ok, false);
     assert.equal(second.status, 403);
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

@@ -80,7 +80,7 @@ export async function startServer(envOverrides = {}, overrides = {}) {
       catalogImporter?.stop();
       await catalogImporter?.idle().catch(() => {});
       await new Promise((resolve) => server.close(resolve));
-      await fs.rm(dir, { recursive: true, force: true });
+      await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     }
   };
 }

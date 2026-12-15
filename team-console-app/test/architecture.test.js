@@ -282,7 +282,7 @@ test('style: a disabled carbon-diagram-style skill means built-in Carbon default
   const arch = await svc.getArchitecture('proj-radio');
   assert.equal(arch.source, 'terraform-state');
   assert.doesNotMatch(JSON.stringify(arch), /demo-secret/);
-  await fs.rm(dir, { recursive: true, force: true });
+  await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 /** A synthetic graph with fan-in, fan-out, a long jump across a lane, a back edge and a rail target. */
@@ -783,7 +783,7 @@ test('notices are never cached with the picture: a new attention event shows at 
   assert.equal(second.generatedAt, first.generatedAt, 'same cached picture');
   assert.ok(second.notices.some((n) => n.kind === 'drift') && !first.notices.some((n) => n.kind === 'drift'));
   assert.ok(second.nodes.some((n) => n.drift && n.noticeIds?.length), 'the badge follows the notice');
-  await fs.rm(dir, { recursive: true, force: true });
+  await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 /* ---------- colour: IBM Design Language primary and secondary colours, one per function ---------- */

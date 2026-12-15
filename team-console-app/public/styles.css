@@ -1621,9 +1621,9 @@ input:disabled + span,
 .tc-md-link { text-decoration: underline; }
 .tc-code-inline-copy:hover { background: color-mix(in srgb, var(--tc-accent-blue) 12%, var(--tc-surface-subtle)); }
 .tc-chat-msg.user {
-  background: var(--tc-accent-blue);
-  border-color: var(--tc-accent-blue);
-  color: #ffffff;
+  background: var(--tc-cta-bg);
+  border-color: var(--tc-cta-bg);
+  color: var(--tc-cta-ink);
   align-self: flex-end;
   max-width: 88%;
   border-bottom-right-radius: 4px;
@@ -2648,8 +2648,9 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   font-weight: 600;
 }
 .tc-chat-msg.user .tc-chat-skill-tag {
-  background: rgba(255, 255, 255, 0.22);
-  color: #ffffff;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px currentColor;
+  color: inherit;
 }
 
 /* Suggested pills: one row, scrolls full-bleed sideways inside the Ask card */
@@ -3015,6 +3016,7 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   border: 0;
   padding: 0;
   font: inherit;
+  font-size: 0.84rem;
   color: var(--tc-accent-blue);
   text-decoration: underline;
   cursor: pointer;
@@ -3026,6 +3028,13 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   padding-right: 0.45rem;
   border-right: 1px solid var(--tc-border);
 }
+
+/* Text links beside buttons and labels match the buttons' text size, never the page's body size. */
+a.tc-link-inline { font-size: 0.84rem; }
+:is(p, li, td, dd, label, .tc-muted-sm) > :is(.tc-link-btn, a.tc-link-inline) { font-size: inherit; }
+.tc-catalog-more { display: flex; flex-direction: column; gap: 0.6rem; margin-top: 0.35rem; }
+.tc-apps-bulk { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.tc-apps-bulk[hidden] { display: none; }
 
 /* Empty Apps area: starter sets for Admins */
 .tc-app-starter {
@@ -4292,11 +4301,15 @@ body.tc-is-dragging, body.tc-is-dragging *, .tc-sortable.is-dragging { cursor: g
 body { font-weight: var(--tc-font-text-weight, 400); }
 .tc-notes-view p, .tc-notes-view ul, .tc-notes-view ol, .tc-chat-msg { font-size: 1rem; }
 .tc-font-preview-text { font-size: 0.875rem; }
-/* Home starter tiles: the pick button fills the card, "See apps" sits under it. */
+/* Home starter tiles: the pick button fills the card; the app icons under it are a button that shows the apps. */
 .tc-starter-tile { padding: 0; gap: 0; }
-.tc-starter-pick { appearance: none; display: flex; flex-direction: column; gap: 0.3rem; width: 100%; min-height: 44px; padding: 0.8rem 0.9rem 0.4rem; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 12px 12px 0 0; }
+.tc-starter-pick { appearance: none; display: flex; flex-direction: column; gap: 0.3rem; width: 100%; min-height: 44px; padding: 0.8rem 0.9rem 0.4rem; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 12px 12px 0 0; flex: 1 1 auto; }
 .tc-starter-pick:focus-visible { outline: 2px solid var(--tc-accent-blue); outline-offset: -2px; }
-.tc-starter-see { align-self: flex-start; min-height: 44px; padding: 0 0.9rem; }
+.tc-starter-see { appearance: none; display: flex; align-items: center; align-self: flex-start; max-width: calc(100% - 0.8rem); min-height: 44px; margin: 0 0.4rem 0.4rem; padding: 0 0.5rem; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
+.tc-starter-see:hover { background: var(--tc-surface-subtle); }
+.tc-starter-see:hover .tc-starter-preview-more { color: var(--tc-ink-primary); text-decoration: underline; }
+.tc-starter-see:focus-visible { outline: 2px solid var(--tc-accent-blue); outline-offset: -2px; }
+.tc-starter-see .tc-starter-preview { margin-top: 0; }
 .tc-starter-preview { display: flex; align-items: center; gap: 0.3rem; flex-wrap: wrap; margin-top: 0.2rem; }
 .tc-starter-preview-icon { display: inline-flex; width: 22px; height: 22px; }
 .tc-starter-preview-icon > * { width: 22px; height: 22px; }
@@ -4318,11 +4331,6 @@ body { font-weight: var(--tc-font-text-weight, 400); }
 .tc-da-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5rem; }
 .tc-tag-quiet { background: transparent; border: 1px solid var(--tc-border); color: var(--tc-ink-secondary); font-weight: 500; }
 .tc-da-actions { flex-wrap: wrap; align-items: center; }
-.tc-catalog-toolbar { display: flex; gap: 0.5rem; align-items: center; }
-.tc-catalog-toolbar .tc-input { flex: 1 1 auto; min-width: 0; }
-.tc-catalog-toolbar .tc-btn-sm { flex: none; min-height: 44px; }
-@media (max-width: 400px) { .tc-catalog-toolbar { flex-wrap: wrap; } .tc-catalog-toolbar .tc-input { flex-basis: 100%; } }
-.tc-catalog-foot { margin: 0.25rem 0 0; }
 .tc-deploy-confirm { display: flex; flex-direction: column; gap: 0.6rem; padding: 0.75rem; border-radius: 8px; background: var(--tc-surface-subtle); }
 .tc-deploy-facts { display: grid; grid-template-columns: auto 1fr; gap: 0.2rem 0.75rem; margin: 0; font-size: 0.8rem; }
 .tc-deploy-facts dt { color: var(--tc-ink-secondary); }
@@ -4583,6 +4591,8 @@ html { scroll-padding-bottom: 4.5rem; }
 }
 /* Project tile actions: the outputs link and the architecture diagram icon button, quiet and always visible. */
 .tc-project-actions { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-width: 0; }
+.tc-project-actions .tc-project-owner { flex: 0 1 auto; font-size: 0.8rem; color: var(--tc-ink-secondary); }
+.tc-project-actions .tc-view-outputs-link { flex: none; margin-left: auto; }
 .tc-project-diagram { margin-right: 0; }
 .tc-status-split .tc-status-arch { margin-left: auto; }
 .tc-arch-head-icon { display: inline-flex; color: var(--tc-ink-secondary); }
@@ -4792,6 +4802,7 @@ html, body { overflow-x: clip; }
    column grows to a long output value's min-content), children may shrink, long values ellipsize. */
 .tc-project-card { box-sizing: border-box; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .tc-project-card > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.tc-project-card > .tc-self-destruct { max-width: none; } /* its negative margins take it to the tile's edges */
 .tc-project-card .tc-output-preview-row { width: 100%; min-width: 0; }
 .tc-project-card .tc-output-kv { flex: 1 1 auto; min-width: 0; overflow: hidden; }
 .tc-project-card .tc-output-value, .tc-project-card .tc-output-key { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

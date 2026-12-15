@@ -110,7 +110,7 @@ test('Ask uses a 400-token answer limit by default and more for "More detail"', 
   const second = await wx.chat({ prompt: 'Hi', contextData, email: 'user@corp.example', detail: true });
   assert.equal(bodies[1].parameters.max_tokens, DETAIL_MAX_TOKENS);
   assert.ok(second.usage, 'the per-person meter is updated from the model-reported usage');
-  await fs.rm(dir, { recursive: true, force: true });
+  await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 const PNG_1PX = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
