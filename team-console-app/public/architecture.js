@@ -57,11 +57,42 @@ async function pngBlob(svgMarkup, width, height) {
   return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
 }
 
+// Zoom transition between the details-panel preview and the viewer (FLIP: scale/translate from one rect to the
+// other, 220ms, Carbon productive easing). Instant under reduced motion or when the preview is off screen.
+const FLIP_MS = 220;
+const FLIP_EASE = 'cubic-bezier(0.2, 0, 0.38, 0.9)';
+let flipFrom = null; // preview rect, when the viewer was opened from a visible preview
+let returning = null; // { top, rect }: the panel being restored after the viewer closes
+const onScreen = (r) => r && r.width > 0 && r.bottom > 0 && r.top < window.innerHeight && r.right > 0 && r.left < window.innerWidth;
+const canAnimate = () => !h.ui.motionReduced?.() && typeof Element.prototype.animate === 'function';
+/** Animate `node` from rect `from` to where it is now; resolves when done (at once when it doesn't animate). */
+function flip(node, from) {
+  const to = node.getBoundingClientRect();
+  if (!from || !onScreen(from) || !onScreen(to) || !canAnimate()) return Promise.resolve();
+  const sx = from.width / to.width;
+  const sy = from.height / to.height;
+  const a = node.animate(
+    [
+      { transformOrigin: '0 0', transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${sx}, ${sy})`, opacity: 0.6 },
+      { transformOrigin: '0 0', transform: 'none', opacity: 1 }
+    ],
+    { duration: FLIP_MS, easing: FLIP_EASE }
+  );
+  node.dataset.flipping = 'true';
+  return a.finished.catch(() => {}).finally(() => { delete node.dataset.flipping; });
+}
+/** For app.js: remember the panel's scroll and the viewer's rect, so the preview can zoom back and take focus. */
+export function noteReturn(top) {
+  const c = document.querySelector('#tc-drawer-body .tc-arch-canvas');
+  returning = { top, rect: c ? c.getBoundingClientRect() : null };
+}
+
 /** Open the viewer for a project from its tile's diagram button, its details panel, a Status pulse item or a deep link. */
-export function openArchitecture(projectId) {
+export function openArchitecture(projectId, { returnTo = null, from = null } = {}) {
+  flipFrom = from && onScreen(from) ? from : null;
   const proj = h.getProject(projectId);
   const name = proj?.name || projectId;
-  h.openDrawer(`architecture:${projectId}`, `${name} architecture`, 'Live from the latest deploy · sensitive values never shown', 1200, (body) => renderViewer(body, projectId, name));
+  h.openDrawer(`architecture:${projectId}`, `${name} architecture`, 'Live from the latest deploy · sensitive values never shown', 1200, (body) => renderViewer(body, projectId, name), { returnTo: returnTo ? returnTo() : null });
   // The same diagram icon as the entry points, in the panel header.
   const t = document.getElementById('tc-drawer-title');
   if (t && h.diagramIcon && !t.querySelector('.tc-arch-head-icon')) {
@@ -75,39 +106,68 @@ export function openArchitecture(projectId) {
  * A read-only, fit-to-width preview of a project's live diagram for its details panel: a skeleton while loading,
  * then the diagram as one button that opens the full viewer; "Diagram unavailable" with the reason when it can't load.
  */
-export function architecturePreview(projectId, projectName) {
+export function architecturePreview(projectId, projectName, { returnTo = null } = {}) {
   const { el, ui } = h;
-  const box = el('section', { class: 'tc-arch-preview', 'aria-label': `${projectName} architecture`, 'aria-busy': 'true' }, [
-    el('h3', { class: 'tc-label tc-arch-preview-head', text: 'Architecture' }),
-    h.skeletonLines([90, 70, 80])
-  ]);
+  const box = el('div', { class: 'tc-arch-preview', 'aria-label': `${projectName} architecture`, 'aria-busy': 'true' }, [h.skeletonLines([90, 70, 80])]);
   (async () => {
     let data;
     try {
       data = await h.api(`/api/projects/${encodeURIComponent(projectId)}/architecture`);
     } catch (err) {
       box.removeAttribute('aria-busy');
-      box.replaceChildren(box.firstChild, ui.emptyState({ title: 'Diagram unavailable', text: err.message || 'The architecture couldn’t be read right now. Try again in a moment.', compact: true }));
+      box.replaceChildren(ui.emptyState({ title: 'Diagram unavailable', text: err.message || 'The architecture couldn’t be read right now. Try again in a moment.', compact: true }));
+      settleReturn(box);
       return;
     }
     box.removeAttribute('aria-busy');
-    const head = box.firstChild;
     if (!data.nodes?.length) {
       const reason = data.source === 'none' && data.admin?.errors?.length ? `The Terraform state couldn’t be read: ${data.admin.errors[0]}` : 'Nothing deployed yet. Deploy a configuration and its resources show here.';
-      box.replaceChildren(head, ui.emptyState({ title: data.admin?.errors?.length ? 'Diagram unavailable' : 'Nothing deployed yet', text: reason, compact: true }));
+      box.replaceChildren(ui.emptyState({ title: data.admin?.errors?.length ? 'Diagram unavailable' : 'Nothing deployed yet', text: reason, compact: true }));
+      settleReturn(box);
       return;
     }
-    const layout = layoutGraph(data, data.style);
-    const svg = parseSvg(renderSvg(layout, data.style, { title: `${projectName} architecture`, theme: themeNow() }));
+    const style = data.style;
+    const layout = layoutGraph(data, style);
+    const title = `${projectName} architecture`;
+    const svg = parseSvg(renderSvg(layout, style, { title, theme: themeNow() }));
     svg.removeAttribute('width');
     svg.removeAttribute('height');
     svg.setAttribute('preserveAspectRatio', 'xMidYMin meet');
-    const summary = toText(data, data.style).split('\n')[0];
+    const text = toText(data, style);
+    const summary = text.split('\n')[0];
     const open = el('button', { type: 'button', class: 'tc-arch-preview-btn', 'aria-label': `${summary} Open the full diagram`, title: 'Open the full diagram' }, [svg]);
-    open.addEventListener('click', () => openArchitecture(projectId));
-    box.replaceChildren(head, open, el('p', { class: 'tc-muted-sm tc-arch-preview-note', text: `${summary} Select the diagram to pan, zoom and inspect resources.` }));
+    open.addEventListener('click', () => openArchitecture(projectId, { returnTo, from: svg.getBoundingClientRect() }));
+    const catalogDownload = async () => {
+      const [regular, semibold] = await Promise.all([fileBase64('/fonts/plex-sans/400.woff2'), fileBase64('/fonts/plex-sans/600.woff2')]);
+      const out = toCatalogSvg(layout, style, { title, description: text, fonts: { regular, semibold } });
+      const problems = catalogSvgProblems(out);
+      if (problems.length) {
+        h.showToast(`Couldn’t make a catalog-ready SVG: ${problems[0]}`);
+        return;
+      }
+      download(`${fileSafe(projectName)}-architecture.svg`, new Blob([out], { type: 'image/svg+xml' }));
+      h.showToast('Saved. Upload it in Catalog Management → your offering → Architecture.');
+    };
+    const actions = el('div', { class: 'tc-drawer-actions' }, [
+      el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm tc-arch-open-full', text: 'Open full viewer', onClick: () => openArchitecture(projectId, { returnTo, from: svg.getBoundingClientRect() }) }),
+      el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Download catalog SVG', title: 'IBM Cloud catalog-ready SVG', onClick: catalogDownload })
+    ]);
+    box.replaceChildren(open, el('p', { class: 'tc-muted-sm tc-arch-preview-note', text: `${summary} Select the diagram to pan, zoom and inspect resources.` }), actions);
+    settleReturn(box);
   })();
   return box;
+}
+
+/** After the viewer closes: the panel scrolls back, the preview zooms back from the viewer, then focus returns. */
+async function settleReturn(box) {
+  if (!returning || !box.isConnected) return;
+  const { top, rect } = returning;
+  returning = null;
+  const body = document.getElementById('tc-drawer-body');
+  if (body) body.scrollTop = top;
+  const svg = box.querySelector('.tc-arch-preview-btn svg');
+  if (svg) await flip(svg, rect);
+  (box.querySelector('.tc-arch-open-full') || document.getElementById('tc-drawer-close'))?.focus({ preventScroll: true });
 }
 
 /** Base64 of a same-origin file (IBM Plex Sans for the catalog export), or '' if it can't be read. */
@@ -352,7 +412,12 @@ async function renderViewer(body, projectId, projectName) {
         if (hadFocus) nodeEl(id)?.focus({ preventScroll: true });
       }
     }
-    requestAnimationFrame(fit);
+    requestAnimationFrame(() => {
+      fit();
+      const from = flipFrom;
+      flipFrom = null;
+      if (from) flip(canvas, from);
+    });
 
     // Pointer: drag pans; a press that moves under 4px is a click (the target is kept from pointerdown, because
     // pointer capture retargets the later events to the canvas). Two fingers pinch.
