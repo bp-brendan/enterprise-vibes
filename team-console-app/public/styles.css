@@ -4801,7 +4801,6 @@ html, body { overflow-x: clip; }
 .tc-project-card { box-sizing: border-box; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .tc-project-card > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
 .tc-project-card > .tc-self-destruct { max-width: none; } /* its negative margins take it to the tile's edges */
-.tc-project-card > .tc-project-actions:last-child { grid-row: 3 / span 2; } /* no timer bar: sit at the very bottom */
 .tc-project-card .tc-output-preview-row { width: 100%; min-width: 0; }
 .tc-project-card .tc-output-kv { flex: 1 1 auto; min-width: 0; overflow: hidden; }
 .tc-project-card .tc-output-value, .tc-project-card .tc-output-key { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

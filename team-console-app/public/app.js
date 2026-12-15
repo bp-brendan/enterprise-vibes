@@ -2943,8 +2943,16 @@ function saveAppsWithUndo(nextApps, message, redraw = () => {}) {
   });
 }
 
+const STARTER_PREVIEW_MAX = 5;
+/** The icon button's spoken name. It starts with the text on screen ("+3 more"), so voice control can use it (WCAG 2.5.3). */
+function starterSeeLabel(set, byId) {
+  const more = set.apps.length - STARTER_PREVIEW_MAX;
+  const names = set.apps.map((id) => byId.get(id).name).join(', ');
+  return `${more > 0 ? `+${more} more. ` : ''}See the ${set.apps.length} apps in ${set.name}: ${names}`;
+}
+
 /** The first few app icons of a set and "+N more": a compact preview on each starter tile. */
-function starterSetPreview(set, byId, max = 5) {
+function starterSetPreview(set, byId, max = STARTER_PREVIEW_MAX) {
   const shown = set.apps.slice(0, max);
   const more = set.apps.length - shown.length;
   return el('span', { class: 'tc-starter-preview', 'aria-label': `${set.apps.length} apps: ${set.apps.map((id) => byId.get(id).name).join(', ')}` }, [
@@ -2969,7 +2977,7 @@ function renderStarterSets(allApps) {
           el('span', { class: 'tc-tile-title', text: set.name }),
           el('span', { class: 'tc-tile-text', text: set.blurb })
         ]),
-        el('button', { type: 'button', class: 'tc-starter-see', title: `See the ${set.apps.length} apps`, 'aria-label': `See the ${set.apps.length} apps in ${set.name}: ${set.apps.map((id) => byId.get(id).name).join(', ')}`, onClick: () => openAppsDrawer('ibm', { category: set.category }) }, [starterSetPreview(set, byId)])
+        el('button', { type: 'button', class: 'tc-starter-see', title: `See the ${set.apps.length} apps`, 'aria-label': starterSeeLabel(set, byId), onClick: () => openAppsDrawer('ibm', { category: set.category }) }, [starterSetPreview(set, byId)])
       ])
     ))
   ]);

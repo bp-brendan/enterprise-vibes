@@ -7,7 +7,7 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 - **Use case tiles on an empty Apps area:** the app icons and "+N more" are now the button that shows the apps, in line at the bottom of each tile. The separate **See apps** link is gone.
 - **Project tiles:** "Started by" or "Created by", with the avatar, is now at the bottom left of the tile, with **Details** on the right.
 - **Use cases add their apps in order of use,** so Partner Center comes first for Partner & ISV. Picking one confirms with a toast that offers **Undo**; the "From … · Change" line is gone. **Manage team apps** lists a use case in the same order and adds **Add all** (within a use case) and **Clear all** (every app), each with Undo. They replace the panel's "Start from a use case" picker.
-- **Fixes on project tiles:** the self-destruct bar reaches both edges, and the footer sits at the bottom on tiles without one.
+- **Fixes on project tiles:** the self-destruct bar reaches both edges.
 - **Text links beside buttons,** such as **Manage in IBM Cloud** and **Change settings**, match the buttons' text size.
 - **Fix: your own messages in Ask** were white on pale blue in some dark themes. They now use the theme's button colors.
 - **Start a project explains its other two options.** **Import an existing project** and, for Admins, **Manage templates in IBM Cloud** are now accordions that say what each does and when to use it, with the action inside.
