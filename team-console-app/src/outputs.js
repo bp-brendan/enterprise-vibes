@@ -17,6 +17,16 @@ export function needsDeclaration(output) {
 }
 const normal = (name) => String(name).replace(/[-\s.]+/g, '_');
 
+/** An address as written or URL-encoded (once or twice), in part or in full, in any case. */
+function addressPattern(email) {
+  const one = (ch) => {
+    const encoded = [...Buffer.from(ch)].map((b) => `%(?:25)*${b.toString(16).padStart(2, '0')}`).join('');
+    return `(?:${ch.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}|${encoded})`;
+  };
+  // A letter may be encoded in either case.
+  return new RegExp([...email].map((ch) => (/[a-z]/i.test(ch) ? `(?:${one(ch.toLowerCase())}|${one(ch.toUpperCase())})` : one(ch))).join(''), 'gi');
+}
+
 /**
  * An output as Workplane shows it: { key, value, sensitive }. `declared` is the template's own flag, when known.
  * `ownerEmail` (the configuration's admin_email) is personal: a template that repeats it has it taken out.
@@ -24,7 +34,7 @@ const normal = (name) => String(name).replace(/[-\s.]+/g, '_');
 export function shownOutput(output, declared, ownerEmail = '') {
   const email = String(ownerEmail || '').trim();
   const raw = textOf(output.value);
-  const value = email ? raw.replace(new RegExp(email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), "(the owner's email)") : raw;
+  const value = email ? raw.replace(addressPattern(email), "(the owner's email)") : raw;
   const cleared = output.sensitive === false ? declared !== true : output.sensitive === undefined || output.sensitive === null ? declared === false : false;
   const show = cleared && !NEVER_SHOW_NAME.test(normal(output.name)) && !NEVER_SHOW_VALUE.test(value);
   return { key: String(output.name), value: show ? value : HIDDEN_VALUE, sensitive: !show };

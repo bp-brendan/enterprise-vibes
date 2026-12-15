@@ -4,7 +4,7 @@ import { friendlyIbmError } from './platformLimits.js';
 
 /* ---------- Upstream (IBM Cloud) failures ---------- */
 
-const EMAIL_RE = /[^\s@"'<>(),;:]+@[^\s@"'<>(),;:]+\.[a-z]{2,}/gi;
+const EMAIL_RE = /[^\s@"'<>(),;:]+(?:@|%(?:25)*40)[^\s@"'<>(),;:]+\.[a-z]{2,}/gi;
 
 /**
  * Words from an IBM Cloud answer, on one line: a JSON body (or a message with JSON inside) gives its `message`, markup

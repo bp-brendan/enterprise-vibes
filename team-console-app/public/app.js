@@ -2515,7 +2515,7 @@ function extendButton(b) {
 }
 
 /** Deploy a draft (or retry a failed deploy) through Workplane: members are Viewers in IBM Cloud Projects. */
-async function deployFromWorkplane(projectId, control) {
+async function deployFromWorkplane(projectId, control, ownerEmail) {
   return optimistic({
     key: `deploy:${projectId}`,
     control,
@@ -2524,7 +2524,7 @@ async function deployFromWorkplane(projectId, control) {
       refreshDeployNote(projectId);
       return () => {};
     },
-    request: () => api(`/api/projects/${encodeURIComponent(projectId)}/deploy`, { method: 'POST', body: '{}' }),
+    request: () => api(`/api/projects/${encodeURIComponent(projectId)}/deploy`, { method: 'POST', body: JSON.stringify(ownerEmail === undefined ? {} : { ownerEmail }) }),
     reconcile: (resp) => {
       closeProjectStatusPopover();
       state.projects = (state.projects || []).map((p) => (p.id === projectId ? { ...p, ...resp.project, owner: p.owner } : p));
@@ -2538,6 +2538,61 @@ async function deployFromWorkplane(projectId, control) {
     failToast: 'Deploy didn’t start. The reason is next to the Deploy button.',
     saved: 'Deploy started. The project tile shows progress.'
   });
+}
+
+/**
+ * Deploy on a project: when the template asks for an owner nobody set, the person deploying sees whose it will be
+ * (the project's owner, also when an Admin deploys it for them) and can change it first. Otherwise it deploys at once.
+ */
+async function askOwnerThenDeploy(proj, control) {
+  const group = control.closest('.tc-btn-group, .tc-error-note-actions') || control;
+  const shown = group.nextElementSibling;
+  if (shown?.classList.contains('tc-owner-confirm')) return shown.querySelector('input')?.focus();
+  deployErrors.delete(proj.id);
+  control.disabled = true;
+  let owner;
+  try {
+    owner = await api(`/api/projects/${encodeURIComponent(proj.id)}/deploy-owner`);
+  } catch (err) {
+    deployErrors.set(proj.id, err);
+    refreshDeployNote(proj.id);
+    return;
+  } finally {
+    control.disabled = false;
+  }
+  if (!owner?.needed) return deployFromWorkplane(proj.id, control);
+  const input = el('input', { type: 'email', id: 'tc-draft-owner', class: 'tc-input', value: owner.email || '', readonly: owner.canChange ? undefined : true, autocomplete: 'off', 'aria-describedby': 'tc-draft-owner-help' });
+  const close = () => {
+    box.remove();
+    group.hidden = false;
+    control.focus();
+  };
+  const box = el('form', {
+    class: 'tc-deploy-confirm tc-owner-confirm',
+    'aria-label': `Deploy ${proj.name}`,
+    onSubmit: (ev) => {
+      ev.preventDefault();
+      deployFromWorkplane(proj.id, ev.submitter || control, owner.canChange ? input.value.trim() : undefined);
+    },
+    onKeydown: (ev) => {
+      if (ev.key !== 'Escape') return;
+      ev.stopPropagation();
+      close();
+    }
+  }, [
+    el('label', { class: 'tc-label', for: 'tc-draft-owner', text: 'Owner email' }),
+    input,
+    el('p', { id: 'tc-draft-owner-help', class: 'tc-muted-sm', text: owner.canChange ? 'Who signs in first as the owner of what this deploys. People with access to the project in IBM Cloud Projects can see it.' : 'Who owns what this deploys. Set by your team catalog.' }),
+    el('div', { class: 'tc-btn-group' }, [
+      el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-xs', text: 'Deploy' }),
+      el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Cancel', onClick: close })
+    ])
+  ]);
+  group.after(box);
+  group.hidden = true; // one Deploy at a time
+  if (activeStatusPopover?.node.contains(box)) activeStatusPopover.place();
+  else box.scrollIntoView?.({ block: 'nearest' });
+  input.focus({ preventScroll: true });
 }
 
 /** The last refused Deploy per project or template, shown next to its Deploy button until the next try. */
@@ -2566,7 +2621,7 @@ function deployButton(proj, { primary = true, retry = false } = {}) {
     text: retry ? 'Deploy again' : 'Deploy',
     title: "Workplane validates, approves and deploys it under your team's rules (the project's owner or an Admin)",
     disabled: isInFlight(`deploy:${proj.id}`),
-    onClick: (ev) => deployFromWorkplane(proj.id, ev.currentTarget)
+    onClick: (ev) => askOwnerThenDeploy(proj, ev.currentTarget)
   });
 }
 
@@ -3381,19 +3436,24 @@ function openProjectStatusPopover(proj, anchorBtn) {
   document.body.appendChild(pop);
   anchorBtn.setAttribute('aria-expanded', 'true');
 
-  const rect = anchorBtn.getBoundingClientRect();
-  const pw = pop.offsetWidth || 280;
-  const ph = pop.offsetHeight || 120;
-  const left = Math.max(12, Math.min(rect.right - pw, window.innerWidth - pw - 12));
-  const below = rect.bottom + 8 + ph <= window.innerHeight - 12;
-  const top = below ? rect.bottom + 8 : Math.max(12, rect.top - ph - 8);
-  pop.style.left = `${left}px`;
-  pop.style.top = `${top}px`;
+  const place = () => {
+    if (!anchorBtn.isConnected) return;
+    const rect = anchorBtn.getBoundingClientRect();
+    const pw = pop.offsetWidth || 280;
+    const ph = pop.offsetHeight || 120;
+    const left = Math.max(12, Math.min(rect.right - pw, window.innerWidth - pw - 12));
+    const below = rect.bottom + 8 + ph <= window.innerHeight - 12;
+    const top = below ? rect.bottom + 8 : Math.max(12, Math.min(rect.top - ph - 8, window.innerHeight - ph - 12));
+    pop.style.left = `${left}px`;
+    pop.style.top = `${top}px`;
+  };
+  place();
 
   const onDocClick = (e) => {
     if (!pop.contains(e.target) && !anchorBtn.contains(e.target)) closeProjectStatusPopover();
   };
-  const onDismiss = () => closeProjectStatusPopover();
+  // Typing an owner's email: a phone's keyboard scrolls and resizes the page, which mustn't close it.
+  const onDismiss = () => (pop.querySelector('.tc-owner-confirm') ? place() : closeProjectStatusPopover());
   setTimeout(() => {
     document.addEventListener('click', onDocClick);
     window.addEventListener('scroll', onDismiss, { capture: true, passive: true });
@@ -3402,6 +3462,7 @@ function openProjectStatusPopover(proj, anchorBtn) {
   activeStatusPopover = {
     node: pop,
     anchor: anchorBtn,
+    place,
     cleanup: () => {
       document.removeEventListener('click', onDocClick);
       window.removeEventListener('scroll', onDismiss, true);
@@ -5775,7 +5836,7 @@ function openNewProjectDrawer(initialTab = 'team') {
       }
 
       // Admins adding templates: what the deploy profile can do with them, before they add one.
-      const addNote = () => (state.me?.oneClickDeployProfile === false ? null : el('p', { class: 'tc-muted-sm tc-add-iam-note', role: 'note', text: 'Templates you add to the team catalog deploy with Workplane’s deploy profile, which holds an account-wide IAM Identity role (it can manage the account’s service IDs, API keys and trusted profiles) and creates resources only in your allowed resource groups.' }));
+      const addNote = () => (state.me?.oneClickDeployProfile === false ? null : el('p', { class: 'tc-muted-sm tc-add-iam-note', role: 'note', text: 'Templates you add to the team catalog deploy with Workplane’s deploy profile, which holds an account-wide IAM Identity role (it can manage the account’s service IDs, API keys and trusted profiles) and creates resources only in your allowed resource groups. Deploys run with access to Workplane’s own data and to account access settings. Only add templates you trust.' }));
       if (activeTab === 'ibm') {
         content.appendChild(addNote() || document.createTextNode(''));
         // The public catalog is searched live on the server; Recommended leads when there's no query.

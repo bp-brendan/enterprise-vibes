@@ -252,7 +252,7 @@ function inputsPrefilled(list) {
 export const MAX_CATALOG_INPUTS = 200;
 export const MAX_DEFAULT_BYTES = 8192;
 
-function isSensitiveInput(v) {
+export function isSensitiveInput(v) {
   return v?.sensitive === true || v?.secure === true || /password|secure/i.test(String(v?.type || ''));
 }
 function isReadOnlyInput(v) {
@@ -1797,11 +1797,12 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
    * the account is refused instead, because a pre-release version is included in what's shared.
    */
   const usable = new Set();
+  const SHARED_FLAGS = ['share_enabled', 'share_with_all', 'share_with_ibm', 'publish_approved', 'public_approved', 'ibm_approved', 'public_published'];
   async function cmMakeUsable(offering, version) {
     const locator = String(version?.version_locator || '');
     const state = String(version?.state?.current || '').toLowerCase();
     if (!locator || state !== 'new') return;
-    const shared = [offering, offering?.publish].some((o) => o && (o.share_enabled === true || o.share_with_all === true || o.share_with_ibm === true || o.public_published === true));
+    const shared = [offering, offering?.publish].some((o) => o && SHARED_FLAGS.some((k) => o[k] === true));
     if (shared) throw httpError(422, `Version ${version.version} is still a draft, and this product is shared outside your account, so Workplane didn't make it available. An Admin reviews it in Catalog Management and chooses Ready to share.`);
     const res = await fetchImpl(`${cmRoot()}/versions/${encodeURIComponent(locator)}/prerelease-publish`, { method: 'POST', headers: await cmHeaders() });
     if (!res.ok) {

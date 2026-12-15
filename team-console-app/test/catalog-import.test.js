@@ -825,11 +825,13 @@ test('imported versions become pre-releases, so the deploy profile (catalog View
     assert.equal(t.cm.published().length, before + 1);
     // Shared outside the account: a pre-release would be included, so Workplane refuses and says who decides.
     v.state.current = 'new';
-    off.share_enabled = true;
-    await assert.rejects(createCatalogService(t.cfg, { iamClient: fakeIam, fetchImpl: t.cm.fetchImpl }).ensureVersionUsable(v.version_locator), (err) => err.statusCode === 422 && /shared outside your account/.test(err.message));
+    for (const flag of ['share_enabled', 'share_with_all', 'share_with_ibm', 'public_published', 'publish_approved', 'public_approved', 'ibm_approved']) {
+      off[flag] = true;
+      await assert.rejects(createCatalogService(t.cfg, { iamClient: fakeIam, fetchImpl: t.cm.fetchImpl }).ensureVersionUsable(v.version_locator), (err) => err.statusCode === 422 && /shared outside your account/.test(err.message), flag);
+      off[flag] = false;
+    }
     assert.equal(t.cm.published().length, before + 1);
     // A version an Admin manages (validated) is left as it is.
-    off.share_enabled = false;
     v.state.current = 'validated';
     await createCatalogService(t.cfg, { iamClient: fakeIam, fetchImpl: t.cm.fetchImpl }).ensureVersionUsable(v.version_locator);
     assert.equal(v.state.current, 'validated');

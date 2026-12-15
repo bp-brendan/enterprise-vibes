@@ -18,7 +18,9 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 - **First sign-in:** after the deploy, the project panel tells that person what happens next, such as the set-your-password email or Google, without showing anyone the one-time sign-in link.
 - **Outputs and needs-attention items** are read from each configuration; IBM's list doesn't include them. More than 50 projects are listed.
 - **Architecture diagrams** read Terraform state from the documented Schematics address, in the workspace's own region.
-- **Self-destruct timer:** a project whose configurations can't be read, or with an earlier version that may still hold resources (deployed, or a deploy or undeploy that failed partway), is never marked torn down.
+- **An Admin who deploys a member's draft** doesn't become its owner: **Deploy** shows the project's owner first, and you can change it.
+- **Adding a template** now says plainly that deploys run with access to Workplane's own data and to account access settings, so only add templates you trust. For teams that can't accept that, the docs explain `one_click_deploy_profile = false`.
+- **Self-destruct timer:** a project whose configurations can't be read, or with an earlier version that may still hold resources, is never marked torn down. Each undeploy is asked for once, and removing the failure tag now really tries once more.
 - **Two new checks** (outputs and plan warnings): `projects_authorizations_note` when IBM Cloud Projects isn't set up in the account yet, and `deploy_lite_note` when the account's free Lite instances are in a group deploys can't reach. [More](../docs/team-console.md#one-click-deploy-templates).
 
 **Errors you can read**

@@ -5,6 +5,8 @@ import fs from 'node:fs/promises';
 import { loadConfig } from '../src/config.js';
 import { canChangeOwner, isEmail, ownerEmailInput } from '../public/ownerEmail.js';
 import { firstVisitNote } from '../public/projectTile.js';
+import { shownOutput } from '../src/outputs.js';
+import { plainText } from '../src/upstream.js';
 import { createDeployPipeline } from '../src/services/deployPipeline.js';
 import { createProjectsService } from '../src/services/ibmProjects.js';
 import { createFakeIbmCloud } from './fakes/ibmCloud.js';
@@ -122,10 +124,10 @@ test('Deploy on an older draft sets its owner once, keeps its inputs, and never 
     assert.equal(patches(t).length, 0, 'an app that has been deployed keeps its owner');
   });
   await using({ item: entry({ variables: [...VARS, { key: 'api_key', type: 'password' }] }) }, async (t) => {
-    const id = await draft(t, { api_key: 'ref:secret' });
+    const id = await draft(t); // IBM Cloud never returns the secret, so nothing in the configuration says it's set
     const r = await t.call(ADMIN, 'POST', `/api/projects/${id}/deploy`, {});
     assert.equal(patches(t).length, 0);
-    assert.match(r.data.warning, /couldn't set you as this project's owner/);
+    assert.match(r.data.warning, /couldn't set this project's owner/);
   });
   await using({ cloudOptions: { patchDrops: 'resource_group_name' } }, async (t) => {
     const id = await draft(t);
@@ -134,6 +136,54 @@ test('Deploy on an older draft sets its owner once, keeps its inputs, and never 
     assert.match(r.data.error, /changed other settings .* nothing was deployed/);
     assert.equal(t.config().state, 'draft');
   });
+});
+
+test("an Admin deploying a member's draft: the project's owner is shown, kept and changeable; only whoever may deploy sees it", async () => {
+  const memberDraft = async (t) => {
+    await t.start(USER, { inputs: { admin_email: '' } });
+    return [...t.cloud.projects.keys()][0];
+  };
+  await using({}, async (t, logs) => {
+    const id = await memberDraft(t);
+    const asked = await t.call(ADMIN, 'GET', `/api/projects/${id}/deploy-owner`);
+    assert.deepEqual(asked.data, { needed: true, email: USER, canChange: true });
+    assert.equal((await t.call(ADMIN, 'POST', `/api/projects/${id}/deploy`, { ownerEmail: 'nope' })).status, 400);
+    const r = await t.call(ADMIN, 'POST', `/api/projects/${id}/deploy`, {});
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(t.sent().admin_email, USER);
+    assert.ok(!JSON.stringify(r.data).includes(USER));
+    assert.ok(!logs.join('\n').includes(USER));
+  });
+  await using({}, async (t) => {
+    await t.start(ADMIN, { inputs: { admin_email: '' } });
+    const r = await t.call(USER, 'GET', `/api/projects/${[...t.cloud.projects.keys()][0]}/deploy-owner`);
+    assert.equal(r.status, 403);
+    assert.ok(!JSON.stringify(r.data).includes(ADMIN));
+  });
+  for (const [chosen, sent] of [['priya@corp.example', 'priya@corp.example'], ['', undefined]]) {
+    await using({}, async (t) => {
+      const id = await memberDraft(t);
+      assert.equal((await t.call(ADMIN, 'POST', `/api/projects/${id}/deploy`, { ownerEmail: chosen })).status, 200);
+      assert.equal(t.sent().admin_email, sent);
+    });
+  }
+  await using({ item: entry({ team: { oneClick: true, hidden: ['admin_email'] } }) }, async (t) => {
+    const id = await memberDraft(t);
+    delete t.config().definition.inputs.admin_email;
+    assert.equal((await t.call(ADMIN, 'GET', `/api/projects/${id}/deploy-owner`)).data.canChange, false);
+    await t.call(ADMIN, 'POST', `/api/projects/${id}/deploy`, { ownerEmail: 'priya@corp.example' });
+    assert.equal(t.sent().admin_email, USER, 'a hidden input is not changeable');
+  });
+});
+
+test('URL-encoded forms of the address are masked too', () => {
+  const email = 'maya.k+lab@corp.example';
+  const shown = (value) => shownOutput({ name: 'studio_url', value, sensitive: false }, undefined, email).value;
+  for (const form of [email, email.toUpperCase(), encodeURIComponent(email), 'maya.k%2blab%40corp%2Eexample', encodeURIComponent(encodeURIComponent(email)), [...email].map((c) => `%${c.charCodeAt(0).toString(16)}`).join('')]) {
+    assert.equal(shown(`https://studio.workplane.example/hi?u=${form}&x=1`), "https://studio.workplane.example/hi?u=(the owner's email)&x=1", form);
+  }
+  assert.equal(shown('https://studio.workplane.example/mayaxk+lab@corp.example'), 'https://studio.workplane.example/mayaxk+lab@corp.example');
+  assert.equal(plainText('User user%40corp.example already exists'), 'User (email address) already exists');
 });
 
 test('an approved agent request: the owner is the person the agent works for, not the Admin who approved it', async () => {
