@@ -91,6 +91,7 @@ export async function focusProblems(page, root, max = 25) {
   const problems = [];
   for (let i = 0; i < max; i += 1) {
     await page.keyboard.press('Tab');
+    await page.waitForTimeout(40); // let scroll-into-view and :focus styles settle
     const info = await page.evaluate((sel) => {
       const a = document.activeElement;
       const scope = document.querySelector(sel);
@@ -105,6 +106,7 @@ export async function focusProblems(page, root, max = 25) {
         const y = Math.min(Math.max(r.top + Math.min(r.height / 2, 10), 0), innerHeight - 1);
         const hit = document.elementFromPoint(x, y);
         obscured = Boolean(hit && hit !== a && !a.contains(hit) && !hit.contains(a) && !(a.labels && [...a.labels].some((l) => l.contains(hit))));
+        if (obscured) obscured = `${hit.tagName.toLowerCase()}${hit.id ? `#${hit.id}` : ''}.${String(hit.className || '').split(' ')[0]}`;
       }
       const name = (a.getAttribute('aria-label') || a.textContent || a.tagName).trim().replace(/\s+/g, ' ').slice(0, 40);
       return { name, id: a.id, ring, obscured, hidden: !r.width || !r.height };
@@ -112,7 +114,7 @@ export async function focusProblems(page, root, max = 25) {
     if (info.outside) break;
     if (info.hidden) continue;
     if (!info.ring) problems.push(`no visible focus ring on ${info.id ? `#${info.id}` : ''} "${info.name}"`);
-    if (info.obscured) problems.push(`focused ${info.id ? `#${info.id}` : ''} "${info.name}" is covered by another element`);
+    if (info.obscured) problems.push(`focused ${info.id ? `#${info.id}` : ''} "${info.name}" is covered by ${info.obscured}`);
   }
   return [...new Set(problems)];
 }
