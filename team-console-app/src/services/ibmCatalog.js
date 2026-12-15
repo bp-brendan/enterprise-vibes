@@ -1585,10 +1585,11 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
 
   /**
    * The offerings in one catalog whose name is exactly `name` (case ignored), as full documents: list offerings
-   * narrowed on the server with its `name` filter, then Get offering for each match (at most 5). Never a full scan.
+   * narrowed on the server, then Get offering for each match (at most 5). Never a full scan. Catalog Management's
+   * `name` filter matches an offering's label, not its name, so it gets the template's label.
    */
-  async function cmOfferingsNamed(catalogId, name) {
-    const qs = new URLSearchParams({ name: String(name), limit: '100' });
+  async function cmOfferingsNamed(catalogId, name, label) {
+    const qs = new URLSearchParams({ name: String(label), limit: '100' });
     const res = await fetchImpl(`${cmRoot()}/catalogs/${encodeURIComponent(catalogId)}/offerings?${qs}`, { headers: await cmHeaders() });
     const data = await cmJson(res, 'List offerings');
     const want = String(name).trim().toLowerCase();
@@ -1622,17 +1623,18 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
   }
 
   let accountCatalogsCache = null;
-  /** IDs of this account's own private catalogs (list catalogs; cached 15 minutes). Throws when it can't be read. */
-  async function cmAccountCatalogIds() {
-    if (accountCatalogsCache && Date.now() - accountCatalogsCache.at < 15 * 60 * 1000) return accountCatalogsCache.ids;
+  /** IDs of this account's own catalogs, disabled ones included (list catalogs; cached 15 minutes unless `fresh`). Throws when it can't be read. */
+  async function cmAccountCatalogIds({ fresh = false } = {}) {
+    if (!fresh && accountCatalogsCache && Date.now() - accountCatalogsCache.at < 15 * 60 * 1000) return accountCatalogsCache.ids;
     const res = await fetchImpl(`${cmRoot()}/catalogs`, { headers: await cmHeaders() });
     if (res.status === 401 || res.status === 403) {
       logError('List catalogs refused', new Error(`List catalogs returned ${res.status}`));
       throw httpError(422, "Workplane can't read this account's private catalogs: its trusted profile needs the Viewer role on Catalog Management. Update Workplane, then retry.");
     }
     const data = await cmJson(res, 'List catalogs');
-    const ids = (Array.isArray(data?.resources) ? data.resources : []).filter((c) => c?.id && c.disabled !== true).map((c) => String(c.id));
-    accountCatalogsCache = { at: Date.now(), ids };
+    const list = (Array.isArray(data?.resources) ? data.resources : []).filter((c) => c?.id);
+    const ids = list.map((c) => String(c.id));
+    accountCatalogsCache = { at: Date.now(), ids, disabled: new Set(list.filter((c) => c.disabled === true).map((c) => String(c.id))) };
     return ids;
   }
 
@@ -1643,8 +1645,9 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
    * source }` or null. Listing the account's catalogs needs Catalog Management Viewer.
    */
   async function cmFindOffering({ name, flavor = '' } = {}) {
-    if (!String(name || '').trim() || !isCuratedArchitecture({ name })) return null;
-    const community = pickOffering(await cmOfferingsNamed(COMMUNITY_CATALOG_ID, name).catch((err) => (logError('Community catalog lookup failed', err), [])), name, flavor);
+    const curated = CURATED_IBM_ARCHITECTURES.find((c) => c.name.toLowerCase() === String(name || '').trim().toLowerCase());
+    if (!curated) return null;
+    const community = pickOffering(await cmOfferingsNamed(COMMUNITY_CATALOG_ID, name, curated.label).catch((err) => (logError('Community catalog lookup failed', err), [])), name, flavor);
     if (community) return { catalogId: COMMUNITY_CATALOG_ID, offeringId: String(community.id), source: 'community' };
     let ids;
     try {
@@ -1656,8 +1659,8 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
     const skip = new Set([String(config.teamCatalogId || ''), COMMUNITY_CATALOG_ID, PUBLIC_CATALOG_ID].map((id) => id.toLowerCase()));
     // The best match across every catalog, not the first one listed.
     const found = [];
-    for (const id of ids.filter((c) => !skip.has(c.toLowerCase())).slice(0, 50)) {
-      const hit = pickOffering(await cmOfferingsNamed(id, name).catch((err) => (logError(`Catalog ${id} lookup failed`, err), [])), name, flavor);
+    for (const id of ids.filter((c) => !skip.has(c.toLowerCase()) && !accountCatalogsCache.disabled.has(c)).slice(0, 50)) {
+      const hit = pickOffering(await cmOfferingsNamed(id, name, curated.label).catch((err) => (logError(`Catalog ${id} lookup failed`, err), [])), name, flavor);
       if (hit) found.push(hit);
     }
     const best = pickOffering(found, name, flavor);

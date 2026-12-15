@@ -139,7 +139,7 @@ export function createCatalogImporter({ config, store, catalogService, onChange 
         if (!isCuratedArchitecture(entry)) throw httpError(422, NOT_ALLOWED);
       } else {
         // Another public catalog is fine; one of this account's own private catalogs isn't (fails closed).
-        const own = cm.accountCatalogIds ? await cm.accountCatalogIds().catch(() => null) : [];
+        const own = cm.accountCatalogIds ? await cm.accountCatalogIds({ fresh: true }).catch(() => null) : [];
         if (!own || own.some((c) => String(c).toLowerCase() === id)) throw httpError(422, NOT_ALLOWED);
       }
     }

@@ -568,9 +568,10 @@ const evOffering = (id, versions, extra = {}) => ({ id, name: 'Enterprise-Vibes'
 
 /**
  * Routes for the Community catalog, the account's catalogs and their offerings (`catalogs`: id → full offerings).
- * List offerings answers like Catalog Management without `digest`: IDs and names only, narrowed by `name`.
+ * List offerings answers like Catalog Management without `digest`: IDs and names only. Its `name`
+ * filter matches the label, not the name (checked against the live API).
  */
-function accountCatalogs({ community = [], catalogs = {}, listStatus = 200 } = {}) {
+function accountCatalogs({ community = [], catalogs = {}, disabled = [], listStatus = 200 } = {}) {
   const all = { [COMMUNITY_CATALOG_ID]: community, ...catalogs };
   const seen = [];
   const routes = async (method, p, url) => {
@@ -578,13 +579,13 @@ function accountCatalogs({ community = [], catalogs = {}, listStatus = 200 } = {
     if (p === '/catalogs') {
       seen.push('catalogs');
       if (listStatus !== 200) return { status: listStatus, body: { message: 'forbidden' } };
-      return { body: { resources: [{ id: TEAM, label: 'Team' }, ...Object.keys(catalogs).map((id) => ({ id, label: id }))] } };
+      return { body: { resources: [{ id: TEAM, label: 'Team' }, ...Object.keys(catalogs).map((id) => ({ id, label: id, disabled: disabled.includes(id) }))] } };
     }
     let m = p.match(/^\/catalogs\/([^/]+)\/offerings$/);
     if (m && m[1] !== TEAM) {
       const name = url.searchParams.get('name');
       seen.push(`${name ? 'named' : 'scan'}:${m[1]}${url.searchParams.has('digest') ? ':digest' : ''}`);
-      const list = (all[m[1]] || []).filter((o) => !name || o.name.toLowerCase().includes(name.toLowerCase()));
+      const list = (all[m[1]] || []).filter((o) => !name || String(o.label || '').toLowerCase().includes(name.toLowerCase()));
       return { body: { resources: list.map((o) => ({ id: o.id, name: o.name })), total_count: list.length } };
     }
     m = p.match(/^\/catalogs\/([^/]+)\/offerings\/([^/]+)$/);
@@ -601,7 +602,7 @@ function accountCatalogs({ community = [], catalogs = {}, listStatus = 200 } = {
 test("a curated template that isn't in IBM's public catalog is found in the account's private catalogs, by flavor", async () => {
   const fake = accountCatalogs({
     catalogs: {
-      'acct-a': [evOffering('ev-carbon-only', [evVersion('2.4.4', 'carbon')]), { id: 'other', name: 'enterprise-vibes-extra', kinds: [{ versions: [evVersion('9.0.0', 'quickstart')] }] }],
+      'acct-a': [evOffering('ev-carbon-only', [evVersion('2.4.4', 'carbon')]), { id: 'other', name: 'enterprise-vibes-extra', label: 'Enterprise Vibes Clubhouse Extra', kinds: [{ versions: [evVersion('9.0.0', 'quickstart')] }] }],
       'acct-b': [evOffering('ev-1', [evVersion('2.1.2', 'quickstart', { deprecated: true }), evVersion('2.4.3', 'quickstart'), evVersion('2.4.4', 'quickstart'), evVersion('2.4.5', 'quickstart', { state: { current: 'new' } }), evVersion('2.4.4', 'carbon')])]
     }
   });
@@ -705,7 +706,8 @@ test('a name that is not a curated template never reads other catalogs', async (
 });
 
 test("an entry pointing at one of the account's private catalogs is refused unless it's a curated template found there", async () => {
-  const fake = accountCatalogs({ catalogs: { 'abcd0000-0000-4000-8000-000000000001': [{ id: 'secret-1', name: 'internal-thing', kinds: [{ versions: [evVersion('1.0.0', 'quickstart')] }] }] } });
+  for (const disabled of [[], ['abcd0000-0000-4000-8000-000000000001']]) {
+  const fake = accountCatalogs({ disabled, catalogs: { 'abcd0000-0000-4000-8000-000000000001': [{ id: 'secret-1', name: 'internal-thing', kinds: [{ versions: [evVersion('1.0.0', 'quickstart')] }] }] } });
   const t = await setup({ routes: fake.routes });
   try {
     // A repo or picker entry whose console link names a private catalog in this account.
@@ -719,6 +721,7 @@ test("an entry pointing at one of the account's private catalogs is refused unle
     assert.equal(t.cm.imports().length, 0);
   } finally {
     await t.cleanup();
+  }
   }
 });
 
