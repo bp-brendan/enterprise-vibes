@@ -730,15 +730,21 @@ test('use case apps: added in order of use, apps already on keep their places; A
   const ids = (list) => list.filter((a) => a.visibility !== 'excluded').map((a) => a.id);
   const fresh = [app('a'), app('b'), app('c'), app('partner-center')];
   assert.deepEqual(ids(withAppsAdded(fresh, ['partner-center', 'b'])), ['partner-center', 'b'], 'the use case order wins on an empty Home');
-  const some = [app('a', 'included'), app('b', 'available'), app('c'), app('partner-center')];
-  const next = withAppsAdded(some, ['partner-center', 'b', 'missing']);
-  assert.deepEqual(ids(next), ['a', 'b', 'partner-center']);
-  assert.equal(next.find((a) => a.id === 'b').visibility, 'available', 'an app already on keeps who sees it');
+  const onHome = (list) => list.filter((a) => a.visibility === 'included').map((a) => a.id);
+  const some = [app('c', 'included'), app('a', 'included'), app('b', 'available'), app('d'), app('partner-center')];
+  const next = withAppsAdded(some, ['partner-center', 'b', 'a', 'missing']);
+  assert.deepEqual(onHome(next), ['c', 'a', 'partner-center', 'b'], 'apps on Home keep their places; the rest follow in order of use');
+  // Home is empty for everyone while every app is only "Members can add it": picking a use case must still fill it.
+  const allOptional = ['a', 'b', 'partner-center'].map((id) => app(id, 'available'));
+  const filled = withAppsAdded(allOptional, ['partner-center', 'a']);
+  assert.deepEqual(onHome(filled), ['partner-center', 'a']);
+  assert.equal(filled.find((a) => a.id === 'b').visibility, 'available', 'apps outside the use case are left alone');
   assert.equal(next.length, some.length, 'no app is lost');
   const sets = appJs.slice(appJs.indexOf('const APP_STARTER_SETS = ['), appJs.indexOf('function starterSets('));
   assert.match(sets, /id: 'partner'[^\n]*apps: \['partner-center', 'partner-plus'/);
   const drawer = appJs.slice(appJs.indexOf('function openAppsDrawer('), appJs.indexOf('function showTab()', appJs.indexOf('function openAppsDrawer(')));
   assert.match(drawer, /const scope = category === 'all' \? \[\]/, 'Add all only within a use case');
+  assert.match(drawer, /useCaseOrder\(\) \? useCaseOrder\(\)\.includes\(a\.id\)/, 'the filter lists exactly what the Home tile counts');
   assert.match(drawer, /text: 'Clear all'/);
 });
 

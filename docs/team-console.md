@@ -554,7 +554,7 @@ See what a project actually deployed, as a diagram that follows IBM's [technical
 
 ## Project owners
 
-Each project shows who owns it: **Started by** the person who started it from Workplane, or **Created by** the person who created it in the IBM Cloud console (or before it was imported), with a small avatar at the bottom left of its Home tile and an **Owner** row in its details.
+Each project's details show who owns it: **Started by** the person who started it from Workplane, or **Created by** the person who created it in the IBM Cloud console (or before it was imported), in the **Owner** row of its details.
 
 - **Started from Workplane:** recorded when the project is created (older projects: the opaque `workplane-owner` timer tag matched to a team member).
 - **Created in IBM Cloud or imported:** IBM Cloud Resource Controller's `created_by` for the project instance (the Projects API doesn't return a creator), matched to a team member, or else to an account user through IBM Cloud user management.

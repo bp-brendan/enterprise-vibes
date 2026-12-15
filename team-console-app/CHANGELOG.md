@@ -12,7 +12,11 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 - **Long names stay in their box.** Resource and group names are shortened by how wide they are, so capitals no longer run over the edge.
 - **Change the colours in the `carbon-diagram-style` skill:** `color.Networking: Cyan 50, Cyan 30` (light, dark). Status colours (and magenta, which looks like red), unknown swatches and steps outside IBM's range are refused, keep the default and are explained to Admins in the viewer. Edited copies of the skill keep working and get the new colours; a colour setting that no longer works goes back to the default by itself instead of undoing all of them.
 - **Use case tiles on an empty Apps area:** the app icons and "+N more" are now the button that shows the apps, in line at the bottom of each tile. The separate **See apps** link is gone.
-- **Project tiles:** "Started by" or "Created by", with the avatar, is now at the bottom left of the tile, with **Details** on the right.
+- **Project tiles** no longer show who started or created the project. It's in the project's details, under **Owner**.
+- **Clear all** in Manage team apps is now quiet text instead of a button.
+- **Switching an app on or off in Manage team apps** slides its options open and closed and keeps your place in the list. Quick changes to several apps are all saved.
+- **Fix: a use case's app count** on Home now matches what Manage team apps lists for it, and what Add all adds. Both use one list.
+- **Fix: picking a use case did nothing** when the apps were all set to **Members can add it**. It now shows that use case's apps to everyone, as **Add all** does.
 - **Use cases add their apps in order of use,** so Partner Center comes first for Partner & ISV. Picking one confirms with a toast that offers **Undo**; the "From … · Change" line is gone. **Manage team apps** lists a use case in the same order and adds **Add all** (within a use case) and **Clear all** (every app), each with Undo. They replace the panel's "Start from a use case" picker.
 - **Fixes on project tiles:** the self-destruct bar reaches both edges.
 - **Text links beside buttons,** such as **Manage in IBM Cloud** and **Change settings**, match the buttons' text size.
