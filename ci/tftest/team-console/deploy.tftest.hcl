@@ -27,7 +27,7 @@ run "deploy_profile_least_privilege" {
     error_message = "IAM Identity gets IBM's documented roles for the temporary service ID and API key, and no more."
   }
   assert {
-    condition     = alltrue([for p in module.team_console_core.deploy_access_policies : p.resource_group_id == "0123456789abcdef0123456789abcdef" if p.service == "all-services"])
+    condition     = alltrue([for p in module.team_console_core.deploy_access_policies : p.resource_group_id == "0123456789abcdef0123456789abcdef" if p.service == "all-services"]) # pragma: allowlist secret
     error_message = "Deploy access must be scoped to the Workplane resource group."
   }
   assert {
