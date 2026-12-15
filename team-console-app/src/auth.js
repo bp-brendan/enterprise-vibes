@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { OWNER_SIGNIN_MODES } from './config.js';
 import { httpError, logError } from './errors.js';
 import { MAX_WRITE_KEYS_PER_PERSON, WRITE_KEY_TTLS } from './agentActions.js';
+import { MCP_ACTIVE_KEY_LIMIT, MEMBER_KEY_LIMIT, limitMessages } from './platformLimits.js';
 import { outageError } from './outage.js';
 import { createRoleGrace, graceMessage, isIamOutage, lowerRole } from './roleGrace.js';
 
@@ -458,14 +459,14 @@ export function createAuthManager(
         throw Object.assign(httpError(400, message), { code: 'key_cap', replace: unused ? { id: unused.id, label: unused.label } : null });
       };
       if (write && ownStatic.filter((rec) => rec.access === 'write').length >= MAX_WRITE_KEYS_PER_PERSON) {
-        atCap(ownStatic.filter((rec) => rec.access === 'write'), `Maximum of ${MAX_WRITE_KEYS_PER_PERSON} active write keys per person reached; revoke one first.`);
+        atCap(ownStatic.filter((rec) => rec.access === 'write'), limitMessages.writeKeys(MAX_WRITE_KEYS_PER_PERSON));
       }
       if (!replaced && !write && roleNorm === 'user' && cleanEmail) {
         const ownRead = ownStatic.filter((rec) => rec.access !== 'write');
-        if (ownRead.length >= 2) atCap(ownRead, 'Maximum of 2 active personal MCP keys reached; revoke an existing key first.');
+        if (ownRead.length >= MEMBER_KEY_LIMIT) atCap(ownRead, limitMessages.memberKeys());
       }
-      if (!replaced && activeList.length >= 25) {
-        atCap(ownStatic, 'Maximum of 25 active MCP tokens reached; revoke an unused key first.');
+      if (!replaced && activeList.length >= MCP_ACTIVE_KEY_LIMIT) {
+        atCap(ownStatic, limitMessages.teamKeys());
       }
       return pruneTokens([record, ...existing], currentMs);
     });

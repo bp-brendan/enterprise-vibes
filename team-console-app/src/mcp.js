@@ -4,6 +4,7 @@ import { applyDirectAppLinks } from './appLinks.js';
 import { eventsSince } from './skillFallback.js';
 import { notesForAgents } from '../public/starterNotes.js';
 import { httpError, isExposable, logError } from './errors.js';
+import { clientMessage } from './platformLimits.js';
 import { parseFrontmatter, skillInputs, skillTextForAgents } from './repo/schemas.js';
 import { WRITE_TOOL_NAMES } from './agentActions.js';
 import { toMermaid, toText } from '../public/architectureLayout.js';
@@ -644,8 +645,9 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
       if (Number.isInteger(err?.rpcCode)) {
         return jsonRpcError(id, err.rpcCode, err.message);
       }
-      if (isExposable(err)) {
-        return jsonRpcSuccess(id, { content: [{ type: 'text', text: `Error: ${err.message}` }], isError: true });
+      // A known IBM Cloud limit (platformLimits.js) reads the same to an agent as to a person.
+      if (isExposable(err) || err?.friendly) {
+        return jsonRpcSuccess(id, { content: [{ type: 'text', text: `Error: ${clientMessage(err)}` }], isError: true });
       }
       logError(`MCP ${method} failed`, err);
       return jsonRpcError(id, -32603, 'Internal error executing MCP request.');

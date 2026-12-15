@@ -590,6 +590,28 @@ When something is on fire, Admins tell the whole team at once: Admin view → **
 - **Saved at once.** Banners are kept in Workplane's own storage, never through the team repo or a pull request, so they can't wait on review. Each post, edit, keep and clear is in Activity with who did it.
 - **Off switch:** **Allow broadcast banners** in the same drawer, or `broadcasts.enabled` in console.json or in `fleet_policy` (which can also lock it).
 
+## Limits and guardrails
+
+Workplane runs on free IBM Cloud plans and inside your IAM rules, so it relies on a few limits. Each is explained before anyone hits it: Workplane checks first wherever a public API makes that cheap (key caps, the Ask allowance, sandboxes, allowed resource groups), and otherwise turns IBM Cloud's answer into what happened, why and what to do, never a raw error (`src/platformLimits.js`, one helper for every path: deploy and start project, team catalog import, notifications setup, Ask, key creation and MCP). Admins still see IBM Cloud's status and transaction ID next to the message. Members find the same rules, from the team's current settings, in **Manage team → What members can and can't do**.
+
+| Limit | Set by | What Workplane does |
+| --- | --- | --- |
+| One Lite instance per service per account (watsonx.ai, Object Storage, App ID, Event Notifications) | IBM Cloud | Reuses the account's Lite instances. A template that tries to create a second one fails in IBM Cloud; Workplane says the account already has its free instance and to reuse it. |
+| watsonx.ai Lite: 300,000 tokens a month for the account | IBM Cloud | Meters Ask per person and for the team and stops before the cap. If other apps in the account use the allowance up first, Ask says so and when it resets. |
+| Ask allowance per person each month | Your Admins | Checked before every Ask; the meter under Ask shows what's left and members can ask for more. |
+| Event Notifications Lite: 10 topics, 5 destinations, 10 subscriptions, 20 outbound webhooks | IBM Cloud | Creates one topic per event group only when routed, and only workplane- destinations. At a cap it says which one and to remove an unused destination or move to Standard. |
+| Members are Viewer in IBM Cloud Projects; only Workplane and Admins create, validate, approve and deploy | Your Admins (access groups) | Members start and deploy approved team catalog templates through Workplane, which acts as its own trusted profile. |
+| The one click deploy profile reaches Workplane's resource group (plus groups the Platform Team adds) | Your Admins | Refuses other groups before IBM Cloud; an access failure says an Admin can widen the Deploys access group. |
+| Allowed resource groups for deploys; templates that create their own group are Admins only | Your Admins | Checked before the project is created; members see only allowed groups. |
+| Projects with more than one configuration | Workplane | Admins deploy them in IBM Cloud Projects; Workplane shows the link. |
+| Projects on a self-destruct timer per person (default 3) | Your Admins | Shows "2 of 3 sandboxes in use" and disables Create at the limit. |
+| IBM Cloud Projects and Schematics quotas and rate limits | IBM Cloud | Retries with backoff and honours Retry-After; at a quota it says to remove an unused project or ask an Admin. |
+| Code Engine free tier: Workplane scales to zero when idle | IBM Cloud | The first request after a quiet spell takes 10-30 seconds; MCP clients should retry. console_keep_warm (paid) keeps one instance running. |
+| 25 active MCP keys and agent sign-ins per Workplane | Workplane | Checked before a key is made; offers to replace your oldest unused key, else an Admin revokes one. |
+| 2 personal keys per member (7 or 30 days), 5 agent sign-ins per person | Your Admins (on or off) | Checked before a key is made; off means members ask an Admin. |
+
+Workplane can't check these ahead, so it explains them when IBM Cloud answers: whether the account already has a Lite instance (that needs account-wide Resource Controller access Workplane doesn't have), account quotas in Projects and Schematics, and Event Notifications plan caps (the plan isn't readable through the Event Notifications API).
+
 ## What Workplane can do in your account
 
 The console runs as its own identity (an IBM Cloud trusted profile), not as you. That identity can only:

@@ -19,6 +19,14 @@ Workplane (formerly Teamspace, and before that Team Console) has its own release
 - New input `deploy_allowed_resource_groups` (all flavors, default empty, $0) lists other existing groups. With `one_click_deploy_profile`, each listed group gets the Deploys access group's Viewer on the group and Editor and Manager on its services, so IAM and the setting match. The app now gets `RESOURCE_GROUP_NAME` and `DEPLOY_ALLOWED_RESOURCE_GROUPS`.
 - Upgrade note: team catalog templates with no resource group input Workplane can fill become Admins only.
 
+**Friendly platform limits, and "What members can and can't do"** ([docs](../docs/team-console.md#limits-and-guardrails)). Every IBM Cloud limit Workplane relies on is explained before it's hit, and never shows up as a raw error mid-flow.
+
+- New **Limits and guardrails** table in the docs: each limit (one Lite instance per account, the watsonx.ai Lite allowance, Event Notifications Lite caps, IAM roles, the deploy profile, allowed resource groups, sandboxes, Projects and Schematics quotas, Code Engine scale to zero, MCP and member key caps), who sets it (IBM Cloud or your Admins) and what Workplane does.
+- One helper (`src/platformLimits.js`) turns IBM Cloud's limit answers into what happened, why and what to do, for deploy and start project, team catalog import, notifications setup, Ask and MCP. For example: "Your account already has its free watsonx.ai instance, and IBM Cloud allows one Lite instance per account. Workplane reuses it for Ask…". Members get that message (not the generic "IBM Cloud didn't answer"), Admins get it with IBM Cloud's status and transaction ID, agents get it as the tool error, and a limit is never reported as an outage. Errors carry a `limit` code.
+- Key caps Workplane checks first (2 personal keys per member, 5 agent sign-ins per person, 25 per Workplane, write keys) share the same wording, and say where to revoke one.
+- **Manage team** has a collapsible **What members can and can't do** summary, for Admins and members, built from the current settings: allowed resource groups, the sandbox limit, the Ask allowance and whether personal keys are on, plus what only Admins can do (templates that create their own resource group, settings, projects with more than one configuration in IBM Cloud Projects). `GET /api/me` adds `limits`.
+- Can't be checked ahead, so they're explained when IBM Cloud answers: whether the account already has a Lite instance, account quotas, and Event Notifications plan caps.
+
 ## v2.8.0
 
 **One click deploy runs end to end: the deploy trusted profile** ([docs](../docs/team-console.md#one-click-deploy-templates)). New input `one_click_deploy_profile` (all flavors, default true, $0) creates the trusted profile IBM Cloud Projects deploys with, following IBM's documented model, and sets `PROJECT_DEPLOY_TRUSTED_PROFILE_ID` on the app, so Deploy goes from validate to deployed without anyone setting authentication in IBM Cloud Projects.

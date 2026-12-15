@@ -6,6 +6,7 @@
 // GET /api/projects) carries on from what IBM Cloud says. Polls back off from 10 s to 60 s, and reads bypass the shared
 // IBM client's cache (but keep its retries, Retry-After handling and per-host limit).
 import { logError } from '../errors.js';
+import { friendlyFromError, friendlyIbmError } from '../platformLimits.js';
 
 /** The stages a person sees on the project tile. */
 export const STAGES = ['validating', 'approving', 'deploying', 'deployed', 'failed'];
@@ -34,8 +35,10 @@ const lower = (v) => String(v || '').trim().toLowerCase();
 export function failureReason(detail, fallback) {
   const items = Array.isArray(detail?.needs_attention_state) ? detail.needs_attention_state : [];
   const msg = items.map((i) => String(i?.message || i?.event || i?.event_id || '').trim()).find(Boolean);
-  if (msg) return msg.slice(0, 300);
-  return fallback;
+  if (!msg) return fallback;
+  // An IBM Cloud limit (a second Lite instance, a quota, a resource group it can't use): say what to do instead.
+  const friendly = friendlyIbmError({ text: msg, service: 'IBM Cloud Projects' });
+  return friendly ? friendly.message : msg.slice(0, 300);
 }
 
 /** The Schematics job ID IBM support asks about, from the config's last validate or deploy. */
@@ -262,7 +265,8 @@ export function createDeployPipeline({ projects, store, onStage = async () => {}
         }
       } catch (err) {
         const what = step.action === 'validate' ? 'start validation' : step.action === 'approve' ? 'approve the configuration' : 'start the deploy';
-        const said = err?.ibmMessage ? ` IBM Cloud said: ${err.ibmMessage}` : '';
+        const friendly = friendlyFromError(err, { action: what });
+        const said = friendly ? ` ${friendly.message}` : err?.ibmMessage ? ` IBM Cloud said: ${err.ibmMessage}` : '';
         return finish(record, { stage: 'failed', reason: `IBM Cloud Projects couldn't ${what}${err?.upstream?.status ? ` (${err.upstream.status})` : ''}.${said}`, transactionId: err?.upstream?.transactionId || '' }, previous);
       }
       // A stage change (or an action just sent) resets the backoff; waiting in the same stage slows it down.
