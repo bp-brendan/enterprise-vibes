@@ -492,6 +492,7 @@ test('empty Apps area offers Admins starter sets whose apps all exist; usage pil
   const ids = [...block.matchAll(/apps: \[([^\]]+)\]/g)].flatMap((m) => [...m[1].matchAll(/'([^']+)'/g)].map((x) => x[1]));
   assert.ok(ids.length >= 30, 'six sets of apps');
   for (const id of ids) assert.ok(known.has(id), `starter app ${id} is a default app`);
+  for (const a of links.apps) assert.ok(ids.includes(a.id), `${a.id} belongs to at least one use case`);
   assert.match(js, /visibility: 'included'/);
   assert.match(js, /text: 'AI tokens'/);
   assert.match(js, /\{ key: 'look', label: 'Style' \}/);
