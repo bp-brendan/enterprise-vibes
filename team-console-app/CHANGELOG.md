@@ -4,6 +4,13 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+**Work with AI and Manage team, tidier and clearer**
+
+- **Access:** each key or signed-in agent is one stacked row (name and type, then owner · access · expiry, then Regenerate and Revoke), so text never squeezes into a column; quieter filters; Admins see the agent settings in plain words with a Change these settings link.
+- **Connect:** Sign in, Use a key and Prefer files? are separate bands, each with its own action inside; a 3-step progress (Teamspace ready, Waiting for the client, Connected) only says Connected after the client's first real call. Keys, commands and prompts are in copyable code snippets.
+- **Skills for members:** a read-only list with Try in Ask, Copy as prompt and View, plus **Suggest a skill**, which an Admin approves (a pull request when a team repo is linked).
+- **Manage team:** People and Invite tabs; the role tag sits beside the name, Make user / Make admin beside Remove; connected agents are one line linking to Access. **User view** has its own icon.
+
 **Accessibility: WCAG 2.2 AA everywhere, plus selected AAA** ([docs/accessibility.md](../docs/accessibility.md)).
 
 - **44 × 44 px targets** for every control (2.5.5), with small-looking pills and copy buttons keeping their look.
