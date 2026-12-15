@@ -18,6 +18,8 @@ Undeploying a deployment that only *reuses* instances is safe for the others: it
 
 **Deployed before v2.4.1?** Object Storage refuses to delete a bucket that still has files in it, so undeploying fails with `BucketNotEmpty`. Update the configuration to v2.4.1 or later and deploy once, then undeploy. Or empty the bucket yourself first.
 
+**Deployed with Terraform 1.12?** IBM Cloud Schematics won't run an undeploy on it after 29 January 2027. [Upgrade the workspace's Terraform version](support.md#upgrade-terraform-on-existing-deployments-before-29-january-2027) first.
+
 ## What is deleted
 
 - Both Code Engine apps and their project, the site bucket with all versions, the Vibes Data database, and the watsonx.ai project this deployment created.

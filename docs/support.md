@@ -22,6 +22,23 @@ Not sure which side a problem is on? Write to us first with the error text and a
 - We support the latest release of each product (`vX.Y.Z` for Clubhouse, `tc-vX.Y.Z` for Workplane). Please update before reporting a bug.
 - Include the product, version (image tag), region, flavor, what you expected and what happened. Leave out API keys, tokens (`ev_agent_…`, `ev_deploy_…`, `tc_mcp_…`), session secrets and personal data.
 
+## Upgrade Terraform on existing deployments before 29 January 2027
+
+**Who this is for:** anyone who deployed Clubhouse, Workplane, an add-on or a starter template while the catalog still used Terraform 1.12. New deployments from releases after Clubhouse v2.4.4 and Workplane v2.8.2 use Terraform 1.14.
+
+**Why:** IBM Cloud Projects runs each configuration in a Schematics workspace. On [IBM's schedule](https://cloud.ibm.com/docs/schematics?topic=schematics-deprecate-tf-version), Schematics stops running every job on Terraform 1.12 workspaces after **29 January 2027**. That includes destroy, so you couldn't update or undeploy from Projects until the workspace is upgraded, and Workplane's [self-destruct timer](team-console.md#self-destruct-timer), which undeploys through Projects, couldn't remove expired sandboxes. Apps that are already running aren't part of that limit. Terraform 1.14 is supported until 30 November 2028.
+
+**How**, for each configuration, following IBM's steps to [edit the workspace](https://cloud.ibm.com/docs/schematics?topic=schematics-sch-update-wks) and [upgrade its Terraform version](https://cloud.ibm.com/docs/schematics?topic=schematics-migrating-terraform-version):
+
+1. In the IBM Cloud console, open **Platform Automation** → **Schematics** → **Terraform** and select the configuration's workspace. Check that no job is running and that **Generate plan** shows no changes. If it shows changes, sort those out first.
+2. Open **Settings**, edit the details, set the Terraform version to `terraform_v1.14` and save. (IBM also documents an API call for this.)
+3. Run **Generate plan** again. It should show **no changes**. If it shows any, stop and [ask us](#what-we-support-and-what-ibm-supports) before applying.
+4. Run **Apply plan**, then check that **Settings** shows 1.14.
+
+**Treat it as one-way.** Once 1.14 has written the workspace's state, don't plan on going back to 1.12. Try a deployment you can afford to lose first.
+
+**Updating the catalog version may not be enough.** We haven't confirmed whether updating a configuration to a newer catalog version in Projects also moves its existing workspace to the new Terraform version. After any update, check the version in the workspace's **Settings**, and follow the steps above if it still says 1.12.
+
 ## Report a security issue
 
 Don't open a public issue. Report privately through [GitHub private security advisories](https://github.com/bp-brendan/enterprise-vibes/security/advisories/new) or by email to **hello@madewithbestpractice.com** with "Security" in the subject. See [SECURITY.md](../SECURITY.md) for what to include and how we respond.

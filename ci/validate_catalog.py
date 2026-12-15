@@ -13,6 +13,8 @@ Checks:
   product in this file; on our side for IBM's own deployable architectures);
 - paid add-ons (PAID_ADDONS) are optional, off by default, and offered only on the flavors listed for them:
   never on Quickstart;
+- every flavor, starter templates included, sets the same terraform_version, on a minor version IBM Cloud Schematics
+  still runs (TERRAFORM_SUPPORT); it warns well before that version's end dates;
 - every starter template in starter-templates/<name>/ has the same input/output parity with its own ibm_catalog.json;
 - image inputs (IMAGE_INPUTS) have an empty default in the catalog and in Terraform, so catalog updates never
   keep a pinned image, and each release.tf release_version matches its changelog (and package.json);
@@ -22,6 +24,7 @@ Checks:
   (see docs/catalog-listing/isv-publishing-runbook.md).
 """
 
+import datetime
 import json
 import os
 import re
@@ -46,6 +49,16 @@ IMAGE_INPUTS = {"app_image_reference"}
 # inputs stay off the catalog until the workplane service and its broker are live in the IBM Cloud catalog
 # (enabling them before then fails the deploy). Terraform defaults (false, "lite") apply.
 CATALOG_OMITTED_VARS = {"team-console": {"workplane_plan", "create_service_instance"}}
+# Terraform minor version -> (last day new Schematics workspaces can use it, last day Schematics runs any job on it,
+# destroy included). From https://cloud.ibm.com/docs/schematics?topic=schematics-deprecate-tf-version (read
+# 2026-12-15; IBM changes these dates as versions are released). Versions offered now, with patch numbers:
+# https://schematics.cloud.ibm.com/v1/version
+TERRAFORM_SUPPORT = {
+    "1.12": ("2026-07-31", "2027-01-29"),
+    "1.13": ("2027-11-30", "2028-05-29"),
+    "1.14": ("2028-05-31", "2028-11-30"),
+}
+TERRAFORM_WARN_DAYS = 180
 # release.tf -> (changelog whose newest "## vX.Y.Z" heading must match, package.json that must match or None)
 RELEASE_FILES = {
     "modules/team-console-core/release.tf": ("team-console-app/CHANGELOG.md", "team-console-app/package.json"),
@@ -127,6 +140,39 @@ def check_image_defaults_and_versions(failures):
             failures.append(f"{pkg}: version must equal {path} release_version {m.group(1)}")
 
 
+def check_terraform_versions(catalog, failures, warnings, today=None):
+    """One supported terraform_version everywhere: the catalog gives it to each new Schematics workspace."""
+    today = today or datetime.date.today()
+    flavors = [(f'{p["name"]}/{f["name"]}', f) for p in catalog["products"] for f in p["flavors"]]
+    for name in sorted(os.listdir(STARTERS)) if os.path.isdir(STARTERS) else []:
+        path = os.path.join(STARTERS, name, "ibm_catalog.json")
+        if os.path.isfile(path):
+            with open(path) as f:
+                flavors += [(f'{path}: {p["name"]}/{fl["name"]}', fl) for p in json.load(f)["products"] for fl in p["flavors"]]
+    used = {}
+    for label, flavor in flavors:
+        version = flavor.get("terraform_version")
+        if not version:
+            failures.append(f"{label}: terraform_version is missing")
+        else:
+            used.setdefault(version, []).append(label)
+    if len(used) > 1:
+        failures.append("terraform_version differs between flavors: "
+                        + "; ".join(f'{v} ({", ".join(labels)})' for v, labels in sorted(used.items())))
+    for version in sorted(used):
+        m = re.fullmatch(r"(\d+\.\d+)\.\d+", version)
+        if not m or m.group(1) not in TERRAFORM_SUPPORT:
+            failures.append(f"terraform_version {version} must be a full version whose minor is in TERRAFORM_SUPPORT "
+                            "(ci/validate_catalog.py); add its Schematics end dates there")
+            continue
+        create_end, run_end = map(datetime.date.fromisoformat, TERRAFORM_SUPPORT[m.group(1)])
+        if today > run_end:
+            failures.append(f"terraform_version {version} is retired: Schematics stopped running it after {run_end}")
+        elif today >= create_end - datetime.timedelta(days=TERRAFORM_WARN_DAYS):
+            warnings.append(f"terraform_version {version}: IBM's schedule ends new Schematics workspaces after "
+                            f"{create_end} and all jobs, destroy included, after {run_end}; move to a newer version")
+
+
 def terraform_names(workdir):
     tf_vars, tf_outs = set(), set()
     for fn in sorted(os.listdir(workdir)):
@@ -170,7 +216,7 @@ def main():
     with open(CATALOG) as f:
         catalog = json.load(f)
 
-    failures = []
+    failures, warnings = [], []
     products = {p["name"]: p for p in catalog["products"]}
     checked = check_starter_templates(failures)
     check_image_defaults_and_versions(failures)
@@ -243,6 +289,8 @@ def main():
             checked += 1
             print(f"{name}: {len(cfg)} variables, {len(outs)} outputs, {len(deps)} dependencies")
 
+    check_terraform_versions(catalog, failures, warnings)
+
     # Every allowed flavor really offers its paid add-on (so the listing matches the docs).
     for addon, allowed in PAID_ADDONS.items():
         if addon not in products:
@@ -254,6 +302,8 @@ def main():
                     if not any(d.get("name") == addon for d in flavor.get("dependencies", [])):
                         failures.append(f'{product["name"]}/{flavor["name"]}: expected optional add-on {addon}')
 
+    for w in warnings:
+        print(f"::warning file={CATALOG}::{w}" if os.environ.get("GITHUB_ACTIONS") else f"warning: {w}")
     if failures:
         print("\n".join(failures))
         return 1
