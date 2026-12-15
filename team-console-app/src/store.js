@@ -10,9 +10,63 @@ import { ephemeralPolicy } from './ephemeral.js';
 import { createMutex } from './mutex.js';
 import { sniffImage } from './urlPreview.js';
 import { agentContext, agentMeta, sanitizeAgentsPolicy } from './agentActions.js';
-import { normalizeCatalogConfigVars } from './services/ibmCatalog.js';
+import { hasTeamSettings, normalizeCatalogConfigVars, sanitizeTeamSettings } from './services/ibmCatalog.js';
 import { APP_CATEGORIES, MCP_SCOPES, MODEL_ID_PATTERN, REPO_NAME_RE, skillUiMeta } from './repo/schemas.js';
 import { ACCENT_TOKEN, fitsConsoleLogo, isValidHexColor, sanitizeLoginUi } from './services/ibmAppId.js';
+
+const IMPORT_STATES = new Set(['importing', 'ready', 'failed', 'local']);
+const SYNC_STATES = new Set(['synced', 'pending', 'failed', 'local']);
+const VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+const cleanVersion = (v) => {
+  const s = String(v || '').trim().replace(/^v/i, '').slice(0, 40);
+  return VERSION_RE.test(s) ? s : '';
+};
+const cleanIso = (v) => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : '');
+const cleanText = (v, max) => String(v || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max);
+
+/** The team catalog import's fields on an entry (src/catalogImport.js): state, upstream, versions, team settings, sync. */
+function cleanImportFields(d) {
+  const out = {};
+  if (d.upstream && typeof d.upstream === 'object') {
+    const u = d.upstream;
+    const catalogId = String(u.catalogId || '').replace(/[^a-zA-Z0-9-]/g, '').slice(0, 60);
+    const offeringId = String(u.offeringId || '').replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 80);
+    if (catalogId && offeringId) {
+      out.upstream = { catalogId, offeringId, source: u.source === 'community' ? 'community' : 'ibm', ...(u.label ? { label: cleanText(u.label, 90) } : {}), ...(typeof u.url === 'string' && u.url.startsWith('https://') ? { url: u.url.slice(0, 500) } : {}) };
+    }
+  }
+  if (IMPORT_STATES.has(d.importState)) out.importState = d.importState;
+  if (d.importError) out.importError = cleanText(d.importError, 300);
+  for (const k of ['importStartedAt', 'importedAt']) if (cleanIso(d[k])) out[k] = cleanIso(d[k]);
+  for (const k of ['version', 'targetVersion', 'updateDismissed']) if (cleanVersion(d[k])) out[k] = cleanVersion(d[k]);
+  if (Array.isArray(d.privateVersions)) {
+    out.privateVersions = d.privateVersions.slice(0, 10).map((v) => ({
+      flavor: cleanText(v?.flavor, 48),
+      label: cleanText(v?.label, 60),
+      locator: String(v?.locator || '').replace(/[^\w.-]/g, '').slice(0, 160)
+    })).filter((v) => v.locator);
+  }
+  if (d.updateAvailable && cleanVersion(d.updateAvailable.version)) {
+    out.updateAvailable = { version: cleanVersion(d.updateAvailable.version), ...(cleanIso(d.updateAvailable.checkedAt) ? { checkedAt: cleanIso(d.updateAvailable.checkedAt) } : {}) };
+  }
+  if (d.updating && cleanVersion(d.updating.version)) {
+    out.updating = { version: cleanVersion(d.updating.version), ...(d.updating.error ? { error: cleanText(d.updating.error, 300) } : {}) };
+  }
+  if (d.team && typeof d.team === 'object') {
+    const team = sanitizeTeamSettings(d.team);
+    if (hasTeamSettings(team)) out.team = team;
+  }
+  if (d.sync && SYNC_STATES.has(d.sync.state)) {
+    const original = d.sync.original && typeof d.sync.original === 'object' ? d.sync.original : null;
+    out.sync = {
+      state: d.sync.state,
+      ...(cleanIso(d.sync.at) ? { at: cleanIso(d.sync.at) } : {}),
+      ...(d.sync.error ? { error: cleanText(d.sync.error, 300) } : {}),
+      ...(original ? { original: { defaults: sanitizeTeamSettings({ defaults: original.defaults }).defaults, hidden: Object.fromEntries(Object.entries(original.hidden || {}).filter(([k]) => /^[a-zA-Z0-9_-]{1,64}$/.test(k)).slice(0, 100).map(([k, v]) => [k, v === true])) } } : {})
+    };
+  }
+  return out;
+}
 
 const SKILL_NAME_RE = /^[a-z0-9][a-z0-9-]{0,62}[a-z0-9]?$/;
 
@@ -336,7 +390,6 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
   if (typeof incoming.aiAttachments === 'boolean') next.aiAttachments = incoming.aiAttachments;
   if (typeof incoming.broadcastsEnabled === 'boolean') next.broadcastsEnabled = incoming.broadcastsEnabled;
   if (typeof incoming.activityAdminsOnly === 'boolean') next.activityAdminsOnly = incoming.activityAdminsOnly;
-  if (typeof incoming.architectureDescriptionLink === 'boolean') next.architectureDescriptionLink = incoming.architectureDescriptionLink;
   if (incoming.notesMode === 'everyone' || incoming.notesMode === 'admins') next.notesMode = incoming.notesMode;
   if (typeof incoming.mcpEnabled === 'boolean') next.mcpEnabled = incoming.mcpEnabled;
   if (typeof incoming.mcpUserTokensEnabled === 'boolean') next.mcpUserTokensEnabled = incoming.mcpUserTokensEnabled;
@@ -468,18 +521,7 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
       }
       seenIds.add(idKey);
       seenUrls.add(urlKey);
-      let statusUrl = '';
-      if (typeof a.statusUrl === 'string' && a.statusUrl.trim()) {
-        if (strictUrls) {
-          statusUrl = requireHttpsUrl(a.statusUrl, `App "${name || idx + 1}" status feed URL`);
-        } else {
-          try {
-            statusUrl = requireHttpsUrl(a.statusUrl);
-          } catch {
-            statusUrl = '';
-          }
-        }
-      }
+      // Custom app status feeds were removed (CHANGELOG): a stored statusUrl is ignored and dropped on save.
       const statusComponent = typeof a.statusComponent === 'string' ? a.statusComponent.trim().slice(0, 80) : '';
       const statusKeywords = Array.isArray(a.statusKeywords)
         ? a.statusKeywords.map((kw) => String(kw || '').trim().toLowerCase().slice(0, 48)).filter(Boolean).slice(0, 10)
@@ -497,7 +539,6 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
         badge: String(a.badge || '').trim().slice(0, 20),
         visibility: normalizeVis(a.visibility),
         ...(/^[a-f0-9]{32}$/.test(String(a.iconId || '')) ? { iconId: a.iconId } : {}),
-        ...(statusUrl ? { statusUrl } : {}),
         ...(statusComponent ? { statusComponent } : {}),
         ...(statusKeywords.length ? { statusKeywords } : {}),
         ...(categories.length ? { categories } : {})
@@ -585,6 +626,11 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
         privateOfferingId: String(d.privateOfferingId || '').trim().slice(0, 100),
         ...(d.ephemeral === true ? { ephemeral: true } : {}),
         ...(d.source === 'community' ? { source: 'community' } : {}),
+        // One variation per entry (entries from before keep every imported flavor and have none).
+        ...(d.variation && typeof d.variation === 'object' && String(d.variation.name || '').trim()
+          ? { variation: { name: String(d.variation.name).trim().slice(0, 48), label: String(d.variation.label || d.variation.name).trim().slice(0, 48) }, ...(d.templateLabel ? { templateLabel: String(d.templateLabel).trim().slice(0, 60) } : {}) }
+          : {}),
+        ...cleanImportFields(d),
         // The same normalized input model as the catalog service (sensitive inputs never keep a value).
         variables: normalizeCatalogConfigVars(Array.isArray(d.variables) ? d.variables : [{ key: 'prefix', label: 'Prefix', default: 'team', required: false, hidden: false }])
       });

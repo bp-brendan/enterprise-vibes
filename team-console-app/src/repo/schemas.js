@@ -160,7 +160,7 @@ export const CONSOLE_SCHEMA = {
           badge: { type: 'string', maxLength: 20 },
           visibility: { enum: ['included', 'available', 'excluded'] },
           iconId: ICON_ID,
-          statusUrl: httpsUrl,
+          statusUrl: { type: 'string' }, // removed feature: still accepted in old repos, ignored
           statusComponent: { type: 'string', maxLength: 80 },
           statusKeywords: { type: 'array', maxItems: 10, items: { type: 'string', maxLength: 48 } },
           categories: { type: 'array', maxItems: APP_CATEGORIES.length, items: { enum: APP_CATEGORIES } }
@@ -244,13 +244,6 @@ export const CONSOLE_SCHEMA = {
         adminsOnly: { type: 'boolean' }
       }
     },
-    architecture: {
-      type: 'object',
-      additionalProperties: false,
-      properties: {
-        descriptionLink: { type: 'boolean' }
-      }
-    },
     governance: {
       type: 'object',
       additionalProperties: false,
@@ -297,7 +290,6 @@ export const ADMIN_SETTINGS = Object.fromEntries(
     ['statusPulse.repoAlerts', 'statusPulse.repoAlerts', 'Status pulse repo alerts'],
     ['broadcasts.enabled', 'broadcastsEnabled', 'Broadcast banners'],
     ['activity.adminsOnly', 'activityAdminsOnly', 'Activity: Admins only'],
-    ['architecture.descriptionLink', 'architectureDescriptionLink', 'Live architecture: link in project descriptions'],
     ['assistant.model', 'aiModelId', 'Ask model'],
     ['assistant.attachments', 'aiAttachments', 'Ask attachments'],
     ['mcp.enabled', 'mcpEnabled', 'MCP server'],
@@ -407,7 +399,27 @@ export const CATALOG_SCHEMA = {
           // Allow the self-destruct timer for projects started from this template.
           ephemeral: { type: 'boolean' },
           // Where it was added from: the IBM Cloud catalog (default) or the IBM Cloud community registry.
-          source: { type: 'string', enum: ['ibm', 'community'] }
+          source: { type: 'string', enum: ['ibm', 'community'] },
+          // The one variation (flavor) this entry is; entries of the same template share one private offering.
+          variation: { type: 'string', minLength: 1, maxLength: 48 },
+          templateLabel: { type: 'string', maxLength: 60 },
+          // The public offering it's imported from (Catalog Management catalog and offering IDs).
+          catalogId: { type: 'string', pattern: '^[A-Za-z0-9-]{1,60}$' },
+          offeringId: { type: 'string', pattern: '^[A-Za-z0-9._-]{1,80}$' },
+          // The version the team is on; a newer public version is only pulled in when this changes.
+          version: { type: 'string', pattern: '^v?\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$' },
+          // Team settings: input defaults, inputs hidden from or locked for members, a note, One click deploy.
+          team: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              defaults: { type: 'object', maxProperties: 100, propertyNames: { pattern: '^[a-zA-Z0-9_-]{1,64}$' } },
+              hidden: { type: 'array', maxItems: 100, items: { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,64}$' } },
+              locked: { type: 'array', maxItems: 100, items: { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,64}$' } },
+              note: { type: 'string', maxLength: 500 },
+              oneClick: { type: 'boolean' }
+            }
+          }
         }
       }
     }

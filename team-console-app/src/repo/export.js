@@ -107,7 +107,6 @@ export function consoleJsonFromConfig(cfg) {
         visibility: a.visibility || 'included'
       };
       if (a.iconId) app.iconId = a.iconId;
-      if (a.statusUrl) app.statusUrl = a.statusUrl;
       if (a.statusComponent) app.statusComponent = a.statusComponent;
       if (Array.isArray(a.statusKeywords) && a.statusKeywords.length) app.statusKeywords = [...a.statusKeywords];
       if (Array.isArray(a.categories) && a.categories.length) app.categories = [...a.categories];
@@ -132,7 +131,6 @@ export function consoleJsonFromConfig(cfg) {
   // Activity is for everyone unless restricted: written only when Admins-only.
   if (cfg.activityAdminsOnly === true) out.activity = { adminsOnly: true };
   // Live architecture links in IBM Cloud project descriptions: written only when an Admin turned them on.
-  if (cfg.architectureDescriptionLink === true) out.architecture = { descriptionLink: true };
   // The self-destruct timer policy: written only when it differs from the defaults.
   const eph = ephemeralPolicy(cfg);
   if (JSON.stringify(eph) !== JSON.stringify(ephemeralPolicy({}))) out.ephemeral = eph;
@@ -186,7 +184,6 @@ export function configPatchFromConsoleJson(json, currentCfg = {}) {
   patch.notesMode = json.notesMode === 'admins' ? 'admins' : 'everyone';
   patch.broadcastsEnabled = json.broadcasts?.enabled !== false;
   patch.activityAdminsOnly = json.activity?.adminsOnly === true;
-  patch.architectureDescriptionLink = json.architecture?.descriptionLink === true;
   patch.agents = sanitizeAgentsPolicy(json.agents || {}, {});
   patch.mcpEnabled = json.mcp?.enabled !== false;
   if (typeof json.mcp?.userTokens === 'boolean') patch.mcpUserTokensEnabled = json.mcp.userTokens;
@@ -216,6 +213,20 @@ export function catalogJsonFromState(catalogSpec = {}, teamCatalogDAs = []) {
       if (isHttpsUrl(d.consoleUrl)) entry.consoleUrl = d.consoleUrl;
       if (d.ephemeral === true) entry.ephemeral = true;
       if (d.source === 'community') entry.source = 'community';
+      if (d.variation?.name) {
+        entry.variation = d.variation.label || d.variation.name;
+        if (d.templateLabel) entry.templateLabel = d.templateLabel;
+      }
+      // Where it was imported from, the version the team is on and the team's settings for it.
+      if (d.upstream?.catalogId && d.upstream?.offeringId) {
+        entry.catalogId = d.upstream.catalogId;
+        entry.offeringId = d.upstream.offeringId;
+      }
+      const version = d.updating?.version || d.version || d.targetVersion;
+      if (version) entry.version = version;
+      if (d.team && (Object.keys(d.team.defaults || {}).length || d.team.hidden?.length || d.team.locked?.length || d.team.note || typeof d.team.oneClick === 'boolean')) {
+        entry.team = { ...d.team, ...(d.team.note ? { note: scrubEmails(d.team.note) } : {}) };
+      }
       return entry;
     })
   };

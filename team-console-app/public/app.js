@@ -11,7 +11,8 @@ import { band as uiBand } from './components.js';
 import { agentClientById, agentClientFor } from './agentClients.js';
 import { AUTO_KEY_TTL_DAYS, autoKeyRequest, clientAction, clientConnection, CONNECT_CLIENTS, connectionBaseline, connectSteps, findNewConnection, POLL_INTERVAL_MS, shouldKeepPolling } from './connectAgent.js';
 import { emptyCopy } from './emptyStates.js';
-import { initArchitectureUi, openArchitecture } from './architecture.js';
+import { architecturePreview, initArchitectureUi, noteReturn, openArchitecture } from './architecture.js';
+import { showsStatusPill } from './projectTile.js';
 import { activityHeadline, activityMeta, mergeActivity, readsHeadline } from './activityText.js';
 import { STARTER_NOTES } from './starterNotes.js';
 import { ATTACHMENT_EXTENSIONS, attachmentProblem, formatBytes, isLargePaste, MAX_ATTACHMENTS, PASTED_NAME, utf8Bytes } from './attachments.js';
@@ -585,7 +586,7 @@ function brandFaviconSvg(rawSvg, accent, ownBackground = false) {
 // Governed agent actions (public/agentActions.js) use app.js helpers; all are hoisted function declarations.
 initAgentUi({ el, ui, agentClientFor, agentClientTag, emptyView, api, showToast, openDrawer, formatRelativeTime, isAdmin, saveConfigPatch, policyLocked, policyLockBadge, repoReadOnly, openConnectAiDrawer });
 // Live architecture viewer (public/architecture.js): opened from a project tile's ⋯ menu, its details panel, Status pulse or #architecture=<id>.
-initArchitectureUi({ el, ui, api, showToast, openDrawer, isAdmin, saveConfigPatch, policyLocked, policyLockBadge, createExternalLink, skeletonLines, drawerEl: () => drawerController().element, getProject: (id) => (state.projects || []).find((p) => p.id === id) });
+initArchitectureUi({ el, ui, api, showToast, openDrawer, isAdmin, createExternalLink, skeletonLines, diagramIcon: () => UI_ICONS.diagram, drawerEl: () => drawerController().element, getProject: (id) => (state.projects || []).find((p) => p.id === id) });
 
 
 /** Admins: what changed Teamspace's setup and who did it (deployment inputs, repo applies, exports, rollbacks). */
@@ -862,16 +863,13 @@ function openBroadcastDrawer() {
 function openActivityDrawer() {
   openDrawer('activity', 'Activity', isAdmin() ? 'Changes to this Teamspace’s setup, with snapshot rollback' : 'What the team and its agents changed recently', 460, async (body) => {
     const list = el('div', { class: 'tc-activity-list', 'aria-busy': 'true' }, [skeletonLines([85, 70, 80, 60, 75])]);
-    // Admins choose who sees Activity (everyone by default; the fleet policy may lock it).
+    // Activity settings live in Customize → Content & layout → Activity; Admins get a pointer there.
     if (isAdmin()) {
-      body.append(ui.switchField({
-        label: 'Show Activity to everyone',
-        help: 'Members see the team’s changes and agent actions, without other people’s key prefixes, sign-in events, Admin internals or Undo.',
-        checked: state.config?.activityAdminsOnly !== true,
-        disabled: policyLocked('activityAdminsOnly') || repoReadOnly(),
-        badge: policyLockBadge('activityAdminsOnly'),
-        onChange: (on) => saveConfigPatch({ activityAdminsOnly: !on }, { key: 'activity-visibility', saved: on ? 'Activity: everyone' : 'Activity: Admins only' })
-      }));
+      const everyone = state.config?.activityAdminsOnly !== true;
+      body.append(el('p', { class: 'tc-muted-sm tc-activity-visibility' }, [
+        `${everyone ? 'Visible to everyone' : 'Visible to Admins only'} · `,
+        el('a', { href: '#', text: 'Change in Customize', onClick: (e) => { e.preventDefault(); openSettingsDrawer('layout', { section: 'activity' }); } })
+      ]));
     }
     body.append(list);
 
@@ -2346,11 +2344,11 @@ function renderStatusPulse() {
       continue;
     }
     if (b.actionType === 'outputs' && b.projectId) {
-      // The block opens the project; "Architecture" beside it opens the live diagram with its drift and incident badges.
+      // The block opens the project; the diagram icon beside it opens the live diagram with its drift and incident badges.
       const projName = (state.projects || []).find((p) => p.id === b.projectId)?.name || 'this project';
       stack.appendChild(el('div', { class: `tc-status-block ${toneClass} tc-status-split` }, [
         el('button', { type: 'button', class: 'tc-status-open', onClick: () => openProjectOutputsDrawer(b.projectId) }, [el('span', { class: 'tc-status-dot', 'aria-hidden': 'true' }), body]),
-        el('button', { type: 'button', class: 'tc-pill-cta tc-status-arch', text: 'Architecture', 'aria-label': `View architecture for ${projName}`, onClick: () => openArchitecture(b.projectId) })
+        diagramButton(b.projectId, projName, 'tc-status-arch')
       ]));
     } else {
       const link = createExternalLink(b.url || 'https://cloud.ibm.com/status', null, {
@@ -2739,6 +2737,11 @@ function renderInlineAvatarEditor(hostEl, currentAvatarUrl, onSaved, { targetNam
   );
 }
 
+/** Visible drag handle for explicit reorder lists (left of Move up / Move down); pointer-only, keyboard uses the arrows. */
+function dragHandle(label) {
+  return el('button', { type: 'button', class: 'tc-reorder-btn tc-drag-handle', 'data-drag-handle': '', tabindex: '-1', 'aria-label': `Drag to reorder ${label}`, title: 'Drag to reorder' }, [iconSpan(UI_ICONS.draggable)]);
+}
+
 /** Drag-to-reorder with the whole item as the drag source (ui.sortable); a thin wrapper for the call sites below. */
 function attachDragReorder(elNode, mimeType, itemId, _getCurrentOrderedIds, onReordered, opts = {}) {
   return ui.sortable(elNode, { id: itemId, type: mimeType, onReorder: onReordered, ...opts });
@@ -3069,6 +3072,22 @@ function togglePinOutput(projectId, outputKey) {
     },
     saved: savedWithRepoSync
   });
+}
+
+/** The architecture diagram entry point: a compact 44px icon button (neutral `diagram` icon) with a tooltip. */
+function diagramButton(projectId, projectName, className = '') {
+  const btn = el('button', {
+    type: 'button',
+    class: `tc-diagram-btn ${className}`.trim(),
+    title: 'Architecture diagram',
+    'aria-label': `View architecture diagram for ${projectName || 'this project'}`,
+    onClick: (e) => {
+      e.stopPropagation();
+      openArchitecture(projectId);
+    }
+  });
+  btn.innerHTML = UI_ICONS.diagram;
+  return btn;
 }
 
 function makeMiniIconButton(svgHtml, title, active, onClick) {
@@ -3408,11 +3427,20 @@ function renderProjects() {
       previewBox.appendChild(el('span', { class: 'tc-muted-sm', text: emptyCopy('outputs').text }));
     } else {
       for (const out of previewOutputs) {
+        // One anatomy for every row: label line + one-line value. A link value makes the whole label-and-value block
+        // the link (a 44px target in every theme), so link rows are exactly as tall as plain ones.
+        const href = outputExternalUrl(out.value, out.key);
+        const kvChildren = [el('span', { class: 'tc-output-key', text: out.key }), el('span', { class: 'tc-output-value', text: out.value || '' })];
+        let kv;
+        if (href) {
+          kv = createExternalLink(href, null, { className: 'tc-output-kv tc-output-link', title: `${out.key}: ${out.value} (open)` });
+          kv.prepend(...kvChildren);
+          kv.setAttribute('draggable', 'false');
+        } else {
+          kv = el('div', { class: 'tc-output-kv', title: `${out.key}: ${out.value}` }, kvChildren);
+        }
         const row = el('div', { class: 'tc-output-preview-row' }, [
-          el('div', { class: 'tc-output-kv', title: `${out.key}: ${out.value}` }, [
-            el('span', { class: 'tc-output-key', text: out.key }),
-            renderOutputValue(out, 'tc-output-value')
-          ]),
+          kv,
           el('div', { class: 'tc-output-actions' }, [
             makeMiniIconButton(UI_ICONS.copy, `Copy ${out.key}`, false, (e) => copyText(out.value, `Copied ${out.key}`, e.currentTarget))
           ])
@@ -3421,7 +3449,8 @@ function renderProjects() {
       }
     }
 
-    const statusBtn = el('button', {
+    // Healthy projects show no pill (status only when it needs attention); screen readers still hear it.
+    const statusBtn = !showsStatusPill(proj, state.status?.blocks) ? el('span', { class: 'tc-sr-only tc-project-healthy', text: `${proj.statusLabel || 'Deployed'}, healthy` }) : el('button', {
       type: 'button',
       class: `tc-state-pill tc-state-pill-btn tone-${proj.statusTone || 'neutral'}`,
       text: proj.statusLabel || 'Draft',
@@ -3435,31 +3464,28 @@ function renderProjects() {
       }
     });
 
-    const moreMenu = proj.pending ? null : ui.overflowMenu({
-      label: `More actions for ${proj.name}`,
-      className: 'tc-project-more',
-      items: [
-        { text: 'View architecture', onSelect: () => openArchitecture(proj.id) },
-        { text: 'Outputs and details', onSelect: () => openProjectOutputsDrawer(proj.id) }
-      ]
-    });
+    // No overflow menu: the tile's actions are visible and quiet (outputs and details link, diagram icon button).
     const card = el('article', { class: 'tc-project-card' }, [
       el('div', { class: 'tc-project-head' }, [
         el('div', {}, [
-          el('h3', { class: 'tc-project-name' }, [proj.name, proj.sample ? el('span', { class: 'tc-sample-tag', title: 'Sample data, not a real project', text: 'Sample' }) : null]),
+          el('h3', { class: 'tc-project-name', title: proj.name }, [proj.name, proj.sample ? el('span', { class: 'tc-sample-tag', title: 'Sample data, not a real project', text: 'Sample' }) : null]),
           el('div', { class: 'tc-project-sub', text: `${proj.region} · ${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'}` }),
           projectRepoLine(proj.id)
         ]),
-        el('div', { class: 'tc-project-head-end' }, [statusBtn, moreMenu])
+        el('div', { class: 'tc-project-head-end' }, [statusBtn])
       ]),
       previewBox,
-      el('button', {
-        type: 'button',
-        class: 'tc-view-outputs-link',
-        text: proj.pending ? 'Creating in IBM Cloud Projects…' : `${(proj.outputs || []).length} total outputs`,
-        disabled: proj.pending ? true : undefined,
-        onClick: () => openProjectOutputsDrawer(proj.id)
-      }),
+      el('div', { class: 'tc-project-actions' }, [
+        el('button', {
+          type: 'button',
+          class: 'tc-view-outputs-link',
+          text: proj.pending ? 'Creating in IBM Cloud Projects…' : 'Details',
+          'aria-label': proj.pending ? undefined : `Details for ${proj.name}: architecture, outputs and status`,
+          disabled: proj.pending ? true : undefined,
+          onClick: () => openProjectOutputsDrawer(proj.id)
+        }),
+        proj.pending ? null : diagramButton(proj.id, proj.name, 'tc-project-diagram')
+      ]),
       // The timer is the tile's footer bar (countdown left, Extend right), pinned to the bottom so it never reflows
       // the content above, and tiles in a row keep equal heights.
       selfDestructLine(proj)
@@ -3769,7 +3795,25 @@ function guardUnsaved(proceed) {
   });
 }
 
+// A drawer opened over another (the architecture viewer from project details) keeps a way back: closing it (×,
+// Escape, backdrop or the browser's Back) reopens the panel underneath as it was, instead of closing everything.
+let drawerReturn = null;
+function returnToPrevious() {
+  const ret = drawerReturn;
+  drawerReturn = null;
+  drawerController().element.classList.remove('tc-drawer-full');
+  ret();
+}
+window.addEventListener('popstate', () => {
+  if (drawerReturn) returnToPrevious();
+});
+
 function closeOverlays() {
+  if (drawerReturn) {
+    if (history.state?.tcStacked) history.back(); // popstate restores the panel
+    else returnToPrevious();
+    return;
+  }
   guardUnsaved(() => {
     state.activeDrawer = null;
     drawerController().close();
@@ -3778,11 +3822,18 @@ function closeOverlays() {
   });
 }
 
-function openDrawer(key, title, subtitle, widthPx, renderFn) {
+function openDrawer(key, title, subtitle, widthPx, renderFn, { returnTo = null } = {}) {
   // Opening another drawer (or a deep link) while this one has unsaved edits asks first.
   if (state.activeDrawer && isDirty()) {
-    guardUnsaved(() => openDrawer(key, title, subtitle, widthPx, renderFn));
+    guardUnsaved(() => openDrawer(key, title, subtitle, widthPx, renderFn, { returnTo }));
     return;
+  }
+  if (returnTo) {
+    if (!drawerReturn) history.pushState({ ...(history.state || {}), tcStacked: true }, '');
+    drawerReturn = returnTo;
+  } else if (drawerReturn) {
+    drawerReturn = null;
+    if (history.state?.tcStacked) history.replaceState({ ...history.state, tcStacked: false }, '');
   }
   clearDirty();
   closeProjectStatusPopover();
@@ -3937,12 +3988,11 @@ function openProjectOutputsDrawer(projectId) {
   const proj = state.projects.find((p) => p.id === projectId);
   if (!proj) return;
   openDrawer(`outputs:${proj.id}`, proj.name, `${proj.region} · ${(proj.outputs || []).length} outputs · ${proj.statusLabel}`, 460, (body) => {
-    const topBar = el('div', { class: 'tc-btn-group' }, [
-      el('button', { type: 'button', class: 'tc-btn-subtle', id: 'tc-btn-view-architecture', text: 'View architecture', onClick: () => openArchitecture(proj.id) }),
-      createExternalLink(proj.consoleUrl, 'Open in IBM Cloud Console ↗', { className: 'tc-btn-subtle' }),
+    const topBar = el('div', { class: 'tc-drawer-actions' }, [
+      createExternalLink(proj.consoleUrl, 'Open in IBM Cloud console ↗', { className: 'tc-btn-subtle tc-btn-sm' }),
       el('button', {
         type: 'button',
-        class: 'tc-btn-subtle',
+        class: 'tc-btn-subtle tc-btn-sm',
         text: 'Export JSON',
         onClick: () => {
           const blob = new Blob([JSON.stringify(proj.outputs || [], null, 2)], { type: 'application/json' });
@@ -4022,7 +4072,27 @@ function openProjectOutputsDrawer(projectId) {
 
     searchInput.addEventListener('input', () => drawOutputs(searchInput.value));
     drawOutputs();
-    body.append(...(statusBox ? [statusBox] : []), topBar, searchInput, listWrap);
+    // The viewer opened from here comes back to this panel, scrolled where it was, focus on "Open full viewer".
+    // architecture.js restores the scroll, zooms the preview back and moves focus once that's done.
+    const reopenHere = () => {
+      const top = $('tc-drawer-body').scrollTop;
+      return () => {
+        noteReturn(top);
+        openProjectOutputsDrawer(proj.id);
+      };
+    };
+    // Actions first, then accordions (ui.collapsibleSection): Architecture, Status, Outputs. Open state is remembered per session.
+    const section = (key, title, children, openByDefault = true) => {
+      const k = `tc-proj-section:${key}`;
+      const saved = sessionStorage.getItem(k);
+      return ui.collapsibleSection({ title, children, open: saved == null ? openByDefault : saved === '1', onToggle: (o) => sessionStorage.setItem(k, o ? '1' : '0') });
+    };
+    body.append(
+      topBar,
+      ...(proj.pending ? [] : [section('architecture', 'Architecture', [architecturePreview(proj.id, proj.name, { returnTo: reopenHere })])]),
+      ...(statusBox ? [section('status', 'Status', [statusBox])] : []),
+      section('outputs', `Outputs (${(proj.outputs || []).length})`, [searchInput, listWrap])
+    );
   });
 }
 
@@ -4673,7 +4743,12 @@ function openNewProjectDrawer(initialTab = 'team') {
     // Decided once the list has loaded (null until then), so a later change by the person sticks.
     let recCategory = null;
     let teamFilter = null;
+    let teamChipsShown = false;
+    let pubChipsShown = false;
+    let commChipsShown = false;
     const previewOpen = new Set();
+    // "Add to team catalog" for a template with several variations: tile id → the variation picked in the picker.
+    const variationPick = new Map();
     // One click deploy tiles whose small Deploy confirm is open.
     const deployConfirm = new Set();
     const previews = new Map();
@@ -4689,6 +4764,13 @@ function openNewProjectDrawer(initialTab = 'team') {
     let importOpen = initialTab === 'import';
     let activeTab = (isAdmin() ? ['team', 'ibm', 'community'] : ['team']).includes(initialTab) ? initialTab : 'team';
     let selectedOffering = null;
+    // Admin views over one team catalog template: its team settings, or a newer upstream version to review.
+    let settingsOffering = null;
+    let reviewOffering = null;
+    let importPoll = null;
+    let syncStatusEl = null;
+    // Templates that finished importing while this drawer was open ("Ready ✓").
+    const justReady = new Set();
     let searchQuery = '';
 
     const tabs = ui.tabs({
@@ -4775,8 +4857,47 @@ function openNewProjectDrawer(initialTab = 'team') {
       }
     }
 
+    /** True while a template is importing, updating or syncing its team settings (the tiles poll until it's done). */
+    const catalogBusy = (d) => d.importState === 'importing' || Boolean(d.updating && !d.updating.error) || d.sync?.state === 'pending';
+
+    /** Note templates that just finished importing, and say so (once) to screen readers. */
+    function noteFinishedImports(prev, next) {
+      const wasBusy = new Set((prev || []).filter((d) => d.importState === 'importing' || (d.updating && !d.updating.error)).map((d) => d.id));
+      for (const d of next || []) {
+        if (!wasBusy.has(d.id)) continue;
+        if (d.importState === 'ready' && !d.updating) {
+          justReady.add(d.id);
+          announce(`${d.label} is ready in the team catalog.`);
+        } else if (d.importState === 'failed' || d.updating?.error) announce(`${d.label} couldn't be imported.`);
+      }
+    }
+
+    /** Poll the team catalog every few seconds while something is importing; tiles update in place, forms are left alone. */
+    function scheduleImportPoll() {
+      clearTimeout(importPoll);
+      if (!(cat.privateOfferings || []).some(catalogBusy)) return;
+      importPoll = setTimeout(async () => {
+        if (state.activeDrawer !== 'new-project') return;
+        try {
+          const nextCat = await api('/api/catalog');
+          noteFinishedImports(cat.privateOfferings, nextCat.privateOfferings);
+          state.catalog = nextCat;
+          cat.privateOfferings = nextCat.privateOfferings || [];
+          if (settingsOffering) {
+            const fresh = cat.privateOfferings.find((d) => d.id === settingsOffering.id);
+            if (fresh && syncStatusEl) syncStatusEl.replaceChildren(...syncStatusParts(fresh));
+          }
+          if (!selectedOffering && !settingsOffering && !reviewOffering && !importOpen && activeTab === 'team') renderTab();
+          else scheduleImportPoll();
+        } catch {
+          scheduleImportPoll();
+        }
+      }, 3000);
+    }
+
     async function refreshCatalogData() {
       const nextCat = await api('/api/catalog');
+      noteFinishedImports(cat.privateOfferings, nextCat.privateOfferings);
       state.catalog = nextCat;
       cat.privateOfferings = nextCat.privateOfferings || [];
       cat.curatedOfferings = nextCat.curatedOfferings || [];
@@ -4846,17 +4967,214 @@ function openNewProjectDrawer(initialTab = 'team') {
       return box;
     }
 
+    /** The small sync indicator in team settings: saved in Teamspace, then synced into the private catalog. */
+    function syncStatusParts(item) {
+      const st = item.sync?.state;
+      if (st === 'synced') return [el('span', { class: 'tc-sync-dot is-ok', 'aria-hidden': 'true' }), 'Synced to IBM Cloud'];
+      if (st === 'pending') return [el('span', { class: 'tc-sync-dot is-busy', 'aria-hidden': 'true' }), item.importState === 'ready' ? 'Saved · syncing to IBM Cloud…' : 'Saved · syncs when the import finishes'];
+      if (st === 'failed') return [el('span', { class: 'tc-sync-dot is-warn', 'aria-hidden': 'true' }), 'Saved in Teamspace · IBM Cloud sync will retry'];
+      if (st === 'local') return [el('span', { class: 'tc-sync-dot', 'aria-hidden': 'true' }), 'Saved in Teamspace'];
+      return [];
+    }
+
+    /** "From IBM Cloud catalog: <offering> v<version>" (or Community registry). */
+    const sourceText = (info) => `From ${info.kind === 'community' ? 'Community registry' : 'IBM Cloud catalog'}: ${info.offering}${info.version ? ` v${info.version}` : ''}`;
+
+    /** Team settings for one template (Admins): input defaults, hide or lock inputs for members, note, One click, timer. */
+    function renderTeamSettings(item) {
+      const vars = (item.variables || []).filter((v) => v && v.key);
+      const rows = [];
+      const original = (v) => (v.teamDefault ? { ...v, default: v.catalogDefault, hasDefault: v.catalogDefault !== '' && v.catalogDefault !== undefined } : v);
+      const hiddenSet = new Set(item.team?.hidden || []);
+      const lockedSet = new Set(item.team?.locked || []);
+      const fields = vars.map((v) => {
+        const id = `tc-ts-${v.key}`;
+        const control = v.sensitive ? null : catalogInputControl({ ...v, readOnly: false, required: false });
+        if (control) control.id = id;
+        const hide = el('input', { type: 'checkbox', id: `${id}-hide`, checked: hiddenSet.has(v.key) || undefined });
+        const lock = el('input', { type: 'checkbox', id: `${id}-lock`, checked: lockedSet.has(v.key) || undefined });
+        rows.push({ v, control, hide, lock });
+        return el('div', { class: 'tc-ts-row' }, [
+          control ? el('label', { class: 'tc-label', for: id, text: v.label || v.key }) : el('span', { class: 'tc-label', text: `${v.label || v.key} (secret)` }),
+          control ? withRestoreDefault(control, catalogDefaultText(original(v)), v.label || v.key) : el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Secret values are never stored in Teamspace.' }),
+          el('div', { class: 'tc-ts-flags' }, [
+            el('label', { class: 'tc-check', for: hide.id }, [hide, 'Hide from members']),
+            el('label', { class: 'tc-check', for: lock.id }, [lock, 'Lock'])
+          ])
+        ]);
+      });
+      const note = el('textarea', { id: 'tc-ts-note', class: 'tc-input', rows: '3', maxlength: '500', placeholder: 'Shown to everyone on this template, like when to use it' });
+      note.value = item.team?.note || '';
+      const oneClick = el('select', { id: 'tc-ts-oneclick', class: 'tc-select' }, [
+        el('option', { value: 'auto', text: 'Automatic (when every required input has a value)' }),
+        el('option', { value: 'on', text: 'On' }),
+        el('option', { value: 'off', text: 'Off' })
+      ]);
+      oneClick.value = item.team?.oneClick === true ? 'on' : item.team?.oneClick === false ? 'off' : 'auto';
+      const timer = cat.selfDestruct ? el('input', { type: 'checkbox', id: 'tc-ts-timer', checked: item.ephemeral ? true : undefined }) : null;
+      syncStatusEl = el('p', { class: 'tc-sync-status', role: 'status', 'aria-live': 'polite' }, syncStatusParts(item));
+      const save = el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm', text: 'Save team settings' });
+      const form = el('form', { class: 'tc-team-settings', 'data-dirty-section': 'the team settings' }, [
+        el('button', { type: 'button', class: 'tc-btn-subtle tc-back-btn', text: 'Back to team catalog', onClick: () => { settingsOffering = null; syncStatusEl = null; renderTab(); } }),
+        el('div', { class: 'tc-list-box' }, [
+          el('strong', { text: `Team settings: ${item.label}` }),
+          item.sourceInfo ? el('span', { class: 'tc-muted-sm', text: sourceText(item.sourceInfo) }) : null,
+          syncStatusEl
+        ]),
+        el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Defaults apply to every project started from this template. Hidden inputs keep their value out of sight; locked ones can’t be changed by anyone launching it.' }),
+        fields.length ? el('fieldset', { class: 'tc-ts-inputs' }, [el('legend', { class: 'tc-label', text: 'Inputs' }), ...fields]) : el('p', { class: 'tc-muted-sm', text: 'This template has no inputs to set.' }),
+        el('div', {}, [el('label', { class: 'tc-label', for: note.id, text: 'Team note' }), note]),
+        el('div', {}, [el('label', { class: 'tc-label', for: oneClick.id, text: 'One click deploy' }), oneClick]),
+        timer ? el('label', { class: 'tc-check', for: timer.id }, [timer, 'Allow the self-destruct timer']) : null,
+        save
+      ]);
+      const typed = (v, raw) => {
+        const kind = catalogInputKind(v);
+        if (kind === 'boolean') return raw === 'true';
+        if (kind === 'number') return raw.trim() === '' ? null : Number(raw);
+        if (kind === 'json') { try { return JSON.parse(raw); } catch { return undefined; } }
+        return raw;
+      };
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const defaults = {};
+        for (const { v, control } of rows) {
+          if (!control) continue;
+          const raw = fieldValue(control);
+          if (normalizeInputValue(raw) === normalizeInputValue(catalogDefaultText(original(v)))) continue;
+          const value = typed(v, raw);
+          if (value !== undefined && value !== null) defaults[v.key] = value;
+        }
+        const team = {
+          defaults,
+          hidden: rows.filter((r) => r.hide.checked).map((r) => r.v.key),
+          locked: rows.filter((r) => r.lock.checked).map((r) => r.v.key),
+          note: note.value.trim(),
+          ...(oneClick.value === 'auto' ? {} : { oneClick: oneClick.value === 'on' })
+        };
+        const timerChanged = timer && timer.checked !== Boolean(item.ephemeral);
+        optimistic({
+          key: `team-da-settings:${item.id}`,
+          control: save,
+          apply: () => {
+            const before = item.team;
+            item.team = team;
+            item.teamNote = team.note;
+            item.sync = { ...(item.sync || {}), state: 'pending' };
+            syncStatusEl.replaceChildren(...syncStatusParts(item));
+            return () => { item.team = before; };
+          },
+          request: async () => {
+            const resp = await api(`/api/catalog/team-das/${encodeURIComponent(item.id)}/settings`, { method: 'PUT', body: JSON.stringify({ team }) });
+            if (timerChanged) await api(`/api/catalog/team-das/${encodeURIComponent(item.id)}`, { method: 'PATCH', body: JSON.stringify({ ephemeral: timer.checked }) });
+            return resp;
+          },
+          reconcile: (resp) => {
+            const fresh = { ...item, ...resp.item, inTeamCatalog: true, ...(timerChanged ? { ephemeral: timer.checked, ephemeralReady: timer.checked } : {}) };
+            cat.privateOfferings = (cat.privateOfferings || []).map((d) => (d.id === item.id ? fresh : d));
+            settingsOffering = fresh;
+            syncStatusEl.replaceChildren(...syncStatusParts(fresh));
+            scheduleImportPoll();
+          },
+          saved: 'Team settings saved'
+        });
+      });
+      content.appendChild(form);
+    }
+
+    /** Review a newer upstream version (changelog, inputs diff) and pull it in, keeping the team settings, or stay pinned. */
+    function renderUpdateReview(item) {
+      const latest = item.updateAvailable?.version || '';
+      const body = el('div', { class: 'tc-update-review', 'aria-busy': 'true' }, [skeletonLines([80, 65, 90, 50])]);
+      const pull = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: `Pull in v${latest}`, disabled: true });
+      const stay = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: `Stay on v${item.version || 'current'}` });
+      const back = () => { reviewOffering = null; renderTab(); };
+      content.append(
+        el('button', { type: 'button', class: 'tc-btn-subtle tc-back-btn', text: 'Back to team catalog', onClick: back }),
+        el('div', { class: 'tc-list-box' }, [
+          el('strong', { text: `Update available: ${item.label}` }),
+          el('span', { class: 'tc-muted-sm', text: `v${item.version || '?'} → v${latest}. Nothing changes until you pull it in.` })
+        ]),
+        body,
+        ui.actionRow({ start: [pull, stay] })
+      );
+      const list = (title, items, fmt) => (items.length ? el('div', {}, [el('strong', { class: 'tc-label', text: title }), el('ul', { class: 'tc-update-list' }, items.map((x) => el('li', { text: fmt(x) })))]) : null);
+      api(`/api/catalog/team-das/${encodeURIComponent(item.id)}/update`)
+        .then((r) => {
+          const show = (x) => (typeof x === 'object' ? JSON.stringify(x) : String(x === '' ? '—' : x));
+          body.removeAttribute('aria-busy');
+          body.replaceChildren(...[
+            list('What’s new', r.notes || [], (n) => `${n.kind === 'breaking' ? 'Breaking: ' : ''}${n.title}${n.description ? ` — ${n.description}` : ''}`),
+            r.description ? el('p', { class: 'tc-muted-sm', text: r.description }) : null,
+            list('New inputs', r.inputs?.added || [], (i) => `${i.label}${i.required ? ' (needs a value)' : ''}`),
+            list('Removed inputs', r.inputs?.removed || [], (i) => i.label),
+            list('Changed defaults', r.inputs?.changed || [], (i) => `${i.label}: ${show(i.from)} → ${show(i.to)}`),
+            !(r.notes || []).length && !r.description && !(r.inputs?.added || []).length && !(r.inputs?.removed || []).length && !(r.inputs?.changed || []).length
+              ? el('p', { class: 'tc-muted-sm', text: 'IBM Cloud lists no changes to notes or inputs for this version.' })
+              : null,
+            (r.settingsKept || []).length ? el('p', { class: 'tc-muted-sm', text: `Your team settings for ${r.settingsKept.length} ${r.settingsKept.length === 1 ? 'input are' : 'inputs are'} kept.` }) : null,
+            (r.settingsDropped || []).length ? ui.notice({ tone: 'warning', text: `These inputs are gone in v${latest}, so their team settings stop applying: ${r.settingsDropped.join(', ')}.` }) : null
+          ].filter(Boolean));
+          pull.disabled = false;
+        })
+        .catch((err) => {
+          body.removeAttribute('aria-busy');
+          body.replaceChildren(ui.notice({ tone: 'warning', text: `Couldn’t load the changes: ${err.message} You can still pull it in.` }));
+          pull.disabled = false;
+        });
+      pull.addEventListener('click', () => optimistic({
+        key: `team-da-update:${item.id}`,
+        control: pull,
+        apply: () => {
+          const before = { updating: item.updating, updateAvailable: item.updateAvailable };
+          item.updating = { version: latest };
+          delete item.updateAvailable;
+          reviewOffering = null;
+          renderTab();
+          return () => { Object.assign(item, before); renderTab(); };
+        },
+        request: () => api(`/api/catalog/team-das/${encodeURIComponent(item.id)}/update`, { method: 'POST', body: JSON.stringify({ version: latest }) }),
+        reconcile: () => scheduleImportPoll(),
+        saved: `Updating ${item.label} to v${latest}`
+      }));
+      stay.addEventListener('click', () => optimistic({
+        key: `team-da-update:${item.id}`,
+        control: stay,
+        apply: () => {
+          const before = item.updateAvailable;
+          delete item.updateAvailable;
+          reviewOffering = null;
+          renderTab();
+          return () => { item.updateAvailable = before; renderTab(); };
+        },
+        request: () => api(`/api/catalog/team-das/${encodeURIComponent(item.id)}/keep-version`, { method: 'POST', body: '{}' }),
+        saved: `${item.label} stays on v${item.version}`
+      }));
+    }
+
     refreshCatalogData().catch(() => {});
 
     function renderTab() {
       tabs.select(activeTab, { silent: true });
       // Once a template is picked, the tabs and filters step aside; Back brings them back.
+      const adminView = Boolean(settingsOffering || reviewOffering);
       tabs.element.hidden = Boolean(selectedOffering) || importOpen || !isAdmin();
+      if (adminView) tabs.element.hidden = true;
       // Search only when the list is long enough to need it (6 or more).
-      searchIn.hidden = importOpen || Boolean(selectedOffering) || (activeTab === 'team' && (cat.privateOfferings || []).length < 6);
+      searchIn.hidden = importOpen || adminView || Boolean(selectedOffering) || (activeTab === 'team' && (cat.privateOfferings || []).length < 6);
       // The team catalog puts the filter in its toolbar row; every other view keeps it above the content.
       if (searchIn.parentElement !== content.parentElement) content.before(searchIn);
       content.textContent = '';
+
+      scheduleImportPoll();
+      if (settingsOffering) {
+        renderTeamSettings(settingsOffering);
+        return;
+      }
+      if (reviewOffering) {
+        renderUpdateReview(reviewOffering);
+        return;
+      }
 
       if (importOpen && !selectedOffering) {
         content.appendChild(el('button', { type: 'button', class: 'tc-btn-subtle tc-back-btn', text: 'Back to team catalog', onClick: () => { importOpen = false; activeTab = 'team'; renderTab(); } }));
@@ -4876,6 +5194,7 @@ function openNewProjectDrawer(initialTab = 'team') {
             el('strong', { text: selectedOffering.label }),
             el('span', { class: 'tc-muted-sm', text: selectedOffering.description })
           ]),
+          selectedOffering.teamNote ? ui.notice({ title: 'Team note', text: selectedOffering.teamNote }) : null,
           el('div', {}, [el('label', { class: 'tc-label', text: 'Project Name' }), nameIn]),
           el('div', {}, [el('label', { class: 'tc-label', text: 'Target Region' }), withRestoreDefault(regIn, selectedOffering.region || state.me?.region || 'us-south', 'Target Region')])
         );
@@ -4900,14 +5219,14 @@ function openNewProjectDrawer(initialTab = 'team') {
             el('label', { class: 'tc-label', for: id }, [
               label,
               catalogInputNeedsValue(v) ? el('span', { class: 'tc-tag tc-tag-red tc-cat-required', text: 'Required' }) : null,
-              locked ? el('span', { class: 'tc-tag tc-tag-gray', text: 'Set by your catalog' }) : null
+              locked ? el('span', { class: 'tc-tag tc-tag-gray', text: v.teamLocked ? 'Set by your team' : 'Set by your catalog' }) : null
             ]),
             withRestoreDefault(inp, v.sensitive ? undefined : catalogDefaultText(v), label),
             v.description ? el('p', { id: helpId, class: 'tc-muted-sm tc-cat-help', text: v.description }) : null
           ]);
         };
         const summaryRow = (v) => [
-          el('dt', {}, [v.label || v.key, v.readOnly ? el('span', { class: 'tc-tag tc-tag-gray', text: 'Set by your catalog' }) : null]),
+          el('dt', {}, [v.label || v.key, v.readOnly ? el('span', { class: 'tc-tag tc-tag-gray', text: v.teamLocked ? 'Set by your team' : 'Set by your catalog' }) : null]),
           el('dd', {}, [el('span', { text: catalogInputSummary(v) }), v.description ? el('span', { class: 'tc-muted-sm tc-cat-help', text: v.description }) : null])
         ];
         if (mustFill.length) {
@@ -5080,9 +5399,12 @@ function openNewProjectDrawer(initialTab = 'team') {
         const recNames = new Set();
         if (pubNotice) content.appendChild(ui.notice({ tone: 'warning', text: pubNotice }));
         // Free is the first tab and the default: $0 templates only, across recommended and all templates.
-        if (recCategory === null && (recommended.length || publicDAs.length)) {
-          recCategory = [...recommended, ...publicDAs].some((d) => d.oneClick) ? 'one-click' : 'all';
-        }
+        // Filters only when they'd help: 6 or more results that a filter actually splits; otherwise just the list.
+        const pubPool = q ? publicDAs : [...recommended, ...publicDAs];
+        const showPubChips = ui.filtersUseful(pubPool, { predicates: [(d) => Boolean(d.oneClick), (d) => Boolean(d.cost?.free)], total: q ? pubTotal : null });
+        if (!showPubChips) recCategory = 'all';
+        else if (recCategory === null || (recCategory === 'all' && !pubChipsShown)) recCategory = pubPool.some((d) => d.oneClick) ? 'one-click' : 'all';
+        pubChipsShown = showPubChips;
         const freeOnly = recCategory === 'free';
         const oneClickOnly = recCategory === 'one-click';
         const priceOk = (d) => (!freeOnly || Boolean(d.cost?.free)) && (!oneClickOnly || Boolean(d.oneClick));
@@ -5099,7 +5421,7 @@ function openNewProjectDrawer(initialTab = 'team') {
           }
         });
         if (recCategory !== null) recCategory = chips.value;
-        content.append(chips.element);
+        if (showPubChips) content.append(chips.element);
         if (!q && recommended.length) {
           for (const r of recommended) recNames.add(r.name);
           drawRec();
@@ -5120,7 +5442,10 @@ function openNewProjectDrawer(initialTab = 'team') {
       if (activeTab === 'community') {
         // The community registry is searched on the server; same filters, tiles and empty state as the IBM Cloud catalog.
         const q = searchQuery.trim();
-        if (commFilter === null && communityDAs.length) commFilter = communityDAs.some((d) => d.oneClick) ? 'one-click' : 'all';
+        const showCommChips = ui.filtersUseful(communityDAs, { predicates: [(d) => Boolean(d.oneClick), (d) => Boolean(d.cost?.free)], total: commTotal });
+        if (!showCommChips) commFilter = 'all';
+        else if (commFilter === null || (commFilter === 'all' && !commChipsShown)) commFilter = communityDAs.some((d) => d.oneClick) ? 'one-click' : 'all';
+        commChipsShown = showCommChips;
         const chips = createFilterChips({
           value: commFilter || 'all',
           label: 'Filter community templates: one click deploy or free',
@@ -5132,9 +5457,9 @@ function openNewProjectDrawer(initialTab = 'team') {
         });
         if (commFilter !== null) commFilter = chips.value;
         content.append(
-          el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Deployable architectures from the IBM Cloud community registry. Add one to the team catalog to start projects from it.' }),
-          chips.element
+          el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Deployable architectures from the IBM Cloud community registry. Add one to the team catalog to start projects from it.' })
         );
+        if (showCommChips) content.append(chips.element);
         const list = communityDAs.filter((d) => (commFilter !== 'free' || Boolean(d.cost?.free)) && (commFilter !== 'one-click' || Boolean(d.oneClick)));
         if (communityError && !communityDAs.length) {
           content.appendChild(ui.errorState({ compact: true, title: 'Can’t reach the community registry right now', text: communityError, retryText: 'Retry', onRetry: () => loadCommunity() }));
@@ -5153,8 +5478,12 @@ function openNewProjectDrawer(initialTab = 'team') {
 
       const rawList = cat.privateOfferings || [];
       const q = searchQuery.trim().toLowerCase();
-      if (teamFilter === null && rawList.length) teamFilter = rawList.some((d) => d.oneClick) ? 'one-click' : 'all';
-      if (rawList.length) {
+      // Filters only when they'd help (6 or more templates that One click deploy actually splits); else just the list.
+      const showTeamChips = ui.filtersUseful(rawList, { predicates: [(d) => Boolean(d.oneClick)] });
+      if (!showTeamChips) teamFilter = 'all';
+      else if (teamFilter === null || (teamFilter === 'all' && !teamChipsShown)) teamFilter = rawList.some((d) => d.oneClick) ? 'one-click' : 'all';
+      teamChipsShown = showTeamChips;
+      if (showTeamChips) {
         const teamChips = createFilterChips({
           value: teamFilter || 'all',
           label: 'Filter team catalog templates',
@@ -5268,10 +5597,40 @@ function openNewProjectDrawer(initialTab = 'team') {
      */
     function daCard(item) {
       // Projects start only from the team catalog (the server refuses anything else).
-      const launchable = activeTab === 'team' || item.inTeamCatalog;
+      // A template with several variations launches from its variation tiles on the team tab.
+      const launchable = activeTab === 'team' || (item.inTeamCatalog && (item.variationInfo || []).length <= 1);
       const admin = isAdmin();
+      const onTeamTab = activeTab === 'team';
+      // Import state (team catalog tab): Importing… until the private copy is ready; a failure keeps the entry with Retry.
+      const importing = onTeamTab && item.importState === 'importing';
+      const failed = onTeamTab && item.importState === 'failed';
+      const notReady = (importing || failed) && !(item.privateVersions || []).length;
+      const retryImport = (control) =>
+        optimistic({
+          key: `team-da-import:${item.id}`,
+          control,
+          apply: () => {
+            const before = { importState: item.importState, importError: item.importError, updating: item.updating };
+            if (item.updating?.error) item.updating = { version: item.updating.version };
+            else Object.assign(item, { importState: 'importing', importError: '' });
+            renderTab();
+            return () => { Object.assign(item, before); renderTab(); };
+          },
+          request: () => api(`/api/catalog/team-das/${encodeURIComponent(item.id)}/import`, { method: 'POST', body: '{}' }),
+          reconcile: () => scheduleImportPoll(),
+          saved: ''
+        });
       let primary = null;
-      if (launchable && item.oneClick) {
+      if (onTeamTab && notReady) {
+        primary = importing
+          ? el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Importing…', disabled: true, 'aria-disabled': 'true' })
+          : admin
+            ? el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Retry import', disabled: isInFlight(`team-da-import:${item.id}`), onClick: (e) => retryImport(e.currentTarget) })
+            : el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Not ready yet', disabled: true, 'aria-disabled': 'true' });
+      } else if (!onTeamTab && admin && item.inTeamCatalog && variationsLeft(item).length) {
+        // Some variations of this template are in the team catalog; another one can still be added (its own tile).
+        primary = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Add another variation', disabled: isInFlight(`team-da:${item.id}`), onClick: (e) => { e.stopPropagation(); addToTeam(); } });
+      } else if (launchable && item.oneClick) {
         primary = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Deploy', onClick: () => { if (deployConfirm.has(item.id)) deployConfirm.delete(item.id); else deployConfirm.add(item.id); renderTab(); } });
       } else if (launchable) {
         primary = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Configure & launch', onClick: () => { selectedOffering = item; renderTab(); } });
@@ -5280,6 +5639,26 @@ function openNewProjectDrawer(initialTab = 'team') {
       }
       const inTeam = activeTab !== 'team' && item.inTeamCatalog ? el('span', { class: 'tc-tag tc-tag-quiet', text: 'In team catalog ✓' }) : null;
       const hint = !primary && !inTeam ? el('span', { class: 'tc-muted-sm', text: 'Ask an Admin to add it to the team catalog.' }) : null;
+      // Status line under the tile's actions (fixed place, so nothing jumps as it changes).
+      let status = null;
+      const statusLine = (parts, cls = '') => el('p', { class: `tc-import-status${cls}`, role: 'status' }, parts);
+      if (importing) status = statusLine([el('span', { class: 'tc-sync-dot is-busy', 'aria-hidden': 'true' }), 'Importing into your team catalog…']);
+      else if (failed) status = statusLine([item.importError || 'The import didn’t finish.'], ' is-blocking');
+      else if (onTeamTab && item.updating?.error) status = statusLine([item.updating.error], ' is-blocking');
+      else if (onTeamTab && item.updating) status = statusLine([el('span', { class: 'tc-sync-dot is-busy', 'aria-hidden': 'true' }), `Updating to v${item.updating.version}… (v${item.version || '?'} still deploys)`]);
+      const extra = [];
+      // Entries added before one-variation tiles keep every flavor they imported (kept as they were, nothing lost).
+      if (onTeamTab && !item.variation && (item.privateVersions || []).length > 1) extra.push(el('span', { class: 'tc-muted-sm', title: 'Added before each variation got its own tile. It keeps working as it is; remove it and add variations one at a time if you prefer.', text: `Includes ${item.privateVersions.length} variations: ${item.privateVersions.map((v) => v.label || v.flavor).join(', ')}` }));
+      if (onTeamTab && justReady.has(item.id) && item.importState === 'ready' && !item.updating) extra.push(el('span', { class: 'tc-tag tc-tag-quiet', text: 'Ready ✓' }));
+      if (onTeamTab && admin && item.updating?.error) extra.push(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Retry update', onClick: (e) => retryImport(e.currentTarget) }));
+      if (onTeamTab && admin && item.importState === 'shell') {
+        extra.push(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Finish import', title: 'Copy this template into your team catalog in IBM Cloud, so deploys use your private copy', disabled: isInFlight(`team-da-import:${item.id}`), onClick: (e) => retryImport(e.currentTarget) }));
+      }
+      if (onTeamTab && item.updateAvailable && !item.updating) {
+        extra.push(admin
+          ? el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: `Update available: v${item.updateAvailable.version}`, onClick: () => { reviewOffering = item; renderTab(); } })
+          : el('span', { class: 'tc-tag tc-tag-quiet', text: `v${item.updateAvailable.version} available` }));
+      }
 
       const removeFromTeam = () =>
         optimistic({
@@ -5318,14 +5697,29 @@ function openNewProjectDrawer(initialTab = 'team') {
           saved: on ? 'Self-destruct timer allowed' : 'Self-destruct timer turned off for this template'
         });
 
-      const addToTeam = () => {
-        const { cost, verified, recommended: _rec, categories, inTeamCatalog, keywords: _kw, versionLocator: _vl, ...payload } = item;
+      const addToTeam = (variation = null) => {
+        const several = (item.variationInfo || []).length > 1;
+        // Several variations: pick ONE first (small single-choice picker), then import only that one.
+        if (several && !variation) {
+          if (variationPick.has(item.id)) variationPick.delete(item.id);
+          else variationPick.set(item.id, defaultVariation(item));
+          renderTab();
+          return null;
+        }
+        const one = variation || (item.variationInfo || [])[0] || null;
+        const { cost, verified, recommended: _rec, categories, inTeamCatalog, keywords: _kw, versionLocator: _vl, variationInfo: _vi, teamVariations: _tv, ...payload } = item;
+        if (one) Object.assign(payload, { variation: { name: one.name, label: one.label }, templateLabel: item.label });
+        const tileId = one && several ? `${item.id}--${variationSlugOf(one.name)}` : item.id;
+        const tileLabel = one && several ? `${item.label} — ${one.label}` : item.label;
+        variationPick.delete(item.id);
         return optimistic({
           key: `team-da:${item.id}`,
           apply: () => {
             const before = { team: cat.privateOfferings, pub: publicDAs, rec: recommended, comm: communityDAs };
-            const mark = (d) => (d.id === item.id ? { ...d, inTeamCatalog: true } : d);
-            cat.privateOfferings = [...(cat.privateOfferings || []), { ...item, inTeamCatalog: true }];
+            const added = one ? [one.name, one.label].map((x) => String(x).toLowerCase()) : [];
+            const mark = (d) => (d.id === item.id ? { ...d, inTeamCatalog: true, teamVariations: [...new Set([...(d.teamVariations || []), ...added])] } : d);
+            // The tile shows up at once as "Importing…"; the private copy is made in the background.
+            cat.privateOfferings = [...(cat.privateOfferings || []), { ...item, id: tileId, label: tileLabel, ...(one ? { flavor: one.label, variation: { name: one.name, label: one.label } } : {}), inTeamCatalog: true, importState: 'importing', addedBy: state.me?.user?.email || '' }];
             publicDAs = publicDAs.map(mark);
             recommended = recommended.map(mark);
             communityDAs = communityDAs.map(mark);
@@ -5343,15 +5737,17 @@ function openNewProjectDrawer(initialTab = 'team') {
           },
           request: () => api('/api/catalog/team-das', { method: 'POST', body: JSON.stringify(payload) }),
           reconcile: () => refreshCatalogData().catch(() => {}),
-          saved: `Added ${item.label} to team catalog`
+          saved: `Added ${tileLabel} to team catalog · importing`
         });
       };
 
       const browsing = activeTab === 'ibm' || activeTab === 'community';
+      const source = onTeamTab && item.sourceInfo?.url ? { text: `${sourceText(item.sourceInfo)} ↗`, href: item.sourceInfo.url } : null;
       const menu = ui.overflowMenu({
         label: `More actions for ${item.label}`,
         items: [
-          item.consoleUrl ? { text: 'Open in IBM Cloud catalog ↗', href: item.consoleUrl } : null,
+          source || (item.consoleUrl ? { text: 'Open in IBM Cloud catalog ↗', href: item.consoleUrl } : null),
+          admin && onTeamTab && 'addedBy' in item && !repoReadOnly() ? { text: 'Team settings', onSelect: () => { settingsOffering = item; renderTab(); } } : null,
           browsing ? { text: previewOpen.has(item.id) ? 'Hide diagram' : 'Preview diagram', onSelect: () => { if (previewOpen.has(item.id)) previewOpen.delete(item.id); else previewOpen.add(item.id); renderTab(); } } : null,
           admin && activeTab === 'team' && cat.selfDestruct && 'addedBy' in item && !repoReadOnly()
             ? { text: 'Allow self-destruct timer', checked: Boolean(item.ephemeral), disabled: isInFlight(`team-da-sd:${item.id}`), onSelect: () => toggleTimer(!item.ephemeral) }
@@ -5361,13 +5757,72 @@ function openNewProjectDrawer(initialTab = 'team') {
       });
 
       const showPreview = browsing && previewOpen.has(item.id);
-      return el('div', { class: 'tc-list-box tc-da-card' }, [
+      return el('div', { class: `tc-list-box tc-da-card${importing || (onTeamTab && item.updating && !item.updating.error) ? ' is-importing' : ''}`, 'aria-busy': importing ? 'true' : undefined }, [
         el('div', { class: 'tc-da-head' }, [el('strong', { class: 'tc-da-title', text: item.label }), menu]),
         item.description ? el('p', { class: 'tc-da-desc', title: item.description, text: item.description }) : null,
+        onTeamTab && item.teamNote ? el('p', { class: 'tc-da-note', text: item.teamNote }) : null,
         daTags(item),
         showPreview ? previewBox(item, null) : null,
-        el('div', { class: 'tc-btn-group tc-da-actions' }, [primary, inTeam, hint].filter(Boolean)),
-        deployConfirm.has(item.id) ? deployConfirmBox(item) : null
+        el('div', { class: 'tc-btn-group tc-da-actions' }, [primary, inTeam, hint, ...extra].filter(Boolean)),
+        status,
+        deployConfirm.has(item.id) ? deployConfirmBox(item) : null,
+        !onTeamTab && variationPick.has(item.id) ? variationPicker(item, addToTeam) : null
+      ]);
+    }
+
+    const variationSlugOf = (name) => String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+    const inTeam = (item, v) => (item.teamVariations || []).some((t) => [v.name, v.label].some((x) => String(x).toLowerCase() === t));
+    const isOneClick = (item, v) => (item.oneClickFlavors || []).some((f) => [v.name, v.label].some((x) => String(x).toLowerCase() === String(f).toLowerCase()));
+    /** Variations of a template not yet in the team catalog. */
+    function variationsLeft(item) {
+      const list = item.variationInfo || [];
+      return list.length > 1 ? list.filter((v) => !inTeam(item, v)) : [];
+    }
+    /** The variation to preselect: the one being viewed, else the one click one, else the first not yet added. */
+    function defaultVariation(item) {
+      const left = variationsLeft(item).length ? variationsLeft(item) : item.variationInfo || [];
+      const viewed = left.find((v) => [v.name, v.label].includes(item.viewingVariation || item.flavor));
+      return viewed || left.find((v) => isOneClick(item, v)) || left[0] || null;
+    }
+
+    /**
+     * The single-choice variation picker: name, a muted "Best for …" line and tags (One click deploy, Free) per
+     * option; variations already added show "In team catalog ✓" and can't be picked again.
+     */
+    function variationPicker(item, add) {
+      const group = `tc-var-${variationSlugOf(item.id)}`;
+      const picked = variationPick.get(item.id);
+      const free = Boolean(item.cost?.free);
+      const options = (item.variationInfo || []).map((v) => {
+        const done = inTeam(item, v);
+        const input = el('input', { type: 'radio', name: group, value: v.name, disabled: done, ...(picked && picked.name === v.name && !done ? { checked: true } : {}), onChange: () => variationPick.set(item.id, v) });
+        const tags = [
+          isOneClick(item, v) ? el('span', { class: 'tc-tag tc-tag-quiet', text: 'One click deploy' }) : null,
+          free ? el('span', { class: 'tc-tag tc-tag-quiet', text: 'Free' }) : null,
+          done ? el('span', { class: 'tc-tag tc-tag-quiet', text: 'In team catalog ✓' }) : null
+        ].filter(Boolean);
+        return el('label', { class: `tc-var-option${done ? ' is-done' : ''}` }, [
+          input,
+          el('span', { class: 'tc-var-text' }, [
+            el('span', { class: 'tc-var-row' }, [el('strong', { text: v.label }), ...tags]),
+            v.bestFor ? el('span', { class: 'tc-muted-sm', text: v.bestFor }) : null
+          ])
+        ]);
+      });
+      const confirm = el('button', {
+        type: 'button',
+        class: 'tc-pill-cta tc-btn-sm',
+        text: 'Add variation',
+        disabled: !variationsLeft(item).length || isInFlight(`team-da:${item.id}`),
+        onClick: () => {
+          const v = variationPick.get(item.id);
+          if (v && !inTeam(item, v)) add(v);
+        }
+      });
+      return el('fieldset', { class: 'tc-var-picker' }, [
+        el('legend', { text: `Which variation of ${item.label}?` }),
+        ...options,
+        el('div', { class: 'tc-btn-group' }, [confirm, el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Cancel', onClick: () => { variationPick.delete(item.id); renderTab(); } })])
       ]);
     }
 
@@ -5864,6 +6319,18 @@ function renderNotesModeSection(redraw) {
   ]);
 }
 
+/** Customize → Content & layout → Activity: who can open Activity (fleet_policy can lock it; read-only repo locks it). */
+function renderActivitySettingsSection(redraw) {
+  return ui.switchField({
+    label: 'Show Activity to everyone',
+    help: 'Members see the team’s changes and agent actions, without other people’s key prefixes, sign-in events, Admin internals or Undo.',
+    checked: state.config?.activityAdminsOnly !== true,
+    disabled: policyLocked('activityAdminsOnly') || repoReadOnly(),
+    badge: policyLockBadge('activityAdminsOnly'),
+    onChange: (on) => saveConfigPatch({ activityAdminsOnly: !on }, { key: 'activity-visibility', redraw, saved: on ? 'Activity: everyone' : 'Activity: Admins only' })
+  });
+}
+
 /** Customize → Style: reorder the home page sections and hide any the team doesn't need. Saves at once. */
 /** Turn demo mode on or off for everyone, then reload Home so the sample content appears or goes. */
 function saveDemoMode(on, { redraw = null, control = null } = {}) {
@@ -5930,7 +6397,7 @@ function renderHomeLayoutSection(redraw) {
     const li = el('li', { class: `tc-layout-row tc-reorder-row${isHidden ? ' is-hidden' : ''}`, 'data-id': id }, [
       el('label', { class: 'tc-layout-show' }, [toggle, el('span', { text: meta.label })]),
       el('span', { class: 'tc-layout-state', text: isHidden ? 'Hidden' : '' }),
-      el('span', { class: 'tc-layout-move' }, [upBtn, downBtn])
+      el('span', { class: 'tc-layout-move' }, [readOnly ? null : dragHandle(meta.label), upBtn, downBtn].filter(Boolean))
     ]);
     if (!readOnly) attachDragReorder(li, 'application/x-tc-layout', id, null, (ids) => save(ids, hidden, 'Layout saved for everyone'), { label: meta.label });
     list.appendChild(li);
@@ -5950,7 +6417,9 @@ function renderHomeLayoutSection(redraw) {
 function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
   if (!isAdmin()) return;
   openDrawer('settings', 'Customize', 'Style, content and layout, broadcast banner, AI assistant, repo and webhook', 460, (body) => {
-    let tab = ['look', 'layout', 'broadcast', 'ai', 'repo', 'webhook'].includes(initialTab) ? initialTab : 'look';
+    // The old Webhook tab is now the Webhook section of the Repo tab; old deep links land there.
+    if (initialTab === 'webhook') { initialTab = 'repo'; section = 'webhook'; }
+    let tab = ['look', 'layout', 'broadcast', 'ai', 'repo'].includes(initialTab) ? initialTab : 'look';
     let focusSection = section || '';
     const panel = el('div', { class: 'tc-settings-panel', 'data-dirty-section': 'Customize' });
     const tabs = ui.tabs({
@@ -5960,10 +6429,9 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
       items: [
         { key: 'look', label: 'Style' },
         { key: 'layout', label: 'Content & layout' },
-        { key: 'broadcast', label: 'Broadcast' },
         { key: 'ai', label: 'AI' },
         { key: 'repo', label: 'Repo' },
-        { key: 'webhook', label: 'Webhook' }
+        { key: 'broadcast', label: 'Broadcast' }
       ],
       // Switching tabs with unsaved edits asks first (Keep editing stays on the current tab).
       onChange: (key) => {
@@ -6335,7 +6803,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         }
       });
 
-      const colorAcc = settingsAccordion('Colors', 'Pick a theme, then tweak header, buttons and accent', [
+      const colorAcc = settingsAccordion('Theme', 'Pick a theme, then fine-tune header, buttons and accent colors', [
         el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label' }, ['Theme ', policyLockBadge('theme', 'tokens')]), themeGrid]),
         swatchBox,
         contrastNote,
@@ -6856,7 +7324,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Manage Skills and MCP tokens in Work with AI', onClick: () => openConnectAiDrawer('skills') })
       ]);
       // Self-destruct timer policy (fleet_policy can lock each value).
-      const pol = { defaultTtlHours: 72, maxTtlHours: 168, allowNever: false, maxActivePerUser: 3, ...(cfg.ephemeral || {}) };
+      const pol = { defaultTtlHours: 72, maxTtlHours: 168, allowNever: true, maxActivePerUser: 3, ...(cfg.ephemeral || {}) };
       const numIn = (field, value, min, max) => el('input', { type: 'number', class: 'tc-input', min: String(min), max: String(max), step: '1', value: String(value), disabled: policyLocked(`ephemeral.${field}`) || repoReadOnly() });
       const defIn = numIn('defaultTtlHours', pol.defaultTtlHours, 1, 2160);
       const maxIn = numIn('maxTtlHours', pol.maxTtlHours, 1, 2160);
@@ -6903,8 +7371,9 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         const notesBlock = renderNotesModeSection(renderPanel);
         panel.append(
           ...repoSectionHead('config'),
-          settingsAccordion('Page layout', 'Order and visibility of sections on Home', [...homeLayoutBlock.childNodes].slice(1), { open: true }),
+          settingsAccordion('Page layout', 'Order and visibility of sections on Home', [...homeLayoutBlock.childNodes].slice(1), { open: focusSection !== 'activity' }),
           settingsAccordion('Team notes editing', 'Who can edit team notes', [...notesBlock.childNodes], { open: false }),
+          settingsAccordion('Activity', 'Who can see Activity', [renderActivitySettingsSection(renderPanel)], { open: focusSection === 'activity', id: 'tc-settings-acc-activity' }),
           settingsAccordion('Demo mode', 'Fill Home with sample content for demos', [...sampleBlock.childNodes].slice(1), { open: false })
         );
       }
@@ -7030,7 +7499,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
                 state.config = config;
                 state.notes = notes;
                 renderAll();
-                if (state.activeDrawer === 'settings' && (tab === 'repo' || tab === 'webhook')) renderPanel();
+                if (state.activeDrawer === 'settings' && tab === 'repo') renderPanel();
               },
               saved: (r) => (r.result?.ok === false ? 'The repo has problems; nothing was applied.' : r.result?.empty ? 'The repo folder is empty.' : 'Synced from GitHub')
             })
@@ -7205,10 +7674,10 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         );
       }
 
-      // Webhook tab: the GitHub repo webhook and the custom apps' status feeds.
+      // Webhook section (deep link: openSettingsDrawer('repo', { section: 'webhook' })).
       const webhook = repo.webhook || {};
-      const webhookParts = [
-        settingsAccordion('GitHub repo webhook', 'Apply repo pushes and merged PRs within seconds', [
+      parts.push(
+        settingsAccordion('Webhook', 'Apply repo pushes and merged PRs within seconds', [
           el('p', {
             class: 'tc-muted-sm',
             style: 'margin:0;',
@@ -7223,27 +7692,26 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
               : webhook.demoSecret
                 ? `Demo mode accepts the test secret "${webhook.demoSecret}".`
                 : 'No webhook secret is configured, so pushes are picked up on start and with Sync now only.'
-          })
-        ])
-      ];
-      const feedApps = (state.config?.apps || []).filter((a) => a.statusUrl || String(a.id || '').startsWith('custom-'));
-      webhookParts.push(
-        settingsAccordion('App status feeds', 'Custom apps that feed the status pulse', [
-          el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'A custom app can feed the status pulse from a status URL: JSON like {"status":"ok|degraded|down","message":"…"}, Statuspage JSON or RSS. Teamspace checks it every few minutes; an error response shows as degraded or down.' }),
-          ...(feedApps.length
-            ? feedApps.map((a) =>
-                el('div', { class: 'tc-repo-head' }, [
-                  el('span', { style: 'font-size:0.84rem;font-weight:600;min-width:0;', text: a.name }),
-                  el('code', { class: 'tc-repo-ellipsis', text: a.statusUrl || 'No status URL yet' })
-                ])
-              )
-            : [emptyView('statusFeeds')]),
-          el('div', { class: 'tc-btn-group' }, [
-            el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Add or edit in Manage apps', onClick: () => openAppsDrawer('custom') })
+          }),
+          el('p', {
+            class: 'tc-muted-sm',
+            style: 'margin:0;',
+            text: webhook.secretConfigured
+              ? 'Secret: set at deploy (repo_webhook_secret output). To rotate it, redeploy with that secret replaced, then paste the new output into the GitHub webhook.'
+              : ''
+          }),
+          el('div', { class: 'tc-repo-head', 'data-webhook-delivery': '' }, [
+            el('span', { style: 'font-size:0.84rem;font-weight:600;', text: 'Last delivery' }),
+            webhook.lastDelivery
+              ? el('span', {
+                  class: `tc-state-pill ${webhook.lastDelivery.outcome === 'accepted' ? 'tone-green' : webhook.lastDelivery.outcome === 'ignored' ? 'tone-neutral' : 'tone-yellow'}`,
+                  text: `${webhook.lastDelivery.event || 'event'} · ${webhook.lastDelivery.outcome} · ${new Date(webhook.lastDelivery.at).toLocaleString()}`,
+                  title: webhook.lastDelivery.detail || ''
+                })
+              : el('span', { class: 'tc-muted-sm', text: 'None since Teamspace last started' })
           ])
-        ])
+        ], { open: focusSection === 'webhook', id: 'tc-settings-webhook' })
       );
-
       // Repo applies, exports and rollbacks are in Activity (with rollback), so there's no second log here.
       parts.push(el('p', { class: 'tc-muted-sm', style: 'margin:0;' }, [
         'Every repo apply, export and rollback is in ',
@@ -7251,8 +7719,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         '.'
       ]));
 
-      if (section === 'webhook') panel.append(...webhookParts);
-      else panel.append(...parts);
+      panel.append(...parts);
     }
 
     body.append(tabs.element, panel);
@@ -7661,7 +8128,7 @@ Output a concise update with:
     const locked = orderLocked();
     // Toggle and name on the left; Move up / Move down at the right end of the row (the whole card drags).
     const orderControls = total > 1
-      ? ui.reorderControls({ label: title, index: idx, total, disabled: locked, onMove: move, extra: [policyLockBadge('skillOrder')] })
+      ? ui.reorderControls({ label: title, index: idx, total, disabled: locked, onMove: move, before: locked ? null : dragHandle(title), extra: [policyLockBadge('skillOrder')] })
       : null;
     card.setAttribute('role', 'listitem');
     if (total > 1 && !locked) {
@@ -7861,7 +8328,7 @@ const KEY_WAYS = [
   { id: 'ci', name: 'CI / scripts' },
   { id: 'other-key', name: 'Other client without sign-in' }
 ];
-async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysChanged, onSeeAccess = null }) {
+async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysChanged, onSeeAccess = null, initialClient = '' }) {
   const me = state.me || {};
   const mcpUrl = me.mcpUrl || `${location.origin}/mcp`;
   // Demo mode previews the sign-in path (its own sign-in is simulated).
@@ -8116,10 +8583,16 @@ async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysCha
     timer = setTimeout(() => poll(baseline, startedAt), POLL_INTERVAL_MS);
   }
 
-  // Each group is self-contained: its chips, then the chosen way's panel (moved into whichever group was picked).
-  const groupBlock = (title, hint, g, tint) => (g ? ui.band([el('h4', { class: 'tc-connect-group-title', text: title }), el('p', { class: 'tc-muted-sm tc-connect-group-hint', text: hint }), g.element], { className: `tc-connect-group is-${tint}`, label: title }) : null);
-  const signInBlock = groupBlock('Sign in (recommended)', 'Your agent signs in through your browser. No key to copy or rotate.', signInGroup, 'signin');
-  const keyGroupBlock = groupBlock('Use a key', 'A key in an environment variable or connection, for watsonx Orchestrate, CI and other tools.', keyGroup, 'key');
+  // Three stacked accordion sections (ui.collapsibleSection): Sign in open, the others collapsed, each independent.
+  // The chosen way's panel (stepper + action) moves into whichever section's chips were picked, and opens it.
+  const groupBlock = (title, hint, g, open) => (g ? ui.collapsibleSection({ title, subtitle: hint, open, children: [g.element] }) : null);
+  const signInBlock = groupBlock('Sign in (recommended)', 'Your agent signs in through your browser. No key to copy or rotate.', signInGroup, true);
+  const keyGroupBlock = groupBlock('Use a key', 'A key in an environment variable or connection, for watsonx Orchestrate, CI and other tools.', keyGroup, !signInGroup);
+  const filesBlock = ui.collapsibleSection({
+    title: 'Prefer files?',
+    subtitle: 'AGENTS.md, MCP config and team skills to add to your repo.',
+    children: [el('p', { class: 'tc-muted-sm', style: 'margin:0;' }, ['Download the ', kitLink(), ': AGENTS.md, MCP config and team skills to add to your repo.'])]
+  });
   const signInNote = oauth ? el('p', { class: 'tc-muted-sm tc-connect-signin', text: 'Sign in when your agent asks: Teamspace opens in your browser, you approve, and there’s no key to copy.' }) : null;
   const pane = el('div', { class: 'tc-connect-pane' }, [stepper, actionBox, signInNote, status]);
   function placePane(g) {
@@ -8127,22 +8600,27 @@ async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysCha
     if (!block) return;
     actionBox.hidden = false;
     if (signInNote) signInNote.hidden = g === keyGroup;
-    if (pane.parentNode !== block) { block.append(pane); pane.classList.remove('is-revealed'); void pane.offsetWidth; pane.classList.add('is-revealed'); }
+    block.setOpen?.(true);
+    const body = block.querySelector('.tc-settings-accordion-body') || block;
+    if (pane.parentNode !== body) { body.append(pane); pane.classList.remove('is-revealed'); void pane.offsetWidth; pane.classList.add('is-revealed'); }
   }
   placePane(first ? signInGroup : null);
   if (!first && keyGroupBlock && !signInBlock) placePane(keyGroup);
   panel.append(
-    el('div', { class: 'tc-settings-section' }, [
+    el('div', { class: 'tc-settings-section tc-connect-ways' }, [
       el('h3', { class: 'tc-settings-section-title', text: 'How do you want to connect?' }),
       signInBlock,
       keyGroupBlock,
       signInBlock || keyGroupBlock ? null : pane,
-      ui.band([
-        el('h4', { class: 'tc-connect-group-title', text: 'Prefer files?' }),
-        el('p', { class: 'tc-muted-sm tc-connect-group-hint' }, ['Download the ', kitLink(), ': AGENTS.md, MCP config and team skills to add to your repo.'])
-      ], { className: 'tc-connect-group is-files', label: 'Prefer files?' })
+      filesBlock
     ])
   );
+  // Deep link: preselect a client, which opens its section.
+  if (initialClient) {
+    const g = KEY_WAYS.some((w) => w.id === initialClient) ? keyGroup : signInGroup;
+    const chipEl = g?.element.querySelector(`.tc-filter-chip[data-value="${CSS.escape(initialClient)}"]`);
+    if (chipEl) { if (chipEl.getAttribute('aria-checked') === 'true') placePane(g); else chipEl.click(); }
+  }
   poll(null, Date.now());
   return { stop };
 }
@@ -8281,9 +8759,13 @@ async function renderAccessTab(panel, { admin, onKeysChanged }) {
 }
 
 /* 6. Work with AI drawer (460px right panel): three tabs, Skills (Team | Starter inside) | Connect | Access (N).
-   Deep links: 'skills', 'team', 'starter' → Skills; 'connect' → Connect; 'access', 'connected', 'keys', 'tokens' → Access. */
+   Deep links: 'skills', 'team', 'starter' → Skills; 'connect' → Connect ('connect:<client id>', or { client }, opens that
+   client's section with it preselected); 'access', 'connected', 'keys', 'tokens' → Access. */
 const WAI_DEEP_LINKS = { skills: 'skills', team: 'skills', starter: 'skills', connect: 'connect', access: 'access', connected: 'access', keys: 'access', tokens: 'access' };
-function openConnectAiDrawer(initialTab, { openAddSkill = false, initialName = '' } = {}) {
+function openConnectAiDrawer(initialTab, { openAddSkill = false, initialName = '', client = '' } = {}) {
+  let initialClient = String(client || '');
+  if (typeof initialTab === 'string' && initialTab.startsWith('connect:')) { initialClient = initialTab.slice(8); initialTab = 'connect'; }
+  if (initialClient && !initialTab) initialTab = 'connect';
   const aiOn = state.config?.aiEnabled !== false;
   const admin = isAdmin();
   const canMint = admin || state.config?.mcpUserTokensEnabled !== false;
@@ -8328,7 +8810,9 @@ function openConnectAiDrawer(initialTab, { openAddSkill = false, initialName = '
         return;
       }
       if (view === 'connect') {
-        renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysChanged: () => api('/api/mcp-tokens').then((r) => setCount((r.tokens || []).filter((t) => t.active).length)).catch(() => {}), onSeeAccess: () => switcher.select('access', { focus: true }) })
+        const presetClient = initialClient;
+        initialClient = '';
+        renderConnectTab(panel, { canMint, setupPrompt, kitUrl, initialClient: presetClient, onKeysChanged: () => api('/api/mcp-tokens').then((r) => setCount((r.tokens || []).filter((t) => t.active).length)).catch(() => {}), onSeeAccess: () => switcher.select('access', { focus: true }) })
           .then((ctl) => { connectCtl = ctl; })
           .catch((e) => showToast(e.message));
         return;
@@ -8582,14 +9066,13 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
                   ui.overflowMenu({
                     label: `More actions for ${appItem.name}`,
                     items: [
-                      appItem.statusUrl ? { text: 'Open status feed ↗', href: appItem.statusUrl } : null,
                       { text: 'Remove app', danger: true, confirmText: 'Click again to remove', disabled: isInFlight(`app-vis:${appItem.id}`), onSelect: removeApp }
                     ]
                   })
                 ]
               : [];
             const customOrder = isCustom && !readOnly && customIds.length > 1
-              ? ui.reorderControls({ label: appItem.name, index: pos, total: customIds.length, disabled: isInFlight('app-order-custom'), onMove: (d) => moveCustom(appItem.id, d) })
+              ? ui.reorderControls({ before: dragHandle(appItem.name), label: appItem.name, index: pos, total: customIds.length, disabled: isInFlight('app-order-custom'), onMove: (d) => moveCustom(appItem.id, d) })
               : null;
             const footerRow = el('div', { class: 'tc-app-picker-footer' }, [
               el('div', { class: 'tc-app-picker-seg' }, [seg]),
@@ -8689,7 +9172,6 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
         });
         urlIn.addEventListener('paste', () => setTimeout(() => preview.run(urlIn.value), 0));
         urlIn.addEventListener('input', () => { urlError.hidden = true; urlIn.removeAttribute('aria-invalid'); });
-        const statusUrlIn = el('input', { type: 'url', class: 'tc-input', placeholder: 'https://' });
         const iconIn = createIconPicker({ label: 'Icon' });
         const visIn = el('select', { class: 'tc-select' }, [
           el('option', { value: 'included', text: 'Show to everyone' }),
@@ -8706,7 +9188,6 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
           bodyClass: 'tc-settings-details-body',
           head: [el('span', { text: 'More options' })],
           body: [
-            field(fid('status'), 'Status feed (optional)', statusUrlIn, 'Feeds the status pulse: JSON {"status":"ok|degraded|down","message":"…"}, Statuspage JSON or RSS.'),
             field(fid('badge'), 'Badge (optional)', badgeIn, 'A short tag on the tile, like New.'),
             catField
           ]
@@ -8744,7 +9225,6 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
             nameIn.value = appItem.name || '';
             descIn.value = appItem.description || '';
             urlIn.value = appItem.url || '';
-            statusUrlIn.value = appItem.statusUrl || '';
             iconIn.value = appItem.icon || DEFAULT_CUSTOM_ICON;
             visIn.value = normalizeVisibility(appItem.visibility);
             badgeIn.value = appItem.badge || '';
@@ -8814,7 +9294,6 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
             name: nameIn.value.trim(),
             description: descIn.value.trim(),
             url,
-            statusUrl: statusUrlIn.value.trim(),
             icon: iconIn.value || DEFAULT_CUSTOM_ICON,
             iconId: preview.iconId || undefined,
             badge: badgeIn.value.trim(),
@@ -9135,6 +9614,7 @@ function openEditShortcutsDrawer() {
               el('span', { class: 'tc-btn-group', style: 'align-items:center;' }, [
                 el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs tc-btn-danger', text: 'Remove', onClick: () => { draft.splice(idx, 1); draw(); drawPicks(); } }),
                 ui.reorderControls({
+                  before: dragHandle(sc.label || 'shortcut'),
                   label: sc.label || 'shortcut',
                   index: idx,
                   total: draft.length,
@@ -9490,7 +9970,7 @@ async function loadWorkspace() {
   renderAll();
   loadBroadcast();
   loadSeen();
-  // "Live architecture: <link>" in an IBM Cloud project description lands here: #architecture=<project id>.
+  // Each project's own diagram link inside Teamspace: #architecture=<project id>.
   const archLink = /^#architecture=([A-Za-z0-9._-]{1,100})$/.exec(window.location.hash || '');
   if (archLink && (state.projects || []).some((p) => p.id === archLink[1])) openArchitecture(archLink[1]);
   loadRepoInsights().then(() => {

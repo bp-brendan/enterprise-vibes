@@ -214,7 +214,7 @@ test('lockBadge, switchField, actionRow, notice, keyRow', () => {
   assert.ok(k.querySelector('.tc-agent-dot.is-idle'));
 });
 
-test('sortable: the whole item drags (no handle icon); a press on an interactive child does not; cursors resolve per child', () => {
+test('sortable: the whole item drags (explicit reorder lists add a visible handle); a press on an interactive child does not; cursors resolve per child', () => {
   assert.equal(ui.dragHandle, undefined, 'no drag-handle component');
   const tile = ui.el('a', { href: 'https://cloud.ibm.com', text: 'Code Engine' });
   ui.sortable(tile, { id: 'code-engine', type: 'application/x-tc-app', onReorder() {} });
@@ -233,12 +233,15 @@ test('sortable: the whole item drags (no handle icon); a press on an interactive
   assert.match(stylesCss, /body\.tc-is-dragging, body\.tc-is-dragging \*, \.tc-sortable\.is-dragging \{ cursor: grabbing; \}/);
   assert.match(stylesCss, /\.tc-sortable :is\(a\[href\], button, \[role="button"\], summary, \.tc-code-inline-copy, \.tc-copy-btn\) \{ cursor: pointer; \}/);
   assert.match(stylesCss, /\.tc-sortable :is\(input:not\(\[type="checkbox"\]\):not\(\[type="radio"\]\), textarea, \[contenteditable\], \.tc-copy-field-text\) \{ cursor: text; \}/);
-  assert.doesNotMatch(stylesCss, /tc-drag-handle|has-overlay-handle/);
+  assert.doesNotMatch(stylesCss, /has-overlay-handle/);
+  assert.match(stylesCss, /\.tc-drag-handle \{ cursor: grab; \}/);
 });
 
 test('guard: every drag reorder uses ui.sortable with the shared handle', () => {
   assert.doesNotMatch(appJs, /addEventListener\('dragstart'/, 'drag wiring lives in components.js');
-  assert.doesNotMatch(appJs, /⋮⋮|dragHandle|tc-drag-handle/, 'no drag-handle icons anywhere');
+  assert.doesNotMatch(appJs, /⋮⋮/, 'no text drag glyphs');
+  // The visible handle only sits in explicit reorder lists (layout, skills, custom apps, shortcuts), never on Home tiles.
+  assert.equal((appJs.match(/dragHandle\(/g) || []).length, 5);
   for (const m of appJs.matchAll(/attachDragReorder\(/g)) {
     if (appJs.slice(m.index - 9, m.index) === 'function ') continue;
     const next = appJs.indexOf('attachDragReorder(', m.index + 1);
@@ -547,7 +550,7 @@ test('unsaved changes: explicit-save panels ask (in page) before closing, switch
   assert.match(componentsJs, /You have unsaved changes in \$\{section\}\./);
   assert.match(componentsJs, /text: 'Keep editing'/);
   assert.doesNotMatch(appJs, /window\.confirm\(|[^.\w]confirm\(['"`]/, 'never window.confirm');
-  assert.match(appJs, /function closeOverlays\(\) \{\n\s*guardUnsaved\(/, 'X, Escape and the overlay all go through closeOverlays');
+  assert.match(appJs, /function closeOverlays\(\) \{\n\s*if \(drawerReturn\) \{[\s\S]*?\n  \}\n\s*guardUnsaved\(/, 'X, Escape and the overlay all go through closeOverlays');
   assert.match(appJs, /if \(state\.activeDrawer && isDirty\(\)\) \{\n\s*guardUnsaved\(\(\) => openDrawer\(/);
   assert.match(appJs, /'data-dirty-section': 'Customize'/);
   assert.match(appJs, /'data-dirty-section': 'the skill editor'/);
@@ -658,4 +661,25 @@ test('Activity drawer: filter chips appended as a node, plain labels, Admin acto
   assert.match(appJs, /function openTeamDrawer\(\{ tab = 'people', focusEmail = '' \} = \{\}\)/);
   assert.match(appJs, /isn’t on the team anymore/);
   assert.match(appJs, /scrollIntoView\?\.\(\{ block: 'center'/);
+});
+
+test('filtersUseful: catalog filter chips only with 6+ items that a filter actually splits', () => {
+  const oc = (n, k) => Array.from({ length: n }, (_, i) => ({ oneClick: i < k }));
+  const pred = { predicates: [(d) => Boolean(d.oneClick)] };
+  assert.equal(ui.filtersUseful(oc(1, 1), pred), false, 'one template: just the list');
+  assert.equal(ui.filtersUseful(oc(5, 2), pred), false, 'fewer than 6');
+  assert.equal(ui.filtersUseful(oc(8, 8), pred), false, 'every item one click: the filter changes nothing');
+  assert.equal(ui.filtersUseful(oc(8, 0), pred), false);
+  assert.equal(ui.filtersUseful(oc(8, 3), pred), true);
+  assert.equal(ui.filtersUseful(oc(3, 3), { ...pred, total: 40 }), false, 'a loaded page of a bigger set with no split stays plain');
+  assert.equal(ui.filtersUseful(oc(3, 1), { ...pred, total: 40 }), true, 'a page of a bigger set that the filter splits');
+  assert.equal(ui.filtersUseful(oc(6, 2), { ...pred, total: 3 }), false, 'a tiny search result set');
+  const cats = Array.from({ length: 7 }, (_, i) => ({ categories: [i < 3 ? 'dev' : 'ops'] }));
+  assert.equal(ui.filtersUseful(cats), true, 'two categories split the set');
+  assert.equal(ui.filtersUseful(cats.map(() => ({ categories: ['dev'] }))), false, 'all in one category');
+  // Start a project uses the rule on all three tabs, and a hidden filter never hides templates.
+  for (const v of ['showTeamChips', 'showPubChips', 'showCommChips']) assert.match(appJs, new RegExp(`const ${v} = ui\\.filtersUseful\\(`));
+  assert.match(appJs, /if \(!showTeamChips\) teamFilter = 'all';/);
+  assert.match(appJs, /if \(!showPubChips\) recCategory = 'all';/);
+  assert.match(appJs, /if \(!showCommChips\) commFilter = 'all';/);
 });

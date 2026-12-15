@@ -318,6 +318,24 @@ const requestFrame = (fn) => (typeof requestAnimationFrame === 'function' ? requ
  * FilterChips: a single-select, sideways-scrolling row of chips (role=radiogroup, roving tabindex, Arrow/Home/End).
  * `options` = [[value, label]]. Hidden when there is only one option. Returns { element, value }.
  */
+/**
+ * Whether filter chips would help over `items`: only with at least `min` items (6) and when some filter actually
+ * splits the set (a predicate some but not all items match, or items in more than one category). Otherwise show
+ * just the list. `total` is the full result count when only a page is loaded.
+ */
+export function filtersUseful(items = [], { predicates = [], total = null, min = 6 } = {}) {
+  const list = Array.isArray(items) ? items : [];
+  const count = Number.isFinite(total) ? total : list.length;
+  if (count < min || !list.length) return false;
+  const splits = (fn) => {
+    const n = list.filter(fn).length;
+    return n > 0 && n < list.length;
+  };
+  if (predicates.some(splits)) return true;
+  const cats = new Set(list.flatMap((i) => (Array.isArray(i?.categories) ? i.categories : [])));
+  return cats.size > 1 && [...cats].some((c) => splits((i) => Array.isArray(i?.categories) && i.categories.includes(c)));
+}
+
 export function filterChips({ options = [], value = 'all', onChange = null, label = 'Filter' } = {}) {
   let current = options.some(([id]) => id === value) ? value : options[0]?.[0];
   const row = el('div', { class: 'tc-chip-row', role: 'radiogroup', 'aria-label': label });
@@ -396,7 +414,7 @@ export function errorState({ title, text = '', onRetry = null, retryText = 'Try 
  * ReorderControls: the right-hand end of a reorderable row: an optional drag handle, then Move up and Move down icon
  * buttons (44px targets, "Move <label> up/down"), disabled at the list ends or when `disabled`. `onMove(-1 | 1, dir)`.
  */
-export function reorderControls({ label = 'item', index = 0, total = 1, disabled = false, onMove = null, extra = [] } = {}) {
+export function reorderControls({ label = 'item', index = 0, total = 1, disabled = false, onMove = null, before = null, extra = [] } = {}) {
   const btn = (dir) => el('button', {
     type: 'button',
     class: 'tc-reorder-btn',
@@ -407,7 +425,7 @@ export function reorderControls({ label = 'item', index = 0, total = 1, disabled
     disabled: disabled || (dir === 'up' ? index <= 0 : index >= total - 1),
     onClick: () => onMove?.(dir === 'up' ? -1 : 1, dir)
   });
-  return el('span', { class: 'tc-reorder' }, [btn('up'), btn('down'), ...extra].filter(Boolean));
+  return el('span', { class: 'tc-reorder' }, [before, btn('up'), btn('down'), ...extra].filter(Boolean));
 }
 
 /**
@@ -1035,7 +1053,8 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([t
 /*
  * Page scroll lock while any drawer, panel or modal is open (ref-counted, so nested ones restore exactly once).
  * position: fixed with the saved scrollY (iOS-safe), padding-right = the scrollbar width (no layout shift), and
- * overscroll-behavior: none on html/body (no rubber-band chaining). Restored exactly on the last unlock.
+ * overscroll-behavior: none on html/body (no rubber-band chaining). The sticky header would scroll away with the fixed
+ * body, so it is pinned (position: fixed at top 0, a spacer keeps its place) while locked. Restored exactly on the last unlock.
  */
 let scrollLocks = 0;
 let savedScroll = null;
@@ -1047,10 +1066,22 @@ export function lockPageScroll() {
   const b = document.body;
   const y = window.scrollY || 0;
   const bar = Math.max(0, (window.innerWidth || 0) - (html.clientWidth || window.innerWidth || 0));
+  const header = document.querySelector?.('.tc-header');
+  const r = header?.getBoundingClientRect();
+  const stuck = Boolean(header && y > 0 && typeof getComputedStyle === 'function' && getComputedStyle(header).position === 'sticky' && Math.round(r.top) === 0);
   savedScroll = { y, style: b.getAttribute('style') || '', htmlStyle: html.getAttribute('style') || '' };
   html.style.overflow = 'hidden';
   html.style.overscrollBehavior = 'none';
   Object.assign(b.style, { position: 'fixed', top: `-${y}px`, left: '0', right: '0', width: '100%', overflow: 'hidden', overscrollBehavior: 'none', ...(bar ? { paddingRight: `${bar}px` } : {}) });
+  // Keep the sticky header where it was on screen: pinned at top 0 (only if it was stuck there), with a same-height spacer.
+  if (stuck) {
+    const spacer = document.createElement('div');
+    spacer.className = 'tc-header-spacer';
+    spacer.style.height = `${r.height}px`;
+    header.before(spacer);
+    savedScroll.header = { el: header, style: header.getAttribute('style') || '', spacer };
+    Object.assign(header.style, { position: 'fixed', top: '0', left: `${r.left}px`, width: `${r.width}px` });
+  }
   html.classList.add('tc-scroll-locked');
 }
 export function unlockPageScroll() {
@@ -1063,6 +1094,12 @@ export function unlockPageScroll() {
   if (savedScroll.htmlStyle) html.setAttribute('style', savedScroll.htmlStyle);
   else html.removeAttribute('style');
   html.classList.remove('tc-scroll-locked');
+  const h = savedScroll.header;
+  if (h) {
+    if (h.style) h.el.setAttribute('style', h.style);
+    else h.el.removeAttribute('style');
+    h.spacer.remove();
+  }
   const y = savedScroll.y;
   savedScroll = null;
   window.scrollTo?.({ top: y, left: 0, behavior: 'instant' });
@@ -1247,7 +1284,9 @@ export function sortable(node, { id, type, onReorder, label = '' } = {}) {
   // Links are draggable by default; the item drags instead, unless the press started on an interactive child.
   node.addEventListener('pointerdown', (e) => {
     const hit = e.target?.closest?.(NOT_A_DRAG);
-    node.setAttribute('draggable', hit && hit !== node ? 'false' : 'true');
+    // The visible drag handle (data-drag-handle) is a button but always starts a drag.
+    const handle = e.target?.closest?.('[data-drag-handle]');
+    node.setAttribute('draggable', hit && hit !== node && !handle ? 'false' : 'true');
   });
   node.addEventListener('pointerup', () => node.setAttribute('draggable', 'true'));
 

@@ -114,8 +114,9 @@ async function keyboardFlows(browser, base) {
       await page.keyboard.press('Enter');
     }
   });
-  // Live architecture: tile ⋯ → View architecture by keyboard; arrows pan, + zooms, ] selects and inspects a resource.
-  await keyboardDrawer(page, 'architecture', '.tc-project-more .tc-overflow-btn', async () => {
+  // Live architecture: the tile's diagram icon button by keyboard; arrows pan, + zooms, Tab reaches the resources,
+  // arrow keys move between them, Enter selects (the details panel fills), Escape clears.
+  await keyboardDrawer(page, 'architecture', '.tc-project-diagram >> nth=0', async () => {
     const canvas = page.locator('#tc-drawer .tc-arch-canvas');
     await canvas.waitFor({ state: 'visible' });
     await canvas.focus();
@@ -126,20 +127,20 @@ async function keyboardFlows(browser, base) {
     const z0 = await page.locator('#tc-drawer .tc-arch-zoom').textContent();
     await page.keyboard.press('+');
     if ((await page.locator('#tc-drawer .tc-arch-zoom').textContent()) === z0) throw new Error('+ did not zoom in');
-    await page.keyboard.press(']');
+    await page.keyboard.press('Tab');
+    const onNode = await page.evaluate(() => document.activeElement?.getAttribute('role') === 'button' && Boolean(document.activeElement.getAttribute('data-node-id')));
+    if (!onNode) throw new Error('Tab from the canvas did not reach a resource');
+    await page.keyboard.press('Enter');
     await page.waitForTimeout(150);
-    if ((await page.locator('#tc-drawer .tc-arch-inspect-title').textContent()) === 'Inspect') throw new Error('] did not select a resource');
-    await arrowTabs(page);
-    if (!(await page.locator('#tc-drawer .tc-arch-list-btn').first().isVisible())) throw new Error('the List view did not show');
-  }, {
-    returnTo: '.tc-project-more',
-    open: async () => {
-      await page.locator('.tc-project-more .tc-overflow-btn').first().focus();
-      await page.keyboard.press('Enter');
-      await page.locator('.tc-project-more [role="menuitem"]').first().waitFor({ state: 'visible' });
-      await page.keyboard.press('Enter');
-    }
-  });
+    const title = await page.locator('#tc-drawer .tc-arch-inspect-title').textContent();
+    if (title === 'Details') throw new Error('Enter on a resource did not show its details');
+    await page.keyboard.press('ArrowDown');
+    await page.waitForTimeout(150);
+    if (!(await page.evaluate(() => Boolean(document.activeElement?.getAttribute('data-node-id'))))) throw new Error('arrow keys lost focus from the resources');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(150);
+    if ((await page.locator('#tc-drawer .tc-arch-inspect-title').textContent()) !== 'Details') throw new Error('Escape did not clear the selection');
+  }, { returnTo: '.tc-project-diagram >> nth=0' });
   checkErrors(errors, 'keyboard flows');
   await context.close();
 }
@@ -198,6 +199,62 @@ async function reducedMotion(browser, base) {
   if (long) fail(`reduced motion: ${long} animation(s) or transition(s) still run longer than 10 ms`);
   else ok('reduced motion: drawers and Home have no motion');
   await context.close();
+}
+
+/** Viewer opened from project details: ×, Escape and Back return to the panel (scroll kept, focus on "Open full viewer"); zoom under 250ms, none under reduced motion. */
+async function viewerReturn(browser, base) {
+  for (const motion of ['no-preference', 'reduce']) {
+    const { context, page } = await home(browser, base, { width: 1440, height: 900 }, { reducedMotion: motion });
+    const openPanel = async () => {
+      await page.locator('.tc-view-outputs-link:not([disabled]) >> nth=0').click();
+      await page.locator('#tc-drawer .tc-arch-open-full').waitFor({ state: 'visible', timeout: 8000 });
+    };
+    const viaFull = async () => {
+      await page.evaluate(() => { document.getElementById('tc-drawer-body').scrollTop = 40; });
+      await page.locator('#tc-drawer .tc-arch-open-full').click();
+      await page.locator('#tc-drawer .tc-arch-canvas').waitFor({ state: 'visible', timeout: 8000 });
+      await page.waitForTimeout(30);
+      const durs = await page.evaluate(() => document.getAnimations().filter((a) => a.effect?.target?.closest?.('.tc-arch-canvas, .tc-arch-preview')).map((a) => a.effect?.getComputedTiming?.().duration || 0).filter((d) => d > 10));
+      if (motion === 'reduce' && durs.length) fail(`viewer zoom: ${durs.length} animation(s) under reduced motion`);
+      if (durs.some((d) => d > 250)) fail(`viewer zoom: motion longer than 250ms (${Math.max(...durs)}ms)`);
+      await page.waitForTimeout(300);
+    };
+    const back = async (label) => {
+      await page.locator('#tc-drawer .tc-arch-open-full').waitFor({ state: 'visible', timeout: 8000 });
+      await page.waitForTimeout(300);
+      const st = await page.evaluate(() => ({ cls: document.activeElement?.classList.contains('tc-arch-open-full'), open: Boolean(document.querySelector('#tc-drawer .tc-arch-preview')) }));
+      if (!st.open) fail(`viewer return (${motion}, ${label}): the project panel did not come back`);
+      else if (!st.cls) fail(`viewer return (${motion}, ${label}): focus not on "Open full viewer"`);
+      else ok(`viewer return (${motion}, ${label}): back to the project panel, focus restored`);
+    };
+    try {
+      await openPanel();
+      await viaFull(); await page.locator('#tc-drawer-close').click(); await back('×');
+      await viaFull(); await page.keyboard.press('Escape'); await back('Escape');
+      await viaFull(); await page.goBack(); await back('Back');
+    } catch (e) { fail(`viewer return (${motion}): ${e.message.split('\n')[0]}`); }
+    await context.close();
+  }
+}
+
+/** Every element in a project tile stays inside the tile's content box (±1px) at 360/768/1024/1440. */
+async function tileContainment(browser, base) {
+  for (const width of [360, 768, 1024, 1440]) {
+    const { context, page } = await home(browser, base, { width, height: 900 });
+    await page.locator('.tc-project-card').first().waitFor({ state: 'visible', timeout: 8000 });
+    const bad = await page.evaluate(() => [...document.querySelectorAll('.tc-project-card')].flatMap((card) => {
+      const r = card.getBoundingClientRect();
+      const cs = getComputedStyle(card);
+      const right = r.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight);
+      const left = r.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft);
+      return [...card.querySelectorAll('*')].filter((n) => !n.closest('.tc-self-destruct, .tc-sr-only') && n.getClientRects().length)
+        .map((n) => [n, n.getBoundingClientRect()]).filter(([, b]) => b.width && (b.right > right + 1 || b.left < left - 1))
+        .map(([n, b]) => `${card.querySelector('.tc-project-name')?.textContent?.trim()}: ${n.className || n.tagName} ${Math.round(b.right - right)}px`);
+    }));
+    if (bad.length) fail(`project tile at ${width}px: ${bad.length} element(s) outside the content box (${bad.slice(0, 3).join('; ')})`);
+    else ok(`project tile at ${width}px: everything inside the content box`);
+    await context.close();
+  }
 }
 
 async function reflowAndSpacing(browser, base) {
@@ -315,7 +372,7 @@ const browser = await chromium.launch();
 const started = Date.now();
 try {
   await setTeamspaceTheme(srv.base, 'carbon-white');
-  for (const step of [keyboardFlows, headerAndAsk, reducedMotion, reflowAndSpacing, forcedColors, cardScroll, dragReorder, tablessGap]) {
+  for (const step of [keyboardFlows, headerAndAsk, reducedMotion, viewerReturn, tileContainment, reflowAndSpacing, forcedColors, cardScroll, dragReorder, tablessGap]) {
     try { await step(browser, srv.base); } catch (e) { fail(`${step.name}: ${e.message.split('\n')[0]}`); }
   }
 } finally { await browser.close(); srv.stop(); }

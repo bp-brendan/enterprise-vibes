@@ -246,7 +246,6 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
   const tagCache = new Map();
   const demoImportSeen = new Set();
   const resourceCache = new Map();
-  const demoDescriptions = new Map();
 
   async function apiGet(path) {
     const token = await iamClient.getAccessToken();
@@ -516,35 +515,6 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
   }
 
   /**
-   * Change a project's description through the public Projects API (GET, then PATCH /v1/projects/{id} with
-   * definition.description). `edit` maps the current description to the next one. Returns both.
-   */
-  async function updateProjectDescription(projectId, edit) {
-    if (config.demoMode) {
-      const before = demoDescriptions.get(projectId) || 'Team project.';
-      const after = edit(before);
-      demoDescriptions.set(projectId, after);
-      return { before, after };
-    }
-    if (!iamClient?.isConfigured()) throw projectsUnavailableError('IAM is not configured (no trusted profile or API key).');
-    const current = await apiGet(`/v1/projects/${encodeURIComponent(projectId)}`);
-    const before = String(current?.definition?.description || '');
-    const after = edit(before);
-    if (after === before) return { before, after, unchanged: true };
-    const token = await iamClient.getAccessToken();
-    const res = await fetchImpl(`${config.projectsApiUrl}/v1/projects/${encodeURIComponent(projectId)}`, {
-      method: 'PATCH',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ definition: { description: after } })
-    });
-    if (!res.ok) {
-      const detail = await res.text().catch(() => '');
-      throw upstreamError('IBM Cloud Projects', res, { bodyText: detail, statusCode: res.status >= 400 && res.status < 500 ? res.status : 502, message: `IBM Cloud Projects didn't update the description (${res.status}).` });
-    }
-    return { before, after };
-  }
-
-  /**
    * What a project deployed, from IBM Cloud Projects: each configuration's state, last deploy result and time,
    * attention items and resources (type, name, CRN, region, status). Cached a minute. Never throws: a config whose
    * resources can't be read is marked `resourcesUnavailable`, and an unreachable API gives `{ unavailable: true }`.
@@ -595,7 +565,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     return proj;
   }
 
-  async function createProject({ name, description = '', region, offeringName, catalogId, offeringId, flavorName, inputs = {} }) {
+  async function createProject({ name, description = '', region, offeringName, catalogId, offeringId, versionLocator = '', flavorName, inputs = {} }) {
     const cleanName = String(name || '').trim().slice(0, 64);
     if (!cleanName || !/^[a-zA-Z0-9][a-zA-Z0-9 _-]{1,62}$/.test(cleanName)) {
       throw httpError(400, 'Project name must be 2–64 alphanumeric, space, underscore, or hyphen characters.');
@@ -643,7 +613,8 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
       await apiPost(`/v1/projects/${encodeURIComponent(created.id)}/configs`, {
         definition: {
           name: `${cleanName.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}-config`,
-          locator_id: `${catalogId}.${offeringId}`,
+          // A private catalog version's locator (`<catalog>.<version>`) when the team catalog has one.
+          locator_id: /^[\w-]+\.[\w.-]+$/.test(versionLocator) ? versionLocator : `${catalogId}.${offeringId}`,
           inputs: {
             region: targetRegion,
             ...(inputs && typeof inputs === 'object' ? inputs : {})
@@ -719,8 +690,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     undeployConfig,
     stickyResources,
     getProjectResources,
-    readArchitectureStates,
-    updateProjectDescription
+    readArchitectureStates
   };
 }
 

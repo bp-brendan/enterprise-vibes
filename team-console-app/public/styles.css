@@ -4495,13 +4495,14 @@ html { scroll-padding-bottom: 4.5rem; }
 .tc-connect-pane { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem; }
 .tc-connect-pane.is-revealed { animation: tc-fade-in 180ms ease-out; }
 @media (prefers-reduced-motion: reduce) { .tc-connect-pane.is-revealed { animation: none; } }
-.tc-connect-group { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 0.85rem; }
-.tc-connect-group .tc-connect-group-title { margin: 0; }
-.tc-connect-group-hint { margin: 0; }
-.tc-band.tc-connect-group.is-signin { background: color-mix(in srgb, var(--tc-accent-blue) 7%, var(--tc-surface)); border-color: color-mix(in srgb, var(--tc-accent-blue) 30%, var(--tc-border)); }
-.tc-band.tc-connect-group.is-key { background: var(--tc-surface); }
-.tc-band.tc-connect-group.is-files { background: color-mix(in srgb, var(--tc-ink-secondary) 6%, var(--tc-surface)); }
-@media (forced-colors: active) { .tc-band.tc-connect-group { background: Canvas; } }
+/* Connect: three stacked collapsibleSections with filled header bars (one style; no tinted bands). */
+.tc-connect-ways { display: flex; flex-direction: column; gap: 0.6rem; }
+.tc-connect-ways > .tc-settings-accordion { overflow: hidden; }
+.tc-connect-ways > .tc-settings-accordion > .tc-settings-accordion-head { width: 100%; min-height: 44px; text-align: left; background: var(--tc-surface-subtle); border: 0; border-radius: 0; font: inherit; color: inherit; }
+.tc-connect-ways > .tc-settings-accordion > .tc-settings-accordion-head:hover { background: color-mix(in srgb, var(--tc-ink-secondary) 10%, var(--tc-surface)); border-radius: 0; }
+.tc-connect-ways > .tc-settings-accordion.is-open > .tc-settings-accordion-body { animation: tc-fade-in 180ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .tc-connect-ways > .tc-settings-accordion.is-open > .tc-settings-accordion-body { animation: none; } .tc-connect-ways .tc-settings-accordion-caret { transition: none; } }
+@media (forced-colors: active) { .tc-connect-ways > .tc-settings-accordion > .tc-settings-accordion-head { background: ButtonFace; color: ButtonText; } }
 .tc-member-skills { display: flex; flex-direction: column; gap: 0.6rem; }
 .tc-member-skill { display: flex; flex-direction: column; gap: 0.4rem; }
 .tc-member-skill-steps { margin: 0; padding-left: 1.2rem; }
@@ -4515,11 +4516,45 @@ html { scroll-padding-bottom: 4.5rem; }
 .tc-step.is-done .tc-step-mark { background: var(--tc-accent-blue); border-color: var(--tc-accent-blue); color: #fff; }
 .tc-step-mark svg { width: 0.85rem; height: 0.85rem; }
 .tc-step-extra { padding-left: 1.9rem; }
-/* Live architecture viewer (public/architecture.js): diagram stage with minimap, inspect panel, list view. */
+/* Live architecture viewer (public/architecture.js): diagram stage with minimap and a details panel (a bottom sheet on phones). */
 .tc-drawer.tc-drawer-full { width: 100vw; }
 .tc-project-head-end { display: flex; align-items: flex-start; gap: 0.25rem; flex: none; }
-.tc-project-more .tc-overflow-btn { margin: -0.5rem -0.5rem 0 0; }
-.tc-status-split .tc-status-arch { min-height: 44px; margin-left: auto; flex: none; }
+/* Project details: the live diagram preview at the top, fit to width; the whole picture opens the full viewer. */
+.tc-arch-preview { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.tc-arch-preview-head { margin: 0; }
+.tc-arch-preview-btn { display: block; width: 100%; min-height: 44px; max-height: 360px; padding: 0; overflow: hidden; border: 1px solid var(--tc-border); border-radius: 8px; background: transparent; cursor: zoom-in; }
+.tc-arch-preview-btn svg { display: block; width: 100%; height: auto; max-height: 358px; }
+.tc-arch-preview-btn:hover { border-color: var(--tc-ink-secondary); }
+.tc-arch-preview-btn:focus-visible { outline: 3px solid var(--tc-focus, var(--tc-accent-blue)); outline-offset: 2px; }
+.tc-arch-preview-note { margin: 0; }
+/* Project tiles line up across a row: each tile is a subgrid of four rows (head, pinned outputs, actions, timer
+   bar), so a row's heads, output rows, Details links and footers share their tops and bottoms. The name is one line,
+   the outputs area always holds two fixed-height slots, and every output row has the same anatomy. */
+.tc-project-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tc-project-head > div:first-child { min-width: 0; }
+.tc-outputs-preview { min-height: calc(2 * 3.25rem + 0.35rem); }
+.tc-output-preview-row { height: 3.25rem; box-sizing: border-box; padding: 0.2rem 0.25rem 0.2rem 0.6rem; flex: none; }
+.tc-output-preview-row .tc-output-kv { flex: 1 1 auto; justify-content: center; min-height: 44px; align-self: stretch; }
+.tc-output-preview-row a.tc-output-kv { display: flex; flex-direction: column; align-items: stretch; min-width: 0; color: inherit; text-decoration: none; border-radius: 4px; }
+.tc-output-preview-row a.tc-output-kv:hover .tc-output-value, .tc-output-preview-row a.tc-output-kv:focus-visible .tc-output-value { text-decoration: underline; text-underline-offset: 2px; }
+.tc-output-preview-row .tc-output-value { display: block; min-width: 0; line-height: 1.25rem; }
+.tc-output-preview-row .tc-output-actions { display: flex; align-items: center; align-self: center; }
+.tc-project-actions { margin-top: auto; }
+@supports (grid-template-rows: subgrid) {
+  .tc-projects-grid .tc-project-card { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 0.7rem; align-content: start; }
+  .tc-projects-grid .tc-project-card > .tc-project-actions { margin-top: 0; align-self: end; }
+  .tc-projects-grid .tc-project-card > .tc-self-destruct { grid-row: 4; align-self: end; margin-top: 0; }
+}
+/* Project tile actions: the outputs link and the architecture diagram icon button, quiet and always visible. */
+.tc-project-actions { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-width: 0; }
+.tc-diagram-btn { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; padding: 0; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--tc-ink-secondary); cursor: pointer; }
+.tc-diagram-btn:hover { background: var(--tc-surface-subtle); color: var(--tc-ink-primary); }
+.tc-diagram-btn:focus-visible { outline: 3px solid var(--tc-focus, var(--tc-accent-blue)); outline-offset: 1px; }
+.tc-diagram-btn svg { width: 20px; height: 20px; }
+.tc-project-diagram { margin-right: 0; }
+.tc-status-split .tc-status-arch { margin-left: auto; }
+.tc-arch-head-icon { display: inline-flex; color: var(--tc-ink-secondary); }
+@media (forced-colors: active) { .tc-diagram-btn { border-color: ButtonText; color: ButtonText; } }
 .tc-arch { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
 .tc-arch-summary { margin: 0; font-size: 0.86rem; color: var(--tc-ink-primary); }
 .tc-arch-help { margin: 0; }
@@ -4533,6 +4568,11 @@ html { scroll-padding-bottom: 4.5rem; }
 .tc-arch-diagram[hidden] { display: none; }
 .tc-arch-stage { position: relative; min-width: 0; }
 .tc-arch-canvas { position: relative; height: min(64vh, 640px); min-height: 320px; overflow: hidden; border: 1px solid var(--tc-border); border-radius: 8px; background: #ffffff; cursor: grab; touch-action: none; user-select: none; }
+.tc-arch-world .arch-node:focus { outline: none; }
+.tc-arch-world .arch-node:focus-visible { outline: 3px solid var(--tc-focus, #0f62fe); outline-offset: 4px; }
+[data-theme-mode="dark"] .tc-arch-world .arch-node:focus-visible { outline-color: #ffffff; }
+.tc-arch-inspect-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5rem; }
+.tc-arch-inspect-type { margin: -0.3rem 0 0; font-size: 0.86rem; color: var(--tc-ink-secondary); }
 .tc-drawer-full .tc-arch-canvas { height: calc(100vh - 260px); }
 .tc-arch-canvas.is-panning { cursor: grabbing; }
 .tc-arch-canvas:focus-visible { outline: 3px solid var(--tc-focus, var(--tc-accent-blue)); outline-offset: 2px; }
@@ -4552,14 +4592,6 @@ html { scroll-padding-bottom: 4.5rem; }
 .tc-arch-rel-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .tc-arch-snap { display: flex; align-items: center; gap: 0.4rem; flex: 1 1 100%; font-size: 0.82rem; }
 .tc-arch-link { display: inline-flex; align-items: center; min-height: 44px; }
-.tc-arch-list { display: flex; flex-direction: column; gap: 0.5rem; }
-.tc-arch-list[hidden] { display: none; }
-.tc-arch-list-lane { margin: 0.5rem 0 0; font-size: 0.92rem; }
-.tc-arch-list-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
-.tc-arch-list-btn { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; width: 100%; min-height: 44px; padding: 0.4rem 0.7rem; border: 1px solid var(--tc-border); border-radius: 8px; background: var(--tc-surface); color: var(--tc-ink-primary); font: inherit; font-size: 0.86rem; text-align: left; cursor: pointer; }
-.tc-arch-list-btn:hover { background: var(--tc-surface-subtle); }
-.tc-arch-deps { margin: 0.2rem 0 0 0.7rem; }
-.tc-arch-text { white-space: pre-wrap; font-family: var(--tc-font-mono); font-size: 0.8rem; margin: 0; }
 @media (max-width: 900px) {
   .tc-arch-diagram { grid-template-columns: minmax(0, 1fr); }
   .tc-arch-inspect { max-height: none; }
@@ -4568,10 +4600,11 @@ html { scroll-padding-bottom: 4.5rem; }
   .tc-arch-minimap { display: none; }
   .tc-arch-canvas { height: 56vh; }
   .tc-arch-bar-end { margin-left: 0; }
+  /* The details panel is a bottom sheet: pinned to the bottom of the panel, scrolling on its own. */
+  .tc-arch-inspect { position: sticky; bottom: 0; z-index: 2; max-height: 45vh; background: var(--tc-surface); border-radius: 12px 12px 0 0; box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.18); }
 }
 @media (forced-colors: active) {
-  .tc-arch-canvas, .tc-arch-inspect, .tc-arch-list-btn, .tc-arch-minimap { border: 1px solid CanvasText; }
-  .tc-arch-canvas { forced-color-adjust: none; }
+  .tc-arch-canvas, .tc-arch-inspect,   .tc-arch-canvas { forced-color-adjust: none; }
 }
 /* Manage apps: who-sees options, indented under the switch on a subtle rule; each a full-width 44px row. */
 .tc-app-vis-opts { border: 0; border-left: 2px solid var(--tc-border); margin: 0.5rem 0 0 0.25rem; padding: 0 0 0 0.75rem; min-width: 0; display: flex; flex-direction: column; gap: 0.5rem; }
@@ -4606,6 +4639,40 @@ input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outlin
 .tc-icon-picker-option:focus-visible { outline: 2px solid var(--tc-focus, #0f62fe); outline-offset: 1px; }
 .tc-icon-picker-option[aria-selected="true"] { border-color: var(--tc-accent-blue, #0f62fe); box-shadow: inset 0 0 0 1px var(--tc-accent-blue, #0f62fe); }
 @media (forced-colors: active) { .tc-icon-picker-option[aria-selected="true"] { border-color: Highlight; } }
+
+/* Team catalog import: status line, busy bar, team note, team settings and update review */
+.tc-da-card { position: relative; }
+.tc-da-card.is-importing::after {
+  content: '';
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 0;
+  height: 3px;
+  background: linear-gradient(90deg, transparent, var(--tc-accent-blue), transparent);
+  background-size: 50% 100%;
+  background-repeat: no-repeat;
+  animation: tc-import-slide 1.4s ease-in-out infinite;
+}
+@keyframes tc-import-slide { from { background-position: -50% 0; } to { background-position: 150% 0; } }
+.tc-import-status { display: flex; align-items: center; gap: 0.4rem; margin: 0; min-height: 1.25rem; font-size: 0.8rem; color: var(--tc-ink-secondary); }
+.tc-import-status.is-blocking { color: var(--tc-status-red-ink); font-weight: 500; }
+.tc-da-note { margin: 0; font-size: 0.8rem; color: var(--tc-ink-secondary); border-left: 2px solid var(--tc-border); padding-left: 0.5rem; }
+.tc-sync-dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--tc-ink-secondary); }
+.tc-sync-dot.is-ok { background: var(--tc-status-green-ink); }
+.tc-sync-dot.is-warn { background: var(--tc-status-red-ink); }
+.tc-sync-dot.is-busy { background: var(--tc-accent-blue); animation: tc-skel-pulse 1.2s ease-in-out infinite; }
+.tc-sync-status { display: flex; align-items: center; gap: 0.4rem; margin: 0; min-height: 1.25rem; font-size: 0.8rem; color: var(--tc-ink-secondary); }
+.tc-team-settings { display: flex; flex-direction: column; gap: 0.75rem; }
+.tc-ts-inputs { display: flex; flex-direction: column; gap: 0.7rem; border: 0; margin: 0; padding: 0; min-width: 0; }
+.tc-ts-row { display: flex; flex-direction: column; gap: 0.3rem; padding-bottom: 0.6rem; border-bottom: 1px solid var(--tc-border); }
+.tc-ts-flags { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; }
+.tc-check { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 44px; font-size: 0.85rem; cursor: pointer; }
+.tc-check input { width: 18px; height: 18px; margin: 0; }
+.tc-update-review { display: flex; flex-direction: column; gap: 0.6rem; }
+.tc-update-list { margin: 0.25rem 0 0; padding-left: 1.1rem; font-size: 0.85rem; }
+@media (prefers-reduced-motion: reduce) {
+  .tc-da-card.is-importing::after, .tc-sync-dot.is-busy { animation: none; }
 
 /* Customize → Style → Icons: the team's icon pack (iconPackPicker.js). */
 .tc-icon-pack-picker { border: 0; padding: 0; margin: 0; min-width: 0; }
@@ -4658,3 +4725,36 @@ svg[data-icon-pack] { flex: none; overflow: visible; }
 .tc-chip-menu-item:hover, .tc-chip-menu-item:focus-visible { background: var(--tc-surface-subtle); }
 .tc-mention-status { margin: 0; color: var(--tc-status-green-ink); }
 .tc-mention-status.is-warning { color: var(--tc-status-red-ink); }
+/* Drag handle on explicit reorder lists: grab cursor, left of Move up / Move down. */
+.tc-drag-handle { cursor: grab; }
+.tc-drag-handle:active { cursor: grabbing; }
+.tc-layout-move .tc-drag-handle { min-width: 44px; min-height: 44px; }
+
+/* Horizontal scrollers: no visible scrollbar; edge fades, snap, swipe and keyboard carry the affordance. */
+.tc-scroll-fade-x, .tc-chip-row, .tc-shortcuts-row, .tc-tabs, .tc-subtabs, .tc-code-pre, .tc-icon-preset-row, #tc-hero-chips, .tc-swatch-row, .tc-md-code, .tc-md-table-wrap, .tc-copy-field-text, .tc-content-switcher { scrollbar-width: none; }
+.tc-scroll-fade-x::-webkit-scrollbar, .tc-chip-row::-webkit-scrollbar, .tc-shortcuts-row::-webkit-scrollbar, .tc-tabs::-webkit-scrollbar, .tc-subtabs::-webkit-scrollbar, .tc-code-pre::-webkit-scrollbar, .tc-icon-preset-row::-webkit-scrollbar, #tc-hero-chips::-webkit-scrollbar, .tc-swatch-row::-webkit-scrollbar, .tc-md-code::-webkit-scrollbar, .tc-md-table-wrap::-webkit-scrollbar, .tc-copy-field-text::-webkit-scrollbar, .tc-content-switcher::-webkit-scrollbar { display: none; }
+html, body { overflow-x: clip; }
+
+/* Project details drawer: compact, left-aligned action row that wraps at 360px. */
+.tc-drawer-actions { display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; }
+.tc-arch-preview .tc-drawer-actions { margin-bottom: 0; }
+.tc-drawer-actions > * { min-height: 32px; display: inline-flex; align-items: center; }
+
+/* Project tile: nothing exceeds the tile's content box. The subgrid's single column is minmax(0, 1fr) (an auto
+   column grows to a long output value's min-content), children may shrink, long values ellipsize. */
+.tc-project-card { box-sizing: border-box; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.tc-project-card > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.tc-project-card .tc-output-preview-row { width: 100%; min-width: 0; }
+.tc-project-card .tc-output-kv { flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.tc-project-card .tc-output-value, .tc-project-card .tc-output-key { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tc-project-card .tc-output-actions { flex: none; }
+
+/* One-variation picker (Add to team catalog) */
+.tc-var-picker { border: 1px solid var(--tc-border, #e0e0e0); border-radius: 8px; padding: 0.5rem 0.75rem 0.75rem; margin: 0.5rem 0 0; display: grid; gap: 0.25rem; min-width: 0; }
+.tc-var-picker legend { font-weight: 600; font-size: 0.85rem; padding: 0 0.25rem; }
+.tc-var-option { display: flex; gap: 0.5rem; align-items: flex-start; min-height: 44px; padding: 0.35rem 0; cursor: pointer; }
+.tc-var-option.is-done { cursor: default; opacity: 0.75; }
+.tc-var-option input { margin-top: 0.2rem; width: 1rem; height: 1rem; flex: none; }
+.tc-var-text { display: grid; gap: 0.15rem; min-width: 0; }
+.tc-var-row { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
+.tc-project-card .tc-state-pill-btn { margin-right: 0; } /* its 8px hit-area border stays inside the tile */

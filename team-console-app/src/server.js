@@ -22,12 +22,13 @@ import { createOAuthServer, oauthPolicyOf } from './oauth.js';
 import { mcpCallContext, orchestrateInstanceUrl, testMcpConnection, toolCallAuditEntries } from './orchestrate.js';
 import { applyDirectAppLinks } from './appLinks.js';
 import { ACCENT_TOKEN, createAppIdUiService, fitsConsoleLogo, isValidHexColor, loginUiFromStyles } from './services/ibmAppId.js';
-import { createCatalogService, inputsToSend } from './services/ibmCatalog.js';
+import { createCatalogService, inputsToSend, sanitizeTeamSettings, teamDefaultsToSend, variationSlug, withTeamSettings } from './services/ibmCatalog.js';
+import { createCatalogImporter } from './catalogImport.js';
 import { createIamService } from './services/ibmIam.js';
 import { SECTION_CAPS, activityForAgents } from './context.js';
 import { PROJECTS_UNAVAILABLE_MESSAGE, createProjectsService, parseProjectRef, projectImportSteps, safeListProjects } from './services/ibmProjects.js';
 import { createStatusService } from './services/ibmStatus.js';
-import { createArchitectureService, DESCRIPTION_PREFIX, MAX_DESCRIPTION, withArchitectureLine } from './architecture.js';
+import { createArchitectureService } from './architecture.js';
 import { createWatsonxService } from './services/watsonx.js';
 import { createAiProvider } from './services/aiProvider.js';
 import { blendWithUsage, computeAiEstimates } from './aiEstimates.js';
@@ -182,7 +183,6 @@ const CONFIG_FIELD_LABELS = {
   mcpEnabled: 'MCP server',
   mcpUserTokensEnabled: 'MCP member keys',
   activityAdminsOnly: 'Activity visibility',
-  architectureDescriptionLink: 'Live architecture description links',
   mcpOauthEnabled: 'MCP OAuth sign-in',
   mcpOauthMaxSessionDays: 'MCP OAuth sign-in length',
   mcpScope: 'MCP scope',
@@ -246,6 +246,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   const iamService = overrides.iamService || createIamService(config, { iamClient, fetchImpl: viaClient('iam') });
   const catalogService = overrides.catalogService || createCatalogService(config, { iamClient, fetchImpl: viaClient('catalog') });
   const appIdUiService = overrides.appIdUiService || createAppIdUiService(config, { iamClient, fetchImpl: viaOutage('appid') });
+  // Team catalog import jobs (src/catalogImport.js): copy added architectures into the private catalog in the background.
+  const catalogImporter = createCatalogImporter({ config, store, catalogService, ...(overrides.catalogImporterOptions || {}) });
 
   /** Bring the sign-in page (stored loginUi and App ID) in step with the console's logo and accent color. */
   async function syncLoginUiToConsole(cfg, { logoPng, loginText } = {}) {
@@ -284,6 +286,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       store,
       catalogService,
       fetchImpl: overrides.githubFetch || globalThis.fetch,
+      // Architectures the repo adds (or changes) are imported into the private catalog straight away.
+      onImported: () => catalogImporter.kick(),
       ...(overrides.repoSyncDelayMs !== undefined ? { backgroundSyncDelayMs: overrides.repoSyncDelayMs } : {})
     });
 
@@ -457,6 +461,11 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         }
       }
     }
+    // A template still being copied into the team catalog (or whose copy failed) can't start projects yet.
+    if (item.importState === 'importing' && !item.privateVersions?.length) throw httpError(409, `${item.label || item.name} is still being added to the team catalog. Try again in a minute.`);
+    if (item.importState === 'failed' && !item.privateVersions?.length && !config.demoMode) throw httpError(409, `${item.label || item.name} isn't ready: its import into the team catalog didn't finish. Ask an Admin to retry it.`);
+    const flavorWanted = String(body?.flavorName || item.flavor || '').trim().toLowerCase();
+    const privateVersion = (item.privateVersions || []).find((v) => [v.flavor, v.label].some((f) => f && f.toLowerCase() === flavorWanted)) || item.privateVersions?.[0];
     // Only the team catalog's own identifiers reach IBM Cloud, never ones from the request.
     const created = await projectsService.createProject({
       name: body?.name,
@@ -464,10 +473,13 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       region: body?.region,
       // Only inputs changed from the template's defaults go to IBM Cloud Projects (Catalog Management stays the source
       // of defaults); read-only inputs can't change and values are typed. Secret values pass through, never stored.
-      inputs: item.variables?.length ? inputsToSend(item.variables, body?.inputs) : body?.inputs,
+      // The team's own input defaults go too, so they apply even before the private catalog has them; locked inputs
+      // are read-only, so a changed value is refused.
+      inputs: item.variables?.length ? { ...teamDefaultsToSend(item), ...inputsToSend(item.variables, body?.inputs) } : body?.inputs,
       offeringName: item.label || item.name,
       catalogId: item.catalogId,
       offeringId: item.privateOfferingId || item.id,
+      versionLocator: privateVersion?.locator || '',
       flavorName: body?.flavorName || item.flavor
     });
     const flavorText = String(body?.flavorName || item.flavor || 'default flavor').slice(0, 60);
@@ -1079,7 +1091,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   let assetVersionPromise = null;
   function assetVersion() {
     if (!assetVersionPromise) {
-      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'iconPicker.js', 'pickerIcons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'themes.js', 'iconPacks.js', 'iconPackPicker.js', 'iconPacks/lucide.js', 'iconPacks/phosphor.js', 'iconPacks/tabler.js', 'agentClients.js', 'connectAgent.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
+      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'iconPicker.js', 'pickerIcons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'themes.js', 'iconPacks.js', 'iconPackPicker.js', 'iconPacks/lucide.js', 'iconPacks/phosphor.js', 'iconPacks/tabler.js', 'agentClients.js', 'connectAgent.js', 'architecture.js', 'architectureLayout.js', 'projectTile.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
         .then((bufs) => {
           const h = createHash('sha256');
           for (const b of bufs) h.update(b);
@@ -1123,7 +1135,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         );
       } else if (clean === 'app.js' || clean === 'architecture.js' || clean === 'architectureLayout.js') {
         const v = await assetVersion();
-        content = Buffer.from(content.toString('utf8').replace(/from '\.\/(icons|consoleLinks|agentActions|brandTokens|themes|agentClients|connectAgent|architecture|architectureLayout|components|emptyStates|activityText|starterNotes)\.js';/g, (_, name) => `from './${name}.js?v=${v}';`), 'utf8');
+        content = Buffer.from(content.toString('utf8').replace(/from '\.\/(icons|consoleLinks|agentActions|brandTokens|themes|agentClients|connectAgent|architecture|architectureLayout|projectTile|components|emptyStates|activityText|starterNotes)\.js';/g, (_, name) => `from './${name}.js?v=${v}';`), 'utf8');
       }
       // index.html revalidates every time; versioned assets are immutable; anything else gets a short max-age.
       const versioned = /(?:^|[?&])v=[a-f0-9]{6,}/.test(String(search || '').replace(/^\?/, ''));
@@ -1320,6 +1332,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         const raw = await readRawBody(req, MAX_WEBHOOK_BODY_BYTES);
         const check = repoSync.verifySignature(raw, req.headers['x-hub-signature-256']);
         if (!check.ok) {
+          repoSync.noteDelivery?.(req.headers['x-github-event'], 'rejected', check.reason === 'not-configured' ? 'no secret configured' : 'invalid signature');
           return check.reason === 'not-configured'
             ? sendJson(res, 503, { error: 'The repo webhook secret is not configured.' })
             : sendJson(res, 401, { error: 'Invalid webhook signature.' });
@@ -1983,12 +1996,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (archMatch && method === 'GET') {
           const refresh = ['1', 'true'].includes(String(url.searchParams.get('refresh') || ''));
           if (refresh && !architectureRefreshLimiter.take(session.email || 'someone')) throw httpError(429, 'Refreshed a lot just now. Wait a minute and try again.');
-          const arch = await architectureService.getArchitecture(decodeURIComponent(archMatch[1]), { admin: isAdmin, refresh });
-          if (isAdmin) {
-            const cfgNow = await store.getConfig();
-            arch.admin = { ...arch.admin, descriptionLink: { enabled: cfgNow.architectureDescriptionLink === true, link: `${auth.getBaseUrl(req)}/#architecture=${encodeURIComponent(arch.project.id)}` } };
-          }
-          return sendJson(res, 200, arch);
+          return sendJson(res, 200, await architectureService.getArchitecture(decodeURIComponent(archMatch[1]), { admin: isAdmin, refresh }));
         }
         const archSnapMatch = pathname.match(/^\/api\/projects\/([^/]+)\/architecture\/snapshots\/([0-9TZ-]{10,40})\.(svg|json)$/);
         if (archSnapMatch && method === 'GET') {
@@ -1997,25 +2005,6 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           if (!buf) throw httpError(404, 'That snapshot is no longer kept (the last 10 deploys are).');
           res.writeHead(200, { 'Content-Type': archSnapMatch[3] === 'svg' ? 'image/svg+xml' : 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="architecture-${archSnapMatch[2]}.${archSnapMatch[3]}"`, 'Cache-Control': 'no-store', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'" });
           return res.end(buf);
-        }
-        // Write-back: one "Live architecture: <link>" line in the IBM Cloud project's description (Admin, setting on).
-        const archLinkMatch = pathname.match(/^\/api\/projects\/([^/]+)\/architecture\/description-link$/);
-        if (archLinkMatch && method === 'POST') {
-          requireFreshAdmin(session);
-          const cfgNow = await store.getConfig();
-          if (cfgNow.architectureDescriptionLink !== true) throw httpError(409, 'Turn on "Link in project descriptions" first (Live architecture settings).');
-          const { projects } = await safeListProjects(projectsService);
-          const proj = projects.find((p) => p.id === decodeURIComponent(archLinkMatch[1]));
-          if (!proj) throw httpError(404, 'Project not found.');
-          if (proj.sample) throw httpError(400, 'Sample projects are not in IBM Cloud, so there is no description to update.');
-          const link = `${auth.getBaseUrl(req)}/#architecture=${encodeURIComponent(proj.id)}`;
-          const result = await projectsService.updateProjectDescription(proj.id, (before) => {
-            const next = withArchitectureLine(before, link);
-            if (next.length > MAX_DESCRIPTION) throw httpError(400, `The project description would be over ${MAX_DESCRIPTION} characters. Shorten it in IBM Cloud Projects, then try again.`);
-            return next;
-          });
-          if (!result.unchanged) await recordEdit(session, `add the live architecture link to ${proj.name}'s IBM Cloud project description`);
-          return sendJson(res, 200, { ok: true, unchanged: Boolean(result.unchanged), line: `${DESCRIPTION_PREFIX} ${link}`, description: result.after });
         }
 
         const projOutputsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/outputs$/);
@@ -2062,15 +2051,23 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           auth.requireAdmin(session);
           const body = await readJsonBody(req);
           if (!body || (!body.id && !body.name)) throw httpError(400, 'Architecture id or name is required.');
-          const daId = String(body.id || body.name).replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 80);
-          const daName = String(body.name || daId).trim().slice(0, 80);
+          const variationName = String((body.variation && typeof body.variation === 'object' ? body.variation.name || body.variation.label : body.variation) || '').trim().slice(0, 48);
+          const variationLabel = String((body.variation && typeof body.variation === 'object' ? body.variation.label : '') || variationName).trim().slice(0, 48);
+          const vSlug = variationSlug(variationName);
+          const baseDaId = String(body.id || body.name).replace(/[^a-zA-Z0-9._-]/g, '');
+          const daId = (vSlug && !baseDaId.toLowerCase().endsWith(`--${vSlug}`) ? `${baseDaId}--${vSlug}` : baseDaId).slice(0, 80);
+          const daName = String(body.name || baseDaId).trim().slice(0, 80);
+          const templateLabel = String(body.templateLabel || body.label || daName).trim().slice(0, 60);
+          const daLabel = vSlug ? `${templateLabel} — ${variationLabel}`.slice(0, 90) : String(body.label || daName).trim().slice(0, 90);
           const edit = await managedEdit({
             session,
-            what: `add ${String(body.label || daName).slice(0, 60)} to the team catalog`,
+            what: `add ${daLabel.slice(0, 60)} to the team catalog`,
             buildNext: async (model) => {
               const list = model.catalog.ibmArchitectures;
-              if (!list.some((d) => d.id.toLowerCase() === daId.toLowerCase() || d.name.toLowerCase() === daName.toLowerCase())) {
-                const entry = { id: daId, name: daName, label: String(body.label || daName).trim().slice(0, 90) };
+              const dup = list.some((d) => d.id.toLowerCase() === daId.toLowerCase() || (!vSlug && !d.variation && d.name.toLowerCase() === daName.toLowerCase()));
+              if (!dup) {
+                const entry = { id: daId, name: daName, label: daLabel };
+                if (vSlug) Object.assign(entry, { variation: variationLabel, templateLabel });
                 if (body.description) entry.description = String(body.description).trim().slice(0, 220);
                 if (body.category) entry.category = String(body.category).trim().slice(0, 48);
                 if (typeof body.consoleUrl === 'string' && body.consoleUrl.startsWith('https://')) entry.consoleUrl = body.consoleUrl;
@@ -2080,9 +2077,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
               return model;
             },
             applyLocally: () => addTeamDaLocally(body, session.email),
-            unchanged: async () => ({ item: { id: daId, name: daName, label: body.label || daName }, alreadyPresent: false, synced: false })
+            unchanged: async () => ({ item: { id: daId, name: daName, label: daLabel }, alreadyPresent: false, synced: false })
           });
           const result = edit.result;
+          if (!edit.pendingReview) catalogImporter.kick();
           return sendJson(res, result.alreadyPresent ? 200 : 201, withRepo({
             item: result.item,
             alreadyPresent: result.alreadyPresent,
@@ -2142,6 +2140,90 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             removedId: edit.result.removed.id,
             synced: edit.result.synced
           }, edit));
+        }
+
+        // Team settings for one template (input defaults, hidden and locked inputs, note, One click): saved in
+        // Teamspace at once (a catalog change, so a pull request when the repo requires one), then synced quietly
+        // into the private offering's version configuration.
+        const teamDaSettingsMatch = pathname.match(/^\/api\/catalog\/team-das\/([^/]+)\/settings$/);
+        if (teamDaSettingsMatch && method === 'PUT') {
+          auth.requireAdmin(session);
+          const id = decodeURIComponent(teamDaSettingsMatch[1]).toLowerCase();
+          const body = await readJsonBody(req);
+          const same = (d) => String(d.id || '').toLowerCase() === id || String(d.name || '').toLowerCase() === id;
+          const current = ((await store.getConfig()).teamCatalogDAs || []).find(same);
+          if (!current) throw httpError(404, `"${id.slice(0, 60)}" isn't an IBM Cloud architecture in the team catalog.`);
+          const team = sanitizeTeamSettings(body?.team, current.variables);
+          const edit = await managedEdit({
+            session,
+            what: `change the team settings for ${String(current.label || current.name).slice(0, 60)} in the team catalog`,
+            buildNext: async (model) => {
+              model.catalog.ibmArchitectures = model.catalog.ibmArchitectures.map((d) => (same(d) ? { ...d, team } : d));
+              return model;
+            },
+            applyLocally: async () => {
+              const cfg = await store.getConfig();
+              await store.updateConfig({ teamCatalogDAs: (cfg.teamCatalogDAs || []).map((d) => (same(d) ? { ...d, team } : d)) });
+              return catalogImporter.settingsChanged(current.id);
+            },
+            unchanged: async () => current
+          });
+          const saved = edit.result || current;
+          return sendJson(res, 200, withRepo({ item: withTeamSettings(saved), sync: saved.sync || null }, edit));
+        }
+
+        // Retry a failed import or update, or finish an entry that only has the old empty private offering.
+        const teamDaImportMatch = pathname.match(/^\/api\/catalog\/team-das\/([^/]+)\/import$/);
+        if (teamDaImportMatch && method === 'POST') {
+          auth.requireAdmin(session);
+          const id = decodeURIComponent(teamDaImportMatch[1]);
+          const before = ((await store.getConfig()).teamCatalogDAs || []).find((d) => [d.id, d.name].some((v) => String(v || '').toLowerCase() === id.toLowerCase()));
+          if (!before) throw httpError(404, `"${id.slice(0, 60)}" isn't an IBM Cloud architecture in the team catalog.`);
+          const next = await catalogImporter.retry(before.id);
+          const verb = before.updating?.error ? 'retried the update of' : before.importState === 'failed' ? 'retried importing' : 'finished importing';
+          await recordEdit(session, `${verb} ${String(before.label || before.name).slice(0, 60)} into the team catalog`);
+          return sendJson(res, 202, { item: withTeamSettings(next || before) });
+        }
+
+        // Upstream updates: review the newer public version (changelog, inputs diff), pull it in, or stay pinned.
+        const teamDaUpdateMatch = pathname.match(/^\/api\/catalog\/team-das\/([^/]+)\/update$/);
+        if (teamDaUpdateMatch && method === 'GET') {
+          auth.requireAdmin(session);
+          const review = await catalogImporter.reviewUpdate(decodeURIComponent(teamDaUpdateMatch[1]));
+          if (!review) throw httpError(404, "That template isn't in the team catalog.");
+          return sendJson(res, 200, review);
+        }
+        if (teamDaUpdateMatch && method === 'POST') {
+          auth.requireAdmin(session);
+          const id = decodeURIComponent(teamDaUpdateMatch[1]).toLowerCase();
+          const body = await readJsonBody(req);
+          const same = (d) => String(d.id || '').toLowerCase() === id || String(d.name || '').toLowerCase() === id;
+          const current = ((await store.getConfig()).teamCatalogDAs || []).find(same);
+          if (!current) throw httpError(404, "That template isn't in the team catalog.");
+          const version = String(body?.version || current.updateAvailable?.version || '').replace(/^v/i, '');
+          if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) throw httpError(400, 'Send the version to pull in, like { "version": "1.4.0" }.');
+          const label = String(current.label || current.name).slice(0, 60);
+          const edit = await managedEdit({
+            session,
+            what: `update ${label} in the team catalog to v${version}`,
+            buildNext: async (model) => {
+              model.catalog.ibmArchitectures = model.catalog.ibmArchitectures.map((d) => (same(d) ? { ...d, version } : d));
+              return model;
+            },
+            applyLocally: () => catalogImporter.startUpdate(current.id, version),
+            unchanged: async () => current
+          });
+          return sendJson(res, 202, withRepo({ item: withTeamSettings(edit.result || current) }, edit));
+        }
+        const teamDaKeepMatch = pathname.match(/^\/api\/catalog\/team-das\/([^/]+)\/keep-version$/);
+        if (teamDaKeepMatch && method === 'POST') {
+          auth.requireAdmin(session);
+          const id = decodeURIComponent(teamDaKeepMatch[1]);
+          const before = ((await store.getConfig()).teamCatalogDAs || []).find((d) => [d.id, d.name].some((v) => String(v || '').toLowerCase() === id.toLowerCase()));
+          if (!before) throw httpError(404, "That template isn't in the team catalog.");
+          const next = await catalogImporter.keepVersion(before.id);
+          if (before.updateAvailable) await recordEdit(session, `kept ${String(before.label || before.name).slice(0, 60)} at v${before.version} (skipped v${before.updateAvailable.version})`);
+          return sendJson(res, 200, { item: withTeamSettings(next || before) });
         }
 
         if (pathname === '/api/team' && method === 'GET') {
@@ -2514,7 +2596,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   // proxy reports as a 502/503.
   server.keepAliveTimeout = 620_000;
   server.headersTimeout = 625_000;
-  server.on('close', () => repoSync.cancelBackgroundSync?.());
+  server.on('close', () => {
+    repoSync.cancelBackgroundSync?.();
+    catalogImporter.stop();
+  });
 
   /**
    * A new deploy's sign-in page has no logo, so App ID shows its own "Your logo here". Give it the Teamspace mark
@@ -2536,6 +2621,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     return { applied: false, reason: 'error' };
   });
   // The fleet policy's defaults go after the deployment's settings, so the Platform Team's values win.
+  // Import jobs resume after a restart (their state is on each team catalog entry), then run on a timer.
+  if (!overrides.skipCatalogImporter) daConfigReady.then(() => catalogImporter.start()).catch((err) => logError('Team catalog import jobs', err));
   const fleetPolicyReady = daConfigReady
     .then(() => (store.fleetPolicy ? applyFleetPolicy({ policy: store.fleetPolicy, config, store }) : { applied: false, reason: 'none' }))
     .catch((err) => {
@@ -2552,5 +2639,5 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         .catch((err) => logError('watsonx Orchestrate deploy key', err))
     : Promise.resolve();
 
-  return { server, config, store, auth, mcp, repoSync, signInLogoReady, daConfigReady, fleetPolicyReady, deployKeyReady };
+  return { server, config, store, auth, mcp, repoSync, catalogImporter, signInLogoReady, daConfigReady, fleetPolicyReady, deployKeyReady };
 }

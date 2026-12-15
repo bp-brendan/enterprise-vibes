@@ -38,7 +38,7 @@ import {
 import { DEFAULT_PR_REQUIRED_FOR, EVERYDAY_CATEGORIES, GOVERNANCE_CATEGORIES, parseFrontmatter, stripEnabledFlag, withEnabledFlag } from './schemas.js';
 import { createFakeGithub } from './fakeGithub.js';
 import { createGithubClient, isValidBranch, isValidFolder, isValidRepoName } from './github.js';
-import { architectureFromIbmCatalogJson } from '../services/ibmCatalog.js';
+import { architectureFromIbmCatalogJson, hasTeamSettings, sanitizeTeamSettings } from '../services/ibmCatalog.js';
 
 export const DEMO_WEBHOOK_SECRET = 'teamspace-demo-webhook-secret'; // pragma: allowlist secret
 export const DEMO_REPO_NAME = 'demo-team/teamspace-config';
@@ -115,10 +115,17 @@ export async function reconcileTeamCatalogDAs({ catalogService, current, wanted 
   for (const w of wanted) {
     const have = teamDAs.find((d) => String(d.id).toLowerCase() === w.id.toLowerCase());
     if (have) {
-      // The self-destruct timer flag follows the repo.
-      if (Boolean(have.ephemeral) !== Boolean(w.ephemeral)) {
-        teamDAs = teamDAs.map((d) => (d === have ? (w.ephemeral ? { ...d, ephemeral: true } : (({ ephemeral: _e, ...rest }) => rest)(d)) : d));
+      // The self-destruct timer flag, the team settings and the version the team is on follow the repo.
+      let next = have;
+      if (Boolean(have.ephemeral) !== Boolean(w.ephemeral)) next = w.ephemeral ? { ...next, ephemeral: true } : (({ ephemeral: _e, ...rest }) => rest)(next);
+      const team = w.team ? sanitizeTeamSettings(w.team, have.variables) : null;
+      if (JSON.stringify(team && hasTeamSettings(team) ? team : null) !== JSON.stringify(have.team || null)) {
+        next = team && hasTeamSettings(team) ? { ...next, team, sync: { ...(next.sync || {}), state: 'pending' } } : (({ team: _t, ...rest }) => ({ ...rest, ...(rest.sync ? { sync: { ...rest.sync, state: 'pending' } } : {}) }))(next);
       }
+      const wantVersion = String(w.version || '').replace(/^v/i, '');
+      const onVersion = have.updating?.version || have.version || have.targetVersion || '';
+      if (wantVersion && onVersion && wantVersion !== onVersion && have.importState === 'ready') next = { ...next, updating: { version: wantVersion } };
+      if (next !== have) teamDAs = teamDAs.map((d) => (d === have ? next : d));
       continue;
     }
     const r = await catalogService.addDaToTeamCatalog({ da: w, consoleConfig: { teamCatalogDAs: teamDAs }, actorEmail: actor });
@@ -133,7 +140,8 @@ export function createRepoSync({
   catalogService,
   fetchImpl = globalThis.fetch,
   now = () => Date.now(),
-  backgroundSyncDelayMs = BACKGROUND_SYNC_DELAY_MS
+  backgroundSyncDelayMs = BACKGROUND_SYNC_DELAY_MS,
+  onImported = () => {}
 } = {}) {
   const demoGithub = config.demoMode && config.demoRepo && !config.teamRepo ? createFakeGithub({ repo: DEMO_REPO_NAME, files: {} }) : null;
   const githubFetch = demoGithub ? demoGithub.fetch : fetchImpl;
@@ -449,7 +457,10 @@ export function createRepoSync({
   }
 
   function importNow(opts = {}) {
-    return lock.run(() => importLocked(opts));
+    return lock.run(() => importLocked(opts)).then((result) => {
+      if (result?.ok) onImported(result);
+      return result;
+    });
   }
 
   function prBody({ who, what, changes, conn, extra = '', lead = '' }) {
@@ -850,7 +861,24 @@ export function createRepoSync({
     return { ok: true };
   }
 
+  // Last webhook delivery, for the Customize → Repo → Webhook section (in memory; resets on restart).
+  let lastDelivery = null;
+  function noteDelivery(event, outcome, detail = '') {
+    lastDelivery = { at: new Date().toISOString(), event: String(event || '').slice(0, 40), outcome, detail: String(detail || '').slice(0, 120) };
+  }
+
   async function handleWebhook(event, payload) {
+    try {
+      const result = await handleWebhookInner(event, payload);
+      noteDelivery(event, result.ignored ? 'ignored' : 'accepted', result.ignored || '');
+      return result;
+    } catch (err) {
+      noteDelivery(event, 'failed', err?.message);
+      throw err;
+    }
+  }
+
+  async function handleWebhookInner(event, payload) {
     const conn = await getConnection();
     if (event === 'ping') return { ok: true, pong: true };
     if (!conn) return { ok: true, ignored: 'no repo linked' };
@@ -876,7 +904,7 @@ export function createRepoSync({
     if (!conn) {
       const out = { connected: false, tokenConfigured: Boolean(token) };
       if (admin) {
-        out.webhook = { url: `${baseUrl}/hooks/github`, secretConfigured: Boolean(config.repoWebhookSecret), demoSecret: config.demoMode && !config.repoWebhookSecret ? DEMO_WEBHOOK_SECRET : undefined };
+        out.webhook = { url: `${baseUrl}/hooks/github`, secretConfigured: Boolean(config.repoWebhookSecret), demoSecret: config.demoMode && !config.repoWebhookSecret ? DEMO_WEBHOOK_SECRET : undefined, lastDelivery };
         out.deployDefaults = { repo: config.teamRepo, branch: config.teamRepoBranch, path: config.teamRepoPath, mode: config.repoSyncMode };
         out.audit = await store.getAuditLog(15);
       }
@@ -910,7 +938,8 @@ export function createRepoSync({
       out.webhook = {
         url: `${baseUrl}/hooks/github`,
         secretConfigured: Boolean(config.repoWebhookSecret),
-        demoSecret: config.demoMode && !config.repoWebhookSecret ? DEMO_WEBHOOK_SECRET : undefined
+        demoSecret: config.demoMode && !config.repoWebhookSecret ? DEMO_WEBHOOK_SECRET : undefined,
+        lastDelivery
       };
       out.deployDefaults = { repo: config.teamRepo, branch: config.teamRepoBranch, path: config.teamRepoPath, mode: config.repoSyncMode };
       out.catalog = { prune: spec.prune, offerings: spec.offerings, lastSync: spec.lastSync };
@@ -1099,6 +1128,7 @@ export function createRepoSync({
     setConnection,
     verifySignature,
     handleWebhook,
+    noteDelivery,
     status,
     insights,
     repoArchitecture,

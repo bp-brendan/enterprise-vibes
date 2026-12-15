@@ -16,6 +16,31 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 **Ask polish.** Skill buttons run at once, or ask for the skill's input first (rough notes, required `inputs:`); "/" jumps to the Ask box (scrolls only when off screen); network failures retry once quietly, then show a friendly message with Retry (Admins can open details); simpler chat subtitle; the Ask box's skill type-ahead is a proper combobox and its rows are no longer squashed to slivers. Inline code in Markdown copies through the shared copy button (Copied + check, like everywhere else).
 
+**Team catalog: one variation at a time** ([docs/team-console.md](../docs/team-console.md#team-catalog-import)).
+
+- **Add to team catalog** adds one variation. A template with several shows a small single-choice picker: each variation's name, a short "Best for …" line, and One click deploy / Free tags; the variation you were viewing (else the one click one) is preselected, and variations already added show **In team catalog ✓**. **Add another variation** adds more later.
+- Each variation is its own tile, titled "<Template> — <Variation>" (e.g. "Teamspace — Quickstart"), with its own team settings and **Update available**. Under the hood every variation of a template shares one private offering in Catalog Management, imported as its own flavor; removing a tile keeps the offering while another variation uses it.
+- Multi-flavor entries added before this stay as they are (no split, nothing lost) and say which variations they include. `catalog.json` gains `variation` and `templateLabel`.
+
+**Team catalog: real imports, team settings and upstream updates** ([docs/team-console.md](../docs/team-console.md#team-catalog-import)).
+
+- Adding an IBM Cloud catalog or community architecture now imports the chosen version (every flavor) into the private team catalog in the background, from the public version's source package, through Catalog Management's public API (`POST /catalogs/{id}/import/offerings`, `POST /catalogs/{id}/offerings/{id}/version`). It's a real private offering, visible in the IBM Cloud console, and deploys from the team catalog use it. No more empty offering shells.
+- The tile appears at once as **Importing…**, then **Ready ✓**. A failed import keeps the entry with a clear reason and **Retry**. Job state survives restarts. Older entries get a one-time **Finish import**.
+- **Team settings** per template (Admins): input defaults, hide or lock inputs for members, a team note, One click deploy and the self-destruct timer. Saved at once, applied to deploys, and synced quietly into the private version's configuration (`PUT /catalogs/{id}/offerings/{id}`) with a **Synced** indicator.
+- **Update available** when IBM Cloud has a newer version: review the change notices and the inputs diff, then pull it in (settings kept) or stay on the current version.
+- The ⋯ menu shows the source ("From IBM Cloud catalog: <offering> v<version>", or Community registry) with a link to the original.
+- Team settings and version updates are governed catalog changes (a pull request when the repo requires one; `catalog.json` gains `catalogId`, `offeringId`, `version` and `team`), otherwise Activity entries.
+- Start a project shows filter chips only when they help: 6 or more templates that a filter actually splits (team catalog, IBM Cloud catalog and Community tabs). Otherwise it shows just the list.
+
+**Custom app status feeds removed; Customize tidied.**
+
+- Custom apps no longer take a status feed URL, and Teamspace no longer polls them. Status pulse keeps IBM Cloud notices matched to the team's projects and apps. A stored `statusUrl` (console.json or the team repo) is ignored without an error and dropped on the next save.
+- Customize → **Repo** now has a **Webhook** section (URL, secret and rotation, last delivery); the separate Webhook tab is gone and old links to it open that section. Tabs now read Style · Content & layout · AI · Repo · Broadcast.
+
+**Never allowed by default on the self-destruct timer**
+
+- `ephemeral.allowNever` now defaults to `true` in the app and the Quickstart and SSO + CBR flavors: members may choose Never unless an Admin turns it off (Customize → AI → Self-destruct timer) or the Platform Team locks it off with `fleet_policy` (`{"defaults": {"ephemeral.allowNever": false}, "locked": ["ephemeral.allowNever"]}`). The Demo flavor keeps Never off. Existing deployments with a saved value keep it; only configs that never set it change.
+
 **Team icon packs.** Customize → Style → **Icons** picks one pack for the team: Carbon (default), Lucide (ISC), Phosphor (MIT, regular weight) or Tabler (MIT).
 
 - **Instant re-skin:** custom app icons, the icon picker and action/navigation icons (settings, copy, pin, check, edit, team, Work with AI, Activity, agent client icons) switch in place, with no re-picking. IBM Cloud product tiles, logos and the AI label stay Carbon; Carbon also draws any icon a pack has no match for (one neutral-name table, `scripts/iconPackMap.js`, checked by `test/icon-packs.test.js`).
@@ -33,11 +58,15 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 **Live architecture diagrams** ([docs/team-console.md](../docs/team-console.md#live-architecture)).
 
-- **View architecture** on a project tile's ⋯ menu, its details panel and Status pulse items opens a large viewer (or full screen): resources in function lanes left to right (Networking, Compute, Storage, AI, Integration, Other), security and observability on a rail below, orthogonal dependency lines, IAM plumbing collapsed into one group. Pan, zoom, Fit, Reset, minimap, an inspect panel with drift and incident badges and **Open in IBM Cloud ↗**, an accessible List view and text alternative; downloads in SVG, PNG 2×, Mermaid and JSON.
+- A **diagram icon button** (Carbon `network--3`, neutral icon name `diagram`, 44 px, "Architecture diagram") on project tiles, Status pulse items, project details and the viewer header opens a large viewer (or full screen): resources in function groups left to right (Networking, Compute, Storage, AI, Integration, Other), security and observability below, IAM plumbing collapsed into one dashed group. Pan, zoom, Fit, Reset, minimap, a details panel (a bottom sheet on phones) with drift and incident badges, dependencies both ways and **Open in IBM Cloud ↗**; downloads in SVG, PNG 2×, Mermaid, JSON and a text description.
+- Drawn to IBM's technical diagram guidance: 8px grid, outlined nodes with 24px icons and Plex 14/18 labels, orthogonal square-elbow connectors bundled on one trunk per target (junction dots, no parallel duplicates, never through a node), multiple-instance offsets, an always-on legend, light and dark Carbon tokens. The skill's `diagram-style` block now carries `grid`, `icon: 24`, `corners`, `connectors`, `legend` and `dark.*` tokens, and cites the guidance.
+- **Download for IBM Cloud catalog:** a self-contained, light, titled SVG with embedded IBM Plex Sans, at most 1584 px wide and under 1 MB, checked before saving; upload it in Catalog Management → your offering → Architecture.
+- Selecting a resource fills the details panel again (the click target is kept from pointerdown, with a 4px drag threshold). Resources are focusable named buttons (Tab, arrows, Enter, Escape); the List view is replaced by a visually hidden text description.
+- **Project tiles:** no ⋯ menu; a quiet **Details** link and the diagram icon instead. Project details open with a live diagram preview at the top. Healthy projects show no status pill (screen readers hear "Deployed, healthy"). Tiles in a row line up: a four-row subgrid, one-line names, two fixed-height output slots with one anatomy (a link value makes the whole row a 44px link).
 - Read from each configuration's latest Terraform state (public Schematics API), or the Projects resource list when state isn't readable. Only type, name, module, ID/CRN, region, dependencies and status are kept; values and sensitive attributes never leave the reader. Cached by state serial, rechecked after each deploy and on Refresh; SVG + JSON snapshots per deploy in Teamspace's bucket (last 10).
 - `GET /api/projects/:id/architecture` for members and Admins (Admins also see workspace links, serials and snapshots) and the MCP tool `get_project_architecture` (needs projects and diagrams in MCP scope).
 - New starter skill **`carbon-diagram-style`**: Carbon / IBM Cloud diagram rules plus a `diagram-style` block (lane order and names, type overrides, colour tokens) the viewer reads. Off means built-in Carbon defaults.
-- Admin write-back (off by default, fleet key `architecture.descriptionLink`): one `Live architecture: <link>` line in the IBM Cloud project's description through the Projects API, other text kept, audited.
+- No write-back: each project links to its own diagram inside Teamspace, and nothing is written to the IBM Cloud project (the description-link setting, route and fleet key are gone).
 - The trusted profile's read-only Schematics policy is now always on (it was only on with self-destruct timers), so diagrams can read state.
 
 **Accessibility: WCAG 2.2 AA everywhere, plus selected AAA** ([docs/accessibility.md](../docs/accessibility.md)).

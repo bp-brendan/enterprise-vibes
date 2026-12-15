@@ -148,7 +148,7 @@ test('out-of-region notices do not mark an app tile, and excluded apps never get
   assert.equal(pulse.blocks.at(-1).badge, 'All clear');
 });
 
-test('custom app JSON status API feeds status pulse and project attention pluralizes cleanly', async () => {
+test('a legacy custom app statusUrl is ignored (feeds removed) and project attention pluralizes cleanly', async () => {
   const cfg = loadConfig({ DEMO_MODE: 'false', DISABLE_LIVE_STATUS_FETCH: 'false', IBM_REGION: 'us-south' });
   const customApps = [
     {
@@ -180,7 +180,6 @@ test('custom app JSON status API feeds status pulse and project attention plural
   const pulse = await svc.getStatusPulse({ apps: customApps, appsCount: 1 });
   assert.equal(pulse.blocks.find((b) => b.projectId === 'p1')?.badge, '1 needs attention');
   assert.equal(pulse.blocks.find((b) => b.projectId === 'p2')?.badge, '2 need attention');
-  assert.equal(pulse.appStatuses['custom-billing']?.tone, 'yellow');
-  assert.equal(pulse.appStatuses['custom-billing']?.title, 'Queue latency elevated');
-  assert.ok(pulse.blocks.some((b) => b.badge === 'Billing Portal Degraded' && b.text === 'Queue latency elevated'));
+  assert.equal(pulse.appStatuses['custom-billing'], undefined);
+  assert.ok(!pulse.blocks.some((b) => b.badge === 'Billing Portal Degraded'));
 });

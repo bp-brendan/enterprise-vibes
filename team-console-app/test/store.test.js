@@ -104,15 +104,12 @@ test('persists team notes, custom config, pinned outputs, and skill CRUD', async
       /Duplicate app/
     );
 
-    await assert.rejects(
-      () =>
-        store.updateConfig({
-          apps: [
-            { id: 'bad-status', name: 'One', url: 'https://cloud.ibm.com/codeengine/overview', statusUrl: 'http://insecure.example.com/status.json' }
-          ]
-        }),
-      /must use https:\/\//
-    );
+    // Custom app status feeds were removed: a stored statusUrl is ignored, not an error, and dropped on save.
+    const legacy = await store.updateConfig({
+      apps: [{ id: 'bad-status', name: 'One', url: 'https://cloud.ibm.com/codeengine/overview', statusUrl: 'http://insecure.example.com/status.json' }]
+    });
+    assert.equal((legacy.apps || []).find((a) => a.id === 'bad-status')?.statusUrl, undefined);
+
 
     await store.setUserAppPrefs('user@corp.example', ['opt-app']);
     assert.deepEqual(await store.getUserAppPrefs('user@corp.example'), ['opt-app']);

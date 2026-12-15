@@ -390,7 +390,7 @@ test('direct team invite sends access_groups and parses IBM Cloud avatar photo U
   assert.equal(team.members[0].avatarUrl, 'https://cloud.ibm.com/avatar/alice.png');
 });
 
-test('status service parses live IBM Cloud RSS and external Statuspage v2 feeds into appStatuses & urgency tones', async () => {
+test('status service parses live IBM Cloud RSS into appStatuses & urgency tones', async () => {
   const cfg = loadConfig({ DEMO_MODE: 'false', DISABLE_LIVE_STATUS_FETCH: 'false' });
   const nowRssDate = new Date().toUTCString();
   const sampleRss = `<?xml version="1.0" encoding="UTF-8"?>
@@ -438,9 +438,8 @@ test('status service parses live IBM Cloud RSS and external Statuspage v2 feeds 
 
   assert.equal(pulse.appStatuses['code-engine']?.tone, 'red');
   assert.equal(pulse.appStatuses['object-storage'], undefined);
-  assert.equal(pulse.appStatuses['hashicorp-cloud']?.tone, 'yellow');
+  assert.equal(pulse.appStatuses['hashicorp-cloud'], undefined); // custom status feeds were removed
   assert.equal(pulse.counts.urgent, 1);
-  assert.equal(pulse.counts.attention, 1);
 });
 
 test('Work with AI drawer: Connect your agent generates a key into the prompt; Skills & MCP tokens tabs manage keys', async () => {

@@ -4,8 +4,9 @@ import fs from 'node:fs/promises';
 import { loadConfig } from '../src/config.js';
 import { createStore } from '../src/store.js';
 import { createProjectsService } from '../src/services/ibmProjects.js';
-import { buildGraph, classifyResource, createArchitectureService, plumbingLabel, sanitizeState, withArchitectureLine } from '../src/architecture.js';
-import { DEFAULT_DIAGRAM_STYLE, layoutGraph, parseDiagramStyle, renderSvg, toMermaid, toText } from '../public/architectureLayout.js';
+import { buildGraph, classifyResource, createArchitectureService, plumbingLabel, sanitizeState } from '../src/architecture.js';
+import { CATALOG_SVG_LIMITS, catalogSvgProblems, DEFAULT_DIAGRAM_STYLE, edgeSegments, layoutGraph, parseDiagramStyle, renderSvg, toCatalogSvg, toMermaid, toText } from '../public/architectureLayout.js';
+import { showsStatusPill } from '../public/projectTile.js';
 import { validateSkillFile } from '../src/repo/schemas.js';
 import { fakeIamService, jsonResponse, makeTempDir, PROD_ENV, startServer } from './helpers.js';
 
@@ -141,7 +142,7 @@ test('carbon-diagram-style skill: valid starter, parses cleanly; brand lane name
   assert.deepEqual(ok.style.lanes, ['Networking', 'Compute', 'Storage', 'AI', 'Integration', 'Other']);
   assert.deepEqual(ok.style.rail, ['Security', 'Observability']);
   assert.match(ok.style.font, /^'IBM Plex Sans'/);
-  const bad = parseDiagramStyle('```diagram-style\nlanes: Compute, Databases, Networking\nname.Storage: COS buckets\nname.Compute: Runtimes\ntoken.text: #eeeeee\nicon: 24\ntype.BAD TYPE: Storage\n```');
+  const bad = parseDiagramStyle('```diagram-style\nlanes: Compute, Databases, Networking\nname.Storage: COS buckets\nname.Compute: Runtimes\ntoken.text: #eeeeee\nicon: 48\ntype.BAD TYPE: Storage\n```');
   assert.equal(bad.style.names.Storage, 'Storage', 'product names never name a lane');
   assert.equal(bad.style.names.Compute, 'Runtimes');
   assert.equal(bad.style.tokens.text, DEFAULT_DIAGRAM_STYLE.tokens.text, 'low contrast falls back to Carbon');
@@ -151,27 +152,30 @@ test('carbon-diagram-style skill: valid starter, parses cleanly; brand lane name
   assert.equal(parseDiagramStyle('').source, 'default');
 });
 
-test('write-back: the description keeps its other text and gets exactly one "Live architecture:" line', async () => {
-  assert.equal(withArchitectureLine('', 'https://t/#a'), 'Live architecture: https://t/#a');
-  assert.equal(withArchitectureLine('Payments.\nOwner: ops', 'https://t/#a'), 'Payments.\nOwner: ops\nLive architecture: https://t/#a');
-  assert.equal(withArchitectureLine('Payments.\nLive architecture: https://old\nOwner: ops', 'https://t/#a'), 'Payments.\nLive architecture: https://t/#a\nOwner: ops');
-  // Through the Projects service: GET then PATCH /v1/projects/{id} with definition.description only.
+test('Schematics read path: the read-only Schematics Reader access only GETs, and the state is sanitized at once', async () => {
   const calls = [];
   const fetchImpl = async (url, init = {}) => {
-    calls.push({ url, method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null });
-    return jsonResponse({ id: 'p1', definition: { name: 'pay', description: 'Payments.\nOwner: ops' } });
+    calls.push({ url, method: init.method || 'GET' });
+    if (/\/configs\?limit=/.test(url)) return jsonResponse({ configs: [{ id: 'c1', definition: { name: 'main' } }] });
+    if (/\/configs\/c1$/.test(url)) return jsonResponse({ id: 'c1', schematics: { workspace_crn: 'crn:v1:bluemix:public:schematics:us-south:a/1::workspace:us-south.workspace.main.1234' } });
+    if (/\/state$/.test(url)) return jsonResponse(sampleState());
+    if (/\/v1\/workspaces\/[^/]+$/.test(url)) return jsonResponse({ template_data: [{ id: 'tpl-1' }] });
+    return jsonResponse({}, 404);
   };
   const config = loadConfig({ STORAGE_MODE: 'local', DATA_DIR: await makeTempDir(), DEMO_MODE: 'false' });
   const svc = createProjectsService(config, { iamClient: { isConfigured: () => true, getAccessToken: async () => 'tok' }, fetchImpl });
-  const r = await svc.updateProjectDescription('p1', (d) => withArchitectureLine(d, 'https://t/#architecture=p1'));
-  assert.equal(r.after, 'Payments.\nOwner: ops\nLive architecture: https://t/#architecture=p1');
-  assert.deepEqual(calls.map((c) => c.method), ['GET', 'PATCH']);
-  assert.match(calls[1].url, /\/v1\/projects\/p1$/);
-  assert.deepEqual(calls[1].body, { definition: { description: r.after } });
+  const r = await svc.readArchitectureStates('p1');
+  assert.equal(r.source, 'terraform-state');
+  assert.equal(r.configs[0].serial, 12);
+  assert.ok(r.configs[0].resources.length > 0);
+  assert.doesNotMatch(JSON.stringify(r), /S3cr3t|postgres:|apikey|credentials|password/i, 'no attribute values leave the read');
+  assert.ok(calls.every((c) => c.method === 'GET'), 'reads only');
+  assert.ok(calls.some((c) => c.url.startsWith(config.schematicsApiUrl)), 'reads through Schematics');
+  assert.equal(svc.updateProjectDescription, undefined, 'Teamspace never writes to the IBM Cloud project');
 });
 
 /** A projects service with one real-looking project whose Terraform state the fake returns. */
-function fakeProjects(descriptions = new Map()) {
+function fakeProjects() {
   const proj = { id: 'p1', name: 'payments', region: 'us-south', status: 'needs_attention', statusLabel: 'Needs attention', statusTone: 'yellow', needsAttentionState: [{ configName: 'main', event_id: 'drift', message: 'drift detected on cos_bucket media' }], configs: [{ id: 'c1', name: 'main' }], outputs: [] };
   let serial = 12;
   return {
@@ -180,12 +184,6 @@ function fakeProjects(descriptions = new Map()) {
     getProjectOutputs: async () => proj,
     getProjectResources: async () => ({ id: 'p1', name: 'payments', configs: [{ id: 'c1', name: 'main', state: 'deployed', lastDeploy: { result: 'passed', at: `2026-12-14T10:${String(serial).padStart(2, '0')}:00Z` }, resources: [] }] }),
     readArchitectureStates: async () => ({ source: 'terraform-state', configs: [{ id: 'c1', name: 'main', workspaceId: 'us-south.workspace.main.1234', serial, resources: sanitizeState(sampleState()) }] }),
-    updateProjectDescription: async (id, edit) => {
-      const before = descriptions.get(id) ?? 'Payments service.';
-      const after = edit(before);
-      descriptions.set(id, after);
-      return { before, after };
-    },
     stickyResources: async () => []
   };
 }
@@ -208,7 +206,7 @@ test('GET /api/projects/:id/architecture: members get the graph; Admins also get
     assert.equal(admin.admin.workspaces[0].serial, 12);
     assert.match(admin.admin.workspaces[0].url, /^https:\/\/cloud\.ibm\.com\/schematics\/workspaces\//);
     assert.equal(admin.admin.snapshots.length, 1, 'the first build stores a snapshot');
-    assert.equal(admin.admin.descriptionLink.enabled, false);
+    assert.equal(admin.admin.descriptionLink, undefined, 'no description write-back');
     const snap = await fetch(`${srv.baseUrl}/api/projects/p1/architecture/snapshots/${admin.admin.snapshots[0].id}.svg`, { headers: { Cookie: srv.cookieFor('admin@corp.example', 'admin') } });
     assert.equal(snap.status, 200);
     assert.match(await snap.text(), /^<svg/);
@@ -228,22 +226,13 @@ test('GET /api/projects/:id/architecture: members get the graph; Admins also get
   }
 });
 
-test('description link: Admin only, needs the setting, keeps other text and is audited', async () => {
-  const descriptions = new Map([['p1', 'Payments service.\nOwner: ops']]);
-  const srv = await startServer(PROD_ENV, { iamService: fakeIamService(), projectsService: fakeProjects(descriptions) });
+test('no write-back: the description-link route is gone and the old setting is ignored', async () => {
+  const srv = await startServer(PROD_ENV, { iamService: fakeIamService(), projectsService: fakeProjects() });
   try {
-    const post = (role, email) => fetch(`${srv.baseUrl}/api/projects/p1/architecture/description-link`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: srv.cookieFor(email, role) }, body: '{}' });
-    assert.equal((await post('user', 'user@corp.example')).status, 403);
-    assert.equal((await post('admin', 'admin@corp.example')).status, 409, 'off until an Admin turns it on');
-    const put = await fetch(`${srv.baseUrl}/api/config`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Cookie: srv.cookieFor('admin@corp.example', 'admin') }, body: JSON.stringify({ architectureDescriptionLink: true }) });
-    assert.equal(put.status, 200, await put.clone().text());
-    const res = await post('admin', 'admin@corp.example');
-    assert.equal(res.status, 200, await res.clone().text());
-    assert.equal(descriptions.get('p1'), `Payments service.\nOwner: ops\nLive architecture: ${srv.baseUrl}/#architecture=p1`);
-    await post('admin', 'admin@corp.example');
-    assert.equal(descriptions.get('p1').match(/Live architecture:/g).length, 1, 'a second write replaces the line');
-    const audit = await srv.store.getAuditLog(20);
-    assert.ok(audit.some((e) => /live architecture link to payments/i.test(e.detail || '')), 'the change shows in Activity');
+    const res = await fetch(`${srv.baseUrl}/api/projects/p1/architecture/description-link`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: srv.cookieFor('admin@corp.example', 'admin') }, body: '{}' });
+    assert.equal(res.status, 404);
+    await fetch(`${srv.baseUrl}/api/config`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Cookie: srv.cookieFor('admin@corp.example', 'admin') }, body: JSON.stringify({ architectureDescriptionLink: true }) });
+    assert.equal((await srv.store.getConfig()).architectureDescriptionLink, undefined);
   } finally {
     await srv.close();
   }
@@ -288,4 +277,99 @@ test('style: a disabled carbon-diagram-style skill means built-in Carbon default
   assert.equal(arch.source, 'terraform-state');
   assert.doesNotMatch(JSON.stringify(arch), /demo-secret/);
   await fs.rm(dir, { recursive: true, force: true });
+});
+
+/** A synthetic graph with fan-in, fan-out, a long jump across a lane, a back edge and a rail target. */
+function bundleGraph() {
+  const n = (id, lane, extra = {}) => ({ id, name: id, lane, type: `t_${lane}`, product: lane, icon: 'other', ...extra });
+  return {
+    nodes: [n('net', 'Networking'), n('app1', 'Compute'), n('app2', 'Compute'), n('app3', 'Compute', { count: 3 }), n('db', 'Storage'), n('bucket', 'Storage'), n('model', 'AI'), n('events', 'Integration'), n('kms', 'Security'), n('logs', 'Observability')],
+    edges: [
+      { from: 'app1', to: 'db' }, { from: 'app2', to: 'db' }, { from: 'app3', to: 'db' },
+      { from: 'app1', to: 'bucket' }, { from: 'app1', to: 'model' }, { from: 'app2', to: 'model' },
+      { from: 'app1', to: 'net' }, { from: 'app2', to: 'net' }, { from: 'bucket', to: 'kms' }, { from: 'db', to: 'kms' },
+      { from: 'events', to: 'app1' }, { from: 'app3', to: 'logs' }, { from: 'app2', to: 'app1' }
+    ]
+  };
+}
+
+test('layout: connectors are bundled on shared trunks, never parallel duplicates; everything on the 8px grid', () => {
+  const g = bundleGraph();
+  const a = layoutGraph(g, DEFAULT_DIAGRAM_STYLE);
+  assert.deepEqual(a, layoutGraph({ ...g, nodes: [...g.nodes].reverse(), edges: [...g.edges].reverse() }, DEFAULT_DIAGRAM_STYLE), 'deterministic');
+  const segs = a.edges.flatMap((e) => edgeSegments(e).map((s) => ({ e, s })));
+  for (const { s } of segs) assert.ok(s[0] === s[2] || s[1] === s[3], 'orthogonal');
+  for (const v of [...a.edges.flatMap((e) => e.points.flat()), ...a.nodes.flatMap((n) => [n.x, n.y, n.w, n.h])]) assert.equal(v % 8, 0, `${v} is on the 8px grid`);
+  const share = (p, q) => p.from === q.from || p.to === q.to;
+  for (let i = 0; i < segs.length; i += 1) {
+    for (let j = i + 1; j < segs.length; j += 1) {
+      const [{ e: p, s: a1 }, { e: q, s: b1 }] = [segs[i], segs[j]];
+      if (p === q) continue;
+      const vert = a1[0] === a1[2] && b1[0] === b1[2];
+      const horiz = a1[1] === a1[3] && b1[1] === b1[3];
+      if (!vert && !horiz) continue;
+      const overlap = vert ? Math.min(a1[3], b1[3]) - Math.max(a1[1], b1[1]) : Math.min(a1[2], b1[2]) - Math.max(a1[0], b1[0]);
+      if (overlap <= 0) continue;
+      const gap = vert ? Math.abs(a1[0] - b1[0]) : Math.abs(a1[1] - b1[1]);
+      // Lines that run together must share an end (a bundle); unrelated lines never run on the same line.
+      if (gap === 0) assert.ok(share(p, q), `${p.from}→${p.to} and ${q.from}→${q.to} overlap without sharing an end`);
+      // And lines that share an end are merged, not drawn side by side a few pixels apart.
+      else if (gap < 8) assert.fail(`${p.from}→${p.to} and ${q.from}→${q.to} run in parallel ${gap}px apart`);
+    }
+  }
+  // Every connector into db arrives on one trunk: the same last two points.
+  const intoDb = a.edges.filter((e) => e.to === 'db');
+  assert.equal(new Set(intoDb.map((e) => JSON.stringify(e.points.slice(-2)))).size, 1, 'one entry run into db');
+  assert.equal(new Set(intoDb.map((e) => e.points.at(-2)[0])).size, 1, 'one trunk x for db');
+  assert.ok(a.junctions.length > 0, 'junction dots mark where bundles merge');
+  // No connector runs through a node it doesn't start or end at.
+  for (const { e, s } of segs) {
+    for (const n of a.nodes) {
+      if (n.id === e.from || n.id === e.to) continue;
+      const hit = s[0] < n.x + n.w && s[2] > n.x && s[1] < n.y + n.h && s[3] > n.y;
+      assert.ok(!hit, `${e.from}→${e.to} crosses ${n.id}`);
+    }
+  }
+  const svg = renderSvg(a, DEFAULT_DIAGRAM_STYLE, { title: 't' });
+  assert.match(svg, /class="arch-legend"/, 'a legend is always drawn');
+  assert.match(svg, /data-kind="edge"/);
+  assert.match(svg, /data-kind="multi"/);
+  assert.match(svg, /app3 \(3\)/, 'several instances: count in brackets');
+  assert.doesNotMatch(svg, /tabindex/, 'downloads are not interactive');
+  const live = renderSvg(a, DEFAULT_DIAGRAM_STYLE, { title: 't', interactive: true, selected: 'db', theme: 'dark' });
+  assert.equal((live.match(/role="button"/g) || []).length, a.nodes.length, 'every resource is a named button in the viewer');
+  assert.match(live, /aria-current="true"/);
+  assert.match(live, /fill="#161616"/, 'dark theme: Gray 100 canvas');
+  assert.match(parseDiagramStyle('```diagram-style\ncorners: rounded\n```').style.corners, /rounded/);
+  assert.match(renderSvg(a, { ...DEFAULT_DIAGRAM_STYLE, corners: 'rounded' }, {}), / Q\d/, 'rounded elbows');
+});
+
+test('IBM Cloud catalog SVG: self-contained, light, titled, embedded Plex, within the limits', async () => {
+  const g = { ...bundleGraph(), project: { name: 'pay' } };
+  const a = layoutGraph(g, DEFAULT_DIAGRAM_STYLE);
+  const font = async (w) => (await fs.readFile(new URL(`../public/fonts/plex-sans/${w}.woff2`, import.meta.url))).toString('base64');
+  const svg = toCatalogSvg(a, DEFAULT_DIAGRAM_STYLE, { title: 'pay architecture', description: toText(g), fonts: { regular: await font(400), semibold: await font(600) } });
+  assert.deepEqual(catalogSvgProblems(svg), []);
+  assert.match(svg, /@font-face\{font-family:'IBM Plex Sans';font-weight:400/);
+  assert.match(svg, /<desc id="arch-desc">pay architecture: 10 resources/);
+  assert.ok(Buffer.byteLength(svg) < CATALOG_SVG_LIMITS.maxBytes);
+  const width = Number(svg.match(/^<svg[^>]*\swidth="(\d+)"/)[1]);
+  assert.ok(width <= CATALOG_SVG_LIMITS.maxWidth);
+  // The validator catches what the catalog would refuse.
+  assert.ok(catalogSvgProblems(svg.replace('<defs>', '<defs><script>x()</script>')).length);
+  assert.ok(catalogSvgProblems(svg.replace('<defs>', '<defs><image href="https://example.com/a.png"/>')).length);
+  assert.ok(catalogSvgProblems(svg.replace('fill="#ffffff"/>', 'fill="none"/>')).length);
+  assert.ok(catalogSvgProblems(`${svg}${' '.repeat(CATALOG_SVG_LIMITS.maxBytes)}`).length);
+  assert.ok(catalogSvgProblems(renderSvg(a, DEFAULT_DIAGRAM_STYLE, { interactive: true })).length, 'the live viewer markup is not catalog-ready');
+});
+
+test('project tiles: healthy projects show no status pill; anything needing attention does', () => {
+  const ok = { id: 'p', statusTone: 'green', statusLabel: 'Deployed', needsAttentionState: [] };
+  assert.equal(showsStatusPill(ok, []), false);
+  assert.equal(showsStatusPill(ok, [{ projectId: 'p', actionType: 'extend' }]), false, 'the self-destruct footer handles timers');
+  assert.equal(showsStatusPill(ok, [{ projectId: 'p', actionType: 'outputs' }]), true, 'drift or incident in the Status pulse');
+  assert.equal(showsStatusPill({ ...ok, needsAttentionState: [{ message: 'drift' }] }), true);
+  assert.equal(showsStatusPill({ ...ok, statusTone: 'yellow', statusLabel: 'Needs attention' }), true);
+  assert.equal(showsStatusPill({ ...ok, statusTone: 'red', statusLabel: 'Deploy failed' }), true);
+  assert.equal(showsStatusPill({ ...ok, statusTone: 'neutral', statusLabel: 'Deploying…', pending: true }), true);
 });
