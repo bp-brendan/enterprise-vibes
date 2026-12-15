@@ -9,6 +9,10 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 - Custom apps no longer take a status feed URL, and Teamspace no longer polls them. Status pulse keeps IBM Cloud notices matched to the team's projects and apps. A stored `statusUrl` (console.json or the team repo) is ignored without an error and dropped on the next save.
 - Customize → **Repo** now has a **Webhook** section (URL, secret and rotation, last delivery); the separate Webhook tab is gone and old links to it open that section. Tabs now read Style · Content & layout · AI · Repo · Broadcast.
 
+**Never allowed by default on the self-destruct timer**
+
+- `ephemeral.allowNever` now defaults to `true` in the app and the Quickstart and SSO + CBR flavors: members may choose Never unless an Admin turns it off (Customize → AI → Self-destruct timer) or the Platform Team locks it off with `fleet_policy` (`{"defaults": {"ephemeral.allowNever": false}, "locked": ["ephemeral.allowNever"]}`). The Demo flavor keeps Never off. Existing deployments with a saved value keep it; only configs that never set it change.
+
 **Team icon packs.** Customize → Style → **Icons** picks one pack for the team: Carbon (default), Lucide (ISC), Phosphor (MIT, regular weight) or Tabler (MIT).
 
 - **Instant re-skin:** custom app icons, the icon picker and action/navigation icons (settings, copy, pin, check, edit, team, Work with AI, Activity, agent client icons) switch in place, with no re-picking. IBM Cloud product tiles, logos and the AI label stay Carbon; Carbon also draws any icon a pack has no match for (one neutral-name table, `scripts/iconPackMap.js`, checked by `test/icon-packs.test.js`).

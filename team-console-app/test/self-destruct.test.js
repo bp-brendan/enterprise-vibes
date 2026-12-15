@@ -283,3 +283,9 @@ test('a Team Catalog spec offering marked ephemeral (the demo flavor starters) a
     await srv.close();
   }
 });
+
+test('Never is allowed by default; an explicit false is kept', () => {
+  assert.equal(ephemeralPolicy({}).allowNever, true);
+  assert.equal(ephemeralPolicy({ ephemeral: {} }).allowNever, true);
+  assert.equal(ephemeralPolicy({ ephemeral: { allowNever: false } }).allowNever, false);
+});
