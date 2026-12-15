@@ -545,7 +545,7 @@ test('repo catalog.json round-trips a variation entry', () => {
 });
 
 test('"Best for" lines come from the flavor description, else a curated map, and stay short', () => {
-  assert.equal(bestForLine('quickstart'), 'Best for: trying it out on a free account');
+  assert.equal(bestForLine('quickstart'), 'Best for: trying it out on free plans');
   assert.equal(bestForLine('sso-cbr'), 'Best for: teams that need SSO and network guardrails');
   assert.equal(bestForLine('demo'), 'Best for: demos and trials');
   assert.equal(bestForLine('x', 'Ideal for production workloads with HA. Extra text.'), 'Best for: production workloads with HA');

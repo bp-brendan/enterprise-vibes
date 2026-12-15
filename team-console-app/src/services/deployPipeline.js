@@ -34,6 +34,9 @@ const NEW_CONFIG_GRACE_MS = 2 * 60 * 1000;
 
 const lower = (v) => String(v || '').trim().toLowerCase();
 
+/** Why a template that reuses the account's Lite instance may still try to create one: it can't see the existing one. */
+export const LITE_HINT = "If it does reuse it, the instance is in a resource group deploys can't reach: the Platform Team can add that group to deploy_allowed_resource_groups.";
+
 /**
  * Why IBM Cloud says a config failed, in a sentence: the configuration's error or its Schematics job's error messages
  * (src/services/projectEvents.js), else what its needs-attention items stand for, else a fallback.
@@ -44,6 +47,7 @@ export function failureReason(detail, fallback) {
   if (!msg) return `${fallback} IBM Cloud Projects shows the log.`;
   // An IBM Cloud limit (a second Lite instance, a quota, a resource group it can't use): say what to do instead.
   const friendly = friendlyIbmError({ text: msg, service: 'IBM Cloud Projects' });
+  if (friendly?.code === 'lite_one_per_account') return `${friendly.message} ${LITE_HINT}`;
   return friendly ? friendly.message : msg.slice(0, 300);
 }
 

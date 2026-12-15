@@ -528,7 +528,7 @@ export function flavorMatches(version, flavor) {
 
 // "Best for" lines for our own products' flavors; anything else derives one from the flavor's catalog description.
 const BEST_FOR = {
-  quickstart: 'Best for: trying it out on a free account',
+  quickstart: 'Best for: trying it out on free plans',
   'sso-cbr': 'Best for: teams that need SSO and network guardrails',
   demo: 'Best for: demos and trials',
   carbon: 'Best for: sites built with the Carbon Design System',

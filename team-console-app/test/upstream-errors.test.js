@@ -95,5 +95,4 @@ test('deploy failures sit next to the Deploy button that caused them, in every p
   assert.equal(src.match(/onFailure: \(err\) => \{\s*deployErrors\.set\(`template:/g).length, 2, 'Deploy and Configure & launch');
   const css = await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
   assert.match(css, /\.tc-toast\.is-error \{[^}]*max-width: min\(26rem, calc\(100vw - 2rem\)\)[^}]*border-radius: 12px/);
-  assert.match(css, /\.tc-project-card > \.tc-self-destruct \{ max-width: none; \}/, 'the timer band reaches both edges of the tile');
 });

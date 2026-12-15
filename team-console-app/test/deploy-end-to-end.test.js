@@ -146,7 +146,7 @@ test('validate: failures say why, from the Schematics job, with what to fix', as
   assert.ok(cat.record.reason.includes(PROFILE_HINT), cat.record.reason);
   const apply = await failing({ versions: { 'cat-1.ver-1': { inputs: ['region'], applyError: 'You can only have one instance of a Lite plan per account for cloud-object-storage' } } });
   assert.equal(apply.record.failedStage, 'deploying');
-  assert.match(apply.record.reason, /already has its free Object Storage instance/);
+  assert.match(apply.record.reason, /already has its free Object Storage instance.*deploy_allowed_resource_groups/);
 });
 
 test('Deploy again after a failure validates again instead of reporting the old failure', async () => {

@@ -4790,7 +4790,6 @@ html, body { overflow-x: clip; }
    column grows to a long output value's min-content), children may shrink, long values ellipsize. */
 .tc-project-card { box-sizing: border-box; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .tc-project-card > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
-.tc-project-card > .tc-self-destruct { max-width: none; } /* a full-bleed band: its negative margins reach both edges */
 .tc-project-card .tc-output-preview-row { width: 100%; min-width: 0; }
 .tc-project-card .tc-output-kv { flex: 1 1 auto; min-width: 0; overflow: hidden; }
 .tc-project-card .tc-output-value, .tc-project-card .tc-output-key { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
