@@ -12,7 +12,7 @@ import { agentClientById, agentClientFor } from './agentClients.js';
 import { AUTO_KEY_TTL_DAYS, autoKeyRequest, clientAction, clientConnection, CONNECT_CLIENTS, connectionBaseline, connectSteps, findNewConnection, POLL_INTERVAL_MS, shouldKeepPolling } from './connectAgent.js';
 import { emptyCopy } from './emptyStates.js';
 import { architecturePreview, initArchitectureUi, noteReturn, openArchitecture } from './architecture.js';
-import { deployActive, deployCopy, deploySteps, DRAFT_NEXT_STEP, noticesFor, ownerLine, tilePill } from './projectTile.js';
+import { deployActive, deployCopy, deploySteps, DRAFT_NEXT_STEP, noticesFor, tilePill } from './projectTile.js';
 import { pulseOnlyNotices } from './projectNotices.js';
 import { activityHeadline, activityMeta, mergeActivity, readsHeadline } from './activityText.js';
 import { STARTER_NOTES } from './starterNotes.js';
@@ -3593,7 +3593,6 @@ function renderProjects() {
       previewBox,
       // Who started it on the left, Details on the right.
       el('div', { class: 'tc-project-actions' }, [
-        projectOwnerChip(proj),
         el('button', {
           type: 'button',
           class: 'tc-view-outputs-link',
@@ -3711,16 +3710,6 @@ function projectTrustLine(proj) {
   if (!proj?.deployTrust || proj.deployTrust.ok !== false) return null;
   const ids = proj.deployTrust.transactionId ? ` (transaction ID ${proj.deployTrust.transactionId})` : '';
   return el('p', { class: 'tc-project-trust tc-field-note is-blocking', role: 'note', text: `Workplane couldn't add this project to its deploy profile's trust: ${proj.deployTrust.reason || 'IAM refused it'}${ids}. Deploy tries again; an Admin can add it in IBM Cloud IAM.` });
-}
-
-/** "Started by Maya K." with a small avatar, at the bottom left of the tile; nothing when no owner is known. */
-function projectOwnerChip(proj) {
-  const text = ownerLine(proj.owner);
-  if (!text) return null;
-  const av = createAvatarElement({ name: proj.owner.name, initials: proj.owner.initials, avatarUrl: proj.owner.avatarUrl, size: 'xs' });
-  av.setAttribute('aria-hidden', 'true');
-  av.removeAttribute('title');
-  return el('span', { class: 'tc-project-owner', title: text }, [av, el('span', { class: 'tc-project-owner-name', text })]);
 }
 
 function projectRepoLine(projectId) {
@@ -9301,7 +9290,9 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all' 
       // Two tabs, like the catalog and Skills panels: IBM Cloud apps (the bundled set) and the team's Custom apps.
       let tab = initialTab === 'custom' ? 'custom' : 'ibm';
       let editingId = null;
-      let justIncluded = null; // the app just switched on: its options slide in once
+      const wanted = new Map(); // visibility picked in this panel and not sent yet, by app id
+      const cardSync = new Map(); // updates one admin card in place, by app id
+      let sendingVisibility = false;
       const appsLocked = admin && policyLocked('apps');
       const readOnly = repoReadOnly() || appsLocked;
       const isCustomApp = (a) => String(a.id || '').startsWith('custom-');
@@ -9341,7 +9332,7 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all' 
         if (bulkSlot.hidden) return;
         const all = state.config?.apps || [];
         const busy = isInFlight('app-set');
-        const redraw = () => { drawTabs(); drawList(); };
+        const redraw = () => { drawTabs(); syncCards(); };
         const scope = category === 'all' ? [] : sortForUseCase(all.filter((a) => !isCustomApp(a) && inUseCase(a)));
         const off = scope.filter((a) => normalizeVisibility(a.visibility) !== 'included');
         const on = all.filter(isOn);
@@ -9355,7 +9346,7 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all' 
           }));
         }
         bulkSlot.append(el('button', {
-          type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Clear all', disabled: busy || !on.length,
+          type: 'button', class: 'tc-apps-clear', text: 'Clear all', disabled: busy || !on.length,
           title: 'Turn every app off for the team, custom apps included',
           onClick: () => saveAppsWithUndo(all.map((a) => ({ ...a, visibility: 'excluded' })), `Cleared ${on.length} ${on.length === 1 ? 'app' : 'apps'}`, redraw)
         }));
@@ -9417,14 +9408,40 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all' 
         });
       }
 
-      /** Included / Available / Excluded for the whole team (a console setting, so it may go to the repo). */
-      function setTeamVisibility(appItem, nextVis) {
-        const nextApps = (state.config?.apps || []).map((a) =>
-          a.id === appItem.id ? { ...a, visibility: nextVis } : a
-        );
-        return saveConfigPatch({ apps: nextApps }, { redraw: () => drawList(), key: `app-vis:${appItem.id}` });
+      /** What an app is set to, counting a choice made here that is still being saved. */
+      const visibilityOf = (a) => wanted.get(a.id) || normalizeVisibility(a.visibility);
+
+      /** Bring every card up to date without rebuilding the list, so switches and options animate and the scroll stays. */
+      function syncCards() {
+        drawBulk();
+        for (const sync of cardSync.values()) sync();
       }
 
+      /**
+       * Included / Available / Excluded for the whole team (a console setting, so it may go to the repo). The card
+       * changes at once. Saves go one at a time, each with every choice made since the last one, so quick clicks never
+       * overwrite each other.
+       */
+      function setTeamVisibility(appItem, nextVis) {
+        wanted.set(appItem.id, nextVis);
+        syncCards();
+        if (!sendingVisibility) sendVisibility();
+      }
+      function sendVisibility() {
+        sendingVisibility = wanted.size > 0;
+        if (!sendingVisibility) return;
+        if (isInFlight('app-set')) {
+          Promise.all([...pendingSaves]).then(sendVisibility);
+          return;
+        }
+        const batch = new Map(wanted);
+        wanted.clear();
+        const apps = (state.config?.apps || []).map((a) => (batch.has(a.id) ? { ...a, visibility: batch.get(a.id) } : a));
+        saveConfigPatch({ apps }, { redraw: syncCards, key: 'app-set' }).then(() => {
+          syncCards();
+          sendVisibility();
+        });
+      }
 
       // Redraws keep the panel where it was (scroll and focus): an app toggled mid-list stays put.
       function drawList(animateFlip = false) {
@@ -9438,6 +9455,7 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all' 
           }
         }
         drawBulk();
+        cardSync.clear();
         listWrap.textContent = '';
         const q = query.trim().toLowerCase();
         const pinnedSet = new Set(state.userOptionalApps || []);
@@ -9463,7 +9481,7 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all' 
         const customIds = (state.config?.apps || []).filter(isCustomApp).map((a) => a.id);
 
         for (const appItem of apps) {
-          const vis = normalizeVisibility(appItem.visibility);
+          const vis = visibilityOf(appItem);
           const onHome = isPinnedOnHome(appItem, pinnedSet);
           const iconBox = el('span', { class: 'tc-app-icon-box' }, [createAppIconElement(appItem)]);
 
@@ -9515,29 +9533,47 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all' 
             // One on/off toggle per app (off = Excluded). When on, two options: Show to everyone (Included, the default)
             // or Members can add it (Available). Maps 1:1 to the stored visibility values.
             const on = vis !== 'excluded';
-            const busy = readOnly || isInFlight(`app-vis:${appItem.id}`);
             const sw = ui.switchField({
               label: 'Include in team’s apps',
               checked: on,
-              disabled: busy,
+              disabled: readOnly,
               badge: appsLocked ? policyLockBadge('apps') : null,
-              onChange: (checked) => { justIncluded = checked ? appItem.id : null; setTeamVisibility(appItem, checked ? 'included' : 'excluded'); }
+              onChange: (checked) => setTeamVisibility(appItem, checked ? 'included' : 'excluded')
             });
             sw.input.setAttribute('aria-label', `${appItem.name}: include in team’s apps`);
-            let visOpts = null;
             const radioName = `tc-app-vis-${appItem.id}`;
             const opt = (val, text, help) => el('label', { class: 'tc-app-vis-opt' }, [
-              el('input', { type: 'radio', name: radioName, value: val, checked: vis === val, disabled: busy, onChange: () => setTeamVisibility(appItem, val) }),
+              el('input', { type: 'radio', name: radioName, value: val, checked: vis === val, disabled: readOnly, onChange: () => setTeamVisibility(appItem, val) }),
               el('span', { class: 'tc-app-vis-opt-text' }, [el('span', { text }), el('span', { class: 'tc-muted-sm', text: help })])
             ]);
-            const seg = el('div', { class: 'tc-app-vis' }, [
-              sw,
-              on ? (visOpts = el('fieldset', { class: 'tc-app-vis-opts' }, [
+            // Always there, hidden while the app is off, so switching it on and off can slide it open and closed.
+            const visOpts = el('div', { class: 'tc-app-vis-reveal', hidden: !on }, [
+              el('fieldset', { class: 'tc-app-vis-opts' }, [
                 el('legend', { class: 'tc-sr-only', text: `Who sees ${appItem.name}` }),
                 opt('included', 'Show to everyone', 'Appears on everyone’s Home'),
                 opt('available', 'Members can add it', 'Members can add it to their own Home')
-              ])) : null
+              ])
             ]);
+            const seg = el('div', { class: 'tc-app-vis' }, [
+              sw,
+              visOpts
+            ]);
+            let shown = vis;
+            cardSync.set(appItem.id, () => {
+              const now = (state.config?.apps || []).find((a) => a.id === appItem.id);
+              if (!now) return;
+              const next = visibilityOf(now);
+              const nowOn = next !== 'excluded';
+              sw.input.checked = nowOn;
+              if (nowOn) for (const radio of visOpts.querySelectorAll('input')) radio.checked = radio.value === next;
+              if (next === shown) return;
+              const wasOn = shown !== 'excluded';
+              shown = next;
+              card.classList.remove('is-included', 'is-available', 'is-excluded');
+              card.classList.add(`is-${next}`);
+              card.classList.toggle('is-on-home', isPinnedOnHome({ ...now, visibility: next }, new Set(state.userOptionalApps || [])));
+              if (wasOn !== nowOn) ui.reveal(visOpts, nowOn, { duration: 240 });
+            });
             const isCustom = appItem.id.startsWith('custom-');
             const pos = customIds.indexOf(appItem.id);
             const removeApp = () => {
@@ -9565,12 +9601,6 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all' 
               customOrder
             ]);
             card.appendChild(footerRow);
-            if (visOpts && justIncluded === appItem.id) {
-              justIncluded = null;
-              const node = visOpts;
-              node.hidden = true;
-              requestAnimationFrame(() => ui.reveal(node, true));
-            }
           }
 
           listWrap.appendChild(card);
