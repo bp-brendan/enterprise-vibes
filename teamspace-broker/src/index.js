@@ -6,7 +6,7 @@ import { catalog, provision, update, deprovision, lastOperation, fetchInstance, 
 import { dashboardPage, ssoStart, ssoCallback } from './dashboard.js';
 import { health } from './monitor.js';
 import { runMetering } from './metering.js';
-import { startReconcile, continueReconcile } from './reconcile.js';
+import { startReconcile, continueReconcile, checkPeriods } from './reconcile.js';
 
 export const DAILY_CRON = '17 3 * * *';
 
@@ -93,8 +93,9 @@ export function jobContext(env, fetchImpl = (url, init) => fetch(url, init), now
 export async function handleScheduled(cron, env, fetchImpl, now) {
   const ctx = jobContext(env, fetchImpl, now);
   if (cron === DAILY_CRON) {
+    const periods = await checkPeriods(ctx);
     await startReconcile(ctx);
-    return { reconcile: await continueReconcile(ctx, 1) };
+    return { periods, reconcile: await continueReconcile(ctx, 1) };
   }
   // Hourly: metering first, then spend what's left on an unfinished reconciliation pass.
   const metering = await runMetering(ctx);

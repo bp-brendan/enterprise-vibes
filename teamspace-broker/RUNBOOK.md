@@ -13,7 +13,8 @@ free plan and free GitHub Actions: there is no paid redundancy.
 | `degraded` | 503 | An alert in the last 24 h, a failed metering run, or `metering_stale` (no run for 3 h) | read `alerts`, `runs` below |
 | `down` | 503 | D1 unreachable (`"d1": "unreachable"`) | check the [Cloudflare status page](https://www.cloudflarestatus.com/) and `npx wrangler tail` |
 
-Fields: `metering` / `reconcile` (last run, `age_minutes`), `usage_backlog` (pending records, oldest window),
+Fields: `metering` / `reconcile` (last run, `age_minutes`), `usage_backlog` (pending records, oldest, `submit_by` = when
+IBM stops taking the oldest), `usage_expired` (records lost so far),
 `orphans_stopped`, `alerts_last_24h`.
 
 ```sh
@@ -42,13 +43,15 @@ it. GitHub emails repo watchers about new issues.
   deprovision is `410`, a repeated enable/disable changes nothing. D1 batches are atomic, so a request that failed
   halfway left nothing written.
 - Nothing hangs: outbound calls time out (10 s, 5 s on request paths), and any D1 or IBM failure answers `503` with
-  `Retry-After: 30` straight away. IBM retries failed broker calls; after a failed provision it sends a DELETE
-  (orphan mitigation), which is `410` because nothing was written.
-- Cron runs are idempotent too: a missed hour is caught up from `metering_cursor` (up to `MAX_CATCH_UP_HOURS` a run)
-  and a usage record per instance per hour can only be queued once.
+  `Retry-After: 30` straight away. IBM retries failed broker calls; after a failed provision a platform sends a
+  DELETE (orphan mitigation). After a `5xx` nothing was written, so that DELETE is `410`. After a timeout the instance
+  may exist, so it is `200` and removes it; deleted (or disabled) within 5 minutes of its creation, it is never billed.
+- Cron runs are idempotent too: every run queues whatever this month and the last one still owe, and an instance can
+  only be queued once a month. Usage survives an outage of under two days; after that IBM refuses it.
 - Data recovery: D1 Time Travel restores the database to any minute in the retention window of the free plan
   (`npx wrangler d1 time-travel info teamspace-broker`, then `... restore teamspace-broker --timestamp=<ISO time>`).
-  After a restore the cursor and `UNIQUE` keys keep metering from double-billing; run reconciliation to catch up on
+  After a restore, records sent since then go out again with the same timestamp and IBM answers `409`, so nothing is
+  billed twice; run reconciliation to catch up on
   instances created or deleted since.
 
 ## Teardown and billing stop
@@ -60,41 +63,64 @@ references it, so Terraform deletes it in its first wave even if another resourc
 (`test/teardown.test.js` guards this). IBM then calls the broker:
 
 1. **Soft delete** (accounts with reclamation): `PUT /bluemix_v1/service_instances/:id` `enabled: false`,
-   `IBMCLOUD_RECLAMATION_SCHEDULE`. The open plan period closes: metering stops at that timestamp.
+   `IBMCLOUD_RECLAMATION_SCHEDULE`. The open plan period closes: no later month is billed.
 2. **Restore** within the reclamation period: `enabled: true`, `IBMCLOUD_RECLAMATION_RESTORE`. A new period opens:
-   metering resumes.
+   nothing more in a month already billed, otherwise one record at the restore time.
 3. **Final delete**: OSB `DELETE /v2/service_instances/:id` → `200`, row soft-deleted (`deleted_at`). Without
-   reclamation this is the only call and metering stops here.
+   reclamation this is the only call and billing stops here.
 
-The final partial hour is queued by the next hourly run, sent once, and nothing more is ever queued for the instance.
+The month of deletion stays as reported (no refund, no closing record) and nothing more is ever queued for the instance.
+An instance that still exists at 00:00 UTC on the 1st is charged for the full month, unless its Standard time began less
+than an hour before it ended.
 A duplicate or late DELETE is `410` and changes nothing.
 
-**If the broker was down when IBM deleted.** IBM keeps retrying; metering stops when the broker accepts the call, so
-at most the outage is billed. For a billing question, the instance's `usage_queue` rows show exactly which hours
-were submitted.
+**If the broker was down when IBM deleted.** IBM keeps retrying and billing stops when the broker accepts the call. It only
+matters across the turn of a month: the broker then queues a record for the new month, which IBM should refuse (`400`,
+outside the instance's life). For a billing question, the instance's `usage_queue` rows show which months were submitted.
 
-**Orphans.** The daily reconciliation compares D1 with Resource Controller. An instance still metered here but absent,
-`removed` or `pending_reclamation` there (and older than an hour) is stopped at once
-(`state_reason = BROKER_RECONCILE_ORPHAN`, an `orphan` alert). If Resource Controller later lists it `active` again it
-resumes by itself. If the list came back empty while several instances would be stopped, nothing is stopped and an
-`orphan_guard` alert asks you to look:
+**Orphans (alert only).** The daily reconciliation compares D1 with Resource Controller. An instance billed here but
+absent, `removed` or `pending_reclamation` there (and older than an hour) raises an `orphan` alert. Billing goes on,
+because IBM hasn't confirmed that our service ID can list customers' instances: if it can't, every customer looks like an
+orphan, and the alert repeats daily and keeps `/health` degraded. Check each one with IBM before acting. (An instance that
+an earlier version of the job stopped, `state_reason = BROKER_RECONCILE_ORPHAN`, resumes when Resource Controller lists
+it as active.)
 
 ```sh
 npx wrangler d1 execute teamspace-broker --remote --command "SELECT id, account_id, plan, enabled, state_reason, drift FROM instances WHERE drift IS NOT NULL OR state_reason LIKE 'BROKER_%'"
 ```
 
-## Metering backlog
-
-`usage_backlog.pending` should be near zero after each hourly run. Records back off 1, 2, 4 ... 24 hours and go `dead`
-after 12 attempts (alert `metering_dead`). Check `IBM_METERING_APIKEY` (`npx wrangler secret put IBM_METERING_APIKEY`)
-and the `last_error` column:
+**Period mismatch.** A `period_mismatch` alert means billing and state disagree for an instance. It points at a bug, so
+find the cause before correcting anything. List them with:
 
 ```sh
-npx wrangler d1 execute teamspace-broker --remote --command "SELECT status, COUNT(*), MIN(window_start), MAX(last_error) FROM usage_queue GROUP BY status"
+npx wrangler d1 execute teamspace-broker --remote --command "SELECT i.id, i.plan, i.enabled, i.deleted_at, COUNT(p.id) AS open_periods FROM instances i LEFT JOIN plan_periods p ON p.instance_id = i.id AND p.end_ms IS NULL GROUP BY i.id HAVING open_periods <> (i.enabled = 1 AND i.deleted_at IS NULL)"
 ```
 
-To retry dead records after fixing the cause:
-`UPDATE usage_queue SET status = 'pending', attempts = 0, next_attempt_at = 0 WHERE status = 'dead'`.
+## Metering backlog
+
+`usage_backlog.pending` should be near zero after each hourly run (on the 1st it can take a few). Unsent records are
+retried every hour. **IBM refuses a record more than two days after its timestamp**, and each one is a month's charge:
+
+| Alert | When | Do |
+| --- | --- | --- |
+| `metering` | two runs in a row failed | check `IBM_METERING_APIKEY` and [IBM Cloud status](https://cloud.ibm.com/status) |
+| `metering_expiring` | a record is 12 hours old and still unsent; repeats every 12 hours | fix it before the time in the alert (`submit_by` in `/health`) |
+| `metering_expired` | a record passed two days | lost revenue: review it, below |
+
+```sh
+npx wrangler d1 execute teamspace-broker --remote --command "SELECT id, instance_id, month, datetime(at / 1000, 'unixepoch') AS billed_from, status, attempts, rejected, last_error FROM usage_queue WHERE status <> 'sent' ORDER BY at"
+```
+
+- `400`: the metric ID is wrong (`METERING_MEASURE`), or the timestamp is outside the instance's life. If IBM deleted the
+  instance before that timestamp, nothing is owed. If IBM shows a slightly later creation time, set `at` to a moment
+  after it on the same day: IBM stored nothing, so the corrected record is safe to send.
+- "returned HTTP 400" or "404" on a record with `rejected = 2`: IBM refused the whole request because of it, so it is
+  sent alone.
+- `404`: the metering definition isn't onboarded, or `SERVICE_ID` or the plan ID is wrong. `424`: IBM's metadata for the
+  instance is broken; open a case.
+- `409` is success: IBM already has the record. Accepted records can't be changed, so never edit a `sent` row.
+- `expired` rows are never sent again and their month is closed. Don't submit a replacement with a later timestamp without
+  asking IBM: the customer may be charged from that day, or twice.
 
 ## Getting paid
 
@@ -108,6 +134,18 @@ cd teamspace-broker && npm test
 npx wrangler d1 migrations apply teamspace-broker --remote   # only when migrations/ has a new file
 npx wrangler deploy
 curl -s https://broker.madewithbestpractice.com/health
+```
+
+**Never run a migration file by hand or twice**; `migrations apply` tracks what is done. Rerunning 0003 would drop the
+record of which months were already submitted.
+
+**Migration 0003** (Free plan, monthly billing) drops the hourly `usage_queue`, and it and the matching Worker need each
+other: with only one of them in, Free provisions answer `503` and metering runs fail, so run the two commands back to
+back. Check first that
+no hourly record exists (both counts must be 0):
+
+```sh
+npx wrangler d1 execute teamspace-broker --remote --command "SELECT (SELECT COUNT(*) FROM usage_queue) AS queued, (SELECT COUNT(*) FROM instances WHERE plan = 'standard') AS standard"
 ```
 
 Support boundary: this broker and Workplane are supported by the Workplane provider; IBM Cloud account, billing and

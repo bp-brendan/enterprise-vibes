@@ -4,7 +4,7 @@ import { env as mkEnv, T0, H } from './fakes.js';
 import { call, auth, provisionBody } from './helpers.js';
 import { safeEqual, parseOriginatingIdentity, checkApiVersion } from '../src/util.js';
 
-test('catalog: teamspace service, lite + standard, not bindable, plan updateable', async () => {
+test('catalog: teamspace service, free + standard, not bindable, plan updateable', async () => {
   const e = mkEnv();
   const r = await call(e, 'GET', '/v2/catalog');
   assert.equal(r.status, 200);
@@ -13,7 +13,7 @@ test('catalog: teamspace service, lite + standard, not bindable, plan updateable
   assert.equal(s.id, 'svc-1');
   assert.equal(s.bindable, false);
   assert.equal(s.plan_updateable, true);
-  assert.deepEqual(s.plans.map((p) => [p.name, p.id, p.free]), [['lite', 'plan-lite', true], ['standard', 'plan-std', false]]);
+  assert.deepEqual(s.plans.map((p) => [p.name, p.id, p.free]), [['free', 'plan-free', true], ['standard', 'plan-std', false]]);
 });
 
 test('auth: missing, wrong user, wrong password and unset secrets are 401', async () => {
@@ -58,7 +58,7 @@ test('provision: 201 with dashboard_url, records context, identity and version; 
   assert.equal(row.api_version, '2.12');
   assert.match(row.resource_instance_crn, /^crn:v1:/);
   assert.equal((await call(e, 'PUT', '/v2/service_instances/inst-1', { body: provisionBody() })).status, 200);
-  assert.equal((await call(e, 'PUT', '/v2/service_instances/inst-1', { body: provisionBody('plan-lite') })).status, 409);
+  assert.equal((await call(e, 'PUT', '/v2/service_instances/inst-1', { body: provisionBody('plan-free') })).status, 409);
   assert.equal(e.DB.q('SELECT * FROM plan_periods').length, 1);
 });
 
@@ -72,35 +72,35 @@ test('provision validation: unknown service/plan, missing account, bad JSON are 
   assert.equal(e.DB.q('SELECT * FROM instances').length, 0);
 });
 
-test('one Lite per account (defence in depth) on provision and on plan change', async () => {
+test('one Free per account (defence in depth) on provision and on plan change', async () => {
   const e = mkEnv();
-  assert.equal((await call(e, 'PUT', '/v2/service_instances/l1', { body: provisionBody('plan-lite', 'acct-1', 'l1') })).status, 201);
-  const second = await call(e, 'PUT', '/v2/service_instances/l2', { body: provisionBody('plan-lite', 'acct-1', 'l2') });
+  assert.equal((await call(e, 'PUT', '/v2/service_instances/l1', { body: provisionBody('plan-free', 'acct-1', 'l1') })).status, 201);
+  const second = await call(e, 'PUT', '/v2/service_instances/l2', { body: provisionBody('plan-free', 'acct-1', 'l2') });
   assert.equal(second.status, 400);
   assert.match(second.json.description, /Standard plan/);
-  assert.equal((await call(e, 'PUT', '/v2/service_instances/l3', { body: provisionBody('plan-lite', 'acct-2', 'l3') })).status, 201);
+  assert.equal((await call(e, 'PUT', '/v2/service_instances/l3', { body: provisionBody('plan-free', 'acct-2', 'l3') })).status, 201);
   assert.equal((await call(e, 'PUT', '/v2/service_instances/s1', { body: provisionBody('plan-std', 'acct-1', 's1') })).status, 201);
-  assert.equal((await call(e, 'PATCH', '/v2/service_instances/s1', { body: { service_id: 'svc-1', plan_id: 'plan-lite' } })).status, 422);
+  assert.equal((await call(e, 'PATCH', '/v2/service_instances/s1', { body: { service_id: 'svc-1', plan_id: 'plan-free' } })).status, 422);
   const off = mkEnv({ ENFORCE_ONE_LITE: 'false' });
-  await call(off, 'PUT', '/v2/service_instances/l1', { body: provisionBody('plan-lite', 'acct-1', 'l1') });
-  assert.equal((await call(off, 'PUT', '/v2/service_instances/l2', { body: provisionBody('plan-lite', 'acct-1', 'l2') })).status, 201);
+  await call(off, 'PUT', '/v2/service_instances/l1', { body: provisionBody('plan-free', 'acct-1', 'l1') });
+  assert.equal((await call(off, 'PUT', '/v2/service_instances/l2', { body: provisionBody('plan-free', 'acct-1', 'l2') })).status, 201);
 });
 
-test('plan change lite <-> standard closes and opens plan periods; same plan is a no-op', async () => {
+test('plan change free <-> standard closes and opens plan periods; same plan is a no-op', async () => {
   const e = mkEnv();
-  await call(e, 'PUT', '/v2/service_instances/i', { body: provisionBody('plan-lite', 'a', 'i'), now: T0 });
+  await call(e, 'PUT', '/v2/service_instances/i', { body: provisionBody('plan-free', 'a', 'i'), now: T0 });
   const up = await call(e, 'PATCH', '/v2/service_instances/i', { body: { service_id: 'svc-1', plan_id: 'plan-std' }, now: T0 + H });
   assert.equal(up.status, 200);
   assert.ok(up.json.dashboard_url);
   assert.equal((await call(e, 'PATCH', '/v2/service_instances/i', { body: { service_id: 'svc-1', plan_id: 'plan-std' }, now: T0 + 2 * H })).status, 200);
-  await call(e, 'PATCH', '/v2/service_instances/i', { body: { service_id: 'svc-1', plan_id: 'plan-lite' }, now: T0 + 3 * H });
+  await call(e, 'PATCH', '/v2/service_instances/i', { body: { service_id: 'svc-1', plan_id: 'plan-free' }, now: T0 + 3 * H });
   const p = e.DB.q('SELECT plan, start_ms, end_ms FROM plan_periods ORDER BY id');
   assert.deepEqual(p, [
-    { plan: 'lite', start_ms: T0, end_ms: T0 + H },
+    { plan: 'free', start_ms: T0, end_ms: T0 + H },
     { plan: 'standard', start_ms: T0 + H, end_ms: T0 + 3 * H },
-    { plan: 'lite', start_ms: T0 + 3 * H, end_ms: null },
+    { plan: 'free', start_ms: T0 + 3 * H, end_ms: null },
   ]);
-  assert.equal(e.DB.q('SELECT plan FROM instances')[0].plan, 'lite');
+  assert.equal(e.DB.q('SELECT plan FROM instances')[0].plan, 'free');
   assert.equal((await call(e, 'PATCH', '/v2/service_instances/nope', { body: { service_id: 'svc-1', plan_id: 'plan-std' } })).status, 404);
   assert.equal((await call(e, 'PATCH', '/v2/service_instances/i', { body: { service_id: 'svc-1', plan_id: 'zzz' } })).status, 400);
 });

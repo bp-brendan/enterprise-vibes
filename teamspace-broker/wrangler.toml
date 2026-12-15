@@ -21,10 +21,14 @@ crons = ["5 * * * *", "17 3 * * *"]
 [vars]
 # Replace with the IDs Partner Center shows for the "teamspace" service and its plans (global catalog IDs).
 SERVICE_ID = "teamspace-service-id"
-LITE_PLAN_ID = "teamspace-lite-plan-id"
+# Placeholders until then. Once IBM has an ID it never changes (the Free plan's dates from when it was called Lite).
+FREE_PLAN_ID = "teamspace-lite-plan-id"
 STANDARD_PLAN_ID = "teamspace-standard-plan-id"
 PUBLIC_URL = "https://broker.madewithbestpractice.com"
+# One Free Workplane per account. Our broker enforces this, not IBM (IBM's one-instance block covers only Lite plans).
 ENFORCE_ONE_LITE = "true"
+# The metric ID Partner Center shows for IBM's Instance metric on Standard (default in src/config.js; unconfirmed).
+# METERING_MEASURE = "INSTANCE"
 # Broker auth: "both" (Bearer CRN or Basic) until Partner Center's broker is switched to Bearer CRN, then "bearer_crn". # pragma: allowlist secret
 BROKER_AUTH_MODE = "both" # pragma: allowlist secret
 # The broker CRN(s) Partner Center shows for this broker (comma-separated); Bearer CRN tokens must carry one of them.
