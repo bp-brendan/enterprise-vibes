@@ -2,6 +2,14 @@
 
 Workplane (formerly Teamspace, and before that Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
+## Unreleased
+
+- **Architecture diagrams in colour, the way IBM draws them** ([docs](../docs/team-console.md#live-architecture)). Each function group now has one Carbon colour for its outline, its light fill, the bar and icon beside its name, and its resources' icon blocks: networking cyan, compute green, storage and databases blue, AI purple, observability teal, integration dark purple, security black (white in dark), the rest gray. Red, orange and yellow only ever mean status. Connectors stay neutral, and the legend now names every colour in use. The viewer, details preview, snapshots, SVG, PNG and catalog export all match.
+- **Expanded overview groups are containers.** Expanding a box keeps its resources together in a labelled container inside their group, instead of spreading them through it. Boxes that are still closed have a side bar rather than an icon block.
+- **High contrast diagrams.** The High contrast theme, or the system's contrast setting, draws diagrams with stronger colours, 2px outlines and black or white lines.
+- **Fix: dark diagrams and arrowheads in the viewer.** The viewer and preview now match the page as it's shown (the system's light or dark setting, an always-light or always-dark theme, High contrast) and change with it while open; they used to stay white in the system's dark mode. They also draw the arrowheads that exports already had. On phones the details panel no longer covers the diagram until you select something.
+- **Change the colours in the `carbon-diagram-style` skill:** `color.Networking: Cyan 50, Cyan 30` (light, dark). Status colours, unknown swatches and steps that would fail contrast are refused, keep the default and are explained to Admins in the viewer. Edited copies of the skill keep working and get the new colours.
+
 ## v2.8.3
 
 - **One click deploy works for templates with an optional network rule.** When Workplane deploys with its deploy profile, which has no Context-Based Restrictions role, it sets `enable_cbr = false` on templates that have that input (Enterprise Vibes Clubhouse), so the deploy no longer fails on the account-level rule. The confirm, the template settings (**Set by Workplane**), the reply and Activity say the network rule is off and how an Admin can add it. Asking for `enable_cbr = true` is refused with the reason, and **Deploy** / **Deploy again** refuse a configuration on the deploy profile that doesn't have it explicitly off, saying what to change in IBM Cloud Projects.

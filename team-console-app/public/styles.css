@@ -4603,7 +4603,7 @@ html { scroll-padding-bottom: 4.5rem; }
 .tc-arch-canvas { position: relative; height: min(74vh, 760px); min-height: 320px; overflow: hidden; border: 1px solid var(--tc-border); border-radius: 8px; background: #ffffff; cursor: grab; touch-action: none; user-select: none; }
 .tc-arch-world .arch-node:focus { outline: none; }
 .tc-arch-world .arch-node:focus-visible { outline: 3px solid var(--tc-focus, #0f62fe); outline-offset: 4px; }
-[data-theme-mode="dark"] .tc-arch-world .arch-node:focus-visible { outline-color: #ffffff; }
+.tc-arch-world svg[data-theme="dark"] .arch-node:focus-visible { outline-color: #ffffff; }
 .tc-arch-inspect-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5rem; }
 .tc-arch-inspect-type { margin: -0.3rem 0 0; font-size: 0.86rem; color: var(--tc-ink-secondary); }
 .tc-drawer-full .tc-arch-canvas { height: calc(100vh - 190px); }
@@ -4647,6 +4647,8 @@ html { scroll-padding-bottom: 4.5rem; }
   .tc-arch-canvas { height: 62vh; }
   /* The details panel is a bottom sheet: pinned to the bottom of the panel, scrolling on its own. */
   .tc-arch-inspect { position: sticky; bottom: 0; z-index: 2; max-height: 45vh; background: var(--tc-surface); border-radius: 12px 12px 0 0; box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.18); }
+  /* Nothing selected: the panel sits under the diagram instead of covering it. */
+  .tc-arch-inspect:not(.has-selection) { position: static; border-radius: 8px; box-shadow: none; }
 }
 @media (forced-colors: active) {
   .tc-arch-canvas, .tc-arch-inspect,   .tc-arch-canvas { forced-color-adjust: none; }
