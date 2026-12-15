@@ -54,7 +54,7 @@ resource "ibm_resource_instance" "workplane" {
   lifecycle {
     precondition {
       condition     = !local.check_workplane_lite || length(local.other_workplane_lite) == 0
-      error_message = "Your account already has a free Workplane; set workplane_plan = standard (from US$149/month per additional Workplane)."
+      error_message = "Your account already has a free Workplane; set workplane_plan = standard (US$149/month per additional Workplane, less at volume)."
     }
   }
 

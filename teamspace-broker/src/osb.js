@@ -34,7 +34,7 @@ export function catalog(env) {
           {
             id: cfg.plans.standard,
             name: 'standard',
-            description: 'Each additional Workplane, billed per instance-hour (from US$149 for a full month).',
+            description: 'Each additional Workplane, billed per instance-hour (US$149 for a full month, less at volume).',
             free: false,
             bindable: false,
             metadata: { displayName: 'Standard', locations: cfg.locations },
@@ -74,7 +74,7 @@ async function otherActiveLite(db, accountId, id) {
 }
 
 const LITE_TAKEN =
-  'Your account already has a free Workplane (Lite plan). Choose the Standard plan (from US$149/month per additional Workplane) for another one.';
+  'Your account already has a free Workplane (Lite plan). Choose the Standard plan (US$149/month per additional Workplane, less at volume) for another one.';
 
 export async function provision(request, env, id, meta, now) {
   const cfg = config(env);

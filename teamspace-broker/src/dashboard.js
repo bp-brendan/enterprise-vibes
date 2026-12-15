@@ -36,7 +36,7 @@ export function dashboardPage(id, user = null) {
   </section>
   <section>
     <h2>Plans and billing</h2>
-    <p>Lite is free, one per account. Standard is billed by the hour while the instance exists (from US$149 for a full
+    <p>Lite is free, one per account. Standard is billed by the hour while the instance exists (US$149, or less at volume, for a full
     month). Change plan or delete the instance from the <a href="https://cloud.ibm.com/resources">Resource list</a>.</p>
     <p><a href="https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/team-console.md">Workplane guide</a></p>
   </section>
