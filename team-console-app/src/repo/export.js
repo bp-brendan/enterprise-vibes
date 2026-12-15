@@ -87,7 +87,8 @@ export function consoleJsonFromConfig(cfg) {
       subtitle: cfg.assistantSubtitle || DEFAULT_ASK_SUBTITLE,
       icon: cfg.assistantIcon || 'spark',
       customIconUrl: httpsOrEmpty(cfg.customAssistantIconUrl),
-      ...(cfg.aiModelId ? { model: cfg.aiModelId } : {})
+      ...(cfg.aiModelId ? { model: cfg.aiModelId } : {}),
+      attachments: cfg.aiAttachments !== false
     },
     aiMonthlyTokensPerPerson: Number.isInteger(cfg.aiMonthlyTokensPerPerson) ? cfg.aiMonthlyTokensPerPerson : 30000,
     sampleData: cfg.sampleData === true,
@@ -166,6 +167,7 @@ export function configPatchFromConsoleJson(json, currentCfg = {}) {
   }
   if (json.assistant) {
     if (typeof json.assistant.enabled === 'boolean') patch.aiEnabled = json.assistant.enabled;
+    if (typeof json.assistant.attachments === 'boolean') patch.aiAttachments = json.assistant.attachments;
     if (json.assistant.name) patch.assistantName = json.assistant.name;
     if (json.assistant.subtitle) patch.assistantSubtitle = json.assistant.subtitle;
     if (json.assistant.icon) patch.assistantIcon = json.assistant.icon;

@@ -30,6 +30,7 @@ import { createStatusService } from './services/ibmStatus.js';
 import { createWatsonxService } from './services/watsonx.js';
 import { createAiProvider } from './services/aiProvider.js';
 import { blendWithUsage, computeAiEstimates } from './aiEstimates.js';
+import { attachmentsView, prepareAttachments } from './attachments.js';
 import { catalogJsonFromState, consoleJsonFromConfig } from './repo/export.js';
 import { stripEnabledFlag, validateSkillFile, withEnabledFlag } from './repo/schemas.js';
 import { createRepoSync, displayName } from './repo/sync.js';
@@ -110,7 +111,7 @@ function sendRedirect(res, location, cookies = []) {
   res.end();
 }
 
-async function readJsonBody(req) {
+async function readJsonBody(req, maxBytes = MAX_JSON_BODY_BYTES) {
   const contentType = String(req.headers['content-type'] || '').toLowerCase();
   if (!contentType.includes('application/json')) {
     throw httpError(415, 'Expected Content-Type: application/json.');
@@ -119,7 +120,7 @@ async function readJsonBody(req) {
   let total = 0;
   for await (const chunk of req) {
     total += chunk.length;
-    if (total > MAX_JSON_BODY_BYTES) {
+    if (total > maxBytes) {
       throw httpError(413, 'Request payload too large.');
     }
     chunks.push(chunk);
@@ -133,6 +134,7 @@ async function readJsonBody(req) {
   }
 }
 
+const MAX_ASK_BODY_BYTES = 2 * 1024 * 1024; // Ask with up to 3 text attachments of 200 KB (JSON-escaped)
 const MAX_WEBHOOK_BODY_BYTES = 2 * 1024 * 1024; // 2 MB
 
 async function readRawBody(req, limit) {
@@ -157,6 +159,7 @@ const CONFIG_FIELD_LABELS = {
   shortcuts: 'shortcuts',
   aiMonthlyTokensPerPerson: 'AI allowance',
   aiEnabled: 'AI assistant',
+  aiAttachments: 'AI assistant',
   assistantName: 'AI assistant',
   assistantSubtitle: 'Ask subtitle',
   assistantIcon: 'AI assistant',
@@ -777,6 +780,16 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
    * Demo mode (console `sampleData`): sample notes, a broadcast and Activity on top of the real ones, built on read and
    * never stored (see sampleContent.js). The local DEMO_MODE has its own sample workspace, so it adds nothing there.
    */
+  /** The request's attachments, or a 403 when attachments or Ask are off. Returns the raw list for prepareAttachments. */
+  function checkAttachmentsAllowed(cfg, list) {
+    if (!Array.isArray(list) || !list.length) return list;
+    if (cfg.aiEnabled === false || config.watsonxEnabled === false) throw httpError(403, 'Attachments need the AI assistant, which is turned off in this Teamspace.');
+    if (cfg.aiAttachments === false) {
+      throw httpError(403, cfg.fleetPolicy?.lockedFields?.includes('aiAttachments') ? `Ask attachments are turned off by the ${LOCKED_BY} (fleet_policy).` : 'Ask attachments are turned off in this Teamspace.');
+    }
+    return list;
+  }
+
   function demoContentOn(cfg) {
     return cfg?.sampleData === true && !config.demoMode;
   }
@@ -2206,11 +2219,31 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 200, withRepo(edit.result, edit));
         }
 
+        // Ask attachments, checked before sending: masked/trimmed summary and a token estimate. Nothing is stored.
+        if (pathname === '/api/chat/attachments' && method === 'POST') {
+          const body = await readJsonBody(req, MAX_ASK_BODY_BYTES);
+          const consoleConfig = await store.getConfig();
+          const prepared = prepareAttachments(checkAttachmentsAllowed(consoleConfig, body.attachments));
+          if (!prepared) throw httpError(400, 'attachments are required.');
+          if (!aiEstimatesCache || Date.now() - aiEstimatesCache.at > 5 * 60 * 1000) {
+            const ctx = await gatherAgentContext({ admin: true });
+            aiEstimatesCache = { at: Date.now(), value: await computeAiEstimates(config, ctx) };
+          }
+          const estimate = aiEstimatesCache.value.ask.tokens + prepared.tokens;
+          const allowance = await watsonxService.getAllowance(session.email, consoleConfig);
+          const personLeft = allowance.person.cap > 0 ? allowance.person.cap - allowance.person.used : null;
+          const teamLeft = allowance.team.limit - allowance.team.used;
+          const left = Math.max(0, personLeft === null ? teamLeft : Math.min(personLeft, teamLeft));
+          return sendJson(res, 200, { ...attachmentsView(prepared), estimate, left, fits: estimate <= left });
+        }
+
         if (pathname === '/api/chat' && method === 'POST') {
-          const body = await readJsonBody(req);
+          const body = await readJsonBody(req, MAX_ASK_BODY_BYTES);
           const consoleConfig = await store.getConfig();
           const askOff = consoleConfig.aiEnabled === false || config.watsonxEnabled === false;
           const wantsSkill = typeof body.skill === 'string' && body.skill.trim();
+          // Attachments need the model: refused when Ask or attachments are off. Read in memory only, never stored.
+          const attachments = prepareAttachments(checkAttachmentsAllowed(consoleConfig, body.attachments));
           if (askOff && !wantsSkill) {
             return sendJson(res, 403, { error: 'AI features are disabled by your Teamspace admin.' });
           }
@@ -2279,6 +2312,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
               if (reply) actions.push({ type: 'save-team-note', label: 'Save to team notes', text: reply });
               else reply = `Paste your rough notes after /${skill.name} and I'll tidy them into a team notes entry.`;
             }
+            if (attachments) reply = `${reply}\n\n_Your attachments weren't read: they need the AI assistant._`;
             return attachSkill({ reply, actions, modelUsed: 'none', fallback: { mode: fallbackMode, reason }, usage: null });
           };
           if (askOff) return sendJson(res, 200, await fallback('ask-off'));
@@ -2298,7 +2332,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
               email: session.email,
               detail: body.detail === true,
               skill,
-              contextData: ctx
+              contextData: ctx,
+              attachments
             });
           } catch (err) {
             if (fallbackMode && isAskUnavailable(err)) return sendJson(res, 200, { ...(await fallback(err.code || 'unavailable')), allowance: err.allowance });
@@ -2307,6 +2342,10 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           if (listMode === 'event_list') await store.markSeen(session.email);
           if (fallbackMode === 'raw_cleanup' && String(body.prompt || '').trim() && result.reply) {
             result.actions = [{ type: 'save-team-note', label: 'Save to team notes', text: result.reply }, ...(result.actions || [])];
+          }
+          if (attachments) {
+            result.attachments = attachmentsView(attachments);
+            if (result.reply) result.actions = [{ type: 'save-team-note', label: 'Save to team notes', text: result.reply }, ...(result.actions || []).filter((x) => x.type !== 'save-team-note')];
           }
           return sendJson(res, 200, attachSkill(result));
         }

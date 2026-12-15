@@ -4,6 +4,16 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+**Ask about a file** ([docs](../docs/team-console.md#ask-about-a-file)).
+
+- Paste, drop or attach up to 3 text files a question (`.log .txt .tf .tfvars .json .yaml .yml .md .csv`, 200 KB each); a long paste becomes an attachment. Accessible chips with size, masked count, token estimate and a labelled remove button; changes are announced.
+- Secrets masked on the server before the model (IBM, GitHub, AWS, OpenAI, Slack, Teamspace/Clubhouse keys, bearer/JWT, `key=value` passwords, private keys, connection strings), with "Masked N secrets"; long logs and Terraform plans trimmed to errors/warnings with context, the plan summary and head/tail ("Trimmed to N lines").
+- Token estimate and allowance check before sending (`POST /api/chat/attachments`); over-allowance questions are refused before any model call. Works with watsonx.ai and external providers; refused when Ask is off. "Save to team notes" on the answer.
+- Never stored: not in the bucket, repo, Activity, audit or logs; only a monthly count and size in the usage record.
+- New Admin setting `assistant.attachments` (on by default; fleet-lockable).
+
+**Ask polish.** Skill buttons run at once, or ask for the skill's input first (rough notes, required `inputs:`); "/" jumps to the Ask box (scrolls only when off screen); network failures retry once quietly, then show a friendly message with Retry (Admins can open details); simpler chat subtitle; the Ask box's skill type-ahead is a proper combobox.
+
 **Accessibility: WCAG 2.2 AA everywhere, plus selected AAA** ([docs/accessibility.md](../docs/accessibility.md)).
 
 - **44 × 44 px targets** for every control (2.5.5), with small-looking pills and copy buttons keeping their look.

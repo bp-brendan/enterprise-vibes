@@ -4,6 +4,7 @@ import { upstreamError } from '../upstream.js';
 import { createMutex } from '../mutex.js';
 import { rawCleanup, structuredReply } from '../skillFallback.js';
 import { broadcastTone } from '../broadcast.js';
+import { approxTokens } from '../aiEstimates.js';
 
 export const SUPPORTED_MODELS = [
   { id: 'ibm/granite-4-h-small', label: 'Granite 4.0 H Small (Recommended)' },
@@ -482,7 +483,27 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
     return chosen && allowedModels(consoleConfig).some((m) => m.id === chosen) ? chosen : config.watsonxModelId;
   }
 
-  async function chat({ prompt, history = [], contextData, email = '', detail = false, skill = null }) {
+  /**
+   * With attachments, refuse before the model call when this question would likely go over what's left of the
+   * person's or the team's allowance (the estimate counts the prompt plus the reply cap).
+   */
+  async function checkAttachmentFit(estimate, email, consoleConfig) {
+    const allowance = await getAllowance(email, consoleConfig);
+    const personLeft = allowance.person.cap > 0 ? allowance.person.cap - allowance.person.used : Infinity;
+    const teamLeft = allowance.team.limit - allowance.team.used;
+    const left = Math.min(personLeft, teamLeft);
+    if (estimate <= left) return;
+    const err = httpError(
+      429,
+      `This question with its attachments needs about ${estimate.toLocaleString('en-US')} tokens, but ${personLeft <= teamLeft ? 'you have' : 'your team has'} about ${Math.max(0, left).toLocaleString('en-US')} left this month. Remove an attachment or paste only the part that matters.`
+    );
+    err.code = 'ai_attachment_too_big';
+    err.allowance = allowance;
+    err.estimate = estimate;
+    throw err;
+  }
+
+  async function chat({ prompt, history = [], contextData, email = '', detail = false, skill = null, attachments = null }) {
     const cleanPrompt = String(prompt || '').trim() || (skill ? `Run the ${skill.name} skill for our workspace.` : '');
     if (!cleanPrompt) throw httpError(400, 'Prompt is required.');
     if (cleanPrompt.length > 4000) throw httpError(400, 'Prompt is too long (max 4,000 characters).');
@@ -494,9 +515,14 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
       if (allowance.blocked) throw capError(allowance);
     });
 
+    const attachmentBlock = attachments?.block || '';
+    const attachmentUsage = attachments ? { count: attachments.count, bytes: attachments.bytes } : null;
     if (config.watsonxMock) {
+      const maxTok = detail ? DETAIL_MAX_TOKENS : DEFAULT_MAX_TOKENS;
+      if (attachments) await checkAttachmentFit(estimateTokens(cleanPrompt) + attachments.tokens + maxTok, email, contextData?.consoleConfig);
       const mocked = skill ? mockSkillReply(skill, contextData, cleanPrompt) : mockChatReply(cleanPrompt, contextData);
-      const usage = await store.addTokenUsage(estimateTokens(cleanPrompt), estimateTokens(mocked.reply), { email });
+      if (attachments) mocked.reply = `I read ${attachments.items.map((i) => i.name).join(', ')}. ${mocked.reply}`;
+      const usage = await store.addTokenUsage(estimateTokens(cleanPrompt) + (attachments?.tokens || 0), estimateTokens(mocked.reply), { email, attachments: attachmentUsage });
       const actions = detail ? mocked.actions || [] : [...(mocked.actions || []), MORE_DETAIL_ACTION];
       return { ...mocked, actions, maxTokens: detail ? DETAIL_MAX_TOKENS : DEFAULT_MAX_TOKENS, usage, allowance: await getAllowance(email, contextData?.consoleConfig) };
     }
@@ -516,8 +542,9 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
       ...(Array.isArray(history) ? history.slice(-8) : [])
         .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
         .map((m) => ({ role: m.role, content: m.content.slice(0, 2000) })),
-      { role: 'user', content: cleanPrompt }
+      { role: 'user', content: `${cleanPrompt}${attachmentBlock}` }
     ];
+    if (attachments) await checkAttachmentFit(messages.reduce((n, m) => n + approxTokens(m.content) + 4, 0) + maxTokens, email, contextData?.consoleConfig);
 
     // External AI (ai_provider = openai_compatible): on failure, fall back to watsonx.ai when allowed and configured.
     let result = null;
@@ -536,7 +563,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
     const { reply, modelUsed } = result;
     const inputTokens = result.inputTokens ?? messages.reduce((n, m) => n + estimateTokens(m.content), 16);
     const outputTokens = result.outputTokens ?? estimateTokens(reply);
-    const usage = await store.addTokenUsage(inputTokens, outputTokens, { email });
+    const usage = await store.addTokenUsage(inputTokens, outputTokens, { email, attachments: attachmentUsage });
 
     return {
       reply,

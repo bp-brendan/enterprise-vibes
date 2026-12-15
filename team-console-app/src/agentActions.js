@@ -93,6 +93,7 @@ export const PEOPLE_ONLY = new Set([
   'POST /api/mcp/test-connection',
   'POST /api/ai/allowance-request',
   'POST /api/chat',
+  'POST /api/chat/attachments',
   // Team membership and roles.
   'POST /api/team/members',
   'PATCH /api/team/members/:id',

@@ -165,6 +165,26 @@ async function panelStability(page, vp, close) {
   summary.push(`${label}: checked`);
 }
 
+/** Ask attachments: attach a log (with a secret) to the Home Ask box, check the chip and the masked note, then send. */
+async function askAttachments(page, at, vp) {
+  const file = page.locator('#tc-hero-form ~ .tc-attach-tray input[type=file]').first();
+  if (!(await file.count())) { fail(`${at}: Ask attachment input missing`); return; }
+  await file.setInputFiles({ name: 'deploy.log', mimeType: 'text/plain', buffer: Buffer.from('ERROR apply failed\npassword=hunter2hunter2\n') }); // pragma: allowlist secret
+  const chip = page.locator('.tc-hero-card .tc-file-chip').first();
+  try { await chip.waitFor({ state: 'visible', timeout: 5000 }); } catch { fail(`${at}: attachment chip did not appear`); return; }
+  await page.locator('.tc-hero-card .tc-attach-summary:has-text("Masked 1 secret")').waitFor({ timeout: 5000 }).catch(() => fail(`${at}: masked note missing`));
+  await shot(page, 'teamspace', vp, 'light-ask-attachments');
+  await axe(page, `${at} ask attachments`, '.tc-hero-card');
+  if (!(await page.locator('.tc-hero-card button[aria-label="Remove deploy.log"]').count())) fail(`${at}: chip has no labelled remove button`);
+  await page.locator('#tc-hero-input').fill('Why did this fail?');
+  await page.locator('#tc-hero-form .tc-hero-submit').click();
+  await page.locator('.tc-chat-attach-note').first().waitFor({ timeout: 8000 }).catch(() => fail(`${at}: chat reply has no attachment note`));
+  await shot(page, 'teamspace', vp, 'light-ask-attachments-chat');
+  await axe(page, `${at} ask attachments chat`, '#tc-drawer');
+  await page.locator('#tc-drawer-close').click();
+  await page.locator('#tc-drawer').waitFor({ state: 'hidden', timeout: 3000 }).catch(() => {});
+}
+
 async function teamspace(browser) {
   const srv = await startServer({ name: 'teamspace', cwd: 'team-console-app', port: 8191, env: { DEMO_MODE: 'true', WATSONX_MOCK: 'true' } });
   try {
@@ -179,6 +199,7 @@ async function teamspace(browser) {
         await axe(page, `${at} home`, undefined, theme);
         if (vp.name === '1440' && theme.name === 'light') for (const p of await focusProblems(page, 'body', 60)) fail(`${at} home: ${p}`);
         checkErrors(errors, `${at} home`);
+        if (theme.name === 'light') await askAttachments(page, at, vp);
         const close = async () => {
           await page.locator('#tc-drawer-close').click();
           await page.locator('#tc-drawer').waitFor({ state: 'hidden', timeout: 3000 }).catch(() => fail(`${at}: drawer did not close`));

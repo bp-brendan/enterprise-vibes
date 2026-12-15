@@ -10,6 +10,7 @@ import { AUTO_KEY_TTL_DAYS, autoKeyRequest, clientAction, CONNECT_CLIENTS, conne
 import { emptyCopy } from './emptyStates.js';
 import { activityHeadline, activityMeta, mergeActivity, readsHeadline } from './activityText.js';
 import { STARTER_NOTES } from './starterNotes.js';
+import { ATTACHMENT_EXTENSIONS, attachmentProblem, formatBytes, isLargePaste, MAX_ATTACHMENTS, PASTED_NAME, utf8Bytes } from './attachments.js';
 import { el, disclosure, notice as noticeBox, scrollFade, skeletonLines } from './components.js';
 
 /* Logo choices: the five brand marks plus generic Carbon glyphs the app already ships (keys c-<name>).
@@ -1236,6 +1237,7 @@ function renderBrandAndHeader() {
 
   // With Ask off, the card stays for skills that run without AI ($0 fallbacks), minus the question box.
   const fallbackOnly = !aiEnabled && pillSkills().length > 0;
+  setupHeroAttachments();
   $('tc-hero-card').hidden = !aiEnabled && !fallbackOnly;
   $('tc-hero-card').classList.toggle('is-ask-off', fallbackOnly);
   $('tc-hero-form').hidden = fallbackOnly;
@@ -1489,6 +1491,188 @@ function renderNotes() {
  * Returns null where the browser has none, so the button simply isn't shown.
  */
 const VOICE_NOTICE_KEY = 'tc-voice-notice-seen';
+/** Ask attachments are on: Ask is on and the Admin (or Platform Team) hasn't turned attachments off. */
+function attachmentsOn() {
+  return state.config?.aiEnabled !== false && state.config?.aiAttachments !== false;
+}
+
+const ATTACH_DEFAULT_PROMPT = 'Explain the attached file and flag anything that needs attention.';
+
+/**
+ * Text attachments for an Ask box: a paperclip button, paste (large text becomes "Pasted text.txt") and drag-and-drop
+ * onto `dropTarget`. Files are read in the browser and sent with one question; the server masks secrets, trims long
+ * files and never stores them. Returns { button, list, items(), clear(), add(list) } or null when attachments are off.
+ */
+function createAttachmentTray({ input, dropTarget, onChange = () => {} }) {
+  if (!attachmentsOn()) return null;
+  let items = [];
+  let preview = null;
+  let previewSeq = 0;
+  const listeners = new AbortController();
+  const { signal } = listeners;
+  const fileInput = el('input', { type: 'file', multiple: true, accept: ATTACHMENT_EXTENSIONS.join(','), class: 'tc-sr-only', tabindex: '-1', 'aria-hidden': 'true' });
+  const button = el('button', {
+    type: 'button',
+    class: 'tc-chat-icon-btn tc-attach-btn',
+    'aria-label': `Attach text files (up to ${MAX_ATTACHMENTS}, ${formatBytes(200 * 1024)} each)`,
+    title: `Attach a log, plan or config (${ATTACHMENT_EXTENSIONS.join(' ')}). Secrets are masked; nothing is stored.`,
+    onClick: () => fileInput.click()
+  });
+  button.innerHTML = '<svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false"><path d="M14.5 9.5l-5.6 5.6a3.5 3.5 0 0 1-5-5l6.4-6.4a2.3 2.3 0 0 1 3.3 3.3l-6.3 6.3a1.1 1.1 0 0 1-1.6-1.6l5.6-5.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const list = el('ul', { class: 'tc-attach-list', 'aria-label': 'Attached files', hidden: true });
+  const summary = el('p', { class: 'tc-muted-sm tc-attach-summary', hidden: true });
+  const wrap = el('div', { class: 'tc-attach-tray' }, [list, summary, fileInput]);
+
+  function uniqueName(name) {
+    if (!items.some((i) => i.name === name)) return name;
+    const dot = name.lastIndexOf('.');
+    for (let n = 2; ; n += 1) {
+      const next = `${name.slice(0, dot)} ${n}${name.slice(dot)}`;
+      if (!items.some((i) => i.name === next)) return next;
+    }
+  }
+
+  function draw() {
+    list.replaceChildren(
+      ...items.map((it) => {
+        const p = preview?.items?.find((x) => x.name === it.name);
+        const bits = [];
+        if (p?.masked) bits.push(`${p.masked} masked`);
+        if (p?.trimmed) bits.push(`trimmed to ${p.keptLines} lines`);
+        if (p?.tokens) bits.push(`~${p.tokens.toLocaleString('en-US')} tokens`);
+        return ui.fileChip({ name: it.name, meta: formatBytes(it.size), detail: bits.join(' · '), onRemove: () => remove(it.name) });
+      })
+    );
+    list.hidden = !items.length;
+    let text = '';
+    let warn = false;
+    if (items.length && preview) {
+      text = [...(preview.notes || []), `About ${preview.estimate.toLocaleString('en-US')} tokens for this question; ${preview.left.toLocaleString('en-US')} left this month.`].join('. ');
+      warn = !preview.fits;
+      if (warn) text += ' That’s more than you have left: remove a file or paste only the part that matters.';
+    } else if (items.length) text = 'Checking attachments…';
+    summary.textContent = text;
+    summary.hidden = !text;
+    summary.classList.toggle('is-warning', warn);
+    onChange(items.length);
+  }
+
+  async function refreshPreview() {
+    const seq = ++previewSeq;
+    preview = null;
+    draw();
+    if (!items.length) return;
+    try {
+      const res = await api('/api/chat/attachments', { method: 'POST', body: JSON.stringify({ attachments: items.map(({ name, text }) => ({ name, text })) }) });
+      if (seq !== previewSeq) return;
+      preview = res;
+      draw();
+      if (res.masked) ui.announce(`Masked ${res.masked} secret${res.masked === 1 ? '' : 's'} in your attachments.`);
+    } catch (err) {
+      if (seq !== previewSeq) return;
+      summary.textContent = err.message;
+      summary.hidden = false;
+      summary.classList.add('is-warning');
+    }
+  }
+
+  function addText(name, text) {
+    const problem = attachmentProblem(name, utf8Bytes(text), items.length);
+    if (problem) {
+      showToast(problem);
+      ui.announce(problem);
+      return false;
+    }
+    if (text.includes('\u0000')) {
+      showToast(`${name} looks like a binary file; attach text files only.`);
+      return false;
+    }
+    const finalName = uniqueName(name);
+    items.push({ name: finalName, text, size: utf8Bytes(text) });
+    ui.announce(`Attached ${finalName}. ${items.length} of ${MAX_ATTACHMENTS} files.`);
+    return true;
+  }
+
+  async function addFiles(files) {
+    let added = false;
+    for (const f of Array.from(files || [])) {
+      const problem = attachmentProblem(f.name, f.size, items.length);
+      if (problem) {
+        showToast(problem);
+        ui.announce(problem);
+        continue;
+      }
+      added = addText(f.name, await f.text()) || added;
+    }
+    if (added) refreshPreview();
+  }
+
+  function remove(name) {
+    items = items.filter((i) => i.name !== name);
+    ui.announce(`Removed ${name}.`);
+    refreshPreview();
+    input.focus();
+  }
+
+  fileInput.addEventListener('change', () => {
+    addFiles(fileInput.files);
+    fileInput.value = '';
+  });
+  input.addEventListener('paste', (e) => {
+    const dt = e.clipboardData;
+    if (dt?.files?.length) {
+      e.preventDefault();
+      addFiles(dt.files);
+      return;
+    }
+    const text = dt?.getData('text/plain') || '';
+    if (!isLargePaste(text)) return;
+    e.preventDefault();
+    if (addText(PASTED_NAME, text)) {
+      showToast('Long paste added as an attachment. Type your question about it.');
+      refreshPreview();
+    }
+  }, { signal });
+  const hasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes('Files');
+  dropTarget.addEventListener('dragover', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dropTarget.classList.add('is-dragover');
+  }, { signal });
+  dropTarget.addEventListener('dragleave', (e) => {
+    if (!dropTarget.contains(e.relatedTarget)) dropTarget.classList.remove('is-dragover');
+  }, { signal });
+  dropTarget.addEventListener('drop', (e) => {
+    dropTarget.classList.remove('is-dragover');
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    addFiles(e.dataTransfer.files);
+  }, { signal });
+
+  return {
+    button,
+    wrap,
+    items: () => items.map(({ name, text, size }) => ({ name, text, size })),
+    fits: () => !preview || preview.fits !== false,
+    destroy() {
+      listeners.abort();
+      button.remove();
+      wrap.remove();
+    },
+    clear() {
+      items = [];
+      preview = null;
+      previewSeq += 1;
+      draw();
+    },
+    add(list, { check = true } = {}) {
+      for (const it of list || []) addText(it.name, it.text);
+      if (check) refreshPreview();
+      else draw();
+    }
+  };
+}
+
 function createDictationButton(input, { className = 'tc-chat-icon-btn' } = {}) {
   const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!Recognition) return null;
@@ -1648,17 +1832,46 @@ function teamSkillOrder() {
 }
 
 /** Run a skill from its button: raw_cleanup skills need the person's text first, so they prefill the box instead. */
-function runSkillFromButton(name, { input = null, send = null } = {}) {
+const NETWORK_ERROR_TEXT = 'Couldn’t reach Teamspace. Check your connection and try again.';
+
+/** True when a request never got a response (offline, DNS, connection reset): fetch throws without a status. */
+function isNetworkError(err) {
+  return Boolean(err) && !err.status && (err.name === 'TypeError' || /failed to fetch|networkerror|load failed|network request failed/i.test(String(err.message || '')));
+}
+
+/** Ask's POST /api/chat, retried once, quietly, when the request never reached Teamspace. */
+async function askApi(body, { wait = 800 } = {}) {
+  const send = () => api('/api/chat', { method: 'POST', body: JSON.stringify(body) });
+  try {
+    return await send();
+  } catch (err) {
+    if (!isNetworkError(err)) throw err;
+    await new Promise((r) => setTimeout(r, wait));
+    return send();
+  }
+}
+
+/**
+ * What a skill must ask for before it can run, as the assistant's question, or '' when it runs straight away:
+ * rough-notes skills (fallback_mode raw_cleanup) and skills with required `inputs:`.
+ */
+function skillInputQuestion(sk) {
+  if (!sk) return '';
+  if (sk.fallbackMode === 'raw_cleanup') return 'Paste your rough notes (or attach a file) and I’ll format them.';
+  const first = (sk.inputs || []).find((it) => it.required);
+  return first ? `${first.description.replace(/[.\s]+$/, '')}? Type it below (or attach a file) and I’ll run ${skillLabel(sk.name) || `/${sk.name}`}.` : '';
+}
+
+/**
+ * A skill button: opens Ask and runs the skill at once. A skill that needs input first shows its question as an
+ * assistant message and focuses the box; the next message runs the skill with it.
+ */
+function runSkillFromButton(name, { send = null, ask = null } = {}) {
   const sk = enabledSkills().find((s) => s.name === name);
-  if (sk?.fallbackMode === 'raw_cleanup') {
-    if (!input) {
-      openChatDrawer('', { prefill: `/${name} ` });
-      return;
-    }
-    input.value = `/${name} `;
-    input.focus();
-    input.setSelectionRange(input.value.length, input.value.length);
-    input.dispatchEvent(new Event('input'));
+  const question = skillInputQuestion(sk);
+  if (question) {
+    if (ask) ask(name, question);
+    else openChatDrawer('', { askSkill: { name, question } });
     return;
   }
   if (send) send(`/${name}`);
@@ -1693,6 +1906,11 @@ function attachSkillPicker(input, onRun) {
   list.id = listId;
   input.setAttribute('aria-controls', listId);
   input.setAttribute('aria-autocomplete', 'list');
+  // aria-expanded is only allowed on a combobox: a one-line input becomes one; a textarea can't take the role.
+  const canExpand = input.tagName === 'INPUT';
+  if (canExpand) input.setAttribute('role', 'combobox');
+  const setExpanded = (open) => { if (canExpand) input.setAttribute('aria-expanded', String(open)); };
+  setExpanded(false);
   let matches = [];
   let active = 0;
   let lastQuery = '';
@@ -1700,7 +1918,7 @@ function attachSkillPicker(input, onRun) {
   const close = () => {
     list.hidden = true;
     matches = [];
-    input.setAttribute('aria-expanded', 'false');
+    setExpanded(false);
     input.removeAttribute('aria-activedescendant');
   };
   const draw = () => {
@@ -1804,12 +2022,12 @@ function attachSkillPicker(input, onRun) {
         input.setAttribute('aria-activedescendant', `${listId}-0`);
       }
       list.hidden = false;
-      input.setAttribute('aria-expanded', 'true');
+      setExpanded(true);
       return;
     }
     active = Math.min(active, total() - 1);
     list.hidden = false;
-    input.setAttribute('aria-expanded', 'true');
+    setExpanded(true);
     draw();
   };
   input.addEventListener('input', () => { active = 0; update(); });
@@ -3624,18 +3842,20 @@ function createAssistantAvatar() {
 }
 
 /* 2. ChatDrawer (480px — Vibes-style composer, thinking state, copy & quick prompts) */
-function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
+function openChatDrawer(initialPrompt = '', { prefill = '', attachments = [], askSkill = null } = {}) {
   const askOff = state.config?.aiEnabled === false;
-  const cmd0 = parseSkillCommand(initialPrompt || prefill);
+  const cmd0 = parseSkillCommand(initialPrompt || prefill || (askSkill ? `/${askSkill.name}` : ''));
   const fallbackRun = askOff && cmd0 && hasFallback(enabledSkills().find((s) => s.name === cmd0.skill));
   if (askOff && !fallbackRun) {
     showToast('AI features are currently turned off by your Admin.');
     return;
   }
   const assistantName = state.config?.assistantName || 'Teamspace';
-  openDrawer('chat', `Ask ${assistantName}`, 'Grounded in your status pulse (refreshed every 2 minutes), Projects, team notes & Skills', 480, (body) => {
+  openDrawer('chat', `Ask ${assistantName}`, 'Answers from your team’s projects, status pulse, team notes and skills (refreshed every 2 minutes).', 480, (body) => {
     let sending = false;
     let activeSkill = null;
+    // A skill waiting for the person's input (its question is the last assistant message); the next send runs it.
+    let pendingSkill = null;
     const shell = el('div', { class: 'tc-chat-shell' });
     const messagesEl = scrollFade(el('div', { class: 'tc-chat-messages', role: 'log', 'aria-live': 'polite' }), { axis: 'y' });
 
@@ -3664,18 +3884,20 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
       title: 'Send (Enter)'
     });
     sendBtn.innerHTML = '<svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true"><path d="M10 16V4M5 9l5-5 5 5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    // Text attachments: paperclip, paste or drop onto the composer. Sent with the next question only, never stored.
+    const tray = createAttachmentTray({ input, dropTarget: form, onChange: () => syncSendState() });
 
     const composerBar = el('div', { class: 'tc-chat-composer-bar' }, [
       el('div', { class: 'tc-chat-composer-left' }, [
         clearBtn,
         el('span', { text: enabledSkills().length ? 'Enter to send · / for skills' : 'Enter to send · Shift+Enter for new line' })
       ]),
-      el('span', { class: 'tc-chat-composer-actions' }, [createDictationButton(input), sendBtn])
+      el('span', { class: 'tc-chat-composer-actions' }, [tray?.button, createDictationButton(input), sendBtn])
     ]);
-    form.append(input, composerBar);
+    form.append(input, ...(tray ? [tray.wrap] : []), composerBar);
 
     function syncSendState() {
-      sendBtn.disabled = sending || !input.value.trim();
+      sendBtn.disabled = sending || (!input.value.trim() && !tray?.items().length);
       clearBtn.hidden = sending || state.chatHistory.length === 0;
     }
 
@@ -3689,7 +3911,16 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
       syncSendState();
     });
     // Before the Enter-to-send handler, so Enter in the open picker runs the skill instead.
-    attachSkillPicker(input, (name) => runSkillFromButton(name, { input, send: sendPrompt }));
+    function askForInput(name, question) {
+      pendingSkill = name;
+      state.chatHistory.push({ role: 'assistant', content: question, actions: [], skill: { name, label: skillLabel(name) || '', summary: '', content: '' }, asks: true });
+      drawMessages();
+      input.value = '';
+      autoGrow();
+      syncSendState();
+      input.focus();
+    }
+    attachSkillPicker(input, (name) => runSkillFromButton(name, { send: sendPrompt, ask: askForInput }));
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
@@ -3707,7 +3938,7 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
           el('p', { text: 'Ask what needs attention, how a project is doing, what’s in the team catalog or team notes, or how to connect a coding agent.' }),
           el('div', { class: 'tc-chat-empty-chips' }, [
             ...pillSkills().map((sk) =>
-              skillPill(sk, { onClick: () => runSkillFromButton(sk.name, { input, send: sendPrompt }) })
+              skillPill(sk, { onClick: () => runSkillFromButton(sk.name, { send: sendPrompt, ask: askForInput }) })
             )
           ])
         ]);
@@ -3723,10 +3954,13 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
           } else {
             box.textContent = msg.content;
           }
+          if (msg.files?.length) {
+            box.append(el('ul', { class: 'tc-attach-list is-sent', 'aria-label': 'Attached files' }, msg.files.map((f) => ui.fileChip({ name: f.name, meta: formatBytes(f.size) }))));
+          }
         } else {
           const head = el('div', { class: 'tc-chat-msg-head' }, [
             el('div', { class: 'tc-chat-msg-ident' }, [createAssistantAvatar(), el('strong', { text: assistantName })]),
-            msg.flow ? null : el('button', {
+            msg.flow || msg.asks ? null : el('button', {
               type: 'button',
               class: 'tc-chat-copy-btn',
               text: msg.skill?.name ? 'Copy as Markdown' : 'Copy',
@@ -3748,7 +3982,7 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
               caret: false,
               head: [
                 el('span', { class: 'tc-chat-skill-run-meta' }, [
-                  el('span', { class: 'tc-muted-sm', text: msg.flow ? 'Running' : 'Ran' }),
+                  el('span', { class: 'tc-muted-sm', text: msg.flow || msg.asks ? 'Running' : 'Ran' }),
                   el('span', { class: 'tc-chat-skill-pill', text: skTitle }),
                   skTitle !== `/${skName}` ? el('span', { class: 'tc-chat-skill-cmd', text: `/${skName}` }) : null
                 ]),
@@ -3780,6 +4014,17 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
           const contentWrap = el('div');
           renderMarkdownInto(contentWrap, msg.content);
           box.appendChild(contentWrap);
+          if (msg.error) {
+            box.classList.add('is-error');
+            const row = el('div', { class: 'tc-btn-group tc-chat-error-actions' }, [
+              el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Retry', disabled: sending, onClick: () => msg.error.retry() })
+            ]);
+            box.appendChild(row);
+            if (isAdmin() && msg.error.detail && msg.error.detail !== msg.content) {
+              box.appendChild(disclosure({ className: 'tc-chat-error-details', head: [el('span', { class: 'tc-muted-sm', text: 'Details' })], body: [el('code', { text: msg.error.detail })] }));
+            }
+          }
+          if (msg.notes?.length) box.appendChild(el('p', { class: 'tc-muted-sm tc-chat-attach-note', text: `Attachments: ${msg.notes.join(' · ')}. Not stored.` }));
           if (msg.fallback) {
             const note = { event_list: 'Ask is unavailable, so this is the plain list of changes (no AI, no tokens).', steps: 'Ask is unavailable, so these are the step’s plain instructions (no AI, no tokens).' }[msg.fallback.mode] || 'Ask is unavailable, so this is a plain tidy-up (no AI, no tokens).';
             box.appendChild(el('p', { class: 'tc-muted-sm tc-chat-fallback-note', text: note }));
@@ -3897,7 +4142,7 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
       drawMessages();
       try {
         const history = flow.steps.slice(0, index).filter(Boolean).map((st) => ({ role: 'assistant', content: st.content })).slice(-4);
-        const resp = await api('/api/chat', { method: 'POST', body: JSON.stringify({ prompt: flow.args, skill: flow.skill, step: index, history }) });
+        const resp = await askApi({ prompt: flow.args, skill: flow.skill, step: index, history });
         if (resp.skill) msg.skill = resp.skill;
         if (resp.step?.total) flow.total = resp.step.total;
         flow.steps[index] = { content: resp.reply, actions: resp.actions || [], fallback: resp.fallback || null, title: resp.step?.title || flow.titles[index] || '' };
@@ -3912,11 +4157,13 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
           state.aiUsage = { ...err.data.allowance, aiEnabled: true };
           renderAiMeter();
         }
-        showToast(err.message);
+        const net = isNetworkError(err);
+        showToast(net ? NETWORK_ERROR_TEXT : err.message);
         if (!flow.steps.some(Boolean)) {
           flow.index = index;
-          msg.content = `Error: ${err.message}`;
+          msg.content = net ? NETWORK_ERROR_TEXT : err.message;
           msg.actions = [];
+          msg.error = { detail: err.message, retry: () => showFlowStep(msg, index, focusOn) };
         }
       } finally {
         sending = false;
@@ -3926,7 +4173,12 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
     }
 
     async function sendPrompt(text, { detail = false } = {}) {
-      const q = String(text || '').trim();
+      const files = detail ? [] : tray?.items() || [];
+      let q = String(text || '').trim();
+      // The answer to a skill's question runs that skill (unless the person typed another command).
+      if (pendingSkill && !detail && (q || files.length) && !q.startsWith('/')) q = `/${pendingSkill} ${q}`.trim();
+      if (!detail) pendingSkill = null;
+      q = q || (files.length ? ATTACH_DEFAULT_PROMPT : '');
       if (!q || sending) return;
       if (isAdmin() && q.toLowerCase() === '/add-skill') {
         openConnectAiDrawer('skills', { openAddSkill: true });
@@ -3934,7 +4186,7 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
       }
       const cmd = parseSkillCommand(q);
       const localSkill = cmd ? enabledSkills().find((s) => s.name === cmd.skill) : null;
-      if (localSkill && !detail && Array.isArray(localSkill.steps) && localSkill.steps.length > 1) {
+      if (localSkill && !detail && !files.length && Array.isArray(localSkill.steps) && localSkill.steps.length > 1) {
         state.chatHistory.push({ role: 'user', content: q, skill: cmd.skill });
         const flowMsg = {
           role: 'assistant',
@@ -3950,21 +4202,21 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
         return;
       }
       activeSkill = cmd ? { name: cmd.skill, label: skillLabel(cmd.skill) || `/${cmd.skill}` } : null;
-      state.chatHistory.push({ role: 'user', content: detail ? `More detail: ${q}` : q, skill: cmd?.skill || '' });
+      state.chatHistory.push({ role: 'user', content: detail ? `More detail: ${q}` : q, skill: cmd?.skill || '', ...(files.length ? { files: files.map(({ name, size }) => ({ name, size })) } : {}) });
       sending = true;
       drawMessages();
       try {
-        const resp = await api('/api/chat', {
-          method: 'POST',
-          body: JSON.stringify({
-            prompt: cmd ? cmd.args : q,
-            ...(cmd ? { skill: cmd.skill } : {}),
-            detail,
-            history: state.chatHistory.slice(-7, -1).map(({ role, content }) => ({ role, content }))
-          })
+        const resp = await askApi({
+          prompt: cmd ? cmd.args : q,
+          ...(cmd ? { skill: cmd.skill } : {}),
+          detail,
+          // File text goes with this request only; history carries just the questions and replies.
+          ...(files.length ? { attachments: files.map(({ name, text }) => ({ name, text })) } : {}),
+          history: state.chatHistory.filter((m) => !m.error && !m.asks).slice(-7, -1).map(({ role, content }) => ({ role, content }))
         });
+        if (files.length) tray.clear();
         const skillMeta = resp.skill || (cmd ? { name: cmd.skill, label: skillLabel(cmd.skill) || '', summary: localSkill?.summary || '', content: '' } : null);
-        state.chatHistory.push({ role: 'assistant', content: resp.reply, actions: resp.actions || [], prompt: q, fallback: resp.fallback || null, skill: skillMeta });
+        state.chatHistory.push({ role: 'assistant', content: resp.reply, actions: resp.actions || [], prompt: q, fallback: resp.fallback || null, skill: skillMeta, notes: resp.attachments?.notes || [] });
         if (cmd && (cmd.skill === 'catch-me-up' || enabledSkills().find((s) => s.name === cmd.skill)?.fallbackMode === 'event_list')) markCaughtUp('brief');
         if (resp.allowance) {
           state.aiUsage = { ...resp.allowance, aiEnabled: true };
@@ -3976,7 +4228,19 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
           renderAiMeter();
           state.chatHistory.push({ role: 'assistant', content: err.message, actions: outOfTokensActions(err.data.allowance) });
         } else {
-          state.chatHistory.push({ role: 'assistant', content: `Error: ${err.message}` });
+          // Network: a friendly message with Retry (same request). Server errors keep their own text (IBM outage
+          // notices included); Admins can open the details.
+          const net = isNetworkError(err);
+          const errMsg = { role: 'assistant', content: net ? NETWORK_ERROR_TEXT : err.message, actions: [] };
+          errMsg.error = {
+            detail: err.message,
+            retry: () => {
+              const at = state.chatHistory.indexOf(errMsg);
+              if (at > 0) state.chatHistory.splice(at - 1, 2);
+              sendPrompt(q, { detail });
+            }
+          };
+          state.chatHistory.push(errMsg);
         }
       } finally {
         sending = false;
@@ -3996,7 +4260,12 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
 
     shell.append(messagesEl, form);
     body.append(shell);
-    if (initialPrompt) sendPrompt(initialPrompt);
+    if (attachments.length && tray) tray.add(attachments, { check: false });
+    if (askSkill) {
+      askForInput(askSkill.name, askSkill.question);
+      return;
+    }
+    if (initialPrompt || (attachments.length && tray)) sendPrompt(initialPrompt);
     else {
       drawMessages();
       if (prefill) {
@@ -6202,6 +6471,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         });
 
       const requestsChk = el('input', { type: 'checkbox', checked: state.config?.aiAllowanceRequests !== false, disabled: policyLocked('aiAllowanceRequests') });
+      const attachChk = el('input', { type: 'checkbox', checked: cfg.aiAttachments !== false, disabled: policyLocked('aiAttachments') || repoReadOnly() });
       const modelSel = el('select', { class: 'tc-select', id: 'tc-ai-model', disabled: true }, [el('option', { value: '', text: 'Loading models…' })]);
       let modelLoaded = false;
       // Active provider (ai_provider deploy input): read-only here, changed in the Projects configuration.
@@ -6255,6 +6525,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         styleRefCard,
         capPlanner,
         el('label', { class: 'tc-layout-show' }, [requestsChk, el('span', { text: 'Let people ask an Admin for more when they run out' }), policyLockBadge('aiAllowanceRequests')]),
+        el('label', { class: 'tc-layout-show' }, [attachChk, el('span', { text: 'Let people attach text files to a question (logs, plans, configs; secrets masked, never stored)' }), policyLockBadge('aiAttachments')]),
         el('div', { class: 'tc-field' }, [
           el('span', { class: 'tc-label', text: 'AI provider' }),
           providerBox
@@ -6285,6 +6556,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
               aiEnabled: aiEnabledChk.checked,
               aiMonthlyTokensPerPerson: Math.max(0, Math.floor(Number(capIn.value) || 0)),
               aiAllowanceRequests: requestsChk.checked,
+              aiAttachments: attachChk.checked,
               ...(modelLoaded && modelSel.value ? { aiModelId: modelSel.value } : {})
             },
             { control: ev.currentTarget, saved: 'AI settings saved' }
@@ -8863,7 +9135,11 @@ function startSlashCommand(e) {
     const hero = $('tc-hero-input');
     if (hero && hero.offsetParent !== null) {
       input = hero;
-      hero.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      // Already on screen: just focus. Otherwise bring it to the middle (instant under reduced motion).
+      const r = hero.getBoundingClientRect();
+      const inView = r.top >= 0 && r.bottom <= (window.innerHeight || document.documentElement.clientHeight);
+      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.classList.contains('tc-reduce-motion');
+      if (!inView) hero.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
     } else {
       openChatDrawer();
       input = document.querySelector('.tc-chat-composer textarea');
@@ -8877,6 +9153,23 @@ function startSlashCommand(e) {
   input.dispatchEvent(new Event('input'));
 }
 
+/** The Home Ask box's attachment tray; rebuilt when the config arrives or attachments are turned on or off. */
+let heroTray = null;
+function setupHeroAttachments() {
+  const form = $('tc-hero-form');
+  if (!form) return;
+  const want = attachmentsOn();
+  if (Boolean(heroTray) === want && form.dataset.attachReady === '1') return;
+  form.dataset.attachReady = '1';
+  heroTray?.destroy();
+  heroTray = null;
+  if (!want) return;
+  heroTray = createAttachmentTray({ input: $('tc-hero-input'), dropTarget: form });
+  if (!heroTray) return;
+  form.insertBefore(heroTray.button, form.querySelector('.tc-hero-mic') || form.querySelector('.tc-hero-submit'));
+  form.after(heroTray.wrap);
+}
+
 function wireEvents() {
   $('tc-icon-team').innerHTML = UI_ICONS.team;
   $('tc-icon-connect').innerHTML = UI_ICONS.connect;
@@ -8887,7 +9180,8 @@ function wireEvents() {
     e.preventDefault();
     const input = $('tc-hero-input');
     const q = input.value.trim();
-    if (!q) return;
+    const files = heroTray?.items() || [];
+    if (!q && !files.length) return;
     if (isAdmin() && q.toLowerCase() === '/add-skill') {
       input.value = '';
       openConnectAiDrawer('skills', { openAddSkill: true });
@@ -8900,11 +9194,13 @@ function wireEvents() {
       return;
     }
     input.value = '';
-    openChatDrawer(q);
+    heroTray?.clear();
+    openChatDrawer(q, { attachments: files });
   });
   attachSkillPicker($('tc-hero-input'), (name) => runSkillFromButton(name));
   const heroMic = createDictationButton($('tc-hero-input'), { className: 'tc-chat-icon-btn tc-hero-mic' });
   if (heroMic) $('tc-hero-form').insertBefore(heroMic, $('tc-hero-form').querySelector('.tc-hero-submit'));
+  setupHeroAttachments();
 
   $('tc-hero-chips').addEventListener('click', (e) => {
     const btn = e.target.closest('.tc-suggest-chip');

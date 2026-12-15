@@ -704,6 +704,19 @@ export function actionRow({ start = [], end = [], className = '' } = {}) {
   ]);
 }
 
+/**
+ * FileChip: an attached file as a removable chip (name, size, optional detail such as "2 masked"). The remove button
+ * is a real button labelled with the file name, so keyboard and screen reader users can drop one file.
+ */
+export function fileChip({ name, meta = '', detail = '', tone = '', onRemove = null } = {}) {
+  return el('li', { class: `tc-file-chip${tone ? ` is-${tone}` : ''}` }, [
+    el('span', { class: 'tc-file-chip-name', title: name, text: name }),
+    meta ? el('span', { class: 'tc-file-chip-meta', text: meta }) : null,
+    detail ? el('span', { class: 'tc-file-chip-detail', text: detail }) : null,
+    onRemove ? el('button', { type: 'button', class: 'tc-file-chip-remove', 'aria-label': `Remove ${name}`, title: `Remove ${name}`, text: '×', onClick: onRemove }) : null
+  ]);
+}
+
 /** Notice: an inline callout inside a panel (tone 'info' or 'warning'); title and text are plain text. */
 export function notice({ tone = 'info', title = '', text = '', children = [], className = '' } = {}) {
   return el('div', { class: `tc-info-callout${tone === 'warning' ? ' is-warning' : ''}${className ? ` ${className}` : ''}` }, [
