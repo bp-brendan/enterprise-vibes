@@ -4790,6 +4790,7 @@ html, body { overflow-x: clip; }
    column grows to a long output value's min-content), children may shrink, long values ellipsize. */
 .tc-project-card { box-sizing: border-box; min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .tc-project-card > * { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.tc-project-card > .tc-self-destruct { max-width: none; } /* a full-bleed band: its negative margins reach both edges */
 .tc-project-card .tc-output-preview-row { width: 100%; min-width: 0; }
 .tc-project-card .tc-output-kv { flex: 1 1 auto; min-width: 0; overflow: hidden; }
 .tc-project-card .tc-output-value, .tc-project-card .tc-output-key { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -4861,3 +4862,17 @@ html, body { overflow-x: clip; }
 .tc-deploy-summary { margin: 0 0 8px; }
 .tc-caps-list li.is-spotlit { outline: 2px solid var(--tc-focus, #0f62fe); outline-offset: 2px; border-radius: 2px; }
 .tc-project-trust { margin: 4px 0 0; }
+
+/* Failures: one plain sentence, the IDs folded behind Details. The toast is a card, not a pill, and never wide enough
+   to cover a panel; the same note sits next to the Deploy button that caused it. */
+.tc-toast.is-error { align-items: flex-start; box-sizing: border-box; width: max-content; max-width: min(26rem, calc(100vw - 2rem)); padding: 0.7rem 0.6rem 0.7rem 1rem; border-radius: 12px; }
+.tc-toast-text { min-width: 0; overflow-wrap: anywhere; }
+.tc-toast.is-error .tc-toast-action, .tc-toast.is-error .tc-toast-close { flex: none; }
+.tc-error-details { margin-top: 0.15rem; font-size: 0.8rem; }
+.tc-error-details summary { display: list-item; width: max-content; min-width: 44px; padding: 0.75rem 0; line-height: 1.3; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.tc-error-detail { display: block; overflow-wrap: anywhere; user-select: text; }
+.tc-info-callout.is-error { border-left-color: var(--tc-status-red-ink); }
+.tc-error-note .tc-muted-sm { color: var(--tc-ink-primary); }
+.tc-error-note-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.35rem; }
+.tc-deploy-note:empty { display: none; }
+.tc-deploy-note { margin-top: 0.6rem; min-width: 0; }

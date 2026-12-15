@@ -77,7 +77,8 @@ export function deployCopy(proj) {
     case 'deployed':
       return { title: 'Deployed', summary: `${name} is deployed.`, tone: 'green', toast: `${name} is deployed.` };
     case 'failed':
-      return { title: 'Deploy failed', summary: `${d.reason || 'IBM Cloud Projects reported a failure.'}`, ids, tone: 'red', toast: `${name} didn't deploy: ${d.reason || 'IBM Cloud Projects reported a failure.'}` };
+      // `short`: for a toast, which points at the panel for the reason.
+      return { title: 'Deploy failed', short: `${name} didn't deploy. Open the project to see why and try again.`, summary: `${d.reason || 'IBM Cloud Projects reported a failure.'}`, ids, tone: 'red', toast: `${name} didn't deploy: ${d.reason || 'IBM Cloud Projects reported a failure.'}` };
     default:
       return { title: d.label || d.stage, summary: '', tone: 'neutral', toast: '' };
   }

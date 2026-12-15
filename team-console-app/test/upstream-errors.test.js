@@ -76,8 +76,24 @@ test('a failed IBM Cloud call through the API: Admins see the IDs, members the q
   }
 });
 
-test('app.js shows upstream details in Admin error messages', async () => {
+test('a failed call shows one plain sentence; the transaction ID and IBM words stay behind Details', async () => {
   const src = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-  assert.match(src, /function upstreamText\(u\)/);
-  assert.match(src, /data\?\.upstream \? ` \$\{upstreamText\(data\.upstream\)\}`/);
+  const detailLines = new Function(`${src.slice(src.indexOf('function detailLines(data)'), src.indexOf('const IBM_STATUS_URL'))} return detailLines;`)();
+  assert.deepEqual(detailLines({ error: 'x', transactionId: 't1' }), ['Transaction ID t1']);
+  assert.deepEqual(detailLines({ upstream: { service: 'IBM Cloud Projects', status: 401, transactionId: 't1', said: 'User not authorized' } }), ['Transaction ID t1', 'IBM Cloud Projects answered 401', 'IBM Cloud said: User not authorized']);
+  assert.deepEqual(detailLines({ error: 'x' }), []);
+  assert.match(src, /new Error\(data\?\.error \|\| /, "the message is the server's sentence, nothing appended");
+  assert.doesNotMatch(src, /showError\((err|e)\.message\)/, 'the whole error goes to showError, so Details has the IDs');
+});
+
+test('deploy failures sit next to the Deploy button that caused them, in every place it appears', async () => {
+  const src = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const fn = (name, end) => src.slice(src.indexOf(name), src.indexOf(end, src.indexOf(name)));
+  assert.match(fn('async function deployFromWorkplane', 'const deployErrors'), /onFailure: \(err\) => \{\s*deployErrors\.set\(projectId, err\)/);
+  assert.match(fn('function deployConfirmBox(item)', 'function daCard'), /deployNoteSlot\(`template:\$\{item\.id\}`\)/);
+  assert.match(fn('function deployProgressBox(proj)', 'async function loadTeam'), /deployNoteSlot\(proj\.id\)/);
+  assert.equal(src.match(/onFailure: \(err\) => \{\s*deployErrors\.set\(`template:/g).length, 2, 'Deploy and Configure & launch');
+  const css = await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
+  assert.match(css, /\.tc-toast\.is-error \{[^}]*max-width: min\(26rem, calc\(100vw - 2rem\)\)[^}]*border-radius: 12px/);
+  assert.match(css, /\.tc-project-card > \.tc-self-destruct \{ max-width: none; \}/, 'the timer band reaches both edges of the tile');
 });

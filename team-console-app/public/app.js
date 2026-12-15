@@ -231,13 +231,17 @@ function keepToasts() {
 }
 
 /** A short message at the bottom of the page; `action` adds one button (for example Retry). See ui.toast. */
-function showToast(msg, { action = null, error = false } = {}) {
-  ui.toast($('tc-toast'), msg, { action, error, persistent: keepToasts() });
+function showToast(msg, { action = null, error = false, details = [] } = {}) {
+  ui.toast($('tc-toast'), msg, { action, error, details, persistent: keepToasts() });
 }
 
-/** A failure (a save, deploy or import that didn't work, IBM Cloud or the network unreachable): role="alert". */
-function showError(msg, { action = null } = {}) {
-  showToast(msg, { action, error: true });
+/**
+ * A failure (a save, deploy or import that didn't work, IBM Cloud or the network unreachable): role="alert". Takes the
+ * caught error (its transaction ID goes behind "Details") or just the words.
+ */
+function showError(err, { action = null, details = err?.details || [] } = {}) {
+  const msg = typeof err === 'string' ? err : isNetworkError(err) ? NETWORK_ERROR_TEXT : err?.message;
+  showToast(msg || 'That didn’t work. Try again in a minute.', { action, details, error: true });
 }
 
 async function copyText(text, label = 'Copied to clipboard', triggerEl = null) {
@@ -263,12 +267,16 @@ async function copyText(text, label = 'Copied to clipboard', triggerEl = null) {
   }
 }
 
-/** "(watsonx.ai answered 500 · transaction ID abc · request ID def)" for an Admin's error message. */
-function upstreamText(u) {
-  const parts = [`${u.service || 'IBM Cloud'} answered ${u.status || 'with an error'}`];
-  if (u.transactionId) parts.push(`transaction ID ${u.transactionId}`);
-  if (u.requestId) parts.push(`request ID ${u.requestId}`);
-  return `(${parts.join(' · ')})`;
+/** What sits behind "Details" on a failure: the transaction ID, and for Admins what IBM Cloud answered. */
+function detailLines(data) {
+  const u = data?.upstream || {};
+  const txn = u.transactionId || data?.transactionId;
+  return [
+    txn ? `Transaction ID ${txn}` : '',
+    u.requestId ? `Request ID ${u.requestId}` : '',
+    u.status ? `${u.service || 'IBM Cloud'} answered ${u.status}` : '',
+    u.said ? `IBM Cloud said: ${u.said}` : ''
+  ].filter(Boolean);
 }
 
 const IBM_STATUS_URL = 'https://cloud.ibm.com/status';
@@ -293,8 +301,9 @@ async function api(url, opts = {}) {
     } else state.liveOutage.at = Date.now();
   }
   if (!res.ok) {
-    // Admins get the upstream IBM Cloud status and IDs to quote to IBM support; members only get a quiet message.
-    const err = new Error(`${data?.error || `Request failed (${res.status})`}${data?.upstream ? ` ${upstreamText(data.upstream)}` : ''}`);
+    // One plain sentence; the transaction ID (and an Admin's upstream status) stay behind "Details".
+    const err = new Error(data?.error || 'Workplane didn’t answer as expected. Try again in a minute.');
+    err.details = detailLines(data);
     err.status = res.status;
     err.upstream = data?.upstream || null;
     err.code = data?.code || '';
@@ -363,14 +372,14 @@ async function settleSaves() {
   while (pendingSaves.size) await Promise.allSettled([...pendingSaves]);
 }
 
-async function optimistic({ key = '', apply, request, reconcile, rollback, control = null, saved = 'Saved', onFailure = null }) {
+async function optimistic({ key = '', apply, request, reconcile, rollback, control = null, saved = 'Saved', onFailure = null, failToast = '' }) {
   if (key && inFlight.has(key)) return { ok: false, busy: true };
-  const run = () => optimistic({ key, apply, request, reconcile, rollback, control, saved, onFailure });
+  const run = () => optimistic({ key, apply, request, reconcile, rollback, control, saved, onFailure, failToast });
   let undo = null;
   try {
     undo = apply ? apply() : null;
   } catch (err) {
-    showError(err.message);
+    showError(err);
     return { ok: false, error: err };
   }
   if (key) inFlight.add(key);
@@ -406,7 +415,9 @@ async function optimistic({ key = '', apply, request, reconcile, rollback, contr
     }
     if (onFailure) onFailure(err);
     setSaveState('error', 'Not saved');
-    showError(err.message || 'Not saved', { action: { label: 'Retry', onClick: run } });
+    // `failToast`: the reason already shows next to the control (onFailure), so the toast stays short and covers nothing.
+    if (failToast) showError(failToast);
+    else showError(err, { action: { label: 'Retry', onClick: run } });
     return { ok: false, error: err };
   } finally {
     pendingSaves.delete(pending);
@@ -745,7 +756,7 @@ function renderBroadcast() {
     host.appendChild(
       el('div', { class: 'tc-broadcast-nudge', role: 'status' }, [
         el('span', { text: 'Admins only: this broadcast has run for over 3 days with no end time. Still needed?' }),
-        el('button', { type: 'button', class: 'tc-broadcast-btn', text: 'Keep it', onClick: () => api('/api/broadcast/keep', { method: 'POST', body: '{}' }).then(loadBroadcast).catch((err) => showError(err.message)) }),
+        el('button', { type: 'button', class: 'tc-broadcast-btn', text: 'Keep it', onClick: () => api('/api/broadcast/keep', { method: 'POST', body: '{}' }).then(loadBroadcast).catch((err) => showError(err)) }),
         el('button', { type: 'button', class: 'tc-broadcast-btn', text: 'Clear it', onClick: () => clearBroadcast() })
       ])
     );
@@ -845,7 +856,7 @@ function renderBroadcastPanel(body, onRefresh = () => {}, section = (title, subt
         showToast(cur ? 'Broadcast updated' : 'Broadcast posted');
         onRefresh();
       } catch (err) {
-        showError(err.message);
+        showError(err);
         ev.currentTarget.disabled = false;
       }
     }
@@ -1073,7 +1084,7 @@ function openActivityDrawer() {
               } catch (err) {
                 execBtn.disabled = false;
                 execBtn.textContent = canRollbackRepo && rollbackGoverned ? 'Open rollback PR' : 'Confirm rollback';
-                showError(err.message);
+                showError(err);
               }
             });
 
@@ -2507,15 +2518,41 @@ async function deployFromWorkplane(projectId, control) {
   return optimistic({
     key: `deploy:${projectId}`,
     control,
-    apply: () => () => {},
+    apply: () => {
+      deployErrors.delete(projectId);
+      refreshDeployNote(projectId);
+      return () => {};
+    },
     request: () => api(`/api/projects/${encodeURIComponent(projectId)}/deploy`, { method: 'POST', body: '{}' }),
     reconcile: (resp) => {
       closeProjectStatusPopover();
       state.projects = (state.projects || []).map((p) => (p.id === projectId ? { ...p, ...resp.project, owner: p.owner } : p));
       renderProjects();
     },
+    onFailure: (err) => {
+      deployErrors.set(projectId, err);
+      refreshDeployNote(projectId);
+    },
+    failToast: 'Deploy didn’t start. The reason is next to the Deploy button.',
     saved: 'Deploy started. The project tile shows progress.'
   });
+}
+
+/** The last refused Deploy per project or template, shown next to its Deploy button until the next try. */
+const deployErrors = new Map();
+/** The note under a Deploy button: why it failed, with Details; an empty live slot otherwise. */
+function deployNoteSlot(key) {
+  const err = deployErrors.get(key);
+  return el('div', { class: 'tc-deploy-note', 'data-deploy-note': key }, err ? [ui.errorNote({ text: isNetworkError(err) ? NETWORK_ERROR_TEXT : err.message, details: err.details, actions: err.actions?.() || [] })] : []);
+}
+function refreshDeployNote(key) {
+  for (const slot of document.querySelectorAll('[data-deploy-note]')) {
+    if (slot.dataset.deployNote !== key) continue;
+    const next = deployNoteSlot(key);
+    slot.replaceWith(next);
+    // Clear of the toast at the bottom edge.
+    if (next.firstChild) next.scrollIntoView?.({ block: 'center' });
+  }
 }
 
 function deployButton(proj, { primary = true, retry = false } = {}) {
@@ -2825,7 +2862,7 @@ function renderInlineAvatarEditor(hostEl, currentAvatarUrl, onSaved, { targetNam
             await onSaved();
             showToast('Reset avatar');
           } catch (err) {
-            showError(err.message);
+            showError(err);
           }
         }
       })
@@ -2856,7 +2893,7 @@ function renderInlineAvatarEditor(hostEl, currentAvatarUrl, onSaved, { targetNam
         await onSaved();
         showToast(isMember ? `Updated avatar for ${targetName || targetEmail}` : 'Saved Workplane avatar');
       } catch (err) {
-        showError(err.message);
+        showError(err);
       }
     };
     reader.readAsDataURL(f);
@@ -3261,7 +3298,7 @@ function projectStatusDetails(proj) {
           type: 'button',
           class: 'tc-btn-subtle tc-btn-xs',
           text: 'Refresh status',
-          onClick: () => { closeProjectStatusPopover(); loadProjects().then(renderProjects).catch((e) => showError(e.message)); }
+          onClick: () => { closeProjectStatusPopover(); loadProjects().then(renderProjects).catch((e) => showError(e)); }
         })
       ]
     };
@@ -3275,7 +3312,7 @@ function projectStatusDetails(proj) {
     if (words.tone === 'red' && aiOn) {
       actions.push(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: `Ask ${assistantName}`, onClick: () => { closeProjectStatusPopover(); openChatDrawer(`Why did the one click deploy of ${proj.name} fail and how should I fix it? IBM Cloud said: ${proj.deployment.reason || 'no reason given'}`); } }));
     }
-    return { title: words.title, summary: [words.summary, words.ids].filter(Boolean).join(' '), actions };
+    return { title: words.title, summary: words.summary, details: words.ids ? words.ids.split(' · ') : [], actions };
   }
 
   if (tone === 'red') {
@@ -3374,11 +3411,13 @@ function openProjectStatusPopover(proj, anchorBtn) {
       el('button', { type: 'button', class: 'tc-mini-btn', 'aria-label': 'Close status details', text: '✕', onClick: closeProjectStatusPopover })
     ]),
     el('p', { class: 'tc-project-status-pop-text', text: info.summary }),
+    ui.errorDetails(info.details || []),
     (() => {
       const list = noticesFor(proj, state.status).filter((n) => n.kind !== 'self-destruct');
       return list.length > 1 ? el('ul', { class: 'tc-project-status-pop-list' }, list.map((n) => el('li', { 'data-notice-id': n.id, text: `${n.title}: ${n.text}` }))) : null;
     })(),
-    info.actions.length ? el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, info.actions) : null
+    info.actions.length ? el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, info.actions) : null,
+    deployNoteSlot(proj.id)
   ]);
   document.body.appendChild(pop);
   anchorBtn.setAttribute('aria-expanded', 'true');
@@ -4681,7 +4720,7 @@ function openChatDrawer(initialPrompt = '', { prefill = '', attachments = [], as
                     reqBtn.textContent = r.already ? 'Already asked today' : 'Asked. Admins will see it in Activity';
                   } catch (e) {
                     reqBtn.disabled = false;
-                    showError(e.message);
+                    showError(e);
                   }
                 });
                 actRow.appendChild(reqBtn);
@@ -4921,7 +4960,7 @@ async function saveToTeamNotes(text, btn) {
     if (btn) btn.textContent = governed ? 'Pull request opened' : 'Saved to team notes';
   } catch (err) {
     if (btn) btn.disabled = false;
-    showError(err.message);
+    showError(err);
   }
 }
 
@@ -5001,7 +5040,7 @@ function renderImportProjectPanel(body) {
       try {
         await check(project);
       } catch (err) {
-        showError(err.message);
+        showError(err);
       } finally {
         checkBtn.disabled = false;
       }
@@ -5032,7 +5071,7 @@ function renderImportProjectPanel(body) {
     try {
       await check(refIn.value);
     } catch (err) {
-      showError(err.message);
+      showError(err);
     } finally {
       findBtn.disabled = false;
     }
@@ -5058,7 +5097,7 @@ function renderImportProjectPanel(body) {
           const addBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Add to team' });
           addBtn.addEventListener('click', () => {
             addBtn.disabled = true;
-            check(p.id).catch((e) => { addBtn.disabled = false; showError(e.message); }).then(() => addBtn.closest('.tc-suggest-row')?.remove());
+            check(p.id).catch((e) => { addBtn.disabled = false; showError(e); }).then(() => addBtn.closest('.tc-suggest-row')?.remove());
           });
           suggestBox.append(
             el('div', { class: 'tc-suggest-row' }, [
@@ -5202,7 +5241,7 @@ function openNewProjectDrawer(initialTab = 'team') {
         nextOffset = Number.isFinite(page.nextOffset) ? page.nextOffset : null;
         if (!q) state.publicCatalogDAs = publicDAs;
       } catch (err) {
-        if (seq === searchSeq) showError(err.message);
+        if (seq === searchSeq) showError(err);
       } finally {
         if (seq === searchSeq) {
           loadingPublic = false;
@@ -5691,6 +5730,7 @@ function openNewProjectDrawer(initialTab = 'team') {
           );
         }
         form.appendChild(submitBtn);
+        form.appendChild(deployNoteSlot(`template:${selectedOffering.id}`));
         syncTimerLimits();
         form.addEventListener('submit', (e) => {
           e.preventDefault();
@@ -5728,11 +5768,18 @@ function openNewProjectDrawer(initialTab = 'team') {
                 ...(state.projects || [])
               ];
               renderProjects();
+              deployErrors.delete(`template:${offering.id}`);
+              refreshDeployNote(`template:${offering.id}`);
               return () => {
                 state.projects = (state.projects || []).filter((p) => p.id !== pendingId);
                 renderProjects();
               };
             },
+            onFailure: (err) => {
+              deployErrors.set(`template:${offering.id}`, err);
+              refreshDeployNote(`template:${offering.id}`);
+            },
+            failToast: `${payload.name} wasn’t created. The reason is under the form.`,
             request: () => api('/api/projects', { method: 'POST', body: JSON.stringify(payload) }),
             reconcile: (resp) => {
               state.projects = (state.projects || []).map((p) => (p.id === pendingId ? resp.project : p));
@@ -5750,6 +5797,7 @@ function openNewProjectDrawer(initialTab = 'team') {
                   resp.project.finishInProjects
                     ? createExternalLink(resp.project.finishInProjects.url || resp.project.consoleUrl, `${resp.project.finishInProjects.text} ↗`, { className: 'tc-pill-cta' })
                     : deployButton({ ...resp.project, canDeploy: true }),
+                  deployNoteSlot(resp.project.id),
                   createExternalLink(resp.project.consoleUrl, 'View in IBM Cloud Projects ↗', { className: 'tc-btn-subtle' })
                 ])
               );
@@ -5936,8 +5984,15 @@ function openNewProjectDrawer(initialTab = 'team') {
         apply: () => {
           state.projects = [{ id: pendingId, name: payload.name, region: payload.region, configCount: 1, statusLabel: 'Creating…', statusTone: 'neutral', outputs: [], pending: true }, ...(state.projects || [])];
           renderProjects();
+          deployErrors.delete(`template:${item.id}`);
+          refreshDeployNote(`template:${item.id}`);
           return () => { state.projects = (state.projects || []).filter((p) => p.id !== pendingId); renderProjects(); };
         },
+        onFailure: (err) => {
+          deployErrors.set(`template:${item.id}`, err);
+          refreshDeployNote(`template:${item.id}`);
+        },
+        failToast: `${payload.name} wasn’t created. The reason is next to the Deploy button.`,
         request: () => api('/api/projects', { method: 'POST', body: JSON.stringify(payload) }),
         reconcile: (resp) => {
           state.projects = (state.projects || []).map((p) => (p.id === pendingId ? resp.project : p));
@@ -5947,8 +6002,13 @@ function openNewProjectDrawer(initialTab = 'team') {
           // Honest words: the project exists and validation has started (or failed to); the tile follows each stage.
           const words = deployCopy(resp.project);
           const failed = resp.project.deployment?.stage === 'failed';
-          const text = [words?.toast || `Created ${resp.project.name}.`, resp.warning || resp.notice].filter(Boolean).join(' ');
-          (failed ? showError : showToast)(text, { action: { label: 'Open project', onClick: () => openProjectOutputsDrawer(resp.project.id) } });
+          const open = { label: 'Open project', onClick: () => openProjectOutputsDrawer(resp.project.id) };
+          if (failed) {
+            // The project exists: say why it didn't deploy on the template's tile too, with the way to it.
+            deployErrors.set(`template:${item.id}`, { message: words.toast, details: words.ids ? words.ids.split(' · ') : [], actions: () => [el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: open.label, onClick: open.onClick })] });
+            renderTab();
+            showError(words.short, { action: open, details: words.ids ? words.ids.split(' · ') : [] });
+          } else showToast([words?.toast || `Created ${resp.project.name}.`, resp.warning || resp.notice].filter(Boolean).join(' '), { action: open });
           watchDeploys();
         },
         saved: ''
@@ -5973,7 +6033,8 @@ function openNewProjectDrawer(initialTab = 'team') {
         ui.actionRow({
           start: [go, el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Cancel', onClick: () => { deployConfirm.delete(item.id); renderTab(); } })],
           end: [el('button', { type: 'button', class: 'tc-link-btn', text: 'Change settings', onClick: () => { deployConfirm.delete(item.id); selectedOffering = item; renderTab(); } })]
-        })
+        }),
+        deployNoteSlot(`template:${item.id}`)
       ]);
     }
 
@@ -6164,7 +6225,7 @@ function openNewProjectDrawer(initialTab = 'team') {
         showPreview ? previewBox(item, null) : null,
         el('div', { class: 'tc-btn-group tc-da-actions' }, [primary, inTeam, hint, ...extra].filter(Boolean)),
         status,
-        !blocked && deployConfirm.has(item.id) ? deployConfirmBox(item) : null,
+        !blocked && deployConfirm.has(item.id) ? deployConfirmBox(item) : deployErrors.has(`template:${item.id}`) ? deployNoteSlot(`template:${item.id}`) : null,
         !onTeamTab && variationPick.has(item.id) ? variationPicker(item, addToTeam) : null
       ]);
     }
@@ -7890,12 +7951,12 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         );
       }
       else if (tab === 'broadcast') renderBroadcastPanel(panel, renderPanel, settingsAccordion);
-      else if (tab === 'ai') renderWorkspaceTab().catch((e) => showError(e.message));
+      else if (tab === 'ai') renderWorkspaceTab().catch((e) => showError(e));
       else if (tab === 'projects') renderProjectsTab();
       else if (tab === 'notifications') {
-        renderNotificationsTab(panel, { api, el, ui, settingsAccordion, policyLocked, policyLockBadge, repoReadOnly, saveConfigPatch, showToast, showError, redraw: () => { if (state.activeDrawer === 'settings' && tab === 'notifications') renderPanel(); } }).catch((e) => showError(e.message));
+        renderNotificationsTab(panel, { api, el, ui, settingsAccordion, policyLocked, policyLockBadge, repoReadOnly, saveConfigPatch, showToast, showError, redraw: () => { if (state.activeDrawer === 'settings' && tab === 'notifications') renderPanel(); } }).catch((e) => showError(e));
       }
-      else renderRepoTab(tab).catch((e) => showError(e.message));
+      else renderRepoTab(tab).catch((e) => showError(e));
     }
 
     async function renderRepoTab(section = 'repo') {
@@ -7950,7 +8011,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
             await loadWorkspace();
             showToast('Repo linked');
           } catch (err) {
-            showError(err.message);
+            showError(err);
           }
           renderPanel();
         }
@@ -7961,7 +8022,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
             confirmText: 'Click again to unlink',
             className: 'tc-btn-subtle tc-btn-sm tc-btn-danger',
             onConfirm: async () => {
-              await api('/api/repo', { method: 'PUT', body: JSON.stringify({ disconnect: true }) }).catch((err) => showError(err.message));
+              await api('/api/repo', { method: 'PUT', body: JSON.stringify({ disconnect: true }) }).catch((err) => showError(err));
               await loadWorkspace();
               renderPanel();
             }
@@ -8032,7 +8093,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
               if (r.noChange) showToast('The repo already matches this console.');
               else await afterRepoEdit(r);
             } catch (err) {
-              showError(err.message);
+              showError(err);
             }
             renderPanel();
           }
@@ -8096,7 +8157,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
                     class: 'tc-btn-subtle tc-btn-xs',
                     text: 'Merge (demo)',
                     onClick: async () => {
-                      await api('/api/demo/repo/merge', { method: 'POST', body: JSON.stringify({ number: pr.number }) }).catch((err) => showError(err.message));
+                      await api('/api/demo/repo/merge', { method: 'POST', body: JSON.stringify({ number: pr.number }) }).catch((err) => showError(err));
                       await loadWorkspace();
                       showToast(`Merged PR #${pr.number} and applied it`);
                       renderPanel();
@@ -8142,7 +8203,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
                             showToast(`Restored ${c.shortSha}`);
                           }
                         } catch (err) {
-                          showError(err.message);
+                          showError(err);
                         }
                         renderPanel();
                       }
@@ -8308,7 +8369,7 @@ function memberSkillsView(panel) {
           try {
             const text = (await api(`/api/skills/${encodeURIComponent(s.name)}`)).content || '';
             viewer.append(el('pre', { class: 'tc-code-pre tc-skill-body', tabindex: '0', text }));
-          } catch (err) { showError(err.message); }
+          } catch (err) { showError(err); }
         }
       }
     });
@@ -8338,7 +8399,7 @@ function memberSkillsView(panel) {
       form.reset();
       form.hidden = true;
       showToast('Suggestion sent. An Admin will review it.');
-    } catch (err) { showError(err.message); }
+    } catch (err) { showError(err); }
   });
   const suggestBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Suggest a skill', onClick: () => { form.hidden = !form.hidden; if (!form.hidden) nameIn.focus(); } });
   panel.append(
@@ -8405,7 +8466,7 @@ async function renderSkillsTab(panel, renderPanel, isCurrent, { openAdd = false,
         await afterRepoEdit(deleted, `Deleted skill ${editorMode}`);
         renderPanel();
       } catch (err) {
-        showError(err.message);
+        showError(err);
       }
     }
   });
@@ -8441,7 +8502,7 @@ async function renderSkillsTab(panel, renderPanel, isCurrent, { openAdd = false,
         renderPanel();
       } catch (err) {
         saveSkillBtn.disabled = false;
-        showError(err.message);
+        showError(err);
       }
     }
   });
@@ -8533,7 +8594,7 @@ Output a concise update with:
       panel.closest('.tc-drawer-body')?.scrollTo({ top: 0, behavior: 'smooth' });
       contentArea.focus();
     } catch (err) {
-      showError(err.message);
+      showError(err);
     }
   }
 
@@ -8553,7 +8614,7 @@ Output a concise update with:
       try {
         viewing.set(key, await load());
       } catch (err) {
-        showError(err.message);
+        showError(err);
       }
     }
     renderTab();
@@ -8673,7 +8734,7 @@ Output a concise update with:
               if (isCurrent()) renderPanel();
             } catch (err) {
               e.currentTarget.disabled = false;
-              showError(err.message);
+              showError(err);
             }
           }
         });
@@ -8950,7 +9011,7 @@ async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysCha
         el('button', { type: 'button', class: 'tc-link-btn', text: 'Copy a setup prompt that reads the key from the variable', onClick: (e) => copyText(setupPrompt, 'Copied prompt', e.currentTarget) })
       );
     };
-    access?.sel.addEventListener('change', () => draw().catch((e) => showError(e.message)));
+    access?.sel.addEventListener('change', () => draw().catch((e) => showError(e)));
     await draw();
   }
 
@@ -8991,11 +9052,11 @@ async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysCha
     return p;
   }
   function showWayBody(id) {
-    if (id === 'orchestrate') return orchestrateBody(actionBox).catch((e) => showError(e.message));
-    if (id === 'ci') return envKeyBody(actionBox, 'ci', 'CI').catch((e) => showError(e.message));
-    if (id === 'other-key') return envKeyBody(actionBox, 'other-key', 'MCP client').catch((e) => showError(e.message));
+    if (id === 'orchestrate') return orchestrateBody(actionBox).catch((e) => showError(e));
+    if (id === 'ci') return envKeyBody(actionBox, 'ci', 'CI').catch((e) => showError(e));
+    if (id === 'other-key') return envKeyBody(actionBox, 'other-key', 'MCP client').catch((e) => showError(e));
     const a = clientAction(id, { mcpUrl, oauth });
-    if (a.kind === 'key') return envKeyBody(actionBox, id, id === 'other' ? 'MCP client' : agentClientById(id).name).catch((e) => showError(e.message));
+    if (a.kind === 'key') return envKeyBody(actionBox, id, id === 'other' ? 'MCP client' : agentClientById(id).name).catch((e) => showError(e));
     if (a.kind === 'command') {
       actionBox.replaceChildren(ui.copyField(a.text, { ariaLabel: 'Copy command' }), el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Run it in a terminal, then start Claude Code and sign in when it asks.' }));
     } else if (a.kind === 'json') {
@@ -9207,7 +9268,7 @@ async function renderAccessTab(panel, { admin, onKeysChanged }) {
                 await refresh();
                 loadTeam().catch(() => {});
               } catch (err) {
-                showError(err.message);
+                showError(err);
               }
             }
           }),
@@ -9223,7 +9284,7 @@ async function renderAccessTab(panel, { admin, onKeysChanged }) {
                 loadTeam().catch(() => {});
                 showToast(`Revoked ${t.label}`);
               } catch (err) {
-                showError(err.message);
+                showError(err);
               }
             }
           })
@@ -9296,7 +9357,7 @@ function openConnectAiDrawer(initialTab, { openAddSkill = false, initialName = '
         const presetName = autoSkillName;
         autoOpenAddSkill = false;
         autoSkillName = '';
-        renderSkillsTab(panel, renderPanel, () => state.activeDrawer === 'connect-ai' && view === 'skills', { openAdd, initialName: presetName }).catch((e) => showError(e.message));
+        renderSkillsTab(panel, renderPanel, () => state.activeDrawer === 'connect-ai' && view === 'skills', { openAdd, initialName: presetName }).catch((e) => showError(e));
         return;
       }
       if (view === 'connect') {
@@ -9304,10 +9365,10 @@ function openConnectAiDrawer(initialTab, { openAddSkill = false, initialName = '
         initialClient = '';
         renderConnectTab(panel, { canMint, setupPrompt, kitUrl, initialClient: presetClient, onKeysChanged: () => api('/api/mcp-tokens').then((r) => setCount((r.tokens || []).filter((t) => t.active).length)).catch(() => {}), onSeeAccess: () => switcher.select('access', { focus: true }) })
           .then((ctl) => { connectCtl = ctl; })
-          .catch((e) => showError(e.message));
+          .catch((e) => showError(e));
         return;
       }
-      renderAccessTab(panel, { admin, onKeysChanged: setCount }).catch((e) => showError(e.message));
+      renderAccessTab(panel, { admin, onKeysChanged: setCount }).catch((e) => showError(e));
     }
     body.append(switcher.element, panel);
     renderPanel();
@@ -9968,7 +10029,7 @@ function openProfileDrawer() {
               await api('/api/sessions/sign-out-all', { method: 'POST' });
               window.location.href = me.loginUrl || '/auth/login';
             } catch (err) {
-              showError(err.message);
+              showError(err);
             }
           }
         })
@@ -10445,7 +10506,9 @@ function watchDeploys() {
     deployStagesSeen.set(p.id, stage);
     if (before && before !== stage && (stage === 'deployed' || stage === 'failed')) {
       const words = deployCopy(p);
-      (stage === 'failed' ? showError : showToast)(words.toast, { action: { label: 'Open project', onClick: () => openProjectOutputsDrawer(p.id) } });
+      const open = { label: 'Open project', onClick: () => openProjectOutputsDrawer(p.id) };
+      if (stage === 'failed') showError(words.short, { action: open, details: words.ids ? words.ids.split(' · ') : [] });
+      else showToast(words.toast, { action: open });
     }
   }
   if (deployWatchTimer || !(state.projects || []).some(deployActive)) return;
@@ -10476,8 +10539,14 @@ function deployProgressBox(proj) {
       el('span', { class: 'tc-status-badge', text: words.title }),
       el('ol', { class: 'tc-deploy-steps', 'aria-label': 'Deploy steps' }, steps.map((st) => el('li', { class: `is-${st.state}`, text: `${st.label}${st.state === 'done' ? ' ✓' : st.state === 'failed' ? ' ✕' : ''}`, 'aria-current': st.state === 'current' ? 'step' : undefined }))),
       words.summary ? el('span', { class: 'tc-status-text', text: words.summary }) : null,
-      words.ids ? el('span', { class: 'tc-muted-sm', text: words.ids }) : null,
-      words.tone === 'red' && proj.consoleUrl ? createExternalLink(proj.consoleUrl, 'Open in IBM Cloud Projects ↗', { className: 'tc-btn-subtle tc-btn-xs' }) : null
+      ui.errorDetails(words.ids ? words.ids.split(' · ') : []),
+      words.tone === 'red'
+        ? el('span', { class: 'tc-error-note-actions' }, [
+            deployButton(proj, { retry: true }),
+            proj.consoleUrl ? createExternalLink(proj.consoleUrl, 'Open in IBM Cloud Projects ↗', { className: 'tc-btn-subtle tc-btn-xs' }) : null
+          ])
+        : null,
+      words.tone === 'red' ? deployNoteSlot(proj.id) : null
     ])
   ]);
 }
@@ -10681,7 +10750,7 @@ function wireEvents() {
 
   $('tc-status-scope-btn').addEventListener('click', async () => {
     state.statusShowAll = !state.statusShowAll;
-    await refreshStatus().catch((err) => showError(err.message));
+    await refreshStatus().catch((err) => showError(err));
   });
 
   $('tc-btn-team').addEventListener('click', openTeamDrawer);
