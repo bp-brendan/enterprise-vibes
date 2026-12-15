@@ -4,6 +4,10 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+**Never allowed by default on the self-destruct timer**
+
+- `ephemeral.allowNever` now defaults to `true` in the app and the Quickstart and SSO + CBR flavors: members may choose Never unless an Admin turns it off (Customize → AI → Self-destruct timer) or the Platform Team locks it off with `fleet_policy` (`{"defaults": {"ephemeral.allowNever": false}, "locked": ["ephemeral.allowNever"]}`). The Demo flavor keeps Never off. Existing deployments with a saved value keep it; only configs that never set it change.
+
 **Work with AI and Manage team, tidier and clearer**
 
 - **Access:** each key or signed-in agent is one stacked row (name and type, then owner · access · expiry, then Regenerate and Revoke), so text never squeezes into a column; quieter filters; Admins see the agent settings in plain words with a Change these settings link.

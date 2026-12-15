@@ -29,7 +29,7 @@ export const TTL_PRESETS = [
   { id: '7d', hours: 168, label: '7 days' }
 ];
 
-export const DEFAULT_EPHEMERAL_POLICY = Object.freeze({ defaultTtlHours: 72, maxTtlHours: 168, allowNever: false, maxActivePerUser: 3 });
+export const DEFAULT_EPHEMERAL_POLICY = Object.freeze({ defaultTtlHours: 72, maxTtlHours: 168, allowNever: true, maxActivePerUser: 3 });
 
 const clampInt = (v, min, max, fallback) => {
   const n = Number.parseInt(v, 10);

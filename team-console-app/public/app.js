@@ -6394,7 +6394,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Manage Skills and MCP tokens in Work with AI', onClick: () => openConnectAiDrawer('skills') })
       ]);
       // Self-destruct timer policy (fleet_policy can lock each value).
-      const pol = { defaultTtlHours: 72, maxTtlHours: 168, allowNever: false, maxActivePerUser: 3, ...(cfg.ephemeral || {}) };
+      const pol = { defaultTtlHours: 72, maxTtlHours: 168, allowNever: true, maxActivePerUser: 3, ...(cfg.ephemeral || {}) };
       const numIn = (field, value, min, max) => el('input', { type: 'number', class: 'tc-input', min: String(min), max: String(max), step: '1', value: String(value), disabled: policyLocked(`ephemeral.${field}`) || repoReadOnly() });
       const defIn = numIn('defaultTtlHours', pol.defaultTtlHours, 1, 2160);
       const maxIn = numIn('maxTtlHours', pol.maxTtlHours, 1, 2160);
