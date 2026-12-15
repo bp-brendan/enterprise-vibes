@@ -789,36 +789,61 @@ export function keyRow({ label, tags = [], prefix = '', meta = '', status = null
 }
 
 /**
- * Toast: a short message at the bottom of the page in the given live-region host (polite). A plain message leaves
- * after 5 s, paused while hovered or focused; a message with an `action` (for example Retry or Undo) stays until it
- * is used or dismissed with its ✕ button or Esc, so nobody has to beat a timer (WCAG 2.2.1).
+ * Toast: a short message at the bottom of the page in the given live-region host. Every message leaves on its own
+ * after 5 s, actions (Undo, Retry, Open…) and errors included; the timer pauses while the toast is hovered, has
+ * keyboard focus or is touch-held, and starts again from the full time afterwards. Errors (failed saves, deploys or
+ * imports, IBM Cloud outages, network failures) are announced with role="alert"; other messages politely. Only the
+ * person's "Keep notifications until dismissed" setting (`persistent`, Profile → Accessibility, WCAG 2.2.1) keeps a
+ * message until its ✕ or Esc. A message with an action always has the ✕ too.
  */
 let toastTimer = null;
 let toastHideTimer = null;
-const TOAST_MS = 5000;
+export const TOAST_MS = 5000;
 export function hideToast(host) {
   clearTimeout(toastTimer);
   host.classList.remove('is-open');
   toastHideTimer = setTimeout(() => { host.hidden = true; }, 160);
 }
+function startToastTimer(host) {
+  clearTimeout(toastTimer);
+  if (host.hidden || host.dataset.sticky || host.dataset.held) return;
+  toastTimer = setTimeout(() => hideToast(host), Number(host.dataset.toastMs) || TOAST_MS);
+}
 function wireToast(host) {
   if (host.dataset.toastWired) return;
   host.dataset.toastWired = '1';
-  const pause = () => clearTimeout(toastTimer);
-  const resume = () => { if (!host.hidden && !host.dataset.sticky) { clearTimeout(toastTimer); toastTimer = setTimeout(() => hideToast(host), TOAST_MS); } };
-  host.addEventListener('mouseenter', pause);
-  host.addEventListener('mouseleave', resume);
-  host.addEventListener('focusin', pause);
-  host.addEventListener('focusout', resume);
+  // Each reason to hold the toast is tracked on its own, so leaving with the mouse doesn't restart it while it still
+  // has focus (or a finger on it).
+  const holds = (host._toastHolds = new Set());
+  const hold = (why) => () => {
+    holds.add(why);
+    host.dataset.held = '1';
+    clearTimeout(toastTimer);
+  };
+  const release = (why) => () => {
+    holds.delete(why);
+    if (holds.size) return;
+    delete host.dataset.held;
+    startToastTimer(host);
+  };
+  host.addEventListener('mouseenter', hold('hover'));
+  host.addEventListener('mouseleave', release('hover'));
+  host.addEventListener('focusin', hold('focus'));
+  host.addEventListener('focusout', (e) => { if (!host.contains(e.relatedTarget)) release('focus')(); });
+  host.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') hold('touch')(); });
+  for (const t of ['pointerup', 'pointercancel']) host.addEventListener(t, (e) => { if (e.pointerType !== 'mouse') release('touch')(); });
   host.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideToast(host); });
 }
-/** `persistent` (Profile → Accessibility, WCAG 2.2.1) keeps any message until dismissed, with the same ✕. */
-export function toast(host, msg, { action = null, persistent = false } = {}) {
+/**
+ * Show a toast. `action` adds one button; `error` announces it with role="alert"; `persistent` (the person's setting)
+ * keeps it until dismissed; `duration` overrides the 5 s (tests).
+ */
+export function toast(host, msg, { action = null, persistent = false, error = false, duration = 0 } = {}) {
   wireToast(host);
   host.textContent = '';
   host.appendChild(el('span', { text: msg }));
   const hasAction = Boolean(action?.label && typeof action.onClick === 'function');
-  const sticky = hasAction || Boolean(persistent);
+  const sticky = Boolean(persistent);
   if (hasAction) {
     host.appendChild(el('button', {
       type: 'button',
@@ -830,14 +855,23 @@ export function toast(host, msg, { action = null, persistent = false } = {}) {
       }
     }));
   }
-  if (sticky) host.appendChild(el('button', { type: 'button', class: 'tc-toast-close', 'aria-label': 'Dismiss message', text: '✕', onClick: () => hideToast(host) }));
+  if (sticky || hasAction) host.appendChild(el('button', { type: 'button', class: 'tc-toast-close', 'aria-label': 'Dismiss message', text: '✕', onClick: () => hideToast(host) }));
   if (sticky) host.dataset.sticky = '1';
   else delete host.dataset.sticky;
+  // Errors interrupt (role="alert", assertive); everything else waits its turn (role="status", polite).
+  host.setAttribute('role', error ? 'alert' : 'status');
+  host.setAttribute('aria-live', error ? 'assertive' : 'polite');
+  host.classList.toggle('is-error', Boolean(error));
+  if (duration > 0) host.dataset.toastMs = String(duration);
+  else delete host.dataset.toastMs;
+  // Swapping the content drops focus from an old button: that hold ends with it.
+  if (host._toastHolds && typeof document !== 'undefined' && !host.contains(document.activeElement)) host._toastHolds.delete('focus');
+  if (!host._toastHolds?.size) delete host.dataset.held;
   clearTimeout(toastTimer);
   clearTimeout(toastHideTimer);
   host.hidden = false;
   requestFrame(() => host.classList.add('is-open'));
-  if (!sticky) toastTimer = setTimeout(() => hideToast(host), TOAST_MS);
+  startToastTimer(host);
 }
 
 /**

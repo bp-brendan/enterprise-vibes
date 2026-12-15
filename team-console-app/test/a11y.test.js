@@ -51,15 +51,58 @@ test('confirmButton: no time limit by default; arming is announced and named', a
   assert.equal(b.getAttribute('aria-label'), 'Revoke CI key');
 });
 
-test('toast: a message with an action stays until used or dismissed; plain messages leave on their own', async () => {
+test('toast: every message leaves on its own, actions included; hover, focus and touch-hold pause the timer', async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const ev = (node, type, init = {}) => node.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), init));
   const host = mount(ui.el('div', { hidden: true }));
-  ui.toast(host, 'Moved', { action: { label: 'Undo', onClick() {} } });
-  assert.equal(host.dataset.sticky, '1');
-  assert.ok(host.querySelector('[aria-label="Dismiss message"]'));
-  host.querySelector('[aria-label="Dismiss message"]').click();
-  assert.ok(!host.classList.contains('is-open'));
+  let undone = 0;
+  ui.toast(host, 'Moved', { action: { label: 'Undo', onClick: () => undone++ }, duration: 40 });
+  assert.equal(host.dataset.sticky, undefined, 'an action does not make a toast persistent');
+  assert.ok(host.querySelector('[aria-label="Dismiss message"]'), 'a toast with an action has ✕ too');
+  assert.equal(host.getAttribute('role'), 'status');
+  // Hover pauses; leaving resumes with the full time.
+  ev(host, 'mouseenter');
+  await wait(80);
+  assert.ok(host.classList.contains('is-open') || !host.hidden, 'held while hovered');
+  assert.equal(host.hidden, false);
+  // Keyboard focus on the action also holds it, even after the mouse leaves.
+  ev(host.querySelector('.tc-toast-action'), 'focusin');
+  ev(host, 'mouseleave');
+  await wait(80);
+  assert.equal(host.hidden, false, 'held while focused');
+  ev(host.querySelector('.tc-toast-action'), 'focusout', { relatedTarget: null });
+  await wait(250);
+  assert.equal(host.hidden, true, 'resumes and leaves after focus moves away');
+  assert.equal(undone, 0);
+  // Touch-hold (pointerdown until pointerup) pauses too; a mouse press doesn't count as a hold.
+  ui.toast(host, 'Saved', { duration: 40 });
+  ev(host, 'pointerdown', { pointerType: 'touch' });
+  await wait(80);
+  assert.equal(host.hidden, false, 'held while touched');
+  ev(host, 'pointerup', { pointerType: 'touch' });
+  await wait(250);
+  assert.equal(host.hidden, true, 'leaves after the finger lifts');
+  // Esc dismisses.
   ui.toast(host, 'Saved');
-  assert.equal(host.dataset.sticky, undefined);
+  key(host, 'Escape');
+  assert.ok(!host.classList.contains('is-open'));
+});
+
+test('toast: errors are announced with role="alert" and still leave on their own; app failures use showError', async () => {
+  const host = mount(ui.el('div', { hidden: true }));
+  ui.toast(host, "Couldn't save. Check your connection.", { error: true, duration: 30 });
+  assert.equal(host.getAttribute('role'), 'alert');
+  assert.equal(host.getAttribute('aria-live'), 'assertive');
+  assert.equal(host.dataset.sticky, undefined, 'errors are not persistent by default');
+  await new Promise((r) => setTimeout(r, 250));
+  assert.equal(host.hidden, true, 'an error toast auto-dismisses');
+  ui.toast(host, 'Saved');
+  assert.equal(host.getAttribute('role'), 'status', 'the next plain message is polite again');
+  assert.equal(host.getAttribute('aria-live'), 'polite');
+  // Failed saves (with Retry), network and IBM Cloud errors go through showError (role="alert").
+  assert.match(appJs, /function showError\(msg, \{ action = null \} = \{\}\) \{\n\s*showToast\(msg, \{ action, error: true \}\);/);
+  assert.match(appJs, /showError\(err\.message \|\| 'Not saved', \{ action: \{ label: 'Retry', onClick: run \} \}\)/);
+  assert.doesNotMatch(appJs, /showToast\((err|e|e2|error)\.message/, 'error messages use showError');
 });
 
 test('tabs: one tab or none renders no tab row (no gap above the content)', () => {
@@ -244,12 +287,14 @@ test('Profile sections: accurate headings, each a collapsibleSection with matchi
   assert.match(css, /:is\(\.tc-connect-ways, \.tc-profile-sections\) > \.tc-settings-accordion\.is-open > \.tc-settings-accordion-body \{ animation: tc-fade-in/);
 });
 
-test('Keep notifications until dismissed: a device setting that keeps every toast, with a Dismiss button', () => {
+test('Keep notifications until dismissed: a device setting that keeps every toast, with a Dismiss button', async () => {
   assert.match(profileFn, /label: 'Keep notifications until dismissed'/);
   assert.match(profileFn, /localStorage\.setItem\(KEEP_TOASTS_KEY, on \? '1' : '0'\)/);
-  assert.match(appJs, /ui\.toast\(\$\('tc-toast'\), msg, \{ action, persistent: keepToasts\(\) \}\)/);
+  assert.match(appJs, /ui\.toast\(\$\('tc-toast'\), msg, \{ action, error, persistent: keepToasts\(\) \}\)/);
   const host = mount(ui.el('div', { hidden: true }));
-  ui.toast(host, 'Saved', { persistent: true });
+  ui.toast(host, 'Saved', { persistent: true, duration: 20 });
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(host.hidden, false, 'kept: no timer with the setting on');
   assert.equal(host.dataset.sticky, '1');
   const close = host.querySelector('[aria-label="Dismiss message"]');
   assert.ok(close, 'a dismiss button');

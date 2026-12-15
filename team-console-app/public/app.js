@@ -221,8 +221,13 @@ function keepToasts() {
 }
 
 /** A short message at the bottom of the page; `action` adds one button (for example Retry). See ui.toast. */
-function showToast(msg, { action = null } = {}) {
-  ui.toast($('tc-toast'), msg, { action, persistent: keepToasts() });
+function showToast(msg, { action = null, error = false } = {}) {
+  ui.toast($('tc-toast'), msg, { action, error, persistent: keepToasts() });
+}
+
+/** A failure (a save, deploy or import that didn't work, IBM Cloud or the network unreachable): role="alert". */
+function showError(msg, { action = null } = {}) {
+  showToast(msg, { action, error: true });
 }
 
 async function copyText(text, label = 'Copied to clipboard', triggerEl = null) {
@@ -244,7 +249,7 @@ async function copyText(text, label = 'Copied to clipboard', triggerEl = null) {
     }
     showToast(label);
   } catch {
-    showToast('Copy failed — select text manually');
+    showError('Copy failed — select text manually');
   }
 }
 
@@ -355,7 +360,7 @@ async function optimistic({ key = '', apply, request, reconcile, rollback, contr
   try {
     undo = apply ? apply() : null;
   } catch (err) {
-    showToast(err.message);
+    showError(err.message);
     return { ok: false, error: err };
   }
   if (key) inFlight.add(key);
@@ -391,7 +396,7 @@ async function optimistic({ key = '', apply, request, reconcile, rollback, contr
     }
     if (onFailure) onFailure(err);
     setSaveState('error', 'Not saved');
-    showToast(err.message || 'Not saved', { action: { label: 'Retry', onClick: run } });
+    showError(err.message || 'Not saved', { action: { label: 'Retry', onClick: run } });
     return { ok: false, error: err };
   } finally {
     pendingSaves.delete(pending);
@@ -711,7 +716,7 @@ function renderBroadcast() {
             api('/api/broadcast/dismiss', { method: 'POST', body: '{}' }).catch((err) => {
               state.broadcastInfo = before;
               renderBroadcast();
-              showToast(`Couldn’t dismiss: ${err.message}`);
+              showError(`Couldn’t dismiss: ${err.message}`);
             });
           }
         })
@@ -730,7 +735,7 @@ function renderBroadcast() {
     host.appendChild(
       el('div', { class: 'tc-broadcast-nudge', role: 'status' }, [
         el('span', { text: 'Admins only: this broadcast has run for over 3 days with no end time. Still needed?' }),
-        el('button', { type: 'button', class: 'tc-broadcast-btn', text: 'Keep it', onClick: () => api('/api/broadcast/keep', { method: 'POST', body: '{}' }).then(loadBroadcast).catch((err) => showToast(err.message)) }),
+        el('button', { type: 'button', class: 'tc-broadcast-btn', text: 'Keep it', onClick: () => api('/api/broadcast/keep', { method: 'POST', body: '{}' }).then(loadBroadcast).catch((err) => showError(err.message)) }),
         el('button', { type: 'button', class: 'tc-broadcast-btn', text: 'Clear it', onClick: () => clearBroadcast() })
       ])
     );
@@ -747,7 +752,7 @@ function clearBroadcast() {
     .catch((err) => {
       state.broadcastInfo = before;
       renderBroadcast();
-      showToast(`Couldn’t clear: ${err.message}`);
+      showError(`Couldn’t clear: ${err.message}`);
     });
 }
 
@@ -830,7 +835,7 @@ function renderBroadcastPanel(body, onRefresh = () => {}, section = (title, subt
         showToast(cur ? 'Broadcast updated' : 'Broadcast posted');
         onRefresh();
       } catch (err) {
-        showToast(err.message);
+        showError(err.message);
         ev.currentTarget.disabled = false;
       }
     }
@@ -975,7 +980,7 @@ function openActivityDrawer() {
               } catch (err) {
                 execBtn.disabled = false;
                 execBtn.textContent = canRollbackRepo && rollbackGoverned ? 'Open rollback PR' : 'Confirm rollback';
-                showToast(err.message);
+                showError(err.message);
               }
             });
 
@@ -1549,8 +1554,8 @@ function createDictationButton(input, { className = 'tc-chat-icon-btn' } = {}) {
       input.dispatchEvent(new Event('input'));
     };
     recognizer.onerror = (ev) => {
-      if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') showToast('Microphone access was blocked. Allow it for this site in your browser to dictate.');
-      else if (ev.error !== 'aborted' && ev.error !== 'no-speech') showToast(`Dictation stopped (${ev.error}).`);
+      if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') showError('Microphone access was blocked. Allow it for this site in your browser to dictate.');
+      else if (ev.error !== 'aborted' && ev.error !== 'no-speech') showError(`Dictation stopped (${ev.error}).`);
     };
     recognizer.onend = () => {
       recognizer = null;
@@ -2305,7 +2310,7 @@ function renderInlineAvatarEditor(hostEl, currentAvatarUrl, onSaved, { targetNam
             await onSaved();
             showToast('Reset avatar');
           } catch (err) {
-            showToast(err.message);
+            showError(err.message);
           }
         }
       })
@@ -2336,7 +2341,7 @@ function renderInlineAvatarEditor(hostEl, currentAvatarUrl, onSaved, { targetNam
         await onSaved();
         showToast(isMember ? `Updated avatar for ${targetName || targetEmail}` : 'Saved Teamspace avatar');
       } catch (err) {
-        showToast(err.message);
+        showError(err.message);
       }
     };
     reader.readAsDataURL(f);
@@ -2741,7 +2746,7 @@ function projectStatusDetails(proj) {
           type: 'button',
           class: 'tc-btn-subtle tc-btn-xs',
           text: 'Refresh status',
-          onClick: () => { closeProjectStatusPopover(); loadProjects().then(renderProjects).catch((e) => showToast(e.message)); }
+          onClick: () => { closeProjectStatusPopover(); loadProjects().then(renderProjects).catch((e) => showError(e.message)); }
         })
       ]
     };
@@ -3198,7 +3203,7 @@ function projectOwnerRow(proj) {
           openProjectOutputsDrawer(proj.id);
         } catch (err) {
           save.disabled = false;
-          showToast(err?.message || "Couldn't change the owner. Try again.");
+          showError(err?.message || "Couldn't change the owner. Try again.");
         }
       }
     });
@@ -3995,7 +4000,7 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
                     reqBtn.textContent = r.already ? 'Already asked today' : 'Asked. Admins will see it in Activity';
                   } catch (e) {
                     reqBtn.disabled = false;
-                    showToast(e.message);
+                    showError(e.message);
                   }
                 });
                 actRow.appendChild(reqBtn);
@@ -4097,7 +4102,7 @@ function openChatDrawer(initialPrompt = '', { prefill = '' } = {}) {
           state.aiUsage = { ...err.data.allowance, aiEnabled: true };
           renderAiMeter();
         }
-        showToast(err.message);
+        showError(err.message);
         if (!flow.steps.some(Boolean)) {
           flow.index = index;
           msg.content = `Error: ${err.message}`;
@@ -4207,7 +4212,7 @@ async function saveToTeamNotes(text, btn) {
     if (btn) btn.textContent = governed ? 'Pull request opened' : 'Saved to team notes';
   } catch (err) {
     if (btn) btn.disabled = false;
-    showToast(err.message);
+    showError(err.message);
   }
 }
 
@@ -4287,7 +4292,7 @@ function renderImportProjectPanel(body) {
       try {
         await check(project);
       } catch (err) {
-        showToast(err.message);
+        showError(err.message);
       } finally {
         checkBtn.disabled = false;
       }
@@ -4318,7 +4323,7 @@ function renderImportProjectPanel(body) {
     try {
       await check(refIn.value);
     } catch (err) {
-      showToast(err.message);
+      showError(err.message);
     } finally {
       findBtn.disabled = false;
     }
@@ -4344,7 +4349,7 @@ function renderImportProjectPanel(body) {
           const addBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Add to team' });
           addBtn.addEventListener('click', () => {
             addBtn.disabled = true;
-            check(p.id).catch((e) => { addBtn.disabled = false; showToast(e.message); }).then(() => addBtn.closest('.tc-suggest-row')?.remove());
+            check(p.id).catch((e) => { addBtn.disabled = false; showError(e.message); }).then(() => addBtn.closest('.tc-suggest-row')?.remove());
           });
           suggestBox.append(
             el('div', { class: 'tc-suggest-row' }, [
@@ -4488,7 +4493,7 @@ function openNewProjectDrawer(initialTab = 'team') {
         nextOffset = Number.isFinite(page.nextOffset) ? page.nextOffset : null;
         if (!q) state.publicCatalogDAs = publicDAs;
       } catch (err) {
-        if (seq === searchSeq) showToast(err.message);
+        if (seq === searchSeq) showError(err.message);
       } finally {
         if (seq === searchSeq) {
           loadingPublic = false;
@@ -7028,8 +7033,8 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         );
       }
       else if (tab === 'broadcast') renderBroadcastPanel(panel, renderPanel, settingsAccordion);
-      else if (tab === 'ai') renderWorkspaceTab().catch((e) => showToast(e.message));
-      else renderRepoTab(tab).catch((e) => showToast(e.message));
+      else if (tab === 'ai') renderWorkspaceTab().catch((e) => showError(e.message));
+      else renderRepoTab(tab).catch((e) => showError(e.message));
     }
 
     async function renderRepoTab(section = 'repo') {
@@ -7084,7 +7089,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
             await loadWorkspace();
             showToast('Repo linked');
           } catch (err) {
-            showToast(err.message);
+            showError(err.message);
           }
           renderPanel();
         }
@@ -7095,7 +7100,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
             confirmText: 'Click again to unlink',
             className: 'tc-btn-subtle tc-btn-sm tc-btn-danger',
             onConfirm: async () => {
-              await api('/api/repo', { method: 'PUT', body: JSON.stringify({ disconnect: true }) }).catch((err) => showToast(err.message));
+              await api('/api/repo', { method: 'PUT', body: JSON.stringify({ disconnect: true }) }).catch((err) => showError(err.message));
               await loadWorkspace();
               renderPanel();
             }
@@ -7166,7 +7171,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
               if (r.noChange) showToast('The repo already matches this console.');
               else await afterRepoEdit(r);
             } catch (err) {
-              showToast(err.message);
+              showError(err.message);
             }
             renderPanel();
           }
@@ -7230,7 +7235,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
                     class: 'tc-btn-subtle tc-btn-xs',
                     text: 'Merge (demo)',
                     onClick: async () => {
-                      await api('/api/demo/repo/merge', { method: 'POST', body: JSON.stringify({ number: pr.number }) }).catch((err) => showToast(err.message));
+                      await api('/api/demo/repo/merge', { method: 'POST', body: JSON.stringify({ number: pr.number }) }).catch((err) => showError(err.message));
                       await loadWorkspace();
                       showToast(`Merged PR #${pr.number} and applied it`);
                       renderPanel();
@@ -7276,7 +7281,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
                             showToast(`Restored ${c.shortSha}`);
                           }
                         } catch (err) {
-                          showToast(err.message);
+                          showError(err.message);
                         }
                         renderPanel();
                       }
@@ -7468,7 +7473,7 @@ function memberSkillsView(panel) {
           try {
             const text = (await api(`/api/skills/${encodeURIComponent(s.name)}`)).content || '';
             viewer.append(el('pre', { class: 'tc-code-pre tc-skill-body', tabindex: '0', text }));
-          } catch (err) { showToast(err.message); }
+          } catch (err) { showError(err.message); }
         }
       }
     });
@@ -7498,7 +7503,7 @@ function memberSkillsView(panel) {
       form.reset();
       form.hidden = true;
       showToast('Suggestion sent. An Admin will review it.');
-    } catch (err) { showToast(err.message); }
+    } catch (err) { showError(err.message); }
   });
   const suggestBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Suggest a skill', onClick: () => { form.hidden = !form.hidden; if (!form.hidden) nameIn.focus(); } });
   panel.append(
@@ -7565,7 +7570,7 @@ async function renderSkillsTab(panel, renderPanel, isCurrent, { openAdd = false,
         await afterRepoEdit(deleted, `Deleted skill ${editorMode}`);
         renderPanel();
       } catch (err) {
-        showToast(err.message);
+        showError(err.message);
       }
     }
   });
@@ -7601,7 +7606,7 @@ async function renderSkillsTab(panel, renderPanel, isCurrent, { openAdd = false,
         renderPanel();
       } catch (err) {
         saveSkillBtn.disabled = false;
-        showToast(err.message);
+        showError(err.message);
       }
     }
   });
@@ -7693,7 +7698,7 @@ Output a concise update with:
       panel.closest('.tc-drawer-body')?.scrollTo({ top: 0, behavior: 'smooth' });
       contentArea.focus();
     } catch (err) {
-      showToast(err.message);
+      showError(err.message);
     }
   }
 
@@ -7713,7 +7718,7 @@ Output a concise update with:
       try {
         viewing.set(key, await load());
       } catch (err) {
-        showToast(err.message);
+        showError(err.message);
       }
     }
     renderTab();
@@ -7833,7 +7838,7 @@ Output a concise update with:
               if (isCurrent()) renderPanel();
             } catch (err) {
               e.currentTarget.disabled = false;
-              showToast(err.message);
+              showError(err.message);
             }
           }
         });
@@ -8020,7 +8025,7 @@ async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysCha
           try {
             resolve(await go(true));
           } catch (e2) {
-            showToast(e2.message);
+            showError(e2.message);
             btn.disabled = false;
           }
         });
@@ -8110,7 +8115,7 @@ async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysCha
         el('button', { type: 'button', class: 'tc-link-btn', text: 'Copy a setup prompt that reads the key from the variable', onClick: (e) => copyText(setupPrompt, 'Copied prompt', e.currentTarget) })
       );
     };
-    access?.sel.addEventListener('change', () => draw().catch((e) => showToast(e.message)));
+    access?.sel.addEventListener('change', () => draw().catch((e) => showError(e.message)));
     await draw();
   }
 
@@ -8151,11 +8156,11 @@ async function renderConnectTab(panel, { canMint, setupPrompt, kitUrl, onKeysCha
     return p;
   }
   function showWayBody(id) {
-    if (id === 'orchestrate') return orchestrateBody(actionBox).catch((e) => showToast(e.message));
-    if (id === 'ci') return envKeyBody(actionBox, 'ci', 'CI').catch((e) => showToast(e.message));
-    if (id === 'other-key') return envKeyBody(actionBox, 'other-key', 'MCP client').catch((e) => showToast(e.message));
+    if (id === 'orchestrate') return orchestrateBody(actionBox).catch((e) => showError(e.message));
+    if (id === 'ci') return envKeyBody(actionBox, 'ci', 'CI').catch((e) => showError(e.message));
+    if (id === 'other-key') return envKeyBody(actionBox, 'other-key', 'MCP client').catch((e) => showError(e.message));
     const a = clientAction(id, { mcpUrl, oauth });
-    if (a.kind === 'key') return envKeyBody(actionBox, id, id === 'other' ? 'MCP client' : agentClientById(id).name).catch((e) => showToast(e.message));
+    if (a.kind === 'key') return envKeyBody(actionBox, id, id === 'other' ? 'MCP client' : agentClientById(id).name).catch((e) => showError(e.message));
     if (a.kind === 'command') {
       actionBox.replaceChildren(ui.copyField(a.text, { ariaLabel: 'Copy command' }), el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Run it in a terminal, then start Claude Code and sign in when it asks.' }));
     } else if (a.kind === 'json') {
@@ -8367,7 +8372,7 @@ async function renderAccessTab(panel, { admin, onKeysChanged }) {
                 await refresh();
                 loadTeam().catch(() => {});
               } catch (err) {
-                showToast(err.message);
+                showError(err.message);
               }
             }
           }),
@@ -8383,7 +8388,7 @@ async function renderAccessTab(panel, { admin, onKeysChanged }) {
                 loadTeam().catch(() => {});
                 showToast(`Revoked ${t.label}`);
               } catch (err) {
-                showToast(err.message);
+                showError(err.message);
               }
             }
           })
@@ -8456,7 +8461,7 @@ function openConnectAiDrawer(initialTab, { openAddSkill = false, initialName = '
         const presetName = autoSkillName;
         autoOpenAddSkill = false;
         autoSkillName = '';
-        renderSkillsTab(panel, renderPanel, () => state.activeDrawer === 'connect-ai' && view === 'skills', { openAdd, initialName: presetName }).catch((e) => showToast(e.message));
+        renderSkillsTab(panel, renderPanel, () => state.activeDrawer === 'connect-ai' && view === 'skills', { openAdd, initialName: presetName }).catch((e) => showError(e.message));
         return;
       }
       if (view === 'connect') {
@@ -8464,10 +8469,10 @@ function openConnectAiDrawer(initialTab, { openAddSkill = false, initialName = '
         initialClient = '';
         renderConnectTab(panel, { canMint, setupPrompt, kitUrl, initialClient: presetClient, onKeysChanged: () => api('/api/mcp-tokens').then((r) => setCount((r.tokens || []).filter((t) => t.active).length)).catch(() => {}), onSeeAccess: () => switcher.select('access', { focus: true }) })
           .then((ctl) => { connectCtl = ctl; })
-          .catch((e) => showToast(e.message));
+          .catch((e) => showError(e.message));
         return;
       }
-      renderAccessTab(panel, { admin, onKeysChanged: setCount }).catch((e) => showToast(e.message));
+      renderAccessTab(panel, { admin, onKeysChanged: setCount }).catch((e) => showError(e.message));
     }
     body.append(switcher.element, panel);
     renderPanel();
@@ -9128,7 +9133,7 @@ function openProfileDrawer() {
               await api('/api/sessions/sign-out-all', { method: 'POST' });
               window.location.href = me.loginUrl || '/auth/login';
             } catch (err) {
-              showToast(err.message);
+              showError(err.message);
             }
           }
         })
@@ -9751,7 +9756,7 @@ function wireEvents() {
 
   $('tc-status-scope-btn').addEventListener('click', async () => {
     state.statusShowAll = !state.statusShowAll;
-    await refreshStatus().catch((err) => showToast(err.message));
+    await refreshStatus().catch((err) => showError(err.message));
   });
 
   $('tc-btn-team').addEventListener('click', openTeamDrawer);
@@ -9781,7 +9786,7 @@ function wireEvents() {
 Promise.race([setIconPack(document.documentElement.dataset.iconPack), new Promise((r) => setTimeout(r, 1500))]).finally(() => {
   wireEvents();
   loadWorkspace().catch((err) => {
-    showToast(err.message || 'Failed to load workspace');
+    showError(err.message || 'Failed to load workspace');
   });
 });
 
