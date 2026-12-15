@@ -1061,7 +1061,7 @@ export function createApp(overrides = {}, deps = {}) {
     return `${config.siteOrigin}${signInPath('/')}`;
   }
 
-  /** Who just set a password: 'owner', 'colleague', or 'unknown' when App ID can't say (then the page offers both). */
+  /** Who this is after they set a password ('owner' or 'colleague'); 'unknown' when App ID can't say, and the page offers both. */
   async function passwordAudience(uuid) {
     if (config.colleagueAccess !== 'invite') return 'owner';
     try {
