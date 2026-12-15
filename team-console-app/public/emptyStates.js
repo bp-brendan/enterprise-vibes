@@ -66,7 +66,7 @@ export function emptyCopy(key, ctx = {}) {
     case 'customApps':
       if (q) return { text: `No apps match “${q}”.` };
       return admin
-        ? { text: 'No custom apps yet. Add your team’s own tools (any https:// link) and choose who sees them.' }
+        ? { text: 'No custom apps yet. Add your team’s own tools (any https:// link) and choose who sees them.', actionLabel: 'Add custom app' }
         : { text: 'No custom apps yet. Tools your Admins add show here.' };
     case 'appsNoMatch':
       return { text: q ? `No apps match “${q}”. Try another word or filter.` : 'No apps in this filter.' };

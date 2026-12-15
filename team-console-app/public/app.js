@@ -4097,12 +4097,12 @@ function renderCatchUpNudge() {
 /* Import a project the person can reach in IBM Cloud but the team can't: Teamspace lists the exact access to grant
    (the person grants it with their own IBM Cloud rights), then checks; once Teamspace can see it, it is on everyone's list. */
 function renderImportProjectPanel(body) {
-  const refIn = el('input', { type: 'text', class: 'tc-input', autocomplete: 'off', placeholder: 'https://cloud.ibm.com/projects/…' });
+  const refIn = el('input', { type: 'text', id: 'tc-import-ref', class: 'tc-input', autocomplete: 'off', placeholder: 'https://cloud.ibm.com/projects/…' });
   const result = el('div', { style: 'display:flex;flex-direction:column;gap:0.75rem;' });
   const findBtn = el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm', text: 'Continue' });
   const form = el('form', { class: 'tc-settings-section' }, [
     el('div', { class: 'tc-field' }, [
-      el('label', { class: 'tc-label', text: 'Project link or ID' }),
+      el('label', { class: 'tc-label', for: 'tc-import-ref', text: 'Project link or ID' }),
       refIn,
       el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Open the project in cloud.ibm.com/projects and copy the address, its ID or its CRN.' })
     ]),
@@ -8022,8 +8022,11 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
           .sort((x, y) => (tab === 'custom' ? x.i - y.i : x.a.name.localeCompare(y.a.name, undefined, { sensitivity: 'base', numeric: true })))
           .map(({ a }) => a);
 
+        if (customHeadBtn) customHeadBtn.hidden = readOnly || (tab === 'custom' && !q && !apps.length);
         if (!apps.length) {
-          listWrap.appendChild(tab === 'custom' ? emptyView('customApps', { query: q }) : emptyView('appsNoMatch', { query: q }));
+          listWrap.appendChild(tab === 'custom'
+            ? emptyView('customApps', { query: q }, admin && !readOnly && !q ? () => openCustomForm() : null)
+            : emptyView('appsNoMatch', { query: q }));
           return;
         }
         const customIds = (state.config?.apps || []).filter(isCustomApp).map((a) => a.id);
@@ -8105,81 +8108,33 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
               ])) : null
             ]);
             const isCustom = appItem.id.startsWith('custom-');
-            let statusEditor = null;
-            let statusBtn = null;
-            if (isCustom) {
-              const statusInput = el('input', {
-                type: 'url',
-                class: 'tc-input',
-                placeholder: 'https://.../status.json (JSON, Statuspage, or RSS)',
-                value: appItem.statusUrl || ''
-              });
-              statusEditor = el('form', { class: 'tc-app-status-edit', hidden: true }, [
-                el('div', { class: 'tc-muted-sm', text: 'Status API / webhook feed (JSON {"status":"ok|degraded|down","message":"..."}, Statuspage JSON, or RSS):' }),
-                el('div', { class: 'tc-app-status-edit-row' }, [
-                  statusInput,
-                  el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm', text: 'Save' })
-                ])
-              ]);
-              statusEditor.addEventListener('submit', (e) => {
-                e.preventDefault();
-                const nextStatusUrl = statusInput.value.trim();
-                const nextApps = (state.config?.apps || []).map((a) =>
-                  a.id === appItem.id ? { ...a, statusUrl: nextStatusUrl } : a
-                );
-                saveConfigPatch(
-                  { apps: nextApps },
-                  {
-                    redraw: () => {
-                      drawList();
-                      refreshStatus().catch(() => {});
-                    },
-                    key: `app-status:${appItem.id}`,
-                    saved: nextStatusUrl ? `Updated status feed for ${appItem.name}` : `Cleared status feed for ${appItem.name}`
-                  }
-                );
-              });
-              statusBtn = el('button', {
-                type: 'button',
-                class: 'tc-btn-subtle tc-btn-xs',
-                text: appItem.statusUrl ? 'Status ✓' : 'Status URL',
-                title: appItem.statusUrl ? `Status feed: ${appItem.statusUrl}` : 'Add status API / webhook URL to feed status pulse',
-                onClick: () => {
-                  statusEditor.hidden = !statusEditor.hidden;
-                  if (!statusEditor.hidden) statusInput.focus();
-                }
-              });
-            }
             const pos = customIds.indexOf(appItem.id);
+            const removeApp = () => {
+              const nextApps = (state.config?.apps || []).filter((a) => a.id !== appItem.id);
+              saveConfigPatch({ apps: nextApps }, { redraw: () => (drawTabs(), drawList()), key: `app-vis:${appItem.id}`, saved: `Removed ${appItem.name}` });
+            };
+            // Custom apps: Edit, then ⋯ (open the status feed, remove), then Move up / Move down at the right end.
             const customTools = isCustom && !readOnly
               ? [
-                  el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Edit', 'aria-label': `Edit ${appItem.name}`, onClick: () => openCustomForm(appItem) })
+                  el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Edit', 'aria-label': `Edit ${appItem.name}`, onClick: () => openCustomForm(appItem) }),
+                  ui.overflowMenu({
+                    label: `More actions for ${appItem.name}`,
+                    items: [
+                      appItem.statusUrl ? { text: 'Open status feed ↗', href: appItem.statusUrl } : null,
+                      { text: 'Remove app', danger: true, confirmText: 'Click again to remove', disabled: isInFlight(`app-vis:${appItem.id}`), onSelect: removeApp }
+                    ]
+                  })
                 ]
               : [];
-            // Move up / Move down sit at the right end of the row, like every reorderable list.
             const customOrder = isCustom && !readOnly && customIds.length > 1
               ? ui.reorderControls({ label: appItem.name, index: pos, total: customIds.length, disabled: isInFlight('app-order-custom'), onMove: (d) => moveCustom(appItem.id, d) })
               : null;
             const footerRow = el('div', { class: 'tc-app-picker-footer' }, [
               el('div', { class: 'tc-app-picker-seg' }, [seg]),
-              statusBtn,
               ...customTools,
-              isCustom && !readOnly
-                ? ui.confirmButton({
-                    text: 'Remove',
-                    confirmText: 'Click again to remove',
-                    ariaLabel: `Remove ${appItem.name}`,
-                    disabled: isInFlight(`app-vis:${appItem.id}`),
-                    onConfirm: () => {
-                      const nextApps = (state.config?.apps || []).filter((a) => a.id !== appItem.id);
-                      saveConfigPatch({ apps: nextApps }, { redraw: () => (drawTabs(), drawList()), key: `app-vis:${appItem.id}`, saved: `Removed ${appItem.name}` });
-                    }
-                  })
-                : null,
               customOrder
             ]);
             card.appendChild(footerRow);
-            if (statusEditor) card.appendChild(statusEditor);
             if (visOpts && justIncluded === appItem.id) {
               justIncluded = null;
               const node = visOpts;
@@ -8225,6 +8180,8 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
 
       let customSection = null;
       let openCustomForm = () => {};
+      let closeCustomFormRef = null;
+      let customHeadBtn = null;
       const readOnlyNote = admin && readOnly ? repoReadOnlyNotice() : null;
       /** Move a custom app up or down among the custom apps (a team setting, so it may go to the repo). */
       function moveCustom(id, dir) {
@@ -8238,19 +8195,27 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
       }
 
       if (admin) {
-        customSection = el('div', { style: 'display:flex;flex-direction:column;gap:0.55rem;' });
+        customSection = el('div', { class: 'tc-custom-apps' });
         if (readOnlyNote) customSection.append(readOnlyNote);
-        const toggleCustomBtn = el('button', {
-          type: 'button',
-          class: 'tc-btn-subtle',
-          style: 'align-self:flex-start;',
-          text: '+ Add custom app'
-        });
+        // One clear secondary action in the list header; the empty state offers it as its primary action instead.
+        const toggleCustomBtn = ui.headerButton({ text: '+ Add custom app' });
+        customHeadBtn = toggleCustomBtn;
+        const listHead = ui.sectionHeader({ title: 'Custom apps', actions: [toggleCustomBtn] });
+        listHead.classList.add('tc-custom-apps-head');
 
-        const customForm = el('form', { class: 'tc-list-box', hidden: true });
-        const nameIn = el('input', { type: 'text', class: 'tc-input', placeholder: 'App name', required: true });
-        const descIn = el('input', { type: 'text', class: 'tc-input', placeholder: 'Short description' });
-        const urlIn = el('input', { type: 'url', class: 'tc-input', placeholder: 'https://... (paste to preview)', 'aria-label': 'App link', required: true });
+        const fid = (n) => `tc-custom-app-${n}`;
+        const field = (id, label, input, help = '') => {
+          input.id = id;
+          const helpNode = help ? el('p', { class: 'tc-field-note', id: `${id}-help`, text: help }) : null;
+          if (helpNode) input.setAttribute('aria-describedby', helpNode.id);
+          return el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', for: id, text: label }), input, helpNode]);
+        };
+        const customForm = el('form', { class: 'tc-custom-app-form', hidden: true, novalidate: true });
+        const nameIn = el('input', { type: 'text', class: 'tc-input', maxlength: 60, required: true });
+        const descIn = el('input', { type: 'text', class: 'tc-input', maxlength: 100 });
+        const nameError = el('p', { class: 'tc-field-note is-blocking', id: `${fid('name')}-error`, hidden: true, text: 'Enter a name for the app.' });
+        const urlIn = el('input', { type: 'url', class: 'tc-input', placeholder: 'https://tools.example.com', required: true });
+        const urlError = el('p', { class: 'tc-field-note is-blocking', id: `${fid('url')}-error`, hidden: true, text: 'Enter a link that starts with https://' });
         const previewSlot = el('div', { class: 'tc-link-preview-slot' });
         const preview = linkPreviewer(previewSlot, {
           fallbackIcon: () => createAppIconElement({ icon: iconIn.value || DEFAULT_CUSTOM_ICON }),
@@ -8261,41 +8226,58 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
           }
         });
         urlIn.addEventListener('paste', () => setTimeout(() => preview.run(urlIn.value), 0));
-        const statusUrlIn = el('input', { type: 'url', class: 'tc-input', placeholder: 'Status API / webhook URL (JSON, Statuspage, or RSS — optional)' });
-        const statusHelp = el('div', {
-          class: 'tc-muted-sm',
-          text: 'Optional: HTTPS endpoint returning {"status":"ok|degraded|down","message":"..."}, Statuspage JSON, or RSS to feed status pulse.'
-        });
+        urlIn.addEventListener('input', () => { urlError.hidden = true; urlIn.removeAttribute('aria-invalid'); });
+        const statusUrlIn = el('input', { type: 'url', class: 'tc-input', placeholder: 'https://' });
         const iconIn = createIconPicker({ label: 'Icon' });
         const visIn = el('select', { class: 'tc-select' }, [
-          el('option', { value: 'included', text: 'Included (Home for all)' }),
+          el('option', { value: 'included', text: 'Show to everyone' }),
           el('option', { value: 'available', text: 'Members can add it' }),
-          el('option', { value: 'excluded', text: 'Excluded (Hidden)' })
+          el('option', { value: 'excluded', text: 'Off (hidden)' })
         ]);
-        const badgeIn = el('input', { type: 'text', class: 'tc-input', placeholder: 'Optional badge (e.g. New)' });
+        const badgeIn = el('input', { type: 'text', class: 'tc-input', maxlength: 12 });
         const catBoxes = Object.entries(APP_CATEGORY_LABELS).map(([id, text]) =>
           el('label', { class: 'tc-cat-check' }, [el('input', { type: 'checkbox', value: id }), el('span', { text })])
         );
-        const catField = el('fieldset', { class: 'tc-cat-fieldset' }, [el('legend', { class: 'tc-muted-sm', text: 'Use cases (optional)' }), ...catBoxes]);
-        const closeCustomForm = () => {
+        const catField = el('fieldset', { class: 'tc-cat-fieldset' }, [el('legend', { class: 'tc-label', text: 'Use cases' }), ...catBoxes]);
+        const moreOpts = ui.disclosure({
+          className: 'tc-settings-details',
+          bodyClass: 'tc-settings-details-body',
+          head: [el('span', { text: 'More options' })],
+          body: [
+            field(fid('status'), 'Status feed (optional)', statusUrlIn, 'Feeds the status pulse: JSON {"status":"ok|degraded|down","message":"…"}, Statuspage JSON or RSS.'),
+            field(fid('badge'), 'Badge (optional)', badgeIn, 'A short tag on the tile, like New.'),
+            catField
+          ]
+        });
+        const closeCustomForm = (focus = true) => {
           customForm.hidden = true;
-          toggleCustomBtn.hidden = readOnly;
+          nameError.hidden = true;
+          listHead.hidden = false;
+          listWrap.hidden = false;
           customForm.reset();
+          urlError.hidden = true;
+          urlIn.removeAttribute('aria-invalid');
           editingId = null;
           preview.clear();
+          drawList();
+          if (focus) (toggleCustomBtn.hidden ? listWrap.querySelector('button') : toggleCustomBtn)?.focus();
         };
-        const cancelCustomBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Cancel', onClick: closeCustomForm });
-        const formTitle = el('strong', { style: 'font-size:0.86rem;', text: 'Add a custom app' });
+        closeCustomFormRef = closeCustomForm;
+        const cancelCustomBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Cancel', onClick: () => closeCustomForm() });
+        const formTitle = el('h3', { class: 'tc-settings-section-title', text: 'Add custom app' });
         const formSubmit = el('button', { type: 'submit', class: 'tc-pill-cta tc-btn-sm', text: 'Add app' });
+        const deleteSlot = el('div', { class: 'tc-btn-group' });
+        customForm.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); closeCustomForm(); } });
 
-        /** Open the form empty (add) or filled in from an app (edit). */
+        /** Open the form empty (add) or filled in from an app (edit). It takes the list's place while open. */
         openCustomForm = (appItem = null) => {
           customForm.reset();
           iconIn.value = DEFAULT_CUSTOM_ICON;
           preview.clear();
           editingId = appItem?.id || null;
-          formTitle.textContent = appItem ? `Edit ${appItem.name}` : 'Add a custom app';
-          formSubmit.textContent = appItem ? 'Save app' : 'Add app';
+          formTitle.textContent = appItem ? `Edit ${appItem.name}` : 'Add custom app';
+          formSubmit.textContent = appItem ? 'Save' : 'Add app';
+          deleteSlot.replaceChildren();
           if (appItem) {
             nameIn.value = appItem.name || '';
             descIn.value = appItem.description || '';
@@ -8309,36 +8291,63 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
               const input = b.querySelector('input');
               input.checked = (appItem.categories || []).includes(input.value);
             }
+            deleteSlot.append(ui.confirmButton({
+              text: 'Delete',
+              confirmText: 'Click again to delete',
+              className: 'tc-btn-subtle tc-btn-sm tc-btn-danger',
+              ariaLabel: `Delete ${appItem.name}`,
+              onConfirm: () => {
+                const nextApps = (state.config?.apps || []).filter((a) => a.id !== appItem.id);
+                saveConfigPatch({ apps: nextApps }, { redraw: () => (drawTabs(), drawList()), key: `app-vis:${appItem.id}`, saved: `Removed ${appItem.name}` })
+                  .then((r) => { if (r.ok) closeCustomForm(); });
+              }
+            }));
           }
           customForm.hidden = false;
-          toggleCustomBtn.hidden = true;
+          listHead.hidden = true;
+          listWrap.hidden = true;
+          searchIn.hidden = true;
           customForm.scrollIntoView({ block: 'nearest' });
-          nameIn.focus();
+          urlIn.focus();
         };
         toggleCustomBtn.addEventListener('click', () => openCustomForm());
 
         customForm.append(
           formTitle,
-          urlIn,
+          el('div', { class: 'tc-field' }, [
+            el('label', { class: 'tc-label', for: fid('url'), text: 'URL' }),
+            Object.assign(urlIn, { id: fid('url') }),
+            el('p', { class: 'tc-field-note', id: `${fid('url')}-help`, text: 'https link to the app — we’ll fill in the name and icon.' }),
+            urlError
+          ]),
           previewSlot,
-          nameIn,
-          descIn,
-          statusUrlIn,
-          statusHelp,
+          field(fid('name'), 'Name', nameIn),
+          nameError,
+          field(fid('desc'), 'Description (optional)', descIn),
           iconIn,
-          visIn,
-          badgeIn,
-          catField,
-          ui.actionRow({ start: [formSubmit, cancelCustomBtn] })
+          field(fid('vis'), 'Who can see it', visIn),
+          moreOpts,
+          ui.actionRow({ start: [formSubmit, cancelCustomBtn], end: [deleteSlot] })
         );
+        urlIn.setAttribute('aria-describedby', `${fid('url')}-help ${fid('url')}-error`);
         customForm.addEventListener('submit', (e) => {
           e.preventDefault();
           const url = urlIn.value.trim();
-          if (!/^https:\/\//i.test(url)) {
-            showToast('App links must start with https://');
+          if (!/^https:\/\/\S+/i.test(url)) {
+            urlError.hidden = false;
+            urlIn.setAttribute('aria-invalid', 'true');
             urlIn.focus();
             return;
           }
+          if (!nameIn.value.trim()) {
+            nameIn.setAttribute('aria-invalid', 'true');
+            nameIn.setAttribute('aria-describedby', nameError.id);
+            nameError.hidden = false;
+            nameIn.focus();
+            return;
+          }
+          nameIn.removeAttribute('aria-invalid');
+          nameError.hidden = true;
           const fields = {
             name: nameIn.value.trim(),
             description: descIn.value.trim(),
@@ -8363,10 +8372,10 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
             if (r.ok) closeCustomForm();
           });
         });
-        customSection.append(toggleCustomBtn, customForm);
+        customSection.append(listHead, customForm);
         toggleCustomBtn.hidden = readOnly;
         if (appsLocked) body.append(policyLockBadge('apps'));
-        body.append(tabs.element, infoBanner, customSection, ...(starterSlot ? [starterSlot] : []), searchIn, chipSlot, listWrap);
+        body.append(tabs.element, infoBanner, ...(starterSlot ? [starterSlot] : []), customSection, searchIn, chipSlot, listWrap);
       } else {
         if (appsLocked) body.append(policyLockBadge('apps'));
         body.append(tabs.element, infoBanner, ...(starterSlot ? [starterSlot] : []), searchIn, chipSlot, listWrap);
@@ -8381,11 +8390,13 @@ function openAppsDrawer(initialTab = 'ibm', { category: initialCategory = 'all',
         const tabCount = (state.config?.apps || []).filter((a) => isCustomApp(a) === custom && (admin || normalizeVisibility(a.visibility) !== 'excluded')).length;
         searchIn.hidden = tabCount < 6;
         if (customSection) customSection.hidden = !custom;
+        if (closeCustomFormRef && !custom) closeCustomFormRef(false);
+        listWrap.hidden = false;
         if (readOnlyNote) readOnlyNote.hidden = !custom;
         searchIn.placeholder = custom ? 'Search custom apps...' : 'Search IBM Cloud & SaaS apps...';
         infoBanner.textContent = custom
           ? admin
-            ? 'Your team’s own tools. Turn one on, then choose Show to everyone or Members can add it. Off apps stay hidden.'
+            ? 'Your team’s own tools: any https:// link. Turn one on and choose who sees it.'
             : 'Tools your Admins added. Turn on Show on my Home for the ones you use.'
           : admin
             ? 'Turn an app on to make it part of the team’s apps, then choose Show to everyone or Members can add it. Off apps stay hidden.'
@@ -8661,7 +8672,8 @@ function openEditShortcutsDrawer() {
       });
     }
     // Add an IBM Cloud page: paste any cloud.ibm.com link (labelled from its path, account noise removed) or pick one.
-    const pasteIn = el('input', { type: 'url', class: 'tc-input', placeholder: 'Paste a cloud.ibm.com or other https link', 'aria-label': 'Link to add', 'aria-describedby': 'tc-sc-paste-hint' });
+    const pasteIn = el('input', { type: 'url', class: 'tc-input', id: 'tc-sc-paste', placeholder: 'https://cloud.ibm.com/iam/groups', 'aria-describedby': 'tc-sc-paste-hint' });
+    const pasteLabel = el('label', { class: 'tc-label', for: 'tc-sc-paste', text: 'Link to add' });
     const pasteHint = el('div', { id: 'tc-sc-paste-hint', class: 'tc-muted-sm', 'aria-live': 'polite', text: 'The label comes from the page, e.g. /iam/groups → Access groups.' });
     // Other https links: on paste, the server reads the page for a name and an icon (linkPreviewer).
     const previewSlot = el('div', { class: 'tc-link-preview-slot' });
@@ -8713,6 +8725,7 @@ function openEditShortcutsDrawer() {
     pasteIn.addEventListener('input', updatePaste);
     const pasteForm = el('form', { class: 'tc-list-box tc-sc-paste' }, [
       el('strong', { style: 'font-size:0.86rem;', text: 'Add a link' }),
+      pasteLabel,
       el('div', { class: 'tc-sc-paste-row' }, [pasteIn, pasteAdd]),
       previewSlot,
       pasteHint,
