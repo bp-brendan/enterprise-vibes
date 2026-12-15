@@ -315,17 +315,20 @@ export function pictureSize(w, hgt) {
 const SLOW_IMAGE_MS = 8000;
 const hostOf = (url) => { try { return new URL(url).host; } catch { return 'the publisher’s site'; } };
 
-/** Save the picture as a PNG: only when its server allows reading it (CORS); otherwise the caller offers the original. */
-async function publisherPng(url, { width, height }) {
+/**
+ * The picture as a PNG, or a rejection when the browser won't let the page read it: the publisher's server has to allow
+ * it (CORS), and Chrome refuses SVGs with embedded HTML, as many published diagrams have. `probe` only finds out.
+ */
+async function publisherPng(url, { width, height }, { probe = false } = {}) {
   const img = new Image();
   img.crossOrigin = 'anonymous';
   img.referrerPolicy = 'no-referrer';
   img.src = url;
   await img.decode();
-  const k = Math.min(2, 8000 / Math.max(width, height));
+  const k = probe ? 8 / Math.max(width, height) : Math.min(2, 8000 / Math.max(width, height));
   const canvas = document.createElement('canvas');
-  canvas.width = Math.round(width * k);
-  canvas.height = Math.round(height * k);
+  canvas.width = Math.max(1, Math.round(width * k));
+  canvas.height = Math.max(1, Math.round(height * k));
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -364,6 +367,7 @@ function renderPublisherViewer(body, { diagrams, index, name, onPick }) {
     stage.world.replaceChildren();
     stage.miniWorld.replaceChildren();
     stage.canvas.setAttribute('aria-busy', 'true');
+    if (items.includes(png)) items.splice(items.indexOf(png), 1);
     status.hidden = false;
     status.replaceChildren(el('p', { text: 'Loading the publisher’s diagram…' }));
     const slow = setTimeout(() => {
@@ -381,6 +385,7 @@ function renderPublisherViewer(body, { diagrams, index, name, onPick }) {
       Object.assign(stage.world.style, { width: `${size.width}px`, height: `${size.height}px` });
       stage.canvas.removeAttribute('aria-busy');
       status.hidden = true;
+      offerPng(turn);
       stage.resize(size);
       stage.fit();
       if (first && flipFrom) flip(stage.canvas, flipFrom);
@@ -401,20 +406,21 @@ function renderPublisherViewer(body, { diagrams, index, name, onPick }) {
   }
 
   const pick = diagrams.length > 1 ? diagramPicker(diagrams, at, (i) => { at = i; onPick(i); load(); ui.announce(`Diagram ${i + 1} of ${diagrams.length}`); }) : null;
+  // PNG is offered only once it's known to work for this picture.
+  const png = { text: 'PNG', onSelect: async () => {
+    try { download(`${fileSafe(name)}-publisher-diagram.png`, await publisherPng(diagrams[at].url, size)); } catch { h.showToast('Couldn’t make the PNG. Open the original file and save it from there.'); }
+  } };
+  const items = [{ text: 'Original file (opens it to save) ↗', onSelect: () => window.open(diagrams[at].url, '_blank', 'noopener,noreferrer') }];
+  const offerPng = (turn) => publisherPng(diagrams[at].url, size, { probe: true }).then(() => { if (turn === run && !items.includes(png)) items.unshift(png); }, () => {});
   const downloads = ui.overflowMenu({
     label: 'Download',
     className: 'tc-arch-download',
-    items: [
-      { text: 'PNG', onSelect: async () => {
-        try { download(`${fileSafe(name)}-publisher-diagram.png`, await publisherPng(diagrams[at].url, size)); } catch { h.showToast('The publisher’s site doesn’t let Workplane copy this picture. Use Open original, then save it there.'); }
-      } },
-      { text: 'Open original ↗', onSelect: () => window.open(diagrams[at].url, '_blank', 'noopener,noreferrer') }
-    ]
+    items
   });
   const dlBtn = downloads.querySelector('.tc-overflow-btn');
   dlBtn.textContent = 'Download ▾';
   dlBtn.classList.add('tc-btn-subtle', 'tc-arch-btn');
-  dlBtn.title = 'Download: PNG, or open the publisher’s original file';
+  dlBtn.title = 'Download the publisher’s diagram';
   setHeadActions([fullScreenButton(() => stage.fit()), downloads]);
   body.appendChild(el('div', { class: 'tc-arch' }, [
     el('div', { class: 'tc-pub-head' }, [el('span', { class: 'tc-tag tc-tag-quiet', text: 'From the publisher' }), caption]),

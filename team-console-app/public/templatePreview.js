@@ -11,6 +11,10 @@ import { diagramPicker, estimatePicture, estimateSummary, openEstimate, openPubl
  */
 export function templatePreview({ el, ui, api, createExternalLink }, { item, variations = [], view, cache, fromPublic = false, stack }) {
   const box = el('div', { class: 'tc-da-preview' });
+  // A template lists a variation once per label it has had over its versions: one choice each, labelled as its newest
+  // version labels it once that's known (view.labels).
+  const choices = variations.filter((v, i) => variations.findIndex((x) => x.name === v.name) === i);
+  view.labels ||= {};
   const name = item.templateLabel || item.label;
 
   async function load() {
@@ -35,8 +39,8 @@ export function templatePreview({ el, ui, api, createExternalLink }, { item, var
 
   /** Which variation the preview is for (the version and its estimate are that variation's). */
   function picker() {
-    if (variations.length < 2) return null;
-    const select = el('select', { class: 'tc-select' }, variations.map((v) => el('option', { value: v.name, text: v.label || v.name, ...(v.name === view.flavor ? { selected: true } : {}) })));
+    if (choices.length < 2) return null;
+    const select = el('select', { class: 'tc-select' }, choices.map((v) => el('option', { value: v.name, text: view.labels[v.name] || v.label || v.name, ...(v.name === view.flavor ? { selected: true } : {}) })));
     select.addEventListener('change', () => {
       Object.assign(view, { flavor: select.value, index: 0 });
       load().then(() => box.querySelector('.tc-pub-pick select')?.focus());
@@ -47,6 +51,7 @@ export function templatePreview({ el, ui, api, createExternalLink }, { item, var
   function draw(data) {
     const diagrams = (data.architecture?.diagrams || []).filter((d) => /^https:\/\//i.test(d.url));
     const { estimate, style } = data;
+    if (view.flavor && data.architecture?.flavor) view.labels[view.flavor] = data.architecture.flavor;
     const tabs = [diagrams.length ? ['publisher', 'Publisher’s diagram'] : null, estimate ? ['estimate', 'What you’ll get'] : null].filter(Boolean);
     const tab = tabs.some(([k]) => k === view.tab) ? view.tab : tabs[0]?.[0] || '';
     const version = data.architecture?.version ? `${data.architecture.flavor ? `${data.architecture.flavor} · ` : ''}version ${data.architecture.version}` : '';

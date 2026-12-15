@@ -365,7 +365,7 @@ async function askAttachments(page, at, vp) {
 async function templatePreviews(page, { app, vp, theme, errors, close }) {
   const label = `${app} ${vp.name} ${theme.name} template-preview`;
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900"><script>window.top.pwned = true</script><rect width="1600" height="900" fill="#fff"/><rect x="80" y="80" width="1440" height="740" fill="#e5f6ff" stroke="#1192e8" onload="window.top.pwned = true"/></svg>';
-  await page.route('https://raw.githubusercontent.com/**', (r) => (r.request().url().endsWith('-qs.svg') ? r.fulfill({ contentType: 'image/svg+xml', body: svg }) : r.fulfill({ status: 404, body: 'gone' })));
+  await page.route('https://raw.githubusercontent.com/**', (r) => (!r.request().url().endsWith('/deployable-architecture-ocp-cluster.svg') ? r.fulfill({ contentType: 'image/svg+xml', headers: { 'Access-Control-Allow-Origin': '*' }, body: svg }) : r.fulfill({ status: 404, body: 'gone' })));
   const root = page.locator('#tc-drawer');
   const need = async (locator, what) => locator.first().waitFor({ state: 'visible', timeout: 6000 }).then(() => true, () => { fail(`${label}: ${what}`); return false; });
   const check = async (step) => {
@@ -410,6 +410,11 @@ async function templatePreviews(page, { app, vp, theme, errors, close }) {
     if ((await zoom.textContent()) === was) fail(`${label}: + does not zoom the publisher’s picture`);
     await page.keyboard.press('0');
     await check('publisher-viewer');
+    const saved = page.waitForEvent('download', { timeout: 6000 }).catch(() => null);
+    await root.locator('.tc-arch-download .tc-overflow-btn').click();
+    await root.locator('.tc-overflow-item', { hasText: /^PNG$/ }).click({ timeout: 3000 }).catch(() => {});
+    if (!/-publisher-diagram\.png$/.test((await saved)?.suggestedFilename() || '')) fail(`${label}: the publisher’s picture can’t be saved as a PNG`);
+    await page.locator('#tc-toast').waitFor({ state: 'hidden', timeout: 8000 }).catch(() => {});
     // The second diagram is missing: said plainly, with the original's link, and the first one still works.
     await root.locator('.tc-pub-pick select').selectOption('1');
     await need(root.locator('.tc-pub-status:has-text("didn’t load")'), 'a missing picture is not explained');
@@ -427,6 +432,25 @@ async function templatePreviews(page, { app, vp, theme, errors, close }) {
     await need(root.locator('.tc-est-parts li'), 'selecting a service shows no cost parts');
     await check('estimate-viewer');
   });
+  // The start form has the same preview, and typed values survive a visit to the viewer.
+  await root.locator('[role="tab"]').first().click();
+  const start = root.locator('button:text-is("Configure & launch")').first();
+  if (await start.isVisible().catch(() => false)) {
+    await start.click();
+    const typed = root.locator('form input[type="text"]').first();
+    await typed.fill('typed-before');
+    await root.locator('form button:has-text("Diagram and cost")').first().click();
+    const formPreview = root.locator('form .tc-arch-preview-btn').first();
+    if (await formPreview.waitFor({ state: 'visible', timeout: 3000 }).then(() => true, () => false)) {
+      await formPreview.click();
+      await root.locator('.tc-arch-canvas').waitFor({ state: 'visible', timeout: 4000 });
+      await page.locator('#tc-drawer-close').click();
+      await typed.waitFor({ state: 'visible', timeout: 4000 });
+      if ((await typed.inputValue()) !== 'typed-before') fail(`${label}: the start form lost what was typed`);
+    }
+    await typed.fill('');
+    await root.locator('.tc-back-btn').first().click();
+  }
   checkErrors(errors, label);
   await page.unroute('https://raw.githubusercontent.com/**');
   await close();
