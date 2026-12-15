@@ -147,7 +147,7 @@ test('Copy and links: copy icon inside the grey box, always shown, pointer curso
   assert.match(css, /\.tc-code-block \.tc-md-code \{ margin: 0; padding-right: 3rem; \}/);
   assert.doesNotMatch(css, /\.tc-code-copy \{ opacity: 0/, 'always visible');
   assert.doesNotMatch(app, /createExternalLink\(lm\[2\], `\$\{lm\[1\]\} ↗`\)/);
-  assert.match(app, /text: ' \(opens in new tab\)'/);
+  assert.equal((app.match(/opens in (a )?new tab\)'/g) || []).length, 1, 'the new-tab hint is added once, in createExternalLink');
 });
 
 test('Starter sets: each "See apps" use case is a real filter chip', async () => {

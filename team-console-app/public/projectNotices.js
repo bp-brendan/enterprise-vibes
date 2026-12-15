@@ -139,3 +139,14 @@ export function pulseIncidents(cloudNotices = []) {
     affects: (n.affects || []).filter((a) => !a.kind || a.kind === 'project').map((a) => ({ project: a.project || a.name, region: a.region }))
   }));
 }
+
+/**
+ * Status pulse blocks for this project that the notices model doesn't produce itself (today the self-destruct
+ * "May not delete cleanly" warning), as notices, so the project panel shows everything the pulse shows.
+ */
+export function pulseOnlyNotices(projectId, blocks = [], notices = []) {
+  const have = new Set(notices.map((n) => n.id));
+  return (blocks || [])
+    .filter((b) => b && b.projectId === projectId && String(b.id || '').startsWith('self-destruct-sticky') && !have.has(b.id))
+    .map((b) => ({ id: b.id, kind: 'sticky-resources', severity: b.tone === 'red' ? 'red' : 'yellow', title: b.badge, text: b.text }));
+}

@@ -258,7 +258,7 @@ export function mockSkillReply(skill, contextData = {}, prompt = '') {
 
   return reply(
     {
-      headline: projects.length ? `${plural(projects.length, 'project')}, ${urgent.length ? `${urgent.length} needing attention` : 'all healthy'}` : 'Workspace has no projects yet',
+      headline: projects.length ? `${plural(projects.length, 'project')}, ${flagged.length ? `${flagged.length} needing attention` : 'all healthy'}` : 'Workspace has no projects yet',
       sections: [
         { title: 'Needs attention', lines: urgent.map((b) => `- **${b.badge}**: ${b.text}`) },
         { title: 'Team notes', lines: parsedNotes.lines.length ? [`- ${parsedNotes.lines[0]}`] : [] }
@@ -522,7 +522,7 @@ export function createWatsonxService(config, { iamClient, store, fetchImpl = glo
       if (attachments) await checkAttachmentFit(estimateTokens(cleanPrompt) + attachments.tokens + maxTok, email, contextData?.consoleConfig);
       const extraTokens = estimateTokens(mentionBlock);
       const mocked = skill ? mockSkillReply(skill, contextData, cleanPrompt) : mockChatReply(cleanPrompt, contextData);
-      if (attachments) mocked.reply = `I read ${attachments.items.map((i) => i.name).join(', ')}. ${mocked.reply}`;
+      if (attachments) mocked.reply = `${attachments.items.map((i) => { const first = String(i.text || '').split('\n').map((l) => l.trim()).find(Boolean) || '(empty)'; return `I read **${i.name}**. It starts:\n\n> ${first.slice(0, 200)}`; }).join('\n\n')}\n\n${mocked.reply}`;
       const usage = await store.addTokenUsage(estimateTokens(cleanPrompt) + extraTokens + (attachments?.tokens || 0), estimateTokens(mocked.reply), { email, attachments: attachmentUsage });
       const actions = detail ? mocked.actions || [] : [...(mocked.actions || []), MORE_DETAIL_ACTION];
       return { ...mocked, actions, maxTokens: detail ? DETAIL_MAX_TOKENS : DEFAULT_MAX_TOKENS, usage, allowance: await getAllowance(email, contextData?.consoleConfig) };
