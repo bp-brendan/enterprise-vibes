@@ -18,7 +18,8 @@ import { errorPayload } from './upstream.js';
 import { IBM_STATUS_URL, OUTAGE_CODE, asOutage, createOutageTracker, serviceFetch, wrapIamClient } from './outage.js';
 import { buildLlmsTxt, createMcpHandler, scopeContext, SUPPORTED_PROTOCOL_VERSIONS } from './mcp.js';
 import { createOAuthServer, oauthPolicyOf } from './oauth.js';
-import { applyOrchestrateTile, mcpCallContext, orchestrateInstanceUrl, testMcpConnection, toolCallAuditEntries } from './orchestrate.js';
+import { mcpCallContext, orchestrateInstanceUrl, testMcpConnection, toolCallAuditEntries } from './orchestrate.js';
+import { applyDirectAppLinks } from './appLinks.js';
 import { ACCENT_TOKEN, createAppIdUiService, fitsConsoleLogo, isValidHexColor, loginUiFromStyles } from './services/ibmAppId.js';
 import { createCatalogService, inputsToSend } from './services/ibmCatalog.js';
 import { createIamService } from './services/ibmIam.js';
@@ -1724,7 +1725,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             store.getUserPrefs(session.email)
           ]);
           const filteredShortcuts = isAdmin ? cfg.shortcuts : cfg.shortcuts.filter((s) => !s.adminOnly);
-          const filteredApps = applyOrchestrateTile(isAdmin ? cfg.apps : cfg.apps.filter((a) => a.visibility !== 'excluded'), config.orchestrateInstanceCrn);
+          const filteredApps = applyDirectAppLinks(isAdmin ? cfg.apps : cfg.apps.filter((a) => a.visibility !== 'excluded'), { region: config.region, orchestrateCrn: config.orchestrateInstanceCrn });
           return sendJson(res, 200, {
             ...cfg,
             apps: filteredApps,

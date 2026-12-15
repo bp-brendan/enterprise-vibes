@@ -4,6 +4,7 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+- **watsonx tiles open the product, in your region.** watsonx.ai, watsonx.governance, watsonx Orchestrate and watsonx.data no longer land on the IBM Cloud watsonx overview: each opens its own web app on the regional host for the deployment's `region` (Dallas when the product isn't offered there), and Orchestrate follows `orchestrate_instance_crn`'s region. watsonx Code Assistant (IDE-only, no documented web app) opens its IBM Cloud docs. Tiles whose link an Admin changed are kept. The governance, data and Code Assistant tiles shared the Orchestrate tile's URL before, so a fresh install silently dropped them; all three now appear (default-links 1.6.0). `src/appLinks.js`, tests in `test/app-links.test.js`.
 - **No drag dots.** Tiles and rows no longer show the hover six-dot handle (it overlapped content). The whole tile or row is the drag source with a grab cursor (grabbing while dragging); links, buttons, copyable code and fields keep their own cursor and never start a drag. Move up / Move down stay for keyboards.
 
 **In short:** connecting an agent is one simple path, panels stop jumping, and the home page is clearer for members and Admins alike.

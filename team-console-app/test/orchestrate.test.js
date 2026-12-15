@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeIamService, PROD_ENV, startServer } from './helpers.js';
 import { loadConfig } from '../src/config.js';
-import { applyOrchestrateTile, cleanOrchestrateCrn, orchestrateInstanceUrl } from '../src/orchestrate.js';
+import { cleanOrchestrateCrn, orchestrateInstanceUrl } from '../src/orchestrate.js';
+import { applyDirectAppLinks } from '../src/appLinks.js';
 import { negotiateProtocolVersion, SUPPORTED_PROTOCOL_VERSIONS } from '../src/mcp.js';
 
 const CRN = 'crn:v1:bluemix:public:watsonx-orchestrate:us-south:a/0123456789abcdef0123456789abcdef:11111111-2222-3333-4444-555555555555::';
@@ -155,25 +156,25 @@ test('Test connection runs initialize + tools/list against itself and reports la
   }
 });
 
-test('orchestrate_instance_crn: validated, deep-links the untouched app tile only', async () => {
+test('orchestrate_instance_crn: validated, opens the untouched app tile in the instance region', async () => {
   assert.equal(cleanOrchestrateCrn('crn:v1:bluemix:public:cloud-object-storage:global:a/x::'), '');
   assert.equal(cleanOrchestrateCrn(CRN), CRN);
   assert.equal(loadConfig({ ORCHESTRATE_INSTANCE_CRN: 'junk' }).orchestrateInstanceCrn, '');
   const url = orchestrateInstanceUrl(CRN);
   assert.equal(url, `https://cloud.ibm.com/services/watsonx-orchestrate/${encodeURIComponent(CRN)}`);
-  const apps = applyOrchestrateTile([
+  const apps = applyDirectAppLinks([
     { id: 'watsonx-orchestrate', url: 'https://cloud.ibm.com/watsonx/overview' },
     { id: 'watsonx-ai', url: 'https://cloud.ibm.com/watsonx/overview' }
-  ], CRN);
-  assert.equal(apps[0].url, url);
-  assert.equal(apps[1].url, 'https://cloud.ibm.com/watsonx/overview');
-  assert.equal(applyOrchestrateTile([{ id: 'watsonx-orchestrate', url: 'https://example.com/custom' }], CRN)[0].url, 'https://example.com/custom');
+  ], { region: 'eu-de', orchestrateCrn: CRN });
+  assert.equal(apps[0].url, 'https://us-south.watson-orchestrate.cloud.ibm.com/', 'the instance region wins');
+  assert.equal(apps[1].url, 'https://eu-de.dataplatform.cloud.ibm.com/wx/home?context=wx');
+  assert.equal(applyDirectAppLinks([{ id: 'watsonx-orchestrate', url: 'https://example.com/custom' }], { orchestrateCrn: CRN })[0].url, 'https://example.com/custom');
 
   const srv = await startServer({ ...PROD_ENV, ORCHESTRATE_INSTANCE_CRN: CRN }, { iamService: fakeIamService() });
   try {
     const cfg = await (await fetch(`${srv.baseUrl}/api/config`, { headers: { Cookie: srv.cookieFor('admin@corp.example', 'admin') } })).json();
     const tile = cfg.apps.find((a) => a.id === 'watsonx-orchestrate');
-    if (tile) assert.equal(tile.url, url);
+    if (tile) assert.equal(tile.url, 'https://us-south.watson-orchestrate.cloud.ibm.com/');
     const me = await (await fetch(`${srv.baseUrl}/api/me`, { headers: { Cookie: srv.cookieFor('admin@corp.example', 'admin') } })).json();
     assert.equal(JSON.stringify(me).includes(encodeURIComponent(CRN)), true);
   } finally {

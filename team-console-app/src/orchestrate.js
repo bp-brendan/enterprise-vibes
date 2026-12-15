@@ -14,17 +14,6 @@ export function orchestrateInstanceUrl(crn) {
   return clean ? `https://cloud.ibm.com/services/watsonx-orchestrate/${encodeURIComponent(clean)}` : '';
 }
 
-export const ORCHESTRATE_DEFAULT_URL = 'https://cloud.ibm.com/watsonx/overview';
-
-/** With a CRN set, the watsonx Orchestrate tile opens the instance unless the team changed its URL. */
-export function applyOrchestrateTile(apps, crn) {
-  const target = orchestrateInstanceUrl(crn);
-  if (!target || !Array.isArray(apps)) return apps;
-  return apps.map((a) =>
-    a && a.id === 'watsonx-orchestrate' && String(a.url || '').replace(/\/+$/, '') === ORCHESTRATE_DEFAULT_URL ? { ...a, url: target } : a
-  );
-}
-
 function header(req, names) {
   for (const n of names) {
     const v = req.headers[n];

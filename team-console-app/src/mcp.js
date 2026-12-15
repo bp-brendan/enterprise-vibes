@@ -1,5 +1,6 @@
 import { activeBroadcast, viewForAgents } from './broadcast.js';
 import { VISIBILITY_LABELS, activityForAgents, describeApps } from './context.js';
+import { applyDirectAppLinks } from './appLinks.js';
 import { eventsSince } from './skillFallback.js';
 import { notesForAgents } from '../public/starterNotes.js';
 import { httpError, isExposable, logError } from './errors.js';
@@ -368,7 +369,7 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
         return {
           title: cfg.title,
           visibilityKey: VISIBILITY_LABELS,
-          apps: describeApps(cfg.apps).apps,
+          apps: describeApps(applyDirectAppLinks(cfg.apps, { region: config.region, orchestrateCrn: config.orchestrateInstanceCrn })).apps,
           shortcuts: cfg.shortcuts.filter((s) => !s.adminOnly)
         };
       }
@@ -450,7 +451,7 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
     }
     if (target === 'team://config') {
       const cfg = await store.getConfig();
-      const view = { ...cfg, apps: describeApps(cfg.apps).apps, appVisibilityKey: VISIBILITY_LABELS };
+      const view = { ...cfg, apps: describeApps(applyDirectAppLinks(cfg.apps, { region: config.region, orchestrateCrn: config.orchestrateInstanceCrn })).apps, appVisibilityKey: VISIBILITY_LABELS };
       return { contents: [{ uri: target, mimeType: 'application/json', text: JSON.stringify(view, null, 2) }] };
     }
     if (target === 'team://projects') {
