@@ -30,7 +30,7 @@ Purpose: get the person's coding agent onto the team's MCP server and skills in 
 ### Steps
 1. Open **Work with AI** in the header and copy the setup prompt.
 2. Paste it into <agent>: it downloads the Agent Kit, team skills and MCP config.
-3. Use a `tc_mcp_` token from **Work with AI → MCP tokens**.
+3. Use a `tc_mcp_` key from **Work with AI → Connect → Use a key**.
 
 ### Once connected
 - `<tool>`: <what it answers>
@@ -54,7 +54,7 @@ Purpose: get the person's coding agent onto the team's MCP server and skills in 
 ### Steps
 1. Open **Work with AI** in the header and copy the setup prompt.
 2. Paste it into Claude Code: it adds the MCP server and team skills.
-3. Use a `tc_mcp_` token from **Work with AI → MCP tokens**.
+3. Use a `tc_mcp_` key from **Work with AI → Connect → Use a key**.
 
 ### Once connected
 - `list_projects_and_exports`: projects and their outputs

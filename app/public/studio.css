@@ -2330,3 +2330,23 @@ body.is-capturing .preview-pane > .status-msg, body.is-capturing .upload-progres
 /* Regenerate prompt: the note above a replacement key's prompt. */
 .token-regen-note { margin: 0 0 8px; padding: 8px 12px; border-left: 3px solid #f1c21b; background: var(--cds-layer-01, #262626); font-size: 13px; line-height: 1.4; }
 .token-regen-note.hidden { display: none; }
+
+/* ===== Accessibility baseline: WCAG 2.2 AA plus target size (2.5.5), focus appearance (2.4.13) and reduced motion
+   (2.3.3), the same rules as Teamspace (docs/accessibility.md). Last in the file so it wins; ci/e2e checks it. ===== */
+:focus-visible { outline: 3px solid var(--cds-focus); outline-offset: 2px; }
+.bx-btn:focus-visible, .tab-btn:focus-visible, .file-open:focus-visible, .file-del:focus-visible, .chip-btn:focus-visible, .dropzone:focus-visible { outline-width: 3px; outline-offset: -3px; }
+button, select, summary, [role="button"], [role="tab"], [role="menuitem"],
+input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="range"]):not([type="color"]) {
+  min-height: 44px !important;
+  min-width: 44px !important;
+}
+a.bx-btn, .field-helper > a[href]:only-child { display: inline-flex; align-items: center; min-height: 44px; }
+label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) { min-height: 44px; display: inline-flex; align-items: center; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+@media (forced-colors: active) {
+  :focus-visible { outline: 3px solid Highlight !important; }
+  .bx-btn, .chip-btn, .tab-btn, .flyout, .modal, .agent-client { border: 1px solid CanvasText; }
+  [aria-selected="true"], [aria-pressed="true"], .is-active { outline: 2px solid Highlight; outline-offset: -2px; }
+}

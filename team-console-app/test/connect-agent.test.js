@@ -26,7 +26,11 @@ test('Connect an agent: the picker clients, in order, with one action each', () 
   assert.deepEqual(clientAction('claude-code', { mcpUrl: URL_ }), { kind: 'command', text: `claude mcp add --transport http teamspace ${URL_}` });
   assert.equal(clientAction('cursor', { mcpUrl: URL_ }).label, 'Add to Cursor');
   assert.equal(clientAction('vscode', { mcpUrl: URL_ }).label, 'Add to VS Code');
-  assert.deepEqual(clientAction('bob', { mcpUrl: URL_ }), { kind: 'url', text: URL_ });
+  const bob = clientAction('bob', { mcpUrl: URL_ });
+  assert.equal(bob.kind, 'json');
+  assert.equal(bob.file, '.bob/mcp.json');
+  assert.deepEqual(JSON.parse(bob.text), { mcpServers: { teamspace: { type: 'streamable-http', url: URL_ } } }, 'IBM Bob: streamable HTTP, OAuth, no key');
+  assert.doesNotMatch(bob.text, /token|Authorization|tc_mcp_/i);
   assert.deepEqual(clientAction('other', { mcpUrl: URL_ }), { kind: 'url', text: URL_ });
   assert.deepEqual(clientAction('orchestrate', { mcpUrl: URL_ }), { kind: 'key' });
   assert.deepEqual(clientAction('nope', { mcpUrl: URL_ }), { kind: 'url', text: URL_ }, 'unknown → Other');
@@ -110,19 +114,24 @@ test('Key caps: at the cap the error offers the oldest unused key; replaceOldest
 
 test('UI: one path, status polling, keys behind Other ways to connect, profile header not repeated', async () => {
   const app = await read('app.js');
-  const fn = app.slice(app.indexOf('async function renderConnectTab('), app.indexOf('function agentRowFromToken('));
-  assert.match(fn, /text: 'Connect an agent'/);
+  const fn = app.slice(app.indexOf('async function renderConnectTab('), app.indexOf('/*\n * Work with AI → Access'));
+  assert.match(fn, /text: 'How do you want to connect\?'/);
   assert.match(fn, /clientAction\(id, \{ mcpUrl, oauth \}\)/);
   assert.match(fn, /text: 'Waiting for your agent…'/);
   assert.match(fn, /'Connected ', iconSpan\(UI_ICONS\.check, 'tc-connect-check'\), justNow\(c\.name\)/);
   assert.match(app, /const justNow = \(name\) => \[' ', name, ', just now'\]\.join\(''\);/);
   assert.match(fn, /Try: ask your agent what needs attention in Teamspace\./);
   assert.match(fn, /setTimeout\(\(\) => poll\(baseline, startedAt\), POLL_INTERVAL_MS\)/);
-  assert.match(fn, /'Other ways to connect'/);
+  assert.doesNotMatch(fn, /'Other ways to connect'/, 'every way is in the one picker');
   assert.match(fn, /err\.code === 'key_cap'/);
   assert.doesNotMatch(fn, /collapsiblePrompt\(/, 'no big prompt block');
   // Deep links that other screens use keep working.
-  assert.match(app, /\{ skills: lastSkills, tokens: 'connect' \}\[initialTab\]/);
+  assert.match(app, /const WAI_DEEP_LINKS = \{ skills: 'skills', team: 'skills', starter: 'skills', connect: 'connect', access: 'access', connected: 'access', keys: 'access', tokens: 'access' \}/);
+  // A new connection points to Access; key ways (Orchestrate, CI, no sign-in) are in the same picker.
+  assert.match(fn, /text: 'See it in Access', onClick: onSeeAccess/);
+  assert.match(app, /\{ id: 'ci', name: 'CI \/ scripts' \}/);
+  assert.match(fn, /Agent Kit \(skills and docs as files\)/);
+  assert.match(fn, /a\.kind === 'json'[\s\S]*ui\.codeBlock\(a\.text\)[\s\S]*Save it as \$\{a\.file\} in your project/);
   // Profile: name and email only in the drawer header.
   const prof = app.slice(app.indexOf('function openProfileDrawer('), app.indexOf('const accountLinks', app.indexOf('function openProfileDrawer(')));
   assert.match(prof, /openDrawer\('profile', user\.name \|\| 'Account & CLI', user\.email \|\| ''/);

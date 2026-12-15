@@ -1,85 +1,65 @@
 // Headless browser smoke test for Teamspace (DEMO_MODE) and the Enterprise Vibes Clubhouse studio (local storage,
 // mock watsonx.ai, one-time launch link). CI only: Playwright and axe-core are dev dependencies of ci/e2e, never of
 // the apps. For each app and viewport (360, 768, 1440): load Home, open every drawer and its tabs, fail on console
-// errors, uncaught page errors or serious/critical axe-core violations, and save screenshots.
+// errors, uncaught page errors or serious/critical axe-core violations (WCAG 2.2 AA), controls under 44×44 px
+// (2.5.5) and missing or covered focus rings (2.4.11/2.4.13), and save screenshots. Teamspace runs in light, dark and
+// the High contrast theme, where axe's enhanced contrast rule (7:1, 1.4.6) also fails the run; the Clubhouse studio in
+// light and dark. Keyboard flows, forced colors, reflow and text spacing are in keyboard.mjs.
 //
 //   node smoke.mjs [teamspace|clubhouse ...]     (default: both)
 //   SCREENSHOT_DIR=shots  AXE_ALLOW=rule-id,rule-id (temporarily downgrade named axe rules to warnings)
-import { spawn } from 'node:child_process';
+//   THEMES=light,dark,high-contrast  VIEWPORTS=360,768,1440 (subsets for local runs)
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
+import { focusProblems, newPage as openPage, setTeamspaceTheme, smallTargets, startServer } from './lib.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const SHOTS = path.resolve(process.env.SCREENSHOT_DIR || 'screenshots');
+const VP_ONLY = (process.env.VIEWPORTS || '').split(',').filter(Boolean);
 const VIEWPORTS = [
   { name: '360', width: 360, height: 780 },
   { name: '768', width: 768, height: 1024 },
   { name: '1440', width: 1440, height: 900 }
-];
+].filter((v) => !VP_ONLY.length || VP_ONLY.includes(v.name));
+const THEME_ONLY = (process.env.THEMES || '').split(',').filter(Boolean);
+// Teamspace: the default theme in light and dark, and High contrast (held to 7:1 text contrast, WCAG 1.4.6).
+const TS_THEMES = [
+  { name: 'light', theme: 'carbon-white', colorScheme: 'light' },
+  { name: 'dark', theme: 'carbon-white', colorScheme: 'dark' },
+  { name: 'high-contrast', theme: 'high-contrast', colorScheme: 'light', enhanced: true }
+].filter((t) => !THEME_ONLY.length || THEME_ONLY.includes(t.name));
+const CH_THEMES = TS_THEMES.filter((t) => !t.enhanced);
+let enhancedNotes = 0;
 const AXE_ALLOW = new Set((process.env.AXE_ALLOW || '').split(',').map((s) => s.trim()).filter(Boolean));
 const BASELINE = JSON.parse(await fs.readFile(new URL('./axe-baseline.json', import.meta.url), 'utf8')).known;
 const baselineUsed = new Set();
-// Requests to the outside world are blocked (CI must not depend on them), so their failures are not app errors.
-const IGNORED_CONSOLE = [/net::ERR_/, /Failed to load resource/];
-
 const failures = [];
 const warnings = [];
 const summary = [];
 
 function fail(msg) { failures.push(msg); console.log(`FAIL ${msg}`); }
 
-async function startServer({ name, cwd, port, env }) {
-  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), `e2e-${name}-`));
-  const child = spawn(process.execPath, ['src/index.js'], {
-    cwd: path.join(ROOT, cwd),
-    env: { PATH: process.env.PATH, HOME: process.env.HOME, PORT: String(port), DATA_DIR: dataDir, LOCAL_DATA_DIR: dataDir, ...env },
-    stdio: ['ignore', 'pipe', 'pipe']
-  });
-  let log = '';
-  child.stdout.on('data', (d) => { log += d; });
-  child.stderr.on('data', (d) => { log += d; });
-  const base = `http://127.0.0.1:${port}`;
-  for (let i = 0; i < 60; i += 1) {
-    if (child.exitCode !== null) throw new Error(`${name} exited early:\n${log}`);
-    try { await fetch(`${base}/healthz`); return { base, stop: () => child.kill(), log: () => log }; } catch { /* not up yet */ }
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  child.kill();
-  throw new Error(`${name} did not start:\n${log}`);
-}
-
-async function newPage(browser, vp, base) {
-  const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, reducedMotion: 'reduce' });
-  // Only the local server is reachable: no CDN, IBM Cloud or analytics calls from CI.
-  await context.route((url) => !url.href.startsWith(base) && !url.href.startsWith('data:') && !url.href.startsWith('blob:'), (r) => r.abort());
-  const page = await context.newPage();
-  const errors = [];
-  page.on('console', (m) => {
-    if (m.type() === 'error' && !IGNORED_CONSOLE.some((re) => re.test(m.text()))) errors.push(`console: ${m.text()}`);
-  });
-  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
-  return { context, page, errors };
-}
-
-async function axe(page, label, include) {
+async function axe(page, label, include, { enhanced = false } = {}) {
   // preload: false stops axe fetching cross-origin stylesheets itself, which the apps' CSP (connect-src 'self') blocks.
-  let builder = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).options({ preload: false });
+  let builder = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).options({ preload: false });
+  // Enhanced contrast (7:1) is a hard rule in High contrast; elsewhere it is counted in the summary only.
+  builder = builder.options({ preload: false, rules: { 'color-contrast-enhanced': { enabled: true } } });
   if (include) builder = builder.include(include);
   const { violations } = await builder.analyze();
   for (const v of violations) {
-    if (v.impact !== 'serious' && v.impact !== 'critical') continue;
+    if (v.id === 'color-contrast-enhanced' && !enhanced) { enhancedNotes += v.nodes.length; continue; }
+    if (v.impact !== 'serious' && v.impact !== 'critical' && v.id !== 'color-contrast-enhanced') continue;
     const nodes = v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ');
     const msg = `${label}: axe ${v.impact} ${v.id} (${v.nodes.length}x) ${nodes}`;
-    const where = label.split(' ').filter((_, i) => i !== 1).join(' '); // drop the viewport
+    const where = label.split(' ').filter((_, i) => i !== 1 && i !== 2).join(' '); // drop the viewport and theme
     // An entry matches its step exactly, or every tab of a drawer when it ends in " ›".
     const known = BASELINE.findIndex((b) => b.rule === v.id && (b.where === where || (b.where.endsWith(' ›') && where.startsWith(b.where))));
     if (known >= 0) baselineUsed.add(known);
     if (AXE_ALLOW.has(v.id) || known >= 0) { warnings.push(msg); console.log(`WARN ${msg}`); } else fail(msg);
   }
+  for (const t of await smallTargets(page, include || 'body')) fail(`${label}: target under 44×44 px: ${t}`);
 }
 
 async function shot(page, app, vp, step) {
@@ -93,8 +73,9 @@ function checkErrors(errors, label) {
 }
 
 /** Open a drawer, check it, click through its tabs, close it. */
-async function drawer(page, { app, vp, errors, name, open, root, close, reveal }) {
-  const label = `${app} ${vp.name} ${name}`;
+async function drawer(page, { app, vp, theme, errors, name, open, root, close, reveal }) {
+  const label = `${app} ${vp.name} ${theme.name} ${name}`;
+  const step = `${theme.name}-${name}`;
   let btn = page.locator(open).first();
   if (!(await btn.isVisible().catch(() => false)) && reveal) btn = await reveal();
   if (!(await btn.isVisible().catch(() => false))) { fail(`${label}: opener ${open} not visible`); return; }
@@ -102,18 +83,21 @@ async function drawer(page, { app, vp, errors, name, open, root, close, reveal }
   const panel = page.locator(root).first();
   try { await panel.waitFor({ state: 'visible', timeout: 5000 }); } catch { fail(`${label}: ${root} did not open`); return; }
   await page.waitForTimeout(300);
-  await shot(page, app, vp, name);
-  await axe(page, label, root);
-  const tabs = panel.locator('[role="tab"]:visible');
+  await shot(page, app, vp, step);
+  await axe(page, label, root, theme);
+  // Focus rings: visible and never covered (sticky header, drawer head), checked once per drawer.
+  if (vp.name === '1440' && theme.name === 'light') for (const p of await focusProblems(page, root)) fail(`${label}: ${p}`);
+  // The drawer's own (first) tab row; a tab may hold a second row of its own (Skills: Team | Starter).
+  const tabs = panel.locator('[role="tablist"]:visible').first().locator('[role="tab"]');
   const count = await tabs.count();
   for (let i = 0; i < count; i += 1) {
     const tab = tabs.nth(i);
     // Counts in tab labels ("Team Catalog (8)") change with data, so they are left out of names.
     const tabName = ((await tab.textContent()) || `tab${i}`).replace(/\(\d+\)|\d+/g, '').trim().replace(/\W+/g, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 24);
-    await tab.click();
+    await tab.click({ timeout: 5000 }).catch(() => fail(`${label}: tab ${i} not clickable`));
     await page.waitForTimeout(200);
-    await shot(page, app, vp, `${name}-${tabName}`);
-    if (vp.name === '1440') await axe(page, `${label} › ${tabName}`, root);
+    await shot(page, app, vp, `${step}-${tabName}`);
+    await axe(page, `${label} › ${tabName}`, root, theme);
   }
   checkErrors(errors, label);
   await close();
@@ -184,28 +168,37 @@ async function panelStability(page, vp, close) {
 async function teamspace(browser) {
   const srv = await startServer({ name: 'teamspace', cwd: 'team-console-app', port: 8191, env: { DEMO_MODE: 'true', WATSONX_MOCK: 'true' } });
   try {
-    for (const vp of VIEWPORTS) {
-      const { context, page, errors } = await newPage(browser, vp, srv.base);
-      await page.goto(`${srv.base}/`, { waitUntil: 'networkidle' });
-      await page.locator('#tc-hero-heading').waitFor({ state: 'visible' });
-      await shot(page, 'teamspace', vp, 'home');
-      await axe(page, `teamspace ${vp.name} home`);
-      checkErrors(errors, `teamspace ${vp.name} home`);
-      const close = async () => {
-        await page.locator('#tc-drawer-close').click();
-        await page.locator('#tc-drawer').waitFor({ state: 'hidden', timeout: 3000 }).catch(() => fail(`teamspace ${vp.name}: drawer did not close`));
-      };
-      const common = { app: 'teamspace', vp, errors, root: '#tc-drawer', close };
-      // Customize lives in the view menu (the role chip in the header).
-      const customize = '#tc-view-menu [role="menuitem"]:has-text("Customize")';
-      const revealViewMenu = async () => { await page.locator('#tc-role-chip').click(); return page.locator(customize).first(); };
-      await drawer(page, { ...common, name: 'customize', open: customize, reveal: revealViewMenu });
-      await drawer(page, { ...common, name: 'work-with-ai', open: '#tc-btn-connect-ai' });
-      await drawer(page, { ...common, name: 'manage-team', open: '#tc-btn-team' });
-      await drawer(page, { ...common, name: 'start-a-project', open: '#tc-btn-new-project' });
-      await drawer(page, { ...common, name: 'manage-apps', open: '#tc-btn-apps-picker' });
-      await panelStability(page, vp, close);
-      await context.close();
+    for (const theme of TS_THEMES) {
+      await setTeamspaceTheme(srv.base, theme.theme);
+      for (const vp of VIEWPORTS) {
+        const { context, page, errors } = await openPage(browser, vp, srv.base, { colorScheme: theme.colorScheme });
+        const at = `teamspace ${vp.name} ${theme.name}`;
+        await page.goto(`${srv.base}/`, { waitUntil: 'networkidle' });
+        await page.locator('#tc-hero-heading').waitFor({ state: 'visible' });
+        await shot(page, 'teamspace', vp, `${theme.name}-home`);
+        await axe(page, `${at} home`, undefined, theme);
+        if (vp.name === '1440' && theme.name === 'light') for (const p of await focusProblems(page, 'body', 60)) fail(`${at} home: ${p}`);
+        checkErrors(errors, `${at} home`);
+        const close = async () => {
+          await page.locator('#tc-drawer-close').click();
+          await page.locator('#tc-drawer').waitFor({ state: 'hidden', timeout: 3000 }).catch(() => fail(`${at}: drawer did not close`));
+        };
+        const common = { app: 'teamspace', vp, theme, errors, root: '#tc-drawer', close };
+        // Customize lives in the view menu (the role chip in the header).
+        const customize = '#tc-view-menu button:has-text("Customize")';
+        const revealViewMenu = async () => { await page.locator('#tc-role-chip').click(); return page.locator(customize).first(); };
+        await drawer(page, { ...common, name: 'customize', open: customize, reveal: revealViewMenu });
+        await drawer(page, { ...common, name: 'work-with-ai', open: '#tc-btn-connect-ai' });
+        await drawer(page, { ...common, name: 'manage-team', open: '#tc-btn-team' });
+        await drawer(page, { ...common, name: 'start-a-project', open: '#tc-btn-new-project' });
+        await drawer(page, { ...common, name: 'manage-apps', open: '#tc-btn-apps-picker' });
+        await drawer(page, { ...common, name: 'activity', open: '#tc-btn-activity' });
+        await drawer(page, { ...common, name: 'account', open: '#tc-user-avatar' });
+        await drawer(page, { ...common, name: 'project', open: '#tc-projects-grid .tc-view-outputs-link' });
+        await drawer(page, { ...common, name: 'edit-shortcuts', open: '#tc-btn-edit-shortcuts' });
+        if (theme.name === 'light') await panelStability(page, vp, close);
+        await context.close();
+      }
     }
   } finally { srv.stop(); }
 }
@@ -217,9 +210,10 @@ async function clubhouse(browser) {
     env: { WATSONX_MOCK: 'true', BOOTSTRAP_TOKEN: token, SESSION_SECRET: 'e2e-session-secret-0123456789abcdef0123', PUBLIC_BASE_URL: 'http://127.0.0.1:8192' } // pragma: allowlist secret
   });
   try {
-    for (const vp of VIEWPORTS) {
-      const { context, page, errors } = await newPage(browser, vp, srv.base);
-      if (vp === VIEWPORTS[0]) {
+    for (const [ti, theme] of CH_THEMES.entries()) for (const vp of VIEWPORTS) {
+      const { context, page, errors } = await openPage(browser, vp, srv.base, { colorScheme: theme.colorScheme });
+      const at = `clubhouse ${vp.name} ${theme.name}`;
+      if (vp === VIEWPORTS[0] && ti === 0) {
         await page.goto(`${srv.base}/auth/bootstrap?token=${token}`);
         await page.locator('form[action="/auth/bootstrap"] button').click();
         await page.waitForURL(/\/studio/);
@@ -230,9 +224,9 @@ async function clubhouse(browser) {
       }
       await page.waitForLoadState('networkidle');
       await page.locator('#uploadToggle').waitFor({ state: 'visible' });
-      await shot(page, 'clubhouse', vp, 'home');
-      await axe(page, `clubhouse ${vp.name} home`);
-      checkErrors(errors, `clubhouse ${vp.name} home`);
+      await shot(page, 'clubhouse', vp, `${theme.name}-home`);
+      await axe(page, `${at} home`, undefined, theme);
+      checkErrors(errors, `${at} home`);
       for (const [name, toggle, panel, menuLabel] of [
         ['upload', '#uploadToggle', '#uploadPanel', 'Upload'],
         ['code', '#codeToggle', '#codeFlyout', 'Code'],
@@ -242,16 +236,18 @@ async function clubhouse(browser) {
         // Panels slide in with .is-open; on narrow screens the header buttons move into the ⋮ menu.
         const open = page.locator(`${panel}.is-open`);
         const close = async () => {
+          // Escape closes a panel when focus is inside it; otherwise its own Close button (the toggle may sit in ⋮).
+          await page.locator(`${panel} [data-close-flyout]`).first().focus().catch(() => {});
           await page.keyboard.press('Escape');
-          if (await open.count()) await page.locator(toggle).click();
-          await open.waitFor({ state: 'detached', timeout: 3000 }).catch(() => fail(`clubhouse ${vp.name} ${name}: did not close`));
+          if (await open.count()) await page.locator(`${panel} [data-close-flyout]`).first().click({ timeout: 3000 }).catch(() => {});
+          await open.waitFor({ state: 'detached', timeout: 3000 }).catch(() => fail(`${at} ${name}: did not close`));
         };
         if (await open.count()) await close(); // e.g. Upload opens by itself on an empty site
         const reveal = async () => {
           if (await page.locator('#moreMenu.hidden').count()) await page.locator('#moreMenuBtn').click();
           return page.locator('#moreUtils button', { hasText: menuLabel }).first();
         };
-        await drawer(page, { app: 'clubhouse', vp, errors, name, open: toggle, root: `${panel}.is-open`, close, reveal });
+        await drawer(page, { app: 'clubhouse', vp, theme, errors, name, open: toggle, root: `${panel}.is-open`, close, reveal });
       }
       await context.close();
     }
@@ -280,6 +276,7 @@ const report = [
   ...failures.map((f) => `- FAIL ${f}`), '',
   `<details><summary>${warnings.length} warning(s): known axe findings in axe-baseline.json</summary>`, '',
   ...warnings.map((w) => `- ${w}`), '', '</details>', '',
+  `${enhancedNotes} text node(s) in the default themes are under 7:1 (WCAG 1.4.6, reported only; High contrast enforces it).`, '',
   '<details><summary>Drawers checked</summary>', '', ...summary.map((s) => `- ${s}`), '', '</details>', ''
 ].join('\n');
 if (process.env.GITHUB_STEP_SUMMARY) await fs.appendFile(process.env.GITHUB_STEP_SUMMARY, report);

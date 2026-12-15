@@ -450,10 +450,10 @@ test('Work with AI drawer: Connect your agent generates a key into the prompt; S
   const css = await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
   assert.match(html, /<span class="tc-nav-label"><span class="tc-nav-label-long">Work with <\/span>AI<\/span>/);
   assert.doesNotMatch(html, /Connect AI/);
-  // One content switcher: team skills | Starter skills | Connect your agent (MCP keys live inside Connect your agent).
-  assert.match(js, /const labels = \{ team: 'Team skills', starter: 'Starter skills', connect: 'Connect your agent' \}/);
-  assert.match(js, /ui\.tabs\(\{ variant: 'switcher', label: 'Work with AI'/);
-  assert.match(js, /\{ skills: lastSkills, tokens: 'connect' \}\[initialTab\]/, 'deep links to skills and tokens keep working');
+  // Three tabs: Skills (Team | Starter inside) | Connect | Access (N).
+  assert.match(js, /const labels = \{ skills: 'Skills', connect: 'Connect', access: 'Access' \}/);
+  assert.match(js, /ui\.tabs\(\{ variant: 'tabs', label: 'Work with AI'/);
+  assert.match(js, /tokens: 'access' \}/, 'deep links to skills and tokens keep working');
   const comp = await fs.readFile(new URL('../public/components.js', import.meta.url), 'utf8');
   assert.match(comp, /ArrowRight: i \+ 1, ArrowLeft: i - 1, Home: 0, End: keys\.length - 1/);
   assert.match(css, /\.tc-switch \{[^}]*min-height: 44px/);
@@ -469,8 +469,8 @@ test('Work with AI drawer: Connect your agent generates a key into the prompt; S
   assert.doesNotMatch(js, /agentSetupPromptTemplate|YOUR_SCOPED_MCP_TOKEN/);
   // One simple path: no Generate prompt step and no big prompt block on the main path.
   assert.doesNotMatch(js, /text: 'Generate prompt'/);
-  assert.match(js, /text: 'Connect an agent'/);
-  assert.match(js, /head: \[el\('span', \{ text: 'Other ways to connect' \}\)\]/);
+  assert.match(js, /text: 'How do you want to connect\?'/);
+  assert.doesNotMatch(js, /text: 'Other ways to connect'/, 'merged into the one picker and Access');
 });
 
 test('"/" outside a text field starts a team skill in the Ask box or open chat', async () => {
@@ -559,7 +559,7 @@ test('panels: token tab counts keys, outputs are one list pinned-first, status r
   const fs = await import('node:fs/promises');
   const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   const css = await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
-  assert.match(js, /key === 'connect' \? \(counts\.keys \|\| null\)/, 'Connect your agent (N) when one or more keys exist');
+  assert.match(js, /key === 'access' && accessCount !== null \? `Access \(\$\{accessCount\}\)`/, 'Access (N) counts active keys and sign-ins');
   assert.match(js, /renderGroup\('', \[\.\.\.pinnedList, \.\.\.otherList\]\)/);
   assert.doesNotMatch(js, /'Pinned to card'|'All outputs'/);
   assert.match(js, /\(state\.status\?\.blocks \|\| \[\]\)\.filter\(\(b\) => b\.projectId === proj\.id\)/);

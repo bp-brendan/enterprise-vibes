@@ -327,7 +327,7 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
 <p class="muted">Signed in as ${esc(session.email)}.</p>
 <p>${esc(name)} will be able to:</p><ul>${items}</ul>${writeNote}
 <p class="warn">Teamspace hasn’t verified this app’s name. Only allow it if you just started this connection from your agent. After you allow, Teamspace sends you back to ${esc(destText)}.</p>
-<p class="muted">Stays connected for up to ${days} day${days === 1 ? '' : 's'}. Revoke it anytime in Work with AI → MCP tokens or Manage team → Connected agents.</p>
+<p class="muted">Stays connected for up to ${days} day${days === 1 ? '' : 's'}. Revoke it anytime in Work with AI → Access or Manage team → Connected agents.</p>
 <form method="post" action="/oauth/authorize"><input type="hidden" name="request" value="${esc(request)}">
 <div class="row"><button class="primary" type="submit" name="decision" value="allow">Allow</button><button type="submit" name="decision" value="deny">Cancel</button></div></form>`
     );
@@ -420,7 +420,7 @@ button{min-height:44px;padding:0 20px;border-radius:999px;border:1px solid #8d8d
       });
       const active = next.filter((rec) => auth.isTokenActive(rec, nowMs));
       if (active.filter((rec) => rec.source === 'oauth' && rec.ownerEmail === code.email).length >= MAX_GRANTS_PER_PERSON) {
-        throw Object.assign(new Error(`You already have ${MAX_GRANTS_PER_PERSON} agents signed in; revoke one in Work with AI → MCP tokens first.`), { oauthCode: 'access_denied' });
+        throw Object.assign(new Error(`You already have ${MAX_GRANTS_PER_PERSON} agents signed in; revoke one in Work with AI → Access first.`), { oauthCode: 'access_denied' });
       }
       if (active.length >= MAX_ACTIVE_TOKENS) {
         throw Object.assign(new Error(`This Teamspace already has ${MAX_ACTIVE_TOKENS} active MCP keys and agents; an Admin must revoke one first.`), { oauthCode: 'access_denied' });

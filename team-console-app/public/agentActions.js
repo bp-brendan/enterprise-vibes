@@ -98,7 +98,7 @@ export function agentActionsSettings(cfg, { settingsAccordion }) {
     const dismiss = () => el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Dismiss', onClick: (e) => e.currentTarget.closest('.tc-info-callout')?.remove() });
     nextSteps.append(ui.notice({
       title: 'Next: give an agent a write key',
-      text: 'Agents still use read-only keys. Create a write key in Work with AI → Connect your agent (1 or 7 days) and give it to your agent.',
+      text: 'Agents still use read-only keys. Create a write key in Work with AI → Connect (1 or 7 days) and give it to your agent.',
       children: [el('div', { class: 'tc-btn-group' }, [
         el('button', {
           type: 'button',
@@ -235,14 +235,15 @@ export function openAgentRequestsDrawer() {
 }
 
 /** Key type picker for the MCP key form: read-only (default) or write (agent actions, 1 or 7 days). */
+let keyFieldSeq = 0;
 export function keyAccessField() {
   const { el } = h;
   const write = preferWriteKey;
   preferWriteKey = false;
-  const sel = el('select', { class: 'tc-select', 'aria-label': 'Key type' }, [
+  const sel = el('select', { class: 'tc-select', id: `tc-key-type-${++keyFieldSeq}` }, [
     el('option', { value: 'read', text: 'Read-only', selected: !write }),
     el('option', { value: 'write', text: 'Write: agent actions (1 or 7 days)', selected: write })
   ]);
-  const field = el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', text: 'Key type' }), sel]);
+  const field = el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label', for: sel.id, text: 'Key type' }), sel]);
   return { field, sel };
 }

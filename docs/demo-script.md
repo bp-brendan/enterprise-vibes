@@ -17,7 +17,7 @@ For demos and trials. It uses the **Demo (sample content, 24-hour self-destruct)
 | 0:30 | **Start a project** → **One click deploy** → **$0 Serverless AI starter**. Point at the tags: One click deploy, Quickstart, $0, Self-destruct timer. Leave the timer at **24 hours** and press **Start project** | "Admins choose approved templates. This one needs no inputs. Every sandbox gets a timer: 24 hours by default, 72 at most, and Never is off, so demo accounts clean themselves up." |
 | 1:15 | The new project tile with its live countdown, then **Status Pulse** | "The countdown lives in IBM Cloud tags on the project, so there's no extra database. Two hours before it ends the owner gets an Extend button; then an hourly job undeploys it through IBM Cloud Projects." |
 | 1:45 | **Ask**: run **Catch me up** | "The assistant knows the team's projects, notes and skills, and uses watsonx.ai Lite inside a fair monthly allowance." |
-| 2:15 | **Work with AI** → **Connect your agent** → IBM Bob, Claude or **watsonx Orchestrate** → **Test connection** | "Every coding agent, and Orchestrate, gets the same view through one read-only MCP server. Admins switch it on, off or narrow what it shares, and every agent call shows up in Activity." |
+| 2:15 | **Work with AI** → **Connect** → IBM Bob, Claude or **watsonx Orchestrate** → **Test connection** | "Every coding agent, and Orchestrate, gets the same view through one read-only MCP server. Admins switch it on, off or narrow what it shares, and every agent call shows up in Activity." |
 | 2:45 | **Regulated squad microservice** tile in the team catalog | "For regulated teams: private endpoint, guarded bucket, least-privilege identity, tagged by layer for audit. Same one click, same $0." |
 
 ## After the session

@@ -9,7 +9,7 @@
 
 const STATUS_LIGHT = {
   '--tc-chip-new-bg': '#A7F0BA',
-  '--tc-chip-new-ink': '#0E6027',
+  '--tc-chip-new-ink': '#044317',
   '--tc-status-red-bg': '#FFD7D9',
   '--tc-status-red-border': '#DA1E28',
   '--tc-status-red-ink': '#750E13',
@@ -18,10 +18,10 @@ const STATUS_LIGHT = {
   '--tc-status-yellow-ink': '#684E00',
   '--tc-status-green-bg': '#DEFBE6',
   '--tc-status-green-border': '#24A148',
-  '--tc-status-green-ink': '#0E6027'
+  '--tc-status-green-ink': '#044317'
 };
 const STATUS_DARK = {
-  '--tc-chip-new-bg': '#198038',
+  '--tc-chip-new-bg': '#044317',
   '--tc-chip-new-ink': '#DEFBE6',
   '--tc-status-red-bg': '#520408',
   '--tc-status-red-border': '#FA4D56',
@@ -55,7 +55,7 @@ function mode(darkSurface, [canvas, surface, subtle, border, ink, ink2, ctaBg, c
 
 // Carbon Gray 100, the dark partner of the light Carbon themes (and Teamspace's dark look before themes).
 const G100 = ['#161616', '#262626', '#1F1F1F', '#393939', '#F4F4F4', '#C6C6C6', '#F4F4F4', '#161616', '#78A9FF', '#262626', '#F4F4F4', '#78A9FF'];
-const G90 = ['#262626', '#393939', '#333333', '#525252', '#F4F4F4', '#C6C6C6', '#78A9FF', '#161616', '#78A9FF', '#161616', '#F4F4F4', '#FFFFFF'];
+const G90 = ['#262626', '#393939', '#333333', '#525252', '#F4F4F4', '#E0E0E0', '#78A9FF', '#161616', '#78A9FF', '#161616', '#F4F4F4', '#FFFFFF'];
 
 /** id → { name, highContrast?, preview, light, dark }. The first is the default. */
 export const THEMES = {
@@ -66,7 +66,7 @@ export const THEMES = {
   },
   'carbon-g10': {
     name: 'Carbon Gray 10',
-    light: mode(false, ['#F4F4F4', '#FFFFFF', '#E8E8E8', '#C6C6C6', '#161616', '#525252', '#0F62FE', '#FFFFFF', '#0F62FE', '#FFFFFF', '#161616', '#0F62FE']),
+    light: mode(false, ['#F4F4F4', '#FFFFFF', '#E8E8E8', '#C6C6C6', '#161616', '#474747', '#0F62FE', '#FFFFFF', '#0F62FE', '#FFFFFF', '#161616', '#0F62FE']),
     dark: mode(true, G90)
   },
   'carbon-g90': {
@@ -82,7 +82,7 @@ export const THEMES = {
   'high-contrast': {
     name: 'High contrast',
     highContrast: true,
-    light: mode(false, ['#FFFFFF', '#FFFFFF', '#F4F4F4', '#6F6F6F', '#000000', '#393939', '#000000', '#FFFFFF', '#0043CE', '#000000', '#FFFFFF', '#0043CE']),
+    light: mode(false, ['#FFFFFF', '#FFFFFF', '#F4F4F4', '#525252', '#000000', '#393939', '#000000', '#FFFFFF', '#0043CE', '#000000', '#FFFFFF', '#0043CE']),
     dark: mode(true, ['#000000', '#161616', '#0B0B0B', '#A8A8A8', '#FFFFFF', '#E0E0E0', '#FFFFFF', '#000000', '#A6C8FF', '#000000', '#FFFFFF', '#FFFFFF'])
   },
   ocean: {
@@ -92,7 +92,7 @@ export const THEMES = {
   },
   forest: {
     name: 'Forest',
-    light: mode(false, ['#EFF5F4', '#FFFFFF', '#E4EEEC', '#C2D9D6', '#161616', '#4D5358', '#0E6027', '#FFFFFF', '#005D5D', '#004144', '#FFFFFF', '#005D5D']),
+    light: mode(false, ['#EFF5F4', '#FFFFFF', '#E4EEEC', '#C2D9D6', '#161616', '#43474B', '#0E6027', '#FFFFFF', '#005D5D', '#004144', '#FFFFFF', '#005D5D']),
     dark: mode(true, ['#081A1C', '#022B30', '#04211F', '#005D5D', '#F4F4F4', '#C6C6C6', '#42BE65', '#071908', '#3DDBD9', '#081A1C', '#FFFFFF', '#3DDBD9'])
   },
   dusk: {
@@ -102,16 +102,16 @@ export const THEMES = {
   },
   sand: {
     name: 'Sand',
-    light: mode(false, ['#F7F3F2', '#FFFFFF', '#F2EDEC', '#E5E0DF', '#171414', '#565151', '#272525', '#FFFFFF', '#8A3800', '#3C3838', '#FFFFFF', '#8A3800']),
+    light: mode(false, ['#F7F3F2', '#FFFFFF', '#F2EDEC', '#E5E0DF', '#171414', '#4D4848', '#272525', '#FFFFFF', '#8A3800', '#3C3838', '#FFFFFF', '#8A3800']),
     dark: mode(true, ['#171414', '#272525', '#1F1C1C', '#3C3838', '#F7F3F2', '#CAC5C4', '#F7F3F2', '#171414', '#FF832B', '#272525', '#F7F3F2', '#FF832B'])
   }
 };
 export const THEME_IDS = Object.keys(THEMES);
 export const DEFAULT_THEME = 'carbon-white';
 
-/** Shared (mode-independent) tokens a theme sets: the focus ring is wider in High contrast. */
+/** Shared (mode-independent) tokens a theme sets: a thick focus ring (WCAG 2.4.13), thicker in High contrast. */
 export function themeShared(id) {
-  return { '--tc-focus-width': THEMES[id]?.highContrast ? '3px' : '2px' };
+  return { '--tc-focus-width': THEMES[id]?.highContrast ? '4px' : '3px' };
 }
 
 /** A theme's full token set (fresh copies), or the default theme's for an unknown id. */
@@ -145,6 +145,13 @@ export const UI_PAIRS = [
   ['--tc-focus', '--tc-surface'],
   ['--tc-cta-bg', '--tc-surface']
 ];
+/** Body text: held to WCAG 1.4.6 Enhanced (7:1) in every theme, light and dark. */
+export const BODY_TEXT_PAIRS = TEXT_PAIRS.filter(([fg]) => fg === '--tc-ink-primary' || fg === '--tc-ink-secondary');
+/**
+ * Pairs that stay at AA (4.5:1) in the default themes because 7:1 would change the brand: the Carbon blue accent
+ * (links) and the blue CTA. High contrast meets 7:1 for every pair. docs/accessibility.md lists these as exceptions.
+ */
+export const ENHANCED_CONTRAST_EXCEPTIONS = ['--tc-accent-blue', '--tc-cta-ink'];
 export const HIGH_CONTRAST_UI_PAIRS = [
   ['--tc-border', '--tc-surface'],
   ['--tc-border', '--tc-canvas']

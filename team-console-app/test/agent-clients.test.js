@@ -49,8 +49,8 @@ test('no vendor marks ship: every client is a Carbon icon plus its product name,
 test('UI: the client shows in the picker, Connected agents, MCP keys and Activity', async () => {
   const app = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   const actions = await fs.readFile(new URL('../public/agentActions.js', import.meta.url), 'utf8');
-  assert.match(app, /ui\.filterChips\(\{\n\s*label: 'Your agent'/);
-  assert.match(app, /agentClientFor\(ag\.lastClientName, ag\.clientName, ag\.label\)/);
+  assert.match(app, /ui\.filterChips\(\{ label: 'Sign in \(recommended\)'/);
+  assert.match(app, /label: 'Use a key',/);
   assert.match(app, /agentClientFor\(t\.lastClientName, t\.clientName, t\.label\)/);
   assert.match(app, /agentClientTag\(agentClientFor\(g\.calls\[0\]\?\.clientName, g\.calls\[0\]\?\.tokenLabel\)/, 'Activity: the folded agent row shows its client');
   assert.match(actions, /h\.agentClientFor\(agent\.clientName, agent\.label\)/);

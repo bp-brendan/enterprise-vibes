@@ -95,14 +95,16 @@ jobs:
         run: ci/node-coverage.sh teamspace-broker 92 80 86
 
   # Headless Chromium against both apps on localhost (Teamspace DEMO_MODE, Clubhouse local storage with mock
-  # watsonx.ai): Home at 360/768/1440, every drawer and tab, console errors, axe-core (serious/critical fail unless
-  # listed in ci/e2e/axe-baseline.json). Playwright is a dev dependency of ci/e2e only; the apps stay zero-dependency.
+  # watsonx.ai): Home at 360/768/1440 in light, dark and High contrast, every drawer and tab, console errors, axe-core
+  # WCAG 2.2 AA (serious/critical fail; baseline empty), 44px targets and focus rings; then keyboard flows, reduced
+  # motion, reflow, text spacing and forced colors (docs/accessibility.md). Playwright is a dev dependency of ci/e2e
+  # only; the apps stay zero-dependency.
   browser-smoke:
     name: Browser smoke & accessibility (Playwright + axe)
     needs: changes
     if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -128,6 +130,12 @@ jobs:
         env:
           SCREENSHOT_DIR: ${{ runner.temp }}/screenshots
         run: node smoke.mjs
+      - name: Keyboard flows, reduced motion, reflow, text spacing and forced colors (Teamspace)
+        if: success() || failure()
+        working-directory: ci/e2e
+        env:
+          SCREENSHOT_DIR: ${{ runner.temp }}/screenshots
+        run: node keyboard.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

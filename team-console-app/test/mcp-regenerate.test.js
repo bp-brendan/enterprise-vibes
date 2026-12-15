@@ -97,6 +97,5 @@ test('app.js: Regenerate prompt per key, with the confirm copy and the one-time 
   assert.match(src, /This replaces the key\. Any agent using the old key stops working until you give it the new key\./);
   assert.match(src, /New key created — put it in TEAMSPACE_MCP_TOKEN and restart your agent \(the old key no longer works\)\./);
   assert.match(src, /keyRevealBlock\(minted\.token, \{ title: `New key for/);
-  assert.match(src, /text: 'Regenerate prompt',\s+confirmText: 'Click again to replace the key'/);
-  assert.match(src, /statusEl\.textContent = 'Replaced'/);
+  assert.match(src, /text: 'Regenerate',\s+confirmText: 'Click again to replace the key'/);
 });
