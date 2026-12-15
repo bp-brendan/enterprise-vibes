@@ -66,6 +66,12 @@ export async function smallTargets(page, root = 'body') {
       const cs = getComputedStyle(n);
       if (cs.visibility === 'hidden' || cs.opacity === '0') continue;
       if (r.width >= 43.5 && r.height >= 43.5) continue;
+      // A compact control (status pill) may extend its hit area with an absolutely placed ::after.
+      const after = getComputedStyle(n, '::after');
+      if (after.content !== 'none' && after.position === 'absolute' && cs.position !== 'static') {
+        const w = r.width - parseFloat(after.left) - parseFloat(after.right), h = r.height - parseFloat(after.top) - parseFloat(after.bottom);
+        if (w >= 43.5 && h >= 43.5) continue;
+      }
       // Inline links in running text are exempt (2.5.5 "Inline").
       if ((n.tagName === 'A' || n.tagName === 'CODE') && cs.display === 'inline') {
         const block = n.parentElement;

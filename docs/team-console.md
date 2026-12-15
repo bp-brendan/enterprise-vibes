@@ -53,6 +53,23 @@ watsonx.ai Lite gives the account 300,000 tokens a month. Teamspace shares them 
 
 Agents connected over MCP don't use the allowance: MCP tools read team context and never call watsonx.ai.
 
+### External AI for Ask
+
+watsonx.ai Lite is the default and stays the $0 choice. To send Ask to another model, set these hidden inputs in your Projects configuration (every flavor), then **Validate** and **Deploy**:
+
+| Input | Default | What it does |
+| --- | --- | --- |
+| `ai_provider` | `watsonx` | `watsonx` or `openai_compatible` (an OpenAI-compatible chat completions endpoint). fleet key `assistant.provider` |
+| `ai_fallback_to_watsonx` | `true` | When the external provider fails, answer with watsonx.ai (when it's set up); `false` shows Ask's no-AI answers. fleet key `assistant.fallbackToWatsonx` |
+| `llm_base_url` | `""` | https base URL, without `/chat/completions` |
+| `llm_model` | `""` | The model name the provider expects |
+| `llm_api_key` | `""` | **Default.** The provider key, stored as a Code Engine secret (free), like `github_token`. Use a key scoped to this use and set a spend cap with the provider. If `llm_api_key_secret_crn` is also set, Secrets Manager wins and this key is not used |
+| `llm_api_key_secret_crn` | `""` | Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). A secret holding the key (arbitrary secret `payload`, or an `api_key` field). Teamspace reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only (the policy exists only when this is set). Rotate in Secrets Manager, no redeploy. Takes precedence over `llm_api_key` when both are set |
+
+What stays the same: the allowance, the per-person caps, the meter (from the provider's `usage` token counts, or an estimate when it sends none), the estimates and the no-AI fallbacks. The provider bills you directly. The key is never logged, never sent to the browser, MCP or AI context, and only goes to `llm_base_url`. **Customize → AI** shows the active provider, model, key source and when the key was last set, read-only; the watsonx.ai model list there is also the fallback model.
+
+watsonx Orchestrate's AI gateway isn't offered as a provider: its public API reference documents bearer tokens from a user's IAM API key, not trusted profiles, and its chat completion response has no token counts, so Teamspace couldn't call it without a stored key or meter it.
+
 ## Choose a variation
 
 All three cost $0 on free plans.
@@ -460,6 +477,8 @@ The console runs as its own identity (an IBM Cloud trusted profile), not as you.
 - **use watsonx.ai** for Ask;
 - **manage the team catalog** it created.
 
+With `llm_api_key_secret_crn` set, it can also **read that one Secrets Manager secret** (the AI provider key for Ask).
+
 When you link a GitHub repo, the console also uses the `github_token` you give it. That token should reach only that one repo, and every GitHub call goes to `api.github.com`.
 
 It can't change other access groups, other buckets, other projects or anything else in the account.
@@ -617,6 +636,8 @@ A Platform Team running many Teamspaces can set Admin settings for all of them w
 | `agents.actions.clear_broadcast` | Agent action: Clear the broadcast banner (Admin-owned keys only) | `allowed` / `approval` / `off` | `"off"` | yes |
 | `orchestrate.autoRegister` | watsonx Orchestrate auto-register | boolean | `auto_register_orchestrate` input | yes |
 | `orchestrate.writeAccess` | watsonx Orchestrate write access (Admin creates the write key) | boolean | `orchestrate_write_access` input | yes |
+| `assistant.provider` | Ask AI provider | `watsonx` / `openai_compatible` | `ai_provider` input | yes |
+| `assistant.fallbackToWatsonx` | Ask: fall back to watsonx.ai when the external provider fails | boolean | `ai_fallback_to_watsonx` input | yes |
 <!-- fleet-settings:end -->
 
 **Example: a customized fleet.** Every Teamspace gets the company look and a fixed AI budget, members can't mint their own MCP keys, agents need approval to start projects, and watsonx Orchestrate registration is on everywhere. Teams can still change the title, apps and everything not locked.
