@@ -160,7 +160,6 @@ def main():
         catalog = json.load(f)
 
     failures, warnings = [], []
-    check_terraform_versions(catalog, failures, warnings)
     products = {p["name"]: p for p in catalog["products"]}
     checked = check_starter_templates(failures)
     check_image_defaults_and_versions(failures)
@@ -229,6 +228,8 @@ def main():
                         failures.append(f"{name}: paid add-on {dname} must be optional and off by default")
             checked += 1
             print(f"{name}: {len(cfg)} variables, {len(outs)} outputs, {len(deps)} dependencies")
+
+    check_terraform_versions(catalog, failures, warnings)
 
     # Every allowed flavor really offers its paid add-on (so the listing matches the docs).
     for addon, allowed in PAID_ADDONS.items():
