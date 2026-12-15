@@ -76,10 +76,15 @@ never phones home.
   of hanging. D1 batches are atomic, so IBM's retry after a `5xx` starts clean.
 - **Monitoring**: `GET /health` (no auth, no customer data) checks D1 (`"d1": "ok"`; `"status": "down"` when
   unreachable), and shows the last metering and reconciliation runs (with `age_minutes`, `metering_stale` after 3 h),
-  the usage backlog (with `submit_by`, when its oldest record is lost), `usage_expired`, orphans stopped and alerts in the last 24 hours; it returns `503` when degraded or down. Two
-  metering failures in a row write one `alerts` row and, if `ALERT_WEBHOOK` is set, POST `{ "text": ... }` to it. A free
-  external check, [`.github/workflows/broker-uptime.yml`](../.github/workflows/broker-uptime.yml), reads `/health` every
-  30 minutes and opens a `broker-uptime` issue after three failed tries (see the runbook).
+  the usage backlog (with `submit_by`, when its oldest record is lost), `usage_expired`, orphans stopped and recent alerts.
+  It returns `503` when degraded or down, and is degraded only when a person is needed: an alert in the last 26 hours
+  (`alert_kinds`), two failed metering runs in a row, or none completed for 3 hours. `ALERT_WEBHOOK` (optional) also gets
+  every alert as `{ "text": ... }`, for Slack.
+- **Outside check**: [`.github/workflows/broker-uptime.yml`](../.github/workflows/broker-uptime.yml) calls `/health` and
+  `/v2/catalog` from GitHub's network, about every 10 minutes at best, and emails the owner once per problem
+  ([runbook](RUNBOOK.md#outside-check)).
+- **Recovery**: D1 Time Travel for the last 7 days, then a daily encrypted copy outside Cloudflare
+  ([runbook](RUNBOOK.md#recovery)). There is no second live broker: two could bill a customer twice.
 
 ### Free-plan limits
 
@@ -220,6 +225,8 @@ the limit off (the variable keeps its name from when the plan was called Lite).
 
 - [ ] `npm test` passes; CI green.
 - [ ] `/health` is `200` with no runs; `/v2/catalog` without auth is `401`; with `X-Broker-API-Version: 1.0` is `412`.
+- [ ] The outside check gets through: no Cloudflare bot challenge on the broker's host, which could stop IBM's calls too
+      ([runbook](RUNBOOK.md#cloudflare-challenges-the-check)).
 - [ ] Partner Center broker on Bearer CRN: test provision succeeds; a Basic call fails once `BROKER_AUTH_MODE = "bearer_crn"`.
 - [ ] Suspend and reactivate (or delete and restore within reclamation): `GET /bluemix_v1/...` shows `enabled`, no
       second row for the month, `state_changes` rows written.

@@ -33,3 +33,6 @@ coverage/
 tftest-ci/
 # Local browser-test screenshots (CI uploads its own as an artifact)
 ci/e2e/screenshots/
+
+# Wrangler local state and cache (holds the Cloudflare account name and ID)
+.wrangler/

@@ -1,65 +1,42 @@
-# Free external uptime check for the Workplane service broker: GitHub Actions scheduled runs are free on this public
-# repo. Every 30 minutes it reads GET /health (three tries, a minute apart). If all three fail it opens an issue
-# labelled broker-uptime (once; while it is open, later failures add nothing); the next healthy run closes it.
-# Override the URL with the repository variable BROKER_HEALTH_URL. Runs only on the canonical repo, never on forks.
+# The outside check on the Workplane broker: calls it from GitHub's network, not Cloudflare's. Free on this public repo,
+# no secrets. Logic and tests: teamspace-broker/scripts/uptime-check.mjs. What each result means, who gets the email and
+# how GitHub's schedule really behaves: teamspace-broker/RUNBOOK.md ("Outside check").
+#
+# Editing the cron line makes you the person GitHub emails when a scheduled run fails.
 name: Broker uptime
 
 on:
   schedule:
-    - cron: "11,41 * * * *"
+    - cron: "3-59/10 * * * *" # every 10 minutes, off the busy top of the hour; GitHub skips many of these
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only report what the check sees; leave the issue alone and never fail
+        type: boolean
+        default: false
 
-permissions:
-  contents: read
-  issues: write
+permissions: {}
 
 concurrency:
-  group: broker-uptime
+  group: broker-uptime${{ inputs.dry_run && '-dry' || '' }}
   cancel-in-progress: false
 
 jobs:
   health:
-    if: github.repository == 'bp-brendan/enterprise-vibes'
+    if: github.repository == 'bp-brendan/enterprise-vibes' # never on forks
     runs-on: ubuntu-latest
-    timeout-minutes: 6
-    env:
-      URL: ${{ vars.BROKER_HEALTH_URL || 'https://broker.madewithbestpractice.com/health' }}
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
+    timeout-minutes: 12 # five tries a minute apart, each up to 20 seconds
+    permissions:
+      contents: read
+      issues: write
     steps:
-      - name: Check /health
-        id: check
-        shell: bash
-        run: |
-          set -u
-          ok=false
-          for i in 1 2 3; do
-            code=$(curl -sS -o body.json -w '%{http_code}' --max-time 20 "$URL" || echo 000)
-            status=$(jq -r '.status // "unknown"' body.json 2>/dev/null || echo unknown)
-            echo "try $i: HTTP $code, status $status"
-            if [ "$code" = "200" ] && [ "$status" = "ok" ]; then ok=true; break; fi
-            [ "$i" -lt 3 ] && sleep 60
-          done
-          echo "ok=$ok" >> "$GITHUB_OUTPUT"
-          { echo "HTTP $code, status $status"; echo; echo '```json'; head -c 4000 body.json 2>/dev/null || true; echo; echo '```'; } > report.md
-
-      - name: Open or update the uptime issue
-        if: steps.check.outputs.ok != 'true'
-        shell: bash
-        run: |
-          gh label create broker-uptime --color B60205 --description "Workplane broker /health failing" 2>/dev/null || true
-          n=$(gh issue list --label broker-uptime --state open --json number --jq '.[0].number // empty')
-          if [ -n "$n" ]; then
-            echo "Issue #$n is already open; not commenting again (avoids a comment every 30 minutes)."
-          else
-            { echo "The scheduled uptime check could not get a healthy answer from \`$URL\` three times in a row."; echo; cat report.md; echo; echo "Runbook: teamspace-broker/RUNBOOK.md"; } > issue.md
-            gh issue create --title "Workplane broker health check failing" --label broker-uptime --body-file issue.md
-          fi
-
-      - name: Close the uptime issue on recovery
-        if: steps.check.outputs.ok == 'true'
-        shell: bash
-        run: |
-          for n in $(gh issue list --label broker-uptime --state open --json number --jq '.[].number'); do
-            gh issue close "$n" --comment "Healthy again: $(date -u +%FT%TZ)."
-          done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: teamspace-broker/scripts
+      - name: Check the broker
+        env:
+          BROKER_ORIGIN: ${{ vars.BROKER_ORIGIN }}
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: node teamspace-broker/scripts/uptime-check.mjs

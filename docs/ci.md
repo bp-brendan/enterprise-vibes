@@ -10,6 +10,7 @@ Every check runs free: this repository is public, so GitHub-hosted `ubuntu-lates
 | Push to `main`, `v*` / `tc-v*` tags | Everything, then the container publish jobs. These runs always finish. |
 | Nightly (04:23 UTC) and *Run workflow* | Everything, plus external link checks and image scans, to catch changes that cross areas. |
 | `deploy-tests.yml` | Manual only (`workflow_dispatch`). Deploys to the `IBMCLOUD_API_KEY` secret's own account on free (Lite) plans and removes what it creates. |
+| `broker-uptime.yml` | Every 10 minutes at best, and manual. The [outside check](../teamspace-broker/RUNBOOK.md#outside-check) on the live Workplane broker; not a test of this code. |
 | `starter-templates.yml` | `starter-v*` tags only. Packages the starter templates. |
 
 Every job has `timeout-minutes`. Caches cover npm (`ci/e2e`), the Playwright browser, pip, Go modules, Terraform providers, TFLint plugins and pre-commit.
