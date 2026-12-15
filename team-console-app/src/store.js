@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { ICON_PACK_IDS, ICON_PACKS } from '../public/iconPacks.js';
 import { DEFAULT_ASK_SUBTITLE, FONT_ROLES, FONTS, fontsForRole, normalizeFonts, THEME_IDS, THEMES, themeShared, themeTokens } from '../public/themes.js';
 import { buildDefaultConfig, buildDefaultNotes, DEFAULT_DESIGN_TOKENS, migrateDefaultShortcuts, resolveDefaultLinks } from './defaults.js';
 import { httpError, logError } from './errors.js';
@@ -397,6 +398,8 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
 
   if (typeof incoming.theme === 'string' && THEMES[incoming.theme]) next.theme = incoming.theme;
   else if (incoming.theme !== undefined && strictUrls) throw httpError(400, `Theme must be one of: ${THEME_IDS.join(', ')}.`);
+  if (typeof incoming.iconPack === 'string' && Object.hasOwn(ICON_PACKS, incoming.iconPack)) next.iconPack = incoming.iconPack;
+  else if (incoming.iconPack !== undefined && strictUrls) throw httpError(400, `Icon pack must be one of: ${ICON_PACK_IDS.join(', ')}.`);
   if (incoming.fonts && typeof incoming.fonts === 'object' && !Array.isArray(incoming.fonts)) {
     if (strictUrls) {
       for (const role of FONT_ROLES) {

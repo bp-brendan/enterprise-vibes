@@ -1,6 +1,7 @@
 import { DEFAULT_EPHEMERAL_POLICY } from './ephemeral.js';
 import { DEFAULT_AGENTS_POLICY } from './agentActions.js';
 import fs from 'node:fs';
+import { DEFAULT_ICON_PACK } from '../public/iconPacks.js';
 import { DEFAULT_ASK_SUBTITLE, DEFAULT_FONTS, DEFAULT_THEME, themeShared, themeTokens } from '../public/themes.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -165,6 +166,7 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
     homeLayout: { order: ['ask', 'glance', 'apps', 'projects', 'shortcuts'], hidden: [] },
     projectRepos: {},
     theme: DEFAULT_THEME,
+    iconPack: DEFAULT_ICON_PACK,
     fonts: { ...DEFAULT_FONTS },
     tokens: {
       light: { ...DEFAULT_DESIGN_TOKENS.light },
