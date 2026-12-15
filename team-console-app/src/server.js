@@ -37,6 +37,7 @@ import { stripEnabledFlag, validateSkillFile, withEnabledFlag } from './repo/sch
 import { createRepoSync, displayName } from './repo/sync.js';
 import { createStore, sanitizeSkillName, togglePinnedOutput } from './store.js';
 import { designTokensCss, isDarkSurface } from '../public/brandTokens.js';
+import { DEFAULT_ICON_PACK, normalizeIconPack } from '../public/iconPacks.js';
 import { DEFAULT_ASK_SUBTITLE, fontCss, fontPreloads } from '../public/themes.js';
 import { eventListReply, eventLines, eventsSince, isAskUnavailable, rawCleanup, stepFallbackReply } from './skillFallback.js';
 import { sampleBroadcast, sampleNotes, withSampleActivity } from './sampleContent.js';
@@ -154,6 +155,7 @@ const CONFIG_FIELD_LABELS = {
   customBrandIconUrl: 'brand',
   tokens: 'brand colors',
   theme: 'theme',
+  iconPack: 'icon pack',
   fonts: 'fonts',
   apps: 'apps',
   shortcuts: 'shortcuts',
@@ -1060,7 +1062,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     let out = html
       .replace('<style id="tc-dynamic-tokens"></style>', `<style id="tc-dynamic-tokens">${designTokensCss(cfg.tokens)}</style>`)
       .replace('<style id="tc-dynamic-fonts"></style>', `${fontPreloads(cfg.fonts).map((href) => `<link rel="preload" href="${attr(href)}" as="font" type="font/woff2" crossorigin />`).join('\n  ')}\n  <style id="tc-dynamic-fonts">${fontCss(cfg.fonts)}</style>`)
-      .replace('<html lang="en">', `<html lang="en" data-theme-mode="${isDarkSurface(cfg.tokens) ? 'dark' : 'light'}"${safeLogo ? '' : ' class="tc-brand-pending"'}>`)
+      .replace('<html lang="en">', `<html lang="en" data-theme-mode="${isDarkSurface(cfg.tokens) ? 'dark' : 'light'}"${normalizeIconPack(cfg.iconPack) === DEFAULT_ICON_PACK ? '' : ` data-icon-pack="${normalizeIconPack(cfg.iconPack)}"`}${safeLogo ? '' : ' class="tc-brand-pending"'}>`)
       .replace(/(<span class="tc-brand-title" id="tc-brand-title">)[^<]*(<\/span>)/, `$1${escapeHtmlText(cfg.title || config.teamName || 'Teamspace')}$2`)
       .replace(/(<h1 class="tc-hero-title" id="tc-hero-heading">)[^<]*(<\/h1>)/, `$1Ask ${escapeHtmlText(cfg.assistantName || 'Teamspace')}$2`)
       .replace(/(<p class="tc-hero-sub" id="tc-hero-sub">)[^<]*(<\/p>)/, `$1${escapeHtmlText(cfg.assistantSubtitle || DEFAULT_ASK_SUBTITLE)}$2`);
@@ -1076,7 +1078,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   let assetVersionPromise = null;
   function assetVersion() {
     if (!assetVersionPromise) {
-      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'iconPicker.js', 'pickerIcons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'themes.js', 'agentClients.js', 'connectAgent.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
+      assetVersionPromise = Promise.all(['app.js', 'styles.css', 'icons.js', 'iconPicker.js', 'pickerIcons.js', 'consoleLinks.js', 'agentActions.js', 'brandTokens.js', 'themes.js', 'iconPacks.js', 'iconPackPicker.js', 'iconPacks/lucide.js', 'iconPacks/phosphor.js', 'iconPacks/tabler.js', 'agentClients.js', 'connectAgent.js', 'components.js', 'emptyStates.js', 'activityText.js', 'starterNotes.js'].map((f) => fs.readFile(path.join(config.publicDir, f)).catch(() => Buffer.alloc(0))))
         .then((bufs) => {
           const h = createHash('sha256');
           for (const b of bufs) h.update(b);
@@ -1113,7 +1115,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           brandIndexHtml(content.toString('utf8'), cfg)
             .replace(/<title>[^<]*<\/title>/i, `<title>${pageTitle}</title>`)
             .replace('href="styles.css"', `href="styles.css?v=${v}"`)
-            .replace('src="app.js"', `src="app.js?v=${v}"`),
+            .replace('src="app.js"', `src="app.js?v=${v}"`)
+            // The team's icon pack loads with the page (the app waits for it before drawing icons), so no Carbon flash.
+            .replace('<style id="tc-dynamic-tokens">', normalizeIconPack(cfg?.iconPack) === DEFAULT_ICON_PACK ? '<style id="tc-dynamic-tokens">' : `<link rel="modulepreload" href="iconPacks/${normalizeIconPack(cfg.iconPack)}.js?v=${v}" />\n  <style id="tc-dynamic-tokens">`),
           'utf8'
         );
       } else if (clean === 'app.js' || clean === 'architecture.js' || clean === 'architectureLayout.js') {

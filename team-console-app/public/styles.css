@@ -4576,6 +4576,28 @@ input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outlin
 .tc-update-list { margin: 0.25rem 0 0; padding-left: 1.1rem; font-size: 0.85rem; }
 @media (prefers-reduced-motion: reduce) {
   .tc-da-card.is-importing::after, .tc-sync-dot.is-busy { animation: none; }
+
+/* Customize → Style → Icons: the team's icon pack (iconPackPicker.js). */
+.tc-icon-pack-picker { border: 0; padding: 0; margin: 0; min-width: 0; }
+.tc-icon-pack-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.45rem; }
+.tc-icon-pack-card {
+  display: flex; align-items: flex-start; gap: 0.5rem; min-height: 44px; padding: 0.5rem 0.6rem;
+  border-radius: 10px; border: 1px solid var(--tc-border); background: var(--tc-surface-subtle);
+  color: var(--tc-ink-primary); cursor: pointer;
+}
+.tc-icon-pack-card:hover { border-color: var(--tc-accent-blue); background: var(--tc-surface); }
+.tc-icon-pack-card.is-active { border-color: var(--tc-accent-blue); box-shadow: 0 0 0 1px var(--tc-accent-blue); background: var(--tc-surface); }
+.tc-icon-pack-card:has(.tc-icon-pack-radio:disabled) { cursor: not-allowed; }
+.tc-icon-pack-radio { margin: 0.2rem 0 0; accent-color: var(--tc-accent-blue); }
+.tc-icon-pack-text { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+.tc-icon-pack-name { font-weight: 600; }
+.tc-icon-pack-sample { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.6rem; color: var(--tc-ink-primary); }
+.tc-icon-picker-pack { margin: 4px 0; }
+/* Pack icons share Carbon's box and color: currentColor, no fixed stroke colors, sized by width/height. */
+svg[data-icon-pack] { flex: none; overflow: visible; }
+@media (max-width: 400px) { .tc-icon-pack-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (forced-colors: active) {
+  .tc-icon-pack-card.is-active { outline: 2px solid Highlight; }
 }
 
 /* Manage apps → Custom apps: header, then the list or the add/edit form, on the drawers' spacing scale. */

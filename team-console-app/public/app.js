@@ -1,4 +1,6 @@
-import { APP_ICONS, ASSISTANT_ICONS, BRAND_ICONS as BASE_BRAND_ICONS, createAppIconElement, DEFAULT_CUSTOM_ICON, UI_ICONS } from './icons.js';
+import { APP_ICONS, ASSISTANT_ICONS, BRAND_ICONS as BASE_BRAND_ICONS, CARBON_UI_ICONS, createAppIconElement, DEFAULT_CUSTOM_ICON, setIconPack, UI_ICONS } from './icons.js';
+import { DEFAULT_ICON_PACK, normalizeIconPack } from './iconPacks.js';
+import { createIconPackPicker } from './iconPackPicker.js';
 import { createIconPicker } from './iconPicker.js';
 import { COMMON_CONSOLE_PAGES, consoleShortcutFromUrl } from './consoleLinks.js';
 import { AGENT_ACTION_LABELS, agentActionsSettings, agentBadge, initAgentUi, keyAccessField, openAgentRequestsDrawer } from './agentActions.js';
@@ -38,8 +40,8 @@ const GENERIC_LOGO_GLYPHS = {
   bot: ASSISTANT_ICONS.bot,
   brain: ASSISTANT_ICONS.brain,
   orbit: ASSISTANT_ICONS.orbit,
-  connect: UI_ICONS.connect,
-  settings: UI_ICONS.settings
+  connect: CARBON_UI_ICONS.connect,
+  settings: CARBON_UI_ICONS.settings
 };
 const BRAND_ICONS = Object.fromEntries([
   ...Object.entries(BASE_BRAND_ICONS),
@@ -539,6 +541,7 @@ function applyDesignTokens(cfg) {
   $('tc-dynamic-tokens').textContent = designTokensCss(tokens);
   const fontStyle = $('tc-dynamic-fonts');
   if (fontStyle && cfg.fonts) fontStyle.textContent = fontCss(cfg.fonts);
+  setIconPack(cfg.iconPack);
 }
 
 function updateFavicon(cfg) {
@@ -6113,6 +6116,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
       let draftTheme = THEMES[cfg.theme] ? cfg.theme : DEFAULT_THEME;
       let draftTokens = structuredClone(cfg.tokens);
       let draftFonts = normalizeFonts(cfg.fonts);
+      let draftIconPack = normalizeIconPack(cfg.iconPack);
       const touched = new Set();
       const themeSet = () => ({ ...themeTokens(draftTheme), shared: { ...(cfg.tokens.shared || {}), ...themeShared(draftTheme) } });
       const colorRows = {};
@@ -6170,7 +6174,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
       /** Live preview of colors and fonts, a contrast check of the tweaks, and the theme selection. */
       function previewLive() {
         const tokens = currentTokens();
-        applyDesignTokens({ ...cfg, tokens, fonts: draftFonts });
+        applyDesignTokens({ ...cfg, tokens, fonts: draftFonts, iconPack: draftIconPack });
         for (const { id, btn } of themeButtons) {
           btn.classList.toggle('is-active', id === draftTheme);
           btn.setAttribute('aria-pressed', String(id === draftTheme));
@@ -6254,6 +6258,18 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         fallbackKey: 'spark',
         labelText: 'AI Assistant Icon'
       });
+      // Icons: one pack for the team's generic icons; switching re-skins the page at once (Save applies it for everyone).
+      const iconPackPicker = createIconPackPicker({
+        value: draftIconPack,
+        locked: policyLocked('iconPack'),
+        legend: ['Icon pack ', policyLockBadge('iconPack')],
+        onChange: (id) => { draftIconPack = id; previewLive(); }
+      });
+      const iconAcc = settingsAccordion('Icons', 'One icon pack for custom apps, actions and navigation', [
+        iconPackPicker,
+        el('span', { class: 'tc-muted-sm', text: 'Icons preview immediately; click Save below to apply for your team. IBM Cloud product tiles and logos keep their Carbon icons, and Carbon draws any icon a pack has no match for.' })
+      ], { open: focusSection === 'icons' });
+
       const assistantAcc = settingsAccordion('AI assistant', 'Assistant display name and icon shown in Ask & Chat', [
         el('div', { class: 'tc-field' }, [
           el('label', { class: 'tc-label', text: 'Assistant Name' }),
@@ -6327,7 +6343,8 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
             customAssistantIconUrl: assistantPicker.getCustomUrl(),
             theme: draftTheme,
             tokens: currentTokens(),
-            fonts: draftFonts
+            fonts: draftFonts,
+            iconPack: draftIconPack
           }), ev, 'Saved');
         }
       });
@@ -6347,7 +6364,8 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
             customAssistantIconUrl: '',
             theme: DEFAULT_THEME,
             tokens: { light: state.me.defaultTokens.light, dark: state.me.defaultTokens.dark, shared: state.me.defaultTokens.shared },
-            fonts: { ...DEFAULT_FONTS }
+            fonts: { ...DEFAULT_FONTS },
+            iconPack: DEFAULT_ICON_PACK
           }), ev, 'Defaults restored')
       });
 
@@ -6361,7 +6379,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
       previewReady = true;
       updatePreview();
       const stickyFooter = el('div', { class: 'tc-drawer-sticky-footer' }, [saveBtn, resetBtn]);
-      panel.append(...repoSectionHead('config'), identityAcc, colorAcc, fontAcc, assistantAcc, loginAcc, stickyFooter);
+      panel.append(...repoSectionHead('config'), identityAcc, colorAcc, fontAcc, iconAcc, assistantAcc, loginAcc, stickyFooter);
       focusSection = '';
     }
 
@@ -9466,9 +9484,12 @@ function wireEvents() {
   setupNotesEditor();
 }
 
-wireEvents();
-loadWorkspace().catch((err) => {
-  showToast(err.message || 'Failed to load workspace');
+// The server names the team's icon pack on <html> and preloads it; wait for it (briefly) so icons draw once.
+Promise.race([setIconPack(document.documentElement.dataset.iconPack), new Promise((r) => setTimeout(r, 1500))]).finally(() => {
+  wireEvents();
+  loadWorkspace().catch((err) => {
+    showToast(err.message || 'Failed to load workspace');
+  });
 });
 
 /* Keep --tc-header-h equal to the sticky header's height (it wraps on narrow screens), so in-page links like the
