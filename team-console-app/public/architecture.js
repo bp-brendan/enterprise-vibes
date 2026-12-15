@@ -1,11 +1,11 @@
 // Live architecture viewer: a large panel (or full screen) with the project's diagram, pan and zoom (drag, scroll,
 // arrow keys, wheel and pinch, + and -), Fit, Reset, a minimap, an inspect panel, downloads (SVG, PNG 2×, Mermaid,
-// JSON, text alternative) and an accessible list view. app.js passes its helpers in with initArchitectureUi(), so
+// JSON, text description, IBM Cloud catalog SVG), keyboard-focusable resources and a visually hidden text description. app.js passes its helpers in with initArchitectureUi(), so
 // this module adds no globals. The picture comes from architectureLayout.js, the same renderer the server uses.
-import { layoutGraph, nodeBadges, nodeLabel, renderSvg, toMermaid, toText } from './architectureLayout.js';
+import { catalogSvgProblems, layoutGraph, nodeBadges, nodeLabel, renderSvg, toCatalogSvg, toMermaid, toText } from './architectureLayout.js';
 
 let h = null;
-/** Helpers from app.js: { api, ui, el, openDrawer, isAdmin, showToast, saveConfigPatch, policyLocked, policyLockBadge, createExternalLink, skeletonLines, getProject, drawerEl } */
+/** Helpers from app.js: { api, ui, el, openDrawer, isAdmin, showToast, createExternalLink, skeletonLines, getProject, drawerEl, diagramIcon } */
 export function initArchitectureUi(helpers) {
   h = helpers;
 }
@@ -23,12 +23,21 @@ function download(name, blob) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function parseSvg(markup) {
+/** The SVG as a DOM node: decorative (minimap), or for the viewer a group whose resources are named buttons. */
+function parseSvg(markup, { interactive = false } = {}) {
   const doc = new DOMParser().parseFromString(markup, 'image/svg+xml');
   const svg = document.importNode(doc.documentElement, true);
-  svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('focusable', 'false');
-  svg.removeAttribute('role');
+  svg.removeAttribute('aria-labelledby');
+  for (const n of svg.querySelectorAll('[id]')) n.removeAttribute('id');
+  if (interactive) {
+    svg.setAttribute('role', 'group');
+    svg.setAttribute('aria-label', 'Resources');
+    for (const t of svg.querySelectorAll('svg > title, svg > desc')) t.remove();
+  } else {
+    svg.setAttribute('aria-hidden', 'true');
+    svg.removeAttribute('role');
+  }
   return svg;
 }
 
@@ -47,12 +56,74 @@ async function pngBlob(svgMarkup, width, height) {
   return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
 }
 
-/** Open the viewer for a project from a tile's ⋯ menu, its details panel, a Status pulse item or a deep link. */
+/** Open the viewer for a project from its tile's diagram button, its details panel, a Status pulse item or a deep link. */
 export function openArchitecture(projectId) {
   const proj = h.getProject(projectId);
   const name = proj?.name || projectId;
   h.openDrawer(`architecture:${projectId}`, `${name} architecture`, 'Live from the latest deploy · sensitive values never shown', 1200, (body) => renderViewer(body, projectId, name));
+  // The same diagram icon as the entry points, in the panel header.
+  const t = document.getElementById('tc-drawer-title');
+  if (t && h.diagramIcon && !t.querySelector('.tc-arch-head-icon')) {
+    const icon = h.el('span', { class: 'tc-arch-head-icon', 'aria-hidden': 'true' });
+    icon.innerHTML = h.diagramIcon;
+    t.prepend(icon, ' ');
+  }
 }
+
+/**
+ * A read-only, fit-to-width preview of a project's live diagram for its details panel: a skeleton while loading,
+ * then the diagram as one button that opens the full viewer; "Diagram unavailable" with the reason when it can't load.
+ */
+export function architecturePreview(projectId, projectName) {
+  const { el, ui } = h;
+  const box = el('section', { class: 'tc-arch-preview', 'aria-label': `${projectName} architecture`, 'aria-busy': 'true' }, [
+    el('h3', { class: 'tc-label tc-arch-preview-head', text: 'Architecture' }),
+    h.skeletonLines([90, 70, 80])
+  ]);
+  (async () => {
+    let data;
+    try {
+      data = await h.api(`/api/projects/${encodeURIComponent(projectId)}/architecture`);
+    } catch (err) {
+      box.removeAttribute('aria-busy');
+      box.replaceChildren(box.firstChild, ui.emptyState({ title: 'Diagram unavailable', text: err.message || 'The architecture couldn’t be read right now. Try again in a moment.', compact: true }));
+      return;
+    }
+    box.removeAttribute('aria-busy');
+    const head = box.firstChild;
+    if (!data.nodes?.length) {
+      const reason = data.source === 'none' && data.admin?.errors?.length ? `The Terraform state couldn’t be read: ${data.admin.errors[0]}` : 'Nothing deployed yet. Deploy a configuration and its resources show here.';
+      box.replaceChildren(head, ui.emptyState({ title: data.admin?.errors?.length ? 'Diagram unavailable' : 'Nothing deployed yet', text: reason, compact: true }));
+      return;
+    }
+    const layout = layoutGraph(data, data.style);
+    const svg = parseSvg(renderSvg(layout, data.style, { title: `${projectName} architecture`, theme: themeNow() }));
+    svg.removeAttribute('width');
+    svg.removeAttribute('height');
+    svg.setAttribute('preserveAspectRatio', 'xMidYMin meet');
+    const summary = toText(data, data.style).split('\n')[0];
+    const open = el('button', { type: 'button', class: 'tc-arch-preview-btn', 'aria-label': `${summary} Open the full diagram`, title: 'Open the full diagram' }, [svg]);
+    open.addEventListener('click', () => openArchitecture(projectId));
+    box.replaceChildren(head, open, el('p', { class: 'tc-muted-sm tc-arch-preview-note', text: `${summary} Select the diagram to pan, zoom and inspect resources.` }));
+  })();
+  return box;
+}
+
+/** Base64 of a same-origin file (IBM Plex Sans for the catalog export), or '' if it can't be read. */
+async function fileBase64(url) {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return '';
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  } catch {
+    return '';
+  }
+}
+
+const themeNow = () => (document.documentElement.dataset.themeMode === 'dark' ? 'dark' : 'light');
 
 async function renderViewer(body, projectId, projectName) {
   const { el, ui } = h;
@@ -79,15 +150,32 @@ async function renderViewer(body, projectId, projectName) {
     const text = toText(data, style);
     const view = { s: 1, tx: 0, ty: 0 };
     let selected = '';
-    let mode = 'diagram';
+    const theme = themeNow();
+    const tokens = (theme === 'dark' ? style.darkTokens : style.tokens) || {};
 
-    const summaryId = `tc-arch-summary-${Math.random().toString(36).slice(2, 8)}`;
+    const uid = Math.random().toString(36).slice(2, 8);
+    const summaryId = `tc-arch-summary-${uid}`;
     const helpId = `${summaryId}-help`;
+    const descId = `${summaryId}-desc`;
     const sourceText = data.source === 'terraform-state' ? 'From the latest Terraform state' : data.source === 'projects-resources' ? 'From the IBM Cloud Projects resource list (no dependency lines: the Terraform state couldn’t be read)' : 'Nothing deployed yet';
     const badgeBits = [];
     if (data.badges?.drift) badgeBits.push(`${data.badges.drift.count} drift alert${data.badges.drift.count === 1 ? '' : 's'}`);
     if (data.badges?.incidents) badgeBits.push(`${data.badges.incidents} resource${data.badges.incidents === 1 ? '' : 's'} affected by an IBM Cloud incident`);
     const summary = el('p', { class: 'tc-arch-summary', id: summaryId, text: `${text.split('\n')[0]} ${sourceText}.${badgeBits.length ? ` ${badgeBits.join(' · ')}.` : ''}` });
+
+    // The text alternative, visually hidden: every group, resource, status and dependency in reading order.
+    const lanesInUse = [...(style.lanes || []), ...(style.rail || [])].filter((l) => data.nodes.some((n) => n.lane === l));
+    const srDesc = el('section', { class: 'tc-sr-only', id: descId, 'aria-label': `${title}: text description` }, [
+      el('h3', { text: `${title}: text description` }),
+      ...lanesInUse.flatMap((lane) => [
+        el('h4', { text: style.names?.[lane] || lane }),
+        el('ul', {}, data.nodes.filter((n) => n.lane === lane).sort((a, b) => String(a.name).localeCompare(String(b.name))).map((n) => {
+          const deps = data.edges.filter((e) => e.from === n.id).map((e) => data.nodes.find((x) => x.id === e.to)?.name).filter(Boolean);
+          return el('li', { text: `${nodeLabel(n, style)}${deps.length ? `; depends on ${deps.join(', ')}` : ''}` });
+        }))
+      ]),
+      data.plumbing?.count ? el('p', { text: `Access and policies (${data.plumbing.count}): ${data.plumbing.groups.map((g) => `${g.label} (${g.count})`).join(', ')}.` }) : null
+    ].filter(Boolean));
 
     // ----- toolbar -----
     const world = el('div', { class: 'tc-arch-world' });
@@ -96,19 +184,20 @@ async function renderViewer(body, projectId, projectName) {
       tabindex: '0',
       role: 'group',
       'aria-roledescription': 'diagram',
-      'aria-label': `${title}. Arrow keys pan, plus and minus zoom, 0 fits, ] and [ step through resources.`,
+      'aria-label': `${title}. Arrow keys pan, plus and minus zoom, 0 fits. Tab to the resources, then arrow keys move between them, Enter selects, Escape clears.`,
       'aria-describedby': `${summaryId} ${helpId}`
     }, [world]);
+    canvas.style.background = tokens.background || '#ffffff';
     const miniWorld = el('div', { class: 'tc-arch-mini-world' });
     const miniView = el('div', { class: 'tc-arch-mini-view' });
     const minimap = el('div', { class: 'tc-arch-minimap', 'aria-hidden': 'true', title: 'Minimap: click to move there' }, [miniWorld, miniView]);
+    minimap.style.background = tokens.background || '#ffffff';
     const stage = el('div', { class: 'tc-arch-stage' }, [canvas, minimap]);
     const inspect = el('section', { class: 'tc-arch-inspect', 'aria-label': 'Selected resource', 'aria-live': 'polite' });
-    const listView = el('div', { class: 'tc-arch-list', hidden: true });
     const diagramView = el('div', { class: 'tc-arch-diagram' }, [stage, inspect]);
-    const help = el('p', { class: 'tc-muted-sm tc-arch-help', id: helpId, text: 'Drag or scroll to pan; pinch or Ctrl + scroll to zoom. Click a resource to inspect it.' });
+    const help = el('p', { class: 'tc-muted-sm tc-arch-help', id: helpId, text: 'Drag or scroll to pan; pinch or Ctrl + scroll to zoom. Click a resource to see its details; Escape clears.' });
 
-    const btn = (text, label, onClick, extra = {}) => el('button', { type: 'button', class: 'tc-btn-subtle tc-arch-btn', text, 'aria-label': label, title: label, onClick, ...extra });
+    const btn = (label, aria, onClick, extra = {}) => el('button', { type: 'button', class: 'tc-btn-subtle tc-arch-btn', text: label, 'aria-label': aria, title: aria, onClick, ...extra });
     const zoomLabel = el('span', { class: 'tc-arch-zoom', 'aria-live': 'off', text: '100%' });
     const fullBtn = btn('Full screen', 'Full screen', () => {
       const d = h.drawerEl();
@@ -118,21 +207,35 @@ async function renderViewer(body, projectId, projectName) {
       fullBtn.setAttribute('aria-pressed', String(on));
       requestAnimationFrame(fit);
     }, { 'aria-pressed': 'false' });
+    const fileBase = fileSafe(data.project?.name);
+    const catalogDownload = async () => {
+      const [regular, semibold] = await Promise.all([fileBase64('/fonts/plex-sans/400.woff2'), fileBase64('/fonts/plex-sans/600.woff2')]);
+      const svg = toCatalogSvg(layout, style, { title, description: text, fonts: { regular, semibold } });
+      const problems = catalogSvgProblems(svg);
+      if (problems.length) {
+        h.showToast(`Couldn’t make a catalog-ready SVG: ${problems[0]}`);
+        return;
+      }
+      download(`${fileBase}-architecture.svg`, new Blob([svg], { type: 'image/svg+xml' }));
+      h.showToast('Saved. Upload it in Catalog Management → your offering → Architecture.');
+    };
     const downloads = ui.overflowMenu({
       label: 'Download',
       className: 'tc-arch-download',
       items: [
-        { text: 'SVG', onSelect: () => download(`${fileSafe(data.project?.name)}-architecture.svg`, new Blob([svgFor('')], { type: 'image/svg+xml' })) },
+        { text: 'For IBM Cloud catalog (SVG)', onSelect: catalogDownload },
+        { text: 'SVG', onSelect: () => download(`${fileBase}-architecture.svg`, new Blob([svgFor('', { theme: 'light' })], { type: 'image/svg+xml' })) },
         { text: 'PNG (2×)', onSelect: async () => {
-          try { download(`${fileSafe(data.project?.name)}-architecture.png`, await pngBlob(svgFor(''), layout.width, layout.height)); } catch { h.showToast('Couldn’t make the PNG. Download the SVG instead.'); }
+          try { download(`${fileBase}-architecture.png`, await pngBlob(svgFor('', { theme: 'light' }), layout.width, layout.height)); } catch { h.showToast('Couldn’t make the PNG. Download the SVG instead.'); }
         } },
-        { text: 'Mermaid', onSelect: () => download(`${fileSafe(data.project?.name)}-architecture.mmd`, new Blob([toMermaid(data, style)], { type: 'text/plain' })) },
-        { text: 'JSON', onSelect: () => download(`${fileSafe(data.project?.name)}-architecture.json`, new Blob([JSON.stringify(exportJson(), null, 2)], { type: 'application/json' })) },
-        { text: 'Text alternative', onSelect: () => download(`${fileSafe(data.project?.name)}-architecture.txt`, new Blob([text], { type: 'text/plain' })) }
+        { text: 'Mermaid', onSelect: () => download(`${fileBase}-architecture.mmd`, new Blob([toMermaid(data, style)], { type: 'text/plain' })) },
+        { text: 'JSON', onSelect: () => download(`${fileBase}-architecture.json`, new Blob([JSON.stringify(exportJson(), null, 2)], { type: 'application/json' })) },
+        { text: 'Text description', onSelect: () => download(`${fileBase}-architecture.txt`, new Blob([text], { type: 'text/plain' })) }
       ]
     });
     downloads.querySelector('.tc-overflow-btn').textContent = 'Download ▾';
     downloads.querySelector('.tc-overflow-btn').classList.add('tc-btn-subtle', 'tc-arch-btn');
+    const catalogBtn = btn('Download for IBM Cloud catalog', 'Download for IBM Cloud catalog: an SVG for Catalog Management → your offering → Architecture', catalogDownload, { class: 'tc-btn-subtle tc-arch-btn tc-arch-catalog' });
     const diagramTools = el('div', { class: 'tc-arch-tools', role: 'toolbar', 'aria-label': 'Diagram controls' }, [
       btn('−', 'Zoom out', () => zoomBy(1 / 1.25)),
       zoomLabel,
@@ -153,36 +256,27 @@ async function renderViewer(body, projectId, projectName) {
         refreshBtn.disabled = false;
       }
     });
-    const switcher = ui.tabs({
-      items: [{ key: 'diagram', label: 'Diagram' }, { key: 'list', label: 'List' }],
-      value: 'diagram',
-      variant: 'switcher',
-      label: 'Architecture view',
-      onChange: (key) => {
-        mode = key;
-        diagramView.hidden = key !== 'diagram';
-        diagramTools.hidden = key !== 'diagram';
-        listView.hidden = key !== 'list';
-        if (key === 'diagram') requestAnimationFrame(applyView);
-      }
-    });
-    const bar = el('div', { class: 'tc-arch-bar' }, [switcher.element, diagramTools, el('div', { class: 'tc-arch-bar-end' }, [refreshBtn, downloads])]);
+    const bar = el('div', { class: 'tc-arch-bar' }, [diagramTools, el('div', { class: 'tc-arch-bar-end' }, [refreshBtn, catalogBtn, downloads])]);
 
-    root.replaceChildren(summary, ...(styleNotes()), bar, help, diagramView, listView, ...(h.isAdmin() ? [adminSection()] : []));
+    root.replaceChildren(summary, ...(styleNotes()), bar, help, diagramView, srDesc, ...(h.isAdmin() ? [adminSection()] : []));
 
     // ----- drawing -----
-    function svgFor(sel) {
-      return renderSvg(layout, style, { title, description: text.split('\n')[0], selected: sel });
+    function svgFor(sel, { theme: th = theme, interactive = false } = {}) {
+      return renderSvg(layout, style, { title, description: text.split('\n')[0], selected: sel, theme: th, interactive });
     }
+    const nodeEl = (id) => [...world.querySelectorAll('[data-node-id]')].find((n) => n.getAttribute('data-node-id') === id);
     function paint() {
-      world.replaceChildren(parseSvg(svgFor(selected)));
+      const svg = parseSvg(svgFor(selected, { interactive: true }), { interactive: true });
+      world.replaceChildren(svg);
       world.style.width = `${layout.width}px`;
       world.style.height = `${layout.height}px`;
+      // Roving tab stop: the selected resource, or the first one.
+      const stop = nodeEl(selected) || world.querySelector('[data-node-id]');
+      if (stop) stop.setAttribute('tabindex', '0');
     }
     miniWorld.replaceChildren(parseSvg(svgFor('')));
     paint();
     renderInspect();
-    renderList();
 
     function applyView() {
       world.style.transform = `translate(${view.tx}px, ${view.ty}px) scale(${view.s})`;
@@ -232,29 +326,40 @@ async function renderViewer(body, projectId, projectName) {
       view.ty += dy;
       applyView();
     }
-    function centerOn(id) {
+    function ensureVisible(id) {
       const n = layout.nodes.find((x) => x.id === id);
       if (!n) return;
-      view.tx = canvas.clientWidth / 2 - (n.x + n.w / 2) * view.s;
-      view.ty = canvas.clientHeight / 2 - (n.y + n.h / 2) * view.s;
+      const cw = canvas.clientWidth;
+      const ch = canvas.clientHeight;
+      const [l, t, r, b] = [n.x * view.s + view.tx, n.y * view.s + view.ty, (n.x + n.w) * view.s + view.tx, (n.y + n.h) * view.s + view.ty];
+      if (l >= 0 && t >= 0 && r <= cw && b <= ch) return;
+      view.tx = cw / 2 - (n.x + n.w / 2) * view.s;
+      view.ty = ch / 2 - (n.y + n.h / 2) * view.s;
       applyView();
     }
-    function select(id, { center = false } = {}) {
+    /** Select a resource (or clear with ''), fill the details panel, and keep keyboard focus on it. */
+    function select(id, { focus = false } = {}) {
+      const hadFocus = focus || Boolean(document.activeElement?.closest?.('[data-node-id]') && world.contains(document.activeElement));
       selected = id;
       paint();
       renderInspect();
-      if (center) centerOn(id);
+      if (id) {
+        ensureVisible(id);
+        if (hadFocus) nodeEl(id)?.focus({ preventScroll: true });
+      }
     }
     requestAnimationFrame(fit);
 
-    // Pointer: drag pans (a press that doesn't move is a click on a resource); two fingers pinch.
+    // Pointer: drag pans; a press that moves under 4px is a click (the target is kept from pointerdown, because
+    // pointer capture retargets the later events to the canvas). Two fingers pinch.
     const pointers = new Map();
-    let moved = false;
+    let press = null;
     let pinch = null;
     canvas.addEventListener('pointerdown', (e) => {
-      canvas.setPointerCapture?.(e.pointerId);
+      if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      moved = false;
+      press = pointers.size === 1 ? { id: e.target.closest?.('[data-node-id]')?.getAttribute('data-node-id') || '', x: e.clientX, y: e.clientY, moved: false } : null;
+      canvas.setPointerCapture?.(e.pointerId);
       if (pointers.size === 2) {
         const [a, b] = [...pointers.values()];
         pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), s: view.s };
@@ -269,15 +374,13 @@ async function renderViewer(body, projectId, projectName) {
         const [a, b] = [...pointers.values()];
         const r = canvas.getBoundingClientRect();
         zoomAt(pinch.s * (Math.hypot(a.x - b.x, a.y - b.y) / (pinch.d || 1)), (a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top);
-        moved = true;
+        if (press) press.moved = true;
         return;
       }
-      if (Math.abs(cur.x - prev.x) + Math.abs(cur.y - prev.y) > 0) {
-        if (!moved && Math.hypot(cur.x - prev.x, cur.y - prev.y) < 3) return;
-        moved = true;
-        canvas.classList.add('is-panning');
-        panBy(cur.x - prev.x, cur.y - prev.y);
-      }
+      if (press && !press.moved && Math.hypot(cur.x - press.x, cur.y - press.y) < 4) return;
+      if (press) press.moved = true;
+      canvas.classList.add('is-panning');
+      panBy(cur.x - prev.x, cur.y - prev.y);
     });
     const endPointer = (e) => {
       pointers.delete(e.pointerId);
@@ -285,38 +388,75 @@ async function renderViewer(body, projectId, projectName) {
       canvas.classList.remove('is-panning');
     };
     canvas.addEventListener('pointerup', (e) => {
-      if (!moved && pointers.size === 1) {
-        const hit = e.target.closest?.('[data-node-id]');
-        if (hit) select(hit.getAttribute('data-node-id'));
+      const p = press;
+      endPointer(e);
+      press = null;
+      if (p && !p.moved && pointers.size === 0) {
+        if (p.id) select(p.id, { focus: true });
+        else if (selected) select('');
       }
+    });
+    canvas.addEventListener('pointercancel', (e) => {
+      press = null;
       endPointer(e);
     });
-    canvas.addEventListener('pointercancel', endPointer);
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
       const r = canvas.getBoundingClientRect();
       if (e.ctrlKey || e.metaKey) zoomAt(view.s * Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top);
       else panBy(-e.deltaX, -e.deltaY);
     }, { passive: false });
+
+    /** The nearest resource from `from` in an arrow's direction (by grid position), for keyboard moves. */
+    function neighbour(from, key) {
+      const a = layout.nodes.find((n) => n.id === from);
+      if (!a) return layout.nodes[0]?.id || '';
+      const [dx, dy] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[key];
+      let best = null;
+      for (const n of layout.nodes) {
+        if (n.id === a.id) continue;
+        const ox = n.x - a.x;
+        const oy = n.y - a.y;
+        const along = ox * dx + oy * dy;
+        if (along <= 0) continue;
+        const across = Math.abs(dx ? oy : ox);
+        const score = along + across * 2;
+        if (!best || score < best.score) best = { id: n.id, score };
+      }
+      return best?.id || a.id;
+    }
     canvas.addEventListener('keydown', (e) => {
-      const step = e.shiftKey ? 160 : 40;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const onNode = e.target.closest?.('[data-node-id]')?.getAttribute('data-node-id') || '';
       const order = layout.nodes.map((n) => n.id);
-      const act = {
-        ArrowLeft: () => panBy(step, 0),
-        ArrowRight: () => panBy(-step, 0),
-        ArrowUp: () => panBy(0, step),
-        ArrowDown: () => panBy(0, -step),
-        '+': () => zoomBy(1.25),
-        '=': () => zoomBy(1.25),
-        '-': () => zoomBy(1 / 1.25),
-        _: () => zoomBy(1 / 1.25),
-        0: fit,
-        1: reset,
-        ']': () => order.length && select(order[(order.indexOf(selected) + 1) % order.length], { center: true }),
-        '[': () => order.length && select(order[(order.indexOf(selected) - 1 + order.length) % order.length], { center: true })
-      }[e.key];
-      if (!act || e.metaKey || e.ctrlKey || e.altKey) return;
+      const step = e.shiftKey ? 160 : 40;
+      let act = null;
+      if (onNode && /^Arrow/.test(e.key)) act = () => select(neighbour(onNode, e.key), { focus: true });
+      else if (onNode && (e.key === 'Enter' || e.key === ' ')) act = () => select(onNode, { focus: true });
+      else if (e.key === 'Escape' && selected) {
+        act = () => {
+          select('');
+          canvas.focus();
+        };
+      } else {
+        act = {
+          ArrowLeft: () => panBy(step, 0),
+          ArrowRight: () => panBy(-step, 0),
+          ArrowUp: () => panBy(0, step),
+          ArrowDown: () => panBy(0, -step),
+          '+': () => zoomBy(1.25),
+          '=': () => zoomBy(1.25),
+          '-': () => zoomBy(1 / 1.25),
+          _: () => zoomBy(1 / 1.25),
+          0: fit,
+          1: reset,
+          ']': () => order.length && select(order[(order.indexOf(selected) + 1) % order.length], { focus: true }),
+          '[': () => order.length && select(order[(order.indexOf(selected) - 1 + order.length) % order.length], { focus: true })
+        }[e.key];
+      }
+      if (!act) return;
       e.preventDefault();
+      e.stopPropagation();
       act();
     });
     minimap.addEventListener('click', (e) => {
@@ -326,15 +466,16 @@ async function renderViewer(body, projectId, projectName) {
       view.ty = canvas.clientHeight / 2 - ((e.clientY - r.top) / ms) * view.s;
       applyView();
     });
-    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => mode === 'diagram' && applyView()).observe(canvas);
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => applyView()).observe(canvas);
 
-    // ----- inspect panel -----
+    // ----- details panel -----
     function renderInspect() {
       const n = data.nodes.find((x) => x.id === selected);
+      inspect.classList.toggle('has-selection', Boolean(n));
       if (!n) {
         inspect.replaceChildren(...[
-          el('h3', { class: 'tc-arch-inspect-title', text: 'Inspect' }),
-          el('p', { class: 'tc-muted-sm', text: data.nodes.length ? 'Select a resource in the diagram (or press ] in it) to see its type, region, status and links.' : 'Nothing deployed yet. Deploy a configuration from IBM Cloud Projects and its resources show here.' }),
+          el('h3', { class: 'tc-arch-inspect-title', text: 'Details' }),
+          el('p', { class: 'tc-muted-sm', text: data.nodes.length ? 'Select a resource to see its details.' : 'Nothing deployed yet. Deploy a configuration from IBM Cloud Projects and its resources show here.' }),
           data.plumbing?.count ? el('p', { class: 'tc-muted-sm', text: `Access and policies (${data.plumbing.count}): ${data.plumbing.groups.map((g) => `${g.label} (${g.count})`).join(', ')}. Collapsed so the flow stays readable.` }) : null
         ].filter(Boolean));
         return;
@@ -344,18 +485,22 @@ async function renderViewer(body, projectId, projectName) {
       const row = (k, v) => (v ? [el('dt', { text: k }), el('dd', { text: v })] : []);
       const jump = (list, label) => list.length ? el('div', { class: 'tc-arch-rel' }, [
         el('h4', { class: 'tc-label', text: label }),
-        el('ul', { class: 'tc-arch-rel-list' }, list.map((x) => el('li', {}, [el('button', { type: 'button', class: 'tc-btn-subtle tc-arch-btn', text: x.name, 'aria-label': `Inspect ${nodeLabel(x, data.style)}`, onClick: () => select(x.id, { center: true }) })])))
+        el('ul', { class: 'tc-arch-rel-list' }, list.map((x) => el('li', {}, [el('button', { type: 'button', class: 'tc-btn-subtle tc-arch-btn', text: x.name, 'aria-label': `Select ${nodeLabel(x, data.style)}`, onClick: () => select(x.id) })])))
       ]) : null;
       const badges = nodeBadges(n);
       inspect.replaceChildren(...[
-        el('h3', { class: 'tc-arch-inspect-title', text: n.name }),
+        el('div', { class: 'tc-arch-inspect-head' }, [
+          el('h3', { class: 'tc-arch-inspect-title', text: n.name }),
+          el('button', { type: 'button', class: 'tc-btn-subtle tc-arch-btn', text: 'Clear', 'aria-label': 'Clear selection', onClick: () => { select(''); canvas.focus(); } })
+        ]),
+        el('p', { class: 'tc-arch-inspect-type', text: n.product || n.type }),
         badges.length ? el('div', { class: 'tc-arch-badges' }, badges.map((b) => el('span', { class: `tc-state-pill tone-${b.kind === 'drift' ? 'yellow' : 'red'}`, text: b.text }))) : null,
         el('dl', { class: 'tc-arch-dl' }, [
-          ...row('Product', n.product),
-          ...row('Type', n.type),
-          ...row('Lane', data.style.names?.[n.lane] || n.lane),
+          ...row('Type', n.product && n.product !== n.type ? `${n.product} (${n.type})` : n.type),
+          ...row('Resource name', n.name),
+          ...row('Function', data.style.names?.[n.lane] || n.lane),
           ...row('Region', n.region),
-          ...row('Status', n.status),
+          ...row('Status', n.status || 'Deployed'),
           ...row('Instances', n.count > 1 ? String(n.count) : ''),
           ...row('Configuration', n.config),
           ...row('Module', n.module),
@@ -363,36 +508,12 @@ async function renderViewer(body, projectId, projectName) {
           ...row('Incident', n.incident?.title)
         ]),
         el('div', { class: 'tc-btn-group' }, [
-          h.createExternalLink(n.consoleUrl, 'Open in IBM Cloud ↗', { className: 'tc-btn-subtle tc-arch-btn' }),
+          n.consoleUrl ? h.createExternalLink(n.consoleUrl, 'Open in IBM Cloud ↗', { className: 'tc-btn-subtle tc-arch-btn' }) : null,
           n.incident?.url ? h.createExternalLink(n.incident.url, 'IBM Cloud status ↗', { className: 'tc-btn-subtle tc-arch-btn' }) : null
-        ]),
-        jump(deps, 'Depends on'),
-        jump(users, 'Used by')
+        ].filter(Boolean)),
+        jump(deps, `Depends on (${deps.length})`),
+        jump(users, `Used by (${users.length})`)
       ].filter(Boolean));
-    }
-
-    // ----- list view: the same graph as headed lists, and the text alternative -----
-    function renderList() {
-      const lanes = [...(style.lanes || []), ...(style.rail || [])].filter((l) => data.nodes.some((n) => n.lane === l));
-      const parts = [];
-      if (!data.nodes.length) parts.push(ui.emptyState({ title: 'Nothing deployed yet', text: 'Deploy a configuration from IBM Cloud Projects and its resources show here.', compact: true }));
-      for (const lane of lanes) {
-        parts.push(el('h3', { class: 'tc-arch-list-lane', text: style.names?.[lane] || lane }));
-        parts.push(el('ul', { class: 'tc-arch-list-items' }, data.nodes.filter((n) => n.lane === lane).sort((a, b) => String(a.name).localeCompare(String(b.name))).map((n) => {
-          const deps = data.edges.filter((e) => e.from === n.id).map((e) => data.nodes.find((x) => x.id === e.to)?.name).filter(Boolean);
-          return el('li', {}, [
-            el('button', { type: 'button', class: 'tc-arch-list-btn', 'aria-label': `${nodeLabel(n, style)}. Show in diagram`, onClick: () => { switcher.select('diagram'); requestAnimationFrame(() => { select(n.id, { center: true }); canvas.focus(); }); } }, [
-              el('strong', { text: n.name }),
-              el('span', { class: 'tc-muted-sm', text: ` ${n.product || n.type}${n.region && n.region !== 'global' ? ` · ${n.region}` : ''}` }),
-              ...nodeBadges(n).map((b) => el('span', { class: `tc-state-pill tone-${b.kind === 'drift' ? 'yellow' : 'red'}`, text: b.text }))
-            ]),
-            deps.length ? el('p', { class: 'tc-muted-sm tc-arch-deps', text: `Depends on ${deps.join(', ')}` }) : null
-          ]);
-        })));
-      }
-      if (data.plumbing?.count) parts.push(el('h3', { class: 'tc-arch-list-lane', text: `Access and policies (${data.plumbing.count})` }), el('p', { class: 'tc-muted-sm', text: data.plumbing.groups.map((g) => `${g.label} (${g.count})`).join(', ') }));
-      parts.push(ui.disclosure({ head: [el('span', { text: 'Text alternative' })], body: [el('pre', { class: 'tc-arch-text', text })] }));
-      listView.replaceChildren(...parts);
     }
 
     function styleNotes() {
@@ -407,43 +528,10 @@ async function renderViewer(body, projectId, projectName) {
       return { ...rest, style: { lanes: s.lanes, rail: s.rail, names: s.names } };
     }
 
-    // ----- Admin: description link, workspaces, snapshots -----
+    // ----- Admin: workspaces and snapshots -----
     function adminSection() {
       const a = data.admin || {};
-      const dl = a.descriptionLink || {};
-      const locked = h.policyLocked('architectureDescriptionLink');
-      const writeBtn = el('button', {
-        type: 'button',
-        class: 'tc-btn-subtle tc-arch-btn',
-        text: 'Add link to the IBM Cloud project description',
-        disabled: !dl.enabled || Boolean(h.getProject(projectId)?.sample),
-        onClick: async () => {
-          writeBtn.disabled = true;
-          try {
-            const r = await h.api(`/api/projects/${encodeURIComponent(projectId)}/architecture/description-link`, { method: 'POST', body: '{}' });
-            h.showToast(r.unchanged ? 'The project description already has this link' : 'Link added to the project description');
-          } catch (err) {
-            h.showToast(err.message || 'Couldn’t update the description');
-          } finally {
-            writeBtn.disabled = !dl.enabled;
-          }
-        }
-      });
-      const body = [
-        ui.switchField({
-          label: 'Link in project descriptions',
-          help: `Admins can add one line, "Live architecture: <link>", to the IBM Cloud project's description. Other text is kept, and each change shows in Activity.`,
-          checked: dl.enabled === true,
-          disabled: locked,
-          badge: h.policyLockBadge('architectureDescriptionLink'),
-          onChange: async (on) => {
-            dl.enabled = on;
-            writeBtn.disabled = !on;
-            await h.saveConfigPatch({ architectureDescriptionLink: on }, { key: 'architecture-link', saved: on ? 'Description links on' : 'Description links off' });
-          }
-        }),
-        writeBtn
-      ];
+      const body = [];
       if (a.workspaces?.length) {
         body.push(el('h4', { class: 'tc-label', text: 'Schematics workspaces' }), el('ul', { class: 'tc-arch-rel-list' }, a.workspaces.map((w) => el('li', {}, [h.createExternalLink(w.url, `${w.config}${w.serial !== null ? ` · state serial ${w.serial}` : ''} ↗`, { className: 'tc-arch-link' })]))));
       }
@@ -456,7 +544,7 @@ async function renderViewer(body, projectId, projectName) {
           el('a', { class: 'tc-btn-subtle tc-arch-btn', href: `/api/projects/${encodeURIComponent(projectId)}/architecture/snapshots/${s.id}.json`, download: '', text: 'JSON', 'aria-label': `Download JSON snapshot from ${new Date(s.at).toLocaleString()}` })
         ])))
         : el('p', { class: 'tc-muted-sm', text: 'A snapshot is kept after each deploy Teamspace sees.' }));
-      return ui.collapsibleSection({ title: 'Admin', subtitle: 'Description link, workspaces and snapshots', children: body });
+      return ui.collapsibleSection({ title: 'Admin', subtitle: 'Workspaces and snapshots', children: body });
     }
   }
 }

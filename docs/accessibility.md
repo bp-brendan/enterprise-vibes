@@ -19,7 +19,7 @@ Teamspace and the Enterprise Vibes Clubhouse studio are built so that everyone o
 | 2.2.1 / 2.2.3 Timing | Nothing in the interface times out on you. Confirm buttons stay armed until you click again, press Escape or move away; toasts with an action (Undo, Retry) stay until you use or dismiss them. |
 | 3.2.5 Change on Request | Nothing changes context unless you ask. Links that open a new tab are announced. |
 
-The **live architecture** diagram is operable without a mouse (arrow keys pan, + and − zoom, ] and [ step through resources) and has an equivalent **List** view and a text alternative; status is a word as well as a colour.
+The **live architecture** diagram is operable without a mouse: with the canvas focused, arrow keys pan, + and − zoom and 0 fits; Tab moves to the resources, which are named buttons (name, product, group, region, status), where arrow keys move between them, Enter or Space selects one and fills the details panel, and Escape clears. A visually hidden text description (every group, resource, status and dependency) sits beside the diagram, and **Download → Text description** saves it. Status is a word as well as a colour, every line style is in the legend, and the entry point is a 44 px icon button with an accessible name.
 
 A project's **self-destruct timer** is a real deadline set by your team's policy, not an interface time limit. Its countdown is quiet for screen readers; a polite announcement is made once when it crosses the two-hour warning.
 

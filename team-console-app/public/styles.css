@@ -4398,11 +4398,45 @@ html { scroll-padding-bottom: 4.5rem; }
 /* Status pill buttons keep their small look: a transparent border makes the 44px target around the visible pill. */
 .tc-state-pill-btn { border: 8px solid transparent !important; background-clip: padding-box; margin: -8px; box-sizing: content-box; }
 
-/* Live architecture viewer (public/architecture.js): diagram stage with minimap, inspect panel, list view. */
+/* Live architecture viewer (public/architecture.js): diagram stage with minimap and a details panel (a bottom sheet on phones). */
 .tc-drawer.tc-drawer-full { width: 100vw; }
 .tc-project-head-end { display: flex; align-items: flex-start; gap: 0.25rem; flex: none; }
-.tc-project-more .tc-overflow-btn { margin: -0.5rem -0.5rem 0 0; }
-.tc-status-split .tc-status-arch { min-height: 44px; margin-left: auto; flex: none; }
+/* Project details: the live diagram preview at the top, fit to width; the whole picture opens the full viewer. */
+.tc-arch-preview { display: flex; flex-direction: column; gap: 0.4rem; margin-bottom: 0.75rem; min-width: 0; }
+.tc-arch-preview-head { margin: 0; }
+.tc-arch-preview-btn { display: block; width: 100%; min-height: 44px; max-height: 360px; padding: 0; overflow: hidden; border: 1px solid var(--tc-border); border-radius: 8px; background: transparent; cursor: zoom-in; }
+.tc-arch-preview-btn svg { display: block; width: 100%; height: auto; max-height: 358px; }
+.tc-arch-preview-btn:hover { border-color: var(--tc-ink-secondary); }
+.tc-arch-preview-btn:focus-visible { outline: 3px solid var(--tc-focus, var(--tc-accent-blue)); outline-offset: 2px; }
+.tc-arch-preview-note { margin: 0; }
+/* Project tiles line up across a row: each tile is a subgrid of four rows (head, pinned outputs, actions, timer
+   bar), so a row's heads, output rows, Details links and footers share their tops and bottoms. The name is one line,
+   the outputs area always holds two fixed-height slots, and every output row has the same anatomy. */
+.tc-project-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tc-project-head > div:first-child { min-width: 0; }
+.tc-outputs-preview { min-height: calc(2 * 3.25rem + 0.35rem); }
+.tc-output-preview-row { height: 3.25rem; box-sizing: border-box; padding: 0.2rem 0.25rem 0.2rem 0.6rem; flex: none; }
+.tc-output-preview-row .tc-output-kv { flex: 1 1 auto; justify-content: center; min-height: 44px; align-self: stretch; }
+.tc-output-preview-row a.tc-output-kv { display: flex; flex-direction: column; align-items: stretch; min-width: 0; color: inherit; text-decoration: none; border-radius: 4px; }
+.tc-output-preview-row a.tc-output-kv:hover .tc-output-value, .tc-output-preview-row a.tc-output-kv:focus-visible .tc-output-value { text-decoration: underline; text-underline-offset: 2px; }
+.tc-output-preview-row .tc-output-value { display: block; min-width: 0; line-height: 1.25rem; }
+.tc-output-preview-row .tc-output-actions { display: flex; align-items: center; align-self: center; }
+.tc-project-actions { margin-top: auto; }
+@supports (grid-template-rows: subgrid) {
+  .tc-projects-grid .tc-project-card { display: grid; grid-row: span 4; grid-template-rows: subgrid; row-gap: 0.7rem; align-content: start; }
+  .tc-projects-grid .tc-project-card > .tc-project-actions { margin-top: 0; align-self: end; }
+  .tc-projects-grid .tc-project-card > .tc-self-destruct { grid-row: 4; align-self: end; margin-top: 0; }
+}
+/* Project tile actions: the outputs link and the architecture diagram icon button, quiet and always visible. */
+.tc-project-actions { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-width: 0; }
+.tc-diagram-btn { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; padding: 0; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--tc-ink-secondary); cursor: pointer; }
+.tc-diagram-btn:hover { background: var(--tc-surface-subtle); color: var(--tc-ink-primary); }
+.tc-diagram-btn:focus-visible { outline: 3px solid var(--tc-focus, var(--tc-accent-blue)); outline-offset: 1px; }
+.tc-diagram-btn svg { width: 20px; height: 20px; }
+.tc-project-diagram { margin-right: -0.5rem; }
+.tc-status-split .tc-status-arch { margin-left: auto; }
+.tc-arch-head-icon { display: inline-flex; color: var(--tc-ink-secondary); }
+@media (forced-colors: active) { .tc-diagram-btn { border-color: ButtonText; color: ButtonText; } }
 .tc-arch { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
 .tc-arch-summary { margin: 0; font-size: 0.86rem; color: var(--tc-ink-primary); }
 .tc-arch-help { margin: 0; }
@@ -4416,6 +4450,11 @@ html { scroll-padding-bottom: 4.5rem; }
 .tc-arch-diagram[hidden] { display: none; }
 .tc-arch-stage { position: relative; min-width: 0; }
 .tc-arch-canvas { position: relative; height: min(64vh, 640px); min-height: 320px; overflow: hidden; border: 1px solid var(--tc-border); border-radius: 8px; background: #ffffff; cursor: grab; touch-action: none; user-select: none; }
+.tc-arch-world .arch-node:focus { outline: none; }
+.tc-arch-world .arch-node:focus-visible { outline: 3px solid var(--tc-focus, #0f62fe); outline-offset: 4px; }
+[data-theme-mode="dark"] .tc-arch-world .arch-node:focus-visible { outline-color: #ffffff; }
+.tc-arch-inspect-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5rem; }
+.tc-arch-inspect-type { margin: -0.3rem 0 0; font-size: 0.86rem; color: var(--tc-ink-secondary); }
 .tc-drawer-full .tc-arch-canvas { height: calc(100vh - 260px); }
 .tc-arch-canvas.is-panning { cursor: grabbing; }
 .tc-arch-canvas:focus-visible { outline: 3px solid var(--tc-focus, var(--tc-accent-blue)); outline-offset: 2px; }
@@ -4435,14 +4474,6 @@ html { scroll-padding-bottom: 4.5rem; }
 .tc-arch-rel-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .tc-arch-snap { display: flex; align-items: center; gap: 0.4rem; flex: 1 1 100%; font-size: 0.82rem; }
 .tc-arch-link { display: inline-flex; align-items: center; min-height: 44px; }
-.tc-arch-list { display: flex; flex-direction: column; gap: 0.5rem; }
-.tc-arch-list[hidden] { display: none; }
-.tc-arch-list-lane { margin: 0.5rem 0 0; font-size: 0.92rem; }
-.tc-arch-list-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
-.tc-arch-list-btn { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; width: 100%; min-height: 44px; padding: 0.4rem 0.7rem; border: 1px solid var(--tc-border); border-radius: 8px; background: var(--tc-surface); color: var(--tc-ink-primary); font: inherit; font-size: 0.86rem; text-align: left; cursor: pointer; }
-.tc-arch-list-btn:hover { background: var(--tc-surface-subtle); }
-.tc-arch-deps { margin: 0.2rem 0 0 0.7rem; }
-.tc-arch-text { white-space: pre-wrap; font-family: var(--tc-font-mono); font-size: 0.8rem; margin: 0; }
 @media (max-width: 900px) {
   .tc-arch-diagram { grid-template-columns: minmax(0, 1fr); }
   .tc-arch-inspect { max-height: none; }
@@ -4451,10 +4482,11 @@ html { scroll-padding-bottom: 4.5rem; }
   .tc-arch-minimap { display: none; }
   .tc-arch-canvas { height: 56vh; }
   .tc-arch-bar-end { margin-left: 0; }
+  /* The details panel is a bottom sheet: pinned to the bottom of the panel, scrolling on its own. */
+  .tc-arch-inspect { position: sticky; bottom: 0; z-index: 2; max-height: 45vh; background: var(--tc-surface); border-radius: 12px 12px 0 0; box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.18); }
 }
 @media (forced-colors: active) {
-  .tc-arch-canvas, .tc-arch-inspect, .tc-arch-list-btn, .tc-arch-minimap { border: 1px solid CanvasText; }
-  .tc-arch-canvas { forced-color-adjust: none; }
+  .tc-arch-canvas, .tc-arch-inspect,   .tc-arch-canvas { forced-color-adjust: none; }
 }
 /* Manage apps: who-sees options, indented under the switch on a subtle rule; each a full-width 44px row. */
 .tc-app-vis-opts { border: 0; border-left: 2px solid var(--tc-border); margin: 0.5rem 0 0 0.25rem; padding: 0 0 0 0.75rem; min-width: 0; display: flex; flex-direction: column; gap: 0.5rem; }

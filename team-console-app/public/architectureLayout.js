@@ -11,27 +11,53 @@ export const LANE_IDS = ['Networking', 'Compute', 'Storage', 'AI', 'Integration'
 /** Words that name a product or brand: a lane may not be called this (product names belong on nodes). */
 const BRAND_WORDS = /\b(cos|code engine|object storage|vpc|kubernetes|iks|openshift|roks|watsonx(\.\w+)?|cloudant|key protect|hpcs|hyper protect|secrets manager|app id|event streams|schematics|db2|postgres(ql)?|redis|mongodb|elasticsearch|mysql|cloud logs|activity tracker|sysdig|logdna|ibm( cloud)?|transit gateway|direct link|power virtual server|satellite)\b/i;
 
+/** The IBM Design Language technical diagram guidance these defaults follow. */
+export const DIAGRAM_GUIDANCE_URL = 'https://www.ibm.com/design/language/infographics/technical-diagrams/design/';
+
 export const DEFAULT_DIAGRAM_STYLE = Object.freeze({
   lanes: ['Networking', 'Compute', 'Storage', 'AI', 'Integration', 'Other'],
   rail: ['Security', 'Observability'],
   names: Object.freeze(Object.fromEntries(LANE_IDS.map((l) => [l, l]))),
   types: Object.freeze({}),
   font: "'IBM Plex Sans', 'Helvetica Neue', Arial, sans-serif",
-  icon: 48,
-  // Carbon neutral layers (White theme): background, layer 01/02, borders and text; status colours are support tokens.
+  icon: 24,
+  corners: 'square',
+  // Light theme: White canvas, Gray 10 groups (alternating fills for nesting), White nodes with a Gray 60 outline,
+  // Black text and icons, connectors in Gray 70. Status colours are Carbon support tokens, always with a word.
   tokens: Object.freeze({
     background: '#ffffff',
     lane: '#f4f4f4',
-    rail: '#e8e8e8',
+    rail: '#f4f4f4',
     node: '#ffffff',
-    border: '#8d8d8d',
-    iconBg: '#e0e0e0',
+    selected: '#edf5ff',
+    border: '#6f6f6f',
+    iconBg: '#ffffff',
     text: '#161616',
-    muted: '#525252',
+    muted: '#161616',
     edge: '#525252',
     accent: '#0f62fe',
     danger: '#da1e28',
-    warning: '#f1c21b'
+    dangerInk: '#ffffff',
+    warning: '#f1c21b',
+    warningInk: '#161616'
+  }),
+  // Dark theme: Gray 100 canvas, Gray 90 groups, Gray 100 nodes, outlines and connectors in Gray 30–50, White text.
+  darkTokens: Object.freeze({
+    background: '#161616',
+    lane: '#262626',
+    rail: '#262626',
+    node: '#161616',
+    selected: '#001d6c',
+    border: '#8d8d8d',
+    iconBg: '#161616',
+    text: '#f4f4f4',
+    muted: '#f4f4f4',
+    edge: '#a8a8a8',
+    accent: '#78a9ff',
+    danger: '#fa4d56',
+    dangerInk: '#000000',
+    warning: '#f1c21b',
+    warningInk: '#000000'
   })
 });
 
@@ -67,9 +93,10 @@ const laneId = (v) => LANE_IDS.find((l) => l.toLowerCase() === String(v || '').t
 export function parseDiagramStyle(markdown) {
   const warnings = [];
   const block = diagramStyleBlock(markdown);
-  const style = { ...DEFAULT_DIAGRAM_STYLE, names: { ...DEFAULT_DIAGRAM_STYLE.names }, types: {}, tokens: { ...DEFAULT_DIAGRAM_STYLE.tokens } };
+  const style = { ...DEFAULT_DIAGRAM_STYLE, names: { ...DEFAULT_DIAGRAM_STYLE.names }, types: {}, tokens: { ...DEFAULT_DIAGRAM_STYLE.tokens }, darkTokens: { ...DEFAULT_DIAGRAM_STYLE.darkTokens } };
   if (!block) return { style, warnings: markdown ? ['No diagram-style block found; using the built-in Carbon defaults.'] : [], source: 'default' };
   const tokens = { ...style.tokens };
+  const dark = { ...style.darkTokens };
   for (const raw of block.split('\n').slice(0, 200)) {
     const line = raw.trim();
     if (!line || line.startsWith('#')) continue;
@@ -98,17 +125,30 @@ export function parseDiagramStyle(markdown) {
       const id = laneId(value);
       if (!/^[a-z0-9_-]+\*?$/.test(pattern) || !id) warnings.push(`Type override "${key.slice(0, 60)}" ignored.`);
       else style.types[pattern] = id;
-    } else if (key.startsWith('token.')) {
-      const name = key.slice(6).trim();
+    } else if (key.startsWith('token.') || key.startsWith('dark.')) {
+      const isDark = key.startsWith('dark.');
+      const name = key.slice(isDark ? 5 : 6).trim();
       if (!TOKEN_KEYS.includes(name)) warnings.push(`Unknown token "${name.slice(0, 30)}".`);
       else if (!/^#[0-9a-f]{6}$/i.test(value)) warnings.push(`Token ${name} must be a #rrggbb colour.`);
-      else tokens[name] = value.toLowerCase();
+      else (isDark ? dark : tokens)[name] = value.toLowerCase();
+    } else if (key === 'corners') {
+      const v = value.toLowerCase();
+      if (v === 'square' || v === 'rounded') style.corners = v;
+      else warnings.push('Corners are square or rounded (8px elbows); kept square.');
+    } else if (key === 'grid') {
+      if (Number.parseInt(value, 10) !== 8) warnings.push('Technical diagrams snap to an 8px grid; grid kept at 8.');
+    } else if (key === 'connectors') {
+      if (value.toLowerCase() !== 'orthogonal') warnings.push('Connectors are drawn orthogonally on the grid; kept orthogonal.');
+    } else if (key === 'legend') {
+      if (!/^(on|always|true)$/i.test(value)) warnings.push('A legend is always shown (the guidance asks for one).');
+    } else if (['guidance', 'node', 'line', 'arrow', 'bundle', 'type', 'dashed', 'solid'].includes(key)) {
+      // Descriptive keys for people and agents; the renderer applies these rules itself.
     } else if (key === 'font') {
       const font = value.replace(/[;{}<>"\\]/g, '').slice(0, 120).trim();
       if (font) style.font = /plex/i.test(font) && !/,/.test(font) ? `'${font.replace(/'/g, '')}', 'Helvetica Neue', Arial, sans-serif` : font;
     } else if (key === 'icon') {
       const n = Number.parseInt(value, 10);
-      if (n !== 48) warnings.push('Carbon diagram icons sit in 48×48 containers; icon size kept at 48.');
+      if (n !== 24) warnings.push('Icons in technical diagram nodes are 24px; icon size kept at 24.');
     }
   }
   // Every lane appears exactly once: in the rail if listed there, otherwise in the main flow (Other always last).
@@ -117,10 +157,13 @@ export function parseDiagramStyle(markdown) {
   const other = [...listed, ...missing].includes('Other') ? ['Other'] : [];
   style.lanes = [...listed, ...missing].filter((l) => l !== 'Other').concat(other);
   // WCAG: text 4.5:1 on nodes, lanes and rail; connectors and borders 3:1 on the background.
-  const checks = [['text', 'node', 4.5], ['muted', 'node', 4.5], ['text', 'lane', 4.5], ['text', 'rail', 4.5], ['text', 'iconBg', 3], ['edge', 'background', 3], ['border', 'background', 3]];
-  const failed = checks.filter(([a, b, min]) => contrastRatio(tokens[a], tokens[b]) < min);
-  if (failed.length) warnings.push(`Colours kept at the Carbon defaults: ${failed.map(([a, b, min]) => `${a} on ${b} is under ${min}:1`).join('; ')}.`);
-  else style.tokens = tokens;
+  // Primary colours (outlines, connectors) at 3:1 or more on the canvas and fills.
+  const checks = [['text', 'node', 4.5], ['muted', 'node', 4.5], ['text', 'lane', 4.5], ['text', 'rail', 4.5], ['text', 'selected', 4.5], ['text', 'iconBg', 3], ['edge', 'background', 3], ['edge', 'lane', 3], ['border', 'background', 3], ['border', 'lane', 3], ['dangerInk', 'danger', 4.5], ['warningInk', 'warning', 4.5]];
+  for (const [set, label, apply] of [[tokens, 'Colours', (t) => { style.tokens = t; }], [dark, 'Dark colours', (t) => { style.darkTokens = t; }]]) {
+    const failed = checks.filter(([a, b, min]) => contrastRatio(set[a], set[b]) < min);
+    if (failed.length) warnings.push(`${label} kept at the Carbon defaults: ${failed.map(([a, b, min]) => `${a} on ${b} is under ${min}:1`).join('; ')}.`);
+    else apply(set);
+  }
   return { style, warnings, source: 'skill' };
 }
 
@@ -181,7 +224,12 @@ export const ICON_NAMES = Object.keys(ICON_SOURCE);
 
 /* ---------- layout ---------- */
 
-export const LAYOUT = Object.freeze({ nodeW: 216, nodeH: 72, icon: 48, pad: 16, head: 40, gap: 16, colGap: 56, margin: 40, railGap: 40 });
+// IBM Design Language technical diagrams (https://www.ibm.com/design/language/infographics/technical-diagrams/design/):
+// everything snaps to an 8px grid; large nodes with a 24px icon, 16px text margins and a 1px outline; connectors drawn
+// orthogonally on the grid. Nodes are 64px tall (the 48px default, expanded for a primary and a secondary line).
+export const LAYOUT = Object.freeze({ grid: 8, nodeW: 224, nodeH: 64, icon: 24, pad: 16, head: 48, rowGap: 24, colGap: 32, margin: 32, laneGap: 32, edge: 1.5 });
+/** Where connectors meet a node (y offsets on the 8px grid): exits and entries never share a line in a channel. */
+export const PORTS = Object.freeze({ outRight: 16, outLeft: 24, inLeft: 40, inRight: 48 });
 
 /** Longest dependency chain under each node (0 = depends on nothing), cycle-safe. */
 function depths(nodes, edges) {
@@ -203,18 +251,33 @@ function depths(nodes, edges) {
 }
 
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const G = LAYOUT.grid;
+
+/** Tracks for a channel or corridor: keys in a stable order, each a grid step apart. */
+function trackMap() {
+  const m = new Map();
+  return { add: (key, sort) => { if (!m.has(key)) m.set(key, sort); }, keys: () => [...m.entries()].sort((a, b) => byText(a[1], b[1]) || byText(a[0], b[0])).map(([k]) => k) };
+}
 
 /**
- * Place every node: main lanes as columns left to right (in the style's order, empty lanes skipped), each column
- * dependency-sorted top to bottom (foundations first), then name, then id; the rail lanes (security, observability)
- * as rows under the columns; collapsed access plumbing as a side group on the right. Edges are orthogonal polylines.
- * Same graph and style in, same coordinates out.
+ * Place every node on one grid of columns and rows: main lanes are columns left to right (in the style's order, empty
+ * lanes skipped), each dependency-sorted top to bottom (foundations first), then name, then id; the rail lanes
+ * (security, observability) are bands of rows under them on the same columns; collapsed access plumbing is a side
+ * group on the right. Connectors are routed orthogonally through the channels between columns and the corridors
+ * between rows, and bundled: every connector into the same resource shares one trunk (one track in its channel and
+ * corridor) and joins it at a junction, and connectors out of the same resource share their first run, so nothing
+ * is drawn as parallel lines side by side. Different targets always get different tracks, so lines that overlap
+ * always share an end. Same graph and style in, same coordinates out.
  */
 export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE) {
   const L = LAYOUT;
   const nodes = [...(graph?.nodes || [])].sort((a, b) => byText(a.id, b.id));
   const ids = new Set(nodes.map((n) => n.id));
-  const edges = [...(graph?.edges || [])].filter((e) => ids.has(e.from) && ids.has(e.to) && e.from !== e.to).sort((a, b) => byText(`${a.from}>${a.to}`, `${b.from}>${b.to}`));
+  const seen = new Set();
+  const edges = [...(graph?.edges || [])]
+    .filter((e) => ids.has(e.from) && ids.has(e.to) && e.from !== e.to)
+    .sort((a, b) => byText(`${a.from}>${a.to}`, `${b.from}>${b.to}`))
+    .filter((e) => (seen.has(`${e.from}>${e.to}`) ? false : seen.add(`${e.from}>${e.to}`)));
   const depth = depths(nodes, edges);
   const order = (a, b) => (depth.get(a.id) - depth.get(b.id)) || byText(String(a.name || ''), String(b.name || '')) || byText(a.id, b.id);
   const laneOf = (n) => (LANE_IDS.includes(n.lane) ? n.lane : 'Other');
@@ -222,81 +285,234 @@ export function layoutGraph(graph, style = DEFAULT_DIAGRAM_STYLE) {
   const main = [...(style.lanes || []), ...LANE_IDS.filter((l) => !(style.lanes || []).includes(l) && !(style.rail || []).includes(l))].filter((l) => !rail.includes(l) && nodes.some((n) => laneOf(n) === l));
   const name = (l) => style.names?.[l] || l;
   const colW = L.nodeW + 2 * L.pad;
-  const placed = new Map();
-  const lanes = [];
-  let colH = 0;
-  main.forEach((lane, i) => {
-    const list = nodes.filter((n) => laneOf(n) === lane).sort(order);
-    const x = L.margin + i * (colW + L.colGap);
-    list.forEach((n, j) => placed.set(n.id, { x: x + L.pad, y: L.margin + L.head + j * (L.nodeH + L.gap), lane, rail: false }));
-    colH = Math.max(colH, L.head + list.length * (L.nodeH + L.gap) - L.gap + L.pad);
-    lanes.push({ id: lane, name: name(lane), x, y: L.margin, w: colW, h: 0, rail: false });
-  });
-  for (const l of lanes) l.h = colH;
   const plumbing = graph?.plumbing?.count ? graph.plumbing : null;
-  let width = L.margin + main.length * (colW + L.colGap) - (main.length ? L.colGap : 0);
-  let side = null;
-  if (plumbing) {
-    const lines = (plumbing.groups || []).slice(0, 6);
-    const x = main.length ? width + L.colGap : L.margin;
-    side = { x, y: L.margin, w: colW, h: L.head + Math.max(1, lines.length) * 22 + L.pad, title: 'Access and policies', count: plumbing.count, lines };
-    colH = Math.max(colH, side.h);
-    width = x + colW;
+  const sideLines = plumbing ? (plumbing.groups || []).slice(0, 6) : [];
+
+  // ----- cells: (column, row) for every node; rows are global so lanes line up -----
+  const cell = new Map();
+  const bands = [];
+  let row = 0;
+  if (main.length || plumbing) {
+    let rows = 0;
+    main.forEach((lane, c) => {
+      const list = nodes.filter((n) => laneOf(n) === lane).sort(order);
+      list.forEach((n, j) => cell.set(n.id, { col: c, row: row + j }));
+      rows = Math.max(rows, list.length);
+    });
+    if (plumbing) rows = Math.max(rows, Math.ceil((sideLines.length * 24 + L.pad) / (L.nodeH + L.rowGap)));
+    rows = Math.max(rows, 1);
+    bands.push({ kind: 'main', start: row, rows });
+    row += rows;
   }
-  const minW = L.margin + 2 * L.pad + 3 * (L.nodeW + L.gap);
-  const railNodes = rail.map((lane) => nodes.filter((n) => laneOf(n) === lane).sort(order));
-  const railNeed = Math.max(0, ...railNodes.map((list) => L.margin + 2 * L.pad + Math.min(list.length, 4) * (L.nodeW + L.gap) - L.gap));
-  width = Math.max(width, minW, railNeed) + L.margin;
-  let y = (main.length || side ? L.margin + colH + L.railGap : L.margin);
-  const busY = y - L.railGap / 2;
-  rail.forEach((lane, i) => {
-    const list = railNodes[i];
-    const perRow = Math.max(1, Math.floor((width - 2 * L.margin - 2 * L.pad + L.gap) / (L.nodeW + L.gap)));
+  const mainCols = main.length + (plumbing ? 1 : 0);
+  const perRow = Math.max(mainCols, 3);
+  let railCols = 0;
+  for (const lane of rail) {
+    const list = nodes.filter((n) => laneOf(n) === lane).sort(order);
+    list.forEach((n, j) => cell.set(n.id, { col: j % perRow, row: row + Math.floor(j / perRow) }));
     const rows = Math.ceil(list.length / perRow);
-    list.forEach((n, j) => placed.set(n.id, { x: L.margin + L.pad + (j % perRow) * (L.nodeW + L.gap), y: y + L.head + Math.floor(j / perRow) * (L.nodeH + L.gap), lane, rail: true }));
-    const h = L.head + rows * (L.nodeH + L.gap) - L.gap + L.pad;
-    lanes.push({ id: lane, name: name(lane), x: L.margin, y, w: width - 2 * L.margin, h, rail: true });
-    y += h + L.gap;
+    railCols = Math.max(railCols, Math.min(list.length, perRow));
+    bands.push({ kind: 'rail', lane, start: row, rows });
+    row += rows;
+  }
+  const totalRows = row;
+  const totalCols = Math.max(mainCols, railCols, 1);
+  const bandOfRow = (r) => bands.find((b) => r >= b.start && r < b.start + b.rows);
+
+  // ----- routing plan: trunks per target and side, stubs per source and side, corridor tracks per target -----
+  const chans = Array.from({ length: totalCols + 1 }, trackMap);
+  const cors = Array.from({ length: totalRows }, trackMap);
+  const plans = new Map();
+  const into = new Map();
+  for (const e of edges) {
+    if (!into.has(e.to)) into.set(e.to, []);
+    into.get(e.to).push(e);
+  }
+  const pad2 = (v) => String(v).padStart(4, '0');
+  for (const [to, list] of [...into.entries()].sort((a, b) => byText(a[0], b[0]))) {
+    const tc = cell.get(to);
+    for (const side of ['left', 'right']) {
+      const group = list.filter((e) => (side === 'left' ? cell.get(e.from).col <= tc.col : cell.get(e.from).col > tc.col));
+      if (!group.length) continue;
+      const trunkCh = side === 'left' ? tc.col : tc.col + 1;
+      const key = `t:${to}:${side}`;
+      chans[trunkCh].add(key, `1:${pad2(tc.row)}:${to}`);
+      const far = group.filter((e) => {
+        const sc = cell.get(e.from).col;
+        return side === 'left' ? !(sc === tc.col - 1 || sc === tc.col) : sc !== tc.col + 1;
+      });
+      let cor = -1;
+      if (far.length) {
+        const avg = far.reduce((s, e) => s + cell.get(e.from).row, 0) / far.length;
+        const below = tc.row + 1 < totalRows && bandOfRow(tc.row + 1) === bandOfRow(tc.row);
+        cor = avg > tc.row && below ? tc.row + 1 : tc.row;
+        cors[cor].add(key, `${to}`);
+      }
+      for (const e of group) {
+        const sc = cell.get(e.from).col;
+        if (!far.includes(e)) {
+          plans.set(e, { side, trunkCh, key, exit: sc < tc.col ? 'right' : 'left' });
+          continue;
+        }
+        const exit = sc < tc.col ? 'right' : 'left';
+        const stubCh = exit === 'right' ? sc + 1 : sc;
+        const stub = `s:${e.from}:${exit}`;
+        chans[stubCh].add(stub, `0:${pad2(cell.get(e.from).row)}:${e.from}`);
+        plans.set(e, { side, trunkCh, key, exit, stubCh, stub, cor });
+      }
+    }
+  }
+  const chanKeys = chans.map((c) => c.keys());
+  const corKeys = cors.map((c) => c.keys());
+
+  // ----- geometry: channel widths and corridor heights grow with their tracks, all on the 8px grid -----
+  const chW = chanKeys.map((k, c) => Math.max(c === 0 || c === totalCols ? 0 : L.colGap, G * (k.length + 1)));
+  const chX = [];
+  const colX = [];
+  let x = L.margin;
+  for (let c = 0; c <= totalCols; c += 1) {
+    chX[c] = x;
+    x += chW[c];
+    if (c < totalCols) {
+      colX[c] = x;
+      x += colW;
+    }
+  }
+  const trackX = (c, key) => {
+    const keys = chanKeys[c];
+    const i = keys.indexOf(key);
+    const start = chX[c] + G * Math.floor((chW[c] / G - (keys.length - 1)) / 2);
+    return start + i * G;
+  };
+  const corY = [];
+  const rowY = [];
+  const lanes = [];
+  let side = null;
+  let y = L.margin;
+  for (const b of bands) {
+    const top = y;
+    y += L.head;
+    for (let r = b.start; r < b.start + b.rows; r += 1) {
+      corY[r] = y;
+      y += Math.max(r === b.start ? G : L.rowGap, G * (corKeys[r].length + 2));
+      rowY[r] = y;
+      y += L.nodeH;
+    }
+    const bottom = y + L.pad;
+    if (b.kind === 'main') {
+      main.forEach((lane, c) => lanes.push({ id: lane, name: name(lane), x: colX[c], y: top, w: colW, h: bottom - top, rail: false }));
+      if (plumbing) side = { x: colX[main.length], y: top, w: colW, h: bottom - top, title: 'Access and policies', count: plumbing.count, lines: sideLines };
+    } else {
+      lanes.push({ id: b.lane, name: name(b.lane), x: colX[0], y: top, w: colX[totalCols - 1] + colW - colX[0], h: bottom - top, rail: true });
+    }
+    y = bottom + L.laneGap;
+  }
+  const corTrackY = (r, key) => corY[r] + G * (corKeys[r].indexOf(key) + 1);
+  const contentBottom = bands.length ? y - L.laneGap : L.margin;
+  const outNodes = nodes.map((n) => {
+    const c = cell.get(n.id);
+    return { ...n, x: colX[c.col] + L.pad, y: rowY[c.row], w: L.nodeW, h: L.nodeH, lane: n.lane, col: c.col, row: c.row, rail: rail.includes(laneOf(n)) };
   });
-  const height = Math.max(y - (rail.length ? L.gap : 0), L.margin + colH) + L.margin;
-  const laneRect = new Map(lanes.map((l) => [l.id, l]));
-  const outNodes = nodes.map((n) => ({ ...n, ...placed.get(n.id), w: L.nodeW, h: L.nodeH }));
   const at = new Map(outNodes.map((n) => [n.id, n]));
-  const outEdges = edges.map((e, k) => ({ ...e, points: route(at.get(e.from), at.get(e.to), laneRect, busY, k) }));
-  return { width: Math.round(width), height: Math.round(height), lanes, nodes: outNodes, edges: outEdges, side, busY };
+
+  // ----- points -----
+  const outEdges = edges.map((e) => {
+    const s = at.get(e.from);
+    const t = at.get(e.to);
+    const p = plans.get(e);
+    const sp = p.exit === 'right' ? [s.x + s.w, s.y + PORTS.outRight] : [s.x, s.y + PORTS.outLeft];
+    const tp = p.side === 'left' ? [t.x, t.y + PORTS.inLeft] : [t.x + t.w, t.y + PORTS.inRight];
+    const tx = trackX(p.trunkCh, p.key);
+    const pts = p.stub
+      ? [sp, [trackX(p.stubCh, p.stub), sp[1]], [trackX(p.stubCh, p.stub), corTrackY(p.cor, p.key)], [tx, corTrackY(p.cor, p.key)], [tx, tp[1]], tp]
+      : [sp, [tx, sp[1]], [tx, tp[1]], tp];
+    return { ...e, points: simplify(pts) };
+  });
+
+  // ----- legend: always shown (the guidance asks for one), listing only what this diagram uses -----
+  const junctions = findJunctions(outEdges);
+  const items = [];
+  if (outEdges.length) items.push({ kind: 'edge', text: 'Depends on (arrow points to the dependency)' });
+  if (junctions.length) items.push({ kind: 'junction', text: 'Lines merge: shared route to one resource' });
+  if (outNodes.some((n) => nodeBadges(n).some((b) => b.kind === 'failed'))) items.push({ kind: 'failed', text: 'Failed or to be replaced (dashed outline)' });
+  if (outNodes.some((n) => n.drift)) items.push({ kind: 'drift', text: 'Drift: differs from the configuration' });
+  if (outNodes.some((n) => n.incident)) items.push({ kind: 'incident', text: 'Incident: affected by an IBM Cloud incident' });
+  if (outNodes.some((n) => n.count > 1)) items.push({ kind: 'multi', text: 'Several instances (count in brackets)' });
+  if (plumbing) items.push({ kind: 'collapsed', text: 'Collapsed group (dashed)' });
+  items.push({ kind: 'group', text: 'Group: resources by function' });
+  let width = Math.max(x + L.margin, 640);
+  const legendTop = contentBottom + L.laneGap;
+  let lx = L.margin;
+  let ly = legendTop + L.head;
+  const placedItems = items.map((it) => {
+    const w = 40 + Math.ceil(it.text.length * 6.8 / G) * G + 24;
+    if (lx + w > width - L.margin && lx > L.margin) {
+      lx = L.margin;
+      ly += 32;
+    }
+    const out = { ...it, x: lx, y: ly };
+    lx += w;
+    return out;
+  });
+  const legend = { x: L.margin, y: legendTop, w: width - 2 * L.margin, h: ly + 32 - legendTop, items: placedItems };
+  const height = legend.y + legend.h + L.margin;
+  width = Math.round(width);
+  return { width, height: Math.round(height), lanes, nodes: outNodes, edges: outEdges, side, junctions, legend };
 }
 
-/** Orthogonal route from a dependent node to what it depends on, through the channels between lanes. */
-function route(s, t, laneRect, busY, k) {
-  const L = LAYOUT;
-  const off = (k % 5) * 4 - 8;
-  const cy = (n) => n.y + n.h / 2;
-  const cx = (n) => n.x + n.w / 2;
-  const sl = laneRect.get(s.lane);
-  const tl = laneRect.get(t.lane);
-  if (!s.rail && !t.rail) {
-    if (s.lane === t.lane) {
-      // Within a lane: the channel on its left, so these never mix with the lines between lanes.
-      const x = sl.x - L.margin / 2 + off / 2;
-      return [[s.x, cy(s)], [x, cy(s)], [x, cy(t)], [t.x, cy(t)]];
+/** Drop repeated and collinear middle points so each run is one segment. */
+function simplify(pts) {
+  const out = [];
+  for (const p of pts) {
+    const last = out[out.length - 1];
+    if (last && last[0] === p[0] && last[1] === p[1]) continue;
+    if (out.length >= 2) {
+      const a = out[out.length - 2];
+      if ((a[0] === last[0] && last[0] === p[0]) || (a[1] === last[1] && last[1] === p[1])) out.pop();
     }
-    if (tl.x > sl.x) {
-      const x = tl.x - L.colGap / 2 + off;
-      return [[s.x + s.w, cy(s)], [x, cy(s)], [x, cy(t)], [t.x, cy(t)]];
+    out.push(p);
+  }
+  return out;
+}
+
+/** Every segment of a connector as [x1, y1, x2, y2] with x1 ≤ x2 and y1 ≤ y2. */
+export function edgeSegments(e) {
+  const out = [];
+  for (let i = 1; i < e.points.length; i += 1) {
+    const [a, b] = [e.points[i - 1], e.points[i]];
+    out.push([Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])]);
+  }
+  return out;
+}
+const onSeg = ([x1, y1, x2, y2], [px, py]) => px >= x1 && px <= x2 && py >= y1 && py <= y2 && (x1 === x2 ? px === x1 : py === y1);
+
+/** Points where a bundle branches: three or more directions meet among connectors that share an end. */
+function findJunctions(edges) {
+  const dirs = new Map();
+  const add = (p, d) => {
+    const k = `${p[0]},${p[1]}`;
+    if (!dirs.has(k)) dirs.set(k, { p, d: new Set() });
+    dirs.get(k).d.add(d);
+  };
+  const corners = new Set(edges.flatMap((e) => e.points.slice(1, -1).map((p) => `${p[0]},${p[1]}`)));
+  for (const e of edges) {
+    for (let i = 1; i < e.points.length; i += 1) {
+      const [a, b] = [e.points[i - 1], e.points[i]];
+      const d = a[0] === b[0] ? (b[1] > a[1] ? 'S' : 'N') : (b[0] > a[0] ? 'E' : 'W');
+      const back = { N: 'S', S: 'N', E: 'W', W: 'E' }[d];
+      add(a, d);
+      add(b, back);
+      // A corner of another connector lying inside this segment is a pass-through point here.
+      for (const k of corners) {
+        const [px, py] = k.split(',').map(Number);
+        if ((px !== a[0] || py !== a[1]) && (px !== b[0] || py !== b[1]) && onSeg(edgeSegments({ points: [a, b] })[0], [px, py])) {
+          add([px, py], d);
+          add([px, py], back);
+        }
+      }
     }
-    const x = tl.x + tl.w + L.colGap / 2 + off;
-    return [[s.x, cy(s)], [x, cy(s)], [x, cy(t)], [t.x + t.w, cy(t)]];
   }
-  if (!s.rail && t.rail) {
-    const x = sl.x + sl.w + L.colGap / 2 + off;
-    return [[s.x + s.w, cy(s)], [x, cy(s)], [x, busY + off], [cx(t), busY + off], [cx(t), t.y]];
-  }
-  if (s.rail && !t.rail) {
-    const x = tl.x - L.colGap / 2 + off;
-    return [[cx(s), s.y], [cx(s), busY + off], [x, busY + off], [x, cy(t)], [t.x, cy(t)]];
-  }
-  const y = Math.min(s.y, t.y) - L.gap / 2 - (k % 3) * 3;
-  return [[cx(s), s.y], [cx(s), y], [cx(t), y], [cx(t), t.y]];
+  return [...dirs.values()].filter((v) => v.d.size >= 3).map((v) => v.p).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
 }
 
 /* ---------- exports ---------- */
@@ -322,55 +538,153 @@ export function nodeBadges(n) {
 
 /** Accessible name for a node: name, product, lane, region, status. */
 export function nodeLabel(n, style = DEFAULT_DIAGRAM_STYLE) {
-  const parts = [n.name, n.product || n.type, `${style.names?.[n.lane] || n.lane} lane`];
+  const parts = [n.name, n.product || n.type, `${style.names?.[n.lane] || n.lane} group`];
+  if (n.count > 1) parts.push(`${n.count} instances`);
   if (n.region && n.region !== 'global') parts.push(n.region);
   for (const b of nodeBadges(n)) parts.push(b.text);
   return parts.filter(Boolean).join(', ');
 }
 
-/** The whole diagram as a standalone SVG document (all text escaped). `selected` outlines one node. */
-export function renderSvg(layout, style = DEFAULT_DIAGRAM_STYLE, { title = 'Architecture', description = '', selected = '' } = {}) {
-  const T = style.tokens || DEFAULT_DIAGRAM_STYLE.tokens;
+/** An SVG path through orthogonal points: square elbows, or 8px rounded elbows when the style asks for them. */
+function pathData(points, corners) {
+  if (corners !== 'rounded' || points.length < 3) return points.map(([x, y], i) => `${i ? 'L' : 'M'}${num(x)},${num(y)}`).join(' ');
+  const r = 8;
+  let d = `M${num(points[0][0])},${num(points[0][1])}`;
+  for (let i = 1; i < points.length - 1; i += 1) {
+    const [p, c, n] = [points[i - 1], points[i], points[i + 1]];
+    const k1 = Math.min(r, Math.hypot(c[0] - p[0], c[1] - p[1]) / 2);
+    const k2 = Math.min(r, Math.hypot(n[0] - c[0], n[1] - c[1]) / 2);
+    const a = [c[0] - Math.sign(c[0] - p[0]) * k1, c[1] - Math.sign(c[1] - p[1]) * k1];
+    const b = [c[0] + Math.sign(n[0] - c[0]) * k2, c[1] + Math.sign(n[1] - c[1]) * k2];
+    d += ` L${num(a[0])},${num(a[1])} Q${num(c[0])},${num(c[1])} ${num(b[0])},${num(b[1])}`;
+  }
+  const last = points[points.length - 1];
+  return `${d} L${num(last[0])},${num(last[1])}`;
+}
+
+/**
+ * The whole diagram as a standalone SVG document (all text escaped). `selected` outlines one node; `theme: 'dark'`
+ * uses the dark tokens (Gray 100 canvas); `interactive` makes each node a named, focusable button for the viewer.
+ */
+export function renderSvg(layout, style = DEFAULT_DIAGRAM_STYLE, { title = 'Architecture', description = '', selected = '', theme = 'light', interactive = false } = {}) {
+  const T = (theme === 'dark' ? style.darkTokens : style.tokens) || (theme === 'dark' ? DEFAULT_DIAGRAM_STYLE.darkTokens : DEFAULT_DIAGRAM_STYLE.tokens);
   const L = LAYOUT;
   const out = [];
-  out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${layout.width} ${layout.height}" width="${layout.width}" height="${layout.height}" role="img" aria-labelledby="arch-title arch-desc" font-family="${escapeXml(style.font)}">`);
+  out.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${layout.width} ${layout.height}" width="${layout.width}" height="${layout.height}" role="img" aria-labelledby="arch-title arch-desc" font-family="${escapeXml(style.font)}" data-theme="${theme === 'dark' ? 'dark' : 'light'}">`);
   out.push(`<title id="arch-title">${escapeXml(title)}</title><desc id="arch-desc">${escapeXml(description)}</desc>`);
-  out.push(`<defs><marker id="arch-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${T.edge}"/></marker></defs>`);
+  out.push(`<defs><marker id="arch-arrow" viewBox="0 0 8 8" refX="8" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 z" fill="${T.edge}"/></marker></defs>`);
   out.push(`<rect width="100%" height="100%" fill="${T.background}"/>`);
   for (const l of layout.lanes) {
-    out.push(`<g class="arch-lane" data-lane="${escapeXml(l.id)}"><rect x="${l.x}" y="${l.y}" width="${l.w}" height="${l.h}" fill="${l.rail ? T.rail : T.lane}" stroke="${T.border}" stroke-width="1"/><text x="${l.x + L.pad}" y="${l.y + 26}" font-size="14" font-weight="600" fill="${T.text}">${escapeXml(l.name)}</text></g>`);
+    out.push(`<g class="arch-lane" data-lane="${escapeXml(l.id)}"><rect x="${l.x}" y="${l.y}" width="${l.w}" height="${l.h}" fill="${l.rail ? T.rail : T.lane}" stroke="${T.border}" stroke-width="1"/><text x="${l.x + L.pad}" y="${l.y + 28}" font-size="14" font-weight="600" fill="${T.text}">${escapeXml(l.name)}</text></g>`);
   }
   if (layout.side) {
     const s = layout.side;
-    out.push(`<g class="arch-side"><rect x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" fill="${T.lane}" stroke="${T.border}" stroke-dasharray="4 3"/><text x="${s.x + L.pad}" y="${s.y + 26}" font-size="14" font-weight="600" fill="${T.text}">${escapeXml(`${s.title} (${s.count})`)}</text>`);
-    s.lines.forEach((g, i) => out.push(`<text x="${s.x + L.pad}" y="${s.y + L.head + 14 + i * 22}" font-size="12" fill="${T.muted}">${escapeXml(clip(`${g.count} × ${g.label}`, 34))}</text>`));
+    out.push(`<g class="arch-side"><rect x="${s.x}" y="${s.y}" width="${s.w}" height="${s.h}" fill="${T.lane}" stroke="${T.border}" stroke-dasharray="4 4"/><text x="${s.x + L.pad}" y="${s.y + 28}" font-size="14" font-weight="600" fill="${T.text}">${escapeXml(`${s.title} (${s.count})`)}</text>`);
+    s.lines.forEach((g, i) => out.push(`<text x="${s.x + L.pad}" y="${s.y + L.head + 16 + i * 24}" font-size="12" fill="${T.muted}">${escapeXml(clip(`${g.count} × ${g.label}`, 34))}</text>`));
     out.push('</g>');
   }
   for (const e of layout.edges) {
-    const d = e.points.map(([x, y], i) => `${i ? 'L' : 'M'}${num(x)},${num(y)}`).join(' ');
-    out.push(`<path class="arch-edge" data-from="${escapeXml(e.from)}" data-to="${escapeXml(e.to)}" d="${d}" fill="none" stroke="${T.edge}" stroke-width="1.5" marker-end="url(#arch-arrow)"/>`);
+    out.push(`<path class="arch-edge" data-from="${escapeXml(e.from)}" data-to="${escapeXml(e.to)}" d="${pathData(e.points, style.corners)}" fill="none" stroke="${T.edge}" stroke-width="${L.edge}" stroke-linejoin="miter" marker-end="url(#arch-arrow)"/>`);
   }
+  for (const [jx, jy] of layout.junctions || []) out.push(`<circle class="arch-junction" cx="${jx}" cy="${jy}" r="3" fill="${T.edge}"/>`);
   for (const n of layout.nodes) {
     const badges = nodeBadges(n);
     const failed = badges.some((b) => b.kind === 'failed');
     const sel = n.id === selected;
-    out.push(`<g class="arch-node${sel ? ' is-selected' : ''}" data-node-id="${escapeXml(n.id)}" transform="translate(${n.x},${n.y})"><title>${escapeXml(nodeLabel(n, style))}</title>`);
-    out.push(`<rect width="${n.w}" height="${n.h}" fill="${T.node}" stroke="${sel ? T.accent : failed ? T.danger : T.border}" stroke-width="${sel ? 3 : failed ? 2 : 1}"${failed && !sel ? ' stroke-dasharray="6 3"' : ''}/>`);
-    out.push(`<rect x="12" y="12" width="${L.icon}" height="${L.icon}" fill="${T.iconBg}"/><svg x="20" y="20" width="32" height="32" viewBox="0 0 32 32" fill="${T.text}" aria-hidden="true">${iconMarkup(n.icon)}</svg>`);
-    out.push(`<text x="72" y="31" font-size="14" font-weight="600" fill="${T.text}">${escapeXml(clip(n.name, 18))}</text>`);
-    out.push(`<text x="72" y="51" font-size="12" fill="${T.muted}">${escapeXml(clip(n.product || n.type, 22))}${n.count > 1 ? ` ×${n.count}` : ''}</text>`);
-    let bx = n.w - 6;
+    const label = nodeLabel(n, style);
+    const attrs = interactive ? ` tabindex="-1" role="button" aria-label="${escapeXml(label)}"${sel ? ' aria-current="true"' : ''}` : '';
+    out.push(`<g class="arch-node${sel ? ' is-selected' : ''}" data-node-id="${escapeXml(n.id)}" transform="translate(${n.x},${n.y})"${attrs}><title>${escapeXml(label)}</title>`);
+    // Several instances: two offset outlines behind the node, the count in brackets after the name.
+    if (n.count > 1) for (const o of [8, 4]) out.push(`<rect x="${o}" y="${-o}" width="${n.w}" height="${n.h}" fill="${T.node}" stroke="${T.border}" stroke-width="1"/>`);
+    out.push(`<rect class="arch-box" width="${n.w}" height="${n.h}" fill="${sel ? T.selected : T.node}" stroke="${sel ? T.accent : failed ? T.danger : T.border}" stroke-width="${sel ? 2 : 1}"${failed && !sel ? ' stroke-dasharray="6 3"' : ''}/>`);
+    out.push(`<svg x="${L.pad}" y="${(n.h - L.icon) / 2}" width="${L.icon}" height="${L.icon}" viewBox="0 0 32 32" fill="${T.text}" aria-hidden="true">${iconMarkup(n.icon)}</svg>`);
+    const tx = L.pad * 2 + L.icon;
+    out.push(`<text x="${tx}" y="28" font-size="14" font-weight="600" fill="${T.text}">${escapeXml(clip(n.count > 1 ? `${n.name} (${n.count})` : n.name, 20))}</text>`);
+    out.push(`<text x="${tx}" y="46" font-size="14" fill="${T.muted}">${escapeXml(clip(n.product || n.type, 20))}</text>`);
+    let bx = n.w - 8;
     for (const b of badges.slice(0, 2).reverse()) {
-      const w = b.text.length * 6.6 + 12;
+      const w = Math.ceil((b.text.length * 6.6 + 16) / 2) * 2;
       bx -= w;
       const fill = b.kind === 'drift' ? T.warning : T.danger;
-      const ink = b.kind === 'drift' ? '#161616' : '#ffffff';
-      out.push(`<g class="arch-badge"><rect x="${num(bx)}" y="-9" width="${num(w)}" height="18" rx="9" fill="${fill}"/><text x="${num(bx + w / 2)}" y="4" font-size="11" font-weight="600" text-anchor="middle" fill="${ink}">${escapeXml(b.text)}</text></g>`);
+      const ink = b.kind === 'drift' ? T.warningInk : T.dangerInk;
+      out.push(`<g class="arch-badge"><rect x="${num(bx)}" y="-8" width="${num(w)}" height="16" rx="8" fill="${fill}"/><text x="${num(bx + w / 2)}" y="4" font-size="12" text-anchor="middle" fill="${ink}">${escapeXml(b.text)}</text></g>`);
       bx -= 4;
     }
     out.push('</g>');
   }
+  if (layout.legend) out.push(renderLegend(layout.legend, T));
   out.push('</svg>');
+  return out.join('');
+}
+
+/* ---------- IBM Cloud catalog export ---------- */
+
+/**
+ * Limits for the catalog SVG. IBM Cloud's architecture diagram guidance (github.com/IBM-Cloud/architecture-icons:
+ * export as SVG, page size, embed images and fonts, a set background colour, not transparent) documents no size
+ * limit, so Teamspace keeps a conservative one: under 1 MB, at most the widest IBM Design Language artboard
+ * (1584px), self-contained (no scripts, event handlers, external links or foreignObject).
+ */
+export const CATALOG_SVG_LIMITS = Object.freeze({ maxBytes: 1024 * 1024, maxWidth: 1584, maxHeight: 4096 });
+
+/**
+ * A catalog-ready SVG (Catalog Management → your offering → Architecture): the light Carbon diagram on a solid White
+ * background, an accessible <title> and <desc> (the full text description), IBM Plex Sans embedded as base64 WOFF2
+ * when given (`fonts.regular`, `fonts.semibold`; otherwise web-safe fallbacks), no interactivity, scaled to fit the
+ * 1584px artboard.
+ */
+export function toCatalogSvg(layout, style = DEFAULT_DIAGRAM_STYLE, { title = 'Architecture', description = '', fonts = {} } = {}) {
+  const lightStyle = { ...style, font: "'IBM Plex Sans', 'Helvetica Neue', Arial, sans-serif" };
+  let svg = renderSvg(layout, lightStyle, { title, description: String(description).slice(0, 4000), theme: 'light' });
+  const scale = Math.min(1, CATALOG_SVG_LIMITS.maxWidth / layout.width, CATALOG_SVG_LIMITS.maxHeight / layout.height);
+  const w = Math.round(layout.width * scale);
+  const hgt = Math.round(layout.height * scale);
+  svg = svg.replace(`width="${layout.width}" height="${layout.height}"`, `width="${w}" height="${hgt}"`);
+  const face = (b64, weight) => (/^[A-Za-z0-9+/=]+$/.test(String(b64 || '')) && b64 ? `@font-face{font-family:'IBM Plex Sans';font-weight:${weight};font-style:normal;src:url(data:font/woff2;base64,${b64}) format('woff2');}` : '');
+  const css = face(fonts.regular, 400) + face(fonts.semibold, 600);
+  if (css) svg = svg.replace('<defs>', `<defs><style>/* IBM Plex Sans, SIL Open Font License 1.1 */${css}</style>`);
+  return svg;
+}
+
+/** Why an SVG would not be catalog-ready ([] when it is): size, dimensions, self-containment, title, background. */
+export function catalogSvgProblems(svg) {
+  const s = String(svg || '');
+  const out = [];
+  const bytes = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(s).length : s.length;
+  if (!/^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/.test(s)) out.push('it must start with an <svg> element in the SVG namespace');
+  if (bytes > CATALOG_SVG_LIMITS.maxBytes) out.push(`it is ${Math.round(bytes / 1024)} KB, over ${CATALOG_SVG_LIMITS.maxBytes / 1024} KB`);
+  const m = s.match(/^<svg[^>]*\swidth="(\d+)" height="(\d+)"/);
+  if (!m) out.push('it needs a width and height');
+  else if (Number(m[1]) > CATALOG_SVG_LIMITS.maxWidth || Number(m[2]) > CATALOG_SVG_LIMITS.maxHeight) out.push(`it is ${m[1]}×${m[2]}, over ${CATALOG_SVG_LIMITS.maxWidth}×${CATALOG_SVG_LIMITS.maxHeight}`);
+  if (!/viewBox="0 0 \d+ \d+"/.test(s)) out.push('it needs a viewBox');
+  if (!/<title[^>]*>[^<]+<\/title>/.test(s)) out.push('it needs a <title>');
+  if (!/<desc[^>]*>[^<]*<\/desc>/.test(s)) out.push('it needs a <desc>');
+  if (/<script|<foreignObject|<iframe|<embed|<object/i.test(s)) out.push('it must not contain scripts or embedded documents');
+  if (/\son[a-z]+\s*=/i.test(s)) out.push('it must not contain event handlers');
+  if (/(href|src)\s*=\s*"(?!#|data:)/i.test(s) || /url\((?!#|data:)/i.test(s) || /@import/i.test(s)) out.push('it must not reference external files');
+  if (/tabindex|role="button"/.test(s)) out.push('it must not be interactive');
+  if (!/<rect width="100%" height="100%" fill="#ffffff"\/>/.test(s)) out.push('it needs a solid White background');
+  return out;
+}
+
+/** The legend: each line style, outline, badge and group the diagram uses, with a word for each. */
+function renderLegend(lg, T) {
+  const out = [`<g class="arch-legend"><rect x="${lg.x}" y="${lg.y}" width="${lg.w}" height="${lg.h}" fill="${T.background}" stroke="${T.border}" stroke-width="1"/><text x="${lg.x + LAYOUT.pad}" y="${lg.y + 28}" font-size="14" font-weight="600" fill="${T.text}">Legend</text>`];
+  for (const it of lg.items) {
+    const { x, y } = it;
+    const sw = {
+      edge: `<path d="M${x},${y} L${x + 28},${y}" stroke="${T.edge}" stroke-width="${LAYOUT.edge}" marker-end="url(#arch-arrow)"/>`,
+      junction: `<path d="M${x},${y} L${x + 28},${y} M${x + 14},${y} L${x + 14},${y + 10}" stroke="${T.edge}" stroke-width="${LAYOUT.edge}" fill="none"/><circle cx="${x + 14}" cy="${y}" r="3" fill="${T.edge}"/>`,
+      failed: `<rect x="${x}" y="${y - 8}" width="28" height="16" fill="${T.node}" stroke="${T.danger}" stroke-dasharray="6 3"/>`,
+      drift: `<rect x="${x}" y="${y - 8}" width="28" height="16" rx="8" fill="${T.warning}"/>`,
+      incident: `<rect x="${x}" y="${y - 8}" width="28" height="16" rx="8" fill="${T.danger}"/>`,
+      multi: `<rect x="${x + 6}" y="${y - 12}" width="20" height="14" fill="${T.node}" stroke="${T.border}"/><rect x="${x + 3}" y="${y - 9}" width="20" height="14" fill="${T.node}" stroke="${T.border}"/><rect x="${x}" y="${y - 6}" width="20" height="14" fill="${T.node}" stroke="${T.border}"/>`,
+      collapsed: `<rect x="${x}" y="${y - 8}" width="28" height="16" fill="${T.lane}" stroke="${T.border}" stroke-dasharray="4 4"/>`,
+      group: `<rect x="${x}" y="${y - 8}" width="28" height="16" fill="${T.lane}" stroke="${T.border}"/>`
+    }[it.kind];
+    out.push(`<g class="arch-legend-item" data-kind="${it.kind}">${sw}<text x="${x + 40}" y="${y + 4}" font-size="12" fill="${T.text}">${escapeXml(it.text)}</text></g>`);
+  }
+  out.push('</g>');
   return out.join('');
 }
 

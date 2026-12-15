@@ -9,15 +9,19 @@ Purpose: draw and describe project architecture the Carbon way, the same in the 
 
 ## Style
 ```diagram-style
+guidance: https://www.ibm.com/design/language/infographics/technical-diagrams/design/
 lanes: Networking, Compute, Storage, AI, Integration, Other
 rail: Security, Observability
 font: IBM Plex Sans
-icon: 48
-token.background: #ffffff
-token.lane: #f4f4f4
-token.node: #ffffff
-token.text: #161616
+grid: 8
+icon: 24
+corners: square
+connectors: orthogonal
+legend: always
+token.border: #6f6f6f
 token.edge: #525252
+dark.background: #161616
+dark.lane: #262626
 # type.ibm_cr_*: Integration
 # name.AI: AI and machine learning
 ```
@@ -37,17 +41,17 @@ token.edge: #525252
 - **<node>**: <Drift | Incident | Failed>, <few words>
 
 ### Next steps
-1. Open **View architecture** on <project>
+1. Open the architecture diagram (diagram icon) on <project>
 ```
 
 ## Rules
-- Flow left to right. Lanes are named by function (Compute, Storage), never by product; product names go on nodes.
-- Security and observability sit on a rail below; IAM policies collapse into one "Access and policies" group.
-- Connectors are orthogonal, arrows point to the dependency; no diagonal or curved lines.
-- Icons in 48×48 containers, IBM Plex type, Carbon neutral layers, text at 4.5:1 contrast or more.
-- Status is a word and a colour (Drift, Incident, Failed), never colour alone.
-- Copy names, types and regions from the graph; never invent resources or connections.
-- Nothing deployed: say "Nothing deployed yet" and suggest the Team catalog.
+- IBM technical diagram guidance (URL above): 8px grid, flow left to right; groups named by function, never product.
+- Security and observability below; IAM plumbing collapses into one dashed group.
+- Nodes: 1px outline, 24px icon, name 14 semibold, product 14 regular. Several instances: offset outlines, "(3)".
+- Connectors orthogonal, square elbows, one weight, arrow to the dependency. Lines to one resource share a trunk and merge at a dot; no parallel duplicates.
+- Solid: depends on. Dashed node: failed or replace. Always a legend.
+- Status is a word and a colour, never colour alone.
+- Copy names from the graph; never invent resources. Nothing deployed: say so, suggest the Team catalog.
 
 ## Example
 ```markdown
@@ -60,5 +64,5 @@ token.edge: #525252
 - **radio_app**: Failed, marked for replacement
 
 ### Next steps
-1. Open **View architecture** on prod-radio
+1. Open the architecture diagram (diagram icon) on prod-radio
 ```
