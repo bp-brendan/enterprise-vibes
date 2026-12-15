@@ -4,7 +4,8 @@ import fs from 'node:fs/promises';
 import { loadConfig } from '../src/config.js';
 import { createStore } from '../src/store.js';
 import { createProjectsService } from '../src/services/ibmProjects.js';
-import { buildGraph, classifyResource, createArchitectureService, OTHER_ALLOWLIST, plumbingLabel, sanitizeState } from '../src/architecture.js';
+import { annotate, buildGraph, classifyResource, createArchitectureService, DEMO_STATES, OTHER_ALLOWLIST, plumbingLabel, sanitizeState } from '../src/architecture.js';
+import { projectNotices } from '../public/projectNotices.js';
 import { CATALOG_SVG_LIMITS, catalogFit, catalogSvgProblems, catalogSvgWarnings, DEFAULT_DIAGRAM_STYLE, edgeSegments, ICON_NAMES, layoutGraph, nodeLines, overviewGraph, parseDiagramStyle, renderSvg, toCatalogSvg, toMermaid, toText } from '../public/architectureLayout.js';
 import { showsStatusPill } from '../public/projectTile.js';
 import { validateSkillFile } from '../src/repo/schemas.js';
@@ -501,4 +502,47 @@ test('catalog export: too-small text is detected and the overview groups by prod
   assert.deepEqual(catalogSvgProblems(svg), []);
   assert.ok(catalogSvgWarnings(svg, ovLayout).every((w) => !/Plex/.test(w)), 'Plex embedded');
   assert.match(catalogSvgWarnings(toCatalogSvg(full, DEFAULT_DIAGRAM_STYLE, { title: 't' }), full).join(' '), /Plex.*\n?|under 12px/);
+});
+
+/* ---------- one notices model: the project panel and the diagram's badges agree ---------- */
+
+test('notices: one model with stable ids; panel notice ids == diagram badge notice ids for fixture projects', () => {
+  const incident = { matched: true, tone: 'red', kind: 'incident', title: 'VPC API errors in us-south', url: 'https://cloud.ibm.com/status', services: ['vpc'], regions: ['us-south'] };
+  const cases = [
+    ['dev-sandbox-vpc', { name: 'dev-sandbox-vpc', statusTone: 'yellow', needsAttentionState: [{ event_id: 'drift_detected', message: 'drift detected on security group rule' }] }, [incident]],
+    ['prod-internal-radio', { name: 'prod-internal-radio', status: 'deploy_failed', statusLabel: 'Deploy failed', statusTone: 'red', needsAttentionState: [{ event_id: 'deploy_failed', message: 'Last deployment failed in us-south' }], selfDestruct: { expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString() } }, []]
+  ];
+  for (const [demo, project, incidents] of cases) {
+    const g = annotate(buildGraph(sanitizeState(DEMO_STATES[demo]('us-south'))), { project, notices: incidents });
+    // The panel renders g.notices; the diagram badges nodes by noticeIds.
+    const panelIds = g.notices.filter((n) => n.nodes.length).map((n) => n.id).sort();
+    const badgeIds = [...new Set(g.nodes.flatMap((n) => n.noticeIds || []))].sort();
+    assert.deepEqual(badgeIds, panelIds, `${demo}: every node-linked notice is a badge and every badge is a notice`);
+    for (const n of g.nodes) if (n.drift || n.incident) assert.ok(n.noticeIds?.length, `${demo}: ${n.id} badge has a notice`);
+    assert.equal(g.badges.drift?.count || 0, g.notices.filter((n) => n.kind === 'drift').length);
+    // Stable ids: the same inputs give the same ids.
+    assert.deepEqual(annotate(g, { project, notices: incidents }).notices.map((n) => n.id), g.notices.map((n) => n.id));
+  }
+  const sandbox = annotate(buildGraph(sanitizeState(DEMO_STATES['dev-sandbox-vpc']('us-south'))), { project: cases[0][1], notices: [incident] });
+  assert.deepEqual(sandbox.notices.map((n) => n.kind), ['incident', 'drift'], 'most severe first');
+  const radio = projectNotices(cases[1][1]);
+  assert.deepEqual(radio.map((n) => n.kind).sort(), ['failed', 'self-destruct']);
+  assert.deepEqual(projectNotices({ name: 'quiet', statusTone: 'green', needsAttentionState: [] }), [], 'no notices: the panel area hides');
+});
+
+test('notices are never cached with the picture: a new attention event shows at once with the same state serial', async () => {
+  const dir = await makeTempDir();
+  const config = loadConfig({ STORAGE_MODE: 'local', DATA_DIR: dir, DEMO_MODE: 'true' });
+  const store = createStore(config);
+  const projectsService = createProjectsService(config);
+  const list = await projectsService.listProjects();
+  let attention = [];
+  const svc = createArchitectureService({ config, store, projectsService: { ...projectsService, listProjects: async () => list.map((p) => (p.id === 'proj-radio' ? { ...p, needsAttentionState: attention } : p)) } });
+  const first = await svc.getArchitecture('proj-radio');
+  attention = [{ event_id: 'drift_detected', message: 'drift detected on bucket media' }];
+  const second = await svc.getArchitecture('proj-radio');
+  assert.equal(second.generatedAt, first.generatedAt, 'same cached picture');
+  assert.ok(second.notices.some((n) => n.kind === 'drift') && !first.notices.some((n) => n.kind === 'drift'));
+  assert.ok(second.nodes.some((n) => n.drift && n.noticeIds?.length), 'the badge follows the notice');
+  await fs.rm(dir, { recursive: true, force: true });
 });

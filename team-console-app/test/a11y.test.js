@@ -166,17 +166,19 @@ test('sortable: the item is its own ghost slot, Escape or a release outside rest
 });
 
 test('project tile: the self-destruct timer is a footer bar pinned to the bottom, Extend on the right', async () => {
-  assert.match(appJs, /class: 'tc-project-actions' \}, \[[\s\S]{0,700}diagramButton\(proj\.id, proj\.name, 'tc-project-diagram'\)\n\s*\]\),\n[\s\S]{0,300}selfDestructLine\(proj\)\n\s*\]\);/);
-  // No overflow (kebab) menu on project tiles: visible, quiet actions only, and a 44px diagram icon button.
+  assert.match(appJs, /class: 'tc-project-actions' \}, \[[\s\S]{0,700}onClick: \(\) => openProjectOutputsDrawer\(proj\.id\)\n\s*\}\)\n\s*\]\),\n[\s\S]{0,300}selfDestructLine\(proj\)\n\s*\]\);/);
+  // No overflow (kebab) menu and no diagram button on project tiles: just Details (the diagram lives in project details).
   const tiles = appJs.slice(appJs.indexOf('function renderProjects('), appJs.indexOf('function projectRepoLine('));
-  assert.doesNotMatch(tiles, /overflowMenu|tc-project-more/);
-  assert.match(appJs, /title: 'Architecture diagram',\n\s*'aria-label': `View architecture diagram for \$\{projectName \|\| 'this project'\}`/);
-  assert.match(css, /\.tc-diagram-btn \{[^}]*width: 44px; height: 44px;/);
+  assert.doesNotMatch(tiles, /overflowMenu|tc-project-more|diagramButton|tc-project-diagram/);
+  assert.doesNotMatch(appJs, /function diagramButton|tc-status-arch/, 'Status pulse items open details, no diagram shortcut');
   // The tile's quiet Details link opens project details, where the live diagram preview comes first.
   assert.match(tiles, /text: proj\.pending \? 'Creating in IBM Cloud Projects…' : 'Details'/);
   const details = appJs.slice(appJs.indexOf('function openProjectOutputsDrawer('), appJs.indexOf('function createAssistantAvatar('));
-  // Actions row first, then the Architecture accordion (open by default, remembered per session), then the others.
-  assert.match(details, /body\.append\(\n\s*topBar,\n\s*\.\.\.\(proj\.pending \? \[\] : \[section\('architecture', 'Architecture', \[architecturePreview\(proj\.id, proj\.name, \{ returnTo: reopenHere \}\)\]\)\]\)/);
+  // Notices first (hidden when none), then the actions row, then the Architecture accordion (open by default,
+  // remembered per session), then the others. Notices come from the architecture response (one model with the badges).
+  assert.match(details, /api\(`\/api\/projects\/\$\{encodeURIComponent\(proj\.id\)\}\/architecture`\)\.then\(\(d\) => renderNotices/);
+  assert.match(details, /noticesBox\.hidden = !list\.length;/);
+  assert.match(details, /body\.append\(\n\s*noticesBox,\n\s*topBar,\n\s*\.\.\.\(proj\.pending \? \[\] : \[section\('architecture', 'Architecture', \[architecturePreview\(proj\.id, proj\.name, \{ returnTo: reopenHere \}\)\]\)\]\)/);
   assert.match(details, /ui\.collapsibleSection\(\{[^}]*sessionStorage\.setItem/);
   const arch = await fs.readFile(new URL('../public/architecture.js', import.meta.url), 'utf8');
   assert.match(arch, /title: 'Diagram unavailable'/, 'the preview explains when the diagram can’t load');
@@ -254,4 +256,10 @@ test('Keep notifications until dismissed: a device setting that keeps every toas
   assert.equal(host.querySelector('.tc-toast-action'), null, 'no action button without an action');
   close.click();
   assert.ok(!host.classList.contains('is-open'));
+});
+
+test('Customize: Save (primary) and Cancel on the left, Reset right-aligned through the shared action row', () => {
+  assert.match(appJs, /actionRow\(\{ className: 'tc-customize-actions', start: \[saveBtn, cancelBtn\], end: \[resetBtn\] \}\)/);
+  assert.match(css, /\.tc-action-row-end \{ margin-left: auto; \}/);
+  assert.match(css, /@media \(max-width: 480px\) \{\n\s*\.tc-action-row-end \{ flex-basis: 100%;/, 'Reset stacks under on narrow panels');
 });

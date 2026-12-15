@@ -88,13 +88,13 @@ export function noteReturn(top) {
   returning = { top, rect: c ? c.getBoundingClientRect() : null };
 }
 
-/** Open the viewer for a project from its tile's diagram button, its details panel, a Status pulse item or a deep link. */
+/** Open the viewer for a project from its details panel (the Architecture preview) or a deep link. */
 export function openArchitecture(projectId, { returnTo = null, from = null } = {}) {
   flipFrom = from && onScreen(from) ? from : null;
   const proj = h.getProject(projectId);
   const name = proj?.name || projectId;
   h.openDrawer(`architecture:${projectId}`, `${name} architecture`, 'Live from the latest deploy · sensitive values never shown', 1200, (body) => renderViewer(body, projectId, name), { returnTo: returnTo ? returnTo() : null });
-  // The same diagram icon as the entry points, in the panel header.
+  // The diagram icon, in the panel header.
   const t = document.getElementById('tc-drawer-title');
   if (t && h.diagramIcon && !t.querySelector('.tc-arch-head-icon')) {
     const icon = h.el('span', { class: 'tc-arch-head-icon', 'aria-hidden': 'true' });
@@ -136,7 +136,8 @@ export function architecturePreview(projectId, projectName, { returnTo = null } 
     svg.setAttribute('preserveAspectRatio', 'xMidYMin meet');
     const text = toText(data, style);
     const summary = text.split('\n')[0];
-    const open = el('button', { type: 'button', class: 'tc-arch-preview-btn', 'aria-label': `${summary} Open the full diagram`, title: 'Open the full diagram' }, [svg]);
+    const noteId = `tc-arch-preview-note-${projectId}`.replace(/[^A-Za-z0-9_-]/g, '-');
+    const open = el('button', { type: 'button', class: 'tc-arch-preview-btn', 'aria-label': 'Open architecture diagram', 'aria-describedby': noteId, title: 'Open architecture diagram' }, [svg]);
     open.addEventListener('click', () => openArchitecture(projectId, { returnTo, from: svg.getBoundingClientRect() }));
     const catalogDownload = async () => {
       const [regular, semibold] = await Promise.all([fileBase64('/fonts/plex-sans/400.woff2'), fileBase64('/fonts/plex-sans/600.woff2')]);
@@ -153,7 +154,7 @@ export function architecturePreview(projectId, projectName, { returnTo = null } 
       el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm tc-arch-open-full', text: 'Open full viewer', onClick: () => openArchitecture(projectId, { returnTo, from: svg.getBoundingClientRect() }) }),
       el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Download catalog SVG', title: 'IBM Cloud catalog-ready SVG', onClick: catalogDownload })
     ]);
-    box.replaceChildren(open, el('p', { class: 'tc-muted-sm tc-arch-preview-note', text: `${summary} Select the diagram to pan, zoom and inspect resources.` }), actions);
+    box.replaceChildren(open, el('p', { class: 'tc-muted-sm tc-arch-preview-note', id: noteId, text: `${summary} Select the diagram to pan, zoom and inspect resources.` }), actions);
     settleReturn(box);
   })();
   return box;

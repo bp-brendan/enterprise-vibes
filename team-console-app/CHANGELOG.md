@@ -14,6 +14,8 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 - The viewer has no toolbar row: zoom (−, +, Fit, 1:1) sits on the navigator above the minimap, and Refresh, Open in IBM Cloud, Full screen and **Download ▾** sit in the panel header next to Close, so the diagram gets the space.
 - **Download ▾ → For IBM Cloud catalog** always embeds IBM Plex Sans; when fitting the 1584px artboard would shrink text under 12px, it warns and offers the overview (one box per service) or the full diagram anyway.
 
+**Project details: notices first, one source with the diagram.** Each project has one notices list (deploy failed, drift, attention events, the self-destruct timer with Extend, IBM Cloud incidents) built fresh on every view; the details panel shows it at the top, above Open in IBM Cloud console and Export JSON, and the diagram's badges come from the same list. Home project tiles and Status pulse items no longer carry a diagram button: open the diagram from the project's details (its preview is the button, "Open architecture diagram").
+
 **Dragging on Home feels lighter.** App tiles, project tiles and shortcut pills keep the normal pointer on hover; the grab cursor appears only after a short press-and-hold or once you start moving, and the drag image is just the rounded tile or pill (no square corners from the row behind it).
 
 **Profile drawer, reworked.**

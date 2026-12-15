@@ -604,7 +604,8 @@ test('loading skeletons: shared helpers that wait ~150ms and stop pulsing for re
   // Guard: an open*/render* function that GETs from /api shows a skeleton first, unless allowlisted with a reason.
   const ALLOW = {
     openChatDrawer: 'loads a skill on demand inside a sent message; the chat shows its typing indicator',
-    openConnectAiDrawer: 'fetches only the MCP key count for a tab badge; the panels themselves (renderAccessTab, renderSkillsTab) show skeletons'
+    openConnectAiDrawer: 'fetches only the MCP key count for a tab badge; the panels themselves (renderAccessTab, renderSkillsTab) show skeletons',
+    openProjectOutputsDrawer: 'fetches only the notices strip, hidden until it arrives; the Architecture preview shows its own skeleton'
   };
   const missing = [];
   for (const chunk of appJs.split(/\n(?=(?:async )?function )/)) {

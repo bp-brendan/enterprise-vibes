@@ -3,6 +3,7 @@
 // API's resource list when the state can't be read. Only safe fields survive: type, name, module, id or CRN,
 // region, dependencies and status. Attribute values, outputs and sensitive attributes never leave sanitizeState().
 import { keywordsForResourceType } from './services/statusMatch.js';
+import { projectNotices } from '../public/projectNotices.js';
 import { DEFAULT_DIAGRAM_STYLE, laneOverride, layoutGraph, parseDiagramStyle, renderSvg, toMermaid, toText } from '../public/architectureLayout.js';
 import { httpError, logError } from './errors.js';
 
@@ -583,31 +584,38 @@ export function resourcesFromProjects(resources = []) {
   });
 }
 
-/** Mark drift and incidents on nodes: drift from the project's attention items, incidents from IBM Cloud notices. */
-export function annotate(graph, { needsAttention = [], notices = [] } = {}) {
-  const drift = (needsAttention || []).map((n) => String(n?.message || n?.event_id || n || '')).filter((m) => /drift/i.test(m));
-  const words = (t) => String(t || '').replace(/^ibm_(is_)?/, '').split('_').filter((w) => w.length > 2);
-  // Each drift message marks its best match: a node named in it, else the most specific type phrase ("security group rule").
-  const score = (n, m) => {
-    const low = m.toLowerCase();
-    if (String(n.name).length >= 4 && (low.includes(String(n.name).toLowerCase().replace(/_/g, ' ')) || low.includes(String(n.name).toLowerCase()))) return 1000;
-    const phrase = words(n.type).join(' ');
-    return phrase && low.includes(phrase) ? phrase.length : 0;
-  };
-  for (const m of drift) {
-    const best = Math.max(0, ...graph.nodes.map((n) => score(n, m)));
-    if (best) for (const n of graph.nodes) if (score(n, m) === best) n.drift = m.slice(0, 200);
+/**
+ * Notices and badges from the project's one notices model (public/projectNotices.js): drift, deploy failures, other
+ * attention events, the self-destruct timer and IBM Cloud incidents, each with a stable id. Nodes a notice is about
+ * get its badge (drift, incident) and its id in `noticeIds`, so the diagram's badges, the legend and the project
+ * panel's notices always match. `project` is the project as listed (needsAttentionState, status, selfDestruct).
+ */
+export function annotate(graph, { project = null, needsAttention = [], notices = [], now = Date.now() } = {}) {
+  const proj = project || { needsAttentionState: needsAttention };
+  const keywordsOf = (n) => keywordsForResourceType(n.type).keywords.concat(n.crn ? keywordsForResourceType(crnService(n.crn)).keywords : []);
+  const nodes = graph.nodes.map((n) => {
+    const { drift, incident, noticeIds, ...rest } = n;
+    return rest;
+  });
+  const model = projectNotices(proj, { nodes, incidents: notices, keywordsOf, now });
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  for (const notice of model) {
+    for (const id of notice.nodes || []) {
+      const n = byId.get(id);
+      if (!n) continue;
+      n.noticeIds = [...(n.noticeIds || []), notice.id];
+      if (notice.kind === 'drift' && !n.drift) n.drift = notice.text;
+      if (notice.kind === 'incident' && !n.incident) n.incident = { title: notice.text, url: notice.url || '' };
+    }
   }
-  for (const n of graph.nodes) {
-    const kws = keywordsForResourceType(n.type).keywords.concat(n.crn ? keywordsForResourceType(crnService(n.crn)).keywords : []);
-    const notice = (notices || []).find((x) => x?.matched && (x.tone === 'red' || x.kind === 'incident' || x.kind === 'degradation') && (x.services || []).some((s) => kws.includes(s)) && (!x.regions?.length || x.regions.includes('global') || x.regions.includes(n.region)));
-    if (notice) n.incident = { title: String(notice.title || '').slice(0, 200), url: String(notice.url || '') };
-  }
+  const drift = model.filter((x) => x.kind === 'drift');
   return {
     ...graph,
+    nodes,
+    notices: model,
     badges: {
-      drift: drift.length ? { count: drift.length, messages: drift.slice(0, 5) } : null,
-      incidents: graph.nodes.filter((n) => n.incident).length
+      drift: drift.length ? { count: drift.length, messages: drift.slice(0, 5).map((x) => x.text) } : null,
+      incidents: nodes.filter((n) => n.incident).length
     }
   };
 }
@@ -754,19 +762,13 @@ export function createArchitectureService({ config, projectsService, store, stat
     // Live status from the Projects resource list where the CRN matches.
     const statusByCrn = new Map((resources?.configs || []).flatMap((c) => c.resources || []).filter((r) => r.crn).map((r) => [r.crn, r.status]));
     for (const n of graph.nodes) if (n.crn && statusByCrn.get(n.crn) && n.status === 'active') n.status = statusByCrn.get(n.crn);
-    let notices = [];
-    if (statusService?.getIbmCloudStatus) {
-      const st2 = await statusService.getIbmCloudStatus({ projects: [proj], resourcesByProject: resources ? { [proj.id]: resources } : {} }).catch(() => null);
-      notices = (st2?.notices || []).filter((n) => !n.affects?.length || n.affects.some((a) => a.project === proj.name));
-    }
-    const annotated = annotate(graph, { needsAttention: proj.needsAttentionState, notices });
     const stateKey = usable.map((c) => `${c.id}:${c.serial ?? '?'}`).join(',') || `resources:${graph.nodes.length}`;
     return {
       project: { id: proj.id, name: proj.name, region: proj.region, status: proj.status, statusLabel: proj.statusLabel, consoleUrl: proj.consoleUrl || `https://cloud.ibm.com/projects/${encodeURIComponent(proj.id)}` },
       source,
       generatedAt: new Date(now()).toISOString(),
       configs: (resources?.configs || []).map((c) => ({ name: c.name, state: c.state, ...(c.lastDeploy ? { lastDeploy: c.lastDeploy } : {}) })),
-      ...annotated,
+      ...graph,
       stateKey,
       admin: {
         workspaces: (states.configs || []).filter((c) => c.workspaceId).map((c) => ({ config: c.name, workspaceId: c.workspaceId, serial: c.serial ?? null, url: `https://cloud.ibm.com/schematics/workspaces/${encodeURIComponent(c.workspaceId)}` })),
@@ -774,6 +776,13 @@ export function createArchitectureService({ config, projectsService, store, stat
         ...(states.errors?.length ? { errors: states.errors.slice(0, 5) } : {})
       }
     };
+  }
+
+  /** IBM Cloud notices matched to this project (for its incidents), fetched fresh on every request. */
+  async function incidentsFor(proj, resources) {
+    if (!statusService?.getIbmCloudStatus) return [];
+    const st2 = await statusService.getIbmCloudStatus({ projects: [proj], resourcesByProject: resources ? { [proj.id]: resources } : {} }).catch(() => null);
+    return (st2?.notices || []).filter((n) => !n.affects?.length || n.affects.some((a) => a.project === proj.name));
   }
 
   /** The graph for a project. `admin` adds workspace links, serials and snapshots; `refresh` re-reads the state. */
@@ -796,16 +805,23 @@ export function createArchitectureService({ config, projectsService, store, stat
     const styleKey = JSON.stringify(styleInfo.style);
     const hit = cache.get(proj.id);
     let value;
+    let newDeploy = false;
     if (hit && !refresh && hit.deployKey === deployKey && hit.styleKey === styleKey && now() - hit.at < CACHE_MS) {
       value = hit.value;
     } else {
       const built = await build(proj, resources, styleInfo.style);
       // Same state serials: keep the cached graph (the picture didn't change), just note the check.
       value = hit && hit.value.stateKey === built.stateKey && hit.styleKey === styleKey ? { ...built, generatedAt: hit.value.generatedAt } : built;
-      const newDeploy = !hit || hit.deployKey !== deployKey || hit.value.stateKey !== built.stateKey;
+      newDeploy = !hit || hit.deployKey !== deployKey || hit.value.stateKey !== built.stateKey;
       cache.set(proj.id, { value, deployKey, styleKey, at: now() });
-      if (newDeploy && value.source !== 'none') await snapshot(proj.id, value, styleInfo.style);
     }
+    // Notices and badges are never cached with the picture: they come fresh from the project and IBM Cloud status on
+    // every request (one model, see annotate), so the diagram and the project panel always show the same ones.
+    value = {
+      ...annotate(value, { project: proj, notices: await incidentsFor(proj, resources), now: now() }),
+      project: { ...value.project, status: proj.status, statusLabel: proj.statusLabel }
+    };
+    if (newDeploy && value.source !== 'none') await snapshot(proj.id, value, styleInfo.style);
     const out = { ...publicView(value), style: styleInfo.style, styleSource: styleInfo.source, ...(styleInfo.warnings.length ? { styleWarnings: styleInfo.warnings } : {}) };
     if (admin) {
       const snapshots = store.listArchitectureSnapshots ? await store.listArchitectureSnapshots(proj.id).catch(() => []) : [];

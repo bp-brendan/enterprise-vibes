@@ -15,7 +15,7 @@ import { architecturePreview, initArchitectureUi, noteReturn, openArchitecture }
 import { showsStatusPill } from './projectTile.js';
 import { activityHeadline, activityMeta, mergeActivity, readsHeadline } from './activityText.js';
 import { STARTER_NOTES } from './starterNotes.js';
-import { el, disclosure, notice as noticeBox, scrollFade, skeletonLines } from './components.js';
+import { actionRow, el, disclosure, notice as noticeBox, scrollFade, skeletonLines } from './components.js';
 
 /* Logo choices: the five brand marks plus generic Carbon glyphs the app already ships (keys c-<name>).
    Their exported <style> blocks reuse class names (.cls-1…) with different meanings, and on one page they override
@@ -1969,11 +1969,9 @@ function renderStatusPulse() {
       continue;
     }
     if (b.actionType === 'outputs' && b.projectId) {
-      // The block opens the project; the diagram icon beside it opens the live diagram with its drift and incident badges.
-      const projName = (state.projects || []).find((p) => p.id === b.projectId)?.name || 'this project';
-      stack.appendChild(el('div', { class: `tc-status-block ${toneClass} tc-status-split` }, [
-        el('button', { type: 'button', class: 'tc-status-open', onClick: () => openProjectOutputsDrawer(b.projectId) }, [el('span', { class: 'tc-status-dot', 'aria-hidden': 'true' }), body]),
-        diagramButton(b.projectId, projName, 'tc-status-arch')
+      // The block opens the project's details, where the Architecture section holds the live diagram.
+      stack.appendChild(el('div', { class: `tc-status-block ${toneClass}` }, [
+        el('button', { type: 'button', class: 'tc-status-open', onClick: () => openProjectOutputsDrawer(b.projectId) }, [el('span', { class: 'tc-status-dot', 'aria-hidden': 'true' }), body])
       ]));
     } else {
       const link = createExternalLink(b.url || 'https://cloud.ibm.com/status', null, {
@@ -2699,21 +2697,6 @@ function togglePinOutput(projectId, outputKey) {
   });
 }
 
-/** The architecture diagram entry point: a compact 44px icon button (neutral `diagram` icon) with a tooltip. */
-function diagramButton(projectId, projectName, className = '') {
-  const btn = el('button', {
-    type: 'button',
-    class: `tc-diagram-btn ${className}`.trim(),
-    title: 'Architecture diagram',
-    'aria-label': `View architecture diagram for ${projectName || 'this project'}`,
-    onClick: (e) => {
-      e.stopPropagation();
-      openArchitecture(projectId);
-    }
-  });
-  btn.innerHTML = UI_ICONS.diagram;
-  return btn;
-}
 
 function makeMiniIconButton(svgHtml, title, active, onClick) {
   const btn = el('button', { type: 'button', class: `tc-mini-btn ${active ? 'is-pinned' : ''}`, title, 'aria-label': title, onClick });
@@ -3089,7 +3072,7 @@ function renderProjects() {
       }
     });
 
-    // No overflow menu: the tile's actions are visible and quiet (outputs and details link, diagram icon button).
+    // No overflow menu: the tile's actions are visible and quiet (the Details link; the diagram lives in project details).
     const card = el('article', { class: 'tc-project-card' }, [
       el('div', { class: 'tc-project-head' }, [
         el('div', {}, [
@@ -3108,8 +3091,7 @@ function renderProjects() {
           'aria-label': proj.pending ? undefined : `Details for ${proj.name}: architecture, outputs and status`,
           disabled: proj.pending ? true : undefined,
           onClick: () => openProjectOutputsDrawer(proj.id)
-        }),
-        proj.pending ? null : diagramButton(proj.id, proj.name, 'tc-project-diagram')
+        })
       ]),
       // The timer is the tile's footer bar (countdown left, Extend right), pinned to the bottom so it never reflows
       // the content above, and tiles in a row keep equal heights.
@@ -3635,28 +3617,29 @@ function openProjectOutputsDrawer(projectId) {
     const searchInput = el('input', { type: 'search', class: 'tc-input', placeholder: 'Filter outputs by key or value...', 'aria-label': 'Filter outputs' });
     const listWrap = el('div', { style: 'display:flex;flex-direction:column;gap:0.7rem;' });
 
-    // Everything in the status pulse about this project, plus any other attention events on it, at the top for
-    // reference: the item that opened the panel and whatever else is affecting the same project.
-    const pulse = (state.status?.blocks || []).filter((b) => b.projectId === proj.id);
-    const pulseText = new Set(pulse.map((b) => String(b.text || '')));
-    const extra = (proj.needsAttentionState || [])
-      .map((n) => String(n.message || n.event_id || '').trim())
-      .filter((m) => m && ![...pulseText].some((t) => t.includes(m)));
-    const statusItems = [
-      ...pulse.map((b) => ({ tone: b.tone || 'green', badge: b.badge || '', text: b.text || '' })),
-      ...extra.map((m) => ({ tone: proj.statusTone === 'red' ? 'red' : 'yellow', badge: 'Also on this project', text: m }))
-    ];
-    const statusBox = statusItems.length
-      ? el('div', { class: 'tc-status-stack tc-drawer-status', role: 'list', 'aria-label': `Status for ${proj.name}` }, statusItems.map((it) =>
-          el('div', { class: `tc-status-block tone-${it.tone}`, role: 'listitem' }, [
-            el('span', { class: 'tc-status-dot', 'aria-hidden': 'true' }),
-            el('span', { class: 'tc-status-body' }, [
-              el('span', { class: 'tc-status-badge', text: it.badge }),
-              it.text ? el('span', { class: 'tc-status-text', text: it.text }) : null
-            ])
-          ])
-        ))
-      : null;
+    // Notices first: the project's one notices model (public/projectNotices.js), served with its architecture so the
+    // panel and the diagram's badges always show the same ones. Hidden when there are none.
+    const noticesBox = el('div', { class: 'tc-status-stack tc-drawer-status tc-proj-notices', role: 'list', 'aria-label': `Notices for ${proj.name}`, hidden: true });
+    const renderNotices = (list) => {
+      const extend = (state.status?.blocks || []).find((b) => b.actionType === 'extend' && b.projectId === proj.id);
+      noticesBox.replaceChildren(...list.map((n) => {
+        const actions = [];
+        if (n.kind === 'incident' && n.url) actions.push(createExternalLink(n.url, 'Details ↗', { className: 'tc-btn-subtle tc-btn-xs' }));
+        if (n.kind === 'self-destruct' && extend) actions.push(extendButton(extend));
+        return el('div', { class: `tc-status-block tone-${n.severity === 'red' ? 'red' : n.severity === 'yellow' ? 'yellow' : 'blue'} tc-status-split tc-proj-notice`, role: 'listitem', 'data-notice-id': n.id }, [
+          el('span', { class: 'tc-status-dot', 'aria-hidden': 'true' }),
+          el('span', { class: 'tc-status-body' }, [
+            el('span', { class: 'tc-status-badge', text: n.title }),
+            n.text ? el('span', { class: 'tc-status-text', text: n.text }) : null
+          ]),
+          ...(actions.length ? [el('span', { class: 'tc-proj-notice-actions' }, actions)] : [])
+        ]);
+      }));
+      noticesBox.hidden = !list.length;
+    };
+    if (!proj.pending) {
+      api(`/api/projects/${encodeURIComponent(proj.id)}/architecture`).then((d) => renderNotices(Array.isArray(d?.notices) ? d.notices : [])).catch(() => {});
+    }
 
     function drawOutputs(filter = '') {
       listWrap.textContent = '';
@@ -3710,16 +3693,17 @@ function openProjectOutputsDrawer(projectId) {
         openProjectOutputsDrawer(proj.id);
       };
     };
-    // Actions first, then accordions (ui.collapsibleSection): Architecture, Status, Outputs. Open state is remembered per session.
+    // Accordions (ui.collapsibleSection): Architecture, Outputs. Open state is remembered per session.
     const section = (key, title, children, openByDefault = true) => {
       const k = `tc-proj-section:${key}`;
       const saved = sessionStorage.getItem(k);
       return ui.collapsibleSection({ title, children, open: saved == null ? openByDefault : saved === '1', onToggle: (o) => sessionStorage.setItem(k, o ? '1' : '0') });
     };
+    // Notices (if any) are the first content, then the actions row, then the accordions.
     body.append(
+      noticesBox,
       topBar,
       ...(proj.pending ? [] : [section('architecture', 'Architecture', [architecturePreview(proj.id, proj.name, { returnTo: reopenHere })])]),
-      ...(statusBox ? [section('status', 'Status', [statusBox])] : []),
       section('outputs', `Outputs (${(proj.outputs || []).length})`, [searchInput, listWrap])
     );
   });
@@ -6550,7 +6534,19 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
       lockControls(assistantPicker.node, 'assistantIcon', 'customAssistantIconUrl');
       previewReady = true;
       updatePreview();
-      const stickyFooter = el('div', { class: 'tc-drawer-sticky-footer' }, [saveBtn, resetBtn]);
+      // Save (primary) and Cancel on the left, Reset right-aligned (the shared actionRow; `ui` is shadowed here by
+      // the sign-in page settings). Reset stacks under on narrow panels.
+      const cancelBtn = el('button', {
+        type: 'button',
+        class: 'tc-btn-subtle tc-btn-sm',
+        text: 'Cancel',
+        title: 'Discard unsaved changes',
+        onClick: () => {
+          clearDirty();
+          renderPanel();
+        }
+      });
+      const stickyFooter = el('div', { class: 'tc-drawer-sticky-footer' }, [actionRow({ className: 'tc-customize-actions', start: [saveBtn, cancelBtn], end: [resetBtn] })]);
       panel.append(...repoSectionHead('config'), identityAcc, colorAcc, fontAcc, iconAcc, assistantAcc, loginAcc, stickyFooter);
       focusSection = '';
     }
