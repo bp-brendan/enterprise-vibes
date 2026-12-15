@@ -2347,7 +2347,7 @@ function renderInlineAvatarEditor(hostEl, currentAvatarUrl, onSaved, { targetNam
   );
 }
 
-/** Drag-to-reorder with the shared six-dot handle (ui.sortable); kept as a thin wrapper for the call sites below. */
+/** Drag-to-reorder with the whole item as the drag source (ui.sortable); a thin wrapper for the call sites below. */
 function attachDragReorder(elNode, mimeType, itemId, _getCurrentOrderedIds, onReordered, opts = {}) {
   return ui.sortable(elNode, { id: itemId, type: mimeType, onReorder: onReordered, ...opts });
 }
@@ -5411,14 +5411,12 @@ function renderHomeLayoutSection(redraw) {
       const nextHidden = toggle.checked ? hidden.filter((h) => h !== id) : [...hidden, id];
       save(order, nextHidden, toggle.checked ? `${meta.label} shown` : `${meta.label} hidden from the home page`);
     });
-    const layoutHandle = ui.dragHandle({ label: meta.label, hidden: readOnly });
     const li = el('li', { class: `tc-layout-row tc-reorder-row${isHidden ? ' is-hidden' : ''}`, 'data-id': id }, [
-      layoutHandle,
       el('label', { class: 'tc-layout-show' }, [toggle, el('span', { text: meta.label })]),
       el('span', { class: 'tc-layout-state', text: isHidden ? 'Hidden' : '' }),
       el('span', { class: 'tc-layout-move' }, [upBtn, downBtn])
     ]);
-    if (!readOnly) attachDragReorder(li, 'application/x-tc-layout', id, null, (ids) => save(ids, hidden, 'Layout saved for everyone'), { handle: layoutHandle, label: meta.label });
+    if (!readOnly) attachDragReorder(li, 'application/x-tc-layout', id, null, (ids) => save(ids, hidden, 'Layout saved for everyone'), { label: meta.label });
     list.appendChild(li);
   });
   const isDefault = order.join() === HOME_SECTION_IDS.join() && hidden.length === 0;
@@ -7036,14 +7034,14 @@ Output a concise update with:
       saveOrder(names, s.name);
     };
     const locked = orderLocked();
-    // Toggle and name on the left; drag handle and Move up / Move down at the right end of the row.
+    // Toggle and name on the left; Move up / Move down at the right end of the row (the whole card drags).
     const orderControls = total > 1
-      ? ui.reorderControls({ label: title, index: idx, total, disabled: locked, onMove: move, handle: ui.dragHandle({ label: title, hidden: locked }), extra: [policyLockBadge('skillOrder')] })
+      ? ui.reorderControls({ label: title, index: idx, total, disabled: locked, onMove: move, extra: [policyLockBadge('skillOrder')] })
       : null;
     card.setAttribute('role', 'listitem');
     if (total > 1 && !locked) {
-      // Drag by the handle only, so the card's text and buttons work as usual.
-      attachDragReorder(card, 'application/x-tc-skill-order', s.name, null, (names) => saveOrder(names), { handle: orderControls.querySelector('.tc-drag-handle'), label: title });
+      // The whole card drags; its text and buttons keep working (ui.sortable skips interactive children).
+      attachDragReorder(card, 'application/x-tc-skill-order', s.name, null, (names) => saveOrder(names), { label: title });
     } else {
       card.dataset.dragId = s.name;
     }
@@ -8440,8 +8438,7 @@ function openEditShortcutsDrawer() {
         chk.addEventListener('change', () => { sc.adminOnly = chk.checked; });
 
         if (!sc.id) sc.id = `sc-${idx}-${Date.now()}`;
-        const handle = ui.dragHandle({ label: sc.label || 'shortcut' });
-        // Toggle (Admin-only) and fields on the left; drag handle and Move up / Move down at the right end.
+        // Toggle (Admin-only) and fields on the left; Move up / Move down at the right end (the whole row drags).
         const row = el('div', { class: 'tc-list-box tc-reorder-row' }, [
             el('div', { style: 'display:grid;grid-template-columns:1fr 1.4fr;gap:0.4rem;align-items:center;' }, [lbl, url]),
             el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:0.5rem;' }, [
@@ -8452,13 +8449,12 @@ function openEditShortcutsDrawer() {
                   label: sc.label || 'shortcut',
                   index: idx,
                   total: draft.length,
-                  handle,
                   onMove: (d) => { draft.splice(idx + d, 0, draft.splice(idx, 1)[0]); draw(); }
                 })
               ])
             ])
           ]);
-        // Drag by the handle only, so the text fields stay selectable.
+        // The row drags; its text fields stay editable and selectable (ui.sortable skips them).
         attachDragReorder(row, 'application/x-tc-shortcut-edit', sc.id, null, (ids) => {
           const byId = new Map(draft.map((x) => [x.id, x]));
           draft = ids.map((id) => byId.get(id)).filter(Boolean);

@@ -214,28 +214,31 @@ test('lockBadge, switchField, actionRow, notice, keyRow', () => {
   assert.ok(k.querySelector('.tc-agent-dot.is-idle'));
 });
 
-test('dragHandle / sortable: six-dot handle labelled "Reorder <name>"; whole-item drag gets an overlay handle, handle-only drag toggles draggable', () => {
-  const h = ui.dragHandle({ label: 'Status pulse' });
-  assert.equal(h.getAttribute('aria-label'), 'Reorder Status pulse');
-  assert.equal(h.querySelectorAll('circle').length, 6);
-  const tile = ui.el('a', { text: 'Code Engine' });
-  const grip = ui.sortable(tile, { id: 'code-engine', type: 'application/x-tc-app', label: 'Code Engine', onReorder() {} });
+test('sortable: the whole item drags (no handle icon); a press on an interactive child does not; cursors resolve per child', () => {
+  assert.equal(ui.dragHandle, undefined, 'no drag-handle component');
+  const tile = ui.el('a', { href: 'https://cloud.ibm.com', text: 'Code Engine' });
+  ui.sortable(tile, { id: 'code-engine', type: 'application/x-tc-app', onReorder() {} });
   assert.equal(tile.getAttribute('draggable'), 'true');
-  assert.ok(tile.classList.contains('tc-sortable') && grip.classList.contains('is-overlay') && tile.contains(grip));
-  const row = ui.el('li');
-  const handle = row.appendChild(ui.dragHandle({ label: 'Apps' }));
-  ui.sortable(row, { id: 'apps', type: 'application/x-tc-layout', handle, onReorder() {} });
-  assert.equal(row.getAttribute('draggable'), 'false', 'drags by the handle only');
-  handle.dispatchEvent(new Event('pointerdown'));
+  assert.ok(tile.classList.contains('tc-sortable'));
+  assert.equal(tile.querySelector('svg'), null, 'no overlay icon');
+  const row = ui.el('li', {}, [ui.el('input', { type: 'text' }), ui.el('span', { text: 'Apps' })]);
+  ui.sortable(row, { id: 'apps', type: 'application/x-tc-layout', onReorder() {} });
+  const press = (target) => { const e = new Event('pointerdown', { bubbles: true }); target.dispatchEvent(e); };
+  press(row.querySelector('input'));
+  assert.equal(row.getAttribute('draggable'), 'false', 'typing in a field never starts a drag');
+  press(row.querySelector('span'));
   assert.equal(row.getAttribute('draggable'), 'true');
-  // Hover and keyboard focus show it; touch always does; no layout shift (absolute overlay, reserved inline width).
-  assert.match(stylesCss, /\.tc-sortable:hover \.tc-drag-handle, \.tc-sortable:focus-within \.tc-drag-handle/);
-  assert.match(stylesCss, /@media \(pointer: coarse\) \{ \.tc-drag-handle \{ opacity: 1; \} \}/);
+  // CSS: grab on the item, grabbing while dragging, pointer over links/buttons/copyable code, text over fields.
+  assert.match(stylesCss, /\.tc-sortable \{ position: relative; cursor: grab; \}/);
+  assert.match(stylesCss, /body\.tc-is-dragging, body\.tc-is-dragging \*, \.tc-sortable\.is-dragging \{ cursor: grabbing; \}/);
+  assert.match(stylesCss, /\.tc-sortable :is\(a\[href\], button, \[role="button"\], summary, \.tc-code-inline-copy, \.tc-copy-btn\) \{ cursor: pointer; \}/);
+  assert.match(stylesCss, /\.tc-sortable :is\(input:not\(\[type="checkbox"\]\):not\(\[type="radio"\]\), textarea, \[contenteditable\], \.tc-copy-field-text\) \{ cursor: text; \}/);
+  assert.doesNotMatch(stylesCss, /tc-drag-handle|has-overlay-handle/);
 });
 
 test('guard: every drag reorder uses ui.sortable with the shared handle', () => {
   assert.doesNotMatch(appJs, /addEventListener\('dragstart'/, 'drag wiring lives in components.js');
-  assert.doesNotMatch(appJs, /⋮⋮/, 'the handle is the six-dot icon from ui.dragHandle');
+  assert.doesNotMatch(appJs, /⋮⋮|dragHandle|tc-drag-handle/, 'no drag-handle icons anywhere');
   for (const m of appJs.matchAll(/attachDragReorder\(/g)) {
     if (appJs.slice(m.index - 9, m.index) === 'function ') continue;
     const next = appJs.indexOf('attachDragReorder(', m.index + 1);

@@ -332,7 +332,7 @@ export function errorState({ title, text = '', onRetry = null, retryText = 'Try 
  * ReorderControls: the right-hand end of a reorderable row: an optional drag handle, then Move up and Move down icon
  * buttons (44px targets, "Move <label> up/down"), disabled at the list ends or when `disabled`. `onMove(-1 | 1, dir)`.
  */
-export function reorderControls({ label = 'item', index = 0, total = 1, disabled = false, onMove = null, handle = null, extra = [] } = {}) {
+export function reorderControls({ label = 'item', index = 0, total = 1, disabled = false, onMove = null, extra = [] } = {}) {
   const btn = (dir) => el('button', {
     type: 'button',
     class: 'tc-reorder-btn',
@@ -343,7 +343,7 @@ export function reorderControls({ label = 'item', index = 0, total = 1, disabled
     disabled: disabled || (dir === 'up' ? index <= 0 : index >= total - 1),
     onClick: () => onMove?.(dir === 'up' ? -1 : 1, dir)
   });
-  return el('span', { class: 'tc-reorder' }, [handle, btn('up'), btn('down'), ...extra].filter(Boolean));
+  return el('span', { class: 'tc-reorder' }, [btn('up'), btn('down'), ...extra].filter(Boolean));
 }
 
 /**
@@ -866,28 +866,6 @@ export function createDrawer({ drawer, backdrop, body, title, subtitle, closeBtn
   return { open, close, resetScroll, get key() { return key; } };
 }
 
-/**
- * DragHandle: the Carbon "draggable" six-dot icon. Shown on hover and keyboard focus of its item, always on touch
- * (no hover there). `overlay` places it in the item's top-left corner (absolute, so nothing shifts); otherwise it
- * sits inline in reserved space. aria-label "Reorder <name>"; keyboard users keep the item's Move up / Move down.
- */
-const SVG_NS = 'http://www.w3.org/2000/svg';
-export function dragHandle({ label = 'item', overlay = false, hidden = false } = {}) {
-  const handle = el('span', { class: `tc-drag-handle${overlay ? ' is-overlay' : ''}`, role: 'img', 'aria-label': `Reorder ${label}`, title: 'Drag to reorder', hidden });
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 32 32');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('focusable', 'false');
-  for (const [cx, cy] of [[10, 6], [22, 6], [10, 16], [22, 16], [10, 26], [22, 26]]) {
-    const c = document.createElementNS(SVG_NS, 'circle');
-    c.setAttribute('cx', String(cx));
-    c.setAttribute('cy', String(cy));
-    c.setAttribute('r', '2.5');
-    svg.appendChild(c);
-  }
-  handle.appendChild(svg);
-  return handle;
-}
 
 let activeDrag = null;
 let dropMarker = null;
@@ -930,25 +908,21 @@ function showDropMarker(slot) {
 
 /**
  * Sortable: drag-to-reorder for one item among its siblings (same parent, same `type`). `onReorder(ids)` gets the
- * new order of the siblings' ids. With `handle` (a dragHandle placed in the item) the item drags by the handle only,
- * so its text and buttons work as usual; without one, the whole item drags and an overlay handle is added.
- * Returns the handle.
+ * new order of the siblings' ids. The whole item is the drag source (no handle icon): a press on a link, button,
+ * input, copyable code or editable text keeps its normal behaviour and doesn't start a drag. CSS shows cursor: grab
+ * on the item and the normal cursor over those children. Keyboard users keep the item's Move up / Move down.
  */
-export function sortable(node, { id, type, onReorder, label = '', handle = null } = {}) {
+const NOT_A_DRAG = 'input, textarea, select, button, a[href], [contenteditable], .tc-code-inline-copy, .tc-copy-field, label';
+export function sortable(node, { id, type, onReorder } = {}) {
   node.dataset.dragId = id;
   node.classList.add('tc-sortable');
-  let grip = handle;
-  if (grip) {
-    node.setAttribute('draggable', 'false');
-    grip.addEventListener('pointerdown', () => node.setAttribute('draggable', 'true'));
-    grip.addEventListener('pointerup', () => node.setAttribute('draggable', 'false'));
-    node.addEventListener('dragend', () => node.setAttribute('draggable', 'false'));
-  } else {
-    node.setAttribute('draggable', 'true');
-    grip = dragHandle({ label: label || id, overlay: true });
-    node.classList.add('has-overlay-handle');
-    node.appendChild(grip);
-  }
+  node.setAttribute('draggable', 'true');
+  // Links are draggable by default; the item drags instead, unless the press started on an interactive child.
+  node.addEventListener('pointerdown', (e) => {
+    const hit = e.target?.closest?.(NOT_A_DRAG);
+    node.setAttribute('draggable', hit && hit !== node ? 'false' : 'true');
+  });
+  node.addEventListener('pointerup', () => node.setAttribute('draggable', 'true'));
 
   node.addEventListener('dragstart', (e) => {
     const containerEl = node.parentElement;
@@ -987,7 +961,7 @@ export function sortable(node, { id, type, onReorder, label = '', handle = null 
     if (dropMarker) dropMarker.hidden = true;
     activeDrag = null;
   });
-  return grip;
+  return node;
 }
 
 /**

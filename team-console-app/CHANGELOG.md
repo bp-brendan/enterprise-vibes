@@ -4,6 +4,8 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+- **No drag dots.** Tiles and rows no longer show the hover six-dot handle (it overlapped content). The whole tile or row is the drag source with a grab cursor (grabbing while dragging); links, buttons, copyable code and fields keep their own cursor and never start a drag. Move up / Move down stay for keyboards.
+
 **In short:** connecting an agent is one simple path, panels stop jumping, and the home page is clearer for members and Admins alike.
 
 - **Connect your agent: one path.** Pick the client (Claude Code, Cursor, VS Code, IBM Bob, watsonx Orchestrate, Other: Carbon icon + name chips), take its one action (Claude Code's `claude mcp add` command; **Add to Cursor** and **Add to VS Code** install links; the URL for IBM Bob and Other), sign in when the agent asks, and a live status ("Waiting for your agent…" → "Connected ✓ <client>, just now", polled every 3 s for up to 10 minutes) confirms it. Pure parts in `public/connectAgent.js`.
