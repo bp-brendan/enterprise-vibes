@@ -10,9 +10,9 @@ A live deployment gives you its own personalized guide: Studio → **AI builder*
 
 ## 1. How a deployment is laid out
 
-- **Two Code Engine apps from one image** (`ghcr.io/bp-brendan/enterprise-vibes:v2.4.3`):
+- **Two Code Engine apps from one image** (`ghcr.io/bp-brendan/enterprise-vibes:v2.4.4`):
   - **studio** (`APP_ROLE=studio`): `/studio`, `/api/*`, `/api/mcp`, sign-in, `/revibe/<token>`.
-  - **site** (`APP_ROLE=site`): serves hosted pages only, on its **own origin**, with no cookies, no API and read-only bucket access.
+  - **site** (`APP_ROLE=site`): serves hosted pages on its **own origin**, with read-only bucket access, no studio cookie and no `/api`. With Internal Tools on (`share_mode = users`, `colleague_access = invite` or `enable_vibes_data`), it also has its own sign-in (`/_auth/*`, a site-only cookie) and, with Vibes Data, the `/_data` API with write access to this deployment's Cloudant database.
 - **Storage:** one Cloud Object Storage bucket: `live/*` (current site), `versions/*` (last 15 versions plus up to 10 pinned), `_meta/*` (state).
 - **Scale to zero:** both apps stop when idle. The first request after a quiet spell can take 10–30 seconds, or return `500` ("activator request timeout"), `502` or `503` while Code Engine wakes the app: retry with backoff for up to ~60 seconds before treating it as broken. The optional `site_keep_warm` input keeps one site instance running (leaves the free tier).
 - **Sign-in:** App ID (`graduated-tier`, first 1,000 authentication events and 1,000 users free each month), locked to one owner email, plus a one-time launch link.
@@ -22,7 +22,7 @@ A live deployment gives you its own personalized guide: Studio → **AI builder*
 
 ## 2. Change configuration through IBM Cloud Projects
 
-- Every catalog input is **hidden and prefilled**. To change one (`share_mode`, `site_keep_warm`, `site_csp_mode`, `owner_signin`, `sso_idp_metadata_xml`, `region`, `design_system`, `enable_vibes_data`, `colleague_access`, `cbr_enforcement_mode`, `watsonx_ai_model_id`, `rotate_admin_password`, ...), open the project configuration's advanced or hidden inputs, then **Validate** and **Deploy**.
+- Every catalog input is **prefilled**, and all are **hidden** except the five optional `sso_*` inputs in the Carbon and Internal Tools flavors. To change one (`share_mode`, `site_keep_warm`, `site_csp_mode`, `owner_signin`, `sso_idp_metadata_xml`, `region`, `design_system`, `enable_vibes_data`, `colleague_access`, `enable_cbr`, `cbr_enforcement_mode`, `watsonx_ai_model_id`, `rotate_admin_password`, ...), open the project configuration's advanced or hidden inputs, then **Validate** and **Deploy**.
 - Do not hand-edit Code Engine env vars, IAM policies, the bucket or App ID settings in the console. Projects reports them as drift and the next deploy reverts them.
 - `public_hosted_site`, `enable_build_from_source`, `source_repo_url`, `source_repo_branch` and `icr_namespace` are deprecated and have no effect unless noted in [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -76,7 +76,7 @@ Write requests must send `Content-Type: application/json` (DELETE excepted).
 
 ## 5. What agent tokens cannot do
 
-Owner-only (agent tokens get `403`): creating or revoking agent tokens or deploy keys, connecting a repo, creating or revoking **share links** (`/api/share*`), owner setup (`/api/owner/claim`), inviting or removing colleagues (`/api/users*`), the studio Data panel API (`/api/data*`, including restore), setting a collection to `public-read`, and the watsonx.ai assistant (`POST /api/vibe`), so agents never spend the owner's token allowance. To share the site, ask the owner to use the studio's **Share & export** panel.
+Owner-only (agent tokens get `403`): creating or revoking agent tokens or deploy keys, connecting a repo, creating or revoking **share links** (`/api/share*`), owner setup (`/api/owner/claim`), inviting or removing colleagues (`/api/users*`), the studio Data panel API (`/api/data*`, including restore), setting a collection to `public-read`, and the watsonx.ai assistant (`POST /api/vibe`), so agents never spend the owner's token allowance. The preview URL an agent token gets (`siteUrl` in `GET /api/site` and MCP) opens every page and reads saved data, but can't add, change or delete items. To share the site, ask the owner to use the studio's **Share & export** panel.
 
 Invited colleagues never get studio credentials: they can't reach the studio, `/api/*`, MCP or agent tokens at all; they only use hosted pages and `/_data` under the collection rules.
 
@@ -95,7 +95,7 @@ To publish on every push, the owner opens Studio → **Code** → **Connect a re
 - App tests: `cd app && npm test` (Node.js 22, no `npm install`). Local run: `WATSONX_MOCK=true npm start`.
 - CI (free GitHub-hosted runners, per-area PR filters, nightly full run) and how to run each check locally: [docs/ci.md](docs/ci.md).
 - Checks: `pre-commit run --all-files` (IBM terraform-ibm-modules hooks; needs terraform, tflint, trivy, hadolint, shellcheck) and `python3 ci/validate_catalog.py`. Live deploy tests in `tests/` run only from the manual *Deploy tests* workflow.
-- The DevSecOps add-on is paid: keep it optional, off by default, and off the Quickstart flavor (`ci/validate_catalog.py` enforces this).
+- The DevSecOps add-on is paid and not listed yet, so no flavor offers it. Once it is listed, add it only as an optional, off-by-default dependency of Carbon and Internal Tools, never Quickstart (`ci/validate_catalog.py` enforces this, and refuses placeholder offering IDs).
 - Keep the app dependency-free. Keep `ibm_catalog.json` inputs in step with `solutions/quickstart/variables.tf` for every flavor (CI checks parity).
 - Doc style: lead with what the user gets; IBM service names come second. The product name is "Enterprise Vibes Clubhouse".
 

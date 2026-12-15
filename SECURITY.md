@@ -6,7 +6,7 @@ This covers both products in this repository: **Enterprise Vibes Clubhouse** (`a
 
 - **Everything runs in your own IBM Cloud account.** Your pages, data, settings and sign-ins stay in services you own (Code Engine, Cloud Object Storage, App ID, and Cloudant when Vibes Data is on). Nothing is sent to us.
 - **No telemetry.** Neither app phones home, collects usage analytics or loads third-party trackers.
-- **No stored IBM Cloud API keys.** Each Code Engine app exchanges its compute-resource token for its own IAM Trusted Profile, scoped to what it needs (for example, the Clubhouse site app has read-only bucket access).
+- **No stored IBM Cloud API keys.** Each Code Engine app exchanges its compute-resource token for its own IAM Trusted Profile, scoped to what it needs (for example, the Clubhouse site app can only read its bucket, and writes only to its Vibes Data database when that is on).
 - **Workplane sessions fail closed.** Sign-in needs the team's users access group (only `admin_emails` Admins get in without one), **Log out** ends only your own session and only from Workplane's own pages, and **Sign everyone out** is an audited Admin action.
 - **Data stays in the region you choose.** Every resource is created in the `region` input of your deployment; change it through IBM Cloud Projects.
 

@@ -1,4 +1,4 @@
-# Security design: Enterprise Vibes Clubhouse v2.1.2
+# Security design: Enterprise Vibes Clubhouse
 
 What protects your studio and the pages you host, in plain terms first and with the mechanism underneath. This describes a carefully configured **personal tool**. It is not certified, has not been assessed against IBM Cloud for Financial Services or any other framework, and comes with no security SLA beyond those of the IBM Cloud services it uses.
 
@@ -8,7 +8,7 @@ What protects your studio and the pages you host, in plain terms first and with 
 
 **What you get:** a script in a page you host or share can't read your studio session or call the studio API.
 
-- Pages are served by a separate **site** Code Engine app on its own origin (`site_origin_url`). It accepts only `GET`/`HEAD`, sets no cookies, has no API and no sign-in, and its trusted profile can only **read** the site bucket.
+- Pages are served by a separate **site** Code Engine app on its own origin (`site_origin_url`). It never receives the studio cookie, has no studio API, and its trusted profile can only **read** the site bucket. By default it accepts only `GET`/`HEAD` and has no sign-in. Internal Tools adds a separate site sign-in (its own cookie) and the `/_data` API, which can write to this deployment's Cloudant database (section 10).
 - The studio previews pages from that site origin inside `<iframe sandbox>`. When running locally without a site origin, pages are served from the studio with a CSP `sandbox` (opaque origin) instead.
 - Studio pages send `X-Frame-Options: DENY` and a strict CSP (`script-src 'self'`, no inline scripts). Hosted files get `X-Content-Type-Options: nosniff` and a MIME type from an extension allow-list.
 - Shared pages send `Referrer-Policy: no-referrer` and `X-Robots-Tag: noindex, nofollow`.
@@ -22,7 +22,7 @@ What protects your studio and the pages you host, in plain terms first and with 
 - OIDC Authorization Code + PKCE. State, PKCE verifier and nonce live in a short-lived, signed, browser-bound cookie, so a sign-in started in another browser is rejected.
 - The `id_token` is verified: RS256 signature against App ID's published keys, issuer, audience, expiry, issued-at time and nonce. Its email must match the owner email (timing-safe compare). An email App ID reports as unverified is accepted only for that exact owner email signing in through Cloud Directory (`amr` contains `cloud_directory`), because users created through the management API can be unverified; unverified emails from any other provider are refused.
 - **Fail-closed owner:** the owner is `ADMIN_EMAIL` or, if empty, the email claimed once in the studio. While no owner is set, App ID sign-in is refused.
-- Sessions: HMAC-signed, `HttpOnly`, `SameSite=Lax`, `Secure` cookie, 12-hour lifetime. **Sign Out** bumps a stored session epoch, which invalidates every outstanding session cookie, not just the current one.
+- Sessions: HMAC-signed, `HttpOnly`, `SameSite=Lax`, `Secure` cookie, 12-hour lifetime. **Sign Out** bumps a stored session epoch, which invalidates every outstanding **studio** session cookie, not just the current one. It doesn't end a hosted-tool sign-in on the site address, which lasts up to 8 hours.
 
 ## 3. The one-time launch link
 
@@ -42,15 +42,16 @@ When Projects deploys with a trusted profile or service ID, there is no email to
 ## 5. No stored cloud API keys
 
 - Both apps set `run_compute_resource_token_enabled`. Code Engine mounts a short-lived token that the app exchanges at IAM (`grant_type=urn:ibm:params:oauth:grant-type:cr-token`) for its own trusted profile (`cr_type = "CE"`, `component_type = "application"`).
-- **Studio profile:** COS `Writer` on **the site bucket only** (list, read, write, delete objects; no bucket create or delete), watsonx.ai Runtime `Viewer` + `Editor` on its instance, and App ID `Writer` on its own instance while it is needed (first-run claim, set-your-password email unless `owner_signin = "google"`, colleague invites), otherwise App ID `Reader` (to check whether company SSO is on).
-- **Site profile:** COS `Content Reader` on the site bucket only.
+- **Studio profile:** COS `Writer` on **the site bucket only** (list, read, write, delete objects; no bucket create or delete), watsonx.ai Runtime `Viewer` + `Writer` on its instance (inference only), and App ID `Writer` on its own instance while it is needed (first-run claim, set-your-password email unless `owner_signin = "google"`, colleague invites), otherwise App ID `Reader` (to check whether company SSO is on).
+- **Site profile:** COS `Content Reader` on the site bucket only, plus Cloudant `Writer` on this deployment's database when Vibes Data is on.
 - Secrets that do exist (`SESSION_SECRET`, `SHARE_SECRET`, `BOOTSTRAP_TOKEN`, App ID client secret) are in a Code Engine secret, never in outputs except the sensitive launch URL and password.
 
-## 6. Network rule (report-only by default)
+## 6. Network rule (optional, report-only by default)
 
 - A Context-Based Restrictions zone lists the Code Engine project, Schematics (so Projects can still manage the bucket) and any `allowed_admin_ips`. A rule applies to the site bucket.
 - **Default `cbr_enforcement_mode = "report"`: it logs what would be blocked and blocks nothing.** It is a way to see traffic before you enforce, not a barrier.
 - With `enabled`, access from outside the zone is blocked and the apps switch to the COS direct endpoint. Test before enforcing.
+- With `enable_cbr = false` (for a deployer without a Context-Based Restrictions role, such as Workplane's one click deploy) there is no zone and no rule, so IAM alone limits access to the bucket. The Security Posture panel says so.
 
 ## 7. Requests and uploads
 
@@ -63,14 +64,14 @@ When Projects deploys with a trusted profile or service ID, there is no email to
 ## 8. Agent tokens and deploy keys
 
 - Off by default (0 tokens at deploy). The owner creates them in **AI builder → Agent Connect**: shown once, stored only as SHA-256 hashes in `_meta/agent-tokens.json`, at most 5 active, 7/30/90-day expiry, revocable.
-- Agent tokens can read and edit site files, upload, restore versions, read posture and use the Carbon tools. They get `403` on token management, share links, owner claim, and the watsonx.ai assistant.
+- Agent tokens can read and edit site files, upload, restore versions, read posture and use the Carbon tools. They get `403` on token management, share links, owner claim, and the watsonx.ai assistant. With Vibes Data on they read items (`data_query`, or the preview link they are given) and set collection rules other than `public-read`; they can't add, change or delete items.
 - **Deploy keys** (`ev_deploy_…`, for CI; see [Deploy from a repo](../deploy-from-repo.md)) are a separate type: off by default, created and revoked only by the owner in the studio, shown once, stored as SHA-256 hashes in `_meta/deploy-keys.json`, at most 5 active, 30/90/180/365-day expiry. They can only `POST /api/site/upload` (a whole `.zip` or `.html` site) and `GET /api/site/versions`; every other route, including MCP, returns `403`. Deploys are rate-limited (1 a minute per key, 30 a day per studio) and go through the same path rules, snapshots and Carbon gate as any upload.
 - **Public-repo webhook** (optional): `POST /api/hooks/github` accepts only requests whose `X-Hub-Signature-256` matches the webhook secret (HMAC-SHA256, timing-safe). The secret is kept in `_meta/repo-watch.json` in the private bucket in plain form, because verifying an HMAC needs it; the owner can rotate it at any time. Only `push` events to the configured branch deploy, and the studio downloads the pushed commit by SHA. The tarball is unpacked by a built-in reader with size, file-count and path checks (no traversal, absolute paths or links).
 
 ## 9. Supply chain and what leaves your account
 
 - The app has **zero npm dependencies** and runs as non-root UID 1000 on a digest-pinned `node:22-alpine` base. Terraform providers are pinned to exact versions.
-- **The image is pulled from GitHub Container Registry** (`ghcr.io/bp-brendan/enterprise-vibes:v2.4.3`), outside your account. Tags can in principle be re-pointed, so for production set `app_image_reference` to the digest printed in the release notes. Build-from-source was removed in v2.0.0.
+- **The image is pulled from GitHub Container Registry** (`ghcr.io/bp-brendan/enterprise-vibes:v2.4.4`), outside your account. Tags can in principle be re-pointed, so for production set `app_image_reference` to the digest printed in the release notes. Build-from-source was removed in v2.0.0.
 - **Watching a public GitHub repo** (only if you set it up) makes the studio call GitHub without credentials: `api.github.com` once at setup to confirm the repo is public, and `codeload.github.com` to download each pushed commit. No GitHub token is stored.
 - **The app sends no telemetry.** Site files, versions, prompts and token counts stay in your bucket; AI prompts go to the watsonx.ai service in your account and region. Visitors' browsers fetch only what your pages link to.
 
@@ -86,7 +87,12 @@ When Projects deploys with a trusted profile or service ID, there is no email to
 - **IAM only.** The Cloudant instance has no legacy credentials. Both trusted profiles get **Writer** on this deployment's database only (document read/write, no index or database management).
 - **Backups stay private.** `_vibes/data.json` in an Export ZIP is never published as a site file when the ZIP is uploaded, and the Revibe bundle never includes data.
 
-## 11. Your responsibilities
+## 11. Account-wide effects
+
+- watsonx.ai setup (IBM's `terraform-ibm-modules/watsonx-ai` module) turns on `force_account_scope` in the account's watsonx settings, which limits watsonx resources to your own account, and registers the deploying user in watsonx. Both stay after you undeploy. `enable_watsonx_ai = false` skips them.
+- Deployments in one account share Lite instances; undeploying the one that created them deletes the others' data too. See [Undeploy](../undeploy.md).
+
+## 12. Your responsibilities
 
 - Keep backups (**Export ZIP**): IBM deletes Lite instances after 30 days without development activity.
 - Treat share links like passwords while they are active; revoke ones you no longer need.
