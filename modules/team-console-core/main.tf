@@ -789,6 +789,16 @@ resource "ibm_code_engine_project" "this" {
 resource "random_password" "bootstrap_token" {
   length  = 40
   special = false
+
+  # null keepers when rotate_bootstrap_token is unset, so an upgrade keeps the current token. Setting it issues a new
+  # workplane_launch_url; the app re-arms the launch link for the new token.
+  keepers = var.rotate_bootstrap_token == null ? null : { rotation = var.rotate_bootstrap_token }
+}
+
+# When the launch token was issued, for its 7-day expiry: kept while the token stays the same, replaced with it. The app
+# gets it as BOOTSTRAP_TOKEN_ISSUED_AT. On a deployment made before this existed, it starts at the upgrade.
+resource "time_static" "bootstrap_issued" {
+  triggers = { token_sha256 = sha256(random_password.bootstrap_token.result) }
 }
 
 resource "random_password" "session_secret" {
@@ -1073,6 +1083,11 @@ resource "ibm_code_engine_app" "console" {
     name      = "BOOTSTRAP_TOKEN"
     reference = ibm_code_engine_secret.app_secrets.name
     key       = "BOOTSTRAP_TOKEN"
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "BOOTSTRAP_TOKEN_ISSUED_AT"
+    value = time_static.bootstrap_issued.rfc3339
   }
   run_env_variables {
     type      = "secret_key_reference"

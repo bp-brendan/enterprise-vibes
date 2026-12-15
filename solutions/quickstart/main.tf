@@ -174,6 +174,8 @@ resource "ibm_appid_idp_facebook" "disabled" {
   is_active = false
 }
 
+# App ID needs a password to create a user, so the owner's user gets a random one. It is never shown (no output, nothing
+# printed): the owner signs in with Google or sets their own password.
 resource "random_password" "admin_password" {
   length           = 20
   special          = true
@@ -183,7 +185,8 @@ resource "random_password" "admin_password" {
   min_numeric      = 2
   min_special      = 2
 
-  # null keepers when rotate_admin_password is unset, so upgrading from v1 does not rotate the password.
+  # null keepers when rotate_admin_password is unset, so upgrading from v1 does not rotate the password. A change here
+  # resets the App ID user's password, even one the owner set: only ever do it because they asked.
   keepers = var.rotate_admin_password == null ? null : { rotation = var.rotate_admin_password }
 }
 
@@ -202,6 +205,13 @@ resource "ibm_appid_cloud_directory_user" "owner" {
   email {
     value   = local.owner_user_email
     primary = true
+  }
+
+  # Every update of this user sends the generated password again, which would undo a password the owner set. So only the
+  # email (a new owner) and the password (rotate_admin_password) may cause one, never what App ID or an administrator
+  # changes: the lock after failed sign-ins, the name, the status, or turning the account off.
+  lifecycle {
+    ignore_changes = [active, display_name, locked_until, status]
   }
 
   depends_on = [ibm_appid_idp_cloud_directory.single_user]
@@ -241,8 +251,8 @@ resource "ibm_appid_action_url" "reset_password" {
 
 # Emails the owner a set-your-password link once, when the owner's App ID user is created (and again whenever
 # resend_owner_password_email changes), through App ID's Cloud Directory forgot_password API. Never on an
-# ordinary apply. A failure only warns: the sign-in page's "Email me a link to set my password" button and the
-# admin_initial_password output still work. IAM_TOKEN is passed nonsensitive() so Terraform shows this step's
+# ordinary apply. A failure only warns: the sign-in page's "Email me a link to set my password" button, Google and the
+# launch link still work. IAM_TOKEN is passed nonsensitive() so Terraform shows this step's
 # output; the token is never printed. The sender details are printed so the owner knows what to look for.
 resource "terraform_data" "owner_password_email" {
   count = local.send_owner_password_email ? 1 : 0
@@ -267,7 +277,7 @@ resource "terraform_data" "owner_password_email" {
       done
       case "$code" in
         2*) echo "Emailed $OWNER_EMAIL a link to set the studio password (check spam too)." ;;
-        *) echo "WARNING: App ID did not send the set-your-password email to $OWNER_EMAIL (HTTP $code $(head -c 300 "$body" | tr -d '\n')). Everything else is deployed. Use 'Email me a link to set my password' on the studio sign-in page, or the admin_initial_password output." ;;
+        *) echo "WARNING: App ID did not send the set-your-password email to $OWNER_EMAIL (HTTP $code $(head -c 300 "$body" | tr -d '\n')). Everything else is deployed. Use 'Email me a link to set my password' on the studio sign-in page, or sign in with Google. Can't sign in? Change rotate_bootstrap_token to any new value and deploy for a new studio_launch_url." ;;
       esac
       sender=$(curl -sS "$MANAGEMENT_URL/config/cloud_directory/sender_details" -H "Authorization: $IAM_TOKEN" -H "Accept: application/json" 2>/dev/null | head -c 400 | tr -d '\n') || sender=""
       [ -n "$sender" ] && echo "App ID email sender details: $sender"
@@ -579,14 +589,21 @@ resource "random_password" "bootstrap_token" {
   keepers = var.rotate_bootstrap_token == null ? null : { rotation = var.rotate_bootstrap_token }
 }
 
+# When the launch token was issued, for its 7-day expiry: kept while the token stays the same, replaced with it. The app
+# gets it as BOOTSTRAP_TOKEN_ISSUED_AT. On a deployment made before this existed, it starts at the upgrade.
+resource "time_static" "bootstrap_issued" {
+  triggers = { token_sha256 = sha256(random_password.bootstrap_token.result) }
+}
+
 # Signs studio session and OIDC cookies. Never given to the site app.
 resource "random_password" "session_secret" {
   length  = 48
   special = false
 
   # State-generation marker read by local.legacy_state (see locals.tf). ignore_changes keeps v1 states at
-  # null keepers and new states at this value forever; the secret itself is never replaced by this.
-  keepers = { state_generation = "v2" }
+  # null keepers and other states at the value they were created with ("v2" up to v2.5.0, then "v3"); the secret
+  # itself is never replaced by this.
+  keepers = { state_generation = "v3" }
 
   lifecycle {
     ignore_changes = [keepers]
@@ -909,6 +926,11 @@ resource "ibm_code_engine_app" "studio" {
     type  = "literal"
     name  = "BOOTSTRAP_TOKEN_ROTATED"
     value = tostring(var.rotate_bootstrap_token != null)
+  }
+  run_env_variables {
+    type  = "literal"
+    name  = "BOOTSTRAP_TOKEN_ISSUED_AT"
+    value = time_static.bootstrap_issued.rfc3339
   }
   run_env_variables {
     type      = "secret_key_reference"

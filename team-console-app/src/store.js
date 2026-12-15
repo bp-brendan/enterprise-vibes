@@ -104,6 +104,9 @@ function md5Etag(buf) {
   return `"${crypto.createHash('md5').update(buf).digest('hex')}"`;
 }
 
+// Local files have no conditional write, so check-then-write runs one at a time for every store in this process.
+const localConditionalWrites = createMutex();
+
 class LocalBackend {
   constructor(baseDir) {
     this.baseDir = baseDir;
@@ -135,12 +138,17 @@ class LocalBackend {
   }
 
   async putObject(key, buffer, _contentType, { ifMatch, ifNoneMatch } = {}) {
-    const target = this._resolve(key);
-    if (ifMatch || ifNoneMatch) {
+    if (!ifMatch && !ifNoneMatch) return this._write(key, buffer);
+    return localConditionalWrites.run(async () => {
       const current = await this.getObjectWithEtag(key);
       if (ifNoneMatch === '*' && current) throw conflictError();
       if (ifMatch && (!current || current.etag !== ifMatch)) throw conflictError();
-    }
+      await this._write(key, buffer);
+    });
+  }
+
+  async _write(key, buffer) {
+    const target = this._resolve(key);
     await fs.mkdir(path.dirname(target), { recursive: true });
     const tmp = `${target}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
     await fs.writeFile(tmp, buffer);
@@ -1250,21 +1258,37 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     return writeLock.run(() => writeJson(ROLE_CACHE_KEY, { entries: (Array.isArray(entries) ? entries : []).slice(0, 2000) }));
   }
 
-  async function isBootstrapConsumed(tokenHash) {
-    const rec = await readJson(BOOTSTRAP_KEY, null);
+  function bootstrapConsumedFor(rec, tokenHash) {
     if (!rec) return false;
     if (tokenHash && rec.tokenHash) return rec.tokenHash === tokenHash;
     return true;
   }
 
+  async function isBootstrapConsumed(tokenHash) {
+    return bootstrapConsumedFor(await readJson(BOOTSTRAP_KEY, null), tokenHash);
+  }
+
+  /**
+   * Uses up the launch link. True for exactly one caller, even across app instances: the write is conditional on the
+   * marker this caller read, and losing that race counts as used.
+   */
   async function consumeBootstrap(actor, tokenHash) {
     return writeLock.run(async () => {
-      if (await isBootstrapConsumed(tokenHash)) return false;
-      await writeJson(BOOTSTRAP_KEY, {
-        consumedAt: new Date().toISOString(),
-        actor: String(actor || 'admin'),
-        tokenHash: tokenHash || ''
-      });
+      const current = await backend.getObjectWithEtag(BOOTSTRAP_KEY);
+      let rec = null;
+      try {
+        rec = current ? JSON.parse(current.body.toString('utf8')) : null;
+      } catch {
+        // An unreadable marker names no token; replace it.
+      }
+      if (bootstrapConsumedFor(rec, tokenHash)) return false;
+      const marker = { consumedAt: new Date().toISOString(), actor: String(actor || 'admin'), tokenHash: tokenHash || '' };
+      try {
+        await writeJson(BOOTSTRAP_KEY, marker, current ? (current.etag ? { ifMatch: current.etag } : undefined) : { ifNoneMatch: '*' });
+      } catch (err) {
+        if (err.statusCode === 409) return false;
+        throw err;
+      }
       return true;
     });
   }

@@ -4,9 +4,14 @@ output "workplane_url" {
 }
 
 output "workplane_launch_url" {
-  description = "One-time magic launch URL granting instant Admin sign-in on first visit."
+  description = "One-time launch link: signs the deployer in as Admin on the first visit. Works once, for 7 days after it was issued (rotate_bootstrap_token issues a new one)."
   value       = "${ibm_code_engine_app.console.endpoint}/launch?token=${random_password.bootstrap_token.result}"
   sensitive   = true
+}
+
+output "launch_link_issued_at" {
+  description = "When the current launch link was issued, as the app is told it; the link works for 7 days from then (see ci/tftest/team-console/launch-link.tftest.hcl)."
+  value       = one([for e in ibm_code_engine_app.console.run_env_variables : e.value if e.name == "BOOTSTRAP_TOKEN_ISSUED_AT"])
 }
 
 output "team_catalog_id" {

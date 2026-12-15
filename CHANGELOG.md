@@ -2,6 +2,20 @@
 
 All notable changes to Enterprise Vibes Clubhouse. Versions follow [semantic versioning](https://semver.org/).
 
+## Unreleased
+
+- **No password in the outputs.** The `admin_initial_password` output is gone. It showed a generated password that stayed valid, to anyone who could read the configuration's outputs. App ID still needs a password to create the owner's user, so one is generated and never shown. You get in with Google, the emailed set-your-password link, **Forgot password?**, or the launch link.
+- **The launch link expires after 7 days.** `studio_launch_url` works once, within 7 days of being issued, checked against the server's clock. An expired link says what to do, or takes you in if you're already signed in. For a new one, change `rotate_bootstrap_token` to any new value and deploy: that works at any time, so you can't be locked out. Don't clear the input afterwards, which issues a new link too. A new link doesn't end sessions the old one started, so if a link may have been stolen, also choose **Sign Out**, which ends every studio session.
+- **`rotate_admin_password` now only stops the current password.** It puts a new random password, which nobody can see, on the owner's App ID user, even if you had set your own. Clearing the input does the same. Use it to retire a password you no longer trust.
+- **A redeploy doesn't undo your password because the App ID account changed.** A lock after failed sign-ins, a new display name or status, or turning the account off no longer counts as a change to the owner's user. New deployments also create that user with a lower-case email, so a difference in letter case can't cause one.
+
+**Updating an existing deployment**
+
+- Nothing is recreated or reset: your App ID user, the password you set, your site and an unused launch link all stay. The link's 7 days start at the update.
+- **Still signing in with the generated password?** It keeps working, but you can't look it up after the update. Set your own with **Email me a link to set my password** on the sign-in page, which also stops the old one. No email? Use Google, or get a new launch link ([how](README.md#lost-the-launch-link-and-the-password)).
+- **Never used it, or shared the outputs?** Set your own password, or change `rotate_admin_password` and deploy, so the old one stops working.
+- If a script or another configuration reads `admin_initial_password`, remove that reference first.
+
 ## v2.5.0
 
 **Deploying**

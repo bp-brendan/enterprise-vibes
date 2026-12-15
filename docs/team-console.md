@@ -30,8 +30,9 @@ Workplane is your team's home page for IBM Cloud work, and it gives every teamma
 ### Open Workplane after you deploy
 
 1. When the deploy finishes in IBM Cloud Projects, the configuration shows its next steps with an **Open Workplane** link (the `next_step_primary_url` output) and an **Open the Team Catalog** link. If you don't see them, open the configuration's **Outputs**: `workplane_url` is the address to bookmark and share with your team, and `next_steps_text` repeats these steps.
-2. **First visit:** `workplane_launch_url` is a sensitive output, so Projects hides it. Reveal it in the Outputs list and open it: it signs the deployer in once as Admin, without a password.
+2. **First visit:** `workplane_launch_url` is a sensitive output, so Projects hides it. Reveal it in the Outputs list, open it and click **Continue to Workplane**: it signs the deployer in once as Admin, without a password. It expires 7 days after it was issued.
 3. **Later visits:** sign in at `workplane_url` with your IBM Cloud email (Google, or email and password). Only people in the Workplane `Users` or `Admins` access group get in; invite teammates from the **Team** panel.
+4. **Can't sign in?** Set the hidden input `rotate_bootstrap_token` to any new value (for example today's date), deploy, and open the new `workplane_launch_url`. This works at any time, even if the old link was used or expired; settings, notes and team members stay as they are. Don't clear the input afterwards: that issues a new link too.
 
 
 ### What a fresh deploy looks like
@@ -673,6 +674,7 @@ Set it back to `true` and deploy again to turn invites on.
 ## Security
 
 - **Sign-in sessions last 12 hours.** After that, people sign in again. **Log out** ends only your own session (it needs a signed-in, same-origin request, so another site can't sign anyone out). Admins also have **Sign everyone out** (profile menu), which ends every session and is recorded in Activity.
+- **One-time launch link:** `workplane_launch_url` works once, for 7 days after it was issued. Opening it only shows a button, so link scanners and chat previews can't use it up. The server checks the age against its own clock, and a missing or invalid issue time counts as expired. A redeploy doesn't extend it; `rotate_bootstrap_token` issues a new one, and so does clearing that input once it was set. A new link doesn't end sessions the old one started: if a link may have been stolen, also choose **Sign everyone out** in the profile menu.
 - **Fail-closed sign-in:** every `/api/*` route needs a session whose email is in the team's `Users` or `Admins` access group. Anyone else gets `403`, and requests that aren't signed in get `401`. Without a users access group (`USERS_ACCESS_GROUP_ID` empty) sign-in is closed, except for Admins listed in `admin_emails`, instead of letting everyone in as a Member.
 - **Admins stay in charge:** the last Admin can't be demoted or removed, and Admins set by the deployment's `admin_emails` input can't be demoted in Workplane (change `admin_emails` instead).
 - **In Workplane, projects start only from the team catalog**, for Admins too, and members can't go around it: they are view-only in IBM Cloud Projects (see [What members and Admins get](#what-members-and-admins-get-in-ibm-cloud) and **Governed deploys** below). On a template that allows the self-destruct timer, the team's timer policy always applies (no choice means the default timer; Never only when allowed). Every project creation is recorded in Activity with who, the template, the flavor and the timer.

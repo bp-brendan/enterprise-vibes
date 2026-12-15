@@ -49,6 +49,7 @@ module "team_console_core" {
   orchestrate_instance_crn        = var.orchestrate_instance_crn
 
   console_keep_warm          = var.console_keep_warm
+  rotate_bootstrap_token     = var.rotate_bootstrap_token
   rotate_repo_webhook_secret = var.rotate_repo_webhook_secret
   auto_register_orchestrate  = var.auto_register_orchestrate
   orchestrate_write_access   = var.orchestrate_write_access

@@ -111,6 +111,7 @@ async function startPair(dir, { shareMode = 'users', colleagueAccess = 'invite',
     appIdClientSecret: 'shh',
     appIdManagementUrl: MGMT,
     bootstrapToken: 'boot-123',
+    bootstrapTokenIssuedAt: new Date().toISOString(),
     dataRulesCacheMs: 0,
     ...(usersCacheMs !== undefined ? { usersCacheMs } : {})
   };

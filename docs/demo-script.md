@@ -6,7 +6,7 @@ For demos and trials. It uses the **Demo (sample content, 24-hour self-destruct)
 
 1. In the IBM Cloud catalog, open **Workplane**, pick **Demo (sample content, 24-hour self-destruct)** and deploy. Nothing needs filling in. In a used or borrowed account it reuses the Lite Object Storage and watsonx.ai instances and puts everything in its own `<prefix>-workplane-<id>` resource group, so it's easy to find and remove.
 2. Optional, for the Orchestrate moment: paste a watsonx Orchestrate instance CRN (a free trial works) into `orchestrate_instance_crn`. The Demo flavor then registers Workplane in that instance as the MCP server `workplane` during the deploy (`auto_register_orchestrate`, on by default here), with its own read-only key. Check the `orchestrate_registration_status` output; if it didn't work, use the [guided steps](team-console.md#watsonx-orchestrate) (two minutes).
-3. Open the one-time launch link from the deployment outputs (`workplane_launch_url`). You're the Admin.
+3. Open the one-time launch link from the deployment outputs (`workplane_launch_url`) and click **Continue to Workplane**. You're the Admin. It works once, for 7 days; change `rotate_bootstrap_token` and deploy for a new one.
 4. **One minute before you present**, open Workplane once. It scales to zero to stay free, so the first visit after a quiet spell takes 10 to 30 seconds. (`console_keep_warm` removes that wait but costs roughly US$20 to 25 a month, so leave it off unless you need it.)
 
 ## The 3 minutes

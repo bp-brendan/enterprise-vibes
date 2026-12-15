@@ -8,7 +8,7 @@ import path from 'node:path';
 import test from 'node:test';
 import zlib from 'node:zlib';
 
-import { createAuthManager } from '../src/auth.js';
+import { createAuthManager, launchLinkExpired } from '../src/auth.js';
 import { CARBON_VERSION } from '../src/carbon/index.js';
 import { loadConfig, resolveShareMode } from '../src/config.js';
 import { createIamClient } from '../src/iam.js';
@@ -32,7 +32,8 @@ async function withTempDir(fn) {
 }
 
 async function startTestServer(overrides = {}, deps = {}) {
-  const app = createApp(overrides, deps);
+  // A launch link needs its issue time; tests that don't care get a fresh one.
+  const app = createApp({ bootstrapTokenIssuedAt: new Date().toISOString(), ...overrides }, deps);
   await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
   const { port } = app.server.address();
   const baseUrl = `http://127.0.0.1:${port}`;
@@ -171,6 +172,8 @@ test('config: SHARE_MODE, legacy PUBLIC_HOSTED_SITE mapping, APP_ROLE and SITE_O
   assert.equal(secrets.shareSecret, 'share');
   assert.equal(secrets.bootstrapTokenRotated, true);
   assert.equal(loadConfig({}).bootstrapTokenRotated, false);
+  assert.equal(loadConfig({ BOOTSTRAP_TOKEN_ISSUED_AT: ' 2026-12-15T10:00:00Z ' }).bootstrapTokenIssuedAt, '2026-12-15T10:00:00Z');
+  assert.equal(loadConfig({}).bootstrapTokenIssuedAt, '');
   assert.equal(loadConfig({}).ownerSignin, 'both');
   assert.equal(loadConfig({ OWNER_SIGNIN: ' Google ' }).ownerSignin, 'google');
   assert.equal(loadConfig({ OWNER_SIGNIN: 'password' }).ownerSignin, 'password');
@@ -351,8 +354,9 @@ test('bootstrap link: GET shows a confirm page without consuming; POST consumes 
       const loser = attempts.find((r) => r.status !== 303);
       assert.equal(loser.status, 403);
       const loserHtml = await loser.text();
-      assert.match(loserHtml, /admin_initial_password/);
-      assert.match(loserHtml, /href="\/auth\/login"/);
+      assert.match(loserHtml, /rotate_bootstrap_token/);
+      assert.doesNotMatch(loserHtml, /admin_initial_password/);
+      assert.match(loserHtml, /href="\/studio"/);
 
       const authedApi = await fetch(`${srv.baseUrl}/api/site`, { headers: { Cookie: cookiePair } });
       assert.equal(authedApi.status, 200);
@@ -2247,7 +2251,7 @@ test('launch link: a rotated BOOTSTRAP_TOKEN re-arms it; the consumed marker sto
   await withTempDir(async (dir) => {
     const storage = createStorage({ storageMode: 'local', localDataDir: dir, appRole: 'studio' });
     const auth = (token, extra = {}) =>
-      createAuthManager({ storageMode: 'local', appRole: 'studio', bootstrapToken: token, sessionSecret: 's', ...extra }, { storage });
+      createAuthManager({ storageMode: 'local', appRole: 'studio', bootstrapToken: token, bootstrapTokenIssuedAt: new Date().toISOString(), sessionSecret: 's', ...extra }, { storage });
 
     const first = auth('first-launch-token-aaaaaaaaaaaaaaaaaaaaaa');
     assert.equal((await first.handleBootstrap('first-launch-token-aaaaaaaaaaaaaaaaaaaaaa')).ok, true);
@@ -2278,7 +2282,7 @@ test('launch link: a rotated BOOTSTRAP_TOKEN re-arms it; the consumed marker sto
 
     const newToken = 'v2-launch-token-dddddddddddddddddddddddd';
     const rotated = createAuthManager(
-      { storageMode: 'local', appRole: 'studio', bootstrapToken: newToken, sessionSecret: 's', bootstrapTokenRotated: true },
+      { storageMode: 'local', appRole: 'studio', bootstrapToken: newToken, bootstrapTokenIssuedAt: new Date().toISOString(), sessionSecret: 's', bootstrapTokenRotated: true },
       { storage }
     );
     const ok = await rotated.handleBootstrap(newToken);
@@ -2287,6 +2291,106 @@ test('launch link: a rotated BOOTSTRAP_TOKEN re-arms it; the consumed marker sto
     assert.equal((await rotated.handleBootstrap(newToken)).code, 'used');
     // Storage callers that pass no hash still see a consumed link
     assert.equal(await storage.isBootstrapConsumed(), true);
+  });
+});
+
+test('launchLinkExpired: 7 days from the issue time by the server clock, failing closed on a missing or invalid time', () => {
+  const issued = '2026-12-15T10:00:00Z';
+  const at = (iso) => Date.parse(iso);
+  assert.equal(launchLinkExpired(issued, at('2026-12-15T10:00:00Z')), false);
+  assert.equal(launchLinkExpired(issued, at('2026-12-22T09:59:59Z')), false);
+  assert.equal(launchLinkExpired(issued, at('2026-12-22T10:00:00Z')), true);
+  assert.equal(launchLinkExpired('2026-12-15T11:00:00+01:00', at('2026-12-22T09:59:59Z')), false);
+  // A little clock skew is fine; a time further ahead would stretch the 7 days, so it's refused.
+  assert.equal(launchLinkExpired(issued, at('2026-12-15T09:30:00Z')), false);
+  assert.equal(launchLinkExpired(issued, at('2026-12-15T08:59:59Z')), true);
+  for (const bad of ['', undefined, null, 'soon', '2026-12-15', '1765792800000', '2026-13-45T10:00:00Z', 'null']) {
+    assert.equal(launchLinkExpired(bad, at(issued)), true, String(bad));
+  }
+});
+
+test('launch link expiry: friendly page, not consumed, signed-in visitors go in, and rotation brings the owner back', async () => {
+  await withTempDir(async (dir) => {
+    const common = { localDataDir: dir, sessionSecret: 'sess', bootstrapToken: 'expiring-token' }; // pragma: allowlist secret
+    const daysAgo = (d) => new Date(Date.now() - d * 24 * 60 * 60 * 1000).toISOString();
+    const post = (srv, token, headers = {}) => fetch(`${srv.baseUrl}/auth/bootstrap`, {
+      method: 'POST',
+      redirect: 'manual',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Origin: srv.baseUrl, ...headers },
+      body: new URLSearchParams({ token }).toString()
+    });
+
+    // Expired, and a missing or invalid issue time (fail closed): no session from GET or POST, whatever the client's clock says.
+    for (const [bootstrapTokenIssuedAt, adminEmail] of [[daysAgo(7.01), 'o@example.com'], ['', 'o@example.com'], ['not-a-time', '']]) {
+      const srv = await startTestServer({ ...common, adminEmail, bootstrapTokenIssuedAt });
+      try {
+        const page = await fetch(`${srv.baseUrl}/auth/bootstrap?token=expiring-token`, { headers: { Date: daysAgo(6) } });
+        assert.equal(page.status, 403);
+        const html = await page.text();
+        assert.match(html, /This launch link has expired/);
+        assert.match(html, /rotate_bootstrap_token/);
+        assert.match(html, /href="\/studio"/);
+        if (adminEmail) assert.match(html, /Email me a link to set my password/);
+        else assert.match(html, /Sign-in was never set up/);
+        const res = await post(srv, 'expiring-token', { Date: daysAgo(6) });
+        assert.equal(res.status, 403);
+        assert.equal(res.headers.get('set-cookie'), null);
+        assert.equal(await srv.auth.isBootstrapConsumed(), false);
+        // A wrong token still learns nothing about expiry.
+        assert.equal((await fetch(`${srv.baseUrl}/auth/bootstrap?token=other`)).status, 401);
+      } finally {
+        await srv.close();
+      }
+    }
+
+    // Unused for 6.9 days: still works, once.
+    let cookie;
+    const valid = await startTestServer({ ...common, adminEmail: 'o@example.com', bootstrapTokenIssuedAt: daysAgo(6.9) });
+    try {
+      cookie = await bootstrapLogin(valid.baseUrl, 'expiring-token');
+      assert.equal((await post(valid, 'expiring-token')).status, 403);
+    } finally {
+      await valid.close();
+    }
+
+    // Rotated, then expired unused: someone still signed in goes straight in, anyone else sees the page.
+    const expired = await startTestServer({ ...common, bootstrapToken: 'rotated-1', adminEmail: 'o@example.com', bootstrapTokenIssuedAt: daysAgo(8) }); // pragma: allowlist secret
+    try {
+      const go = await fetch(`${expired.baseUrl}/auth/bootstrap?token=rotated-1`, { redirect: 'manual', headers: { Cookie: cookie } });
+      assert.equal(go.status, 302);
+      assert.equal(go.headers.get('location'), '/studio');
+      const posted = await post(expired, 'rotated-1', { Cookie: cookie });
+      assert.equal(posted.status, 303);
+      assert.equal(posted.headers.get('location'), '/studio');
+      assert.equal((await fetch(`${expired.baseUrl}/auth/bootstrap?token=rotated-1`, { redirect: 'manual' })).status, 403);
+    } finally {
+      await expired.close();
+    }
+
+    // Rotated again and deployed: a new token with a new issue time works.
+    const rotated = await startTestServer({ ...common, bootstrapToken: 'rotated-2', bootstrapTokenRotated: true, adminEmail: 'o@example.com', bootstrapTokenIssuedAt: daysAgo(0) }); // pragma: allowlist secret
+    try {
+      assert.ok(await bootstrapLogin(rotated.baseUrl, 'rotated-2'));
+      assert.equal((await fetch(`${rotated.baseUrl}/auth/bootstrap?token=rotated-1`)).status, 401);
+    } finally {
+      await rotated.close();
+    }
+  });
+});
+
+test('launch link: the confirm page left open past the deadline no longer signs in', async () => {
+  await withTempDir(async (dir) => {
+    const storage = createStorage({ storageMode: 'local', localDataDir: dir, appRole: 'studio' });
+    let clock = Date.parse('2026-12-22T09:59:00Z');
+    const auth = createAuthManager(
+      { storageMode: 'local', appRole: 'studio', bootstrapToken: 't', bootstrapTokenIssuedAt: '2026-12-15T10:00:00Z', sessionSecret: 's' }, // pragma: allowlist secret
+      { storage, now: () => clock }
+    );
+    assert.equal((await auth.checkBootstrapToken('t')).ok, true);
+    clock += 60 * 1000;
+    const late = await auth.handleBootstrap('t');
+    assert.deepEqual([late.ok, late.code, late.status], [false, 'expired', 403]);
+    assert.equal(await auth.isBootstrapConsumed(), false);
   });
 });
 

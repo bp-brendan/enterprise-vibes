@@ -38,11 +38,14 @@
     <div class="login-note">
       <strong>First time here?</strong>
       Open the <code>studio_launch_url</code> output of your deployment in IBM Cloud Projects. It signs you in
-      once, without a password.
+      once, within 7 days of the deploy that issued it.
       <br /><br />
       <strong>No password yet?</strong>
-      Use <em>Email me a link to set my password</em> above, or the <code>admin_initial_password</code> output
-      in IBM Cloud Projects.
+      Use <em>Email me a link to set my password</em> above, or <em>Forgot password?</em> on the next page.
+      <br /><br />
+      <strong>Can't get in?</strong>
+      In IBM Cloud Projects, change the hidden input <code>rotate_bootstrap_token</code> to any new value and
+      deploy. Then open the new <code>studio_launch_url</code>.
     </div>
 
     <p class="login-legal">An independent product by Best Practice. Not affiliated with or endorsed by IBM. IBM, IBM Cloud, watsonx and Carbon are trademarks of IBM.</p>

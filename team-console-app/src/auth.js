@@ -125,6 +125,21 @@ export function pruneTokenRecords(list, isActive, max = MAX_TOKEN_RECORDS) {
   return list.filter((r) => !drop.has(r));
 }
 
+// The one-time launch link works for 7 days after Terraform issued its token (BOOTSTRAP_TOKEN_ISSUED_AT).
+export const LAUNCH_LINK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const ISSUED_AT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+const ISSUED_AT_SKEW_MS = 60 * 60 * 1000;
+
+/**
+ * Whether a launch link issued at `issuedAt` (RFC 3339) has expired, by the server's clock. Fails closed: a missing or
+ * invalid time, or one more than an hour ahead, counts as expired.
+ */
+export function launchLinkExpired(issuedAt, nowMs = Date.now()) {
+  const issued = ISSUED_AT_RE.test(String(issuedAt || '')) ? Date.parse(issuedAt) : NaN;
+  if (!Number.isFinite(issued) || issued - nowMs > ISSUED_AT_SKEW_MS) return true;
+  return nowMs - issued >= LAUNCH_LINK_TTL_MS;
+}
+
 export function createAuthManager(
   config,
   { store, iamService = null, samlStatus = null, fetchImpl = globalThis.fetch, now = () => Date.now(), roleGrace = null } = {}
@@ -714,20 +729,30 @@ export function createAuthManager(
     ? crypto.createHash('sha256').update(config.bootstrapToken, 'utf8').digest('hex')
     : '';
 
-  async function handleBootstrap(token) {
+  /** Whether the launch link would work now. Never uses it up. */
+  async function checkBootstrapToken(token) {
     if (!isBootstrapConfigured) {
-      return { ok: false, status: 404, reason: 'Launch link is not enabled.' };
+      return { ok: false, status: 404, code: 'disabled', reason: 'Launch link is not enabled.' };
     }
     if (!timingSafeEqualStr(token, config.bootstrapToken)) {
-      return { ok: false, status: 401, reason: 'Invalid launch token.' };
+      return { ok: false, status: 401, code: 'invalid', reason: 'Invalid launch token.' };
     }
     if (await store.isBootstrapConsumed(bootstrapTokenHash)) {
-      return { ok: false, status: 403, reason: 'This one-time launch link has already been used.' };
+      return { ok: false, status: 403, code: 'used', reason: 'This one-time launch link has already been used.' };
     }
+    if (launchLinkExpired(config.bootstrapTokenIssuedAt, now())) {
+      return { ok: false, status: 403, code: 'expired', reason: 'This one-time launch link has expired.' };
+    }
+    return { ok: true };
+  }
+
+  async function handleBootstrap(token) {
+    const check = await checkBootstrapToken(token);
+    if (!check.ok) return check;
     const email = config.adminEmail || 'admin@team-console.local';
     const consumed = await store.consumeBootstrap(email, bootstrapTokenHash);
     if (!consumed) {
-      return { ok: false, status: 403, reason: 'This one-time launch link has already been used.' };
+      return { ok: false, status: 403, code: 'used', reason: 'This one-time launch link has already been used.' };
     }
     return {
       ok: true,
@@ -927,6 +952,7 @@ export function createAuthManager(
     buildClearCookieHeader,
     buildClearOidcCookieHeader,
     buildDemoRoleCookieHeader,
+    checkBootstrapToken,
     handleBootstrap,
     createOidcLogin,
     handleOidcCallback,
