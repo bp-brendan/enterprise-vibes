@@ -284,7 +284,7 @@ test('DEMO_MODE=false fails closed: 401 unauthenticated on /api/* and /mcp, 403 
     assert.equal(mcpRevoked.status, 401);
   } finally {
     await srv.close();
-    await fs.rm(srv.dir, { recursive: true, force: true });
+    await fs.rm(srv.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -323,7 +323,7 @@ test('externalized default-links.json and strict https:// URL validation reject 
     }
   } finally {
     await srv.close();
-    await fs.rm(srv.dir, { recursive: true, force: true });
+    await fs.rm(srv.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 

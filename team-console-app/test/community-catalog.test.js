@@ -211,7 +211,7 @@ test('catalogSource and MCP list_team_catalog report ibm, community or custom', 
     assert.equal(bySource['deploy-arch-ibm-slz-vpc'], 'ibm');
     assert.ok(data.curatedOfferings.every((o) => o.source === 'ibm'));
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 

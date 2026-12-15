@@ -126,7 +126,7 @@ test('API: tiles get owner names; Admins change the owner (audited); members can
     assert.doesNotMatch(JSON.stringify(projects.map((p) => [p.owner, p.ownerSource])), /@|IBMid/);
   } finally {
     await srv.close();
-    await fs.rm(srv.dir, { recursive: true, force: true }).catch(() => {});
+    await fs.rm(srv.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }).catch(() => {});
   }
 });
 
@@ -162,6 +162,6 @@ test('the owner an Admin sets may extend the self-destruct timer and owns the sa
     assert.equal((await call(srv.cookieFor('maya@workplane.example', 'user'), '/api/projects/p-t/extend', {})).status, 403, 'the previous owner no longer may');
   } finally {
     await srv.close();
-    await fs.rm(srv.dir, { recursive: true, force: true }).catch(() => {});
+    await fs.rm(srv.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }).catch(() => {});
   }
 });

@@ -104,7 +104,7 @@ test('watsonx.ai outside demo mode answers with an honest error, not a sample re
     );
     assert.equal((await store.getTokenUsage()).totalTokens, 0);
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -118,7 +118,7 @@ test('a fresh real deploy starts with empty team notes and no sample pins', asyn
     const cfg = await store.getConfig();
     assert.deepEqual(cfg.pinnedOutputs, {});
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -168,6 +168,6 @@ test('MCP reports unreachable Projects as a tool error', async () => {
     assert.equal(resp.result.isError, true);
     assert.match(resp.result.content[0].text, /Can't reach IBM Cloud Projects/);
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

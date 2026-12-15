@@ -107,7 +107,7 @@ test('locked look settings: a locked theme fixes the colors, fonts and title ref
     await assert.rejects(store.updateConfig({ fonts: { text: 'inter' } }), (err) => err.statusCode === 403 && /Text font is locked/.test(err.message));
     await assert.rejects(store.updateConfig({ homeLayout: { order: c.homeLayout.order, hidden: [] } }), (err) => err.statusCode === 403);
   } finally {
-    await fs.promises.rm(dir, { recursive: true, force: true });
+    await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 

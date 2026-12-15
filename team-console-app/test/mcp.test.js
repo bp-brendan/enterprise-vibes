@@ -78,6 +78,6 @@ test('MCP exposes all 14 tools and 4 resource families', async () => {
     assert.match(llms, /https:\/\/console\.example\.app\/mcp/);
     assert.match(llms, /team:\/\/skills\/<name>/);
   } finally {
-    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
