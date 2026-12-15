@@ -5,7 +5,7 @@
 // or empty: software, the default on import), each kind's `format_kind`, `install_kind` and `target_kind`, and each
 // version's `state.current`, `deprecated` and `version_locator`. A type the fields don't settle is "unknown" and
 // never deployable: better a link to the IBM Cloud catalog than a Deploy that can't work.
-import { compareVersions, flavorMatches } from './services/ibmCatalog.js';
+import { compareVersions, flavorMatches, isReadyVersion } from './services/ibmCatalog.js';
 
 export const DEPLOYABLE_TYPE = 'deployable-architecture';
 
@@ -23,8 +23,6 @@ const TYPE_LABELS = {
   unknown: 'Type not known'
 };
 const FORMAT_TYPES = { helm: 'helm', operator: 'operator', 'operator-bundle': 'operator', 'vsi-image': 'vsi-image', ova: 'ova', stack: 'stack', 'professional-service': 'professional-service' };
-/** Version states that are ready to deploy. Others: new (a draft) and prerelease. */
-const READY_STATES = ['validated', 'consumable'];
 
 const lower = (v) => String(v || '').trim().toLowerCase();
 const listOf = (v) => (Array.isArray(v) ? v : []);
@@ -75,10 +73,10 @@ function importedByWorkplane(offering, v, imported) {
   return !listOf(spec.flavors).length || spec.flavors.some((f) => flavorMatches(v, f));
 }
 
-/** `ready`, `deprecated` or `draft`. */
+/** `ready` (validated or consumable), `deprecated` or `draft` (new or prerelease). */
 function versionStatus(offering, v, imported) {
   if (v.deprecated === true) return 'deprecated';
-  return READY_STATES.includes(lower(v.state?.current)) || importedByWorkplane(offering, v, imported) ? 'ready' : 'draft';
+  return isReadyVersion(v) || importedByWorkplane(offering, v, imported) ? 'ready' : 'draft';
 }
 
 /**
