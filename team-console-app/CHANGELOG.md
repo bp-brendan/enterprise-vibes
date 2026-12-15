@@ -4,6 +4,23 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+**Architecture diagrams: module instances, real names, service icons.**
+
+- A module called with `for_each` or `count` keeps every instance as its own node (a VPC landing zone shows all 43 resources, not 34); dependencies stay inside their own module instance. For_each keys show only when they read as plain labels; others become #1, #2.
+- Nodes say what each resource is (Subnet, Load balancer, Block volume, Code Engine job), with a generic Carbon icon per service that your team's icon pack redraws where it maps it. Look-alike nodes get a qualifier (module instance, module or type) in the picture and the text description; several instances show "×N".
+- More types classified: resource groups collapse with access plumbing; catalog, onboarding, Db2, watsonx.governance, App Configuration, Tekton, Helm, Kubernetes, cluster logging/monitoring and metrics routing land in the right group; SSH keys move to Security and flow logs to Observability.
+- The text description adds each resource's type, module and instance count and flags resources connected to nothing.
+- Parallel connector tracks are 16px apart, and junction dots appear only where lines share an end.
+- **Download for IBM Cloud catalog** always embeds IBM Plex Sans; when fitting the 1584px artboard would shrink text under 12px, it warns and offers the overview (one box per service) or the full diagram anyway.
+
+**Profile drawer, reworked.**
+
+- The header shows your photo (or initials) with **Change** under it, your name with an **Admin** tag for Admins, and your email.
+- Sections are accordions, in this order: Account (open), Your AI allowance and agent keys, IBM Cloud CLI commands, IBM Cloud links, IBM Cloud admin links (Admins), Workspace and API reference, Accessibility. Empty ones are hidden; open sections are remembered for the session.
+- **Accessibility → Keep notifications until dismissed** (WCAG 2.2.1): every toast stays, with a Dismiss button, on that device.
+- The in-app **Reduce motion** switch is gone: your system's reduce motion setting still turns every animation off.
+- Copy fields use a field layer that stands out from the panel, with a bottom edge, in every theme.
+
 **Team catalog: real imports, team settings and upstream updates** ([docs/team-console.md](../docs/team-console.md#team-catalog-import)).
 
 - Adding an IBM Cloud catalog or community architecture now imports the chosen version (every flavor) into the private team catalog in the background, from the public version's source package, through Catalog Management's public API (`POST /catalogs/{id}/import/offerings`, `POST /catalogs/{id}/offerings/{id}/version`). It's a real private offering, visible in the IBM Cloud console, and deploys from the team catalog use it. No more empty offering shells.

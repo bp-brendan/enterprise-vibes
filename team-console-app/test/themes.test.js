@@ -193,3 +193,28 @@ test('Customize → Style offers the themes, Reset to theme, the three font role
   assert.match(css, /outline: var\(--tc-focus-width, 3px\) solid var\(--tc-focus, var\(--tc-accent-blue\)\)/);
   assert.match(css, /h1, h2, h3, h4[^{]*\{ font-family: var\(--tc-font-heading/);
 });
+
+test('copy fields: the field layer stands out from the drawer surface (visible step, 3:1 edge) and keeps text 4.5:1', () => {
+  const css = fs.readFileSync(path.join(publicDir, 'styles.css'), 'utf8');
+  const rule = css.match(/\.tc-copy-field \{ background: color-mix\(in srgb, var\(--tc-ink-primary\) (\d+)%, var\(--tc-surface-subtle\)\); box-shadow: inset 0 -1px 0 var\(--tc-ink-secondary\);/);
+  assert.ok(rule, 'the copy field uses the field layer and a bottom edge');
+  assert.match(css, /\.tc-drawer \{[^}]*background: var\(--tc-surface\);/, 'the drawer sits on --tc-surface');
+  const pct = Number(rule[1]) / 100;
+  const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  // color-mix(in srgb, a p%, b): each sRGB channel a·p + b·(1 − p).
+  const mix = (a, b, p) => `#${rgb(a).map((c, i) => Math.round(c * p + rgb(b)[i] * (1 - p)).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+  const failures = [];
+  for (const id of THEME_IDS) {
+    for (const m of ['light', 'dark']) {
+      const set = THEMES[id][m];
+      const field = mix(set['--tc-ink-primary'], set['--tc-surface-subtle'], pct);
+      const step = hexContrast(field, set['--tc-surface']);
+      const edge = hexContrast(set['--tc-ink-secondary'], set['--tc-surface']);
+      const text = hexContrast(set['--tc-ink-primary'], field);
+      if (field === set['--tc-surface'] || step < 1.1) failures.push(`${id} ${m}: field ${field} vs surface is only ${step.toFixed(2)}:1`);
+      if (edge < 3) failures.push(`${id} ${m}: edge ${edge.toFixed(2)}:1`);
+      if (text < 4.5) failures.push(`${id} ${m}: text on field ${text.toFixed(2)}:1`);
+    }
+  }
+  assert.deepEqual(failures, []);
+});

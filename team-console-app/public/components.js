@@ -42,9 +42,9 @@ export function stableWidth(node, labels = []) {
  * or hides the body, so it works by touch, mouse and keyboard anywhere on the bar. `caret` adds the shared ▾.
  * Returns the wrapper; `wrap.setOpen(bool)` opens or closes it from code. `onToggle(open, body)` runs on each change.
  */
-/** True when motion should be instant: the OS setting or the app's own Reduce motion switch. */
+/** True when motion should be instant: the system "reduce motion" setting (prefers-reduced-motion). */
 export function motionReduced() {
-  return document.documentElement.classList.contains('tc-reduce-motion') || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  return Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 }
 
 /**
@@ -812,12 +812,14 @@ function wireToast(host) {
   host.addEventListener('focusout', resume);
   host.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideToast(host); });
 }
-export function toast(host, msg, { action = null } = {}) {
+/** `persistent` (Profile → Accessibility, WCAG 2.2.1) keeps any message until dismissed, with the same ✕. */
+export function toast(host, msg, { action = null, persistent = false } = {}) {
   wireToast(host);
   host.textContent = '';
   host.appendChild(el('span', { text: msg }));
-  const sticky = Boolean(action?.label && typeof action.onClick === 'function');
-  if (sticky) {
+  const hasAction = Boolean(action?.label && typeof action.onClick === 'function');
+  const sticky = hasAction || Boolean(persistent);
+  if (hasAction) {
     host.appendChild(el('button', {
       type: 'button',
       class: 'tc-toast-action',
@@ -827,8 +829,8 @@ export function toast(host, msg, { action = null } = {}) {
         action.onClick();
       }
     }));
-    host.appendChild(el('button', { type: 'button', class: 'tc-toast-close', 'aria-label': 'Dismiss message', text: '✕', onClick: () => hideToast(host) }));
   }
+  if (sticky) host.appendChild(el('button', { type: 'button', class: 'tc-toast-close', 'aria-label': 'Dismiss message', text: '✕', onClick: () => hideToast(host) }));
   if (sticky) host.dataset.sticky = '1';
   else delete host.dataset.sticky;
   clearTimeout(toastTimer);

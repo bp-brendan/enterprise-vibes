@@ -11,52 +11,242 @@ export const MAX_NODES = 150;
 
 /**
  * IAM and policy plumbing: collapsed into one side group ("Access and policies") instead of drawn as nodes. Terraform
- * helpers (time, random, null…) join it as "Terraform helpers".
+ * helpers (time, random, null…) join it as "Terraform helpers"; resource groups (containers every resource depends
+ * on, so drawn edges to them are noise) as "resource groups".
  */
 const PLUMBING = [
   { re: /^ibm_iam_authorization_policy/, label: 'service authorizations' },
-  { re: /^ibm_iam_(access_group|trusted_profile|service|user)_(policy|members|claim_rule|link|identity)|^ibm_iam_.*policy|^ibm_iam_access_group_(members|account_settings)/, label: 'IAM policies' },
+  { re: /^ibm_iam_(access_group|trusted_profile|service|user)_(policy|members|claim_rule|link|identity|dynamic_rule)|^ibm_iam_.*policy|^ibm_iam_access_group_(members|account_settings|dynamic_rule)/, label: 'IAM policies' },
   { re: /^ibm_resource_key$|^ibm_iam_(api_key|service_api_key|service_id)$/, label: 'credentials' },
   { re: /^ibm_resource_tag$|^ibm_.*_tag(s|_attachment)?$/, label: 'tags' },
   { re: /^ibm_cbr_/, label: 'context-based restrictions' },
+  { re: /^ibm_resource_group$/, label: 'resource groups' },
   { re: /^(time|random|null|terraform_data|local|external|tls|http)_|^null_resource$|^terraform_data$/, label: 'Terraform helpers' }
 ];
 
 /**
- * Curated Terraform type → function lane and icon, first match wins. Lanes are functions (never products); the
- * product name for a node comes from the status service map (keywordsForResourceType), so it stays one table.
+ * Curated Terraform type → function lane, icon and product name, first match wins. Lanes are functions (never
+ * products); the product name is the thing itself ("Subnet", "Load balancer"), not the service it belongs to, so a
+ * VPC diagram doesn't read "VPC" on every box. Icons are neutral names (generic Carbon glyphs from the icon picker
+ * set, see architectureLayout.js), so a team icon pack redraws them where it maps the name. A blank product falls
+ * back to the CRN's service, then the status service map, then the type in words.
  */
+const T = (re, lane, icon, product = '') => ({ re, lane, icon, product });
 export const CLASSIFICATION = [
-  { re: /^ibm_is_(security_group|network_acl)/, lane: 'Security', icon: 'security' },
-  { re: /^ibm_is_(instance|bare_metal|dedicated_host|placement_group)/, lane: 'Compute', icon: 'infrastructure' },
-  { re: /^ibm_is_(volume|share|snapshot|backup_policy)/, lane: 'Storage', icon: 'storage' },
-  { re: /^ibm_is_/, lane: 'Networking', icon: 'network' },
-  { re: /^ibm_(tg|dl|dns|cis|cdn|lb|network|subnet|vpn|private_dns|ipsec)_?/, lane: 'Networking', icon: 'network' },
-  { re: /^ibm_code_engine_/, lane: 'Compute', icon: 'compute' },
-  { re: /^ibm_container_|^ibm_satellite_|^kubernetes_|^helm_release$/, lane: 'Compute', icon: 'kubernetes' },
-  { re: /^ibm_cr_/, lane: 'Compute', icon: 'registry' },
-  { re: /^ibm_pi_|^ibm_function_|^ibm_compute_/, lane: 'Compute', icon: 'compute' },
-  { re: /^ibm_cos_|^ibm_database|^ibm_cloudant|^ibm_storage_/, lane: 'Storage', icon: 'storage' },
-  { re: /watsonx|machine_learning|^ibm_pm|^ibm_watson/, lane: 'AI', icon: 'ai' },
-  { re: /^ibm_(kms|kp|hpcs|sm|secrets_manager|appid|scc|en_destination_smtp|iam_trusted_profile$|iam_access_group$|iam_custom_role)/, lane: 'Security', icon: 'security' },
-  { re: /^ibm_(logs|atracker|ob_|metrics_router|logs_router)|monitoring|^ibm_cloud_logs/, lane: 'Observability', icon: 'observability' },
-  { re: /^ibm_(event_streams|en_|mq|api_gateway|app_config|cd_|toolchain)/, lane: 'Integration', icon: 'integration' },
-  { re: /^ibm_(schematics|project)/, lane: 'Integration', icon: 'automation' }
+  // VPC: security first (security groups, ACLs, SSH keys), then compute, storage, networking.
+  T(/^ibm_is_security_group_rule/, 'Security', 'security', 'Security group rule'),
+  T(/^ibm_is_security_group/, 'Security', 'security', 'Security group'),
+  T(/^ibm_is_network_acl_rule/, 'Security', 'security', 'Network ACL rule'),
+  T(/^ibm_is_network_acl/, 'Security', 'security', 'Network ACL'),
+  T(/^ibm_is_ssh_key/, 'Security', 'password', 'SSH key'),
+  T(/^ibm_is_flow_log/, 'Observability', 'activity', 'Flow logs'),
+  T(/^ibm_is_instance_group/, 'Compute', 'virtual-machine', 'Instance group'),
+  T(/^ibm_is_instance_template/, 'Compute', 'virtual-machine', 'Instance template'),
+  T(/^ibm_is_instance/, 'Compute', 'virtual-machine', 'Virtual server'),
+  T(/^ibm_is_bare_metal/, 'Compute', 'server--proxy', 'Bare metal server'),
+  T(/^ibm_is_(dedicated_host|placement_group)/, 'Compute', 'server--proxy', 'Dedicated host'),
+  T(/^ibm_is_volume/, 'Storage', 'save', 'Block volume'),
+  T(/^ibm_is_share/, 'Storage', 'save', 'File share'),
+  T(/^ibm_is_snapshot/, 'Storage', 'save', 'Snapshot'),
+  T(/^ibm_is_backup_policy/, 'Storage', 'save', 'Backup policy'),
+  T(/^ibm_is_lb_listener/, 'Networking', 'load-balancer--global', 'LB listener'),
+  T(/^ibm_is_lb_pool_member/, 'Networking', 'load-balancer--global', 'LB pool member'),
+  T(/^ibm_is_lb_pool/, 'Networking', 'load-balancer--global', 'LB pool'),
+  T(/^ibm_is_lb/, 'Networking', 'load-balancer--global', 'Load balancer'),
+  T(/^ibm_is_subnet/, 'Networking', 'network--3', 'Subnet'),
+  T(/^ibm_is_vpc_address_prefix/, 'Networking', 'network--3', 'Address prefix'),
+  T(/^ibm_is_vpc_routing_table/, 'Networking', 'router', 'Routing table'),
+  T(/^ibm_is_vpc$/, 'Networking', 'network--3', 'VPC'),
+  T(/^ibm_is_public_gateway/, 'Networking', 'router', 'Public gateway'),
+  T(/^ibm_is_floating_ip/, 'Networking', 'globe', 'Floating IP'),
+  T(/^ibm_is_vpn_gateway_connection/, 'Networking', 'link', 'VPN connection'),
+  T(/^ibm_is_vpn_gateway/, 'Networking', 'router', 'VPN gateway'),
+  T(/^ibm_is_vpn_server_route/, 'Networking', 'router', 'VPN server route'),
+  T(/^ibm_is_vpn_server/, 'Networking', 'router', 'Client VPN server'),
+  T(/^ibm_is_virtual_endpoint_gateway/, 'Networking', 'link', 'Private endpoint'),
+  T(/^ibm_is_/, 'Networking', 'network--3'),
+  T(/^ibm_tg_connection/, 'Networking', 'link', 'Transit connection'),
+  T(/^ibm_tg_/, 'Networking', 'router', 'Transit Gateway'),
+  T(/^ibm_dl_/, 'Networking', 'router', 'Direct Link'),
+  T(/^ibm_dns_zone/, 'Networking', 'globe', 'DNS zone'),
+  T(/^ibm_dns_resource_record/, 'Networking', 'globe', 'DNS record'),
+  T(/^ibm_dns_permitted_network/, 'Networking', 'globe', 'DNS permitted network'),
+  T(/^ibm_cis_dns_record/, 'Networking', 'globe', 'CIS DNS record'),
+  T(/^ibm_cis_domain$/, 'Networking', 'globe', 'CIS domain'),
+  T(/^ibm_cis_domain_settings/, 'Networking', 'globe', 'CIS domain settings'),
+  T(/^ibm_cis_waf/, 'Networking', 'security', 'CIS WAF'),
+  T(/^ibm_(dns|cis|cdn|private_dns)_?/, 'Networking', 'globe'),
+  T(/^ibm_(lb|network|subnet|vpn|ipsec)_?/, 'Networking', 'network--3'),
+  // Compute.
+  T(/^ibm_code_engine_project/, 'Compute', 'container-software', 'Code Engine project'),
+  T(/^ibm_code_engine_app/, 'Compute', 'application', 'Code Engine app'),
+  T(/^ibm_code_engine_job/, 'Compute', 'task', 'Code Engine job'),
+  T(/^ibm_code_engine_function/, 'Compute', 'lightning', 'Code Engine function'),
+  T(/^ibm_code_engine_build/, 'Compute', 'build-tool', 'Code Engine build'),
+  T(/^ibm_code_engine_secret/, 'Compute', 'password', 'Code Engine secret'),
+  T(/^ibm_code_engine_config_map/, 'Compute', 'settings--adjust', 'Code Engine config map'),
+  T(/^ibm_code_engine_domain_mapping/, 'Compute', 'globe', 'Code Engine domain'),
+  T(/^ibm_code_engine_/, 'Compute', 'container-software'),
+  T(/^ibm_container_vpc_worker_pool|^ibm_container_worker_pool/, 'Compute', 'kubernetes--pod', 'Worker pool'),
+  T(/^ibm_container_addons/, 'Compute', 'kubernetes--pod', 'Cluster add-ons'),
+  T(/^ibm_container_ingress/, 'Compute', 'kubernetes--pod', 'Ingress secret'),
+  T(/^ibm_container_(vpc_)?cluster/, 'Compute', 'kubernetes--pod', 'Kubernetes cluster'),
+  T(/^ibm_container_|^ibm_satellite_/, 'Compute', 'kubernetes--pod'),
+  T(/^helm_release$/, 'Compute', 'kubernetes--pod', 'Helm release'),
+  T(/^kubernetes_namespace/, 'Compute', 'kubernetes--pod', 'Kubernetes namespace'),
+  T(/^kubernetes_config_map/, 'Compute', 'kubernetes--pod', 'Kubernetes config map'),
+  T(/^kubernetes_secret/, 'Compute', 'kubernetes--pod', 'Kubernetes secret'),
+  T(/^kubernetes_/, 'Compute', 'kubernetes--pod', 'Kubernetes object'),
+  T(/^ibm_cr_namespace/, 'Compute', 'package', 'Registry namespace'),
+  T(/^ibm_cr_retention/, 'Compute', 'package', 'Registry retention'),
+  T(/^ibm_cr_/, 'Compute', 'package', 'Container Registry'),
+  T(/^ibm_pi_instance/, 'Compute', 'virtual-machine', 'Power virtual server'),
+  T(/^ibm_pi_volume/, 'Storage', 'save', 'Power volume'),
+  T(/^ibm_pi_network/, 'Networking', 'network--3', 'Power network'),
+  T(/^ibm_pi_key/, 'Security', 'password', 'Power SSH key'),
+  T(/^ibm_pi_workspace/, 'Compute', 'chip', 'Power workspace'),
+  T(/^ibm_pi_|^ibm_compute_/, 'Compute', 'chip'),
+  T(/^ibm_function_/, 'Compute', 'lightning'),
+  // Data.
+  T(/^ibm_cos_bucket/, 'Storage', 'data--1', 'Bucket'),
+  T(/^ibm_cos_/, 'Storage', 'data--1', 'Object Storage'),
+  T(/^ibm_db2/, 'Storage', 'data--base', 'Db2'),
+  T(/^ibm_database/, 'Storage', 'data--base'),
+  T(/^ibm_cloudant_database/, 'Storage', 'data--base', 'Cloudant database'),
+  T(/^ibm_cloudant/, 'Storage', 'data--base', 'Cloudant'),
+  T(/^ibm_storage_/, 'Storage', 'save'),
+  // AI.
+  T(/watsonx|machine_learning|^ibm_pm|^ibm_watson/, 'AI', 'machine-learning-model'),
+  // Security.
+  T(/^ibm_(kms|kp|hpcs)_key_ring/, 'Security', 'password', 'Key ring'),
+  T(/^ibm_(kms|kp)_key/, 'Security', 'password', 'Root key'),
+  T(/^ibm_(kms|kp|hpcs)/, 'Security', 'password'),
+  T(/^ibm_sm_secret_group/, 'Security', 'locked', 'Secret group'),
+  T(/^ibm_sm_.*certificate/, 'Security', 'certificate', 'Certificate'),
+  T(/^ibm_sm_arbitrary_secret/, 'Security', 'locked', 'Arbitrary secret'),
+  T(/^ibm_sm_iam_credentials/, 'Security', 'locked', 'IAM credentials secret'),
+  T(/^ibm_sm_|^ibm_secrets_manager/, 'Security', 'locked', 'Secret'),
+  T(/^ibm_appid_application/, 'Security', 'fingerprint-recognition', 'App ID application'),
+  T(/^ibm_appid_idp/, 'Security', 'fingerprint-recognition', 'App ID provider'),
+  T(/^ibm_appid_redirect/, 'Security', 'fingerprint-recognition', 'App ID redirect URLs'),
+  T(/^ibm_appid_theme/, 'Security', 'fingerprint-recognition', 'App ID theme'),
+  T(/^ibm_appid/, 'Security', 'fingerprint-recognition', 'App ID'),
+  T(/^ibm_scc_/, 'Security', 'security-services', 'SCC profile attachment'),
+  T(/^ibm_iam_trusted_profile$/, 'Security', 'fingerprint-recognition', 'Trusted profile'),
+  T(/^ibm_iam_access_group$/, 'Security', 'user--multiple', 'Access group'),
+  T(/^ibm_iam_custom_role/, 'Security', 'user--admin', 'Custom role'),
+  T(/^ibm_iam_account_settings/, 'Security', 'settings--adjust', 'IAM account settings'),
+  T(/^ibm_en_destination_smtp/, 'Security', 'email', 'EN SMTP destination'),
+  // Observability.
+  T(/^ibm_atracker_route/, 'Observability', 'view', 'Activity route'),
+  T(/^ibm_atracker_target/, 'Observability', 'view', 'Activity target'),
+  T(/^ibm_atracker_/, 'Observability', 'view', 'Activity Tracker'),
+  T(/^ibm_metrics_router_route/, 'Observability', 'chart--line', 'Metrics route'),
+  T(/^ibm_metrics_router_target/, 'Observability', 'chart--line', 'Metrics target'),
+  T(/^ibm_metrics_router/, 'Observability', 'chart--line', 'Metrics Routing'),
+  T(/^ibm_logs_router_tenant/, 'Observability', 'flow', 'Logs routing tenant'),
+  T(/^ibm_logs_router/, 'Observability', 'flow', 'Logs Routing'),
+  T(/^ibm_ob_logging/, 'Observability', 'report', 'Cluster logging'),
+  T(/^ibm_ob_monitoring/, 'Observability', 'chart--line', 'Cluster monitoring'),
+  T(/^ibm_logs_|^ibm_cloud_logs/, 'Observability', 'report', 'Cloud Logs'),
+  T(/^ibm_ob_|monitoring/, 'Observability', 'chart--line'),
+  // Integration and delivery.
+  T(/^ibm_event_streams_topic/, 'Integration', 'flow', 'Event Streams topic'),
+  T(/^ibm_event_streams_schema/, 'Integration', 'flow', 'Schema rule'),
+  T(/^ibm_event_streams/, 'Integration', 'flow', 'Event Streams'),
+  T(/^ibm_en_topic/, 'Integration', 'notification', 'Notifications topic'),
+  T(/^ibm_en_subscription/, 'Integration', 'notification', 'EN subscription'),
+  T(/^ibm_en_destination/, 'Integration', 'notification', 'EN destination'),
+  T(/^ibm_en_/, 'Integration', 'notification', 'Event Notifications'),
+  T(/^ibm_mq/, 'Integration', 'forum', 'MQ'),
+  T(/^ibm_api_gateway/, 'Integration', 'api', 'API Gateway'),
+  T(/^ibm_app_config_feature/, 'Integration', 'settings--adjust', 'Feature flag'),
+  T(/^ibm_app_config_environment/, 'Integration', 'settings--adjust', 'App Config environment'),
+  T(/^ibm_app_config_property/, 'Integration', 'settings--adjust', 'App Config property'),
+  T(/^ibm_app_config/, 'Integration', 'settings--adjust', 'App Configuration'),
+  T(/^ibm_cd_tekton_pipeline_trigger/, 'Integration', 'continuous-integration', 'Tekton trigger'),
+  T(/^ibm_cd_tekton_pipeline_definition/, 'Integration', 'continuous-integration', 'Tekton definition'),
+  T(/^ibm_cd_tekton_pipeline_property/, 'Integration', 'continuous-integration', 'Tekton property'),
+  T(/^ibm_cd_tekton_pipeline/, 'Integration', 'continuous-integration', 'Tekton pipeline'),
+  T(/^ibm_cd_toolchain_tool_(github|gitlab|hostedgit|bitbucket)/, 'Integration', 'repo--source-code', 'Git repo tool'),
+  T(/^ibm_cd_toolchain_tool_pipeline/, 'Integration', 'continuous-integration', 'Pipeline tool'),
+  T(/^ibm_cd_toolchain_tool_secretsmanager/, 'Integration', 'locked', 'Secrets Manager tool'),
+  T(/^ibm_cd_toolchain_tool_/, 'Integration', 'tool-kit', 'Toolchain tool'),
+  T(/^ibm_cd_toolchain$|^ibm_toolchain/, 'Integration', 'continuous-integration', 'Toolchain'),
+  T(/^ibm_cd_/, 'Integration', 'continuous-integration', 'Continuous Delivery'),
+  T(/^ibm_cm_catalog/, 'Integration', 'catalog', 'Private catalog'),
+  T(/^ibm_cm_offering/, 'Integration', 'catalog', 'Catalog offering'),
+  T(/^ibm_cm_version/, 'Integration', 'catalog', 'Offering version'),
+  T(/^ibm_cm_/, 'Integration', 'catalog', 'Catalog Management'),
+  T(/^ibm_onboarding_/, 'Integration', 'partnership', 'Partner onboarding'),
+  T(/^ibm_schematics_/, 'Integration', 'deploy', 'Schematics workspace'),
+  T(/^ibm_project_config/, 'Integration', 'deploy', 'Project configuration'),
+  T(/^ibm_project/, 'Integration', 'deploy', 'IBM Cloud Projects')
 ];
 
-/** Catalog service names (CRN segment 4) for generic `ibm_resource_instance` resources. */
+/** Catalog service names (CRN segment 4) for generic `ibm_resource_instance` and `ibm_database` resources. */
+const S = (re, lane, icon, product = '') => ({ re, lane, icon, product });
 const SERVICE_LANES = [
-  { re: /^cloud-object-storage$|^databases-for-|^cloudantnosqldb$|^dashdb|^messages-for/, lane: 'Storage', icon: 'storage' },
-  { re: /^pm-20$|^data-science-experience$|watsonx|^conversation$|^natural-language|^speech-to-text$|^text-to-speech$|^lakehouse$/, lane: 'AI', icon: 'ai' },
-  { re: /^kms$|^hs-crypto$|^secrets-manager$|^appid$|^compliance$/, lane: 'Security', icon: 'security' },
-  { re: /^logs$|^logdna|^sysdig-|^atracker$|^logs-router$|^metrics-router$/, lane: 'Observability', icon: 'observability' },
-  { re: /^messagehub$|^event-notifications$|^mqcloud$|^apiconnect$|^apprapp$|^continuous-delivery$/, lane: 'Integration', icon: 'integration' },
-  { re: /^codeengine$|^containers-kubernetes$|^container-registry$/, lane: 'Compute', icon: 'compute' },
-  { re: /^is$|^transit$|^dns-svcs$|^internet-svcs$|^directlink$/, lane: 'Networking', icon: 'network' }
+  S(/^cloud-object-storage$/, 'Storage', 'data--1', 'Object Storage'),
+  S(/^dashdb/, 'Storage', 'data--base', 'Db2'),
+  S(/^cloudantnosqldb$/, 'Storage', 'data--base', 'Cloudant'),
+  S(/^databases-for-|^messages-for-/, 'Storage', 'data--base'),
+  S(/^pm-20$/, 'AI', 'machine-learning-model', 'watsonx.ai Runtime'),
+  S(/^data-science-experience$/, 'AI', 'machine-learning', 'watsonx.ai Studio'),
+  S(/^aiopenscale$/, 'AI', 'list--checked', 'watsonx.governance'),
+  S(/^lakehouse$/, 'AI', 'data-vis--1', 'watsonx.data'),
+  S(/^conversation$/, 'AI', 'bot', 'watsonx Assistant'),
+  S(/watsonx|^natural-language|^speech-to-text$|^text-to-speech$/, 'AI', 'machine-learning-model'),
+  S(/^kms$/, 'Security', 'password', 'Key Protect'),
+  S(/^hs-crypto$/, 'Security', 'password', 'Hyper Protect Crypto'),
+  S(/^secrets-manager$/, 'Security', 'locked', 'Secrets Manager'),
+  S(/^appid$/, 'Security', 'fingerprint-recognition', 'App ID'),
+  S(/^compliance$/, 'Security', 'security-services', 'Compliance Center'),
+  S(/^sysdig-secure$/, 'Security', 'security-services', 'Workload Protection'),
+  S(/^logs$/, 'Observability', 'report', 'Cloud Logs'),
+  S(/^logdna$/, 'Observability', 'report', 'Log Analysis'),
+  S(/^sysdig-monitor$/, 'Observability', 'chart--line', 'Monitoring'),
+  S(/^atracker$|^logdnaat$/, 'Observability', 'view', 'Activity Tracker'),
+  S(/^logs-router$/, 'Observability', 'flow', 'Logs Routing'),
+  S(/^metrics-router$/, 'Observability', 'chart--line', 'Metrics Routing'),
+  S(/^messagehub$/, 'Integration', 'flow', 'Event Streams'),
+  S(/^event-notifications$/, 'Integration', 'notification', 'Event Notifications'),
+  S(/^mqcloud$/, 'Integration', 'forum', 'MQ'),
+  S(/^apiconnect$/, 'Integration', 'api', 'API Connect'),
+  S(/^apprapp$/, 'Integration', 'settings--adjust', 'App Configuration'),
+  S(/^continuous-delivery$/, 'Integration', 'continuous-integration', 'Continuous Delivery'),
+  S(/^codeengine$/, 'Compute', 'container-software', 'Code Engine'),
+  S(/^containers-kubernetes$/, 'Compute', 'kubernetes--pod', 'Kubernetes Service'),
+  S(/^container-registry$/, 'Compute', 'package', 'Container Registry'),
+  S(/^is$/, 'Networking', 'network--3', 'VPC'),
+  S(/^transit$/, 'Networking', 'router', 'Transit Gateway'),
+  S(/^dns-svcs$/, 'Networking', 'globe', 'DNS Services'),
+  S(/^internet-svcs$/, 'Networking', 'globe', 'Internet Services'),
+  S(/^directlink$/, 'Networking', 'router', 'Direct Link')
 ];
 
-/** Product names for common types the status map has no entry for. */
-const EXTRA_PRODUCTS = { ibm_iam_trusted_profile: 'IAM trusted profile', ibm_iam_access_group: 'IAM access group', ibm_iam_custom_role: 'IAM custom role' };
+/** A Databases for X / Messages for X service, short enough for a node ("databases-for-postgresql" → "PostgreSQL database"). */
+const DB_NAMES = { postgresql: 'PostgreSQL', mysql: 'MySQL', mongodb: 'MongoDB', redis: 'Redis', elasticsearch: 'Elasticsearch', etcd: 'etcd', rabbitmq: 'RabbitMQ', 'enterprisedb': 'EnterpriseDB', 'mongodb-enterprise': 'MongoDB EE', datastax: 'DataStax' };
+function serviceProduct(svc) {
+  const m = /^(databases|messages)-for-([a-z0-9-]+)$/.exec(svc);
+  if (m) return `${DB_NAMES[m[2]] || m[2]} ${m[1] === 'databases' ? 'database' : 'messaging'}`;
+  return '';
+}
+
+/** Types whose real product is the CRN's catalog service (one Terraform type for many services). */
+const GENERIC_TYPES = /^ibm_resource_instance$|^ibm_database$/;
+
+/** The type in words when nothing names it: ibm_foo_bar_baz → "Foo bar baz". */
+function typeWords(t) {
+  const w = String(t || '').replace(/^ibm_/, '').replace(/_/g, ' ').trim();
+  return w ? w[0].toUpperCase() + w.slice(1) : '';
+}
+
+/**
+ * Types that may land in "Other" on purpose (nothing to say about them). Everything else must be classified; the
+ * fixture test enforces this.
+ */
+export const OTHER_ALLOWLIST = Object.freeze(['resource']);
 
 export function crnService(crn) {
   return String(crn || '').split(':')[4] || '';
@@ -72,20 +262,27 @@ export function plumbingLabel(type) {
 export function classifyResource(type, { crn = '', style = DEFAULT_DIAGRAM_STYLE } = {}) {
   const t = String(type || '').toLowerCase();
   const svc = crnService(crn).toLowerCase();
+  const byType = CLASSIFICATION.find((c) => c.re.test(t));
+  const bySvc = svc ? SERVICE_LANES.find((c) => c.re.test(svc)) : null;
+  // A generic type (resource instance, database) is what its service is; anything else is what its type is.
+  const hit = GENERIC_TYPES.test(t) ? bySvc || byType : byType || bySvc;
   const curated = keywordsForResourceType(t);
-  const product = !curated.fuzzy && curated.label ? curated.label : (svc && !keywordsForResourceType(svc).fuzzy ? keywordsForResourceType(svc).label : EXTRA_PRODUCTS[t] || '');
-  const hit = CLASSIFICATION.find((c) => c.re.test(t)) || (svc ? SERVICE_LANES.find((c) => c.re.test(svc)) : null);
+  const svcLabel = svc && !keywordsForResourceType(svc).fuzzy ? keywordsForResourceType(svc).label : '';
+  const product = (GENERIC_TYPES.test(t) ? bySvc?.product || serviceProduct(svc) || svcLabel : '')
+    || hit?.product
+    || (!curated.fuzzy && curated.label) || svcLabel || serviceProduct(svc) || typeWords(t);
   const override = laneOverride(t, style);
   const lane = override || hit?.lane || 'Other';
-  const iconByLane = { Networking: 'network', Compute: 'compute', Storage: 'storage', AI: 'ai', Integration: 'integration', Security: 'security', Observability: 'observability', Other: 'other' };
-  return { lane, icon: override ? iconByLane[lane] : hit?.icon || 'other', product };
+  const iconByLane = { Networking: 'network--3', Compute: 'chip', Storage: 'data--base', AI: 'machine-learning-model', Integration: 'flow', Security: 'security', Observability: 'activity', Other: 'cloud' };
+  // The service family a resource belongs to (VPC, Code Engine…), for the overview that groups by service.
+  const service = (GENERIC_TYPES.test(t) ? product : '') || (!curated.fuzzy && curated.label) || svcLabel || product;
+  return { lane, icon: hit?.icon || iconByLane[lane], product, service };
 }
-
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9:._/-]{0,199}$/;
 const SAFE_CRN = /^crn:v1:[A-Za-z0-9:._/-]{1,300}$/;
 const SAFE_REGION = /^[a-z]{2}-[a-z]+(-\d)?$|^global$/;
 const SAFE_NAME = /^[A-Za-z0-9_.-]{1,128}$/;
-const SAFE_MODULE = /^module\.[A-Za-z0-9_.\-[\]"]{1,300}$/;
+const SAFE_MODULE = /^module\.[A-Za-z0-9_.\-[\]"#/ ]{1,300}$/;
 
 /** True when an instance marks `attr` as sensitive (Terraform 0.15+ path lists, both encodings). */
 function isSensitive(instance, attr) {
@@ -97,56 +294,178 @@ function isSensitive(instance, attr) {
   return false;
 }
 
-/** module.a["k"].module.b[0] → module.a.module.b: for_each keys and count indexes are values, so they go. */
-function stripIndexes(address) {
+/** module.a["k"].module.b[0] → module.a.module.b: every module key and resource index removed. */
+export function stripIndexes(address) {
   return String(address || '').replace(/\[[^\]]*\]/g, '');
 }
 
 /**
+ * The module calls of an address as [{ name, key }] (key: the raw for_each key or count index, or null), plus the
+ * resource part after them; null when it isn't a well-formed address.
+ */
+function parseAddress(address) {
+  const s = String(address || '');
+  const segs = [];
+  const re = /^module\.([A-Za-z0-9_-]{1,64})(?:\[(\d{1,6}|"(?:[^"\\]|\\.){0,200}")\])?(?:\.|$)/;
+  let rest = s;
+  for (let m = re.exec(rest); m; m = re.exec(rest)) {
+    segs.push({ name: m[1], key: m[2] === undefined ? null : m[2] });
+    rest = rest.slice(m[0].length);
+    if (segs.length > 20) return null;
+  }
+  return { segs, rest: rest.replace(/\[[^\]]*\]$/, '') };
+}
+
+// For_each keys are values someone chose; they are shown only when they read as a plain label ("management",
+// "zone-1"), never when they look like they could carry something private. Others become "#1", "#2"… by key order.
+const SAFE_KEY = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
+const RISKY_KEY = /secret|passw|token|cred|api.?key|private|key$|^key|cert|\d{6,}/i;
+
+/**
+ * Instance labels for module keys. Only a module call that has several instances in the state keeps its keys (a
+ * single instance needs no key, so its key never leaves); each key is shown as itself when safe, else by its order.
+ */
+function moduleKeyPolicy(addresses) {
+  const keysAt = new Map();
+  for (const a of addresses) {
+    const p = parseAddress(a);
+    if (!p) continue;
+    let prefix = '';
+    for (const s of p.segs) {
+      prefix += `module.${s.name}`;
+      if (s.key !== null) {
+        if (!keysAt.has(prefix)) keysAt.set(prefix, new Set());
+        keysAt.get(prefix).add(s.key);
+      }
+      prefix += '.';
+    }
+  }
+  const labelOf = new Map();
+  for (const [prefix, keys] of keysAt) {
+    if (keys.size < 2) continue;
+    const sorted = [...keys].sort((a, b) => (/^\d+$/.test(a) && /^\d+$/.test(b) ? Number(a) - Number(b) : a < b ? -1 : a > b ? 1 : 0));
+    sorted.forEach((k, i) => {
+      const raw = k.startsWith('"') ? k.slice(1, -1) : k;
+      const label = /^\d+$/.test(raw) ? raw : SAFE_KEY.test(raw) && !RISKY_KEY.test(raw) ? raw : `#${i + 1}`;
+      labelOf.set(`${prefix}[${k}]`, label);
+    });
+  }
+  // Rewrite an address: keys kept (as labels) only where the call has several instances; resource index dropped.
+  return (address) => {
+    const p = parseAddress(address);
+    if (!p) return { module: '', address: stripIndexes(address), keys: [] };
+    let prefix = '';
+    let module = '';
+    const keys = [];
+    for (const s of p.segs) {
+      prefix += `module.${s.name}`;
+      const label = s.key !== null ? labelOf.get(`${prefix}[${s.key}]`) : undefined;
+      module += `${module ? '.' : ''}module.${s.name}${label !== undefined ? `["${label}"]` : ''}`;
+      if (label !== undefined) keys.push(label);
+      prefix += '.';
+    }
+    return { module, address: `${module ? `${module}.` : ''}${p.rest}`, keys };
+  };
+}
+
+/**
  * A Terraform state (v4 JSON) reduced to safe fields: one entry per managed resource with address, type, name,
- * module, instance count, id (IBM types only, never when sensitive), CRN, region, dependencies (addresses, indexes
- * stripped) and status (tainted). Data sources, outputs, attribute values and sensitive attributes are dropped.
+ * module, instance count, id (IBM types only, never when sensitive), CRN, region, dependencies and status (tainted).
+ * Data sources, outputs, attribute values and sensitive attributes are dropped. Module instances (a module called
+ * with for_each or count) stay separate resources, labelled by `instance` (see moduleKeyPolicy); resources that end
+ * up with the same address are merged (instances added up), never dropped.
  */
 export function sanitizeState(state) {
+  const list = (Array.isArray(state?.resources) ? state.resources : []).filter((r) => r && (!r.mode || r.mode === 'managed'));
+  const rewrite = moduleKeyPolicy(list.map((r) => (typeof r.module === 'string' ? `${r.module}.x.y` : '')));
+  const byAddress = new Map();
   const out = [];
-  const seen = new Set();
-  for (const r of Array.isArray(state?.resources) ? state.resources : []) {
-    if (!r || (r.mode && r.mode !== 'managed')) continue;
+  for (const r of list) {
     const type = String(r.type || '');
     const name = String(r.name || '');
     if (!/^[a-z0-9_]{1,80}$/.test(type) || !SAFE_NAME.test(name)) continue;
-    const module = typeof r.module === 'string' && SAFE_MODULE.test(r.module) ? stripIndexes(r.module) : '';
+    const mod = typeof r.module === 'string' && r.module ? rewrite(`${r.module}.${type}.${name}`) : { module: '', keys: [] };
+    const module = mod.module && SAFE_MODULE.test(mod.module) ? mod.module : '';
     const address = `${module ? `${module}.` : ''}${type}.${name}`;
-    if (seen.has(address)) continue;
-    seen.add(address);
     const instances = Array.isArray(r.instances) ? r.instances : [];
+    const deps = new Set();
+    for (const inst of instances) {
+      for (const d of Array.isArray(inst?.dependencies) ? inst.dependencies : []) {
+        if (typeof d !== 'string' || d.length > 400 || /(^|\.)data\./.test(stripIndexes(d))) continue;
+        const dep = rewrite(d).address;
+        if (dep !== address && SAFE_DEP.test(dep)) deps.add(dep);
+      }
+    }
+    const prev = byAddress.get(address);
+    if (prev) {
+      prev.count += Math.max(1, instances.length);
+      prev.dependencies = [...new Set([...prev.dependencies, ...deps])].sort();
+      if (instances.some((i) => i?.status === 'tainted')) prev.status = 'tainted';
+      continue;
+    }
     const first = instances[0] || {};
     const attrs = first.attributes && typeof first.attributes === 'object' ? first.attributes : {};
     const crnRaw = [attrs.crn, attrs.resource_crn].find((v) => typeof v === 'string');
     const crn = crnRaw && SAFE_CRN.test(crnRaw) && !isSensitive(first, 'crn') && !isSensitive(first, 'resource_crn') ? crnRaw : '';
     const id = type.startsWith('ibm_') && typeof attrs.id === 'string' && SAFE_ID.test(attrs.id) && !isSensitive(first, 'id') ? attrs.id : '';
     const regionRaw = String(crn.split(':')[5] || (typeof attrs.region === 'string' ? attrs.region : '') || (typeof attrs.location === 'string' ? attrs.location : '')).toLowerCase();
-    const deps = new Set();
-    for (const inst of instances) {
-      for (const d of Array.isArray(inst?.dependencies) ? inst.dependencies : []) {
-        const dep = stripIndexes(d);
-        if (typeof d === 'string' && !/(^|\.)data\./.test(dep) && dep !== address && dep.length <= 400) deps.add(dep);
-      }
-    }
-    out.push({
+    const entry = {
       address,
       type,
       name,
       ...(module ? { module } : {}),
+      ...(module && mod.keys.length ? { instance: mod.keys.join(' / ') } : {}),
       count: Math.max(1, instances.length),
       ...(id ? { id } : {}),
       ...(crn ? { crn } : {}),
       ...(SAFE_REGION.test(regionRaw) ? { region: regionRaw } : {}),
       dependencies: [...deps].sort(),
       ...(instances.some((i) => i?.status === 'tainted') ? { status: 'tainted' } : {})
-    });
+    };
+    byAddress.set(address, entry);
+    out.push(entry);
   }
   return out;
+}
+
+const SAFE_DEP = /^[A-Za-z0-9_.\-[\]"#/ ]{1,400}$/;
+
+/** Module call segments of a (keyed) module path, for matching module instances: ['module.a', 'module.b["x"]']. */
+function moduleSegs(module) {
+  return String(module || '').match(/module\.[A-Za-z0-9_-]+(?:\["[^"]*"\])?/g) || [];
+}
+
+/** The last module call of a node, in words: module.landing_zone.module.vpc["workload"] → "vpc workload". */
+function moduleWords(n) {
+  const last = moduleSegs(n.module).pop();
+  if (!last) return n.module ? '' : 'root';
+  const m = /^module\.([^[]+)(?:\["([^"]*)"\])?$/.exec(last);
+  return m ? [m[1], m[2]].filter(Boolean).join(' ') : '';
+}
+
+/**
+ * Give nodes that would read the same (same name and product) a `qualifier` that tells them apart, in the diagram
+ * and the text alternative: the module instance, else the module, else the configuration, else the type, else a
+ * number. Nodes that already read differently get none.
+ */
+export function disambiguate(nodes) {
+  const groups = new Map();
+  for (const n of nodes) {
+    delete n.qualifier;
+    const k = `${n.name}|${n.product || n.type}`;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(n);
+  }
+  const ways = [(n) => n.instance || '', moduleWords, (n) => n.config || '', (n) => String(n.type || '').replace(/^ibm_/, '')];
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const way = ways.find((f) => {
+      const vals = group.map(f);
+      return vals.every(Boolean) && new Set(vals).size === vals.length;
+    });
+    group.forEach((n, i) => { n.qualifier = way ? way(n) : `#${i + 1}`; });
+  }
+  return nodes;
 }
 
 /** A console link for a node: the service instance page for a CRN, else the project's configurations. */
@@ -182,10 +501,12 @@ export function buildGraph(resources, { style = DEFAULT_DIAGRAM_STYLE, projectId
       type: r.type,
       name: r.name,
       ...(r.module ? { module: r.module } : {}),
+      ...(r.instance ? { instance: r.instance } : {}),
       ...(configName ? { config: configName } : {}),
       lane: cls.lane,
       icon: cls.icon,
       product: cls.product,
+      ...(cls.service && cls.service !== cls.product ? { service: cls.service } : {}),
       region: r.region || 'global',
       ...(r.crn ? { crn: r.crn } : {}),
       ...(r.id ? { resourceId: r.id } : {}),
@@ -197,19 +518,45 @@ export function buildGraph(resources, { style = DEFAULT_DIAGRAM_STYLE, projectId
   }
   const drawn = new Set(nodes.map((n) => n.id));
   const plumbingIds = new Set(plumbingItems.map((p) => p.id));
+  // A dependency names a resource exactly, or (Terraform records dependencies without module keys) every instance
+  // of it: then the instances in the dependent's own module instance win, else all of them.
+  const byStripped = new Map();
+  for (const id of deps.keys()) {
+    const k = stripIndexes(id);
+    if (!byStripped.has(k)) byStripped.set(k, []);
+    byStripped.get(k).push(id);
+  }
+  const moduleOfId = new Map(list.map((r) => [`${configName ? `${configName}:` : ''}${r.address}`, r.module || '']));
+  const resolve = (d, fromId) => {
+    if (deps.has(d)) return [d];
+    const cands = byStripped.get(stripIndexes(d)) || [];
+    if (cands.length < 2) return cands;
+    const mine = moduleSegs(moduleOfId.get(fromId));
+    const shared = (id) => {
+      const theirs = moduleSegs(moduleOfId.get(id));
+      let i = 0;
+      while (i < mine.length && i < theirs.length && mine[i] === theirs[i]) i += 1;
+      return i;
+    };
+    const best = Math.max(...cands.map(shared));
+    return cands.filter((id) => shared(id) === best);
+  };
   const edges = new Map();
   for (const n of nodes) {
     // Walk through plumbing (an app → its authorization policy → the bucket becomes app → bucket).
-    const stack = [...(deps.get(n.id) || [])];
+    const stack = (deps.get(n.id) || []).map((d) => [d, n.id]);
     const seen = new Set();
     while (stack.length) {
-      const d = stack.pop();
-      if (seen.has(d)) continue;
-      seen.add(d);
-      if (drawn.has(d) && d !== n.id) edges.set(`${n.id}>${d}`, { from: n.id, to: d });
-      else if (plumbingIds.has(d)) stack.push(...(deps.get(d) || []));
+      const [d, via] = stack.pop();
+      for (const t of resolve(d, via)) {
+        if (seen.has(t)) continue;
+        seen.add(t);
+        if (drawn.has(t) && t !== n.id) edges.set(`${n.id}>${t}`, { from: n.id, to: t });
+        else if (plumbingIds.has(t)) stack.push(...(deps.get(t) || []).map((x) => [x, t]));
+      }
     }
   }
+  disambiguate(nodes);
   return {
     nodes: nodes.slice(0, MAX_NODES),
     edges: [...edges.values()].filter((e) => drawn.has(e.from) && drawn.has(e.to)).sort((a, b) => (`${a.from}>${a.to}` < `${b.from}>${b.to}` ? -1 : 1)),
@@ -390,7 +737,7 @@ export function createArchitectureService({ config, projectsService, store, stat
     if (usable.length) {
       const parts = usable.map((c) => buildGraph(c.resources, { style, projectId: proj.id, configName: multi ? c.name : '' }));
       graph = {
-        nodes: parts.flatMap((p) => p.nodes).slice(0, MAX_NODES),
+        nodes: disambiguate(parts.flatMap((p) => p.nodes)).slice(0, MAX_NODES),
         edges: parts.flatMap((p) => p.edges),
         plumbing: {
           count: parts.reduce((a, p) => a + p.plumbing.count, 0),

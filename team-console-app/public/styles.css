@@ -1590,7 +1590,10 @@ input:disabled + span,
 .tc-code-copy { position: absolute; top: 50%; right: 0; transform: translateY(-50%); min-width: 44px; min-height: 44px; padding: 0; border: 0; background: transparent; color: var(--tc-ink-secondary); opacity: 0.75; }
 .tc-code-block.is-multiline .tc-code-copy { top: 0; transform: none; }
 .tc-code-copy:hover, .tc-code-copy:focus-visible { opacity: 1; color: var(--tc-ink-primary); }
-.tc-copy-field { display: flex; align-items: center; min-height: 44px; border-radius: 8px; background: var(--tc-surface-subtle); }
+.tc-copy-field { display: flex; align-items: center; min-height: 44px; }
+/* The field layer (Carbon field-02): a step darker than the drawer surface, with a bottom edge in the secondary ink
+   (at least 3:1 against the surface in every theme). test/themes.test.js checks both. */
+.tc-copy-field { background: color-mix(in srgb, var(--tc-ink-primary) 10%, var(--tc-surface-subtle)); box-shadow: inset 0 -1px 0 var(--tc-ink-secondary); border-radius: 8px 8px 0 0; }
 .tc-copy-field-text { display: block; flex: 1; min-width: 0; padding: 0.55rem 3rem 0.55rem 0.75rem; overflow-x: auto; white-space: nowrap; background: none; font-size: 0.8rem; }
 .tc-copy-field.is-wrap .tc-copy-field-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .tc-code-inline-copy { cursor: pointer; border-radius: 4px; transition: background-color 120ms ease; }
@@ -3565,7 +3568,7 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   color: var(--tc-ink-primary);
 }
 
-/* Profile drawer IBM Cloud Shortcuts API-reference rows */
+/* Profile drawer IBM Cloud admin links: group labels */
 .tc-shortcuts-ref-group {
   font-size: 0.73rem;
   font-weight: 600;
@@ -4353,12 +4356,10 @@ p a[href], li a[href], dd a[href], td a[href], .tc-footer a[href], .tc-notes-vie
 /* 1.4.6 Contrast (Enhanced): no faded text. Status and helper text use their full token color. */
 .tc-status-text, .tc-status-arrow { opacity: 1; }
 
-/* 2.3.3 Animation from Interactions: the OS "reduce motion" setting, or Account → Reduce motion, turns every
-   animation and transition off. */
+/* 2.3.3 Animation from Interactions: the system "reduce motion" setting turns every animation and transition off. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
-html.tc-reduce-motion *, html.tc-reduce-motion *::before, html.tc-reduce-motion *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 
 /* Windows High Contrast and other forced-color modes: borders, rings, icons and state stay visible in system colors. */
 @media (forced-colors: active) {
@@ -4437,13 +4438,23 @@ html { scroll-padding-bottom: 4.5rem; }
 .tc-connect-pane.is-revealed { animation: tc-fade-in 180ms ease-out; }
 @media (prefers-reduced-motion: reduce) { .tc-connect-pane.is-revealed { animation: none; } }
 /* Connect: three stacked collapsibleSections with filled header bars (one style; no tinted bands). */
-.tc-connect-ways { display: flex; flex-direction: column; gap: 0.6rem; }
-.tc-connect-ways > .tc-settings-accordion { overflow: hidden; }
-.tc-connect-ways > .tc-settings-accordion > .tc-settings-accordion-head { width: 100%; min-height: 44px; text-align: left; background: var(--tc-surface-subtle); border: 0; border-radius: 0; font: inherit; color: inherit; }
-.tc-connect-ways > .tc-settings-accordion > .tc-settings-accordion-head:hover { background: color-mix(in srgb, var(--tc-ink-secondary) 10%, var(--tc-surface)); border-radius: 0; }
-.tc-connect-ways > .tc-settings-accordion.is-open > .tc-settings-accordion-body { animation: tc-fade-in 180ms ease-out; }
-@media (prefers-reduced-motion: reduce) { .tc-connect-ways > .tc-settings-accordion.is-open > .tc-settings-accordion-body { animation: none; } .tc-connect-ways .tc-settings-accordion-caret { transition: none; } }
-@media (forced-colors: active) { .tc-connect-ways > .tc-settings-accordion > .tc-settings-accordion-head { background: ButtonFace; color: ButtonText; } }
+.tc-connect-ways, .tc-profile-sections { display: flex; flex-direction: column; gap: 0.6rem; }
+:is(.tc-connect-ways, .tc-profile-sections) > .tc-settings-accordion { overflow: hidden; }
+:is(.tc-connect-ways, .tc-profile-sections) > .tc-settings-accordion > .tc-settings-accordion-head { width: 100%; min-height: 44px; text-align: left; background: var(--tc-surface-subtle); border: 0; border-radius: 0; font: inherit; color: inherit; }
+:is(.tc-connect-ways, .tc-profile-sections) > .tc-settings-accordion > .tc-settings-accordion-head:hover { background: color-mix(in srgb, var(--tc-ink-secondary) 10%, var(--tc-surface)); border-radius: 0; }
+:is(.tc-connect-ways, .tc-profile-sections) > .tc-settings-accordion.is-open > .tc-settings-accordion-body { animation: tc-fade-in 180ms ease-out; }
+@media (prefers-reduced-motion: reduce) { :is(.tc-connect-ways, .tc-profile-sections) > .tc-settings-accordion.is-open > .tc-settings-accordion-body { animation: none; } :is(.tc-connect-ways, .tc-profile-sections) .tc-settings-accordion-caret { transition: none; } }
+@media (forced-colors: active) { :is(.tc-connect-ways, .tc-profile-sections) > .tc-settings-accordion > .tc-settings-accordion-head { background: ButtonFace; color: ButtonText; } }
+
+/* Profile drawer header: avatar with Change under it, left of the name (+ Admin tag) and the email. At 360px the
+   name and email wrap (long addresses break anywhere); nothing scrolls sideways. */
+.tc-profile-head-avatar { display: flex; flex-direction: column; align-items: center; gap: 0.15rem; flex: none; }
+.tc-profile-head-avatar .tc-avatar { width: 56px; height: 56px; font-size: 1.05rem; }
+.tc-profile-head-avatar .tc-profile-change-photo { min-height: 44px; min-width: 44px; padding: 0 0.5rem; }
+.tc-drawer-head:has(.tc-profile-head-avatar) .tc-drawer-title-wrap { flex: 1; min-width: 0; align-self: center; }
+.tc-drawer-head:has(.tc-profile-head-avatar) :is(.tc-drawer-title, .tc-drawer-sub) { overflow-wrap: anywhere; }
+.tc-profile-admin-tag { vertical-align: middle; margin-left: 0.25rem; }
+@media (forced-colors: active) { .tc-copy-field { border: 1px solid CanvasText; } }
 .tc-member-skills { display: flex; flex-direction: column; gap: 0.6rem; }
 .tc-member-skill { display: flex; flex-direction: column; gap: 0.4rem; }
 .tc-member-skill-steps { margin: 0; padding-left: 1.2rem; }

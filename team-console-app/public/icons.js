@@ -604,6 +604,11 @@ export function activeIconPack() {
   return activePack.id;
 }
 
+/** The active pack's glyphs ({ attrs, icons }) for renderers that draw their own SVG, or null for Carbon. */
+export function activeIconPackGlyphs() {
+  return activePack.icons ? { attrs: activePack.attrs, icons: activePack.icons } : null;
+}
+
 /** The pack's SVG for a neutral name at the given size, or '' when the active pack doesn't map it. */
 export function packIconSvg(neutral, size = 22, extra = '') {
   const inner = activePack.icons?.[neutral];

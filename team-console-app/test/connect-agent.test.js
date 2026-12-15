@@ -131,10 +131,10 @@ test('UI: one path, status polling, keys behind Other ways to connect, profile h
   assert.match(app, /\{ id: 'ci', name: 'CI \/ scripts' \}/);
   assert.match(fn, /Agent Kit \(skills and docs as files\)/);
   assert.match(fn, /a\.kind === 'json'[\s\S]*ui\.codeBlock\(a\.text\)[\s\S]*Save it as \$\{a\.file\} in your project/);
-  // Profile: name and email only in the drawer header.
-  const prof = app.slice(app.indexOf('function openProfileDrawer('), app.indexOf('const accountLinks', app.indexOf('function openProfileDrawer(')));
-  assert.match(prof, /openDrawer\('profile', user\.name \|\| 'Account & CLI', user\.email \|\| ''/);
-  assert.doesNotMatch(prof, /text: user\.name|text: user\.email|createAvatarElement/);
+  // Profile: name and email only in the drawer header (the avatar joins them there, see a11y.test.js).
+  const prof = app.slice(app.indexOf('function openProfileDrawer('), app.indexOf('function openEditShortcutsDrawer('));
+  assert.match(prof, /openDrawer\('profile', user\.name \|\| 'Your profile', user\.email \|\| ''/);
+  assert.doesNotMatch(prof, /text: user\.name|text: user\.email/);
 });
 
 test('Copy and links: copy icon inside the grey box, always shown, pointer cursor; Markdown links have no ↗', async () => {

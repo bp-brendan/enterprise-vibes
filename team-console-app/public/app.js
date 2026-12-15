@@ -214,9 +214,15 @@ function createExternalLink(url, content, { className = '', title = '' } = {}) {
   return a;
 }
 
+/* Profile → Accessibility → Keep notifications until dismissed (WCAG 2.2.1), remembered on this device. */
+const KEEP_TOASTS_KEY = 'tc-keep-notifications';
+function keepToasts() {
+  try { return localStorage.getItem(KEEP_TOASTS_KEY) === '1'; } catch { return false; }
+}
+
 /** A short message at the bottom of the page; `action` adds one button (for example Retry). See ui.toast. */
 function showToast(msg, { action = null } = {}) {
-  ui.toast($('tc-toast'), msg, { action });
+  ui.toast($('tc-toast'), msg, { action, persistent: keepToasts() });
 }
 
 async function copyText(text, label = 'Copied to clipboard', triggerEl = null) {
@@ -3435,6 +3441,8 @@ function openDrawer(key, title, subtitle, widthPx, renderFn) {
   clearDirty();
   closeProjectStatusPopover();
   drawerController().element.classList.remove('tc-drawer-full');
+  // Only the Profile drawer adds an avatar to the shared header: take it away for every other panel.
+  drawerController().element.querySelector('.tc-profile-head-avatar')?.remove();
   state.activeDrawer = key;
   drawerController().open(key, title, subtitle, widthPx, renderFn);
 }
@@ -8806,15 +8814,11 @@ function openAboutDrawer() {
   });
 }
 
-/* Reduce motion: the OS setting always applies; this personal switch (Account) turns animations off here too. */
-const REDUCE_MOTION_KEY = 'tc-reduce-motion';
-function applyReduceMotion() {
-  let on = false;
-  try { on = localStorage.getItem(REDUCE_MOTION_KEY) === '1'; } catch { /* private mode */ }
-  document.documentElement.classList.toggle('tc-reduce-motion', on);
-  return on;
+/* Profile sections remember which are open for this browser session. */
+const PROFILE_OPEN_KEY = 'tc-profile-open';
+function profileOpenState() {
+  try { return JSON.parse(sessionStorage.getItem(PROFILE_OPEN_KEY) || '{}') || {}; } catch { return {}; }
 }
-applyReduceMotion();
 
 function openProfileDrawer() {
   const me = state.me || {};
@@ -8822,117 +8826,61 @@ function openProfileDrawer() {
   const region = me.region || 'us-south';
   const rgFlag = me.resourceGroupId ? ` -g ${me.resourceGroupId}` : '';
 
-  openDrawer('profile', user.name || 'Account & CLI', user.email || '', 460, (body) => {
+  openDrawer('profile', user.name || 'Your profile', user.email || '', 460, (body) => {
     const methodLabel =
       user.method === 'demo-mode' || me.demoMode
-        ? 'Local demo mode'
+        ? 'local demo mode'
         : user.method === 'saml'
-          ? 'Company SSO (SAML 2.0)'
+          ? 'company SSO (SAML 2.0)'
           : 'IBM Cloud App ID';
 
-    const profileAvatarEditor = el('div', { class: 'tc-list-box', hidden: true });
-    const togglePhoto = () => {
-      if (!profileAvatarEditor.hidden) {
-        profileAvatarEditor.hidden = true;
-        return;
+    // Header: avatar (photo or initials) with Change under it, then the name (+ Admin tag) and email on its own line.
+    // The avatar editor saves as soon as a file is picked, so nothing in this drawer can hold unsaved edits.
+    const profileAvatarEditor = el('div', { class: 'tc-list-box', id: 'tc-profile-avatar-editor', hidden: true });
+    const changeBtn = ui.toggleButton({
+      labels: ['Change', 'Change'],
+      controls: 'tc-profile-avatar-editor',
+      className: 'tc-btn-subtle tc-btn-xs tc-profile-change-photo',
+      onToggle: (open) => {
+        if (!open) { profileAvatarEditor.hidden = true; return; }
+        renderInlineAvatarEditor(profileAvatarEditor, user.avatarUrl || '', async () => {
+          await loadWorkspace();
+          openProfileDrawer();
+        });
+        profileAvatarEditor.querySelector('input[type="file"]')?.focus();
       }
-      renderInlineAvatarEditor(profileAvatarEditor, user.avatarUrl || '', async () => {
-        await loadWorkspace();
-        openProfileDrawer();
+    });
+    // The visible word starts the name (WCAG 2.5.3). The editor's own Close keeps the toggle in step.
+    changeBtn.setAttribute('aria-label', 'Change your photo');
+    profileAvatarEditor.addEventListener('click', () => setTimeout(() => changeBtn.setExpanded(!profileAvatarEditor.hidden), 0));
+    const titleEl = $('tc-drawer-title');
+    titleEl.closest('.tc-drawer-head')?.prepend(
+      el('div', { class: 'tc-profile-head-avatar' }, [
+        createAvatarElement({ name: user.name, email: user.email, initials: user.initials, avatarUrl: user.avatarUrl || '', size: 'lg' }),
+        changeBtn
+      ])
+    );
+    if (isAdmin()) titleEl.append(' ', el('span', { class: 'tc-tag tc-tag-green tc-profile-admin-tag', text: 'Admin' }));
+
+    // Every body section is a collapsibleSection; empty ones are left out. Open state lives in sessionStorage.
+    const openState = profileOpenState();
+    const section = (id, title, children, defaultOpen = false) => {
+      const kids = children.filter(Boolean);
+      if (!kids.length) return null;
+      return ui.collapsibleSection({
+        title,
+        id: `tc-profile-${id}`,
+        open: openState[id] ?? defaultOpen,
+        children: kids,
+        onToggle: (open) => {
+          openState[id] = open;
+          try { sessionStorage.setItem(PROFILE_OPEN_KEY, JSON.stringify(openState)); } catch { /* private mode */ }
+        }
       });
     };
+    const labelled = (label, node) => el('div', {}, [el('div', { class: 'tc-muted-sm', text: label }), node]);
 
-    // The drawer header already shows the name and email: this row adds only sign-in, role and the photo.
-    const userCard = el('div', { class: 'tc-list-box tc-profile-meta' }, [
-      el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:0.65rem;flex-wrap:wrap;' }, [
-        el('span', { class: 'tc-muted-sm', text: `Sign-in: ${methodLabel}` }),
-        el('div', { class: 'tc-btn-group', style: 'align-items:center;' }, [
-          el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Change photo', onClick: togglePhoto }),
-          el('span', { class: `tc-state-pill ${isAdmin() ? 'tone-green' : 'tone-neutral'}`, text: isAdmin() ? 'Admin' : 'User' })
-        ])
-      ]),
-      me.demoMode
-        ? el('div', { class: 'tc-btn-group' }, [
-            el('button', {
-              type: 'button',
-              class: 'tc-btn-subtle tc-btn-xs',
-              text: `Switch demo role to ${isAdmin() ? 'User' : 'Admin'}`,
-              onClick: async () => {
-                const nextRole = isAdmin() ? 'user' : 'admin';
-                await api('/api/demo/role', { method: 'POST', body: JSON.stringify({ role: nextRole }) });
-                await loadWorkspace();
-                openProfileDrawer();
-                showToast(`Switched demo role to ${nextRole === 'admin' ? 'Admin' : 'User'}`);
-              }
-            })
-          ])
-        : null
-    ]);
-
-    const accountLinks = el('div', { class: 'tc-list-box' }, [
-      el('strong', { style: 'font-size:0.86rem;', text: 'IBM Cloud Profile & IAM' }),
-      el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
-        createExternalLink('https://cloud.ibm.com/user/profile', 'IBM Cloud Profile ↗', { className: 'tc-btn-subtle tc-btn-xs' }),
-        createExternalLink('https://cloud.ibm.com/iam/apikeys', 'API Keys ↗', { className: 'tc-btn-subtle tc-btn-xs' }),
-        createExternalLink('https://cloud.ibm.com/iam/groups', 'IAM Access Groups ↗', { className: 'tc-btn-subtle tc-btn-xs' }),
-        createExternalLink('https://cloud.ibm.com/', 'Open in IBM Cloud Console ↗', { className: 'tc-btn-subtle tc-btn-xs' })
-      ])
-    ]);
-
-    const cliCommands = [
-      ['SSO login & target', `ibmcloud login --sso -r ${region}${rgFlag}`],
-      ['Target region', `ibmcloud target -r ${region}${rgFlag}`],
-      ['List IBM Cloud Projects', 'ibmcloud project list'],
-      ['List IAM Access Groups', 'ibmcloud iam access-groups']
-    ];
-    const cliBox = el('div', { class: 'tc-list-box' }, [
-      el('strong', { style: 'font-size:0.86rem;', text: 'IBM Cloud CLI Quick Commands' })
-    ]);
-    for (const [label, cmd] of cliCommands) {
-      cliBox.appendChild(el('div', {}, [el('div', { class: 'tc-muted-sm', text: label }), ui.copyField(cmd, { ariaLabel: `Copy ${label}` })]));
-    }
-
-    const metaRows = [
-      ['Region', region],
-      me.accountId ? ['Account ID', me.accountId] : null,
-      me.resourceGroupId ? ['Resource Group ID', me.resourceGroupId] : null,
-      me.teamCatalogId ? ['Team catalog ID', me.teamCatalogId] : null,
-      me.usersAccessGroupId ? ['Users Access Group ID', me.usersAccessGroupId] : null,
-      me.adminsAccessGroupId ? ['Admins Access Group ID', me.adminsAccessGroupId] : null,
-      ['Console API Base', me.apiBaseUrl || window.location.origin],
-      ['MCP Endpoint', me.mcpUrl || `${window.location.origin}/mcp`],
-      ['CBR Mode', me.cbrEnforcementMode || 'disabled']
-    ].filter(Boolean);
-
-    const apiBox = el('div', { class: 'tc-list-box' }, [
-      el('strong', { style: 'font-size:0.86rem;', text: 'Workspace & API Reference' })
-    ]);
-    for (const [k, v] of metaRows) {
-      apiBox.appendChild(el('div', {}, [el('div', { class: 'tc-muted-sm', text: k }), ui.copyField(v, { ariaLabel: `Copy ${k}` })]));
-    }
-
-    const adminGroups = Array.isArray(me.adminLinks) ? me.adminLinks : [];
-    const shortcutsBox = adminGroups.length
-      ? el('div', { class: 'tc-list-box' }, [
-          el('div', { style: 'display:flex;justify-content:space-between;align-items:baseline;gap:0.5rem;' }, [
-            el('strong', { style: 'font-size:0.86rem;', text: 'IBM Cloud Shortcuts' }),
-            el('span', { class: 'tc-muted-sm', text: 'Deep-link reference' })
-          ]),
-          ...adminGroups.flatMap((grp) => [
-            el('div', { class: 'tc-shortcuts-ref-group', text: grp.group || 'Links' }),
-            ...(grp.items || []).map((item) =>
-              el('div', {}, [
-                el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:0.5rem;' }, [
-                  el('div', { style: 'font-size:0.82rem;font-weight:600;', text: item.label }),
-                  createExternalLink(item.url, 'Open ↗', { className: 'tc-btn-subtle tc-btn-xs' })
-                ]),
-                ui.copyField(item.url, { ariaLabel: `Copy ${item.label}` })
-              ])
-            )
-          ])
-        ])
-      : null;
-
+    // Account: how you signed in, the demo role switch, Log out and (Admins) Sign everyone out.
     const logoutBtn = el('button', {
       type: 'button',
       class: 'tc-btn-subtle tc-btn-danger',
@@ -8951,7 +8899,6 @@ function openProfileDrawer() {
         }
       }
     });
-
     // Admins: end every session (for example after a lost laptop). Ordinary Log out ends only this one.
     const signOutAllBtn = isRealAdmin() && !me.demoMode
       ? ui.confirmButton({
@@ -8968,18 +8915,104 @@ function openProfileDrawer() {
           }
         })
       : null;
-    const motion = ui.switchField({
-      label: 'Reduce motion',
-      help: 'Turns off animations and transitions in Teamspace on this device (your system setting also does).',
-      checked: applyReduceMotion(),
+    const demoRoleBtn = me.demoMode
+      ? el('button', {
+          type: 'button',
+          class: 'tc-btn-subtle tc-btn-xs',
+          text: `Switch demo role to ${isAdmin() ? 'User' : 'Admin'}`,
+          onClick: async () => {
+            const nextRole = isAdmin() ? 'user' : 'admin';
+            await api('/api/demo/role', { method: 'POST', body: JSON.stringify({ role: nextRole }) });
+            await loadWorkspace();
+            openProfileDrawer();
+            showToast(`Switched demo role to ${nextRole === 'admin' ? 'Admin' : 'User'}`);
+          }
+        })
+      : null;
+    const accountSection = section('account', 'Account', [
+      el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: `Signed in with ${methodLabel}.` }),
+      el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [demoRoleBtn, logoutBtn, signOutAllBtn].filter(Boolean))
+    ], true);
+
+    // Your AI allowance and agent keys: only what this person actually has.
+    const usage = state.aiUsage;
+    const aiOn = state.config?.aiEnabled !== false && usage?.aiEnabled !== false;
+    const myCap = Number(usage?.person?.cap || 0);
+    const allowanceLine = aiOn && usage
+      ? el('p', {
+          class: 'tc-muted-sm',
+          style: 'margin:0;',
+          text: `${formatTokens(usage.person?.used || 0)}${myCap > 0 ? ` of ${formatTokens(myCap)}` : ''} tokens used this month${myCap > 0 ? '' : ' (no personal cap)'}${usage.resetsOn ? `. Resets ${new Date(`${usage.resetsOn}T00:00:00Z`).toLocaleDateString(undefined, { month: 'long', day: 'numeric', timeZone: 'UTC' })}.` : '.'}`
+        })
+      : null;
+    const canMintKeys = aiOn && (isAdmin() || state.config?.mcpUserTokensEnabled !== false);
+    const keysBtn = canMintKeys
+      ? el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Manage your agent keys', onClick: () => openConnectAiDrawer('access') })
+      : null;
+    const aiTitle = allowanceLine && keysBtn ? 'Your AI allowance and agent keys' : allowanceLine ? 'Your AI allowance' : 'Your agent keys';
+    const aiSection = section('ai', aiTitle, [allowanceLine, keysBtn ? el('div', { class: 'tc-btn-group' }, [keysBtn]) : null]);
+
+    const cliCommands = [
+      ['Sign in with SSO and target', `ibmcloud login --sso -r ${region}${rgFlag}`],
+      ['Target the region', `ibmcloud target -r ${region}${rgFlag}`],
+      ['List projects', 'ibmcloud project list'],
+      ['List access groups', 'ibmcloud iam access-groups']
+    ];
+    const cliSection = section('cli', 'IBM Cloud CLI commands', cliCommands.map(([label, cmd]) => labelled(label, ui.copyField(cmd, { ariaLabel: `Copy ${label}` }))));
+
+    const linksSection = section('links', 'IBM Cloud links', [
+      el('div', { class: 'tc-btn-group', style: 'flex-wrap:wrap;' }, [
+        createExternalLink('https://cloud.ibm.com/user/profile', 'Your IBM Cloud profile ↗', { className: 'tc-btn-subtle tc-btn-xs' }),
+        createExternalLink('https://cloud.ibm.com/iam/apikeys', 'API keys ↗', { className: 'tc-btn-subtle tc-btn-xs' }),
+        createExternalLink('https://cloud.ibm.com/iam/groups', 'Access groups ↗', { className: 'tc-btn-subtle tc-btn-xs' }),
+        createExternalLink('https://cloud.ibm.com/', 'IBM Cloud console ↗', { className: 'tc-btn-subtle tc-btn-xs' })
+      ])
+    ]);
+
+    // Admins: the deep-link reference (grouped, each with Open and its copyable URL).
+    const adminGroups = Array.isArray(me.adminLinks) ? me.adminLinks : [];
+    const adminLinksSection = section('admin-links', 'IBM Cloud admin links', adminGroups.flatMap((grp) => [
+      el('div', { class: 'tc-shortcuts-ref-group', text: grp.group || 'Links' }),
+      ...(grp.items || []).map((item) =>
+        el('div', {}, [
+          el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:0.5rem;' }, [
+            el('div', { style: 'font-size:0.82rem;font-weight:600;min-width:0;overflow-wrap:anywhere;', text: item.label }),
+            createExternalLink(item.url, 'Open ↗', { className: 'tc-btn-subtle tc-btn-xs' })
+          ]),
+          ui.copyField(item.url, { ariaLabel: `Copy ${item.label} link` })
+        ])
+      )
+    ]));
+
+    const metaRows = [
+      ['Region', region],
+      me.accountId ? ['Account ID', me.accountId] : null,
+      me.resourceGroupId ? ['Resource group ID', me.resourceGroupId] : null,
+      me.teamCatalogId ? ['Team catalog ID', me.teamCatalogId] : null,
+      me.usersAccessGroupId ? ['Users access group ID', me.usersAccessGroupId] : null,
+      me.adminsAccessGroupId ? ['Admins access group ID', me.adminsAccessGroupId] : null,
+      ['Teamspace API base URL', me.apiBaseUrl || window.location.origin],
+      ['MCP endpoint', me.mcpUrl || `${window.location.origin}/mcp`],
+      ['Context-based restrictions mode', me.cbrEnforcementMode || 'disabled']
+    ].filter(Boolean);
+    const referenceSection = section('reference', 'Workspace and API reference', metaRows.map(([k, v]) => labelled(k, ui.copyField(v, { ariaLabel: `Copy ${k}` }))));
+
+    const keepToastsSwitch = ui.switchField({
+      label: 'Keep notifications until dismissed',
+      help: 'Messages at the bottom of the page stay until you close them, on this device.',
+      checked: keepToasts(),
       onChange: (on) => {
-        try { localStorage.setItem(REDUCE_MOTION_KEY, on ? '1' : '0'); } catch { /* private mode */ }
-        applyReduceMotion();
+        try { localStorage.setItem(KEEP_TOASTS_KEY, on ? '1' : '0'); } catch { /* private mode */ }
       }
     });
-    const prefs = el('div', { class: 'tc-list-box' }, [el('strong', { style: 'font-size:0.86rem;', text: 'Display' }), motion]);
+    const a11ySection = section('a11y', 'Accessibility', [keepToastsSwitch]);
+
     const aboutBtn = el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'About Teamspace', onClick: openAboutDrawer });
-    body.append(userCard, profileAvatarEditor, prefs, accountLinks, cliBox, apiBox, shortcutsBox, el('div', { class: 'tc-btn-group' }, [logoutBtn, signOutAllBtn, aboutBtn].filter(Boolean)));
+    body.append(
+      profileAvatarEditor,
+      el('div', { class: 'tc-profile-sections' }, [accountSection, aiSection, cliSection, linksSection, adminLinksSection, referenceSection, a11ySection].filter(Boolean)),
+      el('div', { class: 'tc-btn-group' }, [aboutBtn])
+    );
   });
 }
 

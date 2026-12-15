@@ -2,7 +2,8 @@
 // arrow keys, wheel and pinch, + and -), Fit, Reset, a minimap, an inspect panel, downloads (SVG, PNG 2×, Mermaid,
 // JSON, text description, IBM Cloud catalog SVG), keyboard-focusable resources and a visually hidden text description. app.js passes its helpers in with initArchitectureUi(), so
 // this module adds no globals. The picture comes from architectureLayout.js, the same renderer the server uses.
-import { catalogSvgProblems, layoutGraph, nodeBadges, nodeLabel, renderSvg, toCatalogSvg, toMermaid, toText } from './architectureLayout.js';
+import { catalogFit, catalogSvgProblems, catalogSvgWarnings, layoutGraph, nodeBadges, nodeLabel, nodeTitle, overviewGraph, renderSvg, toCatalogSvg, toMermaid, toText } from './architectureLayout.js';
+import { activeIconPackGlyphs } from './icons.js';
 
 let h = null;
 /** Helpers from app.js: { api, ui, el, openDrawer, isAdmin, showToast, createExternalLink, skeletonLines, getProject, drawerEl, diagramIcon } */
@@ -171,8 +172,9 @@ async function renderViewer(body, projectId, projectName) {
       ...lanesInUse.flatMap((lane) => [
         el('h4', { text: style.names?.[lane] || lane }),
         el('ul', {}, data.nodes.filter((n) => n.lane === lane).sort((a, b) => String(a.name).localeCompare(String(b.name))).map((n) => {
-          const deps = data.edges.filter((e) => e.from === n.id).map((e) => data.nodes.find((x) => x.id === e.to)?.name).filter(Boolean);
-          return el('li', { text: `${nodeLabel(n, style)}${deps.length ? `; depends on ${deps.join(', ')}` : ''}` });
+          const deps = data.edges.filter((e) => e.from === n.id).map((e) => data.nodes.find((x) => x.id === e.to)).filter(Boolean).map(nodeTitle);
+          const lonely = data.edges.length && !data.edges.some((e) => e.from === n.id || e.to === n.id);
+          return el('li', { text: `${nodeLabel(n, style)}, ${n.type}${n.module ? `, module ${n.module}` : ''}${deps.length ? `; depends on ${deps.join(', ')}` : ''}${lonely ? '; not connected' : ''}` });
         }))
       ]),
       data.plumbing?.count ? el('p', { text: `Access and policies (${data.plumbing.count}): ${data.plumbing.groups.map((g) => `${g.label} (${g.count})`).join(', ')}.` }) : null
@@ -209,16 +211,42 @@ async function renderViewer(body, projectId, projectName) {
       requestAnimationFrame(fit);
     }, { 'aria-pressed': 'false' });
     const fileBase = fileSafe(data.project?.name);
-    const catalogDownload = async () => {
-      const [regular, semibold] = await Promise.all([fileBase64('/fonts/plex-sans/400.woff2'), fileBase64('/fonts/plex-sans/600.woff2')]);
-      const svg = toCatalogSvg(layout, style, { title, description: text, fonts: { regular, semibold } });
+    // IBM Plex Sans is always embedded (fetched once); a diagram too big for the 1584px artboard would scale its text
+    // under 12px, so the viewer says so and offers the overview (one box per product) or the full diagram anyway.
+    let plex = null;
+    const catalogSvgFor = async (g, l) => {
+      plex ||= await Promise.all([fileBase64('/fonts/plex-sans/400.woff2'), fileBase64('/fonts/plex-sans/600.woff2')]);
+      return toCatalogSvg(l, style, { title: g.overview ? `${title} (overview)` : title, description: toText(g, style), fonts: { regular: plex[0], semibold: plex[1] } });
+    };
+    const saveCatalog = async (overview) => {
+      const g = overview ? overviewGraph(data) : data;
+      const l = overview ? layoutGraph(g, style) : layout;
+      const svg = await catalogSvgFor(g, l);
       const problems = catalogSvgProblems(svg);
       if (problems.length) {
         h.showToast(`Couldn’t make a catalog-ready SVG: ${problems[0]}`);
         return;
       }
-      download(`${fileBase}-architecture.svg`, new Blob([svg], { type: 'image/svg+xml' }));
-      h.showToast('Saved. Upload it in Catalog Management → your offering → Architecture.');
+      download(`${fileBase}-architecture${overview ? '-overview' : ''}.svg`, new Blob([svg], { type: 'image/svg+xml' }));
+      const warn = catalogSvgWarnings(svg, l);
+      h.showToast(warn.length ? `Saved, but ${warn.join('; ')}.` : 'Saved. Upload it in Catalog Management → your offering → Architecture.');
+    };
+    const catalogNote = el('div', { class: 'tc-arch-catalog-note', hidden: true });
+    const catalogDownload = async () => {
+      const fitInfo = catalogFit(layout);
+      if (fitInfo.readable) return saveCatalog(false);
+      const ov = catalogFit(layoutGraph(overviewGraph(data), style));
+      catalogNote.replaceChildren(ui.notice({
+        tone: 'warning',
+        title: 'Text would be too small in the catalog',
+        text: `Scaled to the catalog’s 1584px width, this diagram’s smallest text would be ${fitInfo.minText}px (under 12px). The overview groups resources by product${ov.readable ? ' and stays readable' : `, with ${ov.minText}px text`}.`,
+        children: [el('div', { class: 'tc-btn-group' }, [
+          el('button', { type: 'button', class: 'tc-btn-primary tc-btn-sm', text: 'Download the overview', onClick: () => { catalogNote.hidden = true; saveCatalog(true); } }),
+          el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Download full diagram anyway', onClick: () => { catalogNote.hidden = true; saveCatalog(false); } })
+        ])]
+      }));
+      catalogNote.hidden = false;
+      catalogNote.querySelector('button')?.focus();
     };
     const downloads = ui.overflowMenu({
       label: 'Download',
@@ -259,11 +287,11 @@ async function renderViewer(body, projectId, projectName) {
     });
     const bar = el('div', { class: 'tc-arch-bar' }, [diagramTools, el('div', { class: 'tc-arch-bar-end' }, [refreshBtn, catalogBtn, downloads])]);
 
-    root.replaceChildren(summary, ...(styleNotes()), bar, help, diagramView, srDesc, ...(h.isAdmin() ? [adminSection()] : []));
+    root.replaceChildren(summary, ...(styleNotes()), bar, catalogNote, help, diagramView, srDesc, ...(h.isAdmin() ? [adminSection()] : []));
 
     // ----- drawing -----
     function svgFor(sel, { theme: th = theme, interactive = false } = {}) {
-      return renderSvg(layout, style, { title, description: text.split('\n')[0], selected: sel, theme: th, interactive });
+      return renderSvg(layout, style, { title, description: text.split('\n')[0], selected: sel, theme: th, interactive, iconPack: activeIconPackGlyphs() });
     }
     const nodeEl = (id) => [...world.querySelectorAll('[data-node-id]')].find((n) => n.getAttribute('data-node-id') === id);
     function paint() {
@@ -494,7 +522,7 @@ async function renderViewer(body, projectId, projectName) {
       const badges = nodeBadges(n);
       inspect.replaceChildren(...[
         el('div', { class: 'tc-arch-inspect-head' }, [
-          el('h3', { class: 'tc-arch-inspect-title', text: n.name }),
+          el('h3', { class: 'tc-arch-inspect-title', text: nodeTitle(n) }),
           el('button', { type: 'button', class: 'tc-btn-subtle tc-arch-btn', text: 'Clear', 'aria-label': 'Clear selection', onClick: () => { select(''); canvas.focus(); } })
         ]),
         el('p', { class: 'tc-arch-inspect-type', text: n.product || n.type }),
@@ -508,6 +536,7 @@ async function renderViewer(body, projectId, projectName) {
           ...row('Instances', n.count > 1 ? String(n.count) : ''),
           ...row('Configuration', n.config),
           ...row('Module', n.module),
+          ...row('Module instance', n.instance),
           ...row('Drift', n.drift),
           ...row('Incident', n.incident?.title)
         ]),
