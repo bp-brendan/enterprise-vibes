@@ -196,3 +196,33 @@ test('the picker API returns Recommended on the first page, previews diagrams, a
     await srv.close();
   }
 });
+
+test('Add to team catalog picks ONE variation: a radio picker with Best for lines, tags and In team catalog ✓', async () => {
+  const fs = await import('node:fs/promises');
+  const src = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
+  const picker = src.slice(src.indexOf('function variationPicker'), src.indexOf('function variationPicker') + 2500);
+  assert.match(picker, /type: 'radio'/);
+  assert.match(picker, /el\('fieldset'/);
+  assert.match(picker, /el\('legend'/);
+  assert.match(picker, /v\.bestFor \? el\('span', \{ class: 'tc-muted-sm'/);
+  assert.match(picker, /'One click deploy'/);
+  assert.match(picker, /'Free'/);
+  assert.match(picker, /'In team catalog ✓'/);
+  assert.match(src, /variation: \{ name: one\.name, label: one\.label \}/, 'only the chosen variation is sent');
+  assert.match(src, /`\$\{item\.label\} — \$\{one\.label\}`/, 'tiles are titled "<Template> — <Variation>"');
+  assert.match(src, /Add another variation/);
+});
+
+test('public picker items carry each variation with a Best for line and which ones are already in the team catalog', async () => {
+  const srv = await startServer({ DEMO_MODE: 'true' });
+  try {
+    const page = await (await fetch(`${srv.baseUrl}/api/catalog/public-das`)).json();
+    const vibes = page.recommended.find((r) => r.name === 'enterprise-vibes');
+    assert.ok(vibes.variationInfo.length > 1);
+    assert.ok(vibes.variationInfo.every((v) => v.label && typeof v.bestFor === 'string' && v.bestFor.length <= 72));
+    assert.ok(vibes.variationInfo.find((v) => v.name === 'quickstart').bestFor.startsWith('Best for'));
+    assert.ok(Array.isArray(vibes.teamVariations));
+  } finally {
+    await srv.close();
+  }
+});

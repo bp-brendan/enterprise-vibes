@@ -22,7 +22,7 @@ import { createOAuthServer, oauthPolicyOf } from './oauth.js';
 import { mcpCallContext, orchestrateInstanceUrl, testMcpConnection, toolCallAuditEntries } from './orchestrate.js';
 import { applyDirectAppLinks } from './appLinks.js';
 import { ACCENT_TOKEN, createAppIdUiService, fitsConsoleLogo, isValidHexColor, loginUiFromStyles } from './services/ibmAppId.js';
-import { createCatalogService, inputsToSend, sanitizeTeamSettings, teamDefaultsToSend, withTeamSettings } from './services/ibmCatalog.js';
+import { createCatalogService, inputsToSend, sanitizeTeamSettings, teamDefaultsToSend, variationSlug, withTeamSettings } from './services/ibmCatalog.js';
 import { createCatalogImporter } from './catalogImport.js';
 import { createIamService } from './services/ibmIam.js';
 import { SECTION_CAPS, activityForAgents } from './context.js';
@@ -2037,15 +2037,23 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           auth.requireAdmin(session);
           const body = await readJsonBody(req);
           if (!body || (!body.id && !body.name)) throw httpError(400, 'Architecture id or name is required.');
-          const daId = String(body.id || body.name).replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 80);
-          const daName = String(body.name || daId).trim().slice(0, 80);
+          const variationName = String((body.variation && typeof body.variation === 'object' ? body.variation.name || body.variation.label : body.variation) || '').trim().slice(0, 48);
+          const variationLabel = String((body.variation && typeof body.variation === 'object' ? body.variation.label : '') || variationName).trim().slice(0, 48);
+          const vSlug = variationSlug(variationName);
+          const baseDaId = String(body.id || body.name).replace(/[^a-zA-Z0-9._-]/g, '');
+          const daId = (vSlug && !baseDaId.toLowerCase().endsWith(`--${vSlug}`) ? `${baseDaId}--${vSlug}` : baseDaId).slice(0, 80);
+          const daName = String(body.name || baseDaId).trim().slice(0, 80);
+          const templateLabel = String(body.templateLabel || body.label || daName).trim().slice(0, 60);
+          const daLabel = vSlug ? `${templateLabel} — ${variationLabel}`.slice(0, 90) : String(body.label || daName).trim().slice(0, 90);
           const edit = await managedEdit({
             session,
-            what: `add ${String(body.label || daName).slice(0, 60)} to the team catalog`,
+            what: `add ${daLabel.slice(0, 60)} to the team catalog`,
             buildNext: async (model) => {
               const list = model.catalog.ibmArchitectures;
-              if (!list.some((d) => d.id.toLowerCase() === daId.toLowerCase() || d.name.toLowerCase() === daName.toLowerCase())) {
-                const entry = { id: daId, name: daName, label: String(body.label || daName).trim().slice(0, 90) };
+              const dup = list.some((d) => d.id.toLowerCase() === daId.toLowerCase() || (!vSlug && !d.variation && d.name.toLowerCase() === daName.toLowerCase()));
+              if (!dup) {
+                const entry = { id: daId, name: daName, label: daLabel };
+                if (vSlug) Object.assign(entry, { variation: variationLabel, templateLabel });
                 if (body.description) entry.description = String(body.description).trim().slice(0, 220);
                 if (body.category) entry.category = String(body.category).trim().slice(0, 48);
                 if (typeof body.consoleUrl === 'string' && body.consoleUrl.startsWith('https://')) entry.consoleUrl = body.consoleUrl;
@@ -2055,7 +2063,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
               return model;
             },
             applyLocally: () => addTeamDaLocally(body, session.email),
-            unchanged: async () => ({ item: { id: daId, name: daName, label: body.label || daName }, alreadyPresent: false, synced: false })
+            unchanged: async () => ({ item: { id: daId, name: daName, label: daLabel }, alreadyPresent: false, synced: false })
           });
           const result = edit.result;
           if (!edit.pendingReview) catalogImporter.kick();

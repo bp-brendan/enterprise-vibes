@@ -217,8 +217,18 @@ async function catalogImport(page, { app, vp, theme, errors, close }) {
   const card = add.locator('xpath=ancestor::div[contains(@class,"tc-da-card")]');
   const title = ((await card.locator('.tc-da-title').textContent()) || '').trim();
   await add.click();
+  // Several variations: a single-choice picker (axe it), then add the preselected one; the tile is "<Template> — <Variation>".
+  const picker = card.locator('.tc-var-picker');
+  let tileTitle = title;
+  if (await picker.isVisible().catch(() => false)) {
+    await axe(page, `${label} › variation picker`, '#tc-drawer', theme);
+    const chosen = picker.locator('input[type="radio"]:checked');
+    const chosenLabel = ((await chosen.locator('xpath=ancestor::label').locator('strong').textContent()) || '').trim();
+    await picker.locator('button:has-text("Add variation")').click();
+    tileTitle = `${title} — ${chosenLabel}`;
+  }
   await root.locator('[role="tab"]').first().click();
-  const tile = root.locator('.tc-da-card', { has: page.locator(`.tc-da-title:text-is(${JSON.stringify(title)})`) }).first();
+  const tile = root.locator('.tc-da-card', { has: page.locator(`.tc-da-title:text-is(${JSON.stringify(tileTitle)})`) }).first();
   try { await tile.locator('text=Importing').first().waitFor({ state: 'visible', timeout: 3000 }); } catch { fail(`${label}: the new tile didn't show "Importing…" at once`); }
   const top = await root.locator('.tc-da-card').first().boundingBox();
   await axe(page, `${label} › importing`, '#tc-drawer', theme);
