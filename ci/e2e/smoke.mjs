@@ -199,6 +199,50 @@ async function panelStability(page, vp, close) {
   summary.push(`${label}: checked`);
 }
 
+/**
+ * Team catalog import (Teamspace demo): add an IBM Cloud architecture, see its tile at once as "Importing…", then
+ * "Ready ✓" in place (no layout jump of the tile above it); axe on the importing and ready tiles and on the
+ * template's Team settings view.
+ */
+async function catalogImport(page, { app, vp, theme, errors, close }) {
+  const label = `${app} ${vp.name} ${theme.name} catalog-import`;
+  await page.locator('#tc-btn-new-project').first().click();
+  const root = page.locator('#tc-drawer');
+  await root.waitFor({ state: 'visible' });
+  const ibmTab = root.locator('[role="tab"]:has-text("IBM Cloud")').first();
+  try { await ibmTab.waitFor({ state: 'visible', timeout: 5000 }); } catch { fail(`${label}: IBM Cloud catalog tab not visible`); await close(); return; }
+  await ibmTab.click();
+  const add = root.locator('button:has-text("Add to team catalog"):visible').first();
+  try { await add.waitFor({ state: 'visible', timeout: 8000 }); } catch { fail(`${label}: no "Add to team catalog" button`); await close(); return; }
+  const card = add.locator('xpath=ancestor::div[contains(@class,"tc-da-card")]');
+  const title = ((await card.locator('.tc-da-title').textContent()) || '').trim();
+  await add.click();
+  await root.locator('[role="tab"]').first().click();
+  const tile = root.locator('.tc-da-card', { has: page.locator(`.tc-da-title:text-is(${JSON.stringify(title)})`) }).first();
+  try { await tile.locator('text=Importing').first().waitFor({ state: 'visible', timeout: 3000 }); } catch { fail(`${label}: the new tile didn't show "Importing…" at once`); }
+  const top = await root.locator('.tc-da-card').first().boundingBox();
+  await axe(page, `${label} › importing`, '#tc-drawer', theme);
+  try { await tile.locator('text=Ready ✓').waitFor({ state: 'visible', timeout: 12000 }); } catch { fail(`${label}: the tile never became "Ready ✓"`); }
+  const after = await root.locator('.tc-da-card').first().boundingBox();
+  if (top && after && Math.abs(top.y - after.y) > 2) fail(`${label}: the first tile jumped ${Math.round(after.y - top.y)}px when the import finished`);
+  await shot(page, app, vp, `${theme.name}-catalog-import-ready`);
+  await axe(page, `${label} › ready`, '#tc-drawer', theme);
+  await tile.locator('.tc-overflow-btn').click();
+  const settings = root.locator('[role="menuitem"]:has-text("Team settings")').first();
+  try {
+    await settings.waitFor({ state: 'visible', timeout: 3000 });
+    await settings.click();
+    await root.locator('.tc-team-settings').waitFor({ state: 'visible', timeout: 3000 });
+    await shot(page, app, vp, `${theme.name}-catalog-team-settings`);
+    await axe(page, `${label} › team settings`, '#tc-drawer', theme);
+    await root.locator('.tc-team-settings button:has-text("Save team settings")').click();
+    await root.locator('.tc-sync-status:has-text("Synced")').waitFor({ state: 'visible', timeout: 8000 }).catch(() => fail(`${label}: no "Synced" indicator after saving team settings`));
+  } catch { fail(`${label}: Team settings view didn't open`); }
+  checkErrors(errors, label);
+  await close();
+  summary.push(`${label}: importing → ready, team settings`);
+}
+
 async function teamspace(browser) {
   const srv = await startServer({ name: 'teamspace', cwd: 'team-console-app', port: 8191, env: { DEMO_MODE: 'true', WATSONX_MOCK: 'true' } });
   try {
@@ -273,6 +317,8 @@ async function teamspace(browser) {
         await drawer(page, { ...common, name: 'architecture', open: '#tc-projects-grid .tc-project-diagram', check: archCheck });
         await drawer(page, { ...common, name: 'edit-shortcuts', open: '#tc-btn-edit-shortcuts' });
         if (theme.name === 'light') await panelStability(page, vp, close);
+        // Once per theme (wide screens): adding to the team catalog imports in the background.
+        if (vp.name === '1440') await catalogImport(page, common);
         await context.close();
       }
     }

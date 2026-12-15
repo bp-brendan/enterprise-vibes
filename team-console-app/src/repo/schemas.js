@@ -396,7 +396,24 @@ export const CATALOG_SCHEMA = {
           // Allow the self-destruct timer for projects started from this template.
           ephemeral: { type: 'boolean' },
           // Where it was added from: the IBM Cloud catalog (default) or the IBM Cloud community registry.
-          source: { type: 'string', enum: ['ibm', 'community'] }
+          source: { type: 'string', enum: ['ibm', 'community'] },
+          // The public offering it's imported from (Catalog Management catalog and offering IDs).
+          catalogId: { type: 'string', pattern: '^[A-Za-z0-9-]{1,60}$' },
+          offeringId: { type: 'string', pattern: '^[A-Za-z0-9._-]{1,80}$' },
+          // The version the team is on; a newer public version is only pulled in when this changes.
+          version: { type: 'string', pattern: '^v?\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$' },
+          // Team settings: input defaults, inputs hidden from or locked for members, a note, One click deploy.
+          team: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              defaults: { type: 'object', maxProperties: 100, propertyNames: { pattern: '^[a-zA-Z0-9_-]{1,64}$' } },
+              hidden: { type: 'array', maxItems: 100, items: { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,64}$' } },
+              locked: { type: 'array', maxItems: 100, items: { type: 'string', pattern: '^[a-zA-Z0-9_-]{1,64}$' } },
+              note: { type: 'string', maxLength: 500 },
+              oneClick: { type: 'boolean' }
+            }
+          }
         }
       }
     }

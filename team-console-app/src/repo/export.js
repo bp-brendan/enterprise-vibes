@@ -211,6 +211,16 @@ export function catalogJsonFromState(catalogSpec = {}, teamCatalogDAs = []) {
       if (isHttpsUrl(d.consoleUrl)) entry.consoleUrl = d.consoleUrl;
       if (d.ephemeral === true) entry.ephemeral = true;
       if (d.source === 'community') entry.source = 'community';
+      // Where it was imported from, the version the team is on and the team's settings for it.
+      if (d.upstream?.catalogId && d.upstream?.offeringId) {
+        entry.catalogId = d.upstream.catalogId;
+        entry.offeringId = d.upstream.offeringId;
+      }
+      const version = d.updating?.version || d.version || d.targetVersion;
+      if (version) entry.version = version;
+      if (d.team && (Object.keys(d.team.defaults || {}).length || d.team.hidden?.length || d.team.locked?.length || d.team.note || typeof d.team.oneClick === 'boolean')) {
+        entry.team = { ...d.team, ...(d.team.note ? { note: scrubEmails(d.team.note) } : {}) };
+      }
       return entry;
     })
   };
