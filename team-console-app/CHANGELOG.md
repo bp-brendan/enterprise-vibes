@@ -2,7 +2,7 @@
 
 Workplane (formerly Teamspace, and before that Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
-## Unreleased
+## v2.8.1
 
 **Governed deploys: members are view-only in IBM Cloud Projects; only Workplane and Admins deploy** ([docs](../docs/team-console.md#security)). Members request a deploy and Workplane runs it under your team's rules, so nobody skips the guardrails.
 
