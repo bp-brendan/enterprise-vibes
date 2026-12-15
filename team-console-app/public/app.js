@@ -3522,7 +3522,10 @@ function layoutProjectsGrid() {
   const grid = $('tc-projects-grid');
   if (!grid) return;
   const cards = grid.querySelectorAll('.tc-project-card').length;
-  const width = grid.clientWidth;
+  // The section's width, not the grid's own: a capped grid bleeds to the window's edges, so measuring itself would fit
+  // another column, uncap, narrow, and start over.
+  const section = grid.parentElement || grid;
+  const width = section.clientWidth;
   const gap = parseFloat(getComputedStyle(grid).columnGap) || 15.2;
   const fit = window.matchMedia('(max-width: 600px)').matches
     ? 1
@@ -3532,7 +3535,7 @@ function layoutProjectsGrid() {
   const overflows = cards > fit * PROJECT_ROWS_CAP;
   grid.classList.toggle('is-capped', overflows);
   if (overflows) {
-    const colW = fit === 1 ? Math.min(300, Math.max(240, width * 0.86)) : (width - (fit - 1) * gap) / fit;
+    const colW = fit === 1 ? Math.min(300, Math.max(240, window.innerWidth * 0.86)) : (width - (fit - 1) * gap) / fit;
     grid.style.setProperty('--tc-project-cols', String(Math.ceil(cards / PROJECT_ROWS_CAP)));
     grid.style.setProperty('--tc-project-col-w', `${colW.toFixed(2)}px`);
   } else {
@@ -3544,10 +3547,10 @@ function layoutProjectsGrid() {
     grid.dataset.resizeWired = '1';
     let lastW = width;
     new ResizeObserver(() => {
-      if (Math.abs(grid.clientWidth - lastW) < 2) return;
-      lastW = grid.clientWidth;
+      if (Math.abs(section.clientWidth - lastW) < 2) return;
+      lastW = section.clientWidth;
       layoutProjectsGrid();
-    }).observe(grid);
+    }).observe(section);
   }
 }
 
