@@ -4827,3 +4827,15 @@ html, body { overflow-x: clip; }
 .tc-deploy-steps li.is-current { font-weight: 600; color: inherit; }
 .tc-deploy-steps li.is-done { color: inherit; }
 .tc-deploy-steps li.is-failed { font-weight: 600; color: var(--tc-status-red-ink); }
+
+/* Template labels with a toggletip ("Why?"), Why links next to locked deploy controls, the read-only resource group. */
+.tc-tag-why { display: inline-flex; align-items: center; gap: 4px; position: relative; flex-wrap: wrap; }
+.tc-toggletip-btn { min-width: 24px; min-height: 24px; padding: 0 6px; border: 1px solid var(--tc-border); border-radius: 999px; background: transparent; color: var(--tc-ink-secondary); font: inherit; font-size: 0.72rem; line-height: 1; cursor: pointer; }
+.tc-toggletip-btn:focus-visible { outline: 2px solid var(--tc-focus, #0f62fe); outline-offset: 1px; }
+.tc-toggletip { flex-basis: 100%; font-weight: 400; white-space: normal; color: var(--tc-ink-secondary); }
+.tc-why-wrap { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tc-why-link { min-height: 24px; font-size: 0.8rem; }
+.tc-rg-readonly { margin: 4px 0; }
+.tc-deploy-summary { margin: 0 0 8px; }
+.tc-caps-list li.is-spotlit { outline: 2px solid var(--tc-focus, #0f62fe); outline-offset: 2px; border-radius: 2px; }
+.tc-project-trust { margin: 4px 0 0; }

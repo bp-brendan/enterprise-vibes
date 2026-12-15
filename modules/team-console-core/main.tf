@@ -707,7 +707,10 @@ resource "ibm_iam_access_group_policy" "deploy_group" {
 }
 
 # Deploy access: read the Workplane resource group, and create and manage resources of any IAM-enabled service in
-# it (including the Schematics workspace Projects runs). No resource access outside the resource group.
+# it (including the Schematics workspace Projects runs). Administrator on the services in the group (not on the group
+# or the account) lets a template create service-to-service authorizations and access policies between services in
+# the group. No resource access outside the allowed groups: resource groups, account-level IAM policies, access groups
+# and context-based restriction rules still need wider access (an Admin deploys such templates with their own).
 resource "ibm_iam_access_group_policy" "deploy_resource_group" {
   count           = var.one_click_deploy_profile ? 1 : 0
   access_group_id = ibm_iam_access_group.deploy[0].id
@@ -721,7 +724,7 @@ resource "ibm_iam_access_group_policy" "deploy_resource_group" {
 resource "ibm_iam_access_group_policy" "deploy_services" {
   count           = var.one_click_deploy_profile ? 1 : 0
   access_group_id = ibm_iam_access_group.deploy[0].id
-  roles           = ["Editor", "Manager"]
+  roles           = ["Administrator", "Manager"]
   resources {
     resource_group_id = local.resource_group_id
   }
@@ -730,7 +733,7 @@ resource "ibm_iam_access_group_policy" "deploy_services" {
 # Other resource groups team catalog deploys may use (deploy_allowed_resource_groups): the same two policies in each,
 # so a deploy into an allowed group has the access it needs and none outside them. Each group must already exist.
 data "ibm_resource_group" "deploy_allowed" {
-  for_each = toset(local.deploy_extra_resource_groups)
+  for_each = var.one_click_deploy_profile ? toset(local.deploy_extra_resource_groups) : toset([])
   name     = each.value
 }
 
@@ -747,16 +750,16 @@ resource "ibm_iam_access_group_policy" "deploy_extra_resource_group" {
 resource "ibm_iam_access_group_policy" "deploy_extra_services" {
   for_each        = var.one_click_deploy_profile ? data.ibm_resource_group.deploy_allowed : {}
   access_group_id = ibm_iam_access_group.deploy[0].id
-  roles           = ["Editor", "Manager"]
+  roles           = ["Administrator", "Manager"]
   resources {
     resource_group_id = each.value.id
   }
 }
 
 # The app adds each project it creates to the deploy profile's trust (IAM Identity API, POST
-# /v1/profiles/{id}/identities/crn). Workplane never deletes projects (the self-destruct timer only undeploys, which
-# still needs the trust), so entries stay until someone removes them in IAM; a deleted project's CRN can't be assumed.
-# Editor on this one profile is the smallest role with iam-identity.profile.update.
+# /v1/profiles/{id}/identities/crn) and the teardown job removes it (DELETE …/identities/crn/{crn}) once the
+# self-destruct timer has undeployed everything; Deploy adds it back. IBM documents no per-profile limit on these
+# identities. Editor on this one profile is the smallest role with iam-identity.profile.update.
 resource "ibm_iam_trusted_profile_policy" "console_deploy_profile" {
   count       = var.one_click_deploy_profile ? 1 : 0
   profile_id  = ibm_iam_trusted_profile.console.id
@@ -917,10 +920,23 @@ resource "ibm_code_engine_app" "console" {
     name  = "RESOURCE_GROUP_NAME"
     value = local.resource_group_name
   }
-  run_env_variables {
-    type  = "literal"
-    name  = "DEPLOY_ALLOWED_RESOURCE_GROUPS"
-    value = jsonencode(local.deploy_extra_resource_groups)
+  # The extra groups deploys may use, and their IDs (for templates whose input takes an ID): only with the deploy
+  # profile, which is what gives deploys access to them.
+  dynamic "run_env_variables" {
+    for_each = var.one_click_deploy_profile ? [jsonencode(local.deploy_extra_resource_groups)] : []
+    content {
+      type  = "literal"
+      name  = "DEPLOY_ALLOWED_RESOURCE_GROUPS"
+      value = run_env_variables.value
+    }
+  }
+  dynamic "run_env_variables" {
+    for_each = var.one_click_deploy_profile ? [jsonencode({ for name, g in data.ibm_resource_group.deploy_allowed : name => g.id })] : []
+    content {
+      type  = "literal"
+      name  = "DEPLOY_ALLOWED_RESOURCE_GROUP_IDS"
+      value = run_env_variables.value
+    }
   }
   run_env_variables {
     type  = "literal"
@@ -1355,6 +1371,15 @@ resource "ibm_code_engine_job" "teardown" {
     type  = "literal"
     name  = "RESOURCE_GROUP_ID"
     value = local.resource_group_id
+  }
+  # Torn-down projects come off the deploy profile's trust (the job runs as Workplane's own profile, which may update it).
+  dynamic "run_env_variables" {
+    for_each = var.one_click_deploy_profile ? [ibm_iam_trusted_profile.deploy[0].id] : []
+    content {
+      type  = "literal"
+      name  = "PROJECT_DEPLOY_TRUSTED_PROFILE_ID"
+      value = run_env_variables.value
+    }
   }
 }
 

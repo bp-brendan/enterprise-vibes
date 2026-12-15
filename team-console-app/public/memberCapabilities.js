@@ -44,7 +44,8 @@ export function memberCapabilities({ me = {}, config = {} } = {}) {
 
   const cant = [
     'Create, edit, validate, approve, deploy or delete projects directly in IBM Cloud Projects: Workplane does that for them.',
-    `Deploy outside ${groups}, or start templates that create their own resource group.`,
+    `Deploy outside ${groups}, or start templates with no team resource group input: they set up account-level things (resource groups, network rules or IAM), so an Admin deploys them with their own access.`,
+    'Deploy a project someone else started: only its owner or an Admin can.',
     'Deploy projects with more than one configuration.',
     'Change team settings, apps or the catalog, or invite and remove people.',
     aiOn ? null : 'Use Ask: an Admin has turned it off.',
@@ -52,7 +53,7 @@ export function memberCapabilities({ me = {}, config = {} } = {}) {
   ].filter(Boolean);
 
   const admins = [
-    'Start templates that create their own resource groups, and choose any allowed group.',
+    'Start templates with no team resource group input as drafts (without Workplane\'s deploy profile) and deploy them in IBM Cloud Projects with their own access, and choose any allowed group.',
     'Change settings in Customize, the team catalog and the allowed resource groups.',
     me?.invitesEnabled === false ? 'Add and remove people (invites into the account are off).' : 'Invite people into the account and add or remove them.',
     'Deploy projects with more than one configuration in IBM Cloud Projects.',

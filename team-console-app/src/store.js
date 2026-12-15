@@ -38,6 +38,8 @@ function cleanImportFields(d) {
     }
   }
   if (IMPORT_STATES.has(d.importState)) out.importState = d.importState;
+  // Where the entry's inputs came from: the imported version's configuration, or unknown (resource group checks).
+  if (d.inputsSource === 'catalog' || d.inputsSource === 'unknown') out.inputsSource = d.inputsSource;
   if (d.importError) out.importError = cleanText(d.importError, 300);
   for (const k of ['importStartedAt', 'importedAt']) if (cleanIso(d[k])) out[k] = cleanIso(d[k]);
   for (const k of ['version', 'targetVersion', 'updateDismissed']) if (cleanVersion(d[k])) out[k] = cleanVersion(d[k]);
@@ -747,6 +749,9 @@ const PROJECT_OWNERS_KEY = '_meta/project-owners.json';
 /** One click deploys in flight or just finished (src/services/deployPipeline.js), by project ID. */
 const DEPLOYMENTS_KEY = '_meta/deployments.json';
 const MAX_DEPLOYMENTS = 50;
+// Projects Workplane couldn't add to its deploy profile's trust: { [projectId]: { reason, at } }, shown on the tile.
+const DEPLOY_TRUST_KEY = '_meta/deploy-trust.json';
+const MAX_DEPLOY_TRUST = 50;
 const AGENT_ACTIONS_KEY = '_meta/agent-actions.json';
 const MAX_AGENT_ACTIONS = 300;
 
@@ -1629,6 +1634,19 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
       return kept;
     });
   }
+  async function getDeployTrust() {
+    const rec = await readJson(DEPLOY_TRUST_KEY, null);
+    return rec?.issues && typeof rec.issues === 'object' ? rec.issues : {};
+  }
+  async function updateDeployTrust(mutator) {
+    return writeLock.run(async () => {
+      const next = await mutator(await getDeployTrust());
+      if (!next || typeof next !== 'object') return next;
+      const kept = Object.fromEntries(Object.entries(next).filter(([, v]) => v && typeof v === 'object').sort((a, b) => String(b[1]?.at || '').localeCompare(String(a[1]?.at || ''))).slice(0, MAX_DEPLOY_TRUST));
+      await writeJson(DEPLOY_TRUST_KEY, { issues: kept });
+      return kept;
+    });
+  }
   async function getAgentActions() {
     const rec = await readJson(AGENT_ACTIONS_KEY, null);
     return Array.isArray(rec?.actions) ? rec.actions : [];
@@ -1787,6 +1805,8 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     updateProjectOwners,
     getDeployments,
     updateDeployments,
+    getDeployTrust,
+    updateDeployTrust,
     updateAgentRequests,
     getAgentActions,
     appendAgentAction,

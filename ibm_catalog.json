@@ -3645,7 +3645,7 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Only with one_click_deploy_profile (on by default), in the Workplane resource group and any deploy_allowed_resource_groups only: give the Deploys access group Viewer on each group and Editor and Manager on the services in it, so IBM Cloud Projects can create team catalog templates' resources there. Granting those roles needs Administrator on the services in those resource groups."
+              "notes": "Only with one_click_deploy_profile (on by default), in the Workplane resource group and any deploy_allowed_resource_groups only: give the Deploys access group Viewer on each group and Administrator and Manager on the services in it (scoped to those groups, never account-wide), so IBM Cloud Projects can create team catalog templates' resources, and service-to-service authorizations between them, there. Granting those roles needs Administrator on the services in those resource groups."
             },
             {
               "service_name": "user-management",
@@ -4023,7 +4023,7 @@
               "type": "array",
               "required": false,
               "default_value": [],
-              "description": "Optional. Other resource groups, by name, that team catalog deploys may go to besides Workplane's own (at most 4), such as [\"sandbox\"]. Empty (default): Workplane's group only. Workplane fills and locks every template's resource group input with an allowed group and refuses any other; Admins pick from these groups in Customize. With One Click Deploy Profile, each group also gets the Deploys access group's Viewer on the group and Editor and Manager on the services in it. Each group must already exist. Free."
+              "description": "Optional. Other resource groups, by name, that team catalog deploys may go to besides Workplane's own (at most 4), such as [\"sandbox\"]. Empty (default): Workplane's group only. Workplane fills and locks every template's resource group input with an allowed group and refuses any other; Admins pick from these groups in Customize. With One Click Deploy Profile, each group also gets the Deploys access group's Viewer on the group and Administrator and Manager on the services in it. Each group must already exist. Free."
             },
             {
               "key": "mcp_user_tokens_enabled",
@@ -4679,7 +4679,7 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Only with one_click_deploy_profile (on by default), in the Workplane resource group and any deploy_allowed_resource_groups only: give the Deploys access group Viewer on each group and Editor and Manager on the services in it, so IBM Cloud Projects can create team catalog templates' resources there. Granting those roles needs Administrator on the services in those resource groups."
+              "notes": "Only with one_click_deploy_profile (on by default), in the Workplane resource group and any deploy_allowed_resource_groups only: give the Deploys access group Viewer on each group and Administrator and Manager on the services in it (scoped to those groups, never account-wide), so IBM Cloud Projects can create team catalog templates' resources, and service-to-service authorizations between them, there. Granting those roles needs Administrator on the services in those resource groups."
             },
             {
               "service_name": "user-management",
@@ -5057,7 +5057,7 @@
               "type": "array",
               "required": false,
               "default_value": [],
-              "description": "Optional. Other resource groups, by name, that team catalog deploys may go to besides Workplane's own (at most 4), such as [\"sandbox\"]. Empty (default): Workplane's group only. Workplane fills and locks every template's resource group input with an allowed group and refuses any other; Admins pick from these groups in Customize. With One Click Deploy Profile, each group also gets the Deploys access group's Viewer on the group and Editor and Manager on the services in it. Each group must already exist. Free."
+              "description": "Optional. Other resource groups, by name, that team catalog deploys may go to besides Workplane's own (at most 4), such as [\"sandbox\"]. Empty (default): Workplane's group only. Workplane fills and locks every template's resource group input with an allowed group and refuses any other; Admins pick from these groups in Customize. With One Click Deploy Profile, each group also gets the Deploys access group's Viewer on the group and Administrator and Manager on the services in it. Each group must already exist. Free."
             },
             {
               "key": "mcp_user_tokens_enabled",
@@ -5713,7 +5713,7 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Only with one_click_deploy_profile (on by default), in the Workplane resource group and any deploy_allowed_resource_groups only: give the Deploys access group Viewer on each group and Editor and Manager on the services in it, so IBM Cloud Projects can create team catalog templates' resources there. Granting those roles needs Administrator on the services in those resource groups."
+              "notes": "Only with one_click_deploy_profile (on by default), in the Workplane resource group and any deploy_allowed_resource_groups only: give the Deploys access group Viewer on each group and Administrator and Manager on the services in it (scoped to those groups, never account-wide), so IBM Cloud Projects can create team catalog templates' resources, and service-to-service authorizations between them, there. Granting those roles needs Administrator on the services in those resource groups."
             },
             {
               "service_name": "user-management",
@@ -6082,8 +6082,8 @@
               "display_name": "One Click Deploy Profile",
               "type": "boolean",
               "required": false,
-              "default_value": true,
-              "description": "Create the trusted profile IBM Cloud Projects deploys One click deploy templates with, so Deploy runs end to end (validate, approve, deploy). It trusts only the projects Workplane creates and creates resources only in the Workplane resource group (add policies to its Deploys access group for templates that need more). Its IAM Identity Administrator role, which IBM requires, is account-wide: a deploy with it can manage the account's service IDs, API keys and trusted profiles, but only Workplane (under the team's rules) and Admins can deploy with it: members are view-only in IBM Cloud Projects. Free. Off: set each configuration's authentication in IBM Cloud Projects."
+              "default_value": false,
+              "description": "Off in the Demo flavor (demos deploy nothing with it); turn it on to try One click deploy end to end. Create the trusted profile IBM Cloud Projects deploys One click deploy templates with, so Deploy runs end to end (validate, approve, deploy). It trusts only the projects Workplane creates and creates resources only in the Workplane resource group (add policies to its Deploys access group for templates that need more). Its IAM Identity Administrator role, which IBM requires, is account-wide: a deploy with it can manage the account's service IDs, API keys and trusted profiles, but only Workplane (under the team's rules) and Admins can deploy with it: members are view-only in IBM Cloud Projects. Free. Off: set each configuration's authentication in IBM Cloud Projects."
             },
             {
               "key": "deploy_allowed_resource_groups",
@@ -6091,7 +6091,7 @@
               "type": "array",
               "required": false,
               "default_value": [],
-              "description": "Optional. Other resource groups, by name, that team catalog deploys may go to besides Workplane's own (at most 4), such as [\"sandbox\"]. Empty (default): Workplane's group only. Workplane fills and locks every template's resource group input with an allowed group and refuses any other; Admins pick from these groups in Customize. With One Click Deploy Profile, each group also gets the Deploys access group's Viewer on the group and Editor and Manager on the services in it. Each group must already exist. Free."
+              "description": "Optional. Other resource groups, by name, that team catalog deploys may go to besides Workplane's own (at most 4), such as [\"sandbox\"]. Empty (default): Workplane's group only. Workplane fills and locks every template's resource group input with an allowed group and refuses any other; Admins pick from these groups in Customize. With One Click Deploy Profile, each group also gets the Deploys access group's Viewer on the group and Administrator and Manager on the services in it. Each group must already exist. Free."
             },
             {
               "key": "mcp_user_tokens_enabled",

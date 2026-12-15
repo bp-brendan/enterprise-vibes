@@ -339,7 +339,7 @@ variable "one_click_deploy_profile" {
 
 variable "deploy_allowed_resource_groups" {
   type        = list(string)
-  description = "Other resource groups, by name, that team catalog deploys may go to besides Workplane's own (at most 4). Empty (default): Workplane's group only. Workplane fills and locks every template's resource group input with an allowed group and refuses any other; Admins pick from these groups in Customize (deploy.allowedResourceGroups). With one_click_deploy_profile, each group listed also gets the Deploys access group's Viewer on the group and Editor and Manager on the services in it, so IAM and the setting match. Each group must already exist. Free."
+  description = "Other resource groups, by name, that team catalog deploys may go to besides Workplane's own (at most 4). Empty (default): Workplane's group only. Workplane fills and locks every template's resource group input with an allowed group and refuses any other; Admins pick from these groups in Customize (deploy.allowedResourceGroups). With one_click_deploy_profile, each group listed also gets the Deploys access group's Viewer on the group and Administrator and Manager on the services in it, so IAM and the setting match. Each group must already exist. Free."
   default     = []
   nullable    = false
 

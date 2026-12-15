@@ -55,7 +55,7 @@ import { createNotifySecrets } from './notifySecrets.js';
 import { createEventNotifications } from './eventNotifications.js';
 import { EN_LITE_LIMITS, NOTIFICATION_CHANNELS, NOTIFICATION_EVENT_BY_ID, NOTIFICATION_EVENTS, NOTIFICATION_GROUPS, sanitizeNotifications } from '../public/notificationEvents.js';
 import { REPLAY_WINDOW_SECONDS } from './safeWebhook.js';
-import { allowedResourceGroups, availableResourceGroups, enforceResourceGroup, unavailableGroups } from './resourceGroups.js';
+import { allowedResourceGroups, availableResourceGroups, checkConfigResourceGroup, enforceResourceGroup, mergeResourceGroupVars, resourceGroupIds, unavailableGroups, withResourceGroupPolicy } from './resourceGroups.js';
 import {
   EXPIRES_TAG,
   OWNER_TAG,
@@ -504,13 +504,43 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
   }
 
   /**
+   * The resource group plan for a start request. A template whose real inputs aren't known yet ("checking": import
+   * pending or failed, a local run, a curated placeholder) has them read from IBM Cloud's catalog first, so a
+   * placeholder never decides; then the allowed group is filled and anything else refused (src/resourceGroups.js).
+   * Fails closed for members: no team resource group input, unreadable inputs or no allowed group refuse the start.
+   */
+  async function resourceGroupPlan(item, { chosen, inputs, cfg, role, flavor }) {
+    const allowed = allowedResourceGroups(cfg, config);
+    const ids = resourceGroupIds(config);
+    let resolved = item;
+    if (item?.deployTarget === 'checking' && typeof catalogService.realInputsFor === 'function') {
+      const real = await catalogService.realInputsFor(item, flavor).catch(() => null);
+      if (real) resolved = withResourceGroupPolicy({ ...item, variables: mergeResourceGroupVars(item.variables, real), inputsKnown: true }, allowed, ids);
+    }
+    return { item: resolved, groups: enforceResourceGroup(resolved, { chosen, inputs, allowed, ids, role, unknownOk: config.demoMode }) };
+  }
+
+  /** A project's trust problem for the tile (Workplane couldn't add it to the deploy profile's trust), or cleared. */
+  async function noteDeployTrust(projectId, issue) {
+    if (typeof store.updateDeployTrust !== 'function') return;
+    await store
+      .updateDeployTrust((cur) => {
+        const next = { ...cur };
+        if (issue) next[projectId] = { reason: String(issue.reason || '').slice(0, 240), ...(issue.transactionId ? { transactionId: String(issue.transactionId).slice(0, 128) } : {}), at: new Date().toISOString() };
+        else delete next[projectId];
+        return next;
+      })
+      .catch((err) => logError('Deploy trust', err));
+  }
+
+  /**
    * Create a project from a team catalog item (for Admins too). On a template that allows the self-destruct timer the
    * team's policy always applies: no choice means the default timer, and Never only when the policy allows it.
    * Every creation is audited.
    */
   async function createProjectWithTimer(body, session) {
     const cfg = await store.getConfig();
-    const item = await teamCatalogItemFor(body, cfg);
+    let item = await teamCatalogItemFor(body, cfg);
     const choice = body?.selfDestruct && typeof body.selfDestruct === 'object' ? body.selfDestruct : null;
     const eligible = timersOn() && isEphemeralEligible(item);
     if (choice && timersOn() && !eligible) throw httpError(400, "This template doesn't allow the self-destruct timer. Ask an Admin to allow it in the team catalog.");
@@ -546,7 +576,9 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     // Resource group: only an allowed group (first by default, or the picker's choice), filled into every resource
     // group input; anything else is refused here, before IBM Cloud Projects. Templates that create their own group
     // are Admins only.
-    const groups = enforceResourceGroup(item, { chosen: body?.resourceGroup, inputs: body?.inputs, allowed: allowedResourceGroups(cfg, config), role: session?.role });
+    const plan = await resourceGroupPlan(item, { chosen: body?.resourceGroup, inputs: body?.inputs, cfg, role: session?.role, flavor: body?.flavorName || item.flavor });
+    item = plan.item;
+    const groups = plan.groups;
     const flavorWanted = String(body?.flavorName || item.flavor || '').trim().toLowerCase();
     const privateVersion = (item.privateVersions || []).find((v) => [v.flavor, v.label].some((f) => f && f.toLowerCase() === flavorWanted)) || item.privateVersions?.[0];
     // Only the team catalog's own identifiers reach IBM Cloud, never ones from the request.
@@ -563,22 +595,40 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
       catalogId: item.catalogId,
       offeringId: item.privateOfferingId || item.id,
       versionLocator: privateVersion?.locator || '',
-      flavorName: body?.flavorName || item.flavor
+      flavorName: body?.flavorName || item.flavor,
+      useDeployProfile: !groups.adminsOnly
     });
     await projectOwners.recordStarted(created.id, session);
-    const withGroupWarning = (out) => (groups.warning ? { ...out, warning: [out.warning, groups.warning].filter(Boolean).join(' ') } : out);
+    // Workplane set its deploy profile on the configuration, but couldn't add the project to the profile's trust:
+    // say so on the tile and in the reply (Deploy tries again), not only in the logs.
+    const auth = created.deployAuthorization || {};
+    const trustIssue = auth.trustedProfileId && !auth.trusted ? { reason: auth.reason || 'IAM refused it.', transactionId: auth.transactionId || '' } : null;
+    if (trustIssue) await noteDeployTrust(created.id, trustIssue);
+    const trustWarning = trustIssue ? `The project was created, but Workplane couldn't add it to its deploy profile's trust (${trustIssue.reason}), so deploying it may fail. Deploy tries again; an Admin can add the project in IBM Cloud IAM.` : '';
+    const withGroupWarning = (out) => {
+      const warning = [out.warning, groups.warning, trustWarning].filter(Boolean).join(' ');
+      return warning ? { ...out, warning } : out;
+    };
     const flavorText = String(body?.flavorName || item.flavor || 'default flavor').slice(0, 60);
-    const modeText = deploy ? 'one click deploy' : 'as a draft';
+    // Admins-only templates aren't deployed with Workplane's deploy profile: a draft the Admin finishes in IBM Cloud
+    // Projects with their own access (Workplane still tracks its status, Activity and diagram).
+    const runDeploy = deploy && !groups.adminsOnly;
+    const modeText = runDeploy ? 'one click deploy' : 'as a draft';
     const audit = (timerText) =>
-      recordEdit(session, `started project ${created.name} from ${item.label || item.name} (${flavorText}) ${modeText}, ${groups.group ? `in resource group ${groups.group}` : groups.warning ? 'creating its own resource group' : 'resource group from the template'}, ${timerText}`, { action: 'project-create' });
+      recordEdit(session, `started project ${created.name} from ${item.label || item.name} (${flavorText}) ${modeText}, ${groups.group ? `in resource group ${groups.group}` : groups.adminsOnly ? 'no team resource group input (Admins only, without the deploy profile)' : groups.warning ? 'resource group not checked' : 'resource group from the template'}, ${timerText}`, { action: 'project-create' });
     /** After the audit (and tags): start validating, so the project's tile shows real progress from here on. */
+    const finish = groups.adminsOnly
+      ? { finishInProjects: { url: created.consoleUrl, text: 'Finish in IBM Cloud Projects: deploy with your own access' } }
+      : {};
     const startDeploy = async (project) => {
-      if (!deploy) return project;
+      if (!runDeploy) return { ...project, ...finish };
       if (!created.configId) {
         return withDeployment(project, { stage: 'failed', reason: "IBM Cloud Projects didn't return the new configuration, so it can't be deployed from here.", consoleUrl: created.consoleUrl, startedAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
       }
       const actor = { name: session?.name || '', email: session?.email || '', role: session?.role || 'member' };
-      const record = await deployPipeline.start({ projectId: created.id, configId: created.configId, projectName: created.name, consoleUrl: created.consoleUrl, actor, authorized: config.demoMode || Boolean(config.projectDeployTrustedProfileId) });
+      // What the new configuration really authorizes deploys with: Workplane's deploy profile, when it set one.
+      const authorized = config.demoMode || Boolean(auth.trustedProfileId);
+      const record = await deployPipeline.start({ projectId: created.id, configId: created.configId, projectName: created.name, consoleUrl: created.consoleUrl, actor, authorized, ...(trustIssue ? { trustIssue: trustIssue.reason } : {}) });
       return withDeployment(project, record);
     };
     if (!timer) {
@@ -637,24 +687,77 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     return { projectId: proj.id };
   }
 
+  /** The team catalog entry a configuration's locator_id came from (team catalog copy or offering), or null. */
+  async function catalogItemForLocator(locator, cfg) {
+    const loc = String(locator || '').trim();
+    if (!loc) return null;
+    const catalog = await catalogService.getTeamCatalog(cfg).catch(() => null);
+    return (catalog?.privateOfferings || []).find((o) => (o.privateVersions || []).some((v) => v.locator === loc) || (o.catalogId && loc === `${o.catalogId}.${o.privateOfferingId || o.id}`)) || null;
+  }
+
+  // Projects with a Deploy being set up in this process: a second click (or a second person) gets 409, not two runs.
+  const deployStarting = new Set();
+
   /**
    * Deploy (or retry) a project's configuration from Workplane: validate → approve → deploy, run by Workplane's own
    * identity. Members are Viewers in IBM Cloud Projects, so Workplane is where they finish a draft; only the project's
-   * owner or an Admin may, and only for a project with one configuration that isn't deploying already.
+   * owner or an Admin may, and only for a project with one configuration that isn't deploying already. For a member,
+   * the configuration must deploy with Workplane's deploy profile (never someone else's authorization) and into a
+   * resource group the Admins allow now; templates with no team resource group input stay Admins only.
    */
   async function deployExistingProject(projectId, session) {
+    const key = String(projectId);
+    if (deployStarting.has(key)) throw httpError(409, 'This project is already being deployed.');
+    deployStarting.add(key);
+    try {
+      return await startExistingDeploy(projectId, session);
+    } finally {
+      deployStarting.delete(key);
+    }
+  }
+
+  async function startExistingDeploy(projectId, session) {
     const { projects } = await safeListProjects(projectsService);
     const proj = projects.find((p) => p.id === projectId);
     if (!proj) throw httpError(404, 'That project is not on the team list.');
-    if (session.role !== 'admin' && !(await ownsProject(proj, session))) throw httpError(403, "Only the project's owner, or an Admin, can deploy it.");
+    const admin = session.role === 'admin';
+    if (!admin && !(await ownsProject(proj, session))) throw httpError(403, "Only the project's owner, or an Admin, can deploy it.");
     const configs = Array.isArray(proj.configs) ? proj.configs : proj.configId ? [{ id: proj.configId, state: proj.status }] : [];
     if (configs.length !== 1) throw httpError(409, configs.length ? 'This project has more than one configuration. An Admin deploys it in IBM Cloud Projects.' : 'This project has no configuration to deploy.');
     const existing = await deployPipeline.get(proj.id);
     if (existing && ACTIVE_DEPLOY_STAGES.has(existing.stage)) throw httpError(409, `${proj.name} is already being deployed.`);
     const state = String(configs[0].state || '').toLowerCase();
     if (['deployed', 'deploying', 'validating', 'deleting', 'deleted', 'undeploying'].includes(state)) throw httpError(409, `${proj.name} can't be deployed now (IBM Cloud Projects says ${state}).`);
+    // The configuration as IBM Cloud Projects has it now: its authorization and inputs decide, not what Workplane sent.
+    const detail = config.demoMode ? null : await projectsService.getConfigDetail(proj.id, configs[0].id);
+    const def = detail?.definition && typeof detail.definition === 'object' ? detail.definition : detail || {};
+    const authz = def.authorizations || detail?.authorizations || {};
+    const profileId = String(authz.trusted_profile_id || authz.trusted_profile?.id || '');
+    const usesProfile = Boolean(config.projectDeployTrustedProfileId) && profileId === config.projectDeployTrustedProfileId;
+    if (!admin && !config.demoMode) {
+      if (!usesProfile) {
+        throw httpError(403, config.projectDeployTrustedProfileId
+          ? `${proj.name}'s configuration doesn't deploy with Workplane's deploy profile, so only an Admin can deploy it. An Admin sets Workplane's deploy profile on this configuration in IBM Cloud Projects (or deploys it there).`
+          : `Workplane has no deploy profile (One Click Deploy Profile is off), so only an Admin can deploy ${proj.name}.`);
+      }
+      const cfgNow = await store.getConfig();
+      const item = await catalogItemForLocator(def.locator_id, cfgNow);
+      checkConfigResourceGroup(def.inputs, { item, allowed: allowedResourceGroups(cfgNow, config), ids: resourceGroupIds(config), label: proj.name });
+    }
+    // No authorization at all (an Admins-only template Workplane created without its deploy profile): IBM Cloud
+    // Projects can't validate it, so the Admin finishes it there with their own access.
+    if (admin && !config.demoMode && !usesProfile && !authz.method && !profileId && !authz.api_key) {
+      throw httpError(409, `${proj.name} has no deploy authorization, because Workplane doesn't deploy Admins-only templates with its deploy profile. Finish in IBM Cloud Projects: deploy with your own access (${proj.consoleUrl || 'https://cloud.ibm.com/projects'}).`);
+    }
+    // IBM Cloud Projects uses the profile only for projects it trusts: add this one again (no change when it's there).
+    let trustIssue = null;
+    if (usesProfile && typeof projectsService.ensureDeployTrust === 'function') {
+      const t = await projectsService.ensureDeployTrust(String(proj.crn || ''), proj.name);
+      trustIssue = t?.ok ? null : { reason: t?.reason || 'IAM refused it.', transactionId: t?.transactionId || '' };
+      await noteDeployTrust(proj.id, trustIssue);
+    }
     const actor = { name: session?.name || '', email: session?.email || '', role: session?.role || 'member' };
-    const record = await deployPipeline.start({ projectId: proj.id, configId: configs[0].id, projectName: proj.name, consoleUrl: proj.consoleUrl, actor, authorized: config.demoMode || Boolean(config.projectDeployTrustedProfileId) });
+    const record = await deployPipeline.start({ projectId: proj.id, configId: configs[0].id, projectName: proj.name, consoleUrl: proj.consoleUrl, actor, authorized: config.demoMode || usesProfile, ...(trustIssue ? { trustIssue: trustIssue.reason } : {}) });
     await recordEdit(session, `started deploying project ${proj.name} from Workplane`, { action: 'project-deploy' });
     return { project: withDeployment(proj, record) };
   }
@@ -1045,8 +1148,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
         if (!String(a.name || '').trim()) throw httpError(400, 'name is required.');
         const cfg = await store.getConfig();
         const item = await teamCatalogItemFor({ offeringId: a.offering_id, catalogId: a.catalog_id, flavorName: a.flavor_name }, cfg);
-        // Refuse a resource group outside the allowed ones (or a member starting an own-group template) before approval.
-        enforceResourceGroup(item, { chosen: a.resource_group, allowed: allowedResourceGroups(cfg, config), role: owner?.role });
+        // Refuse a resource group outside the allowed ones (or a member starting an Admins-only template) before approval.
+        await resourceGroupPlan(item, { chosen: a.resource_group, cfg, role: owner?.role, flavor: a.flavor_name || item.flavor });
       },
       async apply(a, owner) {
         const hours = Number.parseInt(a.self_destruct_hours, 10);
@@ -1728,6 +1831,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
             resourceGroupName: config.resourceGroupName || null,
             // Where team catalog deploys go (first is the default) and, for Admins' Customize, the groups they can pick.
             deployResourceGroups: { allowed: allowedResourceGroups(consoleConfig, config), available: availableResourceGroups(config) },
+            // Whether team catalog deploys run with Workplane's one click deploy profile (the Admin add-template note).
+            oneClickDeployProfile: config.demoMode || Boolean(config.projectDeployTrustedProfileId),
             teamCatalogId: config.teamCatalogId || null,
             usersAccessGroupId: config.usersAccessGroupId || null,
             adminsAccessGroupId: config.adminsAccessGroupId || null,
@@ -2268,7 +2373,15 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
 
         if (pathname === '/api/projects' && method === 'GET') {
           try {
-            const projects = await projectsWithDeployments(await projectOwners.withOwners(await projectsService.listProjects()));
+            const listed = await projectsWithDeployments(await projectOwners.withOwners(await projectsService.listProjects()));
+            // Who may press Deploy (the project's owner or an Admin), and any deploy-profile trust problem to show.
+            const mine = isAdmin ? null : await ownedIds(listed, session);
+            const trust = typeof store.getDeployTrust === 'function' ? await store.getDeployTrust().catch(() => ({})) : {};
+            const projects = listed.map((p) => ({
+              ...p,
+              canDeploy: isAdmin || Boolean(mine?.has(p.id)),
+              ...(trust[p.id] ? { deployTrust: { ok: false, reason: trust[p.id].reason, ...(trust[p.id].transactionId ? { transactionId: trust[p.id].transactionId } : {}) } } : {})
+            }));
             return sendJson(res, 200, { projects });
           } catch (err) {
             if (err?.code !== 'projects_unavailable') throw err;

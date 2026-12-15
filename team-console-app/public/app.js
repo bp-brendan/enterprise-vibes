@@ -2519,6 +2519,8 @@ async function deployFromWorkplane(projectId, control) {
 }
 
 function deployButton(proj, { primary = true, retry = false } = {}) {
+  // Only the project's owner or an Admin may deploy it (the server checks too): nobody else sees the button.
+  if (!isAdmin() && proj?.canDeploy !== true) return null;
   return el('button', {
     type: 'button',
     class: primary ? 'tc-pill-cta tc-btn-xs' : 'tc-btn-subtle tc-btn-xs',
@@ -3268,7 +3270,7 @@ function projectStatusDetails(proj) {
   // One click deploy in progress or failed: its stage, reason and the IDs IBM support asks for.
   const words = proj.deployment && proj.deployment.stage !== 'deployed' ? deployCopy(proj) : null;
   if (words) {
-    if (words.tone === 'red') actions.push(deployButton(proj, { retry: true }));
+    if (words.tone === 'red') actions.push(...[deployButton(proj, { retry: true })].filter(Boolean));
     if (proj.consoleUrl) actions.push(createExternalLink(proj.consoleUrl, 'View in IBM Cloud Projects ↗', { className: 'tc-btn-subtle tc-btn-xs' }));
     if (words.tone === 'red' && aiOn) {
       actions.push(el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: `Ask ${assistantName}`, onClick: () => { closeProjectStatusPopover(); openChatDrawer(`Why did the one click deploy of ${proj.name} fail and how should I fix it? IBM Cloud said: ${proj.deployment.reason || 'no reason given'}`); } }));
@@ -3291,7 +3293,7 @@ function projectStatusDetails(proj) {
       text: 'View status & outputs',
       onClick: () => { closeProjectStatusPopover(); openProjectOutputsDrawer(proj.id); }
     }));
-    if (proj.configCount === 1) actions.push(deployButton(proj, { primary: false, retry: true }));
+    if (proj.configCount === 1) actions.push(...[deployButton(proj, { primary: false, retry: true })].filter(Boolean));
     if (proj.consoleUrl) actions.push(createExternalLink(proj.consoleUrl, 'Open in IBM Cloud ↗', { className: 'tc-btn-subtle tc-btn-xs' }));
     return {
       title: proj.statusLabel || 'Failed',
@@ -3339,7 +3341,7 @@ function projectStatusDetails(proj) {
     };
   }
 
-  if (proj.configCount === 1) actions.push(deployButton(proj));
+  if (proj.configCount === 1) actions.push(...[deployButton(proj)].filter(Boolean));
   if (proj.consoleUrl) actions.push(createExternalLink(proj.consoleUrl, 'View in IBM Cloud ↗', { className: proj.configCount === 1 ? 'tc-btn-subtle tc-btn-xs' : 'tc-pill-cta tc-btn-xs' }));
   actions.push(el('button', {
     type: 'button',
@@ -3627,7 +3629,8 @@ function renderProjects() {
             el('span', { text: `${proj.region} · ${proj.configCount} ${proj.configCount === 1 ? 'config' : 'configs'}` }),
             projectOwnerChip(proj)
           ]),
-          projectRepoLine(proj.id)
+          projectRepoLine(proj.id),
+          projectTrustLine(proj)
         ]),
         el('div', { class: 'tc-project-head-end' }, [statusBtn])
       ]),
@@ -3740,6 +3743,16 @@ function projectOwnerRow(proj) {
   };
   draw();
   return row;
+}
+
+/**
+ * Workplane couldn't add the project to its deploy profile's trust (IAM refused or couldn't be reached): say so on the
+ * tile, so it isn't only in the logs. Deploy tries again; an Admin can add the project in IBM Cloud IAM.
+ */
+function projectTrustLine(proj) {
+  if (!proj?.deployTrust || proj.deployTrust.ok !== false) return null;
+  const ids = proj.deployTrust.transactionId ? ` (transaction ID ${proj.deployTrust.transactionId})` : '';
+  return el('p', { class: 'tc-project-trust tc-field-note is-blocking', role: 'note', text: `Workplane couldn't add this project to its deploy profile's trust: ${proj.deployTrust.reason || 'IAM refused it'}${ids}. Deploy tries again; an Admin can add it in IBM Cloud IAM.` });
 }
 
 /** "Started by Maya K." with a small avatar, next to the tile's region line; nothing when no owner is known. */
@@ -4149,6 +4162,52 @@ function catalogInputKind(v) {
  * The control for a catalog input, by kind: password (masked, never prefilled), switch, number, select, JSON editor
  * (with a parse check) or text. Read-only inputs come locked.
  */
+/** One-line reasons for a template's resource group label (the tag's toggletip). */
+const DEPLOY_TARGET_WHY = {
+  'your-group': 'Workplane fills its resource group input with a group your Admins allow, so it deploys there under your team’s rules.',
+  'own-group': 'This template sets up account-level things (resource groups, network rules or IAM), so an Admin deploys it with their own access.',
+  checking: 'Workplane hasn’t read this template’s inputs from IBM Cloud yet; it checks its resource group input when someone starts it.'
+};
+
+let whySeq = 0;
+/**
+ * A quiet tag with a toggletip: the label, then a small "?" toggle button (ui.toggleButton) that shows one line;
+ * Escape closes it. Keyboard and screen reader friendly, unlike a title tooltip.
+ */
+function whyTag(text, why) {
+  const id = `tc-why-${++whySeq}`;
+  const tip = el('span', { class: 'tc-toggletip', id, role: 'note', hidden: true, text: why });
+  let shown = false;
+  const btn = ui.toggleButton({ labels: ['?', '?'], controls: id, className: 'tc-toggletip-btn', onToggle: (open) => { shown = open; tip.hidden = !open; } });
+  btn.setAttribute('aria-label', `Why: ${text}`);
+  btn.addEventListener('click', (e) => e.stopPropagation());
+  btn.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && shown) {
+      btn.setExpanded(false);
+      shown = false;
+      tip.hidden = true;
+    }
+  });
+  return el('span', { class: 'tc-tag tc-tag-quiet tc-tag-why' }, [el('span', { text }), btn, tip]);
+}
+
+/**
+ * A small "Why?" link next to a locked or disabled deploy control: opens Manage team → "What members can and can't
+ * do", scrolled to the line that explains it (`topic`: groups, owner).
+ */
+function whyLink(topic, label = 'Why?') {
+  return el('button', {
+    type: 'button',
+    class: 'tc-link-btn tc-why-link',
+    text: label,
+    'aria-label': `${label} Open what members can and can’t do`,
+    onClick: (e) => {
+      e.stopPropagation();
+      openTeamDrawer({ capability: topic });
+    }
+  });
+}
+
 /**
  * The resource group field on Configure & launch: Workplane fills it with an allowed group and locks it ("Deploys go
  * to <group>, set by your Admins"), or offers a picker when Admins allow several. A template that creates its own
@@ -4157,20 +4216,31 @@ function catalogInputKind(v) {
 function resourceGroupField(item) {
   if (item?.deployTarget === 'own-group') {
     return {
-      node: ui.notice({ tone: 'warning', title: 'Creates its own resource group', text: 'This template has no resource group input Workplane can fill, so it makes its own group outside the ones your team deploys to. Only Admins can start it: check where it puts resources before you deploy it.' }),
+      node: ui.notice({ tone: 'warning', title: 'No team resource group input · Admins only', text: 'This template has no resource group input Workplane can fill: it makes its own resource group or uses the account’s Default group, and may set up account-level things. Workplane creates it as a draft without its deploy profile; finish in IBM Cloud Projects and deploy it with your own access.' }),
       value: () => ''
     };
   }
   const groups = Array.isArray(item?.allowedResourceGroups) ? item.allowedResourceGroups : [];
   if (!groups.length) return null;
   const id = 'tc-cat-resource-group';
-  const note = el('p', { id: `${id}-help`, class: 'tc-muted-sm tc-cat-help', text: `Deploys go to ${groups[0]}, set by your Admins.` });
+  const checking = item?.deployTarget === 'checking';
+  const noteText = (g) => (checking ? `Workplane reads this template’s resource group input when you start it and fills it with ${g}, set by your Admins.` : `Deploys go to ${g}, set by your Admins.`);
+  const note = el('p', { id: `${id}-help`, class: 'tc-muted-sm tc-cat-help' }, [noteText(groups[0]), ' ', whyLink('groups')]);
   let input;
   if (groups.length === 1) {
-    input = el('input', { type: 'text', class: 'tc-input', id, value: groups[0], readOnly: true, 'aria-describedby': note.id });
+    // One allowed group: a read-only line, not a lone control.
+    const line = el('p', { class: 'tc-rg-readonly', id }, [el('strong', { text: groups[0] })]);
+    const node = el('div', { class: 'tc-cat-field' }, [
+      el('span', { class: 'tc-label', id: `${id}-label` }, ['Resource group', el('span', { class: 'tc-tag tc-tag-gray', text: 'Set by your Admins' })]),
+      line,
+      note
+    ]);
+    line.setAttribute('aria-labelledby', `${id}-label`);
+    line.setAttribute('aria-describedby', note.id);
+    return { node, value: () => groups[0] };
   } else {
     input = el('select', { class: 'tc-select', id, 'aria-describedby': note.id }, groups.map((g) => el('option', { value: g, text: g })));
-    input.addEventListener('change', () => { note.textContent = `Deploys go to ${input.value}, set by your Admins.`; });
+    input.addEventListener('change', () => { note.replaceChildren(noteText(input.value), ' ', whyLink('groups')); });
   }
   const node = el('div', { class: 'tc-cat-field' }, [
     el('label', { class: 'tc-label', for: id }, ['Resource group', el('span', { class: 'tc-tag tc-tag-gray', text: 'Set by your Admins' })]),
@@ -5193,8 +5263,10 @@ function openNewProjectDrawer(initialTab = 'team') {
         const flavors = (item.oneClickFlavors || []).map(cleanFlavorLabel).join(', ');
         out.push(tag('One click deploy', `Every required input has a default, so it deploys without filling anything in${flavors ? ` (${flavors})` : ''}.`));
       }
-      if (item.deployTarget === 'your-group') out.push(tag('Deploys to your group', `Workplane fills its resource group input: deploys go to ${(item.allowedResourceGroups || []).join(' or ') || 'your team’s resource group'}, set by your Admins.`));
-      else if (item.deployTarget === 'own-group') out.push(tag('Creates its own resource group · Admins only', 'It has no resource group input Workplane can fill, so it makes its own group. Only Admins can start it.'));
+      // The resource group label, with a toggletip saying why in one line.
+      if (item.deployTarget === 'your-group') out.push(whyTag('Deploys to your group', `${DEPLOY_TARGET_WHY['your-group']} (${(item.allowedResourceGroups || []).join(' or ') || 'your team’s resource group'})`));
+      else if (item.deployTarget === 'own-group') out.push(whyTag('No team resource group input · Admins only', DEPLOY_TARGET_WHY['own-group']));
+      else if (item.deployTarget === 'checking') out.push(whyTag('Resource group checked at start', DEPLOY_TARGET_WHY.checking));
       const flavors = (community && item.variations?.length ? item.variations.slice(0, 3).map((v) => (item.variationInfo || []).find((i) => i.name === v)?.label || variationLabel(v)) : [String(item.flavor || '').trim()]).map(cleanFlavorLabel).filter(Boolean);
       for (const f of flavors) out.push(tag(f));
       if (item.cost?.label) out.push(tag(item.cost.label));
@@ -5658,7 +5730,10 @@ function openNewProjectDrawer(initialTab = 'team') {
                 el('div', { class: 'tc-list-box' }, [
                   el('strong', { text: `Created draft "${resp.project.name}"` }),
                   el('span', { class: 'tc-muted-sm', text: `Region: ${resp.project.region} · ${DRAFT_NEXT_STEP}` }),
-                  deployButton(resp.project),
+                  // Admins-only templates are drafts without Workplane's deploy profile: the Admin finishes them there.
+                  resp.project.finishInProjects
+                    ? createExternalLink(resp.project.finishInProjects.url || resp.project.consoleUrl, `${resp.project.finishInProjects.text} ↗`, { className: 'tc-pill-cta' })
+                    : deployButton({ ...resp.project, canDeploy: true }),
                   createExternalLink(resp.project.consoleUrl, 'View in IBM Cloud Projects ↗', { className: 'tc-btn-subtle' })
                 ])
               );
@@ -5670,7 +5745,10 @@ function openNewProjectDrawer(initialTab = 'team') {
         return;
       }
 
+      // Admins adding templates: what the deploy profile can do with them, before they add one.
+      const addNote = () => (state.me?.oneClickDeployProfile === false ? null : el('p', { class: 'tc-muted-sm tc-add-iam-note', role: 'note', text: 'Templates you add to the team catalog deploy with Workplane’s deploy profile, which holds an account-wide IAM Identity role (it can manage the account’s service IDs, API keys and trusted profiles) and creates resources only in your allowed resource groups.' }));
       if (activeTab === 'ibm') {
+        content.appendChild(addNote() || document.createTextNode(''));
         // The public catalog is searched live on the server; Recommended leads when there's no query.
         const q = searchQuery.trim();
         const recNames = new Set();
@@ -5717,6 +5795,7 @@ function openNewProjectDrawer(initialTab = 'team') {
       }
 
       if (activeTab === 'community') {
+        content.appendChild(addNote() || document.createTextNode(''));
         // The community registry is searched on the server; same filters, tiles and empty state as the IBM Cloud catalog.
         const q = searchQuery.trim();
         const showCommChips = ui.filtersUseful(communityDAs, { predicates: [(d) => Boolean(d.oneClick), (d) => Boolean(d.cost?.free)], total: commTotal });
@@ -5862,11 +5941,17 @@ function openNewProjectDrawer(initialTab = 'team') {
     function deployConfirmBox(item) {
       const p = oneClickPayload(item);
       const timer = p.selfDestruct ? formatHours(cat.selfDestruct.policy.defaultTtlHours) : 'None';
-      const rows = [['Name', p.name], ['Flavor', cleanFlavorLabel(item.flavor) || 'Default'], ['Region', p.region], ['Resource group', item.allowedResourceGroups?.[0] ? `${item.allowedResourceGroups[0]}, set by your Admins` : item.deployTarget === 'own-group' ? 'Its own (Admins only)' : state.me?.resourceGroupName || 'Team default'], ['Self-destruct timer', timer]];
-      const go = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Deploy', onClick: (e) => deployNow(item, e.currentTarget) });
+      const ownGroup = item.deployTarget === 'own-group';
+      const group = item.allowedResourceGroups?.[0] || state.me?.resourceGroupName || 'your team’s resource group';
+      const rows = [['Name', p.name], ['Flavor', cleanFlavorLabel(item.flavor) || 'Default'], ['Region', p.region], ['Resource group', ownGroup ? 'None it fills (Admins only)' : `${group}, set by your Admins`], ['Self-destruct timer', timer]];
+      // One line that says what happens: where it goes, under whose rules, and when it self-destructs.
+      const summary = ownGroup
+        ? 'Workplane creates this as a draft without its deploy profile. Finish in IBM Cloud Projects: deploy with your own access.'
+        : `Workplane deploys this to ${group} under your team’s rules${p.selfDestruct ? `, and it self-destructs after ${timer}` : ''}.`;
+      const go = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: ownGroup ? 'Create draft' : 'Deploy', onClick: (e) => deployNow(item, e.currentTarget) });
       return el('div', { class: 'tc-deploy-confirm', role: 'group', 'aria-label': `Deploy ${item.label}` }, [
+        el('p', { class: ownGroup ? 'tc-deploy-summary tc-field-note is-blocking' : 'tc-deploy-summary' }, [summary]),
         el('dl', { class: 'tc-deploy-facts' }, rows.flatMap(([k, v]) => [el('dt', { text: k }), el('dd', { text: v })])),
-        item.deployTarget === 'own-group' ? el('p', { class: 'tc-field-note is-blocking', text: 'This template creates its own resource group, outside the ones your team deploys to. Check where it puts resources before you deploy it.' }) : null,
         ui.actionRow({
           start: [go, el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-sm', text: 'Cancel', onClick: () => { deployConfirm.delete(item.id); renderTab(); } })],
           end: [el('button', { type: 'button', class: 'tc-link-btn', text: 'Change settings', onClick: () => { deployConfirm.delete(item.id); selectedOffering = item; renderTab(); } })]
@@ -5916,8 +6001,11 @@ function openNewProjectDrawer(initialTab = 'team') {
         // Some variations of this template are in the team catalog; another one can still be added (its own tile).
         primary = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Add another variation', disabled: isInFlight(`team-da:${item.id}`), onClick: (e) => { e.stopPropagation(); addToTeam(); } });
       } else if (launchable && item.deployTarget === 'own-group' && !admin) {
-        // It creates its own resource group: only Admins can start it (the server refuses members too).
-        primary = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Admins only', disabled: true, 'aria-disabled': 'true', title: 'This template creates its own resource group, so only Admins can start it.' });
+        // No team resource group input: only Admins can start it (the server refuses members too).
+        primary = el('span', { class: 'tc-why-wrap' }, [
+          el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Admins only', disabled: true, 'aria-disabled': 'true', title: DEPLOY_TARGET_WHY['own-group'] }),
+          whyLink('groups')
+        ]);
       } else if (launchable && item.oneClick) {
         primary = el('button', { type: 'button', class: 'tc-pill-cta tc-btn-sm', text: 'Deploy', onClick: () => { if (deployConfirm.has(item.id)) deployConfirm.delete(item.id); else deployConfirm.add(item.id); renderTab(); } });
       } else if (launchable) {
@@ -6168,19 +6256,20 @@ function openTeamMember(email, name) {
  * Manage team: "What members can and can't do", collapsed by default. Built from the current settings (allowed resource
  * groups, key limits, sandbox limit, Ask allowance) by memberCapabilities.js, so it never drifts from what's enforced.
  */
-function capabilitiesSummary() {
+function capabilitiesSummary({ open = false } = {}) {
   const sum = memberCapabilities({ me: state.me || {}, config: state.config || {} });
   const list = (heading, items) => {
     const id = `tc-caps-${heading.toLowerCase().replace(/[^a-z]+/g, '-')}`;
     return el('div', { class: 'tc-caps-group' }, [
       el('h3', { class: 'tc-caps-heading', id, text: heading }),
-      el('ul', { class: 'tc-caps-list', 'aria-labelledby': id }, items.map((t) => el('li', { text: t })))
+      el('ul', { class: 'tc-caps-list', 'aria-labelledby': id }, items.map((t) => el('li', { text: t, ...(capabilityTopic(t) ? { 'data-cap': capabilityTopic(t), tabindex: '-1' } : {}) })))
     ]);
   };
   return ui.collapsibleSection({
     title: 'What members can and can’t do',
     subtitle: 'From your team’s current settings',
     id: 'tc-team-capabilities',
+    open,
     children: [
       list('Members can', sum.members.can),
       list('Members can’t', sum.members.cant),
@@ -6189,8 +6278,18 @@ function capabilitiesSummary() {
   });
 }
 
-/** Manage team: People (N) and, for Admins, Invite. `tab` picks one; `focusEmail` spotlights a member in People. */
-function openTeamDrawer({ tab = 'people', focusEmail = '' } = {}) {
+/** Which "What members can and can't do" line a "Why?" link opens to: groups (where deploys go), owner (who deploys). */
+function capabilityTopic(text) {
+  if (/^Deploy outside /.test(text)) return 'groups';
+  if (/someone else started/.test(text)) return 'owner';
+  return '';
+}
+
+/**
+ * Manage team: People (N) and, for Admins, Invite. `tab` picks one; `focusEmail` spotlights a member in People;
+ * `capability` opens "What members can and can't do" at that line (from a "Why?" link).
+ */
+function openTeamDrawer({ tab = 'people', focusEmail = '', capability = '' } = {}) {
   let pendingFocus = String(focusEmail || '').trim().toLowerCase();
   const teamTitle = isAdmin() ? 'Manage team' : 'Your team';
   const teamSubtitle = isAdmin() ? 'Backed by IAM access groups (Users & Admins)' : 'Everyone in this Workplane and how to reach them';
@@ -6224,7 +6323,16 @@ function openTeamDrawer({ tab = 'people', focusEmail = '' } = {}) {
       if (key === 'invite') invitePanel.querySelector('input')?.focus();
     }
     body.append(teamTabs.element, peoplePanel, invitePanel);
-    peoplePanel.append(searchRow, capabilitiesSummary());
+    peoplePanel.append(searchRow, capabilitiesSummary({ open: Boolean(capability) }));
+    if (capability) {
+      requestAnimationFrame(() => {
+        const line = peoplePanel.querySelector(`[data-cap="${capability}"]`);
+        if (!line) return;
+        line.classList.add('is-spotlit');
+        line.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        line.focus({ preventScroll: true });
+      });
+    }
     const selfEmail = String(state.me?.user?.email || '').toLowerCase();
     // Members added in this browser session (email → when), for the "New" tag and the highlight.
     if (!state.recentlyAddedMembers) state.recentlyAddedMembers = new Map();
@@ -6732,7 +6840,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
   openDrawer('settings', 'Customize', 'Style, content and layout, broadcast banner, AI assistant, notifications, repo and webhook', 460, (body) => {
     // The old Webhook tab is now the Webhook section of the Repo tab; old deep links land there.
     if (initialTab === 'webhook') { initialTab = 'repo'; section = 'webhook'; }
-    let tab = ['look', 'layout', 'broadcast', 'ai', 'notifications', 'repo'].includes(initialTab) ? initialTab : 'look';
+    let tab = ['look', 'layout', 'broadcast', 'ai', 'projects', 'notifications', 'repo'].includes(initialTab) ? initialTab : 'look';
     let focusSection = section || '';
     const panel = el('div', { class: 'tc-settings-panel', 'data-dirty-section': 'Customize' });
     const tabs = ui.tabs({
@@ -6743,6 +6851,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         { key: 'look', label: 'Style' },
         { key: 'layout', label: 'Content & layout' },
         { key: 'ai', label: 'AI' },
+        { key: 'projects', label: 'Projects & deploys' },
         { key: 'notifications', label: 'Notifications' },
         { key: 'repo', label: 'Repo' },
         { key: 'broadcast', label: 'Broadcast' }
@@ -7313,6 +7422,89 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
     }
 
     /** Workspace: the AI assistant switch and allowance, then MCP server controls. */
+    /** Customize → Projects & deploys: where team catalog templates deploy, and the self-destruct timer limits. */
+    function renderProjectsTab() {
+      const cfg = state.config;
+      // Self-destruct timer policy (fleet_policy can lock each value).
+      const pol = { defaultTtlHours: 72, maxTtlHours: 168, allowNever: true, maxActivePerUser: 3, ...(cfg.ephemeral || {}) };
+      const numIn = (field, value, min, max) => el('input', { type: 'number', class: 'tc-input', min: String(min), max: String(max), step: '1', value: String(value), disabled: policyLocked(`ephemeral.${field}`) || repoReadOnly() });
+      const defIn = numIn('defaultTtlHours', pol.defaultTtlHours, 1, 2160);
+      const maxIn = numIn('maxTtlHours', pol.maxTtlHours, 1, 2160);
+      const perIn = numIn('maxActivePerUser', pol.maxActivePerUser, 0, 100);
+      const neverChk = el('input', { type: 'checkbox', checked: Boolean(pol.allowNever), disabled: policyLocked('ephemeral.allowNever') || repoReadOnly() });
+      const field = (label, input, key) => el('div', {}, [el('label', { class: 'tc-label' }, [el('span', { text: label }), policyLockBadge(`ephemeral.${key}`)]), input]);
+      const sdSection = settingsAccordion('Self-destruct timer', 'Default, longest and per-person limits for project timers', [
+        el('p', {
+          class: 'tc-muted-sm',
+          style: 'margin:0;',
+          text: state.catalog?.selfDestruct
+            ? 'Templates you allow in the team catalog offer a timer when someone starts a project. When it runs out, Workplane undeploys the project’s configurations. These limits win over what people pick.'
+            : 'Teardown is off for this deployment (ephemeral_teardown_mode), so no template offers a timer. The limits below apply once the Platform Team turns it on.'
+        }),
+        state.catalog?.selfDestruct && !(state.projects || []).some((p) => p.selfDestruct) ? emptyView('sandboxes') : null,
+        field('Default timer (hours)', defIn, 'defaultTtlHours'),
+        field('Longest timer allowed (hours)', maxIn, 'maxTtlHours'),
+        field('Projects on a timer per person (0 = no limit)', perIn, 'maxActivePerUser'),
+        el('label', { class: 'tc-layout-show' }, [neverChk, el('span', { text: 'Allow “Never” (no timer)' }), policyLockBadge('ephemeral.allowNever')]),
+        el('div', { class: 'tc-btn-group' }, [
+          el('button', {
+            type: 'button',
+            class: 'tc-pill-cta tc-btn-sm',
+            text: 'Save timer limits',
+            disabled: repoReadOnly(),
+            onClick: (ev) =>
+              saveConfigPatch(
+                { ephemeral: { defaultTtlHours: Number(defIn.value), maxTtlHours: Number(maxIn.value), allowNever: neverChk.checked, maxActivePerUser: Number(perIn.value) } },
+                { control: ev.currentTarget, saved: 'Self-destruct timer limits saved' }
+              )
+          })
+        ])
+      ]);
+      // Where team catalog deploys go: Workplane's own group, or a short list from the groups its deploy profile can reach.
+      const rgInfo = state.me?.deployResourceGroups || { allowed: [], available: [] };
+      const rgLocked = policyLocked('deploy.allowedResourceGroups') || repoReadOnly();
+      const rgPicked = new Set((cfg.deploy?.allowedResourceGroups?.length ? cfg.deploy.allowedResourceGroups : rgInfo.allowed).map((n) => n.toLowerCase()));
+      const rgChks = rgInfo.available.map((name, i) => ({ name, input: el('input', { type: 'checkbox', checked: rgPicked.has(name.toLowerCase()) || undefined, disabled: rgLocked, 'aria-label': `Allow deploys to ${name}` }), own: i === 0 }));
+      const rgNote = el('p', { class: 'tc-field-note', role: 'status', hidden: true });
+      const rgSection = settingsAccordion('Deploys: resource groups', 'Where team catalog templates deploy', [
+        el('p', {
+          class: 'tc-muted-sm',
+          style: 'margin:0;',
+          text: 'Workplane fills and locks every template’s resource group input with one of these groups (the first ticked one by default) and refuses any other. Templates with no team resource group input are Admins only: Workplane creates them as drafts without its deploy profile, and an Admin deploys them in IBM Cloud Projects with their own access. To offer another group, the Platform Team adds it to deploy_allowed_resource_groups in the Workplane deployment, which also gives deploys access to it.'
+        }),
+        // Honest about the deploy profile's reach: group-scoped, so account-level changes need more.
+        ui.notice({ tone: 'warning', title: 'What Workplane’s deploy profile can do', text: 'It creates and manages resources, and service-to-service authorizations between them, only in these groups. Templates that create resource groups, account-level IAM policies or access groups, or context-based restriction rules will likely fail unless the Platform Team widens the Deploys access group. Even “Deploys to your group” templates can need account-level rights.' }),
+        rgChks.length > 1
+          ? el('div', { class: 'tc-rg-choices', role: 'group', 'aria-label': 'Allowed resource groups' }, rgChks.map((c) => el('label', { class: 'tc-layout-show' }, [c.input, el('span', { text: c.own ? `${c.name} (Workplane’s group)` : c.name }), policyLockBadge('deploy.allowedResourceGroups')])))
+          : rgChks.length === 1
+            // One group to choose from: a read-only line, not a lone checkbox.
+            ? el('p', { class: 'tc-rg-readonly', style: 'margin:0;' }, ['Deploys go to ', el('strong', { text: rgChks[0].name }), ' (Workplane’s group). ', el('span', { class: 'tc-muted-sm', text: 'Ask the Platform Team to add groups with deploy_allowed_resource_groups.' })])
+            : ui.notice({ tone: 'warning', title: 'No resource group known', text: 'Workplane doesn’t know its resource group’s name (RESOURCE_GROUP_NAME isn’t set), so members can’t start or deploy templates and Admins see a warning. Update the deployment to the latest release.' }),
+        rgNote,
+        rgChks.length > 1
+          ? el('div', { class: 'tc-btn-group' }, [
+              el('button', {
+                type: 'button',
+                class: 'tc-pill-cta tc-btn-sm',
+                text: 'Save resource groups',
+                disabled: rgLocked,
+                onClick: (ev) => {
+                  const picked = rgChks.filter((c) => c.input.checked).map((c) => c.name);
+                  rgNote.hidden = picked.length > 0;
+                  rgNote.textContent = picked.length ? '' : 'Tick at least one group.';
+                  if (!picked.length) return;
+                  // Workplane's own group alone is the default: saved as an empty list.
+                  const list = picked.length === 1 && picked[0] === rgInfo.available[0] ? [] : picked;
+                  if (state.me?.deployResourceGroups) state.me.deployResourceGroups.allowed = picked;
+                  return saveConfigPatch({ deploy: { allowedResourceGroups: list } }, { control: ev.currentTarget, saved: 'Allowed resource groups saved' });
+                }
+              })
+            ])
+          : null
+      ]);
+      panel.append(...repoSectionHead('config'), rgSection, sdSection);
+    }
+
     async function renderWorkspaceTab() {
       const cfg = state.config;
       const aiEnabledChk = el('input', { type: 'checkbox' });
@@ -7649,79 +7841,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
       const connectAiRow = el('div', { class: 'tc-btn-group' }, [
         el('button', { type: 'button', class: 'tc-btn-subtle tc-btn-xs', text: 'Manage Skills and MCP tokens in Work with AI', onClick: () => openConnectAiDrawer('skills') })
       ]);
-      // Self-destruct timer policy (fleet_policy can lock each value).
-      const pol = { defaultTtlHours: 72, maxTtlHours: 168, allowNever: true, maxActivePerUser: 3, ...(cfg.ephemeral || {}) };
-      const numIn = (field, value, min, max) => el('input', { type: 'number', class: 'tc-input', min: String(min), max: String(max), step: '1', value: String(value), disabled: policyLocked(`ephemeral.${field}`) || repoReadOnly() });
-      const defIn = numIn('defaultTtlHours', pol.defaultTtlHours, 1, 2160);
-      const maxIn = numIn('maxTtlHours', pol.maxTtlHours, 1, 2160);
-      const perIn = numIn('maxActivePerUser', pol.maxActivePerUser, 0, 100);
-      const neverChk = el('input', { type: 'checkbox', checked: Boolean(pol.allowNever), disabled: policyLocked('ephemeral.allowNever') || repoReadOnly() });
-      const field = (label, input, key) => el('div', {}, [el('label', { class: 'tc-label' }, [el('span', { text: label }), policyLockBadge(`ephemeral.${key}`)]), input]);
-      const sdSection = settingsAccordion('Self-destruct timer', 'Default, longest and per-person limits for project timers', [
-        el('p', {
-          class: 'tc-muted-sm',
-          style: 'margin:0;',
-          text: state.catalog?.selfDestruct
-            ? 'Templates you allow in the team catalog offer a timer when someone starts a project. When it runs out, Workplane undeploys the project’s configurations. These limits win over what people pick.'
-            : 'Teardown is off for this deployment (ephemeral_teardown_mode), so no template offers a timer. The limits below apply once the Platform Team turns it on.'
-        }),
-        state.catalog?.selfDestruct && !(state.projects || []).some((p) => p.selfDestruct) ? emptyView('sandboxes') : null,
-        field('Default timer (hours)', defIn, 'defaultTtlHours'),
-        field('Longest timer allowed (hours)', maxIn, 'maxTtlHours'),
-        field('Projects on a timer per person (0 = no limit)', perIn, 'maxActivePerUser'),
-        el('label', { class: 'tc-layout-show' }, [neverChk, el('span', { text: 'Allow “Never” (no timer)' }), policyLockBadge('ephemeral.allowNever')]),
-        el('div', { class: 'tc-btn-group' }, [
-          el('button', {
-            type: 'button',
-            class: 'tc-pill-cta tc-btn-sm',
-            text: 'Save timer limits',
-            disabled: repoReadOnly(),
-            onClick: (ev) =>
-              saveConfigPatch(
-                { ephemeral: { defaultTtlHours: Number(defIn.value), maxTtlHours: Number(maxIn.value), allowNever: neverChk.checked, maxActivePerUser: Number(perIn.value) } },
-                { control: ev.currentTarget, saved: 'Self-destruct timer limits saved' }
-              )
-          })
-        ])
-      ]);
-      // Where team catalog deploys go: Workplane's own group, or a short list from the groups its deploy profile can reach.
-      const rgInfo = state.me?.deployResourceGroups || { allowed: [], available: [] };
-      const rgLocked = policyLocked('deploy.allowedResourceGroups') || repoReadOnly();
-      const rgPicked = new Set((cfg.deploy?.allowedResourceGroups?.length ? cfg.deploy.allowedResourceGroups : rgInfo.allowed).map((n) => n.toLowerCase()));
-      const rgChks = rgInfo.available.map((name, i) => ({ name, input: el('input', { type: 'checkbox', checked: rgPicked.has(name.toLowerCase()) || undefined, disabled: rgLocked, 'aria-label': `Allow deploys to ${name}` }), own: i === 0 }));
-      const rgNote = el('p', { class: 'tc-field-note', role: 'status', hidden: true });
-      const rgSection = settingsAccordion('Deploys: resource groups', 'Where team catalog templates deploy', [
-        el('p', {
-          class: 'tc-muted-sm',
-          style: 'margin:0;',
-          text: 'Workplane fills and locks every template’s resource group input with one of these groups (the first ticked one by default) and refuses any other. Templates that create their own resource group are for Admins only. To offer another group, the Platform Team adds it to deploy_allowed_resource_groups in the Workplane deployment, which also gives deploys access to it.'
-        }),
-        rgChks.length
-          ? el('div', { class: 'tc-rg-choices', role: 'group', 'aria-label': 'Allowed resource groups' }, rgChks.map((c) => el('label', { class: 'tc-layout-show' }, [c.input, el('span', { text: c.own ? `${c.name} (Workplane’s group)` : c.name }), policyLockBadge('deploy.allowedResourceGroups')])))
-          : el('p', { class: 'tc-muted-sm', style: 'margin:0;', text: 'Workplane doesn’t know its resource group’s name yet. Update the deployment to the latest release.' }),
-        rgNote,
-        rgChks.length > 1
-          ? el('div', { class: 'tc-btn-group' }, [
-              el('button', {
-                type: 'button',
-                class: 'tc-pill-cta tc-btn-sm',
-                text: 'Save resource groups',
-                disabled: rgLocked,
-                onClick: (ev) => {
-                  const picked = rgChks.filter((c) => c.input.checked).map((c) => c.name);
-                  rgNote.hidden = picked.length > 0;
-                  rgNote.textContent = picked.length ? '' : 'Tick at least one group.';
-                  if (!picked.length) return;
-                  // Workplane's own group alone is the default: saved as an empty list.
-                  const list = picked.length === 1 && picked[0] === rgInfo.available[0] ? [] : picked;
-                  if (state.me?.deployResourceGroups) state.me.deployResourceGroups.allowed = picked;
-                  return saveConfigPatch({ deploy: { allowedResourceGroups: list } }, { control: ev.currentTarget, saved: 'Allowed resource groups saved' });
-                }
-              })
-            ])
-          : null
-      ]);
-      panel.append(...repoSectionHead('config'), aiAcc, mcpAcc, agentActionsSettings(cfg, { settingsAccordion }), sdSection, rgSection, connectAiRow);
+      panel.append(...repoSectionHead('config'), aiAcc, mcpAcc, agentActionsSettings(cfg, { settingsAccordion }), connectAiRow);
     }
 
     function renderPanel() {
@@ -7742,6 +7862,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
       }
       else if (tab === 'broadcast') renderBroadcastPanel(panel, renderPanel, settingsAccordion);
       else if (tab === 'ai') renderWorkspaceTab().catch((e) => showError(e.message));
+      else if (tab === 'projects') renderProjectsTab();
       else if (tab === 'notifications') {
         renderNotificationsTab(panel, { api, el, ui, settingsAccordion, policyLocked, policyLockBadge, repoReadOnly, saveConfigPatch, showToast, showError, redraw: () => { if (state.activeDrawer === 'settings' && tab === 'notifications') renderPanel(); } }).catch((e) => showError(e.message));
       }

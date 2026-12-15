@@ -163,8 +163,13 @@ output "deploy_trusted_profile_id" {
   value       = try(ibm_iam_trusted_profile.deploy[0].id, null)
 }
 
+output "deploy_allowed_resource_groups" {
+  description = "Other resource groups team catalog deploys may use besides Workplane's own (deploy_allowed_resource_groups plus any fleet_policy default, Workplane's own group left out, at most 4). Empty when one_click_deploy_profile = false: the app gets them as DEPLOY_ALLOWED_RESOURCE_GROUPS only with the deploy profile."
+  value       = var.one_click_deploy_profile ? local.deploy_extra_resource_groups : []
+}
+
 output "deploy_access_group_id" {
-  description = "IAM Access Group whose policies IBM Cloud Projects uses for one click deploys (null when one_click_deploy_profile = false). Its resource access is the Workplane resource group plus any deploy_allowed_resource_groups; its IAM Identity roles are account-wide. Add policies here for templates that need more."
+  description = "IAM Access Group whose policies IBM Cloud Projects uses for one click deploys (null when one_click_deploy_profile = false). Its resource access is the Workplane resource group plus any deploy_allowed_resource_groups (Administrator and Manager on the services in them, scoped to those groups); its IAM Identity roles are account-wide. Add policies here for templates that need more."
   value       = try(ibm_iam_access_group.deploy[0].id, null)
 }
 
