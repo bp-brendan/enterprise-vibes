@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { FONT_ROLES, FONTS, fontsForRole, normalizeFonts, THEME_IDS, THEMES, themeShared, themeTokens } from '../public/themes.js';
+import { DEFAULT_ASK_SUBTITLE, FONT_ROLES, FONTS, fontsForRole, normalizeFonts, THEME_IDS, THEMES, themeShared, themeTokens } from '../public/themes.js';
 import { buildDefaultConfig, buildDefaultNotes, DEFAULT_DESIGN_TOKENS, migrateDefaultShortcuts, resolveDefaultLinks } from './defaults.js';
 import { httpError, logError } from './errors.js';
 import { applyLocks, assertNotLocked, parseFleetPolicy } from './policy.js';
@@ -333,6 +333,7 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
   if (typeof incoming.sampleData === 'boolean') next.sampleData = incoming.sampleData;
   if (typeof incoming.aiAllowanceRequests === 'boolean') next.aiAllowanceRequests = incoming.aiAllowanceRequests;
   if (typeof incoming.broadcastsEnabled === 'boolean') next.broadcastsEnabled = incoming.broadcastsEnabled;
+  if (typeof incoming.activityAdminsOnly === 'boolean') next.activityAdminsOnly = incoming.activityAdminsOnly;
   if (incoming.notesMode === 'everyone' || incoming.notesMode === 'admins') next.notesMode = incoming.notesMode;
   if (typeof incoming.mcpEnabled === 'boolean') next.mcpEnabled = incoming.mcpEnabled;
   if (typeof incoming.mcpUserTokensEnabled === 'boolean') next.mcpUserTokensEnabled = incoming.mcpUserTokensEnabled;
@@ -361,6 +362,10 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
     } else if (strictUrls) {
       throw httpError(400, 'AI tokens per person must be a whole number from 0 (no cap) to 10,000,000.');
     }
+  }
+  if (typeof incoming.assistantSubtitle === 'string') {
+    const sub = incoming.assistantSubtitle.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 80);
+    next.assistantSubtitle = sub || DEFAULT_ASK_SUBTITLE;
   }
   if (typeof incoming.assistantName === 'string') {
     const aName = incoming.assistantName.replace(/[\u0000-\u001f]/g, '').trim().slice(0, 60);
@@ -565,7 +570,8 @@ export function sanitizeConsoleConfig(incoming, base, { strictUrls = false } = {
         label: String(d.label || d.name || id).trim().slice(0, 90),
         description: String(d.description || d.summary || '').trim().slice(0, 220),
         category: String(d.category || 'Architecture').trim().slice(0, 48),
-        flavor: String(d.flavor || 'Standard').trim().slice(0, 48),
+        // Flavor labels never carry pricing ("Quickstart ($0)" is stored as "Quickstart"; older entries too).
+        flavor: String(d.flavor || 'Standard').replace(/\s*\((?:\$[\d.,]+|free|paid|no cost)\)\s*/gi, ' ').replace(/\s+/g, ' ').trim().slice(0, 48) || 'Standard',
         region: String(d.region || 'us-south').trim().slice(0, 32),
         costTier: String(d.costTier || 'Usage-based').trim().slice(0, 40),
         consoleUrl,
@@ -791,6 +797,10 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
       if (saved.loginUi && typeof saved.loginUi === 'object' && saved.loginUi.tabTitle === LEGACY_DEFAULT_NAME) {
         saved.loginUi.tabTitle = fallback.loginUi.tabTitle;
       }
+    }
+    // Team catalog flavor labels never carry pricing: older entries saved "Quickstart ($0)" and read as "Quickstart".
+    if (saved && Array.isArray(saved.teamCatalogDAs)) {
+      for (const d of saved.teamCatalogDAs) if (d && typeof d.flavor === 'string') d.flavor = d.flavor.replace(/\s*\((?:\$[\d.,]+|free|paid|no cost)\)\s*/gi, ' ').replace(/\s+/g, ' ').trim() || 'Standard';
     }
     // One logo and one accent color since Customize: the console's values win; the older, separate
     // sign-in logo and header color fill in only where the console has none set.

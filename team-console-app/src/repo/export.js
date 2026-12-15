@@ -6,7 +6,7 @@
  * Only team configuration goes into the repo: never secrets, tokens, member emails, AI usage or anyone's
  * personal preferences. Uploaded (data:) images stay in the console; the repo only holds https URLs.
  */
-import { DEFAULT_FONTS, DEFAULT_THEME, FONT_ROLES, normalizeFonts, themeShared, themeTokens } from '../../public/themes.js';
+import { DEFAULT_ASK_SUBTITLE, DEFAULT_FONTS, DEFAULT_THEME, FONT_ROLES, normalizeFonts, themeShared, themeTokens } from '../../public/themes.js';
 import {
   CATALOG_SCHEMA,
   CONSOLE_SCHEMA,
@@ -37,6 +37,7 @@ export const CONSOLE_FIELD_CATEGORY = {
   aiAllowanceRequests: 'ai',
   notesMode: 'notes',
   broadcasts: 'notes',
+  activity: 'ai',
   mcp: 'ai',
   agents: 'ai',
   skillLabels: 'skills-toggle',
@@ -83,6 +84,7 @@ export function consoleJsonFromConfig(cfg) {
     assistant: {
       enabled: cfg.aiEnabled !== false,
       name: cfg.assistantName || 'Teamspace',
+      subtitle: cfg.assistantSubtitle || DEFAULT_ASK_SUBTITLE,
       icon: cfg.assistantIcon || 'spark',
       customIconUrl: httpsOrEmpty(cfg.customAssistantIconUrl),
       ...(cfg.aiModelId ? { model: cfg.aiModelId } : {})
@@ -124,6 +126,8 @@ export function consoleJsonFromConfig(cfg) {
   };
   // Written only when off, so repos that never mention broadcasts don't change.
   if (cfg.broadcastsEnabled === false) out.broadcasts = { enabled: false };
+  // Activity is for everyone unless restricted: written only when Admins-only.
+  if (cfg.activityAdminsOnly === true) out.activity = { adminsOnly: true };
   // The self-destruct timer policy: written only when it differs from the defaults.
   const eph = ephemeralPolicy(cfg);
   if (JSON.stringify(eph) !== JSON.stringify(ephemeralPolicy({}))) out.ephemeral = eph;
@@ -163,6 +167,7 @@ export function configPatchFromConsoleJson(json, currentCfg = {}) {
   if (json.assistant) {
     if (typeof json.assistant.enabled === 'boolean') patch.aiEnabled = json.assistant.enabled;
     if (json.assistant.name) patch.assistantName = json.assistant.name;
+    if (json.assistant.subtitle) patch.assistantSubtitle = json.assistant.subtitle;
     if (json.assistant.icon) patch.assistantIcon = json.assistant.icon;
     patch.aiModelId = json.assistant.model || '';
     const keepUploaded = json.assistant.icon === 'custom' && !json.assistant.customIconUrl && String(currentCfg.customAssistantIconUrl || '').startsWith('data:');
@@ -173,6 +178,7 @@ export function configPatchFromConsoleJson(json, currentCfg = {}) {
   if (typeof json.aiAllowanceRequests === 'boolean') patch.aiAllowanceRequests = json.aiAllowanceRequests;
   patch.notesMode = json.notesMode === 'admins' ? 'admins' : 'everyone';
   patch.broadcastsEnabled = json.broadcasts?.enabled !== false;
+  patch.activityAdminsOnly = json.activity?.adminsOnly === true;
   patch.agents = sanitizeAgentsPolicy(json.agents || {}, {});
   patch.mcpEnabled = json.mcp?.enabled !== false;
   if (typeof json.mcp?.userTokens === 'boolean') patch.mcpUserTokensEnabled = json.mcp.userTokens;

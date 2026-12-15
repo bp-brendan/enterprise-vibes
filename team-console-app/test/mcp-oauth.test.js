@@ -451,7 +451,7 @@ test('registration and token requests are rate-limited', async () => {
   }
 });
 
-test('sign-in returns only to the consent page (no open redirect); Connect your agent defaults to Paste this URL', async () => {
+test('sign-in returns only to the consent page (no open redirect); Connect your agent defaults to the sign-in path', async () => {
   const { createAuthManager } = await import('../src/auth.js');
   const auth = createAuthManager({ appIdOauthServerUrl: 'https://appid.example/oauth/v4/t', appIdClientId: 'cid', appIdClientSecret: 'sec', sessionSecret: 'x'.repeat(32), adminEmails: [] }, { store: null }); // pragma: allowlist secret
   const req = { headers: { host: 'teamspace.example' } };
@@ -462,7 +462,7 @@ test('sign-in returns only to the consent page (no open redirect); Connect your 
   }
   const fs = await import('node:fs/promises');
   const js = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
-  assert.match(js, /text: 'Paste this URL'/);
-  assert.match(js, /Advanced \/ Orchestrate \/ CI: static keys/);
+  assert.match(js, /const first = oauth \? 'claude-code' : '';/);
+  assert.match(js, /Sign in when your agent asks/);
   assert.match(js, /mcpOauthMaxSessionDays/);
 });

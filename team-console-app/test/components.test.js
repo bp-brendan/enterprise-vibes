@@ -90,8 +90,13 @@ test('tabs: role=tab, aria-selected, roving tabindex, arrows/Home/End, tabpanel 
   t.setLabel('b', 'B (3)');
   assert.equal(tabsEls[1].textContent, 'B (3)');
   for (const [variant, cls] of [['tabs', 'tc-tab'], ['subtabs', 'tc-subtab'], ['switcher', 'tc-switch']]) {
-    assert.ok(ui.tabs({ variant, items: [{ key: 'x', label: 'X' }] }).element.children[0].classList.contains(cls));
+    const t2 = ui.tabs({ variant, items: [{ key: 'x', label: 'X' }] });
+    assert.ok(t2.element.children[0].classList.contains(cls));
+    assert.ok(t2.element.classList.contains('tc-scroll-fade-x'), `${variant} scrolls sideways with ScrollFade (no "…")`);
   }
+  assert.doesNotMatch(stylesCss, /\.tc-switch \{[^}]*text-overflow: ellipsis/, 'switcher labels are never cut short');
+  assert.match(stylesCss, /\.tc-content-switcher \{[^}]*overflow-x: auto;[^}]*scroll-snap-type: x proximity/);
+  assert.match(componentsJs, /btn\?\.scrollIntoView\?\.\(\{ block: 'nearest', inline: 'nearest' \}\)/, 'the active tab scrolls into view');
 });
 
 test('confirmButton: first click arms, second runs once; it disarms after the timeout, on Esc and on blur', async () => {
@@ -501,10 +506,14 @@ test('Manage team: short Invite button, last-Admin guard, sectionHeader for agen
   assert.match(drawer, /ui\.sectionHeader\(\{\n\s*title: `Connected agents \(\$\{agents\.length\}\)`/);
   assert.match(drawer, /'Agents connected to this Teamspace over MCP'/);
   assert.doesNotMatch(drawer, /text: ag\.lastClientName/, 'no raw "mcp" client tags');
-  assert.match(drawer, /agentClientFor\(ag\.lastClientName, ag\.clientName, ag\.label\)/, 'known clients only, as icon + product name');
-  assert.match(drawer, /client\.id !== 'other'/);
-  assert.match(drawer, /confirmText: 'Revoke key\? This agent stops working immediately\.'/);
-  assert.match(drawer, /api\(`\/api\/mcp-tokens\/\$\{encodeURIComponent\(ag\.id\)\}`, \{ method: 'DELETE' \}\)/);
+  // Plain rows shared with Work with AI (agentRows): name, who, access, last active, expiry, Revoke.
+  assert.match(drawer, /el\('div', \{ class: 'tc-agents-list' \}, agentRows\(agents,/);
+  const rows = appJs.slice(appJs.indexOf('function agentRows('), appJs.indexOf('\n}\n', appJs.indexOf('function agentRows(')));
+  assert.match(rows, /agentClientFor\(ag\.lastClientName, ag\.clientName, ag\.label\)/, 'known clients only, as icon + product name');
+  assert.match(rows, /ag\.write \? 'Read and write' : 'Read-only'/);
+  assert.match(rows, /expiryInfo\(ag\.expiresAt/);
+  assert.match(rows, /confirmText: 'Click again to revoke'/);
+  assert.match(rows, /api\(`\/api\/mcp-tokens\/\$\{encodeURIComponent\(ag\.id\)\}`, \{ method: 'DELETE' \}\)/);
   assert.match(drawer, /'IAM users ↗'/);
   assert.match(drawer, /https:\/\/cloud\.ibm\.com\/iam\/groups\/\$\{encodeURIComponent\(id\)\}/);
   assert.match(appJs, /'Backed by IAM access groups \(Users & Admins\)'/);
@@ -614,8 +623,16 @@ test('linkPreview: icon or fallback, name, host, note; loading state', () => {
 });
 
 test('empty Admin Home: one-click use-case tiles with Undo; apps cap at two rows then scroll sideways', () => {
-  assert.match(appJs, /Pick what your team works on — you can change it anytime\./);
+  assert.match(appJs, /Pick the use case closest to your team — we’ll add its apps\. You can change or undo it anytime\./);
+  const home = appJs.slice(appJs.indexOf('function renderInstantStarterSets('), appJs.indexOf('function renderApps()'));
+  assert.match(home, /starterSetPreview\(set, byId\)/, 'first app icons + "+N more"');
+  assert.match(home, /text: 'See apps'[^\n]*openAppsDrawer\('ibm', \{ category: set\.category \}\)/, 'See apps opens Manage apps filtered to the use case');
+  assert.match(home, /showToast\(`Added \$\{set\.name\} \(\$\{set\.apps\.length\} apps\)`/);
+  assert.match(home, /`From \$\{state\.appStarter\.name\} · `/);
+  assert.match(home, /text: 'Change'[^\n]*openAppsDrawer\('ibm', \{ openStarter: true \}\)/);
+  assert.match(appJs, /function openAppsDrawer\(initialTab = 'ibm', \{ category: initialCategory = 'all', openStarter = false \} = \{\}\)/);
+  assert.match(appJs, /Replace \$\{state\.appStarter\.name\} instead of adding to it/);
   assert.match(appJs, /grid\.appendChild\(renderAppStarterSets\(allApps, \{ instant: true \}\)\)/);
-  assert.match(appJs, /action: \{ label: 'Undo', onClick: \(\) => saveConfigPatch\(\{ apps: before \}/);
+  assert.match(appJs, /action: \{ label: 'Undo', onClick: \(\) => \{ state\.appStarter = null; saveConfigPatch\(\{ apps: before \}/);
   assert.match(appJs, /const APP_ROWS_CAP = 2;/);
 });

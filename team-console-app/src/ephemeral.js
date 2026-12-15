@@ -220,7 +220,9 @@ export function selfDestructPulseBlocks({ projects = [], mode = 'off', now = new
         projectId: p.id,
         projectName: p.name,
         badge: `Self-destructs in ${humanDuration(left)}`,
-        text: `${p.name}: self-destructs in ${humanDuration(left)}${canExtend ? ' — Extend +24h to keep it' : ''}.`,
+        // Just the countdown; Extend shows only for people who may extend it.
+        text: p.name,
+        ariaLabel: `${p.name} self-destructs in ${humanDuration(left)}`,
         actionType: canExtend ? 'extend' : 'outputs',
         expiresAt: sd.expiresAt,
         ...extend,

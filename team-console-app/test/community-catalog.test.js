@@ -237,7 +237,7 @@ test('Start a project: Admins get Team catalog | IBM Cloud catalog | Community; 
   assert.match(drawer, /text: 'Back to team catalog'/);
   assert.match(drawer, /\/api\/catalog\/community-das\?q=\$\{encodeURIComponent\(q\)\}&offset=/);
   assert.match(drawer, /setTimeout\(\(\) => loadCommunity\(\), 300\)/);
-  assert.match(drawer, /text: 'Community' \}/, 'Community tag on tiles');
+  assert.match(drawer, /tag\('Community', /, 'Community tag on tiles');
   assert.match(drawer, /ui\.errorState\(/, 'an outage shows the shared error state with Retry');
   assert.match(drawer, /emptyView\('catalogNoMatch'/);
   assert.match(drawer, /communityDAs = communityDAs\.map\(mark\)/, 'Add to team catalog marks the community tile');

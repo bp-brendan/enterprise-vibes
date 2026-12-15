@@ -92,7 +92,9 @@ test('DEMO_MODE=false fails closed: 401 unauthenticated on /api/* and /mcp, 403 
     assert.equal(userCfg.status, 200);
     assert.equal((await userCfg.json()).shortcuts.some((s) => s.adminOnly), false);
 
-    const userAdminRoute = await fetch(`${srv.baseUrl}/api/activity`, { headers: { Cookie: userCookie } });
+    // Activity is open to members (a member-safe view); rolling back stays Admin-only.
+    assert.equal((await fetch(`${srv.baseUrl}/api/activity`, { headers: { Cookie: userCookie } })).status, 200);
+    const userAdminRoute = await fetch(`${srv.baseUrl}/api/activity/rollback`, { method: 'POST', headers: { Cookie: userCookie, 'Content-Type': 'application/json' }, body: '{"snapshotId":"x"}' });
     assert.equal(userAdminRoute.status, 403);
 
     // Users can create/list/revoke their own MCP keys by default (7 or 30 days)
@@ -465,8 +467,10 @@ test('Work with AI drawer: Connect your agent generates a key into the prompt; S
   assert.doesNotMatch(js, /Create scoped read-only MCP token|Mint New Read-Only Token/);
   assert.match(js, /function keyRevealBlock/);
   assert.doesNotMatch(js, /agentSetupPromptTemplate|YOUR_SCOPED_MCP_TOKEN/);
-  assert.match(js, /text: 'Generate prompt'/);
-  assert.match(js, /function collapsiblePrompt/);
+  // One simple path: no Generate prompt step and no big prompt block on the main path.
+  assert.doesNotMatch(js, /text: 'Generate prompt'/);
+  assert.match(js, /text: 'Connect an agent'/);
+  assert.match(js, /head: \[el\('span', \{ text: 'Other ways to connect' \}\)\]/);
 });
 
 test('"/" outside a text field starts a team skill in the Ask box or open chat', async () => {
@@ -665,7 +669,8 @@ test('Admins get the Activity log and IBM Cloud deep links; the team catalog lin
   const fsP = await import('node:fs/promises');
   const src = (await fsP.readFile(new URL('../src/services/ibmCatalog.js', import.meta.url), 'utf8')) + (await fsP.readFile(new URL('../public/app.js', import.meta.url), 'utf8'));
   assert.doesNotMatch(src, /admin\/catalogs\/private/, 'that console URL is a 404');
-  assert.match(src, /'Add your templates ↗'/);
+  assert.match(src, /'Catalog Management ↗'/);
+  assert.match(src, /'Manage in IBM Cloud ↗'/);
 });
 
 test('sample data: marked sample projects join the real ones only when switched on', async () => {

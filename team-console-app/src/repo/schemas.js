@@ -96,6 +96,8 @@ export const CONSOLE_SCHEMA = {
       properties: {
         enabled: { type: 'boolean' },
         name: { type: 'string', minLength: 1, maxLength: 60 },
+        // The line under Ask's title on Home (plain text).
+        subtitle: { type: 'string', minLength: 1, maxLength: 80 },
         icon: { enum: ['spark', 'bot', 'brain', 'orbit', 'compass', 'custom'] },
         customIconUrl: { anyOf: [{ const: '' }, httpsUrl] },
         // The watsonx.ai model Ask uses; Teamspace accepts only the deployment's allowed models.
@@ -230,6 +232,13 @@ export const CONSOLE_SCHEMA = {
         enabled: { type: 'boolean' }
       }
     },
+    activity: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        adminsOnly: { type: 'boolean' }
+      }
+    },
     governance: {
       type: 'object',
       additionalProperties: false,
@@ -257,6 +266,7 @@ export const ADMIN_SETTINGS = Object.fromEntries(
     ['brand.fonts.headings', 'fonts.headings', 'Headings font'],
     ['brand.fonts.code', 'fonts.code', 'Code font'],
     ['assistant.name', 'assistantName', 'Assistant name'],
+    ['assistant.subtitle', 'assistantSubtitle', 'Ask subtitle'],
     ['assistant.icon', 'assistantIcon', 'Assistant icon'],
     ['assistant.customIconUrl', 'customAssistantIconUrl', 'Custom assistant icon URL'],
     ['homeLayout.order', 'homeLayout.order', 'Home section order'],
@@ -273,6 +283,7 @@ export const ADMIN_SETTINGS = Object.fromEntries(
     ['statusPulse.ciAlerts', 'statusPulse.ciAlerts', 'Status pulse CI alerts'],
     ['statusPulse.repoAlerts', 'statusPulse.repoAlerts', 'Status pulse repo alerts'],
     ['broadcasts.enabled', 'broadcastsEnabled', 'Broadcast banners'],
+    ['activity.adminsOnly', 'activityAdminsOnly', 'Activity: Admins only'],
     ['assistant.model', 'aiModelId', 'Ask model'],
     ['mcp.enabled', 'mcpEnabled', 'MCP server'],
     ['mcp.userTokens', 'mcpUserTokensEnabled', 'MCP: member self-service keys'],

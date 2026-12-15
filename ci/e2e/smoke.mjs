@@ -121,6 +121,66 @@ async function drawer(page, { app, vp, errors, name, open, root, close, reveal }
   summary.push(`${label}: ${count} tab(s)`);
 }
 
+/**
+ * Panels don't jump and the page doesn't scroll behind them: toggling an app mid-list in Manage apps keeps that row's
+ * top within 2px and the panel's scrollTop unchanged; wheeling past the end of the drawer, or over the backdrop,
+ * never moves the page, and closing puts the page back exactly where it was.
+ */
+async function panelStability(page, vp, close) {
+  const label = `teamspace ${vp.name} manage-apps stability`;
+  // The page is scrolled (the opener in view) before the drawer opens; closing must put it back exactly there.
+  await page.evaluate(() => window.scrollTo(0, 240));
+  await page.locator('#tc-btn-apps-picker').scrollIntoViewIfNeeded();
+  const y0 = await page.evaluate(() => window.scrollY);
+  await page.locator('#tc-btn-apps-picker').click();
+  await page.locator('#tc-drawer').waitFor({ state: 'visible' });
+  await page.waitForTimeout(400);
+  const body = page.locator('#tc-drawer-body');
+  await body.evaluate((n) => { n.scrollTop = Math.floor((n.scrollHeight - n.clientHeight) / 2); });
+  await page.waitForTimeout(150);
+  const before = await body.evaluate((n) => {
+    const r = n.getBoundingClientRect();
+    const sw = [...n.querySelectorAll('.tc-app-picker-card input[role="switch"]')].find((i) => {
+      const b = i.closest('.tc-app-picker-card').getBoundingClientRect();
+      return !i.disabled && b.top > r.top + 40 && b.bottom < r.bottom - 40;
+    });
+    if (!sw) return null;
+    const card = sw.closest('.tc-app-picker-card');
+    return { id: card.getAttribute('data-app-id'), top: card.getBoundingClientRect().top, scrollTop: n.scrollTop };
+  });
+  if (!before) fail(`${label}: no app switch in view mid-list`);
+  else {
+    const toggle = page.locator(`#tc-drawer-body [data-app-id="${before.id}"] input[role="switch"]`);
+    for (const pass of ['on/off', 'back']) {
+      await toggle.click();
+      await page.waitForTimeout(500);
+      const after = await body.evaluate((n, id) => ({ top: n.querySelector(`[data-app-id="${id}"]`)?.getBoundingClientRect().top ?? NaN, scrollTop: n.scrollTop }), before.id);
+      if (!(Math.abs(after.top - before.top) <= 2)) fail(`${label}: toggling ${before.id} (${pass}) moved its row ${before.top} → ${after.top}`);
+      if (after.scrollTop !== before.scrollTop) fail(`${label}: toggling ${before.id} (${pass}) changed scrollTop ${before.scrollTop} → ${after.scrollTop}`);
+    }
+  }
+  const pageY = () => page.evaluate(() => ({ y: window.scrollY, top: document.body.style.top }));
+  const locked = await pageY();
+  await body.evaluate((n) => { n.scrollTop = n.scrollHeight; });
+  const box = await body.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  for (let i = 0; i < 5; i += 1) { await page.mouse.wheel(0, 800); await page.waitForTimeout(40); }
+  const drawerBox = await page.locator('#tc-drawer').boundingBox();
+  if (drawerBox && drawerBox.x > 20) {
+    await page.mouse.move(8, drawerBox.y + 80);
+    for (let i = 0; i < 3; i += 1) { await page.mouse.wheel(0, 800); await page.waitForTimeout(40); }
+  }
+  const after = await pageY();
+  if (after.y !== locked.y || after.top !== locked.top) fail(`${label}: the page scrolled behind the drawer (${JSON.stringify(locked)} → ${JSON.stringify(after)})`);
+  await close();
+  await page.waitForTimeout(300);
+  const yEnd = await page.evaluate(() => window.scrollY);
+  // The click may scroll the opener clear of the sticky header first; the lock saves where the page was at open.
+  const atOpen = locked.top ? Math.abs(parseFloat(locked.top)) : y0;
+  if (Math.abs(yEnd - atOpen) > 1) fail(`${label}: closing the drawer didn't restore the page scroll (${atOpen} → ${yEnd})`);
+  summary.push(`${label}: checked`);
+}
+
 async function teamspace(browser) {
   const srv = await startServer({ name: 'teamspace', cwd: 'team-console-app', port: 8191, env: { DEMO_MODE: 'true', WATSONX_MOCK: 'true' } });
   try {
@@ -144,6 +204,7 @@ async function teamspace(browser) {
       await drawer(page, { ...common, name: 'manage-team', open: '#tc-btn-team' });
       await drawer(page, { ...common, name: 'start-a-project', open: '#tc-btn-new-project' });
       await drawer(page, { ...common, name: 'manage-apps', open: '#tc-btn-apps-picker' });
+      await panelStability(page, vp, close);
       await context.close();
     }
   } finally { srv.stop(); }

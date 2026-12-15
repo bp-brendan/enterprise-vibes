@@ -404,7 +404,7 @@ export function createAuthManager(
     return result;
   }
 
-  async function createMcpToken({ label, ttlDays = 30, ownerEmail = '', ownerName = '', ownerRole = 'admin', access = 'read' } = {}) {
+  async function createMcpToken({ label, ttlDays = 30, ownerEmail = '', ownerName = '', ownerRole = 'admin', access = 'read', replaceOldestUnused = false } = {}) {
     if (!store?.updateMcpTokens) throw new Error('Store does not support MCP tokens');
     const roleNorm = ownerRole === 'user' ? 'user' : 'admin';
     const write = access === 'write';
@@ -423,24 +423,35 @@ export function createAuthManager(
     const cleanLabel = cleanStr(label, 64) || 'Team AI Agent';
     const currentMs = now();
     const { token, record } = newMcpTokenRecord({ label: cleanLabel, ttlDays: parsedTtl, ownerEmail: cleanEmail, ownerName: cleanName, ownerRole: roleNorm, write, currentMs });
+    let replaced = null;
     await store.updateMcpTokens((existing) => {
       const activeList = existing.filter((rec) => isTokenActive(rec, currentMs));
       const own = activeList.filter((rec) => String(rec.ownerEmail || '').toLowerCase() === cleanEmail);
-      if (write && own.filter((rec) => rec.access === 'write' && rec.source !== 'oauth').length >= MAX_WRITE_KEYS_PER_PERSON) {
-        throw httpError(400, `Maximum of ${MAX_WRITE_KEYS_PER_PERSON} active write keys per person reached; revoke one first.`);
-      }
-      if (!write && roleNorm === 'user' && cleanEmail) {
-        const ownActive = own.filter((rec) => rec.access !== 'write' && rec.source !== 'oauth').length;
-        if (ownActive >= 2) {
-          throw httpError(400, 'Maximum of 2 active personal MCP keys reached; revoke an existing key first.');
+      const ownStatic = own.filter((rec) => rec.source !== 'oauth' && rec.source !== 'deploy');
+      // At a cap: the person's oldest never-used key of the same kind may be swapped for the new one (on request).
+      const atCap = (pool, message) => {
+        const unused = pool.filter((rec) => !rec.lastUsedAt).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))[0];
+        if (unused && replaceOldestUnused) {
+          const idx = existing.indexOf(unused);
+          existing[idx] = { ...unused, revokedAt: new Date(currentMs).toISOString(), replacedBy: record.id };
+          replaced = { id: unused.id, label: unused.label, prefix: unused.prefix };
+          return;
         }
+        throw Object.assign(httpError(400, message), { code: 'key_cap', replace: unused ? { id: unused.id, label: unused.label } : null });
+      };
+      if (write && ownStatic.filter((rec) => rec.access === 'write').length >= MAX_WRITE_KEYS_PER_PERSON) {
+        atCap(ownStatic.filter((rec) => rec.access === 'write'), `Maximum of ${MAX_WRITE_KEYS_PER_PERSON} active write keys per person reached; revoke one first.`);
       }
-      if (activeList.length >= 25) {
-        throw httpError(400, 'Maximum of 25 active MCP tokens reached; revoke an unused key first.');
+      if (!replaced && !write && roleNorm === 'user' && cleanEmail) {
+        const ownRead = ownStatic.filter((rec) => rec.access !== 'write');
+        if (ownRead.length >= 2) atCap(ownRead, 'Maximum of 2 active personal MCP keys reached; revoke an existing key first.');
+      }
+      if (!replaced && activeList.length >= 25) {
+        atCap(ownStatic, 'Maximum of 25 active MCP tokens reached; revoke an unused key first.');
       }
       return [record, ...existing].slice(0, 60);
     });
-    return { token, record: sanitizeMcpToken(record, currentMs) };
+    return { token, record: sanitizeMcpToken(record, currentMs), ...(replaced ? { replaced } : {}) };
   }
 
   /**
