@@ -344,7 +344,7 @@ test('createDrawer: one shell; opens at the top, focuses close, traps Tab, gives
 /* ---------- Empty states: every listed widget has friendly, role-aware copy ---------- */
 
 test('every empty widget renders an EmptyState with non-empty, plain copy for Admins and members', () => {
-  const widgets = ['projects', 'notes', 'status', 'activity', 'agentRequestsPending', 'agentActions', 'broadcastHistory', 'teamCatalog', 'catalogNoMatch', 'teamSkills', 'starterSkills', 'mcpKeys', 'apps', 'shortcuts', 'teamSearch', 'connectedAgents', 'sandboxes'];
+  const widgets = ['projects', 'notes', 'status', 'activity', 'agentRequestsPending', 'agentActions', 'broadcastHistory', 'teamCatalog', 'catalogNoMatch', 'teamSkills', 'starterSkills', 'mcpKeys', 'apps', 'shortcuts', 'teamSearch', 'sandboxes'];
   for (const w of widgets) assert.ok(EMPTY_STATE_KEYS.includes(w), `${w} is a known empty state`);
   for (const k of EMPTY_STATE_KEYS) {
     for (const admin of [true, false]) {
@@ -497,20 +497,21 @@ test('Ask placeholders lead with the skill hint, skip IBM jargon, and have a sho
   assert.match(appJs, /narrowPlaceholder\(\) \? 'Type \/ for a skill, or ask…'/);
 });
 
-test('Manage team: short Invite button, last-Admin guard, sectionHeader for agents, compact footer, access-group links, revoke', () => {
+test('Manage team: People and Invite tabs, last-Admin guard, one agents line to Access, compact footer, access-group links, revoke', () => {
   const start = appJs.indexOf('function openTeamDrawer(');
   const drawer = appJs.slice(start, appJs.indexOf('\n/* ', start + 10));
   assert.match(drawer, /placeholder: 'Filter by name, email or role'/);
-  assert.match(drawer, /el\('span', \{ text: invitesOn \? 'Invite' : 'Add' \}\)/);
-  assert.match(drawer, /'aria-label': addLabel/);
+  assert.match(drawer, /items: admin \? \[\{ key: 'people', label: peopleLabel\(\) \}, \{ key: 'invite', label: 'Invite' \}\] : \[\{ key: 'people', label: peopleLabel\(\) \}\]/, 'members see People only');
+  assert.match(drawer, /const peopleLabel = \(\) => `People \(\$\{\(state\.team\?\.members \|\| \[\]\)\.length\}\)`/);
+  assert.match(appJs, /function openTeamDrawer\(\{ tab = 'people', focusEmail = '' \} = \{\}\)/);
+  assert.match(drawer, /drawMembers\(\);\n\s*showTeamTab\('people'\);/, 'a successful invite returns to People');
   assert.match(drawer, /const lastAdminReason = "The last Admin can't be demoted or removed";/);
   assert.match(drawer, /disabled: busy \|\| fixed \|\| lastAdmin/);
   assert.match(drawer, /disabled: busy \|\| lastAdmin/);
-  assert.match(drawer, /ui\.sectionHeader\(\{\n\s*title: `Connected agents \(\$\{agents\.length\}\)`/);
-  assert.match(drawer, /'Agents connected to this Teamspace over MCP'/);
+  assert.doesNotMatch(drawer, /Connected agents \(/, 'no agents section in Manage team');
   assert.doesNotMatch(drawer, /text: ag\.lastClientName/, 'no raw "mcp" client tags');
   // One place manages access: Manage team summarizes and links to Work with AI → Access (no second set of controls).
-  assert.match(drawer, /text: 'Review and revoke in Work with AI → Access', onClick: \(\) => openConnectAiDrawer\('access'\)/);
+  assert.match(drawer, /text: 'Manage in Work with AI → Access', onClick: \(\) => openConnectAiDrawer\('access'\)/);
   assert.doesNotMatch(drawer, /agentRows\(/);
   const rows = appJs.slice(appJs.indexOf('async function renderAccessTab('), appJs.indexOf('\nfunction openConnectAiDrawer('));
   assert.match(rows, /agentClientFor\(t\.lastClientName, t\.clientName, t\.label\)/, 'known clients only, as icon + product name');
@@ -654,7 +655,7 @@ test('Activity drawer: filter chips appended as a node, plain labels, Admin acto
   for (const m of drawer.matchAll(/ui\.filterChips\(\{[\s\S]*?\}\)(\.element)?/g)) assert.ok(m[1], 'filterChips() must append .element');
   assert.ok(!/Rollback…/.test(drawer));
   assert.match(drawer, /openTeamMember\(/);
-  assert.match(appJs, /function openTeamDrawer\(\{ focusEmail = '' \} = \{\}\)/);
+  assert.match(appJs, /function openTeamDrawer\(\{ tab = 'people', focusEmail = '' \} = \{\}\)/);
   assert.match(appJs, /isn’t on the team anymore/);
   assert.match(appJs, /scrollIntoView\?\.\(\{ block: 'center'/);
 });

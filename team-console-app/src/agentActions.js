@@ -74,6 +74,7 @@ export const AGENT_ROUTE_TOOLS = {
   'POST /api/projects': 'start_project_from_team_catalog',
   'PUT /api/notes': 'add_team_note',
   'PUT /api/skills/:id': 'propose_skill',
+  'POST /api/skills/suggest': 'propose_skill',
   'PUT /api/config/pinned-outputs': 'pin_project_output',
   'PUT /api/me/app-prefs': 'reorder_apps',
   'PUT /api/broadcast': 'post_broadcast',
@@ -366,6 +367,16 @@ export function createAgentWriteRunner({ store, actions, ownerSession, limiter =
     return applyAs(owner, name, args, agent);
   }
 
+  /**
+   * "Suggest a skill" from the UI: the same propose_skill path, always as a request an Admin approves (it opens a pull
+   * request on approval when a team repo is linked). Works whatever the agent-write switches say: a person asked.
+   */
+  async function suggest(owner, args) {
+    await actions.propose_skill.check(args, owner);
+    const req = await createRequest(owner, 'propose_skill', args, { label: 'Suggested in Teamspace', tokenId: 'ui' });
+    return { status: 'pending_approval', requestId: req.id, expiresAt: req.expiresAt };
+  }
+
   function withExpiry(r) {
     return r.status === 'pending' && Date.parse(r.expiresAt) <= now() ? { ...r, status: 'expired' } : r;
   }
@@ -450,7 +461,7 @@ export function createAgentWriteRunner({ store, actions, ownerSession, limiter =
     return blocks;
   }
 
-  return { toolsFor, run, decide, undo, overview, pulseBlocks, listRequests };
+  return { toolsFor, run, suggest, decide, undo, overview, pulseBlocks, listRequests };
 }
 
 /** Route keys ("METHOD /api/path") for every mutating /api route in server.js source, for the mapping test. */

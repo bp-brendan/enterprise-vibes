@@ -2270,6 +2270,16 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
           return sendJson(res, 200, out);
         }
 
+        // A member suggests a skill (name + what it should do): an approval request for an Admin, via propose_skill.
+        if (pathname === '/api/skills/suggest' && method === 'POST') {
+          const body = await readJsonBody(req);
+          const what = String(body?.description || '').replace(/\s+/g, ' ').trim().slice(0, 400);
+          const name = sanitizeSkillName(String(body?.name || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''));
+          if (!what) throw httpError(400, 'Say what the skill should do.');
+          const content = `---\nname: ${name}\ndescription: ${JSON.stringify(what)}\nvisibility: all\n---\n\n${what}\n`;
+          return sendJson(res, 200, await agentWrites.suggest(session, { name, content }));
+        }
+
         if (pathname === '/api/skills' && method === 'GET') {
           // Skills with `visibility: admin` are for Admins only.
           const skills = (await store.listSkills()).filter((s) => isAdmin || s.visibility !== 'admin');

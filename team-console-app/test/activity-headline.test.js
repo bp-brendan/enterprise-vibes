@@ -68,10 +68,11 @@ test('View switcher: Admin view shows a shield icon (no colored dot); User view 
   const fs = await import('node:fs/promises');
   const html = await fs.readFile(new URL('../public/index.html', import.meta.url), 'utf8');
   const css = await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
-  assert.match(html, /<svg class="tc-role-icon"[^>]*aria-hidden="true"/);
+  assert.match(html, /<svg class="tc-role-icon tc-role-icon-admin"[^>]*aria-hidden="true"/);
   assert.doesNotMatch(html, /tc-role-dot/);
   assert.match(css, /\.tc-header \.tc-role-icon \{ color: var\(--tc-hb-dot-ring/);
   assert.match(css, /\.tc-role-chip\.is-static \.tc-role-icon \{ display: none; \}/);
-  assert.match(css, /\.tc-role-chip\.is-regular \.tc-role-icon \{ visibility: hidden; \}/, 'User view keeps the icon slot: no width jump');
+  assert.match(html, /<svg class="tc-role-icon tc-role-icon-user" width="14" height="14"/, 'User view: a person icon, same 14px slot: no width jump');
+  assert.match(css, /\.tc-role-chip\.is-regular \.tc-role-icon-admin \{ display: none; \}/);
   assert.match(html, /tc-role-sizer" aria-hidden="true">Admin view<\/span><span class="tc-role-sizer" aria-hidden="true">User view</);
 });

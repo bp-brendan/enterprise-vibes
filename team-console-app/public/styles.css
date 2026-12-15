@@ -200,7 +200,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .tc-header .tc-role-icon { color: var(--tc-hb-dot-ring, var(--tc-header-btn-ink)); }
 .tc-role-chip.is-static .tc-role-icon { display: none; }
 /* User view keeps the icon's slot, so the switcher is the same width in both views. */
-.tc-role-chip.is-regular .tc-role-icon { visibility: hidden; }
+.tc-role-icon-user { display: none; }
+.tc-role-chip.is-regular .tc-role-icon-admin { display: none; }
+.tc-role-chip.is-regular:not(.is-static) .tc-role-icon-user { display: inline; }
+.tc-view-seg-btn .tc-role-icon { margin-right: 0.35rem; vertical-align: -2px; color: currentColor; }
+@media (forced-colors: active) { .tc-role-icon { color: CanvasText; } }
 
 .tc-nav-btn {
   display: inline-flex;
@@ -3355,15 +3359,14 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
 /* MCP tokens & Team Connected agents */
 .tc-token-row {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   gap: 0.65rem;
   padding: 0.55rem 0.65rem;
   border: 1px solid var(--tc-border);
   border-radius: 10px;
   background: var(--tc-surface);
 }
-.tc-token-row { flex-wrap: wrap; }
 .tc-token-row.is-replaced { opacity: 0.6; }
 .tc-token-main {
   min-width: 0;
@@ -3373,11 +3376,38 @@ body.tc-is-dragging, body.tc-is-dragging * { cursor: grabbing !important; }
   gap: 0.16rem;
 }
 .tc-token-meta {
+  font-size: 0.78rem;
+  color: var(--tc-ink-secondary);
+  overflow-wrap: break-word;
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  white-space: pre-wrap;
+}
+.tc-token-prefix {
   font-family: var(--tc-font-mono);
   font-size: 0.74rem;
-  color: var(--tc-ink-secondary);
-  overflow-wrap: anywhere;
+  max-width: 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
+.tc-token-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.tc-token-actions > button { min-height: 44px; }
+.tc-access-policy { display: flex; flex-direction: column; align-items: flex-start; font-size: 0.8rem; }
+.tc-access-policy-list { display: grid; grid-template-columns: 1fr auto; gap: 0.2rem 1rem; margin: 0; width: 100%; }
+.tc-access-policy-list dt { color: var(--tc-ink-secondary); }
+.tc-access-policy-list dd { margin: 0; color: var(--tc-ink-primary); font-weight: 500; text-align: right; }
+.tc-access-policy .tc-link-btn { min-height: 44px; font-size: inherit; }
+.tc-access-filters { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: center; }
+.tc-access-filters .tc-filter-chip { padding: 0.15rem 0.6rem; font-size: 0.75rem; }
+.tc-access-filters .tc-filter-chip.is-active { background: var(--tc-surface); color: var(--tc-ink-primary); border-color: var(--tc-accent-blue); box-shadow: inset 0 0 0 1px var(--tc-accent-blue); }
+@media (pointer: coarse) { .tc-access-filters .tc-filter-chip { min-height: 44px; } }
 .tc-token-status {
   display: inline-flex;
   align-items: center;
@@ -3835,7 +3865,11 @@ html { scroll-padding-top: calc(var(--tc-header-h, 4.5rem) + 0.75rem); }
 /* Member card: role pills left, actions right, one aligned row. */
 .tc-member-foot { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.45rem; }
 .tc-member-pills { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; }
-.tc-member-actions { margin-left: auto; flex-wrap: nowrap; }
+.tc-member-actions { margin-right: auto; flex-wrap: wrap; justify-content: flex-start; }
+.tc-member-actions > button { min-height: 44px; }
+.tc-member-name-row { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+.tc-member-name { font-size: 0.88rem; flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tc-member-role-tag { flex-shrink: 0; margin-left: auto; }
 .tc-member-actions .tc-btn-xs { white-space: nowrap; }
 .tc-member-email-row .tc-mini-btn { align-self: center; }
 .tc-agents-head.tc-section-head { margin: 0; }
@@ -4062,7 +4096,7 @@ a.tc-tag:hover { text-decoration: underline; }
 .tc-info-callout.is-warning { border-left-color: #f1c21b; }
 .tc-notice-title { font-size: 0.84rem; }
 .tc-token-head { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
-.tc-token-label { font-size: 0.85rem; }
+.tc-token-label { font-size: 0.85rem; min-width: 0; flex: 1 1 8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tc-switch-field { display: flex; flex-direction: column; gap: 0.25rem; }
 .tc-switch-field > p { margin: 0; }
 
@@ -4398,6 +4432,30 @@ html { scroll-padding-bottom: 4.5rem; }
 /* Status pill buttons keep their small look: a transparent border makes the 44px target around the visible pill. */
 .tc-state-pill-btn { border: 8px solid transparent !important; background-clip: padding-box; margin: -8px; box-sizing: content-box; }
 
+/* Connect: the chosen way's panel sits inside its own group, under the chips. */
+.tc-connect-pane { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem; }
+.tc-connect-pane.is-revealed { animation: tc-fade-in 180ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .tc-connect-pane.is-revealed { animation: none; } }
+.tc-connect-group { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 0.85rem; }
+.tc-connect-group .tc-connect-group-title { margin: 0; }
+.tc-connect-group-hint { margin: 0; }
+.tc-band.tc-connect-group.is-signin { background: color-mix(in srgb, var(--tc-accent-blue) 7%, var(--tc-surface)); border-color: color-mix(in srgb, var(--tc-accent-blue) 30%, var(--tc-border)); }
+.tc-band.tc-connect-group.is-key { background: var(--tc-surface); }
+.tc-band.tc-connect-group.is-files { background: color-mix(in srgb, var(--tc-ink-secondary) 6%, var(--tc-surface)); }
+@media (forced-colors: active) { .tc-band.tc-connect-group { background: Canvas; } }
+.tc-member-skills { display: flex; flex-direction: column; gap: 0.6rem; }
+.tc-member-skill { display: flex; flex-direction: column; gap: 0.4rem; }
+.tc-member-skill-steps { margin: 0; padding-left: 1.2rem; }
+/* Connect progress: three honest steps, text + icon (never color alone). */
+.tc-stepper { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.8rem; }
+.tc-step { display: flex; align-items: center; gap: 0.5rem; color: var(--tc-ink-secondary); }
+.tc-step.is-current { color: var(--tc-ink-primary); font-weight: 600; }
+.tc-step.is-done { color: var(--tc-ink-primary); }
+.tc-step-mark { display: inline-flex; align-items: center; justify-content: center; width: 1.4rem; height: 1.4rem; flex: none; border-radius: 50%; border: 1px solid var(--tc-border); font-size: 0.72rem; }
+.tc-step.is-current .tc-step-mark { border-color: var(--tc-accent-blue); border-width: 2px; }
+.tc-step.is-done .tc-step-mark { background: var(--tc-accent-blue); border-color: var(--tc-accent-blue); color: #fff; }
+.tc-step-mark svg { width: 0.85rem; height: 0.85rem; }
+.tc-step-extra { padding-left: 1.9rem; }
 /* Live architecture viewer (public/architecture.js): diagram stage with minimap, inspect panel, list view. */
 .tc-drawer.tc-drawer-full { width: 100vw; }
 .tc-project-head-end { display: flex; align-items: flex-start; gap: 0.25rem; flex: none; }
@@ -4519,3 +4577,10 @@ input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible { outlin
 @media (prefers-reduced-motion: reduce) {
   .tc-da-card.is-importing::after, .tc-sync-dot.is-busy { animation: none; }
 }
+
+/* Manage apps → Custom apps: header, then the list or the add/edit form, on the drawers' spacing scale. */
+.tc-custom-apps { display: flex; flex-direction: column; gap: 0.75rem; }
+.tc-custom-apps-head.tc-section-head { margin: 0; }
+.tc-custom-app-form { display: flex; flex-direction: column; gap: 0.85rem; }
+.tc-custom-app-form .tc-cat-fieldset { margin: 0; }
+.tc-custom-app-form .tc-icon-picker > .tc-muted-sm { font-size: 0.8rem; font-weight: 600; color: var(--tc-ink-primary); }

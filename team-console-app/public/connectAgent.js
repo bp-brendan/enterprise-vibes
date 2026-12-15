@@ -98,3 +98,30 @@ export function findNewConnection(baseline = {}, tokens = [], email = '') {
 export function shouldKeepPolling({ startedAt, now = Date.now(), open = true, connected = false }) {
   return Boolean(open && !connected && now - startedAt < POLL_MAX_MS);
 }
+
+/**
+ * The three Connect steps for one client, honest about what each proves: 1 Teamspace is ready (key made, command or
+ * sign-in shown, self-test passed), 2 waiting for the client's own setup, 3 the first real MCP call from it arrived.
+ * Returns [{ key, label, state: 'done' | 'current' | 'todo' }].
+ */
+export function connectSteps(clientName, step = 1, { usedAgo = '' } = {}) {
+  const n = Math.min(3, Math.max(1, Number(step) || 1));
+  const labels = [
+    ['ready', 'Teamspace ready'],
+    ['waiting', `Waiting for ${clientName}`],
+    ['connected', n === 3 ? `Connected — ${clientName} used Teamspace${usedAgo ? ` ${usedAgo}` : ''}` : 'Connected']
+  ];
+  return labels.map(([key, label], i) => ({ key, label, state: i + 1 < n || (n === 3 && i === 2) ? 'done' : i + 1 === n ? 'current' : 'todo' }));
+}
+
+/**
+ * This person's most recent use from a client, or null: one of the keys made for it (`tokenIds`) or a sign-in whose
+ * client `matches` (a function of the token). Lets the panel jump straight to step 3 when the client already called.
+ */
+export function clientConnection(tokens = [], email = '', { tokenIds = [], matches = () => false } = {}) {
+  const me = String(email || '').toLowerCase();
+  const ids = new Set(tokenIds);
+  const hits = tokens.filter((t) => t.active && t.lastUsedAt && String(t.ownerEmail || '').toLowerCase() === me && (ids.has(t.id) || (t.source === 'oauth' && matches(t))));
+  hits.sort((a, b) => Date.parse(b.lastUsedAt) - Date.parse(a.lastUsedAt));
+  return hits[0] || null;
+}
