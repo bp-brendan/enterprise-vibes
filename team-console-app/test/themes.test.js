@@ -125,7 +125,7 @@ test('fonts adjust themselves for reading: per-family size-adjust from x-height,
   assert.match(fontCss(DEFAULT_FONTS), /--tc-font-text-weight: 400;/);
 });
 
-test('a theme without colors (fleet default, teamspace_config, repo) takes the theme colors; Customize tweaks are kept', () => {
+test('a theme without colors (fleet default, workplane_config, repo) takes the theme colors; Customize tweaks are kept', () => {
   const current = { theme: 'carbon-white', tokens: structuredClone(DEFAULT_DESIGN_TOKENS) };
   const patched = withThemeTokens({ theme: 'dusk' }, current);
   assert.deepEqual(patched.tokens.light, THEMES.dusk.light);

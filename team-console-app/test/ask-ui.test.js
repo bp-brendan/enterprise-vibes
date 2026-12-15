@@ -58,7 +58,7 @@ test('network failures retry once quietly, then surface; server errors never ret
 });
 
 test('chat errors: friendly network text with Retry; Admins can open the details; no raw "Error:" prefix', () => {
-  assert.match(appJs, /const NETWORK_ERROR_TEXT = 'Couldn’t reach Teamspace\. Check your connection and try again\.';/);
+  assert.match(appJs, /const NETWORK_ERROR_TEXT = 'Couldn’t reach Workplane\. Check your connection and try again\.';/);
   assert.ok(!appJs.includes('`Error: ${err.message}`'), 'no raw "Error: Failed to fetch"');
   assert.match(appJs, /text: 'Retry', disabled: sending, onClick: \(\) => msg\.error\.retry\(\)/);
   assert.match(appJs, /if \(isAdmin\(\) && msg\.error\.detail && msg\.error\.detail !== msg\.content\)/);

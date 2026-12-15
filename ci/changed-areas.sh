@@ -4,7 +4,7 @@
 # Writes key=true|false lines to $GITHUB_OUTPUT (or stdout).
 set -euo pipefail
 out="${GITHUB_OUTPUT:-/dev/stdout}"
-areas=(clubhouse teamspace broker terraform catalog go docs e2e mcp)
+areas=(clubhouse workplane broker terraform catalog go docs e2e mcp)
 
 if [ "${GITHUB_EVENT_NAME:-}" != "pull_request" ]; then
   for a in "${areas[@]}"; do echo "$a=true" >> "$out"; done
@@ -27,7 +27,7 @@ fi
 
 flag() { if any "$2"; then echo "$1=true" >> "$out"; echo "  $1: yes"; else echo "$1=false" >> "$out"; echo "  $1: no"; fi; }
 flag clubhouse '^(app/|ci/check-da-kit\.mjs)'
-flag teamspace '^(team-console-app/|ci/check-da-kit\.mjs|ibm_catalog\.json|solutions/team-console/|modules/team-console-core/)'
+flag workplane '^(team-console-app/|ci/check-da-kit\.mjs|ibm_catalog\.json|solutions/team-console/|modules/team-console-core/)'
 flag broker '^teamspace-broker/'
 flag terraform '^(solutions/|modules/|starter-templates/|ci/tftest/|ibm_catalog\.json|\.tflint)'
 flag catalog '^(ibm_catalog\.json|solutions/|modules/|ci/validate_catalog\.py|reference-architectures/|assets/)'

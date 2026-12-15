@@ -1,6 +1,6 @@
 ---
 name: catch-me-up
-description: A short brief of what changed in Teamspace since you were last here, most important first.
+description: A short brief of what changed in Workplane since you were last here, most important first.
 button_label: Catch me up
 show_in_chat_box: true
 visibility: all
@@ -23,7 +23,7 @@ steps:
 Purpose: a short brief of what changed since the person's last visit, action items first.
 
 ## Uses
-- "Events since your last visit" (Teamspace appends them below)
+- "Events since your last visit" (Workplane appends them below)
 - Status pulse: "Needs attention" (MCP `get_urgent_status`)
 - Recent team changes: Activity, newest first (MCP `get_recent_activity`)
 - IBM Cloud status: notices that affect team projects (MCP `get_ibm_cloud_status`)

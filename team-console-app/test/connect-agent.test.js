@@ -18,18 +18,18 @@ import {
   vscodeInstallUrl
 } from '../public/connectAgent.js';
 
-const URL_ = 'https://teamspace.example/mcp';
+const URL_ = 'https://workplane.example/mcp';
 const read = (f) => fs.readFile(new URL(`../public/${f}`, import.meta.url), 'utf8');
 
 test('Connect an agent: the picker clients, in order, with one action each', () => {
   assert.deepEqual(CONNECT_CLIENTS.map((c) => c.id), ['claude-code', 'cursor', 'vscode', 'bob', 'orchestrate', 'other']);
-  assert.deepEqual(clientAction('claude-code', { mcpUrl: URL_ }), { kind: 'command', text: `claude mcp add --transport http teamspace ${URL_}` });
+  assert.deepEqual(clientAction('claude-code', { mcpUrl: URL_ }), { kind: 'command', text: `claude mcp add --transport http workplane ${URL_}` });
   assert.equal(clientAction('cursor', { mcpUrl: URL_ }).label, 'Add to Cursor');
   assert.equal(clientAction('vscode', { mcpUrl: URL_ }).label, 'Add to VS Code');
   const bob = clientAction('bob', { mcpUrl: URL_ });
   assert.equal(bob.kind, 'json');
   assert.equal(bob.file, '.bob/mcp.json');
-  assert.deepEqual(JSON.parse(bob.text), { mcpServers: { teamspace: { type: 'streamable-http', url: URL_ } } }, 'IBM Bob: streamable HTTP, OAuth, no key');
+  assert.deepEqual(JSON.parse(bob.text), { mcpServers: { workplane: { type: 'streamable-http', url: URL_ } } }, 'IBM Bob: streamable HTTP, OAuth, no key');
   assert.doesNotMatch(bob.text, /token|Authorization|tc_mcp_/i);
   assert.deepEqual(clientAction('other', { mcpUrl: URL_ }), { kind: 'url', text: URL_ });
   assert.deepEqual(clientAction('orchestrate', { mcpUrl: URL_ }), { kind: 'key' });
@@ -39,14 +39,14 @@ test('Connect an agent: the picker clients, in order, with one action each', () 
 });
 
 test('Deep links: Cursor (base64 mcp.json entry) and VS Code (URL-encoded JSON) install links', () => {
-  assert.equal(claudeCodeCommand(URL_), 'claude mcp add --transport http teamspace https://teamspace.example/mcp');
+  assert.equal(claudeCodeCommand(URL_), 'claude mcp add --transport http workplane https://workplane.example/mcp');
   const cursor = new URL(cursorInstallUrl(URL_));
   assert.equal(`${cursor.protocol}//${cursor.host}${cursor.pathname}`, 'cursor://anysphere.cursor-deeplink/mcp/install');
-  assert.equal(cursor.searchParams.get('name'), 'teamspace');
+  assert.equal(cursor.searchParams.get('name'), 'workplane');
   assert.deepEqual(JSON.parse(Buffer.from(cursor.searchParams.get('config'), 'base64').toString()), { url: URL_ });
   const vs = vscodeInstallUrl(URL_);
   assert.ok(vs.startsWith('vscode:mcp/install?'));
-  assert.deepEqual(JSON.parse(decodeURIComponent(vs.slice('vscode:mcp/install?'.length))), { name: 'teamspace', type: 'http', url: URL_ });
+  assert.deepEqual(JSON.parse(decodeURIComponent(vs.slice('vscode:mcp/install?'.length))), { name: 'workplane', type: 'http', url: URL_ });
 });
 
 test('Auto-generated keys: read-only, 7 days, labelled client + date; write only when asked and allowed', () => {
@@ -119,7 +119,7 @@ test('UI: one path, status polling, keys behind Other ways to connect, profile h
   assert.match(fn, /clientAction\(id, \{ mcpUrl, oauth \}\)/);
   assert.match(fn, /connectSteps\(clientNameOf\(current\), n, \{ usedAgo \}\)/);
   assert.match(fn, /setStep\(current, 3, formatRelativeTime\(hit\.lastUsedAt\)\)/);
-  assert.match(fn, /Try: ask your agent what needs attention in Teamspace\./);
+  assert.match(fn, /Try: ask your agent what needs attention in Workplane\./);
   assert.match(fn, /setTimeout\(\(\) => poll\(baseline, startedAt\), POLL_INTERVAL_MS\)/);
   assert.doesNotMatch(fn, /'Other ways to connect'/, 'every way is in the one picker');
   assert.match(fn, /err\.code === 'key_cap'/);
@@ -218,13 +218,13 @@ test('Connect steps: ready → waiting → connected only on a real call from th
   assert.deepEqual(states(2), ['done', 'current', 'todo']);
   assert.deepEqual(states(3), ['done', 'done', 'done']);
   assert.equal(connectSteps('watsonx Orchestrate', 2)[1].label, 'Waiting for watsonx Orchestrate');
-  assert.match(connectSteps('Cursor', 3, { usedAgo: '2 min ago' })[2].label, /Connected — Cursor used Teamspace 2 min ago/);
+  assert.match(connectSteps('Cursor', 3, { usedAgo: '2 min ago' })[2].label, /Connected — Cursor used Workplane 2 min ago/);
   assert.ok(!connectSteps('X', 1).some((s) => /connected/i.test(s.label) && s.state !== 'todo'));
-  const me = 'ana@teamspace.example';
+  const me = 'ana@workplane.example';
   const tokens = [
     { id: 'k1', active: true, ownerEmail: me, lastUsedAt: '' },
     { id: 'o1', active: true, ownerEmail: me, source: 'oauth', clientName: 'Cursor', lastUsedAt: '2026-12-14T10:00:00Z' },
-    { id: 'k2', active: true, ownerEmail: 'other@teamspace.example', lastUsedAt: '2026-12-14T11:00:00Z' }
+    { id: 'k2', active: true, ownerEmail: 'other@workplane.example', lastUsedAt: '2026-12-14T11:00:00Z' }
   ];
   assert.equal(clientConnection(tokens, me, { tokenIds: ['k1'] }), null, 'an unused key is not connected');
   assert.equal(clientConnection(tokens, me, { tokenIds: ['k2'] }), null, "someone else's key never counts");
@@ -233,5 +233,5 @@ test('Connect steps: ready → waiting → connected only on a real call from th
   assert.equal(clientConnection(tokens, me, { tokenIds: ['k1'] })?.id, 'k1');
   const app = await fs.readFile(new URL('../public/app.js', import.meta.url), 'utf8');
   assert.ok(!/r\.ok\s*\?\s*`Connected/.test(app), 'the self-test never says connected');
-  assert.match(app, /Teamspace is reachable — now finish in/);
+  assert.match(app, /Workplane is reachable — now finish in/);
 });

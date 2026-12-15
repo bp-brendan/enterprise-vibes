@@ -1,6 +1,6 @@
 # Copy to terraform.tfvars for local CLI testing (never commit terraform.tfvars).
 prefix    = "teamcon"
-team_name = "Platform Teamspace"
+team_name = "Platform Workplane"
 region    = "us-south"
 
 # Optional: enable Company SSO (SAML 2.0) and CBR network guardrails ($0)
@@ -9,12 +9,12 @@ region    = "us-south"
 # sso_display_name     = "Acme SSO"
 # sso_idp_metadata_xml = "<EntityDescriptor ...>...</EntityDescriptor>"
 
-# Optional: stop Teamspace inviting people into the account (user-management Viewer only)
+# Optional: stop Workplane inviting people into the account (user-management Viewer only)
 # enable_invites = false
 
-# Optional: keep the Teamspace configuration as code in a GitHub repo folder
-# team_repo        = "my-org/teamspace-config"
+# Optional: keep the Workplane configuration as code in a GitHub repo folder
+# team_repo        = "my-org/workplane-config"
 # team_repo_branch = "main"
-# team_repo_path   = "teamspace"
+# team_repo_path   = "workplane"
 # repo_sync_mode   = "pull-request" # or "direct" or "read-only"
 # github_token     = "" # fine-grained: Contents + Pull requests read/write on that repo; set it in the project, never commit it

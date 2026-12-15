@@ -1,14 +1,14 @@
 // Project owners: who a project belongs to, for the tile ("Started by Maya K."), the details panel's Owner row, the
 // self-destruct timer's Extend permission and MCP project data (display name only).
 //
-// - Started from Teamspace: the person who started it (recorded at creation; for older projects, the opaque
-//   teamspace-owner tag matched to a member).
+// - Started from Workplane: the person who started it (recorded at creation; for older projects, the opaque
+//   workplane-owner tag matched to a member).
 // - Created in the IBM Cloud console or imported: IBM Cloud Resource Controller's `created_by` IAM ID, matched to a team
 //   member, or else to an account user (IBM Cloud user management).
 // - Nobody we can name (a service ID, someone who left the account, automation): no owner, and nothing shows.
 // - An Admin can change the owner (people picker from team members); the change is audited in Activity.
 //
-// Owners live in Teamspace's store (_meta/project-owners.json). Emails stay on the server: the API and MCP get names.
+// Owners live in Workplane's store (_meta/project-owners.json). Emails stay on the server: the API and MCP get names.
 import { ownerHash } from './ephemeral.js';
 import { httpError, logError } from './errors.js';
 
@@ -17,7 +17,7 @@ export const UNRESOLVED_TTL_MS = 24 * 60 * 60 * 1000;
 /** At most this many Resource Controller lookups a pass, so a big project list never slows the page. */
 export const LOOKUPS_PER_PASS = 8;
 
-/** The words before the owner's name: "Started by" (from Teamspace), "Created by" (in the console), "Owner" (set). */
+/** The words before the owner's name: "Started by" (from Workplane), "Created by" (in the console), "Owner" (set). */
 export function ownerVerb(source) {
   return source === 'started' ? 'Started by' : source === 'created' ? 'Created by' : 'Owner';
 }
@@ -130,7 +130,7 @@ export function createProjectOwners({ config, store, iamService, projectsService
     return (await ownerEmails([project]))[project.id] || '';
   }
 
-  /** Remember the person who started a project from Teamspace. */
+  /** Remember the person who started a project from Workplane. */
   async function recordStarted(projectId, session) {
     if (!projectId || !session?.email) return;
     const entry = { source: 'started', iamId: String(session.iamId || ''), email: String(session.email).toLowerCase(), name: String(session.name || session.email).slice(0, 80), at: new Date(now()).toISOString() };

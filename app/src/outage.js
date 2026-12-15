@@ -1,4 +1,4 @@
-// IBM Cloud outage messaging (same approach as Teamspace's src/outage.js): when IAM or Object Storage is down, say so plainly
+// IBM Cloud outage messaging (same approach as Workplane's src/outage.js): when IAM or Object Storage is down, say so plainly
 // instead of a generic error. Wraps the shared da-kit IAM client and the services' fetch from outside (iam.js and
 // errors.js are da-kit files CI checks are unedited).
 import { httpError } from './errors.js';

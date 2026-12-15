@@ -7,7 +7,7 @@ import { FLEET_KEYS, FLEET_POLICY_SCHEMA, validate } from '../src/repo/schemas.j
 
 // fleet_policy keys are documented in three places outside the app: the solution and module variables.tf and every
 // team-console flavor in ibm_catalog.json. Each key they name must be one the app accepts, so a renamed console
-// setting can't leave a deploy-time policy that Teamspace silently ignores.
+// setting can't leave a deploy-time policy that Workplane silently ignores.
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 // "Keys: a, b.c, d." (or "Keys are console.json paths: ..."): the list ends at the first ". " before a capital.
 const KEY_LIST = /Keys(?: are console\.json paths)?:\s*(.+?)\.(?:\s+[A-Z]|\s*$)/;
@@ -47,7 +47,7 @@ test('fleet_policy keys named in Terraform and the catalog are real Admin settin
     const keys = documentedKeys(text);
     assert.ok(keys.length > 0, `${where}: empty key list`);
     const unknown = keys.filter((k) => !known.has(k));
-    assert.deepEqual(unknown, [], `${where} documents fleet_policy keys Teamspace doesn't accept`);
+    assert.deepEqual(unknown, [], `${where} documents fleet_policy keys Workplane doesn't accept`);
   }
 });
 

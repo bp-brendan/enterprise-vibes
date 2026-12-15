@@ -1,6 +1,6 @@
 variable "prefix" {
   type        = string
-  description = "Short prefix applied to provisioned Teamspace resources (a 4-character suffix is appended automatically)."
+  description = "Short prefix applied to provisioned Workplane resources (a 4-character suffix is appended automatically)."
   default     = "teamcon"
 
   validation {
@@ -12,7 +12,7 @@ variable "prefix" {
 variable "team_name" {
   type        = string
   description = "Display name of the team workspace (used in the console title, Private Catalog label, and Access Group names)."
-  default     = "Teamspace"
+  default     = "Workplane"
 
   validation {
     condition     = length(trimspace(var.team_name)) >= 2 && length(trimspace(var.team_name)) <= 48
@@ -45,7 +45,7 @@ variable "existing_resource_group_name" {
 
 variable "resource_group_mode" {
   type        = string
-  description = "Where Teamspace puts its resources when existing_resource_group_name is empty: \"dedicated\" (default) creates <prefix>-teamspace-<id> and scopes the Users and Admins access groups and Team Catalog projects to it; \"default\" uses the account's default resource group. A deployment that already has its own group keeps it in either mode, so upgrades never move it. On a Lite account (one resource group allowed) \"dedicated\" falls back to the default group and says so in resource_group_note."
+  description = "Where Workplane puts its resources when existing_resource_group_name is empty: \"dedicated\" (default) creates <prefix>-workplane-<id> and scopes the Users and Admins access groups and Team Catalog projects to it; \"default\" uses the account's default resource group. A deployment that already has its own group keeps it in either mode, so upgrades never move it. On a Lite account (one resource group allowed) \"dedicated\" falls back to the default group and says so in resource_group_note."
   default     = "dedicated"
   nullable    = false
 
@@ -63,7 +63,7 @@ variable "resource_tags" {
 
 variable "app_image_reference" {
   type        = string
-  description = "Advanced override for the Teamspace container image. Leave empty (default) so the image always follows this release (team-console:v<release version>), including after catalog updates. An older official release tag is ignored as a stale catalog default; to run an older image on purpose, pin it by digest."
+  description = "Advanced override for the Workplane container image. Leave empty (default) so the image always follows this release (team-console:v<release version>), including after catalog updates. An older official release tag is ignored as a stale catalog default; to run an older image on purpose, pin it by digest."
   default     = ""
 }
 
@@ -157,13 +157,13 @@ variable "sso_idp_signing_certificate" {
 
 variable "enable_invites" {
   type        = bool
-  description = "When true (default), Admins can invite people into the IBM Cloud account from Teamspace (user-management Editor). When false, the console can only add people already in the account to the team (user-management Viewer)."
+  description = "When true (default), Admins can invite people into the IBM Cloud account from Workplane (user-management Editor). When false, the console can only add people already in the account to the team (user-management Viewer)."
   default     = true
 }
 
 variable "team_repo" {
   type        = string
-  description = "GitHub repo (\"owner/name\") that holds this Teamspace's configuration as code. Leave empty to keep the configuration in the console only."
+  description = "GitHub repo (\"owner/name\") that holds this Workplane's configuration as code. Leave empty to keep the configuration in the console only."
   default     = ""
   nullable    = false
 
@@ -175,26 +175,26 @@ variable "team_repo" {
 
 variable "team_repo_branch" {
   type        = string
-  description = "Branch of team_repo that Teamspace reads its configuration from."
+  description = "Branch of team_repo that Workplane reads its configuration from."
   default     = "main"
   nullable    = false
 }
 
 variable "team_repo_path" {
   type        = string
-  description = "Folder in team_repo that holds the Teamspace configuration (console.json, notes.md, skills/, catalog.json)."
-  default     = "teamspace"
+  description = "Folder in team_repo that holds the Workplane configuration (console.json, notes.md, skills/, catalog.json)."
+  default     = "workplane"
   nullable    = false
 
   validation {
     condition     = can(regex("^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$", var.team_repo_path)) && !can(regex("(^|/)\\.\\.?(/|$)", var.team_repo_path))
-    error_message = "team_repo_path must be a relative folder such as \"teamspace\"."
+    error_message = "team_repo_path must be a relative folder such as \"workplane\"."
   }
 }
 
 variable "github_token" {
   type        = string
-  description = "Optional fine-grained GitHub token with Contents (read and write) and Pull requests (read and write) on team_repo only. Stored in the Code Engine secret, never in a plain environment variable. Without it Teamspace can only read a public repo."
+  description = "Optional fine-grained GitHub token with Contents (read and write) and Pull requests (read and write) on team_repo only. Stored in the Code Engine secret, never in a plain environment variable. Without it Workplane can only read a public repo."
   default     = ""
   sensitive   = true
   nullable    = false
@@ -256,21 +256,21 @@ variable "provider_visibility" {
   }
 }
 
-variable "teamspace_config" {
+variable "workplane_config" {
   type        = string
-  description = "Optional Teamspace settings as JSON, in the same shape as the team repo's console.json (title, brand with theme, fonts and colors, assistant, aiMonthlyTokensPerPerson, apps, shortcuts, statusPulse, homeLayout, skillLabels, notesMode, mcp, agents, ephemeral, broadcasts, skillOrder, sampleData). Only the keys you set are applied. Applied when this value changes; a redeploy with the same value keeps Admins' edits."
+  description = "Optional Workplane settings as JSON, in the same shape as the team repo's console.json (title, brand with theme, fonts and colors, assistant, aiMonthlyTokensPerPerson, apps, shortcuts, statusPulse, homeLayout, skillLabels, notesMode, mcp, agents, ephemeral, broadcasts, skillOrder, sampleData). Only the keys you set are applied. Applied when this value changes; a redeploy with the same value keeps Admins' edits."
   default     = ""
   nullable    = false
 
   validation {
-    condition     = var.teamspace_config == "" || can(keys(jsondecode(var.teamspace_config)))
-    error_message = "teamspace_config must be a JSON object, such as {\"title\": \"Platform team\"}."
+    condition     = var.workplane_config == "" || can(keys(jsondecode(var.workplane_config)))
+    error_message = "workplane_config must be a JSON object, such as {\"title\": \"Platform team\"}."
   }
 }
 
 variable "fleet_policy" {
   type        = string
-  description = "Optional Platform Team policy for Admin settings, as JSON: {\"defaults\": {...}, \"locked\": [...]}. Keys are console.json paths: title, brand.icon, brand.customIconUrl, brand.theme, brand.tokens, brand.iconPack, brand.fonts.text, brand.fonts.headings, brand.fonts.code, assistant.name, assistant.subtitle, assistant.icon, assistant.customIconUrl, homeLayout.order, homeLayout.hidden, apps, shortcuts, skillLabels, assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, activity.adminsOnly, assistant.model, assistant.attachments, mcp.enabled, mcp.userTokens, mcp.oauthEnabled, mcp.oauthMaxSessionDays, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams, ephemeral.defaultTtlHours, ephemeral.maxTtlHours, ephemeral.allowNever, ephemeral.maxActivePerUser, notifications.enabled, notifications.routes, agents.writeEnabled, agents.readOnly, agents.actions.extend_self_destruct, agents.actions.start_project_from_team_catalog, agents.actions.add_team_note, agents.actions.propose_skill, agents.actions.pin_project_output, agents.actions.reorder_apps, agents.actions.post_broadcast, agents.actions.clear_broadcast, orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx, notifications.manageDestinations. The orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx and notifications.manageDestinations keys are applied at deploy and replace auto_register_orchestrate, orchestrate_write_access, ai_provider, ai_fallback_to_watsonx and event_notifications_manage_destinations. Defaults are applied when this value changes; locked keys need a default and can't be changed in Teamspace, its API or the team repo. Empty (the default) changes nothing."
+  description = "Optional Platform Team policy for Admin settings, as JSON: {\"defaults\": {...}, \"locked\": [...]}. Keys are console.json paths: title, brand.icon, brand.customIconUrl, brand.theme, brand.tokens, brand.iconPack, brand.fonts.text, brand.fonts.headings, brand.fonts.code, assistant.name, assistant.subtitle, assistant.icon, assistant.customIconUrl, homeLayout.order, homeLayout.hidden, apps, shortcuts, skillLabels, assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, activity.adminsOnly, assistant.model, assistant.attachments, mcp.enabled, mcp.userTokens, mcp.oauthEnabled, mcp.oauthMaxSessionDays, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams, ephemeral.defaultTtlHours, ephemeral.maxTtlHours, ephemeral.allowNever, ephemeral.maxActivePerUser, notifications.enabled, notifications.routes, agents.writeEnabled, agents.readOnly, agents.actions.extend_self_destruct, agents.actions.start_project_from_team_catalog, agents.actions.add_team_note, agents.actions.propose_skill, agents.actions.pin_project_output, agents.actions.reorder_apps, agents.actions.post_broadcast, agents.actions.clear_broadcast, orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx, notifications.manageDestinations. The orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx and notifications.manageDestinations keys are applied at deploy and replace auto_register_orchestrate, orchestrate_write_access, ai_provider, ai_fallback_to_watsonx and event_notifications_manage_destinations. Defaults are applied when this value changes; locked keys need a default and can't be changed in Workplane, its API or the team repo. Empty (the default) changes nothing."
   default     = ""
   nullable    = false
 
@@ -318,14 +318,14 @@ variable "team_skills" {
 
 variable "show_sample_data" {
   type        = bool
-  description = "Demo mode: fill Home with marked sample projects, Team Notes, a broadcast banner, status and activity, for trying Teamspace or demos. Never touches real IBM Cloud resources or real settings; turning it off removes all sample content. Admins can also switch it in Customize unless fleet_policy locks sampleData. Applied when this value changes."
+  description = "Demo mode: fill Home with marked sample projects, Team Notes, a broadcast banner, status and activity, for trying Workplane or demos. Never touches real IBM Cloud resources or real settings; turning it off removes all sample content. Admins can also switch it in Customize unless fleet_policy locks sampleData. Applied when this value changes."
   default     = false
   nullable    = false
 }
 
 variable "enable_project_discovery" {
   type        = bool
-  description = "Let Teamspace see every project in the account (read-only Viewer on Projects) so Admins get one-click suggestions of projects to add. Off by default: Teamspace then sees only its own resource group and projects shared with it."
+  description = "Let Workplane see every project in the account (read-only Viewer on Projects) so Admins get one-click suggestions of projects to add. Off by default: Workplane then sees only its own resource group and projects shared with it."
   default     = false
   nullable    = false
 }
@@ -339,7 +339,7 @@ variable "mcp_user_tokens_enabled" {
 
 variable "orchestrate_instance_crn" {
   type        = string
-  description = "Optional CRN of a watsonx Orchestrate instance your team uses. When set, the watsonx Orchestrate app tile opens that instance and Connect your agent → watsonx Orchestrate links straight to it. Teamspace never creates the instance; add Teamspace as a remote MCP server with the guided steps, or set auto_register_orchestrate. Empty (the default) changes nothing."
+  description = "Optional CRN of a watsonx Orchestrate instance your team uses. When set, the watsonx Orchestrate app tile opens that instance and Connect your agent → watsonx Orchestrate links straight to it. Workplane never creates the instance; add Workplane as a remote MCP server with the guided steps, or set auto_register_orchestrate. Empty (the default) changes nothing."
   default     = ""
   nullable    = false
 
@@ -351,14 +351,14 @@ variable "orchestrate_instance_crn" {
 
 variable "auto_register_orchestrate" {
   type        = bool
-  description = "When true and orchestrate_instance_crn is set, the deploy registers Teamspace in that watsonx Orchestrate instance as the remote MCP server \"teamspace\" (Streamable HTTP, <console>/mcp) with a dedicated read-only MCP key labelled \"watsonx Orchestrate (deploy)\" (stored hashed, revocable, rotated on each release update). Uses the deployer's IAM token, which needs access to the instance. Orchestrate's MCP gateway is a preview feature: a failed registration never fails the deploy; follow the guided steps instead. Default false (true in the Demo flavor)."
+  description = "When true and orchestrate_instance_crn is set, the deploy registers Workplane in that watsonx Orchestrate instance as the remote MCP server \"workplane\" (Streamable HTTP, <console>/mcp) with a dedicated read-only MCP key labelled \"watsonx Orchestrate (deploy)\" (stored hashed, revocable, rotated on each release update). Uses the deployer's IAM token, which needs access to the instance. Orchestrate's MCP gateway is a preview feature: a failed registration never fails the deploy; follow the guided steps instead. Default false (true in the Demo flavor)."
   default     = false
   nullable    = false
 }
 
 variable "orchestrate_write_access" {
   type        = bool
-  description = "When true (with auto_register_orchestrate), Teamspace asks an Admin to create a 7-day write key for watsonx Orchestrate in Connect your agent → watsonx Orchestrate (it acts for that person, governed and audited). The deploy key \"watsonx Orchestrate (deploy)\" itself always stays read-only and lasts 365 days (a release update issues a fresh one): Teamspace can't update Orchestrate's stored credential, so it never issues a short-lived write key it couldn't rotate. fleet_policy's orchestrate.writeAccess replaces this input. Default false."
+  description = "When true (with auto_register_orchestrate), Workplane asks an Admin to create a 7-day write key for watsonx Orchestrate in Connect your agent → watsonx Orchestrate (it acts for that person, governed and audited). The deploy key \"watsonx Orchestrate (deploy)\" itself always stays read-only and lasts 365 days (a release update issues a fresh one): Workplane can't update Orchestrate's stored credential, so it never issues a short-lived write key it couldn't rotate. fleet_policy's orchestrate.writeAccess replaces this input. Default false."
   default     = false
   nullable    = false
 }
@@ -376,14 +376,14 @@ variable "rotate_repo_webhook_secret" {
 
 variable "console_keep_warm" {
   type        = bool
-  description = "When true, keeps one Teamspace instance running so agents such as watsonx Orchestrate never wait for a cold start (Orchestrate gives an MCP server 30 seconds to answer). This leaves the Code Engine free tier: one always-on 0.25 vCPU / 0.5 GB instance costs roughly US$20–25 a month at list price. Default false (scale to zero, no charge)."
+  description = "When true, keeps one Workplane instance running so agents such as watsonx Orchestrate never wait for a cold start (Orchestrate gives an MCP server 30 seconds to answer). This leaves the Code Engine free tier: one always-on 0.25 vCPU / 0.5 GB instance costs roughly US$20–25 a month at list price. Default false (scale to zero, no charge)."
   default     = false
   nullable    = false
 }
 
 variable "ephemeral_teardown_mode" {
   type        = string
-  description = "Self-destruct timer teardown: \"off\" (default; no template offers a timer), \"warn-only\" (timers and warnings, nothing is removed) or \"on\" (an hourly Code Engine job undeploys the configurations of projects whose self-destruct timer ran out, through IBM Cloud Projects, and tags them torn down; the projects are kept). Only projects tagged teamspace-expires-at are ever touched. When not off, Teamspace also gets the job, its cron subscription and Schematics Reader in its resource group (to flag resources that may not delete cleanly)."
+  description = "Self-destruct timer teardown: \"off\" (default; no template offers a timer), \"warn-only\" (timers and warnings, nothing is removed) or \"on\" (an hourly Code Engine job undeploys the configurations of projects whose self-destruct timer ran out, through IBM Cloud Projects, and tags them torn down; the projects are kept). Only projects tagged workplane-expires-at are ever touched. When not off, Workplane also gets the job, its cron subscription and Schematics Reader in its resource group (to flag resources that may not delete cleanly)."
   default     = "off"
   nullable    = false
 
@@ -393,21 +393,21 @@ variable "ephemeral_teardown_mode" {
   }
 }
 
-variable "teamspace_plan" {
+variable "workplane_plan" {
   type        = string
-  description = "Teamspace subscription plan: \"lite\" (default; free, one per IBM Cloud account) or \"standard\" (US$49/month per Teamspace, billed by the hour). Used only when create_service_instance is true."
+  description = "Workplane subscription plan: \"lite\" (default; free, one per IBM Cloud account) or \"standard\" (US$49/month per Workplane, billed by the hour). Used only when create_service_instance is true."
   default     = "lite"
   nullable    = false
 
   validation {
-    condition     = contains(["lite", "standard"], var.teamspace_plan)
-    error_message = "teamspace_plan must be \"lite\" or \"standard\"."
+    condition     = contains(["lite", "standard"], var.workplane_plan)
+    error_message = "workplane_plan must be \"lite\" or \"standard\"."
   }
 }
 
 variable "create_service_instance" {
   type        = bool
-  description = "Create the Teamspace subscription (an IBM Cloud service instance of \"teamspace\" on teamspace_plan). Off by default until the Teamspace service is registered in the IBM Cloud catalog."
+  description = "Create the Workplane subscription (an IBM Cloud service instance of \"workplane\" on workplane_plan). Off by default until the Workplane service is registered in the IBM Cloud catalog."
   default     = false
   nullable    = false
 }
@@ -460,7 +460,7 @@ variable "llm_api_key" {
 
 variable "llm_api_key_secret_crn" {
   type        = string
-  description = "Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). The CRN of a Secrets Manager secret (arbitrary secret payload, or an IAM credentials or key-value secret's api_key) holding the provider key for ai_provider = \"openai_compatible\". Teamspace reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only (created only when this is set). Rotate the key in Secrets Manager; no redeploy needed. When set, it takes precedence over llm_api_key."
+  description = "Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). The CRN of a Secrets Manager secret (arbitrary secret payload, or an IAM credentials or key-value secret's api_key) holding the provider key for ai_provider = \"openai_compatible\". Workplane reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only (created only when this is set). Rotate the key in Secrets Manager; no redeploy needed. When set, it takes precedence over llm_api_key."
   default     = ""
   nullable    = false
 
@@ -472,7 +472,7 @@ variable "llm_api_key_secret_crn" {
 
 variable "slack_webhook_url" {
   type        = string
-  description = "Optional Slack incoming webhook URL (https://hooks.slack.com/services/...) for Teamspace notifications: approvals, self-destruct timers, project notices and Red Alerts. Kept in the Code Engine secret and never shown again. Admins can also set or replace it in Customize → Notifications. Empty (the default) sends nothing to Slack."
+  description = "Optional Slack incoming webhook URL (https://hooks.slack.com/services/...) for Workplane notifications: approvals, self-destruct timers, project notices and Red Alerts. Kept in the Code Engine secret and never shown again. Admins can also set or replace it in Customize → Notifications. Empty (the default) sends nothing to Slack."
   default     = ""
   sensitive   = true
   nullable    = false
@@ -485,7 +485,7 @@ variable "slack_webhook_url" {
 
 variable "teams_webhook_url" {
   type        = string
-  description = "Optional Microsoft Teams Workflows webhook URL (from the Teams template \"Send webhook alerts to a channel\") for Teamspace notifications. Office 365 Connector URLs were retired and are refused. Kept in the Code Engine secret and never shown again. Admins can also set it in Customize → Notifications. Empty (the default) sends nothing to Teams."
+  description = "Optional Microsoft Teams Workflows webhook URL (from the Teams template \"Send webhook alerts to a channel\") for Workplane notifications. Office 365 Connector URLs were retired and are refused. Kept in the Code Engine secret and never shown again. Admins can also set it in Customize → Notifications. Empty (the default) sends nothing to Teams."
   default     = ""
   sensitive   = true
   nullable    = false
@@ -498,7 +498,7 @@ variable "teams_webhook_url" {
 
 variable "event_notifications_mode" {
   type        = string
-  description = "Optional IBM Cloud Event Notifications for central routing of Teamspace notifications. off: none (direct Slack/Teams webhooks are the $0 path). auto: use an Event Notifications instance already in the account, else create a Lite one. existing: use event_notifications_instance_crn. Teamspace registers itself as an API source (teamspace-<name>) and gets only the Event Notifications Publisher role on an instance it didn't create. It creates no topics up front and never deletes an instance it adopted."
+  description = "Optional IBM Cloud Event Notifications for central routing of Workplane notifications. off: none (direct Slack/Teams webhooks are the $0 path). auto: use an Event Notifications instance already in the account, else create a Lite one. existing: use event_notifications_instance_crn. Workplane registers itself as an API source (workplane-<name>) and gets only the Event Notifications Publisher role on an instance it didn't create. It creates no topics up front and never deletes an instance it adopted."
   default     = "off"
   nullable    = false
 
@@ -510,7 +510,7 @@ variable "event_notifications_mode" {
 
 variable "event_notifications_instance_crn" {
   type        = string
-  description = "CRN of the Event Notifications instance to use when event_notifications_mode is existing (or to pick one in auto mode). Teamspace never deletes it."
+  description = "CRN of the Event Notifications instance to use when event_notifications_mode is existing (or to pick one in auto mode). Workplane never deletes it."
   default     = ""
   nullable    = false
 
@@ -522,7 +522,7 @@ variable "event_notifications_instance_crn" {
 
 variable "event_notifications_manage_destinations" {
   type        = bool
-  description = "Platform Team switch: let Admins manage teamspace- destinations and topics on the Event Notifications instance from Customize → Notifications. Grants Teamspace's trusted profile the Manager role on that one instance (Publisher otherwise). fleet_policy notifications.manageDestinations replaces this input. Default false."
+  description = "Platform Team switch: let Admins manage workplane- destinations and topics on the Event Notifications instance from Customize → Notifications. Grants Workplane's trusted profile the Manager role on that one instance (Publisher otherwise). fleet_policy notifications.manageDestinations replaces this input. Default false."
   default     = false
   nullable    = false
 }

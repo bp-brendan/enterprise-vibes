@@ -130,7 +130,7 @@ test('bindings refused; unknown routes 404; dashboard is static and escapes noth
   assert.equal((await call(e, 'GET', '/v2/nope')).status, 404);
   const d = await call(e, 'GET', '/dashboard/inst-1', { headers: { authorization: '' } });
   assert.equal(d.status, 200);
-  assert.match(d.text, /Open your Teamspace/);
+  assert.match(d.text, /Open your Workplane/);
   assert.match(d.headers.get('content-security-policy'), /default-src 'none'/);
   assert.equal((await call(e, 'GET', '/dashboard/%3Cscript%3E')).status, 404);
   assert.equal(e.DB.calls, 0, 'dashboard and refusals never touch D1');

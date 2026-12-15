@@ -1,5 +1,5 @@
 /**
- * Minimal GitHub REST client for Teamspace's repo sync. Every call goes to https://api.github.com; the
+ * Minimal GitHub REST client for Workplane's repo sync. Every call goes to https://api.github.com; the
  * token (when there is one) is only ever sent in the Authorization header and never logged or returned.
  */
 import { httpError } from '../errors.js';
@@ -51,7 +51,7 @@ export function createGithubClient({ repo, token = '', fetchImpl = globalThis.fe
     const headers = {
       Accept: 'application/vnd.github+json',
       'X-GitHub-Api-Version': '2022-11-28',
-      'User-Agent': 'teamspace-repo-sync'
+      'User-Agent': 'workplane-repo-sync'
     };
     if (token) headers.Authorization = `Bearer ${token}`;
     if (body !== undefined) headers['Content-Type'] = 'application/json';

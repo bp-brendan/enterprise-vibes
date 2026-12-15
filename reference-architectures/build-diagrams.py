@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate every catalog diagram for Enterprise Vibes Clubhouse and Teamspace.
+"""Generate every catalog diagram for Enterprise Vibes Clubhouse and Workplane.
 
     python3 reference-architectures/build-diagrams.py [out_dir]
 
@@ -308,15 +308,15 @@ def vibes_architecture():
     d.write("enterprise-vibes-architecture.svg")
 
 
-# ---------------------------------------------------------------- Teamspace
-def teamspace_quickstart():
-    d = D(1440, 900, "Teamspace · Quickstart",
+# ---------------------------------------------------------------- Workplane
+def workplane_quickstart():
+    d = D(1440, 900, "Workplane · Quickstart",
           "One home page for your team's IBM Cloud work, shared with every teammate's AI agent.",
-          "What happens in the Teamspace Quickstart. 1: Your team opens Teamspace and signs in. 2: Everyone sees the team's "
+          "What happens in the Workplane Quickstart. 1: Your team opens Workplane and signs in. 2: Everyone sees the team's "
           "apps and shortcuts, projects and outputs, and Team Notes and Skills. 3: Anyone can ask the AI assistant. 4: Your "
           "coding agent connects through Connect AI: one prompt gives it the Agent Kit, Team Skills and a read-only MCP server. "
           "Optionally, a GitHub repo holds the settings as code: everyday edits sync in the background and governed changes "
-          "become pull requests. Teamspace is a Code Engine app with App ID sign-in and roles in IAM access groups; notes and "
+          "become pull requests. Workplane is a Code Engine app with App ID sign-in and roles in IAM access groups; notes and "
           "skills are kept in Cloud Object Storage (Lite), projects in IBM Cloud Projects and the Team Catalog, and the "
           "assistant uses watsonx.ai Lite. $0 on free plans.")
     d.header()
@@ -324,7 +324,7 @@ def teamspace_quickstart():
     d.actor(40, 400, 250, 140, "Your coding agent", ["Bob, Claude, Cursor", "and others"], "agent", GRAY)
     d.actor(40, 600, 250, 140, "GitHub repo", ["optional: settings", "as code"], "repo", GRAY, optional=True)
     d.zone(330, 130, 1070, 640, "Your IBM Cloud account")
-    d.box(560, 170, 380, 575, "Teamspace", ["Your team's home page.", "Only your team signs in;", "roles are Users and Admins.", "", "Status Pulse shows what", "needs attention now."],
+    d.box(560, 170, 380, 575, "Workplane", ["Your team's home page.", "Only your team signs in;", "roles are Users and Admins.", "", "Status Pulse shows what", "needs attention now."],
           ["Code Engine app · App ID sign-in", "IAM access groups"], BLUE)
     d.inner(580, 400, 340, 130, "Connect AI", ["One prompt: Agent Kit, Team", "Skills, read-only MCP server"])
     d.inner(580, 560, 340, 100, "Repo sync (optional)", ["Edits sync; big changes are PRs"], dashed=True)
@@ -332,14 +332,14 @@ def teamspace_quickstart():
     d.box(1080, 320, 290, 125, "Projects & outputs", ["From the Team Catalog"], ["IBM Cloud Projects"], BLUE)
     d.box(1080, 470, 290, 125, "Team Notes & Skills", ["Shared by everyone"], ["Object Storage (Lite)"], TEAL)
     d.box(1080, 620, 290, 125, "AI assistant", ["Short answers"], ["watsonx.ai Lite"], MAGENTA)
-    d.arrow([(290, 255), (560, 255)]);                   d.label(345, 245, "Opens Teamspace", 1)
+    d.arrow([(290, 255), (560, 255)]);                   d.label(345, 245, "Opens Workplane", 1)
     for y in (232, 382, 532):
         d.arrow([(940, y), (1080, y)])
         d.label(985, y - 12, "", 2)
     d.arrow([(940, 682), (1080, 682)]);                  d.label(985, 670, "Ask", 3)
     d.arrow([(290, 470), (580, 470)]);                   d.label(345, 460, "Reads (read-only)", 4)
     d.arrow([(290, 670), (580, 620)], dashed=True, both=True); d.label(345, 625, "Sync and PRs", dashed=True)
-    d.legend(790, ["Your team opens Teamspace and signs in",
+    d.legend(790, ["Your team opens Workplane and signs in",
                    "See apps, projects, notes and skills",
                    "Ask the AI assistant about your setup",
                    "Your coding agent connects with one prompt"],
@@ -347,13 +347,13 @@ def teamspace_quickstart():
     d.write("team-console-quickstart.svg")
 
 
-def teamspace_sso_cbr():
-    d = D(1440, 1000, "Teamspace · Company SSO & Network Guardrails",
+def workplane_sso_cbr():
+    d = D(1440, 1000, "Workplane · Company SSO & Network Guardrails",
           "Quickstart plus company sign-in (SAML 2.0) and enforced network rules on storage.",
-          "Teamspace with company SSO and network guardrails. Teammates sign in through App ID with your company identity "
+          "Workplane with company SSO and network guardrails. Teammates sign in through App ID with your company identity "
           "provider (SAML 2.0); roles are IAM access groups (Users, Admins). Coding agents use the read-only MCP server at "
           "/mcp with tc_mcp_ tokens, plus the Agent Kit and Team Skills from Connect AI. An optional GitHub repo holds the "
-          "teamspace/ settings folder: an HMAC-checked webhook imports pushes, everyday edits commit in the background and "
+          "workplane/ settings folder: an HMAC-checked webhook imports pushes, everyday edits commit in the background and "
           "governed changes open pull requests. The config bucket sits behind enforced context-based restrictions: only "
           "the Code Engine project, Schematics and optional admin IPs can reach it. Projects, the Team Catalog (private "
           "catalog) and watsonx.ai Lite complete it. $0 on free plans.")
@@ -361,13 +361,13 @@ def teamspace_sso_cbr():
     d.actor(40, 180, 250, 120, "Your team", ["company sign-in"], "team", PURPLE)
     d.actor(40, 330, 250, 120, "Company IdP", ["Okta, Entra ID, ADFS"], "cloud", RED)
     d.actor(40, 500, 250, 140, "Your coding agent", ["MCP · tc_mcp_ token", "read-only"], "agent", GRAY)
-    d.actor(40, 700, 250, 140, "GitHub repo", ["optional · teamspace/", "/hooks/github"], "repo", GRAY, optional=True)
+    d.actor(40, 700, 250, 140, "GitHub repo", ["optional · workplane/", "/hooks/github"], "repo", GRAY, optional=True)
     d.zone(330, 130, 1070, 750, "Your IBM Cloud account")
     d.box(370, 180, 320, 150, "Sign-in", ["SAML 2.0 company SSO"], ["App ID"], RED)
     d.box(370, 380, 320, 130, "Roles", ["Users and Admins"], ["IAM access groups"], RED)
     d.box(370, 640, 320, 170, "Projects & Team Catalog", ["Approved architectures,", "new projects in clicks"],
           ["IBM Cloud Projects · catalog"], BLUE)
-    d.box(740, 180, 340, 640, "Teamspace app", ["Home: apps, projects,", "notes, Status Pulse", "", "Ask, the AI assistant", "", "Team Catalog picker", "with live search"],
+    d.box(740, 180, 340, 640, "Workplane app", ["Home: apps, projects,", "notes, Status Pulse", "", "Ask, the AI assistant", "", "Team Catalog picker", "with live search"],
           ["Code Engine · trusted profile", "no stored cloud keys"], BLUE)
     d.inner(760, 520, 300, 120, "Connect AI", ["Agent Kit, Team Skills,", "MCP at /mcp (read-only)"])
     d.inner(760, 660, 300, 85, "Repo sync", ["Edits commit; governed = PRs"], dashed=True)
@@ -398,5 +398,5 @@ if __name__ == "__main__":
     vibes_flavor(True)
     vibes_flavor(False)
     vibes_architecture()
-    teamspace_quickstart()
-    teamspace_sso_cbr()
+    workplane_quickstart()
+    workplane_sso_cbr()

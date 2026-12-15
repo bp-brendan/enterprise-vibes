@@ -42,8 +42,8 @@ export async function newPage(browser, vp, base, { colorScheme = 'light', reduce
   return { context, page, errors };
 }
 
-/** Teamspace DEMO_MODE: switch the workspace theme (the demo user is an Admin). */
-export async function setTeamspaceTheme(base, theme) {
+/** Workplane DEMO_MODE: switch the workspace theme (the demo user is an Admin). */
+export async function setWorkplaneTheme(base, theme) {
   const res = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ theme }) });
   if (!res.ok) throw new Error(`theme ${theme}: HTTP ${res.status}`);
 }

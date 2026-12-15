@@ -5,13 +5,13 @@ import { EN_PREFIX } from '../public/notificationEvents.js';
  * IBM Cloud Event Notifications, through its public REST API (cloud.ibm.com/apidocs/event-notifications), with the
  * app's trusted profile. Optional (DA input event_notifications_mode).
  *
- * - Publish: Teamspace is registered as an API source at deploy time (ibm_en_source, EVENT_NOTIFICATIONS_SOURCE_ID)
+ * - Publish: Workplane is registered as an API source at deploy time (ibm_en_source, EVENT_NOTIFICATIONS_SOURCE_ID)
  *   and sends each event as a CloudEvent to POST /v1/instances/{id}/notifications. That needs only the Event
  *   Notifications Publisher role, which is all an adopted instance grants unless the Platform Team turns on
  *   notifications.manageDestinations (fleet policy or the event_notifications_manage_destinations input).
  * - Manage (only then, with Manager on that one instance): list, add and remove destinations, and create topics
  *   lazily, one per event group, the first time a route to Event Notifications is turned on. No topic is created
- *   up front. Every object Teamspace creates is named teamspace-…, and only those are ever listed or changed.
+ *   up front. Every object Workplane creates is named workplane-…, and only those are ever listed or changed.
  */
 export function parseEnCrn(crn) {
   const parts = String(crn || '').trim().split(':');
@@ -36,7 +36,7 @@ export function createEventNotifications({ config, iamClient, fetchImpl = global
   const manage = enabled && config.enManageDestinations === true;
 
   async function call(method, path, body) {
-    if (!enabled) throw httpError(404, 'Event Notifications is not set up for this Teamspace.');
+    if (!enabled) throw httpError(404, 'Event Notifications is not set up for this Workplane.');
     const token = await iamClient.getAccessToken();
     const res = await fetchImpl(`${base}${path}`, {
       method,
@@ -45,7 +45,7 @@ export function createEventNotifications({ config, iamClient, fetchImpl = global
     });
     const text = await res.text().catch(() => '');
     if (!res.ok) {
-      const err = httpError(res.status === 403 || res.status === 401 ? 403 : 502, `Event Notifications answered ${res.status}${res.status === 403 ? ' (Teamspace does not have that permission on this instance)' : ''}.`);
+      const err = httpError(res.status === 403 || res.status === 401 ? 403 : 502, `Event Notifications answered ${res.status}${res.status === 403 ? ' (Workplane does not have that permission on this instance)' : ''}.`);
       err.enStatus = res.status;
       throw err;
     }
@@ -56,16 +56,16 @@ export function createEventNotifications({ config, iamClient, fetchImpl = global
     }
   }
   const requireManage = () => {
-    if (!manage) throw httpError(403, 'Teamspace can only publish to this Event Notifications instance. The Platform Team can turn on notifications.manageDestinations to manage destinations here.');
+    if (!manage) throw httpError(403, 'Workplane can only publish to this Event Notifications instance. The Platform Team can turn on notifications.manageDestinations to manage destinations here.');
   };
 
   /** Send one event (CloudEvents 1.0 with the Event Notifications fields). */
-  async function publish(ev, { teamName = 'Teamspace' } = {}) {
+  async function publish(ev, { teamName = 'Workplane' } = {}) {
     const body = {
       specversion: '1.0',
       id: ev.deliveryId,
-      source: `teamspace/${String(teamName).toLowerCase().replace(/[^a-z0-9-]+/g, '-').slice(0, 60) || 'teamspace'}`,
-      type: `teamspace.${ev.type}`,
+      source: `workplane/${String(teamName).toLowerCase().replace(/[^a-z0-9-]+/g, '-').slice(0, 60) || 'workplane'}`,
+      type: `workplane.${ev.type}`,
       time: ev.time,
       ibmensourceid: sourceId,
       ibmenseverity: ev.severity || 'LOW',
@@ -89,21 +89,21 @@ export function createEventNotifications({ config, iamClient, fetchImpl = global
     if (!type) throw httpError(400, 'Choose Slack, Microsoft Teams or webhook.');
     const name = `${EN_PREFIX}${String(label || kind).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || kind}`;
     const params = type === 'slack' ? { type: 'incoming_webhook', url } : type === 'webhook' ? { verb: 'POST', url } : { url };
-    const d = await call('POST', '/destinations', { name, description: 'Created by Teamspace', type, config: { params } });
+    const d = await call('POST', '/destinations', { name, description: 'Created by Workplane', type, config: { params } });
     return { id: d.id, name: d.name || name, type };
   }
 
   async function deleteDestination(id) {
     requireManage();
     const ours = (await listDestinations()).find((d) => d.id === id);
-    if (!ours) throw httpError(404, 'Teamspace only removes the teamspace- destinations it created.');
+    if (!ours) throw httpError(404, 'Workplane only removes the workplane- destinations it created.');
     await call('DELETE', `/destinations/${encodeURIComponent(id)}`);
   }
 
   /**
-   * Lazily make sure the group's topic exists (filtered to this source and group) and every teamspace- destination
+   * Lazily make sure the group's topic exists (filtered to this source and group) and every workplane- destination
    * is subscribed to it. Called when an Admin turns on a route to Event Notifications. Lite allows 10 topics and
-   * 10 subscriptions per instance; the four groups and five destinations fit, and Teamspace stops before the caps.
+   * 10 subscriptions per instance; the four groups and five destinations fit, and Workplane stops before the caps.
    */
   async function ensureGroupRoute(group) {
     requireManage();
@@ -113,7 +113,7 @@ export function createEventNotifications({ config, iamClient, fetchImpl = global
     if (!topic) {
       topic = await call('POST', '/topics', {
         name,
-        description: `Teamspace ${group} events`,
+        description: `Workplane ${group} events`,
         sources: [{ id: sourceId, rules: [{ enabled: true, event_type_filter: '$.*', notification_filter: `$.data.group == '${group}'` }] }]
       });
     }
@@ -123,7 +123,7 @@ export function createEventNotifications({ config, iamClient, fetchImpl = global
       if (subs.some((s) => s.topic_id === topic.id && s.destination_id === d.id)) continue;
       const sub = await call('POST', '/subscriptions', {
         name: `${name}-${String(d.id).slice(0, 8)}`,
-        description: 'Created by Teamspace',
+        description: 'Created by Workplane',
         topic_id: topic.id,
         destination_id: d.id,
         attributes: d.type === 'webhook' ? { signing_enabled: true } : {}

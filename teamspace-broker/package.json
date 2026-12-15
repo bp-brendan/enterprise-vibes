@@ -2,7 +2,7 @@
   "name": "teamspace-broker",
   "version": "0.1.0",
   "private": true,
-  "description": "Open Service Broker (OSB API v2) for the Teamspace IBM Cloud service, on Cloudflare Workers with D1. Zero runtime dependencies.",
+  "description": "Open Service Broker (OSB API v2) for the Workplane IBM Cloud service, on Cloudflare Workers with D1. Zero runtime dependencies.",
   "type": "module",
   "main": "src/index.js",
   "engines": { "node": ">=22.13.0" },

@@ -296,7 +296,7 @@ test('externalized default-links.json and strict https:// URL validation reject 
     assert.ok(me.recommendedSaas.length >= 8);
     assert.ok(me.agentSetupPrompt.includes('/api/agent-kit.zip'));
     assert.equal(me.agentSetupPromptTemplate, undefined);
-    assert.equal(me.mcpTokenEnv, 'TEAMSPACE_MCP_TOKEN');
+    assert.equal(me.mcpTokenEnv, 'WORKPLANE_MCP_TOKEN');
     assert.ok(me.docsUrls?.design?.endsWith('/DESIGN.md'));
     assert.equal(me.logoutUrl, '/auth/logout');
     assert.equal(me.recommendedSaas.some((a) => String(a.url).includes('/catalog')), false);
@@ -506,7 +506,7 @@ test('empty team notes show editable example notes that live only in the page', 
   assert.match(js, /area\.value = empty \? STARTER_NOTES\.markdown/);
 });
 
-test('project import: reads a link, CRN or ID, lists the grants, and adds the project once Teamspace can see it', async () => {
+test('project import: reads a link, CRN or ID, lists the grants, and adds the project once Workplane can see it', async () => {
   const { parseProjectRef, projectImportSteps } = await import('../src/services/ibmProjects.js');
   const id = '9f8e7d6c-1234-4abc-9def-001122334455';
   assert.equal(parseProjectRef(`https://cloud.ibm.com/projects/${id}/overview`), id);
@@ -562,8 +562,8 @@ test('panels: token tab counts keys, outputs are one list pinned-first, status r
   assert.match(js, /renderGroup\('', \[\.\.\.pinnedList, \.\.\.otherList\]\)/);
   assert.doesNotMatch(js, /'Pinned to card'|'All outputs'/);
   assert.match(js, /\(state\.status\?\.blocks \|\| \[\]\)\.filter\(\(b\) => b\.projectId === proj\.id\)/);
-  assert.match(js, /function teamspaceLinkRow\(\)/);
-  assert.match(js, /ui\.copyButton\(\{ text: url, label: 'Copy Teamspace link', ariaLabel: 'Copy Teamspace link', title: url/);
+  assert.match(js, /function workplaneLinkRow\(\)/);
+  assert.match(js, /ui\.copyButton\(\{ text: url, label: 'Copy Workplane link', ariaLabel: 'Copy Workplane link', title: url/);
   assert.doesNotMatch(js + css, /colour/i, 'colors, not colours');
   const tabs = css.slice(css.indexOf('.tc-tabs {'), css.indexOf('.tc-tab {'));
   assert.match(tabs, /flex-wrap: nowrap;[\s\S]*overflow-x: auto;/);
@@ -579,7 +579,7 @@ test('logo choices hold no IBM product glyphs', async () => {
     assert.doesNotMatch(block, new RegExp(`\\b${p}:`), `${p} is a product glyph`);
 });
 
-test('a new deploy gives the sign-in page the Teamspace logo instead of App ID\'s "Your logo here"', async () => {
+test('a new deploy gives the sign-in page the Workplane logo instead of App ID\'s "Your logo here"', async () => {
   const calls = [];
   const appIdUiService = {
     getManagementBase: () => 'https://us-south.appid.cloud.ibm.com/management/v4/tenant',
@@ -611,7 +611,7 @@ test('deployment inputs: applied when they change, skipped when the same, never 
     catalog: null,
     skills: { 'release-checklist': '---\nname: release-checklist\ndescription: Steps before a release.\n---\n\n1. Tag it.\n' }
   });
-  const env = { ...PROD_ENV, STORAGE_MODE: 'local', DATA_DIR: dir, PORT: '0', DISABLE_LIVE_STATUS_FETCH: 'true', TEAMSPACE_DA_CONFIG: raw1 };
+  const env = { ...PROD_ENV, STORAGE_MODE: 'local', DATA_DIR: dir, PORT: '0', DISABLE_LIVE_STATUS_FETCH: 'true', WORKPLANE_DA_CONFIG: raw1 };
   const cfg = loadConfig(env);
   const catalogService = createCatalogService(cfg, { fetchImpl: offlineFetch });
   const boot = (c, store) => createTeamConsoleServer(c, { env: {}, catalogService, iamService: fakeIamService(), skipSignInLogoSeed: true, ...(store ? { store } : {}) });
@@ -630,18 +630,18 @@ test('deployment inputs: applied when they change, skipped when the same, never 
   assert.equal((await again.store.getConfig()).title, 'Renamed by an Admin');
 
   // Changed inputs apply again.
-  const changed = boot(loadConfig({ ...env, TEAMSPACE_DA_CONFIG: da({ console: { title: 'Platform & SRE' } }) }), first.store);
+  const changed = boot(loadConfig({ ...env, WORKPLANE_DA_CONFIG: da({ console: { title: 'Platform & SRE' } }) }), first.store);
   assert.equal((await changed.daConfigReady).applied, true);
   assert.equal((await changed.store.getConfig()).title, 'Platform & SRE');
 
   // Invalid inputs change nothing and say why in the activity log.
-  const bad = boot(loadConfig({ ...env, TEAMSPACE_DA_CONFIG: da({ skills: { 'Bad Name': 'x' } }) }), first.store);
+  const bad = boot(loadConfig({ ...env, WORKPLANE_DA_CONFIG: da({ skills: { 'Bad Name': 'x' } }) }), first.store);
   assert.equal((await bad.daConfigReady).reason, 'invalid');
   assert.equal((await bad.store.getConfig()).title, 'Platform & SRE');
   assert.match((await bad.store.getAuditLog(1))[0].detail, /^Not applied:/);
 
   // With a team repo connected, the repo is the source of truth.
-  const withRepo = boot(loadConfig({ ...env, TEAM_REPO: 'acme/teamspace-config', TEAMSPACE_DA_CONFIG: da({ console: { title: 'Ignored' } }) }), first.store);
+  const withRepo = boot(loadConfig({ ...env, TEAM_REPO: 'acme/workplane-config', WORKPLANE_DA_CONFIG: da({ console: { title: 'Ignored' } }) }), first.store);
   assert.equal((await withRepo.daConfigReady).reason, 'team-repo');
   assert.equal((await withRepo.store.getConfig()).title, 'Platform & SRE');
 });
@@ -776,7 +776,7 @@ test('notes heading, snapshot rollback, team avatar permissions, and AI context 
 
   const { buildTeamContextMd } = await import('../src/context.js');
   const md = buildTeamContextMd({
-    config: { title: 'Teamspace', assistantName: 'Teamspace', aiEnabled: true, apps: [], shortcuts: [], sectionLayout: [] },
+    config: { title: 'Workplane', assistantName: 'Workplane', aiEnabled: true, apps: [], shortcuts: [], sectionLayout: [] },
     notes: { heading: 'Team Playbook', title: 'Sprint 1', markdown: '- Check deploy' },
     projects: [{ id: 'p1', name: 'core-infra', status: 'Needs Attention', needsAttentionState: 'drift detected', consoleUrl: 'https://cloud.ibm.com/projects/p1', outputs: [], pinnedOutputs: [] }],
     workspace: { region: 'us-south', signInMethod: 'App ID', cbrMode: 'report', skillsCount: 2 },

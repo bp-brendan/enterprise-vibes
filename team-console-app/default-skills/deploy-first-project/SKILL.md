@@ -32,7 +32,7 @@ Purpose: pick one approved team catalog offering and walk the team through its f
 - <resource group, role or team notes rule>
 
 ### Steps
-1. Click **+ New project** in Teamspace.
+1. Click **+ New project** in Workplane.
 2. Pick **<offering>** and name the project.
 3. Validate, then Deploy, in IBM Cloud Projects.
 
@@ -44,7 +44,7 @@ Purpose: pick one approved team catalog offering and walk the team through its f
 - Recommend exactly one offering, copied exactly from the team catalog. Prefer Lite or free plans.
 - Team catalog empty or not shown: say "Your team catalog is empty." Suggest an Admin adds an offering. Never invent offerings.
 - Projects already exist: say so and list up to 3 by exact name.
-- Teamspace Users can create projects; follow team notes for region and resource group.
+- Workplane Users can create projects; follow team notes for region and resource group.
 - Outputs appear on the project card on Home; agents read them with `get_project_outputs`.
 - Bullets at most 12 words. No preamble. Under 150 words.
 
@@ -56,7 +56,7 @@ Purpose: pick one approved team catalog offering and walk the team through its f
 - Use resource group `team-dev` (team notes).
 
 ### Steps
-1. Click **+ New project** in Teamspace.
+1. Click **+ New project** in Workplane.
 2. Pick **Code Engine App** and name it `web-dev`.
 3. Validate, then Deploy, in IBM Cloud Projects.
 

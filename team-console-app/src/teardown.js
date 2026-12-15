@@ -10,12 +10,12 @@ const UNDEPLOY_FAILED = new Set(['undeploy_failed', 'undeploying_failed', 'unins
 /**
  * One pass of the self-destruct teardown job (APP_ROLE=teardown, run hourly by a Code Engine cron subscription).
  *
- * Only projects carrying a teamspace-expires-at tag are looked at; anything without it is never touched. For each
+ * Only projects carrying a workplane-expires-at tag are looked at; anything without it is never touched. For each
  * expired project that isn't torn down or marked failed:
  * - warn-only: logged, nothing changes (status pulse shows the warning).
  * - on: every deployed configuration is undeployed through IBM Cloud Projects (which runs the Schematics destroy).
- *   When all configurations are at rest, the project is tagged teamspace-torn-down:<ts>. The project is kept.
- *   A failed undeploy tags teamspace-teardown-failed:<ts> (plus the IBM transaction ID) and is not retried, so an
+ *   When all configurations are at rest, the project is tagged workplane-torn-down:<ts>. The project is kept.
+ *   A failed undeploy tags workplane-teardown-failed:<ts> (plus the IBM transaction ID) and is not retried, so an
  *   Admin can look first; removing that tag retries on the next pass.
  */
 export async function runTeardown({ config, projectsService, now = () => new Date(), log = (o) => console.log(JSON.stringify(o)) }) {

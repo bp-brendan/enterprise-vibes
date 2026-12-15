@@ -341,7 +341,7 @@ function sanitizeColorOrToken(val, fallback) {
 }
 
 /**
- * A patch that switches theme without colors of its own (fleet_policy defaults, teamspace_config, the API) takes the
+ * A patch that switches theme without colors of its own (fleet_policy defaults, workplane_config, the API) takes the
  * new theme's colors. Customize sends the theme with its colors (and any tweaks), which are kept as sent.
  */
 export function withThemeTokens(patch, current) {
@@ -735,7 +735,7 @@ const MCP_AUDIT_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_SNAPSHOTS = 20;
 // Governed agent writes: approval requests and the per-action record (before/after, undo data).
 const AGENT_REQUESTS_KEY = '_meta/agent-requests.json';
-/** Project owners Teamspace resolved or an Admin set: { [projectId]: { source, iamId, email, name, at, setBy } }. */
+/** Project owners Workplane resolved or an Admin set: { [projectId]: { source, iamId, email, name, at, setBy } }. */
 const PROJECT_OWNERS_KEY = '_meta/project-owners.json';
 const AGENT_ACTIONS_KEY = '_meta/agent-actions.json';
 const MAX_AGENT_ACTIONS = 300;
@@ -843,9 +843,9 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
     }
     // Shortcuts that duplicate App tiles (billing, IAM, account…) retire when the team never changed them.
     if (saved && Array.isArray(saved.shortcuts)) saved.shortcuts = migrateDefaultShortcuts(saved.shortcuts, fallback.shortcuts);
-    // "Team Console" was the default name before the Teamspace rename. A title, assistant name or sign-in
+    // Legacy default: "Team Console" was the original default name, before the renames. A title, assistant name or sign-in
     // tab title still equal to that old default was never changed, so it follows the new default, unless
-    // the deployment's team_name is still "Team Console" on purpose. Any other value is kept.
+    // the deployment's team_name is still that legacy name on purpose. Any other value is kept.
     if (saved && config.teamName !== LEGACY_DEFAULT_NAME) {
       if (saved.title === LEGACY_DEFAULT_NAME) saved.title = fallback.title;
       if (saved.assistantName === LEGACY_DEFAULT_NAME) saved.assistantName = fallback.assistantName;
@@ -1530,7 +1530,7 @@ export function createStore(config, { iamClient, fetchImpl = globalThis.fetch, b
         ...(agent && entry.outcome ? { outcome: String(entry.outcome).slice(0, 20) } : {}),
         at: new Date().toISOString(),
         action: String(entry.action || 'event').slice(0, 40),
-        actor: String(entry.actor || 'Teamspace').slice(0, 120),
+        actor: String(entry.actor || 'Workplane').slice(0, 120),
         ...(entry.actorEmail ? { actorEmail: String(entry.actorEmail).trim().toLowerCase().slice(0, 160) } : {}),
         commitSha: String(entry.commitSha || '').slice(0, 64),
         ...(entry.pr ? { pr: Number(entry.pr) } : {}),

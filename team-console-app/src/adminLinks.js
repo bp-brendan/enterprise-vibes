@@ -1,5 +1,5 @@
 /**
- * Deep links an Admin needs most, straight to the right page in the IBM Cloud console. Built only from IDs Teamspace
+ * Deep links an Admin needs most, straight to the right page in the IBM Cloud console. Built only from IDs Workplane
  * already has; a link whose ID is missing points at the list page instead.
  */
 export function buildAdminLinks(config = {}) {
@@ -8,10 +8,10 @@ export function buildAdminLinks(config = {}) {
     {
       group: 'People and access',
       items: [
-        { label: 'Invite people to the account', url: 'https://cloud.ibm.com/iam/users', hint: 'Then add them to Teamspace Users' },
-        { label: 'Teamspace Users access group', url: config.usersAccessGroupId ? `https://cloud.ibm.com/iam/groups/${enc(config.usersAccessGroupId)}` : 'https://cloud.ibm.com/iam/groups' },
-        { label: 'Teamspace Admins access group', url: config.adminsAccessGroupId ? `https://cloud.ibm.com/iam/groups/${enc(config.adminsAccessGroupId)}` : 'https://cloud.ibm.com/iam/groups' },
-        { label: 'Teamspace trusted profile', url: config.trustedProfileId ? `https://cloud.ibm.com/iam/trusted-profiles/${enc(config.trustedProfileId)}` : 'https://cloud.ibm.com/iam/trusted-profiles', hint: 'What Teamspace itself can reach' },
+        { label: 'Invite people to the account', url: 'https://cloud.ibm.com/iam/users', hint: 'Then add them to Workplane Users' },
+        { label: 'Workplane Users access group', url: config.usersAccessGroupId ? `https://cloud.ibm.com/iam/groups/${enc(config.usersAccessGroupId)}` : 'https://cloud.ibm.com/iam/groups' },
+        { label: 'Workplane Admins access group', url: config.adminsAccessGroupId ? `https://cloud.ibm.com/iam/groups/${enc(config.adminsAccessGroupId)}` : 'https://cloud.ibm.com/iam/groups' },
+        { label: 'Workplane trusted profile', url: config.trustedProfileId ? `https://cloud.ibm.com/iam/trusted-profiles/${enc(config.trustedProfileId)}` : 'https://cloud.ibm.com/iam/trusted-profiles', hint: 'What Workplane itself can reach' },
         { label: 'Network rules (context-based restrictions)', url: 'https://cloud.ibm.com/context-based-restrictions/rules' }
       ]
     },
@@ -30,7 +30,7 @@ export function buildAdminLinks(config = {}) {
         { label: 'Usage and costs', url: 'https://cloud.ibm.com/billing/usage' },
         { label: 'Spending notifications', url: 'https://cloud.ibm.com/billing/spending-notifications', hint: 'Get an email before costs grow' },
         ...(config.watsonxProjectId
-          ? [{ label: 'watsonx.ai project (Ask Teamspace)', url: `https://dataplatform.cloud.ibm.com/projects/${enc(config.watsonxProjectId)}?context=wx` }]
+          ? [{ label: 'watsonx.ai project (Ask Workplane)', url: `https://dataplatform.cloud.ibm.com/projects/${enc(config.watsonxProjectId)}?context=wx` }]
           : [])
       ]
     }

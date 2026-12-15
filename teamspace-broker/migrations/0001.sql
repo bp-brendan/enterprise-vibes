@@ -1,4 +1,4 @@
--- Teamspace broker schema (Cloudflare D1 / SQLite). Apply with:
+-- Workplane broker schema (Cloudflare D1 / SQLite). Apply with:
 --   wrangler d1 migrations apply teamspace-broker --remote
 -- Times are epoch milliseconds (UTC).
 

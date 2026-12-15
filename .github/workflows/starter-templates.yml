@@ -33,5 +33,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --latest=false --title "Starter templates ${TAG#starter-}" --notes "Teamspace starter templates for a Team Catalog. See starter-templates/README.md."
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --latest=false --title "Starter templates ${TAG#starter-}" --notes "Workplane starter templates for a Team Catalog. See starter-templates/README.md."
           gh release upload "$TAG" dist/*.tar.gz --clobber

@@ -18,7 +18,7 @@ export const CONNECT_CLIENTS = [
   { id: 'other', action: 'url' }
 ];
 
-export const SERVER_NAME = 'teamspace';
+export const SERVER_NAME = 'workplane';
 /** Live status: check every 3 s for up to 10 minutes while the panel is open. */
 export const POLL_INTERVAL_MS = 3000;
 export const POLL_MAX_MS = 10 * 60 * 1000;
@@ -40,7 +40,7 @@ export function vscodeInstallUrl(mcpUrl) {
   return `vscode:mcp/install?${encodeURIComponent(JSON.stringify({ name: SERVER_NAME, type: 'http', url: mcpUrl }))}`;
 }
 
-/** IBM Bob: the project's .bob/mcp.json with Teamspace as a streamable HTTP server. No key: Bob signs in (OAuth). */
+/** IBM Bob: the project's .bob/mcp.json with Workplane as a streamable HTTP server. No key: Bob signs in (OAuth). */
 export function bobMcpJson(mcpUrl) {
   return JSON.stringify({ mcpServers: { [SERVER_NAME]: { type: 'streamable-http', url: mcpUrl } } }, null, 2);
 }
@@ -100,16 +100,16 @@ export function shouldKeepPolling({ startedAt, now = Date.now(), open = true, co
 }
 
 /**
- * The three Connect steps for one client, honest about what each proves: 1 Teamspace is ready (key made, command or
+ * The three Connect steps for one client, honest about what each proves: 1 Workplane is ready (key made, command or
  * sign-in shown, self-test passed), 2 waiting for the client's own setup, 3 the first real MCP call from it arrived.
  * Returns [{ key, label, state: 'done' | 'current' | 'todo' }].
  */
 export function connectSteps(clientName, step = 1, { usedAgo = '' } = {}) {
   const n = Math.min(3, Math.max(1, Number(step) || 1));
   const labels = [
-    ['ready', 'Teamspace ready'],
+    ['ready', 'Workplane ready'],
     ['waiting', `Waiting for ${clientName}`],
-    ['connected', n === 3 ? `Connected — ${clientName} used Teamspace${usedAgo ? ` ${usedAgo}` : ''}` : 'Connected']
+    ['connected', n === 3 ? `Connected — ${clientName} used Workplane${usedAgo ? ` ${usedAgo}` : ''}` : 'Connected']
   ];
   return labels.map(([key, label], i) => ({ key, label, state: i + 1 < n || (n === 3 && i === 2) ? 'done' : i + 1 === n ? 'current' : 'todo' }));
 }

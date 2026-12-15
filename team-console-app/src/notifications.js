@@ -9,7 +9,7 @@ import { NOTIFICATION_CHANNELS, NOTIFICATION_EVENT_BY_ID, sanitizeNotifications 
  * and the team go to the channels an Admin routed them to: direct Slack and Microsoft Teams (Workflows) webhooks,
  * a signed generic webhook, and Event Notifications when the deployment has it.
  *
- * Each payload is a one-line summary plus a deep link into Teamspace: no secrets, no email addresses. Delivery is an
+ * Each payload is a one-line summary plus a deep link into Workplane: no secrets, no email addresses. Delivery is an
  * in-process queue: dedupe by event id (persisted), per-channel rate limit and spacing, retries with exponential
  * backoff on network errors, 429 (honouring Retry-After) and 5xx. A channel whose last delivery failed shows in the
  * Status pulse for Admins. Recent deliveries (status only) are kept for Customize.
@@ -74,7 +74,7 @@ export function maskUrl(raw) {
 const escSlack = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 export function slackPayload(ev) {
-  const text = ev.url ? `${escSlack(ev.summary)} <${ev.url}|Open in Teamspace>` : escSlack(ev.summary);
+  const text = ev.url ? `${escSlack(ev.summary)} <${ev.url}|Open in Workplane>` : escSlack(ev.summary);
   return { text };
 }
 
@@ -94,7 +94,7 @@ export function teamsPayload(ev) {
             { type: 'TextBlock', text: ev.title, weight: 'Bolder', wrap: true, size: 'Medium' },
             { type: 'TextBlock', text: ev.summary, wrap: true }
           ],
-          ...(ev.url ? { actions: [{ type: 'Action.OpenUrl', title: 'Open in Teamspace', url: ev.url }] } : {})
+          ...(ev.url ? { actions: [{ type: 'Action.OpenUrl', title: 'Open in Workplane', url: ev.url }] } : {})
         }
       }
     ]
@@ -102,7 +102,7 @@ export function teamsPayload(ev) {
 }
 
 export function webhookPayload(ev) {
-  return { id: ev.deliveryId, type: `teamspace.${ev.type}`, group: ev.group, time: ev.time, severity: ev.severity, summary: ev.summary, url: ev.url || '', team: ev.team };
+  return { id: ev.deliveryId, type: `workplane.${ev.type}`, group: ev.group, time: ev.time, severity: ev.severity, summary: ev.summary, url: ev.url || '', team: ev.team };
 }
 
 const retryable = (status) => status === 0 || status === 429 || status >= 500;
@@ -165,7 +165,7 @@ export function createNotifier({
     const meta = NOTIFICATION_EVENT_BY_ID[type];
     if (!meta) throw new Error(`Unknown notification event ${type}`);
     const id = crypto.createHash('sha256').update(`${type}|${key}`).digest('hex').slice(0, 24);
-    return { deliveryId: id, type, group: meta.group, title: meta.label, severity: meta.severity, summary: cleanSummary(summary), url: deepLink(path), time: new Date(now()).toISOString(), team: config.teamName || 'Teamspace' };
+    return { deliveryId: id, type, group: meta.group, title: meta.label, severity: meta.severity, summary: cleanSummary(summary), url: deepLink(path), time: new Date(now()).toISOString(), team: config.teamName || 'Workplane' };
   }
 
   /**
@@ -231,7 +231,7 @@ export function createNotifier({
     const url = vals[channel]?.url;
     const body = JSON.stringify(channel === 'slack' ? slackPayload(ev) : channel === 'teams' ? teamsPayload(ev) : webhookPayload(ev));
     const headers = channel === 'webhook'
-      ? { ...signatureHeaders(vals.webhook.secret, body, { timestamp: Math.floor(now() / 1000) }), 'X-Teamspace-Event': `teamspace.${ev.type}`, 'X-Teamspace-Delivery': ev.deliveryId }
+      ? { ...signatureHeaders(vals.webhook.secret, body, { timestamp: Math.floor(now() / 1000) }), 'X-Workplane-Event': `workplane.${ev.type}`, 'X-Workplane-Delivery': ev.deliveryId }
       : {};
     try {
       const res = await transport(url, body, { headers });
@@ -271,7 +271,7 @@ export function createNotifier({
   async function sendTest(channel, actorName = 'An Admin') {
     const ready = await readyChannels();
     if (!ready[channel]) throw httpError(400, `${CHANNEL_LABELS[channel] || 'That channel'} isn't set up yet.`);
-    const ev = { ...buildEvent('team.memberInvited', { key: `test-${now()}`, summary: '' }), type: 'test', group: 'test', title: 'Teamspace test', severity: 'LOW', summary: cleanSummary(`Test notification from ${actorName}. Notifications from Teamspace will arrive here.`) };
+    const ev = { ...buildEvent('team.memberInvited', { key: `test-${now()}`, summary: '' }), type: 'test', group: 'test', title: 'Workplane test', severity: 'LOW', summary: cleanSummary(`Test notification from ${actorName}. Notifications from Workplane will arrive here.`) };
     const result = await deliver(ev, channel);
     await record(ev, channel, result);
     return result;

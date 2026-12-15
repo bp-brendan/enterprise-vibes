@@ -50,13 +50,13 @@ const RESOLVERS = {
 const norm = (u) => String(u || '').trim().replace(/\/+$/, '');
 const REGIONS = [...new Set([DEFAULT_REGION, ...Object.keys(WATSONX_HOSTS), ...ORCHESTRATE_REGIONS, ...DATA_REGIONS])];
 
-/** The direct product URL for an app id in a region, or '' when Teamspace has no resolver for it. */
+/** The direct product URL for an app id in a region, or '' when Workplane has no resolver for it. */
 export function resolveAppUrl(id, { region = DEFAULT_REGION, orchestrateCrn = '' } = {}) {
   const fn = RESOLVERS[id];
   return fn ? fn({ region: String(region || DEFAULT_REGION).trim().toLowerCase(), orchestrateCrn }) : '';
 }
 
-/** True when a saved URL is one Teamspace set (old console overview or any region's direct link), not a team edit. */
+/** True when a saved URL is one Workplane set (old console overview or any region's direct link), not a team edit. */
 export function isStockAppUrl(id, url) {
   if (!RESOLVERS[id]) return false;
   const u = norm(url);

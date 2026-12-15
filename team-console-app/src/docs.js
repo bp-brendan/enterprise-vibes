@@ -7,8 +7,8 @@ function cleanOrigin(baseUrl) {
 
 export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSkills = [], repo = null, context = null }) {
   const origin = cleanOrigin(baseUrl);
-  const title = consoleConfig?.title || config?.teamName || 'Teamspace';
-  const assistantName = consoleConfig?.assistantName || 'Teamspace';
+  const title = consoleConfig?.title || config?.teamName || 'Workplane';
+  const assistantName = consoleConfig?.assistantName || 'Workplane';
   const skillNames = enabledSkills.map((s) => s.name);
 
   return [
@@ -27,8 +27,8 @@ export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSk
     '## 2. Connect via MCP',
     '',
     `- **Endpoint:** \`${origin}/mcp\` (transport: \`streamable-http\`, JSON-RPC 2.0 \`POST\`)`,
-    `- **Auth:** ${config?.demoMode ? 'Open locally in `DEMO_MODE=true`; in production pass `Authorization: Bearer ${TEAMSPACE_MCP_TOKEN}`' : '`Authorization: Bearer ${TEAMSPACE_MCP_TOKEN}`: keep the key in the `TEAMSPACE_MCP_TOKEN` environment variable, never in a file (Work with AI → Connect shows it once)'}`,
-    ...(config?.demoMode || consoleConfig?.mcpOauthEnabled === false ? [] : ['- **OAuth sign-in (coding agents):** add the endpoint with no header; the client discovers sign-in from the 401 (`/.well-known/oauth-protected-resource`), opens Teamspace sign-in and consent, and keeps short-lived tokens itself.']),
+    `- **Auth:** ${config?.demoMode ? 'Open locally in `DEMO_MODE=true`; in production pass `Authorization: Bearer ${WORKPLANE_MCP_TOKEN}`' : '`Authorization: Bearer ${WORKPLANE_MCP_TOKEN}`: keep the key in the `WORKPLANE_MCP_TOKEN` environment variable, never in a file (Work with AI → Connect shows it once)'}`,
+    ...(config?.demoMode || consoleConfig?.mcpOauthEnabled === false ? [] : ['- **OAuth sign-in (coding agents):** add the endpoint with no header; the client discovers sign-in from the 401 (`/.well-known/oauth-protected-resource`), opens Workplane sign-in and consent, and keeps short-lived tokens itself.']),
     ...(config?.demoMode ? [] : MCP_TOKEN_CLIENT_NOTES.map(([client, note]) => `  - ${client}: ${note}`)),
     `- **Agent Kit bundle:** \`GET ${origin}/api/agent-kit.zip\``,
     `- **Discovery:** \`${origin}/.well-known/llms.txt\``,
@@ -42,8 +42,8 @@ export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSk
     '- `get_team_skill` — Full Markdown instructions for a skill',
     '- `get_team_notes` — Live Shared team notes',
     '- `get_urgent_status` — Urgent status pulse across team projects, IBM Cloud notices',
-    '- `get_team_repo` — The GitHub repo holding this Teamspace configuration as code, its sync mode and pending pull requests',
-    '- `list_config_history` — Recent commits to the Teamspace configuration folder',
+    '- `get_team_repo` — The GitHub repo holding this Workplane configuration as code, its sync mode and pending pull requests',
+    '- `list_config_history` — Recent commits to the Workplane configuration folder',
     '',
     '### Available MCP Resources',
     '- `team://docs/AGENTS.md` — This guide',
@@ -54,10 +54,10 @@ export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSk
     ...(repo?.connected
       ? [
           '### Configuration as code',
-          `- Teamspace configuration (apps, shortcuts, team notes, team skills, team catalog) lives in \`${repo.repo}\` on branch \`${repo.branch}\`, folder \`${repo.path}/\` (${repo.folderUrl}).`,
-          '- To change it, open a pull request to that folder; Teamspace applies it after merge. Never commit secrets, tokens or member emails there.',
-          '- Team notes and pinned outputs are the exception: they are edited in Teamspace and synced to the repo in the background.',
-          '- MCP tokens are read-only and cannot write to Teamspace or the repo.',
+          `- Workplane configuration (apps, shortcuts, team notes, team skills, team catalog) lives in \`${repo.repo}\` on branch \`${repo.branch}\`, folder \`${repo.path}/\` (${repo.folderUrl}).`,
+          '- To change it, open a pull request to that folder; Workplane applies it after merge. Never commit secrets, tokens or member emails there.',
+          '- Team notes and pinned outputs are the exception: they are edited in Workplane and synced to the repo in the background.',
+          '- MCP tokens are read-only and cannot write to Workplane or the repo.',
           ''
         ]
       : []),
@@ -76,7 +76,7 @@ export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSk
     config?.usersAccessGroupId ? `- **Users Access Group ID:** \`${config.usersAccessGroupId}\`` : '',
     config?.adminsAccessGroupId ? `- **Admins Access Group ID:** \`${config.adminsAccessGroupId}\`` : '',
     `- **CBR Enforcement:** \`${config?.cbrEnforcementMode || 'disabled'}\``,
-    '- **Zero Static API Keys:** Teamspace authenticates via a least-privilege Code Engine Trusted Profile (`cr-token` exchange). Never commit API keys, App ID secrets, session secrets, or MCP tokens.',
+    '- **Zero Static API Keys:** Workplane authenticates via a least-privilege Code Engine Trusted Profile (`cr-token` exchange). Never commit API keys, App ID secrets, session secrets, or MCP tokens.',
     '- **Direct UIs Only:** App tiles and links must point to verified `https://` service/SaaS UIs, never `javascript:`/`data:` URLs.',
     ...(context
       ? [
@@ -92,7 +92,7 @@ export function buildAgentsMd({ baseUrl, config, consoleConfig, notes, enabledSk
 }
 
 export function buildDesignMd({ consoleConfig }) {
-  const title = consoleConfig?.title || 'Teamspace';
+  const title = consoleConfig?.title || 'Workplane';
   const tokens = consoleConfig?.tokens || {};
   const light = tokens.light || {};
   const dark = tokens.dark || {};
@@ -104,7 +104,7 @@ export function buildDesignMd({ consoleConfig }) {
   return [
     `# ${title} — DESIGN.md`,
     '',
-    '> Auto-generated from the colors saved in Teamspace **Customize**.',
+    '> Auto-generated from the colors saved in Workplane **Customize**.',
     '',
     '## Visual System: Rounded Friendly Carbon',
     '',
@@ -135,7 +135,7 @@ export function buildDesignMd({ consoleConfig }) {
 }
 
 /**
- * The Components section of DESIGN.md: Teamspace's own UI is built from public/components.js, one function per
+ * The Components section of DESIGN.md: Workplane's own UI is built from public/components.js, one function per
  * pattern (options object in, DOM node out, text via textContent). Build the same patterns the same way.
  */
 export const COMPONENTS_MD = [
@@ -143,7 +143,7 @@ export const COMPONENTS_MD = [
   '',
   'Accessibility: WCAG 2.2 AA plus 44×44 px targets, a 3px focus ring, 7:1 body text and reduced motion (docs/accessibility.md). The components carry the names, roles, states and keyboard behaviour; build with them and pages inherit it.',
   '',
-  'Teamspace builds every repeated control from one function in `public/components.js`, so a pattern looks and behaves the same everywhere. Each takes an options object and returns DOM nodes; text is set with `textContent`, never parsed HTML. Tests (`test/components.test.js`) fail if a copy is hand-rolled elsewhere.',
+  'Workplane builds every repeated control from one function in `public/components.js`, so a pattern looks and behaves the same everywhere. Each takes an options object and returns DOM nodes; text is set with `textContent`, never parsed HTML. Tests (`test/components.test.js`) fail if a copy is hand-rolled elsewhere.',
   '',
   '| Component | Use it for | Usage |',
   '| --- | --- | --- |',
@@ -193,7 +193,7 @@ export function buildWorkspaceMd({ baseUrl, config, projects = [], catalog = {},
 
   if (context) {
     return [
-      `# ${context.consoleConfig?.title || config?.teamName || 'Teamspace'} — WORKSPACE.md`,
+      `# ${context.consoleConfig?.title || config?.teamName || 'Workplane'} — WORKSPACE.md`,
       '',
       `Live workspace snapshot from \`${origin}\`.`,
       '',
@@ -215,7 +215,7 @@ export function buildWorkspaceMd({ baseUrl, config, projects = [], catalog = {},
   }
 
   return [
-    `# ${config?.teamName || 'Teamspace'} — WORKSPACE.md`,
+    `# ${config?.teamName || 'Workplane'} — WORKSPACE.md`,
     '',
     `Live workspace snapshot from \`${origin}\`.`,
     '',
@@ -240,37 +240,37 @@ export function buildWorkspaceMd({ baseUrl, config, projects = [], catalog = {},
 }
 
 /** The environment variable every prompt and the Agent Kit reference instead of the key itself. */
-export const MCP_TOKEN_ENV = 'TEAMSPACE_MCP_TOKEN';
-export const MCP_TOKEN_REF = '${TEAMSPACE_MCP_TOKEN}';
+export const MCP_TOKEN_ENV = 'WORKPLANE_MCP_TOKEN';
+export const MCP_TOKEN_REF = '${WORKPLANE_MCP_TOKEN}';
 
-/** Short per-client notes for keeping the key in TEAMSPACE_MCP_TOKEN (AGENTS.md and Connect your agent). */
+/** Short per-client notes for keeping the key in WORKPLANE_MCP_TOKEN (AGENTS.md and Connect your agent). */
 export const MCP_TOKEN_CLIENT_NOTES = [
-  ['Shell', 'export TEAMSPACE_MCP_TOKEN=tc_mcp_… in your shell profile (or a git-ignored .env), then restart the agent.'],
-  ['Claude Code', '.mcp.json expands "Authorization": "Bearer ${TEAMSPACE_MCP_TOKEN}" when it starts.'],
-  ['Cursor', '.cursor/mcp.json: "Authorization": "Bearer ${env:TEAMSPACE_MCP_TOKEN}".'],
-  ['IBM Bob', '.bob/mcp.json: "Authorization": "Bearer ${env:TEAMSPACE_MCP_TOKEN}".']
+  ['Shell', 'export WORKPLANE_MCP_TOKEN=tc_mcp_… in your shell profile (or a git-ignored .env), then restart the agent.'],
+  ['Claude Code', '.mcp.json expands "Authorization": "Bearer ${WORKPLANE_MCP_TOKEN}" when it starts.'],
+  ['Cursor', '.cursor/mcp.json: "Authorization": "Bearer ${env:WORKPLANE_MCP_TOKEN}".'],
+  ['IBM Bob', '.bob/mcp.json: "Authorization": "Bearer ${env:WORKPLANE_MCP_TOKEN}".']
 ];
 
 /**
  * The prompt that connects a coding agent. It never holds a key: the Agent Kit download and the MCP header refer to
- * ${TEAMSPACE_MCP_TOKEN}, which the person sets from the key shown once in Connect your agent.
+ * ${WORKPLANE_MCP_TOKEN}, which the person sets from the key shown once in Connect your agent.
  */
 export function buildAgentSetupPrompt({ baseUrl, config, consoleConfig, enabledSkills = [] }) {
   const origin = cleanOrigin(baseUrl);
-  const title = consoleConfig?.title || config?.teamName || 'Teamspace';
+  const title = consoleConfig?.title || config?.teamName || 'Workplane';
   const authHeader = config?.demoMode ? 'Bearer demo-local-token' : `Bearer ${MCP_TOKEN_REF}`;
   const skillCount = enabledSkills.length;
   return [
-    `Set up this project to use my "${title}" Teamspace (read-only).`,
+    `Set up this project to use my "${title}" Workplane (read-only).`,
     ...(config?.demoMode
       ? []
       : [
-          `My Teamspace MCP key is in the ${MCP_TOKEN_ENV} environment variable. Never print it, write its value into a file or commit it; always refer to it as ${MCP_TOKEN_REF}. If it isn't set, stop and ask me to set it.`
+          `My Workplane MCP key is in the ${MCP_TOKEN_ENV} environment variable. Never print it, write its value into a file or commit it; always refer to it as ${MCP_TOKEN_REF}. If it isn't set, stop and ask me to set it.`
         ]),
-    `1. Download the Agent Kit: curl -sSL -H "Authorization: ${authHeader}" "${origin}/api/agent-kit.zip" -o /tmp/teamspace-kit.zip`,
+    `1. Download the Agent Kit: curl -sSL -H "Authorization: ${authHeader}" "${origin}/api/agent-kit.zip" -o /tmp/workplane-kit.zip`,
     `   It holds AGENTS.md, DESIGN.md, WORKSPACE.md, mcp.json and the ${skillCount} enabled team skills under skills/.`,
     '2. Unpack it here. Put the skills where your tooling expects them: .bob/skills/ for IBM Bob, .claude/skills/ for Claude Code; otherwise keep skills/ and reference them from AGENTS.md.',
-    `3. Add the MCP server "teamspace" from mcp.json: ${origin}/mcp, type streamable-http, header "Authorization: ${authHeader}".`,
+    `3. Add the MCP server "workplane" from mcp.json: ${origin}/mcp, type streamable-http, header "Authorization: ${authHeader}".`,
     ...(config?.demoMode
       ? []
       : [`   Keep the variable reference, never the key: Claude Code expands ${MCP_TOKEN_REF} in .mcp.json; Cursor and IBM Bob use \${env:${MCP_TOKEN_ENV}}.`]),
@@ -282,15 +282,15 @@ export function buildAgentSetupPrompt({ baseUrl, config, consoleConfig, enabledS
 
 /**
  * The prompt for a coding agent that signs in with MCP OAuth: just the URL. The client discovers the sign-in from
- * /mcp's 401, opens the browser for Teamspace sign-in and consent, and keeps the tokens itself.
+ * /mcp's 401, opens the browser for Workplane sign-in and consent, and keeps the tokens itself.
  */
 export function buildAgentOauthPrompt({ baseUrl, config, consoleConfig, enabledSkills = [] }) {
   const origin = cleanOrigin(baseUrl);
-  const title = consoleConfig?.title || config?.teamName || 'Teamspace';
+  const title = consoleConfig?.title || config?.teamName || 'Workplane';
   return [
-    `Set up this project to use my "${title}" Teamspace.`,
-    `1. Add the MCP server "teamspace": ${origin}/mcp (streamable HTTP) with no key or Authorization header. It signs in with OAuth: your client opens my browser, I sign in to Teamspace and approve.`,
-    `   Claude Code: claude mcp add --transport http teamspace ${origin}/mcp, then run /mcp and choose Authenticate. Other clients: add {"teamspace": {"type": "http", "url": "${origin}/mcp"}} to the MCP config.`,
+    `Set up this project to use my "${title}" Workplane.`,
+    `1. Add the MCP server "workplane": ${origin}/mcp (streamable HTTP) with no key or Authorization header. It signs in with OAuth: your client opens my browser, I sign in to Workplane and approve.`,
+    `   Claude Code: claude mcp add --transport http workplane ${origin}/mcp, then run /mcp and choose Authenticate. Other clients: add {"workplane": {"type": "http", "url": "${origin}/mcp"}} to the MCP config.`,
     `2. Once connected, read the team://docs/AGENTS.md resource first. Then save the ${enabledSkills.length} enabled team skills (list_team_skills, get_team_skill) where your tooling expects them: .bob/skills/<name>/SKILL.md for IBM Bob, .claude/skills/<name>/SKILL.md for Claude Code.`,
     '3. Check the connection with the get_team_notes and list_projects_and_exports tools.',
     'Never write tokens into files: your MCP client keeps the sign-in.'

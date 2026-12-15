@@ -2332,7 +2332,7 @@ body.is-capturing .preview-pane > .status-msg, body.is-capturing .upload-progres
 .token-regen-note.hidden { display: none; }
 
 /* ===== Accessibility baseline: WCAG 2.2 AA plus target size (2.5.5), focus appearance (2.4.13) and reduced motion
-   (2.3.3), the same rules as Teamspace (docs/accessibility.md). Last in the file so it wins; ci/e2e checks it. ===== */
+   (2.3.3), the same rules as Workplane (docs/accessibility.md). Last in the file so it wins; ci/e2e checks it. ===== */
 :focus-visible { outline: 3px solid var(--cds-focus); outline-offset: 2px; }
 .bx-btn:focus-visible, .tab-btn:focus-visible, .file-open:focus-visible, .file-del:focus-visible, .chip-btn:focus-visible, .dropzone:focus-visible { outline-width: 3px; outline-offset: -3px; }
 button, select, summary, [role="button"], [role="tab"], [role="menuitem"],

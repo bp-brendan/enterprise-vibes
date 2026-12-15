@@ -26,7 +26,7 @@ export async function raiseAlert(ctx, kind, message) {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         // Slack-compatible "text" plus structured fields; never includes customer data.
-        body: JSON.stringify({ text: `Teamspace broker alert (${kind}): ${message}`, kind, message, at: new Date(now).toISOString() }),
+        body: JSON.stringify({ text: `Workplane broker alert (${kind}): ${message}`, kind, message, at: new Date(now).toISOString() }),
       });
       if (res.ok) await ctx.env.DB.prepare('UPDATE alerts SET notified_at = ? WHERE id = ?').bind(now, r.meta.last_row_id).run();
     } catch {

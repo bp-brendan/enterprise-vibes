@@ -45,7 +45,7 @@ export function agentActionsSettings(cfg, { settingsAccordion }) {
   const a = cfg.agents || {};
   const enabledRow = ui.switchField({
     label: 'Allow agent actions (write keys)',
-    help: 'An agent never does more than its owner could in Teamspace. Write keys last 1 or 7 days. Needs approval sends the action to an Admin first; every action shows in Activity with an Agent badge.',
+    help: 'An agent never does more than its owner could in Workplane. Write keys last 1 or 7 days. Needs approval sends the action to an Admin first; every action shows in Activity with an Agent badge.',
     checked: a.writeEnabled === true,
     disabled: policyLocked('agents.writeEnabled') || repoReadOnly(),
     badge: policyLockBadge('agents.writeEnabled')

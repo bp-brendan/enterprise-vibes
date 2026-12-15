@@ -1,4 +1,4 @@
-// Keyboard, motion, reflow and forced-colors checks for Teamspace (DEMO_MODE), complementing smoke.mjs (axe per
+// Keyboard, motion, reflow and forced-colors checks for Workplane (DEMO_MODE), complementing smoke.mjs (axe per
 // theme, 44px targets, focus rings). CI only. Fails on any problem below; screenshots go to SCREENSHOT_DIR/keyboard.
 //
 // - Keyboard flows: every Home drawer opens from its button with Enter, focus moves in and stays in (Tab trap),
@@ -15,7 +15,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright';
-import { newPage, setTeamspaceTheme, startServer } from './lib.mjs';
+import { newPage, setWorkplaneTheme, startServer } from './lib.mjs';
 
 const SHOTS = path.resolve(process.env.SCREENSHOT_DIR || 'screenshots', 'keyboard');
 const failures = [];
@@ -83,9 +83,9 @@ async function keyboardFlows(browser, base) {
     await page.keyboard.press('Enter');
     await page.locator('#tc-invite-email').waitFor({ state: 'visible' });
     if ((await active(page)).id !== 'tc-invite-email') throw new Error('Invite did not focus the Email field');
-    await page.keyboard.type('new.person@teamspace.example');
+    await page.keyboard.type('new.person@workplane.example');
     await page.waitForTimeout(150);
-    const opt = page.locator('[role="option"]', { hasText: 'New user: new.person@teamspace.example' });
+    const opt = page.locator('[role="option"]', { hasText: 'New user: new.person@workplane.example' });
     if (!(await opt.isVisible())) throw new Error('no "New user" option for a new email');
     await page.keyboard.press('ArrowDown');
     if (!(await page.locator('#tc-invite-email').getAttribute('aria-activedescendant'))) throw new Error('ArrowDown did not move into the listbox');
@@ -381,18 +381,18 @@ async function tablessGap(browser, base) {
 
 function checkErrors(errors, label) { for (const e of errors.splice(0)) fail(`${label}: ${e}`); }
 
-const srv = await startServer({ name: 'teamspace-kb', cwd: 'team-console-app', port: 8194, env: { DEMO_MODE: 'true', WATSONX_MOCK: 'true' } });
+const srv = await startServer({ name: 'workplane-kb', cwd: 'team-console-app', port: 8194, env: { DEMO_MODE: 'true', WATSONX_MOCK: 'true' } });
 const browser = await chromium.launch();
 const started = Date.now();
 try {
-  await setTeamspaceTheme(srv.base, 'carbon-white');
+  await setWorkplaneTheme(srv.base, 'carbon-white');
   for (const step of [keyboardFlows, headerAndAsk, reducedMotion, viewerReturn, tileContainment, reflowAndSpacing, forcedColors, cardScroll, dragReorder, tablessGap]) {
     try { await step(browser, srv.base); } catch (e) { fail(`${step.name}: ${e.message.split('\n')[0]}`); }
   }
 } finally { await browser.close(); srv.stop(); }
 
 const report = [
-  `## Keyboard, motion, reflow and forced colors (Teamspace) in ${Math.round((Date.now() - started) / 1000)}s`, '',
+  `## Keyboard, motion, reflow and forced colors (Workplane) in ${Math.round((Date.now() - started) / 1000)}s`, '',
   failures.length ? `**${failures.length} failure(s)**` : 'All checks passed.', '',
   ...failures.map((f) => `- FAIL ${f}`), '',
   '<details><summary>Checks passed</summary>', '', ...passes.map((p) => `- ${p}`), '', '</details>', ''

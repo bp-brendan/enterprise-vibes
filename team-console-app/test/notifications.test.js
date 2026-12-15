@@ -30,9 +30,9 @@ function fakeSecrets(values = {}) {
 
 // ── Payloads and URL rules ────────────────────────────────────────────────────
 
-test('Slack payload: escaped one-liner with an Open in Teamspace link', () => {
+test('Slack payload: escaped one-liner with an Open in Workplane link', () => {
   const p = slackPayload({ summary: 'Deploy <failed> & retried', url: 'https://ts.example/#project=p1' });
-  assert.equal(p.text, 'Deploy &lt;failed&gt; &amp; retried <https://ts.example/#project=p1|Open in Teamspace>');
+  assert.equal(p.text, 'Deploy &lt;failed&gt; &amp; retried <https://ts.example/#project=p1|Open in Workplane>');
 });
 
 test('Teams payload: Adaptive Card 1.5 in the Workflows message envelope, well under 28 KB', () => {
@@ -47,7 +47,7 @@ test('Teams payload: Adaptive Card 1.5 in the Workflows message envelope, well u
 
 test('webhook payload names the event, and summaries never carry email addresses', () => {
   const p = webhookPayload({ deliveryId: 'd1', type: 'team.redAlert', group: 'team', time: 't', severity: 'HIGH', summary: 's', url: '', team: 'T' });
-  assert.equal(p.type, 'teamspace.team.redAlert');
+  assert.equal(p.type, 'workplane.team.redAlert');
   assert.equal(cleanSummary('Ana (ana@corp.example) did it'), 'Ana (a team member) did it');
 });
 
@@ -68,7 +68,7 @@ test('HMAC signature over timestamp.body verifies, and stale or tampered deliver
   const body = '{"a":1}';
   const ts = 1_800_000_000;
   const h = signatureHeaders('shared-secret-0123456789abcdef', body, { timestamp: ts });
-  assert.match(h['X-Teamspace-Signature'], /^sha256=[0-9a-f]{64}$/);
+  assert.match(h['X-Workplane-Signature'], /^sha256=[0-9a-f]{64}$/);
   const lower = Object.fromEntries(Object.entries(h).map(([k, v]) => [k.toLowerCase(), v]));
   assert.ok(verifySignature('shared-secret-0123456789abcdef', body, lower, { now: ts + 10 }));
   assert.ok(!verifySignature('shared-secret-0123456789abcdef', body, lower, { now: ts + REPLAY_WINDOW_SECONDS + 1 }), 'replay window');
@@ -130,8 +130,8 @@ test('delivery: routed and ready channels only, dedupe by event id, 202 counts a
   assert.equal(sent.length, 3);
   assert.ok(sent.every((s) => !JSON.stringify(s.body).includes('@corp.example')), 'no email addresses');
   const hook = sent.find((s) => s.url === 'https://hooks.example/in');
-  assert.ok(verifySignature('shared-secret-0123456789abcdef', JSON.stringify(hook.body), Object.fromEntries(Object.entries(hook.headers).map(([k, v]) => [k.toLowerCase(), v])), { now: Number(hook.headers['X-Teamspace-Timestamp']) }));
-  assert.equal(sent.find((s) => s.url === SLACK).body.text.includes('<https://ts.example/|Open in Teamspace>'), true);
+  assert.ok(verifySignature('shared-secret-0123456789abcdef', JSON.stringify(hook.body), Object.fromEntries(Object.entries(hook.headers).map(([k, v]) => [k.toLowerCase(), v])), { now: Number(hook.headers['X-Workplane-Timestamp']) }));
+  assert.equal(sent.find((s) => s.url === SLACK).body.text.includes('<https://ts.example/|Open in Workplane>'), true);
   assert.equal((await n.emit('team.redAlert', { key: 'b1', summary: 'again' })).duplicate, true);
   const routed = await n.emit('team.memberInvited', { key: 'm1', summary: 'added' });
   assert.equal(routed.queued, 0, 'member invites are not routed by default');
@@ -200,7 +200,7 @@ test('delivery: turned off sends nothing; derived notices (timers, teardowns, fa
 test('notify secrets on Code Engine: saved through the API with If-Match and read back at once (cache cleared)', async () => {
   const { store } = await memoryStore();
   const config = loadConfig({ STORAGE_MODE: 'local', DATA_DIR: '/tmp/unused', CE_PROJECT_ID: 'proj-1', NOTIFY_SECRET_NAME: 'ts-notify', IBM_REGION: 'eu-de', SLACK_WEBHOOK_URL: SLACK }); // pragma: allowlist secret
-  let remote = { data: { TEAMSPACE_NOTIFY: 'v1' }, entity_tag: '1' };
+  let remote = { data: { WORKPLANE_NOTIFY: 'v1' }, entity_tag: '1' };
   const calls = [];
   const fetchImpl = async (url, opts = {}) => {
     calls.push({ url, method: opts.method || 'GET', ifMatch: opts.headers?.['If-Match'] });
@@ -222,7 +222,7 @@ test('notify secrets on Code Engine: saved through the API with If-Match and rea
   assert.equal((await s.get()).slack.source, 'customize');
   await s.clear('slack');
   assert.equal((await s.get()).slack.source, 'deploy', 'clearing falls back to the deploy input');
-  assert.equal(remote.data.TEAMSPACE_NOTIFY, 'v1');
+  assert.equal(remote.data.WORKPLANE_NOTIFY, 'v1');
 });
 
 test('notify secrets locally: encrypted at rest, never in plain text in the bucket', async () => {
@@ -241,7 +241,7 @@ test('notify secrets locally: encrypted at rest, never in plain text in the buck
 const EN_CRN = 'crn:v1:bluemix:public:event-notifications:us-south:a/0123456789abcdef0123456789abcdef:11111111-2222-3333-4444-555555555555::';
 
 function fakeEn() {
-  const state = { topics: [{ id: 't-other', name: 'payments-alerts' }], destinations: [{ id: 'd-other', name: 'ops-pager', type: 'webhook' }, { id: 'd-ts', name: 'teamspace-slack', type: 'slack' }], subscriptions: [], calls: [] };
+  const state = { topics: [{ id: 't-other', name: 'payments-alerts' }], destinations: [{ id: 'd-other', name: 'ops-pager', type: 'webhook' }, { id: 'd-ts', name: 'workplane-slack', type: 'slack' }], subscriptions: [], calls: [] };
   const fetchImpl = async (url, opts = {}) => {
     const method = opts.method || 'GET';
     const p = new URL(url).pathname.replace(/^.*\/instances\/[^/]+/, '');
@@ -261,7 +261,7 @@ function fakeEn() {
   return { state, fetchImpl };
 }
 
-test('Event Notifications publish: a CloudEvent from Teamspace’s API source, nothing else touched', async () => {
+test('Event Notifications publish: a CloudEvent from Workplane’s API source, nothing else touched', async () => {
   const { state, fetchImpl } = fakeEn();
   const config = { enInstanceCrn: EN_CRN, enSourceId: 'src-1', enManageDestinations: false };
   assert.equal(enBaseUrl(config), 'https://us-south.event-notifications.cloud.ibm.com/event-notifications/v1/instances/11111111-2222-3333-4444-555555555555');
@@ -270,7 +270,7 @@ test('Event Notifications publish: a CloudEvent from Teamspace’s API source, n
   await en.publish({ deliveryId: 'd1', type: 'team.redAlert', group: 'team', time: '2026-12-15T00:00:00Z', severity: 'HIGH', summary: 'Red Alert', url: 'https://ts.example/' }, { teamName: 'Platform Team' });
   assert.equal(state.lastEvent.specversion, '1.0');
   assert.equal(state.lastEvent.ibmensourceid, 'src-1');
-  assert.equal(state.lastEvent.type, 'teamspace.team.redAlert');
+  assert.equal(state.lastEvent.type, 'workplane.team.redAlert');
   assert.equal(state.lastEvent.data.group, 'team');
   assert.ok(state.lastEvent.ibmendefaultshort && state.lastEvent.ibmendefaultlong);
   // Publisher only: no topic, destination or subscription calls at all.
@@ -279,23 +279,23 @@ test('Event Notifications publish: a CloudEvent from Teamspace’s API source, n
   assert.deepEqual(state.calls, ['POST /notifications']);
 });
 
-test('Event Notifications manage mode: lazy teamspace- topic per group, only teamspace- objects listed or removed', async () => {
+test('Event Notifications manage mode: lazy workplane- topic per group, only workplane- objects listed or removed', async () => {
   const { state, fetchImpl } = fakeEn();
   const en = createEventNotifications({ config: { enInstanceCrn: EN_CRN, enSourceId: 'src-1', enManageDestinations: true }, iamClient: iam, fetchImpl });
-  assert.deepEqual((await en.listDestinations()).map((d) => d.name), ['teamspace-slack']);
+  assert.deepEqual((await en.listDestinations()).map((d) => d.name), ['workplane-slack']);
   assert.equal(state.calls.filter((c) => c.startsWith('POST /topics')).length, 0, 'no topics up front');
   const r = await en.ensureGroupRoute('approvals');
-  assert.equal(r.topicName, 'teamspace-approvals');
-  const topic = state.topics.find((t) => t.name === 'teamspace-approvals');
+  assert.equal(r.topicName, 'workplane-approvals');
+  const topic = state.topics.find((t) => t.name === 'workplane-approvals');
   assert.equal(topic.sources[0].id, 'src-1');
   assert.equal(topic.sources[0].rules[0].notification_filter, "$.data.group == 'approvals'");
   assert.equal(state.subscriptions.length, 1);
-  assert.equal(state.subscriptions[0].destination_id, 'd-ts', 'only teamspace- destinations are subscribed');
+  assert.equal(state.subscriptions[0].destination_id, 'd-ts', 'only workplane- destinations are subscribed');
   await en.ensureGroupRoute('approvals');
-  assert.equal(state.topics.filter((t) => t.name === 'teamspace-approvals').length, 1, 'created once');
+  assert.equal(state.topics.filter((t) => t.name === 'workplane-approvals').length, 1, 'created once');
   assert.equal(state.subscriptions.length, 1);
   const d = await en.createDestination('teams', 'Ops channel', TEAMS);
-  assert.equal(d.name, 'teamspace-ops-channel');
+  assert.equal(d.name, 'workplane-ops-channel');
   assert.equal(state.destinations.at(-1).type, 'msteams');
   await assert.rejects(en.deleteDestination('d-other'), (e) => e.statusCode === 404);
   assert.ok(state.destinations.some((x) => x.id === 'd-other'), 'foreign destinations are never removed');

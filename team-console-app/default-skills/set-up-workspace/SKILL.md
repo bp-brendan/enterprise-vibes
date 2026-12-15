@@ -1,6 +1,6 @@
 ---
 name: set-up-workspace
-description: Help an admin set up a new Teamspace: apps, team notes, team catalog, skills and the look.
+description: Help an admin set up a new Workplane: apps, team notes, team catalog, skills and the look.
 ---
 
 # Set up this workspace

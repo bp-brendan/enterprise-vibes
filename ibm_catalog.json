@@ -3530,7 +3530,7 @@
     },
     {
       "name": "team-console",
-      "label": "Teamspace",
+      "label": "Workplane",
       "product_kind": "solution",
       "version": "1.0.0",
       "tags": [
@@ -3560,7 +3560,7 @@
       "offering_docs_url": "https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/team-console.md",
       "offering_icon_url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/assets/team-console-icon.svg",
       "provider_name": "Best Practice",
-      "support_details": "We support the Teamspace app and deployable architecture: email hello@madewithbestpractice.com or open a [GitHub Issue](https://github.com/bp-brendan/enterprise-vibes/issues) (best effort, US Central business hours, no separate support contract or fee). Admins see the IBM transaction ID of a failed cloud call, ready for the case. The IBM Cloud services it uses run under your IBM Cloud account terms; for those, open an IBM Cloud Support case. Details and security reporting: [support](https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/support.md).",
+      "support_details": "We support the Workplane app and deployable architecture: email hello@madewithbestpractice.com or open a [GitHub Issue](https://github.com/bp-brendan/enterprise-vibes/issues) (best effort, US Central business hours, no separate support contract or fee). Admins see the IBM transaction ID of a failed cloud call, ready for the case. The IBM Cloud services it uses run under your IBM Cloud account terms; for those, open an IBM Cloud Support case. Details and security reporting: [support](https://github.com/bp-brendan/enterprise-vibes/blob/main/docs/support.md).",
       "features": [
         {
           "title": "One prompt for every AI agent",
@@ -3586,17 +3586,17 @@
       "media": [
         {
           "type": "image",
-          "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/docs/catalog-listing/screenshots/teamspace/collages/home-admins-and-members.png",
+          "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/docs/catalog-listing/screenshots/workplane/collages/home-admins-and-members.png",
           "caption": "Home for admins and members: broadcasts, status pulse, team notes, apps and projects, on desktop and phone"
         },
         {
           "type": "image",
-          "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/docs/catalog-listing/screenshots/teamspace/collages/start-a-project-one-click-deploy.png",
+          "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/docs/catalog-listing/screenshots/workplane/collages/start-a-project-one-click-deploy.png",
           "caption": "Start a project with one click deploy from the team catalog"
         },
         {
           "type": "image",
-          "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/docs/catalog-listing/screenshots/teamspace/collages/agents-skills-mcp-approvals.png",
+          "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/docs/catalog-listing/screenshots/workplane/collages/agents-skills-mcp-approvals.png",
           "caption": "Agents: team skills, one-prompt MCP setup and admin-approved agent actions"
         }
       ],
@@ -3641,21 +3641,21 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Teamspace Trusted Profile and link it to the Code Engine app."
+              "notes": "Create the Workplane Trusted Profile and link it to the Code Engine app."
             },
             {
               "service_name": "user-management",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Grant the Teamspace trusted profile user-management Editor (to invite people) or Viewer when enable_invites = false."
+              "notes": "Grant the Workplane trusted profile user-management Editor (to invite people) or Viewer when enable_invites = false."
             },
             {
               "service_name": "project",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Grant the Users and Admins access groups and the trusted profile access to projects in the Teamspace resource group."
+              "notes": "Grant the Users and Admins access groups and the trusted profile access to projects in the Workplane resource group."
             },
             {
               "service_name": "cloud-object-storage",
@@ -3663,7 +3663,7 @@
                 "crn:v1:bluemix:public:iam::::role:Administrator",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "Create or reuse the COS Lite instance and bucket for Teamspace config, notes, and skills."
+              "notes": "Create or reuse the COS Lite instance and bucket for Workplane config, notes, and skills."
             },
             {
               "service_name": "pm-20",
@@ -3693,7 +3693,7 @@
                 "crn:v1:bluemix:public:iam::::role:Editor",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "Create the Code Engine project, secrets, and Teamspace app."
+              "notes": "Create the Code Engine project, secrets, and Workplane app."
             },
             {
               "service_name": "context-based-restrictions",
@@ -3729,11 +3729,11 @@
             "diagrams": [
               {
                 "diagram": {
-                  "caption": "Teamspace Quickstart: what happens",
+                  "caption": "Workplane Quickstart: what happens",
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/team-console-quickstart.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "1 Your team opens Teamspace. 2 Everyone sees apps, projects, Team Notes and Skills. 3 Ask the AI assistant. 4 Your coding agent connects through Work with AI. Optional GitHub repo for settings as code. $0 on free plans."
+                "description": "1 Your team opens Workplane. 2 Everyone sees apps, projects, Team Notes and Skills. 3 Ask the AI assistant. 4 Your coding agent connects through Work with AI. Optional GitHub repo for settings as code. $0 on free plans."
               }
             ]
           },
@@ -3774,7 +3774,7 @@
               "type": "string",
               "required": false,
               "hidden": false,
-              "default_value": "Teamspace",
+              "default_value": "Workplane",
               "description": "Display name for your console header, Private Team Catalog, and Users/Admins IAM Access Groups."
             },
             {
@@ -3888,7 +3888,7 @@
               "required": false,
               "hidden": true,
               "default_value": "disabled",
-              "description": "Context-Based Restrictions (CBR) rule mode for the Teamspace storage bucket ($0).",
+              "description": "Context-Based Restrictions (CBR) rule mode for the Workplane storage bucket ($0).",
               "options": [
                 {
                   "displayname": "Enabled (Enforce Code Engine + Admin IPs)",
@@ -3928,7 +3928,7 @@
               "required": false,
               "hidden": true,
               "default_value": true,
-              "description": "Let Admins invite people into the IBM Cloud account from Teamspace. Set to false to add only people already in the account (the app's user-management access drops from Editor to Viewer)."
+              "description": "Let Admins invite people into the IBM Cloud account from Workplane. Set to false to add only people already in the account (the app's user-management access drops from Editor to Viewer)."
             },
             {
               "key": "team_repo",
@@ -3937,7 +3937,7 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "GitHub repo that holds the Teamspace configuration as code: settings, apps, Team Notes, Team Skills and Team Catalog offerings. A new deployment with the same repo starts with the same setup. Leave empty to keep the configuration in the console."
+              "description": "GitHub repo that holds the Workplane configuration as code: settings, apps, Team Notes, Team Skills and Team Catalog offerings. A new deployment with the same repo starts with the same setup. Leave empty to keep the configuration in the console."
             },
             {
               "key": "team_repo_branch",
@@ -3946,7 +3946,7 @@
               "required": false,
               "hidden": true,
               "default_value": "main",
-              "description": "Branch Teamspace reads its configuration from."
+              "description": "Branch Workplane reads its configuration from."
             },
             {
               "key": "team_repo_path",
@@ -3954,7 +3954,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "teamspace",
+              "default_value": "workplane",
               "description": "Folder in the repo that holds console.json, notes.md, skills/ and catalog.json."
             },
             {
@@ -3963,7 +3963,7 @@
               "type": "boolean",
               "required": false,
               "default_value": false,
-              "description": "Let Teamspace see every project in the account (read-only Viewer on Projects) so Admins get one-click suggestions of projects to add. Teammates still see only the team's projects."
+              "description": "Let Workplane see every project in the account (read-only Viewer on Projects) so Admins get one-click suggestions of projects to add. Teammates still see only the team's projects."
             },
             {
               "key": "mcp_user_tokens_enabled",
@@ -3980,11 +3980,11 @@
               "type": "boolean",
               "required": false,
               "default_value": false,
-              "description": "Demo mode: fill Home with marked sample projects, Team Notes, a broadcast banner, status and activity, for trying Teamspace or demos. Never touches real IBM Cloud resources or real settings; turning it off removes all sample content. Admins can also switch it in Customize."
+              "description": "Demo mode: fill Home with marked sample projects, Team Notes, a broadcast banner, status and activity, for trying Workplane or demos. Never touches real IBM Cloud resources or real settings; turning it off removes all sample content. Admins can also switch it in Customize."
             },
             {
-              "key": "teamspace_config",
-              "display_name": "Teamspace Settings (JSON)",
+              "key": "workplane_config",
+              "display_name": "Workplane Settings (JSON)",
               "type": "string",
               "required": false,
               "default_value": "",
@@ -3996,7 +3996,7 @@
               "type": "string",
               "required": false,
               "default_value": "",
-              "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: title, brand.icon, brand.customIconUrl, brand.theme, brand.tokens, brand.iconPack, brand.fonts.text, brand.fonts.headings, brand.fonts.code, assistant.name, assistant.subtitle, assistant.icon, assistant.customIconUrl, homeLayout.order, homeLayout.hidden, apps, shortcuts, skillLabels, assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, activity.adminsOnly, assistant.model, assistant.attachments, mcp.enabled, mcp.userTokens, mcp.oauthEnabled, mcp.oauthMaxSessionDays, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams, ephemeral.defaultTtlHours, ephemeral.maxTtlHours, ephemeral.allowNever, ephemeral.maxActivePerUser, notifications.enabled, notifications.routes, agents.writeEnabled, agents.readOnly, agents.actions.extend_self_destruct, agents.actions.start_project_from_team_catalog, agents.actions.add_team_note, agents.actions.propose_skill, agents.actions.pin_project_output, agents.actions.reorder_apps, agents.actions.post_broadcast, agents.actions.clear_broadcast, orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx, notifications.manageDestinations. The orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx and notifications.manageDestinations keys replace auto_register_orchestrate, orchestrate_write_access, ai_provider, ai_fallback_to_watsonx and event_notifications_manage_destinations at deploy. Locked settings show as \"Locked by Platform Team\" and can't be changed in Teamspace or the team repo."
+              "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: title, brand.icon, brand.customIconUrl, brand.theme, brand.tokens, brand.iconPack, brand.fonts.text, brand.fonts.headings, brand.fonts.code, assistant.name, assistant.subtitle, assistant.icon, assistant.customIconUrl, homeLayout.order, homeLayout.hidden, apps, shortcuts, skillLabels, assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, activity.adminsOnly, assistant.model, assistant.attachments, mcp.enabled, mcp.userTokens, mcp.oauthEnabled, mcp.oauthMaxSessionDays, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams, ephemeral.defaultTtlHours, ephemeral.maxTtlHours, ephemeral.allowNever, ephemeral.maxActivePerUser, notifications.enabled, notifications.routes, agents.writeEnabled, agents.readOnly, agents.actions.extend_self_destruct, agents.actions.start_project_from_team_catalog, agents.actions.add_team_note, agents.actions.propose_skill, agents.actions.pin_project_output, agents.actions.reorder_apps, agents.actions.post_broadcast, agents.actions.clear_broadcast, orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx, notifications.manageDestinations. The orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx and notifications.manageDestinations keys replace auto_register_orchestrate, orchestrate_write_access, ai_provider, ai_fallback_to_watsonx and event_notifications_manage_destinations at deploy. Locked settings show as \"Locked by Platform Team\" and can't be changed in Workplane or the team repo."
             },
             {
               "key": "orchestrate_instance_crn",
@@ -4005,7 +4005,7 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "Optional CRN of your team's watsonx Orchestrate instance. The Orchestrate app tile and Connect your agent → watsonx Orchestrate then open that instance. Teamspace never creates it, and changes it only when auto_register_orchestrate is on."
+              "description": "Optional CRN of your team's watsonx Orchestrate instance. The Orchestrate app tile and Connect your agent → watsonx Orchestrate then open that instance. Workplane never creates it, and changes it only when auto_register_orchestrate is on."
             },
             {
               "key": "slack_webhook_url",
@@ -4014,7 +4014,7 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "Optional Slack incoming webhook URL for Teamspace notifications (approvals, self-destruct timers, project notices, Red Alerts). Kept in the Code Engine secret and never shown again. Admins can also set it in Customize → Notifications."
+              "description": "Optional Slack incoming webhook URL for Workplane notifications (approvals, self-destruct timers, project notices, Red Alerts). Kept in the Code Engine secret and never shown again. Admins can also set it in Customize → Notifications."
             },
             {
               "key": "teams_webhook_url",
@@ -4023,7 +4023,7 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "Optional Microsoft Teams Workflows webhook URL (Teams template \"Send webhook alerts to a channel\") for Teamspace notifications. Office 365 Connector URLs were retired and are refused. Kept in the Code Engine secret; Admins can also set it in Customize → Notifications."
+              "description": "Optional Microsoft Teams Workflows webhook URL (Teams template \"Send webhook alerts to a channel\") for Workplane notifications. Office 365 Connector URLs were retired and are refused. Kept in the Code Engine secret; Admins can also set it in Customize → Notifications."
             },
             {
               "key": "event_notifications_mode",
@@ -4032,7 +4032,7 @@
               "required": false,
               "hidden": true,
               "default_value": "off",
-              "description": "Optional central routing through IBM Cloud Event Notifications. Off: direct Slack/Teams webhooks only (no added cost). Auto: use an Event Notifications instance already in this region, else create a Lite one (10 topics, 10 subscriptions, 5 destinations, 20 outbound webhooks). Existing: use the instance CRN below. Teamspace registers an API source, creates no topics up front, gets Publisher only on an instance it adopts, and never deletes one.",
+              "description": "Optional central routing through IBM Cloud Event Notifications. Off: direct Slack/Teams webhooks only (no added cost). Auto: use an Event Notifications instance already in this region, else create a Lite one (10 topics, 10 subscriptions, 5 destinations, 20 outbound webhooks). Existing: use the instance CRN below. Workplane registers an API source, creates no topics up front, gets Publisher only on an instance it adopts, and never deletes one.",
               "options": [
                 {
                   "displayname": "Off",
@@ -4055,7 +4055,7 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "CRN of the Event Notifications instance to use when Event Notifications is set to Existing. It must be in the deployment's region. Teamspace never deletes it."
+              "description": "CRN of the Event Notifications instance to use when Event Notifications is set to Existing. It must be in the deployment's region. Workplane never deletes it."
             },
             {
               "key": "event_notifications_manage_destinations",
@@ -4064,7 +4064,7 @@
               "required": false,
               "hidden": true,
               "default_value": false,
-              "description": "Platform Team switch: let Admins manage teamspace- destinations and topics on an adopted Event Notifications instance from Customize → Notifications (Manager role on that one instance; Publisher otherwise). fleet_policy notifications.manageDestinations replaces this input."
+              "description": "Platform Team switch: let Admins manage workplane- destinations and topics on an adopted Event Notifications instance from Customize → Notifications (Manager role on that one instance; Publisher otherwise). fleet_policy notifications.manageDestinations replaces this input."
             },
             {
               "key": "auto_register_orchestrate",
@@ -4073,7 +4073,7 @@
               "required": false,
               "hidden": true,
               "default_value": false,
-              "description": "When the Orchestrate instance CRN is set, the deploy adds Teamspace to that instance as the remote MCP server \"teamspace\" with its own read-only key (\"watsonx Orchestrate (deploy)\", revocable in Teamspace). Best effort: it uses the same API calls as IBM's watsonx Orchestrate ADK and may change while the MCP gateway is in preview. If registration fails the deploy still succeeds and the guided steps apply. Uses the deployer's access to the instance."
+              "description": "When the Orchestrate instance CRN is set, the deploy adds Workplane to that instance as the remote MCP server \"workplane\" with its own read-only key (\"watsonx Orchestrate (deploy)\", revocable in Workplane). Best effort: it uses the same API calls as IBM's watsonx Orchestrate ADK and may change while the MCP gateway is in preview. If registration fails the deploy still succeeds and the guided steps apply. Uses the deployer's access to the instance."
             },
             {
               "key": "orchestrate_write_access",
@@ -4082,7 +4082,7 @@
               "required": false,
               "hidden": true,
               "default_value": false,
-              "description": "With Register in watsonx Orchestrate at Deploy on, Teamspace asks an Admin to create a 7-day write key for Orchestrate in Connect your agent, so agent actions always have a person behind them. The deploy key itself stays read-only and lasts 365 days; a release update issues a fresh one. Off by default."
+              "description": "With Register in watsonx Orchestrate at Deploy on, Workplane asks an Admin to create a 7-day write key for Orchestrate in Connect your agent, so agent actions always have a person behind them. The deploy key itself stays read-only and lasts 365 days; a release update issues a fresh one. Off by default."
             },
             {
               "key": "ai_provider",
@@ -4146,7 +4146,7 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). The CRN of a Secrets Manager secret holding the key (arbitrary secret payload, or an api_key field). Teamspace reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only. Rotate the key in Secrets Manager without redeploying. When set, it takes precedence over LLM API Key."
+              "description": "Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). The CRN of a Secrets Manager secret holding the key (arbitrary secret payload, or an api_key field). Workplane reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only. Rotate the key in Secrets Manager without redeploying. When set, it takes precedence over LLM API Key."
             },
             {
               "key": "rotate_repo_webhook_secret",
@@ -4159,12 +4159,12 @@
             },
             {
               "key": "console_keep_warm",
-              "display_name": "Keep Teamspace Warm (paid)",
+              "display_name": "Keep Workplane Warm (paid)",
               "type": "boolean",
               "required": false,
               "hidden": true,
               "default_value": false,
-              "description": "Keeps one Teamspace instance running so agents such as watsonx Orchestrate (30-second limit) never hit a cold start. Leaves the Code Engine free tier: roughly US$20–25 a month at list price. Default false."
+              "description": "Keeps one Workplane instance running so agents such as watsonx Orchestrate (30-second limit) never hit a cold start. Leaves the Code Engine free tier: roughly US$20–25 a month at list price. Default false."
             },
             {
               "key": "ephemeral_teardown_mode",
@@ -4187,7 +4187,7 @@
                   "value": "on"
                 }
               ],
-              "description": "Self-destruct timer for projects started from Team Catalog templates an Admin allows. off (default): no timers. warn-only: timers and Status Pulse warnings, nothing is removed. on: an hourly Code Engine job undeploys the configurations of projects whose timer ran out, through IBM Cloud Projects, and tags them torn down (projects are kept; only projects tagged teamspace-expires-at are touched). Adds the job, its hourly schedule and Schematics Reader in the Teamspace resource group."
+              "description": "Self-destruct timer for projects started from Team Catalog templates an Admin allows. off (default): no timers. warn-only: timers and Status Pulse warnings, nothing is removed. on: an hourly Code Engine job undeploys the configurations of projects whose timer ran out, through IBM Cloud Projects, and tags them torn down (projects are kept; only projects tagged workplane-expires-at are touched). Adds the job, its hourly schedule and Schematics Reader in the Workplane resource group."
             },
             {
               "key": "team_notes",
@@ -4220,7 +4220,7 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "Optional fine-grained GitHub token with Contents and Pull requests (read and write) on the configuration repo only. Kept in the Code Engine secret. Without it Teamspace can only read a public repo."
+              "description": "Optional fine-grained GitHub token with Contents and Pull requests (read and write) on the configuration repo only. Kept in the Code Engine secret. Without it Workplane can only read a public repo."
             },
             {
               "key": "repo_sync_mode",
@@ -4229,7 +4229,7 @@
               "required": false,
               "hidden": true,
               "default_value": "pull-request",
-              "description": "How edits made in Teamspace reach the repo. Pull requests (default): Team Catalog, Team Skill content, rollback and project configuration changes open a pull request; everyday edits (apps, look, notes, pins, AI settings) save at once and commit to the branch in the background. Direct: every change commits to the branch. Read-only: edit on GitHub only. A governance.prRequiredFor list in console.json overrides the pull request list.",
+              "description": "How edits made in Workplane reach the repo. Pull requests (default): Team Catalog, Team Skill content, rollback and project configuration changes open a pull request; everyday edits (apps, look, notes, pins, AI settings) save at once and commit to the branch in the background. Direct: every change commits to the branch. Read-only: edit on GitHub only. A governance.prRequiredFor list in console.json overrides the pull request list.",
               "options": [
                 {
                   "displayname": "Pull requests for governed changes",
@@ -4298,7 +4298,7 @@
               "default_value": "default",
               "options": [
                 {
-                  "displayname": "Dedicated (<prefix>-teamspace-<id>)",
+                  "displayname": "Dedicated (<prefix>-workplane-<id>)",
                   "value": "dedicated"
                 },
                 {
@@ -4306,7 +4306,7 @@
                   "value": "default"
                 }
               ],
-              "description": "Used when Existing Resource Group Name is empty. dedicated: Teamspace creates its own resource group and scopes the Users and Admins access groups and Team Catalog projects to it (Lite accounts fall back to the default group). default: the account's default group. A deployment that already has its own group keeps it, so upgrades never move it."
+              "description": "Used when Existing Resource Group Name is empty. dedicated: Workplane creates its own resource group and scopes the Users and Admins access groups and Team Catalog projects to it (Lite accounts fall back to the default group). default: the account's default group. A deployment that already has its own group keeps it, so upgrades never move it."
             },
             {
               "key": "existing_cos_instance_crn",
@@ -4376,7 +4376,7 @@
             },
             {
               "key": "app_image_reference",
-              "display_name": "Teamspace Container Image",
+              "display_name": "Workplane Container Image",
               "type": "string",
               "required": false,
               "hidden": true,
@@ -4455,8 +4455,8 @@
               "description": "IBM Cloud Terraform provider API visibility."
             },
             {
-              "key": "teamspace_plan",
-              "display_name": "Teamspace plan",
+              "key": "workplane_plan",
+              "display_name": "Workplane plan",
               "type": "string",
               "required": false,
               "hidden": true,
@@ -4467,20 +4467,20 @@
                   "value": "lite"
                 },
                 {
-                  "displayname": "Standard (US$49/month per Teamspace)",
+                  "displayname": "Standard (US$49/month per Workplane)",
                   "value": "standard"
                 }
               ],
-              "description": "Teamspace subscription plan: Lite is free, one per IBM Cloud account; Standard is US$49 a month per Teamspace, billed by the hour. Used only when create_service_instance is true."
+              "description": "Workplane subscription plan: Lite is free, one per IBM Cloud account; Standard is US$49 a month per Workplane, billed by the hour. Used only when create_service_instance is true."
             },
             {
               "key": "create_service_instance",
-              "display_name": "Create Teamspace subscription",
+              "display_name": "Create Workplane subscription",
               "type": "boolean",
               "required": false,
               "hidden": true,
               "default_value": false,
-              "description": "Create the Teamspace subscription (IBM Cloud service instance of \"teamspace\" on teamspace_plan). Off until the Teamspace service is in the IBM Cloud catalog. With Lite, the deploy stops early if the account already has a free Teamspace."
+              "description": "Create the Workplane subscription (IBM Cloud service instance of \"workplane\" on workplane_plan). Off until the Workplane service is in the IBM Cloud catalog. With Lite, the deploy stops early if the account already has a free Workplane."
             }
           ],
           "outputs": [
@@ -4494,11 +4494,11 @@
             },
             {
               "key": "next_step_primary_label",
-              "description": "Primary next-step button label (Open Teamspace)."
+              "description": "Primary next-step button label (Open Workplane)."
             },
             {
               "key": "next_step_primary_url",
-              "description": "Open Teamspace (same as teamspace_url)."
+              "description": "Open Workplane (same as workplane_url)."
             },
             {
               "key": "next_step_secondary_label",
@@ -4509,20 +4509,12 @@
               "description": "The private Team Catalog in the IBM Cloud console."
             },
             {
-              "key": "teamspace_url",
-              "description": "Open Teamspace, your team's home page (bookmark and share it). First visit: use the sensitive teamspace_launch_url instead; later, sign in with your IBM Cloud email. Only Teamspace Users and Admins access group members get in."
+              "key": "workplane_url",
+              "description": "Open Workplane, your team's home page (bookmark and share it). First visit: use the sensitive workplane_launch_url instead; later, sign in with your IBM Cloud email. Only Workplane Users and Admins access group members get in."
             },
             {
-              "key": "teamspace_launch_url",
+              "key": "workplane_launch_url",
               "description": "Sensitive. One-time link that signs the deployer in as Admin on the first visit, without a password. Reveal it in the configuration's Outputs."
-            },
-            {
-              "key": "console_url",
-              "description": "Deprecated: use teamspace_url (same value)."
-            },
-            {
-              "key": "console_launch_url",
-              "description": "Deprecated: use teamspace_launch_url (same value)."
             },
             {
               "key": "team_catalog_id",
@@ -4534,11 +4526,11 @@
             },
             {
               "key": "users_access_group_id",
-              "description": "IAM Access Group ID for Teamspace Users."
+              "description": "IAM Access Group ID for Workplane Users."
             },
             {
               "key": "admins_access_group_id",
-              "description": "IAM Access Group ID for Teamspace Admins."
+              "description": "IAM Access Group ID for Workplane Admins."
             },
             {
               "key": "mcp_endpoint_url",
@@ -4554,11 +4546,11 @@
             },
             {
               "key": "resource_group_id",
-              "description": "ID of the Resource Group hosting Teamspace resources."
+              "description": "ID of the Resource Group hosting Workplane resources."
             },
             {
               "key": "resource_group_note",
-              "description": "Which resource group Teamspace uses and why (for example, the default group on a Lite account)."
+              "description": "Which resource group Workplane uses and why (for example, the default group on a Lite account)."
             },
             {
               "key": "cos_bucket_name",
@@ -4566,7 +4558,7 @@
             },
             {
               "key": "appid_tenant_id",
-              "description": "App ID tenant GUID for Teamspace authentication."
+              "description": "App ID tenant GUID for Workplane authentication."
             },
             {
               "key": "sso_sp_entity_id",
@@ -4582,7 +4574,7 @@
             },
             {
               "key": "cbr_enforcement_mode",
-              "description": "Active CBR enforcement mode on the Teamspace COS bucket."
+              "description": "Active CBR enforcement mode on the Workplane COS bucket."
             },
             {
               "key": "repo_webhook_url",
@@ -4590,7 +4582,7 @@
             },
             {
               "key": "repo_webhook_secret",
-              "description": "Secret to enter in the GitHub webhook so Teamspace can verify each delivery."
+              "description": "Secret to enter in the GitHub webhook so Workplane can verify each delivery."
             },
             {
               "key": "orchestrate_registration_status",
@@ -4598,11 +4590,11 @@
             },
             {
               "key": "orchestrate_guided_steps_url",
-              "description": "Guided steps to add Teamspace to watsonx Orchestrate by hand, also the fallback when registration fails."
+              "description": "Guided steps to add Workplane to watsonx Orchestrate by hand, also the fallback when registration fails."
             },
             {
               "key": "repo_next_steps",
-              "description": "How to finish linking the GitHub repo that holds the Teamspace configuration."
+              "description": "How to finish linking the GitHub repo that holds the Workplane configuration."
             }
           ],
           "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.4.1"
@@ -4616,7 +4608,7 @@
           "ignore_readme": true,
           "terraform_version": "1.12.2",
           "working_directory": "solutions/team-console",
-          "short_description": "Teamspace with company sign-in (SAML 2.0) and enforced network guardrails on storage. $0 on free plans.",
+          "short_description": "Workplane with company sign-in (SAML 2.0) and enforced network guardrails on storage. $0 on free plans.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
           },
@@ -4647,21 +4639,21 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Teamspace Trusted Profile and link it to the Code Engine app."
+              "notes": "Create the Workplane Trusted Profile and link it to the Code Engine app."
             },
             {
               "service_name": "user-management",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Grant the Teamspace trusted profile user-management Editor (to invite people) or Viewer when enable_invites = false."
+              "notes": "Grant the Workplane trusted profile user-management Editor (to invite people) or Viewer when enable_invites = false."
             },
             {
               "service_name": "project",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Grant the Users and Admins access groups and the trusted profile access to projects in the Teamspace resource group."
+              "notes": "Grant the Users and Admins access groups and the trusted profile access to projects in the Workplane resource group."
             },
             {
               "service_name": "cloud-object-storage",
@@ -4669,7 +4661,7 @@
                 "crn:v1:bluemix:public:iam::::role:Administrator",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "Create or reuse the COS Lite instance and bucket for Teamspace config, notes, and skills."
+              "notes": "Create or reuse the COS Lite instance and bucket for Workplane config, notes, and skills."
             },
             {
               "service_name": "pm-20",
@@ -4699,7 +4691,7 @@
                 "crn:v1:bluemix:public:iam::::role:Editor",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "Create the Code Engine project, secrets, and Teamspace app."
+              "notes": "Create the Code Engine project, secrets, and Workplane app."
             },
             {
               "service_name": "context-based-restrictions",
@@ -4721,7 +4713,7 @@
               },
               {
                 "title": "Roles in IAM",
-                "description": "Users and Admins are IBM Cloud access groups scoped to a dedicated <prefix>-teamspace resource group, or one you choose."
+                "description": "Users and Admins are IBM Cloud access groups scoped to a dedicated <prefix>-workplane resource group, or one you choose."
               },
               {
                 "title": "Sign-in",
@@ -4735,7 +4727,7 @@
             "diagrams": [
               {
                 "diagram": {
-                  "caption": "Teamspace Company SSO & Network Guardrails: how it works",
+                  "caption": "Workplane Company SSO & Network Guardrails: how it works",
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/team-console-sso-cbr.svg",
                   "type": "image/svg+xml"
                 },
@@ -4780,7 +4772,7 @@
               "type": "string",
               "required": false,
               "hidden": false,
-              "default_value": "Teamspace",
+              "default_value": "Workplane",
               "description": "Display name for your console header, Private Team Catalog, and Users/Admins IAM Access Groups."
             },
             {
@@ -4894,7 +4886,7 @@
               "required": false,
               "hidden": false,
               "default_value": "enabled",
-              "description": "Context-Based Restrictions (CBR) rule mode for the Teamspace storage bucket ($0).",
+              "description": "Context-Based Restrictions (CBR) rule mode for the Workplane storage bucket ($0).",
               "options": [
                 {
                   "displayname": "Enabled (Enforce Code Engine + Admin IPs)",
@@ -4934,7 +4926,7 @@
               "required": false,
               "hidden": true,
               "default_value": true,
-              "description": "Let Admins invite people into the IBM Cloud account from Teamspace. Set to false to add only people already in the account (the app's user-management access drops from Editor to Viewer)."
+              "description": "Let Admins invite people into the IBM Cloud account from Workplane. Set to false to add only people already in the account (the app's user-management access drops from Editor to Viewer)."
             },
             {
               "key": "team_repo",
@@ -4943,7 +4935,7 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "GitHub repo that holds the Teamspace configuration as code: settings, apps, Team Notes, Team Skills and Team Catalog offerings. A new deployment with the same repo starts with the same setup. Leave empty to keep the configuration in the console."
+              "description": "GitHub repo that holds the Workplane configuration as code: settings, apps, Team Notes, Team Skills and Team Catalog offerings. A new deployment with the same repo starts with the same setup. Leave empty to keep the configuration in the console."
             },
             {
               "key": "team_repo_branch",
@@ -4952,7 +4944,7 @@
               "required": false,
               "hidden": true,
               "default_value": "main",
-              "description": "Branch Teamspace reads its configuration from."
+              "description": "Branch Workplane reads its configuration from."
             },
             {
               "key": "team_repo_path",
@@ -4960,7 +4952,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "teamspace",
+              "default_value": "workplane",
               "description": "Folder in the repo that holds console.json, notes.md, skills/ and catalog.json."
             },
             {
@@ -4969,7 +4961,7 @@
               "type": "boolean",
               "required": false,
               "default_value": false,
-              "description": "Let Teamspace see every project in the account (read-only Viewer on Projects) so Admins get one-click suggestions of projects to add. Teammates still see only the team's projects."
+              "description": "Let Workplane see every project in the account (read-only Viewer on Projects) so Admins get one-click suggestions of projects to add. Teammates still see only the team's projects."
             },
             {
               "key": "mcp_user_tokens_enabled",
@@ -4986,11 +4978,11 @@
               "type": "boolean",
               "required": false,
               "default_value": false,
-              "description": "Demo mode: fill Home with marked sample projects, Team Notes, a broadcast banner, status and activity, for trying Teamspace or demos. Never touches real IBM Cloud resources or real settings; turning it off removes all sample content. Admins can also switch it in Customize."
+              "description": "Demo mode: fill Home with marked sample projects, Team Notes, a broadcast banner, status and activity, for trying Workplane or demos. Never touches real IBM Cloud resources or real settings; turning it off removes all sample content. Admins can also switch it in Customize."
             },
             {
-              "key": "teamspace_config",
-              "display_name": "Teamspace Settings (JSON)",
+              "key": "workplane_config",
+              "display_name": "Workplane Settings (JSON)",
               "type": "string",
               "required": false,
               "default_value": "",
@@ -5002,7 +4994,7 @@
               "type": "string",
               "required": false,
               "default_value": "",
-              "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: title, brand.icon, brand.customIconUrl, brand.theme, brand.tokens, brand.iconPack, brand.fonts.text, brand.fonts.headings, brand.fonts.code, assistant.name, assistant.subtitle, assistant.icon, assistant.customIconUrl, homeLayout.order, homeLayout.hidden, apps, shortcuts, skillLabels, assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, activity.adminsOnly, assistant.model, assistant.attachments, mcp.enabled, mcp.userTokens, mcp.oauthEnabled, mcp.oauthMaxSessionDays, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams, ephemeral.defaultTtlHours, ephemeral.maxTtlHours, ephemeral.allowNever, ephemeral.maxActivePerUser, notifications.enabled, notifications.routes, agents.writeEnabled, agents.readOnly, agents.actions.extend_self_destruct, agents.actions.start_project_from_team_catalog, agents.actions.add_team_note, agents.actions.propose_skill, agents.actions.pin_project_output, agents.actions.reorder_apps, agents.actions.post_broadcast, agents.actions.clear_broadcast, orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx, notifications.manageDestinations. The orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx and notifications.manageDestinations keys replace auto_register_orchestrate, orchestrate_write_access, ai_provider, ai_fallback_to_watsonx and event_notifications_manage_destinations at deploy. Locked settings show as \"Locked by Platform Team\" and can't be changed in Teamspace or the team repo."
+              "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: title, brand.icon, brand.customIconUrl, brand.theme, brand.tokens, brand.iconPack, brand.fonts.text, brand.fonts.headings, brand.fonts.code, assistant.name, assistant.subtitle, assistant.icon, assistant.customIconUrl, homeLayout.order, homeLayout.hidden, apps, shortcuts, skillLabels, assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, activity.adminsOnly, assistant.model, assistant.attachments, mcp.enabled, mcp.userTokens, mcp.oauthEnabled, mcp.oauthMaxSessionDays, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams, ephemeral.defaultTtlHours, ephemeral.maxTtlHours, ephemeral.allowNever, ephemeral.maxActivePerUser, notifications.enabled, notifications.routes, agents.writeEnabled, agents.readOnly, agents.actions.extend_self_destruct, agents.actions.start_project_from_team_catalog, agents.actions.add_team_note, agents.actions.propose_skill, agents.actions.pin_project_output, agents.actions.reorder_apps, agents.actions.post_broadcast, agents.actions.clear_broadcast, orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx, notifications.manageDestinations. The orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx and notifications.manageDestinations keys replace auto_register_orchestrate, orchestrate_write_access, ai_provider, ai_fallback_to_watsonx and event_notifications_manage_destinations at deploy. Locked settings show as \"Locked by Platform Team\" and can't be changed in Workplane or the team repo."
             },
             {
               "key": "orchestrate_instance_crn",
@@ -5011,7 +5003,7 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "Optional CRN of your team's watsonx Orchestrate instance. The Orchestrate app tile and Connect your agent → watsonx Orchestrate then open that instance. Teamspace never creates it, and changes it only when auto_register_orchestrate is on."
+              "description": "Optional CRN of your team's watsonx Orchestrate instance. The Orchestrate app tile and Connect your agent → watsonx Orchestrate then open that instance. Workplane never creates it, and changes it only when auto_register_orchestrate is on."
             },
             {
               "key": "slack_webhook_url",
@@ -5020,7 +5012,7 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "Optional Slack incoming webhook URL for Teamspace notifications (approvals, self-destruct timers, project notices, Red Alerts). Kept in the Code Engine secret and never shown again. Admins can also set it in Customize → Notifications."
+              "description": "Optional Slack incoming webhook URL for Workplane notifications (approvals, self-destruct timers, project notices, Red Alerts). Kept in the Code Engine secret and never shown again. Admins can also set it in Customize → Notifications."
             },
             {
               "key": "teams_webhook_url",
@@ -5029,7 +5021,7 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "Optional Microsoft Teams Workflows webhook URL (Teams template \"Send webhook alerts to a channel\") for Teamspace notifications. Office 365 Connector URLs were retired and are refused. Kept in the Code Engine secret; Admins can also set it in Customize → Notifications."
+              "description": "Optional Microsoft Teams Workflows webhook URL (Teams template \"Send webhook alerts to a channel\") for Workplane notifications. Office 365 Connector URLs were retired and are refused. Kept in the Code Engine secret; Admins can also set it in Customize → Notifications."
             },
             {
               "key": "event_notifications_mode",
@@ -5038,7 +5030,7 @@
               "required": false,
               "hidden": true,
               "default_value": "auto",
-              "description": "Optional central routing through IBM Cloud Event Notifications. Off: direct Slack/Teams webhooks only (no added cost). Auto: use an Event Notifications instance already in this region, else create a Lite one (10 topics, 10 subscriptions, 5 destinations, 20 outbound webhooks). Existing: use the instance CRN below. Teamspace registers an API source, creates no topics up front, gets Publisher only on an instance it adopts, and never deletes one.",
+              "description": "Optional central routing through IBM Cloud Event Notifications. Off: direct Slack/Teams webhooks only (no added cost). Auto: use an Event Notifications instance already in this region, else create a Lite one (10 topics, 10 subscriptions, 5 destinations, 20 outbound webhooks). Existing: use the instance CRN below. Workplane registers an API source, creates no topics up front, gets Publisher only on an instance it adopts, and never deletes one.",
               "options": [
                 {
                   "displayname": "Off",
@@ -5061,7 +5053,7 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "CRN of the Event Notifications instance to use when Event Notifications is set to Existing. It must be in the deployment's region. Teamspace never deletes it."
+              "description": "CRN of the Event Notifications instance to use when Event Notifications is set to Existing. It must be in the deployment's region. Workplane never deletes it."
             },
             {
               "key": "event_notifications_manage_destinations",
@@ -5070,7 +5062,7 @@
               "required": false,
               "hidden": true,
               "default_value": false,
-              "description": "Platform Team switch: let Admins manage teamspace- destinations and topics on an adopted Event Notifications instance from Customize → Notifications (Manager role on that one instance; Publisher otherwise). fleet_policy notifications.manageDestinations replaces this input."
+              "description": "Platform Team switch: let Admins manage workplane- destinations and topics on an adopted Event Notifications instance from Customize → Notifications (Manager role on that one instance; Publisher otherwise). fleet_policy notifications.manageDestinations replaces this input."
             },
             {
               "key": "auto_register_orchestrate",
@@ -5079,7 +5071,7 @@
               "required": false,
               "hidden": true,
               "default_value": false,
-              "description": "When the Orchestrate instance CRN is set, the deploy adds Teamspace to that instance as the remote MCP server \"teamspace\" with its own read-only key (\"watsonx Orchestrate (deploy)\", revocable in Teamspace). Best effort: it uses the same API calls as IBM's watsonx Orchestrate ADK and may change while the MCP gateway is in preview. If registration fails the deploy still succeeds and the guided steps apply. Uses the deployer's access to the instance."
+              "description": "When the Orchestrate instance CRN is set, the deploy adds Workplane to that instance as the remote MCP server \"workplane\" with its own read-only key (\"watsonx Orchestrate (deploy)\", revocable in Workplane). Best effort: it uses the same API calls as IBM's watsonx Orchestrate ADK and may change while the MCP gateway is in preview. If registration fails the deploy still succeeds and the guided steps apply. Uses the deployer's access to the instance."
             },
             {
               "key": "orchestrate_write_access",
@@ -5088,7 +5080,7 @@
               "required": false,
               "hidden": true,
               "default_value": false,
-              "description": "With Register in watsonx Orchestrate at Deploy on, Teamspace asks an Admin to create a 7-day write key for Orchestrate in Connect your agent, so agent actions always have a person behind them. The deploy key itself stays read-only and lasts 365 days; a release update issues a fresh one. Off by default."
+              "description": "With Register in watsonx Orchestrate at Deploy on, Workplane asks an Admin to create a 7-day write key for Orchestrate in Connect your agent, so agent actions always have a person behind them. The deploy key itself stays read-only and lasts 365 days; a release update issues a fresh one. Off by default."
             },
             {
               "key": "ai_provider",
@@ -5152,7 +5144,7 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). The CRN of a Secrets Manager secret holding the key (arbitrary secret payload, or an api_key field). Teamspace reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only. Rotate the key in Secrets Manager without redeploying. When set, it takes precedence over LLM API Key."
+              "description": "Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). The CRN of a Secrets Manager secret holding the key (arbitrary secret payload, or an api_key field). Workplane reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only. Rotate the key in Secrets Manager without redeploying. When set, it takes precedence over LLM API Key."
             },
             {
               "key": "rotate_repo_webhook_secret",
@@ -5165,12 +5157,12 @@
             },
             {
               "key": "console_keep_warm",
-              "display_name": "Keep Teamspace Warm (paid)",
+              "display_name": "Keep Workplane Warm (paid)",
               "type": "boolean",
               "required": false,
               "hidden": true,
               "default_value": false,
-              "description": "Keeps one Teamspace instance running so agents such as watsonx Orchestrate (30-second limit) never hit a cold start. Leaves the Code Engine free tier: roughly US$20–25 a month at list price. Default false."
+              "description": "Keeps one Workplane instance running so agents such as watsonx Orchestrate (30-second limit) never hit a cold start. Leaves the Code Engine free tier: roughly US$20–25 a month at list price. Default false."
             },
             {
               "key": "ephemeral_teardown_mode",
@@ -5193,7 +5185,7 @@
                   "value": "on"
                 }
               ],
-              "description": "Self-destruct timer for projects started from Team Catalog templates an Admin allows. off (default): no timers. warn-only: timers and Status Pulse warnings, nothing is removed. on: an hourly Code Engine job undeploys the configurations of projects whose timer ran out, through IBM Cloud Projects, and tags them torn down (projects are kept; only projects tagged teamspace-expires-at are touched). Adds the job, its hourly schedule and Schematics Reader in the Teamspace resource group."
+              "description": "Self-destruct timer for projects started from Team Catalog templates an Admin allows. off (default): no timers. warn-only: timers and Status Pulse warnings, nothing is removed. on: an hourly Code Engine job undeploys the configurations of projects whose timer ran out, through IBM Cloud Projects, and tags them torn down (projects are kept; only projects tagged workplane-expires-at are touched). Adds the job, its hourly schedule and Schematics Reader in the Workplane resource group."
             },
             {
               "key": "team_notes",
@@ -5226,7 +5218,7 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "Optional fine-grained GitHub token with Contents and Pull requests (read and write) on the configuration repo only. Kept in the Code Engine secret. Without it Teamspace can only read a public repo."
+              "description": "Optional fine-grained GitHub token with Contents and Pull requests (read and write) on the configuration repo only. Kept in the Code Engine secret. Without it Workplane can only read a public repo."
             },
             {
               "key": "repo_sync_mode",
@@ -5235,7 +5227,7 @@
               "required": false,
               "hidden": true,
               "default_value": "pull-request",
-              "description": "How edits made in Teamspace reach the repo. Pull requests (default): Team Catalog, Team Skill content, rollback and project configuration changes open a pull request; everyday edits (apps, look, notes, pins, AI settings) save at once and commit to the branch in the background. Direct: every change commits to the branch. Read-only: edit on GitHub only. A governance.prRequiredFor list in console.json overrides the pull request list.",
+              "description": "How edits made in Workplane reach the repo. Pull requests (default): Team Catalog, Team Skill content, rollback and project configuration changes open a pull request; everyday edits (apps, look, notes, pins, AI settings) save at once and commit to the branch in the background. Direct: every change commits to the branch. Read-only: edit on GitHub only. A governance.prRequiredFor list in console.json overrides the pull request list.",
               "options": [
                 {
                   "displayname": "Pull requests for governed changes",
@@ -5304,7 +5296,7 @@
               "default_value": "dedicated",
               "options": [
                 {
-                  "displayname": "Dedicated (<prefix>-teamspace-<id>)",
+                  "displayname": "Dedicated (<prefix>-workplane-<id>)",
                   "value": "dedicated"
                 },
                 {
@@ -5312,7 +5304,7 @@
                   "value": "default"
                 }
               ],
-              "description": "Used when Existing Resource Group Name is empty. dedicated: Teamspace creates its own resource group and scopes the Users and Admins access groups and Team Catalog projects to it (Lite accounts fall back to the default group). default: the account's default group. A deployment that already has its own group keeps it, so upgrades never move it."
+              "description": "Used when Existing Resource Group Name is empty. dedicated: Workplane creates its own resource group and scopes the Users and Admins access groups and Team Catalog projects to it (Lite accounts fall back to the default group). default: the account's default group. A deployment that already has its own group keeps it, so upgrades never move it."
             },
             {
               "key": "existing_cos_instance_crn",
@@ -5382,7 +5374,7 @@
             },
             {
               "key": "app_image_reference",
-              "display_name": "Teamspace Container Image",
+              "display_name": "Workplane Container Image",
               "type": "string",
               "required": false,
               "hidden": true,
@@ -5461,8 +5453,8 @@
               "description": "IBM Cloud Terraform provider API visibility."
             },
             {
-              "key": "teamspace_plan",
-              "display_name": "Teamspace plan",
+              "key": "workplane_plan",
+              "display_name": "Workplane plan",
               "type": "string",
               "required": false,
               "hidden": true,
@@ -5473,20 +5465,20 @@
                   "value": "lite"
                 },
                 {
-                  "displayname": "Standard (US$49/month per Teamspace)",
+                  "displayname": "Standard (US$49/month per Workplane)",
                   "value": "standard"
                 }
               ],
-              "description": "Teamspace subscription plan: Lite is free, one per IBM Cloud account; Standard is US$49 a month per Teamspace, billed by the hour. Used only when create_service_instance is true."
+              "description": "Workplane subscription plan: Lite is free, one per IBM Cloud account; Standard is US$49 a month per Workplane, billed by the hour. Used only when create_service_instance is true."
             },
             {
               "key": "create_service_instance",
-              "display_name": "Create Teamspace subscription",
+              "display_name": "Create Workplane subscription",
               "type": "boolean",
               "required": false,
               "hidden": true,
               "default_value": false,
-              "description": "Create the Teamspace subscription (IBM Cloud service instance of \"teamspace\" on teamspace_plan). Off until the Teamspace service is in the IBM Cloud catalog. With Lite, the deploy stops early if the account already has a free Teamspace."
+              "description": "Create the Workplane subscription (IBM Cloud service instance of \"workplane\" on workplane_plan). Off until the Workplane service is in the IBM Cloud catalog. With Lite, the deploy stops early if the account already has a free Workplane."
             }
           ],
           "outputs": [
@@ -5500,11 +5492,11 @@
             },
             {
               "key": "next_step_primary_label",
-              "description": "Primary next-step button label (Open Teamspace)."
+              "description": "Primary next-step button label (Open Workplane)."
             },
             {
               "key": "next_step_primary_url",
-              "description": "Open Teamspace (same as teamspace_url)."
+              "description": "Open Workplane (same as workplane_url)."
             },
             {
               "key": "next_step_secondary_label",
@@ -5515,20 +5507,12 @@
               "description": "The private Team Catalog in the IBM Cloud console."
             },
             {
-              "key": "teamspace_url",
-              "description": "Open Teamspace, your team's home page (bookmark and share it). First visit: use the sensitive teamspace_launch_url instead; later, sign in with your IBM Cloud email. Only Teamspace Users and Admins access group members get in."
+              "key": "workplane_url",
+              "description": "Open Workplane, your team's home page (bookmark and share it). First visit: use the sensitive workplane_launch_url instead; later, sign in with your IBM Cloud email. Only Workplane Users and Admins access group members get in."
             },
             {
-              "key": "teamspace_launch_url",
+              "key": "workplane_launch_url",
               "description": "Sensitive. One-time link that signs the deployer in as Admin on the first visit, without a password. Reveal it in the configuration's Outputs."
-            },
-            {
-              "key": "console_url",
-              "description": "Deprecated: use teamspace_url (same value)."
-            },
-            {
-              "key": "console_launch_url",
-              "description": "Deprecated: use teamspace_launch_url (same value)."
             },
             {
               "key": "team_catalog_id",
@@ -5540,11 +5524,11 @@
             },
             {
               "key": "users_access_group_id",
-              "description": "IAM Access Group ID for Teamspace Users."
+              "description": "IAM Access Group ID for Workplane Users."
             },
             {
               "key": "admins_access_group_id",
-              "description": "IAM Access Group ID for Teamspace Admins."
+              "description": "IAM Access Group ID for Workplane Admins."
             },
             {
               "key": "mcp_endpoint_url",
@@ -5560,11 +5544,11 @@
             },
             {
               "key": "resource_group_id",
-              "description": "ID of the Resource Group hosting Teamspace resources."
+              "description": "ID of the Resource Group hosting Workplane resources."
             },
             {
               "key": "resource_group_note",
-              "description": "Which resource group Teamspace uses and why (for example, the default group on a Lite account)."
+              "description": "Which resource group Workplane uses and why (for example, the default group on a Lite account)."
             },
             {
               "key": "cos_bucket_name",
@@ -5572,7 +5556,7 @@
             },
             {
               "key": "appid_tenant_id",
-              "description": "App ID tenant GUID for Teamspace authentication."
+              "description": "App ID tenant GUID for Workplane authentication."
             },
             {
               "key": "sso_sp_entity_id",
@@ -5588,7 +5572,7 @@
             },
             {
               "key": "cbr_enforcement_mode",
-              "description": "Active CBR enforcement mode on the Teamspace COS bucket."
+              "description": "Active CBR enforcement mode on the Workplane COS bucket."
             },
             {
               "key": "repo_webhook_url",
@@ -5596,7 +5580,7 @@
             },
             {
               "key": "repo_webhook_secret",
-              "description": "Secret to enter in the GitHub webhook so Teamspace can verify each delivery."
+              "description": "Secret to enter in the GitHub webhook so Workplane can verify each delivery."
             },
             {
               "key": "orchestrate_registration_status",
@@ -5604,11 +5588,11 @@
             },
             {
               "key": "orchestrate_guided_steps_url",
-              "description": "Guided steps to add Teamspace to watsonx Orchestrate by hand, also the fallback when registration fails."
+              "description": "Guided steps to add Workplane to watsonx Orchestrate by hand, also the fallback when registration fails."
             },
             {
               "key": "repo_next_steps",
-              "description": "How to finish linking the GitHub repo that holds the Teamspace configuration."
+              "description": "How to finish linking the GitHub repo that holds the Workplane configuration."
             }
           ],
           "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.4.1"
@@ -5622,7 +5606,7 @@
           "ignore_readme": true,
           "terraform_version": "1.12.2",
           "working_directory": "solutions/team-console",
-          "short_description": "A ready-to-show Teamspace: sample content, One click starter templates and 24-hour self-destruct. $0 on free plans.",
+          "short_description": "A ready-to-show Workplane: sample content, One click starter templates and 24-hour self-destruct. $0 on free plans.",
           "schematics_env_values": {
             "value": "[{\"name\": \"API_DATA_IS_SENSITIVE\",\"value\": \"true\",\"secure\": false,\"hidden\": true}]"
           },
@@ -5653,21 +5637,21 @@
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Create the Teamspace Trusted Profile and link it to the Code Engine app."
+              "notes": "Create the Workplane Trusted Profile and link it to the Code Engine app."
             },
             {
               "service_name": "user-management",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Grant the Teamspace trusted profile user-management Editor (to invite people) or Viewer when enable_invites = false."
+              "notes": "Grant the Workplane trusted profile user-management Editor (to invite people) or Viewer when enable_invites = false."
             },
             {
               "service_name": "project",
               "role_crns": [
                 "crn:v1:bluemix:public:iam::::role:Administrator"
               ],
-              "notes": "Grant the Users and Admins access groups and the trusted profile access to projects in the Teamspace resource group."
+              "notes": "Grant the Users and Admins access groups and the trusted profile access to projects in the Workplane resource group."
             },
             {
               "service_name": "cloud-object-storage",
@@ -5675,7 +5659,7 @@
                 "crn:v1:bluemix:public:iam::::role:Administrator",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "Create or reuse the COS Lite instance and bucket for Teamspace config, notes, and skills."
+              "notes": "Create or reuse the COS Lite instance and bucket for Workplane config, notes, and skills."
             },
             {
               "service_name": "pm-20",
@@ -5705,7 +5689,7 @@
                 "crn:v1:bluemix:public:iam::::role:Editor",
                 "crn:v1:bluemix:public:iam::::serviceRole:Manager"
               ],
-              "notes": "Create the Code Engine project, secrets, and Teamspace app."
+              "notes": "Create the Code Engine project, secrets, and Workplane app."
             },
             {
               "service_name": "context-based-restrictions",
@@ -5727,7 +5711,7 @@
               },
               {
                 "title": "Roles in IAM",
-                "description": "Users and Admins are IBM Cloud access groups scoped to a dedicated <prefix>-teamspace resource group, easy to clean up."
+                "description": "Users and Admins are IBM Cloud access groups scoped to a dedicated <prefix>-workplane resource group, easy to clean up."
               },
               {
                 "title": "Sign-in",
@@ -5741,11 +5725,11 @@
             "diagrams": [
               {
                 "diagram": {
-                  "caption": "Teamspace Quickstart: what happens",
+                  "caption": "Workplane Quickstart: what happens",
                   "url": "https://raw.githubusercontent.com/bp-brendan/enterprise-vibes/main/reference-architectures/team-console-quickstart.svg",
                   "type": "image/svg+xml"
                 },
-                "description": "1 A presenter opens Teamspace with sample content. 2 Starts a starter template in one click, with a 24-hour self-destruct timer. 3 Asks the AI assistant. 4 Connects a coding agent or watsonx Orchestrate. $0 on free plans."
+                "description": "1 A presenter opens Workplane with sample content. 2 Starts a starter template in one click, with a 24-hour self-destruct timer. 3 Asks the AI assistant. 4 Connects a coding agent or watsonx Orchestrate. $0 on free plans."
               }
             ]
           },
@@ -5786,7 +5770,7 @@
               "type": "string",
               "required": false,
               "hidden": false,
-              "default_value": "Teamspace",
+              "default_value": "Workplane",
               "description": "Display name for your console header, Private Team Catalog, and Users/Admins IAM Access Groups."
             },
             {
@@ -5900,7 +5884,7 @@
               "required": false,
               "hidden": true,
               "default_value": "disabled",
-              "description": "Context-Based Restrictions (CBR) rule mode for the Teamspace storage bucket ($0).",
+              "description": "Context-Based Restrictions (CBR) rule mode for the Workplane storage bucket ($0).",
               "options": [
                 {
                   "displayname": "Enabled (Enforce Code Engine + Admin IPs)",
@@ -5940,7 +5924,7 @@
               "required": false,
               "hidden": true,
               "default_value": true,
-              "description": "Let Admins invite people into the IBM Cloud account from Teamspace. Set to false to add only people already in the account (the app's user-management access drops from Editor to Viewer)."
+              "description": "Let Admins invite people into the IBM Cloud account from Workplane. Set to false to add only people already in the account (the app's user-management access drops from Editor to Viewer)."
             },
             {
               "key": "team_repo",
@@ -5949,7 +5933,7 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "GitHub repo that holds the Teamspace configuration as code: settings, apps, Team Notes, Team Skills and Team Catalog offerings. A new deployment with the same repo starts with the same setup. Leave empty to keep the configuration in the console."
+              "description": "GitHub repo that holds the Workplane configuration as code: settings, apps, Team Notes, Team Skills and Team Catalog offerings. A new deployment with the same repo starts with the same setup. Leave empty to keep the configuration in the console."
             },
             {
               "key": "team_repo_branch",
@@ -5958,7 +5942,7 @@
               "required": false,
               "hidden": true,
               "default_value": "main",
-              "description": "Branch Teamspace reads its configuration from."
+              "description": "Branch Workplane reads its configuration from."
             },
             {
               "key": "team_repo_path",
@@ -5966,7 +5950,7 @@
               "type": "string",
               "required": false,
               "hidden": true,
-              "default_value": "teamspace",
+              "default_value": "workplane",
               "description": "Folder in the repo that holds console.json, notes.md, skills/ and catalog.json."
             },
             {
@@ -5975,7 +5959,7 @@
               "type": "boolean",
               "required": false,
               "default_value": false,
-              "description": "Let Teamspace see every project in the account (read-only Viewer on Projects) so Admins get one-click suggestions of projects to add. Teammates still see only the team's projects."
+              "description": "Let Workplane see every project in the account (read-only Viewer on Projects) so Admins get one-click suggestions of projects to add. Teammates still see only the team's projects."
             },
             {
               "key": "mcp_user_tokens_enabled",
@@ -5992,11 +5976,11 @@
               "type": "boolean",
               "required": false,
               "default_value": true,
-              "description": "Demo mode: fill Home with marked sample projects, Team Notes, a broadcast banner, status and activity, for trying Teamspace or demos. Never touches real IBM Cloud resources or real settings; turning it off removes all sample content. Admins can also switch it in Customize."
+              "description": "Demo mode: fill Home with marked sample projects, Team Notes, a broadcast banner, status and activity, for trying Workplane or demos. Never touches real IBM Cloud resources or real settings; turning it off removes all sample content. Admins can also switch it in Customize."
             },
             {
-              "key": "teamspace_config",
-              "display_name": "Teamspace Settings (JSON)",
+              "key": "workplane_config",
+              "display_name": "Workplane Settings (JSON)",
               "type": "string",
               "required": false,
               "default_value": "{\"ephemeral\":{\"defaultTtlHours\":24,\"maxTtlHours\":72,\"allowNever\":false}}",
@@ -6008,7 +5992,7 @@
               "type": "string",
               "required": false,
               "default_value": "",
-              "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: title, brand.icon, brand.customIconUrl, brand.theme, brand.tokens, brand.iconPack, brand.fonts.text, brand.fonts.headings, brand.fonts.code, assistant.name, assistant.subtitle, assistant.icon, assistant.customIconUrl, homeLayout.order, homeLayout.hidden, apps, shortcuts, skillLabels, assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, activity.adminsOnly, assistant.model, assistant.attachments, mcp.enabled, mcp.userTokens, mcp.oauthEnabled, mcp.oauthMaxSessionDays, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams, ephemeral.defaultTtlHours, ephemeral.maxTtlHours, ephemeral.allowNever, ephemeral.maxActivePerUser, notifications.enabled, notifications.routes, agents.writeEnabled, agents.readOnly, agents.actions.extend_self_destruct, agents.actions.start_project_from_team_catalog, agents.actions.add_team_note, agents.actions.propose_skill, agents.actions.pin_project_output, agents.actions.reorder_apps, agents.actions.post_broadcast, agents.actions.clear_broadcast, orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx, notifications.manageDestinations. The orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx and notifications.manageDestinations keys replace auto_register_orchestrate, orchestrate_write_access, ai_provider, ai_fallback_to_watsonx and event_notifications_manage_destinations at deploy. Locked settings show as \"Locked by Platform Team\" and can't be changed in Teamspace or the team repo."
+              "description": "Optional. The Platform Team's defaults and locks for Admin settings, such as {\"defaults\": {\"assistant.enabled\": false}, \"locked\": [\"assistant.enabled\"]}. Keys: title, brand.icon, brand.customIconUrl, brand.theme, brand.tokens, brand.iconPack, brand.fonts.text, brand.fonts.headings, brand.fonts.code, assistant.name, assistant.subtitle, assistant.icon, assistant.customIconUrl, homeLayout.order, homeLayout.hidden, apps, shortcuts, skillLabels, assistant.enabled, aiMonthlyTokensPerPerson, aiAllowanceRequests, notesMode, sampleData, skillOrder, statusPulse.ciAlerts, statusPulse.repoAlerts, broadcasts.enabled, activity.adminsOnly, assistant.model, assistant.attachments, mcp.enabled, mcp.userTokens, mcp.oauthEnabled, mcp.oauthMaxSessionDays, mcp.scope.projects, mcp.scope.notes, mcp.scope.skills, mcp.scope.diagrams, ephemeral.defaultTtlHours, ephemeral.maxTtlHours, ephemeral.allowNever, ephemeral.maxActivePerUser, notifications.enabled, notifications.routes, agents.writeEnabled, agents.readOnly, agents.actions.extend_self_destruct, agents.actions.start_project_from_team_catalog, agents.actions.add_team_note, agents.actions.propose_skill, agents.actions.pin_project_output, agents.actions.reorder_apps, agents.actions.post_broadcast, agents.actions.clear_broadcast, orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx, notifications.manageDestinations. The orchestrate.autoRegister, orchestrate.writeAccess, assistant.provider, assistant.fallbackToWatsonx and notifications.manageDestinations keys replace auto_register_orchestrate, orchestrate_write_access, ai_provider, ai_fallback_to_watsonx and event_notifications_manage_destinations at deploy. Locked settings show as \"Locked by Platform Team\" and can't be changed in Workplane or the team repo."
             },
             {
               "key": "orchestrate_instance_crn",
@@ -6017,7 +6001,7 @@
               "required": false,
               "hidden": false,
               "default_value": "",
-              "description": "Optional. Paste your watsonx Orchestrate instance CRN (a free trial works) to show Teamspace as a remote MCP server in Orchestrate. Teamspace never creates or changes it."
+              "description": "Optional. Paste your watsonx Orchestrate instance CRN (a free trial works) to show Workplane as a remote MCP server in Orchestrate. Workplane never creates or changes it."
             },
             {
               "key": "slack_webhook_url",
@@ -6026,7 +6010,7 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "Optional Slack incoming webhook URL for Teamspace notifications (approvals, self-destruct timers, project notices, Red Alerts). Kept in the Code Engine secret and never shown again. Admins can also set it in Customize → Notifications."
+              "description": "Optional Slack incoming webhook URL for Workplane notifications (approvals, self-destruct timers, project notices, Red Alerts). Kept in the Code Engine secret and never shown again. Admins can also set it in Customize → Notifications."
             },
             {
               "key": "teams_webhook_url",
@@ -6035,7 +6019,7 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "Optional Microsoft Teams Workflows webhook URL (Teams template \"Send webhook alerts to a channel\") for Teamspace notifications. Office 365 Connector URLs were retired and are refused. Kept in the Code Engine secret; Admins can also set it in Customize → Notifications."
+              "description": "Optional Microsoft Teams Workflows webhook URL (Teams template \"Send webhook alerts to a channel\") for Workplane notifications. Office 365 Connector URLs were retired and are refused. Kept in the Code Engine secret; Admins can also set it in Customize → Notifications."
             },
             {
               "key": "event_notifications_mode",
@@ -6044,7 +6028,7 @@
               "required": false,
               "hidden": true,
               "default_value": "auto",
-              "description": "Optional central routing through IBM Cloud Event Notifications. Off: direct Slack/Teams webhooks only (no added cost). Auto: use an Event Notifications instance already in this region, else create a Lite one (10 topics, 10 subscriptions, 5 destinations, 20 outbound webhooks). Existing: use the instance CRN below. Teamspace registers an API source, creates no topics up front, gets Publisher only on an instance it adopts, and never deletes one.",
+              "description": "Optional central routing through IBM Cloud Event Notifications. Off: direct Slack/Teams webhooks only (no added cost). Auto: use an Event Notifications instance already in this region, else create a Lite one (10 topics, 10 subscriptions, 5 destinations, 20 outbound webhooks). Existing: use the instance CRN below. Workplane registers an API source, creates no topics up front, gets Publisher only on an instance it adopts, and never deletes one.",
               "options": [
                 {
                   "displayname": "Off",
@@ -6067,7 +6051,7 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "CRN of the Event Notifications instance to use when Event Notifications is set to Existing. It must be in the deployment's region. Teamspace never deletes it."
+              "description": "CRN of the Event Notifications instance to use when Event Notifications is set to Existing. It must be in the deployment's region. Workplane never deletes it."
             },
             {
               "key": "event_notifications_manage_destinations",
@@ -6076,7 +6060,7 @@
               "required": false,
               "hidden": true,
               "default_value": false,
-              "description": "Platform Team switch: let Admins manage teamspace- destinations and topics on an adopted Event Notifications instance from Customize → Notifications (Manager role on that one instance; Publisher otherwise). fleet_policy notifications.manageDestinations replaces this input."
+              "description": "Platform Team switch: let Admins manage workplane- destinations and topics on an adopted Event Notifications instance from Customize → Notifications (Manager role on that one instance; Publisher otherwise). fleet_policy notifications.manageDestinations replaces this input."
             },
             {
               "key": "auto_register_orchestrate",
@@ -6085,7 +6069,7 @@
               "required": false,
               "hidden": true,
               "default_value": true,
-              "description": "When the Orchestrate instance CRN is set, the deploy adds Teamspace to that instance as the remote MCP server \"teamspace\" with its own read-only key (\"watsonx Orchestrate (deploy)\", revocable in Teamspace). Best effort: it uses the same API calls as IBM's watsonx Orchestrate ADK and may change while the MCP gateway is in preview. If registration fails the deploy still succeeds and the guided steps apply. Uses the deployer's access to the instance."
+              "description": "When the Orchestrate instance CRN is set, the deploy adds Workplane to that instance as the remote MCP server \"workplane\" with its own read-only key (\"watsonx Orchestrate (deploy)\", revocable in Workplane). Best effort: it uses the same API calls as IBM's watsonx Orchestrate ADK and may change while the MCP gateway is in preview. If registration fails the deploy still succeeds and the guided steps apply. Uses the deployer's access to the instance."
             },
             {
               "key": "orchestrate_write_access",
@@ -6094,7 +6078,7 @@
               "required": false,
               "hidden": true,
               "default_value": false,
-              "description": "With Register in watsonx Orchestrate at Deploy on, Teamspace asks an Admin to create a 7-day write key for Orchestrate in Connect your agent, so agent actions always have a person behind them. The deploy key itself stays read-only and lasts 365 days; a release update issues a fresh one. Off by default."
+              "description": "With Register in watsonx Orchestrate at Deploy on, Workplane asks an Admin to create a 7-day write key for Orchestrate in Connect your agent, so agent actions always have a person behind them. The deploy key itself stays read-only and lasts 365 days; a release update issues a fresh one. Off by default."
             },
             {
               "key": "ai_provider",
@@ -6158,7 +6142,7 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). The CRN of a Secrets Manager secret holding the key (arbitrary secret payload, or an api_key field). Teamspace reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only. Rotate the key in Secrets Manager without redeploying. When set, it takes precedence over LLM API Key."
+              "description": "Optional: use IBM Cloud Secrets Manager instead (central rotation; paid after trial). The CRN of a Secrets Manager secret holding the key (arbitrary secret payload, or an api_key field). Workplane reads it at runtime with its trusted profile, which gets SecretsReader on that one secret only. Rotate the key in Secrets Manager without redeploying. When set, it takes precedence over LLM API Key."
             },
             {
               "key": "rotate_repo_webhook_secret",
@@ -6171,12 +6155,12 @@
             },
             {
               "key": "console_keep_warm",
-              "display_name": "Keep Teamspace Warm (paid)",
+              "display_name": "Keep Workplane Warm (paid)",
               "type": "boolean",
               "required": false,
               "hidden": true,
               "default_value": false,
-              "description": "Off by default to stay $0: the first visit after a quiet spell takes 10–30 seconds. Open Teamspace a minute before a live Orchestrate demo, or switch this on (roughly US$20–25 a month at list price) and off again afterwards."
+              "description": "Off by default to stay $0: the first visit after a quiet spell takes 10–30 seconds. Open Workplane a minute before a live Orchestrate demo, or switch this on (roughly US$20–25 a month at list price) and off again afterwards."
             },
             {
               "key": "ephemeral_teardown_mode",
@@ -6199,7 +6183,7 @@
                   "value": "on"
                 }
               ],
-              "description": "Demo default on: an hourly Code Engine job undeploys projects whose self-destruct timer ran out (24 hours by default, 72 at most, no Never), through IBM Cloud Projects. Only projects tagged teamspace-expires-at are touched. warn-only keeps everything; off removes timers."
+              "description": "Demo default on: an hourly Code Engine job undeploys projects whose self-destruct timer ran out (24 hours by default, 72 at most, no Never), through IBM Cloud Projects. Only projects tagged workplane-expires-at are touched. warn-only keeps everything; off removes timers."
             },
             {
               "key": "team_notes",
@@ -6232,7 +6216,7 @@
               "required": false,
               "hidden": true,
               "default_value": "",
-              "description": "Optional fine-grained GitHub token with Contents and Pull requests (read and write) on the configuration repo only. Kept in the Code Engine secret. Without it Teamspace can only read a public repo."
+              "description": "Optional fine-grained GitHub token with Contents and Pull requests (read and write) on the configuration repo only. Kept in the Code Engine secret. Without it Workplane can only read a public repo."
             },
             {
               "key": "repo_sync_mode",
@@ -6241,7 +6225,7 @@
               "required": false,
               "hidden": true,
               "default_value": "pull-request",
-              "description": "How edits made in Teamspace reach the repo. Pull requests (default): Team Catalog, Team Skill content, rollback and project configuration changes open a pull request; everyday edits (apps, look, notes, pins, AI settings) save at once and commit to the branch in the background. Direct: every change commits to the branch. Read-only: edit on GitHub only. A governance.prRequiredFor list in console.json overrides the pull request list.",
+              "description": "How edits made in Workplane reach the repo. Pull requests (default): Team Catalog, Team Skill content, rollback and project configuration changes open a pull request; everyday edits (apps, look, notes, pins, AI settings) save at once and commit to the branch in the background. Direct: every change commits to the branch. Read-only: edit on GitHub only. A governance.prRequiredFor list in console.json overrides the pull request list.",
               "options": [
                 {
                   "displayname": "Pull requests for governed changes",
@@ -6310,7 +6294,7 @@
               "default_value": "dedicated",
               "options": [
                 {
-                  "displayname": "Dedicated (<prefix>-teamspace-<id>)",
+                  "displayname": "Dedicated (<prefix>-workplane-<id>)",
                   "value": "dedicated"
                 },
                 {
@@ -6318,7 +6302,7 @@
                   "value": "default"
                 }
               ],
-              "description": "Used when Existing Resource Group Name is empty. dedicated: Teamspace creates its own resource group and scopes the Users and Admins access groups and Team Catalog projects to it (Lite accounts fall back to the default group). default: the account's default group. A deployment that already has its own group keeps it, so upgrades never move it."
+              "description": "Used when Existing Resource Group Name is empty. dedicated: Workplane creates its own resource group and scopes the Users and Admins access groups and Team Catalog projects to it (Lite accounts fall back to the default group). default: the account's default group. A deployment that already has its own group keeps it, so upgrades never move it."
             },
             {
               "key": "existing_cos_instance_crn",
@@ -6388,7 +6372,7 @@
             },
             {
               "key": "app_image_reference",
-              "display_name": "Teamspace Container Image",
+              "display_name": "Workplane Container Image",
               "type": "string",
               "required": false,
               "hidden": true,
@@ -6467,8 +6451,8 @@
               "description": "IBM Cloud Terraform provider API visibility."
             },
             {
-              "key": "teamspace_plan",
-              "display_name": "Teamspace plan",
+              "key": "workplane_plan",
+              "display_name": "Workplane plan",
               "type": "string",
               "required": false,
               "hidden": true,
@@ -6479,20 +6463,20 @@
                   "value": "lite"
                 },
                 {
-                  "displayname": "Standard (US$49/month per Teamspace)",
+                  "displayname": "Standard (US$49/month per Workplane)",
                   "value": "standard"
                 }
               ],
-              "description": "Teamspace subscription plan: Lite is free, one per IBM Cloud account; Standard is US$49 a month per Teamspace, billed by the hour. Used only when create_service_instance is true."
+              "description": "Workplane subscription plan: Lite is free, one per IBM Cloud account; Standard is US$49 a month per Workplane, billed by the hour. Used only when create_service_instance is true."
             },
             {
               "key": "create_service_instance",
-              "display_name": "Create Teamspace subscription",
+              "display_name": "Create Workplane subscription",
               "type": "boolean",
               "required": false,
               "hidden": true,
               "default_value": false,
-              "description": "Create the Teamspace subscription (IBM Cloud service instance of \"teamspace\" on teamspace_plan). Off until the Teamspace service is in the IBM Cloud catalog. With Lite, the deploy stops early if the account already has a free Teamspace."
+              "description": "Create the Workplane subscription (IBM Cloud service instance of \"workplane\" on workplane_plan). Off until the Workplane service is in the IBM Cloud catalog. With Lite, the deploy stops early if the account already has a free Workplane."
             }
           ],
           "outputs": [
@@ -6506,11 +6490,11 @@
             },
             {
               "key": "next_step_primary_label",
-              "description": "Primary next-step button label (Open Teamspace)."
+              "description": "Primary next-step button label (Open Workplane)."
             },
             {
               "key": "next_step_primary_url",
-              "description": "Open Teamspace (same as teamspace_url)."
+              "description": "Open Workplane (same as workplane_url)."
             },
             {
               "key": "next_step_secondary_label",
@@ -6521,20 +6505,12 @@
               "description": "The private Team Catalog in the IBM Cloud console."
             },
             {
-              "key": "teamspace_url",
-              "description": "Open Teamspace, your team's home page (bookmark and share it). First visit: use the sensitive teamspace_launch_url instead; later, sign in with your IBM Cloud email. Only Teamspace Users and Admins access group members get in."
+              "key": "workplane_url",
+              "description": "Open Workplane, your team's home page (bookmark and share it). First visit: use the sensitive workplane_launch_url instead; later, sign in with your IBM Cloud email. Only Workplane Users and Admins access group members get in."
             },
             {
-              "key": "teamspace_launch_url",
+              "key": "workplane_launch_url",
               "description": "Sensitive. One-time link that signs the deployer in as Admin on the first visit, without a password. Reveal it in the configuration's Outputs."
-            },
-            {
-              "key": "console_url",
-              "description": "Deprecated: use teamspace_url (same value)."
-            },
-            {
-              "key": "console_launch_url",
-              "description": "Deprecated: use teamspace_launch_url (same value)."
             },
             {
               "key": "team_catalog_id",
@@ -6546,11 +6522,11 @@
             },
             {
               "key": "users_access_group_id",
-              "description": "IAM Access Group ID for Teamspace Users."
+              "description": "IAM Access Group ID for Workplane Users."
             },
             {
               "key": "admins_access_group_id",
-              "description": "IAM Access Group ID for Teamspace Admins."
+              "description": "IAM Access Group ID for Workplane Admins."
             },
             {
               "key": "mcp_endpoint_url",
@@ -6566,11 +6542,11 @@
             },
             {
               "key": "resource_group_id",
-              "description": "ID of the Resource Group hosting Teamspace resources."
+              "description": "ID of the Resource Group hosting Workplane resources."
             },
             {
               "key": "resource_group_note",
-              "description": "Which resource group Teamspace uses and why (for example, the default group on a Lite account)."
+              "description": "Which resource group Workplane uses and why (for example, the default group on a Lite account)."
             },
             {
               "key": "cos_bucket_name",
@@ -6578,7 +6554,7 @@
             },
             {
               "key": "appid_tenant_id",
-              "description": "App ID tenant GUID for Teamspace authentication."
+              "description": "App ID tenant GUID for Workplane authentication."
             },
             {
               "key": "sso_sp_entity_id",
@@ -6594,7 +6570,7 @@
             },
             {
               "key": "cbr_enforcement_mode",
-              "description": "Active CBR enforcement mode on the Teamspace COS bucket."
+              "description": "Active CBR enforcement mode on the Workplane COS bucket."
             },
             {
               "key": "repo_webhook_url",
@@ -6602,7 +6578,7 @@
             },
             {
               "key": "repo_webhook_secret",
-              "description": "Secret to enter in the GitHub webhook so Teamspace can verify each delivery."
+              "description": "Secret to enter in the GitHub webhook so Workplane can verify each delivery."
             },
             {
               "key": "orchestrate_registration_status",
@@ -6610,11 +6586,11 @@
             },
             {
               "key": "orchestrate_guided_steps_url",
-              "description": "Guided steps to add Teamspace to watsonx Orchestrate by hand, also the fallback when registration fails."
+              "description": "Guided steps to add Workplane to watsonx Orchestrate by hand, also the fallback when registration fails."
             },
             {
               "key": "repo_next_steps",
-              "description": "How to finish linking the GitHub repo that holds the Teamspace configuration."
+              "description": "How to finish linking the GitHub repo that holds the Workplane configuration."
             }
           ],
           "release_notes_url": "https://github.com/bp-brendan/enterprise-vibes/releases/tag/tc-v2.4.1"

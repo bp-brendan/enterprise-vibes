@@ -4,7 +4,9 @@
 - Catalog display labels (product and flavor labels, feature titles) are at most 60 characters and never contain
   "IBM Cloud", "Best Practice", "$" or "paid".
 - No @ibm.com addresses or internal IBM hosts in tracked files (allowlist below).
-- No former product name "Team Console" in user-facing strings.
+- No former product names ("Team Console", "Teamspace") in user-facing strings. Internal identifiers that keep the
+  old name (the "teamspace" Partner Center service, the teamspace-broker folder) are lowercase and not matched;
+  CHANGELOGs keep history and a line that says "formerly", "former name" or "legacy" is a migration note.
 """
 import json
 import re
@@ -25,9 +27,17 @@ INTERNAL = re.compile(
 # Files allowed to mention an internal host: detect-secrets' default plugin config, and this checker.
 INTERNAL_ALLOW = {".secrets.baseline", "ci/check_compliance.py"}
 # User-facing places where the former name must not appear (CHANGELOGs keep history; code may migrate old values).
-USER_FACING = ("ibm_catalog.json", "README.md", "docs/", "app/public/", "team-console-app/public/", "team-console-app/config/")
-USER_FACING_SKIP = {"docs/ci.md"}  # names CI job ids, not product copy
-FORMER_NAME = re.compile(r"Team Console", re.I)
+USER_FACING = (
+    "ibm_catalog.json", "README.md", "AGENTS.md", "SECURITY.md", "docs/", "app/public/", "examples/",
+    "team-console-app/public/", "team-console-app/config/", "team-console-app/src/", "team-console-app/default-skills/",
+    "teamspace-broker/src/", "teamspace-broker/README.md", "solutions/", "modules/", "starter-templates/",
+)
+USER_FACING_SKIP = {
+    "docs/ci.md",  # names CI job ids, not product copy
+    "team-console-app/src/iam.js",  # synced from da-kit (ci/check-da-kit.mjs); a code comment, not copy
+}
+FORMER_NAMES = (re.compile(r"Team Console", re.I), re.compile(r"Teamspace"))  # lowercase teamspace = internal ids
+MIGRATION_NOTE = re.compile(r"formerly|former names?|legacy", re.I)
 
 
 def tracked_files():
@@ -67,8 +77,12 @@ def check_files(failures):
                     failures.append(f"{rel}:{n}: internal IBM address or host {m.group(0)!r}")
         if rel.startswith(USER_FACING) and rel not in USER_FACING_SKIP and "CHANGELOG" not in rel:
             for n, line in enumerate(text.splitlines(), 1):
-                if FORMER_NAME.search(line):
-                    failures.append(f"{rel}:{n}: former name 'Team Console' in user-facing text")
+                if MIGRATION_NOTE.search(line):
+                    continue
+                for pattern in FORMER_NAMES:
+                    m = pattern.search(line)
+                    if m:
+                        failures.append(f"{rel}:{n}: former name {m.group(0)!r} in user-facing text")
 
 
 def main():

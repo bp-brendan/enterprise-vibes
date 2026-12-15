@@ -101,7 +101,7 @@ export function safePost(rawUrl, body, { headers = {}, resolver, timeoutMs = TIM
         path: `${u.pathname}${u.search}`,
         method: 'POST',
         lookup: guardedLookup(resolver),
-        headers: { 'Content-Type': 'application/json', 'Content-Length': payload.length, 'User-Agent': 'Teamspace-Notifications/1', ...headers },
+        headers: { 'Content-Type': 'application/json', 'Content-Length': payload.length, 'User-Agent': 'Workplane-Notifications/1', ...headers },
         timeout: timeoutMs
       },
       (res) => {
@@ -135,13 +135,13 @@ export function safePost(rawUrl, body, { headers = {}, resolver, timeoutMs = TIM
  */
 export function signatureHeaders(secret, body, { timestamp = Math.floor(Date.now() / 1000) } = {}) {
   const sig = crypto.createHmac('sha256', String(secret)).update(`${timestamp}.${body}`).digest('hex');
-  return { 'X-Teamspace-Timestamp': String(timestamp), 'X-Teamspace-Signature': `sha256=${sig}` };
+  return { 'X-Workplane-Timestamp': String(timestamp), 'X-Workplane-Signature': `sha256=${sig}` };
 }
 
 /** Receiver-side check (used by tests and shown in the docs): true when the signature matches and is fresh. */
 export function verifySignature(secret, body, headers, { now = Math.floor(Date.now() / 1000), windowSeconds = REPLAY_WINDOW_SECONDS } = {}) {
-  const ts = Number(headers['x-teamspace-timestamp'] ?? headers['X-Teamspace-Timestamp']);
-  const given = String(headers['x-teamspace-signature'] ?? headers['X-Teamspace-Signature'] ?? '');
+  const ts = Number(headers['x-workplane-timestamp'] ?? headers['X-Workplane-Timestamp']);
+  const given = String(headers['x-workplane-signature'] ?? headers['X-Workplane-Signature'] ?? '');
   if (!Number.isFinite(ts) || Math.abs(now - ts) > windowSeconds) return false;
   const want = `sha256=${crypto.createHmac('sha256', String(secret)).update(`${ts}.${body}`).digest('hex')}`;
   return given.length === want.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(want));

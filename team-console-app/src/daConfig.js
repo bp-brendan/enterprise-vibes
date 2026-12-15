@@ -3,10 +3,10 @@ import { catalogJsonFromState, consoleJsonFromConfig, configPatchFromConsoleJson
 import { reconcileTeamCatalogDAs } from './repo/sync.js';
 
 /**
- * Teamspace settings from the deployable architecture's inputs (teamspace_config, team_notes, team_catalog,
- * team_skills). Terraform passes them as one base64 JSON value in TEAMSPACE_DA_CONFIG.
+ * Workplane settings from the deployable architecture's inputs (workplane_config, team_notes, team_catalog,
+ * team_skills). Terraform passes them as one base64 JSON value in WORKPLANE_DA_CONFIG.
  *
- * "Apply when changed": Teamspace keeps a fingerprint of what it last applied. A deploy whose inputs changed applies
+ * "Apply when changed": Workplane keeps a fingerprint of what it last applied. A deploy whose inputs changed applies
  * them, touching only what they set; a deploy with the same inputs leaves the Admins' Customize edits alone.
  * The inputs use the team repo's file formats (console.json, notes.md, catalog.json, skills/<name>/SKILL.md) and are
  * checked by the same validator. When a team repo is connected, the repo is the source of truth and these are skipped.
@@ -18,9 +18,9 @@ export function parseDaConfig(raw) {
   try {
     value = JSON.parse(Buffer.from(text, 'base64').toString('utf8'));
   } catch {
-    throw new Error('TEAMSPACE_DA_CONFIG is not base64-encoded JSON');
+    throw new Error('WORKPLANE_DA_CONFIG is not base64-encoded JSON');
   }
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('TEAMSPACE_DA_CONFIG must be a JSON object');
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('WORKPLANE_DA_CONFIG must be a JSON object');
   const out = {
     console: value.console && typeof value.console === 'object' && !Array.isArray(value.console) ? value.console : null,
     notes: typeof value.notes === 'string' && value.notes.trim() ? value.notes : null,

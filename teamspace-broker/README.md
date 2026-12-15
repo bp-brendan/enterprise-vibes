@@ -1,8 +1,8 @@
-# Teamspace service broker
+# Workplane service broker
 
 An [Open Service Broker API v2](https://github.com/openservicebrokerapi/servicebroker/blob/v2.17/spec.md) broker for the
-**Teamspace** IBM Cloud service (Partner Center *Service* product `teamspace`). It runs on the Cloudflare Workers
-**free plan** with a D1 database, has no runtime dependencies and bills purely on instance existence: Teamspace itself
+**Workplane** IBM Cloud service (Partner Center *Service* product `teamspace`). It runs on the Cloudflare Workers
+**free plan** with a D1 database, has no runtime dependencies and bills purely on instance existence: Workplane itself
 never phones home.
 
 | Plan | Price | Notes |
@@ -40,7 +40,7 @@ never phones home.
   a deleted instance is first disabled (`IBMCLOUD_RECLAMATION_SCHEDULE`, soft delete; a restore re-enables it), and
   the final reclaim arrives as the normal OSB `DELETE`, which soft-deletes the row (`deleted_at`).
 - **Dashboard**: `dashboard_url` points at `/dashboard/:id` on the same Worker, a static page with "open your
-  Teamspace" steps. It reads no data.
+  Workplane" steps. It reads no data.
 - **Dashboard SSO (optional, off)**: with `DASHBOARD_SSO_ENABLED=true`, `DASHBOARD_CLIENT_ID` and the secret
   `DASHBOARD_CLIENT_SECRET` (from Partner Center → Brokers → *Set up IBM Cloud SSO*, redirect URL
   `https://broker.madewithbestpractice.com/dashboard/callback`, or `DASHBOARD_REDIRECT_URI`), the catalog gains
@@ -144,7 +144,7 @@ Hourly prices from the monthly price at 730 hours a month (round to IBM's allowe
 
 | Tier (instance-hours per account per month) | Instance-month equivalent | Price per instance-hour |
 | --- | --- | --- |
-| 0 – 3,650 (first 5 Teamspaces) | US$49 | US$0.0671 |
+| 0 – 3,650 (first 5 Workplanes) | US$49 | US$0.0671 |
 | 3,650 – 14,600 (next 15) | US$39 | US$0.0534 |
 | over 14,600 (21st onward) | US$29 | US$0.0397 |
 

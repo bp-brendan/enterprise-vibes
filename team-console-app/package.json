@@ -1,7 +1,7 @@
 {
   "name": "team-console",
   "version": "2.7.1",
-  "description": "Teamspace — self-contained, AI-ready IBM Cloud team launchpad, project orchestrator, shared MCP server, and team skills registry.",
+  "description": "Workplane — self-contained, AI-ready IBM Cloud team launchpad, project orchestrator, shared MCP server, and team skills registry.",
   "type": "module",
   "main": "src/index.js",
   "engines": {

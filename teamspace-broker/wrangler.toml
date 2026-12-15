@@ -1,4 +1,4 @@
-# Teamspace Open Service Broker: Cloudflare Workers free plan (no Durable Objects, Queues or paid features).
+# Workplane Open Service Broker: Cloudflare Workers free plan (no Durable Objects, Queues or paid features).
 name = "teamspace-broker"
 main = "src/index.js"
 compatibility_date = "2026-12-01"

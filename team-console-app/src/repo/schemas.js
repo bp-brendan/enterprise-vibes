@@ -3,7 +3,7 @@ import { ICON_PACK_IDS } from '../../public/iconPacks.js';
 import { FONT_ROLES, fontsForRole, THEME_IDS } from '../../public/themes.js';
 import { NOTIFICATION_CHANNEL_IDS, NOTIFICATION_EVENT_IDS } from '../../public/notificationEvents.js';
 /**
- * JSON schemas for the Teamspace repo folder, and a small validator for the subset of JSON Schema they use
+ * JSON schemas for the Workplane repo folder, and a small validator for the subset of JSON Schema they use
  * (type, properties, required, additionalProperties, items, enum, const, pattern, minLength, maxLength,
  * minimum, maximum, minItems, maxItems, propertyNames, plus two formats: "https-url" and "catalog-source").
  * Every file read from the repo is checked here before anything is applied.
@@ -64,7 +64,7 @@ export const EVERYDAY_CATEGORIES = ['look', 'apps', 'shortcuts', 'notes', 'pins'
 const tokenMap = { type: 'object', propertyNames: { pattern: TOKEN_KEY_PATTERN }, additionalProperties: { type: 'string', pattern: TOKEN_VALUE_PATTERN }, maxProperties: 60 };
 
 export const CONSOLE_SCHEMA = {
-  $id: 'teamspace/console.json',
+  $id: 'workplane/console.json',
   type: 'object',
   additionalProperties: false,
   required: ['version', 'title'],
@@ -104,7 +104,7 @@ export const CONSOLE_SCHEMA = {
         subtitle: { type: 'string', minLength: 1, maxLength: 80 },
         icon: { enum: ['spark', 'bot', 'brain', 'orbit', 'compass', 'custom'] },
         customIconUrl: { anyOf: [{ const: '' }, httpsUrl] },
-        // The watsonx.ai model Ask uses; Teamspace accepts only the deployment's allowed models.
+        // The watsonx.ai model Ask uses; Workplane accepts only the deployment's allowed models.
         model: { type: 'string', pattern: MODEL_ID_PATTERN },
         // Text attachments in Ask (paste, drop or attach; read in memory for one question, never stored).
         attachments: { type: 'boolean' }
@@ -270,7 +270,7 @@ export const CONSOLE_SCHEMA = {
 
 /**
  * Admin settings, in console.json terms: the one schema shared by Customize, the team repo, the deployment's
- * teamspace_config input and the Platform Team's fleet_policy. Each key is a console.json path; `field` is where
+ * workplane_config input and the Platform Team's fleet_policy. Each key is a console.json path; `field` is where
  * the value lives in the stored console config. Every value schema comes from CONSOLE_SCHEMA.
  */
 const consoleProp = (dotted) => dotted.split('.').reduce((s, k) => s.properties[k], CONSOLE_SCHEMA);
@@ -355,11 +355,11 @@ export const FLEET_EXCLUDED_PATHS = {
 export const FLEET_KEYS = [...ADMIN_SETTING_KEYS, ...Object.keys(DEPLOY_SETTINGS)];
 
 /**
- * The deployment's fleet_policy input: `defaults` (applied when the policy changes, like teamspace_config) and
+ * The deployment's fleet_policy input: `defaults` (applied when the policy changes, like workplane_config) and
  * `locked` (keys Admins can't change in the console, the API or the team repo). A locked key needs a default.
  */
 export const FLEET_POLICY_SCHEMA = {
-  $id: 'teamspace/fleet-policy.json',
+  $id: 'workplane/fleet-policy.json',
   type: 'object',
   additionalProperties: false,
   properties: {
@@ -373,7 +373,7 @@ export const FLEET_POLICY_SCHEMA = {
 };
 
 export const CATALOG_SCHEMA = {
-  $id: 'teamspace/catalog.json',
+  $id: 'workplane/catalog.json',
   type: 'object',
   additionalProperties: false,
   properties: {
@@ -394,7 +394,7 @@ export const CATALOG_SCHEMA = {
           version: { type: 'string', pattern: '^v?\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?$' },
           flavors: { type: 'array', maxItems: 10, items: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,47}$' } },
           repo: { type: 'string', pattern: REPO_PATTERN },
-          // Allow the self-destruct timer for projects started from this template (same as the teamspace:ephemeral_ready tag).
+          // Allow the self-destruct timer for projects started from this template (same as the workplane:ephemeral_ready tag).
           ephemeral: { type: 'boolean' }
         }
       }
@@ -445,18 +445,18 @@ export const CATALOG_SCHEMA = {
 
 export const MAX_SKILL_STEPS = 8;
 export const MAX_SKILL_INPUTS = 5;
-/** Places in Teamspace a skill step can open (`open:`), besides an https `link:`. */
+/** Places in Workplane a skill step can open (`open:`), besides an https `link:`. */
 export const STEP_OPEN_TARGETS = ['work-with-ai', 'mcp-tokens', 'new-project', 'notes'];
 
 export const SKILL_FRONTMATTER_SCHEMA = {
-  $id: 'teamspace/skills/<name>/SKILL.md (frontmatter)',
+  $id: 'workplane/skills/<name>/SKILL.md (frontmatter)',
   type: 'object',
   required: ['name', 'description'],
   properties: {
     name: { type: 'string', pattern: SKILL_NAME_PATTERN },
     description: { type: 'string', minLength: 1, maxLength: 1024 },
     enabled: { type: 'boolean' },
-    // UI-only keys: how Teamspace shows the skill. Stripped when the skill is served over MCP.
+    // UI-only keys: how Workplane shows the skill. Stripped when the skill is served over MCP.
     button_label: { type: 'string', minLength: 1, maxLength: 40 },
     show_in_chat_box: { type: 'boolean' },
     visibility: { enum: ['all', 'admin'] },
@@ -502,7 +502,7 @@ export const SKILL_FRONTMATTER_SCHEMA = {
   }
 };
 
-/** Frontmatter keys that only shape Teamspace's UI; agents reading a skill over MCP never see them. */
+/** Frontmatter keys that only shape Workplane's UI; agents reading a skill over MCP never see them. */
 export const SKILL_UI_KEYS = ['button_label', 'show_in_chat_box', 'visibility', 'starter', 'fallback_mode', 'home_card'];
 
 function typeOf(v) {
@@ -700,7 +700,7 @@ export function stripUiKeys(content) {
   return text.replace(FRONTMATTER_RE, `---\n${lines.join('\n')}\n---\n`);
 }
 
-/** How Teamspace shows a skill, from its frontmatter, with defaults for keys that aren't set. */
+/** How Workplane shows a skill, from its frontmatter, with defaults for keys that aren't set. */
 export function skillUiMeta(content) {
   const fm = parseFrontmatter(content) || {};
   // Required named inputs: the skill button asks for them before running (Ask shows the first as a question).

@@ -5,19 +5,19 @@ import { humanDuration, projectNotices } from '../public/projectNotices.js';
  * Self-destruct timer (code name: ephemeral TTL). Opt-in per team catalog template; the only record is a pair of IBM
  * Cloud tags on the project (no shadow database):
  *
- * - teamspace-expires-at:<ISO UTC, minute precision>   e.g. teamspace-expires-at:2026-12-14T10:00Z
- * - teamspace-owner:<opaque hash of the member id>     never the email itself
+ * - workplane-expires-at:<ISO UTC, minute precision>   e.g. workplane-expires-at:2026-12-14T10:00Z
+ * - workplane-owner:<opaque hash of the member id>     never the email itself
  *
  * The teardown job (APP_ROLE=teardown, DA input ephemeral_teardown_mode) undeploys expired projects' configurations
- * and tags them teamspace-torn-down:<ts>; it never touches a project without the expiry tag.
+ * and tags them workplane-torn-down:<ts>; it never touches a project without the expiry tag.
  */
-export const EXPIRES_TAG = 'teamspace-expires-at';
-export const OWNER_TAG = 'teamspace-owner';
-export const TORN_DOWN_TAG = 'teamspace-torn-down';
-export const TEARDOWN_FAILED_TAG = 'teamspace-teardown-failed';
-export const TEARDOWN_TXN_TAG = 'teamspace-teardown-txn';
+export const EXPIRES_TAG = 'workplane-expires-at';
+export const OWNER_TAG = 'workplane-owner';
+export const TORN_DOWN_TAG = 'workplane-torn-down';
+export const TEARDOWN_FAILED_TAG = 'workplane-teardown-failed';
+export const TEARDOWN_TXN_TAG = 'workplane-teardown-txn';
 /** Private Catalog offering tag that marks a template as eligible. */
-export const EPHEMERAL_READY_TAG = 'teamspace:ephemeral_ready';
+export const EPHEMERAL_READY_TAG = 'workplane:ephemeral_ready';
 export const TEARDOWN_MODES = ['off', 'warn-only', 'on'];
 
 export const HOUR_MS = 60 * 60 * 1000;
@@ -88,7 +88,7 @@ export function selfDestructFromTags(tags = []) {
 /** An opaque, stable owner id: HMAC of the member's id (their sign-in email, lower-cased) with the deployment secret. */
 export function ownerHash(secret, memberId) {
   return crypto
-    .createHmac('sha256', String(secret || 'teamspace-owner'))
+    .createHmac('sha256', String(secret || 'workplane-owner'))
     .update(String(memberId || '').trim().toLowerCase())
     .digest('hex')
     .slice(0, 20);

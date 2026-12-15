@@ -34,7 +34,7 @@ export function fakeIamService(extra = {}) {
 }
 
 /**
- * Start a Teamspace on a random port. Defaults to a production-like (non-demo) config with
+ * Start a Workplane on a random port. Defaults to a production-like (non-demo) config with
  * access groups set, no IAM credentials and no live status fetches.
  */
 export async function startServer(envOverrides = {}, overrides = {}) {
@@ -100,11 +100,11 @@ export function jsonResponse(body, status = 200) {
 /* ---------- Fake GitHub (configuration as code) ---------- */
 
 const FIXTURES_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'repo');
-export const FAKE_GITHUB_TOKEN = 'ghp_teamspaceTestToken0123456789abcdef'; // pragma: allowlist secret
-export const TEST_WEBHOOK_SECRET = 'teamspace-webhook-test-secret'; // pragma: allowlist secret
+export const FAKE_GITHUB_TOKEN = 'ghp_workplaneTestToken0123456789abcdef'; // pragma: allowlist secret
+export const TEST_WEBHOOK_SECRET = 'workplane-webhook-test-secret'; // pragma: allowlist secret
 
 /** Read a fixture folder (test/fixtures/repo/<name>) as `{ '<folder>/<rel>': content }`. */
-export async function loadRepoFixture(name, folder = 'teamspace') {
+export async function loadRepoFixture(name, folder = 'workplane') {
   const root = path.join(FIXTURES_DIR, name);
   const out = {};
   async function walk(dir) {
@@ -120,16 +120,16 @@ export async function loadRepoFixture(name, folder = 'teamspace') {
 
 /** A fetch stub that behaves like api.github.com for one repo (see src/repo/fakeGithub.js). */
 export function fakeGithub(opts = {}) {
-  return createFakeGithub({ repo: 'acme/teamspace-config', token: FAKE_GITHUB_TOKEN, ...opts });
+  return createFakeGithub({ repo: 'acme/workplane-config', token: FAKE_GITHUB_TOKEN, ...opts });
 }
 
 /** Env for a non-demo deployment linked to the fake repo. */
 export function repoEnv(extra = {}) {
   return {
     ...PROD_ENV,
-    TEAM_REPO: 'acme/teamspace-config',
+    TEAM_REPO: 'acme/workplane-config',
     TEAM_REPO_BRANCH: 'main',
-    TEAM_REPO_PATH: 'teamspace',
+    TEAM_REPO_PATH: 'workplane',
     GITHUB_TOKEN: FAKE_GITHUB_TOKEN,
     REPO_WEBHOOK_SECRET: TEST_WEBHOOK_SECRET,
     ...extra

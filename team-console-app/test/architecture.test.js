@@ -174,7 +174,7 @@ test('Schematics read path: the read-only Schematics Reader access only GETs, an
   assert.doesNotMatch(JSON.stringify(r), /S3cr3t|postgres:|apikey|credentials|password/i, 'no attribute values leave the read');
   assert.ok(calls.every((c) => c.method === 'GET'), 'reads only');
   assert.ok(calls.some((c) => c.url.startsWith(config.schematicsApiUrl)), 'reads through Schematics');
-  assert.equal(svc.updateProjectDescription, undefined, 'Teamspace never writes to the IBM Cloud project');
+  assert.equal(svc.updateProjectDescription, undefined, 'Workplane never writes to the IBM Cloud project');
 });
 
 /** A projects service with one real-looking project whose Terraform state the fake returns. */
@@ -381,7 +381,7 @@ test('project tiles: healthy projects show no status pill; anything needing atte
 
 /* ---------- realistic fixtures (minimal Terraform v4 states: types, modules, instances, dependencies, CRNs) ---------- */
 
-const FIXTURES = ['a-tiny-serverless', 'b-teamspace', 'c-vpc-landing-zone', 'd-openshift-vpc', 'e-data-ai', 'f-messy-mix'];
+const FIXTURES = ['a-tiny-serverless', 'b-workplane', 'c-vpc-landing-zone', 'd-openshift-vpc', 'e-data-ai', 'f-messy-mix'];
 const fixture = async (name) => JSON.parse(await fs.readFile(new URL(`./fixtures/architecture/${name}.state.json`, import.meta.url), 'utf8'));
 
 test('module instances: for_each/count module calls stay separate resources, never dropped (landing zone 43 resources)', async () => {

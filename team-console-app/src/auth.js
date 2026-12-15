@@ -187,7 +187,7 @@ export function createAuthManager(
   /** Outside demo mode, sign-in needs the Users access group; without it only admin_emails Admins get in. */
   const membershipUnconfigured = () => !config.demoMode && !config.usersAccessGroupId;
   const NO_GROUP_REASON =
-    "Sign-in is closed: this Teamspace has no users access group (the deployment's USERS_ACCESS_GROUP_ID is empty). An Admin listed in admin_emails can still sign in; ask your Platform Team to redeploy with the access group set.";
+    "Sign-in is closed: this Workplane has no users access group (the deployment's USERS_ACCESS_GROUP_ID is empty). An Admin listed in admin_emails can still sign in; ask your Platform Team to redeploy with the access group set.";
 
   /** Ask IAM for a person's role; every answer IAM gives is remembered (or forgotten) for the outage grace window. */
   async function askIam(normalized) {
@@ -246,7 +246,7 @@ export function createAuthManager(
     const role = roleRaw === 'user' ? 'user' : 'admin';
     return {
       // The User view is a stand-in, not one of the demo team members.
-      email: role === 'admin' ? 'alex@teamspace.example' : 'user@teamspace.example',
+      email: role === 'admin' ? 'alex@workplane.example' : 'user@workplane.example',
       name: role === 'admin' ? 'Alex B.' : 'Artificial User',
       initials: role === 'admin' ? 'BF' : 'AU',
       role,
@@ -461,7 +461,7 @@ export function createAuthManager(
    * revoked or regenerated is never brought back on restart.
    */
   /**
-   * The deploy-time watsonx Orchestrate key: always read-only, 365 days, hash-only. Teamspace can't update Orchestrate's
+   * The deploy-time watsonx Orchestrate key: always read-only, 365 days, hash-only. Workplane can't update Orchestrate's
    * stored credential (its trusted profile has no Orchestrate role, by design), so it can't rotate a short-lived write
    * key on its own; write keys for Orchestrate are created by a person in Connect your agent. A release update issues a
    * fresh deploy key. A deploy write key from an earlier release is downgraded to read-only (never revived if revoked).
@@ -572,7 +572,7 @@ export function createAuthManager(
   }
 
   /**
-   * `resource` is this Teamspace's MCP URL for the request: OAuth access tokens are bound to the resource they were
+   * `resource` is this Workplane's MCP URL for the request: OAuth access tokens are bound to the resource they were
    * issued for (RFC 8707) and expire after an hour; static keys are not bound.
    */
   async function authenticateBearer(raw, { resource = '' } = {}) {
@@ -842,7 +842,7 @@ export function createAuthManager(
         return {
           ok: false,
           status: 403,
-          reason: "Your account is not a member of this Teamspace's IAM Access Group."
+          reason: "Your account is not a member of this Workplane's IAM Access Group."
         };
       }
     }
@@ -869,8 +869,8 @@ export function createAuthManager(
   function requireFreshAdmin(session) {
     requireAdmin(session);
     if (session.iamGrace) {
-      const err = outageError('iam', {}, 'Teamspace');
-      err.message = `${err.message.split(',')[0]}, so Teamspace can’t confirm you’re still an Admin. This action needs a fresh check; try again in a few minutes.`;
+      const err = outageError('iam', {}, 'Workplane');
+      err.message = `${err.message.split(',')[0]}, so Workplane can’t confirm you’re still an Admin. This action needs a fresh check; try again in a few minutes.`;
       throw err;
     }
   }

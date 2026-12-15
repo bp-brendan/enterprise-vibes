@@ -3,7 +3,7 @@
 #   data layer     its own Object Storage bucket, encrypted at rest by default, emptied on destroy
 #   security layer a trusted profile with Writer on that bucket only (no API keys) and a context-based
 #                  restriction so only the Code Engine project reaches the bucket
-# Each resource carries a teamspace:layer:<layer> tag, so Teamspace, Projects and audits can group what a squad runs
+# Each resource carries a workplane:layer:<layer> tag, so Workplane, Projects and audits can group what a squad runs
 # by layer, plus squad:<name> and data:<classification>. Everything is on $0 plans; idle costs nothing.
 
 resource "random_string" "suffix" {
@@ -16,9 +16,9 @@ locals {
   name        = "${var.prefix}-${random_string.suffix.result}"
   common_tags = ["starter:regulated-microservice", "squad:${var.squad}", "data:${var.data_classification}"]
   layer_tags = {
-    app      = concat(local.common_tags, ["teamspace:layer:app"])
-    data     = concat(local.common_tags, ["teamspace:layer:data"])
-    security = concat(local.common_tags, ["teamspace:layer:security"])
+    app      = concat(local.common_tags, ["workplane:layer:app"])
+    data     = concat(local.common_tags, ["workplane:layer:data"])
+    security = concat(local.common_tags, ["workplane:layer:security"])
   }
 
   # Object Storage Lite allows one instance per account: reuse an active one (see the lookup below).
@@ -83,7 +83,7 @@ resource "ibm_cos_bucket" "data" {
   resource_instance_id = local.cos_crn
   region_location      = var.region
   storage_class        = "smart"
-  # Empty the bucket on destroy, so undeploy (and Teamspace's self-destruct timer) always succeeds.
+  # Empty the bucket on destroy, so undeploy (and Workplane's self-destruct timer) always succeeds.
   force_delete = true
 }
 
@@ -191,7 +191,7 @@ resource "ibm_cbr_zone" "service" {
 
 resource "ibm_cbr_rule" "bucket" {
   count            = var.cbr_enforcement_mode != "disabled" ? 1 : 0
-  description      = "Only the ${local.name} zone may reach bucket ${ibm_cos_bucket.data.bucket_name} (teamspace:layer:security)."
+  description      = "Only the ${local.name} zone may reach bucket ${ibm_cos_bucket.data.bucket_name} (workplane:layer:security)."
   enforcement_mode = var.cbr_enforcement_mode
 
   contexts {

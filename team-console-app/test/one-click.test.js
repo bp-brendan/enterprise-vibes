@@ -11,7 +11,7 @@ const OFFERING = {
   id: 'off-1',
   name: 'team-sandbox',
   label: 'Team sandbox',
-  tags: ['teamspace:ephemeral_ready'],
+  tags: ['workplane:ephemeral_ready'],
   kinds: [
     {
       versions: [
@@ -30,7 +30,7 @@ test('oneClickFlavors: a flavor qualifies only when every required input has a d
   assert.deepEqual(oneClickFlavors({ name: 'no-config' }), [], 'no configuration, no claim');
 });
 
-test('this repo’s Teamspace catalog flavors deploy with zero inputs (every input hidden and prefilled)', async () => {
+test('this repo’s Workplane catalog flavors deploy with zero inputs (every input hidden and prefilled)', async () => {
   const json = JSON.parse(await fs.readFile(new URL('../../ibm_catalog.json', import.meta.url), 'utf8'));
   const arch = architectureFromIbmCatalogJson(json, 'team-console');
   assert.ok(arch.oneClickFlavors.length >= 1);
@@ -45,7 +45,7 @@ test('the team catalog marks live private offerings One click from their version
   assert.equal(byName['team-sandbox'].oneClick, true);
   assert.deepEqual(byName['team-sandbox'].oneClickFlavors, ['Quickstart']);
   assert.equal(byName['needs-inputs'].oneClick, false);
-  assert.ok(byName['team-sandbox'].tags.includes('teamspace:ephemeral_ready'));
+  assert.ok(byName['team-sandbox'].tags.includes('workplane:ephemeral_ready'));
   // Curated IBM architectures carry their own input defaults.
   assert.ok(cat.curatedOfferings.every((o) => typeof o.oneClick === 'boolean'));
 });

@@ -52,7 +52,7 @@ export function resolveMentions(mentions, { ctx = {}, members = [], admin = fals
     } else if (m.type === 'person') {
       const p = (members || []).find((x) => String(x.email || '').toLowerCase() === m.id.toLowerCase());
       const name = clip(p?.name || '', 80);
-      if (p && name) add('person', name, `Teammate ${name} (${p.role === 'admin' ? 'Admin' : 'Member'} in this Teamspace).`);
+      if (p && name) add('person', name, `Teammate ${name} (${p.role === 'admin' ? 'Admin' : 'Member'} in this Workplane).`);
     } else if (m.type === 'shortcut') {
       const sc = (cfg.shortcuts || []).find((x) => (x.id || x.url) === m.id && (admin || !x.adminOnly));
       if (sc) add('shortcut', sc.label, `Shortcut ${clip(sc.label, 80)}: ${clip(sc.url, 200)}`);
@@ -66,6 +66,6 @@ export function resolveMentions(mentions, { ctx = {}, members = [], admin = fals
     }
   }
   if (!lines.length) return { resolved, block: '' };
-  const block = `\n\nThe person mentioned these in the question (details from this Teamspace):\n${lines.join('\n')}`;
+  const block = `\n\nThe person mentioned these in the question (details from this Workplane):\n${lines.join('\n')}`;
   return { resolved, block: redactSecrets(block).text };
 }

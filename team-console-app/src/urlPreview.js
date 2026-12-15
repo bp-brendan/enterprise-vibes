@@ -5,7 +5,7 @@ import net from 'node:net';
 import zlib from 'node:zlib';
 
 /**
- * URL previews for custom apps and shortcuts: an Admin pastes an https link and Teamspace reads the page's <head> for
+ * URL previews for custom apps and shortcuts: an Admin pastes an https link and Workplane reads the page's <head> for
  * a name, a description, an icon and a theme colour.
  *
  * The fetch is the risky part (server-side request forgery), so: https on port 443 only, no credentials in the URL,
@@ -19,7 +19,7 @@ import zlib from 'node:zlib';
  */
 
 export const LIMITS = { timeoutMs: 5000, maxBytes: 512 * 1024, maxRedirects: 3, iconBytes: 32 * 1024, iconFetchBytes: 256 * 1024, iconPx: 64 };
-const UA = 'Teamspace-LinkPreview/1.0';
+const UA = 'Workplane-LinkPreview/1.0';
 
 /** A preview error with an Admin-facing message; `blocked` errors are refused before any connection. */
 export class PreviewError extends Error {

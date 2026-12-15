@@ -31,12 +31,12 @@ p="\${url#*/v1/orchestrate}"
 code=200; resp='{}'
 if [ -n "\${FAKE_FAIL:-}" ] && [[ "$method $p" == *"$FAKE_FAIL"* ]]; then code=403
 else case "$method $p" in
-  "GET /connections/applications?app_id=teamspace")
-    if [ "\${FAKE_EXISTING:-}" = 1 ] || [ -f "$FAKE_LOG.created" ]; then resp='{"connection_id":"conn-123","app_id":"teamspace"}'; else code=404; fi ;;
+  "GET /connections/applications?app_id=workplane")
+    if [ "\${FAKE_EXISTING:-}" = 1 ] || [ -f "$FAKE_LOG.created" ]; then resp='{"connection_id":"conn-123","app_id":"workplane"}'; else code=404; fi ;;
   "POST /connections/applications") touch "$FAKE_LOG.created"; code=201 ;;
-  "GET /connections/applications/teamspace/configurations/"*|"GET /connections/applications/runtime_credentials"*)
+  "GET /connections/applications/workplane/configurations/"*|"GET /connections/applications/runtime_credentials"*)
     [ "\${FAKE_EXISTING:-}" = 1 ] || code=404 ;;
-  "GET /toolkits"*) if [ "\${FAKE_EXISTING:-}" = 1 ]; then resp='[{"id":"tk-old","name":"teamspace"}]'; else resp='[]'; fi ;;
+  "GET /toolkits"*) if [ "\${FAKE_EXISTING:-}" = 1 ]; then resp='[{"id":"tk-old","name":"workplane"}]'; else resp='[]'; fi ;;
   "POST /toolkits") resp='{"id":"tk-new"}'; code=201 ;;
 esac; fi
 printf '%s' "$resp" > "$out"
@@ -70,28 +70,28 @@ test('fresh instance: connection, draft+live team bearer config and credentials,
   assert.deepEqual(seq, [
     'GET /connections/applications',
     'POST /connections/applications',
-    'GET /connections/applications/teamspace/configurations/draft',
-    'POST /connections/applications/teamspace/configurations',
+    'GET /connections/applications/workplane/configurations/draft',
+    'POST /connections/applications/workplane/configurations',
     'GET /connections/applications/runtime_credentials',
-    'POST /connections/applications/teamspace/configs/draft/runtime_credentials',
-    'GET /connections/applications/teamspace/configurations/live',
-    'POST /connections/applications/teamspace/configurations',
+    'POST /connections/applications/workplane/configs/draft/runtime_credentials',
+    'GET /connections/applications/workplane/configurations/live',
+    'POST /connections/applications/workplane/configurations',
     'GET /connections/applications/runtime_credentials',
-    'POST /connections/applications/teamspace/configs/live/runtime_credentials',
+    'POST /connections/applications/workplane/configs/live/runtime_credentials',
     'GET /connections/applications',
     'GET /toolkits',
     'POST /toolkits'
   ]);
-  assert.deepEqual(calls[1].body, { app_id: 'teamspace' });
-  assert.deepEqual(calls[3].body, { app_id: 'teamspace', environment: 'draft', preference: 'team', security_scheme: 'bearer_token', sso: false });
+  assert.deepEqual(calls[1].body, { app_id: 'workplane' });
+  assert.deepEqual(calls[3].body, { app_id: 'workplane', environment: 'draft', preference: 'team', security_scheme: 'bearer_token', sso: false });
   assert.equal(calls[7].body.environment, 'live');
   assert.deepEqual(calls[5].body, { runtime_credentials: { token: KEY } });
   const tk = calls.at(-1).body;
-  assert.equal(tk.name, 'teamspace');
+  assert.equal(tk.name, 'workplane');
   assert.deepEqual(tk.mcp.tools, ['*']);
   assert.equal(tk.mcp.server_url, 'https://tc.example/mcp');
   assert.equal(tk.mcp.transport, 'streamable_http');
-  assert.deepEqual(tk.mcp.connections, { teamspace: 'conn-123' });
+  assert.deepEqual(tk.mcp.connections, { workplane: 'conn-123' });
 });
 
 test('re-run: updates configs and credentials with PATCH and replaces the existing toolkit', { skip: !HAVE }, () => {
@@ -100,8 +100,8 @@ test('re-run: updates configs and credentials with PATCH and replaces the existi
   assert.match(stdout, /registered/);
   const seq = calls.map((c) => `${c.method} ${c.path.split('?')[0]}`);
   assert.ok(!seq.includes('POST /connections/applications'));
-  assert.ok(seq.includes('PATCH /connections/applications/teamspace/configurations/live'));
-  assert.ok(seq.includes('PATCH /connections/applications/teamspace/configs/live/runtime_credentials'));
+  assert.ok(seq.includes('PATCH /connections/applications/workplane/configurations/live'));
+  assert.ok(seq.includes('PATCH /connections/applications/workplane/configs/live/runtime_credentials'));
   assert.deepEqual(seq.slice(-2), ['DELETE /toolkits/tk-old', 'POST /toolkits']);
 });
 

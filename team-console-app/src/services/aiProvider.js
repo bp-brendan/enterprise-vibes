@@ -78,7 +78,7 @@ export function createAiProvider(config, { iamClient, store, fetchImpl = globalT
   /** When this Code Engine key first appeared (an HMAC fingerprint in _meta, so the key itself is never stored). */
   async function codeEngineKeySetAt(key) {
     if (!key || !store?.getAiProviderState) return null;
-    const fingerprint = crypto.createHmac('sha256', config.sessionSecret || 'teamspace').update(key).digest('hex').slice(0, 24);
+    const fingerprint = crypto.createHmac('sha256', config.sessionSecret || 'workplane').update(key).digest('hex').slice(0, 24);
     const state = (await store.getAiProviderState().catch(() => ({}))) || {};
     if (state.fingerprint === fingerprint && state.keySetAt) return state.keySetAt;
     const keySetAt = new Date(now()).toISOString();

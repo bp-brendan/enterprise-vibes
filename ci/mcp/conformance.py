@@ -1,6 +1,6 @@
-"""MCP conformance: drive a running Teamspace with the official Python `mcp` SDK client.
+"""MCP conformance: drive a running Workplane with the official Python `mcp` SDK client.
 
-watsonx Orchestrate and most Python agents use this SDK, so CI runs it against a local Teamspace in DEMO_MODE
+watsonx Orchestrate and most Python agents use this SDK, so CI runs it against a local Workplane in DEMO_MODE
 (no token needed there) with both the 1.x and 2.x SDK lines. Usage: python conformance.py http://127.0.0.1:8181/mcp
 Exit code is non-zero on any failure.
 """
@@ -42,7 +42,7 @@ async def main(url):
         read, write = streams[0], streams[1]
         async with ClientSession(read, write) as session:
             init = await asyncio.wait_for(session.initialize(), step)
-            check(a(init, "serverInfo").name == "Teamspace", f"initialize -> {a(init, "serverInfo").name} ({a(init, "protocolVersion")})")
+            check(a(init, "serverInfo").name == "Workplane", f"initialize -> {a(init, "serverInfo").name} ({a(init, "protocolVersion")})")
             check(init.capabilities.tools is not None, "server advertises tools")
 
             tools = await asyncio.wait_for(session.list_tools(), step)

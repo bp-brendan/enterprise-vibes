@@ -1,5 +1,5 @@
 /**
- * Teamspace configuration as code: keeps the console in step with a folder in the team's GitHub repo.
+ * Workplane configuration as code: keeps the console in step with a folder in the team's GitHub repo.
  *
  * - Import (on start, on a webhook push to the branch, on "Sync now"): read the folder at the branch head,
  *   validate every file, and apply it all or nothing. A console value changed since the last sync is kept
@@ -40,8 +40,8 @@ import { createFakeGithub } from './fakeGithub.js';
 import { createGithubClient, isValidBranch, isValidFolder, isValidRepoName } from './github.js';
 import { architectureFromIbmCatalogJson, hasTeamSettings, sanitizeTeamSettings } from '../services/ibmCatalog.js';
 
-export const DEMO_WEBHOOK_SECRET = 'teamspace-demo-webhook-secret'; // pragma: allowlist secret
-export const DEMO_REPO_NAME = 'demo-team/teamspace-config';
+export const DEMO_WEBHOOK_SECRET = 'workplane-demo-webhook-secret'; // pragma: allowlist secret
+export const DEMO_REPO_NAME = 'demo-team/workplane-config';
 const INSIGHTS_TTL_MS = 2 * 60 * 1000;
 const CAPABILITY_TTL_MS = 5 * 60 * 1000;
 const PENDING_REFRESH_MS = 2 * 60 * 1000;
@@ -67,7 +67,7 @@ function shortId() {
   return crypto.randomBytes(3).toString('hex');
 }
 
-function isTeamspaceFile(rel) {
+function isWorkplaneFile(rel) {
   return REPO_FILES.includes(rel) || /^skills\/[^/]+\/SKILL\.md$/.test(rel);
 }
 
@@ -176,7 +176,7 @@ export function createRepoSync({
     return {
       repo,
       branch: o?.branch || config.teamRepoBranch || 'main',
-      path: o?.path || config.teamRepoPath || 'teamspace',
+      path: o?.path || config.teamRepoPath || 'workplane',
       mode: o?.mode || config.repoSyncMode || 'pull-request',
       source: o ? 'settings' : demoGithub ? 'demo' : 'deploy'
     };
@@ -386,7 +386,7 @@ export function createRepoSync({
     return keep;
   }
 
-  async function importLocked({ actor = 'Teamspace', reason = 'sync', force = false } = {}) {
+  async function importLocked({ actor = 'Workplane', reason = 'sync', force = false } = {}) {
     const conn = await getConnection();
     if (!conn) return { connected: false };
     let read;
@@ -465,22 +465,22 @@ export function createRepoSync({
 
   function prBody({ who, what, changes, conn, extra = '', lead = '' }) {
     return [
-      lead || `**${who}** made this change in Teamspace: ${what}.`,
+      lead || `**${who}** made this change in Workplane: ${what}.`,
       '',
       'Files in this pull request:',
       ...changes.map((c) => `- \`${c.path}\`${c.content === null ? ' (removed)' : ''}`),
       '',
       extra,
-      `Merging applies the change: Teamspace imports \`${conn.path}/\` from \`${conn.branch}\` when the push reaches its webhook. Until then Teamspace keeps using the current configuration.`,
+      `Merging applies the change: Workplane imports \`${conn.path}/\` from \`${conn.branch}\` when the push reaches its webhook. Until then Workplane keeps using the current configuration.`,
       '',
-      '_Opened by Teamspace. Secrets, tokens and member emails are never written to this repo._'
+      '_Opened by Workplane. Secrets, tokens and member emails are never written to this repo._'
     ]
       .filter((line, i, arr) => !(line === '' && arr[i - 1] === ''))
       .join('\n');
   }
 
   async function openPullRequest({ conn, gh, head, changes, message, branchSlug, body, sections, who }) {
-    const branchName = `teamspace/${branchSlug}-${shortId()}`;
+    const branchName = `workplane/${branchSlug}-${shortId()}`;
     const sha = await gh.createCommit({ parent: head, changes, message });
     await gh.createBranch(branchName, sha);
     const pr = await gh.createPull({ title: message, body, head: branchName, base: conn.branch });
@@ -495,7 +495,7 @@ export function createRepoSync({
    */
   async function submitChange({ conn, gh, head, changes, what, actor, review, sections, applyLocally, categories = [] }) {
     const who = displayName(actor);
-    const message = `Teamspace: ${what} (by ${who})`;
+    const message = `Workplane: ${what} (by ${who})`;
     if (!review) {
       const sha = await gh.createCommit({ parent: head, changes, message });
       await gh.updateBranch(conn.branch, sha);
@@ -676,7 +676,7 @@ export function createRepoSync({
           return record({ ok: true, commitSha: null });
         }
         const labels = EVERYDAY_CATEGORIES.filter((c) => touched.has(c)).map((c) => CATEGORY_LABELS[c]);
-        const message = `Teamspace: sync ${listText(labels)} (by ${who})`;
+        const message = `Workplane: sync ${listText(labels)} (by ${who})`;
         const sha = await gh.createCommit({ parent: head, changes, message });
         await gh.updateBranch(conn.branch, sha);
         await store.updateRepoState((s) => {
@@ -740,11 +740,11 @@ export function createRepoSync({
       const gh = client(conn);
       const { commit: head, files: repoFiles } = await gh.readFolder(conn.branch, conn.path);
       const after = filesFromModel(await currentModel(), { repoPath: conn.path });
-      const rel = diffFiles(repoFiles, after).filter((c) => c.content !== null || isTeamspaceFile(c.path));
+      const rel = diffFiles(repoFiles, after).filter((c) => c.content !== null || isWorkplaneFile(c.path));
       if (!rel.length) return { noChange: true };
       const changes = rel.map((c) => ({ path: `${conn.path}/${c.path}`, content: c.content }));
       const who = displayName(actor);
-      const message = `Teamspace: export the current console (by ${who})`;
+      const message = `Workplane: export the current console (by ${who})`;
       const { record, sha } = await openPullRequest({
         conn,
         gh,
@@ -752,7 +752,7 @@ export function createRepoSync({
         changes,
         message,
         branchSlug: 'export',
-        body: prBody({ who, changes, conn, lead: `**${who}** exported the whole Teamspace configuration to this repo.` }),
+        body: prBody({ who, changes, conn, lead: `**${who}** exported the whole Workplane configuration to this repo.` }),
         sections: sectionsForChanges(rel),
         who
       });
@@ -788,7 +788,7 @@ export function createRepoSync({
       if (!rel.length) return { noChange: true };
       const changes = rel.map((c) => ({ path: `${conn.path}/${c.path}`, content: c.content }));
       const short = old.commit.sha.slice(0, 7);
-      const message = `Teamspace: roll back to ${short} (by ${who})`;
+      const message = `Workplane: roll back to ${short} (by ${who})`;
       if (!governedList(conn, await store.getRepoState()).includes('rollback')) {
         const newSha = await gh.createCommit({ parent: current.commit, changes, message });
         await gh.updateBranch(conn.branch, newSha);
@@ -830,11 +830,11 @@ export function createRepoSync({
     }
     const repo = String(input?.repo || '').trim().replace(/^https:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/\/+$/, '');
     const branch = String(input?.branch || 'main').trim();
-    const path = String(input?.path || 'teamspace').trim().replace(/^\/+|\/+$/g, '');
+    const path = String(input?.path || 'workplane').trim().replace(/^\/+|\/+$/g, '');
     const mode = String(input?.mode || 'pull-request').trim();
     if (!isValidRepoName(repo)) throw httpError(400, 'Repo must look like "owner/name".');
     if (!isValidBranch(branch)) throw httpError(400, 'Branch name is not valid.');
-    if (!isValidFolder(path)) throw httpError(400, 'Folder must be a relative path like "teamspace".');
+    if (!isValidFolder(path)) throw httpError(400, 'Folder must be a relative path like "workplane".');
     if (!['pull-request', 'direct', 'read-only'].includes(mode)) throw httpError(400, 'Mode must be pull-request, direct or read-only.');
     const prev = await getConnection();
     const sameRepo = prev && prev.repo === repo && prev.branch === branch && prev.path === path;
@@ -875,7 +875,7 @@ export function createRepoSync({
     return { ok: false, reason: 'mismatch' };
   }
 
-  const SELF_TEST_PREFIX = 'teamspace-self-test-';
+  const SELF_TEST_PREFIX = 'workplane-self-test-';
 
   /** Records the last webhook delivery in the repo state (survives restarts and scale to zero). Never throws. */
   function noteDelivery(event, outcome, detail = '', extra = {}) {
@@ -974,7 +974,7 @@ export function createRepoSync({
     if (!secret) {
       out.selfTest = { ok: false, detail: 'No webhook secret is configured (REPO_WEBHOOK_SECRET).' };
     } else {
-      const body = JSON.stringify({ zen: 'Teamspace self-test', hook_id: 0 });
+      const body = JSON.stringify({ zen: 'Workplane self-test', hook_id: 0 });
       const sig = `sha256=${crypto.createHmac('sha256', secret).update(body).digest('hex')}`;
       try {
         const res = await selfFetch(url, {
@@ -987,12 +987,12 @@ export function createRepoSync({
           ? { ok: true, status: res.status, detail: 'The payload URL answered and accepted a ping signed with the current secret.' }
           : { ok: false, status: res.status, detail: res.status === 401 ? 'The payload URL rejected the signature.' : `The payload URL answered ${res.status}.` };
       } catch {
-        out.selfTest = { ok: false, detail: `Teamspace could not reach its own payload URL (${url}).` };
+        out.selfTest = { ok: false, detail: `Workplane could not reach its own payload URL (${url}).` };
       }
     }
     const conn = await getConnection();
     if (!conn) out.github = { ok: false, detail: 'No repo is linked.' };
-    else if (!token) out.github = { ok: false, detail: 'No GitHub token is configured, so Teamspace cannot read the webhook from GitHub. Check Recent Deliveries in the repo settings instead.' };
+    else if (!token) out.github = { ok: false, detail: 'No GitHub token is configured, so Workplane cannot read the webhook from GitHub. Check Recent Deliveries in the repo settings instead.' };
     else {
       try {
         const gh = client(conn);
@@ -1131,7 +1131,7 @@ export function createRepoSync({
         blocks.push({
           id: 'repo-config',
           tone: 'yellow',
-          badge: 'Teamspace repo',
+          badge: 'Workplane repo',
           text: st.lastError.kind === 'invalid' ? `Config at ${String(st.lastError.commitSha || '').slice(0, 7)} not applied: ${st.lastError.errors?.[0]?.file || ''} ${st.lastError.errors?.[0]?.message || ''}`.trim() : st.lastError.message,
           actionType: 'external',
           url: st.lastError.url || folderUrl(conn)
@@ -1142,8 +1142,8 @@ export function createRepoSync({
         blocks.push({
           id: 'repo-background-sync',
           tone: 'neutral',
-          badge: 'Teamspace repo',
-          text: "Recent edits are saved here but haven't reached the repo yet; Teamspace retries on the next edit.",
+          badge: 'Workplane repo',
+          text: "Recent edits are saved here but haven't reached the repo yet; Workplane retries on the next edit.",
           actionType: 'external',
           url: folderUrl(conn)
         });
@@ -1191,7 +1191,7 @@ export function createRepoSync({
   /** What agents may see (MCP `get_team_repo`). */
   async function describeForAgents() {
     const conn = await getConnection();
-    if (!conn) return { connected: false, note: 'No GitHub repo is linked to this Teamspace.' };
+    if (!conn) return { connected: false, note: 'No GitHub repo is linked to this Workplane.' };
     const st = await store.getRepoState();
     return {
       connected: true,
@@ -1205,7 +1205,7 @@ export function createRepoSync({
       lastError: st.lastError ? st.lastError.message : null,
       pendingPullRequests: (st.pendingPrs || []).map((p) => ({ number: p.number, url: p.url, title: p.title, sections: p.sections })),
       howToChange:
-        'Propose changes as pull requests to this folder; Teamspace applies them after merge. Everyday console edits (look, apps, shortcuts, AI settings, notes, pins, skill switches) commit straight to the branch unless listed in prRequiredFor. MCP tokens are read-only.'
+        'Propose changes as pull requests to this folder; Workplane applies them after merge. Everyday console edits (look, apps, shortcuts, AI settings, notes, pins, skill switches) commit straight to the branch unless listed in prRequiredFor. MCP tokens are read-only.'
     };
   }
 

@@ -134,13 +134,13 @@ export function buildDefaultShortcuts(config, manifest = BUNDLED_LINKS) {
 export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
   return {
     version: 1,
-    title: config.teamName || 'Teamspace',
+    title: config.teamName || 'Workplane',
     brandIcon: 'team',
     customBrandIconUrl: '',
     aiEnabled: config.watsonxEnabled !== false,
     mcpUserTokensEnabled: config.mcpUserTokensEnabled !== false,
     aiMonthlyTokensPerPerson: Number.isInteger(config.aiMonthlyTokensPerPerson) ? config.aiMonthlyTokensPerPerson : 30000,
-    // Sample projects next to the real ones, for trying Teamspace out (Customize → Content & layout, or the DA).
+    // Sample projects next to the real ones, for trying Workplane out (Customize → Content & layout, or the DA).
     sampleData: false,
     // People who run out of AI tokens can ask an Admin for more (Customize → AI). Admins can turn it off.
     aiAllowanceRequests: true,
@@ -149,16 +149,16 @@ export function buildDefaultConfig(config, manifest = BUNDLED_LINKS) {
     // Governed agent writes (Customize → AI → Agent actions): off until an Admin turns them on.
     agents: { writeEnabled: false, readOnly: false, actions: { ...DEFAULT_AGENTS_POLICY.actions } },
     notifications: { enabled: true, routes: defaultRoutes() },
-    // Projects outside Teamspace's resource group that an Admin added (by ID).
+    // Projects outside Workplane's resource group that an Admin added (by ID).
     importedProjects: [],
-    assistantName: 'Teamspace',
+    assistantName: 'Workplane',
     assistantSubtitle: DEFAULT_ASK_SUBTITLE,
     assistantIcon: 'spark',
     customAssistantIconUrl: '',
     enabledSkills: [...DEFAULT_ENABLED_SKILLS],
     loginUi: {
       headerColor: '#0f62fe',
-      tabTitle: config.teamName || 'Teamspace',
+      tabTitle: config.teamName || 'Workplane',
       footnote: 'Sign in with your team credentials to access your IBM Cloud workspace.',
       logoDataUrl: ''
     },

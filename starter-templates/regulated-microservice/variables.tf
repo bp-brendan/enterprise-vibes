@@ -29,7 +29,7 @@ variable "region" {
 
 variable "resource_group_name" {
   type        = string
-  description = "Resource group to deploy into. Empty uses the account's default group. Teamspace projects usually pass the team's group."
+  description = "Resource group to deploy into. Empty uses the account's default group. Workplane projects usually pass the team's group."
   default     = ""
   nullable    = false
 }

@@ -25,7 +25,7 @@ test('the curated table maps resource types to feed names, with a fuzzy fallback
   assert.deepEqual(noticeServiceLabels('Degraded Code Engine and Object Storage'), ['Code Engine', 'Object Storage']);
 });
 
-test('notices match projects by deployed service type and region; Teamspace, apps and platform too', () => {
+test('notices match projects by deployed service type and region; Workplane, apps and platform too', () => {
   const fp = buildTeamFootprint({ projects: PROJECTS, resourcesByProject: RESOURCES, apps: [{ id: 'ce', name: 'Cloudant', statusKeywords: ['cloudant'] }], deploymentRegion: 'us-south' });
   const at = (title, regions = [], isGlobal = false) => matchNotice(notice(title), fp, { noticeRegions: new Set(regions), isGlobal });
 
@@ -36,7 +36,7 @@ test('notices match projects by deployed service type and region; Teamspace, app
   assert.equal(at('VPC load balancer errors in jp-tok', ['jp-tok']).matched, false, 'service used, region not');
   assert.equal(at('Object Storage slow in us-east', ['us-east']).matched, false);
   assert.equal(at('Event Widgets delays in eu-de', ['eu-de']).label, 'Affects media · eu-de', 'fuzzy match');
-  assert.equal(at('Code Engine builds failing in us-south', ['us-south']).label, 'Affects Teamspace · us-south');
+  assert.equal(at('Code Engine builds failing in us-south', ['us-south']).label, 'Affects Workplane · us-south');
   assert.equal(at('Cloudant slow writes in Frankfurt', ['eu-de']).label, 'Affects Cloudant · eu-de');
   assert.equal(at('IAM token delays', [], true).label, 'Affects all IBM Cloud work');
   assert.equal(at('Db2 Warehouse degraded globally', [], true).matched, false);

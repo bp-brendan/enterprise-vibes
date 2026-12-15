@@ -5,7 +5,7 @@ import { fakeIamService, PROD_ENV, startServer } from './helpers.js';
 import { privateUseScheme, validRedirectUri } from '../src/oauth.js';
 
 // MCP authorization (2025-06-18): discovery, dynamic client registration, authorization code + PKCE with a consent
-// screen after Teamspace sign-in, rotating refresh tokens, revocation and policy gates, driven by a fake client.
+// screen after Workplane sign-in, rotating refresh tokens, revocation and policy gates, driven by a fake client.
 
 const REDIRECT = 'http://127.0.0.1:33418/callback';
 const b64url = (buf) => Buffer.from(buf).toString('base64url');
@@ -103,7 +103,7 @@ test('redirect URIs: RFC 8252 private-use schemes (reverse-DNS or allowlisted), 
 test('a Cursor-style private-use redirect completes with PKCE S256 and exact matching', async () => {
   const srv = await start();
   try {
-    const CURSOR = 'cursor://anysphere.cursor-retrieval/oauth/user-teamspace/callback';
+    const CURSOR = 'cursor://anysphere.cursor-retrieval/oauth/user-workplane/callback';
     const client = await (await register(srv, { client_name: 'Cursor', redirect_uris: [CURSOR] })).json();
     assert.match(client.client_id, /^tcc_/);
     const { verifier, challenge } = pkce();
@@ -186,7 +186,7 @@ test('end to end: sign-in, consent, code + PKCE, MCP calls, and tokens stay off 
   try {
     const client = await (await register(srv)).json();
     const { verifier, challenge } = pkce();
-    // Not signed in: off to the Teamspace sign-in, which brings the person back to this consent request.
+    // Not signed in: off to the Workplane sign-in, which brings the person back to this consent request.
     const anon = await fetch(authorizeUrl(srv, client.client_id, { challenge }), { redirect: 'manual' });
     assert.equal(anon.status, 302);
     const login = new URL(anon.headers.get('location'), srv.baseUrl);
@@ -220,8 +220,8 @@ test('end to end: sign-in, consent, code + PKCE, MCP calls, and tokens stay off 
     assert.equal((await fetch(`${srv.baseUrl}/api/me`, { headers: { Authorization: `Bearer ${tokens.access_token}` } })).status, 403);
     // A refresh token is not an access token.
     assert.equal((await mcpCall(srv, tokens.refresh_token)).status, 401);
-    // Audience binding: the token only works for the Teamspace MCP URL it was issued for.
-    assert.equal((await mcpCall(srv, tokens.access_token, 'tools/list', { 'X-Forwarded-Host': 'other-teamspace.example' })).status, 401);
+    // Audience binding: the token only works for the Workplane MCP URL it was issued for.
+    assert.equal((await mcpCall(srv, tokens.access_token, 'tools/list', { 'X-Forwarded-Host': 'other-workplane.example' })).status, 401);
 
     // Hashed at rest; listed with the keys and as a connected agent.
     const raw = JSON.stringify(await srv.store.getMcpTokens());
@@ -361,7 +361,7 @@ test('scope and write gating: mcp:write only with agent actions on; members foll
   const srv = await start();
   try {
     const off = await connect(srv, { scope: 'mcp:read mcp:write' });
-    assert.match(off.html, /agent actions are off in this Teamspace/);
+    assert.match(off.html, /agent actions are off in this Workplane/);
     assert.equal(off.tokens.scope, 'mcp:read');
 
     const put = await fetch(`${srv.baseUrl}/api/config`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Cookie: admin(srv) }, body: JSON.stringify({ agents: { writeEnabled: true } }) });
@@ -420,7 +420,7 @@ test('policy: mcp.oauthEnabled off hides OAuth and stops existing sign-ins; oaut
     assert.equal(Math.round((Date.parse(rec.expiresAt) - Date.parse(rec.createdAt)) / 86400000), 3);
     const me = await (await fetch(`${srv.baseUrl}/api/me`, { headers: { Cookie: admin(srv) } })).json();
     assert.equal(me.mcpOauthEnabled, true);
-    assert.match(me.agentOauthPrompt, /claude mcp add --transport http teamspace .*\/mcp/);
+    assert.match(me.agentOauthPrompt, /claude mcp add --transport http workplane .*\/mcp/);
     assert.doesNotMatch(me.agentOauthPrompt, /tc_mcp_|Authorization: Bearer/);
 
     const put = await fetch(`${srv.baseUrl}/api/config`, { method: 'PUT', headers: { 'Content-Type': 'application/json', Cookie: admin(srv) }, body: JSON.stringify({ mcpOauthEnabled: false }) });
@@ -454,7 +454,7 @@ test('registration and token requests are rate-limited', async () => {
 test('sign-in returns only to the consent page (no open redirect); Connect your agent defaults to the sign-in path', async () => {
   const { createAuthManager } = await import('../src/auth.js');
   const auth = createAuthManager({ appIdOauthServerUrl: 'https://appid.example/oauth/v4/t', appIdClientId: 'cid', appIdClientSecret: 'sec', sessionSecret: 'x'.repeat(32), adminEmails: [] }, { store: null }); // pragma: allowlist secret
-  const req = { headers: { host: 'teamspace.example' } };
+  const req = { headers: { host: 'workplane.example' } };
   const cookieOf = async (back) => decodeURIComponent((await auth.createOidcLogin(req, true, back)).cookie.split(';')[0].split('=')[1]);
   assert.equal(auth.verifyValue('oidc', await cookieOf('/oauth/authorize?client_id=tcc_x&state=1')).r, '/oauth/authorize?client_id=tcc_x&state=1');
   for (const bad of ['https://evil.example/', '//evil.example/oauth/authorize?', '/api/me', '/oauth/authorize?a=b c']) {

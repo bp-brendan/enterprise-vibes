@@ -92,14 +92,14 @@ test('typeahead (listbox, the "/" skills): options, Tab picks, rows keep their h
 
 const CTX = {
   consoleConfig: {
-    apps: [{ id: 'grafana', name: 'Grafana', url: 'https://grafana.teamspace.example', visibility: 'included' }, { id: 'secret-app', name: 'Hidden', url: 'https://x.example', visibility: 'excluded' }],
+    apps: [{ id: 'grafana', name: 'Grafana', url: 'https://grafana.workplane.example', visibility: 'included' }, { id: 'secret-app', name: 'Hidden', url: 'https://x.example', visibility: 'excluded' }],
     shortcuts: [{ id: 'iam', label: 'Access groups', url: 'https://cloud.ibm.com/iam/groups' }, { id: 'billing', label: 'Billing', url: 'https://cloud.ibm.com/billing', adminOnly: true }]
   },
-  projects: [{ id: 'p1', name: 'dev-sandbox-vpc', region: 'us-south', statusLabel: 'Deployed', outputs: [{ key: 'gateway_url', value: 'https://gw.teamspace.example', sensitive: false }, { key: 'db_password', value: 'hunter2hunter2', sensitive: true }] }], // pragma: allowlist secret
+  projects: [{ id: 'p1', name: 'dev-sandbox-vpc', region: 'us-south', statusLabel: 'Deployed', outputs: [{ key: 'gateway_url', value: 'https://gw.workplane.example', sensitive: false }, { key: 'db_password', value: 'hunter2hunter2', sensitive: true }] }], // pragma: allowlist secret
   skills: [{ name: 'what-needs-attention', summary: 'Triage' }, { name: 'admin-only', visibility: 'admin' }],
   catalog: { privateOfferings: [{ id: 'vpc', label: 'VPC Landing Zone', shortDescription: 'A secure VPC' }] }
 };
-const MEMBERS = [{ email: 'maya@teamspace.example', name: 'Maya Lopez', role: 'admin' }];
+const MEMBERS = [{ email: 'maya@workplane.example', name: 'Maya Lopez', role: 'admin' }];
 
 test('mentions: resolved from what the person can see; people by name and role, never email; sensitive outputs never', () => {
   const list = cleanMentions([
@@ -108,7 +108,7 @@ test('mentions: resolved from what the person can see; people by name and role, 
     { type: 'output', id: 'p1:db_password', label: 'db_password' },
     { type: 'app', id: 'grafana', label: 'Grafana' },
     { type: 'app', id: 'secret-app', label: 'Hidden' },
-    { type: 'person', id: 'maya@teamspace.example', label: 'Maya-Lopez' },
+    { type: 'person', id: 'maya@workplane.example', label: 'Maya-Lopez' },
     { type: 'shortcut', id: 'billing', label: 'Billing' },
     { type: 'catalog', id: 'vpc', label: 'VPC' },
     { type: 'bogus', id: 'x' }
@@ -117,10 +117,10 @@ test('mentions: resolved from what the person can see; people by name and role, 
   const member = resolveMentions(list, { ctx: CTX, members: MEMBERS, admin: false });
   assert.deepEqual(member.resolved.map((r) => r.type), ['project', 'output', 'app', 'person', 'catalog']);
   assert.match(member.block, /Project dev-sandbox-vpc: us-south, Deployed/);
-  assert.match(member.block, /Output gateway_url of project dev-sandbox-vpc: https:\/\/gw\.teamspace\.example/);
-  assert.match(member.block, /Teammate Maya Lopez \(Admin in this Teamspace\)/);
-  assert.ok(!member.block.includes('@teamspace.example') || !member.block.includes('maya@'), 'no email');
-  assert.ok(!member.block.includes('maya@teamspace.example'));
+  assert.match(member.block, /Output gateway_url of project dev-sandbox-vpc: https:\/\/gw\.workplane\.example/);
+  assert.match(member.block, /Teammate Maya Lopez \(Admin in this Workplane\)/);
+  assert.ok(!member.block.includes('@workplane.example') || !member.block.includes('maya@'), 'no email');
+  assert.ok(!member.block.includes('maya@workplane.example'));
   assert.ok(!member.block.includes('hunter2'), 'sensitive output never added');
   assert.ok(!member.block.includes('Hidden') && !member.block.includes('Billing'), 'hidden app and admin-only shortcut skipped for members');
   const admin = resolveMentions(list, { ctx: CTX, members: MEMBERS, admin: true });
@@ -136,7 +136,7 @@ test('Ask with mentions: details added for that question and listed back', async
     const res = await fetch(`${srv.baseUrl}/api/chat`, {
       method: 'POST',
       headers: { Cookie: srv.cookieFor('user@corp.example', 'user'), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt: 'What does @Maya-Lopez own?', mentions: [{ type: 'person', id: 'maya@teamspace.example', label: 'Maya-Lopez' }, { type: 'app', id: 'nope', label: 'x' }] })
+      body: JSON.stringify({ prompt: 'What does @Maya-Lopez own?', mentions: [{ type: 'person', id: 'maya@workplane.example', label: 'Maya-Lopez' }, { type: 'app', id: 'nope', label: 'x' }] })
     });
     const data = await res.json();
     assert.equal(res.status, 200, JSON.stringify(data));

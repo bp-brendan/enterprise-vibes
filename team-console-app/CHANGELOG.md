@@ -1,15 +1,24 @@
-# Teamspace changelog
+# Workplane changelog
 
-Teamspace (formerly Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
+Workplane (formerly Teamspace, and before that Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
 ## Unreleased
+
+**Teamspace is now Workplane.** The name "Teamspace" is taken, so the product is renamed everywhere people see it: the page title and header, sign-in page, Ask ("Ask Workplane"), Connect prompts, the Agent Kit (AGENTS.md, WORKSPACE.md, DESIGN.md), skills, MCP server info and tool descriptions, notifications, the catalog listing, Terraform descriptions and the docs. Nobody runs it in production yet, so there are no aliases or migrations:
+
+- Outputs: `workplane_url` and `workplane_launch_url` replace `teamspace_url`, `teamspace_launch_url`, `console_url` and `console_launch_url`.
+- Inputs: `workplane_plan` and `workplane_config` replace `teamspace_plan` and `teamspace_config`; env vars `WORKPLANE_DA_CONFIG`, `WORKPLANE_NOTIFY`; agent prompts use `${WORKPLANE_MCP_TOKEN}`.
+- The MCP server is named `workplane` in mcp.json and in watsonx Orchestrate; the default repo folder is `workplane/` and governed pull requests use `workplane/…` branches.
+- Resource tags are `workplane-expires-at`, `workplane-owner`, `workplane-torn-down` and `workplane-teardown-failed`; Event Notifications destinations use the `workplane-` prefix; webhook headers are `X-Workplane-Signature`, `X-Workplane-Timestamp`, `X-Workplane-Event` and `X-Workplane-Delivery`.
+- Unchanged on purpose: the catalog product name `team-console`, the `team-console` container image and `tc-v*` tags, the folders `team-console-app/`, `solutions/team-console/`, `modules/team-console-core/` and `teamspace-broker/`, and the broker's Partner Center service name `teamspace` (its service and plan IDs, Worker and D1 names), which change with the Partner Center listing.
+- CI flags "Teamspace" (and "Team Console") in user-facing text.
 
 **Notifications** ([docs](../docs/team-console.md#notifications)). Customize → Notifications sends approvals, self-destruct timers, project notices and Red Alerts (plus member changes, if routed) to Slack, Microsoft Teams Workflows or a signed webhook, with a routing grid, Send test and recent deliveries.
 
 - Direct Slack and Teams webhooks are the $0 path: sensitive inputs `slack_webhook_url` and `teams_webhook_url`, or saved in Customize to a separate Code Engine secret through the Code Engine API, so a save works at once. Write-only, never in logs, AI, MCP or the repo. Retired Office 365 Connector URLs are refused with the Workflows alternative; `202 Accepted` counts as sent.
-- Signed webhook: `X-Teamspace-Signature` (HMAC-SHA256 over `timestamp.body`) with a 5-minute replay window; https only, private and metadata addresses refused (checked after DNS, connection pinned), no redirects, timeouts and size caps.
-- Queue with dedupe per event, rate limits, retries with backoff and `Retry-After`; a failing channel shows in the Status pulse for Admins. Messages are one line plus an Open in Teamspace link, with no emails.
-- Optional IBM Cloud Event Notifications (`event_notifications_mode` off/auto/existing, `event_notifications_instance_crn`): Teamspace registers an API source, creates no topics up front, gets Publisher only on an adopted instance (Manager when it created the instance or `notifications.manageDestinations` is on), names everything `teamspace-…` and never deletes an adopted instance.
+- Signed webhook: `X-Workplane-Signature` (HMAC-SHA256 over `timestamp.body`) with a 5-minute replay window; https only, private and metadata addresses refused (checked after DNS, connection pinned), no redirects, timeouts and size caps.
+- Queue with dedupe per event, rate limits, retries with backoff and `Retry-After`; a failing channel shows in the Status pulse for Admins. Messages are one line plus an Open in Workplane link, with no emails.
+- Optional IBM Cloud Event Notifications (`event_notifications_mode` off/auto/existing, `event_notifications_instance_crn`): Workplane registers an API source, creates no topics up front, gets Publisher only on an adopted instance (Manager when it created the instance or `notifications.manageDestinations` is on), names everything `teamspace-…` and never deletes an adopted instance.
 - New fleet keys `notifications.enabled`, `notifications.routes` and deploy-time `notifications.manageDestinations`.
 
 **Repo webhook: setup checklist, lasting status, Test delivery, rotation with overlap.**
@@ -29,7 +38,7 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 **Ask about a file** ([docs](../docs/team-console.md#ask-about-a-file)).
 
 - Paste, drop or attach up to 3 text files a question (`.log .txt .tf .tfvars .json .yaml .yml .md .csv`, 200 KB each); a long paste becomes an attachment. Accessible chips with size, masked count, token estimate and a labelled remove button; changes are announced.
-- Secrets masked on the server before the model (IBM, GitHub, AWS, OpenAI, Slack, Teamspace/Clubhouse keys, bearer/JWT, `key=value` passwords, private keys, connection strings), with "Masked N secrets"; long logs and Terraform plans trimmed to errors/warnings with context, the plan summary and head/tail ("Trimmed to N lines").
+- Secrets masked on the server before the model (IBM, GitHub, AWS, OpenAI, Slack, Workplane/Clubhouse keys, bearer/JWT, `key=value` passwords, private keys, connection strings), with "Masked N secrets"; long logs and Terraform plans trimmed to errors/warnings with context, the plan summary and head/tail ("Trimmed to N lines").
 - Token estimate and allowance check before sending (`POST /api/chat/attachments`); over-allowance questions are refused before any model call. Works with watsonx.ai and external providers; refused when Ask is off. "Save to team notes" on the answer.
 - Never stored: not in the bucket, repo, Activity, audit or logs; only a monthly count and size in the usage record.
 - New Admin setting `assistant.attachments` (on by default; fleet-lockable).
@@ -38,7 +47,7 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 **Ask polish.** Skill buttons run at once, or ask for the skill's input first (rough notes, required `inputs:`); "/" jumps to the Ask box (scrolls only when off screen); network failures retry once quietly, then show a friendly message with Retry (Admins can open details); simpler chat subtitle; the Ask box's skill type-ahead is a proper combobox and its rows are no longer squashed to slivers. Inline code in Markdown copies through the shared copy button (Copied + check, like everywhere else).
 
-**Project owners** ([docs/team-console.md](../docs/team-console.md#project-owners)). Home tiles say **Started by** (from Teamspace) or **Created by** (in the IBM Cloud console, from IBM Cloud Resource Controller's `created_by` matched to a team member or account user) with a small avatar; nothing shows when no person can be named (service IDs, people who left, automation). Project details have an **Owner** row, and Admins can change the owner from a picker of team members (recorded in Activity). The owner, or an Admin, can extend the self-destruct timer, and the project counts toward their sandbox limit. MCP `list_projects_and_exports` includes the owner's display name, never an email.
+**Project owners** ([docs/team-console.md](../docs/team-console.md#project-owners)). Home tiles say **Started by** (from Workplane) or **Created by** (in the IBM Cloud console, from IBM Cloud Resource Controller's `created_by` matched to a team member or account user) with a small avatar; nothing shows when no person can be named (service IDs, people who left, automation). Project details have an **Owner** row, and Admins can change the owner from a picker of team members (recorded in Activity). The owner, or an Admin, can extend the self-destruct timer, and the project counts toward their sandbox limit. MCP `list_projects_and_exports` includes the owner's display name, never an email.
 
 **Toasts: touch-hold pauses, errors announced.** A finger held on a toast pauses its timer like hover and focus do. Failures (a save, deploy or import that didn't work, IBM Cloud or the network unreachable) are announced with `role="alert"`, and still leave on their own unless **Keep notifications until dismissed** is on.
 
@@ -69,7 +78,7 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 **Team catalog: one variation at a time** ([docs/team-console.md](../docs/team-console.md#team-catalog-import)).
 
 - **Add to team catalog** adds one variation. A template with several shows a small single-choice picker: each variation's name, a short "Best for …" line, and One click deploy / Free tags; the variation you were viewing (else the one click one) is preselected, and variations already added show **In team catalog ✓**. **Add another variation** adds more later.
-- Each variation is its own tile, titled "<Template> — <Variation>" (e.g. "Teamspace — Quickstart"), with its own team settings and **Update available**. Under the hood every variation of a template shares one private offering in Catalog Management, imported as its own flavor; removing a tile keeps the offering while another variation uses it.
+- Each variation is its own tile, titled "<Template> — <Variation>" (e.g. "Workplane — Quickstart"), with its own team settings and **Update available**. Under the hood every variation of a template shares one private offering in Catalog Management, imported as its own flavor; removing a tile keeps the offering while another variation uses it.
 - Multi-flavor entries added before this stay as they are (no split, nothing lost) and say which variations they include. `catalog.json` gains `variation` and `templateLabel`.
 
 **Team catalog: real imports, team settings and upstream updates** ([docs/team-console.md](../docs/team-console.md#team-catalog-import)).
@@ -84,7 +93,7 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 **Custom app status feeds removed; Customize tidied.**
 
-- Custom apps no longer take a status feed URL, and Teamspace no longer polls them. Status pulse keeps IBM Cloud notices matched to the team's projects and apps. A stored `statusUrl` (console.json or the team repo) is ignored without an error and dropped on the next save.
+- Custom apps no longer take a status feed URL, and Workplane no longer polls them. Status pulse keeps IBM Cloud notices matched to the team's projects and apps. A stored `statusUrl` (console.json or the team repo) is ignored without an error and dropped on the next save.
 - Customize → **Repo** now has a **Webhook** section (URL, secret and rotation, last delivery); the separate Webhook tab is gone and old links to it open that section. Tabs now read Style · Content & layout · AI · Repo · Broadcast.
 
 **Never allowed by default on the self-destruct timer**
@@ -102,7 +111,7 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 **Work with AI and Manage team, tidier and clearer**
 
 - **Access:** each key or signed-in agent is one stacked row (name and type, then owner · access · expiry, then Regenerate and Revoke), so text never squeezes into a column; quieter filters; Admins see the agent settings in plain words with a Change these settings link.
-- **Connect:** Sign in, Use a key and Prefer files? are separate bands, each with its own action inside; a 3-step progress (Teamspace ready, Waiting for the client, Connected) only says Connected after the client's first real call. Keys, commands and prompts are in copyable code snippets.
+- **Connect:** Sign in, Use a key and Prefer files? are separate bands, each with its own action inside; a 3-step progress (Workplane ready, Waiting for the client, Connected) only says Connected after the client's first real call. Keys, commands and prompts are in copyable code snippets.
 - **Skills for members:** a read-only list with Try in Ask, Copy as prompt and View, plus **Suggest a skill**, which an Admin approves (a pull request when a team repo is linked).
 - **Manage team:** People and Invite tabs; the role tag sits beside the name, Make user / Make admin beside Remove; connected agents are one line linking to Access. **User view** has its own icon.
 
@@ -113,10 +122,10 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 - **Download for IBM Cloud catalog:** a self-contained, light, titled SVG with embedded IBM Plex Sans, at most 1584 px wide and under 1 MB, checked before saving; upload it in Catalog Management → your offering → Architecture.
 - Selecting a resource fills the details panel again (the click target is kept from pointerdown, with a 4px drag threshold). Resources are focusable named buttons (Tab, arrows, Enter, Escape); the List view is replaced by a visually hidden text description.
 - **Project tiles:** no ⋯ menu; a quiet **Details** link and the diagram icon instead. Project details open with a live diagram preview at the top. Healthy projects show no status pill (screen readers hear "Deployed, healthy"). Tiles in a row line up: a four-row subgrid, one-line names, two fixed-height output slots with one anatomy (a link value makes the whole row a 44px link).
-- Read from each configuration's latest Terraform state (public Schematics API), or the Projects resource list when state isn't readable. Only type, name, module, ID/CRN, region, dependencies and status are kept; values and sensitive attributes never leave the reader. Cached by state serial, rechecked after each deploy and on Refresh; SVG + JSON snapshots per deploy in Teamspace's bucket (last 10).
+- Read from each configuration's latest Terraform state (public Schematics API), or the Projects resource list when state isn't readable. Only type, name, module, ID/CRN, region, dependencies and status are kept; values and sensitive attributes never leave the reader. Cached by state serial, rechecked after each deploy and on Refresh; SVG + JSON snapshots per deploy in Workplane's bucket (last 10).
 - `GET /api/projects/:id/architecture` for members and Admins (Admins also see workspace links, serials and snapshots) and the MCP tool `get_project_architecture` (needs projects and diagrams in MCP scope).
 - New starter skill **`carbon-diagram-style`**: Carbon / IBM Cloud diagram rules plus a `diagram-style` block (lane order and names, type overrides, colour tokens) the viewer reads. Off means built-in Carbon defaults.
-- No write-back: each project links to its own diagram inside Teamspace, and nothing is written to the IBM Cloud project (the description-link setting, route and fleet key are gone).
+- No write-back: each project links to its own diagram inside Workplane, and nothing is written to the IBM Cloud project (the description-link setting, route and fleet key are gone).
 - The trusted profile's read-only Schematics policy is now always on (it was only on with self-destruct timers), so diagrams can read state.
 
 **Accessibility: WCAG 2.2 AA everywhere, plus selected AAA** ([docs/accessibility.md](../docs/accessibility.md)).
@@ -149,10 +158,10 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 - **Home cards never trap scrolling:** Team notes and Status pulse scroll inside only while they overflow, then hand the wheel to the page.
 - **Tabless drawers** start at the standard gap (no empty tab row).
 - **Toggling labels** (Show all / Show team notices only, confirm buttons, Show more / Show less) keep a steady width (`ui.stableWidth`).
-- **About Teamspace** (Account, or the footer) holds the version, the independence statement, licences and contacts; the footer is one slim line.
+- **About Workplane** (Account, or the footer) holds the version, the independence statement, licences and contacts; the footer is one slim line.
 - **Fixed:** Edit shortcuts didn't open (a leftover drag-handle reference).
 
-- **IBM Cloud notices matched to your team.** The status pulse and `get_urgent_status` match each IBM Cloud incident and maintenance notice to what the team uses: its projects' deployed resources (service types and regions, through a curated table of IBM Cloud status service names to resource types with a fuzzy fallback for unknown types), Teamspace itself in its region, the team's apps and platform services such as IAM. Matched notices show as normal items, best match first, with what they affect ("Affects dev-sandbox-vpc · us-south"); the rest collapse into one **N other IBM Cloud notices** link that shows everything. MCP notices carry `matched: true/false`, `affects` and `otherCount`. `src/services/statusMatch.js`, tests in `test/status-match.test.js`.
+- **IBM Cloud notices matched to your team.** The status pulse and `get_urgent_status` match each IBM Cloud incident and maintenance notice to what the team uses: its projects' deployed resources (service types and regions, through a curated table of IBM Cloud status service names to resource types with a fuzzy fallback for unknown types), Workplane itself in its region, the team's apps and platform services such as IAM. Matched notices show as normal items, best match first, with what they affect ("Affects dev-sandbox-vpc · us-south"); the rest collapse into one **N other IBM Cloud notices** link that shows everything. MCP notices carry `matched: true/false`, `affects` and `otherCount`. `src/services/statusMatch.js`, tests in `test/status-match.test.js`.
 - **One shared IBM Cloud client.** Projects, Catalog, IAM groups, Global Tagging, Schematics, the IBM Cloud status feed and watsonx.ai calls go through `src/services/ibmClient.js`: a stale-while-revalidate cache per endpoint, credential and request (catalog 15 minutes, private catalogs 2, Projects and tagging 1, status feed 5; IAM, App ID and user management never cached), one in-flight request per key, up to 3 tries with exponential backoff and jitter on 429/502/503/504 honouring `Retry-After` (reads only, never writes), 6 concurrent requests per host and a timeout. A successful write (deploy, add to catalog, tag) drops that endpoint's cached reads. IBM transaction IDs are kept. Admins can read hit, miss, retry and error counters at `GET /api/admin/ibm-client`. Tests in `test/ibm-client.test.js`.
 - **watsonx tiles open the product, in your region.** watsonx.ai, watsonx.governance, watsonx Orchestrate and watsonx.data no longer land on the IBM Cloud watsonx overview: each opens its own web app on the regional host for the deployment's `region` (Dallas when the product isn't offered there), and Orchestrate follows `orchestrate_instance_crn`'s region. watsonx Code Assistant (IDE-only, no documented web app) opens its IBM Cloud docs. Tiles whose link an Admin changed are kept. The governance, data and Code Assistant tiles shared the Orchestrate tile's URL before, so a fresh install silently dropped them; all three now appear (default-links 1.6.0). `src/appLinks.js`, tests in `test/app-links.test.js`.
 
@@ -161,7 +170,7 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 **In short:** connecting an agent is one simple path, panels stop jumping, and the home page is clearer for members and Admins alike.
 
 - **Connect your agent: one path.** Pick the client (Claude Code, Cursor, VS Code, IBM Bob, watsonx Orchestrate, Other: Carbon icon + name chips), take its one action (Claude Code's `claude mcp add` command; **Add to Cursor** and **Add to VS Code** install links; the URL for IBM Bob and Other), sign in when the agent asks, and a live status ("Waiting for your agent…" → "Connected ✓ <client>, just now", polled every 3 s for up to 10 minutes) confirms it. Pure parts in `public/connectAgent.js`.
-- **Keys made for you.** Orchestrate, Other → Use a key instead and CI create the key at once (read-only, 7 days, labelled client + date) and show it once with Copy. At a key cap Teamspace offers to replace your oldest unused key (`replaceOldestUnused`, error `code: "key_cap"`, audited). The big prompt block, env-var setup, Agent Kit, write access and key list (Regenerate prompt) move behind **Other ways to connect**.
+- **Keys made for you.** Orchestrate, Other → Use a key instead and CI create the key at once (read-only, 7 days, labelled client + date) and show it once with Copy. At a key cap Workplane offers to replace your oldest unused key (`replaceOldestUnused`, error `code: "key_cap"`, audited). The big prompt block, env-var setup, Agent Kit, write access and key list (Regenerate prompt) move behind **Other ways to connect**.
 - **Connected agents as plain rows** (Manage team and Work with AI): name, who, access, last active, expiry, Revoke.
 - **Profile** no longer repeats the name, email and avatar from the panel header; the row keeps sign-in, role and Change photo.
 - **Copy** sits inside the grey box at its right edge (centred on one line, top-right on several), always visible and muted, with a 44 px target and right padding so text never runs under it; `ui.copyField` for commands and URLs. Copyable inline code uses a pointer cursor (no green plus). Profile, webhook and shortcut values use it.

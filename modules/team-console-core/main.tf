@@ -13,7 +13,7 @@ data "ibm_resource_group" "existing" {
 }
 
 # The account's resource groups (names only matter): a configuration that already made its own group keeps it, so
-# changing resource_group_mode or upgrading never moves a running Teamspace.
+# changing resource_group_mode or upgrading never moves a running Workplane.
 data "http" "resource_groups" {
   count = local.use_existing_rg ? 0 : 1
   url   = "${local.resource_controller_api}/v2/resource_groups?account_id=${local.deployer_account_id}"
@@ -31,14 +31,14 @@ data "http" "resource_groups" {
   lifecycle {
     postcondition {
       condition     = self.status_code == 200
-      error_message = "Teamspace couldn't list this account's resource groups (HTTP ${self.status_code}). Deploy with a user or service ID that can view resource groups, or set existing_resource_group_name."
+      error_message = "Workplane couldn't list this account's resource groups (HTTP ${self.status_code}). Deploy with a user or service ID that can view resource groups, or set existing_resource_group_name."
     }
   }
 }
 
 # Account type, best effort, from the public Account Management API (GET /v1/accounts/{id}).
 # Lite accounts allow one resource group, so "dedicated" falls back to the default group. If the call fails or
-# the type is missing, Teamspace tries to create its own group as usual.
+# the type is missing, Workplane tries to create its own group as usual.
 data "http" "account" {
   count = !local.use_existing_rg && var.resource_group_mode == "dedicated" && local.deployer_account_id != "" && var.provider_visibility != "private" ? 1 : 0
   url   = "https://accounts.cloud.ibm.com/v1/accounts/${local.deployer_account_id}"
@@ -62,7 +62,7 @@ data "ibm_resource_group" "default" {
 # Versions before 2.6 named the group <prefix>-<id>-rg; an upgraded deployment keeps that name.
 resource "ibm_resource_group" "new" {
   count = local.create_rg ? 1 : 0
-  name  = contains(local.own_resource_group_names, "${local.name_prefix}-rg") ? "${local.name_prefix}-rg" : "${var.prefix}-teamspace-${random_string.suffix.result}"
+  name  = contains(local.own_resource_group_names, "${local.name_prefix}-rg") ? "${local.name_prefix}-rg" : "${var.prefix}-workplane-${random_string.suffix.result}"
   tags  = local.effective_tags
 }
 
@@ -87,7 +87,7 @@ resource "ibm_cm_catalog" "team_catalog" {
   lifecycle {
     precondition {
       condition     = length(local.seed_admin_emails) > 0
-      error_message = "Teamspace needs at least one Admin. Deploy with your own IBM Cloud user (not a service ID), or list Admin email addresses in admin_emails."
+      error_message = "Workplane needs at least one Admin. Deploy with your own IBM Cloud user (not a service ID), or list Admin email addresses in admin_emails."
     }
   }
 }
@@ -96,7 +96,7 @@ resource "ibm_cm_catalog" "team_catalog" {
 # Dual Additive IAM Access Groups (Users & Admins)
 # =============================================================================
 resource "ibm_iam_access_group" "team_users" {
-  # The suffix keeps names unique, so more than one Teamspace can live in an account.
+  # The suffix keeps names unique, so more than one Workplane can live in an account.
   name        = "${local.clean_team_name} - Users (${random_string.suffix.result})"
   description = "Baseline team access for ${local.clean_team_name}: launch apps, view/edit Team Notes, view Projects/outputs, and run AI assistant."
   tags        = local.effective_tags
@@ -109,7 +109,7 @@ resource "ibm_iam_access_group" "team_admins" {
 }
 
 # Seed the deployer and initial Admins into both groups, additively. ibm_iam_access_group_members reads back
-# every member of the group, so on its own it treats people invited through Teamspace as drift and removes them
+# every member of the group, so on its own it treats people invited through Workplane as drift and removes them
 # on the next update. It therefore seeds only when the group is created (ignore_changes), and
 # terraform_data.seed_members adds seeds named later with an add-only API call. Terraform never removes a member.
 # The addresses are unchanged from earlier releases, so an upgrade needs no state moves and replaces nothing.
@@ -427,7 +427,7 @@ resource "terraform_data" "watsonx_project_member" {
         sleep 15
       done
       rm -f "$body"
-      echo "WARNING: could not add Teamspace trusted profile to watsonx.ai project $PROJECT_ID."
+      echo "WARNING: could not add Workplane trusted profile to watsonx.ai project $PROJECT_ID."
       exit 0
     EOT
     environment = {
@@ -543,7 +543,7 @@ resource "ibm_iam_trusted_profile" "console" {
 
 resource "ibm_iam_trusted_profile_policy" "console_cos" {
   profile_id  = ibm_iam_trusted_profile.console.id
-  description = "Read and write Teamspace config, notes, and skills in the console COS bucket."
+  description = "Read and write Workplane config, notes, and skills in the console COS bucket."
   roles       = ["Writer"]
 
   resources {
@@ -557,7 +557,7 @@ resource "ibm_iam_trusted_profile_policy" "console_cos" {
 resource "ibm_iam_trusted_profile_policy" "console_watsonx" {
   count       = local.watsonx_runtime_bound ? 1 : 0
   profile_id  = ibm_iam_trusted_profile.console.id
-  description = "Allow Teamspace to invoke watsonx.ai Runtime."
+  description = "Allow Workplane to invoke watsonx.ai Runtime."
   roles       = ["Viewer", "Writer"]
 
   resources {
@@ -571,7 +571,7 @@ resource "ibm_iam_trusted_profile_policy" "console_watsonx" {
 resource "ibm_iam_trusted_profile_policy" "console_llm_secret" {
   count       = local.llm_secret_set ? 1 : 0
   profile_id  = ibm_iam_trusted_profile.console.id
-  description = "Allow Teamspace to read the AI provider key secret for Ask."
+  description = "Allow Workplane to read the AI provider key secret for Ask."
   roles       = ["SecretsReader"]
 
   resources {
@@ -583,12 +583,12 @@ resource "ibm_iam_trusted_profile_policy" "console_llm_secret" {
   }
 }
 
-# Opt-in: read-only access to every project in the account, so Admins can see projects to add to Teamspace.
-# Teamspace still lists only its own resource group and projects an Admin adds; the rest are suggestions for Admins.
+# Opt-in: read-only access to every project in the account, so Admins can see projects to add to Workplane.
+# Workplane still lists only its own resource group and projects an Admin adds; the rest are suggestions for Admins.
 resource "ibm_iam_trusted_profile_policy" "console_project_discovery" {
   count       = var.enable_project_discovery ? 1 : 0
   profile_id  = ibm_iam_trusted_profile.console.id
-  description = "Opt-in: see every project in the account (read-only) to suggest projects for Admins to add to Teamspace."
+  description = "Opt-in: see every project in the account (read-only) to suggest projects for Admins to add to Workplane."
   roles       = ["Viewer"]
 
   resources {
@@ -620,7 +620,7 @@ resource "ibm_iam_trusted_profile_policy" "console_catalog" {
 
 resource "ibm_iam_trusted_profile_policy" "console_projects" {
   profile_id  = ibm_iam_trusted_profile.console.id
-  description = "List, inspect outputs, and create projects in the Teamspace resource group."
+  description = "List, inspect outputs, and create projects in the Workplane resource group."
   roles       = ["Viewer", "Editor"]
 
   resources {
@@ -631,7 +631,7 @@ resource "ibm_iam_trusted_profile_policy" "console_projects" {
 
 resource "ibm_iam_trusted_profile_policy" "console_users_group" {
   profile_id  = ibm_iam_trusted_profile.console.id
-  description = "Manage membership in the Teamspace Users access group."
+  description = "Manage membership in the Workplane Users access group."
   roles       = ["Editor"]
 
   resources {
@@ -642,7 +642,7 @@ resource "ibm_iam_trusted_profile_policy" "console_users_group" {
 
 resource "ibm_iam_trusted_profile_policy" "console_admins_group" {
   profile_id  = ibm_iam_trusted_profile.console.id
-  description = "Manage membership in the Teamspace Admins access group."
+  description = "Manage membership in the Workplane Admins access group."
   roles       = ["Editor"]
 
   resources {
@@ -653,7 +653,7 @@ resource "ibm_iam_trusted_profile_policy" "console_admins_group" {
 
 resource "ibm_iam_trusted_profile_policy" "console_user_mgmt" {
   profile_id  = ibm_iam_trusted_profile.console.id
-  description = var.enable_invites ? "Look up and invite account users for Teamspace member onboarding." : "Look up people already in the account (invites are off)."
+  description = var.enable_invites ? "Look up and invite account users for Workplane member onboarding." : "Look up people already in the account (invites are off)."
   roles       = var.enable_invites ? ["Editor"] : ["Viewer"]
 
   resources {
@@ -684,7 +684,7 @@ resource "random_password" "mcp_api_token" {
   special = false
 }
 
-# Dedicated MCP key for watsonx Orchestrate (auto_register_orchestrate): always read-only, 365 days. Teamspace stores
+# Dedicated MCP key for watsonx Orchestrate (auto_register_orchestrate): always read-only, 365 days. Workplane stores
 # only its hash at start as the "watsonx Orchestrate (deploy)" key; a release update rotates it and revokes the previous
 # one. Write keys for Orchestrate are created by a person (orchestrate_write_access only asks an Admin to).
 resource "random_password" "orchestrate_mcp_key" {
@@ -955,8 +955,8 @@ resource "ibm_code_engine_app" "console" {
   }
   run_env_variables {
     type  = "literal"
-    name  = "TEAMSPACE_DA_CONFIG"
-    value = local.teamspace_da_config
+    name  = "WORKPLANE_DA_CONFIG"
+    value = local.workplane_da_config
   }
   run_env_variables {
     type  = "literal"
@@ -1031,7 +1031,7 @@ resource "ibm_code_engine_app" "console" {
   run_env_variables {
     type  = "literal"
     name  = "EVENT_NOTIFICATIONS_SOURCE_ID"
-    value = local.en_enabled ? ibm_en_source.teamspace[0].source_id : ""
+    value = local.en_enabled ? ibm_en_source.workplane[0].source_id : ""
   }
   run_env_variables {
     type  = "literal"
@@ -1114,7 +1114,7 @@ resource "ibm_cbr_zone" "console" {
   count       = var.cbr_enforcement_mode != "disabled" ? 1 : 0
   account_id  = local.deployer_account_id
   name        = "${local.name_prefix}-ce-zone"
-  description = "Teamspace Code Engine project, Schematics, and optional admin IPs allowed to reach the config bucket."
+  description = "Workplane Code Engine project, Schematics, and optional admin IPs allowed to reach the config bucket."
 
   addresses {
     type = "serviceRef"
@@ -1144,7 +1144,7 @@ resource "ibm_cbr_zone" "console" {
 
 resource "ibm_cbr_rule" "cos_guard" {
   count            = var.cbr_enforcement_mode != "disabled" ? 1 : 0
-  description      = "Restrict the Teamspace config bucket to the Code Engine / Schematics / admin zone."
+  description      = "Restrict the Workplane config bucket to the Code Engine / Schematics / admin zone."
   enforcement_mode = var.cbr_enforcement_mode
 
   contexts {
@@ -1178,9 +1178,9 @@ resource "ibm_cbr_rule" "cos_guard" {
 # Self-destruct timer teardown (opt-in: ephemeral_teardown_mode = "warn-only" or "on")
 # =============================================================================
 # The same image runs as an hourly Code Engine job (APP_ROLE=teardown) under the same trusted profile. It undeploys the
-# configurations of projects whose teamspace-expires-at tag has passed, through IBM Cloud Projects (never a raw
-# Schematics destroy), then tags them teamspace-torn-down. Undeploy and tagging use the profile's existing Editor role
-# on projects in the Teamspace resource group (console_projects); the extra grant below is read-only.
+# configurations of projects whose workplane-expires-at tag has passed, through IBM Cloud Projects (never a raw
+# Schematics destroy), then tags them workplane-torn-down. Undeploy and tagging use the profile's existing Editor role
+# on projects in the Workplane resource group (console_projects); the extra grant below is read-only.
 locals {
   teardown_enabled  = var.ephemeral_teardown_mode != "off"
   teardown_job_name = "${local.name_prefix}-teardown"
@@ -1244,12 +1244,12 @@ resource "ibm_iam_trusted_profile_link" "teardown_ce" {
   }
 }
 
-# Read-only Schematics state in the Teamspace resource group: live architecture diagrams (resource types, names and
-# dependencies; Teamspace keeps no attribute values) and the self-destruct timer's check for resources that may not
+# Read-only Schematics state in the Workplane resource group: live architecture diagrams (resource types, names and
+# dependencies; Workplane keeps no attribute values) and the self-destruct timer's check for resources that may not
 # delete cleanly. Free (an IAM policy).
 resource "ibm_iam_trusted_profile_policy" "teardown_schematics" {
   profile_id  = ibm_iam_trusted_profile.console.id
-  description = "Read Schematics workspace state in the Teamspace resource group: live architecture diagrams and the self-destruct timer's cleanup check."
+  description = "Read Schematics workspace state in the Workplane resource group: live architecture diagrams and the self-destruct timer's cleanup check."
   roles       = ["Reader"]
 
   resources {
@@ -1278,7 +1278,7 @@ resource "terraform_data" "teardown_cron" {
     command = <<-EOT
       set -u
       CMD="ibmcloud ce project select --id $CE_PROJECT_ID && ibmcloud ce subscription cron create --name $SUB_NAME --destination-type job --destination $JOB_NAME --schedule '7 * * * *' --time-zone UTC"
-      # Only a key the deploy environment already has (IC_API_KEY); Teamspace never takes or stores one.
+      # Only a key the deploy environment already has (IC_API_KEY); Workplane never takes or stores one.
       KEY="$${IC_API_KEY:-}"
       if ! command -v ibmcloud >/dev/null 2>&1 || [ -z "$KEY" ]; then
         echo "WARNING: create the hourly teardown schedule yourself (no IBM Cloud CLI or API key here): $CMD"
@@ -1334,10 +1334,10 @@ resource "terraform_data" "console_warmup" {
     command = <<-EOT
       command -v curl >/dev/null 2>&1 || { echo "Skipping warm-up: curl is not available."; exit 0; }
       for i in 1 2 3 4 5 6; do
-        if curl -fsS -m 30 -o /dev/null "$CONSOLE_URL/healthz"; then echo "Teamspace is awake."; exit 0; fi
+        if curl -fsS -m 30 -o /dev/null "$CONSOLE_URL/healthz"; then echo "Workplane is awake."; exit 0; fi
         sleep 10
       done
-      echo "WARNING: Teamspace did not answer /healthz yet; it will start on the first request."
+      echo "WARNING: Workplane did not answer /healthz yet; it will start on the first request."
       exit 0
     EOT
     environment = {
@@ -1346,9 +1346,9 @@ resource "terraform_data" "console_warmup" {
   }
 }
 
-# Optional: register Teamspace in watsonx Orchestrate as the remote MCP server "teamspace" (auto_register_orchestrate).
-# Runs after the warm-up so Orchestrate's 30-second tool import finds Teamspace awake. Uses the deployer's IAM access
-# (fresh token from IC_API_KEY when present), so Teamspace's own trusted profile gets no Orchestrate role. Best effort:
+# Optional: register Workplane in watsonx Orchestrate as the remote MCP server "workplane" (auto_register_orchestrate).
+# Runs after the warm-up so Orchestrate's 30-second tool import finds Workplane awake. Uses the deployer's IAM access
+# (fresh token from IC_API_KEY when present), so Workplane's own trusted profile gets no Orchestrate role. Best effort:
 # the script always exits 0 and prints "watsonx Orchestrate registration: ...". The key travels only in the
 # provisioner environment (never printed) and on curl's stdin.
 resource "terraform_data" "orchestrate_register" {
@@ -1389,7 +1389,7 @@ resource "ibm_code_engine_secret" "notify" {
   project_id = ibm_code_engine_project.this.project_id
   name       = "${local.name_prefix}-notify"
   format     = "generic"
-  data       = { TEAMSPACE_NOTIFY = "v1" }
+  data       = { WORKPLANE_NOTIFY = "v1" }
 
   lifecycle {
     ignore_changes = [data]
@@ -1398,7 +1398,7 @@ resource "ibm_code_engine_secret" "notify" {
 
 resource "ibm_iam_trusted_profile_policy" "console_notify_secret" {
   profile_id  = ibm_iam_trusted_profile.console.id
-  description = "Read and write Teamspace's notification secret (Code Engine IAM is per project: this deployment's project only)."
+  description = "Read and write Workplane's notification secret (Code Engine IAM is per project: this deployment's project only)."
   roles       = ["Writer"]
 
   resources {
@@ -1432,7 +1432,7 @@ locals {
   en_guid        = try(split(":", local.en_crn)[7], "")
   en_region      = try(split(":", local.en_crn)[5], "")
 
-  # Manager (manage teamspace- destinations and topics) on an instance Teamspace created, or when the Platform Team
+  # Manager (manage workplane- destinations and topics) on an instance Workplane created, or when the Platform Team
   # allows it (fleet_policy notifications.manageDestinations or the input); otherwise Event Notifications Publisher only.
   en_manage = local.en_enabled && (local.en_create || tobool(lookup(local.fleet_policy_defaults, "notifications.manageDestinations", var.event_notifications_manage_destinations)))
 }
@@ -1478,13 +1478,13 @@ resource "ibm_resource_instance" "event_notifications" {
   tags              = local.effective_tags
 }
 
-# Teamspace's API source. No topics, subscriptions or destinations are created here: topics are created lazily by the
+# Workplane's API source. No topics, subscriptions or destinations are created here: topics are created lazily by the
 # app (manage mode) when an Admin routes an event group to Event Notifications.
-resource "ibm_en_source" "teamspace" {
+resource "ibm_en_source" "workplane" {
   count               = local.en_enabled ? 1 : 0
   instance_guid       = local.en_guid
-  name                = "teamspace-${local.name_prefix}"
-  description         = "Teamspace notifications for ${local.clean_team_name}"
+  name                = "workplane-${local.name_prefix}"
+  description         = "Workplane notifications for ${local.clean_team_name}"
   enabled             = true
   store_notifications = false
 
@@ -1503,7 +1503,7 @@ resource "ibm_en_source" "teamspace" {
 resource "ibm_iam_trusted_profile_policy" "console_event_notifications" {
   count       = local.en_enabled ? 1 : 0
   profile_id  = ibm_iam_trusted_profile.console.id
-  description = local.en_manage ? "Manage teamspace- destinations and topics and publish Teamspace notifications in Event Notifications." : "Publish Teamspace notifications to Event Notifications (Publisher only)."
+  description = local.en_manage ? "Manage workplane- destinations and topics and publish Workplane notifications in Event Notifications." : "Publish Workplane notifications to Event Notifications (Publisher only)."
   roles       = local.en_manage ? ["Manager"] : ["Event Notifications Publisher"]
 
   resources {

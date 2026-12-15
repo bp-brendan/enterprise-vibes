@@ -14,7 +14,7 @@ output "trusted_profile_id" {
 }
 
 output "layers" {
-  description = "What each teamspace:layer tag covers in this deployment."
+  description = "What each workplane:layer tag covers in this deployment."
   value = {
     app      = [ibm_code_engine_project.this.name, ibm_code_engine_app.service.name]
     data     = [ibm_cos_bucket.data.bucket_name]

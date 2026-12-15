@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fakeIamService, makeTempDir, PROD_ENV, startServer } from './helpers.js';
 
-// The official Python MCP SDK's OAuth client (OAuthClientProvider) against Teamspace: discovery from the 401,
+// The official Python MCP SDK's OAuth client (OAuthClientProvider) against Workplane: discovery from the 401,
 // dynamic client registration, PKCE, consent (the "browser" posts Allow with a signed-in cookie) and token exchange.
 // Runs when Python with `mcp` is installed (CI installs it; set MCP_PYTHON to pick the interpreter).
 const PY = process.env.MCP_PYTHON || 'python3';

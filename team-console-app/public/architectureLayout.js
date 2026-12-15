@@ -855,7 +855,7 @@ export function renderSvg(layout, style = DEFAULT_DIAGRAM_STYLE, { title = 'Arch
 /**
  * Limits for the catalog SVG. IBM Cloud's architecture diagram guidance (github.com/IBM-Cloud/architecture-icons:
  * export as SVG, page size, embed images and fonts, a set background colour, not transparent) documents no size
- * limit, so Teamspace keeps a conservative one: under 1 MB, at most the widest IBM Design Language artboard
+ * limit, so Workplane keeps a conservative one: under 1 MB, at most the widest IBM Design Language artboard
  * (1584px), self-contained (no scripts, event handlers, external links or foreignObject).
  */
 export const CATALOG_SVG_LIMITS = Object.freeze({ maxBytes: 1024 * 1024, maxWidth: 1584, maxHeight: 4096 });

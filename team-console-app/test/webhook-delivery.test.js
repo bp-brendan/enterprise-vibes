@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import { fakeGithub, fakeIamService, loadRepoFixture, repoEnv, signWebhook, startServer, TEST_WEBHOOK_SECRET } from './helpers.js';
 
 const ADMIN = 'admin@corp.example';
-const PREV = 'teamspace-previous-webhook-secret'; // pragma: allowlist secret
+const PREV = 'workplane-previous-webhook-secret'; // pragma: allowlist secret
 const SHA = 'a'.repeat(40);
 
 async function start({ env = {}, gh = {}, overrides = {} } = {}) {
@@ -31,7 +31,7 @@ function send(srv, event, payload, { secret = TEST_WEBHOOK_SECRET, delivery = 'd
   });
 }
 
-const push = { ref: 'refs/heads/main', after: SHA, repository: { full_name: 'acme/teamspace-config' }, pusher: { name: 'octo-admin' } };
+const push = { ref: 'refs/heads/main', after: SHA, repository: { full_name: 'acme/workplane-config' }, pusher: { name: 'octo-admin' } };
 
 test('rotation overlap: the previous secret is accepted until REPO_WEBHOOK_SECRET_PREVIOUS_UNTIL, then refused', async () => {
   const future = new Date(Date.now() + 3 * 86400000).toISOString();
@@ -93,7 +93,7 @@ test('a push is answered 202, imported in the background, and the outcome is per
 test('an import that fails in the background is recorded as failed with a reason', async () => {
   const { srv, github, call } = await start();
   try {
-    github.pushFiles({ 'teamspace/console.json': '{ not json' }, { message: 'break it' });
+    github.pushFiles({ 'workplane/console.json': '{ not json' }, { message: 'break it' });
     assert.equal((await send(srv, 'push', push, { delivery: 'd-broken' })).status, 202);
     await srv.repoSync.whenIdle();
     const last = (await call('/api/repo')).data.webhook.lastDelivery;

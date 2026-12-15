@@ -8,7 +8,7 @@ const SOURCE_TEXT = { customize: 'saved in Customize', deploy: 'set at deploy' }
 const URL_HELP = {
   slack: 'Slack: Apps → Incoming Webhooks → Add to a channel, then copy the https://hooks.slack.com/services/… URL.',
   teams: 'Teams: on the channel, Workflows → "Send webhook alerts to a channel", then copy the workflow URL. (Office 365 Connector URLs were retired and are refused.)',
-  webhook: 'Any https endpoint. Each POST carries X-Teamspace-Timestamp and X-Teamspace-Signature (sha256= HMAC of "timestamp.body" with your secret).'
+  webhook: 'Any https endpoint. Each POST carries X-Workplane-Timestamp and X-Workplane-Signature (sha256= HMAC of "timestamp.body" with your secret).'
 };
 
 /**
@@ -35,7 +35,7 @@ export async function renderNotificationsTab(panel, deps) {
 
   const intro = ui.notice({
     title: 'Tell the team where they already are',
-    text: 'Send approvals, self-destruct timers, project notices and Red Alerts to Slack, Microsoft Teams or your own endpoint. A direct Slack or Teams webhook costs nothing. Each message is one line and a link back to Teamspace: no secrets and no email addresses.'
+    text: 'Send approvals, self-destruct timers, project notices and Red Alerts to Slack, Microsoft Teams or your own endpoint. A direct Slack or Teams webhook costs nothing. Each message is one line and a link back to Workplane: no secrets and no email addresses.'
   });
   const master = ui.switchField({
     label: 'Send notifications',
@@ -111,7 +111,7 @@ export async function renderNotificationsTab(panel, deps) {
     }
     const rows = [
       el('h4', { class: 'tc-settings-subtitle', text: 'Event Notifications' }),
-      el('p', { class: 'tc-muted-sm', text: en.manage ? 'Teamspace can manage its own teamspace- destinations and topics on this instance.' : 'Teamspace publishes to this instance (Publisher role only). Route its events in Event Notifications: make a topic with Teamspace as the source, filtered on the event types below.' }),
+      el('p', { class: 'tc-muted-sm', text: en.manage ? 'Workplane can manage its own workplane- destinations and topics on this instance.' : 'Workplane publishes to this instance (Publisher role only). Route its events in Event Notifications: make a topic with Workplane as the source, filtered on the event types below.' }),
       el('p', { class: 'tc-muted-sm', text: `Source ID: ${en.sourceId}` }),
       ui.disclosure({ head: [el('span', { text: 'Event types' })], body: [el('p', { class: 'tc-muted-sm', text: en.eventTypes.join(', ') })] })
     ];
@@ -128,7 +128,7 @@ export async function renderNotificationsTab(panel, deps) {
         el('option', { value: 'teams', text: 'Microsoft Teams' }),
         el('option', { value: 'webhook', text: 'Webhook' })
       ]);
-      const label = el('input', { type: 'text', class: 'tc-input', maxlength: 40, placeholder: 'Name (teamspace- is added)', 'aria-label': 'Destination name' });
+      const label = el('input', { type: 'text', class: 'tc-input', maxlength: 40, placeholder: 'Name (workplane- is added)', 'aria-label': 'Destination name' });
       const url = el('input', { type: 'url', class: 'tc-input', autocomplete: 'off', placeholder: 'https://…', 'aria-label': 'Destination URL' });
       const add = el('button', {
         type: 'button',
@@ -188,10 +188,10 @@ export async function renderNotificationsTab(panel, deps) {
     : el('p', { class: 'tc-muted-sm', text: 'Nothing sent yet. Use Send test on a channel to check it.' });
   const lim = data.eventNotifications.liteLimits;
   const notes = el('ul', { class: 'tc-muted-sm' }, [
-    el('li', { text: 'Slack and Teams webhooks are free and need no IBM Cloud service. Teams Workflows accepts up to 28 KB per message and about four messages a second; Teamspace keeps well under both.' }),
-    el('li', { text: `Event Notifications Lite: ${lim.topics} topics, ${lim.filtersPerTopic} filters per topic, ${lim.destinations} destinations, ${lim.subscriptions} subscriptions and ${lim.outboundWebhooks} outbound webhooks (Slack included). Teamspace uses at most one topic per event group, created only when you route a group there.` }),
-    el('li', { text: `Signed webhook: reject a delivery whose X-Teamspace-Timestamp is more than ${Math.round(data.replayWindowSeconds / 60)} minutes old, and compare signatures in constant time.` }),
-    data.deepLinks ? null : el('li', { text: 'Messages have no "Open in Teamspace" link until the deployment sets its public URL.' })
+    el('li', { text: 'Slack and Teams webhooks are free and need no IBM Cloud service. Teams Workflows accepts up to 28 KB per message and about four messages a second; Workplane keeps well under both.' }),
+    el('li', { text: `Event Notifications Lite: ${lim.topics} topics, ${lim.filtersPerTopic} filters per topic, ${lim.destinations} destinations, ${lim.subscriptions} subscriptions and ${lim.outboundWebhooks} outbound webhooks (Slack included). Workplane uses at most one topic per event group, created only when you route a group there.` }),
+    el('li', { text: `Signed webhook: reject a delivery whose X-Workplane-Timestamp is more than ${Math.round(data.replayWindowSeconds / 60)} minutes old, and compare signatures in constant time.` }),
+    data.deepLinks ? null : el('li', { text: 'Messages have no "Open in Workplane" link until the deployment sets its public URL.' })
   ]);
 
   panel.append(
