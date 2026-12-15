@@ -194,7 +194,7 @@ async function panelStability(page, vp, close) {
   await page.waitForTimeout(300);
   const yEnd = await page.evaluate(() => window.scrollY);
   // The click may scroll the opener clear of the sticky header first; the lock keeps the page where it was at open.
-  const atOpen = locked.top ? Math.abs(parseFloat(locked.top)) : locked.y;
+  const atOpen = locked.top ? Math.abs(parseFloat(locked.top)) : y0;
   if (Math.abs(yEnd - atOpen) > 1) fail(`${label}: closing the drawer didn't restore the page scroll (${atOpen} → ${yEnd})`);
   summary.push(`${label}: checked`);
 }
@@ -300,7 +300,8 @@ async function teamspace(browser) {
           const y0 = await page.evaluate(() => window.scrollY);
           await page.evaluate(() => document.querySelector('#tc-btn-activity').click()); // no scroll-into-view
           await page.locator('#tc-drawer').waitFor({ state: 'visible', timeout: 5000 });
-          const h = await page.evaluate(() => { const r = document.querySelector('.tc-header').getBoundingClientRect(); return { top: Math.round(r.top), h: r.height, y: window.scrollY }; });
+          // The lock may fix the body at top: -scrollY (iOS-safe); either way the page must stay where it was.
+          const h = await page.evaluate(() => { const r = document.querySelector('.tc-header').getBoundingClientRect(); return { top: Math.round(r.top), h: r.height, y: window.scrollY || Math.abs(parseFloat(document.body.style.top) || 0) }; });
           if (y0 > 0 && (h.top !== 0 || h.h < 1)) fail(`${at}: sticky header moved or hid while a drawer is open (top ${h.top})`);
           if (Math.abs(h.y - y0) > 1) fail(`${at}: page scroll jumped from ${y0} to ${h.y} when a drawer opened`);
           await close();

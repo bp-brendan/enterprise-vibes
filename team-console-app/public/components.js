@@ -848,9 +848,9 @@ export function toast(host, msg, { action = null } = {}) {
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
 /*
  * Page scroll lock while any drawer, panel or modal is open (ref-counted, so nested ones restore exactly once).
- * overflow: hidden on html (iOS 16+ honours it), never position: fixed on body, so the page stays where it was and the
- * sticky header stays visible at top 0; padding-right = the scrollbar width (no layout shift), and
- * overscroll-behavior: none on html/body (no rubber-band chaining). Restored exactly on the last unlock.
+ * position: fixed with the saved scrollY (iOS-safe), padding-right = the scrollbar width (no layout shift), and
+ * overscroll-behavior: none on html/body (no rubber-band chaining). The sticky header would scroll away with the fixed
+ * body, so it is pinned (position: fixed at top 0, a spacer keeps its place) while locked. Restored exactly on the last unlock.
  */
 let scrollLocks = 0;
 let savedScroll = null;
@@ -862,10 +862,22 @@ export function lockPageScroll() {
   const b = document.body;
   const y = window.scrollY || 0;
   const bar = Math.max(0, (window.innerWidth || 0) - (html.clientWidth || window.innerWidth || 0));
+  const header = document.querySelector('.tc-header');
+  const r = header?.getBoundingClientRect();
+  const stuck = Boolean(header && y > 0 && getComputedStyle(header).position === 'sticky' && Math.round(r.top) === 0);
   savedScroll = { y, style: b.getAttribute('style') || '', htmlStyle: html.getAttribute('style') || '' };
   html.style.overflow = 'hidden';
   html.style.overscrollBehavior = 'none';
-  Object.assign(b.style, { overscrollBehavior: 'none', ...(bar ? { paddingRight: `${bar}px` } : {}) });
+  Object.assign(b.style, { position: 'fixed', top: `-${y}px`, left: '0', right: '0', width: '100%', overflow: 'hidden', overscrollBehavior: 'none', ...(bar ? { paddingRight: `${bar}px` } : {}) });
+  // Keep the sticky header where it was on screen: pinned at top 0 (only if it was stuck there), with a same-height spacer.
+  if (stuck) {
+    const spacer = document.createElement('div');
+    spacer.className = 'tc-header-spacer';
+    spacer.style.height = `${r.height}px`;
+    header.before(spacer);
+    savedScroll.header = { el: header, style: header.getAttribute('style') || '', spacer };
+    Object.assign(header.style, { position: 'fixed', top: '0', left: `${r.left}px`, width: `${r.width}px` });
+  }
   html.classList.add('tc-scroll-locked');
 }
 export function unlockPageScroll() {
@@ -878,9 +890,15 @@ export function unlockPageScroll() {
   if (savedScroll.htmlStyle) html.setAttribute('style', savedScroll.htmlStyle);
   else html.removeAttribute('style');
   html.classList.remove('tc-scroll-locked');
+  const h = savedScroll.header;
+  if (h) {
+    if (h.style) h.el.setAttribute('style', h.style);
+    else h.el.removeAttribute('style');
+    h.spacer.remove();
+  }
   const y = savedScroll.y;
   savedScroll = null;
-  if (Math.abs((window.scrollY || 0) - y) > 1) window.scrollTo?.({ top: y, left: 0, behavior: 'instant' });
+  window.scrollTo?.({ top: y, left: 0, behavior: 'instant' });
 }
 export const pageScrollLocks = () => scrollLocks;
 
