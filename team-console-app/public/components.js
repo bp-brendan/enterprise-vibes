@@ -944,7 +944,7 @@ export function createDrawer({ drawer, backdrop, body, title, subtitle, closeBtn
     }, 270);
     onClose?.();
   }
-  return { open, close, resetScroll, get key() { return key; } };
+  return { open, close, resetScroll, element: drawer, get key() { return key; } };
 }
 
 

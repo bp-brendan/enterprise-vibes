@@ -6,6 +6,7 @@ import { notesForAgents } from '../public/starterNotes.js';
 import { httpError, isExposable, logError } from './errors.js';
 import { parseFrontmatter, skillInputs, skillTextForAgents } from './repo/schemas.js';
 import { WRITE_TOOL_NAMES } from './agentActions.js';
+import { toMermaid, toText } from '../public/architectureLayout.js';
 
 /** A skill as agents see it: no UI-only frontmatter or display fields, and no Admin-only skills. */
 function skillForAgents({ name, summary, bytes, enabled, content, steps }) {
@@ -61,6 +62,7 @@ const TOOL_SCOPE = {
   list_projects_and_exports: 'projects',
   get_project_outputs: 'projects',
   get_project_resources: 'projects',
+  get_project_architecture: 'projects',
   get_team_notes: 'notes',
   list_team_skills: 'skills',
   get_team_skill: 'skills'
@@ -139,6 +141,16 @@ const TOOL_DEFINITIONS = [
   {
     name: 'get_project_resources',
     description: "What a project deployed: each configuration's state, last deploy result and time, needs-attention items, and its resources (type, name, CRN, region, status) from IBM Cloud Projects. Returns unavailable: true when Projects can't be reached.",
+    inputSchema: {
+      type: 'object',
+      properties: { project_id: { type: 'string', description: 'Project ID or project name.' } },
+      required: ['project_id'],
+      additionalProperties: false
+    }
+  },
+  {
+    name: 'get_project_architecture',
+    description: "A project's live architecture as a graph from its latest Terraform state (or the IBM Cloud Projects resource list): nodes (type, name, product, function lane, region, CRN, status, drift and incident flags), dependency edges (from depends on to), IAM and policy plumbing collapsed into one group, a Mermaid flowchart, a text alternative and the team's diagram style (carbon-diagram-style skill). Attribute values are never included.",
     inputSchema: {
       type: 'object',
       properties: { project_id: { type: 'string', description: 'Project ID or project name.' } },
@@ -283,7 +295,7 @@ export function buildLlmsTxt(baseUrl, config, repo = null) {
   ].join('\n');
 }
 
-export function createMcpHandler({ store, projectsService, catalogService, statusService, config, docsBuilder = null, repoSync = null, getCatalog = null, agentWrites = null }) {
+export function createMcpHandler({ store, projectsService, catalogService, statusService, architectureService = null, config, docsBuilder = null, repoSync = null, getCatalog = null, agentWrites = null }) {
   /** Projects with pinned output keys, linked repo and each configuration's deployable architecture (diagrams included). */
   async function projectsForAgents() {
     const [raw, cfg] = await Promise.all([projectsService.listProjects(), store.getConfig()]);
@@ -338,6 +350,15 @@ export function createMcpHandler({ store, projectsService, catalogService, statu
         if (!projectId) throw Object.assign(new Error('project_id is required'), { rpcCode: -32602 });
         if (!projectsService.getProjectResources) return { id: projectId, unavailable: true, configs: [] };
         return projectsService.getProjectResources(projectId);
+      }
+      case 'get_project_architecture': {
+        const projectId = String(args.project_id || '').trim();
+        if (!projectId) throw Object.assign(new Error('project_id is required'), { rpcCode: -32602 });
+        if (!scope.diagrams) throw httpError(403, 'An Admin turned off architecture diagrams for MCP in this Teamspace.');
+        if (!architectureService) return { id: projectId, unavailable: true, nodes: [], edges: [] };
+        // The member view (no workspace IDs, serials or snapshots), plus Mermaid and the text alternative.
+        const arch = await architectureService.getArchitecture(projectId, { admin: false });
+        return { ...arch, mermaid: toMermaid(arch, arch.style), text: toText(arch, arch.style) };
       }
       case 'get_recent_activity': {
         const limit = Math.min(50, Math.max(1, Number.parseInt(args.limit, 10) || 20));

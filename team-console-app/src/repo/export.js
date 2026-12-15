@@ -128,6 +128,8 @@ export function consoleJsonFromConfig(cfg) {
   if (cfg.broadcastsEnabled === false) out.broadcasts = { enabled: false };
   // Activity is for everyone unless restricted: written only when Admins-only.
   if (cfg.activityAdminsOnly === true) out.activity = { adminsOnly: true };
+  // Live architecture links in IBM Cloud project descriptions: written only when an Admin turned them on.
+  if (cfg.architectureDescriptionLink === true) out.architecture = { descriptionLink: true };
   // The self-destruct timer policy: written only when it differs from the defaults.
   const eph = ephemeralPolicy(cfg);
   if (JSON.stringify(eph) !== JSON.stringify(ephemeralPolicy({}))) out.ephemeral = eph;
@@ -179,6 +181,7 @@ export function configPatchFromConsoleJson(json, currentCfg = {}) {
   patch.notesMode = json.notesMode === 'admins' ? 'admins' : 'everyone';
   patch.broadcastsEnabled = json.broadcasts?.enabled !== false;
   patch.activityAdminsOnly = json.activity?.adminsOnly === true;
+  patch.architectureDescriptionLink = json.architecture?.descriptionLink === true;
   patch.agents = sanitizeAgentsPolicy(json.agents || {}, {});
   patch.mcpEnabled = json.mcp?.enabled !== false;
   if (typeof json.mcp?.userTokens === 'boolean') patch.mcpUserTokensEnabled = json.mcp.userTokens;

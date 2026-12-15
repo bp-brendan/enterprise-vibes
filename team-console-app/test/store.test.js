@@ -29,7 +29,7 @@ test('seeds config, notes, and the starter team skills on first boot', async () 
     assert.equal(cfg.assistantName, 'Teamspace');
     assert.equal(cfg.assistantIcon, 'spark');
     assert.equal(cfg.loginUi?.headerColor, '#0f62fe');
-    assert.deepEqual(cfg.enabledSkills, ['catch-me-up', 'connect-coding-agent', 'deploy-first-project', 'format-team-note', 'project-export-lookup', 'set-up-workspace', 'summarize-projects', 'team-da-architect', 'what-needs-attention']);
+    assert.deepEqual(cfg.enabledSkills, ['carbon-diagram-style', 'catch-me-up', 'connect-coding-agent', 'deploy-first-project', 'format-team-note', 'project-export-lookup', 'set-up-workspace', 'summarize-projects', 'team-da-architect', 'what-needs-attention']);
     assert.equal(cfg.tokens.light['--tc-canvas'], '#F4F5F7');
     assert.equal(cfg.tokens.dark['--tc-canvas'], '#161616');
 
@@ -41,6 +41,7 @@ test('seeds config, notes, and the starter team skills on first boot', async () 
 
     const skillFiles = await store.getAllSkillFiles();
     assert.deepEqual(Array.from(skillFiles.keys()).sort(), [
+      'carbon-diagram-style/SKILL.md',
       'catch-me-up/SKILL.md',
       'connect-coding-agent/SKILL.md',
       'deploy-first-project/SKILL.md',
@@ -59,7 +60,7 @@ test('seeds config, notes, and the starter team skills on first boot', async () 
     const skills = await store.listSkills();
     assert.deepEqual(
       skills.map((s) => s.name),
-      ['catch-me-up', 'connect-coding-agent', 'deploy-first-project', 'format-team-note', 'onboard-teammate', 'pr-and-release-check', 'project-export-lookup', 'set-up-workspace', 'summarize-projects', 'team-da-architect', 'what-needs-attention']
+      ['carbon-diagram-style', 'catch-me-up', 'connect-coding-agent', 'deploy-first-project', 'format-team-note', 'onboard-teammate', 'pr-and-release-check', 'project-export-lookup', 'set-up-workspace', 'summarize-projects', 'team-da-architect', 'what-needs-attention']
     );
   } finally {
     await fs.rm(dir, { recursive: true, force: true });

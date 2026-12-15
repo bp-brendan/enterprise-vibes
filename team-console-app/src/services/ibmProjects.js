@@ -1,6 +1,7 @@
 import { httpError, logError } from '../errors.js';
 import { keepUpstream, upstreamError } from '../upstream.js';
 import { asOutage } from '../outage.js';
+import { sanitizeState } from '../architecture.js';
 import { EXPIRES_TAG, OWNER_TAG, formatExpiry, selfDestructFromTags, stickyResourcesFromState } from '../ephemeral.js';
 
 const DEMO_PROJECTS = [
@@ -245,6 +246,7 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
   const tagCache = new Map();
   const demoImportSeen = new Set();
   const resourceCache = new Map();
+  const demoDescriptions = new Map();
 
   async function apiGet(path) {
     const token = await iamClient.getAccessToken();
@@ -484,6 +486,65 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
   }
 
   /**
+   * Live architecture input: for each configuration (up to 5), its Schematics workspace (from the config's
+   * schematics.workspace_crn), the state serial and the resources of its latest Terraform state, sanitized at once
+   * (sanitizeState keeps type, name, module, id/CRN, region, dependencies, status; no attribute values). A config whose
+   * state can't be read is listed in `errors`; the caller falls back to the Projects resource list.
+   */
+  async function readArchitectureStates(projectId) {
+    if (!iamClient?.isConfigured()) return { source: 'none', configs: [], errors: ['IAM is not configured.'] };
+    const configs = [];
+    const errors = [];
+    const resp = await apiGet(`/v1/projects/${encodeURIComponent(projectId)}/configs?limit=20`);
+    for (const c of (Array.isArray(resp?.configs) ? resp.configs : []).slice(0, MAX_RESOURCE_CONFIGS)) {
+      const name = String(c.definition?.name || c.name || c.id);
+      try {
+        const detail = await apiGet(`/v1/projects/${encodeURIComponent(projectId)}/configs/${encodeURIComponent(c.id)}`);
+        const wid = String(detail?.schematics?.workspace_crn || '').split(':').filter(Boolean).pop();
+        if (!wid || !/^[A-Za-z0-9._-]{1,128}$/.test(wid)) continue;
+        const ws = await schematicsGet(`/v1/workspaces/${encodeURIComponent(wid)}`);
+        const tid = ws?.template_data?.[0]?.id;
+        if (!tid || !/^[A-Za-z0-9._-]{1,128}$/.test(String(tid))) continue;
+        const state = await schematicsGet(`/v1/workspaces/${encodeURIComponent(wid)}/template_data/${encodeURIComponent(tid)}/state`);
+        const serial = Number.isFinite(Number(state?.serial)) ? Number(state.serial) : null;
+        configs.push({ id: String(c.id), name, workspaceId: wid, serial, resources: sanitizeState(state) });
+      } catch (err) {
+        errors.push(`${name}: ${String(err?.message || err).slice(0, 120)}`);
+      }
+    }
+    return { source: configs.length ? 'terraform-state' : 'none', configs, errors };
+  }
+
+  /**
+   * Change a project's description through the public Projects API (GET, then PATCH /v1/projects/{id} with
+   * definition.description). `edit` maps the current description to the next one. Returns both.
+   */
+  async function updateProjectDescription(projectId, edit) {
+    if (config.demoMode) {
+      const before = demoDescriptions.get(projectId) || 'Team project.';
+      const after = edit(before);
+      demoDescriptions.set(projectId, after);
+      return { before, after };
+    }
+    if (!iamClient?.isConfigured()) throw projectsUnavailableError('IAM is not configured (no trusted profile or API key).');
+    const current = await apiGet(`/v1/projects/${encodeURIComponent(projectId)}`);
+    const before = String(current?.definition?.description || '');
+    const after = edit(before);
+    if (after === before) return { before, after, unchanged: true };
+    const token = await iamClient.getAccessToken();
+    const res = await fetchImpl(`${config.projectsApiUrl}/v1/projects/${encodeURIComponent(projectId)}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ definition: { description: after } })
+    });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => '');
+      throw upstreamError('IBM Cloud Projects', res, { bodyText: detail, statusCode: res.status >= 400 && res.status < 500 ? res.status : 502, message: `IBM Cloud Projects didn't update the description (${res.status}).` });
+    }
+    return { before, after };
+  }
+
+  /**
    * What a project deployed, from IBM Cloud Projects: each configuration's state, last deploy result and time,
    * attention items and resources (type, name, CRN, region, status). Cached a minute. Never throws: a config whose
    * resources can't be read is marked `resourcesUnavailable`, and an unreachable API gives `{ unavailable: true }`.
@@ -657,7 +718,9 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
     detachTags,
     undeployConfig,
     stickyResources,
-    getProjectResources
+    getProjectResources,
+    readArchitectureStates,
+    updateProjectDescription
   };
 }
 

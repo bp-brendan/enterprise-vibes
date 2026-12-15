@@ -4,6 +4,15 @@ Teamspace (formerly Team Console) has its own release line, separate from Enterp
 
 ## Unreleased
 
+**Live architecture diagrams** ([docs/team-console.md](../docs/team-console.md#live-architecture)).
+
+- **View architecture** on a project tile's ⋯ menu, its details panel and Status pulse items opens a large viewer (or full screen): resources in function lanes left to right (Networking, Compute, Storage, AI, Integration, Other), security and observability on a rail below, orthogonal dependency lines, IAM plumbing collapsed into one group. Pan, zoom, Fit, Reset, minimap, an inspect panel with drift and incident badges and **Open in IBM Cloud ↗**, an accessible List view and text alternative; downloads in SVG, PNG 2×, Mermaid and JSON.
+- Read from each configuration's latest Terraform state (public Schematics API), or the Projects resource list when state isn't readable. Only type, name, module, ID/CRN, region, dependencies and status are kept; values and sensitive attributes never leave the reader. Cached by state serial, rechecked after each deploy and on Refresh; SVG + JSON snapshots per deploy in Teamspace's bucket (last 10).
+- `GET /api/projects/:id/architecture` for members and Admins (Admins also see workspace links, serials and snapshots) and the MCP tool `get_project_architecture` (needs projects and diagrams in MCP scope).
+- New starter skill **`carbon-diagram-style`**: Carbon / IBM Cloud diagram rules plus a `diagram-style` block (lane order and names, type overrides, colour tokens) the viewer reads. Off means built-in Carbon defaults.
+- Admin write-back (off by default, fleet key `architecture.descriptionLink`): one `Live architecture: <link>` line in the IBM Cloud project's description through the Projects API, other text kept, audited.
+- The trusted profile's read-only Schematics policy is now always on (it was only on with self-destruct timers), so diagrams can read state.
+
 **Accessibility: WCAG 2.2 AA everywhere, plus selected AAA** ([docs/accessibility.md](../docs/accessibility.md)).
 
 - **44 × 44 px targets** for every control (2.5.5), with small-looking pills and copy buttons keeping their look.
