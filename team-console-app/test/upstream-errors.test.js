@@ -91,7 +91,7 @@ test('deploy failures sit next to the Deploy button that caused them, in every p
   const fn = (name, end) => src.slice(src.indexOf(name), src.indexOf(end, src.indexOf(name)));
   assert.match(fn('async function deployFromWorkplane', 'const deployErrors'), /onFailure: \(err\) => \{\s*deployErrors\.set\(projectId, err\)/);
   assert.match(fn('function deployConfirmBox(item)', 'function daCard'), /deployNoteSlot\(`template:\$\{item\.id\}`\)/);
-  assert.match(fn('function deployProgressBox(proj)', 'async function loadTeam'), /deployNoteSlot\(proj\.id\)/);
+  assert.match(fn('function deployProgressBox(proj', 'async function loadTeam'), /deployNoteSlot\(proj\.id\)/);
   assert.equal(src.match(/onFailure: \(err\) => \{\s*deployErrors\.set\(`template:/g).length, 2, 'Deploy and Configure & launch');
   const css = await fs.readFile(new URL('../public/styles.css', import.meta.url), 'utf8');
   assert.match(css, /\.tc-toast\.is-error \{[^}]*max-width: min\(26rem, calc\(100vw - 2rem\)\)[^}]*border-radius: 12px/);

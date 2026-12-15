@@ -1,4 +1,5 @@
 // Project tile helpers, pure so they can be tested without a DOM.
+import { aboutTime } from './deployProgress.js';
 import { projectNotices, tileStatus } from './projectNotices.js';
 
 /**
@@ -17,7 +18,7 @@ export function noticesFor(proj, status = null) {
  */
 export function tilePill(proj, status = null) {
   if (!proj) return null;
-  if (proj.pending) return { tone: 'neutral', label: proj.statusLabel || 'Creating…', title: `Status: ${proj.statusLabel || 'Creating…'}`, count: 0, ids: [] };
+  if (proj.pending) return { tone: 'neutral', label: proj.statusLabel || 'Creating…', title: `Status: ${proj.statusLabel || 'Creating…'}`, count: 0, ids: [], working: true };
   return tileStatus(proj, noticesFor(proj, status));
 }
 
@@ -43,17 +44,16 @@ export function deployActive(proj) {
 export function deploySteps(proj) {
   const d = proj?.deployment;
   if (!d) return [];
-  const order = ['validating', 'deploying', 'deployed'];
-  const names = { validating: 'Validate', deploying: 'Deploy', deployed: 'Deployed' };
-  // Approving sits between validating and deploying: validation is done, deploy not started.
-  const at = d.stage === 'approving' ? 0.5 : d.stage === 'failed' ? -1 : order.indexOf(d.stage);
-  const failedAt = d.stage === 'failed' ? (d.failedStage === 'validating' || !d.failedStage ? 0 : 1) : -1;
+  const order = ['validating', 'approving', 'deploying', 'deployed'];
+  const names = { validating: 'Validate', approving: 'Approve', deploying: 'Deploy', deployed: 'Done' };
+  const at = order.indexOf(d.stage);
+  const failedAt = d.stage === 'failed' ? Math.max(0, order.indexOf(d.failedStage || 'validating')) : -1;
   return order.map((k, i) => {
     let state = 'todo';
     if (d.stage === 'failed') state = i < failedAt ? 'done' : i === failedAt ? 'failed' : 'todo';
     else if (d.stage === 'deployed') state = 'done';
     else if (i < at) state = 'done';
-    else if (i === Math.ceil(at)) state = 'current';
+    else if (i === at) state = 'current';
     return { key: k, label: names[k], state };
   });
 }
@@ -69,13 +69,13 @@ export function deployCopy(proj) {
   const ids = [d.transactionId ? `Transaction ID ${d.transactionId}` : '', d.jobId ? `Job ID ${d.jobId}` : ''].filter(Boolean).join(' · ');
   switch (d.stage) {
     case 'validating':
-      return { title: 'Validating…', summary: `IBM Cloud Projects is validating ${name}. Deploy starts when validation passes; this usually takes a few minutes.`, tone: 'neutral', toast: `Started validation for ${name}. Its tile shows progress.` };
+      return { title: 'Validating…', summary: `IBM Cloud Projects is validating ${name}. Deploy starts when validation passes.`, tone: 'neutral', toast: `Started validation for ${name}. Its tile shows progress.` };
     case 'approving':
       return { title: 'Approving…', summary: `${name} passed validation and is being approved so it can deploy.`, tone: 'neutral', toast: `${name} passed validation.` };
     case 'deploying':
-      return { title: 'Deploying…', summary: `IBM Cloud Projects is deploying ${name}. This can take 10–30 minutes.`, tone: 'neutral', toast: `Deploying ${name}.` };
+      return { title: 'Deploying…', summary: `IBM Cloud Projects is deploying ${name}.`, tone: 'neutral', toast: `Deploying ${name}.` };
     case 'deployed':
-      return { title: 'Deployed', summary: `${name} is deployed.`, tone: 'green', toast: `${name} is deployed.` };
+      return { title: 'Deployed', summary: `${name} is deployed.${d.tookMs ? ` It took ${aboutTime(d.tookMs)}.` : ''}`, tone: 'green', toast: `${name} is deployed.` };
     case 'failed':
       // `short`: for a toast, which points at the panel for the reason.
       return { title: 'Deploy failed', short: `${name} didn't deploy. Open the project to see why and try again.`, summary: `${d.reason || 'IBM Cloud Projects reported a failure.'}`, ids, tone: 'red', toast: `${name} didn't deploy: ${d.reason || 'IBM Cloud Projects reported a failure.'}` };

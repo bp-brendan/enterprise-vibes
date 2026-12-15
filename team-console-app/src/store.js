@@ -17,6 +17,7 @@ import { APP_CATEGORIES, MCP_SCOPES, MODEL_ID_PATTERN, REPO_NAME_RE, skillUiMeta
 import { ACCENT_TOKEN, fitsConsoleLogo, isValidHexColor, sanitizeLoginUi } from './services/ibmAppId.js';
 
 const IMPORT_STATES = new Set(['importing', 'ready', 'failed', 'local']);
+const IMPORT_STEPS = new Set(['finding', 'copying', 'reading']);
 const SYNC_STATES = new Set(['synced', 'pending', 'failed', 'local']);
 const VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 const cleanVersion = (v) => {
@@ -38,6 +39,7 @@ function cleanImportFields(d) {
     }
   }
   if (IMPORT_STATES.has(d.importState)) out.importState = d.importState;
+  if (IMPORT_STEPS.has(d.importStep) && (d.importState === 'importing' || d.updating)) out.importStep = d.importStep;
   // Where the entry's inputs came from: the imported version's configuration, or unknown (resource group checks).
   if (d.inputsSource === 'catalog' || d.inputsSource === 'unknown') out.inputsSource = d.inputsSource;
   if (d.importError) out.importError = cleanText(d.importError, 300);
@@ -47,7 +49,9 @@ function cleanImportFields(d) {
     out.privateVersions = d.privateVersions.slice(0, 10).map((v) => ({
       flavor: cleanText(v?.flavor, 48),
       label: cleanText(v?.label, 60),
-      locator: String(v?.locator || '').replace(/[^\w.-]/g, '').slice(0, 160)
+      locator: String(v?.locator || '').replace(/[^\w.-]/g, '').slice(0, 160),
+      // What the publisher's own record said about this version when it was copied (src/catalogImport.js).
+      ...(v?.publisher && typeof v.publisher === 'object' ? { publisher: { validated: v.publisher.validated === true, ...(Number(v.publisher.estimateMs) > 0 ? { estimateMs: Math.round(Number(v.publisher.estimateMs)) } : {}) } } : {})
     })).filter((v) => v.locator);
   }
   if (d.updateAvailable && cleanVersion(d.updateAvailable.version)) {

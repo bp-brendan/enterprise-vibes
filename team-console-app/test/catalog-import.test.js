@@ -850,3 +850,32 @@ test('catalog.json offerings become pre-releases too', async () => {
     await t.cleanup();
   }
 });
+
+test('an import records each step as it starts, keeps the publisher\'s facts, and older entries get them later', async () => {
+  const t = await setup();
+  try {
+    Object.assign(t.cm.upstream.kinds[0].versions[0], { state: { current: 'consumable' }, metadata: { est_deploy_time: 180000000000 } });
+    const steps = [];
+    const update = t.store.updateConfig;
+    t.store.updateConfig = async (patch) => {
+      const s = patch.teamCatalogDAs?.[0]?.importStep;
+      if (s && steps.at(-1) !== s) steps.push(s);
+      return update(patch);
+    };
+    await t.add();
+    await t.run();
+    assert.deepEqual(steps, ['finding', 'copying', 'reading']);
+    const e = await t.entry();
+    assert.equal(e.importStep, undefined, 'gone once it is done');
+    assert.deepEqual(e.privateVersions.map((v) => v.publisher), [{ validated: true, estimateMs: 180000 }, { validated: false }]);
+    const shown = (await t.catalogService.getTeamCatalog(await t.store.getConfig())).privateOfferings[0].privateVersions;
+    assert.deepEqual(shown.map((v) => [v.validated, v.estimateMs, v.publisher]), [['publisher', 180000, undefined], ['no', undefined, undefined]]);
+    await t.store.updateConfig({ teamCatalogDAs: [{ ...e, privateVersions: e.privateVersions.map(({ publisher: _p, ...v }) => v) }] });
+    const unknown = (await t.catalogService.getTeamCatalog(await t.store.getConfig())).privateOfferings[0].privateVersions;
+    assert.deepEqual(unknown.map((v) => v.validated), [undefined, undefined], 'no record to go by: nothing is said');
+    await t.importer.checkUpdates({ force: true });
+    assert.equal((await t.entry()).privateVersions[0].publisher.validated, true);
+  } finally {
+    await t.cleanup();
+  }
+});

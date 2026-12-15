@@ -629,7 +629,8 @@ export function createProjectsService(config, { iamClient, fetchImpl = globalThi
   const DEMO_STEP_MS = 4000;
   function demoDetail(projectId) {
     const d = demoConfigs.get(projectId) || { state: 'draft' };
-    const age = Date.now() - (d.at || 0);
+    // A project named "slow" takes longer than its estimate, to show that state.
+    const age = (Date.now() - (d.at || 0)) / (/slow/i.test(demoState.find((p) => p.id === projectId)?.name || '') ? 10 : 1);
     if (d.state === 'validating' && age > DEMO_STEP_MS) {
       Object.assign(d, d.fail ? { state: 'validating_failed', last_validated: { result: 'failed', job: { id: 'demo-job-validate' } }, needs_attention_state: [{ event_id: 'validation_failed', message: 'Validation failed: the sample template asked for an input that has no value.' }] } : { state: 'validated', last_validated: { result: 'passed' } });
     }

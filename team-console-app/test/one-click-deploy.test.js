@@ -209,9 +209,9 @@ test('copy: honest words at every stage; drafts say how to finish', () => {
   assert.match(f.toast, /didn't deploy: Plan failed/);
   assert.match(DRAFT_NEXT_STEP, /^Draft — choose Deploy here: Workplane validates, approves and deploys it\.$/);
   assert.equal(deployActive(at('deploying', { active: true })), true);
-  assert.deepEqual(deploySteps(at('approving')).map((s) => s.state), ['done', 'current', 'todo']);
-  assert.deepEqual(deploySteps(at('failed', { failedStage: 'deploying' })).map((s) => s.state), ['done', 'failed', 'todo']);
-  assert.deepEqual(deploySteps(at('deployed')).map((s) => s.state), ['done', 'done', 'done']);
+  assert.deepEqual(deploySteps(at('approving')).map((s) => s.state), ['done', 'current', 'todo', 'todo']);
+  assert.deepEqual(deploySteps(at('failed', { failedStage: 'deploying' })).map((s) => s.state), ['done', 'done', 'failed', 'todo']);
+  assert.deepEqual(deploySteps(at('deployed')).map((s) => s.state), ['done', 'done', 'done', 'done']);
 });
 
 test('Projects service: validate, approve and deploy call the documented endpoints; polls skip the cache', async () => {
