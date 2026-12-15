@@ -2,6 +2,34 @@
 
 Workplane (formerly Teamspace, and before that Team Console) has its own release line, separate from Enterprise Vibes Clubhouse: tags are `tc-vX.Y.Z`, and each one publishes `ghcr.io/bp-brendan/enterprise-vibes/team-console:vX.Y.Z`. Releases before v2.2.4 used plain `v2.2.x` tags in the shared repository.
 
+## Unreleased
+
+**Starting a project now matches IBM Cloud's APIs at every step.** In 2.8.3, **Deploy** failed on its first call (`401`, "User not authorized"). Update Workplane in IBM Cloud Projects to get the new access.
+
+- **Creating the project:** Workplane sends its resource group's name, which is what the Projects API takes, instead of its ID, and no longer cuts names off at 40 characters. Its trusted profile gets the access IBM requires to create projects: **Viewer on the resource group itself** and **Schematics Editor and Manager** in that group (it was Reader). Without a known group name it stops and says so.
+- **Regions:** IBM Cloud Projects isn't in every region. For Tokyo and Sydney the project is kept in Dallas and the template still gets your region. Templates with no region input aren't sent one.
+- **Trusting the project:** IAM's `409` means too many updates at once. Workplane took it for "already trusted"; now it waits and tries again.
+- **Reading the template:** the Deploys access group gets **Editor on the team catalog**, so IBM Cloud Projects can read the draft versions Workplane imports.
+- **Deploy again** validates again after a failed validation or deploy, instead of reporting the old failure. A project created seconds ago that IBM Cloud can't find yet is waited for. A step that never starts is reported after five minutes, not four hours.
+- **Why it failed** now comes from the Schematics job and the configuration's error, not an event ID.
+- **No leftovers:** if the template can't be added, the empty project is removed, so the same name works again.
+- **Outputs and needs-attention items** are read from each configuration; IBM's list doesn't include them. More than 50 projects are listed.
+- **Architecture diagrams** read Terraform state from the documented Schematics address, in the workspace's own region.
+- **Self-destruct timer:** a project whose configurations can't be read, or with a version still deployed under an edited draft, is never marked torn down.
+- **Two new checks** (outputs and plan warnings): `projects_authorizations_note` when IBM Cloud Projects isn't set up in the account yet, and `deploy_lite_note` when the account's free Lite instances are in a group deploys can't reach. [More](../docs/team-console.md#one-click-deploy-templates).
+
+**Errors you can read**
+
+- A failed call shows one plain sentence and what to do next, never JSON. The transaction ID is under **Details** (Admins also see what IBM Cloud answered).
+- A failed deploy is explained next to the Deploy button you pressed, with **Deploy again** in the project's panel. The message at the bottom is short and no longer covers the panel.
+
+**Also**
+
+- Workplane needs a Pay-As-You-Go (or Subscription) account, because Code Engine does. The docs said Lite accounts work.
+- The catalog's product version matches the release, so adding Workplane to another catalog no longer offers 1.0.0.
+- [Upgrading an existing workspace to Terraform 1.14](../docs/support.md#upgrade-terraform-on-existing-deployments-before-29-january-2027) has steps that work, with commands for IBM Cloud Shell.
+- Demo sample data uses `workplane.example` addresses.
+
 ## v2.8.3
 
 - **One click deploy works for templates with an optional network rule.** When Workplane deploys with its deploy profile, which has no Context-Based Restrictions role, it sets `enable_cbr = false` on templates that have that input (Enterprise Vibes Clubhouse), so the deploy no longer fails on the account-level rule. The confirm, the template settings (**Set by Workplane**), the reply and Activity say the network rule is off and how an Admin can add it. Asking for `enable_cbr = true` is refused with the reason, and **Deploy** / **Deploy again** refuse a configuration on the deploy profile that doesn't have it explicitly off, saying what to change in IBM Cloud Projects.
