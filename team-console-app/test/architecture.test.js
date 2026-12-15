@@ -8,7 +8,7 @@ import { annotate, buildGraph, classifyResource, createArchitectureService, DEMO
 import { incidentNoticeId, projectNotices, pulseIncidents } from '../public/projectNotices.js';
 import { createStatusService } from '../src/services/ibmStatus.js';
 import { selfDestructPulseBlocks } from '../src/ephemeral.js';
-import { CATALOG_SVG_LIMITS, catalogFit, catalogSvgProblems, catalogSvgWarnings, DEFAULT_DIAGRAM_STYLE, edgeSegments, ICON_NAMES, layoutGraph, nodeLines, overviewGraph, parseDiagramStyle, renderSvg, toCatalogSvg, toMermaid, toText } from '../public/architectureLayout.js';
+import { CATALOG_SVG_LIMITS, catalogFit, catalogLayout, catalogSvgProblems, catalogSvgWarnings, DEFAULT_DIAGRAM_STYLE, edgeKind, edgeSegments, ICON_NAMES, LAYOUT, layoutGraph, nodeLines, OVERVIEW_MIN_NODES, overviewGraph, parseDiagramStyle, reduceEdges, renderSvg, toCatalogSvg, toMermaid, toText } from '../public/architectureLayout.js';
 import { ownerLine, showsStatusPill, tilePill } from '../public/projectTile.js';
 import { validateSkillFile } from '../src/repo/schemas.js';
 import { fakeIamService, jsonResponse, makeTempDir, PROD_ENV, startServer } from './helpers.js';
@@ -400,7 +400,9 @@ test('module instances: for_each/count module calls stay separate resources, nev
   const g = buildGraph(res);
   // Dependencies without module keys go to the same module instance when there is one, else to every instance.
   const subnetM = 'module.landing_zone.module.vpc["management"].ibm_is_subnet.subnet';
-  assert.ok(g.edges.some((e) => e.from === subnetM && e.to === 'module.landing_zone.module.vpc["management"].ibm_is_vpc.vpc'));
+  // subnet → vpc is implied by subnet → public gateway → vpc, so only the gateway edge is drawn (transitive reduction).
+  assert.ok(g.edges.some((e) => e.from === subnetM && e.to === 'module.landing_zone.module.vpc["management"].ibm_is_public_gateway.gateway'));
+  assert.ok(g.edges.some((e) => e.from === 'module.landing_zone.module.vpc["management"].ibm_is_public_gateway.gateway' && e.to === 'module.landing_zone.module.vpc["management"].ibm_is_vpc.vpc'));
   assert.ok(!g.edges.some((e) => e.from === subnetM && e.to.includes('workload')), 'never wired across module instances');
   const vsiDeps = g.edges.filter((e) => e.from === vsi.address && e.to.endsWith('ibm_is_subnet.subnet'));
   assert.equal(vsiDeps.length, 2, 'an unkeyed dependency from outside reaches every instance');
@@ -492,20 +494,196 @@ test('connectors: parallel tracks at least 16px apart; junction dots only where 
   }
 });
 
-test('catalog export: too-small text is detected and the overview groups by product and fits', async () => {
+test('catalog export: too-small text is detected; the compact layout or the overview keeps text at 12px', async () => {
   const g = buildGraph(sanitizeState(await fixture('f-messy-mix')));
   const full = layoutGraph(g);
   const fitFull = catalogFit(full);
   assert.equal(fitFull.readable, false);
   assert.ok(fitFull.minText < 12);
-  const ov = overviewGraph(g);
-  assert.ok(ov.nodes.length < g.nodes.length);
-  assert.ok(ov.nodes.every((n) => n.product.endsWith('resource') || n.product.endsWith('resources')));
-  const ovLayout = layoutGraph(ov);
-  const svg = toCatalogSvg(ovLayout, DEFAULT_DIAGRAM_STYLE, { title: 't', description: toText(ov), fonts: { regular: 'AAAA', semibold: 'AAAA' } });
-  assert.deepEqual(catalogSvgProblems(svg), []);
-  assert.ok(catalogSvgWarnings(svg, ovLayout).every((w) => !/Plex/.test(w)), 'Plex embedded');
-  assert.match(catalogSvgWarnings(toCatalogSvg(full, DEFAULT_DIAGRAM_STYLE, { title: 't' }), full).join(' '), /Plex.*\n?|under 12px/);
+  assert.match(catalogSvgWarnings(toCatalogSvg(full, DEFAULT_DIAGRAM_STYLE, { title: 't' }), full).join(' '), /under 12px/);
+  // e and f: the catalog layout (every lane a band on fewer columns) fits the 1584px artboard at 12px.
+  for (const name of ['e-data-ai', 'f-messy-mix']) {
+    const graph = buildGraph(sanitizeState(await fixture(name)));
+    for (const x of [graph, overviewGraph(graph), overviewGraph(graph, { by: 'module' })]) {
+      const l = catalogLayout(x);
+      assert.ok(catalogFit(l).readable, `${name}${x.overview ? ' overview' : ''}: ${catalogFit(l).minText}px`);
+      const svg = toCatalogSvg(l, DEFAULT_DIAGRAM_STYLE, { title: 't', description: toText(x), fonts: { regular: 'AAAA', semibold: 'AAAA' } });
+      assert.deepEqual(catalogSvgProblems(svg), [], name);
+      assert.deepEqual(catalogSvgWarnings(svg, l), [], name);
+    }
+  }
+});
+
+test('overview: one node per service or module with counts; groups expand in place; edges merged and reduced', async () => {
+  const g = buildGraph(sanitizeState(await fixture('f-messy-mix')));
+  for (const by of ['service', 'module']) {
+    const ov = overviewGraph(g, { by });
+    assert.ok(ov.nodes.length < g.nodes.length, by);
+    assert.equal(ov.overviewBy, by);
+    const groups = ov.nodes.filter((n) => n.members);
+    assert.ok(groups.length > 0);
+    // Every resource is in exactly one shown node.
+    const covered = ov.nodes.flatMap((n) => n.memberIds || [n.id]);
+    assert.deepEqual([...covered].sort(), g.nodes.map((n) => n.id).sort());
+    for (const n of groups) assert.match(n.product, /\d+ resources$/);
+    const ids = new Set(ov.nodes.map((n) => n.id));
+    assert.ok(ov.edges.every((e) => ids.has(e.from) && ids.has(e.to) && e.from !== e.to));
+    assert.deepEqual(reduceEdges(ov.edges), ov.edges, 'already reduced');
+    // Expanding a group shows its resources in place; the others stay grouped.
+    const open = overviewGraph(g, { by, expanded: [groups[0].groupKey] });
+    assert.equal(open.nodes.length, ov.nodes.length - 1 + groups[0].members);
+    assert.ok(groups[0].memberIds.every((id) => open.nodes.some((n) => n.id === id && n.groupKey === groups[0].groupKey)));
+    assert.deepEqual(overviewGraph(g, { by }), overviewGraph({ ...g, nodes: [...g.nodes].reverse(), edges: [...g.edges].reverse() }, { by }), 'deterministic');
+  }
+  const svg = renderSvg(layoutGraph(overviewGraph(g)), DEFAULT_DIAGRAM_STYLE, { title: 't', interactive: true });
+  assert.match(svg, /select to expand" aria-expanded="false"/);
+  assert.match(svg, /data-kind="overview"/, 'legend explains the overview');
+  assert.ok(g.nodes.length > OVERVIEW_MIN_NODES, 'f opens on the overview');
+});
+
+/* ---------- folding, connector kinds and transitive reduction ---------- */
+
+test('fold: child resources go into their parent with a +N note; c and f lose 40–50% of their nodes', async () => {
+  const expect = { 'c-vpc-landing-zone': [39, 0.4], 'f-messy-mix': [92, 0.4] };
+  for (const [name, [before, min]] of Object.entries(expect)) {
+    const g = buildGraph(sanitizeState(await fixture(name)));
+    assert.ok(1 - g.nodes.length / before >= min, `${name}: ${before} → ${g.nodes.length}`);
+  }
+  const g = buildGraph(sanitizeState(await fixture('c-vpc-landing-zone')));
+  const types = new Set(g.nodes.map((n) => n.type));
+  for (const t of ['ibm_is_security_group_rule', 'ibm_is_lb_listener', 'ibm_is_lb_pool', 'ibm_is_lb_pool_member', 'ibm_is_vpc_address_prefix', 'ibm_is_vpc_routing_table', 'ibm_kms_key', 'ibm_kms_key_rings', 'ibm_tg_connection', 'ibm_is_vpn_gateway_connection']) assert.ok(!types.has(t), `${t} folded`);
+  const lb = g.nodes.find((n) => n.type === 'ibm_is_lb');
+  assert.deepEqual(lb.folded.map((f) => `${f.count} ${f.label}`), ['3 LB pool members', '1 LB listener', '1 LB pool'], 'listener, pool and members (nested) fold into the load balancer');
+  assert.equal(lb.foldedCount, lb.folded.reduce((a, f) => a + f.count, 0));
+  // The pool member's connector to the servers moves to the load balancer.
+  assert.ok(g.edges.some((e) => e.from === lb.id && e.to.endsWith('ibm_is_instance.vsi')));
+  const sg = g.nodes.find((n) => n.address === 'module.landing_zone.module.vpc["management"].ibm_is_security_group.sg');
+  assert.equal(sg.folded[0].label, 'Security group rules');
+  assert.ok(g.nodes.find((n) => n.name === 'key_protect').folded.some((f) => /Root key/.test(f.label)));
+  assert.ok(g.edges.every((e) => g.nodes.some((n) => n.id === e.from) && g.nodes.some((n) => n.id === e.to)));
+  // Picture, text and Mermaid say what is folded in.
+  const svg = renderSvg(layoutGraph(g), DEFAULT_DIAGRAM_STYLE, { title: 't' });
+  assert.match(svg, /class="arch-fold"[^]*?>\+\d+</);
+  assert.match(svg, /data-kind="folded"/);
+  assert.match(toText({ ...g, project: { name: 'c' } }), /includes \d+ Security group rules/);
+  assert.match(toMermaid(g), / \+\d+<br\/>/);
+  // A child whose parent isn't in the state stays a node.
+  const orphan = buildGraph(sanitizeState({ resources: [{ mode: 'managed', type: 'ibm_is_security_group_rule', name: 'r', instances: [{ attributes: { id: 'r1' } }] }] }));
+  assert.equal(orphan.nodes.length, 1);
+});
+
+test('fold: IAM policies fold into their identity and draw dashed access; links point at the profile', () => {
+  const r = (type, name, deps = []) => ({ mode: 'managed', type, name, instances: [{ attributes: { id: `${name}-id` }, dependencies: deps }] });
+  const g = buildGraph(sanitizeState({ resources: [
+    r('ibm_iam_trusted_profile', 'p'),
+    r('ibm_code_engine_project', 'ce'),
+    r('ibm_cos_bucket', 'b'),
+    r('ibm_iam_trusted_profile_policy', 'pol', ['ibm_iam_trusted_profile.p', 'ibm_cos_bucket.b']),
+    r('ibm_iam_trusted_profile_link', 'link', ['ibm_iam_trusted_profile.p', 'ibm_code_engine_project.ce']),
+    r('ibm_iam_access_group', 'devs'),
+    r('ibm_iam_access_group_members', 'm', ['ibm_iam_access_group.devs']),
+    r('ibm_iam_access_group_policy', 'orphan_policy', [])
+  ] }));
+  assert.deepEqual(g.nodes.map((n) => n.type).sort(), ['ibm_code_engine_project', 'ibm_cos_bucket', 'ibm_iam_access_group', 'ibm_iam_trusted_profile']);
+  const p = g.nodes.find((n) => n.type === 'ibm_iam_trusted_profile');
+  assert.equal(p.foldedCount, 2);
+  assert.deepEqual(g.edges.filter((e) => e.kind === 'access').map((e) => `${e.from}>${e.to}`).sort(), ['ibm_code_engine_project.ce>ibm_iam_trusted_profile.p', 'ibm_iam_trusted_profile.p>ibm_cos_bucket.b']);
+  assert.equal(g.nodes.find((n) => n.type === 'ibm_iam_access_group').foldedCount, 1);
+  assert.equal(g.plumbing.count, 1, 'a policy with no identity in the state stays collapsed');
+  const svg = renderSvg(layoutGraph(g), DEFAULT_DIAGRAM_STYLE, { title: 't' });
+  assert.match(svg, /data-kind="access"[^>]*stroke-dasharray/);
+  assert.match(svg, /arch-legend-item" data-kind="access"/);
+});
+
+test('connectors: transitive reduction drops implied edges, keeps reachability, data and access only by their own kind', () => {
+  const E = (from, to, kind = 'depends') => ({ from, to, kind });
+  assert.deepEqual(reduceEdges([E('a', 'b'), E('b', 'c'), E('a', 'c')]).map((e) => `${e.from}${e.to}`), ['ab', 'bc']);
+  assert.equal(reduceEdges([E('a', 'b'), E('b', 'c'), E('a', 'c', 'data')]).length, 3, 'a data edge is never hidden behind a placement chain');
+  assert.equal(reduceEdges([E('a', 'b', 'access'), E('b', 'c', 'access'), E('a', 'c', 'access')]).length, 2);
+  assert.equal(reduceEdges([E('a', 'b', 'access'), E('b', 'c'), E('a', 'c')]).length, 3, 'access never implies a dependency');
+  // Cycles keep their reachability.
+  const cyc = [E('a', 'b'), E('b', 'c'), E('c', 'a'), E('a', 'c'), E('b', 'a')];
+  const out = reduceEdges(cyc);
+  const reach = (es, x) => { const seen = new Set([x]); const q = [x]; while (q.length) { const c = q.shift(); for (const e of es) if (e.from === c && !seen.has(e.to)) { seen.add(e.to); q.push(e.to); } } return [...seen].sort().join(''); };
+  for (const x of 'abc') assert.equal(reach(out, x), reach(cyc, x));
+  assert.deepEqual(reduceEdges([...cyc].reverse()), out, 'order-independent');
+  // Kinds: a workload to a store is data.
+  assert.equal(edgeKind({ lane: 'Compute' }, { lane: 'Storage' }), 'data');
+  assert.equal(edgeKind({ lane: 'Storage' }, { lane: 'Security' }), 'depends');
+  assert.equal(edgeKind({ lane: 'Compute' }, { lane: 'Integration', product: 'Event Streams' }), 'data');
+});
+
+/* ---------- layout balance ---------- */
+
+/** Perpendicular crossings between segments of connectors into different resources (the review's metric). */
+function crossings(layout) {
+  const segs = layout.edges.flatMap((e) => e.points.slice(1).map((p, i) => [e.points[i], p, e.to]));
+  let n = 0;
+  for (let i = 0; i < segs.length; i += 1) for (let j = i + 1; j < segs.length; j += 1) {
+    const [a, b, ta] = segs[i];
+    const [c, d, tb] = segs[j];
+    if (ta === tb || (a[1] === b[1]) === (c[1] === d[1])) continue;
+    const [H, V] = a[1] === b[1] ? [[a, b], [c, d]] : [[c, d], [a, b]];
+    const vx = V[0][0];
+    const hy = H[0][1];
+    if (vx > Math.min(H[0][0], H[1][0]) && vx < Math.max(H[0][0], H[1][0]) && hy > Math.min(V[0][1], V[1][1]) && hy < Math.max(V[0][1], V[1][1])) n += 1;
+  }
+  return n;
+}
+
+test('layout: deterministic on every fixture; connectors stay out of group headers; crossings well under the old layout', async () => {
+  // Crossings before this layout (same metric): c 278, d 83, e 109, f 327.
+  const ceiling = { 'c-vpc-landing-zone': 200, 'd-openshift-vpc': 40, 'e-data-ai': 90, 'f-messy-mix': 120 };
+  for (const name of FIXTURES) {
+    const g = buildGraph(sanitizeState(await fixture(name)));
+    for (const opts of [{}, { compact: { cols: 3 } }]) {
+      const a = layoutGraph(g, DEFAULT_DIAGRAM_STYLE, opts);
+      assert.deepEqual(a, layoutGraph({ ...g, nodes: [...g.nodes].reverse(), edges: [...g.edges].reverse() }, DEFAULT_DIAGRAM_STYLE, opts), `${name} deterministic`);
+      for (const n of a.nodes) for (const m of a.nodes) if (n !== m) assert.ok(n.x + n.w <= m.x || m.x + m.w <= n.x || n.y + n.h <= m.y || m.y + m.h <= n.y, `${name}: ${n.id} and ${m.id} overlap`);
+      for (const v of [...a.edges.flatMap((e) => e.points.flat()), ...a.nodes.flatMap((n) => [n.x, n.y])]) assert.equal(v % 8, 0, `${name}: ${v} on the 8px grid`);
+      // No connector runs along a group's header strip or through its title.
+      for (const l of [...a.lanes, ...(a.side ? [a.side] : [])]) {
+        for (const e of a.edges) for (const [x1, y1, x2, y2] of edgeSegments(e)) {
+          if (y1 === y2) assert.ok(!(y1 > l.y && y1 < l.y + LAYOUT.head && x2 > l.x && x1 < l.x + l.w), `${name}: ${e.from}→${e.to} runs through the ${l.id || 'side'} header`);
+          else assert.ok(!(x1 > l.x && x1 < l.x + LAYOUT.pad + 160 && y1 < l.y + 36 && y2 > l.y + 8), `${name}: ${e.from}→${e.to} crosses the ${l.id || 'side'} title`);
+        }
+      }
+      if (!opts.compact && ceiling[name]) assert.ok(crossings(a) <= ceiling[name], `${name}: ${crossings(a)} crossings`);
+    }
+  }
+});
+
+test('layout: a tall lane wraps into columns; rail resources sit under the columns they connect to', () => {
+  const n = (id, lane) => ({ id, name: id, lane, type: `t_${id}`, product: lane, icon: 'cloud' });
+  const nodes = [...Array.from({ length: 30 }, (_, i) => n(`net${String(i).padStart(2, '0')}`, 'Networking')), n('app', 'Compute'), n('db', 'Storage'), n('ai', 'AI'), n('key', 'Security'), n('log', 'Observability')];
+  const edges = [{ from: 'app', to: 'net00' }, { from: 'ai', to: 'key' }, { from: 'log', to: 'db' }];
+  const a = layoutGraph({ nodes, edges });
+  const net = a.lanes.find((l) => l.id === 'Networking');
+  assert.ok(net.cols >= 3, `Networking wraps (${net.cols} columns)`);
+  assert.ok(Math.max(...a.nodes.filter((x) => x.lane === 'Networking').map((x) => x.row)) < 12);
+  const col = (id) => a.nodes.find((x) => x.id === id).col;
+  assert.equal(col('key'), col('ai'), 'security under the AI resource that uses it');
+  assert.equal(col('log'), col('db'), 'observability under the store it writes to');
+});
+
+test('performance: build and layout of 100 resources under 100ms', () => {
+  const lanes = ['Networking', 'Compute', 'Storage', 'AI', 'Integration', 'Security', 'Observability'];
+  const types = ['ibm_is_subnet', 'ibm_code_engine_app', 'ibm_cos_bucket', 'ibm_resource_instance', 'ibm_event_streams', 'ibm_is_security_group', 'ibm_atracker_target'];
+  const resources = Array.from({ length: 100 }, (_, i) => ({
+    address: `${types[i % 7]}.r${String(i).padStart(3, '0')}`, type: types[i % 7], name: `r${String(i).padStart(3, '0')}`, count: 1,
+    dependencies: [1, 3, 7].filter((k) => i - k >= 0).map((k) => `${types[(i - k) % 7]}.r${String(i - k).padStart(3, '0')}`)
+  }));
+  assert.equal(lanes.length, 7);
+  const run = () => layoutGraph(buildGraph(resources));
+  run();
+  const times = [];
+  for (let i = 0; i < 5; i += 1) {
+    const t = performance.now();
+    run();
+    times.push(performance.now() - t);
+  }
+  times.sort((x, y) => x - y);
+  assert.ok(times[2] < 100, `median ${times[2].toFixed(1)}ms`);
 });
 
 /* ---------- one notices model: the project panel and the diagram's badges agree ---------- */

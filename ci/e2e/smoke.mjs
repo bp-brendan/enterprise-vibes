@@ -454,6 +454,39 @@ async function teamspace(browser) {
           await shot(page, 'teamspace', vp, `${theme.name}-architecture-selected`);
           await axe(page, `${label} › selected`, '#tc-drawer', theme);
           await page.keyboard.press('Escape');
+          // Folded children ("+N"): the details panel lists them in a disclosure.
+          const folded = page.locator('#tc-drawer .tc-arch-world [data-node-id][aria-label*="includes"]').first();
+          if (await folded.count()) {
+            await folded.focus(); // by keyboard: on narrow screens the bottom sheet may cover the node
+            await page.keyboard.press('Enter');
+            const summary = page.locator('#tc-drawer .tc-arch-fold summary').first();
+            await summary.waitFor({ state: 'visible', timeout: 3000 }).catch(() => { throw new Error('a resource with folded children shows no "Folded in" list'); });
+            await summary.click();
+            if (!(await page.locator('#tc-drawer .tc-arch-fold[open] li').count())) throw new Error('opening "Folded in" lists no resources');
+            await axe(page, `${label} › folded`, '#tc-drawer', theme);
+            await page.locator('#tc-drawer .tc-arch-inspect-head button').click(); // Clear (Escape here would close the panel)
+          }
+          // Overview: one box per service; selecting a group expands it in place and selects its first resource.
+          const toOverview = page.locator('#tc-drawer [data-ctl="mode:overview"]');
+          if (await toOverview.count()) {
+            await toOverview.click();
+            const group = page.locator('#tc-drawer .tc-arch-world [data-node-id^="overview:"]').first();
+            await group.waitFor({ state: 'visible', timeout: 4000 });
+            if ((await page.locator('#tc-drawer [data-ctl="mode:overview"]').getAttribute('aria-pressed')) !== 'true') throw new Error('the Overview switch is not pressed');
+            await page.waitForTimeout(300);
+            await shot(page, 'teamspace', vp, `${theme.name}-architecture-overview`);
+            await axe(page, `${label} › overview`, '#tc-drawer', theme);
+            const gid = await group.getAttribute('data-node-id');
+            await group.focus();
+            await page.keyboard.press('Enter');
+            await page.locator('#tc-drawer .tc-arch-collapse').waitFor({ state: 'visible', timeout: 4000 }).catch(() => { throw new Error('selecting an overview group did not expand it in place'); });
+            if (await page.locator(`#tc-drawer .tc-arch-world [data-node-id="${gid}"]`).count()) throw new Error('the expanded group is still drawn as one box');
+            await axe(page, `${label} › overview expanded`, '#tc-drawer', theme);
+            await page.locator('#tc-drawer [data-ctl="by:module"]').click();
+            await page.locator('#tc-drawer [data-ctl="by:module"][aria-pressed="true"]').waitFor({ state: 'visible', timeout: 3000 });
+            await page.locator('#tc-drawer [data-ctl="mode:full"]').click();
+            await page.locator('#tc-drawer [data-ctl="mode:full"][aria-pressed="true"]').waitFor({ state: 'visible', timeout: 3000 });
+          }
         };
         // The viewer opens from project details (Architecture section preview), not from the tile.
         const openDetailsForDiagram = async () => {
