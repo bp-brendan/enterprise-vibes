@@ -1,5 +1,6 @@
 import { httpError, logError } from '../errors.js';
 import { upstreamError } from '../upstream.js';
+import { withDeployProfileInputs } from '../deployProfileInputs.js';
 import { allowedResourceGroups, mergeResourceGroupVars, resourceGroupIds, withResourceGroupPolicy } from '../resourceGroups.js';
 
 const CURATED_IBM_ARCHITECTURES = [
@@ -1302,7 +1303,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
           realInputsFor(item).catch(() => null);
         }
       }
-      mergedPrivate.push(withResourceGroupPolicy(withTeamSettings({
+      mergedPrivate.push(withDeployProfileInputs(withResourceGroupPolicy(withTeamSettings({
         ...(curated ? { version: curated.version, variations: curated.variations, diagrams: curated.diagrams } : {}),
         ...item,
         source: catalogSource(item, savedTeamDAs),
@@ -1312,7 +1313,7 @@ export function createCatalogService(config, { iamClient, fetchImpl = globalThis
         ...shell,
         inputsKnown: known,
         inTeamCatalog: true
-      }), allowedGroups, groupIds));
+      }), allowedGroups, groupIds), config));
     }
 
     const publicDAs = await listPublicCatalogDAs(consoleConfig);

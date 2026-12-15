@@ -55,6 +55,7 @@ import { createNotifySecrets } from './notifySecrets.js';
 import { createEventNotifications } from './eventNotifications.js';
 import { EN_LITE_LIMITS, NOTIFICATION_CHANNELS, NOTIFICATION_EVENT_BY_ID, NOTIFICATION_EVENTS, NOTIFICATION_GROUPS, sanitizeNotifications } from '../public/notificationEvents.js';
 import { REPLAY_WINDOW_SECONDS } from './safeWebhook.js';
+import { deployProfileInputs, withDeployProfileInputs } from './deployProfileInputs.js';
 import { allowedResourceGroups, availableResourceGroups, checkConfigResourceGroup, enforceResourceGroup, mergeResourceGroupVars, resourceGroupIds, unavailableGroups, withResourceGroupPolicy } from './resourceGroups.js';
 import {
   EXPIRES_TAG,
@@ -515,9 +516,13 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     let resolved = item;
     if (item?.deployTarget === 'checking' && typeof catalogService.realInputsFor === 'function') {
       const real = await catalogService.realInputsFor(item, flavor).catch(() => null);
-      if (real) resolved = withResourceGroupPolicy({ ...item, variables: mergeResourceGroupVars(item.variables, real), inputsKnown: true }, allowed, ids);
+      if (real) resolved = withDeployProfileInputs(withResourceGroupPolicy({ ...item, variables: mergeResourceGroupVars(item.variables, real), inputsKnown: true }, allowed, ids), config);
     }
-    return { item: resolved, groups: enforceResourceGroup(resolved, { chosen, inputs, allowed, ids, role, unknownOk: config.demoMode }) };
+    const groups = enforceResourceGroup(resolved, { chosen, inputs, allowed, ids, role, unknownOk: config.demoMode });
+    if (groups.adminsOnly) return { item: resolved, groups }; // created without the deploy profile
+    // What the deploy profile can't create (the account-level network rule) is turned off, and said so.
+    const { rest, fill, note } = deployProfileInputs(resolved, groups.rest, config);
+    return { item: resolved, groups: { ...groups, rest, fill: { ...groups.fill, ...fill }, ...(note ? { note } : {}) } };
   }
 
   /** A project's trust problem for the tile (Workplane couldn't add it to the deploy profile's trust), or cleared. */
@@ -607,7 +612,8 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const trustWarning = trustIssue ? `The project was created, but Workplane couldn't add it to its deploy profile's trust (${trustIssue.reason}), so deploying it may fail. Deploy tries again; an Admin can add the project in IBM Cloud IAM.` : '';
     const withGroupWarning = (out) => {
       const warning = [out.warning, groups.warning, trustWarning].filter(Boolean).join(' ');
-      return warning ? { ...out, warning } : out;
+      const notice = [out.notice, groups.note].filter(Boolean).join(' ');
+      return { ...out, ...(warning ? { warning } : {}), ...(notice ? { notice } : {}) };
     };
     const flavorText = String(body?.flavorName || item.flavor || 'default flavor').slice(0, 60);
     // Admins-only templates aren't deployed with Workplane's deploy profile: a draft the Admin finishes in IBM Cloud
@@ -615,7 +621,7 @@ export function createTeamConsoleServer(customConfig = null, overrides = {}) {
     const runDeploy = deploy && !groups.adminsOnly;
     const modeText = runDeploy ? 'one click deploy' : 'as a draft';
     const audit = (timerText) =>
-      recordEdit(session, `started project ${created.name} from ${item.label || item.name} (${flavorText}) ${modeText}, ${groups.group ? `in resource group ${groups.group}` : groups.adminsOnly ? 'no team resource group input (Admins only, without the deploy profile)' : groups.warning ? 'resource group not checked' : 'resource group from the template'}, ${timerText}`, { action: 'project-create' });
+      recordEdit(session, `started project ${created.name} from ${item.label || item.name} (${flavorText}) ${modeText}, ${groups.group ? `in resource group ${groups.group}` : groups.adminsOnly ? 'no team resource group input (Admins only, without the deploy profile)' : groups.warning ? 'resource group not checked' : 'resource group from the template'}${groups.note ? ', network rule off' : ''}, ${timerText}`, { action: 'project-create' });
     /** After the audit (and tags): start validating, so the project's tile shows real progress from here on. */
     const finish = groups.adminsOnly
       ? { finishInProjects: { url: created.consoleUrl, text: 'Finish in IBM Cloud Projects: deploy with your own access' } }
