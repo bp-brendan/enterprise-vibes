@@ -5900,7 +5900,7 @@ function openSettingsDrawer(initialTab = 'look', { section = '' } = {}) {
         }
       });
 
-      const colorAcc = settingsAccordion('Colors', 'Pick a theme, then tweak header, buttons and accent', [
+      const colorAcc = settingsAccordion('Theme', 'Pick a theme, then fine-tune header, buttons and accent colors', [
         el('div', { class: 'tc-field' }, [el('label', { class: 'tc-label' }, ['Theme ', policyLockBadge('theme', 'tokens')]), themeGrid]),
         swatchBox,
         contrastNote,
