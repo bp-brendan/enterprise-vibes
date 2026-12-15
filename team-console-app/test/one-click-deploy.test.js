@@ -307,7 +307,10 @@ test('createProject: returns the config ID, adds the deploy trusted profile when
   const created = await svc.createProject({ name: 'web-dev', catalogId: 'cat', offeringId: 'off', inputs: {} });
   assert.equal(created.configId, 'cfg-1');
   assert.equal(created.statusLabel, 'Draft');
-  assert.deepEqual(posts[1].body.definition.authorizations, { method: 'trusted_profile', trusted_profile_id: 'Profile-deploy' });
+  // The project joins the deploy profile's trust (by CRN) before the configuration names the profile.
+  assert.equal(posts[1].url, 'https://iam.cloud.ibm.com/v1/profiles/Profile-deploy/identities/crn');
+  assert.deepEqual({ identifier: posts[1].body.identifier, type: posts[1].body.type }, { identifier: 'crn:p1', type: 'crn' });
+  assert.deepEqual(posts[2].body.definition.authorizations, { method: 'trusted_profile', trusted_profile_id: 'Profile-deploy' });
   assert.equal(posts[0].body.definition.auto_deploy, false);
   const h = harness({ ...svc, getConfigDetail: async () => ({ state: 'draft' }) });
   const r = await h.pipeline.start({ projectId: 'p1', configId: 'cfg-1', projectName: 'web-dev', consoleUrl: 'u', actor: {} });
@@ -333,8 +336,8 @@ test('review fixes: a fixed project drops the failed overlay; a missing deploy a
 
   const { AUTH_HINT, withAuthHint } = await import('../src/services/deployPipeline.js');
   assert.match(withAuthHint('The authorization method is not set.'), /needs a deploy authorization/);
-  assert.doesNotMatch(AUTH_HINT, /Admin|guide/, 'only the action that works today');
-  assert.match(AUTH_HINT, /isn't available yet/);
+  assert.match(AUTH_HINT, /One Click Deploy Profile/, 'says how to turn on automatic deploy authorization');
+  assert.match(withAuthHint('You are not authorized to create this resource.', true), /Deploys access group/, 'with the deploy profile set, says how to widen its access');
   assert.equal(withAuthHint('Plan failed'), 'Plan failed');
   // No deploy authorization on the config: a validation failure carries the hint.
   const h = harness(fakeProjects({ failState: 'validating_failed' }));
@@ -346,4 +349,29 @@ test('review fixes: a fixed project drops the failed overlay; a missing deploy a
   await h2.pipeline.start({ projectId: 'p1', configId: 'c1', projectName: 'web-dev', consoleUrl: 'u', actor: {}, authorized: true });
   while (h2.pending.length) await h2.step();
   assert.equal((await h2.pipeline.get('p1')).reason, 'Plan failed');
+});
+
+test('deploy trust: a refusal to add the project is logged and the configuration is still created; no profile, no IAM call', async () => {
+  const calls = [];
+  const fetchImpl = async (url, opts = {}) => {
+    calls.push(url);
+    if (url.includes('/identities/crn')) return new Response(JSON.stringify({ errors: [{ message: 'Forbidden' }] }), { status: 403 });
+    if (url.endsWith('/configs')) return new Response(JSON.stringify({ id: 'cfg-1' }), { status: 201 });
+    return new Response(JSON.stringify({ id: 'p1', crn: 'crn:p1', definition: { name: 'web-dev' } }), { status: 201 });
+  };
+  const iamClient = { isConfigured: () => true, getAccessToken: async () => 't' };
+  const origError = console.error;
+  console.error = () => {};
+  try {
+    const svc = createProjectsService({ projectsApiUrl: 'https://p', iamUrl: 'https://iam.test', demoMode: false, projectDeployTrustedProfileId: 'Profile-deploy', teamName: 'Team' }, { iamClient, fetchImpl });
+    const created = await svc.createProject({ name: 'web-dev', catalogId: 'cat', offeringId: 'off', inputs: {} });
+    assert.equal(created.configId, 'cfg-1');
+    assert.ok(calls.includes('https://iam.test/v1/profiles/Profile-deploy/identities/crn'));
+  } finally {
+    console.error = origError;
+  }
+  calls.length = 0;
+  const plain = createProjectsService({ projectsApiUrl: 'https://p', demoMode: false, teamName: 'Team' }, { iamClient, fetchImpl });
+  await plain.createProject({ name: 'web-dev', catalogId: 'cat', offeringId: 'off', inputs: {} });
+  assert.ok(!calls.some((u) => u.includes('/identities/')), 'no deploy profile: no trust call');
 });

@@ -148,3 +148,13 @@ output "orchestrate_guided_steps_url" {
   description = "Guided steps to add Workplane to watsonx Orchestrate by hand (fallback when registration fails)."
   value       = module.team_console_core.orchestrate_guided_steps_url
 }
+
+output "deploy_trusted_profile_id" {
+  description = "Trusted profile IBM Cloud Projects deploys one click deploy configurations with (null when one_click_deploy_profile = false)."
+  value       = module.team_console_core.deploy_trusted_profile_id
+}
+
+output "deploy_access_group_id" {
+  description = "Access group with the one click deploy profile's access: resources in the Workplane resource group, plus account-wide IAM Identity roles IBM's model requires. Add policies here for templates that need more."
+  value       = module.team_console_core.deploy_access_group_id
+}

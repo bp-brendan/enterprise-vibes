@@ -337,6 +337,13 @@ variable "enable_project_discovery" {
   nullable    = false
 }
 
+variable "one_click_deploy_profile" {
+  type        = bool
+  description = "Create the trusted profile IBM Cloud Projects deploys one click deploy templates with, so Deploy runs end to end (validate, approve, deploy). It trusts only the projects Workplane creates and creates resources only in the Workplane resource group (add policies to its Deploys access group for templates that need more), but the IAM Identity Administrator role IBM requires is account-wide: a deploy with it can manage the account's service IDs, API keys and trusted profiles, and anyone with Projects Editor on a Workplane project (every member) can deploy with it. Free. Set false to leave deploy authentication to each configuration in IBM Cloud Projects."
+  default     = true
+  nullable    = false
+}
+
 variable "mcp_user_tokens_enabled" {
   type        = bool
   description = "When true (default), all signed-in team members can generate up to 2 personal read-only MCP keys (7 or 30 days) for their own coding agents. Admins can also toggle this in Customize → AI."
