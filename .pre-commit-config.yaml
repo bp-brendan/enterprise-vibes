@@ -108,8 +108,9 @@ repos:
             "--fail-on-unaudited",
             "--use-all-plugins",
           ]
-        # da-kit.json and package-lock.json (ci/e2e) hold SHA hashes, not secrets.
-        exclude: (go\.sum|(^|/)da-kit\.json|(^|/)package-lock\.json|(^|/)node_modules/.*)$
+        # da-kit.json and package-lock.json (ci/e2e) hold SHA hashes, not secrets. The retail sample state holds fake,
+        # flagged sensitive values on purpose (the sanitizer tests check none of them leak).
+        exclude: (go\.sum|(^|/)da-kit\.json|(^|/)package-lock\.json|(^|/)node_modules/.*|^team-console-app/test/fixtures/architecture/g-retail-platform-prod\.state\.json)$
         # Same workaround as the TIM template for detect-secrets 0.13.1+ibm.64.dss, see https://github.com/IBM/detect-secrets/issues/182
         additional_dependencies:
           - boxsdk<4 # https://github.com/IBM/detect-secrets/issues/173
